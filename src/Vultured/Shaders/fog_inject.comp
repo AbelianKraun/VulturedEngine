@@ -64,30 +64,87 @@ float phase(float cosine) {
     return (1.0 - g2) * 0.07957747155 / (d * sqrt(d));
 }
 
-vec3 incidentLight(vec2 uv, float depth, vec3 p, vec3 rayDirection) {
+float clippedExtinctionAt(vec3 p) {
+    // The main view already integrates the segment from its eye to the mirror.
+    return dot(frame.reflectionClipPlane, vec4(p, 1.0)) < 0.0 ? 0.0 : extinctionAt(p);
+}
+
+vec3 localLight(Light light, vec3 p, vec3 rayDirection) {
+    vec3 toLight;
+    float attenuation = lightAttenuation(light, p, toLight);
+    if (attenuation <= 0.0) return vec3(0.0);
+    return light.colorOffset.rgb * sampleFogCookie(light, p)
+        * (attenuation * phase(dot(rayDirection, toLight)));
+}
+
+vec3 incidentSky(vec3 p, vec3 rayDirection, float depth) {
     // The opposing cosine lobes give a low-frequency estimate of the incident ambient radiance.
     vec3 ambient = 0.5 * (textureLod(irradianceMap, vec3(0.0, 1.0, 0.0), 0.0).rgb
                         + textureLod(irradianceMap, vec3(0.0, -1.0, 0.0), 0.0).rgb);
     vec3 toSun = -frame.sunDirection.xyz;
-    vec3 result = ambient + frame.sunColor.rgb * phase(dot(rayDirection, toSun))
+    return ambient + frame.sunColor.rgb * phase(dot(rayDirection, toSun))
         * sunVisibility(p, vec3(0.0), depth);
+}
+
+struct SpotSamples {
+    vec3 nearPosition;
+    vec3 farPosition;
+    vec3 rayDirection;
+    vec2 extinction;
+};
+
+SpotSamples spotSamples(vec3 centerRay, int slice) {
+    // Fixed quadrature points keep a narrow cone from crossing the samples every frame.
+    float start = fogSliceDepth(float(slice));
+    float end = fogSliceDepth(float(slice + 1));
+    const float gaussOffset = 0.28867513459; // 1 / (2 * sqrt(3))
+    vec3 eye = frame.cameraPosition.xyz;
+    vec3 nearPosition = eye + centerRay * mix(start, end, 0.5 - gaussOffset);
+    vec3 farPosition = eye + centerRay * mix(start, end, 0.5 + gaussOffset);
+    return SpotSamples(nearPosition, farPosition, normalize(centerRay),
+        vec2(clippedExtinctionAt(nearPosition), clippedExtinctionAt(farPosition)));
+}
+
+vec3 spotScattering(Light light, SpotSamples samples) {
+    vec3 nearScatter = vec3(0.0);
+    vec3 farScatter = vec3(0.0);
+    if (samples.extinction.x > 0.0)
+        nearScatter = localLight(light, samples.nearPosition, samples.rayDirection) * samples.extinction.x;
+    if (samples.extinction.y > 0.0)
+        farScatter = localLight(light, samples.farPosition, samples.rayDirection) * samples.extinction.y;
+    return 0.5 * (nearScatter + farScatter);
+}
+
+vec3 scatteringAt(vec2 uv, float depth, vec3 p, vec3 rayDirection, float extinction,
+                  vec3 centerRay, int slice) {
+    vec3 incident = extinction > 0.0 ? incidentSky(p, rayDirection, depth) : vec3(0.0);
+    vec3 spots = vec3(0.0);
+    SpotSamples samples;
+    bool sampledSpots = false;
+    // The aligned cluster grid contains the centre and the jittered samples of this froxel.
     uvec2 range = lightCluster(uv, depth);
     for (uint i = 0u; i < range.y; ++i) {
         Light light = lights[clusterIndices[range.x + i]];
         if (light.extra.x > 0.5) continue;
-        vec3 toLight;
-        float attenuation = lightAttenuation(light, p, toLight);
-        if (attenuation <= 0.0) continue;
-        result += light.colorOffset.rgb * sampleFogCookie(light, p)
-            * (attenuation * phase(dot(rayDirection, toLight)));
+        if (light.directionScale.w > 0.0) {
+            if (!sampledSpots) {
+                samples = spotSamples(centerRay, slice);
+                sampledSpots = true;
+            }
+            spots += spotScattering(light, samples);
+        } else if (extinction > 0.0) {
+            incident += localLight(light, p, rayDirection);
+        }
     }
-    for (int i = 0; i < int(frame.projectorView.x); i++) {
-        if (frame.projectors[i].volumetricBeam == 0u) continue;
-        vec3 toLight, radiance;
-        if (projectorLight(i, p, vec3(0), vec3(0), toLight, radiance))
-            result += radiance * phase(dot(rayDirection, toLight));
+    if (extinction > 0.0) {
+        for (int i = 0; i < int(frame.projectorView.x); i++) {
+            if (frame.projectors[i].volumetricBeam == 0u) continue;
+            vec3 toLight, radiance;
+            if (projectorLight(i, p, vec3(0), vec3(0), toLight, radiance))
+                incident += radiance * phase(dot(rayDirection, toLight));
+        }
     }
-    return result;
+    return incident * fog.albedoPhase.rgb * extinction + spots * fog.albedoPhase.rgb;
 }
 
 vec4 reproject(vec4 current, vec3 center) {
@@ -114,12 +171,10 @@ void main() {
     float depth = fogSliceDepth(float(cell.z) + fog.jitter.z);
     vec3 ray = fogRay(uv);
     vec3 p = frame.cameraPosition.xyz + ray * depth;
-    // The main view already integrates the segment from its eye to the mirror.
-    float extinction = dot(frame.reflectionClipPlane, vec4(p, 1.0)) < 0.0 ? 0.0 : extinctionAt(p);
-    vec3 scattering = vec3(0.0);
-    if (extinction > 0.0)
-        scattering = incidentLight(uv, depth, p, normalize(ray)) * fog.albedoPhase.rgb * extinction;
+    float extinction = clippedExtinctionAt(p);
     vec2 centerUv = (vec2(cell.xy) + 0.5) / vec2(size.xy);
-    vec3 center = frame.cameraPosition.xyz + fogRay(centerUv) * fogSliceDepth(float(cell.z) + 0.5);
+    vec3 centerRay = fogRay(centerUv);
+    vec3 scattering = scatteringAt(uv, depth, p, normalize(ray), extinction, centerRay, cell.z);
+    vec3 center = frame.cameraPosition.xyz + centerRay * fogSliceDepth(float(cell.z) + 0.5);
     imageStore(scatteringVolume, cell, reproject(vec4(clamp(scattering, 0.0, 65504.0), extinction), center));
 }
