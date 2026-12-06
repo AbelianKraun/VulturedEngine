@@ -60,6 +60,10 @@ public sealed partial class AppServices
     public GraphicsDevice Graphics => Desktop.Device;
     public Renderer Renderer => Desktop.Renderer;
     public bool SupportsTessellation => _application?.Device.SupportsTessellation ?? false;
+    /// <summary>Whether the renderer can shade ray-traced reflections and diffuse GI with scene materials.</summary>
+    public bool SupportsRayMaterials => _application?.Device.SupportsRayMaterials ?? false;
+    /// <summary>Whether this session uses fixed timing for reproducible captures.</summary>
+    public bool IsDeterministic => _application?.IsDeterministic ?? false;
 
     public PhysicsWorld Physics => _physics();
     public PhysicsBody? GetBody(Node node) => _body(node);

@@ -233,6 +233,8 @@ L'editor compila i sorgenti e modifica i componenti salvati nella scena. Durante
 
 Da un comportamento puoi usare le API di Vultured per la logica di gioco. `App` espone ECS, tween, PhysX, GUI, Canvas2D, audio, AssetManager, renderer e dispositivo grafico. Usa `App.AssetPath("file")` per trovare un asset sia nel progetto sia nel player esportato. Per collegare eventi a un widget creato nell'editor, recuperalo con `App.GetWidget<T>(node)`. Per flussi grafici programmabili puoi usare `RenderTexture`, `DynamicTexture`, `AdditiveBrushStamp` e `Renderer.BeforeScene` da C#.
 
+Su desktop, `App.SupportsRayMaterials` indica se il renderer può usare i materiali di scena nei riflessi RT e nel DDGI. `App.IsDeterministic` indica una sessione a passo fisso per le catture.
+
 ## Usa la CLI e collega MCP
 
 `tools` restituisce gli schemi JSON delle operazioni. `call` scrive il risultato JSON su stdout. Gli errori vanno su stderr con un codice di uscita diverso da zero.

@@ -79,6 +79,7 @@ public abstract partial class Application : IDisposable
     internal virtual float? SimulationDelta => Time.Delta;
     internal virtual double SimulationSeconds => Time.Total;
     internal virtual void BeginCanvasFrame() => Canvas.BeginFrame();
+    internal bool IsDeterministic => _options.Deterministic;
     internal virtual bool UseSimulationDeltaForVideos => _options.Deterministic;
     internal virtual bool GuiPointerBlocked => _debugUi?.WantsMouse == true;
     internal virtual bool GuiKeyboardBlocked => DebugUiWantsKeyboard;

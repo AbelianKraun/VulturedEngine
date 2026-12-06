@@ -54,6 +54,17 @@ public sealed class AuthoredComponentTests
     }
 
     [Fact]
+    public void BehaviourCanCheckCaptureModeAndRayMaterialSupportWithoutADesktop()
+    {
+        var scene = new Scene();
+        scene.Rendering.RayTracing.Reflections = true;
+        using var scripts = new ScriptSession(scene, null!, Services(scene), null);
+        var script = scripts.Add(scene.Root, new PresentationCapabilitiesScript());
+        Assert.False(script.IsDeterministic);
+        Assert.False(scene.Rendering.RayTracing.Reflections);
+    }
+
+    [Fact]
     public void RiverAndRippleUseWorldPositionAndAuthoredParameters()
     {
         var riverNode = new Node();
@@ -189,6 +200,17 @@ public sealed class AuthoredComponentTests
     private sealed class MatrixScript : Behaviour
     {
         public override void Start() => App.Physics.SetLayerCollision(0, 31, false);
+    }
+
+    private sealed class PresentationCapabilitiesScript : Behaviour
+    {
+        public bool IsDeterministic { get; private set; } = true;
+
+        public override void Start()
+        {
+            IsDeterministic = App.IsDeterministic;
+            Scene.Rendering.RayTracing.Reflections = App.SupportsRayMaterials;
+        }
     }
 
     private sealed class AnimateScript : Behaviour

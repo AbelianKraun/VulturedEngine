@@ -361,6 +361,7 @@ internal sealed partial class EditorApp
     private void DrawRayPresentation()
     {
         if (!Renderer.SupportsRayQuery) ImGui.TextDisabled("Hardware ray query unavailable");
+        else if (!Renderer.SupportsRayMaterials) ImGui.TextDisabled("Ray-traced reflections and DDGI unavailable");
         var ray = _editScene.Rendering.RayTracing;
         var grid = ray.Probes ?? new ProbeGrid(new(-3, 0.5f, -3), 1f, 7, 4, 7);
         Toggle("Build acceleration structures", ray.BuildGeometry, value => Current().BuildGeometry = value);

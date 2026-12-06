@@ -237,3 +237,11 @@ Stato attuale: shell ImGui con docking (gerarchia, inspector Object/Scene/Projec
 - [x] Nome del motore: Vultured.
 - [x] Revisione UI/UX dell'editor. I pannelli e il launcher condividono tema, tipografia e widget. Il dock mantiene il trascinamento nativo e adotta le schede di SqlCraft. Vedi [sistema visivo](docs/EDITOR_DESIGN.md).
 - [x] API di scripting per giochi e applicazioni con `AppServices`, `Behaviour.App`, `EditorApp`, `PlayerApp`, il namespace `Scripts` e le etichette **Main camera** e **UI widget**.
+
+## Showcase (repo D:\Projects\VulturedShowcase)
+- [ ] Spostare After the Storm, Cistern at Dawn e Night Workshop in progetti editor nel repo showcase.
+- [ ] Qualità tripla A in tutte le demo: ray tracing attivo (riflessioni, ombre, GI dove disponibile) e illuminazione avanzata (volumetrica, area light, esposizione e tonemapping curati).
+- [ ] Cistern at Dawn: eliminare lo sfarfallio della luce nella nebbia.
+- [ ] After the Storm: pozzanghere vere nel bosco.
+- [ ] Night Workshop: scena ray tracing dinamica, con oggetti e luci in movimento.
+- [ ] Sostituire le primitive con asset Quixel Megascans (scaricati dall'utente in D:\Projects\Megascans).
