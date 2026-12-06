@@ -1,0 +1,185 @@
+using System.Numerics;
+using ImGuiNET;
+using StbImageSharp;
+
+namespace Vultured.Editor;
+
+internal sealed record AssetPreview(string Details, int Width = 0, int Height = 0, uint[]? Pixels = null,
+    (Vector2 From, Vector2 To)[]? Lines = null)
+{
+    public static AssetPreview Read(ProjectAssets assets, PrefabAssets prefabs, string key)
+    {
+        if (ProjectAssets.IsMaterial(key)) return Material(assets.ReadMaterial(key), ReadAlbedo);
+        if (ProjectAssets.IsImage(key) || ProjectAssets.IsSkybox(key))
+        {
+            if (ProjectAssets.IsSkybox(key))
+            {
+                var image = assets.ReadHdr(key);
+                return Sample(image.Width, image.Height, index =>
+                {
+                    var color = new Vector3(image.Rgba[index], image.Rgba[index + 1], image.Rgba[index + 2]);
+                    return Pack(new(ToSrgb(color / (Vector3.One + color)), 1));
+                });
+            }
+            using var stream = ((TextureAsset)assets.LoadImported(key)).Open();
+            var data = CookedTexture.ReadData(stream);
+            int mip = 0;
+            while (mip + 1 < data.Levels.Length && CookedTexture.Dimension(Math.Max(data.Width, data.Height), mip) > 96)
+                mip++;
+            var preview = Raster(CookedTexture.Dimension(data.Width, mip), CookedTexture.Dimension(data.Height, mip), data.DecodeLevel(mip));
+            return preview with { Details = $"{data.Width} × {data.Height} · {data.Format} · {data.Levels.Length} mips" };
+        }
+        if (ProjectAssets.IsModel(key))
+            return Geometry(assets, ProjectAssets.CreateHierarchy(assets.Read(key), key), Path.GetExtension(key)[1..].ToUpperInvariant());
+        if (ProjectAssets.IsPrefab(key))
+        {
+            var scene = new Scene();
+            var node = prefabs.Instantiate(scene, key);
+            return Geometry(assets, node, "Prefab");
+        }
+        if (key.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+        {
+            var pcm = assets.ReadAudio(key);
+            var lines = new (Vector2, Vector2)[64];
+            for (var index = 0; index < lines.Length; index++)
+            {
+                var from = index * (long)pcm.Samples.Length / lines.Length;
+                var to = (index + 1) * (long)pcm.Samples.Length / lines.Length;
+                var peak = 0;
+                for (var sample = from; sample < to; sample++)
+                    peak = Math.Max(peak, Math.Abs((int)pcm.Samples[sample]));
+                var x = (index + 0.5f) / lines.Length;
+                var height = peak / 65536f;
+                lines[index] = (new(x, 0.5f - height), new(x, 0.5f + height));
+            }
+            return new($"{pcm.Samples.Length / (double)(pcm.SampleRate * pcm.Channels):0.00} s, {pcm.SampleRate} Hz, {pcm.Channels} ch", Lines: lines);
+        }
+        var values = assets.ReadHeightmap(key, out var size);
+        return Sample(size, size, index => Pack(new(new Vector3(values[index / 4]), 1)));
+
+        ImageResult ReadAlbedo(string path)
+        {
+            using var stream = assets.OpenPixels(path);
+            return CookedTexture.ReadImage(stream);
+        }
+    }
+
+    private static AssetPreview Raster(int width, int height, byte[] rgba) =>
+        Sample(width, height, index =>
+            (uint)(rgba[index] | rgba[index + 1] << 8 | rgba[index + 2] << 16 | rgba[index + 3] << 24));
+
+    private static AssetPreview Sample(int width, int height, Func<int, uint> read)
+    {
+        var scale = Math.Min(1f, 48f / Math.Max(width, height));
+        var columns = Math.Max(1, (int)MathF.Round(width * scale));
+        var rows = Math.Max(1, (int)MathF.Round(height * scale));
+        var pixels = new uint[columns * rows];
+        for (var y = 0; y < rows; y++)
+            for (var x = 0; x < columns; x++)
+                pixels[y * columns + x] = read((y * height / rows * width + x * width / columns) * 4);
+        return new($"{width} Ã— {height}", columns, rows, pixels);
+    }
+
+    private static AssetPreview Material(SurfaceSettings settings, Func<string, ImageResult> albedo)
+    {
+        const int size = 40;
+        var pixels = new uint[size * size];
+        var light = Vector3.Normalize(new Vector3(-0.45f, 0.55f, 0.85f));
+        var half = Vector3.Normalize(light + Vector3.UnitZ);
+        var tint = new Vector3(settings.BaseColor.X, settings.BaseColor.Y, settings.BaseColor.Z);
+        var image = settings.Albedo is { } key ? albedo(key) : null;
+        for (var y = 0; y < size; y++)
+            for (var x = 0; x < size; x++)
+            {
+                var p = new Vector2((x + 0.5f) / size * 2 - 1, 1 - (y + 0.5f) / size * 2) * 1.08f;
+                if (p.LengthSquared() >= 1) continue;
+                var normal = new Vector3(p, MathF.Sqrt(1 - p.LengthSquared()));
+                var diffuse = MathF.Max(0, Vector3.Dot(normal, light));
+                var highlight = MathF.Pow(MathF.Max(0, Vector3.Dot(normal, half)), 6 + 100 * (1 - settings.Roughness));
+                var color = tint;
+                var alpha = settings.BaseColor.W;
+                if (image is not null)
+                {
+                    var u = MathF.Atan2(normal.X, normal.Z) / MathF.Tau + 0.5f;
+                    var v = MathF.Acos(normal.Y) / MathF.PI;
+                    var index = (Math.Min(image.Height - 1, (int)(v * image.Height)) * image.Width + (int)(u * image.Width)) * 4;
+                    color *= new Vector3(MathF.Pow(image.Data[index] / 255f, 2.2f),
+                        MathF.Pow(image.Data[index + 1] / 255f, 2.2f), MathF.Pow(image.Data[index + 2] / 255f, 2.2f));
+                    alpha *= image.Data[index + 3] / 255f;
+                }
+                color = color * (0.18f + diffuse * (0.85f - 0.62f * settings.Metallic))
+                    + Vector3.Lerp(new Vector3(0.16f), color, settings.Metallic) * highlight + settings.EmissiveColor;
+                pixels[y * size + x] = Pack(new(ToSrgb(color), alpha));
+            }
+        return new($"{settings.ShadingModel} Â· metal {settings.Metallic:0.00} Â· roughness {settings.Roughness:0.00}", size, size, pixels);
+    }
+
+    private static AssetPreview Geometry(ProjectAssets assets, Node root, string kind)
+    {
+        var nodes = SceneEditing.Traverse(root).ToArray();
+        foreach (var node in nodes)
+            if (node.Components?.Model?.Asset is { } model) node.Add(ProjectAssets.CreateHierarchy(assets.Read(model), model));
+        var geometry = new SceneRays(assets);
+        var segments = new List<(Vector2, Vector2)>();
+        var min = new Vector2(float.PositiveInfinity);
+        var max = new Vector2(float.NegativeInfinity);
+        foreach (var node in SceneEditing.Traverse(root))
+        {
+            if (geometry.MeshFor(node) is not { } mesh) continue;
+            var world = node.WorldMatrix;
+            var step = Math.Max(1, mesh.Indices.Count / 3 / 96);
+            for (var index = 0; index + 2 < mesh.Indices.Count && segments.Count < 1200; index += 3 * step)
+            {
+                var a = Project(mesh.Vertices[(int)mesh.Indices[index]].Position);
+                var b = Project(mesh.Vertices[(int)mesh.Indices[index + 1]].Position);
+                var c = Project(mesh.Vertices[(int)mesh.Indices[index + 2]].Position);
+                segments.Add((a, b));
+                segments.Add((b, c));
+                segments.Add((c, a));
+            }
+            Vector2 Project(Vector3 point)
+            {
+                var p = Vector3.Transform(point, world);
+                var xy = new Vector2(p.X - p.Z * 0.65f, -p.Y + (p.X * 0.55f + p.Z) * 0.42f);
+                min = Vector2.Min(min, xy);
+                max = Vector2.Max(max, xy);
+                return xy;
+            }
+        }
+        var extent = max - min;
+        var scale = 0.85f / MathF.Max(0.0001f, MathF.Max(extent.X, extent.Y));
+        var center = (max + min) * 0.5f;
+        return new($"{kind} Â· {nodes.Length} nodes", Lines: segments.Select(edge =>
+            ((edge.Item1 - center) * scale + new Vector2(0.5f), (edge.Item2 - center) * scale + new Vector2(0.5f))).ToArray());
+    }
+
+    private static Vector3 ToSrgb(Vector3 color) =>
+        new(MathF.Pow(MathF.Max(0, color.X), 1 / 2.2f), MathF.Pow(MathF.Max(0, color.Y), 1 / 2.2f),
+            MathF.Pow(MathF.Max(0, color.Z), 1 / 2.2f));
+
+    private static uint Pack(Vector4 c) => ImGui.ColorConvertFloat4ToU32(Vector4.Clamp(c, Vector4.Zero, Vector4.One));
+
+    public void Draw(float size)
+    {
+        var origin = ImGui.GetCursorScreenPos();
+        ImGui.Dummy(new Vector2(size));
+        if (!ImGui.IsItemVisible()) return;
+        var draw = ImGui.GetWindowDrawList();
+        draw.AddRectFilled(origin, origin + new Vector2(size), 0xff241a14, 3);
+        if (Pixels is { } pixels)
+        {
+            var step = size / Math.Max(Width, Height);
+            var start = origin + (new Vector2(size) - new Vector2(Width, Height) * step) * 0.5f;
+            for (var y = 0; y < Height; y++)
+                for (var x = 0; x < Width; x++)
+                    if (pixels[y * Width + x] is var value && value >> 24 != 0)
+                    {
+                        var point = start + new Vector2(x, y) * step;
+                        draw.AddRectFilled(point, point + new Vector2(step), value);
+                    }
+        }
+        if (Lines is { } lines)
+            foreach (var (from, to) in lines)
+                draw.AddLine(origin + from * size, origin + to * size, 0xbff5cb57);
+    }
+}

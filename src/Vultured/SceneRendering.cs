@@ -1,0 +1,68 @@
+namespace Vultured;
+
+/// <summary>
+/// How a scene is drawn: exposure, lens and post effects, fog, screen-space lighting, outlines, sky and custom passes.
+/// The renderer reads the settings of the scene it draws every frame, so a behaviour changes them through
+/// <see cref="Scene.Rendering"/>. <see cref="Scene.Clear"/> restores the defaults.
+/// </summary>
+public sealed class SceneRendering
+{
+    /// <summary>Brightness multiplier applied before tone mapping.</summary>
+    public float Exposure { get; set; } = 0.6f;
+
+    /// <summary>How much of the blurred glow around bright areas is added. 0 disables bloom's effect.</summary>
+    public float BloomStrength { get; set; } = 0.06f;
+
+    /// <summary>Brightness of the light shafts around the sun. 0 skips the pass.</summary>
+    public float GodRayStrength { get; set; } = 0.4f;
+
+    /// <summary>Brightness of the lens flare ghosts and halo. 0 skips the pass.</summary>
+    public float LensFlareStrength { get; set; } = 0.25f;
+
+    /// <summary>Lens effects, colour grading, antialiasing and the Canvas2D backdrop. <see cref="View.PostProcessing"/> overrides it per view.</summary>
+    public PostProcessSettings PostProcessing { get; set; } = new();
+
+    public VolumetricFogSettings Fog { get; } = new();
+
+    /// <summary>Ground-truth ambient occlusion and screen-space reflections.</summary>
+    public ScreenSpaceSettings ScreenSpace { get; set; } = new();
+
+    public int PointShadowBudget { get; set; } = PointShadowMath.Capacity;
+
+    public float PointShadowDistance { get; set; } = 60f;
+
+    public RayTracingSettings RayTracing { get; set; } = new();
+
+    public OutlineSettings Outlines { get; set; } = new();
+
+    /// <summary>Skin diffusion radius in world units, for materials with <see cref="MaterialLayers.Subsurface"/>.</summary>
+    public float SubsurfaceRadius { get; set; } = 0.035f;
+
+    /// <summary>Subsurface scattering strength, from 0 to 1.</summary>
+    public float SubsurfaceStrength { get; set; } = 1f;
+
+    /// <summary>Exponential fog density for world text, in inverse metres. Uses the scene's horizon colour.</summary>
+    public float WorldTextFogDensity { get; set; }
+
+    /// <summary>
+    /// Enables the physical sky, aerial perspective and lighting driven by local solar time. An HDR <see cref="Skybox"/>
+    /// takes precedence. Application advances this clock from simulation time.
+    /// </summary>
+    public TimeOfDay? TimeOfDay { get; set; }
+
+#if !VULTURED_BROWSER
+    /// <summary>
+    /// Equirectangular HDR image drawn as the sky and used for ambient and reflected light.
+    /// Null (the default) uses the procedural sky with clouds. The sun still lights the scene on top of it.
+    /// </summary>
+    public EnvironmentMap? Skybox { get; set; }
+
+#endif
+    /// <summary>Asset key <see cref="SceneSerializer"/> saves for <see cref="Skybox"/>; the host resolves it on load.</summary>
+    public string? SkyboxKey { get; set; }
+
+#if !VULTURED_BROWSER
+    /// <summary>Fullscreen passes, applied in list order within each stage and independently for each view.</summary>
+    public List<CustomPostPass> CustomPostProcessing { get; } = [];
+#endif
+}

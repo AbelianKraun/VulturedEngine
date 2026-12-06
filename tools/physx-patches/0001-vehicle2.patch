@@ -1,0 +1,142 @@
+diff --git a/src/libmagicphysx/Cargo.toml b/src/libmagicphysx/Cargo.toml
+index 2862025..2bda419 100644
+--- a/src/libmagicphysx/Cargo.toml
++++ b/src/libmagicphysx/Cargo.toml
+@@ -15,3 +15,4 @@ regex = "1.7.3"
+ 
+ [build-dependencies]
+ csbindgen = "1.7.3"
++cc = { version = "1.0", features = ["parallel"] }
+diff --git a/src/libmagicphysx/build.rs b/src/libmagicphysx/build.rs
+index 8a954c0..37377dc 100644
+--- a/src/libmagicphysx/build.rs
++++ b/src/libmagicphysx/build.rs
+@@ -1,5 +1,8 @@
+ use std::{
++    env,
+     error::Error,
++    fs,
++    path::{Path, PathBuf},
+ };
+ 
+ fn main() -> Result<(), Box<dyn Error>> {
+@@ -20,5 +23,117 @@ fn main() -> Result<(), Box<dyn Error>> {
+             "../MagicPhysX/NativeMethods.g.cs",
+         )?;
+ 
++    build_vehicle2()?;
+     Ok(())
+-}
+\ No newline at end of file
++}
++
++// Vultured patch (tools/physx-patches): NVIDIA PhysX Vehicle2 from the physx-sys sources plus Vultured's C shim
++// (vehicle2/engine_vehicle2.cpp, copied in by tools/build-physx.ps1), exported from this DLL.
++const VEHICLE2_EXPORTS: &[&str] = &[
++    "engine_vehicle_abi",
++    "engine_vehicle_create",
++    "engine_vehicle_destroy",
++    "engine_vehicle_set_params",
++    "engine_vehicle_set_frictions",
++    "engine_vehicle_reset",
++    "engine_vehicle_step",
++];
++
++fn build_vehicle2() -> Result<(), Box<dyn Error>> {
++    let shim = PathBuf::from("vehicle2/engine_vehicle2.cpp");
++    println!("cargo:rerun-if-changed={}", shim.display());
++    println!("cargo:rerun-if-env-changed=PHYSX_SYS_DIR");
++    let root = physx_sys_dir()?.join("physx").join("physx");
++    let shared = root.parent().unwrap().join("pxshared");
++
++    // The same defines, includes and code generation flags physx-sys's build.rs uses for the PhysX it links, so both
++    // halves agree on every struct layout.
++    let mut build = cc::Build::new();
++    build.cpp(true).warnings(false);
++    let msvc = env::var("CARGO_CFG_TARGET_ENV").ok().as_deref() == Some("msvc");
++    let debug = env::var("DEBUG").ok().and_then(|s| s.parse::<bool>().ok()).unwrap_or(false);
++    let optimize = env::var("OPT_LEVEL").map(|s| s != "0").unwrap_or(true);
++    if msvc {
++        build.no_default_flags(true);
++        let static_crt = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default().contains("crt-static");
++        build.flag("-nologo").flag("/MP").flag(if static_crt { "/MT" } else { "/MD" }).flag("/std:c++14").flag("/w");
++        if debug {
++            build.flag("/Z7");
++        }
++        if optimize {
++            build.flag("/O2");
++        }
++        build
++            .define("_CRT_SECURE_NO_WARNINGS", None)
++            .define("_WINSOCK_DEPRECATED_NO_WARNINGS", None)
++            .define("_ITERATOR_DEBUG_LEVEL", "0");
++    } else {
++        build.flag("-std=c++14").flag("-w").flag("-fno-strict-aliasing");
++    }
++    build
++        .define("PX_PHYSX_STATIC_LIB", None)
++        .define("DISABLE_CUDA_PHYSX", None)
++        .define("PX_SUPPORT_PVD", "1")
++        .define("NDEBUG", "1");
++    if debug {
++        build.define("PX_DEBUG", None).define("PX_CHECKED", None);
++    }
++    build
++        .include(shared.join("include"))
++        .include(root.join("include"))
++        .include(root.join("source/foundation/include"))
++        .include(root.join("source/common/src"))
++        .include(root.join("source/physxvehicle2/src"))
++        .include(root.join("source/physxvehicle2/src/pvd"));
++
++    let mut sources = Vec::new();
++    collect_cpp(&root.join("source/physxvehicle2/src"), &mut sources)?;
++    sources.sort();
++    build.files(&sources).file(&shim);
++    build.compile("engine_vehicle2");
++
++    // Nothing in Rust calls the shim, so ask the linker to keep and export it.
++    if msvc {
++        for name in VEHICLE2_EXPORTS {
++            println!("cargo:rustc-cdylib-link-arg=/EXPORT:{name}");
++        }
++    }
++    Ok(())
++}
++
++fn collect_cpp(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), Box<dyn Error>> {
++    for entry in fs::read_dir(dir)? {
++        let path = entry?.path();
++        if path.is_dir() {
++            collect_cpp(&path, out)?;
++        } else if path.extension().map_or(false, |e| e == "cpp") {
++            out.push(path);
++        }
++    }
++    Ok(())
++}
++
++// physx-sys declares no `links` key, so its unpacked sources are found from Cargo.lock in cargo's registry
++// (or PHYSX_SYS_DIR, which tools/build-physx.ps1 sets).
++fn physx_sys_dir() -> Result<PathBuf, Box<dyn Error>> {
++    if let Ok(dir) = env::var("PHYSX_SYS_DIR") {
++        return Ok(PathBuf::from(dir));
++    }
++    let lock = fs::read_to_string("Cargo.lock")?;
++    let version = lock
++        .split("[[package]]")
++        .find(|p| p.contains("name = \"physx-sys\""))
++        .and_then(|p| p.lines().find_map(|l| l.trim().strip_prefix("version = ")))
++        .map(|v| v.trim_matches('"').to_string())
++        .ok_or("physx-sys is not in Cargo.lock")?;
++    let cargo_home = env::var("CARGO_HOME").map(PathBuf::from).or_else(|_| {
++        env::var("USERPROFILE").or_else(|_| env::var("HOME")).map(|h| PathBuf::from(h).join(".cargo"))
++    })?;
++    for registry in fs::read_dir(cargo_home.join("registry").join("src"))? {
++        let candidate = registry?.path().join(format!("physx-sys-{version}"));
++        if candidate.join("physx").exists() {
++            return Ok(candidate);
++        }
++    }
++    Err(format!("physx-sys-{version} sources not found under {}", cargo_home.display()).into())
++}

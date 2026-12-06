@@ -1,0 +1,370 @@
+using System.Numerics;
+using System.Text.Json.Serialization;
+using Vultured.Animation;
+using Vultured.Physics;
+using Vultured.Splines;
+using Vultured.Ui;
+
+namespace Vultured;
+
+/// <summary>Serializable components attached to a scene node.</summary>
+public sealed record NodeComponents
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BakeStatic { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BakeOccluder { get; init; }
+    public NavAgentSettings? NavAgent { get; init; }
+    public ParticleSettings? Particles { get; init; }
+    public TrailSettings? Trail { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DecalSettings? Decal { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProjectorSettings? Projector { get; init; }
+    public FlameSettings? Flame { get; init; }
+    public AudioSourceSettings? Audio { get; init; }
+    public VideoSettings? Video { get; init; }
+    public BodySettings? Body { get; init; }
+    public SurfaceSettings? Surface { get; init; }
+    public ModelSettings? Model { get; init; }
+    public AnimatorSettings? Animator { get; init; }
+    public JointSettings? Joint { get; init; }
+    public CharacterSettings? Character { get; init; }
+    public PathSettings? Path { get; init; }
+    public PathFollowerSettings? Follower { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ElectricArcSettings? ElectricArc { get; init; }
+    public TweenSettings? Tween { get; init; }
+    public UiWidgetSettings? Widget { get; init; }
+    public SurfacePaintSettings? Paint { get; init; }
+    public HumanoidRagdollSettings? Ragdoll { get; init; }
+    public MirrorPlane? Mirror { get; init; }
+    public VehicleSettings? Vehicle { get; init; }
+    public CameraSettings? Camera { get; init; }
+    public WorldTextSettings? WorldText { get; init; }
+    public RiverSettings? River { get; init; }
+    public RippleSettings? Ripple { get; init; }
+    public ClothSettings? Cloth { get; init; }
+    public SoftBodySettings? SoftBody { get; init; }
+}
+
+/// <summary>Settings for a trail that follows a node in Play mode.</summary>
+public sealed record TrailSettings
+{
+    public float MinDistance { get; init; } = 0.1f;
+    public float MaxAge { get; init; } = 1;
+    public int MaxPoints { get; init; } = 256;
+    public float MaxLength { get; init; }
+    public float Width { get; init; } = 0.2f;
+    public Keyframe[] WidthKeys { get; init; } =
+        [new(0, 1, Interpolation: KeyInterpolation.Linear), new(1, 0, Interpolation: KeyInterpolation.Linear)];
+    public Vector4 StartColor { get; init; } = Vector4.One;
+    public Vector4 EndColor { get; init; } = new(1, 1, 1, 0);
+    public TrailOrientation Orientation { get; init; }
+    public Vector3 Up { get; init; } = Vector3.UnitY;
+    public float MetersPerV { get; init; }
+    public int CornerSubdivisions { get; init; } = 2;
+    public float CornerAngle { get; init; } = MathF.PI / 6;
+    public ParticleBlend Blend { get; init; } = ParticleBlend.Alpha;
+    public float SoftnessDistance { get; init; }
+    public string? Texture { get; init; }
+}
+
+/// <summary>Local video playback authored on a mesh or image widget.</summary>
+public sealed record VideoSettings
+{
+    public string? File { get; init; }
+    public bool Loop { get; init; }
+    public bool Autoplay { get; init; } = true;
+    public float Volume { get; init; } = 1;
+}
+
+public enum HumanoidStartMode { Animated, Ragdoll, Powered }
+
+/// <summary>Settings for the procedural humanoid in Play mode.</summary>
+public sealed record HumanoidRagdollSettings
+{
+    public bool Walk { get; init; }
+    public HumanoidStartMode StartMode { get; init; }
+    public Vector4 ArmorColor { get; init; } = new(.08f, .52f, .65f, 1);
+    public float ImpactThreshold { get; init; } = 10;
+    public float DriveStiffness { get; init; } = 75;
+    public float DriveDamping { get; init; } = 8;
+    public float MaxDriveTorque { get; init; } = 90;
+}
+
+public sealed record SurfacePaintSettings
+{
+    public int Resolution { get; init; } = 256;
+    public string? Source { get; init; }
+    public Vector4 Background { get; init; } = Vector4.One;
+    public TextureStroke[]? Strokes { get; init; }
+}
+
+public sealed record TextureStroke(Vector2 From, Vector2 To, float Radius, float Hardness, float Opacity,
+    Vector4 Color, PaintBlendMode Blend = PaintBlendMode.Normal, bool Continue = false);
+
+public enum TweenTarget { Position, Scale, Rotation }
+
+public sealed record TweenSettings
+{
+    public TweenTarget Target { get; init; }
+    public Vector3 To { get; init; }
+    public float Duration { get; init; } = 1;
+    public float Delay { get; init; }
+    public EaseType Ease { get; init; }
+    public int Repeat { get; init; }
+    public bool Yoyo { get; init; }
+    public Keyframe[] Curve { get; init; } = [];
+}
+
+public enum WidgetKind { Panel, Stack, Grid, ScrollView, Label, Button, Checkbox, Toggle, Select, TextInput, Slider, Progress, Image }
+
+public sealed record UiWidgetSettings
+{
+    public WidgetKind Kind { get; init; } = WidgetKind.Label;
+    public string? Text { get; init; }
+    public string? Tooltip { get; init; }
+    public Align Horizontal { get; init; } = Align.Start;
+    public Align Vertical { get; init; } = Align.Start;
+    public Vector4 Margin { get; init; } = new(12, 12, 0, 0);
+    public float Width { get; init; }
+    public float Height { get; init; }
+    public float Grow { get; init; }
+    public bool Enabled { get; init; } = true;
+    public bool Background { get; init; } = true;
+    public Orientation Orientation { get; init; }
+    public int Columns { get; init; } = 2;
+    public float Spacing { get; init; } = 6;
+    public bool Checked { get; init; }
+    public float Min { get; init; }
+    public float Max { get; init; } = 1;
+    public float Value { get; init; }
+    public float Step { get; init; }
+    public LabelStyle LabelStyle { get; init; }
+    public bool Wrap { get; init; }
+    public bool Primary { get; init; }
+    public string? Placeholder { get; init; }
+    public string[] Options { get; init; } = [];
+    public int Selected { get; init; } = -1;
+    public string? Image { get; init; }
+    public Vector4 Tint { get; init; } = Vector4.One;
+    public string? Skin { get; init; }
+    public Vector4 SkinBorders { get; init; } = new(8);
+}
+
+public enum PathGeometry { None, Strip, Road, Tube, Deform }
+
+public enum ElectricArcMode { Segment, Path }
+
+public sealed record ElectricArcSettings
+{
+    public ElectricArcMode Mode { get; init; }
+    public string? EndNode { get; init; }
+    public Vector3 EndOffset { get; init; } = Vector3.UnitX;
+    public Vector3 EndNodeOffset { get; init; }
+    public string? PathNode { get; init; }
+    public float PathStart { get; init; }
+    public float PathEnd { get; init; } = 1;
+    public Vector3 Color { get; init; } = new(0.30f, 0.60f, 1);
+    public float Width { get; init; } = 0.027f;
+    public float Intensity { get; init; } = 6;
+    public float LightRange { get; init; } = 5;
+    public float RefreshSeconds { get; init; } = 0.075f;
+    public bool Sparks { get; init; }
+    public uint LayerMask { get; init; } = 1;
+    public int Seed { get; init; } = 83;
+    public int BranchCount { get; init; }
+    public float BranchProbability { get; init; } = 1;
+    public float Jaggedness { get; init; } = 0.13f;
+}
+
+public sealed record PathSettings
+{
+    public SplineType Type { get; init; } = SplineType.CatmullRom;
+    public bool Closed { get; init; }
+    public bool AutoHandles { get; init; } = true;
+    public SplinePoint[] Points { get; init; } = [new(new(-3, 0, 0)), new(new(0, 0, -1)), new(new(3, 0, 0))];
+    public PathGeometry Geometry { get; init; }
+    public float Width { get; init; } = 1;
+    public float Spacing { get; init; } = 0.25f;
+    public bool Adaptive { get; init; }
+    public bool Caps { get; init; } = true;
+    public float MetersPerV { get; init; } = 1;
+    public string? Module { get; init; }
+    public ModuleFit Fit { get; init; }
+    public bool Collision { get; init; }
+}
+
+public sealed record PathFollowerSettings
+{
+    public string? PathNode { get; init; }
+    public float Speed { get; init; } = 1;
+    public FollowMode Mode { get; init; } = FollowMode.Loop;
+    public bool Orient { get; init; } = true;
+    public bool UseScale { get; init; }
+    public bool DriveCamera { get; init; }
+    public Vector3 Offset { get; init; }
+    public float StartDistance { get; init; }
+}
+
+public enum JointKind { Fixed, Hinge, Slider, Ball, Distance, D6 }
+
+public sealed record JointSettings
+{
+    public JointKind Kind { get; init; }
+    public string? BodyA { get; init; }
+    public string? BodyB { get; init; }
+    public Vector3 Offset { get; init; }
+    public Vector3 Axis { get; init; } = Vector3.UnitX;
+    public bool CollideConnected { get; init; }
+    public bool Breakable { get; init; }
+    public float BreakForce { get; init; } = 1000;
+    public float BreakTorque { get; init; } = 1000;
+    public bool Limit { get; init; }
+    public float Lower { get; init; }
+    public float Upper { get; init; } = 1;
+    public float SwingY { get; init; } = 0.8f;
+    public float SwingZ { get; init; } = 0.8f;
+    public float Spring { get; init; }
+    public float Damping { get; init; }
+    public bool Motor { get; init; }
+    public float MotorSpeed { get; init; } = 1;
+    public float MaxMotorForce { get; init; } = 1000;
+    public JointMotion MotionX { get; init; }
+    public JointMotion MotionY { get; init; }
+    public JointMotion MotionZ { get; init; }
+    public JointMotion Twist { get; init; }
+    public JointMotion Swing1 { get; init; }
+    public JointMotion Swing2 { get; init; }
+    public D6Drive Drive { get; init; }
+    public Vector3 DriveVelocity { get; init; }
+    public Vector3 AngularDriveVelocity { get; init; }
+}
+
+public sealed record CharacterSettings
+{
+    public float Radius { get; init; } = 0.35f;
+    public float Height { get; init; } = 1.8f;
+    public float SlopeLimit { get; init; } = 45;
+    public float StepOffset { get; init; } = 0.4f;
+    public float JumpSpeed { get; init; } = 5;
+    public bool Slide { get; init; } = true;
+    public bool Keyboard { get; init; } = true;
+    public float MoveSpeed { get; init; } = 4;
+    public bool FollowCamera { get; init; }
+    public Vector3 CameraOffset { get; init; } = new(0, 1.65f, 0);
+}
+
+public sealed record ModelSettings
+{
+    public string? Asset { get; init; }
+    public int ClipIndex { get; init; } = -1;
+    public float StartTime { get; init; }
+    public float Speed { get; init; } = 1;
+    public bool Loop { get; init; } = true;
+    public bool Play { get; init; } = true;
+}
+
+public sealed record SurfaceSettings
+{
+    public Vector4 BaseColor { get; init; } = Vector4.One;
+    public float Metallic { get; init; }
+    public float Roughness { get; init; } = 0.6f;
+    public float AlphaCutoff { get; init; } = 0.5f;
+    public AlphaMode AlphaMode { get; init; }
+    public float NormalStrength { get; init; } = 1;
+    public float OcclusionStrength { get; init; } = 1;
+    public Vector3 EmissiveColor { get; init; }
+    public string? Albedo { get; init; }
+    public string? NormalMap { get; init; }
+    public string? MetallicRoughnessMap { get; init; }
+    public string? OcclusionMap { get; init; }
+    public string? EmissiveMap { get; init; }
+    public string? HeightMap { get; init; }
+    public DisplacementMode DisplacementMode { get; init; }
+    public float HeightScale { get; init; } = DisplacementSettings.Default.HeightScale;
+    public float HeightMidLevel { get; init; } = DisplacementSettings.Default.MidLevel;
+    public bool ParallaxDepthWrite { get; init; }
+    public int MaxTessellationFactor { get; init; } = DisplacementSettings.Default.MaxTessellationFactor;
+    public string? ClearCoatNormalMap { get; init; }
+    public MaterialLayers? Layers { get; init; }
+    public ShadingModel ShadingModel { get; init; }
+    public int ToonBands { get; init; } = 3;
+    public string? ToonRamp { get; init; }
+    public float ToonShadowThreshold { get; init; } = 0.5f;
+    public float ToonSpecularStrength { get; init; } = 0.25f;
+    public float ToonRimStrength { get; init; } = 0.3f;
+    public float OutlineWidth { get; init; }
+    public Vector3 OutlineColor { get; init; } = new(0.009f, 0.006f, 0.02f);
+}
+
+public sealed record ParticleSettings
+{
+    public int Capacity { get; init; } = 512;
+    public int Seed { get; init; }
+    public int Burst { get; init; }
+    public float Rate { get; init; } = 50;
+    public float LifetimeMin { get; init; } = 1;
+    public float LifetimeMax { get; init; } = 2;
+    public Vector3 Direction { get; init; } = Vector3.UnitY;
+    public float ConeAngle { get; init; } = 0.3f;
+    public float SpeedMin { get; init; } = 1;
+    public float SpeedMax { get; init; } = 2;
+    public Vector3 Gravity { get; init; } = new(0, -9.81f, 0);
+    public float Drag { get; init; }
+    public float SpinMax { get; init; }
+    public float StartSize { get; init; } = 0.1f;
+    public float EndSize { get; init; } = 0.1f;
+    public Vector4 StartColor { get; init; } = Vector4.One;
+    public Vector4 EndColor { get; init; } = new(1, 1, 1, 0);
+    public ParticleBlend Blend { get; init; } = ParticleBlend.Alpha;
+    public float SoftnessDistance { get; init; } = 0.1f;
+    public string? Texture { get; init; }
+}
+
+public sealed record FlameSettings
+{
+    public float Radius { get; init; } = 0.35f;
+    public float Height { get; init; } = 1.6f;
+    public float Intensity { get; init; } = 12;
+    public float SoftnessDistance { get; init; } = 0.1f;
+    public float Temperature { get; init; } = 2600;
+    public float TurbulenceSpeed { get; init; } = 1;
+    public float Seed { get; init; }
+    public float LightIntensity { get; init; } = 8;
+    public float LightRange { get; init; } = 7;
+}
+
+public sealed record AudioSourceSettings
+{
+    public string? Clip { get; init; }
+    public bool Spatial { get; init; } = true;
+    public bool Loop { get; init; }
+    public float Gain { get; init; } = 1;
+    public float Pitch { get; init; } = 1;
+    public float ReferenceDistance { get; init; } = 1;
+    public float MaxDistance { get; init; } = 50;
+    public float Rolloff { get; init; } = 1;
+}
+
+public enum BodyMotion { Static, Dynamic, Kinematic }
+public enum BodyShape { Box, Sphere, Capsule, ConvexMesh, TriangleMesh }
+
+public sealed record BodySettings
+{
+    public BodyMotion Motion { get; init; }
+    public BodyShape Shape { get; init; }
+    public Vector3 BoxSize { get; init; } = Vector3.One;
+    public float Radius { get; init; } = 0.5f;
+    public float Height { get; init; } = 2;
+    public Vector3 Offset { get; init; }
+    public Quaternion OffsetRotation { get; init; } = Quaternion.Identity;
+    public float Mass { get; init; } = 1;
+    public bool IsTrigger { get; init; }
+    public int Layer { get; init; }
+    public float StaticFriction { get; init; } = 0.6f;
+    public float DynamicFriction { get; init; } = 0.5f;
+    public float Restitution { get; init; } = 0.1f;
+    public float AngularDamping { get; init; } = 0.05f;
+}

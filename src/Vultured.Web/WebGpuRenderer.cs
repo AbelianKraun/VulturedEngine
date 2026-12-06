@@ -1,0 +1,268 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.JavaScript;
+using Vultured.Player;
+using StbImageSharp;
+
+namespace Vultured.Web;
+
+internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
+{
+    internal const int ShadowSize = 1024;
+    private const int MaxLights = 16;
+    private readonly Dictionary<string, Part> _meshes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SurfaceSettings> _materials = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string, BuildAssetKind), int> _textures = [];
+    private readonly Dictionary<string, ImportedModel> _models = new(StringComparer.Ordinal);
+    private readonly Dictionary<Node, (string Asset, WebModelPose Pose)> _poses = [];
+    private readonly HashSet<Node> _usedPoses = [];
+
+    private sealed class Part(MeshData data, SurfaceSettings material, ImportedModel? model = null, ImportedMaterial? maps = null)
+    {
+        public MeshData Data { get; } = data;
+        public SurfaceSettings Material { get; } = material;
+        public ImportedModel? Model { get; } = model;
+        public ImportedMaterial? Maps { get; } = maps;
+        public int Mesh { get; set; }
+        public Vector3 Center { get; } = Aabb.FromVertices(CollectionsMarshal.AsSpan(data.Vertices)).Center;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private record struct Frame(Matrix4x4 ViewProjection, Matrix4x4 InverseProjection, Matrix4x4 SunProjection,
+        Vector4 Eye, Vector4 SunDirection, Vector4 SunColor, Vector4 Horizon, Vector4 Zenith, Vector4 Ground);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private record struct DrawData(Matrix4x4 World, Matrix4x4 Normals, Vector4 BaseColor, Vector4 Surface, Vector4 Emissive);
+
+    internal static void BeginFrame(Scene active, IEnumerable<Scene> scenes, float aspect)
+    {
+        var camera = active.Camera;
+        var lighting = active.Lighting;
+        var projection = WebSceneRendering.ViewProjection(camera, aspect);
+        Matrix4x4.Invert(projection, out var inverse);
+        var sun = WebSceneRendering.SunProjection(camera, aspect, lighting, ShadowSize);
+        Span<Vector4> lights = stackalloc Vector4[3 * MaxLights];
+        lights.Clear();
+        var count = 0;
+        foreach (var scene in scenes)
+        {
+            foreach (var light in scene.PointLights.Take(Math.Min(8, MaxLights - count)))
+                AddLight(lights, count++, light.Position, light.Range, light.Color, Vector3.Zero, 0, 1);
+            foreach (var light in scene.SpotLights.Take(MaxLights - count))
+            {
+                if (light.Direction.LengthSquared() < 1e-10f) continue;
+                var outerAngle = Math.Clamp(light.OuterAngle, 0.001f, MathF.PI / 2);
+                var outer = MathF.Cos(outerAngle);
+                var inner = MathF.Cos(Math.Clamp(light.InnerAngle, 0, outerAngle));
+                var scale = 1 / MathF.Max(0.001f, inner - outer);
+                AddLight(lights, count++, light.Position, light.Range, light.Color, Vector3.Normalize(light.Direction),
+                    scale, -outer * scale);
+            }
+        }
+        var enabled = sun != default && lighting.SunColor.LengthSquared() > 0;
+        var frame = new Frame(projection, inverse, sun, new(camera.Position, count), new(lighting.SunDirection, enabled ? 1 : 0),
+            new(lighting.SunColor, active.Rendering.Exposure), new(lighting.SkyHorizon, 0),
+            new(lighting.SkyZenith, 0), new(lighting.GroundColor, 0));
+        Begin(Bytes(frame), MemoryMarshal.AsBytes(lights).ToArray(), enabled);
+
+        static void AddLight(Span<Vector4> data, int index, Vector3 position, float range, Vector3 color,
+            Vector3 direction, float scale, float offset)
+        {
+            data[index * 3] = new(position, range);
+            data[index * 3 + 1] = new(color, offset);
+            data[index * 3 + 2] = new(direction, scale);
+        }
+    }
+
+    internal MeshData? FindMesh(string key) => ResolvePart(key).Data;
+
+    internal WebModelPose? GetAnimator(Node node)
+    {
+        if (node.Components?.Model is not { Asset: { } key }) return null;
+        if (_poses.TryGetValue(node, out var entry) && entry.Asset == key) return entry.Pose;
+        var pose = new WebModelPose(Model(key));
+        pose.Update(AnimatorSettings.For(node.Components), 0);
+        _poses[node] = (key, pose);
+        return pose;
+    }
+
+    internal void UpdateAnimations(Scene scene, float delta)
+    {
+        _usedPoses.Clear();
+        foreach (var node in WebPhysics.Nodes(scene.Root))
+        {
+            if (GetAnimator(node) is not { } pose) continue;
+            _usedPoses.Add(node);
+            pose.Update(AnimatorSettings.For(node.Components!), delta);
+        }
+        foreach (var node in _poses.Keys.Where(node => !_usedPoses.Contains(node)).ToArray()) _poses.Remove(node);
+    }
+
+    internal void DrawScene(Scene scene, Camera camera, WebMedia media)
+    {
+        foreach (var node in WebSceneRendering.VisibleNodes(scene.Root))
+        {
+            var world = node.WorldMatrix;
+            var video = media.VideoId(node);
+            if (node.MeshKey is { } key)
+            {
+                var part = ResolvePart(key);
+                var imported = node.MaterialKey?.StartsWith("glb:", StringComparison.Ordinal) == true
+                    ? ResolvePart(node.MaterialKey) : part;
+                var surface = node.Components?.Surface ?? (node.MaterialKey is null ||
+                    node.MaterialKey.StartsWith("glb:", StringComparison.Ordinal)
+                    ? imported.Material : ResolveMaterial(node.MaterialKey));
+                DrawPart(part, imported, surface, world, [], camera, video);
+            }
+            if (node.Components?.Model?.Asset is not { } asset || GetAnimator(node) is not { } pose) continue;
+            var model = Model(asset);
+            for (var index = 0; index < model.Nodes.Count; index++)
+            {
+                if (model.Nodes[index].Mesh < 0 || !InScene(model, index)) continue;
+                var primitives = model.Meshes[model.Nodes[index].Mesh].Primitives;
+                var palette = pose.Palette(index);
+                for (var primitive = 0; primitive < primitives.Count; primitive++)
+                {
+                    var id = $"model:{asset}#{index}/{primitive}";
+                    if (!_meshes.TryGetValue(id, out var part))
+                        _meshes[id] = part = ModelPart(model, primitives[primitive]);
+                    DrawPart(part, part, node.Components.Surface ?? part.Material, pose.World(index) * world,
+                        palette, camera, video);
+                }
+            }
+        }
+        static bool InScene(ImportedModel model, int index)
+        {
+            while (model.Nodes[index].Parent >= 0) index = model.Nodes[index].Parent;
+            return model.Roots.Contains(index);
+        }
+    }
+
+    private void DrawPart(Part part, Part imported, SurfaceSettings appearance, Matrix4x4 world, Matrix4x4[] palette,
+        Camera camera, string video)
+    {
+        if (part.Mesh == 0) part.Mesh = Upload(part.Data);
+        var maps = ReferenceEquals(appearance, imported.Material) ? imported.Maps : null;
+        var normal = Texture(appearance.NormalMap, BuildAssetKind.Normal, maps?.NormalImage ?? -1);
+        var mr = Texture(appearance.MetallicRoughnessMap, BuildAssetKind.Linear, maps?.MetallicRoughnessImage ?? -1);
+        var occ = Texture(appearance.OcclusionMap, BuildAssetKind.Linear, maps?.OcclusionImage ?? -1);
+        var emissive = Texture(appearance.EmissiveMap, BuildAssetKind.Color, maps?.EmissiveImage ?? -1);
+        var albedo = Texture(appearance.Albedo, BuildAssetKind.Color, maps?.BaseColorImage ?? -1);
+        var cutoff = appearance.AlphaMode == AlphaMode.Mask ? appearance.AlphaCutoff : -1;
+        var mirrored = world.GetDeterminant() < 0;
+        var data = new DrawData(world, NormalMatrix.Compute(world), appearance.BaseColor,
+            new(appearance.Metallic, appearance.Roughness, cutoff, normal == 0 ? 0 : appearance.NormalStrength),
+            new(appearance.EmissiveColor, appearance.OcclusionStrength));
+        var distance = -Vector3.Transform(Vector3.Transform(part.Center, world), camera.ViewMatrix).Z;
+        Draw(part.Mesh, albedo, normal, mr, occ, emissive, Bytes(data),
+            part.Data.SkinWeights.Count == part.Data.Vertices.Count ? MemoryMarshal.AsBytes(palette.AsSpan()).ToArray() : [],
+            mirrored, appearance.AlphaMode == AlphaMode.Blend, distance, video);
+
+        int Texture(string? key, BuildAssetKind kind, int image)
+        {
+            if (key is not null) return LoadTexture(key, kind);
+            if (image < 0 || imported.Model is not { } model) return 0;
+            var index = ($"embedded:{model.Name}:{image}", kind);
+            if (_textures.TryGetValue(index, out var id)) return id;
+            var decoded = ImageResult.FromMemory(model.Images[image].Content, ColorComponents.RedGreenBlueAlpha);
+            return _textures[index] = AddTexture(decoded.Width, decoded.Height, kind == BuildAssetKind.Color, decoded.Data);
+        }
+    }
+
+    private ImportedModel Model(string key) =>
+        _models.TryGetValue(key, out var model) ? model : _models[key] = assets.Read(key) with { Name = key };
+
+    private Part ResolvePart(string key)
+    {
+        if (_meshes.TryGetValue(key, out var part)) return part;
+        if (key.StartsWith("builtin:", StringComparison.Ordinal))
+            return _meshes[key] = new(PrimitiveMeshes.PrimitiveMesh(key), ResolveMaterial("builtin:Default"));
+        var split = key.IndexOf('#');
+        if (!key.StartsWith("glb:", StringComparison.Ordinal) || split < 0)
+            throw new InvalidDataException($"Unsupported mesh '{key}'.");
+        var asset = key[4..split];
+        var model = Model(asset);
+        ModelHierarchy.CreateHierarchy(model, asset, part: (partKey, primitive) =>
+            _meshes.TryAdd(partKey, ModelPart(model, primitive)));
+        return _meshes.TryGetValue(key, out part) ? part : throw new InvalidDataException($"Missing model part '{key}'.");
+    }
+
+    private static Part ModelPart(ImportedModel model, ImportedPrimitive primitive)
+    {
+        var material = primitive.Material < 0 ? null : model.Materials[primitive.Material];
+        var surface = material is null ? new SurfaceSettings() : new SurfaceSettings
+        {
+            BaseColor = material.BaseColor, Metallic = material.Metallic ?? 1, Roughness = material.Roughness ?? 1,
+            AlphaMode = material.AlphaMode, AlphaCutoff = material.AlphaCutoff,
+            OcclusionStrength = material.OcclusionStrength ?? 1, EmissiveColor = material.EmissiveColor ?? Vector3.Zero,
+        };
+        return new(primitive.Data, surface, model, material);
+    }
+
+    private SurfaceSettings ResolveMaterial(string key)
+    {
+        if (_materials.TryGetValue(key, out var material)) return material;
+        return _materials[key] = key switch
+        {
+            "builtin:Ground" => new() { BaseColor = new(0.15f, 0.20f, 0.24f, 1) },
+            "builtin:Default" => new() { BaseColor = new(0.16f, 0.60f, 0.77f, 1) },
+            _ when key.StartsWith(PackedAssets.MaterialPrefix, StringComparison.Ordinal) => assets.ReadMaterial(key[PackedAssets.MaterialPrefix.Length..]),
+            _ => throw new InvalidDataException($"Unsupported material '{key}'."),
+        };
+    }
+
+    private int LoadTexture(string key, BuildAssetKind kind)
+    {
+        if (_textures.TryGetValue((key, kind), out var texture)) return texture;
+        using var stream = assets.OpenTexture(key, kind) ?? throw new FileNotFoundException($"Missing texture '{key}'.");
+        var data = CookedTexture.ReadData(stream);
+        if (data.IsCompressed) throw new InvalidDataException($"Web texture '{key}' must be cooked as RGBA8.");
+        return _textures[(key, kind)] = AddTexture(data.Width, data.Height, kind == BuildAssetKind.Color, data.Levels[0]);
+    }
+
+    private static int Upload(MeshData mesh)
+    {
+        // The glTF ushort joint indices and float32 weights occupy the last 24 bytes of each vertex.
+        var vertices = new SkinVertex[mesh.Vertices.Count];
+        for (var i = 0; i < vertices.Length; i++)
+            vertices[i] = new(mesh.Vertices[i], mesh.SkinWeights.Count == vertices.Length ? mesh.SkinWeights[i] : default);
+        return AddMesh(MemoryMarshal.AsBytes(vertices.AsSpan()).ToArray(),
+            MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(mesh.Indices)).ToArray());
+    }
+
+    public void Dispose()
+    {
+        foreach (var part in _meshes.Values)
+            if (part.Mesh != 0) ReleaseMesh(part.Mesh);
+        foreach (var texture in _textures.Values) ReleaseTexture(texture);
+        ResetGpu();
+    }
+
+    internal void ResetGpu()
+    {
+        foreach (var part in _meshes.Values) part.Mesh = 0;
+        _textures.Clear();
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private record struct SkinVertex(Vertex Vertex, SkinWeights Skin);
+
+    private static byte[] Bytes<T>(T value) where T : unmanaged =>
+        MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref value, 1)).ToArray();
+
+    [JSImport("beginFrame", "vulturedWeb")]
+    private static partial void Begin(byte[] frame, byte[] lights, bool shadow);
+    [JSImport("addMesh", "vulturedWeb")]
+    private static partial int AddMesh(byte[] vertices, byte[] indices);
+    [JSImport("addTexture", "vulturedWeb")]
+    private static partial int AddTexture(int width, int height, bool srgb, byte[] rgba);
+    [JSImport("drawMesh", "vulturedWeb")]
+    private static partial void Draw(int mesh, int albedo, int normal, int mr, int occlusion, int emission,
+        byte[] uniforms, byte[] palette, bool mirrored, bool blend, float distance, string video);
+    [JSImport("releaseMesh", "vulturedWeb")]
+    private static partial void ReleaseMesh(int mesh);
+    [JSImport("releaseTexture", "vulturedWeb")]
+    private static partial void ReleaseTexture(int texture);
+    [JSImport("endFrame", "vulturedWeb")]
+    internal static partial void Submit();
+}

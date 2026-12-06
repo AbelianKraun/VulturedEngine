@@ -1,0 +1,889 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+
+namespace Vultured.Player;
+
+internal sealed record AssetImportSettings(string? Source = null, bool Linked = false, bool? Srgb = null, bool Heightmap = false, bool Lossless = false, bool NormalMap = false);
+
+internal sealed partial class ProjectAssets
+{
+    private readonly string directory;
+    private readonly AssetPack? pack;
+
+    public ProjectAssets(string directory, AssetPack? pack = null)
+    {
+        this.directory = directory;
+        this.pack = pack;
+    }
+
+    internal static readonly EnumerationOptions Recursive = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+    public const string MaterialExtension = ".material.json";
+    public const string ImportExtension = ".import.json";
+
+    public string[] ListModels() => ListFiles().Where(IsModel).ToArray();
+    public string[] ListMaterials() => ListFiles().Where(IsMaterial).ToArray();
+    public string[] ListPrefabs() => ListFiles().Where(IsPrefab).ToArray();
+    public string[] ListFiles() => Directory.EnumerateFiles(directory, "*", Recursive)
+        .Select(file => Path.GetRelativePath(directory, file).Replace('\\', '/'))
+        .Where(file => CanImport(file) || IsMaterial(file) || IsPrefab(file))
+        .Order(StringComparer.Ordinal).ToArray();
+
+    public string[] ListFolders(string folder)
+    {
+        var path = folder.Length == 0 ? directory : TextureFile(folder);
+        return Directory.EnumerateDirectories(path)
+            .Where(item => !File.GetAttributes(item).HasFlag(FileAttributes.ReparsePoint))
+            .Select(item => Path.GetRelativePath(directory, item).Replace('\\', '/'))
+            .Order(StringComparer.Ordinal).ToArray();
+    }
+
+    public string NewFolder(string folder, string name)
+    {
+        Workspace.CheckName(name);
+        var key = InFolder(folder, name);
+        Directory.CreateDirectory(TextureFile(key));
+        return key;
+    }
+
+    public static string InFolder(string folder, string name) => folder.Length == 0 ? name : folder + "/" + name;
+
+    public static bool IsMaterial(string key) => key.EndsWith(MaterialExtension, StringComparison.OrdinalIgnoreCase);
+    public static bool IsPrefab(string key) => key.EndsWith(PrefabAssets.Extension, StringComparison.OrdinalIgnoreCase);
+    public static bool IsModel(string key) => Importers.Find(key) is ModelImporter;
+    public static bool CanImport(string key) => IsModel(key) || IsImage(key) || IsSkybox(key)
+        || Path.GetExtension(key).ToLowerInvariant() is ".raw" or ".wav";
+
+    public SurfaceSettings ReadMaterial(string key)
+    {
+        if (!IsMaterial(key)) throw new ArgumentException($"Expected an Assets path ending in {MaterialExtension}.");
+        if (HasPackedNative(key)) return ((MaterialAsset)LoadImported(key)).Surface;
+        using var stream = Open(key);
+        var settings = JsonSerializer.Deserialize<SurfaceSettings>(stream, Workspace.Json)
+            ?? throw new InvalidDataException($"Invalid material asset '{key}'.");
+        if (pack is null) ValidateMaterial(settings);
+        return settings;
+    }
+
+    internal void ValidateMaterial(SurfaceSettings settings)
+    {
+        if (!Enum.IsDefined(settings.AlphaMode)) throw new ArgumentException("Unknown alpha mode.");
+        Color(settings.BaseColor, "baseColor");
+        Color(new Vector4(settings.EmissiveColor, 1), "emissiveColor");
+        Range(settings.Metallic, "metallic", 0, 1);
+        Range(settings.Roughness, "roughness", 0, 1);
+        Range(settings.AlphaCutoff, "alphaCutoff", 0, 1);
+        Range(settings.NormalStrength, "normalStrength", 0);
+        Range(settings.OcclusionStrength, "occlusionStrength", 0, 1);
+        if (settings.Layers is { } layers)
+        {
+            Range(layers.ClearCoat, "clear coat", 0, 1);
+            Range(layers.ClearCoatRoughness, "clear coat roughness", 0, 1);
+            Range(layers.ClearCoatNormalStrength, "clear coat normal strength", 0);
+            Color(new Vector4(layers.SheenColor, 1), "sheen color");
+            Range(layers.SheenRoughness, "sheen roughness", 0, 1);
+            Range(layers.Anisotropy, "anisotropy", -1, 1);
+            Range(layers.AnisotropyRotation, "anisotropy rotation", float.MinValue);
+            Range(layers.Transmission, "transmission", 0, 1);
+            Range(layers.Thickness, "thickness", 0);
+            Range(layers.IndexOfRefraction, "index of refraction", 1, 4);
+            Color(new Vector4(layers.AttenuationColor, 1), "attenuation color");
+            Range(layers.AttenuationDistance, "attenuation distance", 0.0001f);
+            Range(layers.Iridescence, "iridescence", 0, 1);
+            Range(layers.IridescenceIndexOfRefraction, "film index of refraction", 1, 4);
+            Range(layers.IridescenceThicknessMinimum, "minimum film thickness", 0);
+            Range(layers.IridescenceThicknessMaximum, "maximum film thickness", 0);
+        }
+        if (!Enum.IsDefined(settings.ShadingModel)) throw new ArgumentException("Unknown shading model.");
+        Range(settings.ToonBands, "toonBands", 2, 16);
+        Range(settings.ToonShadowThreshold, "toonShadowThreshold", 0, 1);
+        Range(settings.ToonSpecularStrength, "toonSpecularStrength", 0);
+        Range(settings.ToonRimStrength, "toonRimStrength", 0);
+        Range(settings.OutlineWidth, "outlineWidth", 0, 12);
+        Color(new Vector4(settings.OutlineColor, 1), "outlineColor");
+        if (!Enum.IsDefined(settings.DisplacementMode)) throw new ArgumentException("Unknown displacement mode.");
+        Range(settings.HeightScale, "heightScale", 0);
+        Range(settings.HeightMidLevel, "heightMidLevel", 0, 1);
+        Range(settings.MaxTessellationFactor, "maxTessellationFactor", 1, DisplacementSettings.HardwareMaxFactor);
+        if (settings.ToonRamp is { } ramp) ValidateImage(ramp, singleRow: true);
+        foreach (var key in new[] { settings.Albedo, settings.NormalMap, settings.MetallicRoughnessMap,
+                     settings.OcclusionMap, settings.EmissiveMap, settings.ClearCoatNormalMap, settings.HeightMap }.OfType<string>().Distinct())
+            ValidateImage(key);
+    }
+
+    private static void Color(Vector4 color, string name)
+    {
+        Range(color.X, name, 0);
+        Range(color.Y, name, 0);
+        Range(color.Z, name, 0);
+        Range(color.W, name, 0, 1);
+    }
+
+    private static void Range(float value, string name, float minimum, float maximum = float.MaxValue)
+    {
+        if (!float.IsFinite(value) || value < minimum || value > maximum)
+            throw new ArgumentException($"{name} is outside the supported range [{minimum}, {maximum}].");
+    }
+
+    public void WriteMaterial(string key, SurfaceSettings settings, bool overwrite)
+    {
+        if (!IsMaterial(key)) throw new ArgumentException($"Expected an Assets path ending in {MaterialExtension}.");
+        ValidateMaterial(settings);
+        Workspace.Write(TextureFile(key), JsonSerializer.Serialize(settings, Workspace.Json), overwrite);
+        _ = Metadata(key);
+    }
+
+    public void AssignMaterial(Node node, string? key)
+    {
+        if (key is not null)
+        {
+            if (node.MeshKey is null && node.Components?.Path is not { Geometry: not PathGeometry.None })
+                throw new ArgumentException("Select a node with a mesh.");
+            ReadMaterial(key);
+        }
+        node.MaterialKey = key is not null ? MaterialAssets.Prefix + key
+            : node.MeshKey?.StartsWith("glb:", StringComparison.Ordinal) == true ? node.MeshKey
+            : node.MeshKey is not null ? "builtin:Default" : null;
+        if (key is not null && node.Components?.Surface is not null) node.Components = node.Components with { Surface = null };
+    }
+
+    public AssetImportSettings ImportSettings(string key)
+    {
+        var meta = CheckedPath(key + MetaExtension);
+        if (File.Exists(meta)) return ReadMeta(meta).Settings;
+        var path = TextureFile(key + ImportExtension);
+        return File.Exists(path) ? JsonSerializer.Deserialize<AssetImportSettings>(Workspace.Read(path), Workspace.Json)
+            ?? throw new InvalidDataException($"Invalid import settings for '{key}'.") : new();
+    }
+
+    public void SetImportSettings(string key, AssetImportSettings settings)
+    {
+        if (!CanImport(key) || !File.Exists(TextureFile(key))) throw new FileNotFoundException($"Imported asset '{key}' was not found.");
+        if (settings.Linked && !IsModel(key) || (settings.Srgb is not null || settings.Lossless || settings.NormalMap) && !IsRasterImage(key))
+            throw new ArgumentException("Linked is a model setting. Color space and encoding are raster settings.");
+        lock (_metadataLock)
+        {
+            var meta = Metadata(key);
+            if (HasNativeAsset(key)) Cook(key, BuildAssetKind.Native, pending: settings);
+            Workspace.Write(CheckedPath(key + MetaExtension), JsonSerializer.Serialize(meta with { Settings = settings }, Workspace.Json));
+        }
+    }
+
+    public string ImportFile(string source, string folder = "", string? name = null, bool heightmap = false)
+    {
+        source = Path.GetFullPath(source);
+        name ??= Path.GetFileNameWithoutExtension(source);
+        if (name.Length > 120 || name != name.Trim() || name.EndsWith('.') || name.Any(char.IsControl))
+            throw new ArgumentException("Expected an asset name of up to 120 printable characters.");
+        CheckFileSegment(name);
+        var key = InFolder(folder, name + Path.GetExtension(source).ToLowerInvariant());
+        var bytes = ValidateImport(source, key, heightmap);
+        var meta = CheckedPath(key + MetaExtension);
+        var hadMeta = File.Exists(meta);
+        var added = CopyDependencies(source, key);
+        try
+        {
+            CopyAsset(key, bytes);
+            added.Add(CheckedPath(key));
+            SetImportSettings(key, new(Source: source, Heightmap: heightmap));
+        }
+        catch
+        {
+            foreach (var file in added) File.Delete(file);
+            if (!hadMeta && added.Contains(CheckedPath(key))) File.Delete(meta);
+            throw;
+        }
+        return key;
+    }
+
+    public void Reimport(string key, string? source = null)
+    {
+        if (!File.Exists(TextureFile(key))) throw new FileNotFoundException($"Imported asset '{key}' was not found.");
+        var settings = ImportSettings(key);
+        var path = source ?? settings.Source ?? throw new ArgumentException("Supply the original file path.");
+        path = Path.GetFullPath(path);
+        var bytes = ValidateImport(path, key, settings.Heightmap);
+        _ = CopyDependencies(path, key);
+        CopyAsset(key, bytes, overwrite: true);
+        SetImportSettings(key, settings with { Source = path });
+    }
+
+    private static byte[] ValidateImport(string source, string key, bool heightmap)
+    {
+        var extension = Path.GetExtension(key).ToLowerInvariant();
+        if (!CanImport(key) || !extension.Equals(Path.GetExtension(source), StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Use a supported GLB, image, WAV or RAW with the asset's extension.");
+        var bytes = File.ReadAllBytes(source);
+        if (heightmap || extension == ".raw") _ = DecodeHeightmap(bytes, extension, out _);
+        else _ = Importers.Import(source, new ImportRecipe(Lossless: true));
+        return bytes;
+    }
+
+    private List<string> CopyDependencies(string source, string key)
+    {
+        var copied = new List<string>();
+        var sourceFolder = Path.GetDirectoryName(source)!;
+        var targetFolder = Path.GetDirectoryName(CheckedPath(key))!;
+        try
+        {
+            foreach (var dependency in (Importers.Find(source)?.Dependencies(source) ?? []).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var target = Path.Combine(targetFolder, Path.GetRelativePath(sourceFolder, dependency));
+                var relative = Path.GetRelativePath(directory, target);
+                target = CheckedPath(relative);
+                if (File.Exists(target))
+                {
+                    if (!File.ReadAllBytes(dependency).AsSpan().SequenceEqual(File.ReadAllBytes(target)))
+                        throw new IOException($"Dependency '{relative}' already exists with different content. Update it in Assets first.");
+                    continue;
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                CopyAsset(relative, File.ReadAllBytes(dependency));
+                copied.Add(target);
+            }
+            return copied;
+        }
+        catch
+        {
+            foreach (var file in copied) File.Delete(file);
+            throw;
+        }
+    }
+
+    public string[] ListImages() => Directory.EnumerateFiles(directory, "*", Recursive)
+        .Select(file => Path.GetRelativePath(directory, file).Replace('\\', '/'))
+        .Where(file => IsImage(file) || IsSkybox(file))
+        .Order(StringComparer.Ordinal).ToArray();
+
+    public string[] ListAudio() => Directory.EnumerateFiles(directory, "*.wav", Recursive)
+        .Select(file => Path.GetRelativePath(directory, file).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();
+
+    public string[] ListHeightmaps() => Directory.EnumerateFiles(directory, "*.raw", Recursive)
+        .Select(file => Path.GetRelativePath(directory, file).Replace('\\', '/'))
+        .Concat(ListImages().Where(file => file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)))
+        .Order(StringComparer.Ordinal).ToArray();
+
+    public string Import(string source, string? name)
+    {
+        if (!IsModel(source))
+            throw new ArgumentException("Import expects a glTF, GLB or OBJ model.");
+        name ??= Path.GetFileNameWithoutExtension(source);
+        Workspace.CheckName(name);
+        return ImportFile(source, name: name);
+    }
+
+    public string ImportImage(string source, string? name)
+    {
+        var hdr = IsSkybox(source);
+        if (!hdr && !IsImage(source)) throw new ArgumentException("Expected a PNG, JPEG, TGA, BMP, KTX2 or Radiance HDR image.");
+        name ??= Path.GetFileNameWithoutExtension(source);
+        Workspace.CheckName(name);
+        return ImportFile(source, name: name);
+    }
+
+    public string ImportAudio(string source, string? name)
+    {
+        if (!Path.GetExtension(source).Equals(".wav", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Expected a 16-bit PCM WAV file.");
+        name ??= Path.GetFileNameWithoutExtension(source);
+        Workspace.CheckName(name);
+        return ImportFile(source, name: name);
+    }
+
+    public PcmData ReadAudio(string key)
+    {
+        if (!Path.GetExtension(key).Equals(".wav", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Expected a 16-bit PCM WAV file in Assets.");
+        return pack is null || HasPackedNative(key) ? ((AudioAsset)LoadImported(key)).Pcm : WavFile.Parse(ReadBytes(key));
+    }
+
+    public string ImportHeightmap(string source, string? name)
+    {
+        name ??= Path.GetFileNameWithoutExtension(source);
+        Workspace.CheckName(name);
+        return ImportFile(source, name: name, heightmap: true);
+    }
+
+    public float[] ReadHeightmap(string key, out int samples)
+    {
+        if (pack is not null && !HasPackedNative(key, BuildAssetKind.Heightmap))
+            return DecodeHeightmap(ReadBytes(key), Path.GetExtension(key).ToLowerInvariant(), out samples);
+        var heightmap = (HeightmapAsset)ReadNative(key, BuildAssetKind.Heightmap);
+        samples = heightmap.Size;
+        return heightmap.Heights;
+    }
+
+    public byte[] ReadBytes(string key)
+    {
+        using var source = Open(key);
+        using var bytes = new MemoryStream();
+        source.CopyTo(bytes);
+        return bytes.ToArray();
+    }
+
+    private static float[] DecodeHeightmap(byte[] bytes, string extension, out int samples)
+    {
+        switch (extension)
+        {
+            case ".raw": return HeightmapLoader.DecodeRaw16(bytes, out samples);
+            case ".png": return HeightmapLoader.DecodePng(bytes, out samples);
+            default: throw new ArgumentException("Expected a grayscale PNG or 16-bit RAW heightmap.");
+        }
+    }
+
+    public TerrainLayer ReadLayer(string key, float tiling, float roughness)
+    {
+        using var stream = OpenPixels(key);
+        var image = CookedTexture.ReadImage(stream);
+        if (image.Width != image.Height) throw new ArgumentException($"Terrain texture '{key}' must be square.");
+        return new TerrainLayer(key, image.Data, image.Width, tiling, roughness);
+    }
+
+    public byte[] PaintPixels(SurfacePaintSettings settings, string? defaultSource)
+    {
+        var side = settings.Resolution;
+        var pixels = new byte[checked(side * side * 4)];
+        var color = settings.Background;
+        if ((settings.Source ?? defaultSource) is { } key)
+        {
+            using var stream = OpenPixels(key);
+            var image = CookedTexture.ReadImage(stream);
+            for (var y = 0; y < side; y++)
+                for (var x = 0; x < side; x++)
+                    image.Data.AsSpan((y * image.Height / side * image.Width + x * image.Width / side) * 4, 4)
+                        .CopyTo(pixels.AsSpan((y * side + x) * 4, 4));
+            return pixels;
+        }
+        static byte Encode(float x) => (byte)MathF.Round(Math.Clamp(x <= 0.0031308f ? 12.92f * x
+            : 1.055f * MathF.Pow(x, 1 / 2.4f) - 0.055f, 0, 1) * 255);
+        byte[] rgba = [Encode(color.X), Encode(color.Y), Encode(color.Z), (byte)MathF.Round(color.W * 255)];
+        for (var index = 0; index < pixels.Length; index += 4) rgba.CopyTo(pixels, index);
+        return pixels;
+    }
+
+    private string CopyAsset(string target, byte[] bytes, bool overwrite = false)
+    {
+        var path = TextureFile(target);
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temp, bytes);
+            File.Move(temp, path, overwrite);
+        }
+        finally { File.Delete(temp); }
+        return target;
+    }
+
+    public static bool IsSkybox(string path) => Path.GetExtension(path).Equals(".hdr", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsImage(string path) => IsRasterImage(path) || IsKtx2(path);
+
+    public static bool IsRasterImage(string path) => Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".tga" or ".bmp";
+
+    public static bool IsKtx2(string path) => Path.GetExtension(path).Equals(".ktx2", StringComparison.OrdinalIgnoreCase);
+
+    public void ValidateImage(string key, bool singleRow = false)
+    {
+        if (!IsImage(key)) throw new ArgumentException("Expected a PNG, JPEG, TGA, BMP or KTX2 image in Assets.");
+        using var stream = Open(key);
+        int height = IsKtx2(key) ? CookedTexture.ReadData(stream).Height : CookedTexture.ReadImage(stream).Height;
+        if (singleRow && height != 1) throw new ArgumentException("A toon ramp must be a one-row image.");
+    }
+
+    internal Stream OpenPixels(string key) =>
+        pack is null || HasPackedNative(key, BuildAssetKind.Pixels)
+            ? ((TextureAsset)ReadNative(key, BuildAssetKind.Pixels)).Open() : Open(key);
+
+    internal HdrImage ReadHdr(string key)
+    {
+        if (pack is null || HasPackedNative(key)) return ((HdrTextureAsset)LoadImported(key)).Image;
+        using var stream = Open(key);
+        return HdrImage.Read(stream);
+    }
+
+    public void ValidateSkybox(string key)
+    {
+        if (!IsSkybox(key)) throw new ArgumentException("Expected a Radiance .hdr skybox in Assets.");
+        _ = ReadHdr(key);
+    }
+
+    public CubeTexture LoadCube(string key)
+    {
+        var faces = key.Split(';');
+        if (faces.Length != CubeTexture.FaceCount || !faces.All(IsImage))
+            throw new ArgumentException("A point cookie requires six square image files in Assets.");
+        var texture = CubeTexture.FromImages(faces, OpenPixels);
+        texture.Key = key;
+        return texture;
+    }
+
+    public Node Instantiate(Scene scene, string asset, Guid? parent = null, bool linked = false)
+    {
+        var data = Read(asset);
+        var group = linked || ImportSettings(asset).Linked || data.Skins.Count != 0 || data.Animations.Count != 0
+            ? new Node(data.Name) { Components = new NodeComponents
+                { Model = new ModelSettings { Asset = asset, ClipIndex = data.Animations.Count == 0 ? -1 : 0 } } }
+            : CreateHierarchy(data, asset);
+        return SceneEditing.Find(scene, parent).Add(group);
+    }
+
+    public static Node CreateHierarchy(ImportedModel model, string asset, Action<string, MeshData>? primitive = null,
+        Action<string, ImportedPrimitive>? part = null) => ModelHierarchy.CreateHierarchy(model, asset, primitive, part);
+
+    public ImportedModel Read(string asset)
+    {
+        if (!IsModel(asset)) throw new ArgumentException("Expected a glTF, GLB or OBJ asset name.");
+        if (pack is null || HasPackedNative(asset)) return ((ModelAsset)LoadImported(asset)).Model;
+        using var cooked = pack.Open(ModelEntry(asset));
+        return CookedDocument.ReadModel(cooked) with { Name = Path.GetFileNameWithoutExtension(asset) };
+    }
+
+    private static void CheckFileSegment(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.IndexOfAny(['/', '\\', ':', '#']) >= 0
+            || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new ArgumentException("Expected a file name relative to Assets/.");
+    }
+
+    public static string ModelEntry(string key) => PackageEntries.ModelEntry(key);
+
+    public static string TextureEntry(string key, bool srgb, bool normal) => PackageEntries.TextureEntry(key, srgb, normal);
+
+    public bool ContainsRaw(string key) => pack is null ? File.Exists(CheckedPath(key)) : pack.Contains(RawEntry(key));
+
+    public Stream Open(string key)
+    {
+        var path = CheckedPath(key);
+        return pack is null ? File.OpenRead(path) : pack.Open(RawEntry(key));
+    }
+
+    private static string RawEntry(string key) => PackageEntries.RawEntry(key);
+
+    public bool PreferredSrgb(string key)
+    {
+        if (pack is not null)
+            return HasPackedNative(key) && IsImage(key) ? ((TextureAsset)LoadImported(key)).Describe().Srgb
+                : pack.Contains(TextureEntry(key, true, false)) || !pack.Contains(TextureEntry(key, false, false));
+        if (IsKtx2(key) && ContainsRaw(key)) return ((TextureAsset)LoadImported(key)).Describe().Srgb;
+        var settings = ImportSettings(key);
+        return !settings.NormalMap && (settings.Srgb ?? true);
+    }
+
+    public Stream? OpenTexture(string key, bool srgb, bool normal = false)
+    {
+        var path = CheckedPath(key);
+        var kind = normal ? BuildAssetKind.Normal : srgb ? BuildAssetKind.Color : BuildAssetKind.Linear;
+        if ((pack is null && File.Exists(path) && IsImage(key)) || HasPackedNative(key, kind))
+            return ((TextureAsset)ReadNative(key, kind)).Open();
+        if (HasPackedNative(key) && IsImage(key)) return ((TextureAsset)LoadImported(key)).Open();
+        var entry = TextureEntry(key, srgb, normal);
+        if (pack?.Contains(entry) == true) return pack.Open(entry);
+        if (pack is null ? !File.Exists(path) : !pack.Contains(RawEntry(key))) return null;
+        return Open(key);
+    }
+
+
+    public string TextureFile(string key)
+    {
+        var path = CheckedPath(key);
+        if (pack is null || !pack.Contains(RawEntry(key))) return path;
+        lock (pack)
+        {
+            if (File.Exists(path)) return path;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = path + ".tmp";
+            try
+            {
+                using (var input = pack.Open(RawEntry(key)))
+                using (var output = File.Create(temp)) input.CopyTo(output);
+                File.Move(temp, path);
+            }
+            finally { File.Delete(temp); }
+        }
+        return path;
+    }
+
+    private string CheckedPath(string key)
+    {
+        var path = directory;
+        foreach (var segment in key.Replace('\\', '/').Split('/'))
+        {
+            CheckFileSegment(segment);
+            path = Path.Combine(path, segment);
+            if (Path.Exists(path) && File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+                throw new ArgumentException("Asset paths cannot traverse reparse points.");
+        }
+        return path;
+    }
+
+}
+
+internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device, Renderer renderer,
+    SceneGraphics? sharedMaterialOwner = null) : IDisposable
+{
+    private readonly Dictionary<string, Model> _models = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Mesh> _primitives = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Material> _materials = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (SurfaceSettings Settings, Material Material)> _sharedMaterials =
+        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    private readonly Dictionary<(string Key, bool Srgb, bool Normal), Texture> _textures = [];
+    private readonly Dictionary<SurfaceSettings, Material> _surfaces = [];
+    private readonly Dictionary<string, Mesh?> _splineMeshes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CubeTexture> _cubes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, EnvironmentMap> _skyboxes = new(StringComparer.Ordinal);
+    private readonly ConditionalWeakTable<Node, ModelBinding> _instances = new();
+    private readonly ConditionalWeakTable<Node, PaintBinding> _paintBindings = new();
+    private readonly HashSet<PaintBinding> _paintResources = [];
+    private Scene? _terrainOwner;
+    private LandscapeSettings? _landscape;
+    private Terrain? _terrain;
+    private Texture? _white;
+
+    private sealed record ModelBinding(string Key, ModelInstance Instance);
+    private sealed class PaintBinding(SurfacePaintSettings paint, SurfaceSettings surface, DynamicTexture texture, Material material) : IDisposable
+    {
+        public SurfacePaintSettings Paint { get; set; } = paint;
+        public SurfaceSettings Surface { get; } = surface;
+        public DynamicTexture Texture { get; } = texture;
+        public Material Material { get; } = material;
+        public void Dispose()
+        {
+            Material.Dispose();
+            Texture.Dispose();
+        }
+    }
+
+    public Scene Clone(Scene scene)
+    {
+        var clone = Workspace.Decode(SceneSerializer.Save(scene));
+        Bind(clone);
+        return clone;
+    }
+
+    public void Bind(Scene scene)
+    {
+        scene.ResolveSceneTexture = ResolveSceneTexture;
+        foreach (var node in SceneEditing.Traverse(scene.Root))
+        {
+            var path = node.Components?.Path;
+            var generatesMesh = path is { Geometry: not PathGeometry.None };
+            node.Mesh = generatesMesh ? ResolveSpline(path!) : node.MeshKey is { } mesh ? ResolveMesh(mesh) : null;
+            node.Material = node.Components?.Surface is { } surface ? ResolveSurface(surface)
+                : node.MaterialKey is { } material ? ResolveMaterial(material)
+                : generatesMesh ? ResolveMaterial("builtin:Default") : null;
+            BindModel(node);
+            ApplyTexturePaint(node);
+        }
+        for (var i = 0; i < scene.PointLights.Count; i++)
+            if (scene.PointLights[i] is { CookieKey: { } key } light)
+                scene.PointLights[i] = light with { Cookie = ResolveCube(key) };
+        for (var i = 0; i < scene.SpotLights.Count; i++)
+            if (scene.SpotLights[i] is { CookieKey: { } key } light)
+                scene.SpotLights[i] = light with { Cookie = ResolveTexture(key) };
+        for (var i = 0; i < scene.RectLights.Count; i++)
+            if (scene.RectLights[i] is { ImageKey: { } key } light)
+                scene.RectLights[i] = light with { Image = ResolveTexture(key) };
+        BindSkybox(scene);
+    }
+
+    private Texture? ResolveSceneTexture(string key, bool normal) => ResolveTexture(key, srgb: !normal, normal: normal);
+
+    public ModelInstance? InstanceFor(Node node) => _instances.TryGetValue(node, out var binding) ? binding.Instance : null;
+    public SceneRuntimeResources RuntimeResources => new()
+    {
+        AssetPath = assets.TextureFile,
+        OpenAsset = assets.Open,
+        OpenTextureAsset = (key, srgb, normal) => assets.OpenTexture(key, srgb, normal)
+            ?? throw new FileNotFoundException($"Texture '{key}' was not found."),
+        ReadPcm = assets.ReadAudio,
+        LoadImported = assets.LoadImported,
+        LoadImportedByGuid = assets.LoadImported,
+        ResolveTexture = key => ResolveTexture(key),
+        ResolveLinearTexture = key => ResolveTexture(key, srgb: false),
+        ResolveModel = InstanceFor,
+        ResolveMaterialAsset = key => ProjectAssets.IsMaterial(key) && (assets.HasPackedNative(key) || assets.ContainsRaw(key))
+            ? ResolveSharedMaterial(key) : null,
+    };
+
+    private void BindModel(Node node)
+    {
+        var settings = node.Components?.Model;
+        var linked = settings?.Asset;
+        if (_instances.TryGetValue(node, out var current) && current.Key != linked)
+        {
+            node.Remove(current.Instance.Root);
+            _instances.Remove(node);
+            current = null;
+        }
+        if (linked is null || settings is null) return;
+        if (current is null)
+        {
+            var instance = ReadModel(linked).CreateInstance();
+            MarkTransient(instance.Root);
+            node.Add(instance.Root);
+            _instances.Add(node, current = new(linked, instance));
+        }
+        var playback = AnimatorSettings.For(node.Components!);
+        var clips = current.Instance.Clips;
+        var clip = (uint)playback.ClipIndex < (uint)clips.Count ? clips[playback.ClipIndex] : null;
+        current.Instance.Sample(clip, playback.StartTime, playback.Loop);
+    }
+
+    private static void MarkTransient(Node node)
+    {
+        node.Transient = true;
+        foreach (var child in node.Children) MarkTransient(child);
+    }
+
+    /// <summary>Points the scene's skybox at the image its <see cref="SceneRendering.SkyboxKey"/> names.</summary>
+    public void BindSkybox(Scene scene)
+    {
+        var rendering = scene.Rendering;
+        rendering.Skybox = rendering.SkyboxKey is { } key ? ResolveSkybox(key) : null;
+    }
+
+    public void ApplyTerrain(Scene scene)
+    {
+        var settings = scene.Landscape;
+        if (ReferenceEquals(_terrainOwner, scene) && ReferenceEquals(_landscape, settings))
+        {
+            renderer.Terrain = _terrain;
+            return;
+        }
+        if (ReferenceEquals(_terrainOwner, scene) && _terrain is { } terrain && _landscape is { } previous && settings is { } next
+            && previous with { Brushes = null, Grass = null } == next with { Brushes = null, Grass = null })
+        {
+            var oldBrushes = previous.Brushes ?? [];
+            var brushList = next.Brushes ?? [];
+            if (brushList.AsSpan().StartsWith(oldBrushes))
+            {
+                foreach (var brush in brushList.AsSpan(oldBrushes.Length)) LandscapeEditing.Paint(terrain, brush);
+                terrain.Grass = next.Grass;
+                _landscape = next;
+                renderer.Terrain = terrain;
+                return;
+            }
+        }
+        var replacement = settings is null ? null : new LandscapeEditing(assets).Create(device, settings);
+        var old = _terrain;
+        renderer.Terrain = replacement;
+        _terrain = replacement;
+        _terrainOwner = scene;
+        _landscape = settings;
+        if (old is not null)
+        {
+            device.WaitIdle();
+            old.Dispose();
+        }
+    }
+
+    private Mesh? ResolveMesh(string key)
+    {
+        if (!key.StartsWith("builtin:", StringComparison.Ordinal)) return ResolvePart(key)?.Mesh;
+        if (_primitives.TryGetValue(key, out var primitive)) return primitive;
+        return _primitives[key] = Mesh.Create(device, SceneEditing.PrimitiveMesh(key));
+    }
+
+    private Material? ResolveMaterial(string key)
+    {
+        if (key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal))
+            return ResolveSharedMaterial(key[MaterialAssets.Prefix.Length..]);
+        if (!key.StartsWith("builtin:", StringComparison.Ordinal)) return ResolvePart(key)?.Material;
+        if (_materials.TryGetValue(key, out var material)) return material;
+        var color = key switch
+        {
+            "builtin:Ground" => new Vector4(0.15f, 0.20f, 0.24f, 1),
+            "builtin:Default" => new Vector4(0.16f, 0.60f, 0.77f, 1),
+            _ => throw new InvalidDataException($"Unknown primitive material '{key}'."),
+        };
+        _white ??= Texture.SolidColor(device, Vector4.One);
+        material = renderer.CreateMaterial(_white, color);
+        material.Roughness = 0.7f;
+        return _materials[key] = material;
+    }
+
+    private Material ResolveSharedMaterial(string key) => ReadSharedMaterial(key).Material;
+
+    private (SurfaceSettings Settings, Material Material) ReadSharedMaterial(string key)
+    {
+        if (sharedMaterialOwner is not null) return sharedMaterialOwner.ReadSharedMaterial(key);
+        key = key.Replace('\\', '/');
+        if (_sharedMaterials.TryGetValue(key, out var cached)) return cached;
+        var settings = assets.ReadMaterial(key);
+        return _sharedMaterials[key] = (settings, CreateSurface(settings));
+    }
+
+    private Node? ResolvePart(string key)
+    {
+        if (!key.StartsWith("glb:", StringComparison.Ordinal)) return null;
+        var hash = key.IndexOf('#');
+        if (hash < 0) throw new InvalidDataException($"Invalid GLB part key '{key}'.");
+        var asset = key[4..hash];
+        var part = ReadModel(asset).Root;
+        foreach (var segment in key[(hash + 1)..].Split('/'))
+        {
+            if (!int.TryParse(segment, out var index) || index < 0 || index >= part.Children.Count)
+                throw new InvalidDataException($"Invalid GLB part key '{key}'.");
+            part = part.Children[index];
+        }
+        return part;
+    }
+
+    private Model ReadModel(string key)
+    {
+        if (_models.TryGetValue(key, out var model)) return model;
+        return _models[key] = Model.Create(device, renderer, assets.Read(key));
+    }
+
+    public Texture? ResolveTexture(string key, bool? srgb = null, bool normal = false)
+    {
+        var color = srgb ?? assets.PreferredSrgb(key);
+        if (_textures.TryGetValue((key, color, normal), out var texture)) return texture;
+        using var stream = assets.OpenTexture(key, color, normal);
+        if (stream is null) return null;
+        texture = Texture.FromStream(device, stream, color, key, key);
+        return _textures[(key, color, normal)] = texture;
+    }
+
+    private Material ResolveSurface(SurfaceSettings surface)
+    {
+        if (_surfaces.TryGetValue(surface, out var material)) return material;
+        return _surfaces[surface] = CreateSurface(surface);
+    }
+
+    private Material CreateSurface(SurfaceSettings surface, Texture? albedoOverride = null)
+    {
+        _white ??= Texture.SolidColor(device, Vector4.One);
+        var albedo = albedoOverride ?? (surface.Albedo is { } key ? ResolveTexture(key) ?? _white : _white);
+        var material = renderer.CreateMaterial(albedo, surface.BaseColor,
+            Normal(surface.NormalMap), Linear(surface.MetallicRoughnessMap), Linear(surface.OcclusionMap),
+            surface.EmissiveMap is { } emission ? ResolveTexture(emission) : null,
+            surface.ClearCoatNormalMap is { } coat ? new MaterialLayerMaps(ClearCoatNormal: Normal(coat)) : null,
+            toonRamp: Linear(surface.ToonRamp), heightMap: Linear(surface.HeightMap));
+        material.Displacement = new DisplacementSettings
+        {
+            Mode = surface.DisplacementMode,
+            HeightScale = surface.HeightScale,
+            MidLevel = surface.HeightMidLevel,
+            ParallaxDepthWrite = surface.ParallaxDepthWrite,
+            MaxTessellationFactor = surface.MaxTessellationFactor,
+        };
+        material.Layers = surface.Layers ?? MaterialLayers.Default;
+        material.Metallic = surface.Metallic;
+        material.Roughness = surface.Roughness;
+        material.AlphaMode = surface.AlphaMode;
+        material.AlphaCutoff = surface.AlphaCutoff;
+        material.NormalStrength = surface.NormalStrength;
+        material.EmissiveColor = surface.EmissiveColor;
+        material.OcclusionStrength = surface.OcclusionStrength;
+        material.ShadingModel = surface.ShadingModel;
+        material.ToonBands = surface.ToonBands;
+        material.ToonShadowThreshold = surface.ToonShadowThreshold;
+        material.ToonSpecularStrength = surface.ToonSpecularStrength;
+        material.ToonRimStrength = surface.ToonRimStrength;
+        material.OutlineWidth = surface.OutlineWidth;
+        material.OutlineColor = surface.OutlineColor;
+        return material;
+
+        Texture? Normal(string? path) => path is null ? null : ResolveTexture(path, srgb: false, normal: true);
+        Texture? Linear(string? path) => path is null ? null : ResolveTexture(path, srgb: false);
+    }
+
+    public void ApplyTexturePaint(Node node)
+    {
+        _paintBindings.TryGetValue(node, out var binding);
+        if (node.Components?.Paint is not { } settings)
+        {
+            Discard();
+            return;
+        }
+        var surface = node.Components.Surface
+            ?? (node.MaterialKey is { } key && key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal)
+                ? ReadSharedMaterial(key[MaterialAssets.Prefix.Length..]).Settings : new SurfaceSettings());
+        if (binding is not null && binding.Surface == surface
+            && binding.Paint with { Strokes = null } == settings with { Strokes = null }
+            && (settings.Strokes ?? []).AsSpan().StartsWith(binding.Paint.Strokes ?? []))
+        {
+            foreach (var stroke in (settings.Strokes ?? []).AsSpan(binding.Paint.Strokes?.Length ?? 0))
+                TexturePainting.Apply(binding.Texture, stroke);
+            binding.Paint = settings;
+            node.Material = binding.Material;
+            return;
+        }
+        var pixels = assets.PaintPixels(settings, surface.Albedo);
+        var texture = new DynamicTexture(device, settings.Resolution, settings.Resolution, pixels);
+        PaintBinding created;
+        try
+        {
+            foreach (var stroke in settings.Strokes ?? []) TexturePainting.Apply(texture, stroke);
+            created = new PaintBinding(settings, surface, texture, CreateSurface(surface, texture));
+        }
+        catch
+        {
+            texture.Dispose();
+            throw;
+        }
+        Discard();
+        _paintBindings.Add(node, created);
+        _paintResources.Add(created);
+        node.Material = created.Material;
+
+        void Discard()
+        {
+            if (binding is null) return;
+            device.WaitIdle();
+            binding.Dispose();
+            _paintResources.Remove(binding);
+            _paintBindings.Remove(node);
+        }
+    }
+
+    public void ReleasePaint(Node subtree)
+    {
+        var waited = false;
+        foreach (var node in SceneEditing.Traverse(subtree))
+            if (_paintBindings.TryGetValue(node, out var binding))
+            {
+                if (!waited) device.WaitIdle();
+                waited = true;
+                binding.Dispose();
+                _paintResources.Remove(binding);
+                _paintBindings.Remove(node);
+            }
+    }
+
+    private Mesh? ResolveSpline(PathSettings settings)
+    {
+        var key = JsonSerializer.Serialize(settings, Workspace.Json);
+        if (_splineMeshes.TryGetValue(key, out var cached)) return cached;
+        var mesh = PathEditing.BuildMesh(settings, assets);
+        return _splineMeshes[key] = mesh is { Indices.Count: > 0 } ? Mesh.Create(device, mesh) : null;
+    }
+
+    private CubeTexture ResolveCube(string key)
+    {
+        if (_cubes.TryGetValue(key, out var texture)) return texture;
+        return _cubes[key] = assets.LoadCube(key);
+    }
+
+    private EnvironmentMap ResolveSkybox(string key)
+    {
+        if (_skyboxes.TryGetValue(key, out var skybox)) return skybox;
+        return _skyboxes[key] = new EnvironmentMap(device, assets.ReadHdr(key));
+    }
+
+    public void Dispose()
+    {
+        foreach (var binding in _sharedMaterials.Values) binding.Material.Dispose();
+        foreach (var material in _materials.Values) material.Dispose();
+        foreach (var material in _surfaces.Values) material.Dispose();
+        foreach (var mesh in _primitives.Values) mesh.Dispose();
+        foreach (var mesh in _splineMeshes.Values) mesh?.Dispose();
+        foreach (var model in _models.Values) model.Dispose();
+        foreach (var texture in _textures.Values) texture.Dispose();
+        foreach (var skybox in _skyboxes.Values) skybox.Dispose();
+        foreach (var paint in _paintResources) paint.Dispose();
+        _terrain?.Dispose();
+        _white?.Dispose();
+    }
+}

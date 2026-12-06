@@ -1,0 +1,126 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_nonuniform_qualifier : require
+#define FRAME_ONLY
+#include "common.glsl"
+#include "ray_query.glsl"
+#include "ray_hit.glsl"
+
+layout(set = 1, binding = 1) uniform sampler2D previousIrradiance;
+layout(set = 1, binding = 2) uniform sampler2D previousDistance;
+layout(set = 1, binding = 3) uniform sampler2D previousProbes;
+layout(set = 1, binding = 4, rgba16f) uniform writeonly image2D irradianceAtlas;
+layout(set = 1, binding = 5, rgba16f) uniform writeonly image2D distanceAtlas;
+layout(set = 1, binding = 6, rgba16f) uniform writeonly image2D probeState;
+layout(push_constant) uniform Settings {
+    float hysteresis;
+    uint seed;
+    uint mask;
+    uint history;
+} gi;
+
+layout(local_size_x = 8, local_size_y = 8) in;
+shared vec4 directions[64]; // xyz and signed hit distance in spacing units
+shared vec3 radiances[64];
+shared vec4 nextProbe;
+
+vec3 octDecode(vec2 uv) {
+    vec2 p = uv * 2.0 - 1.0;
+    vec3 n = vec3(p, 1.0 - abs(p.x) - abs(p.y));
+    if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * mix(vec2(-1), vec2(1), greaterThanEqual(n.xy, vec2(0)));
+    return normalize(n);
+}
+
+vec3 probeRay(uint i, uint seed) {
+    // Fibonacci sphere with one rigid, frame-dependent rotation shared by the rays of this probe.
+    float y = 1.0 - 2.0 * (float(i) + 0.5) / 64.0;
+    float phi = float(i) * 2.39996323;
+    float radius = sqrt(max(0.0, 1.0 - y * y));
+    vec3 axis = normalize(vec3(rayRandom(seed) - 0.5, rayRandom(seed + 1u) + 0.01, rayRandom(seed + 2u) - 0.5));
+    float angle = 6.2831853 * rayRandom(seed + 3u);
+    vec3 d = vec3(radius * cos(phi), y, radius * sin(phi));
+    return d * cos(angle) + cross(axis, d) * sin(angle) + axis * dot(axis, d) * (1.0 - cos(angle));
+}
+
+vec4 classifyProbe(vec3 oldOffset) {
+    uint backCount = 0u;
+    float nearestBack = 10.0, nearestFront = 10.0;
+    vec3 escape = vec3(0), towardFront = vec3(0);
+    for (uint i = 0u; i < 64u; i++) {
+        float distance = directions[i].w;
+        if (distance < 0.0) {
+            backCount++;
+            if (-distance < nearestBack) {
+                nearestBack = -distance;
+                escape = directions[i].xyz;
+            }
+        } else if (distance < nearestFront) {
+            nearestFront = distance;
+            towardFront = directions[i].xyz;
+        }
+    }
+    bool inside = backCount >= 18u;
+    vec3 offset = oldOffset;
+    if (inside) offset += escape * (nearestBack + 0.13);
+    else if (nearestFront < 0.13) offset -= towardFront * (0.13 - nearestFront);
+    float lengthOffset = length(offset);
+    if (lengthOffset > 0.45) offset *= 0.45 / lengthOffset;
+    bool moved = length(offset - oldOffset) > 0.035;
+    return vec4(moved ? offset : oldOffset, !inside && !moved ? 1.0 : 0.0);
+}
+
+void main() {
+    ivec3 cell = ivec3(gl_WorkGroupID);
+    ivec2 tile = ivec2(cell.x, cell.y + int(frame.probeCountsDistance.y) * cell.z);
+    ivec2 texel = tile * 8 + ivec2(gl_LocalInvocationID.xy);
+    uint index = gl_LocalInvocationIndex;
+    vec4 old = gi.history != 0u ? texelFetch(previousProbes, tile, 0) : vec4(0.0);
+    float spacing = frame.probeOriginSpacing.w;
+    float maxDistance = frame.probeCountsDistance.w;
+    vec3 origin = frame.probeOriginSpacing.xyz + (vec3(cell) + old.xyz) * spacing;
+    uint seed = rayHash(uint(tile.x + 127 * tile.y) + 104729u * gi.seed);
+    vec3 direction = probeRay(index, seed);
+    RayHit hit;
+    float distance = maxDistance / spacing;
+    vec3 radiance = skyRadiance(direction);
+    if (raySurfaceHit(origin, direction, maxDistance, gi.mask, hit)) {
+        distance = hit.distance / spacing;
+        if (hit.back) {
+            distance = -distance;
+            radiance = vec3(0.0);
+        } else {
+            radiance = rayHitRadiance(hit, max(maxDistance, 2.0 * frame.cascadeSplits.w), gi.mask);
+        }
+    }
+    directions[index] = vec4(direction, distance);
+    radiances[index] = min(radiance, vec3(48.0));
+    barrier();
+    if (index == 0u) {
+        nextProbe = classifyProbe(old.xyz);
+        imageStore(probeState, tile, nextProbe);
+    }
+    barrier();
+
+    vec3 normal = octDecode((vec2(gl_LocalInvocationID.xy) + 0.5) / 8.0);
+    float totalIrradiance = 0.0, totalDistance = 0.0;
+    vec3 irradiance = vec3(0.0);
+    vec2 moments = vec2(0.0);
+    for (uint i = 0u; i < 64u; i++) {
+        float weight = max(dot(normal, directions[i].xyz), 0.0);
+        float momentWeight = pow(weight, 16.0);
+        float t = clamp(directions[i].w * spacing / maxDistance, 0.0, 1.0);
+        irradiance += weight * radiances[i];
+        moments += momentWeight * vec2(t, t * t);
+        totalIrradiance += weight;
+        totalDistance += momentWeight;
+    }
+    irradiance /= max(totalIrradiance, 1e-5);
+    moments /= max(totalDistance, 1e-5);
+    if (old.w > 0.0 && nextProbe.w > 0.0) {
+        irradiance = mix(irradiance, texelFetch(previousIrradiance, texel, 0).rgb, gi.hysteresis);
+        moments = mix(moments, texelFetch(previousDistance, texel, 0).xy, gi.hysteresis);
+    }
+    imageStore(irradianceAtlas, texel, vec4(irradiance, 1.0));
+    imageStore(distanceAtlas, texel, vec4(moments, 0.0, 1.0));
+}

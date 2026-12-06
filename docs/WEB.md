@@ -1,0 +1,96 @@
+# Esportazione web con WebAssembly e WebGPU
+
+## Esporta e avvia il campione
+
+Dall'editor apri `samples/Web`. In **Build settings** seleziona **Web**, **Release** e le scene **Main** e **Accent**, con **Main** come scena di avvio. Esporta in una directory nuova. Puoi usare gli stessi parametri da CLI o MCP con il runtime `browser-wasm`.
+
+```powershell
+dotnet build src/Vultured.Editor
+dotnet src/Vultured.Editor/bin/Debug/net11.0/Vultured.Editor.dll call samples/Web build_export '{"output":"../../artifacts/web-ext","runtime":"browser-wasm","configuration":"Release"}'
+pwsh tools/serve-web.ps1 artifacts/web-ext -Port 8080
+```
+
+Apri `http://localhost:8080/` in un browser con WebGPU. Dovresti vedere il cubo a scacchi, la sfera, il robot che saluta e il pannello video. I controlli richiedono il focus sul canvas.
+
+| Controllo | Effetto |
+| --- | --- |
+| Clic su cubo o sfera | Esegue un raycast CPU e cambia l'emissione del materiale colpito |
+| Tasto sinistro premuto | Accelera la rotazione del cubo |
+| **L** | Alterna la luce puntiforme. Sole e spot continuano a illuminare |
+| **A** | Carica o scarica `Accent`, con un pannello trasparente, una luce e una sorgente audio 3D |
+| **R** | Ricarica `Main` e scarica le scene additive |
+| **Enable audio**, poi **Spazio** | Abilita l'audio del gioco e riproduce un tono |
+
+### Configura l'hosting statico
+
+Su un server remoto usa HTTPS. Distribuisci i file statici, inclusi `vultured.js` e `vultured-runtime.js`, insieme a `_framework/`, `player.json` e `game.pack`. Includi i file precompressi `.br` e `.gz`. La cartella `_framework/` contiene `Vultured.Web.dll`, `Vultured.Browser.dll` e `vultured.wasm`, il runtime Mono WebAssembly dell'SDK .NET.
+
+Per una richiesta al percorso originale, scegli il file precompresso in base a `Accept-Encoding`. A parità di preferenza usa Brotli. Servi il file originale se il client richiede `identity` o se manca una variante accettabile e il client consente `identity`. `tools/serve-web.ps1` applica la stessa negoziazione per `GET` e `HEAD`.
+
+- Imposta `Content-Encoding: br` per `.br` o `Content-Encoding: gzip` per `.gz`. Evita la ricompressione da parte del server o della CDN.
+- Imposta `Vary: Accept-Encoding` anche per le risposte senza compressione. Se invii `Content-Length`, usa la dimensione del file servito.
+- Usa il MIME del percorso originale. Servi `.wasm` come `application/wasm`, i moduli `.js` come `text/javascript` e `.dll` e `game.pack` come `application/octet-stream`.
+
+## API e limiti del player
+
+`Vultured.Browser` compila le sorgenti CPU di scena e scripting condivise con il desktop. L'export genera un registro per i `Behaviour` agganciati alle scene incluse. Mono interpreta l'IL e la pubblicazione Release applica il trimming. Usa la cultura invariante anche negli script destinati al web. Il simbolo `VULTURED_BROWSER` distingue le API specifiche del browser negli script compilati dall'export.
+
+### Scene, rendering e asset
+
+- Usa `App.Scenes.Load(name)` per sostituire la scena attiva. Usa `App.Scenes.LoadAsync(name, SceneLoadMode.Additive)` per aggiungere una scena. Scaricala con `App.Scenes.Unload(name)`. Le richieste vengono applicate tra i frame. `LoadAsync` mostra il nome in `App.Scenes.Loading` e cede un frame prima di leggere la scena sul thread del browser.
+- La scena attiva fornisce `Scene.Camera`, `Scene.Lighting` e `Scene.Rendering`. Il player disegna le mesh di tutte le scene caricate e aggrega fino a 16 luci locali, con un massimo di 8 puntiformi per scena. `Lighting.ShadowDistance` controlla la copertura della shadow map solare da 1024 px con PCF 3×3. Imposta la distanza a zero per saltare il pass.
+- Usa `Node.Components.Surface` o un materiale condiviso. Il player supporta albedo, normal map, G/B per roughness/metallic, R per occlusione ed emissive. Le mappe di colore si campionano in sRGB. Durante l'upload il player genera i mip, con media in spazio lineare per le mappe di colore. Il pass HDR usa BRDF GGX e ordina i materiali `AlphaMode.Blend` per profondità del centro della mesh. `Scene.Rendering.Exposure` agisce nel pass di tone mapping.
+- Imposta `Node.Components.Model.Asset` per istanziare un modello e `Node.Components.Animator` per scegliere clip, tempo iniziale, velocità, loop e pausa. `App.GetAnimator(node)` espone clip e posizione corrente. Il player campiona le pose in C# e applica le matrici delle ossa ai vertici sulla GPU nei pass di geometria e ombre.
+- Il player scarica `game.pack` una volta. L'indice ZIP consente di aprire le entry di scene e asset al primo uso. `App.OpenAsset` apre una entry raw e `App.Assets.LoadImported` legge gli asset importati per chiave o GUID. Sostituzione e scaricamento liberano buffer, texture video e texture di superficie della scena.
+- La proiezione conserva il mondo destrorso, Y verso l'alto, facce frontali antiorarie e profondità 0..1. WGSL legge come colonne le righe delle matrici `System.Numerics`. Il player annulla l'inversione Y della proiezione Vulkan.
+
+Le funzioni web corrispondono agli inspector esistenti per Lighting, Exposure, Surface, Model, Animator, Body, Character, Audio source e Video player. Il rendering usa una camera. Terreno, morph target, viste multipass, Canvas2D e i pass desktop di post-processing restano fuori dal backend web.
+
+### Query CPU e controller cinematico
+
+Assegna un `BodySettings` ai nodi da interrogare. `App.Physics.Raycast` restituisce il nodo più vicino con distanza in metri, punto, normale e UV per i triangoli. `OverlapSphere` restituisce i nodi che intersecano una sfera. Entrambe le API accettano una maschera di layer, un nodo da ignorare e l'opzione di includere i trigger.
+
+Il backend usa box, sfere, capsule e triangoli della mesh indicata da `Node.MeshKey`. Per `ConvexMesh` usa i triangoli sorgente. L'overlap con una mesh testa la superficie triangolata. L'overlap con primitive scalate in modo non uniforme usa un raggio conservativo. Lo skinning deforma la mesh visibile, mentre le query usano la geometria di riposo.
+
+`App.GetCharacter(node)` legge il componente Character. Con `Keyboard` attivo il player usa WASD e Spazio. Disattiva `Keyboard` per chiamare `Move(velocity, seconds, jump)` da un `Behaviour`. Il controller usa l'origine del nodo come posizione dei piedi e combina passi discreti, overlap per gli ostacoli e raycast verso il suolo. Supporta gravità, salto e scorrimento sugli assi. La simulazione PhysX, i giunti, i contatti dinamici, gli sweep e `StepOffset` restano fuori dal backend. La scena Sandbox `web-queries` dimostra le stesse query CPU con rendering desktop.
+
+### Audio e video
+
+- `App.PlaySoundEffect` riproduce WAV PCM 16 bit inclusi negli asset. `Node.Components.Audio` avvia una clip quando il componente entra in scena. Con `Spatial` attivo, `PannerNode` usa la posizione del nodo e la camera attiva come listener. Usa un WAV mono per una sorgente spaziale.
+- Imposta `Node.Components.Video` su una mesh con UV. Il browser decodifica l'asset tramite `HTMLVideoElement` e carica il frame con `copyExternalImageToTexture`. Scegli un formato supportato dal browser, come WebM VP8. Usa `Autoplay`, `Loop` e `Volume` per controllare la riproduzione dal componente. Prima di **Enable audio** il video parte in modalità muta. Il WebM del campione deriva dal filmato della scena desktop `video`.
+
+## Verifica il sito
+
+L'export usa .NET 11 con i workload locali `wasm-tools` e `wasm-experimental`. Per pubblicare il runtime senza i contenuti di un progetto, esegui `dotnet publish src/Vultured.Web -c Release -warnaserror`. Il risultato si trova in `src/Vultured.Web/bin/Release/net11.0/browser-wasm/publish/site`. Per includere manifest, scene e pacchetto, usa `build_export`.
+
+Con il server in esecuzione, ripeti lo smoke test Node.
+
+```powershell
+node tools/test-web.mjs artifacts/web-ext http://localhost:8080/ --precompressed
+```
+
+Il test esegue Mono WASM e i `Behaviour` per 300 frame. Verifica gli upload, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
+
+### Checklist WebGPU
+
+1. Apri `http://localhost:8080/?debug&profile`. Verifica che il canvas si aggiorni e che la console sia priva di errori WGSL e WebGPU.
+2. Controlla l'ombra del cubo e del robot, il braccio animato, il rilievo della texture del cubo e il video nel pannello.
+3. Fai clic su cubo e sfera, poi usa **L**. Verifica il cambio di emissione al clic e la variazione della luce puntiforme.
+4. Abilita l'audio. Usa **A** per caricare e scaricare `Accent` e osserva la trasparenza e il ritorno dei contatori di risorse. Usa **R** con `Accent` carica e verifica che la scena riparta dalla configurazione iniziale.
+5. In console, esegui `await vulturedWeb.readPixel()` per leggere un pixel del canvas. Esegui `vulturedWeb.loseDevice()` e verifica che la scena riprenda senza ricaricare la pagina. Ripeti il readback per verificare il nuovo dispositivo.
+6. Leggi `vulturedWeb.stats()`. Con `timestamp-query` disponibile, `timings` riporta l'ultimo campione in millisecondi per shadow map, pass HDR e tone mapping.
+
+## Dimensioni di samples/Web
+
+Il trasferimento include i corpi Brotli delle risorse di avvio e l'intero `game.pack`. Il confronto usa export Release dello stesso progetto prima e dopo l'estensione. Il pack nuovo include `Accent`, il robot e il filmato.
+
+| Misura | Prima | Con l'estensione |
+| --- | ---: | ---: |
+| Trasferimento Brotli all'avvio | 2.051.493 byte | 2.136.690 byte |
+| Risorse di avvio | 27 | 29 |
+
+## Piano per le prossime fasi
+
+- Automatizzare il readback su una macchina con WebGPU headless. Verificare i pass su più adapter.
+- Valutare texture a blocchi per adapter compatibili e il download differito di asset di grandi dimensioni.
+- Estendere la copertura di materiali, post-processing, terreno e Canvas2D. Valutare WebGL2 in base ai dispositivi da supportare.

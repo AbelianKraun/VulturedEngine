@@ -1,0 +1,227 @@
+{
+  "version": 1,
+  "root": {
+    "name": "Root",
+    "id": "9411c804-da94-4c75-bb27-2cb917b8c865",
+    "children": [
+      {
+        "name": "Ground",
+        "id": "c69612b0-e465-49e6-9539-306fbf9b5fc2",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 12,
+          "y": 1,
+          "z": 12
+        },
+        "meshKey": "builtin:Plane",
+        "materialKey": "builtin:Ground",
+        "components": {
+          "body": {
+            "shape": 4
+          }
+        }
+      },
+      {
+        "name": "Textured cube",
+        "id": "71e1cedd-1fa7-4c37-b2ad-132692b3cf63",
+        "position": {
+          "x": -0.72,
+          "y": 0.62,
+          "z": 0
+        },
+        "scale": {
+          "x": 1.1,
+          "y": 1.24,
+          "z": 1.1
+        },
+        "meshKey": "builtin:Cube",
+        "materialKey": "builtin:Default",
+        "behaviours": [
+          "Scripts.WebExample"
+        ],
+        "components": {
+          "surface": {
+            "albedo": "checker.png",
+            "roughness": 0.38,
+            "normalMap": "checker-normal.png"
+          },
+          "body": {
+            "shape": 0
+          }
+        }
+      },
+      {
+        "name": "Metal sphere",
+        "id": "ce436833-bef4-4a1f-87a8-ecba7197519b",
+        "position": {
+          "x": 0.95,
+          "y": 0.63,
+          "z": -0.2
+        },
+        "scale": {
+          "x": 1.26,
+          "y": 1.26,
+          "z": 1.26
+        },
+        "meshKey": "builtin:Sphere",
+        "materialKey": "builtin:Default",
+        "components": {
+          "surface": {
+            "baseColor": {
+              "x": 0.14,
+              "y": 0.56,
+              "z": 0.8,
+              "w": 1
+            },
+            "metallic": 0.55,
+            "roughness": 0.3
+          },
+          "body": {
+            "shape": 1
+          }
+        }
+      },
+      {
+        "name": "Robot",
+        "id": "d02d1170-3407-512b-9236-44422de9e1f8",
+        "position": {
+          "x": -2.04,
+          "y": 0.015,
+          "z": -0.9
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "components": {
+          "model": {
+            "asset": "robot.gltf"
+          },
+          "animator": {
+            "clipIndex": 0
+          }
+        }
+      },
+      {
+        "name": "Video panel",
+        "id": "7f858f87-bc0e-5b52-995c-01ea14af8f63",
+        "position": {
+          "x": 1.72,
+          "y": 1.64,
+          "z": -2.0
+        },
+        "scale": {
+          "x": 1.65,
+          "y": 0.93,
+          "z": 0.04
+        },
+        "meshKey": "builtin:Cube",
+        "materialKey": "builtin:Default",
+        "components": {
+          "surface": { "baseColor": { "x": 1, "y": 1, "z": 1, "w": 1 } },
+          "video": {
+            "file": "video-signal.webm",
+            "loop": true,
+            "volume": 0
+          }
+        }
+      }
+    ]
+  },
+  "camera": {
+    "position": {
+      "x": 1.7,
+      "y": 2.7,
+      "z": 7.85
+    },
+    "yaw": -0.203,
+    "pitch": -0.241,
+    "fieldOfView": 0.67,
+    "near": 0.1,
+    "far": 100,
+    "projection": 0,
+    "orthographicSize": 5,
+    "viewport": {
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 1
+    }
+  },
+  "lighting": {
+    "sunDirection": {
+      "x": -0.7,
+      "y": -1,
+      "z": 0.35
+    },
+    "sunColor": {
+      "x": 4.5,
+      "y": 4.275,
+      "z": 3.825
+    },
+    "skyZenith": {
+      "x": 0.1,
+      "y": 0.22,
+      "z": 0.52
+    },
+    "skyHorizon": {
+      "x": 0.055,
+      "y": 0.085,
+      "z": 0.15
+    },
+    "groundColor": {
+      "x": 0.16,
+      "y": 0.15,
+      "z": 0.14
+    },
+    "shadowDistance": 16,
+    "cloudCoverage": 0.5,
+    "cloudDensity": 1,
+    "cloudAltitude": 1500,
+    "cloudThickness": 1500,
+    "windX": 8,
+    "windZ": 3
+  },
+  "pointLights": [
+    {
+      "position": {
+        "x": 0.7,
+        "y": 1.8,
+        "z": 1.3
+      },
+      "color": {
+        "x": 12,
+        "y": 4.32,
+        "z": 1.44
+      },
+      "range": 7
+    }
+  ],
+  "spotLights": [
+    {
+      "position": {
+        "x": -3,
+        "y": 4,
+        "z": 0.5
+      },
+      "direction": {
+        "x": 0.35,
+        "y": -1,
+        "z": -0.4
+      },
+      "color": {
+        "x": 8,
+        "y": 3.8,
+        "z": 1.3
+      },
+      "range": 9,
+      "innerAngle": 0.32,
+      "outerAngle": 0.54
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+struct SurfaceInput {
+    vec2 uv;
+    vec3 worldPosition;
+    vec3 worldNormal;
+    vec4 worldTangent;
+    vec3 viewDirection;
+};
+
+struct SurfaceOutput {
+    vec3 albedo;
+    vec3 normal;
+    float metallic;
+    float roughness;
+    float occlusion;
+    vec3 emissive;
+    float alpha;
+};
+
+struct VertexInput {
+    vec3 position;
+    vec3 normal;
+    vec2 uv;
+    vec4 tangent;
+};
+
+#ifdef CUSTOM_FRAGMENT
+void surface(inout SurfaceInput i, inout SurfaceOutput o);
+
+SurfaceOutput evaluateSurface() {
+    vec4 base = texture(albedoTexture, texCoord) * object.baseColor;
+    vec3 mr = texture(metallicRoughnessTexture, texCoord).rgb;
+    vec3 normal = vec3(0, 0, 1);
+    if (object.surface.z > 0.0) {
+        normal = decodeSurfaceNormal(texture(normalTexture, texCoord).xyz, NORMAL_BC5);
+        normal.xy *= object.surface.z;
+    }
+    SurfaceInput i = SurfaceInput(texCoord, worldPosition, normalize(worldNormal), worldTangent,
+        normalize(frame.cameraPosition.xyz - worldPosition));
+    SurfaceOutput o = SurfaceOutput(base.rgb, normal, object.surface.x * mr.b, object.surface.y * mr.g,
+        mix(1.0, texture(occlusionTexture, texCoord).r, object.emissive.a),
+        object.emissive.rgb * texture(emissiveTexture, texCoord).rgb, base.a);
+    surface(i, o);
+    return o;
+}
+#else
+// User surface functions can refer to these even when compiled with vertexOffset.
+layout(set = 1, binding = 0) uniform sampler2D albedoTexture;
+layout(set = 1, binding = 1) uniform sampler2D normalTexture;
+layout(set = 1, binding = 2) uniform sampler2D metallicRoughnessTexture;
+layout(set = 1, binding = 3) uniform sampler2D occlusionTexture;
+layout(set = 1, binding = 4) uniform sampler2D emissiveTexture;
+#endif

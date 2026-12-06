@@ -1,0 +1,38 @@
+#version 450
+#include "ocean_simulation.glsl"
+
+layout(local_size_x = 128) in;
+layout(std430, set = 0, binding = 1) readonly buffer Source { vec4 values[]; } sourceData;
+layout(std430, set = 0, binding = 2) writeonly buffer Destination { vec4 values[]; } destination;
+shared vec4 pingPong[2][oceanSize];
+
+void main() {
+    int i = int(gl_LocalInvocationID.x);
+    int row = int(gl_WorkGroupID.x);
+    int cascade = int(gl_WorkGroupID.y);
+    int halfSize = oceanSize / 2;
+    pingPong[0][i] = sourceData.values[oceanIndex(ivec3(i, row, cascade))];
+    pingPong[0][i + halfSize] = sourceData.values[oceanIndex(ivec3(i + halfSize, row, cascade))];
+    barrier();
+
+    // Decimation-in-frequency Stockham. Each stage scatters into the next ordering.
+    int readBank = 0;
+    for (int span = halfSize; span >= 1; span >>= 1) {
+        int j = i & (span - 1);
+        int pair = (i - j) * 2 + j;
+        vec4 a = pingPong[readBank][pair];
+        vec4 b = pingPong[readBank][pair + span];
+        float angle = (tau * 0.5) * float(j) / float(span);
+        vec2 twiddle = vec2(cos(angle), sin(angle));
+        vec4 difference = a - b;
+        readBank = 1 - readBank;
+        pingPong[readBank][i] = a + b;
+        pingPong[readBank][i + halfSize] = vec4(
+            complexMultiply(difference.xy, twiddle), complexMultiply(difference.zw, twiddle));
+        barrier();
+    }
+
+    // Transpose on store so both axes use the same pass. The spectrum stores Fourier series coefficients.
+    destination.values[oceanIndex(ivec3(row, i, cascade))] = pingPong[readBank][i];
+    destination.values[oceanIndex(ivec3(row, i + halfSize, cascade))] = pingPong[readBank][i + halfSize];
+}

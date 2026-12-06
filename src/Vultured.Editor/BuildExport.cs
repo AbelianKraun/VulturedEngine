@@ -1,0 +1,280 @@
+using System.Text;
+using System.Text.Json;
+using StbImageSharp;
+
+namespace Vultured.Editor;
+
+internal static class BuildExport
+{
+    public static async Task<object> Build(Workspace project, string output, string? sceneName, CancellationToken token,
+        BuildSettings? options = null)
+    {
+        options ??= project.Settings.Build ?? new();
+        if (!Enum.IsDefined(options.TextureQuality)) throw new ArgumentOutOfRangeException(nameof(options.TextureQuality));
+        var rid = options.Runtime ?? PlayerPublish.DefaultRid;
+        var web = rid == PlayerPublish.WebRid;
+        if (!PlayerPublish.Rids.Contains(rid, StringComparer.Ordinal))
+            throw new ArgumentException($"Unsupported runtime '{rid}'.");
+        if (options.Configuration is not ("Debug" or "Release"))
+            throw new ArgumentException("Configuration must be Debug or Release.");
+
+        var target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(output, project.PathOnDisk));
+        if (File.Exists(target) || Directory.Exists(target))
+            throw new IOException("Build output already exists. Choose a new directory.");
+        var relative = Path.GetRelativePath(project.PathOnDisk, target).Split(Path.DirectorySeparatorChar)[0];
+        if (new[] { "Assets", "Scripts", "Scenes", "Library", ".build-cache" }.Contains(relative, StringComparer.OrdinalIgnoreCase))
+            throw new ArgumentException("Build output must be outside Assets, Scripts, Scenes and the import cache.");
+
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        var staged = target + "." + Guid.NewGuid().ToString("N") + ".staging";
+        Directory.CreateDirectory(staged);
+        try
+        {
+            var snapshot = new Workspace(Path.Combine(staged, ".source"));
+            ProjectSettings settings;
+            SceneFile[] scenes;
+            BuildAsset[] dependencies;
+            string startup;
+            string[] additive;
+            BuildBranding branding;
+            var icon = web ? null : AssetKey(options.Icon);
+            var splash = web ? null : AssetKey(options.Splash);
+            using (project.Lock())
+            {
+                settings = project.Settings;
+                branding = new BuildBranding(options.Name ?? settings.Name, options);
+                startup = sceneName ?? options.Scenes?.FirstOrDefault() ?? settings.StartupScene;
+                var extraScenes = (options.Additive ?? []).Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Where(name => !name.Equals(startup, StringComparison.OrdinalIgnoreCase)).ToArray();
+                additive = extraScenes;
+                var names = options.Scenes ?? [startup, .. extraScenes];
+                if (extraScenes.Any(name => !names.Contains(name, StringComparer.Ordinal)))
+                    throw new ArgumentException("Startup additive scenes must be included in the build.");
+                if (!names.Contains(startup, StringComparer.Ordinal) || names.Distinct(StringComparer.Ordinal).Count() != names.Length)
+                    throw new ArgumentException("Build scenes must be unique and include the startup scene.");
+                scenes = names.Select(project.Load).ToArray();
+                var source = new ProjectAssets(project.Assets);
+                var graph = scenes.SelectMany(entry => BuildDependencies.ForScene(entry.Scene, source));
+                var extra = (options.ExtraAssets ?? []).Select(path => path.Replace((char)92, '/'))
+                    .Select(key => new BuildAsset(key, ProjectAssets.HasNativeAsset(key) ? BuildAssetKind.Native : BuildAssetKind.Raw));
+                var materialAssets = source.ListMaterials().SelectMany(key => BuildDependencies.ForMaterial(key, source));
+                var brandingAssets = new[] { icon, splash }.OfType<string>().Select(key => new BuildAsset(key, BuildAssetKind.Pixels));
+                var requested = graph.Concat(extra).Concat(materialAssets).Concat(brandingAssets).Distinct().ToArray();
+                var native = requested.Select(asset => asset.Key).Where(ProjectAssets.HasNativeAsset);
+                dependencies = requested.Concat(native.Select(key => new BuildAsset(key, BuildAssetKind.Native))).Distinct().ToArray();
+                var captured = new ProjectAssets(snapshot.Assets);
+                var keys = dependencies.Select(asset => asset.Key).Distinct(StringComparer.Ordinal).ToArray();
+                foreach (var key in keys.Concat(keys.SelectMany(source.ImportDependencies)).Distinct(StringComparer.Ordinal))
+                {
+                    token.ThrowIfCancellationRequested();
+                    Copy(source.TextureFile(key), captured.TextureFile(key));
+                    if (!ProjectAssets.HasNativeAsset(key)) continue;
+                    _ = source.Metadata(key);
+                    Copy(source.TextureFile(key + ProjectAssets.MetaExtension), captured.TextureFile(key + ProjectAssets.MetaExtension));
+                }
+                foreach (var key in scenes.SelectMany(entry => BakeAssets.References(entry.Scene.Baking)).Distinct(StringComparer.Ordinal))
+                {
+                    token.ThrowIfCancellationRequested();
+                    Copy(project.BakePath(key), snapshot.BakePath(key));
+                }
+                Directory.CreateDirectory(snapshot.Scripts);
+                foreach (var file in Directory.EnumerateFiles(project.Scripts, "*.cs", ScriptSources.Recursive))
+                    Copy(file, Path.Combine(snapshot.Scripts, Path.GetRelativePath(project.Scripts, file)));
+            }
+
+            var assets = new ProjectAssets(snapshot.Assets);
+            var usesPhysX = false;
+            var usesVideo = false;
+            foreach (var scene in scenes)
+            {
+                ValidateReferences(scene.Scene, assets);
+                ComponentEditing.ValidateScene(scene.Scene, assets);
+                if (scene.Scene.Landscape is { } landscape) new LandscapeEditing(assets).Validate(landscape);
+                usesPhysX |= scene.Scene.Landscape?.Collision == true || SceneEditing.Traverse(scene.Scene.Root).Any(node =>
+                    node.Components is { Body: not null } or { Character: not null } or { Path.Collision: true }
+                    or { Ragdoll: not null } or { Vehicle: not null });
+                usesVideo |= SceneEditing.Traverse(scene.Scene.Root).Any(node => node.Components?.Video?.File is { Length: > 0 });
+            }
+            if (splash is not null) assets.ValidateImage(splash);
+            var buildFiles = Path.Combine(staged, ".compile");
+            Directory.CreateDirectory(buildFiles);
+            BuildIcons? icons = null;
+            string? executableIcon = null;
+            if (icon is not null)
+            {
+                using var source = assets.Open(icon);
+                icons = new BuildIcons(ImageResult.FromStream(source, ColorComponents.RedGreenBlueAlpha));
+                if (rid.StartsWith("win-", StringComparison.Ordinal))
+                {
+                    executableIcon = Path.Combine(buildFiles, "app.ico");
+                    using var outputIcon = File.Create(executableIcon);
+                    icons.WriteIco(outputIcon);
+                }
+            }
+            var publishProperties = Path.Combine(buildFiles, "player.props");
+            branding.WritePublishProperties(publishProperties, executableIcon);
+            var scripts = await new ScriptSources(snapshot).Compile(token, options.Configuration, project.Scripts);
+            var assembly = new ScriptAssembly(scripts.Assembly);
+            string? webRegistry = null;
+            try
+            {
+                var attached = scenes.SelectMany(scene => assembly.Components(scene.Scene)).Select(binding => binding.Type.FullName!).ToArray();
+                if (web)
+                {
+                    webRegistry = Path.Combine(snapshot.PathOnDisk, "WebBehaviourRegistry.g.cs");
+                    WriteWebBehaviourRegistry(webRegistry, attached.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+                }
+            }
+            finally { assembly.Unload(); }
+
+            var cache = new CookCache(ProjectAssets.CacheDirectory(project.PathOnDisk), options.TextureQuality, rgba8: web);
+            var entries = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var asset in dependencies)
+            {
+                token.ThrowIfCancellationRequested();
+                entries.Add(asset.Entry, cache.Asset(asset, assets));
+            }
+            var assetIndex = Path.Combine(snapshot.PathOnDisk, ProjectAssets.NativeIndexEntry);
+            File.WriteAllText(assetIndex, System.Text.Json.JsonSerializer.Serialize(assets.AssetIndex(
+                dependencies.Where(asset => asset.Kind == BuildAssetKind.Native).Select(asset => asset.Key))));
+            entries.Add(ProjectAssets.NativeIndexEntry, assetIndex);
+            foreach (var scene in scenes)
+            {
+                using var input = new MemoryStream(Encoding.UTF8.GetBytes(SceneSerializer.Save(scene.Scene)));
+                entries.Add(PlayerPackage.SceneEntry(scene.Name),
+                    cache.Get("Scene", input, (_, result) => CookedDocument.WriteScene(result, scene.Scene)));
+            }
+            foreach (var key in scenes.SelectMany(entry => BakeAssets.References(entry.Scene.Baking)).Distinct(StringComparer.Ordinal))
+                entries.Add(PlayerPackage.BakeEntry(key), snapshot.BakePath(key));
+            if (!web && scripts.Assembly is { } bytes)
+            {
+                var compiled = Path.Combine(snapshot.PathOnDisk, PlayerPackage.Scripts);
+                File.WriteAllBytes(compiled, bytes);
+                entries.Add(PlayerPackage.Scripts, compiled);
+            }
+            var payload = rid.StartsWith("osx-", StringComparison.Ordinal)
+                ? Path.Combine(staged, branding.FileName + ".app", "Contents", "MacOS") : staged;
+            Directory.CreateDirectory(payload);
+            AssetPack.Write(Path.Combine(payload, PlayerPackage.Pack), entries, token);
+            if (web) WriteManifest();
+            else Directory.Delete(snapshot.PathOnDisk, recursive: true);
+            await PlayerPublish.Run(payload, buildFiles, rid, options.Configuration, publishProperties, token,
+                web ? snapshot.Scripts : null, webRegistry);
+            if (web) Directory.Delete(snapshot.PathOnDisk, recursive: true);
+            Directory.Delete(buildFiles, recursive: true);
+            if (!web && usesPhysX && !File.Exists(Path.Combine(payload, "runtimes", rid, "native", PhysXLibrary(rid))))
+                throw new InvalidOperationException($"A build scene uses PhysX. Build the native library for {rid} before exporting.");
+            if (!web && usesVideo && !Directory.Exists(Path.Combine(payload, "ffmpeg")))
+                throw new InvalidOperationException($"A build scene uses video. Stage FFmpeg for {rid} before exporting.");
+
+            if (!web) WriteManifest();
+            var player = web ? "index.html" : branding.Package(rid, staged, target, payload, icons);
+            token.ThrowIfCancellationRequested();
+            Directory.Move(staged, target);
+            return new
+            {
+                output = target, scene = startup, scenes = scenes.Select(scene => new { scene.Name, scene.Revision }),
+                revision = scenes.Single(scene => scene.Name == startup).Revision, platform = rid, options.Configuration,
+                player = Path.Combine(target, player), pack = Path.GetRelativePath(staged, Path.Combine(payload, PlayerPackage.Pack)),
+                entries = entries.Count, cacheHits = cache.Hits, cacheMisses = cache.Misses,
+                cache.CookMilliseconds,
+                scriptDiagnostics = scripts.Diagnostics,
+                webDisabledComponents = web ? (usesPhysX ? new[] { "PhysX" } : []) : null,
+            };
+
+            void WriteManifest() => File.WriteAllText(Path.Combine(payload, PlayerPackage.Manifest),
+                JsonSerializer.Serialize(new PlayerSettings(branding.Name, startup, scenes.Select(scene => scene.Name).ToArray(),
+                    options.Version, settings.Window, icon, options.Configuration, settings.Layers, additive, splash, settings.Input), Workspace.Json));
+        }
+        finally
+        {
+            if (Directory.Exists(staged)) Directory.Delete(staged, recursive: true);
+        }
+    }
+
+    private static void WriteWebBehaviourRegistry(string file, IEnumerable<string> types)
+    {
+        using var writer = File.CreateText(file);
+        writer.WriteLine("""
+            #nullable enable
+            namespace Vultured.Web;
+
+            internal static partial class BehaviourRegistry
+            {
+                static partial void CreatePublished(string name, ref Vultured.Behaviour? script)
+                {
+                    switch (name)
+                    {
+            """);
+        foreach (var type in types)
+        {
+            // The linker recognizes constant assembly-qualified names, including private nested types.
+            var name = JsonSerializer.Serialize(type);
+            var qualified = JsonSerializer.Serialize(type + ", Vultured.Web");
+            writer.WriteLine($"            case {name}:");
+            writer.WriteLine($"                script = (Vultured.Behaviour)System.Activator.CreateInstance(System.Type.GetType({qualified}, throwOnError: true)!)!;");
+            writer.WriteLine("                break;");
+        }
+        writer.WriteLine("""
+                    }
+                }
+            }
+            """);
+    }
+
+    private static string? AssetKey(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim().Replace('\\', '/');
+
+    private static string PhysXLibrary(string rid) => rid.Split('-')[0] switch
+    {
+        "win" => "libmagicphysx.dll",
+        "osx" => "libmagicphysx.dylib",
+        _ => "libmagicphysx.so",
+    };
+
+    private static void Copy(string source, string destination)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        File.Copy(source, destination);
+    }
+
+    private static void ValidateReferences(Scene scene, ProjectAssets assets)
+    {
+        var modelKeys = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var node in SceneEditing.Traverse(scene.Root))
+        {
+            foreach (var key in new[] { node.MeshKey, node.MaterialKey }.OfType<string>())
+            {
+                if (key == node.MaterialKey && key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal))
+                {
+                    assets.ReadMaterial(key[MaterialAssets.Prefix.Length..]);
+                    continue;
+                }
+                if (key.StartsWith("builtin:", StringComparison.Ordinal))
+                {
+                    if ((key == node.MeshKey && !SceneEditing.Primitives.Skip(1).Contains(key[8..], StringComparer.Ordinal))
+                        || (key == node.MaterialKey && key is not ("builtin:Ground" or "builtin:Default")))
+                        throw new InvalidDataException($"Node '{node.Name}' uses unknown built-in asset '{key}'.");
+                    continue;
+                }
+                var separator = key.IndexOf('#');
+                if (!key.StartsWith("glb:", StringComparison.Ordinal) || separator < 0)
+                    throw new InvalidDataException($"Node '{node.Name}' uses unsupported asset key '{key}'.");
+                var asset = key[4..separator];
+                if (!modelKeys.TryGetValue(asset, out var keys))
+                {
+                    var root = ProjectAssets.CreateHierarchy(assets.Read(asset), asset);
+                    modelKeys[asset] = keys = SceneEditing.Traverse(root).Select(part => part.MeshKey)
+                        .OfType<string>().ToHashSet(StringComparer.Ordinal);
+                }
+                if (!keys.Contains(key)) throw new InvalidDataException($"Node '{node.Name}' uses missing GLB part '{key}'.");
+            }
+        }
+        foreach (var key in scene.SpotLights.Select(light => light.CookieKey).Concat(scene.RectLights.Select(light => light.ImageKey))
+                     .OfType<string>())
+            assets.ValidateImage(key);
+        foreach (var key in scene.PointLights.Select(light => light.CookieKey).OfType<string>().Distinct())
+            assets.LoadCube(key);
+        if (scene.Rendering.SkyboxKey is { } skybox) assets.ValidateSkybox(skybox);
+    }
+}

@@ -1,0 +1,686 @@
+using System.Diagnostics;
+using System.Numerics;
+using ImGuiNET;
+
+namespace Vultured.Editor;
+
+internal sealed partial class EditorApp
+{
+    private EditorPalette Palette => EditorPalette.For(_preferences.Theme);
+    private Vector4 Accent => EditorPalette.Color(Palette.Accent);
+    private static Vector4 Muted => EditorPalette.Muted;
+    private static Vector4 Error => EditorPalette.Red;
+    private const ImGuiWindowFlags Panel = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoMove |
+        ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoDocking;
+
+    private string[] _scenes = [];
+    private string[] _models = [];
+    private string[] _images = [];
+    private string[] _audioClips = [];
+    private string[] _scriptFiles = [];
+    private string _newScene = "";
+    private string _scriptName = "";
+    private string _scriptType = "";
+    private string _buildPath = "";
+    private string _buildName = "";
+    private string _buildCompany = "";
+    private string _buildBundleId = "";
+    private string _buildCopyright = "";
+    private string _buildDescription = "";
+    private string _buildSplash = "";
+    private string _buildVersion = "";
+    private string _buildIcon = "";
+    private string _buildConfiguration = "Release";
+    private string _buildTextureQuality = nameof(Bc7Quality.Balanced);
+    private string _buildRuntime = "";
+    private string _buildStartup = "";
+    private readonly HashSet<string> _buildScenes = new(StringComparer.Ordinal);
+    private string _nodeName = "";
+    private string _hierarchySearch = "";
+    private bool _inspectLight;
+    private string _scriptSearch = "";
+    private string? _reloadTarget;
+    private Guid? _inspected;
+    private string? _activeField;
+    private Guid? _draggedNode;
+    private Guid[]? _pendingDelete;
+    private bool _allowClose;
+    private bool _confirmClose;
+
+    private float BarHeight => 46 * Scale + ImGui.GetFrameHeight();
+    private float StatusHeight => 32 * Scale;
+    private float Scale => ImGui.GetIO().FontGlobalScale;
+
+    private void RefreshLists()
+    {
+        _scenes = _project.ListScenes();
+        _models = _assets.ListModels();
+        _images = _assets.ListImages();
+        _audioClips = _assets.ListAudio();
+        _scriptFiles = _sources.List();
+        RefreshAssetBrowser();
+    }
+
+    private EditorTheme? _styledTheme;
+    private float _styledScale;
+
+    private void StyleEditor()
+    {
+        if (_styledTheme == _preferences.Theme && _styledScale == Scale) return;
+        EditorStyle.Apply(Palette);
+        _styledTheme = _preferences.Theme;
+        _styledScale = Scale;
+    }
+
+    private void DrawToolbar()
+    {
+        var width = ImGui.GetIO().DisplaySize.X;
+        ImGui.SetNextWindowPos(Vector2.Zero);
+        ImGui.SetNextWindowSize(new(width, BarHeight));
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, EditorPalette.Color(Palette.Chrome));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12, 8) * Scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 0);
+        ImGui.Begin("##toolbar", Panel | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.MenuBar);
+        ImGui.PopStyleVar(2);
+        ImGui.PopStyleColor();
+        DrawFileMenu();
+
+        var canEdit = Editing && _transformDrag is null;
+        if (EditorWidgets.IconButton(EditorIcon.Save, "Save scene", canEdit)) Try(Save);
+        ImGui.SameLine();
+        if (EditorWidgets.IconButton(EditorIcon.RotateCw, "Reload scene", canEdit)) OpenScene(_sceneName);
+        ImGui.SameLine();
+        if (EditorWidgets.IconButton(EditorIcon.Undo2, "Undo", canEdit && _history.CanUndo)) Try(() => Undo(redo: false));
+        ImGui.SameLine();
+        if (EditorWidgets.IconButton(EditorIcon.Redo2, "Redo", canEdit && _history.CanRedo)) Try(() => Undo(redo: true));
+
+        if (width >= 820 * Scale)
+        {
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            var title = _project.Settings.Name + " / " + _sceneName + (_dirty ? " *" : "");
+            ImGui.PushFont(EditorFonts.Semibold);
+            var maxTitleWidth = width / 2 - 118 * Scale - ImGui.GetCursorPosX();
+            ImGui.TextUnformatted(EditorWidgets.FitLabel(DisplayName(title), maxTitleWidth));
+            ImGui.PopFont();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(title);
+        }
+
+        ImGui.SameLine(MathF.Max(0, width / 2 - 59 * Scale));
+        var clock = _playClock;
+        if (clock is not null)
+        {
+            if (EditorWidgets.Toolbar(EditorIcon.Square, "Stop", EditorTone.Danger)) StopPlay();
+        }
+        else if (EditorWidgets.Toolbar(EditorIcon.Play, "Play", EditorTone.Primary, canEdit)) Try(StartPlay);
+        ImGui.SameLine();
+        if (EditorWidgets.IconButton(clock?.Paused == true ? EditorIcon.Play : EditorIcon.Pause,
+            clock?.Paused == true ? "Resume" : "Pause", clock is not null)) clock?.TogglePause();
+        ImGui.SameLine();
+        if (EditorWidgets.IconButton(EditorIcon.SkipForward, "Step", clock?.Paused == true)) clock?.Step();
+
+        ImGui.SameLine(MathF.Max(0, width - 190 * Scale));
+        if (EditorWidgets.Toolbar(EditorIcon.Package, "Build settings", enabled: canEdit))
+        {
+            LoadBuildSettings();
+            ImGui.OpenPopup("Build settings");
+        }
+        ImGui.SameLine();
+        if (EditorWidgets.IconButton(EditorIcon.Settings, "Preferences")) _preferencesOpen = !_preferencesOpen;
+        DrawBuildPopup();
+        ImGui.End();
+    }
+
+    private void HandleShortcuts()
+    {
+        if (_transformDrag is not null || ImGui.IsMouseDown(ImGuiMouseButton.Right)) return;
+        if (ShortcutPressed(EditorCommand.PlayStop))
+        {
+            if (_play is not null) StopPlay();
+            else if (Editing) Try(StartPlay);
+        }
+        if (_playClock is { } clock)
+        {
+            if (ShortcutPressed(EditorCommand.PauseResume)) clock.TogglePause();
+            if (ShortcutPressed(EditorCommand.Step)) clock.Step();
+        }
+        if (ShortcutPressed(EditorCommand.Grid)) _grid = !_grid;
+        if (ShortcutPressed(EditorCommand.Focus) && SelectedInView() is { Length: > 0 } selected) Focus(selected);
+        if (!Editing) return;
+        if (ShortcutPressed(EditorCommand.Save)) Try(Save);
+        if (ShortcutPressed(EditorCommand.Undo)) Try(() => Undo(redo: false));
+        if (ShortcutPressed(EditorCommand.Redo)) Try(() => Undo(redo: true));
+        if (ShortcutPressed(EditorCommand.Duplicate)) DuplicateSelection();
+        if (ShortcutPressed(EditorCommand.Copy)) CopySelection();
+        if (ShortcutPressed(EditorCommand.Paste)) Paste();
+        if (ShortcutPressed(EditorCommand.Rename) && _selection.Active is { } id) BeginRename(id);
+    }
+
+    private void DrawHierarchy()
+    {
+        if (!_hierarchyOpen) return;
+        if (!EditorWidgets.BeginPanel(EditorDock.Hierarchy, ref _hierarchyOpen))
+        {
+            ImGui.End();
+            return;
+        }
+        ImGui.BeginDisabled(!Editing || _transformDrag is not null);
+        if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add object")) ImGui.OpenPopup("Add object");
+        if (EditorWidgets.BeginPopup("Add object"))
+        {
+            foreach (var primitive in SceneEditing.Primitives)
+                if (ImGui.MenuItem(primitive))
+                    Try(() => Mutate($"Add {primitive}", () =>
+                    {
+                        var node = SceneEditing.Add(_editScene, _selection.Active, primitive, null);
+                        _graphics.Bind(_editScene);
+                        _selection.Replace(node.Id);
+                    }));
+            ImGui.EndPopup();
+        }
+        ImGui.SetNextItemWidth(-1);
+        EditorWidgets.Search("##hierarchySearch", "Search nodes", ref _hierarchySearch, 128);
+        var height = ImGui.GetContentRegionAvail().Y;
+        ImGui.BeginChild("##tree", new Vector2(0, MathF.Max(100 * Scale, height * 0.42f)));
+        var filter = HierarchyFilter.Create(_editScene.Root, _hierarchySearch);
+        var showNodes = filter is null || filter.Shown.Count > 0;
+        if (showNodes) DrawNode(_editScene.Root, filter);
+        if (!DrawHierarchyLights() && !showNodes) ImGui.TextColored(Muted, "No matches.");
+        ImGui.EndChild();
+        if (_draggedNode is not null && ImGui.IsMouseReleased(ImGuiMouseButton.Left)) _draggedNode = null;
+        ImGui.Separator();
+
+        if (ImGui.BeginTabBar("##workspace"))
+        {
+            if (EditorWidgets.Tab("Scenes"))
+            {
+                DrawOpenScenes();
+                ImGui.Spacing();
+                ImGui.SetNextItemWidth(-1);
+                if (EditorWidgets.InputTextWithHint("##newScene", "New scene name", ref _newScene, 64, ImGuiInputTextFlags.EnterReturnsTrue))
+                    CreateScene();
+                if (EditorWidgets.Action("Create scene")) CreateScene();
+                if (EditorWidgets.Action("Set current as startup"))
+                    Try(() => { _project.SetStartup(_sceneName); Report($"{_sceneName} is the startup scene"); });
+                ImGui.EndTabItem();
+            }
+            if (EditorWidgets.Tab("Scripts"))
+            {
+                ImGui.SetNextItemWidth(-1);
+                EditorWidgets.Search("##scriptSearch", "Filter scripts", ref _scriptSearch, 128);
+                ImGui.PushFont(EditorFonts.Mono);
+                foreach (var file in _scriptFiles.Where(file => TextFilter.Matches(file, _scriptSearch)))
+                    if (EditorWidgets.SelectionRow(file) && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+                        Try(() => OpenExternal(Path.Combine(_project.Scripts, file)));
+                ImGui.PopFont();
+                ImGui.SetNextItemWidth(-1);
+                EditorWidgets.InputTextWithHint("##newScript", "C# type name", ref _scriptName, 64);
+                if (EditorWidgets.Action("Create C#")) Try(() =>
+                {
+                    _sources.Create(_scriptName.Trim());
+                    _scriptType = $"Scripts.{_scriptName.Trim()}";
+                    _scriptName = "";
+                    RefreshLists();
+                    Report("Created C# behaviour");
+                });
+                ImGui.SameLine();
+                ImGui.BeginDisabled(_scriptJob is not null);
+                if (EditorWidgets.Action("Compile")) StartScriptCompile();
+                ImGui.EndDisabled();
+                if (EditorWidgets.Action("Open Scripts folder")) Try(() => OpenExternal(_project.Scripts));
+                ImGui.EndTabItem();
+            }
+            ImGui.EndTabBar();
+        }
+        ImGui.EndDisabled();
+        ImGui.End();
+    }
+
+    private bool DrawHierarchyLights()
+    {
+        var matched = false;
+        foreach (var kind in Enum.GetValues<LightKind>())
+        {
+            for (var index = 0; index < ScenePresentationEditing.Count(_editScene, kind); index++)
+            {
+                var name = $"{kind} light {index + 1}";
+                if (!TextFilter.Matches(name, _hierarchySearch)) continue;
+                matched = true;
+                if (EditorWidgets.SelectionRow(EditorWidgets.Label(EditorIcon.Lightbulb, name),
+                    _lightDraftRevision == _revision && _lightDraft is not null &&
+                    _lightKind == kind && _lightIndex == index && _selection.Active is null))
+                {
+                    _selection.Replace([]);
+                    SelectLight(kind, index);
+                    _inspectLight = _inspectorOpen = true;
+                    ImGui.SetWindowFocus(EditorDock.Inspector);
+                }
+            }
+        }
+        return matched;
+    }
+
+    private static EditorIcon NodeIcon(Node node) => node.Components switch
+    {
+        _ when node.Prefab is not null => EditorIcon.Package,
+        { Camera: not null } => EditorIcon.Camera,
+        { Projector: not null } => EditorIcon.Projector,
+        { Decal: not null } => EditorIcon.Sticker,
+        { Audio: not null } => EditorIcon.Volume2,
+        { Particles: not null } => EditorIcon.Sparkles,
+        { Flame: not null } => EditorIcon.Flame,
+        { ElectricArc: not null } => EditorIcon.Zap,
+        { Path: not null } or { Follower: not null } => EditorIcon.Spline,
+        { Widget: not null } => EditorIcon.PanelsTopLeft,
+        { WorldText: not null } => EditorIcon.Type,
+        { Model: not null } => EditorIcon.Box,
+        _ when node.Mesh is not null || node.MeshKey is not null => EditorIcon.Box,
+        _ => EditorIcon.CircleDashed,
+    };
+
+    private unsafe void DrawNode(Node node, HierarchyFilter? filter)
+    {
+        var children = node.Children.Where(child => !child.Transient && (filter?.Shown.Contains(child.Id) ?? true)).ToArray();
+        var renaming = _renaming == node.Id;
+        var flags = ImGuiTreeNodeFlags.OpenOnArrow
+            | (renaming ? ImGuiTreeNodeFlags.None : ImGuiTreeNodeFlags.SpanAvailWidth)
+            | (_selection.Ids.Contains(node.Id) ? ImGuiTreeNodeFlags.Selected : ImGuiTreeNodeFlags.None)
+            | (children.Length == 0 ? ImGuiTreeNodeFlags.Leaf : ImGuiTreeNodeFlags.None);
+        if (node.Parent is null) flags |= ImGuiTreeNodeFlags.DefaultOpen;
+        if (filter is not null && children.Length > 0) ImGui.SetNextItemOpen(true);
+        var ancestorOfMatch = filter is not null && !filter.Matches.Contains(node.Id);
+        if (ancestorOfMatch) ImGui.PushStyleColor(ImGuiCol.Text, Muted);
+        var expanded = EditorWidgets.TreeRow(NodeIcon(node), renaming ? $"##{node.Id}" : $"{DisplayName(node.Name)}##{node.Id}", flags);
+        if (ancestorOfMatch) ImGui.PopStyleColor();
+        if (ImGui.IsItemClicked() && !ImGui.IsItemToggledOpen())
+            _selection.Apply([node.Id], MouseSelectionMode());
+        if (MouseSelectionMode() == SelectionMode.Replace && node.Parent is not null && ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) BeginRename(node.Id);
+        DrawNodeMenu(node);
+        if (node.Parent is not null && ImGui.BeginDragDropSource())
+        {
+            _draggedNode = node.Id;
+            ImGui.SetDragDropPayload("VULTURED_NODE", IntPtr.Zero, 0);
+            ImGui.TextUnformatted(node.Name);
+            ImGui.EndDragDropSource();
+        }
+        if (_draggedNode is { } moving && ImGui.BeginDragDropTarget())
+        {
+            var payload = ImGui.AcceptDragDropPayload("VULTURED_NODE");
+            if (payload.NativePtr != null && payload.IsDelivery() && moving != node.Id)
+                Try(() => Mutate($"Reparent {SceneEditing.Find(_editScene, moving).Name}", () => SceneEditing.Reparent(_editScene, moving, node.Id)));
+            ImGui.EndDragDropTarget();
+        }
+        if (renaming)
+        {
+            ImGui.SameLine();
+            DrawRenameField(node);
+        }
+        if (!expanded) return;
+        foreach (var child in children) DrawNode(child, filter);
+        ImGui.TreePop();
+    }
+
+    private void DrawInspector()
+    {
+        if (!_inspectorOpen) { _inspectorDockId = 0; return; }
+        var visible = EditorWidgets.BeginPanel(EditorDock.Inspector, ref _inspectorOpen);
+        _inspectorDockId = ImGui.GetWindowDockID();
+        if (!visible)
+        {
+            ImGui.End();
+            return;
+        }
+        ImGui.BeginDisabled(!Editing || _transformDrag is not null);
+        if (ImGui.BeginTabBar("##inspectorTabs"))
+        {
+            if (EditorWidgets.Tab("Object"))
+            {
+                DrawObjectInspector();
+                ImGui.EndTabItem();
+            }
+            if (EditorWidgets.Tab("Scene", _inspectLight ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
+            {
+                DrawSceneInspector();
+                ImGui.EndTabItem();
+            }
+            if (EditorWidgets.Tab("Project"))
+            {
+                DrawProjectInspector();
+                ImGui.EndTabItem();
+            }
+            if (EditorWidgets.Tab("Asset"))
+            {
+                DrawAssetInspector();
+                ImGui.EndTabItem();
+            }
+            ImGui.EndTabBar();
+        }
+        ImGui.EndDisabled();
+        ImGui.End();
+    }
+
+    private void DrawObjectInspector()
+    {
+        if (_selection.Ids.Count > 1)
+        {
+            ImGui.PushID("group");
+            DrawGroupInspector();
+            ImGui.PopID();
+            return;
+        }
+        if (_selection.Active is { } id)
+        {
+            var node = SceneEditing.Find(_editScene, id);
+            if (_inspected != id)
+            {
+                _inspected = id;
+                _nodeName = node.Name;
+            }
+            ImGui.SetNextItemWidth(-1);
+            if (EditorWidgets.InputText("##nodeName", ref _nodeName, 121, ImGuiInputTextFlags.EnterReturnsTrue))
+                Try(() => MutateNode($"Rename {node.Name}", node, () => SceneEditing.Update(_editScene, id, name: _nodeName)));
+            var visible = node.Visible;
+            if (EditorWidgets.CheckProperty("Visible", ref visible))
+                Try(() => MutateNode($"Change visibility of {node.Name}", node, () => SceneEditing.Update(_editScene, id, visible: visible)));
+            ImGui.Spacing();
+            EditorWidgets.Section(EditorIcon.Move, "Transform");
+            ImGui.PushFont(EditorFonts.Mono);
+            var position = node.Transform.Position;
+            var scale = node.Transform.Scale;
+            var rotation = new Vector4(node.Transform.Rotation.X, node.Transform.Rotation.Y, node.Transform.Rotation.Z, node.Transform.Rotation.W);
+            EditorWidgets.PropertyValue("Position", 80);
+            DragEdit("position", EditorWidgets.DragFloat3("##position", ref position, 0.025f),
+                () => SceneEditing.Update(_editScene, id, position: SceneEditing.Components(position)), [node], $"Move {node.Name}");
+            EditorWidgets.PropertyValue("Rotation", 80);
+            DragEdit("rotation", EditorWidgets.DragFloat4("##rotation", ref rotation, 0.01f),
+                () => SceneEditing.Update(_editScene, id, rotation: [rotation.X, rotation.Y, rotation.Z, rotation.W]), [node], $"Rotate {node.Name}");
+            EditorWidgets.PropertyValue("Scale", 80);
+            DragEdit("scale", EditorWidgets.DragFloat3("##scale", ref scale, 0.025f),
+                () => SceneEditing.Update(_editScene, id, scale: SceneEditing.Components(scale)), [node], $"Scale {node.Name}");
+
+            ImGui.Spacing();
+            ImGui.PopFont();
+            DrawAssetLinks(node);
+            DrawNodeLabels(node);
+            if (EditorWidgets.Action("GUI layout")) _guiLayoutOpen = true;
+            DrawComponents(node);
+            DrawBakeComponents(node);
+            if (node.Material is CustomMaterial custom) DrawCustomMaterial(custom);
+            DrawTexturePaintControls(node);
+            ImGui.Spacing();
+            EditorWidgets.Section(EditorIcon.FileCode, "C# Behaviours");
+            foreach (var type in node.Behaviours.ToArray())
+            {
+                ImGui.PushID(type);
+                if (EditorWidgets.Action("Detach", EditorTone.Danger))
+                    Try(() => MutateNode($"Detach {type}", node, () => SceneEditing.Bind(_editScene, id, type, false)));
+                ImGui.SameLine();
+                ImGui.TextUnformatted(type);
+                ImGui.PopID();
+            }
+            if (_scriptTypes.Length > 0 && EditorWidgets.BeginCombo("Available types", _scriptType))
+            {
+                foreach (var type in _scriptTypes)
+                    if (EditorWidgets.SelectionRow(type, type == _scriptType)) _scriptType = type;
+                ImGui.EndCombo();
+            }
+            ImGui.SetNextItemWidth(-1);
+            EditorWidgets.InputTextWithHint("##scriptType", "Scripts.BehaviourType", ref _scriptType, 256);
+            if (EditorWidgets.Action("Attach behaviour"))
+                Try(() => MutateNode($"Attach {_scriptType.Trim()}", node, () => SceneEditing.Bind(_editScene, id, _scriptType.Trim(), true)));
+            if (node.MeshKey is { } key) ImGui.TextWrapped($"Mesh  {key}");
+            if (node.Parent is not null)
+            {
+                ImGui.Spacing();
+                if (EditorWidgets.Toolbar(EditorIcon.Trash2, "Delete node", EditorTone.Danger)) _pendingDelete = [id];
+            }
+        }
+        else ImGui.TextColored(Muted, "Select a node in the scene.");
+    }
+
+    private void DragEdit(string field, bool changed, Action change, IReadOnlyList<Node>? nodes = null, string? name = null)
+    {
+        if (ImGui.IsItemActivated()) _activeField = null;
+        if (changed)
+        {
+            Try(() => Mutate(name ?? $"Change {char.ToLowerInvariant(field[0])}{field[1..]}", change,
+                _activeField == field, nodes, settingsOnly: nodes is null));
+            _activeField = field;
+        }
+        if (ImGui.IsItemDeactivated() && _activeField == field) _activeField = null;
+    }
+
+    private void DrawStatus()
+    {
+        var size = ImGui.GetIO().DisplaySize;
+        ImGui.SetNextWindowPos(new(0, size.Y - StatusHeight));
+        ImGui.SetNextWindowSize(new(size.X, StatusHeight));
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, EditorPalette.Color(Palette.Chrome));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12, 3) * Scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 0);
+        ImGui.Begin("##status", Panel | ImGuiWindowFlags.NoScrollbar);
+        ImGui.PopStyleVar(2);
+        ImGui.PopStyleColor();
+        var counts = _console.Counts;
+        if (EditorWidgets.IconButton(EditorIcon.Terminal, "Console")) _consoleOpen = !_consoleOpen;
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(counts.Errors > 0 ? Error : Muted, EditorWidgets.Label(EditorIcon.CircleX, counts.Errors.ToString()));
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(counts.Warnings > 0 ? Warning : Muted, EditorWidgets.Label(EditorIcon.TriangleAlert, counts.Warnings.ToString()));
+        ImGui.SameLine(140 * Scale);
+        var line = _status.Split('\n')[0].TrimEnd('\r');
+        var state = _playClock is null ? line : (_playClock.Paused ? "Paused" : "Playing") + "  ·  " + line;
+        var branch = _gitStatus is { } git ? EditorWidgets.Label(EditorIcon.GitBranch, DisplayName(git.Branch)) : "";
+        var branchWidth = MathF.Min(size.X * .26f, ImGui.CalcTextSize(branch).X);
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(_statusError ? Error : EditorPalette.Green, EditorWidgets.FitLabel(state, size.X - branchWidth - 180 * Scale));
+        if (ImGui.IsItemClicked()) _consoleOpen = true;
+        if (ImGui.IsItemHovered() && _status.Length > line.Length)
+        {
+            EditorWidgets.BeginTooltip();
+            ImGui.PushTextWrapPos(640 * Scale);
+            ImGui.TextUnformatted(_status);
+            ImGui.PopTextWrapPos();
+            ImGui.EndTooltip();
+        }
+        if (branch.Length > 0)
+        {
+            ImGui.SameLine(size.X - branchWidth - 16 * Scale);
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(Muted, EditorWidgets.FitLabel(branch, branchWidth));
+        }
+        ImGui.End();
+    }
+
+    private void LoadBuildSettings()
+    {
+        _scenes = _project.ListScenes();
+        var settings = _project.Settings;
+        var build = settings.Build ?? new();
+        _buildName = build.Name ?? settings.Name;
+        _buildCompany = build.Company ?? "";
+        _buildBundleId = build.BundleId ?? "";
+        _buildCopyright = build.Copyright ?? "";
+        _buildDescription = build.Description ?? "";
+        _buildSplash = build.Splash ?? "";
+        _buildVersion = settings.Build?.Version ?? settings.ReleaseVersion;
+        _buildIcon = build.Icon ?? "";
+        _buildConfiguration = build.Configuration;
+        _buildTextureQuality = build.TextureQuality.ToString();
+        _buildRuntime = build.Runtime ?? PlayerPublish.DefaultRid;
+        _buildScenes.Clear();
+        _buildScenes.UnionWith((build.Scenes ?? [settings.StartupScene]).Where(_scenes.Contains));
+        _buildStartup = _buildScenes.Contains(build.Scenes?.FirstOrDefault() ?? "") ? build.Scenes![0] : settings.StartupScene;
+    }
+
+    private void DrawBuildPopup()
+    {
+        if (!ImGui.IsPopupOpen("Build settings")) return;
+        ImGui.SetNextWindowSizeConstraints(new Vector2(490 * Scale, 0),
+            new Vector2(float.MaxValue, MathF.Max(120 * Scale, ImGui.GetIO().DisplaySize.Y - 36 * Scale)));
+        if (!EditorWidgets.BeginPopupModal("Build settings", ImGuiWindowFlags.AlwaysAutoResize)) return;
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, EditorStyle.Padding(EditorDensity.Form, ImGui.GetFontSize()));
+        EditorWidgets.TextProperty("Product name", ref _buildName, 256, width: 156);
+        EditorWidgets.TextProperty("Company", ref _buildCompany, 256, width: 156);
+        EditorWidgets.TextProperty("Version", ref _buildVersion, 64, width: 156);
+        EditorWidgets.TextProperty("Bundle identifier", ref _buildBundleId, 256, width: 156);
+        EditorWidgets.TextProperty("Copyright", ref _buildCopyright, 256, width: 156);
+        EditorWidgets.TextProperty("Description", ref _buildDescription, 256, width: 156);
+        EditorWidgets.PropertyValue("Configuration", 156);
+        Choice("##Configuration", ref _buildConfiguration, ["Debug", "Release"]);
+        EditorWidgets.PropertyValue("Target platform", 156);
+        Choice("##Target platform", ref _buildRuntime, PlayerPublish.Rids, value => value == PlayerPublish.WebRid ? "Web" : value);
+        if (_buildRuntime == PlayerPublish.WebRid)
+            ImGui.TextUnformatted("WebGPU with RGBA8 textures and additive scenes");
+        else
+        {
+            EditorWidgets.TextProperty("Application icon (Assets/)", ref _buildIcon, 512, width: 156);
+            EditorWidgets.TextProperty("Startup splash (Assets/)", ref _buildSplash, 512, width: 156);
+            EditorWidgets.PropertyValue("BC7 quality", 156);
+            Choice("##BC7 quality", ref _buildTextureQuality, Enum.GetNames<Bc7Quality>());
+        }
+        EditorWidgets.Section(EditorIcon.Layers, "Included scenes");
+        if (ImGui.BeginListBox("##buildScenes", new(430 * Scale, 112 * Scale)))
+        {
+            ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(6, 2) * Scale);
+            foreach (var scene in _scenes)
+            {
+                var included = _buildScenes.Contains(scene);
+                if (!EditorWidgets.Toggle(scene, ref included)) continue;
+                if (included)
+                {
+                    _buildScenes.Add(scene);
+                    if (_buildScenes.Count == 1) _buildStartup = scene;
+                }
+                else
+                {
+                    _buildScenes.Remove(scene);
+                    if (_buildStartup == scene) _buildStartup = _scenes.FirstOrDefault(_buildScenes.Contains) ?? "";
+                }
+            }
+            ImGui.PopStyleVar();
+            ImGui.EndListBox();
+        }
+        EditorWidgets.PropertyValue("Startup scene", 156);
+        Choice("##Startup scene", ref _buildStartup, _scenes.Where(_buildScenes.Contains));
+        ImGui.SetNextItemWidth(430 * Scale);
+        EditorWidgets.InputTextWithHint("##buildPath", "New directory (relative to project or absolute)", ref _buildPath, 1024);
+        var canSave = _buildScenes.Contains(_buildStartup) && !string.IsNullOrWhiteSpace(_buildName);
+        if (EditorWidgets.Dialog("Save settings", enabled: canSave)) Try(() => _project.SaveBuildSettings(BuildOptions()));
+        ImGui.SameLine();
+        if (EditorWidgets.Dialog("Export player", EditorTone.Positive, canSave && !string.IsNullOrWhiteSpace(_buildPath)))
+        {
+            Try(() =>
+            {
+                SaveAllScenes();
+                var target = _buildPath.Trim();
+                var options = BuildOptions();
+                var additive = AdditiveSceneFiles().Select(file => file.Name)
+                    .Where(name => options.Scenes!.Skip(1).Contains(name, StringComparer.Ordinal)).ToArray();
+                options = options with { Additive = additive };
+                _project.SaveBuildSettings(options);
+                BeginJob(() => BuildExport.Build(_project, target, null, _shutdown.Token, options), _ =>
+                    Report($"Player exported to {Path.GetFullPath(target, _project.PathOnDisk)}"), "Exporting player…");
+                ImGui.CloseCurrentPopup();
+            });
+        }
+        ImGui.SameLine();
+        if (EditorWidgets.Dialog("Cancel")) ImGui.CloseCurrentPopup();
+        ImGui.PopStyleVar();
+        ImGui.EndPopup();
+
+        BuildSettings BuildOptions() => new(_buildName.Trim(), _buildVersion.Trim(),
+            string.IsNullOrWhiteSpace(_buildIcon) ? null : _buildIcon.Trim(), _buildConfiguration, _buildRuntime,
+            [_buildStartup, .. _scenes.Where(scene => scene != _buildStartup && _buildScenes.Contains(scene))],
+            _project.Settings.Build?.ExtraAssets,
+            Company: Optional(_buildCompany), BundleId: Optional(_buildBundleId), Copyright: Optional(_buildCopyright),
+            Description: Optional(_buildDescription), Splash: Optional(_buildSplash),
+            TextureQuality: Enum.Parse<Bc7Quality>(_buildTextureQuality));
+
+        static string? Optional(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+        static void Choice(string label, ref string selected, IEnumerable<string> values, Func<string, string>? display = null)
+        {
+            if (!EditorWidgets.BeginCombo(label, display?.Invoke(selected) ?? selected)) return;
+            foreach (var value in values)
+                if (EditorWidgets.SelectionRow(display?.Invoke(value) ?? value, value == selected)) selected = value;
+            ImGui.EndCombo();
+        }
+    }
+
+    private void DrawConfirmations()
+    {
+        if (_reloadTarget is not null) ImGui.OpenPopup("Unsaved scene");
+        if (EditorWidgets.BeginPopupModal("Unsaved scene", ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            ImGui.TextUnformatted($"Discard local changes to {_sceneName}?");
+            if (EditorWidgets.Dialog("Discard and open", EditorTone.Danger) && _reloadTarget is { } target)
+            {
+                Try(() => Load(target));
+                _reloadTarget = null;
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.SameLine();
+            if (EditorWidgets.Action("Cancel")) { _reloadTarget = null; ImGui.CloseCurrentPopup(); }
+            ImGui.EndPopup();
+        }
+        if (_pendingDelete is not null) ImGui.OpenPopup("Delete node?");
+        if (EditorWidgets.BeginPopupModal("Delete node?", ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            ImGui.TextUnformatted($"Delete {_pendingDelete?.Length ?? 0} selected objects and their children?");
+            if (EditorWidgets.Dialog("Delete", EditorTone.Danger) && _pendingDelete is { } ids)
+            {
+                Try(() => Mutate(ids.Length == 1 ? $"Delete {SceneEditing.Find(_editScene, ids[0]).Name}" : $"Delete {ids.Length} objects", () =>
+                {
+                    foreach (var id in ids) SceneEditing.Remove(_editScene, id);
+                    PruneSelection();
+                }));
+                _pendingDelete = null;
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.SameLine();
+            if (EditorWidgets.Action("Cancel")) { _pendingDelete = null; ImGui.CloseCurrentPopup(); }
+            ImGui.EndPopup();
+        }
+        if (_confirmClose) ImGui.OpenPopup("Close editor?");
+        if (EditorWidgets.BeginPopupModal("Close editor?", ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            ImGui.TextUnformatted("Open scenes have unsaved changes.");
+            if (EditorWidgets.Dialog("Save and close", EditorTone.Primary)) Try(() => { SaveAllScenes(); Close(); });
+            ImGui.SameLine();
+            if (EditorWidgets.Dialog("Discard and close", EditorTone.Danger)) Close();
+            ImGui.SameLine();
+            if (EditorWidgets.Action("Cancel")) { NextProject = null; _confirmClose = false; ImGui.CloseCurrentPopup(); }
+            ImGui.EndPopup();
+        }
+    }
+
+    private void Close()
+    {
+        _allowClose = true;
+        Window.Close();
+        ImGui.CloseCurrentPopup();
+    }
+
+    private void CreateScene() => Try(() =>
+    {
+        var name = _newScene.Trim();
+        _project.CreateScene(name, demo: false);
+        _newScene = "";
+        RefreshLists();
+        SwitchScene(name, additive: false);
+    });
+
+    private void OpenScene(string name)
+    {
+        if (_dirty) _reloadTarget = name;
+        else Try(() => Load(name));
+    }
+
+    private static string DisplayName(string name) => name.Replace("##", "# #");
+
+    private static void OpenExternal(string path) =>
+        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+}

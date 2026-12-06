@@ -1,0 +1,599 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Vultured.Ui;
+#if !VULTURED_DISTRIBUTION
+using ImGuiNET;
+#endif
+using Silk.NET.Input;
+using Silk.NET.Maths;
+using Silk.NET.Windowing;
+
+namespace Vultured;
+
+public sealed record ApplicationOptions
+{
+    public string Title { get; init; } = "Vultured";
+    public int Width { get; init; } = 1280;
+    public int Height { get; init; } = 720;
+    public bool Borderless { get; init; }
+
+    /// <summary>Enables the Vulkan validation layers when they are installed.</summary>
+    public bool Validation { get; init; }
+    /// <summary>Allow Vulkan ray-query features when the device supports them.</summary>
+    public bool EnableRayQuery { get; init; } = true;
+
+    /// <summary>MSAA sample count, clamped to what the GPU supports.</summary>
+    public int Samples { get; init; } = 4;
+
+    /// <summary>Waits for the display before presenting. False uncaps the frame rate, for measuring.</summary>
+    public bool VSync { get; init; } = true;
+
+    /// <summary>Closes the application after this many presented frames. Used by automated runs.</summary>
+    public int? FrameLimit { get; init; }
+
+    /// <summary>
+    /// Makes runs reproducible: 1/60 s per frame, <see cref="Time.Total"/> counted in frames, clouds and sky reflections
+    /// driven by that clock, and no stats window. Animation that depends only on <see cref="Time"/> and seeded random
+    /// numbers then draws the same image on every run.
+    /// </summary>
+    public bool Deterministic { get; init; }
+
+    /// <summary>Writes the last frame (the one at <see cref="FrameLimit"/>) to this PNG file. Needs <see cref="FrameLimit"/>.</summary>
+    public string? ScreenshotPath { get; init; }
+
+    /// <summary>TrueType file for <see cref="Application.Canvas"/> text. Null picks a system font.</summary>
+    public string? FontPath { get; init; }
+
+    /// <summary>TrueType file for the ImGui overlay. Null uses ImGui's built-in font.</summary>
+    public string? DebugFontPath { get; init; }
+#if !VULTURED_DISTRIBUTION
+    internal Action<ImFontAtlasPtr, float>? ConfigureDebugFontAtlas { get; init; }
+#endif
+    public bool DebugOverlay { get; init; } = true;
+    /// <summary>Replaces the real keyboard and mouse with this <see cref="ScriptedInput"/> script. Used by automated runs.</summary>
+    public string? InputScript { get; init; }
+}
+
+/// <summary>
+/// Owns the window, the graphics device, the renderer and the scene, and runs the main loop.
+/// Derive from it and override <see cref="OnLoad"/> and <see cref="OnUpdate"/>.
+/// </summary>
+public abstract partial class Application : IDisposable
+{
+    private readonly ApplicationOptions _options;
+    private readonly List<IDisposable> _resources = [];
+    private readonly List<RenderItem> _renderItems = [];
+    private readonly List<DecalInstance> _renderDecals = [];
+    private readonly List<ProjectorInstance> _renderProjectors = [];
+    private readonly List<ElectricArcInstance> _renderElectricArcs = [];
+    private readonly SilkGuiInput _guiDevices;
+    private readonly GuiInput _guiInput = new();
+
+    public IWindow Window { get; }
+    public IInputContext Input { get; }
+    public GraphicsDevice Device { get; }
+    public Renderer Renderer { get; }
+    public Scene Scene { get; protected set; } = new();
+    protected virtual Camera RenderCamera => Scene.Camera;
+    internal virtual ReadOnlySpan<View> RenderViews => CollectionsMarshal.AsSpan(Scene.Views);
+    internal virtual float? SimulationDelta => Time.Delta;
+    internal virtual double SimulationSeconds => Time.Total;
+    internal virtual void BeginCanvasFrame() => Canvas.BeginFrame();
+    internal virtual bool UseSimulationDeltaForVideos => _options.Deterministic;
+    internal virtual bool GuiPointerBlocked => _debugUi?.WantsMouse == true;
+    internal virtual bool GuiKeyboardBlocked => DebugUiWantsKeyboard;
+    internal virtual void OnDebugUiRendered() { }
+    internal virtual Vector2 GuiPointerOrigin => Vector2.Zero;
+
+    protected virtual (List<PointLight> Points, List<SpotLight> Spots, List<RectLight> Rectangles) RenderLights =>
+        (Scene.PointLights, Scene.SpotLights, Scene.RectLights);
+
+    /// <summary>False holds <see cref="SceneRendering.TimeOfDay"/> still, e.g. while an editor shows the authored scene.</summary>
+    protected virtual bool AdvanceTimeOfDay => true;
+    public Time Time { get; } = new();
+
+    /// <summary>Dear ImGui overlay. Build windows with the <c>ImGui</c> API inside <see cref="OnUpdate"/>.</summary>
+    private readonly DebugUi? _debugUi = null;
+    public DebugUi Ui => _debugUi ?? throw new InvalidOperationException("The debug overlay is disabled.");
+    internal bool DebugUiWantsKeyboard => _debugUi?.WantsKeyboard == true;
+    protected virtual IReadOnlyList<Scene> AdditiveScenes => Array.Empty<Scene>();
+
+    /// <summary>Audio output. Runs silent when the machine has no audio device.</summary>
+    public AudioDevice Audio { get; }
+    private readonly List<VideoService> _videoServices = [];
+    private readonly List<VideoService> _updatingVideos = [];
+
+    internal VideoService CreateVideos()
+    {
+        var service = new VideoService(Device, Renderer, _options.Deterministic ? null : Audio);
+        _videoServices.Add(service);
+        return service;
+    }
+
+    internal void ReleaseVideos(VideoService service)
+    {
+        _videoServices.Remove(service);
+        service.Dispose();
+    }
+
+    private void UpdateVideos(double elapsed)
+    {
+        _updatingVideos.AddRange(_videoServices);
+        try
+        {
+            foreach (var service in _updatingVideos) service.Update(elapsed);
+        }
+        finally { _updatingVideos.Clear(); }
+    }
+    private readonly Vultured.Audio.WeatherThunder _weatherThunder;
+
+    /// <summary>2D text and sprites in pixels, drawn under the debug UI. Draw from <see cref="OnUpdate"/>.</summary>
+    public Canvas2D Canvas { get; }
+
+    /// <summary>
+    /// In-game GUI (widgets, layout, focus, themes) drawn on <see cref="Canvas"/> above what <see cref="OnUpdate"/>
+    /// draws there, and under the debug UI. Add widgets to <c>Gui.Root</c>; it updates before <see cref="OnUpdate"/>.
+    /// </summary>
+    public Gui Gui { get; }
+
+    /// <summary>Shows the built-in window with frame statistics and renderer settings.</summary>
+    public bool ShowStats { get; set; } = true;
+
+    protected Application(ApplicationOptions options)
+    {
+        _options = options;
+        if (options.ScreenshotPath is not null && options.FrameLimit is null)
+            throw new ArgumentException("ScreenshotPath needs FrameLimit to know which frame to save.", nameof(options));
+        if (options.Deterministic)
+        {
+            Time.FixedStep = 1f / 60f;
+            ShowStats = false;
+        }
+        Window = Silk.NET.Windowing.Window.Create(WindowOptions.DefaultVulkan with
+        {
+            Title = options.Title,
+            Size = new Vector2D<int>(options.Width, options.Height),
+            WindowBorder = options.Borderless ? WindowBorder.Hidden : WindowOptions.DefaultVulkan.WindowBorder,
+        });
+        Window.Initialize();
+        Input = options.InputScript is { } script ? new ScriptedInput(script, Window) : Window.CreateInput();
+        Device = new GraphicsDevice(Window, options.Validation, enableRayQuery: options.EnableRayQuery);
+        Renderer = new Renderer(Device, Window, options.Samples, options.VSync);
+#if !VULTURED_DISTRIBUTION
+        if (options.DebugOverlay)
+        {
+            _debugUi = new DebugUi(Device, Window, Input, Renderer.OutputFormat, Renderer.FramesInFlight, options.DebugFontPath, options.ConfigureDebugFontAtlas);
+            Renderer.Overlay = _debugUi;
+        }
+#endif
+        Audio = new AudioDevice();
+        _weatherThunder = new Vultured.Audio.WeatherThunder(Audio);
+        Canvas = new Canvas2D(Device, Window, Renderer.OutputFormat, Renderer.FramesInFlight, options.FontPath);
+        Renderer.Canvas = Canvas;
+        _guiDevices = new SilkGuiInput(Input);
+        Gui = new Gui(Canvas.Font, Theme.Dark(), _guiDevices)
+        {
+            RoundedMaskTexture = Own(new Texture(Device, RoundedMask.Size, RoundedMask.Size, RoundedMask.Generate(),
+                srgb: false, name: "GUI rounded mask")),
+        };
+        Log.Info($"GPU: {Device.AdapterName}");
+    }
+
+    /// <summary>Creates a fly camera that stands down while the debug UI or the GUI wants the mouse or keyboard.</summary>
+    public FlyCameraController CreateFlyCamera() => new(Scene.Camera, Input)
+    {
+        MouseBlocked = () => (_debugUi?.WantsMouse == true) || Gui.WantsPointer,
+        KeyboardBlocked = () => DebugUiWantsKeyboard || Gui.WantsKeyboard,
+        GamepadBlocked = () => _debugUi?.WantsGamepad == true,
+    };
+
+    /// <summary>Called once before the first frame. Create meshes, textures and nodes here.</summary>
+    protected virtual void OnLoad() { }
+
+    /// <summary>Called before the retained GUI processes input and lays out its widgets.</summary>
+    protected virtual void OnBeforeUpdate() { }
+
+    /// <summary>Called every frame before drawing.</summary>
+    protected virtual void OnUpdate() { }
+
+    /// <summary>Called once after the last frame, before the summary is logged and anything is disposed.</summary>
+    protected virtual void OnUnload() { }
+
+    protected virtual void OnDrawOverlay() { }
+
+    /// <summary>Registers a GPU resource to be disposed when the application shuts down.</summary>
+    protected T Own<T>(T resource) where T : IDisposable
+    {
+        _resources.Add(resource);
+        return resource;
+    }
+
+    /// <summary>Runs until the window closes. Returns 0, or 1 when validation reported errors.</summary>
+    public int Run()
+    {
+        OnLoad();
+        var previousFrame = 0L;
+        var previousSimulationTime = Time.Total;
+        Window.Render += deltaSeconds =>
+        {
+            var lap = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (previousFrame != 0) Renderer.Timings.Lap("Frame (wall)", previousFrame);
+            previousFrame = lap;
+            Time.Advance(deltaSeconds);
+            if (AdvanceTimeOfDay) Scene.Rendering.TimeOfDay?.Advance(Time.Total - previousSimulationTime);
+            previousSimulationTime = Time.Total;
+            if (_options.Deterministic) Renderer.SimulatedSeconds = Time.Total;
+            if (_options.ScreenshotPath is { } shot && Time.FrameCount + 1 == _options.FrameLimit)
+                Renderer.RequestScreenshot(shot);
+            _debugUi?.BeginFrame((float)deltaSeconds);
+            BeginCanvasFrame();
+            OnBeforeUpdate();
+            // The debug UI is drawn above the GUI, so it gets the pointer and keyboard first.
+            var simulationDelta = SimulationDelta;
+            _guiDevices.Drain(_guiInput, pointerBlocked: _options.Deterministic || GuiPointerBlocked,
+                keyboardBlocked: _options.Deterministic || GuiKeyboardBlocked, GuiPointerOrigin);
+            if (simulationDelta is { } guiDelta) Gui.Update(_guiInput, Canvas.Size, guiDelta);
+            _guiInput.Clear();
+            OnUpdate();
+            var videoStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (simulationDelta is { } videoDelta)
+                UpdateVideos(UseSimulationDeltaForVideos ? videoDelta : deltaSeconds);
+            if (_videoServices.Any(static service => service.HasPlayers))
+                Renderer.Timings.Lap("Video update (CPU)", videoStart);
+            if (SimulationDelta is not null) Gui.Draw(Canvas);
+            OnDrawOverlay();
+            var camera = RenderCamera;
+            Audio.SetListener(camera.Position, camera.Forward, camera.Up);
+            Renderer.ApplySceneOcean(Scene);
+            Renderer.ApplySceneGrass(Scene);
+            if (SimulationDelta is { } sceneDelta)
+            {
+                Scene.UpdateEmitters(sceneDelta);
+                Scene.Decals.Update(sceneDelta);
+                Scene.UpdateFlames((float)SimulationSeconds);
+                Scene.Weather?.Update(sceneDelta, camera.Position);
+                _weatherThunder.Update(Scene.Weather, camera.Position, SimulationSeconds);
+                foreach (var scene in AdditiveScenes)
+                {
+                    scene.UpdateEmitters(sceneDelta);
+                    scene.Decals.Update(sceneDelta);
+                    scene.UpdateFlames((float)SimulationSeconds);
+                }
+            }
+            var electricStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            _renderElectricArcs.Clear();
+            var electricDelta = SimulationDelta ?? 0;
+            Scene.CollectElectricArcs(_renderElectricArcs, electricDelta);
+            foreach (var scene in AdditiveScenes) scene.CollectElectricArcs(_renderElectricArcs, electricDelta);
+            if (_renderElectricArcs.Count > 0) Renderer.Timings.Lap("Electric arc geometry (CPU)", electricStart);
+#if !VULTURED_DISTRIBUTION
+            if (_debugUi is not null && ShowStats) DrawStats();
+#endif
+            _debugUi?.EndFrame();
+            if (_debugUi is not null) OnDebugUiRendered();
+            lap = Renderer.Timings.Lap("Update, UI", lap);
+            Scene.OcclusionCulled = 0;
+            if (Scene.Baking.ShowNavigation) Scene.Navigation.Mesh?.DrawDebug();
+            foreach (var scene in AdditiveScenes)
+            {
+                scene.OcclusionCulled = 0;
+                if (scene.Baking.ShowNavigation) scene.Navigation.Mesh?.DrawDebug();
+            }
+            Scene.CollectRenderItems(_renderItems, AdditiveScenes);
+            _renderDecals.Clear();
+            Scene.CollectDecals(_renderDecals);
+            foreach (var scene in AdditiveScenes) scene.CollectDecals(_renderDecals);
+            _renderProjectors.Clear();
+            Scene.CollectProjectors(_renderProjectors);
+            foreach (var scene in AdditiveScenes) scene.CollectProjectors(_renderProjectors);
+            lap = Renderer.Timings.Lap("Collect render items", lap);
+            Renderer.PrepareBakes(Scene, AdditiveScenes, _renderItems);
+            if (Scene.ActiveLightmaps is not null) Renderer.Timings.Lap("Baked lightmaps (CPU)", lap);
+            Renderer.FrameDeltaSeconds = SimulationDelta ?? 0;
+            var lights = RenderLights;
+            if (!Renderer.DrawFrame(camera, Scene.Lighting, Scene.Rendering,
+                    RenderList(static scene => scene.PointLights, lights.Points), RenderList(static scene => scene.SpotLights, lights.Spots),
+                    CollectionsMarshal.AsSpan(_renderItems),
+                    RenderList(static scene => scene.Emitters), RenderList(static scene => scene.Flames),
+                    RenderList(static scene => scene.RectLights, lights.Rectangles), RenderList(static scene => scene.WorldTexts),
+                    RenderViews, Scene.Weather, CollectionsMarshal.AsSpan(_renderElectricArcs),
+                    RenderList(static scene => scene.Trails), Scene.MirrorBudget, CollectionsMarshal.AsSpan(_renderDecals),
+                    CollectionsMarshal.AsSpan(_renderProjectors)))
+            {
+                Thread.Sleep(16); // Nothing to present (minimized): don't spin the CPU.
+                return;
+            }
+            Time.CountFrame();
+            if (Time.FrameCount == _options.FrameLimit) Window.Close();
+        };
+        try { Window.Run(); }
+        finally { OnUnload(); }
+
+        Log.Info(FormattableString.Invariant(
+            $"Camera: {Scene.Camera.Position:F2} yaw={Scene.Camera.Yaw:F3} pitch={Scene.Camera.Pitch:F3}"));
+        Log.Info($"Last frame: {Renderer.Stats}");
+        Log.Info($"Median and 95th percentile in ms:{Environment.NewLine}{Renderer.Timings.Summary()}");
+        Log.Info($"Frames: {Time.FrameCount}, validation errors: {Device.ValidationErrorCount}");
+        return Device.ValidationErrorCount == 0 ? 0 : 1;
+    }
+
+    private ReadOnlySpan<T> RenderList<T>(Func<Scene, List<T>> select, List<T>? primary = null) => AdditiveScenes.Count == 0
+        ? CollectionsMarshal.AsSpan(primary ?? select(Scene))
+        : select(Scene).Concat(AdditiveScenes.SelectMany(select)).ToArray();
+
+#if !VULTURED_DISTRIBUTION
+    private void DrawStats()
+    {
+        ImGui.SetNextWindowPos(new Vector2(10, 10), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSize(new Vector2(300, 0), ImGuiCond.FirstUseEver);
+        if (ImGui.Begin("Vultured"))
+        {
+            var fps = Time.FramesPerSecond;
+            ImGui.Text(FormattableString.Invariant($"{fps:F0} fps ({(fps > 0 ? 1000f / fps : 0):F2} ms)"));
+            var stats = Renderer.Stats;
+            ImGui.Text($"Drawn {stats.Drawn} of {stats.Submitted} objects");
+            if (Scene.Occlusion is not null || stats.OcclusionCulled > 0)
+                ImGui.Text($"Baked occlusion: {stats.OcclusionCulled} culled");
+            if (Scene.Lightmaps is not null || stats.LightmappedObjects > 0)
+                ImGui.Text($"Lightmapped: {stats.LightmappedObjects}");
+            ImGui.Text($"Shadow casters: {stats.ShadowCasters}");
+            if (Renderer.Terrain is not null && ImGui.CollapsingHeader("Terrain grass"))
+            {
+                var (near, mid, far) = Renderer.GrassLodCounts;
+                ImGui.Text($"Grass instances: {Renderer.TerrainStats.GrassBlades:N0}");
+                ImGui.Text($"Near {near:N0} | Mid {mid:N0} | Cards {far:N0}");
+                ImGui.Text($"Tiles occluded by Hi-Z: {Renderer.GrassOccludedTiles:N0}");
+            }
+            var particleCounts = stats.ParticlesPerEmitter;
+            ImGui.Text(particleCounts.IsEmpty ? $"Particles: {stats.LiveParticles}"
+                : $"Particles: {stats.LiveParticles} ({string.Join(", ", particleCounts.ToArray())})");
+            if (Scene.Trails.Count > 0 && ImGui.CollapsingHeader("Trails"))
+                ImGui.Text($"{Scene.Trails.Count} emitters, {stats.TrailVertices} vertices, {stats.TrailDraws} draws");
+            if (stats.VisibleProjectors > 0 && ImGui.CollapsingHeader("Projectors"))
+            {
+                ImGui.Text($"{stats.VisibleProjectors} visible, {stats.ProjectorShadowMaps} shadow maps");
+                foreach (var series in Renderer.Timings.All)
+                    if (series.Name is "Projectors (CPU)" or "Projector shadows" or "Opaque with projectors" or "Opaque with decals and projectors")
+                        ImGui.Text(FormattableString.Invariant($"{series.Name}: {series.Recent:F3} ms"));
+            }
+            if (stats.VisibleDecals > 0 && ImGui.CollapsingHeader("Decals"))
+            {
+                ImGui.Text($"{stats.VisibleDecals} visible");
+                foreach (var series in Renderer.Timings.All)
+                    if (series.Name is "Decals (CPU)" or "Opaque with decals" or "Opaque with decals and projectors")
+                        ImGui.Text(FormattableString.Invariant($"{series.Name}: {series.Recent:F3} ms"));
+            }
+            ImGui.Text(FormattableString.Invariant($"Camera: {Scene.Camera.Position:F1}"));
+            ImGui.Separator();
+            var rendering = Scene.Rendering;
+            var exposure = rendering.Exposure;
+            if (ImGui.SliderFloat("Exposure", ref exposure, 0.05f, 3f)) rendering.Exposure = exposure;
+            var bloom = rendering.BloomStrength;
+            if (ImGui.SliderFloat("Bloom", ref bloom, 0f, 0.5f)) rendering.BloomStrength = bloom;
+            var godRays = rendering.GodRayStrength;
+            if (ImGui.SliderFloat("God rays", ref godRays, 0f, 2f)) rendering.GodRayStrength = godRays;
+            var flare = rendering.LensFlareStrength;
+            if (ImGui.SliderFloat("Lens flare", ref flare, 0f, 2f)) rendering.LensFlareStrength = flare;
+            DrawPostProcessing(rendering.PostProcessing);
+            DrawFog(rendering.Fog);
+            if (ImGui.CollapsingHeader("Point shadows"))
+            {
+                var budget = rendering.PointShadowBudget;
+                if (ImGui.SliderInt("Light budget", ref budget, 0, Renderer.MaxShadowedPointLights))
+                    rendering.PointShadowBudget = budget;
+                var distance = rendering.PointShadowDistance;
+                if (ImGui.DragFloat("Point shadow distance (m)", ref distance, 0.5f, 0, 1000))
+                    rendering.PointShadowDistance = distance;
+                ImGui.Text($"Selected lights: {Renderer.ShadowedPointLights} | Faces drawn: {Renderer.PointShadowFacesDrawn}");
+            }
+            if (Scene.Weather is not null && ImGui.CollapsingHeader("Weather"))
+            {
+                var weather = Scene.Weather;
+                ImGui.Text($"{weather.Preset} | rain {weather.Current.Rain:P0} | snow {weather.Current.Snow:P0}");
+                ImGui.Text($"Precipitation occluders: {Renderer.WeatherOccluders}");
+            }
+            if ((_renderElectricArcs.Count > 0 || Renderer.ElectricSegments > 0) && ImGui.CollapsingHeader("Electric arcs"))
+            {
+                ImGui.Text($"Arc components: {_renderElectricArcs.Count}");
+                ImGui.Text($"Electric ribbon segments: {Renderer.ElectricSegments}");
+                foreach (var series in Renderer.Timings.All)
+                    if (series.Name is "Electric arc geometry (CPU)" or "Electric arc upload (CPU)" or "Electric arcs")
+                        ImGui.Text($"{series.Name}: {series.Recent:F3} ms");
+            }
+            DrawScreenSpace(rendering.ScreenSpace);
+            DrawRayTracing();
+            DrawOceanSettings();
+            if (Renderer.VisibleMirrors > 0 && ImGui.CollapsingHeader("Planar reflections"))
+            {
+                ImGui.Text($"{Renderer.UpdatedMirrors} updated, {Renderer.VisibleMirrors} visible");
+                var budget = Scene.MirrorBudget;
+                if (ImGui.DragInt("Mirrors per frame", ref budget, 1, 0, int.MaxValue))
+                    Scene.MirrorBudget = Math.Max(0, budget);
+            }
+            if (ImGui.CollapsingHeader("Subsurface scattering"))
+            {
+                var radius = rendering.SubsurfaceRadius;
+                if (ImGui.SliderFloat("Scattering radius", ref radius, 0f, 0.25f)) rendering.SubsurfaceRadius = radius;
+                var strength = rendering.SubsurfaceStrength;
+                if (ImGui.SliderFloat("Scattering strength", ref strength, 0f, 1f)) rendering.SubsurfaceStrength = strength;
+            }
+            DrawOutlines(rendering.Outlines);
+            if (ImGui.CollapsingHeader("Material displacement"))
+            {
+                ImGui.Text(Renderer.TessellationAvailable ? "Hardware tessellation available" : "Tessellation uses POM fallback");
+                ImGui.Text($"Visible objects: {Renderer.ParallaxObjects} parallax, {Renderer.TessellatedObjects} tessellated");
+            }
+            if ((Renderer.CustomMaterialCount > 0 || rendering.CustomPostProcessing.Count > 0)
+                && ImGui.CollapsingHeader("Custom shaders"))
+            {
+                ImGui.Text($"{Renderer.CustomMaterialCount} materials, {Renderer.CustomPostPassCount} active post passes");
+                for (var i = 0; i < rendering.CustomPostProcessing.Count; i++)
+                {
+                    if (rendering.CustomPostProcessing[i] is not { } pass) continue;
+                    ImGui.PushID(i);
+                    var enabled = pass.Enabled;
+                    if (ImGui.Checkbox(Path.GetFileName(pass.ShaderPath), ref enabled)) pass.Enabled = enabled;
+                    ImGui.SameLine();
+                    ImGui.TextDisabled(pass.Stage.ToString());
+                    if (pass.ShaderError is { } error) ImGui.TextWrapped(error);
+                    ImGui.PopID();
+                }
+            }
+            if (_videoServices.Any(static service => service.HasPlayers) && ImGui.CollapsingHeader("Video playback"))
+                foreach (var service in _videoServices) service.DrawStats();
+            if (NativeAssetFile.Reads > 0 && ImGui.CollapsingHeader("Imported assets"))
+                ImGui.Text($"Reads: {NativeAssetFile.Reads}, last CPU read: {NativeAssetFile.LastReadMilliseconds:F2} ms");
+            var textures = Device.TextureUploads;
+            if (ImGui.CollapsingHeader("KTX2 textures"))
+            {
+                ImGui.Text($"Live image allocations: {textures.DirectBytes / 1048576d:F2} MiB BC, {textures.RgbaBytes / 1048576d:F2} MiB RGBA");
+                ImGui.Text($"Uploads: {textures.DirectUploads} direct, {textures.FallbackUploads} decoded on CPU");
+                ImGui.Text($"Last load: {textures.LastLoadMilliseconds:F2} ms, GPU upload: {textures.LastGpuMilliseconds:F3} ms");
+            }
+            DrawTimings();
+        }
+        ImGui.End();
+    }
+
+    private void DrawOceanSettings()
+    {
+        if (!Renderer.Oceans.Any() || !ImGui.CollapsingHeader("Ocean")) return;
+        var i = 0;
+        foreach (var body in Renderer.Oceans)
+        {
+            ImGui.PushID(i++);
+            var settings = body.OceanSettings;
+            var edited = WaterInspector.DrawSettings(settings);
+            if (edited != settings) body.ApplyOceanSettings(edited);
+            ImGui.PopID();
+        }
+    }
+
+    private static void DrawPostProcessing(PostProcessSettings post)
+    {
+        if (!ImGui.CollapsingHeader("Post-processing")) return;
+        var fxaa = post.Fxaa;
+        if (ImGui.Checkbox("FXAA", ref fxaa)) post.Fxaa = fxaa;
+        var contrast = post.Contrast;
+        if (ImGui.SliderFloat("Contrast", ref contrast, 0.5f, 1.5f)) post.Contrast = contrast;
+        var saturation = post.Saturation;
+        if (ImGui.SliderFloat("Saturation", ref saturation, 0f, 2f)) post.Saturation = saturation;
+        var temperature = post.Temperature;
+        if (ImGui.SliderFloat("Temperature", ref temperature, -1f, 1f)) post.Temperature = temperature;
+        var vignette = post.Vignette;
+        if (ImGui.SliderFloat("Vignette", ref vignette, 0f, 1f)) post.Vignette = vignette;
+        var grain = post.FilmGrain;
+        if (ImGui.SliderFloat("Film grain", ref grain, 0f, 1f)) post.FilmGrain = grain;
+        var dof = post.DepthOfField;
+        if (ImGui.Checkbox("Depth of field", ref dof)) post.DepthOfField = dof;
+        if (dof)
+        {
+            var autofocus = post.Autofocus;
+            if (ImGui.Checkbox("Centre autofocus", ref autofocus)) post.Autofocus = autofocus;
+            var focus = post.FocusDistance;
+            if (ImGui.DragFloat("Focus distance (m)", ref focus, 0.05f, 0.1f, 100000f)) post.FocusDistance = focus;
+            var aperture = post.Aperture;
+            if (ImGui.DragFloat("Aperture (f-stop)", ref aperture, 0.05f, 0.7f, 64f)) post.Aperture = aperture;
+            var focalLength = post.FocalLength;
+            if (ImGui.SliderFloat("Focal length (mm)", ref focalLength, 1f, 300f)) post.FocalLength = focalLength;
+        }
+        var motion = post.MotionBlur;
+        if (ImGui.Checkbox("Motion blur", ref motion)) post.MotionBlur = motion;
+        if (motion)
+        {
+            var shutter = post.ShutterAngle;
+            if (ImGui.SliderFloat("Shutter angle (deg)", ref shutter, 0f, 360f)) post.ShutterAngle = shutter;
+            var radius = post.MotionBlurMaxRadius;
+            if (ImGui.SliderFloat("Motion blur radius (px)", ref radius, 0f, PostProcessMath.MaxMotionRadius))
+                post.MotionBlurMaxRadius = radius;
+        }
+        var backdrop = post.BackgroundBlurRadius;
+        if (ImGui.SliderFloat("GUI backdrop blur (px)", ref backdrop, 0f, 96f)) post.BackgroundBlurRadius = backdrop;
+    }
+
+    private static void DrawScreenSpace(ScreenSpaceSettings settings)
+    {
+        if (!ImGui.CollapsingHeader("Screen-space lighting")) return;
+        var ao = settings.AmbientOcclusion;
+        if (ImGui.Checkbox("GTAO", ref ao)) settings.AmbientOcclusion = ao;
+        var radius = settings.OcclusionRadius;
+        if (ImGui.SliderFloat("AO radius", ref radius, 0.05f, 5f)) settings.OcclusionRadius = radius;
+        var strength = settings.OcclusionStrength;
+        if (ImGui.SliderFloat("AO strength", ref strength, 0f, 1f)) settings.OcclusionStrength = strength;
+        var ssr = settings.Reflections;
+        if (ImGui.Checkbox("SSR", ref ssr)) settings.Reflections = ssr;
+        var distance = settings.ReflectionDistance;
+        if (ImGui.SliderFloat("SSR distance", ref distance, 1f, 100f)) settings.ReflectionDistance = distance;
+        var thickness = settings.ReflectionThickness;
+        if (ImGui.SliderFloat("SSR thickness", ref thickness, 0.01f, 2f)) settings.ReflectionThickness = thickness;
+    }
+
+    private void DrawRayTracing()
+    {
+        if (!ImGui.CollapsingHeader("Ray tracing")) return;
+        if (!Renderer.SupportsRayQuery) ImGui.TextDisabled("Hardware ray query unavailable");
+        var settings = Scene.Rendering.RayTracing;
+        var shadows = settings.Shadows;
+        var reflections = settings.Reflections;
+        var gi = settings.DiffuseGlobalIllumination;
+        var probes = settings.DebugProbes;
+        if (ImGui.Checkbox("Ray-traced shadows", ref shadows)) settings.Shadows = shadows;
+        if (ImGui.Checkbox("Ray-traced reflections", ref reflections)) settings.Reflections = reflections;
+        if (ImGui.Checkbox("DDGI", ref gi)) settings.DiffuseGlobalIllumination = gi;
+        if (settings.Probes is { } volume)
+        {
+            ImGui.Text($"{volume.Count} probes ({volume.X} x {volume.Y} x {volume.Z})");
+            if (ImGui.Checkbox("Show probes", ref probes)) settings.DebugProbes = probes;
+        }
+        else ImGui.TextDisabled("DDGI requires a probe grid");
+        var sunRadius = settings.SunRadius;
+        var localRadius = settings.LocalLightRadius;
+        var roughness = settings.ReflectionRoughness;
+        if (ImGui.SliderFloat("Sun radius (rad)", ref sunRadius, 0, 0.25f)) settings.SunRadius = sunRadius;
+        if (ImGui.SliderFloat("Local light radius (m)", ref localRadius, 0, 2)) settings.LocalLightRadius = localRadius;
+        if (ImGui.SliderFloat("Reflection roughness cutoff", ref roughness, 0, 1)) settings.ReflectionRoughness = roughness;
+    }
+
+    private static void DrawOutlines(OutlineSettings settings)
+    {
+        if (!ImGui.CollapsingHeader("Outlines")) return;
+        var hull = settings.InvertedHull;
+        if (ImGui.Checkbox("Inverted hull", ref hull)) settings.InvertedHull = hull;
+        var screen = settings.ScreenSpace;
+        if (ImGui.Checkbox("Screen-space outlines", ref screen)) settings.ScreenSpace = screen;
+        var thickness = settings.Thickness;
+        if (ImGui.SliderInt("Outline thickness (px)", ref thickness, 0, 12)) settings.Thickness = thickness;
+        var color = settings.Color;
+        if (ImGui.ColorEdit4("Outline color (linear)", ref color)) settings.Color = color;
+        var depth = settings.DepthThreshold;
+        if (ImGui.SliderFloat("Depth threshold", ref depth, 0.001f, 1f, "%.3f")) settings.DepthThreshold = depth;
+        var normal = settings.NormalThreshold;
+        if (ImGui.SliderFloat("Normal threshold", ref normal, 0.01f, 2f)) settings.NormalThreshold = normal;
+    }
+
+    private void DrawTimings()
+    {
+        if (!ImGui.CollapsingHeader("Timings (ms)")) return;
+        foreach (var series in Renderer.Timings.All)
+            ImGui.Text(FormattableString.Invariant($"{series.Group} {series.Name,-26}{series.Recent,7:F3}"));
+    }
+
+#endif
+
+    public void Dispose()
+    {
+        foreach (var service in _videoServices) service.Dispose();
+        _videoServices.Clear();
+        Renderer.Dispose(); // Waits for the GPU, so the resources below are no longer in use.
+        _debugUi?.Dispose();
+        Canvas.Dispose();
+        for (var i = _resources.Count - 1; i >= 0; i--) _resources[i].Dispose();
+        _weatherThunder.Dispose();
+        Audio.Dispose();
+        Device.Dispose();
+        // Destroying the GLFW window releases its native callbacks.
+        if (Input is ScriptedInput) Input.Dispose();
+        Window.Dispose();
+        GC.SuppressFinalize(this);
+    }
+}

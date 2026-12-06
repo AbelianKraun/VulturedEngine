@@ -1,0 +1,104 @@
+struct RayLight {
+    vec4 positionRange;
+    vec4 colorOffset;
+    vec4 directionScale;
+    vec4 extra;
+    vec4 axisA;
+    vec4 axisB;
+};
+layout(std430, set = 0, binding = 3) readonly buffer RayLights { RayLight rayLights[]; };
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer VertexAddress { float values[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer IndexAddress { uint values[]; };
+struct HitMaterial {
+    vec4 color;
+    vec4 emissionMetallic;
+    vec4 surface;
+    uvec4 textures;
+    VertexAddress vertices;
+    IndexAddress indices;
+};
+layout(std430, set = 2, binding = 0) readonly buffer HitMaterials { HitMaterial hitMaterials[]; };
+layout(set = 2, binding = 1) uniform sampler2D hitTextures[64];
+
+struct RayHit {
+    vec3 position;
+    vec3 normal;
+    vec3 albedo;
+    vec3 emission;
+    float distance;
+    float metallic;
+    bool back;
+};
+
+vec3 rayVertexPosition(VertexAddress vertices, uint index) {
+    uint i = index * 12u;
+    return vec3(vertices.values[i], vertices.values[i + 1u], vertices.values[i + 2u]);
+}
+
+vec2 rayVertexUv(VertexAddress vertices, uint index) {
+    uint i = index * 12u + 6u;
+    return vec2(vertices.values[i], vertices.values[i + 1u]);
+}
+
+bool raySurfaceHit(vec3 origin, vec3 direction, float maximum, uint mask, out RayHit hit) {
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, rayScene, gl_RayFlagsOpaqueEXT, mask, origin, 0.002, direction, maximum);
+    while (rayQueryProceedEXT(query)) {}
+    if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT) return false;
+
+    HitMaterial material = hitMaterials[rayQueryGetIntersectionInstanceCustomIndexEXT(query, true)];
+    uint primitive = 3u * uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, true));
+    uint a = material.indices.values[primitive];
+    uint b = material.indices.values[primitive + 1u];
+    uint c = material.indices.values[primitive + 2u];
+    vec2 bary = rayQueryGetIntersectionBarycentricsEXT(query, true);
+    vec2 uv = rayVertexUv(material.vertices, a) * (1.0 - bary.x - bary.y)
+        + rayVertexUv(material.vertices, b) * bary.x + rayVertexUv(material.vertices, c) * bary.y;
+    vec3 pa = rayVertexPosition(material.vertices, a);
+    vec3 pb = rayVertexPosition(material.vertices, b);
+    vec3 pc = rayVertexPosition(material.vertices, c);
+    mat4x3 worldToObject = rayQueryGetIntersectionWorldToObjectEXT(query, true);
+    vec3 geometric = normalize(transpose(mat3(worldToObject)) * cross(pb - pa, pc - pa));
+
+    hit.distance = rayQueryGetIntersectionTEXT(query, true);
+    hit.position = origin + direction * hit.distance;
+    hit.back = dot(geometric, direction) > 0.0 && material.surface.y == 0.0;
+    hit.normal = faceforward(geometric, direction, geometric);
+    hit.albedo = material.color.rgb * textureLod(hitTextures[nonuniformEXT(material.textures.x)], uv, 0).rgb;
+    hit.metallic = material.emissionMetallic.w * textureLod(hitTextures[nonuniformEXT(material.textures.y)], uv, 0).b;
+    hit.emission = material.emissionMetallic.rgb * textureLod(hitTextures[nonuniformEXT(material.textures.z)], uv, 0).rgb;
+    return true;
+}
+
+vec3 rayHitRadiance(RayHit hit, float rayDistance, uint mask) {
+    vec3 P = hit.position + 0.012 * hit.normal;
+    vec3 sun = normalize(-frame.sunDirection.xyz);
+    float cosine = max(dot(hit.normal, sun), 0.0);
+    vec3 irradiance = vec3(0);
+    if (cosine > 0.0)
+        irradiance += frame.sunColor.rgb * cosine * rayVisibility(P, sun, rayDistance, mask);
+    uint lightCount = min(8u, uint(frame.lightGrid.w));
+    for (uint i = 0u; i < lightCount; i++) {
+        RayLight light = rayLights[i];
+        vec3 delta = light.positionRange.xyz - P;
+        float d2 = dot(delta, delta);
+        float distance = sqrt(d2);
+        if (distance <= 0.02 || distance >= light.positionRange.w) continue;
+        vec3 L = delta / distance;
+        float nDotL = max(dot(hit.normal, L), 0.0);
+        if (nDotL <= 0.0) continue;
+        float ratio = d2 / (light.positionRange.w * light.positionRange.w);
+        float window = 1.0 - ratio * ratio;
+        float cone = clamp(dot(-L, light.directionScale.xyz) * light.directionScale.w + light.colorOffset.w, 0.0, 1.0);
+        if (light.extra.x > 0.5) {
+            float emitting = dot(-L, light.directionScale.xyz);
+            emitting = light.extra.w > 0.5 ? abs(emitting) : max(emitting, 0.0);
+            cone = sqrt(emitting * length(cross(light.axisA.xyz, light.axisB.xyz)));
+        }
+        if (cone > 0.0)
+            irradiance += light.colorOffset.rgb * (nDotL * window * window * cone * cone / max(d2, 0.02))
+                * rayVisibility(P, L, distance - 0.02, mask);
+    }
+    return hit.emission + hit.albedo * (1.0 - hit.metallic) * irradiance * (1.0 / 3.14159265);
+}

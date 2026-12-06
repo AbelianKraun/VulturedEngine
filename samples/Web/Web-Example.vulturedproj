@@ -1,0 +1,18 @@
+{
+  "name": "Vultured Web example",
+  "startupScene": "Main",
+  "version": 1,
+  "build": {
+    "runtime": "browser-wasm",
+    "extraAssets": [
+      "beep.wav"
+    ],
+    "scenes": [
+      "Main",
+      "Accent"
+    ]
+  },
+  "input": {
+    "Beep": "Space"
+  }
+}

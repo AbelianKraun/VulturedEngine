@@ -1,0 +1,105 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);VULTURED_BROWSER</DefineConstants>
+    <IsTrimmable>true</IsTrimmable>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Vultured.Web" />
+    <!-- Input contracts and image decoding are managed. Device backends stay in Vultured. -->
+    <PackageReference Include="Silk.NET.Input.Common" Version="2.23.0" />
+    <PackageReference Include="StbImageSharp" Version="2.30.16" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Vultured/Animation/*.cs;../Vultured/Ecs/*.cs;../Vultured/Geometry/*.cs;../Vultured/Splines/*.cs"
+             Exclude="../Vultured/Geometry/SceneQueries.cs" />
+    <Compile Include="../Vultured/Audio/WavFile.cs;
+                      ../Vultured/Audio/ToneSynth.cs;
+                      ../Vultured/Baking/NavMesh.cs;
+                      ../Vultured/Baking/BakeGeometry.cs;
+                      ../Vultured/Baking/OcclusionBake.cs;
+                      ../Vultured/Baking/LightmapBaker.cs" />
+    <Compile Include="../Vultured/Physics/PhysicsLayers.cs;
+                      ../Vultured/Physics/Vehicles/VehicleMath.cs;
+                      ../Vultured/Physics/CollisionMatrix.cs;
+                      ../Vultured/Physics/PhysicsJointSettings.cs;
+                      ../Vultured/Physics/Vehicles/VehicleSettings.cs;
+                      ../Vultured/Physics/Vehicles/VehicleDescription.cs;
+                      ../Vultured/Water/WaterPreset.cs;
+                      ../Vultured/Terrain/GrassSettings.cs;
+                      ../Vultured/Ui2D/Gui/Geometry.cs;
+                      ../Vultured/Ui2D/Gui/LabelStyle.cs" />
+    <Compile Include="../Vultured/NormalMatrix.cs;
+                      ../Vultured/DebugDraw.cs;
+                      ../Vultured/Terrain/HeightmapGenerator.cs;
+                      ../Vultured/AnimatorSettings.cs;
+                      ../Vultured/Terrain/TerrainOptions.cs;
+                      ../Vultured/ProbeGrid.cs;
+                      ../Vultured/Terrain/Heightfield.cs;
+                      ../Vultured/Terrain/SplatMap.cs;
+                      ../Vultured/AnimationClip.cs;
+                      ../Vultured/AssetManager.cs;
+                      ../Vultured/Behaviour.cs;
+                      ../Vultured/Camera.cs;
+                      ../Vultured/CookedTexture.cs;
+                      ../Vultured/Decals.cs;
+                      ../Vultured/Bc7*.cs;
+                      ../Vultured/DisplacementSettings.cs;
+                      ../Vultured/ElectricArc.cs;
+                      ../Vultured/Frustum.cs;
+                      ../Vultured/AppServices.cs;
+                      ../Vultured/GamepadActions.cs;
+                      ../Vultured/GltfData.cs;
+                      ../Vultured/InputBindings.cs;
+                      ../Vultured/LandscapeSettings.cs;
+                      ../Vultured/LightSettings.cs;
+                      ../Vultured/Log.cs;
+                      ../Vultured/MaterialLayers.cs;
+                      ../Vultured/MeshData.cs;
+                      ../Vultured/SkinWeights.cs;
+                      ../Vultured/Ui2D/WorldTextOrientation.cs;
+                      ../Vultured/Ui2D/TextAlign.cs;
+                      ../Vultured/MirrorPlane.cs;
+                      ../Vultured/NativeAssetFile.cs;
+                      ../Vultured/NativeDocument.cs;
+                      ../Vultured/NodeComponents.cs;
+                      ../Vultured/PaintBrush.cs;
+                      ../Vultured/ParticleEmitter.cs;
+                      ../Vultured/PointShadowMath.cs;
+                      ../Vultured/ProjectorSettings.cs;
+                      ../Vultured/PostProcessSettings.cs;
+                      ../Vultured/PrefabLink.cs;
+                      ../Vultured/PresentationComponents.cs;
+                      ../Vultured/RayTracingSettings.cs;
+                      ../Vultured/Scene.cs;
+                      ../Vultured/SceneLoading.cs;
+                      ../Vultured/WebPhysics.cs;
+                      ../Vultured/WebModelPose.cs;
+                      ../Vultured/SceneRendering.cs;
+                      ../Vultured/SceneSerializer.cs;
+                      ../Vultured/ScreenSpaceSettings.cs;
+                      ../Vultured/ScriptedInput.cs;
+                      ../Vultured/ScriptRuntime.cs;
+                      ../Vultured/SimulationComponents.cs;
+                      ../Vultured/Time.cs;
+                      ../Vultured/TimeOfDay.cs;
+                      ../Vultured/ToonSettings.cs;
+                      ../Vultured/View.cs;
+                      ../Vultured/VolumetricFlame.cs;
+                      ../Vultured/VolumetricFogSettings.cs;
+                      ../Vultured/WeatherSystem.cs;
+                      ../Vultured/WebSceneRendering.cs" />
+    <Compile Include="../Vultured.Player/AssetPack.cs;
+                      ../Vultured.Player/BuildAsset.cs;
+                      ../Vultured.Player/ModelHierarchy.cs;
+                      ../Vultured.Player/PackageEntries.cs;
+                      ../Vultured.Player/PrimitiveMeshes.cs;
+                      ../Vultured.Player/PlayerSettings.cs;
+                      ../Vultured.Player/ProjectWindow.cs;
+                      ../Vultured.Player/ProjectLayerSettings.cs;
+                      ../Vultured.Player/SceneDocument.cs" />
+  </ItemGroup>
+</Project>

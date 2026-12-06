@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <Import Project="$(VulturedPlayerBranding)" Condition="'$(VulturedPlayerBranding)' != ''" />
+  <ItemGroup>
+    <ProjectReference Include="../Vultured/Vultured.csproj" />
+    <InternalsVisibleTo Include="Vultured.Editor" />
+    <InternalsVisibleTo Include="Vultured.Tests" />
+    <None Include="../../THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <None Include="../../licenses/MagicPhysX-LICENSE.md;../../licenses/PhysX-LICENSE.md"
+          Link="licenses/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest"
+          Condition="Exists('../Vultured/native/$(RuntimeIdentifier)')" />
+    <Content Include="../Vultured/native/$(RuntimeIdentifier)/libmagicphysx.*"
+             Link="runtimes/$(RuntimeIdentifier)/native/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../Vultured/native/$(RuntimeIdentifier)/av*.dll;../Vultured/native/$(RuntimeIdentifier)/sw*.dll;../Vultured/native/$(RuntimeIdentifier)/ffmpeg-LICENSE.txt;../Vultured/native/$(RuntimeIdentifier)/ffmpeg/*"
+             Link="ffmpeg/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="ExcludeBuildTools" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+          Condition="$([System.String]::Copy('%(ResolvedFileToPublish.Filename)').StartsWith('ShaderBake'))" />
+    </ItemGroup>
+  </Target>
+</Project>

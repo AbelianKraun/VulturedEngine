@@ -1,0 +1,412 @@
+const msPerNanosecond = 1e-6;
+const frameBytes = 1056;
+const shadowSize = 1024;
+const hdrFormat = "rgba16float";
+const depthFormat = "depth24plus";
+const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
+const srgbToLinear = value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+const linearToSrgb = value => value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055;
+const linearBytes = Float32Array.from({ length: 256 }, (_, value) => srgbToLinear(value / 255));
+
+export function nextMip(source, width, height, srgb) {
+    const w = Math.max(1, width >> 1);
+    const h = Math.max(1, height >> 1);
+    const rgba = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) {
+        const firstY = Math.floor(y * height / h);
+        const endY = Math.floor((y + 1) * height / h);
+        for (let x = 0; x < w; x++) {
+            const firstX = Math.floor(x * width / w);
+            const endX = Math.floor((x + 1) * width / w);
+            const count = (endX - firstX) * (endY - firstY);
+            for (let c = 0; c < 4; c++) {
+                const linear = srgb && c < 3;
+                let sum = 0;
+                for (let sy = firstY; sy < endY; sy++) {
+                    for (let sx = firstX; sx < endX; sx++) {
+                        const value = source[(sy * width + sx) * 4 + c];
+                        sum += linear ? linearBytes[value] : value;
+                    }
+                }
+                rgba[(y * w + x) * 4 + c] = Math.round(linear ? 255 * linearToSrgb(sum / count) : sum / count);
+            }
+        }
+    }
+    return { width: w, height: h, rgba };
+}
+
+export async function createRenderer(canvas, code, videos, reportError, profile) {
+    if (!navigator.gpu) throw new Error("WebGPU is unavailable. Use localhost or HTTPS in a WebGPU browser.");
+    const adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) throw new Error("WebGPU could not find a compatible adapter.");
+    const timed = profile && adapter.features.has("timestamp-query");
+    const device = await adapter.requestDevice({ requiredFeatures: timed ? ["timestamp-query"] : [] });
+    const context = canvas.getContext("webgpu");
+    if (!context) throw new Error("Could not create the WebGPU canvas.");
+    const format = navigator.gpu.getPreferredCanvasFormat();
+    context.configure({ device, format, alphaMode: "opaque", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+    device.addEventListener("uncapturederror", event => reportError(event.error));
+
+    const shader = device.createShaderModule({ label: "Vultured Web lighting", code });
+    const compilation = await shader.getCompilationInfo();
+    const errors = compilation.messages.filter(message => message.type === "error");
+    if (errors.length) throw new Error(errors.map(message => `WGSL line ${message.lineNum}: ${message.message}`).join("\n"));
+    const vertex = GPUShaderStage.VERTEX;
+    const fragment = GPUShaderStage.FRAGMENT;
+    const uniform = { binding: 0, visibility: vertex | fragment, buffer: { type: "uniform" } };
+    const makeLayout = entries => device.createBindGroupLayout({ entries });
+    const frameLayout = makeLayout([
+        uniform,
+        { binding: 1, visibility: fragment, texture: { sampleType: "depth" } },
+        { binding: 2, visibility: fragment, sampler: { type: "comparison" } },
+    ]);
+    const globalLayout = makeLayout([uniform]);
+    const toneLayout = makeLayout([uniform, { binding: 3, visibility: fragment, texture: { sampleType: "unfilterable-float" } }]);
+    const drawLayout = makeLayout([
+        uniform,
+        ...[1, 2, 3, 4, 5].map(binding => ({ binding, visibility: fragment, texture: {} })),
+        { binding: 6, visibility: fragment, sampler: {} },
+        { binding: 7, visibility: vertex, buffer: { type: "read-only-storage" } },
+    ]);
+    const pipelineLayout = (...bindGroupLayouts) => device.createPipelineLayout({ bindGroupLayouts });
+    const geometryLayout = pipelineLayout(frameLayout, drawLayout);
+    const shadowLayout = pipelineLayout(globalLayout, drawLayout);
+    const attributes = [
+        ["float32x3", 0], ["float32x3", 12], ["float32x2", 24], ["float32x4", 32],
+        ["uint16x4", 48], ["float32x4", 56],
+    ].map(([format, offset], shaderLocation) => ({ format, offset, shaderLocation }));
+    const buffers = [{ arrayStride: 72, attributes }];
+    const blend = {
+        color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
+        alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+    };
+    const pipeline = descriptor => device.createRenderPipelineAsync(descriptor);
+    const [opaque, transparent, shadows, sky, tone] = await Promise.all([
+        ...[false, true].map(blended => Promise.all(["ccw", "cw"].map(frontFace => pipeline({
+            label: blended ? "Vultured Web transparent" : "Vultured Web opaque",
+            layout: geometryLayout,
+            vertex: { module: shader, entryPoint: "vertex_main", buffers },
+            fragment: { module: shader, entryPoint: "fragment_main", targets: [{ format: hdrFormat, blend: blended ? blend : undefined }] },
+            primitive: { frontFace, cullMode: "back" },
+            depthStencil: { format: depthFormat, depthWriteEnabled: !blended, depthCompare: "less" },
+        })))),
+        Promise.all(["ccw", "cw"].map(frontFace => pipeline({
+            label: "Vultured Web sun shadow",
+            layout: shadowLayout,
+            vertex: { module: shader, entryPoint: "shadow_vertex", buffers },
+            fragment: { module: shader, entryPoint: "shadow_fragment", targets: [] },
+            primitive: { frontFace, cullMode: "back" },
+            depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less", depthBias: 1, depthBiasSlopeScale: 1 },
+        }))),
+        pipeline({
+            label: "Vultured Web gradient sky", layout: pipelineLayout(globalLayout),
+            vertex: { module: shader, entryPoint: "screen_vertex" },
+            fragment: { module: shader, entryPoint: "sky_fragment", targets: [{ format: hdrFormat }] },
+            depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "always" },
+        }),
+        pipeline({
+            label: "Vultured Web tone mapping", layout: pipelineLayout(toneLayout),
+            vertex: { module: shader, entryPoint: "screen_vertex" },
+            fragment: { module: shader, entryPoint: "tone_fragment", targets: [{ format }] },
+        }),
+    ]);
+
+    const buffer = (label, size, usage) => device.createBuffer({ label, size, usage: usage | GPUBufferUsage.COPY_DST });
+    const upload = (bytes, usage, label) => {
+        const result = buffer(label, Math.max(4, bytes.byteLength), usage);
+        if (bytes.byteLength) device.queue.writeBuffer(result, 0, bytes);
+        return result;
+    };
+    const group = (layout, entries) => device.createBindGroup({ layout, entries });
+    const frameBuffer = buffer("Vultured Web view and lights", frameBytes, GPUBufferUsage.UNIFORM);
+    const frameEntry = { binding: 0, resource: { buffer: frameBuffer } };
+    const globalGroup = group(globalLayout, [frameEntry]);
+    const shadowTexture = device.createTexture({
+        label: "Vultured Web sun depth", size: [shadowSize, shadowSize], format: depthFormat,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    const shadowView = shadowTexture.createView();
+    const frameGroup = group(frameLayout, [frameEntry,
+        { binding: 1, resource: shadowView },
+        { binding: 2, resource: device.createSampler({ compare: "less-equal" }) },
+    ]);
+    const sampler = device.createSampler({
+        addressModeU: "repeat", addressModeV: "repeat", magFilter: "linear", minFilter: "linear", mipmapFilter: "linear",
+    });
+    const identityBuffer = upload(identity, GPUBufferUsage.STORAGE, "Vultured Web identity joint");
+    const meshes = new Map();
+    const textures = new Map();
+    const movies = new Map();
+    const slots = [];
+    let statements = [];
+    let nextResource = 1;
+    let depth;
+    let hdr;
+    let depthView;
+    let hdrView;
+    let toneGroup;
+    let castShadow;
+    let disposed = false;
+    let capture;
+    let frameCount = 0;
+
+    function addTexture(width, height, srgb, rgba, id = nextResource++) {
+        const mipLevelCount = Math.floor(Math.log2(Math.max(width, height))) + 1;
+        const texture = device.createTexture({
+            label: "Vultured Web surface map", size: [width, height], mipLevelCount,
+            format: srgb ? "rgba8unorm-srgb" : "rgba8unorm",
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+        });
+        for (let mipLevel = 0; mipLevel < mipLevelCount; mipLevel++) {
+            device.queue.writeTexture({ texture, mipLevel }, rgba, { bytesPerRow: width * 4 }, [width, height]);
+            if (mipLevel + 1 < mipLevelCount) ({ width, height, rgba } = nextMip(rgba, width, height, srgb));
+        }
+        textures.set(id, { texture, view: texture.createView() });
+        return id;
+    }
+    addTexture(1, 1, false, new Uint8Array([255, 255, 255, 255]), 0);
+
+    function videoView(id) {
+        const video = videos.get(id);
+        if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight ||
+            Math.max(video.videoWidth, video.videoHeight) > device.limits.maxTextureDimension2D) return null;
+        const { videoWidth: width, videoHeight: height } = video;
+        let movie = movies.get(id);
+        if (movie?.width !== width || movie.height !== height) {
+            movie?.texture.destroy();
+            const texture = device.createTexture({
+                label: "Vultured Web video frame", format: "rgba8unorm-srgb", size: [width, height],
+                usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+            });
+            movie = { texture, view: texture.createView(), width, height };
+            movies.set(id, movie);
+        }
+        if (movie.time !== video.currentTime || movie.source !== video) {
+            device.queue.copyExternalImageToTexture({ source: video }, { texture: movie.texture }, [width, height]);
+            movie.time = video.currentTime;
+            movie.source = video;
+        }
+        return movie.view;
+    }
+
+    function resize() {
+        const limit = device.limits.maxTextureDimension2D;
+        const width = Math.max(1, Math.min(limit, Math.round(canvas.clientWidth * devicePixelRatio)));
+        const height = Math.max(1, Math.min(limit, Math.round(canvas.clientHeight * devicePixelRatio)));
+        if (depth && canvas.width === width && canvas.height === height) return;
+        canvas.width = width;
+        canvas.height = height;
+        depth?.destroy();
+        hdr?.destroy();
+        depth = device.createTexture({
+            label: "Vultured Web view depth", size: [width, height], format: depthFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT,
+        });
+        hdr = device.createTexture({
+            label: "Vultured Web linear HDR", size: [width, height], format: hdrFormat,
+            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+        });
+        depthView = depth.createView();
+        hdrView = hdr.createView();
+        toneGroup = group(toneLayout, [frameEntry, { binding: 3, resource: hdrView }]);
+    }
+
+    const timer = timed ? createTimer(device, profile) : null;
+
+    function prepareDraw(index, item) {
+        const { maps, data, palette, video } = item;
+        const slot = slots[index] ??= { uniform: buffer("Vultured Web object", data.byteLength, GPUBufferUsage.UNIFORM) };
+        if (palette.byteLength !== slot.paletteBytes) {
+            slot.palette?.destroy();
+            slot.palette = palette.byteLength ? buffer("Vultured Web joint palette", palette.byteLength, GPUBufferUsage.STORAGE) : null;
+            slot.paletteBytes = palette.byteLength;
+            slot.views = null;
+        }
+        if (slot.palette) device.queue.writeBuffer(slot.palette, 0, palette);
+        const views = maps.map(id => textures.get(id).view);
+        const movie = video ? videoView(video) : null;
+        if (movie) {
+            views[0] = movie;
+            // Keep the video colors independent of light and preserve the authored tint.
+            new DataView(data.buffer, data.byteOffset).setFloat32(152, -2, true);
+        }
+        device.queue.writeBuffer(slot.uniform, 0, data);
+        if (!slot.views || views.some((view, i) => slot.views[i] !== view)) {
+            slot.views = views;
+            slot.group = group(drawLayout, [
+                { binding: 0, resource: { buffer: slot.uniform } },
+                ...views.map((resource, i) => ({ binding: i + 1, resource })),
+                { binding: 6, resource: sampler },
+                { binding: 7, resource: { buffer: slot.palette ?? identityBuffer } },
+            ]);
+        }
+        item.group = slot.group;
+    }
+
+    function draw(pass, list, pipelineSet) {
+        let active;
+        for (const item of list) {
+            const target = pipelineSet[item.mirrored ? 1 : 0];
+            if (target !== active) {
+                pass.setPipeline(target);
+                active = target;
+            }
+            const mesh = meshes.get(item.mesh);
+            pass.setBindGroup(1, item.group);
+            pass.setVertexBuffer(0, mesh.vertex);
+            pass.setIndexBuffer(mesh.index, "uint32");
+            pass.drawIndexed(mesh.indexCount);
+        }
+    }
+
+    function endFrame() {
+        statements.forEach((item, index) => prepareDraw(index, item));
+        for (let i = statements.length; i < slots.length; i++) {
+            slots[i].uniform.destroy();
+            slots[i].palette?.destroy();
+        }
+        slots.length = statements.length;
+        const solid = statements.filter(item => !item.blended);
+        const alpha = statements.filter(item => item.blended).sort((a, b) => b.distance - a.distance);
+        const encoder = device.createCommandEncoder({ label: "Vultured Web frame" });
+        const measure = timer?.begin(castShadow);
+        if (castShadow) {
+            const pass = encoder.beginRenderPass({
+                label: "Sun shadow", colorAttachments: [], timestampWrites: measure?.(0),
+                depthStencilAttachment: { view: shadowView, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" },
+            });
+            pass.setBindGroup(0, globalGroup);
+            draw(pass, solid, shadows);
+            pass.end();
+        }
+        const scene = encoder.beginRenderPass({
+            label: "Sky and geometry", timestampWrites: measure?.(1),
+            colorAttachments: [{ view: hdrView, clearValue: [0, 0, 0, 1], loadOp: "clear", storeOp: "store" }],
+            depthStencilAttachment: { view: depthView, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard" },
+        });
+        scene.setPipeline(sky);
+        scene.setBindGroup(0, globalGroup);
+        scene.draw(3);
+        scene.setBindGroup(0, frameGroup);
+        draw(scene, solid, opaque);
+        draw(scene, alpha, transparent);
+        scene.end();
+
+        const target = context.getCurrentTexture();
+        const present = encoder.beginRenderPass({
+            label: "Tone mapping", timestampWrites: measure?.(2),
+            colorAttachments: [{ view: target.createView(), loadOp: "clear", storeOp: "store" }],
+        });
+        present.setPipeline(tone);
+        present.setBindGroup(0, toneGroup);
+        present.draw(3);
+        present.end();
+        if (measure) timer.resolve(encoder);
+        const readback = capture;
+        capture = undefined;
+        if (readback) readback.copy(encoder, target);
+        device.queue.submit([encoder.finish()]);
+        if (measure) timer.read(castShadow);
+        readback?.read();
+        frameCount++;
+    }
+
+    return {
+        resize,
+        lost: device.lost,
+        lose: () => device.destroy(),
+        stats: () => ({ frames: frameCount, meshes: meshes.size, textures: textures.size - 1, videos: movies.size,
+            timed, adapter: adapter.info.description }),
+        capturePixel() {
+            if (capture) throw new Error("A readback is already pending.");
+            return new Promise((resolve, reject) => {
+                const read = device.createBuffer({ size: 256 * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+                capture = {
+                    copy(encoder, texture) {
+                        encoder.copyTextureToBuffer({ texture, origin: [Math.floor(canvas.width / 2), Math.floor(canvas.height / 2)] },
+                            { buffer: read, bytesPerRow: 256 }, [1, 1]);
+                    },
+                    read() {
+                        read.mapAsync(GPUMapMode.READ).then(() => resolve([...new Uint8Array(read.getMappedRange(), 0, 4)]), reject)
+                            .finally(() => read.destroy());
+                    },
+                    cancel() { read.destroy(); reject(new Error("Device lost during readback.")); },
+                };
+            });
+        },
+        removeVideo(id) {
+            movies.get(id)?.texture.destroy();
+            movies.delete(id);
+        },
+        dispose() {
+            if (disposed) return;
+            disposed = true;
+            capture?.cancel();
+            context.unconfigure();
+            device.destroy();
+        },
+        imports: {
+            beginFrame(frame, lights, shadow) {
+                device.queue.writeBuffer(frameBuffer, 0, frame);
+                device.queue.writeBuffer(frameBuffer, frame.byteLength, lights);
+                statements = [];
+                castShadow = shadow;
+            },
+            addMesh(vertices, indices) {
+                const id = nextResource++;
+                meshes.set(id, {
+                    vertex: upload(vertices, GPUBufferUsage.VERTEX, "Vultured Web vertices"),
+                    index: upload(indices, GPUBufferUsage.INDEX, "Vultured Web indices"),
+                    indexCount: indices.byteLength / 4,
+                });
+                return id;
+            },
+            releaseMesh(id) {
+                const mesh = meshes.get(id);
+                mesh.vertex.destroy();
+                mesh.index.destroy();
+                meshes.delete(id);
+            },
+            addTexture,
+            releaseTexture(id) {
+                textures.get(id).texture.destroy();
+                textures.delete(id);
+            },
+            drawMesh(mesh, albedo, normal, mr, occlusion, emission, data, palette, mirrored, blended, distance, video) {
+                statements.push({ mesh, maps: [albedo, normal, mr, occlusion, emission], data, palette, mirrored, blended, distance, video });
+            },
+            endFrame,
+        },
+    };
+}
+
+function createTimer(device, report) {
+    const names = ["Sun shadow", "Sky and geometry", "Tone mapping"];
+    const size = 8 * names.length * 2;
+    const querySet = device.createQuerySet({ type: "timestamp", count: names.length * 2 });
+    const result = device.createBuffer({ size, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+    const staging = device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    let pending = false;
+    return {
+        begin(shadow) {
+            if (pending) return undefined;
+            return index => index === 0 && !shadow ? undefined :
+                { querySet, beginningOfPassWriteIndex: index * 2, endOfPassWriteIndex: index * 2 + 1 };
+        },
+        resolve(encoder) {
+            encoder.resolveQuerySet(querySet, 0, names.length * 2, result, 0);
+            encoder.copyBufferToBuffer(result, 0, staging, 0, size);
+        },
+        read(shadow) {
+            pending = true;
+            staging.mapAsync(GPUMapMode.READ).then(() => {
+                const ns = new BigUint64Array(staging.getMappedRange());
+                const times = Object.fromEntries(names.map((name, i) => [
+                    name, i === 0 && !shadow ? 0 : Number(ns[i * 2 + 1] - ns[i * 2]) * msPerNanosecond,
+                ]));
+                staging.unmap();
+                report(times);
+            }).catch(() => {}).finally(() => { pending = false; });
+        },
+    };
+}

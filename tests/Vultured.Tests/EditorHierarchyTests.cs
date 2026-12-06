@@ -1,0 +1,173 @@
+using System.Numerics;
+using Vultured.Editor;
+
+namespace Vultured.Tests;
+
+public class EditorHierarchyTests
+{
+    private static (Scene Scene, Node Rig, Node Joint, Node Rider, Node Anchor) Rig()
+    {
+        var scene = new Scene();
+        var anchor = scene.Root.Add(new Node("Anchor") { Components = new() { Body = new() } });
+        var rig = scene.Root.Insert(0, new Node("Rig")
+        {
+            MeshKey = "builtin:Cube", MaterialKey = "builtin:Default", Visible = false, LayerMask = 6,
+            Components = new() { Body = new() { Motion = BodyMotion.Dynamic, Mass = 3 }, Path = new() { Width = 2 } },
+        });
+        rig.Behaviours.Add("App.Spin");
+        rig.Transform.Position = new(1, 2, 3);
+        rig.Transform.Scale = new(2, 2, 2);
+        var joint = rig.Add(new Node("Joint")
+        {
+            Components = new() { Joint = new() { BodyA = rig.Id.ToString(), BodyB = anchor.Id.ToString(), Kind = JointKind.Hinge } },
+        });
+        var rider = joint.Add(new Node("Rider") { Components = new() { Follower = new() { PathNode = rig.Id.ToString(), Speed = 4 } } });
+        return (scene, rig, joint, rider, anchor);
+    }
+
+    private static string[] Names(Node node) => [.. SceneEditing.Traverse(node).Select(n => n.Name)];
+
+    [Fact]
+    public void Duplicate_places_a_deep_copy_with_fresh_ids_right_after_the_original()
+    {
+        var (scene, rig, joint, _, _) = Rig();
+        var before = SceneEditing.Traverse(scene.Root).Select(node => node.Id).ToHashSet();
+
+        var copy = NodeClipboard.Duplicate(scene, rig.Id);
+
+        Assert.Equal(["Rig", "Rig (1)", "Anchor"], scene.Root.Children.Select(node => node.Name));
+        Assert.Equal(["Rig (1)", "Joint", "Rider"], Names(copy));
+        Assert.All(SceneEditing.Traverse(copy), node => Assert.DoesNotContain(node.Id, before));
+        Assert.Equal(new Vector3(1, 2, 3), copy.Transform.Position);
+        Assert.Equal(new Vector3(2, 2, 2), copy.Transform.Scale);
+        Assert.Equal(("builtin:Cube", "builtin:Default", false, 6u), (copy.MeshKey, copy.MaterialKey, copy.Visible, copy.LayerMask));
+        Assert.Equal(["App.Spin"], copy.Behaviours);
+        Assert.Equal(rig.Components!.Body, copy.Components!.Body);
+        Assert.Equal(2, copy.Components.Path!.Width);
+        Assert.Equal(["Rig", "Joint", "Rider"], Names(rig));
+        Assert.Equal(rig.Id.ToString(), joint.Components!.Joint!.BodyA);
+    }
+
+    [Fact]
+    public void Duplicate_remaps_references_inside_the_copy_and_keeps_those_outside()
+    {
+        var (scene, rig, _, _, anchor) = Rig();
+
+        var copy = NodeClipboard.Duplicate(scene, rig.Id);
+
+        var joint = copy.Children[0];
+        var rider = joint.Children[0];
+        Assert.Equal(copy.Id.ToString(), joint.Components!.Joint!.BodyA);
+        Assert.Equal(anchor.Id.ToString(), joint.Components.Joint.BodyB);
+        Assert.Equal(JointKind.Hinge, joint.Components.Joint.Kind);
+        Assert.Equal(copy.Id.ToString(), rider.Components!.Follower!.PathNode);
+        Assert.Equal(4, rider.Components.Follower.Speed);
+    }
+
+    [Fact]
+    public void Duplicating_a_numbered_copy_takes_the_next_free_number()
+    {
+        var (scene, rig, _, _, _) = Rig();
+        var first = NodeClipboard.Duplicate(scene, rig.Id);
+
+        var second = NodeClipboard.Duplicate(scene, first.Id);
+
+        Assert.Equal("Rig (2)", second.Name);
+        Assert.Equal(["Rig", "Rig (1)", "Rig (2)", "Anchor"], scene.Root.Children.Select(node => node.Name));
+        Assert.Throws<InvalidOperationException>(() => NodeClipboard.Duplicate(scene, scene.Root.Id));
+    }
+
+    [Fact]
+    public void Copy_and_paste_round_trips_a_subtree_into_another_scene_with_new_ids_each_time()
+    {
+        var (scene, rig, _, _, _) = Rig();
+        var target = new Scene();
+        var parent = target.Root.Add(new Node("Holder"));
+
+        var json = NodeClipboard.Copy(scene, rig.Id);
+        var first = NodeClipboard.Paste(target, parent.Id, NodeClipboard.Read(json)!);
+        var second = NodeClipboard.Paste(target, parent.Id, NodeClipboard.Read(json)!);
+
+        Assert.Equal(["Rig", "Rig (1)"], parent.Children.Select(node => node.Name));
+        Assert.Equal(["Rig", "Joint", "Rider"], Names(first));
+        Assert.Equal(first.Id.ToString(), first.Children[0].Components!.Joint!.BodyA);
+        Assert.Equal(second.Id.ToString(), second.Children[0].Children[0].Components!.Follower!.PathNode);
+        var ids = SceneEditing.Traverse(target.Root).Select(node => node.Id).ToList();
+        Assert.Equal(ids.Count, ids.Distinct().Count());
+        Assert.DoesNotContain(rig.Id, ids);
+        Assert.Same(target.Root, NodeClipboard.Paste(target, null, NodeClipboard.Read(json)!).Parent);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("hello")]
+    [InlineData("{}")]
+    [InlineData("""{"version":1,"root":{"name":"Root","children":[]}}""")]
+    [InlineData("""{"version":1,"root":{"name":"Root","children":[{"name":"A"},{"name":"B"}]}}""")]
+    public void Reading_text_that_is_not_one_copied_node_gives_null(string? text) => Assert.Null(NodeClipboard.Read(text));
+
+    [Fact]
+    public void Copying_the_root_is_refused()
+    {
+        var scene = new Scene();
+        Assert.Throws<InvalidOperationException>(() => NodeClipboard.Copy(scene, scene.Root.Id));
+    }
+
+    [Fact]
+    public void Rename_is_one_undo_step_and_redo_reapplies_it()
+    {
+        var (scene, rig, _, _, _) = Rig();
+        var saved = SceneSerializer.Save(scene);
+        var history = new EditHistory(scene);
+        var before = SceneEditState.Capture(scene, [rig]);
+
+        SceneEditing.Update(scene, rig.Id, name: "  Platform ");
+        var renamed = SceneSerializer.Save(scene);
+        Assert.True(history.Record("Rename Rig", before, SceneEditState.Capture(scene, [rig])));
+        Assert.True(history.IsDirty);
+        Assert.Equal("Platform", rig.Name);
+
+        var restored = scene;
+        history.Jump(0, scene, json => restored = Workspace.Decode(json));
+        Assert.Equal(saved, SceneSerializer.Save(restored));
+        Assert.Equal("Rig", SceneEditing.Find(restored, rig.Id).Name);
+        Assert.False(history.CanUndo);
+        Assert.False(history.IsDirty);
+
+        history.Jump(1, restored, json => restored = Workspace.Decode(json));
+        Assert.Equal(renamed, SceneSerializer.Save(restored));
+        Assert.Equal("Platform", SceneEditing.Find(restored, rig.Id).Name);
+        Assert.False(history.CanRedo);
+    }
+
+    [Fact]
+    public void Search_shows_case_insensitive_matches_with_their_ancestors()
+    {
+        var scene = new Scene();
+        var level = scene.Root.Add(new Node("Level"));
+        var player = level.Add(new Node("Player"));
+        var enemy = level.Add(new Node("Enemy"));
+        var gun = enemy.Add(new Node("Laser GUN"));
+        var light = scene.Root.Add(new Node("Light"));
+
+        var filter = HierarchyFilter.Create(scene.Root, " gun ")!;
+
+        Assert.Equal([gun.Id], filter.Matches);
+        Assert.Equal(new HashSet<Guid> { scene.Root.Id, level.Id, enemy.Id, gun.Id }, filter.Shown);
+        Assert.DoesNotContain(player.Id, filter.Shown);
+        Assert.DoesNotContain(light.Id, filter.Shown);
+        Assert.Equal(new HashSet<Guid> { level.Id, player.Id, gun.Id, light.Id }, HierarchyFilter.Create(scene.Root, "L")!.Matches);
+        Assert.Empty(HierarchyFilter.Create(scene.Root, "missing")!.Shown);
+        Assert.Null(HierarchyFilter.Create(scene.Root, "  "));
+    }
+
+    [Fact]
+    public void Asset_filter_matches_substrings_ignoring_case()
+    {
+        string[] assets = ["Models/Tree.glb", "Images/bark.png", "Audio/Wind.wav"];
+        Assert.Equal(["Models/Tree.glb", "Images/bark.png"], assets.Where(asset => TextFilter.Matches(asset, "R")));
+        Assert.Equal(assets, assets.Where(asset => TextFilter.Matches(asset, "")));
+        Assert.DoesNotContain(assets, asset => TextFilter.Matches(asset, "rock"));
+    }
+}

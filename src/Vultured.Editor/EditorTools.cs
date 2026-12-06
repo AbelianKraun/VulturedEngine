@@ -1,0 +1,428 @@
+using System.Text.Json;
+using Vultured.Splines;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace Vultured.Editor;
+
+internal sealed partial class EditorTools(Workspace project)
+{
+    private ProjectAssets Assets => new(project.Assets);
+    private ScriptSources Scripts => new(project);
+
+    private sealed record Parameter(string Name, string Type, string Description, bool Required = true, int? Length = null,
+        string? ElementType = null);
+
+    private sealed record Operation(Tool Schema, Func<JsonElement, CancellationToken, Task<object>> Run);
+
+    private Operation[]? _catalog;
+
+    private Operation[] Catalog => _catalog ??=
+    [
+        Sync("project_info", "Read project metadata and list scenes.", true, _ =>
+            new { project = project.Settings, directory = project.PathOnDisk, scenes = project.ListScenes() }),
+        Sync("project_configure", "Save launch window size, MSAA and VSync for the editor and exported player.", false, a =>
+            project.UpdateWindow(window => window with
+            {
+                Width = a.Index("width") ?? window.Width, Height = a.Index("height") ?? window.Height,
+                Samples = a.Index("samples") ?? window.Samples, VSync = a.Flag("vsync") ?? window.VSync,
+            }), [new Parameter("width", "integer", "Window width in logical pixels.", false),
+                new Parameter("height", "integer", "Window height in logical pixels.", false),
+                new Parameter("samples", "integer", "MSAA sample count: 1, 2, 4 or 8.", false),
+                Flag("vsync", "Wait for the display before presenting.", false)]),
+        Sync("project_layers_set", "Set the names, tags and optional symmetrical collision masks for the 32 project layers.", false, a =>
+            project.UpdateLayers(a.GetProperty("settings").Deserialize<ProjectLayers>(Workspace.Json)
+                ?? throw new ArgumentException("Expected layer settings.")),
+            [new Parameter("settings", "object", "Layer names, tags, and optionally 32 unsigned collisionMasks.")]),
+        Change("node_labels_set", "Set the render layer mask or tag. Use an empty string to clear a tag.", (scene, a) =>
+        {
+            var node = SceneEditing.Find(scene, a.Id("nodeId"));
+            if (a.TryGetProperty("layerMask", out var mask)) node.LayerMask = mask.GetUInt32();
+            if (a.TryGetProperty("tag", out var value))
+            {
+                var tag = value.GetString();
+                if (tag == "") tag = null;
+                if (tag is not null && !(project.Settings.Layers ?? ProjectLayers.Default).Tags.Contains(tag, StringComparer.Ordinal))
+                    throw new ArgumentException($"Unknown project tag '{tag}'.");
+                node.Tag = tag;
+            }
+            return SceneEditing.Describe(node);
+        }, [NodeId(), new Parameter("layerMask", "integer", "Unsigned render layer bits.", false),
+            new Parameter("tag", "string", "Project tag. Use an empty string to clear it.", false)]),
+        Sync("scene_create", "Create a scene with a new root. Optionally add a starter cube and ground.", false, a =>
+            Summary(project.CreateScene(a.Text("scene"), a.Flag("demo") ?? false)),
+            [Scene(), Flag("demo", "Populate the scene with starter geometry.", false)]),
+        Sync("scene_import", "Import an existing Vultured scene JSON from a local file.", false, a =>
+            Summary(project.ImportScene(a.Text("source"), a.Text("scene"))),
+            [Scene(), Value("source", "Local path to an Vultured scene JSON file.")]),
+        Sync("scene_inspect", "Read stable node IDs, parent relationships, transforms, attached scripts and scene revision.", true,
+            a => Summary(project.Load(a.Text("scene"), a.Strings("additive") ?? [])), [Scene(), Additive()]),
+        Sync("scene_set_startup", "Set the default scene for edit, play and build.", false,
+            a => project.SetStartup(a.Text("scene")), [Scene()]),
+        Change("node_add", "Add an empty object or a primitive beneath a parent.", (scene, a) =>
+            SceneEditing.Describe(SceneEditing.Add(scene, a.IdOrNull("parentId"), a.TextOrNull("primitive") ?? "Empty", a.TextOrNull("name"))),
+            [Value("primitive", "Empty, Cube, Sphere, Plane, Cylinder, Cone or Capsule.", false),
+             Parent(), Value("name", "Display name.", false)]),
+        Change("node_update", "Change any combination of name, visibility and local transform.", (scene, a) =>
+            SceneEditing.Describe(SceneEditing.Update(scene, a.Id("nodeId"), a.TextOrNull("name"), a.Flag("visible"),
+                a.Vector("position"), a.Vector("rotation"), a.Vector("scale"))),
+            [NodeId(), Value("name", "Display name.", false), Flag("visible", "Render the node and its children.", false),
+             Vector("position", "Local position [x,y,z].", false), Vector("rotation", "Quaternion [x,y,z,w].", false, 4),
+             Vector("scale", "Local scale [x,y,z].", false)]),
+        Change("nodes_transform", "Transform selected subtrees together about their average world-space origin.",
+            (scene, a) =>
+            {
+                var ids = a.Strings("nodeIds")!.Select(Guid.Parse).Distinct().ToArray();
+                if (ids.Length == 0) throw new ArgumentException("Select at least one node.");
+                var nodes = ids.Select(id => SceneEditing.Find(scene, id)).ToArray();
+                var roots = EditorSelection.Roots(nodes, ids.ToHashSet()).ToArray();
+                var tool = a.Text("tool").ToLowerInvariant() switch
+                {
+                    "move" => TransformTool.Move,
+                    "rotate" => TransformTool.Rotate,
+                    "scale" => TransformTool.Scale,
+                    _ => throw new ArgumentException("tool must be move, rotate or scale."),
+                };
+                var axis = a.Text("axis").ToLowerInvariant() switch
+                {
+                    "x" => System.Numerics.Vector3.UnitX,
+                    "y" => System.Numerics.Vector3.UnitY,
+                    "z" => System.Numerics.Vector3.UnitZ,
+                    _ => throw new ArgumentException("axis must be X, Y or Z."),
+                };
+                if (a.Flag("local") == true)
+                    axis = System.Numerics.Vector3.Transform(axis, TransformGesture.WorldRotation(nodes[^1]));
+                var amount = a.Number("amount") ?? throw new ArgumentException("Expected an amount.");
+                if (!float.IsFinite(amount)) throw new ArgumentException("amount must be finite.");
+                if (tool == TransformTool.Rotate) amount *= ScenePresentationEditing.ToRadians;
+                new TransformGesture(roots, TransformGesture.Pivot(roots), axis, tool).Apply(amount);
+                return nodes.Select(SceneEditing.Describe).ToArray();
+            }, [new Parameter("nodeIds", "array", "Selected node IDs. The last unique ID supplies the local axes.", ElementType: "string"),
+                Value("tool", "Move, rotate or scale."), Value("axis", "X, Y or Z."),
+                new Parameter("amount", "number", "Translation in world units, rotation in degrees, or change in scale factor (0.25 gives 1.25)."),
+                Flag("local", "Use the last selected node's local axes.", false)]),
+        Sync("scene_view_bookmarks", "Read the four saved scene camera bookmarks.", true, a =>
+        {
+            var scene = project.Load(a.Text("scene")).Name;
+            return new { scene, slots = SceneViewBookmarks.Read(project, scene) };
+        }, [Scene()]),
+        Change("node_reparent", "Move a node in the hierarchy while preserving its local transform.", (scene, a) =>
+            SceneEditing.Describe(SceneEditing.Reparent(scene, a.Id("nodeId"), a.IdOrNull("parentId"))),
+            [NodeId(), Parent()]),
+        Change("node_duplicate", "Copy a node and its descendants with new IDs next to the original; references inside the copy follow it.",
+            (scene, a) => SceneEditing.Describe(NodeClipboard.Duplicate(scene, a.Id("nodeId"))), [NodeId()]),
+        Change("node_remove","Delete a node and its descendants.", (scene, a) =>
+            new { removed = SceneEditing.Remove(scene, a.Id("nodeId")).Id }, [NodeId()], destructive: true),
+        Change("camera_set", "Position the game camera and aim it at a world-space target.", (scene, a) =>
+        {
+            SceneEditing.SetCamera(scene, SceneEditing.Vector(a.Vector("position")!, "position"),
+                SceneEditing.Vector(a.Vector("target")!, "target"));
+            return CameraInfo(scene.Camera);
+        }, [Vector("position", "World position [x,y,z]."), Vector("target", "World target [x,y,z].")]),
+        .. PresentationTools(),
+        .. ComponentTools(),
+        .. TerrainTools(),
+        Sync("physics_query_defaults", "Read defaults for a PhysX ray, sweep, overlap or closest-point query.", true, _ =>
+            new { query = new PhysicsQuery(), kinds = Enum.GetNames<PhysicsQueryKind>() }),
+        Sync("physics_query", "Query the authored PhysX colliders without rendering or advancing simulation.", true, args =>
+        {
+            var scene = project.Load(args.Text("scene")).Scene;
+            var query = args.GetProperty("query").Deserialize<PhysicsQuery>(Workspace.Json)
+                ?? throw new ArgumentException("Expected a query object.");
+            return new PhysicsQueries(Assets).Run(scene, query);
+        }, [Scene(), new Parameter("query", "object", "Physics query settings from physics_query_defaults.")]),
+        Change("surface_paint", "Paint a sample or a UV stroke on a node carrying the paint component.", (scene, args) =>
+        {
+            var node = SceneEditing.Find(scene, args.Id("nodeId"));
+            var to = ReadUv(args.Vector("to")!, "to");
+            var from = args.Vector("from") is { } start ? ReadUv(start, "from") : to;
+            var color = args.Vector("color") ?? [1, 0.3f, 0.1f, 1];
+            if (color.Length != 4) throw new ArgumentException("color needs four linear RGBA values.");
+            var blend = args.TextOrNull("blend")?.ToLowerInvariant() switch
+            {
+                null or "normal" => PaintBlendMode.Normal,
+                "additive" => PaintBlendMode.Additive,
+                "multiply" => PaintBlendMode.Multiply,
+                "erase" => PaintBlendMode.Erase,
+                _ => throw new ArgumentException("blend must be Normal, Additive, Multiply or Erase."),
+            };
+            TexturePainting.Append(node, new TextureStroke(from, to, args.Number("radius") ?? 12,
+                args.Number("hardness") ?? 0.65f, args.Number("opacity") ?? 0.9f,
+                new System.Numerics.Vector4(color[0], color[1], color[2], color[3]), blend, Continue: from != to));
+            return SceneEditing.Describe(node);
+        }, [NodeId(), Vector("to", "Destination UV [u,v].", length: 2), Vector("from", "Optional starting UV [u,v].", false, 2),
+            Number("radius", "Radius in texels."), Number("hardness", "Hardness from 0 to 1."), Number("opacity", "Opacity from 0 to 1."),
+            Vector("color", "Linear RGBA.", false, 4), Value("blend", "Normal, Additive, Multiply or Erase.", false)]),
+        Sync("scene_raycast", "Query authored triangles, UVs and bounds with a world-space ray, without a GPU.", true, args =>
+        {
+            var scene = project.Load(args.Text("scene")).Scene;
+            var origin = SceneEditing.Vector(args.Vector("origin")!, "origin");
+            var direction = SceneEditing.Vector(args.Vector("direction")!, "direction");
+            var precision = args.TextOrNull("precision")?.ToLowerInvariant() switch
+            {
+                null or "triangles" => RaycastPrecision.Triangles,
+                "box" => RaycastPrecision.BoundingBox,
+                "sphere" => RaycastPrecision.BoundingSphere,
+                _ => throw new ArgumentException("precision must be triangles, box or sphere."),
+            };
+            return new SceneRays(Assets).Cast(scene, new Ray(origin, direction), precision,
+                args.Number("maxDistance") ?? 100000, args.Flag("cullBackFaces") ?? false, args.Flag("all") ?? false);
+        }, [Scene(), Vector("origin", "World ray origin."), Vector("direction", "World ray direction."),
+            Value("precision", "triangles, box or sphere.", false), Number("maxDistance", "Maximum distance in world units."),
+            Flag("cullBackFaces", "Skip backfaces in triangle queries.", false), Flag("all", "Return all hits in distance order.", false)]),
+        Sync("spline_sample", "Query the authored spline length and world-space frame at a distance.", true, args =>
+        {
+            var scene = project.Load(args.Text("scene")).Scene;
+            var node = SceneEditing.Find(scene, args.Id("nodeId"));
+            var spline = ScenePaths.Curve(node.Components?.Path ?? throw new ArgumentException("The selected node has no spline."));
+            var distance = args.Number("distance") ?? 0;
+            var frame = spline.GetFrameAtDistance(distance);
+            return new
+            {
+                spline.Length, spline.SegmentCount, position = SceneEditing.Components(System.Numerics.Vector3.Transform(frame.Position, node.WorldMatrix)),
+                tangent = SceneEditing.Components(System.Numerics.Vector3.Normalize(System.Numerics.Vector3.TransformNormal(frame.Tangent, node.WorldMatrix))),
+                frame.Scale,
+            };
+        }, [Scene(), NodeId(), Number("distance", "Distance in spline-local metres.")]),
+        .. AssetTools(),
+        Sync("asset_list", "List project assets by type.", true, _ => new
+        {
+            files = Assets.ListFiles(), models = Assets.ListModels(), images = Assets.ListImages(),
+            audio = Assets.ListAudio(), materials = Assets.ListMaterials(), prefabs = Assets.ListPrefabs(),
+        }),
+        Sync("asset_import", "Import a glTF, GLB or OBJ model into Assets.", false, a =>
+        {
+            using var locked = project.Lock();
+            return new { asset = Assets.Import(a.Text("source"), a.TextOrNull("name")) };
+        }, [Value("source", "Local path to a .gltf, .glb or .obj file."), Value("name", "Asset name without its extension.", false)]),
+        Sync("asset_import_image", "Validate and copy an LDR texture or Radiance HDR skybox into Assets.", false, a =>
+        {
+            using var locked = project.Lock();
+            return new { asset = Assets.ImportImage(a.Text("source"), a.TextOrNull("name")) };
+        }, [Value("source", "Local path to an image."), Value("name", "Asset name without extension.", false)]),
+        Sync("asset_import_audio", "Validate and copy a 16-bit PCM WAV file into Assets.", false, a =>
+        {
+            using var locked = project.Lock();
+            return new { asset = Assets.ImportAudio(a.Text("source"), a.TextOrNull("name")) };
+        }, [Value("source", "Local path to a mono or stereo WAV file."), Value("name", "Asset name without extension.", false)]),
+        Sync("asset_model_inspect", "Read imported model contents, including skeletons and animation clip indices.", true, a =>
+        {
+            var model = Assets.Read(a.Text("asset"));
+            return new
+            {
+                model.Name, nodes = model.Nodes.Count, meshes = model.Meshes.Count, materials = model.Materials.Count,
+                skeletons = model.Skins.Select(skin => new { skin.Name, joints = skin.Joints.Count }).ToArray(),
+                clips = model.Animations.Select((clip, index) => new { clip.Name, index, clip.Duration }).ToArray(),
+            };
+        }, [Value("asset", "Model path relative to Assets.")]),
+        Change("asset_instantiate", "Add an imported model to a scene. Animated and skinned models create linked instances.", (scene, a) =>
+            SceneEditing.Describe(Assets.Instantiate(scene, a.Text("asset"), a.IdOrNull("parentId"), a.Flag("linked") ?? false)),
+            [Value("asset", "Model path relative to Assets."), Parent(), Flag("linked", "Link static models as instances too.", false)]),
+        Sync("script_list", "List project C# source files.", true, _ => new { scripts = Scripts.List() }),
+        Sync("script_create", "Generate a C# Behaviour template with a rotating example.", false, a =>
+            Scripts.Create(a.Text("name")), [Value("name", "PascalCase C# type name.")]),
+        Sync("script_read", "Read one project C# source file and its revision.", true, a =>
+        {
+            var file = a.Text("file");
+            var source = Scripts.Read(file);
+            return new { file, source, revision = Workspace.Revision(source) };
+        },
+            [Value("file", "Path relative to Scripts, including the .cs extension.")]),
+        Sync("script_write", "Write C# source in Scripts. Existing files require overwrite=true.", false, a =>
+        {
+            var file = a.Text("file");
+            var revision = Scripts.Write(file, a.Text("source"), a.Flag("overwrite") ?? false, a.TextOrNull("expectedRevision"));
+            return new { file, revision };
+        }, [Value("file", "Path relative to Scripts, including the .cs extension."), Value("source", "Complete C# source."),
+            Flag("overwrite", "Replace an existing source file.", false),
+            Value("expectedRevision", "Apply only to this revision from script_read.", false)], destructive: true),
+        Async("script_compile", "Compile project C# sources and list attachable Behaviour types.", true, async (_, token) =>
+        {
+            var artifact = await Scripts.Compile(token);
+            var assembly = new ScriptAssembly(artifact.Assembly);
+            try { return new { assembly.Types, artifact.Diagnostics }; }
+            finally { assembly.Unload(); }
+        }),
+        Change("script_bind", "Attach or detach a compiled Behaviour type on a node.", (scene, a) =>
+            SceneEditing.Describe(SceneEditing.Bind(scene, a.Id("nodeId"), a.Text("type"), a.Flag("attached") ?? true)),
+            [NodeId(), Value("type", "Fully qualified C# type, e.g. Scripts.Rotate."), Flag("attached", "False detaches the behaviour.", false)]),
+        Async("build_export", "Cook included scenes and export a standalone player.", false, (a, token) =>
+        {
+            var settings = project.Settings;
+            var saved = settings.Build ?? new(Version: settings.ReleaseVersion);
+            var scene = a.TextOrNull("scene");
+            var options = saved with
+            {
+                Scenes = a.Strings("scenes") ?? (scene is null ? saved.Scenes : null),
+                ExtraAssets = a.Strings("extraAssets") ?? saved.ExtraAssets,
+                Additive = a.Strings("additive") ?? (scene is null ? saved.Additive : null),
+                Name = a.TextOrNull("name") ?? saved.Name,
+                Version = a.TextOrNull("version") ?? saved.Version,
+                Icon = a.TextOrNull("icon") ?? saved.Icon,
+                Company = a.TextOrNull("company") ?? saved.Company,
+                BundleId = a.TextOrNull("bundleId") ?? saved.BundleId,
+                Copyright = a.TextOrNull("copyright") ?? saved.Copyright,
+                Description = a.TextOrNull("description") ?? saved.Description,
+                Splash = a.TextOrNull("splash") ?? saved.Splash,
+                Configuration = a.TextOrNull("configuration") ?? saved.Configuration,
+                Runtime = a.TextOrNull("runtime") ?? saved.Runtime,
+                TextureQuality = a.TextOrNull("textureQuality") is { } quality
+                    ? Enum.Parse<Bc7Quality>(quality, ignoreCase: true) : saved.TextureQuality,
+            };
+            return BuildExport.Build(project, a.Text("output"), scene, token, options);
+        }, [Value("output", "New output directory, absolute or relative to this project."), Scene(required: false), Additive(),
+            new("scenes", "Included scenes, in startup order.", "array", false, ElementType: "string"),
+            new("extraAssets", "Assets opened by scripts, relative to Assets/.", "array", false, ElementType: "string"),
+            Value("name", "Product name.", false), Value("version", "Product version.", false),
+            Value("company", "Company name.", false), Value("bundleId", "Reverse-DNS application identifier.", false),
+            Value("copyright", "Copyright notice.", false), Value("description", "Product description.", false),
+            Value("icon", "Application icon relative to Assets/.", false), Value("splash", "Startup splash image relative to Assets/.", false),
+            Value("configuration", "Debug or Release.", false),
+            Value("runtime", "Target .NET runtime identifier, including browser-wasm for WebGPU.", false),
+            Value("textureQuality", "BC7 quality: Fast, Balanced or High.", false)]),
+        Async("render_capture", "Capture a PNG from the game or the editor at a deterministic frame. Requires a Vulkan display.", false,
+            (a, token) => RenderCapture.Run(project, a.TextOrNull("scene"), a.Text("output"), a.Index("frames") ?? 12,
+                a.Flag("editor") ?? false, a.Flag("validation") ?? false, token, a.Strings("additive")),
+            [Value("output", "New .png path, absolute or relative to this project."), Scene(required: false), Additive(),
+                new Parameter("frames", "integer", "Deterministic capture frame from 1 to 600.", false),
+                Flag("editor", "Include the editor UI.", false), Flag("validation", "Enable Vulkan validation layers when available.", false),
+                Flag("includeImage", "Attach the PNG to the MCP reply when it is at most 8 MiB.", false)]),
+    ];
+
+    public Tool[] Schemas() => Catalog.Select(operation => operation.Schema).ToArray();
+
+    public Task<object> Execute(string name, JsonElement arguments, CancellationToken token)
+    {
+        var operation = Catalog.FirstOrDefault(entry => entry.Schema.Name == name)
+            ?? throw new ArgumentException($"Unknown operation '{name}'. Use 'tools' to list operations.");
+        if (arguments.ValueKind != JsonValueKind.Object) throw new ArgumentException("Expected a JSON object.");
+        var properties = operation.Schema.InputSchema.GetProperty("properties");
+        foreach (var argument in arguments.EnumerateObject())
+            if (!properties.TryGetProperty(argument.Name, out _))
+                throw new ArgumentException($"Unknown argument '{argument.Name}' for '{name}'.");
+        foreach (var required in operation.Schema.InputSchema.GetProperty("required").EnumerateArray())
+            if (!arguments.TryGetProperty(required.GetString()!, out var value) || value.ValueKind == JsonValueKind.Null)
+                throw new ArgumentException($"Missing argument '{required.GetString()}'.");
+        return operation.Run(arguments, token);
+    }
+
+    public async Task Serve()
+    {
+        _ = project.Settings;
+        var options = new McpServerOptions
+        {
+            ServerInfo = new Implementation { Name = "vultured-editor", Version = "0.1.0" },
+            Handlers = new McpServerHandlers
+            {
+                ListToolsHandler = (_, _) => ValueTask.FromResult(new ListToolsResult { Tools = Schemas() }),
+                CallToolHandler = async (request, token) =>
+                {
+                    try
+                    {
+                        var input = request.Params!;
+                        var received = input.Arguments ?? new Dictionary<string, JsonElement>();
+                        var arguments = JsonSerializer.SerializeToElement(received);
+                        var value = await Execute(input.Name, arguments, token);
+                        var result = JsonSerializer.SerializeToElement(value, Workspace.Json);
+                        List<ContentBlock> content = [new TextContentBlock { Text = result.GetRawText() }];
+                        if (value is RenderCaptureResult capture && arguments.Flag("includeImage") == true
+                            && new FileInfo(capture.Output).Length <= 8 * 1024 * 1024)
+                            content.Add(ImageContentBlock.FromBytes(await File.ReadAllBytesAsync(capture.Output, token), "image/png"));
+                        return new CallToolResult { StructuredContent = result, Content = content };
+                    }
+                    catch (Exception error) when (error is not OperationCanceledException)
+                    {
+                        return new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = error.Message }] };
+                    }
+                },
+            },
+        };
+        await using var server = McpServer.Create(new StdioServerTransport("vultured-editor"), options);
+        await server.RunAsync();
+    }
+
+    private Operation Change(string name, string description, Func<Scene, JsonElement, object> edit,
+        Parameter[] parameters, bool destructive = false) =>
+        Sync(name, description, false, a => project.Edit(a.Text("scene"), a.TextOrNull("expectedRevision"), scene => edit(scene, a)),
+            [Scene(), .. parameters, Value("expectedRevision", "Apply only to this revision from scene_inspect.", false)], destructive);
+
+    private static Operation Sync(string name, string description, bool readOnly, Func<JsonElement, object> run,
+        Parameter[]? parameters = null, bool destructive = false) =>
+        Async(name, description, readOnly, (a, _) => Task.FromResult(run(a)), parameters, destructive);
+
+    private static Operation Async(string name, string description, bool readOnly, Func<JsonElement, CancellationToken, Task<object>> run,
+        Parameter[]? parameters = null, bool destructive = false)
+    {
+        parameters ??= [];
+        return new(new Tool
+        {
+            Name = name,
+            Description = description,
+            Annotations = new ToolAnnotations { ReadOnlyHint = readOnly, DestructiveHint = destructive, OpenWorldHint = false },
+            InputSchema = JsonSerializer.SerializeToElement(new
+            {
+                type = "object",
+                properties = parameters.ToDictionary(p => p.Name, ParameterSchema),
+                required = parameters.Where(p => p.Required).Select(p => p.Name).ToArray(),
+                additionalProperties = false,
+            }),
+        }, run);
+    }
+
+    private static Dictionary<string, object> ParameterSchema(Parameter parameter)
+    {
+        var schema = new Dictionary<string, object> { ["type"] = parameter.Type, ["description"] = parameter.Description };
+        if (parameter.ElementType is { } elementType) schema["items"] = new { type = elementType };
+        if (parameter.Length is { } length) schema["minItems"] = schema["maxItems"] = length;
+        return schema;
+    }
+
+    private static Parameter Value(string name, string description, bool required = true) => new(name, "string", description, required);
+    private static Parameter Flag(string name, string description, bool required) => new(name, "boolean", description, required);
+    private static Parameter Vector(string name, string description, bool required = true, int length = 3) =>
+        new(name, "array", description, required, length, "number");
+    private static Parameter Scene(bool required = true) => Value("scene", "Scene name without .scene.json.", required);
+    private static Parameter NodeId() => Value("nodeId", "Node UUID from scene_inspect.");
+    private static Parameter Parent() => Value("parentId", "Parent UUID. Omit for the scene root.", false);
+    private static Parameter Additive() => new("additive", "array", "Scene names to load beside the primary scene.", false, ElementType: "string");
+
+    private static object CameraInfo(Camera camera) => new
+    {
+        position = SceneEditing.Components(camera.Position), camera.Yaw, camera.Pitch, camera.FieldOfView,
+        camera.Near, camera.Far, projection = camera.Projection.ToString(), camera.OrthographicSize, camera.Viewport,
+    };
+
+    private static System.Numerics.Vector2 ReadUv(float[] point, string name) =>
+        point.Length == 2 ? new System.Numerics.Vector2(point[0], point[1])
+        : throw new ArgumentException($"{name} requires two numbers.");
+
+    private static object Summary(SceneFile file) => new
+    {
+        scene = file.Name, file.Revision, camera = CameraInfo(file.Scene.Camera),
+        nodes = SceneEditing.Traverse(file.Scene.Root).Select(SceneEditing.Describe).ToArray(),
+        environment = EnvironmentInfo(file.Scene.Lighting),
+        rendering = RenderingInfo(file.Scene),
+        lights = LightInfo(file.Scene),
+        terrain = file.Scene.Landscape,
+    };
+}
+
+internal static class JsonArguments
+{
+    public static string Text(this JsonElement a, string key) =>
+        a.TextOrNull(key) ?? throw new ArgumentException($"Expected a string for '{key}'.");
+    public static string? TextOrNull(this JsonElement a, string key) => a.Value(key)?.GetString();
+    public static bool? Flag(this JsonElement a, string key) => a.Value(key)?.GetBoolean();
+    public static Guid Id(this JsonElement a, string key) =>
+        a.IdOrNull(key) ?? throw new ArgumentException($"Expected a UUID for '{key}'.");
+    public static Guid? IdOrNull(this JsonElement a, string key) => a.Value(key)?.GetGuid();
+    public static float[]? Vector(this JsonElement a, string key) =>
+        a.Value(key)?.EnumerateArray().Select(value => value.GetSingle()).ToArray();
+    public static string[]? Strings(this JsonElement a, string key) =>
+        a.Value(key)?.EnumerateArray().Select(value => value.GetString() ?? throw new ArgumentException($"{key} requires strings.")).ToArray();
+    public static float? Number(this JsonElement a, string key) => a.Value(key)?.GetSingle();
+    public static int? Index(this JsonElement a, string key) => a.Value(key)?.GetInt32();
+
+    private static JsonElement? Value(this JsonElement a, string key) =>
+        a.TryGetProperty(key, out var value) && value.ValueKind != JsonValueKind.Null ? value : null;
+}

@@ -1,0 +1,65 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RuntimeIdentifier>browser-wasm</RuntimeIdentifier>
+    <UseMonoRuntime>true</UseMonoRuntime>
+    <SelfContained>true</SelfContained>
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+    <DefineConstants>$(DefineConstants);VULTURED_BROWSER</DefineConstants>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishTrimmed>true</PublishTrimmed>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <DisableAutoWasmPublishApp>true</DisableAutoWasmPublishApp>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Vultured.Browser/Vultured.Browser.csproj" GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishTrimmed" />
+    <Compile Include="$(WebBehaviourRegistry)" Condition="'$(WebBehaviourRegistry)' != ''" />
+    <Compile Include="$(WebScriptSources)/**/*.cs" Condition="'$(WebScriptSources)' != ''" />
+  </ItemGroup>
+  <Import Project="CompressWebFiles.targets" />
+  <!-- Assemble a site from the installed Mono workload without the separate WebAssembly SDK NuGet pack. -->
+  <Target Name="PublishWebSite" AfterTargets="Publish">
+    <PropertyGroup>
+      <WebSiteOutput Condition="'$(WebSiteOutput)' == ''">$(PublishDir)site</WebSiteOutput>
+    </PropertyGroup>
+    <ItemGroup>
+      <WebAssemblyFiles Include="@(ResolvedFileToPublish)"
+                        Condition="'%(ResolvedFileToPublish.Extension)' == '.dll' and '%(ResolvedFileToPublish.RelativePath)' == '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)'" />
+      <WebRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.RuntimeIdentifier)' == 'browser-wasm'" />
+      <WebRuntimeFiles Include="$(PublishDir)dotnet.js;$(PublishDir)dotnet.runtime.js;$(PublishDir)dotnet.native.js" />
+      <SiteAssemblies Include="@(WebAssemblyFiles->'$(WebSiteOutput)/_framework/%(Filename)%(Extension)')" />
+      <WebSiteFiles Include="wwwroot/*;../../THIRD_PARTY_NOTICES.md" />
+      <WebRuntimeNotices Include="@(WebRuntimePack->'%(PackageDirectory)/LICENSE.TXT');@(WebRuntimePack->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')" />
+    </ItemGroup>
+    <ReadLinesFromFile File="$(WebSiteOutput)/_framework/assemblies.txt"
+                       Condition="Exists('$(WebSiteOutput)/_framework/assemblies.txt')">
+      <Output TaskParameter="Lines" ItemName="PreviousSiteAssemblies" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <ObsoleteSiteFiles Include="$(WebSiteOutput)/_framework/%(PreviousSiteAssemblies.Identity)"
+                         Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(PreviousSiteAssemblies.Identity)', '^[A-Za-z0-9._-]+[.]dll$'))"
+                         Exclude="@(SiteAssemblies)" />
+      <ObsoleteSiteFiles Include="$(WebSiteOutput)/_framework/icudt.dat;$(WebSiteOutput)/_framework/dotnet.native.wasm" />
+      <ObsoleteSiteFiles Include="$(WebSiteOutput)/main.js;$(WebSiteOutput)/runtime.js" />
+    </ItemGroup>
+    <Delete Files="@(ObsoleteSiteFiles);@(ObsoleteSiteFiles->'%(Identity).br');@(ObsoleteSiteFiles->'%(Identity).gz')" />
+    <Copy SourceFiles="@(WebAssemblyFiles->'$(PublishDir)%(RelativePath)');@(WebRuntimeFiles)" DestinationFolder="$(WebSiteOutput)/_framework" />
+    <Copy SourceFiles="$(PublishDir)dotnet.native.wasm" DestinationFiles="$(WebSiteOutput)/_framework/vultured.wasm" />
+    <Copy SourceFiles="@(WebSiteFiles)" DestinationFolder="$(WebSiteOutput)" />
+    <Copy SourceFiles="@(WebRuntimeNotices)" DestinationFolder="$(WebSiteOutput)/licenses/dotnet" />
+    <WriteLinesToFile File="$(WebSiteOutput)/_framework/assemblies.txt"
+                      Lines="@(WebAssemblyFiles->'%(Filename)%(Extension)')" Overwrite="true" />
+    <ItemGroup>
+      <CompressibleWebFiles Include="@(SiteAssemblies);@(WebRuntimeFiles->'$(WebSiteOutput)/_framework/%(Filename)%(Extension)');@(WebSiteFiles->'$(WebSiteOutput)/%(Filename)%(Extension)');$(WebSiteOutput)/_framework/assemblies.txt" />
+      <CompressibleWebFiles Include="$(WebSiteOutput)/_framework/vultured.wasm" />
+      <CompressibleWebFiles Include="$(WebSiteOutput)/game.pack" Condition="Exists('$(WebSiteOutput)/game.pack')" />
+      <CompressibleWebFiles Include="$(WebSiteOutput)/player.json" Condition="Exists('$(WebSiteOutput)/player.json')" />
+    </ItemGroup>
+  </Target>
+</Project>

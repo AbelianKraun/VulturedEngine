@@ -1,0 +1,192 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace Vultured.Player;
+
+internal sealed partial class ProjectAssets
+{
+    internal const string MetaExtension = ".meta";
+    internal const string NativeIndexEntry = PackageEntries.NativeIndexEntry;
+    private static readonly AssetImporterRegistry Importers = AssetImporterRegistry.CreateDefault();
+    private readonly Lock _metadataLock = new();
+    private Dictionary<Guid, string>? _packIndex;
+
+    internal static bool HasNativeAsset(string path) => Importers.Find(path) is not null || IsMaterial(path);
+    internal static string CacheDirectory(string root) => Path.Combine(root, "Library", "Assets");
+    internal static string NativeEntry(string key, BuildAssetKind kind = BuildAssetKind.Native) => PackageEntries.NativeEntry(key, kind);
+
+    internal sealed record AssetMeta(Guid Guid, AssetImportSettings Settings);
+
+    internal AssetMeta Metadata(string key)
+    {
+        lock (_metadataLock)
+        {
+            var path = CheckedPath(key + MetaExtension);
+            if (!File.Exists(path))
+            {
+                if (!File.Exists(CheckedPath(key))) throw new FileNotFoundException($"Asset '{key}' was not found.");
+                var created = new AssetMeta(Guid.NewGuid(), ImportSettings(key));
+                try { Workspace.Write(path, JsonSerializer.Serialize(created, Workspace.Json), overwrite: false); }
+                catch (IOException) when (File.Exists(path)) { } // Another editor migrated it first.
+            }
+            return ReadMeta(path);
+        }
+    }
+
+    private static AssetMeta ReadMeta(string path)
+    {
+        var meta = JsonSerializer.Deserialize<AssetMeta>(Workspace.Read(path), Workspace.Json);
+        return meta is { Settings: not null } && meta.Guid != Guid.Empty
+            ? meta : throw new InvalidDataException($"Invalid asset metadata '{path}'.");
+    }
+
+    internal Dictionary<Guid, string> AssetIndex(IEnumerable<string> keys)
+    {
+        var index = new Dictionary<Guid, string>();
+        foreach (var key in keys.Where(HasNativeAsset).Distinct(StringComparer.Ordinal))
+        {
+            var guid = Metadata(key).Guid;
+            if (!index.TryAdd(guid, key)) throw new InvalidDataException($"Duplicate asset GUID '{guid}' for '{key}' and '{index[guid]}'.");
+        }
+        return index;
+    }
+
+    internal NativeAsset LoadImported(string key) => ReadNative(key, BuildAssetKind.Native);
+
+    internal NativeAsset LoadImported(Guid guid)
+    {
+        var index = pack is null ? AssetIndex(ListFiles()) : PackedIndex();
+        return index.TryGetValue(guid, out var key)
+            ? LoadImported(key) : throw new FileNotFoundException($"Asset GUID '{guid}' was not found.");
+    }
+
+    private Dictionary<Guid, string> PackedIndex()
+    {
+        lock (_metadataLock)
+        {
+            if (_packIndex is not null) return _packIndex;
+            if (pack?.Contains(NativeIndexEntry) != true) return _packIndex = [];
+            using var input = pack.Open(NativeIndexEntry);
+            return _packIndex = JsonSerializer.Deserialize<Dictionary<Guid, string>>(input)
+                ?? throw new InvalidDataException("Invalid package asset index.");
+        }
+    }
+
+    internal bool HasPackedNative(string key, BuildAssetKind kind = BuildAssetKind.Native) =>
+        pack?.Contains(NativeEntry(key, kind)) == true;
+
+    private NativeAsset ReadNative(string key, BuildAssetKind kind)
+    {
+        CheckedPath(key);
+        using var input = pack is null
+            ? File.OpenRead(Cook(key, kind))
+            : pack.Open(NativeEntry(key, kind));
+        return NativeAssetFile.Read(input);
+    }
+
+    internal IEnumerable<string> ImportDependencies(string key)
+    {
+        var path = CheckedPath(key);
+        return (Importers.Find(path)?.Dependencies(path) ?? [])
+            .Select(file => Path.GetRelativePath(directory, file).Replace((char)92, '/'))
+            .Select(relative => { CheckedPath(relative); return relative; })
+            .Distinct(StringComparer.Ordinal);
+    }
+
+    internal string Cook(string key, BuildAssetKind kind = BuildAssetKind.Native, Bc7Quality quality = Bc7Quality.Balanced,
+        CookCache? cache = null, AssetImportSettings? pending = null, bool rgba8 = false)
+    {
+        var path = CheckedPath(key);
+        rgba8 &= IsImage(key);
+        var importer = Importers.Find(path);
+        var settings = pending ?? Metadata(key).Settings;
+        var defaults = importer?.Settings ?? new ImportRecipe();
+        var recipe = defaults with
+        {
+            Srgb = kind switch
+            {
+                BuildAssetKind.Color => true,
+                BuildAssetKind.Linear or BuildAssetKind.Normal => false,
+                _ => !settings.NormalMap && (settings.Srgb ?? defaults.Srgb),
+            },
+            NormalMap = kind == BuildAssetKind.Normal || kind is BuildAssetKind.Native or BuildAssetKind.Linear && settings.NormalMap,
+            Lossless = rgba8 || kind == BuildAssetKind.Pixels || settings.Lossless || defaults.Lossless,
+            Quality = quality,
+        };
+        var cacheRoot = CacheDirectory(Path.GetDirectoryName(Path.GetFullPath(directory))!);
+        cache ??= new CookCache(cacheRoot, quality);
+        var signature = Fingerprint();
+        using var input = new MemoryStream(signature, writable: false);
+        var cookRecipe = IsModel(key) ? $"ModelUv1-v{NativeAssetFile.Version}" : $"asset-{NativeAssetFile.Version}";
+        return cache.Get(cookRecipe, input, (_, output) =>
+        {
+            NativeAsset asset = kind == BuildAssetKind.Heightmap
+                ? new HeightmapAsset(DecodeHeightmap(File.ReadAllBytes(path), Path.GetExtension(key).ToLowerInvariant(), out var size), size)
+                : IsMaterial(key) ? new MaterialAsset(ReadMaterial(key))
+                : (importer ?? throw new NotSupportedException($"No importer for '{key}'.")).Import(path, recipe);
+            if (rgba8 && asset is TextureAsset texture)
+            {
+                using var inputTexture = texture.Open();
+                var data = CookedTexture.ReadData(inputTexture);
+                if (data.IsCompressed)
+                {
+                    using var pixels = new MemoryStream();
+                    CookedTexture.Write(pixels, data.DecodeBase(), data.IsSrgb, normal: false, lossless: true);
+                    asset = new TextureAsset(pixels.ToArray());
+                }
+            }
+            if (!Fingerprint().AsSpan().SequenceEqual(signature))
+                throw new IOException($"Asset '{key}' changed during import. Retry after the write finishes.");
+            NativeAssetFile.Write(output, asset);
+        });
+
+        byte[] Fingerprint()
+        {
+            using var stream = new MemoryStream();
+            using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+            writer.Write(Path.GetExtension(path).ToLowerInvariant());
+            writer.Write(IsModel(key) ? Path.GetFileNameWithoutExtension(path) : "");
+            writer.Write(JsonSerializer.Serialize(recipe));
+            writer.Write(settings.Linked);
+            writer.Write(kind == BuildAssetKind.Heightmap);
+            writer.Write(settings.Heightmap);
+            if (rgba8) writer.Write("web-rgba8");
+            using (var source = File.OpenRead(path)) writer.Write(SHA256.HashData(source));
+            foreach (var file in ImportDependencies(key).Select(CheckedPath).Order(StringComparer.Ordinal))
+            {
+                writer.Write(Path.GetRelativePath(Path.GetDirectoryName(path)!, file));
+                using var dependency = File.OpenRead(file);
+                writer.Write(SHA256.HashData(dependency));
+            }
+            return stream.ToArray();
+        }
+    }
+
+    internal void MoveAsset(string key, string destination)
+    {
+        var original = CheckedPath(key);
+        var target = CheckedPath(destination);
+        if (!Path.GetExtension(key).Equals(Path.GetExtension(destination), StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Keep the asset extension when moving it.");
+        _ = Metadata(key);
+        if (File.Exists(target + MetaExtension)) throw new IOException("Asset metadata already exists at the destination.");
+        File.Move(original, target);
+        try { File.Move(original + MetaExtension, target + MetaExtension); }
+        catch
+        {
+            File.Move(target, original);
+            throw;
+        }
+    }
+
+    internal void WarmImportedAssets()
+    {
+        foreach (var key in ListFiles().Where(HasNativeAsset))
+            try { Cook(key); }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                Log.Warning($"Cannot import '{key}': {error.Message}");
+            }
+    }
+}

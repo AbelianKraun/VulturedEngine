@@ -1,0 +1,366 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using Silk.NET.Input;
+
+namespace Vultured.Player;
+
+internal sealed record BuildSettings(string? Name = null, string Version = "1.0.0", string? Icon = null,
+    string Configuration = "Release", string? Runtime = null, string[]? Scenes = null, string[]? ExtraAssets = null, string[]? Additive = null,
+    string? Company = null, string? BundleId = null, string? Copyright = null, string? Description = null, string? Splash = null,
+    Bc7Quality TextureQuality = Bc7Quality.Balanced);
+internal sealed record ProjectSettings(string Name, string StartupScene, int Version = 1,
+    ProjectWindow? Window = null, BuildSettings? Build = null, ProjectLayers? Layers = null,
+    string? ProjectVersion = null, Dictionary<string, Key>? Input = null)
+{
+    [JsonIgnore]
+    public string ReleaseVersion => ProjectVersion ?? Build?.Version ?? "1.0.0";
+}
+internal sealed record SceneFile(string Name, Scene Scene, string Revision);
+
+internal sealed partial class Workspace(string path)
+{
+    public const string ProjectExtension = ".vulturedproj";
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        IncludeFields = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    public string PathOnDisk { get; } = Path.GetFullPath(path);
+    public string Assets => Path.Combine(PathOnDisk, "Assets");
+    public string Scripts => Path.Combine(PathOnDisk, "Scripts");
+    public PrefabAssets Prefabs => new(new ProjectAssets(Assets));
+    private string Scenes => Path.Combine(PathOnDisk, "Scenes");
+    public string ProjectFile => FindProjectFile()
+        ?? throw new FileNotFoundException($"No {ProjectExtension} file in '{PathOnDisk}'.");
+
+    public ProjectSettings Settings => ParseSettings(Read(ProjectFile));
+
+    private string? FindProjectFile()
+    {
+        if (!Directory.Exists(PathOnDisk)) return null;
+        var files = Directory.GetFiles(PathOnDisk, "*" + ProjectExtension);
+        if (files.Length > 1) throw new InvalidDataException($"This folder contains multiple {ProjectExtension} files.");
+        return files.SingleOrDefault();
+    }
+
+    private static ProjectSettings ParseSettings(string json)
+    {
+        var settings = JsonSerializer.Deserialize<ProjectSettings>(json, Json);
+        if (settings is null || settings.Version != 1 || string.IsNullOrWhiteSpace(settings.Name))
+            throw new InvalidDataException("Invalid or unsupported project manifest.");
+        CheckName(settings.StartupScene);
+        if (settings.ProjectVersion is { } version) CheckVersion(version);
+        if (settings.Window is { } window) CheckWindow(window);
+        settings.Layers?.Validate();
+        ValidateInput(settings.Input);
+        return settings;
+    }
+
+    internal static string ProjectStem(string name)
+    {
+        var stem = Regex.Replace(name.Trim(), @"[^\p{L}\p{Nd}_-]+", "-").Trim('-');
+        if (stem.Length > 64) stem = stem[..64].TrimEnd('-');
+        return stem.Length == 0 ? "App" : ReservedName().IsMatch(stem) ? "App-" + stem : stem;
+    }
+
+    public ProjectSettings Initialize(string name, bool demo = true)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        Directory.CreateDirectory(PathOnDisk);
+        using var locked = Lock();
+        if (FindProjectFile() is not null || File.Exists(ScenePath("Main")))
+            throw new IOException("This project already exists.");
+        Directory.CreateDirectory(Scenes);
+        Directory.CreateDirectory(Assets);
+        Directory.CreateDirectory(Scripts);
+        var settings = new ProjectSettings(name, "Main", ProjectVersion: "1.0.0");
+        var scene = SceneEditing.NewScene(demo);
+        ProjectGitTemplates.Write(PathOnDisk);
+        Write(ScenePath(settings.StartupScene), SceneSerializer.Save(scene), overwrite: false);
+        Write(Path.Combine(PathOnDisk, ProjectStem(name) + ProjectExtension), JsonSerializer.Serialize(settings, Json), overwrite: false);
+        return settings;
+    }
+
+    public string[] ListScenes() => Directory.EnumerateFiles(Scenes, "*.scene.json")
+        .Select(file => Path.GetFileName(file)[..^".scene.json".Length]).Order(StringComparer.Ordinal).ToArray();
+
+    public SceneFile Load(string name)
+    {
+        var json = Read(ScenePath(name));
+        using var document = JsonDocument.Parse(json);
+        // Until first save, derive legacy IDs from the scene name and hierarchy position.
+        if (document.RootElement.ValueKind == JsonValueKind.Object
+            && document.RootElement.TryGetProperty("root", out var root) && Legacy(root))
+        {
+            var data = JsonNode.Parse(json)!;
+            FillIds(data["root"]!.AsObject(), name.ToUpperInvariant());
+            return Loaded(Decode(data.ToJsonString()));
+        }
+        return Loaded(Decode(json));
+
+        SceneFile Loaded(Scene scene)
+        {
+            Prefabs.Resolve(scene);
+            LoadBakes(scene);
+            return new(name, scene, Revision(json));
+        }
+    }
+
+    public SceneFile CreateScene(string name, bool demo)
+    {
+        using var locked = Lock();
+        var scene = SceneEditing.NewScene(demo);
+        var json = SceneSerializer.Save(scene);
+        Write(ScenePath(name), json, overwrite: false);
+        return new(name, scene, Revision(json));
+    }
+
+    public SceneFile ImportScene(string source, string name)
+    {
+        using var locked = Lock();
+        var scene = Decode(File.ReadAllText(source));
+        var sourceDirectory = Path.GetDirectoryName(Path.GetFullPath(source))!;
+        foreach (var key in BakeAssets.References(scene.Baking))
+        {
+            var destination = BakePath(key);
+            if (!File.Exists(destination))
+                WriteBakeFile(destination, File.ReadAllBytes(Path.Combine(sourceDirectory, key)));
+        }
+        LoadBakes(scene);
+        var json = SceneSerializer.Save(scene);
+        Write(ScenePath(name), json, overwrite: false);
+        return new(name, scene, Revision(json));
+    }
+
+    public ProjectSettings SetStartup(string name)
+    {
+        using var locked = Lock();
+        Load(name);
+        var settings = Settings with { StartupScene = name };
+        SaveSettings(settings);
+        return settings;
+    }
+
+    public SceneFile Load(string name, IEnumerable<string> additive)
+    {
+        var primary = Load(name);
+        var layers = additive.Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(item => !item.Equals(name, StringComparison.OrdinalIgnoreCase))
+            .Select(Load).ToArray();
+        return layers.Length == 0 ? primary : primary with { Scene = Compose(primary.Scene, layers) };
+    }
+
+    public static Scene Compose(Scene primary, IEnumerable<SceneFile> additive)
+    {
+        var scene = Decode(SceneSerializer.Save(primary));
+        foreach (var file in additive)
+        {
+            var group = CopyLayer(file);
+            scene.Root.Add(group);
+            scene.PointLights.AddRange(file.Scene.PointLights);
+            scene.SpotLights.AddRange(file.Scene.SpotLights);
+            scene.RectLights.AddRange(file.Scene.RectLights);
+        }
+        return scene;
+    }
+
+    internal static Node CopyLayer(SceneFile file)
+    {
+        var source = SceneSerializer.SaveSubtree(file.Scene.Root);
+        var ids = SceneEditing.Traverse(file.Scene.Root).Select(node => node.Id).ToHashSet();
+        var scope = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(file.Name.ToUpperInvariant())).AsSpan(0, 16));
+        var group = SceneSerializer.LoadSubtree(PrefabAssets.RenameIds(source,
+            id => ids.Contains(id) ? PrefabAssets.DerivedId(scope, id) : id));
+        group.Name = file.Name;
+        return group;
+    }
+
+    public ProjectSettings UpdateWindow(Func<ProjectWindow, ProjectWindow> change)
+    {
+        using var locked = Lock();
+        var current = Settings;
+        var window = change(current.Window ?? new());
+        CheckWindow(window);
+        var settings = current with { Window = window };
+        SaveSettings(settings);
+        return settings;
+    }
+
+    public void SaveBuildSettings(BuildSettings build)
+    {
+        using var locked = Lock();
+        SaveSettings(Settings with { Build = build });
+    }
+
+    public ProjectSettings UpdateProject(string name, string version, string startup, ProjectWindow window, Dictionary<string, Key>? input)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        CheckVersion(version);
+        CheckWindow(window);
+        ValidateInput(input);
+        using var locked = Lock();
+        Load(startup);
+        var settings = Settings with { Name = name, ProjectVersion = version, StartupScene = startup, Window = window, Input = input };
+        SaveSettings(settings);
+        return settings;
+    }
+
+    private void SaveSettings(ProjectSettings settings) => Write(ProjectFile, JsonSerializer.Serialize(settings, Json));
+
+    private static void ValidateInput(Dictionary<string, Key>? input)
+    {
+        if (input is null) return;
+        foreach (var (name, key) in input) InputBindings.Validate(name, key);
+    }
+
+    private static void CheckVersion(string version)
+    {
+        if (!Regex.IsMatch(version, @"\A[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?\z", RegexOptions.CultureInvariant))
+            throw new ArgumentException("Use a version such as 1.0.0 or 1.0.0-beta.1.");
+    }
+
+    private static void CheckWindow(ProjectWindow window)
+    {
+        if (window.Width is < 480 or > 7680 || window.Height is < 320 or > 4320)
+            throw new ArgumentException("Window size must be from 480×320 to 7680×4320.");
+        if (window.Samples is not (1 or 2 or 4 or 8))
+            throw new ArgumentException("MSAA samples must be 1, 2, 4 or 8.");
+    }
+
+    public string GetRevision(string name) => Revision(Read(ScenePath(name)));
+
+    public string Save(string name, Scene scene, string expectedRevision)
+    {
+        using var locked = Lock();
+        CheckRevision(name, expectedRevision);
+        return SaveCore(name, scene);
+    }
+
+    public object Edit(string name, string? expectedRevision, Func<Scene, object> edit)
+    {
+        using var locked = Lock();
+        var file = Load(name);
+        if (expectedRevision is not null && expectedRevision != file.Revision) Conflict(name);
+        var changed = edit(file.Scene);
+        return new { scene = name, revision = SaveCore(name, file.Scene), changed };
+    }
+
+    public FileStream Lock()
+    {
+        var lockPath = Path.Combine(PathOnDisk, ".editor.lock");
+        var deadline = Environment.TickCount64 + 3000;
+        while (true)
+        {
+            try { return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException) when (Environment.TickCount64 < deadline) { Thread.Sleep(35); }
+        }
+    }
+
+    public static Scene Decode(string json) => SceneDocument.Decode(json);
+
+    public static void CheckName(string name)
+    {
+        if (name is null || !ValidName().IsMatch(name) || ReservedName().IsMatch(name))
+            throw new ArgumentException("Use 1–64 letters, digits, underscores or hyphens, beginning with a letter or digit.");
+    }
+
+    public static void Write(string path, string contents, bool overwrite = true)
+    {
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temporary, contents);
+            File.Move(temporary, path, overwrite);
+        }
+        finally { File.Delete(temporary); }
+    }
+
+    public static string Read(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    public string BakePath(string key)
+    {
+        if (!ValidBakeName().IsMatch(key)) throw new ArgumentException("Invalid bake filename.", nameof(key));
+        return Path.Combine(Scenes, key);
+    }
+
+    public void LoadBakes(Scene scene) => BakeAssets.Load(scene, key => File.OpenRead(BakePath(key)));
+
+    public string SaveBake(string scene, string suffix, ReadOnlySpan<byte> content)
+    {
+        CheckName(scene);
+        var key = $"{scene}.{Convert.ToHexString(SHA256.HashData(content))[..24]}.{suffix}";
+        var path = BakePath(key);
+        using var locked = Lock();
+        if (!File.Exists(path)) WriteBakeFile(path, content);
+        return key;
+    }
+
+    private static void WriteBakeFile(string path, ReadOnlySpan<byte> content)
+    {
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temporary, content);
+            File.Move(temporary, path);
+        }
+        finally { File.Delete(temporary); }
+    }
+
+    [GeneratedRegex(@"\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\.[0-9A-F]{24}\.(navmesh|pvs|lightmap)\z", RegexOptions.CultureInvariant)]
+    private static partial Regex ValidBakeName();
+
+    internal string ScenePath(string name)
+    {
+        CheckName(name);
+        return Path.Combine(Scenes, name + ".scene.json");
+    }
+
+    private string SaveCore(string name, Scene scene)
+    {
+        var json = SceneSerializer.Save(scene);
+        Write(ScenePath(name), json);
+        return Revision(json);
+    }
+
+    private void CheckRevision(string name, string expected)
+    {
+        if (GetRevision(name) != expected) Conflict(name);
+    }
+
+    private static void Conflict(string name) =>
+        throw new InvalidOperationException($"Scene '{name}' changed on disk. Reload it before applying this edit.");
+
+    public static string Revision(string contents) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(contents)));
+
+    private static bool Legacy(JsonElement node) =>
+        node.ValueKind == JsonValueKind.Object
+        && (!node.TryGetProperty("id", out var id) || id.ValueKind == JsonValueKind.Null
+            || (id.TryGetGuid(out var guid) && guid == Guid.Empty)
+            || (node.TryGetProperty("children", out var children) && children.ValueKind == JsonValueKind.Array
+                && children.EnumerateArray().Any(Legacy)));
+
+    private static void FillIds(JsonObject node, string key)
+    {
+        if (node["id"] is null || node["id"]!.ToString() == Guid.Empty.ToString())
+            node["id"] = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(key)).AsSpan(0, 16)).ToString();
+        if (node["children"] is not JsonArray children) return;
+        for (var index = 0; index < children.Count; index++)
+            FillIds(children[index]!.AsObject(), $"{key}/{index}");
+    }
+
+    [GeneratedRegex(@"\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\z")]
+    private static partial Regex ValidName();
+
+    [GeneratedRegex(@"\A(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ReservedName();
+}

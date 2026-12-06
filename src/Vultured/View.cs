@@ -1,0 +1,86 @@
+using System.Numerics;
+#if !VULTURED_BROWSER
+using Silk.NET.Vulkan;
+
+#endif
+namespace Vultured;
+
+/// <summary>Normalized rectangle with a top-left origin, relative to the output of a view.</summary>
+public readonly record struct ViewportRect
+{
+    public static ViewportRect Full => new(0, 0, 1, 1);
+
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Width { get; init; }
+    public float Height { get; init; }
+
+    public ViewportRect(float x, float y, float width, float height)
+    {
+        if (!(x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= 1 && y + height <= 1))
+            throw new ArgumentOutOfRangeException(nameof(width), "The viewport must lie inside the normalized output.");
+        (X, Y, Width, Height) = (x, y, width, height);
+    }
+
+    /// <summary>Whether a point in target-relative 0..1 coordinates lies inside.</summary>
+    public bool Contains(Vector2 normalizedTargetPoint) =>
+        normalizedTargetPoint.X >= X && normalizedTargetPoint.X <= X + Width
+        && normalizedTargetPoint.Y >= Y && normalizedTargetPoint.Y <= Y + Height;
+
+    /// <summary>The rectangle in pixels of a target of the given size, as x, y, width, height.</summary>
+    public Vector4 ToPixels(Vector2 targetSize) => new(X * targetSize.X, Y * targetSize.Y, Width * targetSize.X, Height * targetSize.Y);
+
+    public void Deconstruct(out float x, out float y, out float width, out float height) =>
+        (x, y, width, height) = (X, Y, Width, Height);
+
+#if !VULTURED_BROWSER
+    internal Rect2D Resolve(Extent2D extent)
+    {
+        static int Edge(float value, uint size) => (int)Math.Round(value * (double)size);
+        var left = Edge(X, extent.Width);
+        var top = Edge(Y, extent.Height);
+        var right = Edge(X + Width, extent.Width);
+        var bottom = Edge(Y + Height, extent.Height);
+        return new Rect2D(new Offset2D(left, top), new Extent2D((uint)(right - left), (uint)(bottom - top)));
+    }
+#endif
+}
+
+/// <summary>Renders a camera into a region of the window or a sampled offscreen output.</summary>
+public sealed class View(Camera camera)
+{
+    public Node? Owner { get; set; }
+    public Camera Camera { get; set; } = camera;
+    internal bool CaptureMirrors { get; set; }
+    internal bool ShowDebugLines { get; set; } = true;
+    internal bool ShowCanvas { get; set; }
+#if !VULTURED_BROWSER
+    internal void CopyTo(View copy, ViewTexture target)
+    {
+        copy.Camera = Camera;
+        copy.Viewport = Viewport;
+        copy.Target = target;
+        copy.PostProcessing = PostProcessing;
+        copy.Exposure = Exposure;
+        copy.BloomStrength = BloomStrength;
+        copy.GodRayStrength = GodRayStrength;
+        copy.LensFlareStrength = LensFlareStrength;
+        copy.LayerMask = LayerMask;
+        copy.Order = Order;
+        copy.CaptureMirrors = false;
+        copy.ShowCanvas = false;
+    }
+#endif
+    public ViewportRect Viewport { get; set; } = ViewportRect.Full;
+#if !VULTURED_BROWSER
+    public ViewTexture? Target { get; set; }
+#endif
+    public PostProcessSettings? PostProcessing { get; set; }
+    public float? Exposure { get; set; }
+    public float? BloomStrength { get; set; }
+    public float? GodRayStrength { get; set; }
+    public float? LensFlareStrength { get; set; }
+    public uint LayerMask { get; set; } = uint.MaxValue;
+    /// <summary>Lower values draw first. Ties follow registration order.</summary>
+    public int Order { get; set; }
+}

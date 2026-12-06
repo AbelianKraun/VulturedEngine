@@ -1,0 +1,492 @@
+using System.Buffers.Binary;
+using System.Numerics;
+using System.Text;
+#if VULTURED_BROWSER
+using Format = Vultured.KtxFormat;
+#else
+using Silk.NET.Vulkan;
+#endif
+using StbImageSharp;
+
+namespace Vultured;
+
+/// <summary>Native, non-supercompressed KTX2 2D textures.</summary>
+internal static class CookedTexture
+{
+    private static ReadOnlySpan<byte> Identifier => [0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A];
+
+    internal sealed record Data(Format Format, int Width, int Height, byte[][] Levels)
+    {
+        public bool IsCompressed => BlockSize(Format) != 4;
+        public bool IsSrgb => Format is Format.R8G8B8A8Srgb or Format.BC1RgbSrgbBlock or Format.BC1RgbaSrgbBlock
+            or Format.BC3SrgbBlock or Format.BC7SrgbBlock;
+        public Data WithColorSpace(bool srgb) => this with { Format = (Format, srgb) switch
+        {
+            (Format.R8G8B8A8Srgb or Format.R8G8B8A8Unorm, true) => Format.R8G8B8A8Srgb,
+            (Format.R8G8B8A8Srgb or Format.R8G8B8A8Unorm, false) => Format.R8G8B8A8Unorm,
+            (Format.BC7SrgbBlock or Format.BC7UnormBlock, true) => Format.BC7SrgbBlock,
+            (Format.BC7SrgbBlock or Format.BC7UnormBlock, false) => Format.BC7UnormBlock,
+            (Format.BC3SrgbBlock or Format.BC3UnormBlock, true) => Format.BC3SrgbBlock,
+            (Format.BC3SrgbBlock or Format.BC3UnormBlock, false) => Format.BC3UnormBlock,
+            (Format.BC1RgbSrgbBlock or Format.BC1RgbUnormBlock, true) => Format.BC1RgbSrgbBlock,
+            (Format.BC1RgbSrgbBlock or Format.BC1RgbUnormBlock, false) => Format.BC1RgbUnormBlock,
+            (Format.BC1RgbaSrgbBlock or Format.BC1RgbaUnormBlock, true) => Format.BC1RgbaSrgbBlock,
+            (Format.BC1RgbaSrgbBlock or Format.BC1RgbaUnormBlock, false) => Format.BC1RgbaUnormBlock,
+            _ => Format,
+        }};
+        public ImageResult DecodeBase() => new()
+        {
+            Width = Width, Height = Height, Data = DecodeLevel(0), Comp = ColorComponents.RedGreenBlueAlpha,
+        };
+        public byte[] DecodeLevel(int level, bool reconstructNormal = true) => IsCompressed
+            ? DecodeBlocks(Levels[level], Dimension(Width, level), Dimension(Height, level), Format, reconstructNormal)
+            : Levels[level];
+    }
+
+    public static bool IsKtx2(ReadOnlySpan<byte> bytes) => bytes.StartsWith(Identifier);
+
+    public static void Write(Stream stream, ImageResult image, bool srgb, bool normal, bool lossless = false,
+        Bc7Quality quality = Bc7Quality.Balanced)
+    {
+        // BC5 stores positive-Z, opaque tangent normals in two channels.
+        for (int i = 3; normal && !lossless && i < image.Data.Length; i += 4)
+            lossless = image.Data[i] != 255 || image.Data[i - 1] < 128;
+        var format = lossless ? (srgb ? Format.R8G8B8A8Srgb : Format.R8G8B8A8Unorm)
+            : normal ? Format.BC5UnormBlock : srgb ? Format.BC7SrgbBlock : Format.BC7UnormBlock;
+        Write(stream, image, format, quality);
+    }
+
+    internal static void Write(Stream stream, ImageResult image, Format format, Bc7Quality quality = Bc7Quality.Balanced)
+    {
+        int blockSize = BlockSize(format);
+        bool rgba = blockSize == 4;
+        bool srgb = new Data(format, image.Width, image.Height, []).IsSrgb;
+        if (image.Width <= 0 || image.Height <= 0 || (long)image.Width * image.Height * 4 != image.Data.Length)
+            throw new ArgumentException("Expected a complete RGBA8 image.", nameof(image));
+        if (!Enum.IsDefined(quality)) throw new ArgumentOutOfRangeException(nameof(quality));
+        int dfdModel = format switch
+        {
+            Format.BC1RgbUnormBlock or Format.BC1RgbSrgbBlock => 128,
+            Format.BC5UnormBlock => 132,
+            Format.BC7UnormBlock or Format.BC7SrgbBlock => 134,
+            Format.R8G8B8A8Unorm or Format.R8G8B8A8Srgb => 1,
+            _ => throw new ArgumentException($"Unsupported KTX2 encoder format {format}.", nameof(format)),
+        };
+        (int Offset, int Bits, int Channel)[] samples = dfdModel switch
+        {
+            1 => [(0, 8, 0), (8, 8, 1), (16, 8, 2), (24, 8, srgb ? 31 : 15)],
+            128 => [(0, 64, 0)],
+            132 => [(0, 64, 0), (64, 64, 1)],
+            _ => [(0, 128, 0)],
+        };
+
+        int count = 1 + BitOperations.Log2((uint)Math.Max(image.Width, image.Height));
+        int dfdOffset = 80 + count * 24;
+        int dfdLength = 28 + samples.Length * 16;
+        int dataOffset = Align(dfdOffset + dfdLength, blockSize);
+        var offsets = new long[count];
+        var lengths = new int[count];
+        // KTX2 stores the smallest levels first, with the index in base-to-smallest order.
+        long next = dataOffset;
+        for (int level = count - 1; level >= 0; level--)
+        {
+            offsets[level] = next;
+            lengths[level] = LevelLength(Dimension(image.Width, level), Dimension(image.Height, level), blockSize);
+            next += lengths[level];
+        }
+
+        using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+        writer.Write(Identifier);
+        writer.Write((int)format);
+        writer.Write(1); // typeSize
+        writer.Write(image.Width);
+        writer.Write(image.Height);
+        writer.Write(0); // pixelDepth
+        writer.Write(0); // layerCount
+        writer.Write(1); // faceCount
+        writer.Write(count);
+        writer.Write(0); // supercompressionScheme
+        writer.Write(dfdOffset);
+        writer.Write(dfdLength);
+        writer.Write(0L); // no key/value data
+        writer.Write(0L); // no supercompression global data
+        writer.Write(0L);
+        for (int level = 0; level < count; level++)
+        {
+            writer.Write(offsets[level]);
+            writer.Write((long)lengths[level]);
+            writer.Write((long)lengths[level]);
+        }
+        writer.Write(dfdLength);
+        writer.Write(0); // Khronos vendor and basic descriptor type
+        writer.Write((ushort)2);
+        writer.Write((ushort)(dfdLength - 4));
+        writer.Write((byte)dfdModel);
+        writer.Write((byte)1); // BT.709 primaries
+        writer.Write((byte)(srgb ? 2 : 1));
+        writer.Write((byte)0); // straight alpha
+        writer.Write(rgba ? 0 : 0x303);
+        writer.Write((long)blockSize);
+        foreach (var (offset, bits, channel) in samples)
+        {
+            writer.Write((ushort)offset);
+            writer.Write((byte)(bits - 1));
+            writer.Write((byte)channel);
+            writer.Write(0); // sample positions
+            writer.Write(0); // sample lower
+            writer.Write(rgba ? 255u : uint.MaxValue);
+        }
+        writer.Write(new byte[dataOffset - dfdOffset - dfdLength]);
+
+        byte[] source = image.Data;
+        int width = image.Width, height = image.Height;
+        var levels = new byte[count][];
+        for (int level = 0; level < count; level++)
+        {
+            levels[level] = rgba ? source : EncodeBlocks(source, width, height, format, blockSize, quality);
+            if (level + 1 == count) break;
+            source = Downsample(source, width, height, srgb);
+            (width, height) = (Dimension(width, 1), Dimension(height, 1));
+        }
+        for (int level = count - 1; level >= 0; level--) writer.Write(levels[level]);
+    }
+
+    private static byte[] Downsample(byte[] source, int width, int height, bool srgb)
+    {
+        int w = Dimension(width, 1), h = Dimension(height, 1);
+        var result = new byte[w * h * 4];
+        for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+        {
+            int x0 = x * width / w, x1 = (x + 1) * width / w;
+            int y0 = y * height / h, y1 = (y + 1) * height / h;
+            Vector4 sum = Vector4.Zero;
+            for (int sy = y0; sy < y1; sy++)
+            for (int sx = x0; sx < x1; sx++)
+            {
+                int i = (sy * width + sx) * 4;
+                sum += srgb
+                    ? new Vector4(SrgbToLinear[source[i]], SrgbToLinear[source[i + 1]], SrgbToLinear[source[i + 2]], source[i + 3] / 255f)
+                    : new Vector4(source[i], source[i + 1], source[i + 2], source[i + 3]) / 255f;
+            }
+            sum /= (x1 - x0) * (y1 - y0);
+            for (int c = 0; c < 4; c++)
+            {
+                float value = sum[c];
+                if (srgb && c != 3)
+                    value = value <= 0.0031308f ? value * 12.92f : 1.055f * MathF.Pow(value, 1 / 2.4f) - 0.055f;
+                result[(y * w + x) * 4 + c] = (byte)MathF.Round(value * 255);
+            }
+        }
+        return result;
+    }
+
+    private static readonly float[] SrgbToLinear = Enumerable.Range(0, 256).Select(i =>
+    {
+        float value = i / 255f;
+        return value <= 0.04045f ? value / 12.92f : MathF.Pow((value + 0.055f) / 1.055f, 2.4f);
+    }).ToArray();
+
+    private static byte[] EncodeBlocks(byte[] pixels, int width, int height, Format format, int blockSize, Bc7Quality quality)
+    {
+        int columns = Blocks(width);
+        var result = new byte[LevelLength(width, height, blockSize)];
+        Parallel.For(0, Blocks(height), row =>
+        {
+            Span<byte> block = stackalloc byte[64];
+            for (int column = 0; column < columns; column++)
+            {
+                for (int i = 0; i < 16; i++)
+                {
+                    int x = Math.Min(column * 4 + i % 4, width - 1);
+                    int y = Math.Min(row * 4 + i / 4, height - 1);
+                    pixels.AsSpan((y * width + x) * 4, 4).CopyTo(block[(i * 4)..]);
+                }
+                var output = result.AsSpan((row * columns + column) * blockSize, blockSize);
+                if (format == Format.BC5UnormBlock)
+                {
+                    EncodeChannel(block, 0, output);
+                    EncodeChannel(block, 1, output[8..]);
+                }
+                else if (blockSize == 8) EncodeColor(block, output);
+                else Bc7.Encode(block, output, quality);
+            }
+        });
+        return result;
+    }
+
+    public static ImageResult ReadImage(Stream stream)
+    {
+        long position = stream.CanSeek ? stream.Position : 0;
+        if (ReadData(stream, out var prefix) is { } data) return data.DecodeBase();
+        return ReadRaster(stream, position, prefix);
+    }
+
+    internal static ImageResult ReadRaster(Stream stream, long position, byte[] prefix)
+    {
+        if (stream.CanSeek)
+        {
+            stream.Position = position;
+            return ImageResult.FromStream(stream, ColorComponents.RedGreenBlueAlpha);
+        }
+        using var raster = new MemoryStream();
+        raster.Write(prefix);
+        stream.CopyTo(raster);
+        raster.Position = 0;
+        return ImageResult.FromStream(raster, ColorComponents.RedGreenBlueAlpha);
+    }
+
+    public static ImageResult Read(Stream stream) => ReadData(stream).DecodeBase();
+
+    public static Data ReadData(Stream stream) => ReadData(stream, out _)
+        ?? throw new InvalidDataException("Expected a KTX2 texture.");
+
+    // A non-KTX stream is returned with its consumed header available for the raster decoder.
+    internal static Data? ReadData(Stream stream, out byte[] prefix)
+    {
+        long start = stream.CanSeek ? stream.Position : 0;
+        prefix = new byte[12];
+        int read = stream.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false);
+        if (!IsKtx2(prefix.AsSpan(0, read)))
+        {
+            if (read != prefix.Length) Array.Resize(ref prefix, read);
+            return null;
+        }
+        Span<byte> header = stackalloc byte[68];
+        stream.ReadExactly(header);
+        var format = (Format)BinaryPrimitives.ReadInt32LittleEndian(header);
+        int width = BinaryPrimitives.ReadInt32LittleEndian(header[8..]);
+        int height = BinaryPrimitives.ReadInt32LittleEndian(header[12..]);
+        int count = BinaryPrimitives.ReadInt32LittleEndian(header[28..]);
+        int blockSize = BlockSize(format);
+        if (width is <= 0 or > 16384 || height is <= 0 or > 16384 || count < 0
+            || count > 1 + BitOperations.Log2((uint)Math.Max(width, height))
+            || (count == 0 && blockSize != 4)
+            || BinaryPrimitives.ReadInt32LittleEndian(header[4..]) != 1
+            || BinaryPrimitives.ReadUInt64LittleEndian(header[16..]) != 0
+            || BinaryPrimitives.ReadInt32LittleEndian(header[24..]) != 1
+            || BinaryPrimitives.ReadInt32LittleEndian(header[32..]) != 0)
+            throw new InvalidDataException("Expected a non-supercompressed 2D KTX2 texture.");
+        count = Math.Max(1, count);
+
+        Span<byte> entry = stackalloc byte[24];
+        var index = new (int Level, long Offset, int Length)[count];
+        long position = 80 + count * 24;
+        long available = stream.CanSeek ? stream.Length - start : long.MaxValue;
+        for (int level = 0; level < count; level++)
+        {
+            stream.ReadExactly(entry);
+            long offset = BinaryPrimitives.ReadInt64LittleEndian(entry);
+            long length = BinaryPrimitives.ReadInt64LittleEndian(entry[8..]);
+            int expected = LevelLength(Dimension(width, level), Dimension(height, level), blockSize);
+            if (offset < position || offset % blockSize != 0 || length != expected
+                || offset > available - length || offset > int.MaxValue
+                || BinaryPrimitives.ReadInt64LittleEndian(entry[16..]) != length)
+                throw new InvalidDataException($"Invalid KTX2 level {level}.");
+            index[level] = (level, offset, expected);
+        }
+        Array.Sort(index, (a, b) => a.Offset.CompareTo(b.Offset));
+
+        var levels = new byte[count][];
+        Span<byte> skip = stackalloc byte[4096];
+        foreach (var (level, offset, length) in index)
+        {
+            if (offset < position) throw new InvalidDataException("Overlapping KTX2 levels.");
+            if (stream.CanSeek) stream.Position = start + offset;
+            else
+                for (long gap = offset - position; gap > 0;)
+                {
+                    int bytes = (int)Math.Min(skip.Length, gap);
+                    stream.ReadExactly(skip[..bytes]);
+                    gap -= bytes;
+                }
+
+            levels[level] = GC.AllocateUninitializedArray<byte>(length);
+            stream.ReadExactly(levels[level]);
+            position = offset + length;
+        }
+        return new Data(format, width, height, levels);
+    }
+
+    private static byte[] DecodeBlocks(byte[] source, int width, int height, Format format, bool reconstructNormal)
+    {
+        int blockSize = BlockSize(format);
+        var rgba = new byte[checked(width * height * 4)];
+        Parallel.For(0, Blocks(height), row =>
+        {
+            Span<byte> block = stackalloc byte[64];
+            int y = row * 4;
+            int columns = Blocks(width);
+            for (int x = 0; x < width; x += 4)
+            {
+                var encoded = source.AsSpan((row * columns + x / 4) * blockSize, blockSize);
+                switch (format)
+                {
+                    case Format.BC7UnormBlock:
+                    case Format.BC7SrgbBlock:
+                        Bc7.Decode(encoded, block);
+                        break;
+                    case Format.BC5UnormBlock:
+                        DecodeChannel(encoded, block, 0);
+                        DecodeChannel(encoded[8..], block, 1);
+                        for (int i = 0; i < 64; i += 4)
+                        {
+                            float nx = block[i] / 127.5f - 1;
+                            float ny = block[i + 1] / 127.5f - 1;
+                            block[i + 2] = reconstructNormal
+                                ? (byte)MathF.Round(127.5f * (1 + MathF.Sqrt(MathF.Max(0, 1 - nx * nx - ny * ny))))
+                                : (byte)0;
+                            block[i + 3] = 255;
+                        }
+                        break;
+                    default:
+                        bool bc3 = blockSize == 16;
+                        bool bc1Alpha = format is Format.BC1RgbaUnormBlock or Format.BC1RgbaSrgbBlock;
+                        DecodeColor(encoded[(blockSize - 8)..], block, bc3, bc1Alpha);
+                        if (bc3) DecodeChannel(encoded, block, 3);
+                        break;
+                }
+                for (int line = 0; line < Math.Min(4, height - y); line++)
+                    block.Slice(line * 16, Math.Min(4, width - x) * 4).CopyTo(rgba.AsSpan(((y + line) * width + x) * 4));
+            }
+        });
+        return rgba;
+    }
+
+    private static int BlockSize(Format format) => format switch
+    {
+        Format.R8G8B8A8Unorm or Format.R8G8B8A8Srgb => 4,
+        Format.BC1RgbUnormBlock or Format.BC1RgbSrgbBlock or Format.BC1RgbaUnormBlock or Format.BC1RgbaSrgbBlock => 8,
+        Format.BC3UnormBlock or Format.BC3SrgbBlock or Format.BC5UnormBlock or Format.BC7UnormBlock or Format.BC7SrgbBlock => 16,
+        _ => throw new InvalidDataException($"Unsupported KTX2 format {format}."),
+    };
+
+    internal static int Dimension(int size, int level) => Math.Max(1, size >> level);
+    private static int Blocks(int size) => (size + 3) / 4;
+    private static int Align(int size, int align) => (size + align - 1) & -align;
+    private static int LevelLength(int width, int height, int size) =>
+        size == 4 ? checked(width * height * 4) : checked(Blocks(width) * Blocks(height) * size);
+
+    private static ushort Rgb565(int r, int g, int b) => (ushort)((r * 31 / 255 << 11) | (g * 63 / 255 << 5) | b * 31 / 255);
+
+    private static void ColorPalette(ushort high, ushort low, Span<int> palette)
+    {
+        Set(high, palette);
+        Set(low, palette[3..]);
+        for (var c = 0; c < 3; c++)
+        {
+            palette[6 + c] = (2 * palette[c] + palette[3 + c]) / 3;
+            palette[9 + c] = (palette[c] + 2 * palette[3 + c]) / 3;
+        }
+        static void Set(ushort color, Span<int> rgb)
+        {
+            var r = color >> 11;
+            var g = color >> 5 & 63;
+            var b = color & 31;
+            rgb[0] = r << 3 | r >> 2;
+            rgb[1] = g << 2 | g >> 4;
+            rgb[2] = b << 3 | b >> 2;
+        }
+    }
+
+    private static void EncodeColor(ReadOnlySpan<byte> block, Span<byte> output)
+    {
+        var high = 0;
+        var low = 0;
+        for (var i = 4; i < 64; i += 4)
+        {
+            if (Luminance(block[i..]) > Luminance(block[high..])) high = i;
+            if (Luminance(block[i..]) < Luminance(block[low..])) low = i;
+        }
+        ushort a = Rgb565(block[high], block[high + 1], block[high + 2]);
+        ushort b = Rgb565(block[low], block[low + 1], block[low + 2]);
+        if (a < b) (a, b) = (b, a);
+        if (a == b)
+        {
+            if (a == ushort.MaxValue) b--;
+            else a++;
+        }
+        BinaryPrimitives.WriteUInt16LittleEndian(output, a);
+        BinaryPrimitives.WriteUInt16LittleEndian(output[2..], b);
+        Span<int> palette = stackalloc int[12];
+        ColorPalette(a, b, palette);
+        uint indices = 0;
+        for (var i = 0; i < 16; i++)
+        {
+            var best = 0;
+            var distance = int.MaxValue;
+            for (var j = 0; j < 4; j++)
+            {
+                var r = block[i * 4] - palette[j * 3];
+                var g = block[i * 4 + 1] - palette[j * 3 + 1];
+                var blue = block[i * 4 + 2] - palette[j * 3 + 2];
+                var error = r * r + g * g + blue * blue;
+                if (error < distance) (best, distance) = (j, error);
+            }
+            indices |= (uint)best << (2 * i);
+        }
+        BinaryPrimitives.WriteUInt32LittleEndian(output[4..], indices);
+
+        static int Luminance(ReadOnlySpan<byte> rgb) => 3 * rgb[0] + 6 * rgb[1] + rgb[2];
+    }
+
+    private static void DecodeColor(ReadOnlySpan<byte> input, Span<byte> block, bool forceFourColors, bool punchThrough)
+    {
+        Span<int> palette = stackalloc int[12];
+        ushort a = BinaryPrimitives.ReadUInt16LittleEndian(input);
+        ushort b = BinaryPrimitives.ReadUInt16LittleEndian(input[2..]);
+        ColorPalette(a, b, palette);
+        bool threeColors = !forceFourColors && a <= b;
+        if (threeColors)
+            for (int c = 0; c < 3; c++)
+            {
+                palette[6 + c] = (palette[c] + palette[3 + c]) / 2;
+                palette[9 + c] = 0;
+            }
+        var indices = BinaryPrimitives.ReadUInt32LittleEndian(input[4..]);
+        for (var i = 0; i < 16; i++, indices >>= 2)
+        {
+            var index = (int)(indices & 3) * 3;
+            for (var c = 0; c < 3; c++) block[i * 4 + c] = (byte)palette[index + c];
+            block[i * 4 + 3] = threeColors && punchThrough && index == 9 ? (byte)0 : (byte)255;
+        }
+    }
+
+    private static void ChannelPalette(int a, int b, Span<int> palette)
+    {
+        palette[0] = a;
+        palette[1] = b;
+        var divisor = a > b ? 7 : 5;
+        for (var i = 1; i < divisor; i++) palette[i + 1] = ((divisor - i) * a + i * b) / divisor;
+        if (a <= b) { palette[6] = 0; palette[7] = 255; }
+    }
+
+    private static void EncodeChannel(ReadOnlySpan<byte> block, int channel, Span<byte> output)
+    {
+        byte a = 0, b = 255;
+        for (var i = channel; i < 64; i += 4)
+        {
+            a = Math.Max(a, block[i]);
+            b = Math.Min(b, block[i]);
+        }
+        Span<int> palette = stackalloc int[8];
+        ChannelPalette(a, b, palette);
+        ulong indices = 0;
+        for (var i = 0; i < 16; i++)
+        {
+            var best = 0;
+            for (var j = 1; j < 8; j++)
+                if (Math.Abs(block[i * 4 + channel] - palette[j]) < Math.Abs(block[i * 4 + channel] - palette[best])) best = j;
+            indices |= (ulong)best << (16 + 3 * i);
+        }
+        BinaryPrimitives.WriteUInt64LittleEndian(output, indices | a | (ulong)b << 8);
+    }
+
+    private static void DecodeChannel(ReadOnlySpan<byte> input, Span<byte> block, int channel)
+    {
+        Span<int> palette = stackalloc int[8];
+        ChannelPalette(input[0], input[1], palette);
+        var indices = BinaryPrimitives.ReadUInt64LittleEndian(input) >> 16;
+        for (var i = 0; i < 16; i++, indices >>= 3) block[i * 4 + channel] = (byte)palette[(int)(indices & 7)];
+    }
+}

@@ -1,0 +1,33 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Vultured.Player" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Vultured\Vultured.csproj" />
+    <ProjectReference Include="..\..\src\Vultured.Editor\Vultured.Editor.csproj" />
+    <ProjectReference Include="..\..\tools\RenderCompare\RenderCompare.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\samples\Sandbox\SkinnedGltfFixture.cs" Link="SkinnedGltfFixture.cs" />
+    <None Include="../../samples/Sandbox/Assets/AssetFormats/**" Link="Assets/AssetFormats/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\samples\Sandbox\Assets\video-signal.avi" Link="Assets\video-signal.avi" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

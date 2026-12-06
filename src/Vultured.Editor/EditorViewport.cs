@@ -1,0 +1,216 @@
+using System.Numerics;
+using Vultured.Splines;
+using ImGuiNET;
+
+namespace Vultured.Editor;
+
+internal sealed partial class EditorApp
+{
+    private sealed record Marquee(Vector2 Start, SelectionMode Mode);
+    private Marquee? _marquee;
+    private bool _grid = true;
+    private PathSettings? _previewPath;
+    private Spline? _previewCurve;
+
+    private void DrawSceneImage(Vector2 min, Vector2 size, bool overView)
+    {
+        var max = min + size;
+        var mouse = ImGui.GetIO().MousePos;
+        var localMouse = mouse - min;
+        var selected = SelectedInView();
+        var active = selected.FirstOrDefault(node => node.Id == _selection.Active);
+        var single = selected is [var node] ? node : null;
+        var draw = ImGui.GetWindowDrawList();
+        var overControls = size.X >= 90 * Scale && DrawViewportControls(min, max);
+        draw.PushClipRect(min, max, true);
+        overView &= !overControls;
+        var overAxes = DrawViewAxes(draw, min, max, mouse, overView && _marquee is null && _transformDrag is null);
+        overView &= !overAxes && !ImGui.IsMouseDown(ImGuiMouseButton.Right);
+        if (_grid) DrawGrid();
+        if (Editing) DrawPhysicsProbe();
+        var canBrush = Editing && overView && _transformDrag is null && _marquee is null;
+        var painting = HandleTextureBrush(single, canBrush, localMouse, size, min, draw)
+            || HandleTerrainBrush(canBrush, localMouse, size, min, draw);
+        UpdateTransformDrag(min, size);
+
+        if (!Editing || !ImGui.IsMouseDown(ImGuiMouseButton.Left) || single?.Id != _colliderEdit?.Node
+            || single?.Components?.Body is null || !_showColliderHandles)
+            _colliderEdit = null;
+
+
+        var colliderMode = single?.Components?.Body is not null && _showColliderHandles && _transformDrag is null;
+        var iconHit = DrawComponentGizmos(draw, min, size, mouse, colliderMode ? single : null);
+        foreach (var target in selected)
+        {
+            DrawSpline(target);
+            DrawElectricArc(target, Editing ? _editScene : Scene);
+            if (target.Components?.Decal is { } decal) DrawDecalBox(target.WorldMatrix, decal.Size);
+            if (target.Projector is { } projector)
+            {
+                var scene = Editing ? _editScene : Scene;
+                var image = scene.ResolveProjectorImage(target);
+                if (ProjectorProjection.TryCreate(target.WorldMatrix, projector,
+                    image is null ? 1 : (float)image.Width / image.Height, out var projection))
+                    DebugDraw.Frustum(projection.ViewProjection, new Vector4(1, 0.75f, 0.25f, 1));
+            }
+            if (target.Mesh is { } mesh)
+                DebugDraw.Box(mesh.LocalBox.Transform(target.WorldMatrix), new Vector4(0.37f, 0.82f, 1, 0.95f));
+        }
+
+        var canStart = Editing && overView && !painting && _marquee is null
+            && MouseSelectionMode() == SelectionMode.Replace;
+        var colliderCaptured = colliderMode && DrawCollider(single!, localMouse, size, canStart, handles: true);
+        if (active is not null && !colliderMode)
+            DrawTransformGizmo(selected, active, min, size, canStart, draw);
+
+        if (Editing && !painting && !colliderCaptured && _transformDrag is null)
+            UpdateViewportSelection(draw, min, max, size, mouse, overView, iconHit);
+        else _marquee = null;
+        draw.PopClipRect();
+    }
+
+    private static void DrawElectricArc(Node node, Scene scene)
+    {
+        if (node.ElectricArc is null || scene.PrepareElectricArc(node, 0) is not { } arc
+            || arc.State.Segments.Count == 0) return;
+        var color = new Vector4(arc.Settings.Color, 1);
+        foreach (var segment in arc.State.Segments) DebugDraw.Line(segment.Start, segment.End, color);
+        DebugDraw.Point(arc.State.Segments[0].Start, size: 0.16f, color: color);
+        DebugDraw.Point(arc.State.End, size: 0.16f, color: color);
+    }
+
+    private static void DrawDecalBox(Matrix4x4 world, Vector3 size)
+    {
+        var box = Matrix4x4.CreateScale(size) * world;
+        Span<Vector3> corners = stackalloc Vector3[8];
+        for (var i = 0; i < corners.Length; i++)
+            corners[i] = Vector3.Transform(new Vector3((i & 1) - 0.5f, ((i >> 1) & 1) - 0.5f, (i >> 2) - 0.5f), box);
+        var color = new Vector4(0.25f, 0.92f, 0.8f, 1);
+        for (var i = 0; i < corners.Length; i++)
+        for (var bit = 1; bit <= 4; bit <<= 1)
+            if ((i & bit) == 0) DebugDraw.Line(corners[i], corners[i | bit], color);
+        DebugDraw.Line(Vector3.Transform(new Vector3(0, 0, 0.5f), box),
+            Vector3.Transform(new Vector3(0, 0, -0.5f), box), color);
+    }
+
+    private void UpdateViewportSelection(ImDrawListPtr draw, Vector2 min, Vector2 max, Vector2 size,
+        Vector2 mouse, bool overView, Guid? iconHit)
+    {
+        if (overView && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+            _marquee = new(mouse, MouseSelectionMode());
+        if (_marquee is not { } marquee) return;
+        if (ImGui.IsKeyPressed(ImGuiKey.Escape, repeat: false))
+        {
+            _marquee = null;
+            return;
+        }
+        var end = Vector2.Clamp(mouse, min, max);
+        var lo = Vector2.Min(marquee.Start, end);
+        var hi = Vector2.Max(marquee.Start, end);
+        var box = Vector2.DistanceSquared(marquee.Start, end) >= 25 * Scale * Scale;
+        if (ImGui.IsMouseDown(ImGuiMouseButton.Left))
+        {
+            if (box)
+            {
+                draw.AddRectFilled(lo, hi, Color(Accent with { W = 0.15f }));
+                draw.AddRect(lo, hi, Color(Accent));
+            }
+            return;
+        }
+
+        _marquee = null;
+        if (box) _selection.Apply(PickRectangle(lo - min, hi - min, size), marquee.Mode);
+        else if (overView)
+        {
+            var ray = _viewCamera.ScreenPointToRay(mouse - min, size);
+            var rayLimit = (_viewCamera.Far - _viewCamera.Near) / Vector3.Dot(ray.Direction, _viewCamera.Forward);
+            if (iconHit is { } id) _selection.Apply([id], marquee.Mode);
+            else if (_editScene.Raycast(ray, out var hit, rayLimit) && AuthoredOwner(hit.Node) is { Parent: not null } owner)
+                _selection.Apply([owner.Id], marquee.Mode);
+            else _selection.Apply([], marquee.Mode);
+        }
+    }
+
+    private HashSet<Guid> PickRectangle(Vector2 min, Vector2 max, Vector2 size)
+    {
+        var found = new HashSet<Guid>();
+        Visit(_editScene.Root, _editScene.Root);
+        return found;
+
+        void Visit(Node node, Node owner)
+        {
+            if (!node.Visible) return;
+            if (!node.Transient) owner = node;
+            else if (_overlays.Any(overlay => ReferenceEquals(overlay.Root, node))) return;
+            var bounds = node.Mesh?.LocalBox ?? new Aabb(Vector3.Zero, Vector3.Zero);
+            if (owner.Parent is not null && ViewportSelection.Intersects(_viewCamera, size, min, max, bounds, node.WorldMatrix))
+                found.Add(owner.Id);
+            foreach (var child in node.Children) Visit(child, owner);
+        }
+    }
+
+    private static Node AuthoredOwner(Node node)
+    {
+        while (node.Transient && node.Parent is { } parent) node = parent;
+        return node;
+    }
+
+    private static SelectionMode MouseSelectionMode()
+    {
+        var io = ImGui.GetIO();
+        return io.KeyCtrl ? SelectionMode.Toggle : io.KeyShift ? SelectionMode.Add : SelectionMode.Replace;
+    }
+
+    private void DrawSpline(Node node)
+    {
+        if (node.Components?.Path is not { } settings) return;
+        if (!ReferenceEquals(_previewPath, settings))
+        {
+            _previewPath = settings;
+            _previewCurve = ScenePaths.Curve(settings);
+        }
+        var curve = _previewCurve!;
+        var matrix = node.WorldMatrix;
+        var count = Math.Clamp(curve.SegmentCount * 12, 12, 512);
+        var previous = Vector3.Transform(curve.GetPosition(0), matrix);
+        for (var index = 1; index <= count; index++)
+        {
+            var sample = Vector3.Transform(curve.GetPosition(curve.MaxParameter * index / count), matrix);
+            DebugDraw.Line(previous, sample, Accent);
+            previous = sample;
+        }
+        foreach (var point in settings.Points)
+            DebugDraw.Point(Vector3.Transform(point.Position, matrix), size: 0.12f, color: Accent);
+    }
+
+    private void Focus(Node[] nodes)
+    {
+        var bounds = Aabb.Empty;
+        foreach (var node in nodes)
+        {
+            var local = node.Mesh?.LocalBox ?? new Aabb(Vector3.Zero, Vector3.Zero);
+            bounds = bounds.Encapsulate(local.Transform(node.WorldMatrix));
+        }
+
+        _viewPivot = bounds.Center;
+        var distance = MathF.Max(3.5f, bounds.Size.Length() * 1.15f);
+        _viewCamera.OrthographicSize = MathF.Max(1, bounds.Size.Length() * 0.75f);
+        _viewCamera.Position = _viewPivot - _viewCamera.Forward * distance;
+    }
+
+    private void DrawGrid()
+    {
+        var minor = new Vector4(0.25f, 0.38f, 0.46f, 0.37f);
+        var major = new Vector4(0.35f, 0.54f, 0.65f, 0.56f);
+        for (var index = -12; index <= 12; index++)
+        {
+            var shade = index % 5 == 0 ? major : minor;
+            var line = index * _gridStep;
+            var extent = 12 * _gridStep;
+            DebugDraw.Line(new(line, 0.003f, -extent), new(line, 0.003f, extent), shade);
+            DebugDraw.Line(new(-extent, 0.003f, line), new(extent, 0.003f, line), shade);
+        }
+    }
+
+    private static uint Color(Vector4 color) => ImGui.ColorConvertFloat4ToU32(color);
+}

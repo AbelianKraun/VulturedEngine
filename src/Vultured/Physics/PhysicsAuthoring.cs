@@ -1,0 +1,94 @@
+using System.Numerics;
+namespace Vultured.Physics;
+
+internal static class PhysicsAuthoring
+{
+    public static PhysicsBody CreateBody(PhysicsWorld world, Node node, BodySettings settings, Func<Node, MeshData?> geometry)
+    {
+        var (scale, rotation, position) = Pose(node);
+        var shape = Shape(node, settings, scale, geometry);
+        var material = world.CreateMaterial(settings.StaticFriction, settings.DynamicFriction, settings.Restitution);
+        var body = settings.Motion == BodyMotion.Static
+            ? world.CreateStatic(shape, position, rotation, material)
+            : world.CreateDynamic(shape, position, rotation, material);
+        body.Tag = node;
+        body.Layer = settings.Layer;
+        var collider = body.Colliders[0];
+        if (settings.Offset != Vector3.Zero) collider.Offset = settings.Offset * scale;
+        if (settings.OffsetRotation != Quaternion.Identity) collider.OffsetRotation = settings.OffsetRotation;
+        if (body.IsDynamic)
+        {
+            body.Mass = settings.Mass;
+            body.IsKinematic = settings.Motion == BodyMotion.Kinematic;
+            body.AngularDamping = settings.AngularDamping;
+        }
+        body.IsTrigger = settings.IsTrigger;
+        return body;
+    }
+
+    internal static float RadiusScale(BodyShape shape, Vector3 extent) => shape == BodyShape.Capsule
+        ? MathF.Max(extent.X, extent.Z) : MathF.Max(extent.X, MathF.Max(extent.Y, extent.Z));
+
+    internal static ColliderShape Shape(Node node, BodySettings settings, Vector3 scale, Func<Node, MeshData?> geometry)
+    {
+        var extent = Vector3.Abs(scale);
+        var radius = settings.Radius * RadiusScale(settings.Shape, extent);
+        return settings.Shape switch
+        {
+            BodyShape.Box => new ColliderShape.Box(settings.BoxSize * extent),
+            BodyShape.Sphere => new ColliderShape.Sphere(radius),
+            BodyShape.Capsule => new ColliderShape.Capsule(radius, MathF.Max(2 * radius, settings.Height * extent.Y)),
+            BodyShape.ConvexMesh => new ColliderShape.Convex(ScaleMesh(node, scale, geometry)),
+            BodyShape.TriangleMesh => new ColliderShape.TriangleMesh(ScaleMesh(node, scale, geometry)),
+            _ => throw new ArgumentOutOfRangeException(nameof(settings.Shape)),
+        };
+    }
+
+    public static PhysicsBody CreatePath(PhysicsWorld world, Node node, Func<Node, MeshData?> geometry)
+    {
+        var (scale, rotation, position) = Pose(node);
+        var body = world.CreateStaticMesh(ScaleMesh(node, scale, geometry), position, rotation);
+        body.Tag = node;
+        return body;
+    }
+
+    public static (Node? A, Node? B) JointBodies(Node node, JointSettings settings)
+    {
+        var root = node;
+        while (root.Parent is { } parent) root = parent;
+        var a = settings.BodyA is { } first ? FindBody(first) : node.Components?.Body is null ? null : node;
+        var b = settings.BodyB is { } second ? FindBody(second) : null;
+        if ((a is null && b is null) || (a is not null && a == b))
+            throw new ArgumentException("The joint needs one body and the world, or two distinct bodies.");
+        if ((a?.Components?.Body?.Motion ?? BodyMotion.Static) == BodyMotion.Static
+            && (b?.Components?.Body?.Motion ?? BodyMotion.Static) == BodyMotion.Static)
+            throw new ArgumentException("At least one connected body must be dynamic or kinematic.");
+        return (a, b);
+
+        Node FindBody(string id) => Guid.TryParse(id, out var guid)
+            && Scene.AuthoredNodes(root).FirstOrDefault(candidate => candidate.Id == guid && candidate.Components?.Body is not null) is { } body
+            ? body : throw new ArgumentException($"No physics body for node '{id}'.");
+    }
+
+    internal static (Vector3 Scale, Quaternion Rotation, Vector3 Position) Pose(Node node)
+    {
+        if (!Matrix4x4.Decompose(node.WorldMatrix, out var scale, out var rotation, out var position))
+            throw new InvalidOperationException($"Collider '{node.Name}' needs a decomposable world transform.");
+        var extent = Vector3.Abs(scale);
+        if (extent.X < 0.0001f || extent.Y < 0.0001f || extent.Z < 0.0001f)
+            throw new InvalidOperationException($"Collider '{node.Name}' needs nonzero scale.");
+        return (scale, rotation, position);
+    }
+
+    private static MeshData ScaleMesh(Node node, Vector3 scale, Func<Node, MeshData?> geometry)
+    {
+        var source = geometry(node) ?? throw new InvalidOperationException($"Node '{node.Name}' has no CPU mesh for its collider.");
+        var mesh = new MeshData();
+        foreach (var vertex in source.Vertices) mesh.Vertices.Add(vertex with { Position = vertex.Position * scale });
+        mesh.Indices.AddRange(source.Indices);
+        if (scale.X * scale.Y * scale.Z < 0)
+            for (var index = 0; index < mesh.Indices.Count; index += 3)
+                (mesh.Indices[index + 1], mesh.Indices[index + 2]) = (mesh.Indices[index + 2], mesh.Indices[index + 1]);
+        return mesh;
+    }
+}

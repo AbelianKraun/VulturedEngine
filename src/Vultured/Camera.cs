@@ -1,0 +1,239 @@
+using System.Numerics;
+
+namespace Vultured;
+
+public enum ProjectionMode
+{
+    Perspective,
+
+    /// <summary>Parallel projection; <see cref="Camera.OrthographicSize"/> sets how much it sees.</summary>
+    Orthographic,
+}
+
+/// <summary>
+/// A world point seen by a camera. <paramref name="Position"/> is in pixels or in 0..1 viewport units depending on
+/// the method that made it, with the origin at the top-left and Y growing downwards, and is not clamped, so it can lie
+/// outside the screen.
+/// </summary>
+/// <param name="Depth">Depth-buffer value: 0 on the near plane and 1 on the far plane, outside that range when clipped.</param>
+/// <param name="ViewDistance">Distance along the camera's forward axis; negative behind the camera.</param>
+public readonly record struct ProjectedPoint(Vector2 Position, float Depth, float ViewDistance)
+{
+    /// <summary>The point is at or behind the camera plane. For a perspective camera <see cref="Position"/> is then mirrored and should not be used.</summary>
+    public bool Behind => ViewDistance <= 0;
+
+    /// <summary>Between the near and far planes (<see cref="Depth"/> in 0..1) and in front of the camera.</summary>
+    public bool InDepthRange => !Behind && Depth >= 0 && Depth <= 1;
+}
+
+/// <summary>
+/// Camera in a right-handed, Y-up world. With yaw and pitch at zero it looks down -Z.
+/// Angles are in radians.
+/// </summary>
+/// <remarks>
+/// The conversion methods take the size of the whole render target in pixels, that is the framebuffer, not the window
+/// in logical units: on a high-DPI display the two differ by the content scale (<c>Canvas2D.Scale</c>). Screen
+/// points are pixels of that target with the origin at its top-left. Use <see cref="WindowToFramebuffer"/> to convert
+/// mouse coordinates, which arrive in window units. Viewport points are 0..1 across the camera's own
+/// <see cref="Viewport"/> rectangle, also top-left origin, so (0.5, 0.5) is always the centre of what this camera draws.
+/// </remarks>
+public sealed class Camera
+{
+    private const float MaxPitch = 89f * MathF.PI / 180f;
+    private float _pitch;
+
+    public Vector3 Position { get; set; } = new(0, 0, 3);
+    public float Yaw { get; set; }
+    public float Pitch
+    {
+        get => _pitch;
+        set => _pitch = Math.Clamp(value, -MaxPitch, MaxPitch);
+    }
+    public float FieldOfView { get; set; } = MathF.PI / 3;
+    public float Near { get; set; } = 0.1f;
+    public float Far { get; set; } = 100f;
+
+    public ProjectionMode Projection { get; set; } = ProjectionMode.Perspective;
+
+    /// <summary>Half the height of the view volume in world units when <see cref="Projection"/> is orthographic; the width follows the aspect ratio.</summary>
+    public float OrthographicSize { get; set; } = 5f;
+
+    /// <summary>Where on the render target this camera draws. Conversions honour it, so a split-screen camera maps its own half.</summary>
+    public ViewportRect Viewport { get; set; } = ViewportRect.Full;
+
+    // Scene cameras created through the original API keep their existing light and shadow coverage.
+    internal bool UseProjectionForLighting { get; init; }
+    internal (Vector3 Forward, Vector3 Up)? ViewBasis { get; set; }
+
+    public Vector3 Forward => ViewBasis?.Forward ?? new Vector3(
+        MathF.Sin(Yaw) * MathF.Cos(Pitch),
+        MathF.Sin(Pitch),
+        -MathF.Cos(Yaw) * MathF.Cos(Pitch));
+
+    public Vector3 Right => Vector3.Normalize(Vector3.Cross(Forward, ViewBasis?.Up ?? Vector3.UnitY));
+
+    public Vector3 Up => Vector3.Cross(Right, Forward);
+
+    public void LookAt(Vector3 target)
+    {
+        var direction = Vector3.Normalize(target - Position);
+        Pitch = MathF.Asin(direction.Y);
+        Yaw = MathF.Atan2(direction.X, -direction.Z);
+    }
+
+    public Matrix4x4 ViewMatrix => ViewBasis is { } basis
+        ? Matrix4x4.CreateLookTo(Position, basis.Forward, basis.Up)
+        : Matrix4x4.CreateLookAt(Position, Position + Forward, Vector3.UnitY);
+
+    public Matrix4x4 ProjectionMatrix(float aspectRatio)
+    {
+        var projection = Projection == ProjectionMode.Orthographic
+            ? Matrix4x4.CreateOrthographic(2 * OrthographicSize * aspectRatio, 2 * OrthographicSize, Near, Far)
+            : Matrix4x4.CreatePerspectiveFieldOfView(FieldOfView, aspectRatio, Near, Far);
+        projection.M22 = -projection.M22; // Vulkan clip space has Y pointing down.
+        return projection;
+    }
+
+    public Matrix4x4 ViewProjection(float aspectRatio) => ViewMatrix * ProjectionMatrix(aspectRatio);
+
+    internal Matrix4x4 ViewProjection(float aspectRatio, Vector3 position) =>
+        Matrix4x4.CreateLookTo(position, Forward, ViewBasis?.Up ?? Vector3.UnitY) * ProjectionMatrix(aspectRatio);
+
+    /// <summary>View-projection for a render target of <paramref name="screenSize"/> pixels, using the aspect ratio of <see cref="Viewport"/>.</summary>
+    public Matrix4x4 ViewProjection(Vector2 screenSize) => ViewProjection(AspectRatio(screenSize));
+
+    /// <summary>Width over height of the viewport rectangle on a target of <paramref name="screenSize"/> pixels.</summary>
+    public float AspectRatio(Vector2 screenSize)
+    {
+        var width = screenSize.X * Viewport.Width;
+        var height = screenSize.Y * Viewport.Height;
+        return width > 0 && height > 0 ? width / height : 1f;
+    }
+
+    public Frustum GetFrustum(Vector2 screenSize) => new(ViewProjection(screenSize));
+
+    /// <summary>Converts a point in window units (what the windowing system reports for the mouse) to framebuffer pixels.</summary>
+    public static Vector2 WindowToFramebuffer(Vector2 windowPoint, Vector2 windowSize, Vector2 framebufferSize) =>
+        windowPoint * (framebufferSize / windowSize);
+
+    // ---- Screen and viewport mapping ------------------------------------------------------------------------
+
+    /// <summary>Framebuffer pixels to 0..1 across the camera's viewport rectangle.</summary>
+    public Vector2 ScreenToViewport(Vector2 screenPoint, Vector2 screenSize)
+    {
+        var rect = Viewport;
+        return new Vector2(
+            (screenPoint.X / screenSize.X - rect.X) / rect.Width,
+            (screenPoint.Y / screenSize.Y - rect.Y) / rect.Height);
+    }
+
+    /// <summary>0..1 across the camera's viewport rectangle to framebuffer pixels.</summary>
+    public Vector2 ViewportToScreen(Vector2 viewportPoint, Vector2 screenSize)
+    {
+        var rect = Viewport;
+        return new Vector2(
+            (rect.X + viewportPoint.X * rect.Width) * screenSize.X,
+            (rect.Y + viewportPoint.Y * rect.Height) * screenSize.Y);
+    }
+
+    /// <summary>Whether a framebuffer pixel falls inside this camera's viewport rectangle; use it to pick the camera under the mouse.</summary>
+    public bool ContainsScreenPoint(Vector2 screenPoint, Vector2 screenSize) =>
+        Viewport.Contains(screenPoint / screenSize);
+
+    // ---- Screen to world -----------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The ray under a framebuffer pixel. It starts on the near plane, like Unity's, and its direction has unit length.
+    /// </summary>
+    public Ray ScreenPointToRay(Vector2 screenPoint, Vector2 screenSize) =>
+        ViewportPointToRay(ScreenToViewport(screenPoint, screenSize), screenSize);
+
+    public Ray ViewportPointToRay(Vector2 viewportPoint, Vector2 screenSize)
+    {
+        var (offset, forward) = ViewOffset(viewportPoint, screenSize);
+        if (Projection == ProjectionMode.Orthographic)
+            return new Ray(Position + offset + forward * Near, forward);
+
+        var direction = Vector3.Normalize(forward + offset);
+        return new Ray(Position + direction * (Near / Vector3.Dot(direction, forward)), direction);
+    }
+
+    /// <summary>
+    /// The point <paramref name="distance"/> in front of the camera plane (measured along <see cref="Forward"/>,
+    /// not along the ray) that appears under a framebuffer pixel.
+    /// </summary>
+    public Vector3 ScreenToWorldPoint(Vector2 screenPoint, float distance, Vector2 screenSize) =>
+        ViewportToWorldPoint(ScreenToViewport(screenPoint, screenSize), distance, screenSize);
+
+    public Vector3 ViewportToWorldPoint(Vector2 viewportPoint, float distance, Vector2 screenSize)
+    {
+        var (offset, forward) = ViewOffset(viewportPoint, screenSize);
+        return Projection == ProjectionMode.Orthographic
+            ? Position + forward * distance + offset
+            : Position + (forward + offset) * distance;
+    }
+
+    /// <summary>Where the ray under a framebuffer pixel meets a plane; false when it is parallel to it or the plane lies behind.</summary>
+    public bool ScreenPointToPlane(Vector2 screenPoint, Vector2 screenSize, in Plane plane, out Vector3 worldPoint)
+    {
+        var ray = ScreenPointToRay(screenPoint, screenSize);
+        if (ray.Intersects(plane, out var t))
+        {
+            worldPoint = ray.GetPoint(t);
+            return true;
+        }
+        worldPoint = default;
+        return false;
+    }
+
+    // ---- World to screen -----------------------------------------------------------------------------------
+
+    /// <summary>The framebuffer pixel a world point lands on, with its depth. Check <see cref="ProjectedPoint.Behind"/> before using the position.</summary>
+    public ProjectedPoint WorldToScreenPoint(Vector3 world, Vector2 screenSize)
+    {
+        var viewport = WorldToViewportPoint(world, screenSize);
+        return viewport with { Position = ViewportToScreen(viewport.Position, screenSize) };
+    }
+
+    /// <summary>The 0..1 position across this camera's viewport rectangle a world point lands on.</summary>
+    public ProjectedPoint WorldToViewportPoint(Vector3 world, Vector2 screenSize)
+    {
+        var clip = Vector4.Transform(new Vector4(world, 1), ViewProjection(screenSize));
+        var w = MathF.Abs(clip.W) < 1e-9f ? 1e-9f : clip.W;
+        var position = new Vector2(clip.X / w * 0.5f + 0.5f, clip.Y / w * 0.5f + 0.5f);
+        return new ProjectedPoint(position, clip.Z / w, Vector3.Dot(world - Position, Forward));
+    }
+
+    // ---- Frustum -----------------------------------------------------------------------------------------------
+
+    /// <summary>Height of the visible slice at <paramref name="distance"/> in front of the camera.</summary>
+    public float FrustumHeightAt(float distance) =>
+        Projection == ProjectionMode.Orthographic ? 2 * OrthographicSize : 2 * distance * MathF.Tan(FieldOfView * 0.5f);
+
+    /// <summary>
+    /// The four corners of the visible slice at <paramref name="distance"/> (along the forward axis), in world space:
+    /// top-left, top-right, bottom-right, bottom-left as seen from the camera.
+    /// </summary>
+    public void GetFrustumCorners(float distance, Vector2 screenSize, Span<Vector3> corners)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(corners.Length, 4);
+        corners[0] = ViewportToWorldPoint(new Vector2(0, 0), distance, screenSize);
+        corners[1] = ViewportToWorldPoint(new Vector2(1, 0), distance, screenSize);
+        corners[2] = ViewportToWorldPoint(new Vector2(1, 1), distance, screenSize);
+        corners[3] = ViewportToWorldPoint(new Vector2(0, 1), distance, screenSize);
+    }
+
+    /// <summary>Offset in the camera plane for a viewport point (scaled to one unit of distance for a perspective camera) and the forward axis.</summary>
+    private (Vector3 Offset, Vector3 Forward) ViewOffset(Vector2 viewportPoint, Vector2 screenSize)
+    {
+        var forward = Forward;
+        var right = Right;
+        var up = Vector3.Cross(right, forward);
+        var ndcX = viewportPoint.X * 2 - 1;
+        var ndcY = viewportPoint.Y * 2 - 1;
+        var halfHeight = Projection == ProjectionMode.Orthographic ? OrthographicSize : MathF.Tan(FieldOfView * 0.5f);
+        var halfWidth = halfHeight * AspectRatio(screenSize);
+        // Vulkan's Y points down the screen, so a larger ndcY moves along -up.
+        return (right * (ndcX * halfWidth) - up * (ndcY * halfHeight), forward);
+    }
+}

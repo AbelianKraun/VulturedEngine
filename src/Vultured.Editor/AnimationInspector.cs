@@ -1,0 +1,225 @@
+using System.Numerics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Vultured.Animation;
+using ImGuiNET;
+
+namespace Vultured.Editor;
+
+internal sealed partial class EditorApp
+{
+    private Node? _previewNode;
+    private AnimationClip? _previewClip;
+    private float _previewTime;
+    private bool _previewPlaying;
+    private int _curveKey = -1;
+    private bool _dopeSheet;
+    private Vector2? _curveDragRange;
+
+    private bool DrawClipChoice(Node node, JsonObject draft)
+    {
+        if (!MatchesPreviewModel(node, draft) ||
+            _graphics.InstanceFor(node) is not { } instance) return false;
+        var index = draft["clipIndex"]!.GetValue<int>();
+        var caption = (uint)index < (uint)instance.Clips.Count ? instance.Clips[index].Name : "Bind pose";
+        if (!EditorWidgets.BeginCombo("Clip", caption)) return true;
+        if (EditorWidgets.SelectionRow("Bind pose", index == -1)) draft["clipIndex"] = -1;
+        for (var i = 0; i < instance.Clips.Count; i++)
+            if (EditorWidgets.SelectionRow($"{instance.Clips[i].Name}##{i}", index == i)) draft["clipIndex"] = i;
+        ImGui.EndCombo();
+        return true;
+    }
+
+    private static bool MatchesPreviewModel(Node node, JsonObject draft) =>
+        !draft.ContainsKey("asset") || draft["asset"]?.GetValue<string>() == node.Components?.Model?.Asset;
+
+    private void ResetAnimationPreview()
+    {
+        if (_previewNode is { } node && node.Components?.Model is not null &&
+            _graphics.InstanceFor(node) is { } instance)
+        {
+            var playback = AnimatorSettings.For(node.Components);
+            var clip = (uint)playback.ClipIndex < (uint)instance.Clips.Count ? instance.Clips[playback.ClipIndex] : null;
+            instance.Sample(clip, playback.StartTime, playback.Loop);
+        }
+        _previewNode = null;
+        _previewClip = null;
+        _previewPlaying = false;
+    }
+
+    private void DrawAnimationPreview(Node node, JsonObject draft)
+    {
+        var index = draft["clipIndex"]!.GetValue<int>();
+        if (!MatchesPreviewModel(node, draft) ||
+            _graphics.InstanceFor(node) is not { } instance || (uint)index >= (uint)instance.Clips.Count)
+        {
+            ResetAnimationPreview();
+            return;
+        }
+
+        var clip = instance.Clips[index];
+        if (_previewNode != node || _previewClip != clip)
+        {
+            ResetAnimationPreview();
+            _previewNode = node;
+            _previewClip = clip;
+            _previewTime = Math.Clamp(draft["startTime"]!.GetValue<float>(), 0, clip.Duration);
+        }
+        if (EditorWidgets.Action(_previewPlaying ? "Pause preview" : "Play preview")) _previewPlaying = !_previewPlaying;
+        ImGui.SameLine();
+        if (EditorWidgets.Action("Reset preview")) { _previewTime = 0; _previewPlaying = false; }
+
+        if (_previewPlaying && clip.Duration > 0)
+        {
+            _previewTime += Time.Delta * MathF.Max(0, draft["speed"]!.GetValue<float>());
+            if (_previewTime >= clip.Duration)
+            {
+                if (draft["loop"]!.GetValue<bool>()) _previewTime %= clip.Duration;
+                else { _previewTime = clip.Duration; _previewPlaying = false; }
+            }
+        }
+        if (EditorWidgets.SliderFloat("Time (s)", ref _previewTime, 0, clip.Duration)) _previewPlaying = false;
+        var draw = ImGui.GetWindowDrawList();
+        if (ImGui.BeginChild("Clip channels", new Vector2(0, MathF.Min(180, 22 * clip.Channels.Count + 8)), ImGuiChildFlags.Borders))
+        {
+            var labelWidth = ImGui.CalcTextSize("9999 Translation").X + 8;
+            foreach (var channel in clip.Channels)
+            {
+                ImGui.PushID(channel.TargetNode * 4 + (int)channel.Path);
+                var origin = ImGui.GetCursorScreenPos();
+                var width = MathF.Max(1, ImGui.GetContentRegionAvail().X - labelWidth);
+                var height = ImGui.GetTextLineHeightWithSpacing();
+                ImGui.InvisibleButton("Channel", new Vector2(width + labelWidth, height));
+                draw.AddText(origin, 0xffeeeeee, $"{channel.TargetNode} {channel.Path}");
+                var timeline = origin + new Vector2(labelWidth, height / 2);
+                draw.AddLine(timeline, timeline + new Vector2(width, 0), 0xff666666);
+                float fraction(float value) => clip.Duration > 0 ? Math.Clamp(value / clip.Duration, 0, 1) : 0;
+                foreach (var time in channel.Times)
+                    draw.AddCircleFilled(timeline + new Vector2(width * fraction(time), 0), 3, 0xffbdd57a);
+                var head = timeline + new Vector2(width * fraction(_previewTime), 0);
+                draw.AddLine(head - new Vector2(0, height / 2), head + new Vector2(0, height / 2), 0xff64bfff);
+                if (ImGui.IsItemActive())
+                {
+                    _previewTime = clip.Duration * Math.Clamp((ImGui.GetIO().MousePos.X - timeline.X) / width, 0, 1);
+                    _previewPlaying = false;
+                }
+                ImGui.PopID();
+            }
+        }
+        ImGui.EndChild();
+        instance.Sample(clip, _previewTime, loop: false);
+    }
+
+    private void DrawKeyframes(JsonObject settings, string name, string label, Keyframe[] keys)
+    {
+        if (!EditorWidgets.TreeSection(EditorIcon.Clock, $"{label} ({keys.Length} keys)")) return;
+        var changed = false;
+        if (keys.Length > 0)
+        {
+            EditorWidgets.CheckProperty("Dope sheet", ref _dopeSheet);
+            if (!ImGui.IsMouseDown(ImGuiMouseButton.Left)) _curveDragRange = null;
+            var curve = new AnimationCurve(keys);
+            var (low, high) = _curveDragRange is { } range ? (range.X, range.Y)
+                : (keys.Min(key => key.Value), keys.Max(key => key.Value));
+            var padding = MathF.Max((high - low) * 0.1f, 0.1f);
+            var size = new Vector2(MathF.Max(48, ImGui.GetContentRegionAvail().X), _dopeSheet ? 36 : 145) * new Vector2(1, Scale);
+            var origin = ImGui.GetCursorScreenPos();
+            ImGui.InvisibleButton("Curve", size);
+            var draw = ImGui.GetWindowDrawList();
+            var inset = new Vector2(8);
+            var span = size - 2 * inset;
+            var minimum = low - padding;
+            var maximum = high + padding;
+            Vector2 Point(float time, float value) => origin + inset + new Vector2(span.X * time,
+                span.Y * (_dopeSheet ? 0.5f : 1 - (value - minimum) / (maximum - minimum)));
+            draw.AddRectFilled(origin, origin + size, 0xff262626);
+            draw.PushClipRect(origin, origin + size, true);
+            for (var tick = 0; tick <= 4; tick++)
+            {
+                var x = origin.X + inset.X + span.X * tick / 4;
+                draw.AddLine(new Vector2(x, origin.Y), new Vector2(x, origin.Y + size.Y), 0xff444444);
+            }
+            if (!_dopeSheet)
+                for (var i = 1; i <= 96; i++)
+                    draw.AddLine(Point((i - 1) / 96f, curve.Evaluate((i - 1) / 96f)),
+                        Point(i / 96f, curve.Evaluate(i / 96f)), 0xffbdd57a, 2);
+            var mouse = ImGui.GetIO().MousePos;
+            if (ImGui.IsItemClicked())
+            {
+                _curveKey = Array.FindIndex(keys, key => Vector2.DistanceSquared(Point(key.Time, key.Value), mouse) < 100);
+                if (_curveKey >= 0) _curveDragRange = new Vector2(low, high);
+            }
+            if (_curveDragRange is not null && ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left) &&
+                (uint)_curveKey < (uint)keys.Length)
+            {
+                var relative = (mouse - origin - inset) / span;
+                var time = Math.Clamp(relative.X, 0, 1);
+                var value = _dopeSheet ? keys[_curveKey].Value : maximum - relative.Y * (maximum - minimum);
+                if (!keys.Where((_, index) => index != _curveKey).Any(key => key.Time == time))
+                {
+                    keys[_curveKey] = keys[_curveKey] with { Time = time, Value = value };
+                    changed = true;
+                }
+            }
+            for (var i = 0; i < keys.Length; i++)
+                draw.AddCircleFilled(Point(keys[i].Time, keys[i].Value), i == _curveKey ? 5 : 4,
+                    i == _curveKey ? 0xff64bfff : 0xffeeeeee);
+            draw.PopClipRect();
+
+            if ((uint)_curveKey < (uint)keys.Length)
+            {
+                var key = keys[_curveKey];
+                ImGui.Text($"{key.Time:0.000}   {key.Value:0.000}");
+                var interpolation = key.Interpolation;
+                var tangents = key.Tangents;
+                var incoming = key.InTangent;
+                var outgoing = key.OutTangent;
+                var edited = EnumCombo("Interpolation", ref interpolation);
+                edited |= EnumCombo("Tangents", ref tangents);
+                if (tangents == TangentMode.Free)
+                {
+                    edited |= EditorWidgets.DragFloat("In tangent", ref incoming, 0.02f);
+                    edited |= EditorWidgets.DragFloat("Out tangent", ref outgoing, 0.02f);
+                }
+                if (edited)
+                {
+                    keys[_curveKey] = key with { Interpolation = interpolation, Tangents = tangents,
+                        InTangent = incoming, OutTangent = outgoing };
+                    changed = true;
+                }
+                if (keys.Length > 2 && EditorWidgets.Action("Remove key", EditorTone.Danger))
+                {
+                    keys = [.. keys[.._curveKey], .. keys[(_curveKey + 1)..]];
+                    _curveKey = -1;
+                    changed = true;
+                }
+            }
+        }
+        if (keys.Length < 256 && EditorWidgets.Action(keys.Length == 0 ? "Create linear curve" : "Add key"))
+        {
+            if (keys.Length == 0) keys = [new(0, 0), new(1, 1)];
+            else
+            {
+                var curve = new AnimationCurve(keys);
+                var boundaries = keys.Select(key => key.Time).Append(0).Append(1).Distinct().Order().ToArray();
+                var gap = boundaries.Zip(boundaries.Skip(1)).MaxBy(pair => pair.Second - pair.First);
+                var time = (gap.First + gap.Second) / 2;
+                keys = [.. keys, new Keyframe(time, curve.Evaluate(time))];
+                _curveKey = keys.Length - 1;
+            }
+            changed = true;
+        }
+        if (keys.Length > 0)
+        {
+            ImGui.SameLine();
+            if (EditorWidgets.Action("Clear curve", EditorTone.Danger))
+            {
+                keys = [];
+                _curveKey = -1;
+                changed = true;
+            }
+        }
+        if (changed) settings[name] = JsonSerializer.SerializeToNode(keys, Workspace.Json);
+        ImGui.TreePop();
+    }
+}

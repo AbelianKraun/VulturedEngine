@@ -1,0 +1,23 @@
+#version 450
+#include "atmosphere_coordinates.glsl"
+#include "atmosphere_model.glsl"
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+layout(rgba16f, set = 0, binding = 2) uniform writeonly image3D outputRadiance;
+layout(rgba16f, set = 0, binding = 3) uniform writeonly image3D outputTransmittance;
+
+void main() {
+    ivec3 cell = ivec3(gl_GlobalInvocationID.xyz);
+    ivec3 size = imageSize(outputRadiance);
+    if (any(greaterThanEqual(cell, size))) return;
+    vec2 ndc = 2.0 * (vec2(cell.xy) + 0.5) / vec2(size.xy) - 1.0;
+    vec3 ray = normalize((atmosphere.inverseViewProjection * vec4(ndc, 1.0, 1.0)).xyz);
+    float radius = GroundRadius + atmosphere.view.x;
+    float boundary = ray.y < horizonCosine(radius) ? distanceToGround(radius, ray.y) : distanceToTop(radius, ray.y);
+    float slice = float(cell.z) / float(size.z - 1);
+    float distance = min(atmosphere.view.y * slice * slice, boundary);
+    RayMarch result = RayMarch(vec3(0.0), vec3(1.0));
+    if (cell.z > 0) result = integrateAtmosphere(vec3(0.0, radius, 0.0), ray, distance, 16);
+    imageStore(outputRadiance, cell, vec4(result.radiance, 1.0));
+    imageStore(outputTransmittance, cell, vec4(result.transmittance, 1.0));
+}

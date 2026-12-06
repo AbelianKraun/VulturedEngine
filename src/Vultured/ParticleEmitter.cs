@@ -1,0 +1,178 @@
+using System.Numerics;
+
+namespace Vultured;
+
+public enum ParticleBlend
+{
+    /// <summary>Colour is added to the scene, so values above 1 glow and feed bloom. Needs no sorting.</summary>
+    Additive,
+    /// <summary>Source over destination. Drawn back to front.</summary>
+    Alpha,
+}
+
+/// <summary>One live particle. Size and colour are already interpolated for the current age.</summary>
+public struct Particle
+{
+    public Vector3 Position;
+    public Vector3 Velocity;
+    public float Age;
+    public float Lifetime;
+    public float Rotation;
+    public float AngularVelocity;
+    public float Size;
+    public Vector4 Color;
+}
+
+/// <summary>
+/// Spawns and simulates particles on the CPU. It knows nothing about Vulkan, and for a given seed
+/// and sequence of <see cref="Update"/> calls it always produces the same particles.
+/// Colours are linear HDR, so an additive emitter can exceed 1 to make its sparks bloom.
+/// </summary>
+public sealed class ParticleEmitter
+{
+    private readonly Particle[] _particles;
+    private readonly Random _random;
+    private double _spawnDebt; // Fractional particles owed from earlier steps, so low rates don't round to zero.
+    private int _count;
+
+    public ParticleEmitter(int maxParticles, int seed = 0)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxParticles, 1);
+        _particles = new Particle[maxParticles];
+        _random = new Random(seed);
+    }
+
+    public Vector3 Position { get; set; }
+
+    /// <summary>Continuous spawn rate in particles per second. Use <see cref="Burst"/> for one-off puffs.</summary>
+    public float Rate { get; set; } = 50;
+
+    /// <summary>Whether <see cref="Rate"/> spawns anything. Live particles keep simulating when false.</summary>
+    public bool Enabled { get; set; } = true;
+
+    public float LifetimeMin { get; set; } = 1;
+    public float LifetimeMax { get; set; } = 2;
+
+    /// <summary>Axis of the velocity cone. Need not be normalised.</summary>
+    public Vector3 Direction { get; set; } = Vector3.UnitY;
+
+    /// <summary>Half-angle of the velocity cone in radians. 0 shoots straight along <see cref="Direction"/>.</summary>
+    public float ConeAngle { get; set; } = 0.3f;
+
+    public float SpeedMin { get; set; } = 1;
+    public float SpeedMax { get; set; } = 2;
+
+    /// <summary>Acceleration in world units per second squared.</summary>
+    public Vector3 Gravity { get; set; } = new(0, -9.81f, 0);
+
+    /// <summary>Fraction of velocity lost per second. 0 is none.</summary>
+    public float Drag { get; set; }
+
+    /// <summary>Each particle spins by a random rate within ±this, in radians per second.</summary>
+    public float SpinMax { get; set; }
+
+    public float StartSize { get; set; } = 0.1f;
+    public float EndSize { get; set; } = 0.1f;
+    public Vector4 StartColor { get; set; } = Vector4.One;
+    public Vector4 EndColor { get; set; } = new(1, 1, 1, 0);
+
+    public ParticleBlend Blend { get; set; } = ParticleBlend.Alpha;
+
+    /// <summary>View-space distance over which particles fade near opaque surfaces. Zero disables the fade.</summary>
+    public float SoftnessDistance { get; set; } = 0.1f;
+
+    /// <summary>Sprite drawn on each particle. Null uses the renderer's soft round default.</summary>
+#if !VULTURED_BROWSER
+    public Texture? Texture { get; set; }
+#endif
+
+    public int MaxParticles => _particles.Length;
+    public int Count => _count;
+    public ReadOnlySpan<Particle> Particles => _particles.AsSpan(0, _count);
+
+    /// <summary>Spawns <paramref name="count"/> particles now, up to the capacity.</summary>
+    public void Burst(int count)
+    {
+        for (var i = 0; i < count && _count < _particles.Length; i++) Spawn(0);
+    }
+
+    public void Update(float deltaSeconds)
+    {
+        if (deltaSeconds <= 0) return;
+
+        for (var i = 0; i < _count;)
+        {
+            ref var particle = ref _particles[i];
+            if (Advance(ref particle, deltaSeconds))
+            {
+                i++;
+                continue;
+            }
+            _particles[i] = _particles[--_count]; // Order doesn't matter, so fill the gap from the end.
+        }
+
+        if (!Enabled || Rate <= 0) return;
+        _spawnDebt += (double)Rate * deltaSeconds;
+        var spawn = (int)_spawnDebt;
+        _spawnDebt -= spawn;
+        for (var i = 0; i < spawn && _count < _particles.Length; i++)
+        {
+            // Spread the step's newcomers over it, as if each had been born at its own moment.
+            var head = deltaSeconds * (spawn - i - 0.5f) / spawn;
+            Spawn(head);
+        }
+    }
+
+    private void Spawn(float headStart)
+    {
+        var lifetime = Lerp(LifetimeMin, LifetimeMax, _random.NextSingle());
+        var particle = new Particle
+        {
+            Position = Position,
+            Velocity = RandomDirection() * Lerp(SpeedMin, SpeedMax, _random.NextSingle()),
+            Lifetime = MathF.Max(lifetime, 1e-4f),
+            Rotation = _random.NextSingle() * MathF.Tau,
+            AngularVelocity = Lerp(-SpinMax, SpinMax, _random.NextSingle()),
+        };
+        Apply(ref particle);
+        if (headStart > 0 && !Advance(ref particle, headStart)) return;
+        _particles[_count++] = particle;
+    }
+
+    /// <summary>Moves a particle forward in time. Returns false once it has outlived its lifetime.</summary>
+    private bool Advance(ref Particle particle, float dt)
+    {
+        particle.Age += dt;
+        if (particle.Age >= particle.Lifetime) return false;
+
+        // Semi-implicit Euler: velocity first, so gravity acts within the step it was applied in.
+        particle.Velocity += Gravity * dt;
+        particle.Velocity *= MathF.Exp(-Drag * dt);
+        particle.Position += particle.Velocity * dt;
+        particle.Rotation += particle.AngularVelocity * dt;
+        Apply(ref particle);
+        return true;
+    }
+
+    private void Apply(ref Particle particle)
+    {
+        var t = Math.Clamp(particle.Age / particle.Lifetime, 0f, 1f);
+        particle.Size = Lerp(StartSize, EndSize, t);
+        particle.Color = Vector4.Lerp(StartColor, EndColor, t);
+    }
+
+    /// <summary>A direction spread uniformly over the cone's cap.</summary>
+    private Vector3 RandomDirection()
+    {
+        var axis = Direction.LengthSquared() > 1e-8f ? Vector3.Normalize(Direction) : Vector3.UnitY;
+        var cosTheta = Lerp(MathF.Cos(Math.Clamp(ConeAngle, 0, MathF.PI)), 1, _random.NextSingle());
+        var sinTheta = MathF.Sqrt(MathF.Max(0, 1 - cosTheta * cosTheta));
+        var phi = _random.NextSingle() * MathF.Tau;
+
+        var tangent = Vector3.Normalize(Vector3.Cross(axis, MathF.Abs(axis.Y) < 0.99f ? Vector3.UnitY : Vector3.UnitX));
+        var bitangent = Vector3.Cross(axis, tangent);
+        return axis * cosTheta + (tangent * MathF.Cos(phi) + bitangent * MathF.Sin(phi)) * sinTheta;
+    }
+
+    private static float Lerp(float a, float b, float t) => a + (b - a) * t;
+}

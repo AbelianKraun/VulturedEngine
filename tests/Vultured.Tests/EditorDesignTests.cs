@@ -1,0 +1,104 @@
+using System.Numerics;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Vultured.Editor;
+using ImGuiNET;
+
+namespace Vultured.Tests;
+
+public class EditorDesignTests
+{
+    [Fact]
+    public void PanelsUseSharedControls()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "Vultured.slnx")))
+            root = root.Parent;
+        Assert.NotNull(root);
+        var editor = Path.Combine(root.FullName, "src", "Vultured.Editor");
+        string[] widgetModules = ["EditorWidgets.cs", "EditorWidgets.Fields.cs", "EditorWidgets.Windows.cs"];
+        var rawControl = new Regex(@"\bImGui\s*\.\s*(?:CollapsingHeader|Button|SmallButton|Checkbox|Selectable|TreeNode(?:Ex)?|DragFloat[234]?|DragInt)\s*\(");
+        var violations = Directory.EnumerateFiles(editor, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !Path.GetRelativePath(editor, path).Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj"))
+            .Where(path => !widgetModules.Contains(Path.GetFileName(path)))
+            .SelectMany(path => File.ReadLines(path).Select((line, index) => (line, index))
+                .Where(entry => rawControl.IsMatch(entry.line))
+                .Select(entry => $"{Path.GetFileName(path)}:{entry.index + 1}")).ToArray();
+        Assert.True(violations.Length == 0, string.Join(Environment.NewLine, violations));
+    }
+
+    [Fact]
+    public void EditorStyleScalesFromLogicalSizes()
+    {
+        var previous = ImGui.GetCurrentContext();
+        var context = ImGui.CreateContext();
+        ImGui.SetCurrentContext(context);
+        try
+        {
+            var palette = EditorPalette.For(EditorTheme.Charcoal);
+            foreach (var scale in new[] { 1f, 1.5f, 1f })
+            {
+                ImGui.GetIO().FontGlobalScale = scale;
+                EditorStyle.Apply(palette);
+                var style = ImGui.GetStyle();
+                Assert.Equal(10 * scale, style.WindowRounding);
+                Assert.Equal(8 * scale, style.PopupRounding);
+                Assert.Equal(4 * scale, style.DockingSeparatorSize);
+                Assert.Equal(2 * scale, style.TabBarOverlineSize);
+            }
+        }
+        finally
+        {
+            ImGui.DestroyContext(context);
+            ImGui.SetCurrentContext(previous);
+        }
+    }
+
+    [Fact]
+    public void AllThemesCoverEveryImGuiColorAndTextMeetsContrastTargets()
+    {
+        var canvases = new HashSet<uint>();
+        foreach (var theme in Enum.GetValues<EditorTheme>())
+        {
+            var palette = EditorPalette.For(theme);
+            Assert.True(canvases.Add(palette.Canvas), theme.ToString());
+            for (var color = ImGuiCol.Text; color < ImGuiCol.COUNT; color++)
+            {
+                var rgba = palette.ImGuiColor(color);
+                Assert.True(float.IsFinite(rgba.X + rgba.Y + rgba.Z + rgba.W), $"{theme}: {color}");
+            }
+
+            var text = EditorPalette.Color(palette.Text);
+            uint[] backgrounds = [palette.Chrome, palette.Canvas, palette.Dock, palette.Card, palette.Field,
+                palette.TabStrip, palette.Hover, palette.Selected];
+            foreach (var background in backgrounds)
+                Assert.True(Contrast(text, EditorPalette.Color(background)) >= 7, $"{theme}: #{background:x6}");
+            Assert.True(Contrast(EditorPalette.Muted, EditorPalette.Color(palette.Card)) >= 4.5, theme.ToString());
+        }
+    }
+
+    [Fact]
+    public void EveryNamedEditorIconResolvesToTheBundledLucideCodePoint()
+    {
+        var source = Path.Combine(AppContext.BaseDirectory, "Fonts", "codepoints.json");
+        using var glyphs = JsonDocument.Parse(File.ReadAllText(source));
+        foreach (var icon in Enum.GetValues<EditorIcon>())
+        {
+            var name = Regex.Replace(icon.ToString(), "(?<=[a-z])(?=[A-Z0-9])", "-").ToLowerInvariant();
+            Assert.Equal(glyphs.RootElement.GetProperty(name).GetInt32(), (int)icon);
+            Assert.Equal((char)icon, Assert.Single(EditorWidgets.Glyph(icon)));
+        }
+    }
+
+    private static double Contrast(Vector4 first, Vector4 second)
+    {
+        var a = Luminance(first);
+        var b = Luminance(second);
+        return (Math.Max(a, b) + .05) / (Math.Min(a, b) + .05);
+
+        static double Luminance(Vector4 color) =>
+            .2126 * Linear(color.X) + .7152 * Linear(color.Y) + .0722 * Linear(color.Z);
+
+        static double Linear(double value) => value <= .04045 ? value / 12.92 : Math.Pow((value + .055) / 1.055, 2.4);
+    }
+}

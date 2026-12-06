@@ -1,0 +1,90 @@
+using System.Numerics;
+using ImGuiNET;
+
+namespace Vultured.Editor;
+
+internal sealed partial class EditorApp
+{
+    private ProjectForm? _projectForm;
+    private bool _showProjectForm;
+    private bool _showNewScene;
+    private string _projectFormTitle = "";
+    public Workspace? NextProject { get; private set; }
+
+    private void DrawFileMenu()
+    {
+        if (ImGui.BeginMenuBar())
+        {
+            if (EditorWidgets.BeginMenu("File"))
+            {
+                if (ImGui.MenuItem("New project...", "", false, Editing)) ShowProjectForm(create: true);
+                if (ImGui.MenuItem("Open project...", "", false, Editing)) ShowProjectForm(create: false);
+                ImGui.Separator();
+                if (ImGui.MenuItem("New scene...", "", false, Editing)) _showNewScene = true;
+                if (EditorWidgets.BeginMenu("Open scene", Editing))
+                {
+                    foreach (var scene in _project.ListScenes())
+                        if (ImGui.MenuItem(scene, "", scene == _sceneName))
+                            Try(() => SwitchScene(scene, additive: false));
+                    ImGui.EndMenu();
+                }
+                if (ImGui.MenuItem("Save all scenes", "", false, Editing)) Try(SaveAllScenes);
+                ImGui.Separator();
+                if (ImGui.MenuItem("Open in IDE")) Try(() => ProjectIde.Open(_project));
+                ImGui.EndMenu();
+            }
+            DrawViewMenu();
+            ImGui.EndMenuBar();
+        }
+
+        if (_showProjectForm)
+        {
+            ImGui.OpenPopup(_projectFormTitle);
+            _showProjectForm = false;
+        }
+        if (_projectForm is not null && ImGui.IsPopupOpen(_projectFormTitle))
+            ImGui.SetNextWindowSize(new Vector2(620 * Scale, 0), ImGuiCond.Appearing);
+        if (_projectForm is not null && EditorWidgets.BeginPopupModal(_projectFormTitle, ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            if (_projectForm.Draw() is { } project)
+            {
+                NextProject = project;
+                ImGui.CloseCurrentPopup();
+                CommitTransformDrag();
+                if (HasUnsavedScenes) _confirmClose = true;
+                else
+                {
+                    _allowClose = true;
+                    Window.Close();
+                }
+            }
+            ImGui.SameLine();
+            if (EditorWidgets.Dialog("Cancel")) ImGui.CloseCurrentPopup();
+            ImGui.EndPopup();
+        }
+        if (_showNewScene)
+        {
+            ImGui.OpenPopup("New scene");
+            _showNewScene = false;
+        }
+        if (EditorWidgets.BeginPopupModal("New scene", ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            EditorWidgets.InputText("Scene name", ref _newScene, 64);
+            if (EditorWidgets.Action("Create"))
+            {
+                CreateScene();
+                if (_newScene.Length == 0) ImGui.CloseCurrentPopup();
+            }
+            ImGui.SameLine();
+            if (EditorWidgets.Dialog("Cancel")) ImGui.CloseCurrentPopup();
+            ImGui.EndPopup();
+        }
+    }
+
+    private void ShowProjectForm(bool create)
+    {
+        _projectForm = new(create, create ? Directory.GetParent(_project.PathOnDisk)?.FullName ?? _project.PathOnDisk : _project.PathOnDisk);
+        _projectFormTitle = create ? "New project" : "Open project";
+        _showProjectForm = true;
+    }
+}

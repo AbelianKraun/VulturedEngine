@@ -1,0 +1,85 @@
+namespace Vultured.Editor;
+
+internal static class BuildDependencies
+{
+    public static IEnumerable<BuildAsset> ForScene(Scene scene, ProjectAssets? source = null)
+    {
+        var assets = new HashSet<BuildAsset>();
+        var prefabs = new List<string>();
+        foreach (var node in SceneEditing.Traverse(scene.Root))
+        {
+            foreach (var key in new[] { node.MeshKey, node.MaterialKey })
+                if (key is not null && key.StartsWith("glb:", StringComparison.Ordinal) && key.IndexOf('#') is var end && end > 4)
+                    Add(key[4..end], BuildAssetKind.Native);
+
+            if (node.Prefab is { } link) prefabs.Add(link.Asset);
+            var c = node.Components;
+            Add(c?.River?.FlowMap, BuildAssetKind.Linear);
+            Add(c?.River?.NormalMap, BuildAssetKind.Linear);
+            Add(c?.Model?.Asset, BuildAssetKind.Native);
+            Add(c?.Path?.Module, BuildAssetKind.Native);
+            Add(c?.Audio?.Clip);
+            Add(c?.Video?.File);
+            Add(c?.Particles?.Texture, BuildAssetKind.Color);
+            Add(c?.Trail?.Texture, BuildAssetKind.Color);
+            Add(c?.Decal?.AlbedoTexture, BuildAssetKind.Color);
+            Add(c?.Decal?.NormalTexture, BuildAssetKind.Normal);
+            Add(c?.Projector?.Image, BuildAssetKind.Color);
+            Add(c?.Widget?.Image, BuildAssetKind.Color);
+            Add(c?.Widget?.Skin, BuildAssetKind.Color);
+            if (c?.Surface is { } surface) assets.UnionWith(SurfaceTextures(surface, source));
+            if (c?.Paint is { } paint)
+            {
+                var albedo = c.Surface?.Albedo;
+                if (c.Surface is null && node.MaterialKey is { } shared && shared.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal))
+                    albedo = source?.ReadMaterial(shared[MaterialAssets.Prefix.Length..]).Albedo;
+                Add(paint.Source ?? albedo, BuildAssetKind.Pixels);
+            }
+        }
+        foreach (var light in scene.SpotLights) Add(light.CookieKey, BuildAssetKind.Color);
+        foreach (var light in scene.RectLights) Add(light.ImageKey, BuildAssetKind.Color);
+        foreach (var light in scene.PointLights)
+            foreach (var face in light.CookieKey?.Split(';') ?? []) Add(face, BuildAssetKind.Pixels);
+        Add(scene.Rendering.SkyboxKey);
+        Add(scene.Landscape?.Heightmap, BuildAssetKind.Heightmap);
+        foreach (var layer in scene.Landscape?.Layers ?? []) Add(layer.Texture, BuildAssetKind.Pixels);
+        if (source is not null)
+            foreach (var key in new PrefabAssets(source).Dependencies(prefabs)) Add(key, BuildAssetKind.Raw);
+        return assets;
+
+        void Add(string? key, BuildAssetKind kind = BuildAssetKind.Native)
+        {
+            if (!string.IsNullOrWhiteSpace(key)) assets.Add(Reference(key, kind, source));
+        }
+    }
+
+    public static IEnumerable<BuildAsset> ForMaterial(string key, ProjectAssets source)
+    {
+        yield return Reference(key, BuildAssetKind.Native, source);
+        foreach (var asset in SurfaceTextures(source.ReadMaterial(key), source)) yield return asset;
+    }
+
+    private static IEnumerable<BuildAsset> SurfaceTextures(SurfaceSettings surface, ProjectAssets? source)
+    {
+        foreach (var (key, kind) in new (string?, BuildAssetKind)[]
+        {
+            (surface.Albedo, BuildAssetKind.Color),
+            (surface.EmissiveMap, BuildAssetKind.Color),
+            (surface.NormalMap, BuildAssetKind.Normal),
+            (surface.ClearCoatNormalMap, BuildAssetKind.Normal),
+            (surface.MetallicRoughnessMap, BuildAssetKind.Linear),
+            (surface.OcclusionMap, BuildAssetKind.Linear),
+            (surface.HeightMap, BuildAssetKind.Linear),
+            (surface.ToonRamp, BuildAssetKind.Linear),
+        })
+            if (!string.IsNullOrWhiteSpace(key)) yield return Reference(key, kind, source);
+    }
+
+    private static BuildAsset Reference(string key, BuildAssetKind kind, ProjectAssets? source) =>
+        new(key.Replace((char)92, (char)47), kind switch
+        {
+            BuildAssetKind.Color when source?.PreferredSrgb(key) == false => BuildAssetKind.Linear,
+            BuildAssetKind.Native when !ProjectAssets.HasNativeAsset(key) => BuildAssetKind.Raw,
+            _ => kind,
+        });
+}

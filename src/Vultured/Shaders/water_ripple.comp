@@ -1,0 +1,34 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+const int size = 128;
+
+layout(std430, set = 0, binding = 0) readonly buffer Current {
+    vec2 cells[];
+} current;
+layout(std430, set = 0, binding = 1) writeonly buffer Next {
+    vec2 cells[];
+} next;
+layout(push_constant) uniform Step {
+    vec4 impulse; // xy = grid centre, z = radius, w = velocity increment
+    vec4 settings; // x = Courant number squared, y = velocity damping
+} step;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    int i = p.y * size + p.x;
+    if (p.x == 0 || p.y == 0 || p.x == size - 1 || p.y == size - 1) {
+        next.cells[i] = vec2(0);
+        return;
+    }
+    vec2 state = current.cells[i];
+    if (step.impulse.z > 0.0) {
+        float weight = max(1.0 - distance(vec2(p), step.impulse.xy) / step.impulse.z, 0.0);
+        state.y += step.impulse.w * weight * weight;
+    } else {
+        float laplacian = current.cells[i - 1].x + current.cells[i + 1].x
+            + current.cells[i - size].x + current.cells[i + size].x - 4.0 * state.x;
+        state.y = step.settings.y * state.y + step.settings.x * laplacian;
+        state.x += state.y;
+    }
+    next.cells[i] = state;
+}

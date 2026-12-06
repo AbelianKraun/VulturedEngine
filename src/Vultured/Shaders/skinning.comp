@@ -1,0 +1,58 @@
+#version 450
+
+layout(local_size_x = 64) in;
+
+// Each block represents the ordinary 48-byte Vertex: position, normal, UV, tangent.
+struct Vertex {
+    vec4 positionNormalX;
+    vec4 normalYZUv;
+    vec4 tangent;
+};
+
+struct SkinVertex {
+    Vertex vertex;
+    uvec4 joints;
+    vec4 weights;
+};
+
+layout(std430, set = 0, binding = 0) readonly buffer Source { SkinVertex vertices[]; } source;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { Vertex vertices[]; } outputMesh;
+layout(std430, set = 0, binding = 2) readonly buffer Palette { mat4 joints[]; } palette;
+
+layout(push_constant) uniform Job {
+    uint vertexCount;
+    uint paletteStart;
+} job;
+
+vec3 unitOr(vec3 v, vec3 fallback) {
+    float lengthSquared = dot(v, v);
+    return lengthSquared > 1e-20 ? v * inversesqrt(lengthSquared) : fallback;
+}
+
+void main() {
+    uint index = gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * gl_NumWorkGroups.x * gl_WorkGroupSize.x;
+    if (index >= job.vertexCount) return;
+
+    SkinVertex bind = source.vertices[index];
+    uvec4 joints = bind.joints + uvec4(job.paletteStart);
+    mat4 skin = palette.joints[joints.x] * bind.weights.x
+              + palette.joints[joints.y] * bind.weights.y
+              + palette.joints[joints.z] * bind.weights.z
+              + palette.joints[joints.w] * bind.weights.w;
+    vec3 position = (skin * vec4(bind.vertex.positionNormalX.xyz, 1.0)).xyz;
+
+    vec3 bindNormal = vec3(bind.vertex.positionNormalX.w, bind.vertex.normalYZUv.xy);
+    mat3 linear = mat3(skin);
+    float det = determinant(linear);
+    // Cofactor matrix, proportional to the inverse transpose. Avoid dividing by a near-zero determinant.
+    mat3 cofactor = mat3(cross(linear[1], linear[2]), cross(linear[2], linear[0]), cross(linear[0], linear[1]));
+    float orientation = det < 0.0 ? -1.0 : 1.0;
+    vec3 normal = unitOr(orientation * (cofactor * bindNormal), unitOr(linear * bindNormal, bindNormal));
+    vec3 tangent = linear * bind.vertex.tangent.xyz;
+    tangent -= normal * dot(normal, tangent);
+    vec3 axis = abs(normal.y) < 0.99 ? vec3(0, 1, 0) : vec3(1, 0, 0);
+    tangent = unitOr(tangent, normalize(cross(axis, normal)));
+
+    outputMesh.vertices[index] = Vertex(vec4(position, normal.x), vec4(normal.yz, bind.vertex.normalYZUv.zw),
+                                        vec4(tangent, orientation * bind.vertex.tangent.w));
+}

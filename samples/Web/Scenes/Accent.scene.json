@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "root": {
+    "name": "Accent root",
+    "id": "19a81c69-822a-5a19-9839-894c0453ce3e",
+    "position": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    "scale": {
+      "x": 1,
+      "y": 1,
+      "z": 1
+    },
+    "children": [
+      {
+        "name": "Glass accent",
+        "id": "71bfee8c-5167-54af-8eb3-b9448d2db5a1",
+        "position": {
+          "x": 1.1,
+          "y": 0.7,
+          "z": 0.95
+        },
+        "scale": {
+          "x": 0.85,
+          "y": 1.4,
+          "z": 0.15
+        },
+        "meshKey": "builtin:Cube",
+        "materialKey": "builtin:Default",
+        "components": {
+          "surface": {
+            "baseColor": {
+              "x": 0.12,
+              "y": 0.8,
+              "z": 1,
+              "w": 0.32
+            },
+            "roughness": 0.2,
+            "alphaMode": 2
+          }
+        }
+      },
+      {
+        "name": "Status beacon",
+        "id": "b06aae61-b557-5385-8533-3eba4eb04b18",
+        "position": {
+          "x": -0.75,
+          "y": 1.55,
+          "z": -2.1
+        },
+        "scale": {
+          "x": 0.48,
+          "y": 0.48,
+          "z": 0.48
+        },
+        "meshKey": "builtin:Sphere",
+        "materialKey": "builtin:Default",
+        "components": {
+          "surface": {
+            "baseColor": {
+              "x": 0.2,
+              "y": 0.35,
+              "z": 0.08,
+              "w": 1
+            },
+            "roughness": 0.3,
+            "emissiveColor": {
+              "x": 0.15,
+              "y": 0.55,
+              "z": 0.09
+            }
+          },
+          "audio": {
+            "clip": "beep.wav",
+            "spatial": true,
+            "gain": 0.14
+          }
+        }
+      }
+    ]
+  },
+  "pointLights": [
+    {
+      "position": {
+        "x": -0.75,
+        "y": 1.55,
+        "z": -2.1
+      },
+      "color": {
+        "x": 1,
+        "y": 5,
+        "z": 1.7
+      },
+      "range": 4
+    }
+  ]
+}

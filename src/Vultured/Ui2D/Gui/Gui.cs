@@ -1,0 +1,387 @@
+using System.Numerics;
+
+namespace Vultured.Ui;
+
+/// <summary>A floating layer owned by a widget, drawn and hit-tested above everything else (a drop-down list).</summary>
+internal interface IPopup
+{
+    /// <summary>The popup's area on screen. Pointer presses outside it close the popup.</summary>
+    Rect PopupBounds { get; }
+
+    void DrawPopup(Gui gui, IGuiCanvas canvas);
+    void PopupPointerMove(Gui gui, Vector2 position);
+    void PopupPointerUp(Gui gui, Vector2 position);
+    void PopupWheel(Gui gui, float amount);
+
+    /// <summary>The popup was closed from outside (a press elsewhere, a modal opening).</summary>
+    void PopupClosed(Gui gui);
+}
+
+/// <summary>
+/// The in-game GUI: a retained tree of widgets under <see cref="Root"/>, a stack of modal dialogs, and at most one
+/// open popup. <see cref="Update"/> lays everything out and routes a frame's <see cref="GuiInput"/> to it;
+/// <see cref="Draw"/> paints it. <see cref="WantsPointer"/> and <see cref="WantsKeyboard"/> tell the game which input
+/// the GUI used. Needs no GPU: give it any <see cref="IFontMetrics"/> and <see cref="IGuiCanvas"/>.
+/// </summary>
+public sealed class Gui
+{
+    private readonly TextBlock _measureBlock = new();
+    private readonly List<Dialog> _modals = [];
+    private IPopup? _popup;
+    private bool _pointerOnPopup; // The current press started on the popup.
+    private Vector2 _pointer;
+    private bool _pointerInside;
+    private Widget? _tooltipWidget;
+    private float _tooltipTimer;
+    private Vector2 _screen;
+
+    public Gui(IFontMetrics font, Theme? theme = null, IClipboard? clipboard = null)
+    {
+        Font = font;
+        Theme = theme ?? Theme.Dark();
+        Clipboard = clipboard ?? new MemoryClipboard();
+    }
+
+    /// <summary>The screen: a panel without background that fills the window. Add widgets here and anchor them with alignment and margin.</summary>
+    public Panel Root { get; } = new() { Background = false };
+
+    public Theme Theme { get; set; }
+    public IFontMetrics Font { get; set; }
+    public IClipboard Clipboard { get; set; }
+
+    /// <summary>White rounded-square mask (<see cref="RoundedMask"/>) for rounded boxes; null draws square ones.</summary>
+    public Texture? RoundedMaskTexture { get; set; }
+
+    /// <summary>Seconds a pointer must rest on a widget before its tooltip shows.</summary>
+    public float TooltipDelay { get; set; } = 0.5f;
+
+    /// <summary>Seconds since the GUI was created, advanced by <see cref="Update"/>. Drives caret blinking.</summary>
+    public float Time { get; private set; }
+
+    public Widget? Focused { get; private set; }
+
+    /// <summary>True when the focus was moved by keyboard or gamepad, so the focus ring shows; pointer clicks focus without it.</summary>
+    public bool FocusVisible { get; private set; }
+
+    /// <summary>The widget under the pointer that takes pointer input.</summary>
+    public Widget? Hovered { get; private set; }
+
+    /// <summary>The widget the primary button went down on; it gets all pointer events until the button goes up.</summary>
+    public Widget? Captured { get; private set; }
+
+    public IReadOnlyList<Dialog> Modals => _modals;
+
+    /// <summary>
+    /// The GUI used the pointer this frame: it is over a widget or open popup, a modal dialog is up, or a drag that
+    /// started on the GUI is going on. The game should then ignore mouse buttons and wheel.
+    /// </summary>
+    public bool WantsPointer { get; private set; }
+
+    /// <summary>A text field has focus, a list is open or a modal is up: the game should ignore the keyboard.</summary>
+    public bool WantsKeyboard { get; private set; }
+
+    /// <summary>Lays out, routes the queued events in order, and lays out again so the frame draws the result.</summary>
+    /// <param name="screenSize">Window size in logical units.</param>
+    public void Update(GuiInput input, Vector2 screenSize, float deltaSeconds)
+    {
+        Time += deltaSeconds;
+        _screen = screenSize;
+        Layout();
+        foreach (var e in input.Events) Dispatch(e);
+        Layout();
+        if (Focused is not null && !IsInTree(Focused)) SetFocus(null);
+        Hovered = _pointerInside ? HitTest(_pointer) : null;
+        UpdateTooltip(deltaSeconds);
+        WantsPointer = Captured is not null || _popup is not null || _modals.Count > 0
+            || (_pointerInside && Hovered is not null);
+        WantsKeyboard = _popup is not null || _modals.Count > 0 || Focused is TextInput;
+    }
+
+    private void Layout()
+    {
+        var screen = new Rect(0, 0, _screen.X, _screen.Y);
+        Root.Measure(this, _screen);
+        Root.Arrange(screen);
+        foreach (var modal in _modals)
+        {
+            modal.Measure(this, _screen);
+            modal.Arrange(screen);
+        }
+    }
+
+    private bool IsInTree(Widget widget)
+    {
+        for (var w = widget; w is not null; w = w.Parent)
+        {
+            if (!w.Visible || !w.Enabled) return false;
+            if (w == Root || (w is Dialog d && _modals.Contains(d))) return true;
+        }
+        return false;
+    }
+
+    /// <summary>The top layer that takes input: the newest modal dialog, or the root.</summary>
+    private Widget Scope => _modals.Count > 0 ? _modals[^1] : Root;
+
+    /// <summary>The widget at a point in the active layer, ignoring popups. Under a modal, only the dialog can be hit.</summary>
+    public Widget? HitTest(Vector2 point) => Scope.HitTest(point);
+
+    private void Dispatch(GuiEvent e)
+    {
+        switch (e.Kind)
+        {
+            case GuiEventKind.PointerMove: PointerMove(e.Position); break;
+            case GuiEventKind.PointerDown: PointerDown(e.Position); break;
+            case GuiEventKind.PointerUp: PointerUp(e.Position); break;
+            case GuiEventKind.PointerLeave: _pointerInside = false; break;
+            case GuiEventKind.Wheel: Wheel(e.Wheel); break;
+            case GuiEventKind.Text: if (Focused?.IsEnabled == true) Focused.OnText(this, e.Character); break;
+            case GuiEventKind.Key: Key(e.Key, e.Shift); break;
+        }
+    }
+
+    private void PointerMove(Vector2 position)
+    {
+        _pointer = position;
+        _pointerInside = true;
+        if (_popup is not null && (_pointerOnPopup || _popup.PopupBounds.Contains(position)))
+            _popup.PopupPointerMove(this, position);
+        Captured?.OnPointerMove(this, position);
+    }
+
+    private void PointerDown(Vector2 position)
+    {
+        PointerMove(position);
+        if (_popup is not null)
+        {
+            if (_popup.PopupBounds.Contains(position))
+            {
+                _pointerOnPopup = true;
+                return;
+            }
+            ClosePopup(); // A press outside closes the popup and does nothing else.
+            return;
+        }
+        var target = HitTest(position);
+        if (target is null || !target.IsEnabled)
+        {
+            if (target is null) SetFocus(null);
+            return;
+        }
+        SetFocus(Focusable(target), visible: false);
+        Captured = target;
+        target.OnPointerDown(this, position);
+    }
+
+    /// <summary>The widget itself or its nearest focusable ancestor; null when neither can take focus.</summary>
+    private static Widget? Focusable(Widget widget)
+    {
+        for (var w = widget; w is not null; w = w.Parent)
+            if (w.Focusable) return w;
+        return null;
+    }
+
+    private void PointerUp(Vector2 position)
+    {
+        PointerMove(position);
+        if (_pointerOnPopup)
+        {
+            _pointerOnPopup = false;
+            _popup?.PopupPointerUp(this, position);
+            return;
+        }
+        if (Captured is not { } captured) return;
+        Captured = null;
+        captured.OnPointerUp(this, position, HitTest(position) == captured);
+    }
+
+    private void Wheel(float amount)
+    {
+        if (!_pointerInside) return;
+        if (_popup is not null)
+        {
+            if (_popup.PopupBounds.Contains(_pointer)) _popup.PopupWheel(this, amount);
+            return;
+        }
+        for (var w = HitTest(_pointer); w is not null; w = w.Parent)
+            if (w.IsEnabled && w.OnWheel(this, amount)) return;
+    }
+
+    private void Key(GuiKey key, bool shift)
+    {
+        if (Focused is { } focused && focused.IsEnabled && focused.OnKey(this, key, shift)) return;
+        switch (key)
+        {
+            case GuiKey.Next or GuiKey.Prev:
+                SetFocus(FocusNavigation.Step(FocusNavigation.Focusables(Scope), Focused, key == GuiKey.Next), visible: true);
+                break;
+            case GuiKey.Up or GuiKey.Down or GuiKey.Left or GuiKey.Right:
+                var order = FocusNavigation.Focusables(Scope);
+                if (Focused is null) SetFocus(FocusNavigation.Step(order, null, forward: true), visible: true);
+                else if (FocusNavigation.Spatial(order, Focused, key) is { } next) SetFocus(next, visible: true);
+                else FocusVisible = true;
+                break;
+            case GuiKey.Accept:
+                // First press of a gamepad's A with nothing focused enters the GUI.
+                if (Focused is null) SetFocus(FocusNavigation.Step(FocusNavigation.Focusables(Scope), null, forward: true), visible: true);
+                break;
+            case GuiKey.Cancel:
+                if (_modals.Count > 0 && _modals[^1].CloseOnCancel) CloseModal(_modals[^1]);
+                else SetFocus(null);
+                break;
+        }
+    }
+
+    /// <summary>Moves the keyboard focus. <paramref name="visible"/> shows the focus ring, as keyboard and gamepad navigation do.</summary>
+    public void SetFocus(Widget? widget, bool visible = true)
+    {
+        if (widget is not null && (!widget.Focusable || !IsInTree(widget))) return;
+        if (widget != Focused)
+        {
+            var previous = Focused;
+            Focused = widget;
+            previous?.OnFocusLost(this);
+        }
+        FocusVisible = widget is not null && visible;
+        if (widget is not null)
+            for (var w = widget.Parent; w is not null; w = w.Parent)
+                if (w is ScrollView scroll) scroll.ScrollIntoView(widget.Bounds);
+    }
+
+    /// <summary>Shows a dialog above everything, centred unless its alignment says otherwise, and moves the focus into it.</summary>
+    public void ShowModal(Dialog dialog)
+    {
+        if (_modals.Contains(dialog)) return;
+        if (dialog.Parent is not null) throw new InvalidOperationException("A modal dialog cannot also be in the widget tree.");
+        ClosePopup();
+        Captured = null;
+        _modals.Add(dialog);
+        dialog.ReturnFocus = Focused;
+        Layout();
+        SetFocus(FocusNavigation.Step(FocusNavigation.Focusables(dialog), null, forward: true), FocusVisible);
+    }
+
+    public void CloseModal(Dialog dialog)
+    {
+        if (!_modals.Remove(dialog)) return;
+        ClosePopup();
+        Captured = null;
+        var restore = dialog.ReturnFocus;
+        dialog.ReturnFocus = null;
+        Focused = null;
+        if (restore is not null && IsInTree(restore)) SetFocus(restore, FocusVisible);
+        dialog.RaiseClosed();
+    }
+
+    internal void OpenPopup(IPopup popup)
+    {
+        if (_popup == popup) return;
+        ClosePopup();
+        _popup = popup;
+        _pointerOnPopup = false;
+    }
+
+    /// <summary>Closes the open popup, if any.</summary>
+    public void ClosePopup()
+    {
+        if (_popup is not { } popup) return;
+        _popup = null;
+        _pointerOnPopup = false;
+        popup.PopupClosed(this);
+    }
+
+    internal bool IsPopupOpen(IPopup popup) => _popup == popup;
+
+    /// <summary>Screen size in logical units as of the last update.</summary>
+    public Vector2 ScreenSize => _screen;
+
+    private void UpdateTooltip(float deltaSeconds)
+    {
+        var candidate = Hovered;
+        while (candidate is not null && candidate.Tooltip is null) candidate = candidate.Parent;
+        if (candidate != _tooltipWidget || Captured is not null || _popup is not null)
+        {
+            _tooltipWidget = candidate;
+            _tooltipTimer = 0;
+        }
+        else _tooltipTimer += deltaSeconds;
+    }
+
+    /// <summary>The tooltip shown this frame, or null.</summary>
+    public string? ActiveTooltip =>
+        _tooltipWidget is { Tooltip: { } text } && _tooltipTimer >= TooltipDelay && _pointerInside ? text : null;
+
+    public bool IsHovered(Widget widget) => Hovered == widget && (Captured is null || Captured == widget);
+    public bool IsPressed(Widget widget) => Captured == widget && Hovered == widget;
+    public bool IsFocused(Widget widget) => Focused == widget;
+
+    /// <summary>Draws the tree, the modal dialogs, the popup, the focus ring and the tooltip, in that order.</summary>
+    public void Draw(IGuiCanvas canvas)
+    {
+        if (Root.Visible) Root.Draw(this, canvas);
+        foreach (var modal in _modals)
+        {
+            canvas.DrawRect(Vector2.Zero, _screen, Theme.Overlay);
+            modal.Draw(this, canvas);
+        }
+        _popup?.DrawPopup(this, canvas);
+        if (FocusVisible && Focused is { } focused) DrawFocusRing(canvas, focused.Bounds);
+        if (ActiveTooltip is { } tip) DrawTooltip(canvas, tip);
+    }
+
+    private void DrawFocusRing(IGuiCanvas canvas, Rect bounds)
+    {
+        var w = Theme.FocusRingWidth;
+        var r = bounds.Inflate(w + 1);
+        var color = Theme.FocusRing;
+        canvas.DrawRect(r.Position, new Vector2(r.Width, w), color);
+        canvas.DrawRect(new Vector2(r.X, r.Bottom - w), new Vector2(r.Width, w), color);
+        canvas.DrawRect(new Vector2(r.X, r.Y + w), new Vector2(w, r.Height - 2 * w), color);
+        canvas.DrawRect(new Vector2(r.Right - w, r.Y + w), new Vector2(w, r.Height - 2 * w), color);
+    }
+
+    private void DrawTooltip(IGuiCanvas canvas, string text)
+    {
+        var size = Theme.SmallFontSize;
+        var maxWidth = MathF.Min(320, _screen.X - 16);
+        var textSize = MeasureText(text, size, maxWidth);
+        var padding = new Vector2(8, 5);
+        var box = textSize + padding * 2;
+        var position = _pointer + new Vector2(14, 22);
+        position = Vector2.Clamp(position, Vector2.Zero, Vector2.Max(Vector2.Zero, _screen - box));
+        DrawBox(canvas, new Rect(position.X, position.Y, box.X, box.Y), Theme.TooltipBackground, default);
+        canvas.DrawText(text, position + padding, size, Theme.TooltipText, TextAlign.Left, maxWidth);
+    }
+
+    /// <summary>Width and height of text laid out as <see cref="IGuiCanvas.DrawText"/> would.</summary>
+    public Vector2 MeasureText(string text, float size, float maxWidth = float.PositiveInfinity)
+    {
+        TextLayout.Layout(_measureBlock, Font, text, size, maxWidth);
+        return new Vector2(_measureBlock.Width, MathF.Max(_measureBlock.Height, LineHeight(size)));
+    }
+
+    public float LineHeight(float size) => (Font.Ascent + Font.Descent + Font.LineGap) * size;
+
+    /// <summary>The colour faded for a disabled widget.</summary>
+    public Vector4 Fade(Vector4 color, Widget widget) =>
+        widget.IsEnabled ? color : color with { W = color.W * Theme.DisabledAlpha };
+
+    /// <summary>
+    /// A box with a border: rounded with <see cref="RoundedMaskTexture"/>, square without. The border is drawn as the
+    /// full box and the fill as the box inset by the border width, so a translucent fill shows the border colour
+    /// beneath it. A zero-alpha border draws only the fill.
+    /// </summary>
+    public void DrawBox(IGuiCanvas canvas, Rect box, Vector4 fill, Vector4 border, float? cornerRadius = null)
+    {
+        var radius = MathF.Min(cornerRadius ?? Theme.CornerRadius, MathF.Min(box.Width, box.Height) / 2);
+        var borderWidth = border.W > 0 ? Theme.BorderWidth : 0;
+        if (borderWidth > 0) FillRounded(canvas, box, border, radius);
+        if (fill.W > 0) FillRounded(canvas, box.Deflate(new Thickness(borderWidth)), fill, MathF.Max(0, radius - borderWidth));
+    }
+
+    private void FillRounded(IGuiCanvas canvas, Rect box, Vector4 color, float radius)
+    {
+        if (box.Width <= 0 || box.Height <= 0) return;
+        if (RoundedMaskTexture is { } mask && radius > 0.5f) RoundedMask.Skin(mask, radius).Draw(canvas, box, color);
+        else canvas.DrawRect(box.Position, box.Size, color);
+    }
+}

@@ -1,0 +1,11 @@
+#version 450
+#define DISPLACEMENT_FRAGMENT
+#define MATERIAL_LAYERS
+#define WEATHER_DEPTH
+#define MATERIAL_REFRACTION
+#include "common.glsl"
+#include "displacement_fragment.glsl"
+#include "fog_grid.glsl"
+#include "fog_surface.glsl"
+#include "decal_surface.glsl"
+#include "surface_lighting.glsl"

@@ -1,0 +1,273 @@
+using System.Numerics;
+using Silk.NET.Vulkan;
+
+namespace Vultured;
+
+/// <summary>Sampled 2D image with its own sampler. Textures loaded from pixels have a full mip chain.</summary>
+public unsafe partial class Texture : IDisposable
+{
+    private protected readonly GraphicsDevice _gd;
+    private readonly Image _image;
+    private readonly GpuAllocation _allocation;
+
+    public ImageView View { get; }
+    public Sampler Sampler { get; }
+    /// <summary>Asset key <see cref="SceneSerializer"/> saves for lights that use this texture; <see cref="FromFile"/> sets the path.</summary>
+    public string? Key { get; set; }
+
+    internal Image Image => _image;
+    public int Width { get; }
+    public int Height { get; }
+    public uint MipLevels { get; }
+    public Format PixelFormat { get; }
+    /// <summary>Device-local bytes allocated for the image, including Vulkan padding.</summary>
+    public ulong GpuBytes => _allocation.Size;
+    internal bool IsDisposed { get; private set; }
+    internal bool CanBind(GraphicsDevice device) => !IsDisposed && ReferenceEquals(_gd, device);
+
+    /// <param name="srgb">True for colour images, false for data such as normal maps.</param>
+    /// <param name="name">Debug name; defaults to the size.</param>
+    public Texture(GraphicsDevice gd, int width, int height, ReadOnlySpan<byte> rgba, bool srgb = true, string? name = null)
+        : this(gd, width, height, rgba, srgb, name, mipmapped: true) { }
+
+    internal Texture(GraphicsDevice gd, int width, int height, ReadOnlySpan<byte> rgba, bool srgb, string? name, bool mipmapped)
+        : this(gd, width, height, RgbaFormat(srgb), UploadUsage, mipmapped,
+            SamplerAddressMode.Repeat, name, rgba.Length)
+    {
+        name ??= $"Texture {width}x{height}";
+        try
+        {
+            using var staging = new GpuBuffer(gd, (ulong)rgba.Length, BufferUsageFlags.TransferSrcBit,
+                MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, $"{name} staging");
+            staging.Write(rgba);
+            var source = staging.Handle;
+            gd.SubmitAndWait(cmd => UploadAndGenerateMips(cmd, source, new TexelRect(0, 0, width, height), firstUpload: true));
+        }
+        catch
+        {
+            DisposeTexture();
+            throw;
+        }
+    }
+
+    internal static Texture FromHdrHalf(GraphicsDevice gd, int width, int height, ReadOnlySpan<ushort> rgba, string name)
+    {
+        if (rgba.Length != (long)width * height * 4) throw new ArgumentException("Invalid HDR pixel count.", nameof(rgba));
+        var texture = new Texture(gd, width, height, Format.R16G16B16A16Sfloat, UploadUsage, false,
+            SamplerAddressMode.ClampToEdge, name);
+        try
+        {
+            var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(rgba);
+            using var staging = new GpuBuffer(gd, (ulong)bytes.Length, BufferUsageFlags.TransferSrcBit,
+                MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, $"{name} staging");
+            staging.Write(bytes);
+            gd.SubmitAndWait(cmd => texture.UploadAndGenerateMips(cmd, staging.Handle, new(0, 0, width, height), firstUpload: true));
+            return texture;
+        }
+        catch
+        {
+            texture.Dispose();
+            throw;
+        }
+    }
+
+    private protected const ImageUsageFlags UploadUsage =
+        ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit | ImageUsageFlags.TransferSrcBit;
+
+    private protected static Format RgbaFormat(bool srgb) => srgb ? Format.R8G8B8A8Srgb : Format.R8G8B8A8Unorm;
+
+    private protected Texture(GraphicsDevice gd, int width, int height, Format format, ImageUsageFlags usage,
+        bool mipmapped, SamplerAddressMode addressMode, string? name, int? rgbaLength = null, uint? storedMipLevels = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        if (rgbaLength is int length && (ulong)length != (ulong)width * (ulong)height * 4)
+            throw new ArgumentException($"Expected {(ulong)width * (ulong)height * 4} bytes of RGBA data, got {length}.");
+
+        _gd = gd;
+        Width = width;
+        Height = height;
+        MipLevels = storedMipLevels ?? (mipmapped ? (uint)BitOperations.Log2((uint)Math.Max(width, height)) + 1 : 1);
+        PixelFormat = format;
+        var vk = gd.Vk;
+        var imageInfo = new ImageCreateInfo
+        {
+            SType = StructureType.ImageCreateInfo,
+            ImageType = ImageType.Type2D,
+            Format = format,
+            Extent = new Extent3D((uint)width, (uint)height, 1),
+            MipLevels = MipLevels,
+            ArrayLayers = 1,
+            Samples = SampleCountFlags.Count1Bit,
+            Tiling = ImageTiling.Optimal,
+            Usage = usage,
+            SharingMode = SharingMode.Exclusive,
+            InitialLayout = ImageLayout.Undefined,
+        };
+        vk.CreateImage(gd.Device, in imageInfo, null, out _image).ThrowOnError("vkCreateImage");
+        name ??= $"Texture {width}x{height}";
+        var allocated = false;
+        try
+        {
+            gd.SetName(_image, name);
+
+            vk.GetImageMemoryRequirements(gd.Device, _image, out var requirements);
+            _allocation = gd.Allocator.Allocate(requirements, MemoryPropertyFlags.DeviceLocalBit, linear: false);
+            allocated = true;
+            vk.BindImageMemory(gd.Device, _image, _allocation.Memory, _allocation.Offset).ThrowOnError("vkBindImageMemory");
+
+            var viewInfo = new ImageViewCreateInfo
+            {
+                SType = StructureType.ImageViewCreateInfo,
+                Image = _image,
+                ViewType = ImageViewType.Type2D,
+                Format = format,
+                SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, MipLevels, 0, 1),
+            };
+            vk.CreateImageView(gd.Device, in viewInfo, null, out var view).ThrowOnError("vkCreateImageView");
+            View = view;
+            gd.SetName(view, $"{name} view");
+
+            var samplerInfo = new SamplerCreateInfo
+            {
+                SType = StructureType.SamplerCreateInfo,
+                MagFilter = Filter.Linear,
+                MinFilter = Filter.Linear,
+                MipmapMode = SamplerMipmapMode.Linear,
+                AddressModeU = addressMode,
+                AddressModeV = addressMode,
+                AddressModeW = addressMode,
+                AnisotropyEnable = mipmapped && gd.MaxAnisotropy > 1,
+                MaxAnisotropy = gd.MaxAnisotropy,
+                MaxLod = mipmapped ? Vk.LodClampNone : 0,
+            };
+            vk.CreateSampler(gd.Device, in samplerInfo, null, out var sampler).ThrowOnError("vkCreateSampler");
+            Sampler = sampler;
+            gd.SetName(sampler, $"{name} sampler");
+        }
+        catch
+        {
+            if (Sampler.Handle != 0) vk.DestroySampler(gd.Device, Sampler, null);
+            if (View.Handle != 0) vk.DestroyImageView(gd.Device, View, null);
+            vk.DestroyImage(gd.Device, _image, null);
+            if (allocated) gd.Allocator.Free(_allocation);
+            throw;
+        }
+    }
+
+    /// <param name="name">Debug name; defaults to the file name.</param>
+    public static Texture FromFile(GraphicsDevice gd, string path, bool srgb = true, string? name = null)
+    {
+        using var stream = File.OpenRead(path);
+        return FromStream(gd, stream, srgb, name ?? Path.GetFileName(path), path);
+    }
+
+    public static Texture FromMemory(GraphicsDevice gd, ReadOnlySpan<byte> encoded, bool srgb = true, string? name = null)
+    {
+        using var stream = new MemoryStream(encoded.ToArray(), writable: false);
+        return FromStream(gd, stream, srgb, name);
+    }
+
+    /// <summary>Loads an encoded image. KTX2 provides its own colour space and mip levels.</summary>
+    public static Texture FromStream(GraphicsDevice gd, Stream stream, bool srgb = true, string? name = null) =>
+        FromStream(gd, stream, srgb, name, null);
+
+    internal static Texture FromStream(GraphicsDevice gd, Stream stream, bool srgb, string? name, string? key,
+        bool overrideKtxColorSpace = false)
+    {
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        long position = stream.CanSeek ? stream.Position : 0;
+        if (CookedTexture.ReadData(stream, out var prefix) is { } data)
+        {
+            if (overrideKtxColorSpace) data = data.WithColorSpace(srgb);
+            return FromKtx2(gd, data, name, key, start);
+        }
+
+        var image = CookedTexture.ReadRaster(stream, position, prefix);
+        return new Texture(gd, image.Width, image.Height, image.Data, srgb, name) { Key = key };
+    }
+
+
+    /// <summary>1x1 texture of a single colour, given as linear RGBA in 0..1.</summary>
+    public static Texture SolidColor(GraphicsDevice gd, Vector4 color, bool srgb = false, string? name = null)
+    {
+        var bytes = Vector4.Clamp(color, Vector4.Zero, Vector4.One) * 255f;
+        ReadOnlySpan<byte> pixel = [(byte)bytes.X, (byte)bytes.Y, (byte)bytes.Z, (byte)bytes.W];
+        return new Texture(gd, 1, 1, pixel, srgb, name ?? $"Solid {color}");
+    }
+
+    private protected void UploadAndGenerateMips(CommandBuffer cmd, Silk.NET.Vulkan.Buffer source,
+        TexelRect rect, bool firstUpload)
+    {
+        var vk = _gd.Vk;
+        var sampling = PipelineStageFlags2.AllGraphicsBit | PipelineStageFlags2.ComputeShaderBit;
+        ImageSubresourceRange Level(uint level) => new(ImageAspectFlags.ColorBit, level, 1, 0, 1);
+
+        ImageCommands.Transition(vk, cmd, _image,
+            new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, MipLevels, 0, 1),
+            firstUpload ? ImageLayout.Undefined : ImageLayout.ShaderReadOnlyOptimal, ImageLayout.TransferDstOptimal,
+            firstUpload ? PipelineStageFlags2.None : sampling | PipelineStageFlags2.AllTransferBit,
+            firstUpload ? AccessFlags2.None : AccessFlags2.ShaderSampledReadBit | AccessFlags2.TransferWriteBit,
+            PipelineStageFlags2.AllTransferBit, AccessFlags2.TransferWriteBit);
+
+        var copy = new BufferImageCopy
+        {
+            ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            ImageOffset = new Offset3D(rect.X, rect.Y, 0),
+            ImageExtent = new Extent3D((uint)rect.Width, (uint)rect.Height, 1),
+        };
+        vk.CmdCopyBufferToImage(cmd, source, _image, ImageLayout.TransferDstOptimal, 1, in copy);
+
+        int width = Width, height = Height;
+        for (uint level = 1; level < MipLevels; level++)
+        {
+            ImageCommands.Transition(vk, cmd, _image, Level(level - 1),
+                ImageLayout.TransferDstOptimal, ImageLayout.TransferSrcOptimal,
+                PipelineStageFlags2.AllTransferBit, AccessFlags2.TransferWriteBit,
+                PipelineStageFlags2.AllTransferBit, AccessFlags2.TransferReadBit);
+
+            int nextWidth = Math.Max(1, width / 2), nextHeight = Math.Max(1, height / 2);
+            var blit = new ImageBlit
+            {
+                SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, level - 1, 0, 1),
+                DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, level, 0, 1),
+            };
+            blit.SrcOffsets[1] = new Offset3D(width, height, 1);
+            blit.DstOffsets[1] = new Offset3D(nextWidth, nextHeight, 1);
+            vk.CmdBlitImage(cmd, _image, ImageLayout.TransferSrcOptimal, _image, ImageLayout.TransferDstOptimal,
+                1, in blit, Filter.Linear);
+
+            ImageCommands.Transition(vk, cmd, _image, Level(level - 1),
+                ImageLayout.TransferSrcOptimal, ImageLayout.ShaderReadOnlyOptimal,
+                PipelineStageFlags2.AllTransferBit, AccessFlags2.TransferReadBit | AccessFlags2.TransferWriteBit,
+                sampling, AccessFlags2.ShaderSampledReadBit);
+            (width, height) = (nextWidth, nextHeight);
+        }
+
+        ImageCommands.Transition(vk, cmd, _image, Level(MipLevels - 1),
+            ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal,
+            PipelineStageFlags2.AllTransferBit, AccessFlags2.TransferWriteBit,
+            sampling, AccessFlags2.ShaderSampledReadBit);
+    }
+
+    /// <summary>Frees the texture once the GPU has finished the frames that may still sample it.</summary>
+    public virtual void Dispose() => DisposeTexture();
+
+    private void DisposeTexture()
+    {
+        if (IsDisposed) return;
+        IsDisposed = true;
+        var (gd, sampler, view, image, allocation) = (_gd, Sampler, View, _image, _allocation);
+        _blitData = null;
+        bool ktx2 = _ktx2;
+        bool direct = IsBlockCompressed;
+        gd.DeferDestroy(() =>
+        {
+            gd.Vk.DestroySampler(gd.Device, sampler, null);
+            gd.Vk.DestroyImageView(gd.Device, view, null);
+            gd.Vk.DestroyImage(gd.Device, image, null);
+            gd.Allocator.Free(allocation);
+            if (ktx2) gd.ReleaseKtx2(allocation.Size, direct);
+        });
+    }
+}

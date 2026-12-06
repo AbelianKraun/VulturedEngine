@@ -1,0 +1,120 @@
+#ifndef SAMPLE_SURFACE
+#define SAMPLE_SURFACE(map) texture(map, surfaceUv)
+#endif
+#ifndef DISPLACEMENT_FRAGMENT
+layout(location = 0) in vec3 worldPosition;
+layout(location = 1) in vec3 worldNormal;
+layout(location = 2) in vec2 texCoord;
+#endif
+#ifndef DISPLACEMENT_FRAGMENT
+#define surfacePosition worldPosition
+#define surfaceGeometricNormal worldNormal
+#define surfaceUv texCoord
+#endif
+layout(location = 3) in vec4 worldTangent;
+
+#ifndef CUSTOM_SHADOW
+layout(location = 0) out vec4 outColor;
+#ifdef SCREEN_PREPASS
+layout(location = 4) in vec4 previousClip;
+layout(location = 1) out vec2 outVelocity;
+#endif
+#endif
+
+layout(set = 1, binding = 0) uniform sampler2D albedoTexture;
+layout(set = 1, binding = 1) uniform sampler2D normalTexture;
+layout(set = 1, binding = 2) uniform sampler2D metallicRoughnessTexture;
+layout(set = 1, binding = 3) uniform sampler2D occlusionTexture;
+layout(set = 1, binding = 4) uniform sampler2D emissiveTexture;
+
+// CUSTOM_SURFACE_SOURCE
+
+#ifndef CUSTOM_SURFACE
+vec3 surfaceNormal() {
+    vec3 N = normalize(surfaceGeometricNormal);
+    float strength = object.surface.z;
+    if (strength <= 0.0) return N;
+
+    vec3 T = normalize(worldTangent.xyz - N * dot(N, worldTangent.xyz));
+    vec3 B = cross(N, T) * worldTangent.w;
+    vec3 mapped = decodeSurfaceNormal(SAMPLE_SURFACE(normalTexture).xyz, NORMAL_BC5);
+    mapped.xy *= strength;
+    return normalize(mat3(T, B, N) * mapped);
+}
+#endif
+
+void main() {
+#ifdef CUSTOM_SURFACE
+    SurfaceOutput result = evaluateSurface();
+    result.alpha = clamp(result.alpha, 0.0, 1.0);
+    if (result.alpha < object.surface.w) discard;
+#ifndef CUSTOM_SHADOW
+    float roughness = clamp(result.roughness, 0.045, 1.0);
+    float metallic = clamp(result.metallic, 0.0, 1.0);
+    vec3 geometric = normalize(worldNormal);
+    vec3 N = geometric;
+    if (surfacePass != 1) {
+        vec3 T = worldTangent.xyz - N * dot(N, worldTangent.xyz);
+        if (dot(T, T) < 1e-8) T = cross(abs(N.y) < 0.99 ? vec3(0, 1, 0) : vec3(1, 0, 0), N);
+        T = normalize(T);
+        vec3 B = cross(N, T) * (worldTangent.w < 0.0 ? -1.0 : 1.0);
+        N = normalize(mat3(T, B, N) * result.normal);
+    }
+    if ((object.features & SKIP_DECALS) == 0u) applyDecals(worldPosition, geometric, object.receiverMask, N, result.albedo, metallic, roughness);
+#ifdef SCREEN_PREPASS
+    vec3 screenNormal = N;
+#endif
+    weatherSurface(worldPosition, geometric, N, result.albedo, metallic, roughness);
+#ifdef SCREEN_PREPASS
+    if (surfacePass == 1) {
+        outColor = packScreenSurface(roughness, screenNormal);
+        outVelocity = screenVelocity(frame.viewProjection * vec4(worldPosition, 1.0), previousClip);
+        return;
+    }
+#endif
+
+    vec3 color = lightSurface(worldPosition, N, geometric, result.albedo, metallic, roughness,
+        clamp(result.occlusion, 0.0, 1.0), object.toon);
+    outColor = vec4(applySurfaceAtmosphere(color + result.emissive, worldPosition), result.alpha);
+#endif
+#else
+#ifdef DISPLACEMENT_FRAGMENT
+    evaluateDisplacement();
+#endif
+    vec4 base = SAMPLE_SURFACE(albedoTexture) * object.baseColor;
+    if (base.a < object.surface.w) discard;
+    vec3 albedo = base.rgb;
+    vec3 mr = SAMPLE_SURFACE(metallicRoughnessTexture).rgb;
+    float metallic = object.surface.x * mr.b;
+    float roughness = max(object.surface.y * mr.g, 0.045); // Zero roughness makes the highlight vanish.
+
+    vec3 geometric = normalize(surfaceGeometricNormal);
+    vec3 N = surfacePass == 1 ? geometric : surfaceNormal();
+    if ((object.features & SKIP_DECALS) == 0u) applyDecals(surfacePosition, geometric, object.receiverMask, N, albedo, metallic, roughness);
+#ifdef SCREEN_PREPASS
+    vec3 screenNormal = N;
+#endif
+    weatherSurface(surfacePosition, geometric, N, albedo, metallic, roughness);
+#ifdef SCREEN_PREPASS
+    if (surfacePass == 1) {
+        outColor = packScreenSurface(roughness, screenNormal);
+        vec4 prior = previousClip;
+#ifdef DISPLACEMENT_DEPTH
+        prior += frame.previousViewProjection * vec4(reliefPreviousOffset, 0.0);
+#endif
+        outVelocity = screenVelocity(frame.viewProjection * vec4(surfacePosition, 1.0), prior);
+        return;
+    }
+#endif
+
+    // Occlusion is baked ambient shadowing, so it must not dim direct light.
+    float occlusion = mix(1.0, SAMPLE_SURFACE(occlusionTexture).r, object.emissive.a);
+    vec3 color = lightSurface(surfacePosition, N, geometric, albedo, metallic, roughness, occlusion, object.toon);
+    color += object.emissive.rgb * SAMPLE_SURFACE(emissiveTexture).rgb;
+#ifdef PLANAR_MIRROR
+    color = planarMirror(color, worldPosition, N, texCoord, normalTexture);
+#endif
+
+    outColor = vec4(applySurfaceAtmosphere(color, surfacePosition), base.a);
+#endif
+}

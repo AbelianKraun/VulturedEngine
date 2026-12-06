@@ -1,0 +1,172 @@
+using System.Numerics;
+using Vultured.Physics;
+using Vultured.Physics.Soft;
+using Vultured.Ui;
+
+namespace Vultured;
+
+public sealed partial class AppServices
+{
+    private readonly Application _application;
+    private readonly Func<PhysicsWorld> _physics;
+    private readonly Func<Node, PhysicsBody?> _body;
+    private readonly Func<Node, CharacterController?> _character;
+    private readonly Func<Node, Ragdoll?> _ragdoll;
+    private readonly Func<Node, Vehicle?> _vehicle;
+    private readonly Func<Node, Widget?> _widget;
+    private readonly Func<Node, VideoPlayer?> _video;
+    private readonly Func<string, string> _assetPath;
+    private readonly VideoService _videos;
+    private readonly Dictionary<string, AudioSource> _effects = new(StringComparer.Ordinal);
+    private Texture? _white;
+    private readonly HashSet<WaterBody> _water = [];
+    internal Func<Node, WaterBody?> ResolveWater { get; init; } = null!;
+    internal Func<Node, SoftObject?> ResolveSoft { get; init; } = null!;
+    internal Func<SoftWorld> ResolveSoftWorld { get; init; } = null!;
+    internal Action<Node, SoftObject, Vector4> AddDeformable { get; init; } = null!;
+    internal Func<Node, bool> RemoveDeformable { get; init; } = null!;
+    internal Dictionary<Node, Animator> Animators { get; init; } = [];
+
+    internal AppServices(Application application, Scene scene, AssetManager assets, Func<PhysicsWorld> physics,
+        Func<Node, PhysicsBody?> body, Func<Node, CharacterController?> character, Func<Node, Ragdoll?> ragdoll, Func<Node, Vehicle?> vehicle, Func<Node, Widget?> widget,
+        Action<IDisposable> own, Func<string, string> assetPath, Func<ScriptSession> scripts, VideoService videos,
+        Func<Node, VideoPlayer?> video, Func<string, Material?>? resolveMaterialAsset = null)
+    {
+        _scene = scene;
+        Assets = assets;
+        _own = own;
+        _scripts = scripts;
+        _application = application;
+        Materials = new(resolveMaterialAsset);
+        _videos = videos;
+        _video = video;
+        _physics = physics;
+        _body = body;
+        _character = character;
+        _ragdoll = ragdoll;
+        _vehicle = vehicle;
+        _widget = widget;
+        _assetPath = assetPath;
+    }
+
+    public MaterialAssets Materials { get; }
+    private static PlatformNotSupportedException Unsupported() => new("This service requires the desktop player.");
+    private Application Desktop => _application ?? throw Unsupported();
+
+    public VideoService Videos => _videos ?? throw Unsupported();
+    public AudioDevice Audio => Desktop.Audio;
+    public Canvas2D Canvas => Desktop.Canvas;
+    public Gui Gui => Desktop.Gui;
+    public GraphicsDevice Graphics => Desktop.Device;
+    public Renderer Renderer => Desktop.Renderer;
+    public bool SupportsTessellation => _application?.Device.SupportsTessellation ?? false;
+
+    public PhysicsWorld Physics => _physics();
+    public PhysicsBody? GetBody(Node node) => _body(node);
+    public Animator? GetAnimator(Node node) => Animators.GetValueOrDefault(node);
+    public void SetAnimator(Node node, Animator? animator)
+    {
+        if (animator is null) Animators.Remove(node);
+        else Animators[node] = animator;
+    }
+
+    public SoftWorld SoftPhysics => ResolveSoftWorld();
+    public SoftObject? GetSoftObject(Node node) => ResolveSoft(node);
+    public Cloth AddCloth(Node node, ClothSettings settings)
+    {
+        var cloth = settings.Create(node);
+        AddDeformable(node, cloth, settings.Color);
+        return cloth;
+    }
+
+    public SoftBody AddSoftBody(Node node, SoftBodySettings settings)
+    {
+        var body = settings.Create(node);
+        AddDeformable(node, body, settings.Color);
+        return body;
+    }
+
+    public bool RemoveSoftObject(Node node) => RemoveDeformable(node);
+    public WaterBody? GetWater(Node node) => ResolveWater(node);
+
+    public void AddWater(WaterBody body)
+    {
+        if (_water.Contains(body)) return;
+        Renderer.AddWater(body);
+        _water.Add(body);
+    }
+
+    public bool RemoveWater(WaterBody body) => _water.Remove(body) && Renderer.RemoveWater(body);
+
+    internal void ClearWater()
+    {
+        foreach (var body in _water) Renderer.RemoveWater(body);
+        _water.Clear();
+    }
+
+    public CharacterController? GetCharacter(Node node) => _character(node);
+    public Ragdoll? GetRagdoll(Node node) => _ragdoll(node);
+    public VideoPlayer? GetVideo(Node node) => _video(node);
+
+    /// <summary>The car the vehicle component built on <paramref name="node"/>; its <see cref="Vehicle.Description"/> is live.</summary>
+    public Vehicle? GetVehicle(Node node) => _vehicle(node);
+    public T? GetWidget<T>(Node node) where T : Widget => _widget(node) as T;
+    internal SceneLoading? SceneLoader { get; set; }
+    internal Func<string, Stream>? OpenAssetStream { get; set; }
+    internal Func<string, bool, bool, Stream>? OpenTextureStream { get; set; }
+    public SceneLoading Scenes => SceneLoader ?? throw new InvalidOperationException("This host has no scene catalog.");
+    public Stream OpenAsset(string relativePath) => OpenAssetStream?.Invoke(relativePath) ?? File.OpenRead(AssetPath(relativePath));
+    public string AssetPath(string relativePath) => _assetPath(relativePath);
+
+    /// <summary>Loads a texture from the game assets. The caller owns the texture and must dispose it after detaching it.</summary>
+    public Texture LoadTexture(string key, bool srgb = true, bool normal = false)
+    {
+        using var stream = OpenTextureStream?.Invoke(key, srgb && !normal, normal) ?? OpenAsset(key);
+        return Texture.FromStream(Graphics, stream, srgb && !normal, key, key);
+    }
+
+    /// <summary>Changes the albedo of an existing surface material for every node that uses it.</summary>
+    public void SetMaterialAlbedo(Material material, Texture texture) => material.SetAlbedo(texture);
+
+    /// <summary>A plain PBR material of <paramref name="color"/>, or of <paramref name="albedo"/> tinted by it, released on exit.</summary>
+    public Material CreateMaterial(Vector4 color, Texture? albedo = null, Texture? normalMap = null, Texture? heightMap = null)
+    {
+        albedo ??= _white ??= Own(Texture.SolidColor(Graphics, Vector4.One));
+        return Own(Renderer.CreateMaterial(albedo, color, normalMap: normalMap, heightMap: heightMap));
+    }
+
+    public ViewTexture CreateViewTexture(int width, int height, string name = "Camera output") =>
+        Own(Renderer.CreateViewTexture(width, height, name));
+
+    public Material CreateViewMaterial(ViewTexture texture) => Own(Renderer.CreateViewMaterial(texture));
+
+    /// <summary>
+    /// Compiles a fullscreen GLSL pass, released on exit. Add it to <see cref="SceneRendering.CustomPostProcessing"/>
+    /// of <see cref="Behaviour.Scene"/> to run it.
+    /// </summary>
+    public CustomPostPass CreateCustomPostPass(string shaderPath, ReadOnlySpan<ShaderParameter> parameters = default) =>
+        Own(Renderer.CreateCustomPostPass(shaderPath, parameters));
+
+    /// <summary>Plays <paramref name="sound"/> once, or in a loop, at <paramref name="position"/> or without attenuation when null.</summary>
+    public AudioSource PlaySound(SoundBuffer sound, Vector3? position = null, float gain = 1, bool loop = false)
+    {
+        var source = Own(new AudioSource(Audio, sound) { Gain = gain, Loop = loop, Position = position });
+        source.Play();
+        return source;
+    }
+
+    /// <summary>A sound from PCM samples (see <see cref="ToneSynth"/>), released on exit.</summary>
+    public SoundBuffer CreateSound(PcmData pcm) => Own(new SoundBuffer(Audio, pcm));
+
+    private void PlayEffect(string key, float gain)
+    {
+        if (!_effects.TryGetValue(key, out var source))
+        {
+            var clip = (AudioAsset)Assets.LoadImported(key);
+            source = Own(new AudioSource(Audio, CreateSound(clip.Pcm)));
+            _effects.Add(key, source);
+        }
+        source.Gain = gain;
+        source.Play();
+    }
+}

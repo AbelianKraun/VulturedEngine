@@ -1,0 +1,27 @@
+#version 450
+#include "ocean_simulation.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, set = 0, binding = 1) readonly buffer Spatial { vec4 values[]; } spatial;
+layout(rgba16f, set = 0, binding = 3) uniform image2DArray surfaceMaps;
+
+vec3 displacement(ivec3 cell) {
+    return spatial.values[oceanIndex(cell)].yxz;
+}
+
+void main() {
+    ivec3 cell = ivec3(gl_GlobalInvocationID);
+    float invStep = float(oceanSize) / lengths[cell.z];
+    vec3 dx = (displacement(cell + ivec3(1, 0, 0)) - displacement(cell - ivec3(1, 0, 0))) * (0.5 * invStep);
+    vec3 dz = (displacement(cell + ivec3(0, 1, 0)) - displacement(cell - ivec3(0, 1, 0))) * (0.5 * invStep);
+    float jacobian = (1.0 + dx.x) * (1.0 + dz.z) - dx.z * dz.x;
+    ivec3 layer = ivec3(cell.xy, cell.z * 3);
+    float oldFoam = simulation.clock.z > 0.0 ? 0.0 : imageLoad(surfaceMaps, layer).w;
+    float dt = min(simulation.clock.y, 0.1);
+    float breaking = 1.0 - smoothstep(0.18, 0.70, jacobian);
+    float foam = oldFoam * exp(-0.95 * dt);
+    foam += (1.0 - foam) * (1.0 - exp(-5.0 * dt * breaking));
+    imageStore(surfaceMaps, layer, vec4(displacement(cell), foam));
+    imageStore(surfaceMaps, layer + ivec3(0, 0, 1), vec4(dx, 0));
+    imageStore(surfaceMaps, layer + ivec3(0, 0, 2), vec4(dz, jacobian));
+}

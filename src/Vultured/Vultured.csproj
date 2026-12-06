@@ -1,0 +1,91 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Vultured.Tests" />
+    <InternalsVisibleTo Include="Sandbox" />
+    <InternalsVisibleTo Include="Vultured.Editor" />
+    <InternalsVisibleTo Include="Vultured.Player" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\ltc_ggx.bin" LogicalName="ltc_ggx.bin" />
+    <EmbeddedResource Include="Shaders\*.vert;Shaders\*.frag;Shaders\*.comp;Shaders\*.tesc;Shaders\*.tese;Shaders\*.glsl" LogicalName="%(Filename)%(Extension)" />
+    <ShaderSource Include="Shaders\*.vert;Shaders\*.frag;Shaders\*.comp;Shaders\*.tesc;Shaders\*.tese;Shaders\*.glsl" />
+  </ItemGroup>
+
+  <!-- Shaders are compiled to SPIR-V at build time by src/ShaderBake, which uses the Shaderc native package
+       already referenced below, so no Vulkan SDK is needed. An Exec of a tool project (rather than an inline
+       task) keeps the task host free of native dependencies. Output is embedded as <name>.spv; ShaderCompiler
+       falls back to runtime compilation for shaders without one. -->
+  <ItemGroup>
+    <ProjectReference Include="..\ShaderBake\ShaderBake.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <ShaderBakeDll>$(MSBuildThisFileDirectory)../ShaderBake/bin/$(Configuration)/net11.0/ShaderBake.dll</ShaderBakeDll>
+    <ShaderBakeDll Condition="'$(UseArtifactsOutput)' == 'true'">$(ArtifactsPath)/bin/ShaderBake/$(Configuration.ToLowerInvariant())/ShaderBake.dll</ShaderBakeDll>
+    <BakedShaderDir>$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'shaders', '$(Configuration)'))</BakedShaderDir>
+    <DotNetHost Condition="'$(DOTNET_HOST_PATH)' != ''">$(DOTNET_HOST_PATH)</DotNetHost>
+    <DotNetHost Condition="'$(DotNetHost)' == ''">dotnet</DotNetHost>
+  </PropertyGroup>
+
+  <Target Name="BakeShaders" Inputs="@(ShaderSource);$(ShaderBakeDll);$(MSBuildProjectFullPath)" Outputs="$(BakedShaderDir)/.baked">
+    <Exec Command="&quot;$(DotNetHost)&quot; &quot;$(ShaderBakeDll)&quot; &quot;$(MSBuildProjectDirectory)/Shaders&quot; &quot;$(BakedShaderDir)&quot;" />
+    <Touch Files="$(BakedShaderDir)/.baked" AlwaysCreate="true" />
+  </Target>
+
+  <Target Name="EmbedBakedShaders" BeforeTargets="AssignTargetPaths" DependsOnTargets="BakeShaders">
+    <ItemGroup>
+      <BakedShader Include="$(BakedShaderDir)/*.spv" />
+      <EmbeddedResource Include="@(BakedShader)" LogicalName="%(Filename)%(Extension)" />
+      <FileWrites Include="@(BakedShader);$(BakedShaderDir)/.baked" />
+    </ItemGroup>
+  </Target>
+
+  <!-- MagicPhysX ships only the managed binding. tools/build-physx.ps1 builds libmagicphysx.dll from source
+       into native/win-x64/; when present it flows to every project that references Vultured, laid out where
+       MagicPhysX looks for it. Without it the build still succeeds and PhysicsWorld fails with a clear message. -->
+  <ItemGroup>
+    <Content Include="native\win-x64\libmagicphysx.dll" Condition="Exists('native\win-x64\libmagicphysx.dll')" Link="runtimes\win-x64\native\libmagicphysx.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" Pack="false" />
+  </ItemGroup>
+
+  <!-- FFmpeg 8.1 shared libraries (LGPL build) for FFmpeg.AutoGen, copied into native/win-x64/ by
+       tools/fetch-ffmpeg.ps1 and laid out next to the executable under ffmpeg/. Without them the build still
+       succeeds and video playback fails with a clear message. -->
+  <ItemGroup>
+    <Content Include="native\win-x64\av*.dll;native\win-x64\sw*.dll;native\win-x64\ffmpeg-LICENSE.txt" Link="ffmpeg\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" Pack="false" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(VulturedDistribution)' == 'true'">
+    <DefineConstants>$(DefineConstants);VULTURED_DISTRIBUTION</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(VulturedDistribution)' == 'true'">
+    <Compile Remove="DebugUi.cs;Application.Fog.cs;Physics/PhysicsInspector.cs;Water/WaterInspector.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FFmpeg.AutoGen" Version="8.1.0" />
+    <PackageReference Include="ImGui.NET" Version="1.91.6.1" Condition="'$(VulturedDistribution)' != 'true'" />
+    <PackageReference Include="MagicPhysX" Version="1.0.0" />
+    <PackageReference Include="SharpGLTF.Core" Version="1.0.7" />
+    <PackageReference Include="Silk.NET.Input" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.OpenAL" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.OpenAL.Soft.Native" Version="1.23.1" />
+    <PackageReference Include="Silk.NET.Shaderc" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.Shaderc.Native" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.Vulkan" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.Vulkan.Extensions.EXT" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.Windowing" Version="2.23.0" />
+    <PackageReference Include="StbImageSharp" Version="2.30.16" />
+    <PackageReference Include="StbTrueTypeSharp" Version="1.26.13" />
+  </ItemGroup>
+
+</Project>

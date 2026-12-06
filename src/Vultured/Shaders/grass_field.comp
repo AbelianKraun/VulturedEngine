@@ -1,0 +1,238 @@
+#version 450
+#include "grass_field_buffers.glsl"
+
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 5) uniform sampler2D splatMap;
+layout(set = 0, binding = 6) uniform sampler2D depthBounds;
+
+struct Blade {
+    float x, y, z;
+    uint shape, bend, color;
+};
+layout(std430, set = 0, binding = 3) writeonly buffer Visible { Blade blades[]; };
+layout(std430, set = 0, binding = 4) buffer Indirect { uint commands[]; };
+
+layout(push_constant) uniform View {
+    mat4 projection;
+    vec4 eye;
+    vec4 wind;
+    ivec4 tiles; // origin XZ, Hi-Z enabled
+} view;
+
+shared bool tileVisible;
+shared uint count[3];
+shared uint base[3];
+shared uint accepted[3];
+
+const float tileSize = 8.0;
+
+bool visibleTile(vec3 lo, vec3 hi, out bool occluded) {
+    uint sides = 63u;
+    vec2 uvLo = vec2(1.0), uvHi = vec2(0.0);
+    float nearDepth = 1.0;
+    bool canTest = view.tiles.z != 0;
+    occluded = false;
+    for (int i = 0; i < 8; i++) {
+        vec3 p = vec3((i & 1) == 0 ? lo.x : hi.x, (i & 2) == 0 ? lo.y : hi.y, (i & 4) == 0 ? lo.z : hi.z);
+        vec4 c = view.projection * vec4(p, 1.0);
+        uint side = (c.x < -c.w ? 1u : 0u) | (c.x > c.w ? 2u : 0u)
+            | (c.y < -c.w ? 4u : 0u) | (c.y > c.w ? 8u : 0u)
+            | (c.z < 0.0 ? 16u : 0u) | (c.z > c.w ? 32u : 0u);
+        sides &= side;
+        if (c.w <= 1e-5 || c.z <= 0.0) canTest = false;
+        if (canTest) {
+            vec3 ndc = c.xyz / c.w;
+            vec2 uv = ndc.xy * 0.5 + 0.5;
+            uvLo = min(uvLo, uv);
+            uvHi = max(uvHi, uv);
+            nearDepth = min(nearDepth, ndc.z);
+        }
+    }
+    if (sides != 0u) return false;
+    if (!canTest) return true;
+
+    uvLo = clamp(uvLo, 0.0, 1.0);
+    uvHi = clamp(uvHi, 0.0, 1.0);
+    vec2 pixels = (uvHi - uvLo) * vec2(textureSize(depthBounds, 0));
+    int last = textureQueryLevels(depthBounds) - 1;
+    int level = clamp(int(ceil(log2(max(1.0, max(pixels.x, pixels.y))))), 0, last);
+    ivec2 a, b;
+    for (;;) {
+        ivec2 size = textureSize(depthBounds, level);
+        a = min(ivec2(uvLo * vec2(size)), size - 1);
+        b = min(ivec2(uvHi * vec2(size)), size - 1);
+        if (all(lessThanEqual(b - a, ivec2(1))) || level == last) break;
+        level++;
+    }
+    // The max channel is the farthest opaque sample. Clear pixels carry depth 1.
+    float farDepth = max(max(texelFetch(depthBounds, a, level).g, texelFetch(depthBounds, b, level).g),
+        max(texelFetch(depthBounds, ivec2(a.x, b.y), level).g, texelFetch(depthBounds, ivec2(b.x, a.y), level).g));
+    occluded = nearDepth > farDepth + 0.00015;
+    return !occluded;
+}
+
+vec3 unpackRgb(uint packed) { return unpackUnorm4x8(packed).rgb; }
+
+uint cachedTileCount() {
+    uint side = uint(grass.sizes.y);
+    return side <= 512u ? side * side : 0u;
+}
+
+uint heightCount() { return uint(grass.sizes.x) * uint(grass.sizes.x); }
+
+// Pick one candidate from each group of four. Avoid regular rows on grids divisible by four.
+uint cardCandidate(uint group, uint seed) { return group * 4u + (hash(seed ^ group) & 3u); }
+
+vec2 tileHeights(uint index, vec2 local) {
+    if (cachedTileCount() != 0u) {
+        uint offset = heightCount() + 2u * index;
+        return uintBitsToFloat(uvec2(terrain[offset], terrain[offset + 1u]));
+    }
+
+    // On large landscapes the height samples are coarse. Derive bounds from the cells that touch this tile.
+    int side = int(grass.sizes.x);
+    ivec2 lo = min(ivec2(floor(local / grass.ground.w)), ivec2(side - 1));
+    ivec2 hi = min(ivec2(ceil((local + tileSize) / grass.ground.w)), ivec2(side - 1));
+    vec2 bounds = vec2(3.402823e38, -3.402823e38);
+    for (int z = lo.y; z <= hi.y; z++)
+    for (int x = lo.x; x <= hi.x; x++) {
+        float height = uintBitsToFloat(terrain[z * side + x]);
+        bounds = vec2(min(bounds.x, height), max(bounds.y, height));
+    }
+    return bounds;
+}
+
+vec2 readTrampling(vec2 uv) {
+    int size = int(grass.sizes.w);
+    vec2 samplePosition = clamp(uv * float(size) - 0.5, vec2(0), vec2(size - 1));
+    ivec2 a = ivec2(samplePosition), b = min(a + 1, ivec2(size - 1));
+    vec2 f = samplePosition - vec2(a);
+    return mix(mix(unpackSnorm2x16(trampling[a.y * size + a.x]), unpackSnorm2x16(trampling[a.y * size + b.x]), f.x),
+        mix(unpackSnorm2x16(trampling[b.y * size + a.x]), unpackSnorm2x16(trampling[b.y * size + b.x]), f.x), f.y);
+}
+
+int makeBlade(uint index, uint grid, vec2 tile, uint seed, out Blade blade) {
+    uint key = hash(seed ^ index);
+    vec2 jitter = vec2(random01(key), random01(key + 1u));
+    vec2 local = tile + (vec2(index % grid, index / grid) + jitter) * (tileSize / float(grid));
+    if (any(greaterThanEqual(local, vec2(grass.ground.z)))) return -1;
+    vec2 uv = local / grass.ground.z;
+    float weight = textureLod(splatMap, uv, 0.0)[int(grass.placement.y)];
+    if (weight < grass.placement.z) return -1;
+    uint side = uint(grass.sizes.z);
+    uvec2 sampleCell = min(uvec2(uv * float(side)), uvec2(side - 1u));
+    uint sampleIndex = heightCount() + 2u * (cachedTileCount() + sampleCell.y * side + sampleCell.x);
+    uint map = terrain[sampleIndex];
+    float density = grass.placement.x * (tileSize * tileSize) / float(grid * grid);
+    if (random01(key + 2u) >= weight * density * (float(map & 255u) / 255.0)) return -1;
+
+    vec2 subcell;
+    vec4 y = heightCorners(local, subcell);
+    vec2 slope = subcell.x + subcell.y <= 1.0 ? y.yz - y.xx : y.ww - y.zy;
+    float slopeLimit = grass.placement.w * grass.ground.w;
+    if (dot(slope, slope) > slopeLimit * slopeLimit) return -1;
+    vec2 xz = grass.ground.xy + local;
+    vec3 position = vec3(xz.x, heightAt(y, subcell), xz.y);
+    float distance = length(position - view.eye.xyz);
+    if (distance >= grass.lod.w) return -1;
+    float lodDistance = distance + (random01(key + 3u) - 0.5) * grass.lod.z;
+    int lod = lodDistance < grass.lod.x ? 0 : lodDistance < grass.lod.y ? 1 : 2;
+    if (lod == 2) {
+        uint group = index / 4u;
+        if (index != cardCandidate(group, seed)) return -1;
+        float thinning = smoothstep(grass.lod.y + 21.0, grass.lod.y + 45.0, distance);
+        if ((hash(seed + group) & 1u) != 0u && random01(key + 11u) < thinning) return -1;
+    }
+    float fade = 1.0 - smoothstep(grass.blade.x, max(grass.blade.x + 0.001, grass.lod.w), distance);
+    if (random01(key + 4u) > mix(0.35, 1.0, fade)) return -1;
+
+    vec3 weights = vec3(grass.species[0].z, grass.species[1].z, grass.species[2].z);
+    // Broad pockets of taller grass and flowers, with variation inside each pocket.
+    float clump = 0.5 + 0.5 * sin(xz.x * 0.27 + cos(xz.y * 0.23)) * sin(xz.y * 0.19);
+    weights.yz *= vec2(0.35 + clump, 0.12 + 2.2 * clump * clump);
+    uint species = (map >> 16u) & 3u;
+    if (species > 0u) species--;
+    else {
+        float total = dot(weights, vec3(1));
+        if (total <= 0.0) return -1;
+        float choice = random01(key + 5u) * total;
+        species = choice < weights.x ? 0u : (choice < weights.x + weights.y ? 1u : 2u);
+    }
+    vec4 kind = grass.species[species];
+    float height = mix(grass.blade.y, grass.blade.z, random01(key + 6u)) * kind.y
+        * (0.25 + float((map >> 8u) & 255u) * (1.5 / 255.0)) * fade;
+    vec2 pressed = readTrampling(uv);
+    float pressure = min(length(pressed), 1.0);
+    height *= 1.0 - 0.82 * pressure;
+    if (height < 0.004) return -1;
+
+    vec2 wind = view.wind.xy;
+    float speed = length(wind);
+    vec2 direction = speed > 1e-4 ? wind / speed : vec2(1, 0);
+    float phase = dot(xz, direction) * 0.32 - view.wind.z * (1.4 + speed * 0.13);
+    float gust = 0.45 + grass.interaction.w * (0.4 * sin(phase) + 0.15 * sin(2.4 * phase + xz.y * 0.45));
+    float flutter = sin(view.wind.z * 6.0 + random01(key + 7u) * 6.2831853) * 0.10;
+    vec2 bend = (direction * gust + vec2(-direction.y, direction.x) * flutter)
+        * min(speed * 0.125, 1.5) * grass.interaction.z * (1.0 - pressure) + 2.25 * pressed;
+    bend *= min(1.0, 2.25 / max(length(bend), 1e-4));
+
+    vec3 color = unpackRgb(floatBitsToUint(kind.x)) * unpackRgb(terrain[sampleIndex + 1u]);
+    color *= (0.72 + 0.45 * random01(key + 8u)) * (0.84 + 0.23 * clump);
+    if (species == 2u && random01(key + 9u) > 0.60) color = mix(color, vec3(0.76, 0.19, 0.40), 0.65);
+    uint packed = packUnorm4x8(vec4(color, 0)) | (species << 24u);
+    float angle = random01(key + 10u) * 6.2831853;
+    uint shape = packHalf2x16(vec2(height, 0)) | (packSnorm4x8(vec4(-sin(angle), cos(angle), 0, 0)) << 16u);
+    blade = Blade(position.x, position.y - 0.015, position.z, shape,
+        packSnorm2x16(clamp(bend * 0.25, -1.0, 1.0)), packed);
+    return lod;
+}
+
+void main() {
+    uvec2 tile = gl_WorkGroupID.xy + uvec2(view.tiles.xy);
+    uint tileIndex = tile.y * uint(grass.sizes.y) + tile.x;
+    uint lane = gl_LocalInvocationIndex;
+    vec2 local = vec2(tile) * tileSize;
+    float minDistance;
+    {
+        vec2 xz = grass.ground.xy + local;
+        float pad = grass.interaction.y * 2.8 + grass.blade.w * 2.5;
+        vec2 edge = grass.ground.xy + min(local + tileSize, vec2(grass.ground.z));
+        vec2 heights = tileHeights(tileIndex, local);
+        vec3 lo = vec3(xz.x - pad, heights.x - 0.02, xz.y - pad);
+        vec3 hi = vec3(edge.x + pad, heights.y + grass.interaction.y + 0.1, edge.y + pad);
+        minDistance = length(view.eye.xyz - clamp(view.eye.xyz, lo, hi));
+        if (lane == 0u) {
+            bool occluded = false;
+            tileVisible = minDistance < grass.lod.w && visibleTile(lo, hi, occluded);
+            if (occluded) atomicAdd(commands[13], 1u);
+        }
+    }
+    barrier();
+    if (!tileVisible) return;
+
+    uint grid = uint(ceil(tileSize * sqrt(grass.placement.x)));
+    uint stride = minDistance >= grass.lod.y + 0.5 * grass.lod.z ? 4u : 1u;
+    uint seed = hash(tileIndex ^ floatBitsToUint(grass.budget.z));
+    for (uint first = 0u; first < grid * grid; first += 64u * stride) {
+        if (lane < 3u) count[lane] = 0u;
+        barrier();
+        uint index = first + lane * stride;
+        if (stride == 4u) index = cardCandidate(index / 4u, seed);
+        Blade blade;
+        int lod = index < grid * grid ? makeBlade(index, grid, local, seed, blade) : -1;
+        uint localIndex = 0u;
+        if (lod >= 0) localIndex = atomicAdd(count[lod], 1u);
+        barrier();
+        if (lane < 3u) {
+            uint n = count[lane];
+            uint size = uint(grass.budget.x);
+            uint begin = n == 0u ? size : min(size, atomicAdd(commands[12], n));
+            accepted[lane] = min(n, size - begin);
+            if (accepted[lane] > 0u) base[lane] = atomicAdd(commands[4u * lane + 1u], accepted[lane]);
+        }
+        barrier();
+        if (lod >= 0 && localIndex < accepted[lod])
+            blades[uint(lod) * uint(grass.budget.y) + base[lod] + localIndex] = blade;
+        barrier();
+    }
+}

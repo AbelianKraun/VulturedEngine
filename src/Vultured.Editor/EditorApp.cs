@@ -1,0 +1,506 @@
+using System.Diagnostics;
+using System.Numerics;
+using ImGuiNET;
+
+namespace Vultured.Editor;
+
+internal sealed partial class EditorApp : Application
+{
+    private readonly Workspace _project;
+    private readonly ProjectAssets _assets;
+    private readonly GraphicsOwner _graphicsOwner;
+    private SceneGraphics _graphics => _graphicsOwner.Current;
+    private readonly ScriptSources _sources;
+    private readonly Camera _viewCamera = new() { UseProjectionForLighting = true };
+    private EditHistory _history;
+    private readonly CancellationTokenSource _shutdown = new();
+    private readonly bool _automated;
+    private readonly string[] _startupAdditive;
+    private Scene _editScene;
+    private string _sceneName;
+    private string _revision;
+    private EditorSelection _selection = new();
+    private bool _dirty => _history.IsDirty;
+    private bool _changedOnDisk;
+    private double _nextCheck;
+    private string _status = "Ready";
+    private bool _statusError;
+    private Task? _job;
+    private Action? _finishJob;
+    private ScenePlayer? _play;
+    private PlayClock? _playClock;
+    private bool _advancePlay;
+    private readonly bool _playOnStart;
+    private ScriptChangeWatcher? _scriptWatcher;
+    private ScriptChangeWatcher? _assetWatcher;
+    private Task<ScriptArtifact>? _scriptJob;
+    private FlyCameraController? _fly;
+    private string[] _scriptTypes = [];
+
+    private sealed class GraphicsOwner(SceneGraphics current) : IDisposable
+    {
+        public SceneGraphics Current { get; set; } = current;
+        public void Dispose() => Current.Dispose();
+    }
+
+    /// <param name="console">Receives the log; the caller routes <see cref="Log"/> to it, from before the window opens.</param>
+    public EditorApp(Workspace project, string scene, EditorConsole console, ApplicationOptions options,
+        string[]? additive = null, bool playOnStart = false) : base(options)
+    {
+        _console = console;
+        _playOnStart = playOnStart;
+        _project = project;
+        _automated = options.FrameLimit is not null;
+        _startupAdditive = additive ?? [];
+        _assets = new ProjectAssets(project.Assets);
+        _graphicsOwner = Own(new GraphicsOwner(new SceneGraphics(_assets, Device, Renderer)));
+        _sources = new ScriptSources(project);
+        var file = project.Load(scene);
+        _sceneName = file.Name;
+        ClearOverlays();
+        _editScene = Scene = file.Scene;
+        _revision = file.Revision;
+        _history = CreateHistory(file.Scene);
+        ShowStats = false;
+    }
+
+    protected override Camera RenderCamera => _play is null ? _viewCamera : Scene.Camera;
+    protected override IReadOnlyList<Scene> AdditiveScenes => _play?.Additive ?? [];
+    protected override void OnDrawOverlay()
+    {
+        if (_advancePlay) _play?.DrawLoading();
+    }
+    protected override bool AdvanceTimeOfDay => false;
+    internal override float? SimulationDelta => _advancePlay ? _playClock?.Time.Delta : null;
+    internal override double SimulationSeconds => _playClock?.Time.Total ?? Time.Total;
+    internal override bool UseSimulationDeltaForVideos => true;
+    internal override void BeginCanvasFrame() { } // The editor chooses whether to retain the paused HUD after reading controls.
+
+    private Node[] SelectedInView() => _selection.Ids.Count == 0 ? []
+        : SceneEditing.Traverse(Scene.Root).Where(node => _selection.Ids.Contains(node.Id)).ToArray();
+    private bool Editing => _job is null && _play is null && !_gitChangesWorktree;
+
+    protected override void OnLoad()
+    {
+        _graphics.Bind(_editScene);
+        _graphics.ApplyTerrain(_editScene);
+        foreach (var name in _startupAdditive)
+            if (!name.Equals(_sceneName, StringComparison.OrdinalIgnoreCase) && _additiveScenes.Add(name))
+                _openScenes.Add(name, ReadDocument(name));
+        if (_additiveScenes.Count > 0) _additiveScenes.Add(_sceneName);
+        RefreshOverlays();
+        Window.FileDrop += ImportDroppedFiles;
+        ResetView();
+        LoadEditorSettings();
+
+        LoadViewBookmarks();
+        StyleEditor();
+        CreateViewports();
+        if (Input.Mice.Count > 0 && Input.Keyboards.Count > 0)
+        {
+            _fly = new FlyCameraController(_viewCamera, Input)
+            {
+                MouseBlocked = () => !_sceneHovered || _transformDrag is not null || _marquee is not null,
+                KeyboardBlocked = () => ImGui.GetIO().WantTextInput || !_sceneHovered || !ImGui.IsMouseDown(ImGuiMouseButton.Right),
+                GamepadBlocked = () => Ui.WantsGamepad || _play is not null,
+            };
+        }
+        if (!_automated)
+        {
+            Window.Closing += () =>
+            {
+                if (_allowClose) return;
+                CommitTransformDrag();
+                if (!HasUnsavedScenes) return;
+                Window.IsClosing = false;
+                _confirmClose = true;
+            };
+        }
+        RefreshLists();
+        if (_playOnStart) StartPlayOnLoad();
+        Try(_assets.WarmImportedAssets);
+        try
+        {
+            _scriptWatcher = new ScriptChangeWatcher(_project.Scripts);
+            _assetWatcher = new ScriptChangeWatcher(_project.Assets, relevant: path =>
+                !path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Report($"Could not watch project files: {error.Message}", error: true);
+        }
+    }
+
+    protected override void OnBeforeUpdate()
+    {
+        FinishBackgroundJob();
+        UpdateScriptCompile();
+        UpdateSourceControl();
+        CheckDisk();
+
+        StyleEditor();
+        // Floating dock groups are laid out during NewFrame, before the editor draws its panels.
+        ImGui.GetStyle().FramePadding = EditorDock.TabPadding;
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, EditorStyle.Padding(EditorDensity.Compact, ImGui.GetFontSize()));
+        HandleShortcuts();
+        DrawDock();
+        DrawToolbar();
+        DrawHierarchy();
+        DrawInspector();
+        DrawBakePanel();
+        DrawAssetsWindow();
+        DrawHistory();
+        if (Editing) Try(DrawGuiLayout);
+        var viewportStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        DrawViewport();
+        Renderer.Timings.Lap("Editor viewport", viewportStart);
+        if (_play is not null) DrawPlayShaders();
+        var sourceControlStart = Stopwatch.GetTimestamp();
+        DrawSourceControl();
+        Renderer.Timings.Lap("Editor source control", sourceControlStart);
+        DrawConsole();
+        DrawStatus();
+        DrawPreferences();
+        DrawConfirmations();
+        DrawProfiler();
+        ImGui.PopStyleVar();
+
+        Audio.SetPaused(_playClock?.Paused == true);
+        _advancePlay = _playClock?.Advance(Time.Delta) == true;
+        if (_advancePlay || _play is null) Canvas.BeginFrame();
+        if (_play is not null) Canvas.SetFrameSize(new Vector2(_gameTexture.Width, _gameTexture.Height));
+        if (SimulationDelta is { } delta) Scene.Rendering.TimeOfDay?.Advance(delta);
+        Renderer.SimulatedSeconds = SimulationSeconds;
+    }
+
+    internal override void OnDebugUiRendered() => EditorDock.DrawTabUnderlines(Scale);
+
+    private void StartPlayOnLoad() =>
+        EnterPlay(_sources.Compile(_shutdown.Token).GetAwaiter().GetResult(), CapturePlayScenes());
+
+    protected override void OnUpdate()
+    {
+        if (_advancePlay && _play is { } play && _playClock is { } clock)
+        {
+            try
+            {
+                play.AdvanceLoading();
+                play.Update(clock.Time);
+                clock.CompleteFrame();
+            }
+            catch (Exception error)
+            {
+                StopPlay();
+                ReportFailure(error);
+            }
+        }
+        if (_play is null)
+        {
+            if (_assetWatcher?.TakeReady() == true)
+                Try(() =>
+                {
+                    _assets.WarmImportedAssets();
+                    RefreshAssetResources();
+                });
+            if (_previewNode is { } preview && (_componentType?.Name is not ("model" or "animator")
+                || _selection.Ids.Count != 1 || preview.Id != _selection.Active))
+                ResetAnimationPreview();
+            Try(UpdatePresentationPreview);
+        }
+        PrepareViews();
+    }
+
+    protected override void OnUnload()
+    {
+        SaveEditorSettings();
+        _bakeJob?.Cancel.Cancel();
+        SaveDock();
+        _scriptWatcher?.Dispose();
+        _assetWatcher?.Dispose();
+
+        Window.FileDrop -= ImportDroppedFiles;
+
+        StopAudioPreview();
+        _shutdown.Cancel();
+        foreach (var task in new Task?[] { _job, _scriptJob, _bakeJob?.Task })
+        {
+            try { task?.GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { }
+            catch (Exception error) when (error is not OutOfMemoryException) { Log.Warning(error.Message); }
+        }
+        _bakeJob?.Cancel.Dispose();
+        _shutdown.Dispose();
+        if (_automated && _playClock is { } clock)
+            Log.Info($"Play frames: {clock.Time.FrameCount}, paused: {clock.Paused}");
+        _play?.Dispose();
+    }
+
+    private void StartScriptCompile() => _scriptJob = Task.Run(() => _sources.Compile(_shutdown.Token), _shutdown.Token);
+
+    private void UpdateScriptCompile()
+    {
+        if (_scriptJob is { IsCompleted: true } completed)
+        {
+            _scriptJob = null;
+            Try(() =>
+            {
+                var artifact = completed.GetAwaiter().GetResult();
+                var assembly = new ScriptAssembly(artifact.Assembly);
+                try { _scriptTypes = assembly.Types; }
+                finally { assembly.Unload(); }
+                Report($"Compiled {_scriptTypes.Length} behaviour types. {artifact.Diagnostics}");
+            });
+        }
+        if (_scriptJob is not null || _job is not null || _scriptWatcher?.TakeReady() != true) return;
+        Try(() => _scriptFiles = _sources.List());
+        if (_preferences.AutoCompile) StartScriptCompile();
+    }
+
+    private void MutateNode(string name, Node node, Action action, bool mergeUndo = false) =>
+        Mutate(name, action, mergeUndo, nodes: [node]);
+
+    private void MutateSettings(string name, Action action, bool mergeUndo = false) =>
+        Mutate(name, action, mergeUndo, settingsOnly: true);
+
+    private void Mutate(string name, Action action, bool mergeUndo = false,
+        IReadOnlyList<Node>? nodes = null, bool settingsOnly = false)
+    {
+        var start = Stopwatch.GetTimestamp();
+        var before = SceneEditState.Capture(_editScene, nodes, settingsOnly);
+        try
+        {
+            action();
+            var after = SceneEditState.Capture(_editScene, nodes, settingsOnly);
+            if (!mergeUndo) _history.EndGesture();
+            _history.Record(name, before, after, name);
+        }
+        catch
+        {
+            if (nodes is not null || settingsOnly) before.Complete(_editScene, hasSettings: settingsOnly);
+            Restore(before.ToSceneJson());
+            throw;
+        }
+        finally
+        {
+            if (!mergeUndo) _activeField = null;
+            RecordHistoryTime(start);
+        }
+    }
+
+    private void Undo(bool redo)
+    {
+        if (redo ? _history.CanRedo : _history.CanUndo)
+            JumpHistory(_history.Position + (redo ? 1 : -1));
+    }
+
+    private void JumpHistory(int position)
+    {
+        var start = Stopwatch.GetTimestamp();
+        try { _history.Jump(position, _editScene, Restore); }
+        finally { RecordHistoryTime(start); }
+    }
+
+    private void RecordHistoryTime(long start) =>
+        Renderer.Timings.Add("CPU", "Editor history", Stopwatch.GetElapsedTime(start).TotalMilliseconds, includeWarmup: true);
+
+    private void Restore(string json)
+    {
+        ResetAnimationPreview();
+        _colliderEdit = null;
+        _colliderMeshes.Clear();
+        _transformDrag = null;
+        _marquee = null;
+        var restored = Workspace.Decode(json);
+        _project.LoadBakes(restored);
+        try
+        {
+            _graphics.Bind(restored);
+            _graphics.ApplyTerrain(restored);
+        }
+        catch
+        {
+            _graphics.ReleasePaint(restored.Root);
+            throw;
+        }
+        ClearOverlays();
+        _graphics.ReleasePaint(_editScene.Root);
+        _editScene = Scene = restored;
+        RefreshOverlays();
+        PruneSelection();
+        _inspected = null;
+        _renaming = null;
+        _activeField = null;
+        _lastPaint = null;
+        _textureSample = null;
+    }
+
+    private void PruneSelection()
+    {
+        var existing = SceneEditing.Traverse(_editScene.Root).Select(node => node.Id).ToHashSet();
+        _selection.Retain(existing);
+        foreach (var cached in _colliderMeshes.Keys.Where(id => !existing.Contains(id)).ToArray())
+            _colliderMeshes.Remove(cached);
+    }
+
+    private void Save()
+    {
+        if (!_dirty) return;
+        _revision = _project.Save(_sceneName, _editScene, _revision);
+        _history.MarkSaved(_editScene);
+        _changedOnDisk = false;
+        Report($"Saved {_sceneName}");
+    }
+
+    private void Load(string name)
+    {
+        ResetAnimationPreview();
+        StopAudioPreview();
+        var file = _project.Load(name);
+        _graphics.Bind(file.Scene);
+        _graphics.ApplyTerrain(file.Scene);
+        ClearOverlays();
+        _editScene = Scene = file.Scene;
+        _revision = file.Revision;
+        _history = CreateHistory(file.Scene);
+        _changedOnDisk = false;
+        var changedScene = _sceneName != name;
+        _sceneName = name;
+        if (changedScene)
+        {
+            _selection.Replace();
+            ResetView();
+            LoadViewBookmarks();
+        }
+        else PruneSelection();
+        _inspected = null;
+        _renaming = null;
+        _activeField = null;
+        _transformDrag = null;
+        _marquee = null;
+        _colliderEdit = null;
+        _colliderMeshes.Clear();
+        RefreshOverlays();
+        RefreshLists();
+        Report($"Opened {name}");
+    }
+
+    private void CheckDisk()
+    {
+        if (!Editing || _transformDrag is not null || Time.Total < _nextCheck) return;
+        _nextCheck = Time.Total + 1;
+        Try(() =>
+        {
+            if (!File.Exists(_project.ScenePath(_sceneName)))
+            {
+                if (!_changedOnDisk) Report("The current scene was removed from disk.", error: true);
+                _changedOnDisk = true;
+                return;
+            }
+            var changed = _project.GetRevision(_sceneName) != _revision;
+            if (changed && !_dirty) Load(_sceneName);
+            else if (changed && !_changedOnDisk) Report("Scene changed on disk. Reload to use the external version.", error: true);
+            _changedOnDisk = changed;
+            CheckInactiveScenes();
+        });
+    }
+
+    private void ResetView()
+    {
+        SceneViewPose.Read(_editScene.Camera).Apply(_viewCamera);
+        _viewPivot = _viewCamera.Position + _viewCamera.Forward * 6;
+    }
+
+    private void StartPlay()
+    {
+        ResetAnimationPreview();
+        StopAudioPreview();
+        var snapshots = CapturePlayScenes();
+        BeginJob(() => _sources.Compile(_shutdown.Token), artifact => EnterPlay(artifact, snapshots), "Compiling C# for Play…");
+    }
+
+    private Dictionary<string, string> CapturePlayScenes()
+    {
+        var snapshots = _openScenes.ToDictionary(pair => pair.Key, pair => SceneSerializer.Save(pair.Value.Scene),
+            StringComparer.OrdinalIgnoreCase);
+        snapshots[_sceneName] = SceneSerializer.Save(_editScene);
+        return snapshots;
+    }
+
+    private void EnterPlay(ScriptArtifact artifact, Dictionary<string, string> snapshots)
+    {
+        var settings = _project.Settings;
+        var session = new ScenePlayer(this, _assets, _project.ListScenes(), name =>
+        {
+            var scene = snapshots.TryGetValue(name, out var saved)
+                ? _project.Prefabs.Resolve(Workspace.Decode(saved)) : _project.Load(name).Scene;
+            if (saved is not null) _project.LoadBakes(scene);
+            ComponentEditing.ValidateScene(scene, _assets);
+            return scene;
+        }, artifact.Assembly, scene =>
+        {
+            Scene = scene;
+            Renderer.ResetScreenSpaceHistory();
+        }, settings.Layers, settings.Input);
+        try { session.Start(_sceneName, AdditiveSceneFiles().Select(file => file.Name)); }
+        catch
+        {
+            session.Dispose();
+            Scene = _editScene;
+            throw;
+        }
+
+        _play = session;
+        _playClock = new PlayClock(Time.FixedStep);
+        _transformDrag = null;
+        _colliderEdit = null;
+        Report("Play mode");
+    }
+
+    private void StopPlay()
+    {
+        _play?.Dispose();
+        _play = null;
+        _playClock = null;
+        Audio.SetPaused(false);
+        _advancePlay = false;
+        Scene = _editScene;
+        _graphics.ApplyTerrain(Scene);
+        Renderer.ResetScreenSpaceHistory();
+
+        Report("Returned to editing");
+    }
+
+    private void BeginJob<T>(Func<Task<T>> work, Action<T> completed, string status)
+    {
+        var job = Task.Run(work, _shutdown.Token);
+        _job = job;
+        _finishJob = () => completed(job.GetAwaiter().GetResult());
+        Report(status);
+    }
+
+    private void FinishBackgroundJob()
+    {
+        if (_job?.IsCompleted != true) return;
+        _job = null;
+        var finished = _finishJob!;
+        _finishJob = null;
+        Try(finished);
+    }
+
+    private void Try(Action action)
+    {
+        try { action(); }
+        catch (Exception error) { Report(error.GetBaseException().Message, error: true); }
+    }
+
+    /// <summary>Shows <paramref name="message"/> in the status bar and logs it, or <paramref name="details"/> when given, to the console.</summary>
+    private void Report(string message, bool error = false, string? details = null)
+    {
+        _status = message;
+        _statusError = error;
+        Log.Write(error ? LogLevel.Error : LogLevel.Info, details ?? message);
+    }
+
+    private void ReportFailure(Exception error) =>
+        Report(error.GetBaseException().Message, error: true, details: error.GetBaseException().ToString());
+}

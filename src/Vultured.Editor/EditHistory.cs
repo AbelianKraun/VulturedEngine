@@ -1,0 +1,147 @@
+namespace Vultured.Editor;
+
+internal sealed class EditHistory
+{
+    public const int DefaultStepLimit = 200;
+    public const long DefaultByteBudget = 32 * 1024 * 1024;
+
+    internal sealed record Step(string Name, Dictionary<SceneEditKey, JsonEdit> Changes)
+    {
+        public long Bytes { get; } = 144 + 2L * Name.Length
+            + Changes.Sum(change => 96 + 2L * (change.Key.Setting?.Length ?? 0) + change.Value.Bytes);
+    }
+
+    private readonly List<Step> _steps = [];
+    private readonly HashSet<SceneEditKey> _dirty = [];
+    private SceneEditState _saved;
+    private string? _mergeKey;
+    private bool _oversizedGesture;
+
+    public EditHistory(Scene scene, int stepLimit = DefaultStepLimit, long byteBudget = DefaultByteBudget)
+    {
+        StepLimit = Math.Max(1, stepLimit);
+        ByteBudget = Math.Max(1, byteBudget);
+        _saved = SceneEditState.Capture(scene);
+    }
+
+    public IReadOnlyList<Step> Steps => _steps;
+    public int StepLimit { get; private set; }
+    public long ByteBudget { get; private set; }
+    public int Position { get; private set; }
+    public long Bytes { get; private set; }
+    public bool Trimmed { get; private set; }
+    public bool CanUndo => Position > 0;
+    public bool CanRedo => Position < _steps.Count;
+    public bool IsDirty => _dirty.Count != 0;
+
+    public bool Record(string name, SceneEditState before, SceneEditState after, string? mergeKey = null)
+    {
+        var keys = before.Keys.Union(after.Keys)
+            .Where(key => before.GetValueOrDefault(key) != after.GetValueOrDefault(key)).ToArray();
+        if (keys.Length == 0) return false;
+        var merge = mergeKey is not null && mergeKey == _mergeKey && Position == _steps.Count;
+        if (merge && _oversizedGesture)
+        {
+            foreach (var key in keys) UpdateDirty(key, after.GetValueOrDefault(key));
+            return true;
+        }
+
+        var previous = merge && CanUndo ? _steps[Position - 1] : null;
+        var changes = previous is null ? [] : new Dictionary<SceneEditKey, JsonEdit>(previous.Changes);
+        foreach (var key in keys)
+        {
+            var original = before.GetValueOrDefault(key);
+            if (previous?.Changes.TryGetValue(key, out var earlier) == true)
+                original = earlier.Apply(original, redo: false);
+            if (JsonEdit.Between(original, after.GetValueOrDefault(key)) is { } edit) changes[key] = edit;
+            else changes.Remove(key);
+        }
+
+        foreach (var key in keys) UpdateDirty(key, after.GetValueOrDefault(key));
+        if (previous is not null) Position--;
+        DiscardAfterPosition();
+        if (changes.Count != 0)
+        {
+            var step = new Step(name, changes);
+            _steps.Add(step);
+            Bytes += step.Bytes;
+            Position++;
+        }
+        _mergeKey = changes.Count == 0 ? null : mergeKey;
+        _oversizedGesture = changes.Count != 0 && _steps[^1].Bytes > ByteBudget;
+        Trim();
+        return true;
+    }
+
+    public void SetLimits(int stepLimit, long byteBudget)
+    {
+        EndGesture();
+        StepLimit = Math.Max(1, stepLimit);
+        ByteBudget = Math.Max(1, byteBudget);
+        Trim();
+    }
+
+    public void Jump(int position, Scene scene, Action<string> restore)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(position);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(position, _steps.Count);
+        EndGesture();
+        if (position == Position) return;
+        var state = SceneEditState.Capture(scene);
+        for (var index = Position; index < position; index++)
+            Apply(_steps[index], redo: true);
+        for (var index = Position - 1; index >= position; index--)
+            Apply(_steps[index], redo: false);
+        restore(state.ToSceneJson());
+        Position = position;
+        UpdateDirty(state);
+
+        void Apply(Step step, bool redo)
+        {
+            foreach (var (key, edit) in step.Changes)
+                if (edit.Apply(state.GetValueOrDefault(key), redo) is { } value) state[key] = value;
+                else state.Remove(key);
+        }
+    }
+
+    public void EndGesture() => (_mergeKey, _oversizedGesture) = (null, false);
+
+    public void MarkSaved(Scene scene)
+    {
+        EndGesture();
+        _saved = SceneEditState.Capture(scene);
+        _dirty.Clear();
+    }
+
+    private void UpdateDirty(SceneEditState state)
+    {
+        _dirty.Clear();
+        foreach (var key in _saved.Keys.Union(state.Keys)) UpdateDirty(key, state.GetValueOrDefault(key));
+    }
+
+    private void UpdateDirty(SceneEditKey key, string? value)
+    {
+        if (_saved.GetValueOrDefault(key) == value) _dirty.Remove(key);
+        else _dirty.Add(key);
+    }
+
+    private void DiscardAfterPosition()
+    {
+        for (var index = Position; index < _steps.Count; index++) Bytes -= _steps[index].Bytes;
+        _steps.RemoveRange(Position, _steps.Count - Position);
+    }
+
+    private void Trim()
+    {
+        while (_steps.Count > StepLimit || Bytes > ByteBudget)
+        {
+            // Drop old applied edits first, then the end of the redo branch.
+            var index = Position > 0 ? 0 : _steps.Count - 1;
+            Bytes -= _steps[index].Bytes;
+            _steps.RemoveAt(index);
+            if (Position == 0) continue;
+            Position--;
+            Trimmed = true;
+        }
+    }
+}

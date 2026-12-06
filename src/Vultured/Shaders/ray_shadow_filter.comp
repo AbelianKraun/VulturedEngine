@@ -1,0 +1,60 @@
+#version 450
+#define FRAME_ONLY
+#include "common.glsl"
+#include "ray_screen.glsl"
+#include "ray_shadow_settings.glsl"
+
+layout(set = 1, binding = 3) uniform sampler2D velocity;
+layout(set = 1, binding = 4) uniform sampler2D previousDepth;
+layout(set = 1, binding = 5) uniform sampler2D rawVisibility;
+layout(set = 1, binding = 6) uniform sampler2D previousVisibility;
+layout(set = 1, binding = 8, rgba8) uniform writeonly image2D filteredVisibility;
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(filteredVisibility);
+    if (any(greaterThanEqual(pixel, size))) return;
+    float depth = texelFetch(rayDepth, pixel, 0).r;
+    vec4 center = texelFetch(rawVisibility, pixel, 0);
+    if (depth >= 1.0) {
+        imageStore(filteredVisibility, pixel, center);
+        return;
+    }
+    vec3 position = rayWorldPosition(pixel, depth);
+    vec3 normal = normalize(texelFetch(raySurface, pixel, 0).yzw * 2.0 - 1.0);
+    vec4 minimum = center, maximum = center;
+    vec4 sum = center * 2.0;
+    float total = 2.0;
+    for (int i = 0; i < 8; i++) {
+        const ivec2 taps[8] = ivec2[8](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1),
+            ivec2(-2, -2), ivec2(-2, 2), ivec2(2, -2), ivec2(2, 2));
+        ivec2 q = clamp(pixel + taps[i], ivec2(0), size - 1);
+        float otherDepth = texelFetch(rayDepth, q, 0).r;
+        if (otherDepth >= 1.0) continue;
+        vec3 other = rayWorldPosition(q, otherDepth);
+        vec3 otherNormal = normalize(texelFetch(raySurface, q, 0).yzw * 2.0 - 1.0);
+        float distanceFromPlane = abs(dot(other - position, normal));
+        float w = exp(-distanceFromPlane * 85.0) * pow(max(dot(normal, otherNormal), 0.0), 24.0);
+        if (w < 0.05) continue;
+        vec4 sampleVisibility = texelFetch(rawVisibility, q, 0);
+        minimum = min(minimum, sampleVisibility);
+        maximum = max(maximum, sampleVisibility);
+        sum += sampleVisibility * w;
+        total += w;
+    }
+    vec4 value = sum / total;
+    if (shadow.history != 0u && frame.motionHistory.x > 0.0) {
+        vec2 uv = (vec2(pixel) + 0.5) / vec2(size) - texelFetch(velocity, pixel, 0).rg;
+        vec4 previous = frame.previousViewProjection * vec4(position, 1.0);
+        if (previous.w > 0.0 && all(greaterThanEqual(uv, vec2(0))) && all(lessThan(uv, vec2(1)))) {
+            float oldDepth = textureLod(previousDepth, uv, 0).r;
+            float tolerance = 0.0015 * max(0.1, 2.0 / previous.w);
+            if (oldDepth < 1.0 && abs(oldDepth - previous.z / previous.w) < tolerance) {
+                vec4 old = textureLod(previousVisibility, uv, 0);
+                value = mix(value, clamp(old, minimum, maximum), 0.82);
+            }
+        }
+    }
+    imageStore(filteredVisibility, pixel, value);
+}

@@ -1,0 +1,28 @@
+#version 450
+#include "ocean_simulation.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, set = 0, binding = 0) readonly buffer Spectrum { vec2 coefficients[]; } initial;
+layout(std430, set = 0, binding = 1) writeonly buffer Frequencies { vec4 values[]; } evolved;
+
+void main() {
+    ivec3 cell = ivec3(gl_GlobalInvocationID);
+    int index = oceanIndex(cell);
+    vec2 a = initial.coefficients[index];
+    vec2 b = initial.coefficients[oceanIndex(ivec3(-cell.xy, cell.z))] * vec2(1.0, -1.0);
+    if (all(equal(a, vec2(0))) && all(equal(b, vec2(0)))) {
+        evolved.values[index] = vec4(0);
+        return;
+    }
+    ivec2 signedCell = ((cell.xy + oceanSize / 2) & oceanMask) - oceanSize / 2;
+    vec2 k = vec2(signedCell) * (tau / lengths[cell.z]);
+    float magnitude = length(k);
+    float phase = sqrt(gravity * magnitude) * simulation.clock.x;
+    vec2 rotation = vec2(cos(phase), -sin(phase));
+    vec2 height = complexMultiply(a, rotation) + complexMultiply(b, rotation * vec2(1, -1));
+    vec2 imaginaryHeight = vec2(-height.y, height.x) * (choppiness / magnitude);
+    vec2 dx = imaginaryHeight * k.x;
+    vec2 dz = imaginaryHeight * k.y;
+    // One complex transform recovers two real fields: H + i*Dx.
+    evolved.values[index] = vec4(height + vec2(-dx.y, dx.x), dz);
+}

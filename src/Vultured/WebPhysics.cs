@@ -1,0 +1,249 @@
+using System.Numerics;
+
+namespace Vultured;
+
+/// <summary>Hit on a scene-authored collider in the browser's CPU query backend.</summary>
+public readonly record struct WebRaycastHit(Node Node, Vector3 Point, Vector3 Normal, float Distance, Vector2? UV);
+
+/// <summary>Geometry queries over authored bodies, independent of the rigid body simulation.</summary>
+public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, MeshData?> mesh)
+{
+    public WebRaycastHit? Raycast(Ray ray, float maxDistance = float.PositiveInfinity,
+        uint layers = uint.MaxValue, bool includeTriggers = false, Node? ignore = null)
+    {
+        if (!float.IsFinite(ray.Direction.LengthSquared()) || ray.Direction.LengthSquared() <= 0 ||
+            !float.IsFinite(ray.Origin.LengthSquared()) || !(maxDistance >= 0)) return null;
+        ray = Ray.Create(ray.Origin, ray.Direction);
+        WebRaycastHit? best = null;
+        foreach (var (node, body, world, inverse) in Colliders(layers, includeTriggers, ignore))
+        {
+            var local = ray.Transform(inverse);
+            float distance;
+            Vector3 normal;
+            Vector2? uv = null;
+            if (body.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh)
+            {
+                if (node.MeshKey is not { } key || mesh(key) is not { } data ||
+                    !HitMesh(local, data, maxDistance, out distance, out normal, out uv)) continue;
+            }
+            else if (!HitPrimitive(local, body, out distance, out normal)) continue;
+            if (distance > maxDistance) continue;
+
+            normal = Vector3.TransformNormal(normal, Matrix4x4.Transpose(inverse));
+            normal = normal.LengthSquared() > 0 ? Vector3.Normalize(normal) : -ray.Direction;
+            if (Vector3.Dot(normal, ray.Direction) > 0) normal = -normal;
+            maxDistance = distance;
+            best = new(node, ray.GetPoint(distance), normal, distance, uv);
+        }
+        return best;
+    }
+
+    /// <summary>Tests a world-space sphere against the collider surfaces and solid primitives.</summary>
+    public IReadOnlyList<Node> OverlapSphere(Vector3 center, float radius, uint layers = uint.MaxValue,
+        bool includeTriggers = false, Node? ignore = null)
+    {
+        if (!float.IsFinite(radius) || radius < 0) return [];
+        var hits = new List<Node>();
+        foreach (var (node, body, world, inverse) in Colliders(layers, includeTriggers, ignore))
+        {
+            if (body.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh)
+            {
+                if (node.MeshKey is { } key && mesh(key) is { } data && OverlapsMesh(data, world, center, radius))
+                    hits.Add(node);
+                continue;
+            }
+            var p = Vector3.Transform(center, inverse);
+            // Bound the ellipsoid produced by nonuniform or sheared transforms.
+            var inverseAxes = Matrix4x4.Transpose(inverse);
+            var x = Vector3.TransformNormal(Vector3.UnitX, inverseAxes);
+            var y = Vector3.TransformNormal(Vector3.UnitY, inverseAxes);
+            var z = Vector3.TransformNormal(Vector3.UnitZ, inverseAxes);
+            var xy = MathF.Abs(Vector3.Dot(x, y));
+            var xz = MathF.Abs(Vector3.Dot(x, z));
+            var yz = MathF.Abs(Vector3.Dot(y, z));
+            var maxSquared = MathF.Max(x.LengthSquared() + xy + xz,
+                MathF.Max(y.LengthSquared() + xy + yz, z.LengthSquared() + xz + yz));
+            var localRadius = radius * MathF.Sqrt(maxSquared);
+            if (body.Shape == BodyShape.Box)
+            {
+                var half = Vector3.Abs(body.BoxSize) * 0.5f;
+                if (Vector3.DistanceSquared(p, Vector3.Clamp(p, -half, half)) <= localRadius * localRadius) hits.Add(node);
+            }
+            else
+            {
+                var half = body.Shape == BodyShape.Capsule ? CapsuleHalf(body) : 0;
+                var closest = new Vector3(0, Math.Clamp(p.Y, -half, half), 0);
+                var sum = localRadius + body.Radius;
+                if (Vector3.DistanceSquared(p, closest) <= sum * sum) hits.Add(node);
+            }
+        }
+        return hits;
+    }
+
+    private IEnumerable<(Node, BodySettings, Matrix4x4, Matrix4x4)> Colliders(uint layers, bool triggers, Node? ignore)
+    {
+        foreach (var scene in scenes())
+        foreach (var node in Nodes(scene.Root))
+        {
+            if (node == ignore || node.Components?.Body is not { } body || (!triggers && body.IsTrigger) ||
+                body.Layer is < 0 or >= 32 || (layers & (1u << body.Layer)) == 0) continue;
+            var world = Matrix4x4.CreateFromQuaternion(body.OffsetRotation) *
+                Matrix4x4.CreateTranslation(body.Offset) * node.WorldMatrix;
+            if (Matrix4x4.Invert(world, out var inverse)) yield return (node, body, world, inverse);
+        }
+    }
+
+    internal static IEnumerable<Node> Nodes(Node node)
+    {
+        yield return node;
+        foreach (var child in node.Children)
+            foreach (var descendant in Nodes(child)) yield return descendant;
+    }
+
+    private static float CapsuleHalf(BodySettings body) => MathF.Max(0, body.Height * 0.5f - body.Radius);
+
+    private static bool HitPrimitive(Ray ray, BodySettings body, out float distance, out Vector3 normal)
+    {
+        distance = 0;
+        normal = default;
+        if (body.Shape == BodyShape.Box)
+        {
+            var half = Vector3.Abs(body.BoxSize) * 0.5f;
+            if (!ray.Intersects(new Aabb(-half, half), out distance)) return false;
+            var point = ray.GetPoint(distance);
+            var margins = half - Vector3.Abs(point);
+            var axis = margins.X < margins.Y ? 0 : 1;
+            if (margins.Z < margins[axis]) axis = 2;
+            normal[axis] = point[axis] < 0 ? -1 : 1;
+            return true;
+        }
+
+        var cap = body.Shape == BodyShape.Capsule ? CapsuleHalf(body) : 0;
+        var radius = body.Radius;
+        distance = float.PositiveInfinity;
+        if (Vector3.DistanceSquared(ray.Origin, new(0, Math.Clamp(ray.Origin.Y, -cap, cap), 0)) <= radius * radius)
+        {
+            distance = 0;
+            return true;
+        }
+        foreach (var y in cap > 0 ? new[] { -cap, cap } : new[] { 0f })
+        {
+            var sphere = new BoundingSphere(new(0, y, 0), radius);
+            if (!ray.Intersects(sphere, out var sphereDistance) || sphereDistance >= distance) continue;
+            distance = sphereDistance;
+            normal = ray.GetPoint(distance) - sphere.Center;
+        }
+        var o = new Vector2(ray.Origin.X, ray.Origin.Z);
+        var d = new Vector2(ray.Direction.X, ray.Direction.Z);
+        var a = d.LengthSquared();
+        var b = Vector2.Dot(o, d);
+        var discriminant = b * b - a * (o.LengthSquared() - radius * radius);
+        if (cap > 0 && a > 0 && discriminant >= 0)
+        {
+            var sideDistance = (-b - MathF.Sqrt(discriminant)) / a;
+            var point = ray.GetPoint(sideDistance);
+            if (sideDistance >= 0 && sideDistance < distance && MathF.Abs(point.Y) <= cap)
+            {
+                distance = sideDistance;
+                normal = new(point.X, 0, point.Z);
+            }
+        }
+        return float.IsFinite(distance);
+    }
+
+    private static bool HitMesh(Ray ray, MeshData mesh, float limit, out float distance, out Vector3 normal, out Vector2? uv)
+    {
+        distance = limit;
+        normal = default;
+        uv = null;
+        for (var i = 0; i + 2 < mesh.Indices.Count; i += 3)
+        {
+            var a = mesh.Vertices[(int)mesh.Indices[i]];
+            var b = mesh.Vertices[(int)mesh.Indices[i + 1]];
+            var c = mesh.Vertices[(int)mesh.Indices[i + 2]];
+            if (!ray.Intersects(a.Position, b.Position, c.Position, false, out var t, out var u, out var v) || t > distance) continue;
+            distance = t;
+            normal = Vector3.Cross(b.Position - a.Position, c.Position - a.Position);
+            uv = (1 - u - v) * a.TexCoord + u * b.TexCoord + v * c.TexCoord;
+        }
+        return uv.HasValue;
+    }
+
+    private static bool OverlapsMesh(MeshData mesh, Matrix4x4 world, Vector3 center, float radius)
+    {
+        for (var i = 0; i + 2 < mesh.Indices.Count; i += 3)
+        {
+            var a = Vector3.Transform(mesh.Vertices[(int)mesh.Indices[i]].Position, world);
+            var b = Vector3.Transform(mesh.Vertices[(int)mesh.Indices[i + 1]].Position, world);
+            var c = Vector3.Transform(mesh.Vertices[(int)mesh.Indices[i + 2]].Position, world);
+            var point = Geometry.ClosestPointOnTriangle(center, a, b, c);
+            if (Vector3.DistanceSquared(point, center) <= radius * radius) return true;
+        }
+        return false;
+    }
+}
+
+/// <summary>Query-based controller with stepped movement, axis sliding and a ground probe.</summary>
+public sealed class WebCharacter(Node node, WebPhysics physics)
+{
+    private float _verticalSpeed;
+    public bool Grounded { get; private set; }
+
+    /// <summary>Moves the node with world-space horizontal velocity. The node origin is at the feet.</summary>
+    public void Move(Vector3 velocity, float seconds, bool jump = false)
+    {
+        if (node.Components?.Character is not { Radius: > 0, Height: > 0 } settings || !(seconds > 0)) return;
+        var world = node.WorldMatrix.Translation;
+        var parent = node.Parent?.WorldMatrix ?? Matrix4x4.Identity;
+        if (!Matrix4x4.Invert(parent, out var inverse)) return;
+        var delta = Math.Min(seconds, 0.1f);
+        if (Grounded && jump) _verticalSpeed = settings.JumpSpeed;
+        _verticalSpeed -= 9.81f * delta;
+        var motion = new Vector3(velocity.X, _verticalSpeed, velocity.Z) * delta;
+        var steps = (int)Math.Clamp(MathF.Ceiling(motion.Length() / (settings.Radius * 0.4f)), 1, 128);
+        var step = motion / steps;
+        Grounded = false;
+        for (var i = 0; i < steps; i++)
+        {
+            var horizontal = new Vector3(step.X, 0, step.Z);
+            if (!Blocked(world + horizontal)) world += horizontal;
+            else if (settings.Slide)
+            {
+                TryMove(new(step.X, 0, 0));
+                TryMove(new(0, 0, step.Z));
+            }
+            if (step.Y == 0) continue;
+            if (step.Y < 0 && physics.Raycast(new(world + Vector3.UnitY * 0.02f, -Vector3.UnitY),
+                0.02f - step.Y, ignore: node) is { } floor &&
+                floor.Normal.Y >= MathF.Cos(settings.SlopeLimit * MathF.PI / 180))
+            {
+                world.Y = floor.Point.Y;
+                Grounded = true;
+                _verticalSpeed = 0;
+                continue;
+            }
+            if (!TryMove(new(0, step.Y, 0))) _verticalSpeed = 0;
+        }
+        node.Transform.Position = Vector3.Transform(world, inverse);
+
+        bool TryMove(Vector3 offset)
+        {
+            if (Blocked(world + offset)) return false;
+            world += offset;
+            return true;
+        }
+
+        bool Blocked(Vector3 feet)
+        {
+            var radius = settings.Radius;
+            var top = MathF.Max(radius, settings.Height - radius);
+            var count = Math.Clamp((int)MathF.Ceiling((top - radius) / radius), 1, 64);
+            for (var sample = 0; sample <= count; sample++)
+            {
+                var height = float.Lerp(radius, top, (float)sample / count) + 0.015f;
+                if (physics.OverlapSphere(feet + Vector3.UnitY * height, radius, ignore: node).Count > 0) return true;
+            }
+            return false;
+        }
+    }
+}

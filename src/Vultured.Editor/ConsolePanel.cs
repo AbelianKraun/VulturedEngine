@@ -1,0 +1,98 @@
+using System.Numerics;
+using ImGuiNET;
+
+namespace Vultured.Editor;
+
+internal sealed partial class EditorApp
+{
+    private static Vector4 Warning => EditorPalette.Warning;
+
+    private readonly EditorConsole _console;
+    private ConsoleFilter _consoleFilter = new();
+    private ConsoleFilter? _consoleViewFilter;
+    private ConsoleRow[] _consoleRows = [];
+    private long _consoleViewVersion = -1;
+    private long? _consoleExpanded;
+    private bool _consoleOpen;
+    private uint _assetsDockId;
+    private bool _consoleAutoScroll = true;
+
+    private void DrawConsole()
+    {
+        if (!_consoleOpen) return;
+        if (_assetsDockId != 0) ImGui.SetNextWindowDockID(_assetsDockId, ImGuiCond.FirstUseEver);
+        else
+        {
+            var size = ImGui.GetIO().DisplaySize;
+            ImGui.SetNextWindowPos(new(size.X * .2f, size.Y * .62f), ImGuiCond.FirstUseEver);
+            ImGui.SetNextWindowSize(new(size.X * .60f, size.Y * .29f), ImGuiCond.FirstUseEver);
+        }
+        if (!EditorWidgets.BeginPanel("Console", ref _consoleOpen))
+        {
+            ImGui.End();
+            return;
+        }
+        DrawConsoleToolbar();
+        ImGui.Separator();
+
+        var version = _console.Version;
+        if (version != _consoleViewVersion || _consoleFilter != _consoleViewFilter)
+        {
+            _consoleRows = _console.View(_consoleFilter);
+            _consoleViewVersion = version;
+            _consoleViewFilter = _consoleFilter;
+        }
+        ImGui.BeginChild("##consoleLines");
+        ImGui.PushFont(EditorFonts.Mono);
+        foreach (var row in _consoleRows) DrawConsoleRow(row);
+        ImGui.PopFont();
+        if (_consoleAutoScroll && ImGui.GetScrollY() >= ImGui.GetScrollMaxY()) ImGui.SetScrollHereY(1);
+        ImGui.EndChild();
+        ImGui.End();
+    }
+
+    private void DrawConsoleToolbar()
+    {
+        var counts = _console.Counts;
+        var filter = _consoleFilter;
+        bool info = filter.Info, warnings = filter.Warnings, errors = filter.Errors, collapse = filter.Collapse;
+        var search = filter.Search;
+        var inline = ImGui.GetContentRegionAvail().X >= 300 * Scale;
+        EditorWidgets.Toggle($"Info {counts.Info}##consoleInfo", ref info);
+        if (inline) ImGui.SameLine();
+        EditorWidgets.Toggle($"Warnings {counts.Warnings}##consoleWarnings", ref warnings);
+        if (inline) ImGui.SameLine();
+        EditorWidgets.Toggle($"Errors {counts.Errors}##consoleErrors", ref errors);
+        EditorWidgets.Toggle("Collapse", ref collapse);
+        if (inline) ImGui.SameLine();
+        EditorWidgets.Toggle("Auto-scroll", ref _consoleAutoScroll);
+        if (inline) ImGui.SameLine();
+        if (EditorWidgets.Toolbar(EditorIcon.Trash2, "Clear")) _console.Clear();
+        ImGui.SetNextItemWidth(-1);
+        EditorWidgets.Search("##consoleSearch", "Search messages", ref search, 256);
+        _consoleFilter = new(info, warnings, errors, search, collapse);
+    }
+
+    private void DrawConsoleRow(ConsoleRow row)
+    {
+        var entry = row.Entry;
+        var color = entry.Level switch { >= LogLevel.Error => Error, LogLevel.Warning => Warning, _ => Muted };
+        var firstLine = DisplayName(entry.Message.Split('\n')[0].TrimEnd('\r'));
+        var label = $"{entry.Time:HH:mm:ss}  {firstLine}{(row.Count > 1 ? $"  ({row.Count})" : "")}##{entry.Sequence}";
+        var expanded = _consoleExpanded == entry.Sequence;
+        ImGui.PushStyleColor(ImGuiCol.Text, color);
+        if (EditorWidgets.SelectionRow(label, expanded)) _consoleExpanded = expanded ? null : entry.Sequence;
+        ImGui.PopStyleColor();
+        if (EditorWidgets.BeginPopupContextItem())
+        {
+            if (ImGui.MenuItem("Copy message")) ImGui.SetClipboardText(entry.Message);
+            ImGui.EndPopup();
+        }
+        if (!expanded) return;
+        ImGui.Indent();
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextUnformatted(entry.Message);
+        ImGui.PopTextWrapPos();
+        ImGui.Unindent();
+    }
+}

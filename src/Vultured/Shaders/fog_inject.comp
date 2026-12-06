@@ -1,0 +1,125 @@
+#version 450
+#define FRAME_ONLY
+#define VOLUMETRIC_FOG_COMPUTE
+#include "common.glsl"
+#include "surface_lighting.glsl"
+#include "fog_grid.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+layout(set = 0, binding = 8) uniform samplerCube irradianceMap;
+layout(rgba16f, set = 1, binding = 0) uniform writeonly image3D scatteringVolume;
+layout(set = 1, binding = 1) uniform sampler3D historyVolume;
+
+struct Volume {
+    vec4 centerDensity;
+    vec4 extentsShape;
+};
+
+layout(std140, set = 1, binding = 3) uniform Fog {
+    mat4 previousViewProjection;
+    vec4 previousGrid; // previous near, previous log(far / near), history valid, number of volumes
+    vec4 height;       // density, falloff, base height, noise strength
+    vec4 albedoPhase;  // scattering albedo in RGB, anisotropy in A
+    vec4 windTime;     // noise velocity in xyz, simulation seconds in w
+    vec4 jitter;
+    Volume volumes[32];
+} fog;
+
+float hashCell(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y) * p.z);
+}
+
+float densityNoise(vec3 p) {
+    vec3 cell = floor(p);
+    vec3 f = fract(p);
+    vec3 w = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hashCell(cell), hashCell(cell + vec3(1, 0, 0)), w.x),
+                   mix(hashCell(cell + vec3(0, 1, 0)), hashCell(cell + vec3(1, 1, 0)), w.x), w.y),
+               mix(mix(hashCell(cell + vec3(0, 0, 1)), hashCell(cell + vec3(1, 0, 1)), w.x),
+                   mix(hashCell(cell + vec3(0, 1, 1)), hashCell(cell + vec3(1, 1, 1)), w.x), w.y), w.z);
+}
+
+float extinctionAt(vec3 p) {
+    float density = fog.height.x * exp(-fog.height.y * max(p.y - fog.height.z, 0.0));
+    for (int i = 0; i < int(fog.previousGrid.w); i++) {
+        Volume volume = fog.volumes[i];
+        if (volume.centerDensity.w <= 0.0) continue;
+        vec3 q = abs(p - volume.centerDensity.xyz) / volume.extentsShape.xyz;
+        float distance = volume.extentsShape.w > 0.5 ? length(q) : max(q.x, max(q.y, q.z));
+        density += volume.centerDensity.w * (1.0 - smoothstep(0.75, 1.0, distance));
+    }
+    if (density > 0.0 && fog.height.w > 0.0) {
+        vec3 advected = (p - fog.windTime.xyz * fog.windTime.w) * 0.25;
+        density *= 1.0 + fog.height.w * (2.0 * densityNoise(advected) - 1.0);
+    }
+    return min(density, 10.0);
+}
+
+float phase(float cosine) {
+    float g = fog.albedoPhase.w;
+    float g2 = g * g;
+    float d = 1.0 + g2 - 2.0 * g * clamp(cosine, -1.0, 1.0);
+    return (1.0 - g2) * 0.07957747155 / (d * sqrt(d));
+}
+
+vec3 incidentLight(vec2 uv, float depth, vec3 p, vec3 rayDirection) {
+    // The opposing cosine lobes give a low-frequency estimate of the incident ambient radiance.
+    vec3 ambient = 0.5 * (textureLod(irradianceMap, vec3(0.0, 1.0, 0.0), 0.0).rgb
+                        + textureLod(irradianceMap, vec3(0.0, -1.0, 0.0), 0.0).rgb);
+    vec3 toSun = -frame.sunDirection.xyz;
+    vec3 result = ambient + frame.sunColor.rgb * phase(dot(rayDirection, toSun))
+        * sunVisibility(p, vec3(0.0), depth);
+    uvec2 range = lightCluster(uv, depth);
+    for (uint i = 0u; i < range.y; ++i) {
+        Light light = lights[clusterIndices[range.x + i]];
+        if (light.extra.x > 0.5) continue;
+        vec3 toLight;
+        float attenuation = lightAttenuation(light, p, toLight);
+        if (attenuation <= 0.0) continue;
+        result += light.colorOffset.rgb * sampleFogCookie(light, p)
+            * (attenuation * phase(dot(rayDirection, toLight)));
+    }
+    for (int i = 0; i < int(frame.projectorView.x); i++) {
+        if (frame.projectors[i].volumetricBeam == 0u) continue;
+        vec3 toLight, radiance;
+        if (projectorLight(i, p, vec3(0), vec3(0), toLight, radiance))
+            result += radiance * phase(dot(rayDirection, toLight));
+    }
+    return result;
+}
+
+vec4 reproject(vec4 current, vec3 center) {
+    if (fog.previousGrid.z == 0.0) return current;
+    vec4 clip = fog.previousViewProjection * vec4(center, 1.0);
+    if (clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w) return current;
+    vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return current;
+
+    // The history stores scattering and extinction at froxel centres, unlike the integrated volume.
+    float z = fogSliceCoordinate(clip.w, fog.previousGrid.x, fog.previousGrid.y) / frame.fogGrid.x;
+    vec4 history = textureLod(historyVolume, vec3(uv, z), 0.0);
+    float relativeChange = abs(current.a - history.a) / max(max(current.a, history.a), 1e-4);
+    // Reject disoccluded density, and limit how much a bright light can leave behind when it moves.
+    history.rgb = clamp(history.rgb, current.rgb * 0.25, current.rgb * 4.0);
+    return mix(current, history, 0.9 * (1.0 - smoothstep(0.2, 0.8, relativeChange)));
+}
+
+void main() {
+    ivec3 cell = ivec3(gl_GlobalInvocationID);
+    ivec3 size = imageSize(scatteringVolume);
+    if (any(greaterThanEqual(cell, size))) return;
+    vec2 uv = (vec2(cell.xy) + fog.jitter.xy) / vec2(size.xy);
+    float depth = fogSliceDepth(float(cell.z) + fog.jitter.z);
+    vec3 ray = fogRay(uv);
+    vec3 p = frame.cameraPosition.xyz + ray * depth;
+    // The main view already integrates the segment from its eye to the mirror.
+    float extinction = dot(frame.reflectionClipPlane, vec4(p, 1.0)) < 0.0 ? 0.0 : extinctionAt(p);
+    vec3 scattering = vec3(0.0);
+    if (extinction > 0.0)
+        scattering = incidentLight(uv, depth, p, normalize(ray)) * fog.albedoPhase.rgb * extinction;
+    vec2 centerUv = (vec2(cell.xy) + 0.5) / vec2(size.xy);
+    vec3 center = frame.cameraPosition.xyz + fogRay(centerUv) * fogSliceDepth(float(cell.z) + 0.5);
+    imageStore(scatteringVolume, cell, reproject(vec4(clamp(scattering, 0.0, 65504.0), extinction), center));
+}

@@ -1,0 +1,24 @@
+#version 450
+#include "atmosphere_coordinates.glsl"
+#include "atmosphere_model.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(rgba16f, set = 0, binding = 2) uniform writeonly image2D outputLut;
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(outputLut);
+    if (any(greaterThanEqual(pixel, size))) return;
+    vec2 ray = transmittanceRay(vec2(pixel) / vec2(size - 1));
+    float distance = distanceToTop(ray.x, ray.y);
+    vec3 opticalDepth = vec3(0.0);
+    const int Steps = 64;
+    for (int i = 0; i < Steps; i++) {
+        float a = float(i) / float(Steps);
+        float b = float(i + 1) / float(Steps);
+        float t = distance * 0.5 * (a * a + b * b);
+        float radius = sqrt(ray.x * ray.x + t * (t + 2.0 * ray.x * ray.y));
+        opticalDepth += sampleMedium(radius).extinction * (distance * (b * b - a * a));
+    }
+    imageStore(outputLut, pixel, vec4(exp(-opticalDepth), 1.0));
+}

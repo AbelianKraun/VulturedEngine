@@ -1,0 +1,30 @@
+#version 450
+#include "atmosphere_coordinates.glsl"
+#include "atmosphere_model.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(rgba16f, set = 0, binding = 2) uniform writeonly image2D outputLut;
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(outputLut);
+    if (any(greaterThanEqual(pixel, size))) return;
+    float radius = GroundRadius + atmosphere.view.x;
+    vec3 ray = skyViewRay(radius, vec2(pixel) / vec2(size - 1));
+    vec3 origin = vec3(0.0, radius, 0.0);
+    bool ground = ray.y < horizonCosine(radius);
+    float distance = ground ? distanceToGround(radius, ray.y) : distanceToTop(radius, ray.y);
+    RayMarch result = integrateAtmosphere(origin, ray, distance, 40);
+    vec3 background = NightAmbient;
+    if (ground) {
+        vec3 up = normalize(origin + ray * distance);
+        float sunMu = dot(up, atmosphere.sun.xyz);
+        float moonMu = dot(up, atmosphere.moon.xyz);
+        vec3 irradiance = max(sunMu, 0.0) * directTransmittance(GroundRadius, sunMu) * atmosphere.sun.w
+            + max(moonMu, 0.0) * directTransmittance(GroundRadius, moonMu) * atmosphere.moon.w * LunarTint;
+        irradiance += multipleScattering(GroundRadius, sunMu) * atmosphere.sun.w;
+        background = GroundAlbedo * (irradiance / AtmospherePi + NightAmbient);
+    }
+    float transmission = ground ? 0.0 : dot(result.transmittance, vec3(0.2126, 0.7152, 0.0722));
+    imageStore(outputLut, pixel, vec4(result.radiance + result.transmittance * background, transmission));
+}

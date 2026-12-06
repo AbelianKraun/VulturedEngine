@@ -1,0 +1,101 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Vultured.Editor;
+
+internal enum SceneEditPart { Settings, Node, Placement }
+
+internal readonly record struct SceneEditKey(SceneEditPart Part, Guid Node, string? Setting = null);
+
+/// <summary>Authored scene data split into independently captured and restored sections.</summary>
+internal sealed class SceneEditState : Dictionary<SceneEditKey, string>
+{
+    public static SceneEditState Capture(Scene scene, IReadOnlyList<Node>? nodes = null, bool settingsOnly = false)
+    {
+        var state = new SceneEditState();
+        if (nodes is not null)
+        {
+            foreach (var node in nodes)
+                state[new(SceneEditPart.Node, node.Id)] = SceneSerializer.SaveNodeFields(node);
+            return state;
+        }
+
+        if (settingsOnly) state.AddSettings(scene);
+        else state.Complete(scene);
+        return state;
+    }
+
+    // Keep captured values when filling in the rest of the scene for rollback.
+    public void Complete(Scene scene, bool hasSettings = false)
+    {
+        if (!hasSettings) AddSettings(scene);
+        AddTree(scene.Root);
+    }
+
+    private void AddSettings(Scene scene)
+    {
+        foreach (var setting in SceneSerializer.SaveSettings(scene).EnumerateObject())
+            Add(new(SceneEditPart.Settings, Guid.Empty, setting.Name), setting.Value.GetRawText());
+    }
+
+    private void AddTree(Node node)
+    {
+        var key = new SceneEditKey(SceneEditPart.Node, node.Id);
+        if (!ContainsKey(key)) Add(key, SceneSerializer.SaveNodeFields(node));
+        var previous = Guid.Empty;
+        foreach (var child in node.Children)
+        {
+            if (child.Transient) continue;
+            // A sibling link keeps inserting or deleting one child from changing every following child.
+            Add(new(SceneEditPart.Placement, child.Id), $"\"{node.Id:N}{previous:N}\"");
+            AddTree(child);
+            previous = child.Id;
+        }
+    }
+
+    public string ToSceneJson()
+    {
+        var document = new JsonObject();
+        var nodes = new Dictionary<Guid, JsonObject>();
+        var next = new Dictionary<(Guid Parent, Guid Previous), Guid>();
+        var children = new HashSet<Guid>();
+        foreach (var (key, value) in this)
+        {
+            switch (key.Part)
+            {
+                case SceneEditPart.Settings:
+                    document.Add(key.Setting!, JsonNode.Parse(value));
+                    break;
+                case SceneEditPart.Node:
+                    nodes.Add(key.Node, JsonNode.Parse(value)!.AsObject());
+                    break;
+                case SceneEditPart.Placement:
+                    next.Add((Guid.ParseExact(value.AsSpan(1, 32), "N"), Guid.ParseExact(value.AsSpan(33, 32), "N")), key.Node);
+                    children.Add(key.Node);
+                    break;
+            }
+        }
+        var root = nodes.Keys.Single(id => !children.Contains(id));
+        var visited = 0;
+        document.Add("root", Build(root));
+        if (visited != nodes.Count) throw new InvalidDataException("History contains an incomplete hierarchy.");
+        return document.ToJsonString();
+
+        JsonObject Build(Guid id)
+        {
+            var node = nodes[id];
+            visited++;
+            var siblings = new JsonArray();
+            var previous = Guid.Empty;
+            while (next.TryGetValue((id, previous), out var child))
+            {
+                // Removing each link also prevents reusing the same child in a cycle.
+                next.Remove((id, previous));
+                siblings.Add(Build(child));
+                previous = child;
+            }
+            node.Add("children", siblings);
+            return node;
+        }
+    }
+}

@@ -1,0 +1,63 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+
+namespace Vultured;
+
+/// <summary>Per-object data in the instance storage buffer. Must match ObjectData in common.glsl (std430, 208 bytes).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ObjectData
+{
+    public Matrix4x4 Model;
+    // Rows of NormalMatrix.Compute; the shader reads them as the columns of a mat3.
+    public Vector4 NormalRow0;
+    public Vector4 NormalRow1;
+    public Vector4 NormalRow2;
+
+    public Matrix4x4 PreviousModel;
+    public Vector4 Displacement;
+    public Vector4 PreviousDisplacement;
+
+    public static ObjectData From(in Matrix4x4 model) => From(model, model);
+
+    public static ObjectData From(in Matrix4x4 model, in Matrix4x4 previousModel)
+    {
+        var normal = NormalMatrix.Compute(model);
+        return new ObjectData
+        {
+            Model = model,
+            PreviousModel = previousModel,
+            NormalRow0 = new Vector4(normal.M11, normal.M12, normal.M13, 0),
+            NormalRow1 = new Vector4(normal.M21, normal.M22, normal.M23, 0),
+            NormalRow2 = new Vector4(normal.M31, normal.M32, normal.M33, 0),
+        };
+    }
+}
+
+/// <summary>A run of consecutive items drawn with one instanced call.</summary>
+/// <param name="Representative">The first item; its mesh and material apply to every instance.</param>
+/// <param name="FirstInstance">Index of the first instance's <see cref="ObjectData"/> in the storage buffer.</param>
+internal readonly record struct DrawBatch<T>(T Representative, int FirstInstance, int InstanceCount);
+
+internal static class DrawBatching
+{
+    /// <summary>
+    /// Groups consecutive items for which <paramref name="sameDraw"/> holds into batches, in order.
+    /// Non-adjacent duplicates stay separate, so the caller's draw order (e.g. back to front) is kept.
+    /// </summary>
+    /// <param name="firstInstance">Storage buffer index of <paramref name="items"/>[0].</param>
+    public static void Build<T>(
+        ReadOnlySpan<T> items, Func<T, T, bool> sameDraw, List<DrawBatch<T>> batches, int firstInstance)
+    {
+        var start = 0;
+        for (var i = 1; i <= items.Length; i++)
+        {
+            if (i < items.Length && sameDraw(items[start], items[i])) continue;
+            batches.Add(new DrawBatch<T>(items[start], firstInstance + start, i - start));
+            start = i;
+        }
+    }
+
+    public static bool SameMeshAndMaterial(RenderItem a, RenderItem b) =>
+        ReferenceEquals(a.Mesh, b.Mesh) && ReferenceEquals(a.Material, b.Material) && ReferenceEquals(a.Skin, b.Skin)
+        && a.LayerMask == b.LayerMask && ReferenceEquals(a.MirrorNode, b.MirrorNode) && ReferenceEquals(a.Lightmap, b.Lightmap);
+}

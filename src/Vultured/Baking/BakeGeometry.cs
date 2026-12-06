@@ -1,0 +1,149 @@
+using System.Numerics;
+
+namespace Vultured;
+
+public sealed record NavigationBakeSettings(float CellSize = 0.3f, float AgentRadius = 0.3f,
+    float AgentHeight = 1.8f, float MaxStep = 0.35f, float MaxSlope = 45f);
+public sealed record OcclusionBakeSettings(float CellSize = 2f);
+public sealed record LightmapBakeSettings(int AtlasSize = 256, int TexelsPerMeter = 8, int Samples = 16);
+public sealed record SceneBakeSettings
+{
+    public NavigationBakeSettings Navigation { get; init; } = new();
+    public OcclusionBakeSettings Occlusion { get; init; } = new();
+    public LightmapBakeSettings Lightmaps { get; init; } = new();
+    public bool OcclusionEnabled { get; init; } = true;
+    public bool LightmapsEnabled { get; init; } = true;
+    public bool ShowNavigation { get; init; }
+    public string? NavigationAsset { get; init; }
+    public string? OcclusionAsset { get; init; }
+    public string? LightmapAsset { get; init; }
+}
+
+#if !VULTURED_BROWSER
+public readonly record struct BakeTriangle(Vector3 A, Vector3 B, Vector3 C)
+{
+    public Vector3 Normal
+    {
+        get
+        {
+            var cross = Vector3.Cross(B - A, C - A);
+            return cross.LengthSquared() > 1e-16f ? Vector3.Normalize(cross) : Vector3.Zero;
+        }
+    }
+
+    internal Aabb Bounds => new(Vector3.Min(A, Vector3.Min(B, C)), Vector3.Max(A, Vector3.Max(B, C)));
+}
+
+public sealed record BakeMesh(Guid Id, Matrix4x4 Transform, Vertex[] Vertices, uint[] Indices,
+    Vector2[]? LightmapUvs, Vector3 Albedo, Vector3 Emission, bool Occluder, ulong GeometryHash)
+{
+    public IEnumerable<BakeTriangle> Triangles()
+    {
+        for (var i = 0; i + 2 < Indices.Length; i += 3)
+            yield return new(Vector3.Transform(Vertices[Indices[i]].Position, Transform),
+                Vector3.Transform(Vertices[Indices[i + 1]].Position, Transform),
+                Vector3.Transform(Vertices[Indices[i + 2]].Position, Transform));
+    }
+
+    internal static ulong Hash(MeshData data)
+    {
+        // Stable across processes and cooked/uncooked loads.
+        const ulong prime = 1099511628211;
+        ulong hash = 14695981039346656037;
+        foreach (var vertex in data.Vertices)
+        {
+            hash = (hash ^ BitConverter.SingleToUInt32Bits(vertex.Position.X)) * prime;
+            hash = (hash ^ BitConverter.SingleToUInt32Bits(vertex.Position.Y)) * prime;
+            hash = (hash ^ BitConverter.SingleToUInt32Bits(vertex.Position.Z)) * prime;
+        }
+        foreach (var index in data.Indices) hash = (hash ^ index) * prime;
+        return hash;
+    }
+}
+
+public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, Lighting Lighting,
+    PointLight[] PointLights, SpotLight[] SpotLights, RectLight[] RectLights)
+{
+    internal static bool IsStatic(Node node)
+    {
+        if (node.Components is { BakeStatic: true } or { Body: { Motion: BodyMotion.Static, IsTrigger: false } }) return true;
+        for (Node? ancestor = node; ancestor is not null; ancestor = ancestor.Parent)
+            if (ancestor.Transient && ancestor.Parent?.Components?.BakeStatic == true) return true;
+        return false;
+    }
+
+    internal static Guid NodeId(Node node)
+    {
+        Node? transient = null;
+        for (var ancestor = node; ancestor is not null; ancestor = ancestor.Parent)
+            if (ancestor.Transient) transient = ancestor;
+        if (transient?.Parent is not { } owner) return node.Id;
+        List<int> path = [];
+        for (var child = node; child != transient; child = child.Parent!)
+        {
+            var siblings = child.Parent!.Children;
+            var index = 0;
+            while (siblings[index] != child) index++;
+            path.Add(index);
+        }
+        var input = System.Text.Encoding.UTF8.GetBytes($"{owner.Id:N}/{string.Join('/', path)}");
+        return new Guid(System.Security.Cryptography.SHA256.HashData(input).AsSpan(0, 16));
+    }
+
+    /// <summary>Take a CPU snapshot on the scene thread before starting a background job.</summary>
+    public static BakeGeometry Capture(Scene scene)
+    {
+        List<BakeTriangle> navigation = [];
+        List<BakeMesh> meshes = [];
+        Visit(scene.Root, false);
+        return new([.. navigation], [.. meshes], scene.Lighting, [.. scene.PointLights], [.. scene.SpotLights], [.. scene.RectLights]);
+
+        void Visit(Node node, bool inheritedStatic)
+        {
+            if (!node.Visible) return;
+            var components = node.Components;
+            var bakeStatic = inheritedStatic || components?.BakeStatic == true;
+            var world = node.WorldMatrix;
+            var body = components?.Body;
+            var staticCollider = body is { Motion: BodyMotion.Static, IsTrigger: false };
+            if (node.Mesh is { Source: { } source, IsDynamic: false, Skin: null }
+                && (bakeStatic || staticCollider))
+            {
+                var material = node.Material;
+                var mesh = new BakeMesh(NodeId(node), world, [.. source.Vertices], [.. source.Indices],
+                    source.LightmapUvs?.ToArray(), material is null ? Vector3.One :
+                    new Vector3(material.BaseColor.X, material.BaseColor.Y, material.BaseColor.Z) * (1 - material.Metallic),
+                    material?.EmissiveColor ?? Vector3.Zero, components?.BakeOccluder == true, BakeMesh.Hash(source));
+                if (bakeStatic || !staticCollider) navigation.AddRange(mesh.Triangles());
+                if (material is { AlphaMode: AlphaMode.Opaque, ShadingModel: ShadingModel.Lit }
+                    && material is not CustomMaterial && !material.Layers.Refracts && !node.MeshInWorldSpace)
+                    meshes.Add(mesh);
+            }
+            if (staticCollider)
+            {
+                var (scale, rotation, position) = Physics.PhysicsAuthoring.Pose(node);
+                var extent = Vector3.Abs(scale);
+                var radius = body!.Radius * Physics.PhysicsAuthoring.RadiusScale(body.Shape, extent);
+                var collider = body.Shape switch
+                {
+                    BodyShape.Box => (MeshData.Cube(), body.BoxSize * extent),
+                    BodyShape.Sphere => (MeshData.Sphere(radius: radius), Vector3.One),
+                    BodyShape.Capsule => (MeshData.Capsule(radius: radius, height: MathF.Max(2 * radius, body.Height * extent.Y)), Vector3.One),
+                    _ => (node.Mesh?.Source, scale),
+                };
+                if (collider.Item1 is { } data)
+                {
+                    var transform = Matrix4x4.CreateScale(collider.Item2) * Matrix4x4.CreateFromQuaternion(body.OffsetRotation)
+                        * Matrix4x4.CreateTranslation(body.Offset * scale) * Matrix4x4.CreateFromQuaternion(rotation)
+                        * Matrix4x4.CreateTranslation(position);
+                    navigation.AddRange(new BakeMesh(node.Id, transform, [.. data.Vertices], [.. data.Indices],
+                        null, Vector3.One, Vector3.Zero, false, 0).Triangles());
+                }
+            }
+
+            foreach (var child in node.Children) Visit(child, (inheritedStatic || child.Transient) && bakeStatic);
+        }
+    }
+}
+
+#endif

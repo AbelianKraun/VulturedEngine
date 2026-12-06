@@ -1,0 +1,592 @@
+using System.Numerics;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Vultured.Physics;
+
+namespace Vultured.Editor;
+
+internal sealed record ComponentField(string Name, Type Type)
+{
+    public static readonly ComponentField[] MaterialLayerFields = typeof(MaterialLayers).GetProperties()
+        .Select(property => new ComponentField(JsonNamingPolicy.CamelCase.ConvertName(property.Name), property.PropertyType)).ToArray();
+
+    public object Describe() => new
+    {
+        name = Name,
+        type = Type == typeof(Vector3) ? "vector3"
+            : Type == typeof(Vector2) ? "vector2"
+            : Type == typeof(Vector4) || Type == typeof(Quaternion) ? "vector4"
+            : Type == typeof(Vultured.Splines.SplinePoint[]) ? "splinePoints"
+            : Type == typeof(Vultured.Animation.Keyframe[]) ? "keyframes"
+            : Type == typeof(string[]) ? "strings"
+            : Type == typeof(TextureStroke[]) ? "textureStrokes"
+            : Type.IsEnum ? "enum"
+            : Type == typeof(bool) ? "boolean"
+            : Type == typeof(int) || Type == typeof(uint) ? "integer"
+            : Type == typeof(float) ? "number" : Type == typeof(MaterialLayers) ? "object" : "string",
+        values = Type.IsEnum ? Enum.GetNames(Type) : null,
+    };
+}
+
+internal sealed class ComponentType
+{
+    private readonly Func<NodeComponents, object?> _get;
+    private readonly Func<NodeComponents, object?, NodeComponents> _set;
+    private readonly Action<Node, object, ProjectAssets> _validate;
+
+    public ComponentType(string name, string label, Type type, Func<NodeComponents, object?> get,
+        Func<NodeComponents, object?, NodeComponents> set, Action<Node, object, ProjectAssets> validate)
+    {
+        Name = name;
+        Label = label;
+        DataType = type;
+        Fields = type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            .Select(property => new ComponentField(JsonNamingPolicy.CamelCase.ConvertName(property.Name), property.PropertyType)).ToArray();
+        _get = get;
+        _set = set;
+        _validate = validate;
+    }
+
+    public string Name { get; }
+    public string Label { get; }
+    public Type DataType { get; }
+    public ComponentField[] Fields { get; }
+    public object Default => Activator.CreateInstance(DataType)!;
+    public object? Get(Node node) => node.Components is { } config ? _get(config) : null;
+
+    public object Set(Node node, JsonObject patch, ProjectAssets assets)
+    {
+        var merged = JsonSerializer.SerializeToNode(Get(node) ?? Default, DataType, Workspace.Json)!.AsObject();
+        foreach (var (key, value) in patch)
+        {
+            var field = Array.Find(Fields, field => field.Name == key)
+                ?? throw new ArgumentException($"Unknown {Name} setting '{key}'.");
+            if (field.Type == typeof(MaterialLayers) && value is JsonObject && merged[key] is null)
+                merged[key] = JsonSerializer.SerializeToNode(MaterialLayers.Default, Workspace.Json);
+            if (value is JsonObject fields && merged[key] is JsonObject nested)
+            {
+                foreach (var (member, memberValue) in fields)
+                {
+                    if (!nested.ContainsKey(member)) throw new ArgumentException($"Unknown {Name} setting '{key}.{member}'.");
+                    nested[member] = memberValue?.DeepClone();
+                }
+            }
+            else merged[key] = value?.DeepClone();
+        }
+        var settings = merged.Deserialize(DataType, Workspace.Json)!;
+        _validate(node, settings, assets);
+        node.Components = _set(node.Components ?? new(), settings);
+        return settings;
+    }
+
+    public void Remove(Node node)
+    {
+        if (node.Components is not { } config) return;
+        var updated = _set(config, null);
+        node.Components = updated == new NodeComponents() ? null : updated;
+    }
+
+    public void Validate(Node node, ProjectAssets assets)
+    {
+        if (Get(node) is { } value) _validate(node, value, assets);
+    }
+}
+
+internal static class ComponentEditing
+{
+    public static ComponentType[] Types { get; } =
+    [
+        new("particles", "Particle emitter", typeof(ParticleSettings), config => config.Particles,
+            (config, value) => config with { Particles = (ParticleSettings?)value },
+            (_, value, assets) => CheckParticles((ParticleSettings)value, assets)),
+        new("trail", "Trail emitter", typeof(TrailSettings), config => config.Trail,
+            (config, value) => config with { Trail = (TrailSettings?)value },
+            (_, value, assets) => CheckTrail((TrailSettings)value, assets)),
+        new("decal", "Decal projector", typeof(DecalSettings), config => config.Decal,
+            (config, value) => config with { Decal = (DecalSettings?)value },
+            (_, value, assets) => CheckDecal((DecalSettings)value, assets)),
+        new("projector", "Projector light", typeof(ProjectorSettings), config => config.Projector,
+            (config, value) => config with { Projector = (ProjectorSettings?)value },
+            (_, value, assets) => CheckProjector((ProjectorSettings)value, assets)),
+        new("camera", "Camera", typeof(CameraSettings), config => config.Camera,
+            (config, value) => config with { Camera = (CameraSettings?)value },
+            (node, value, _) => CheckCamera(node, (CameraSettings)value)),
+        new("worldText", "3D text", typeof(WorldTextSettings), config => config.WorldText,
+            (config, value) => config with { WorldText = (WorldTextSettings?)value },
+            (_, value, _) => CheckWorldText((WorldTextSettings)value)),
+        new("river", "River water", typeof(RiverSettings), config => config.River,
+            (config, value) => config with { River = (RiverSettings?)value },
+            (node, value, assets) => CheckRiver(node, (RiverSettings)value, assets)),
+        new("ripple", "Ripple emitter", typeof(RippleSettings), config => config.Ripple,
+            (config, value) => config with { Ripple = (RippleSettings?)value },
+            (node, value, _) => CheckRipple(node, (RippleSettings)value)),
+        new("cloth", "Cloth", typeof(ClothSettings), config => config.Cloth,
+            (config, value) => config with { Cloth = (ClothSettings?)value },
+            (node, value, _) =>
+            {
+                CheckSurfaceConflict(node, node.Components is { River: not null } or { SoftBody: not null });
+                ((ClothSettings)value).Validate();
+            }),
+        new("softBody", "Soft body", typeof(SoftBodySettings), config => config.SoftBody,
+            (config, value) => config with { SoftBody = (SoftBodySettings?)value },
+            (node, value, _) =>
+            {
+                CheckSurfaceConflict(node, node.Components is { River: not null } or { Cloth: not null });
+                ((SoftBodySettings)value).Validate();
+            }),
+        new("flame", "Volumetric flame", typeof(FlameSettings), config => config.Flame,
+            (config, value) => config with { Flame = (FlameSettings?)value },
+            (_, value, _) => CheckFlame((FlameSettings)value)),
+        new("audio", "Audio source", typeof(AudioSourceSettings), config => config.Audio,
+            (config, value) => config with { Audio = (AudioSourceSettings?)value },
+            (_, value, assets) => CheckAudio((AudioSourceSettings)value, assets)),
+        new("video", "Video player", typeof(VideoSettings), config => config.Video,
+            (config, value) => config with { Video = (VideoSettings?)value },
+            (_, value, assets) => CheckVideo((VideoSettings)value, assets)),
+        new("body", "Physics body", typeof(BodySettings), config => config.Body,
+            (config, value) => config with { Body = (BodySettings?)value },
+            (node, value, _) => CheckBody(node, (BodySettings)value)),
+        new("material", "Surface material", typeof(SurfaceSettings), config => config.Surface,
+            (config, value) => config with { Surface = (SurfaceSettings?)value },
+            (node, value, assets) => CheckMaterial(node, (SurfaceSettings)value, assets)),
+        new("mirror", "Planar mirror", typeof(MirrorPlane), config => config.Mirror,
+            (config, value) => config with { Mirror = (MirrorPlane?)value },
+            (_, value, _) => CheckMirror((MirrorPlane)value)),
+        new("model", "Linked glTF model", typeof(ModelSettings), config => config.Model,
+            (config, value) => config with { Model = (ModelSettings?)value },
+            (_, value, assets) => CheckModel((ModelSettings)value, assets)),
+        new("animator", "Animator", typeof(AnimatorSettings), config => config.Animator,
+            (config, value) => config with { Animator = (AnimatorSettings?)value },
+            (node, value, assets) => CheckAnimator(node, (AnimatorSettings)value, assets)),
+        new("joint", "Physics joint", typeof(JointSettings), config => config.Joint,
+            (config, value) => config with { Joint = (JointSettings?)value },
+            (node, value, _) => CheckJoint(node, (JointSettings)value)),
+        new("character", "Character controller", typeof(CharacterSettings), config => config.Character,
+            (config, value) => config with { Character = (CharacterSettings?)value },
+            (node, value, _) => CheckCharacter(node, (CharacterSettings)value)),
+        new("ragdoll", "Humanoid ragdoll", typeof(HumanoidRagdollSettings), config => config.Ragdoll,
+            (config, value) => config with { Ragdoll = (HumanoidRagdollSettings?)value },
+            (node, value, _) => CheckRagdoll(node, (HumanoidRagdollSettings)value)),
+        new("vehicle", "Vehicle", typeof(VehicleSettings), config => config.Vehicle,
+            (config, value) => config with { Vehicle = (VehicleSettings?)value },
+            (node, value, _) => CheckVehicle(node, (VehicleSettings)value)),
+        new("path", "Spline path", typeof(PathSettings), config => config.Path,
+            (config, value) => config with { Path = (PathSettings?)value },
+            (_, value, assets) => PathEditing.Validate((PathSettings)value, assets)),
+        new("electricArc", "Electric arc", typeof(ElectricArcSettings), config => config.ElectricArc,
+            (config, value) => config with { ElectricArc = (ElectricArcSettings?)value },
+            (_, value, _) =>
+            {
+                var arc = (ElectricArcSettings)value;
+                if (arc.PathStart < 0 || arc.PathEnd > 1 || arc.PathStart > arc.PathEnd)
+                    throw new ArgumentException("Use an ordered path range within 0–1.");
+                if (arc.BranchCount is < 0 or > ElectricArcState.MaxBranches || arc.BranchProbability is < 0 or > 1)
+                    throw new ArgumentException("Use 0–8 branches and a probability within 0–1.");
+            }),
+        new("follower", "Spline follower", typeof(PathFollowerSettings), config => config.Follower,
+            (config, value) => config with { Follower = (PathFollowerSettings?)value },
+            (node, value, _) => PathEditing.ValidateFollower(node, (PathFollowerSettings)value)),
+        new("tween", "Transform tween", typeof(TweenSettings), config => config.Tween,
+            (config, value) => config with { Tween = (TweenSettings?)value },
+            (node, value, _) => CheckTween(node, (TweenSettings)value)),
+        new("widget", "UI widget", typeof(UiWidgetSettings), config => config.Widget,
+            (config, value) => config with { Widget = (UiWidgetSettings?)value },
+            (_, value, assets) => CheckWidget((UiWidgetSettings)value, assets)),
+        new("paint", "Paintable surface", typeof(SurfacePaintSettings), config => config.Paint,
+            (config, value) => config with { Paint = (SurfacePaintSettings?)value },
+            (node, value, assets) => CheckPaint(node, (SurfacePaintSettings)value, assets)),
+    ];
+
+    private static void CheckCamera(Node node, CameraSettings settings)
+    {
+        _ = settings.CreateView();
+        if (settings.MonitorNode is { } id && FindReference(node, id) is not
+            ({ MeshKey: not null } or { Mesh: not null } or { Components.Path.Geometry: not PathGeometry.None }))
+            throw new ArgumentException("Choose a monitor node with a mesh.");
+    }
+
+    private static void CheckRipple(Node node, RippleSettings settings)
+    {
+        settings.Validate();
+        var river = settings.RiverNode is { } id ? FindReference(node, id) : node;
+        if (river?.Components?.River is null) throw new ArgumentException("Choose a node with River water.");
+    }
+
+    private static Node? FindReference(Node node, string id)
+    {
+        if (!Guid.TryParse(id, out var guid)) return null;
+        while (node.Parent is { } parent) node = parent;
+        return Scene.AuthoredNodes(node).FirstOrDefault(candidate => candidate.Id == guid);
+    }
+
+    private static void CheckSurfaceConflict(Node node, bool conflict)
+    {
+        if (conflict) throw new ArgumentException($"Node '{node.Name}' can have one river, cloth or soft body surface.");
+    }
+
+    private static void CheckRiver(Node node, RiverSettings settings, ProjectAssets assets)
+    {
+        CheckSurfaceConflict(node, node.Components is { Cloth: not null } or { SoftBody: not null });
+        _ = settings.Create(node);
+        if (settings.FlowMap is { } flow) assets.ValidateImage(flow);
+        if (settings.NormalMap is { } normal) assets.ValidateImage(normal);
+    }
+
+    private static void CheckWorldText(WorldTextSettings settings)
+    {
+        Range(settings.Size, "size", 0.001f);
+        Range(settings.ScreenSize, "screenSize", 0);
+        Range(settings.OutlineWidth, "outlineWidth", 0, 0.0625f);
+        if (settings.Text is null || !Enum.IsDefined(settings.Alignment) || !Enum.IsDefined(settings.Orientation) ||
+            !float.IsFinite(settings.Color.LengthSquared()) || !float.IsFinite(settings.OutlineColor.LengthSquared()) ||
+            !float.IsFinite(settings.ShadowColor.LengthSquared()) || !float.IsFinite(settings.ShadowOffset.LengthSquared()))
+            throw new ArgumentException("Choose valid text, alignment, orientation and colors.");
+    }
+
+    private static void CheckVideo(VideoSettings settings, ProjectAssets assets)
+    {
+        Range(settings.Volume, "volume", 0, 1);
+        if (settings.File is { Length: > 0 } file && !File.Exists(assets.TextureFile(file)))
+            throw new ArgumentException($"Video asset '{settings.File}' does not exist.");
+    }
+
+    private static void CheckRagdoll(Node node, HumanoidRagdollSettings settings)
+    {
+        RagdollMath.RequireRigid(node.WorldMatrix, nameof(node));
+        if (!Enum.IsDefined(settings.StartMode) ||
+            !float.IsFinite(settings.ArmorColor.LengthSquared()) ||
+            !float.IsFinite(settings.ImpactThreshold) || settings.ImpactThreshold <= 0 ||
+            !float.IsFinite(settings.DriveStiffness) || settings.DriveStiffness < 0 ||
+            !float.IsFinite(settings.DriveDamping) || settings.DriveDamping < 0 ||
+            !float.IsFinite(settings.MaxDriveTorque) || settings.MaxDriveTorque <= 0)
+            throw new ArgumentException("Choose a start mode, a positive impact threshold and torque, and non-negative drive gains.");
+    }
+
+    private static void CheckVehicle(Node node, VehicleSettings settings)
+    {
+        RagdollMath.RequireRigid(node.WorldMatrix, nameof(node));
+        if (node.Components?.Body is not null || node.Components?.Character is not null || node.Components?.Ragdoll is not null)
+            throw new ArgumentException("A vehicle builds its own body: remove the physics body, character or ragdoll from this node.");
+        if (!Enum.IsDefined(settings.Backend)) throw new ArgumentException("Unknown vehicle backend.");
+        Color(settings.BodyColor, "bodyColor");
+        // The description repeats every range check with the field's name.
+        settings.ToDescription();
+    }
+
+    public static ComponentType Find(string name) => Types.FirstOrDefault(type => type.Name == name)
+        ?? throw new ArgumentException($"Unknown component '{name}'. Use component_types to discover supported types.");
+
+    public static void ValidateScene(Scene scene, ProjectAssets assets)
+    {
+        foreach (var node in SceneEditing.Traverse(scene.Root))
+            foreach (var component in Types)
+                component.Validate(node, assets);
+    }
+
+    private static void CheckProjector(ProjectorSettings settings, ProjectAssets assets)
+    {
+        if (!ProjectorProjection.ValidOptics(settings))
+            throw new ArgumentException("Choose a 1–179 degree field of view, positive orthographic size, and ordered near and far planes.");
+        Color(new Vector4(settings.Color, 1), "color");
+        Range(settings.Intensity, "intensity", 0);
+        Range(settings.EdgeSoftness, "edgeSoftness", 0, 0.5f);
+        Range(settings.Vignette, "vignette", 0, 1);
+        if (settings.Image is { Length: > 0 } image) assets.ValidateImage(image);
+    }
+
+    private static void CheckDecal(DecalSettings settings, ProjectAssets assets)
+    {
+        if (!DecalProjection.ValidSize(settings.Size)) throw new ArgumentException("All box dimensions must be positive and finite.");
+        Color(settings.Tint, "tint");
+        Range(settings.Blend, "blend", 0, 1);
+        Range(settings.AlbedoWeight, "albedoWeight", 0, 1);
+        Range(settings.NormalStrength, "normalStrength", 0);
+        Range(settings.Roughness, "roughness", -1, 1);
+        Range(settings.Metallic, "metallic", -1, 1);
+        Range(settings.AngleStart, "angleStart", 0, 89.9f);
+        Range(settings.AngleEnd, "angleEnd", settings.AngleStart + 0.05f, 90);
+        Range(settings.FadeStart, "fadeStart", 0);
+        Range(settings.FadeEnd, "fadeEnd", 0);
+        if (settings.FadeEnd > 0) Range(settings.FadeEnd, "fadeEnd", settings.FadeStart + 0.001f);
+        if (settings.AlbedoTexture is { } albedo) assets.ValidateImage(albedo);
+        if (settings.NormalTexture is { } normal) assets.ValidateImage(normal);
+    }
+
+    private static void CheckTrail(TrailSettings settings, ProjectAssets assets)
+    {
+        Range(settings.MinDistance, "minDistance", 0);
+        Range(settings.MaxAge, "maxAge", 0.001f);
+        Range(settings.MaxPoints, "maxPoints", 1, 4096);
+        Range(settings.MaxLength, "maxLength", 0);
+        Range(settings.Width, "width", 0);
+        Range(settings.MetersPerV, "metersPerV", 0);
+        Range(settings.CornerSubdivisions, "cornerSubdivisions", 0, Vultured.Splines.TrailEmitter.MaxCornerSubdivisions);
+        Range(settings.CornerAngle, "cornerAngle", 0, MathF.PI);
+        Range(settings.SoftnessDistance, "softnessDistance", 0);
+        Range(settings.Up.LengthSquared(), "up length squared", 1e-8f);
+        Color(settings.StartColor, "startColor");
+        Color(settings.EndColor, "endColor");
+        if (!Enum.IsDefined(settings.Orientation) || !Enum.IsDefined(settings.Blend))
+            throw new ArgumentException("Unknown trail orientation or blend.");
+        if (settings.WidthKeys is null) throw new ArgumentException("widthKeys must be an array.");
+        foreach (var key in settings.WidthKeys)
+        {
+            Range(key.Time, "width key age", 0, 1);
+            Range(key.Value, "width key value", 0);
+            if (!float.IsFinite(key.InTangent) || !float.IsFinite(key.OutTangent) ||
+                !Enum.IsDefined(key.Interpolation) || !Enum.IsDefined(key.Tangents))
+                throw new ArgumentException("Choose finite tangents and a supported width key interpolation.");
+        }
+        if (settings.Texture is { } texture) assets.ValidateImage(texture);
+    }
+
+    private static void CheckParticles(ParticleSettings settings, ProjectAssets assets)
+    {
+        Range(settings.Capacity, "capacity", 1, 100000);
+        Range(settings.Burst, "burst", 0, settings.Capacity);
+        Range(settings.Rate, "rate", 0, 100000);
+        Range(settings.LifetimeMin, "lifetimeMin", 0.001f);
+        Range(settings.LifetimeMax, "lifetimeMax", settings.LifetimeMin);
+        Vector(settings.Direction, "direction");
+        if (settings.Direction.LengthSquared() < 1e-8f || !float.IsFinite(settings.Direction.LengthSquared()))
+            throw new ArgumentException("direction must have a nonzero, finite length.");
+        Range(settings.ConeAngle, "coneAngle", 0, MathF.PI);
+        Range(settings.SpeedMin, "speedMin", 0);
+        Range(settings.SpeedMax, "speedMax", settings.SpeedMin);
+        Vector(settings.Gravity, "gravity");
+        Range(settings.Drag, "drag", 0);
+        Range(settings.SpinMax, "spinMax", 0);
+        Range(settings.StartSize, "startSize", 0);
+        Range(settings.EndSize, "endSize", 0);
+        Color(settings.StartColor, "startColor");
+        Color(settings.EndColor, "endColor");
+        Range(settings.SoftnessDistance, "softnessDistance", 0);
+        if (!Enum.IsDefined(settings.Blend)) throw new ArgumentException("Unknown particle blend.");
+        if (settings.Texture is { } texture) assets.ValidateImage(texture);
+    }
+
+    private static void CheckFlame(FlameSettings settings)
+    {
+        Range(settings.Radius, "radius", 0.001f);
+        Range(settings.Height, "height", 0.001f);
+        Range(settings.Intensity, "intensity", 0);
+        Range(settings.SoftnessDistance, "softnessDistance", 0);
+        Range(settings.Temperature, "temperature", 1000, 12000);
+        Range(settings.TurbulenceSpeed, "turbulenceSpeed", 0);
+        Range(settings.Seed, "seed", -float.MaxValue);
+        Range(settings.LightIntensity, "lightIntensity", 0);
+        Range(settings.LightRange, "lightRange", 0.001f);
+    }
+
+    private static void CheckAudio(AudioSourceSettings settings, ProjectAssets assets)
+    {
+        Range(settings.Gain, "gain", 0);
+        Range(settings.Pitch, "pitch", 0.01f);
+        Range(settings.ReferenceDistance, "referenceDistance", 0.001f);
+        Range(settings.MaxDistance, "maxDistance", settings.ReferenceDistance);
+        Range(settings.Rolloff, "rolloff", 0);
+        if (settings.Clip is { } key && assets.ReadAudio(key).Channels != 1 && settings.Spatial)
+            throw new ArgumentException("Spatial audio requires a mono WAV.");
+    }
+
+    private static void CheckBody(Node node, BodySettings settings)
+    {
+        if (node.Components?.Character is not null) throw new ArgumentException("Put the body and character controller on different nodes.");
+        if (!Enum.IsDefined(settings.Motion) || !Enum.IsDefined(settings.Shape))
+            throw new ArgumentException("Unknown physics motion or shape.");
+        Range(settings.Layer, "layer", 0, 31);
+        Range(settings.Mass, "mass", 0.001f);
+        Range(settings.Radius, "radius", 0.001f);
+        Range(settings.Height, "height", settings.Shape == BodyShape.Capsule ? settings.Radius * 2 : 0.001f);
+        Range(settings.BoxSize.X, "boxSize.x", 0.001f);
+        Range(settings.BoxSize.Y, "boxSize.y", 0.001f);
+        Range(settings.BoxSize.Z, "boxSize.z", 0.001f);
+        Vector(settings.Offset, "offset");
+        Range(settings.OffsetRotation.LengthSquared(), "offset rotation length squared", 0.000001f);
+        Range(settings.StaticFriction, "staticFriction", 0);
+        Range(settings.DynamicFriction, "dynamicFriction", 0);
+        Range(settings.Restitution, "restitution", 0, 1);
+        Range(settings.AngularDamping, "angularDamping", 0);
+        if (settings.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh && !HasMesh(node))
+            throw new ArgumentException("A mesh collider requires a node with a mesh.");
+        if (settings.Shape == BodyShape.TriangleMesh && (settings.Motion != BodyMotion.Static || settings.IsTrigger))
+            throw new ArgumentException("A triangle mesh collider requires a static non-trigger body.");
+    }
+
+    private static void CheckJoint(Node node, JointSettings value)
+    {
+        if (!Enum.IsDefined(value.Kind) || !Enum.IsDefined(value.Drive) || !Enum.IsDefined(value.MotionX)
+            || !Enum.IsDefined(value.MotionY) || !Enum.IsDefined(value.MotionZ) || !Enum.IsDefined(value.Twist)
+            || !Enum.IsDefined(value.Swing1) || !Enum.IsDefined(value.Swing2))
+            throw new ArgumentException("Unknown joint kind, drive or motion.");
+        _ = PhysicsAuthoring.JointBodies(node, value);
+        Vector(value.Offset, "offset");
+        Vector(value.Axis, "axis");
+        Range(value.Axis.LengthSquared(), "axis length squared", 0.00000001f);
+        Range(value.BreakForce, "breakForce", 0);
+        Range(value.BreakTorque, "breakTorque", 0);
+        Range(value.Spring, "spring", 0);
+        Range(value.Damping, "damping", 0);
+        Range(value.MotorSpeed, "motorSpeed", -float.MaxValue);
+        Range(value.MaxMotorForce, "maxMotorForce", 0);
+        Vector(value.DriveVelocity, "driveVelocity");
+        Vector(value.AngularDriveVelocity, "angularDriveVelocity");
+        if (value is { Kind: JointKind.Distance })
+        {
+            Range(value.Lower, "lower", 0);
+            if (value.Limit) Range(value.Upper, "upper", value.Lower);
+        }
+        else if (value.Limit)
+        {
+            Range(value.Lower, "lower", value.Kind == JointKind.Hinge ? -3.13f : -float.MaxValue);
+            Range(value.Upper, "upper", value.Lower + 0.0001f, value.Kind == JointKind.Hinge ? 3.13f : float.MaxValue);
+        }
+        if (value.Kind is JointKind.Ball or JointKind.D6)
+        {
+            Range(value.SwingY, "swingY", 0.001f, 3.13f);
+            Range(value.SwingZ, "swingZ", 0.001f, 3.13f);
+        }
+    }
+
+    private static void CheckCharacter(Node node, CharacterSettings value)
+    {
+        if (node.Components?.Body is not null) throw new ArgumentException("Put the body and character controller on different nodes.");
+        Range(value.Radius, "radius", 0.001f);
+        Range(value.Height, "height", value.Radius * 2 + 0.001f);
+        Range(value.SlopeLimit, "slopeLimit", 0, 90);
+        Range(value.StepOffset, "stepOffset", 0, value.Height);
+        Range(value.JumpSpeed, "jumpSpeed", 0);
+        Range(value.MoveSpeed, "moveSpeed", 0);
+        Vector(value.CameraOffset, "cameraOffset");
+    }
+
+    private static void CheckMirror(MirrorPlane settings)
+    {
+        if (!(settings.ResolutionScale is >= 0.125f and <= 1) || settings.UpdateInterval < 1)
+            throw new ArgumentOutOfRangeException(nameof(settings), "Resolution scale must be 0.125–1 and the update interval at least one frame.");
+        if (!(settings.Reflectivity is >= 0 and <= 1) || !(settings.Roughness is >= 0 and <= 1)
+            || !(settings.Distortion is >= 0 and <= 0.25f))
+            throw new ArgumentOutOfRangeException(nameof(settings), "Reflectivity and roughness must be 0–1, and distortion 0–0.25.");
+    }
+
+    private static void CheckMaterial(Node node, SurfaceSettings settings, ProjectAssets assets)
+    {
+        if (!HasMesh(node)) throw new ArgumentException("A material requires a mesh in this node.");
+        assets.ValidateMaterial(settings);
+    }
+
+    private static void CheckAnimator(Node node, AnimatorSettings settings, ProjectAssets assets)
+    {
+        if (node.Components?.Model?.Asset is not { } asset) throw new ArgumentException("An Animator needs a linked glTF model.");
+        CheckModel(new ModelSettings { Asset = asset, ClipIndex = settings.ClipIndex, StartTime = settings.StartTime,
+            Speed = settings.Speed, Loop = settings.Loop, Play = settings.Play }, assets);
+    }
+
+    private static void CheckModel(ModelSettings settings, ProjectAssets assets)
+    {
+        Range(settings.StartTime, "startTime", 0);
+        Range(settings.Speed, "speed", 0);
+        if (settings.ClipIndex < -1) throw new ArgumentException("clipIndex must be -1 for the rest pose or a zero-based clip index.");
+        if (settings.Asset is { } asset)
+        {
+            var model = assets.Read(asset);
+            if (settings.ClipIndex >= model.Animations.Count)
+                throw new ArgumentException($"Asset '{asset}' has {model.Animations.Count} animations.");
+        }
+        else if (settings.ClipIndex != -1) throw new ArgumentException("Select a model before selecting a clip.");
+    }
+
+    private static void CheckTween(Node node, TweenSettings value)
+    {
+        if (!Enum.IsDefined(value.Target) || !Enum.IsDefined(value.Ease)) throw new ArgumentException("Unknown tween target or easing.");
+        if (node.Components?.Body?.Motion == BodyMotion.Dynamic || node.Components?.Character is not null)
+            throw new ArgumentException("A transform tween needs a kinematic body or no body.");
+        Range(value.Duration, "duration", 0.001f);
+        Range(value.Delay, "delay", 0);
+        Range(value.Repeat, "repeat", -1, 100000);
+        Vector(value.To, "to");
+        if (value.Curve is null || value.Curve.Length > 256)
+            throw new ArgumentException("Use an empty curve or up to 256 easing keyframes.");
+        foreach (var key in value.Curve)
+        {
+            Range(key.Time, "key time", 0, 1);
+            Range(key.Value, "key value", -1000, 1000);
+            Range(key.InTangent, "in tangent", -1000, 1000);
+            Range(key.OutTangent, "out tangent", -1000, 1000);
+            if (!Enum.IsDefined(key.Interpolation) || !Enum.IsDefined(key.Tangents))
+                throw new ArgumentException("Unknown curve interpolation or tangent mode.");
+        }
+        if (value.Curve.Length > 0 && (value.Curve.Length < 2 || value.Curve.Select(key => key.Time).Distinct().Count() != value.Curve.Length))
+            throw new ArgumentException("A custom easing curve needs at least two keys with distinct times.");
+    }
+
+    private static void CheckWidget(UiWidgetSettings value, ProjectAssets assets)
+    {
+        if (!Enum.IsDefined(value.Kind) || !Enum.IsDefined(value.Horizontal) || !Enum.IsDefined(value.Vertical)
+            || !Enum.IsDefined(value.Orientation) || !Enum.IsDefined(value.LabelStyle))
+            throw new ArgumentException("Unknown widget kind, alignment, orientation or label style.");
+        Range(value.Width, "width", 0, 100000);
+        Range(value.Height, "height", 0, 100000);
+        Range(value.Grow, "grow", 0, 1000);
+        Range(value.Columns, "columns", 1, 32);
+        Range(value.Spacing, "spacing", 0, 1000);
+        Range(value.Min, "min", -100000, 100000);
+        Range(value.Max, "max", value.Min + 0.0001f, 100000);
+        Range(value.Value, "value", value.Min, value.Max);
+        Range(value.Step, "step", 0, 100000);
+        Range(value.Margin.X, "left margin", 0, 10000);
+        Range(value.Margin.Y, "top margin", 0, 10000);
+        Range(value.Margin.Z, "right margin", 0, 10000);
+        Range(value.Margin.W, "bottom margin", 0, 10000);
+        Color(value.Tint, "tint");
+        if (value.Options is null || value.Options.Length > 256 || value.Options.Any(item => item is null || item.Length > 256))
+            throw new ArgumentException("Provide at most 256 option labels of 256 characters each.");
+        Range(value.Selected, "selected", -1, value.Options.Length - 1);
+        if (value.Image is { } image) assets.ValidateImage(image);
+        if (value.Skin is { } skin)
+        {
+            assets.ValidateImage(skin);
+            Range(value.SkinBorders.X, "skin left", 0, 10000);
+            Range(value.SkinBorders.Y, "skin top", 0, 10000);
+            Range(value.SkinBorders.Z, "skin right", 0, 10000);
+            Range(value.SkinBorders.W, "skin bottom", 0, 10000);
+        }
+    }
+
+    private static void CheckPaint(Node node, SurfacePaintSettings settings, ProjectAssets assets)
+    {
+        if (!HasMesh(node)) throw new ArgumentException("Texture painting needs a node with a mesh and UVs.");
+        Range(settings.Resolution, "resolution", 16, 2048);
+        Color(settings.Background, "background");
+        Range(settings.Background.X, "background red", 0, 1);
+        Range(settings.Background.Y, "background green", 0, 1);
+        Range(settings.Background.Z, "background blue", 0, 1);
+        if (settings.Source is { } source) assets.ValidateImage(source);
+        foreach (var stroke in settings.Strokes ?? []) TexturePainting.Brush(stroke);
+    }
+
+    private static void Color(Vector4 color, string name)
+    {
+        Range(color.X, name, 0);
+        Range(color.Y, name, 0);
+        Range(color.Z, name, 0);
+        Range(color.W, name, 0, 1);
+    }
+
+    private static bool HasMesh(Node node) => node.MeshKey is not null
+        || node.Components?.Path is { Geometry: not PathGeometry.None };
+
+    private static void Vector(Vector3 vector, string name)
+    {
+        Range(vector.X, name, -float.MaxValue);
+        Range(vector.Y, name, -float.MaxValue);
+        Range(vector.Z, name, -float.MaxValue);
+    }
+
+    private static void Range(float value, string name, float minimum, float maximum = float.MaxValue)
+    {
+        if (!float.IsFinite(value) || value < minimum || value > maximum)
+            throw new ArgumentException($"{name} is outside the supported range [{minimum}, {maximum}].");
+    }
+}

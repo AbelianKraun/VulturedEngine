@@ -1,0 +1,237 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const [directory, url = "http://localhost:8080/", compression] = process.argv.slice(2);
+if (!directory) throw new Error("Usage: node tools/test-web.mjs <published Web example directory> [server URL] [--precompressed]");
+const site = pathToFileURL(resolve(directory) + "/");
+const base = new URL(url.endsWith("/") ? url : url + "/");
+for (const [file, type] of [
+    ["index.html", "text/html"], ["vultured.js", "text/javascript"],
+    ["_framework/vultured.wasm", "application/wasm"], ["game.pack", "application/octet-stream"],
+]) {
+    const response = await fetch(new URL(file, base), { method: "HEAD" });
+    assert.equal(response.status, 200, file);
+    assert.equal(response.headers.get("content-type").split(";")[0], type, file);
+}
+
+if (compression === "--precompressed") {
+    const wasm = "_framework/vultured.wasm";
+    const original = await readFile(new URL(wasm, site));
+    for (const [encoding, suffix] of [["br", ".br"], ["gzip", ".gz"], ["identity", ""]]) {
+        const headers = { "Accept-Encoding": encoding };
+        const target = new URL(wasm, base);
+        const head = await fetch(target, { method: "HEAD", headers });
+        const sidecar = await readFile(new URL(wasm + suffix, site));
+        assert.equal(head.status, 200);
+        assert.equal(head.headers.get("content-encoding"), encoding === "identity" ? null : encoding);
+        assert.equal(Number(head.headers.get("content-length")), sidecar.length);
+        assert.ok(head.headers.get("vary").toLowerCase().split(/,\s*/).includes("accept-encoding"));
+        const response = await fetch(target, { headers });
+        assert.equal(response.status, 200);
+        assert.deepEqual(Buffer.from(await response.arrayBuffer()), original);
+    }
+}
+
+// Node loads the published ES modules from disk. Route their fetch requests through the local HTTP server.
+const nativeFetch = globalThis.fetch;
+globalThis.fetch = (input, init) => {
+    const path = String(input);
+    return nativeFetch(path.startsWith(site.href) ? new URL(path.slice(site.href.length), base) : input, init);
+};
+const { fetchFile, loadRuntime } = await import(new URL("vultured-runtime.js", site));
+
+const { nextMip } = await import(new URL("webgpu.js", site));
+const texels = new Uint8Array([0, 0, 0, 10, 255, 255, 255, 210, 0, 0, 0, 80]);
+assert.deepEqual([...nextMip(texels, 3, 1, false).rgba], [85, 85, 85, 100]);
+assert.deepEqual([...nextMip(texels, 3, 1, true).rgba], [156, 156, 156, 100]);
+
+let frames = 0;
+let submissions;
+let lightCount;
+let activeShadow;
+let nextId = 1;
+const meshes = new Map();
+const textures = new Map();
+const videos = new Set();
+const sources = new Set();
+const statuses = [];
+let uploadedAudio = 0;
+let playedAudio = 0;
+function floats(bytes) {
+    return new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+}
+
+const start = performance.now();
+const player = await loadRuntime({
+    beginFrame(view, lights, shadow) {
+        assert.equal(view.byteLength, 288);
+        assert.equal(lights.byteLength, 768);
+        lightCount = floats(view)[51];
+        activeShadow = shadow;
+        submissions = [];
+    },
+    addMesh(vertices, indices) {
+        assert.equal(vertices.byteLength % 72, 0);
+        assert.equal(indices.byteLength % 12, 0);
+        meshes.set(nextId, vertices.byteLength);
+        return nextId++;
+    },
+    releaseMesh(id) { assert.ok(meshes.delete(id)); },
+    addTexture(width, height, srgb, rgba) {
+        assert.equal(width * height * 4, rgba.byteLength);
+        textures.set(nextId, srgb);
+        return nextId++;
+    },
+    releaseTexture(id) { assert.ok(textures.delete(id)); },
+    drawMesh(mesh, albedo, normal, mr, ao, emission, uniforms, skin, mirrored, blended, depth, video) {
+        assert.equal(uniforms.byteLength, 176);
+        assert.equal(skin.byteLength % 64, 0);
+        assert.ok(meshes.has(mesh));
+        for (const id of [albedo, normal, mr, ao, emission]) assert.ok(id === 0 || textures.has(id));
+        if (video) assert.ok(videos.has(video));
+        assert.ok(Number.isFinite(depth));
+        submissions.push({
+            mesh, albedo, normal, rotation: floats(uniforms)[2], emissive: floats(uniforms)[40],
+            joints: [...floats(skin)], blended, video,
+        });
+    },
+    endFrame() { frames++; },
+    loadingStatus(name) { statuses.push(name); },
+    addSound(key, channels, rate, pcm) {
+        assert.equal(key, "beep.wav");
+        assert.equal(channels, 1);
+        assert.equal(rate, 22050);
+        assert.ok(pcm.byteLength > 0);
+        uploadedAudio++;
+    },
+    playSound(key, gain) {
+        assert.equal(key, "beep.wav");
+        assert.ok(Math.abs(gain - 0.35) < 1e-6);
+        playedAudio++;
+    },
+    addAudioSource(id, key, spatial) {
+        assert.equal(key, "beep.wav");
+        assert.equal(spatial, true);
+        sources.add(id);
+    },
+    moveAudioSource(id) { assert.ok(sources.has(id)); },
+    removeAudioSource(id) { assert.ok(sources.delete(id)); },
+    setListener() {},
+    addVideo(id, key, bytes) {
+        assert.equal(key, "video-signal.webm");
+        assert.equal(Buffer.from(bytes.subarray(0, 4)).toString("hex"), "1a45dfa3");
+        videos.add(id);
+    },
+    setVideo(id, playing, loop) {
+        assert.ok(videos.has(id));
+        assert.equal(playing, true);
+        assert.equal(loop, true);
+    },
+    removeVideo(id) { assert.ok(videos.delete(id)); },
+});
+
+const pack = new Uint8Array(await (await fetchFile("./game.pack")).arrayBuffer());
+const manifest = await (await fetchFile("./player.json")).text();
+assert.equal(player.Load(pack, manifest), "Vultured Web example");
+const frame = (seconds = 1 / 60) => player.Frame(seconds, 800, 600);
+frame(0);
+const firstFrameMilliseconds = performance.now() - start;
+assert.equal(lightCount, 2);
+assert.equal(activeShadow, true);
+assert.equal(submissions.length, 6);
+assert.equal(meshes.size, 5);
+assert.ok(submissions[1].albedo);
+assert.ok(submissions[1].normal);
+assert.equal(textures.get(submissions[1].albedo), true);
+assert.equal(textures.get(submissions[1].normal), false);
+assert.equal(videos.size, 1);
+const baseMeshes = meshes.size;
+const firstRotation = submissions[1].rotation;
+const firstPalette = submissions.find(draw => draw.joints.length === 32).joints;
+player.Keyboard("L", true);
+player.Keyboard("Space", true);
+player.MousePosition(325, 320);
+player.MouseButton(0, true);
+frame();
+assert.equal(lightCount, 1);
+assert.ok(Math.abs(submissions[1].rotation - firstRotation) > 0.03);
+assert.ok(submissions[1].emissive > 0, "Picking the cube changes the submitted surface.");
+assert.notDeepEqual(submissions.find(draw => draw.joints.length === 32).joints, firstPalette);
+assert.equal(uploadedAudio, 1);
+assert.equal(playedAudio, 1);
+player.ResetInput();
+
+function key(name) {
+    player.Keyboard(name, true);
+    frame();
+    player.Keyboard(name, false);
+}
+key("A");
+frame();
+assert.equal(statuses.at(-1), "Accent");
+assert.equal(meshes.size, baseMeshes);
+frame();
+assert.deepEqual(statuses.slice(-2), ["Accent", ""]);
+assert.equal(meshes.size, baseMeshes + 2);
+assert.equal(sources.size, 1);
+assert.ok(submissions.some(draw => draw.blended));
+key("A");
+frame();
+assert.equal(meshes.size, baseMeshes);
+assert.equal(sources.size, 0);
+assert.ok(!submissions.some(draw => draw.blended));
+
+key("A");
+frame();
+frame();
+assert.equal(meshes.size, baseMeshes + 2);
+key("R");
+frame();
+assert.equal(statuses.at(-1), "Main");
+frame();
+assert.equal(meshes.size, baseMeshes);
+assert.equal(sources.size, 0);
+assert.equal(videos.size, 1);
+
+meshes.clear();
+textures.clear();
+player.ResetGpu();
+frame();
+assert.equal(meshes.size, baseMeshes);
+assert.equal(textures.size, 2);
+assert.equal(videos.size, 1);
+
+while (frames < 300) frame();
+player.Unload();
+assert.equal(frames, 300);
+assert.equal(meshes.size, 0);
+assert.equal(textures.size, 0);
+assert.equal(videos.size, 0);
+assert.equal(playedAudio, 1);
+
+const settings = JSON.parse(manifest);
+player.Load(pack, JSON.stringify({ ...settings, additive: ["Accent"] }));
+frame(0);
+assert.equal(meshes.size, baseMeshes + 2);
+assert.equal(sources.size, 1);
+player.Unload();
+assert.equal(meshes.size, 0);
+assert.equal(sources.size, 0);
+
+const assemblies = (await readFile(new URL("_framework/assemblies.txt", site), "utf8")).trim().split(/\r?\n/);
+const startup = ["index.html", "vultured.js", "vultured-runtime.js", "webgpu.js", "media.js", "mesh.wgsl", "game.pack", "player.json",
+    ...["assemblies.txt", "dotnet.js", "dotnet.native.js", "dotnet.runtime.js", "vultured.wasm", ...assemblies]
+        .map(file => `_framework/${file}`)];
+if (compression === "--precompressed") {
+    let transfer = 0;
+    for (const file of startup) {
+        const response = await fetch(new URL(file, base), { method: "HEAD", headers: { "Accept-Encoding": "br" } });
+        assert.equal(response.status, 200, file);
+        assert.equal(response.headers.get("content-encoding"), "br", file);
+        transfer += Number(response.headers.get("content-length"));
+    }
+    console.log(`Vultured Web: ${transfer} bytes at startup over Brotli (${startup.length} requests).`);
+}
+console.log(`Vultured Web: ${frames - 1} WASM frames plus an additive startup. Input, skinned palette, scene lifecycle, media, device reset and HTTP passed. First simulated frame: ${firstFrameMilliseconds.toFixed(1)} ms.`);

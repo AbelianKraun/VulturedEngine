@@ -1,0 +1,19 @@
+# Asset formats are binary: never convert line endings or diff them as text.
+*.hdr binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.tga binary
+*.bmp binary
+*.ktx2 binary
+*.easset binary
+*.glb binary
+*.bin binary
+*.wav binary
+*.avi binary
+*.dll binary
+*.ico binary
+*.icns binary
+*.ttf binary
+*.otf binary
+*.woff2 binary

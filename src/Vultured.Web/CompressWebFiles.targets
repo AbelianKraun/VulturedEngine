@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup>
+    <WebAssetsSdk>$(MSBuildSDKsPath)/Microsoft.NET.Sdk.StaticWebAssets</WebAssetsSdk>
+    <WebAssetsTasks>$(WebAssetsSdk)/tasks/net11.0/Microsoft.NET.Sdk.StaticWebAssets.Tasks.dll</WebAssetsTasks>
+    <WebAssetsTool>$(WebAssetsSdk)/tools/net11.0/Microsoft.NET.Sdk.StaticWebAssets.Tool.dll</WebAssetsTool>
+  </PropertyGroup>
+  <UsingTask TaskName="Microsoft.AspNetCore.StaticWebAssets.Tasks.BrotliCompress" AssemblyFile="$(WebAssetsTasks)" />
+  <UsingTask TaskName="Microsoft.AspNetCore.StaticWebAssets.Tasks.GZipCompress" AssemblyFile="$(WebAssetsTasks)" />
+
+  <Target Name="CompressWebFiles" AfterTargets="PublishWebSite">
+    <ItemGroup>
+      <BrotliSidecars Include="%(CompressibleWebFiles.FullPath).br" OriginalItemSpec="%(CompressibleWebFiles.FullPath)" RelatedAsset="%(CompressibleWebFiles.FullPath)" />
+      <GzipSidecars Include="%(CompressibleWebFiles.FullPath).gz" OriginalItemSpec="%(CompressibleWebFiles.FullPath)" RelatedAsset="%(CompressibleWebFiles.FullPath)" />
+    </ItemGroup>
+    <BrotliCompress FilesToCompress="@(BrotliSidecars)" CompressionLevel="SmallestSize" ToolAssembly="$(WebAssetsTool)" />
+    <GZipCompress FilesToCompress="@(GzipSidecars)" />
+  </Target>
+</Project>
