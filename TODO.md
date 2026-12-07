@@ -243,5 +243,5 @@ Stato attuale: shell ImGui con docking (gerarchia, inspector Object/Scene/Projec
 - [ ] Qualità tripla A in tutte le demo: ray tracing attivo (riflessioni, ombre, GI dove disponibile) e illuminazione avanzata (volumetrica, area light, esposizione e tonemapping curati).
 - [x] Cistern at Dawn: eliminare lo sfarfallio della luce nella nebbia. Gli spot nella nebbia usano due campioni fissi per froxel invece del punto con jitter: varianza temporale nel fascio da 30,2 a 2,4.
 - [x] After the Storm: pozzanghere vere nel bosco. Dieci pozze scavate nel terreno, bordi bagnati e increspature, livello che segue la pioggia, riflessi SSR.
-- [ ] Night Workshop: scena ray tracing dinamica, con oggetti e luci in movimento.
+- [x] Night Workshop: scena ray tracing dinamica, con oggetti e luci in movimento. Lampada a sospensione che oscilla, piatto rotante con sfera cromata, neon che sfarfalla; RT ON attiva riflessi, ombre e GI.
 - [ ] Sostituire le primitive con asset Quixel Megascans (scaricati dall'utente in D:\Projects\Megascans).
