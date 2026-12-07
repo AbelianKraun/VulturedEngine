@@ -109,16 +109,17 @@ public sealed class EditorAssetTests : IDisposable
         {
             Components = new() { Follower = new() { PathNode = prop.Id.ToString() } },
         });
-        secondary.Scene.PointLights.Add(new PointLight(Vector3.Zero, Vector3.One));
+        secondary.Scene.CreatePointLight("Lamp", Vector3.Zero, new PointLightSettings());
         secondary.Scene.Rendering.Exposure = 0.1f;
         workspace.Save(secondary.Name, secondary.Scene, secondary.Revision);
 
         var composed = workspace.Load("Main", ["Main", "Props", "Props"]).Scene;
         var layer = Assert.Single(composed.Root.Children, node => node.Name == "Props");
-        var copy = Assert.Single(layer.Children);
+        var copy = Assert.Single(layer.Children, node => node.Name == "Prop");
         Assert.NotEqual(prop.Id, copy.Id);
         Assert.Equal(copy.Id.ToString(), copy.Children[0].Components!.Follower!.PathNode);
-        Assert.Single(composed.PointLights);
+        Assert.Single(SceneEditing.Traverse(composed.Root), node => node.Components?.PointLight is not null);
+        Assert.Equal(primary.Scene.MainCameraNode!.Id, composed.MainCameraNode!.Id);
         Assert.Equal(primary.Scene.Rendering.Exposure, composed.Rendering.Exposure);
         Assert.DoesNotContain(workspace.Load("Main").Scene.Root.Children, node => node.Name == "Props");
     }

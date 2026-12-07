@@ -12,11 +12,11 @@ internal sealed class AreaLightsScene : DemoScene
     private static readonly float[] FloorRoughness = [0.08f, 0.2f, 0.4f, 0.7f];
     private static readonly string[] LightNames = ["Soft box", "TV", "Pannello", "Striscia"];
 
-    private readonly RectLight[] _lights = new RectLight[4];
+    private readonly Node[] _lights = new Node[4];
     private readonly bool[] _lightOn = [true, true, true, true];
     private Material _floor = null!;
-    private SpotLight _goboSpot;
-    private PointLight _stripedPoint;
+    private Node _goboSpot = null!;
+    private Node _stripedPoint = null!;
     private int _roughness;
     private bool _cookies;
     private bool _paused;
@@ -32,13 +32,12 @@ internal sealed class AreaLightsScene : DemoScene
         // Night: no sun to speak of and a nearly black sky, so the rectangles light the scene on their own.
         Scene.Lighting = Lighting.Default with
         {
-            SunDirection = Vector3.Normalize(new Vector3(0.3f, -1f, -0.4f)),
-            SunColor = new Vector3(0.006f, 0.007f, 0.01f),
             SkyZenith = new Vector3(0.002f, 0.003f, 0.006f),
             SkyHorizon = new Vector3(0.004f, 0.004f, 0.006f),
             GroundColor = new Vector3(0.001f),
             CloudCoverage = 0,
         };
+        SetSun(Vector3.Normalize(new Vector3(0.3f, -1f, -0.4f)), new Vector3(0.006f, 0.007f, 0.01f));
 
         _floor = Paint(new Vector4(0.32f, 0.33f, 0.36f, 1), roughness: FloorRoughness[_roughness], albedo: Shared.Checker);
         Add("Floor", Shared.Ground, _floor, Vector3.Zero);
@@ -65,24 +64,27 @@ internal sealed class AreaLightsScene : DemoScene
         _lights[2] = FacingRect(new Vector3(3.3f, 0.75f, 0.9f), new Vector3(0.5f, 0.6f, 0.6f), 0.32f, 0.32f,
             new Vector3(1f, 0.15f, 0.55f), intensity: 16f, range: 9f);
         // The cyan strip, a tall thin tube that emits from both faces; Update turns it.
-        _lights[3] = Strip(0);
+        _lights[3] = AddAreaLight(new Vector3(2.1f, 1.05f, 0.1f), StripRight(0), Vector3.UnitY * 0.95f,
+            new Vector3(0.25f, 0.85f, 1f), intensity: 22f, range: 10f, twoSided: true, name: "Striscia");
 
         _goboSpot = WindowGoboSpot();
         _stripedPoint = StripedPoint();
         Update(0);
     }
 
-    private SpotLight WindowGoboSpot()
+    private Node WindowGoboSpot()
     {
         var gobo = Own(CreateWindowGobo(256));
         var position = new Vector3(-1.4f, 2.4f, -0.4f);
         var target = new Vector3(-1.6f, 1.6f, -4f);
-        return new SpotLight(position, target - position, new Vector3(1f, 0.95f, 0.8f) * 30f, Range: 8f,
-            InnerAngle: 0.3f, OuterAngle: 0.42f, Cookie: gobo);
+        var spot = AddSpotLight(position, target - position, new Vector3(1f, 0.95f, 0.8f) * 30f, range: 8f,
+            innerAngle: 0.3f, outerAngle: 0.42f, name: "Gobo spot");
+        spot.Runtime.Light!.Cookie = gobo;
+        return spot;
     }
 
     /// <summary>Stripes that sweep around the vertical axis, with a dark band near the poles.</summary>
-    private PointLight StripedPoint()
+    private Node StripedPoint()
     {
         var stripes = CubeTexture.Generate(128, direction =>
         {
@@ -93,15 +95,12 @@ internal sealed class AreaLightsScene : DemoScene
             return color * lit;
         });
         stripes.Key = "generated/stripes";
-        return new PointLight(new Vector3(1.6f, 1.1f, 2.4f), Vector3.One * 6f, Range: 4.5f, stripes);
+        var point = AddPointLight(new Vector3(1.6f, 1.1f, 2.4f), Vector3.One * 6f, range: 4.5f, name: "Striped point");
+        point.Runtime.Light!.CubeCookie = stripes;
+        return point;
     }
 
-    private static RectLight Strip(float angle)
-    {
-        var right = new Vector3(MathF.Cos(angle), 0, -MathF.Sin(angle)) * 0.06f;
-        return new RectLight(new Vector3(2.1f, 1.05f, 0.1f), right, Vector3.UnitY * 0.95f,
-            new Vector3(0.25f, 0.85f, 1f), Intensity: 22f, Range: 10f, TwoSided: true);
-    }
+    private static Vector3 StripRight(float angle) => new Vector3(MathF.Cos(angle), 0, -MathF.Sin(angle)) * 0.06f;
 
     public override void KeyDown(Key key)
     {
@@ -120,18 +119,10 @@ internal sealed class AreaLightsScene : DemoScene
     public override void Update(float deltaSeconds)
     {
         if (!_paused) _stripAngle += deltaSeconds * 0.8f;
-        _lights[3] = Strip(_stripAngle);
+        _lights[3].Transform.Rotation = AreaRotation(StripRight(_stripAngle), Vector3.UnitY);
 
-        Scene.RectLights.Clear();
-        for (var i = 0; i < _lights.Length; i++)
-            if (_lightOn[i]) Scene.RectLights.Add(_lights[i]);
-        Scene.SpotLights.Clear();
-        Scene.PointLights.Clear();
-        if (_cookies)
-        {
-            Scene.SpotLights.Add(_goboSpot);
-            Scene.PointLights.Add(_stripedPoint);
-        }
+        for (var i = 0; i < _lights.Length; i++) _lights[i].Visible = _lightOn[i];
+        _goboSpot.Visible = _stripedPoint.Visible = _cookies;
 
         var lights = string.Join("  ", LightNames.Select((name, i) => $"{i + 1} {name} {(_lightOn[i] ? "on" : "off")}"));
         DrawHint(FormattableString.Invariant(
@@ -181,13 +172,13 @@ internal sealed class AreaLightsScene : DemoScene
     }
 
     /// <summary>A rectangle at <paramref name="center"/> whose front faces <paramref name="target"/>, with its top towards world up.</summary>
-    private static RectLight FacingRect(
+    private Node FacingRect(
         Vector3 center, Vector3 target, float halfWidth, float halfHeight, Vector3 color, float intensity, float range,
         bool twoSided = false, Texture? image = null)
     {
         var normal = Vector3.Normalize(target - center);
         var right = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, normal));
         var up = Vector3.Cross(normal, right);
-        return new RectLight(center, right * halfWidth, up * halfHeight, color, intensity, range, twoSided, image);
+        return AddAreaLight(center, right * halfWidth, up * halfHeight, color, intensity, range, twoSided, image);
     }
 }

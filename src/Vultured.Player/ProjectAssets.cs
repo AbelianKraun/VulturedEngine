@@ -563,6 +563,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     public void Bind(Scene scene)
     {
         scene.ResolveSceneTexture = ResolveSceneTexture;
+        scene.ResolveSceneCube = ResolveCube;
         foreach (var node in SceneEditing.Traverse(scene.Root))
         {
             var path = node.Components?.Path;
@@ -577,16 +578,12 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
             }
             BindModel(node);
             ApplyTexturePaint(node);
+            if (node.Runtime.Light is { TextureKey: { } key } light)
+            {
+                if (light.Type == LightType.Point) light.CubeCookie = ResolveCube(key);
+                else light.Cookie = ResolveTexture(key);
+            }
         }
-        for (var i = 0; i < scene.PointLights.Count; i++)
-            if (scene.PointLights[i] is { CookieKey: { } key } light)
-                scene.PointLights[i] = light with { Cookie = ResolveCube(key) };
-        for (var i = 0; i < scene.SpotLights.Count; i++)
-            if (scene.SpotLights[i] is { CookieKey: { } key } light)
-                scene.SpotLights[i] = light with { Cookie = ResolveTexture(key) };
-        for (var i = 0; i < scene.RectLights.Count; i++)
-            if (scene.RectLights[i] is { ImageKey: { } key } light)
-                scene.RectLights[i] = light with { Image = ResolveTexture(key) };
         BindSkybox(scene);
     }
 

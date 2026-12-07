@@ -63,7 +63,7 @@ public sealed unsafe partial class Renderer
         _vk.CmdPushConstants(cmd, _pipelineLayout, AllStages, 0, BaseObjectPushBytes, &constants);
     }
 
-    private void PrepareIbl(in Lighting lighting)
+    private void PrepareIbl(in FrameLighting lighting)
     {
         var parameters = _atmosphereParameters;
         IblMaps.AtmosphereSample? sample = parameters.View.Y > 0

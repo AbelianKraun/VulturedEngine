@@ -22,7 +22,7 @@ $project = ".\artifacts\MioGioco"
 
 Il progetto contiene un file JSON `<nome>.vulturedproj`, la cartella `Scenes/` per le scene, `Assets/` per gli asset e `Scripts/` per i sorgenti C#.
 
-Le scene usano il formato versione 2, in cui mesh, materiale e maschera ray tracing di un nodo stanno nel componente `meshRenderer`. L'editor non apre le scene in versione 1. Per convertirle, esegui `dotnet run tools/migrate-mesh-renderer.cs -- <cartella del progetto>` dalla cartella del motore. Lo script aggiorna anche i prefab e si può rieseguire senza effetti.
+Le scene usano il formato versione 3: mesh, materiale e maschera ray tracing di un nodo stanno nel componente `meshRenderer`, e luci e camera sono nodi con i componenti `pointLight`, `spotLight`, `areaLight`, `directionalLight` e `camera`. L'editor non apre le scene in versione 1 o 2. Per convertire una scena in versione 1, esegui `dotnet run tools/migrate-mesh-renderer.cs -- <cartella del progetto>` dalla cartella del motore; aggiorna anche i prefab. Poi, per passare dalla versione 2 alla 3, esegui `dotnet run tools/migrate-entities.cs -- <cartella del progetto>`: la camera di scena diventa il nodo "Main Camera", il sole il nodo "Sun" e le liste di luci i nodi "Point light 1", "Spot light 1", "Area light 1" e così via, con la stessa resa. I prefab non cambiano. Entrambi gli script si possono rieseguire senza effetti.
 
 Usa **File → New project** o **File → Open project** per cambiare progetto. Se ci sono modifiche in una scena aperta, l'editor chiede se salvare o scartare. Usa **File → Open scene** e **File → New scene** per lavorare sulle scene del progetto corrente.
 
@@ -67,6 +67,7 @@ Collega `JumpIndicator` a un nodo per renderlo visibile mentre tieni premuto il 
 - Fai clic sulla geometria o sull’icona di un oggetto nella vista 3D. Puoi selezionarlo anche dalla gerarchia. Premi **F** per inquadrare la selezione e **G** per mostrare o nascondere la griglia.
 - Tieni premuto il tasto destro del mouse e usa **WASD** per navigare. Usa **Spazio** e **Ctrl** per salire e scendere.
 - Aggiungi un oggetto con **+ Add**. Trascinalo nella gerarchia per cambiargli padre. Il cambio di padre conserva il transform locale.
+- Luci e camere sono oggetti della gerarchia, con la loro icona. **+ Add → Light** crea una luce Point, Spot, Area o Directional, **+ Add → Camera** una camera (la prima di una scena senza camera principale diventa **Main**). Sposta e ruota il nodo con i gizmo per spostare e puntare la luce: illumina lungo l'asse locale −Z. Colore, intensità, portata, angoli, ombre e cookie si modificano dal vivo nella scheda del componente. Il sole è la prima luce Directional visibile; la scheda delle altre lo segnala. La camera con **Main** è la vista del gioco e del Play.
 - Premi **Ctrl+D** per duplicare gli oggetti selezionati con tutti i figli. La copia compare subito dopo l'originale con il nome `Nome (1)`, ID nuovi e gli stessi componenti, comportamenti, mesh e materiali. I riferimenti fra nodi della copia, come i corpi di un giunto o la spline seguita da un follower, puntano ai nodi copiati. I riferimenti a nodi esterni restano invariati.
 - **Ctrl+C** copia la selezione e i figli negli appunti di sistema come JSON di scena. **Ctrl+V** li incolla come figli dell’oggetto attivo, o della radice se non c'è selezione, con ID nuovi a ogni incolla. Puoi incollare anche in un'altra scena o in un'altra istanza dell'editor.
 - Premi **F2** o fai doppio clic su un nodo per rinominarlo nella gerarchia. **Invio** conferma e **Esc** annulla. Anche un clic altrove conferma. La rinomina si annulla con **Ctrl+Z**.
@@ -129,7 +130,7 @@ Modifica i nodi dell'istanza dalla gerarchia e dall'inspector. Le modifiche loca
 
 Fai clic su una scena nella scheda **Scenes** per renderla attiva. Le altre scene aperte conservano selezione, cronologia e modifiche locali. Per vedere più scene insieme, usa **Open additively** dal menu contestuale o **Show alongside active scene** su una scena già aperta. Modifica e salva la scena attiva con **Ctrl+S**. Usa **Save all scenes** per salvare tutte le modifiche.
 
-Il viewport mostra i nodi e le luci locali delle scene additive. Il Play e il player esportato caricano anche i componenti e i comportamenti. La scena attiva fornisce camera, terreno e impostazioni globali. I file delle scene restano separati nel progetto. Per avviare lo stesso gruppo dalla CLI, passa `--additive Props,Lighting` a `edit` o `play`.
+Il viewport mostra i nodi delle scene additive, luci comprese. Il Play e il player esportato caricano anche i componenti e i comportamenti. La scena attiva fornisce camera, terreno e impostazioni globali. I file delle scene restano separati nel progetto. Per avviare lo stesso gruppo dalla CLI, passa `--additive Props,Lighting` a `edit` o `play`.
 
 ## Usa Git nell'editor
 
@@ -180,9 +181,11 @@ La console conserva gli ultimi 1000 messaggi.
 
 | Funzionalità | ImGui | CLI e MCP |
 | --- | --- | --- |
-| Sole, cielo e nuvole volumetriche | **Scene → Sun, sky and clouds** | `environment_set` |
-| Cielo fisico con ora del giorno | **Scene → Sun, sky and clouds** | Non disponibile |
-| Luci puntiformi, spot e rettangolari con texture | **Scene → Local lights** | `light_set`, `light_remove`, `asset_import_image` |
+| Cielo e nuvole volumetriche | **Scene → Sky and clouds** | `environment_set` |
+| Cielo fisico con ora del giorno | **Scene → Sky and clouds** | Non disponibile |
+| Sole: direzione dalla rotazione del nodo, colore e intensità | **Add object → Light → Directional** | `node_add` con `primitive` `Directional light`, `component_set` con `directionalLight` |
+| Luci puntiformi, spot e ad area con texture | **Add object → Light** (Point, Spot, Area), **Object → Add component → Lighting** | `node_add` con `primitive` `Point light`, `Spot light` o `Area light`, `component_set` con `pointLight`, `spotLight` o `areaLight`, `asset_import_image` |
+| Camera principale e camere secondarie | **Add object → Camera**, componente **Camera** (`Main`) | `node_add` con `primitive` `Camera`, `component_set` con `camera`, `camera_set` |
 | Skybox HDR, esposizione, bloom, god rays, lens flare, post-processing, nebbia volumetrica, GTAO e SSR | **Scene → Image and post-processing** | `presentation_set` |
 | Contorni, subsurface scattering e nebbia del testo 3D | **Scene → Image and post-processing** | Non disponibile, `scene_inspect` li mostra in `rendering` |
 | Risoluzione, MSAA e VSync | **Project** | `project_configure` |

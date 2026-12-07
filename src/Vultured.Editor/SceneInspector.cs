@@ -6,11 +6,6 @@ namespace Vultured.Editor;
 
 internal sealed partial class EditorApp
 {
-    private static readonly string[] CubeFaceLabels = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"];
-    private LightKind _lightKind;
-    private int? _lightIndex;
-    private LightSettings? _lightDraft;
-    private string? _lightDraftRevision;
     private ProjectWindow? _windowDraft;
     private string _projectName = "";
     private string _projectVersion = "";
@@ -19,17 +14,9 @@ internal sealed partial class EditorApp
 
     private void DrawSceneInspector()
     {
-        if (EditorWidgets.SectionCard(EditorIcon.Camera, "Main camera", ImGuiTreeNodeFlags.DefaultOpen)) DrawLens();
-        if (EditorWidgets.SectionCard(EditorIcon.Lightbulb, "Sun, sky and clouds")) DrawEnvironment();
+        if (EditorWidgets.SectionCard(EditorIcon.Lightbulb, "Sky and clouds", ImGuiTreeNodeFlags.DefaultOpen)) DrawEnvironment();
         if (EditorWidgets.SectionCard(EditorIcon.Image, "Image and post-processing")) DrawPresentation();
         if (EditorWidgets.SectionCard(EditorIcon.Sparkles, "Ray tracing")) DrawRayPresentation();
-        if (_inspectLight) ImGui.SetNextItemOpen(true);
-        if (EditorWidgets.SectionCard(EditorIcon.Lightbulb, "Local lights", ImGuiTreeNodeFlags.DefaultOpen))
-        {
-            if (_inspectLight) ImGui.SetScrollHereY(0);
-            _inspectLight = false;
-            DrawLights();
-        }
         if (EditorWidgets.SectionCard(EditorIcon.Zap, "Weather and electricity")) DrawWeatherInspector();
         if (EditorWidgets.SectionCard(EditorIcon.Mountain, "Terrain")) DrawTerrainInspector();
         if (EditorWidgets.SectionCard(EditorIcon.Waves, "Ocean")) DrawOceanInspector();
@@ -134,35 +121,6 @@ internal sealed partial class EditorApp
         return bindings;
     }
 
-    private void DrawLens()
-    {
-        if (EditorWidgets.Action("Use current view")) Try(() => MutateSettings("Set camera to current view", () =>
-            SceneEditing.SetCamera(_editScene, _viewCamera.Position, _viewCamera.Position + _viewCamera.Forward)));
-        ImGui.SameLine();
-        if (EditorWidgets.Action("Go to camera")) ResetView();
-        var camera = _editScene.Camera;
-        if (EditorWidgets.BeginCombo("Projection", camera.Projection.ToString()))
-        {
-            foreach (var mode in Enum.GetValues<ProjectionMode>())
-                if (EditorWidgets.SelectionRow(mode.ToString(), mode == camera.Projection))
-                    Try(() => MutateSettings("Change camera projection", () => ScenePresentationEditing.SetLens(camera, mode, camera.FieldOfView / ScenePresentationEditing.ToRadians,
-                        camera.OrthographicSize, camera.Near, camera.Far)));
-            ImGui.EndCombo();
-        }
-        var fov = camera.FieldOfView / ScenePresentationEditing.ToRadians;
-        var size = camera.OrthographicSize;
-        var near = camera.Near;
-        var far = camera.Far;
-        if (camera.Projection == ProjectionMode.Perspective)
-            DragEdit("fov", EditorWidgets.DragFloat("Field of view", ref fov, 0.25f, 1, 175), Apply);
-        else
-            DragEdit("ortho", EditorWidgets.DragFloat("Half-height", ref size, 0.05f, 0.01f, 100000), Apply);
-        DragEdit("near", EditorWidgets.DragFloat("Near clip", ref near, 0.01f, 0.0001f, MathF.Max(0.0001f, far - 0.001f)), Apply);
-        DragEdit("far", EditorWidgets.DragFloat("Far clip", ref far, 0.5f, near + 0.001f, 1000000), Apply);
-
-        void Apply() => ScenePresentationEditing.SetLens(camera, camera.Projection, fov, size, near, far);
-    }
-
     private void DrawEnvironment()
     {
         void EditVector(string label, Vector3 value, Func<Lighting, Vector3, Lighting> set, bool color)
@@ -181,8 +139,6 @@ internal sealed partial class EditorApp
         }
 
         var light = _editScene.Lighting;
-        EditVector("Sun direction", light.SunDirection, (l, value) => l with { SunDirection = value }, false);
-        EditVector("Sun color", light.SunColor, (l, value) => l with { SunColor = value }, true);
         EditVector("Sky zenith color", light.SkyZenith, (l, value) => l with { SkyZenith = value }, true);
         EditVector("Horizon color", light.SkyHorizon, (l, value) => l with { SkyHorizon = value }, true);
         EditVector("Ground color", light.GroundColor, (l, value) => l with { GroundColor = value }, true);
@@ -412,127 +368,6 @@ internal sealed partial class EditorApp
 
         void Number(string label, float value, Action<float> set, float min, float max, float speed = 0.01f) =>
             DragEdit(label, EditorWidgets.DragFloat(label, ref value, speed, min, max), () => set(value));
-    }
-
-    private void SelectLight(LightKind kind, int index)
-    {
-        _lightKind = kind;
-        _lightIndex = index;
-        _lightDraft = ScenePresentationEditing.ReadLight(_editScene, kind, index);
-        _lightDraftRevision = _revision;
-    }
-
-    private void DrawLights()
-    {
-        if (_lightDraftRevision != _revision)
-        {
-            _lightDraft = null;
-            _lightDraftRevision = _revision;
-        }
-        if (EditorWidgets.BeginCombo("Kind", _lightKind.ToString()))
-        {
-            foreach (var kind in Enum.GetValues<LightKind>())
-                if (EditorWidgets.SelectionRow(kind.ToString(), kind == _lightKind))
-                {
-                    _lightKind = kind;
-                    _lightDraft = null;
-                    _lightIndex = null;
-                }
-            ImGui.EndCombo();
-        }
-        if (EditorWidgets.BeginCombo("Light", _lightDraft is null ? "Choose a light" : _lightIndex is { } selected ? $"Light {selected + 1}" : "New light"))
-        {
-            if (EditorWidgets.SelectionRow(EditorWidgets.Label(EditorIcon.Lightbulb, "New light")))
-            {
-                _lightDraft = ScenePresentationEditing.DefaultLight;
-                _lightIndex = null;
-            }
-            for (var index = 0; index < ScenePresentationEditing.Count(_editScene, _lightKind); index++)
-                if (EditorWidgets.SelectionRow(EditorWidgets.Label(EditorIcon.Lightbulb, $"Light {index + 1}"), index == _lightIndex))
-                    SelectLight(_lightKind, index);
-            ImGui.EndCombo();
-        }
-        if (_lightDraft is not { } light) return;
-        var (position, color, range) = (light.Position, light.Color, light.Range);
-        EditorWidgets.DragFloat3("Light position", ref position, 0.05f);
-        EditorWidgets.ColorEdit3("Light color", ref color, ImGuiColorEditFlags.Float | ImGuiColorEditFlags.HDR);
-        EditorWidgets.DragFloat("Range", ref range, 0.15f, 0.001f, 100000);
-        light = light with { Position = position, Color = color, Range = range };
-        if (_lightKind == LightKind.Point)
-        {
-            var casts = light.CastShadows;
-            EditorWidgets.CheckProperty("Cast shadows", ref casts);
-            light = light with { CastShadows = casts };
-            if (casts)
-            {
-                if (EditorWidgets.BeginCombo("Shadow resolution", light.ShadowResolution.ToString()))
-                {
-                    if (EditorWidgets.SelectionRow("Low (128)", light.ShadowResolution == PointShadowResolution.Low))
-                        light = light with { ShadowResolution = PointShadowResolution.Low };
-                    if (EditorWidgets.SelectionRow("Medium (256)", light.ShadowResolution == PointShadowResolution.Medium))
-                        light = light with { ShadowResolution = PointShadowResolution.Medium };
-                    if (EditorWidgets.SelectionRow("High (512)", light.ShadowResolution == PointShadowResolution.High))
-                        light = light with { ShadowResolution = PointShadowResolution.High };
-                    ImGui.EndCombo();
-                }
-                var bias = light.ShadowBias;
-                EditorWidgets.DragFloat("Shadow bias", ref bias, 0.05f, 0f, 10f, "%.2f", ImGuiSliderFlags.AlwaysClamp);
-                light = light with { ShadowBias = bias };
-            }
-            if (EditorWidgets.TreeSection(EditorIcon.Lightbulb, "Cubemap cookie"))
-            {
-                var faces = new string[CubeTexture.FaceCount];
-                for (var index = 0; index < faces.Length; index++)
-                {
-                    string? key = light.CubeFaces is { Length: CubeTexture.FaceCount } previous ? previous[index] : null;
-                    AssetCombo(CubeFaceLabels[index], "None", ref key, hdr: false);
-                    faces[index] = key ?? "";
-                }
-                light = light with { CubeFaces = faces.All(string.IsNullOrEmpty) ? null : faces };
-                ImGui.TreePop();
-            }
-        }
-        else
-        {
-            var image = light.Image;
-            AssetCombo("Light image", "None", ref image, hdr: false);
-            light = light with { Image = image };
-            if (_lightKind == LightKind.Spot)
-            {
-                var (direction, inner, outer) = (light.Direction, light.InnerDegrees, light.OuterDegrees);
-                EditorWidgets.DragFloat3("Spot direction", ref direction, 0.02f);
-                EditorWidgets.DragFloat("Outer angle", ref outer, 0.1f, 0.1f, 89);
-                EditorWidgets.DragFloat("Inner angle", ref inner, 0.1f, 0, outer);
-                light = light with { Direction = direction, InnerDegrees = inner, OuterDegrees = outer };
-            }
-            else
-            {
-                var (right, up, intensity, twoSided) = (light.Right, light.Up, light.Intensity, light.TwoSided);
-                EditorWidgets.DragFloat3("Right half-axis", ref right, 0.02f);
-                EditorWidgets.DragFloat3("Up half-axis", ref up, 0.02f);
-                EditorWidgets.DragFloat("Intensity", ref intensity, 0.05f, 0, 1000);
-                EditorWidgets.CheckProperty("Two-sided", ref twoSided);
-                light = light with { Right = right, Up = up, Intensity = intensity, TwoSided = twoSided };
-            }
-        }
-        _lightDraft = light;
-        if (EditorWidgets.Action(_lightIndex is null ? "Add light" : "Apply light"))
-            Try(() => MutateSettings(_lightIndex is null ? "Add light" : "Edit light", () =>
-            {
-                var index = ScenePresentationEditing.SaveLight(_editScene, _assets, _lightKind, _lightIndex, light);
-                _graphics.Bind(_editScene);
-                _lightIndex = index;
-                Report("Light applied");
-            }));
-        ImGui.SameLine();
-        if (_lightIndex is { } removed && EditorWidgets.Action("Remove light", EditorTone.Danger))
-            Try(() => MutateSettings("Remove light", () =>
-            {
-                ScenePresentationEditing.RemoveLight(_editScene, _lightKind, removed);
-                _lightDraft = null;
-                _lightIndex = null;
-                Report("Light removed");
-            }));
     }
 
     private bool AssetCombo(string label, string empty, ref string? value, bool hdr)

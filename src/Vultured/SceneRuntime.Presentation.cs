@@ -18,7 +18,8 @@ public sealed partial class SceneRuntime
             _authoredTexts.Add(instance);
             _scene.WorldTexts.Add(instance);
         }
-        if (node.Components?.Camera is { } camera)
+        // The main camera is the scene's own view; the other cameras each draw into a view of their own.
+        if (node.Components?.Camera is { Main: false } camera)
         {
             var view = camera.CreateView();
             view.Owner = node;
@@ -33,7 +34,7 @@ public sealed partial class SceneRuntime
     private void AddMainViewForOffscreenCameras()
     {
         if (_cameraViews.Count == 0 || _scene.Views.Any(view => view.Target is null)) return;
-        _implicitCameraView = new View(_scene.Camera) { Order = int.MaxValue };
+        _implicitCameraView = new View(_scene.MainCamera) { Order = int.MaxValue };
         _scene.Views.Add(_implicitCameraView);
     }
 

@@ -15,7 +15,7 @@ internal sealed class EffectsScene : DemoScene
     protected override void OnLoad()
     {
         var start = new Vector3(3.2f, 2.2f, 4.2f);
-        var towardSun = Vector3.Normalize(-Scene.Lighting.SunDirection);
+        var towardSun = Vector3.Normalize(-SunDirection);
         var sideways = Vector3.Normalize(Vector3.Cross(towardSun, Vector3.UnitY));
         // Aim off to one side and below the sun so it sits in the upper right of the picture, not on the flare's axis.
         PlaceCamera(start, Options.LookAtSun
@@ -95,7 +95,5 @@ internal sealed class EffectsScene : DemoScene
 
         var flame = new VolumetricFlame { Position = campfire + new Vector3(0, 0.1f, 0), Radius = 0.4f, Height = 1.9f, Seed = 3f };
         Scene.Flames.Add(flame);
-        flame.LightIndex = Scene.PointLights.Count;
-        Scene.PointLights.Add(flame.CreateLight());
     }
 }

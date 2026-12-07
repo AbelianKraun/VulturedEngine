@@ -12,11 +12,12 @@ public enum AlphaMode
     Blend,
 }
 
-/// <summary>Scene-wide lighting: the sun, which casts shadows, and a gradient sky that lights from all around.</summary>
-/// <param name="SunDirection">Direction the light travels, from the sun towards the scene.</param>
+/// <summary>
+/// The scene's environment light: a gradient sky that lights from all around, shadow distance and the cloud layer.
+/// The sun is a node with a <see cref="DirectionalLightSettings"/> component.
+/// </summary>
 /// <param name="GroundColor">Radiance arriving from below the horizon.</param>
-public readonly record struct Lighting(
-    Vector3 SunDirection, Vector3 SunColor, Vector3 SkyZenith, Vector3 SkyHorizon, Vector3 GroundColor)
+public readonly record struct Lighting(Vector3 SkyZenith, Vector3 SkyHorizon, Vector3 GroundColor)
 {
     /// <summary>Shadows are drawn out to this distance from the camera, then fade out. Clamped to the camera's far plane.</summary>
     public float ShadowDistance { get; init; } = 60f;
@@ -37,14 +38,37 @@ public readonly record struct Lighting(
     public Vector2 WindVelocity { get; init; } = new(8f, 3f);
 
     public static Lighting Default { get; } = new(
-        SunDirection: new Vector3(-0.7f, -1f, 0.35f),
-        SunColor: new Vector3(1f, 0.95f, 0.85f) * 4.5f,
         SkyZenith: new Vector3(0.10f, 0.22f, 0.52f),
         SkyHorizon: new Vector3(0.40f, 0.50f, 0.64f),
         GroundColor: new Vector3(0.16f, 0.15f, 0.14f));
 }
 
-/// <summary>Light radiating from a point; its contribution fades to zero at <paramref name="Range"/>.</summary>
+/// <summary>The environment and the sun of one frame, flattened for the renderer's passes.</summary>
+internal readonly record struct FrameLighting(
+    Vector3 SunDirection, Vector3 SunColor, Vector3 SkyZenith, Vector3 SkyHorizon, Vector3 GroundColor, float ShadowDistance,
+    float CloudCoverage, float CloudDensity, float CloudAltitude, float CloudThickness, Vector2 WindVelocity)
+{
+    public static FrameLighting From(in Lighting environment, in DirectionalLight sun) => new(
+        sun.Direction, sun.Color, environment.SkyZenith, environment.SkyHorizon, environment.GroundColor, environment.ShadowDistance,
+        environment.CloudCoverage, environment.CloudDensity, environment.CloudAltitude, environment.CloudThickness,
+        environment.WindVelocity);
+}
+
+/// <summary>
+/// The sun as the renderer draws it in one frame: gathered from the scene's directional light node, or <see cref="None"/>.
+/// </summary>
+/// <param name="Direction">Direction the light travels, from the sun towards the scene.</param>
+/// <param name="Color">Linear RGB colour multiplied by intensity.</param>
+public readonly record struct DirectionalLight(Vector3 Direction, Vector3 Color)
+{
+    /// <summary>No sun: black light shining straight down, so shadow setup still has a direction.</summary>
+    public static DirectionalLight None { get; } = new(-Vector3.UnitY, Vector3.Zero);
+}
+
+/// <summary>
+/// A point light as the renderer draws it in one frame, in world space; scenes author it as a node with
+/// <see cref="PointLightSettings"/>. Its contribution fades to zero at <paramref name="Range"/>.
+/// </summary>
 /// <param name="Color">Linear RGB colour multiplied by intensity.</param>
 /// <param name="Cookie">Optional cube map that tints the light by the direction it leaves in, e.g. a gobo; multiplies <paramref name="Color"/>.</param>
 public readonly record struct PointLight(Vector3 Position, Vector3 Color, float Range = 10f
@@ -58,11 +82,10 @@ public readonly record struct PointLight(Vector3 Position, Vector3 Color, float 
 
     /// <summary>Multiplier for receiver normal offset and slope bias. The default is 1.</summary>
     public float ShadowBias { get; init; } = 1f;
-
-    internal string? CookieKey { get; init; }
 }
 
 /// <summary>
+/// A spot light as the renderer draws it in one frame; scenes author it as a node with <see cref="SpotLightSettings"/>.
 /// Cone of light from a point. Full strength inside <paramref name="InnerAngle"/>, fading smoothly to zero at
 /// <paramref name="OuterAngle"/>; distance falloff is the same as for <see cref="PointLight"/>.
 /// </summary>
@@ -79,12 +102,10 @@ public readonly record struct SpotLight(
 #if !VULTURED_BROWSER
     , Texture? Cookie = null
 #endif
-    )
-{
-    internal string? CookieKey { get; init; }
-}
+    );
 
 /// <summary>
+/// An area light as the renderer draws it in one frame; scenes author it as a node with <see cref="AreaLightSettings"/>.
 /// Rectangular area light, shaded with linearly transformed cosines so it gives soft highlights and wide diffuse
 /// light. It faces along <c>cross(Right, Up)</c> and is also drawn as a glowing quad.
 /// </summary>
@@ -104,7 +125,274 @@ public readonly record struct RectLight(
 #if !VULTURED_BROWSER
     , Texture? Image = null
 #endif
-    )
+    );
+
+/// <summary>A light that shines from the node's position in every direction. Colour and range are here; the position is the node's.</summary>
+public sealed record PointLightSettings
 {
-    internal string? ImageKey { get; init; }
+    /// <summary>Linear RGB colour, multiplied by <see cref="Intensity"/>.</summary>
+    public Vector3 Color { get; init; } = Vector3.One;
+    public float Intensity { get; init; } = 1;
+    /// <summary>Distance in metres at which the light fades to zero.</summary>
+    public float Range { get; init; } = 10;
+    public bool CastShadows { get; init; }
+    public PointShadowResolution ShadowResolution { get; init; } = PointShadowResolution.Medium;
+    /// <summary>Multiplier for receiver normal offset and slope bias.</summary>
+    public float ShadowBias { get; init; } = 1;
+    /// <summary>Optional cube map of six image keys (+X, -X, +Y, -Y, +Z, -Z) joined by ';' that tints the light by direction.</summary>
+    public string? Cookie { get; init; }
+}
+
+/// <summary>A cone of light from the node's position along the node's forward axis (local -Z).</summary>
+public sealed record SpotLightSettings
+{
+    public Vector3 Color { get; init; } = Vector3.One;
+    public float Intensity { get; init; } = 1;
+    public float Range { get; init; } = 10;
+    /// <summary>Half-angle in radians of the fully lit core.</summary>
+    public float InnerAngle { get; init; } = 0.35f;
+    /// <summary>Half-angle in radians where the light ends, below pi/2.</summary>
+    public float OuterAngle { get; init; } = 0.6f;
+    /// <summary>Optional image key projected through the cone like a slide projector.</summary>
+    public string? Cookie { get; init; }
+}
+
+/// <summary>
+/// A glowing rectangle centred on the node that emits along the node's forward axis (local -Z). Its width runs along
+/// local -X, so a picture on it reads correctly to someone facing the light, and its height along local +Y.
+/// </summary>
+public sealed record AreaLightSettings
+{
+    public Vector3 Color { get; init; } = Vector3.One;
+    public float Intensity { get; init; } = 1;
+    public float Range { get; init; } = 10;
+    /// <summary>Width and height of the rectangle in metres.</summary>
+    public Vector2 Size { get; init; } = Vector2.One;
+    /// <summary>Emits from both faces instead of only the front one.</summary>
+    public bool TwoSided { get; init; }
+    /// <summary>Optional image key the rectangle shows and emits.</summary>
+    public string? Image { get; init; }
+}
+
+/// <summary>
+/// The sun: parallel light along the node's forward axis (local -Z), whatever the node's position. One directional
+/// light drives the sun of a scene, the first in tree order; the others are ignored.
+/// </summary>
+public sealed record DirectionalLightSettings
+{
+    public Vector3 Color { get; init; } = Vector3.One;
+    public float Intensity { get; init; } = 1;
+
+    /// <summary>The warm midday sun new scenes start with.</summary>
+    public static DirectionalLightSettings Daylight { get; } = new() { Color = new(1f, 0.95f, 0.85f), Intensity = 4.5f };
+
+    /// <summary>The direction new scenes' sun shines in: from high up, behind the left shoulder of the default camera.</summary>
+    public static Vector3 DefaultDirection { get; } = new(-0.7f, -1f, 0.35f);
+}
+
+public enum LightType { Directional, Point, Spot, Area }
+
+/// <summary>
+/// The runtime half of a node's light component: what a script reaches through <c>App.GetLight(node)</c>. It reads and
+/// writes the component settings on the node and holds the textures resolved from their keys. Position and direction
+/// come from the node's transform: move or rotate the node to move or aim the light.
+/// </summary>
+public sealed class Light
+{
+    internal Light(Node node) => Node = node;
+
+    public Node Node { get; }
+
+    public LightType Type => Node.Components switch
+    {
+        { DirectionalLight: not null } => LightType.Directional,
+        { PointLight: not null } => LightType.Point,
+        { SpotLight: not null } => LightType.Spot,
+        _ => LightType.Area,
+    };
+
+    /// <summary>Linear RGB colour of the light, multiplied by <see cref="Intensity"/>.</summary>
+    public Vector3 Color
+    {
+        get => Node.Components switch
+        {
+            { DirectionalLight: { } sun } => sun.Color,
+            { PointLight: { } point } => point.Color,
+            { SpotLight: { } spot } => spot.Color,
+            { AreaLight: { } area } => area.Color,
+            _ => default,
+        };
+        set => Update(sun => sun with { Color = value }, point => point with { Color = value },
+            spot => spot with { Color = value }, area => area with { Color = value });
+    }
+
+    public float Intensity
+    {
+        get => Node.Components switch
+        {
+            { DirectionalLight: { } sun } => sun.Intensity,
+            { PointLight: { } point } => point.Intensity,
+            { SpotLight: { } spot } => spot.Intensity,
+            { AreaLight: { } area } => area.Intensity,
+            _ => 0,
+        };
+        set => Update(sun => sun with { Intensity = value }, point => point with { Intensity = value },
+            spot => spot with { Intensity = value }, area => area with { Intensity = value });
+    }
+
+    /// <summary>World position of the light: the node's.</summary>
+    public Vector3 Position => Node.WorldMatrix.Translation;
+
+    /// <summary>Unit direction the light travels: the node's forward axis (local -Z) in world space.</summary>
+    public Vector3 Direction => LightGather.Forward(Node.WorldMatrix);
+
+#if !VULTURED_BROWSER
+    private Texture? _cookie;
+    private CubeTexture? _cubeCookie;
+
+    /// <summary>The spot light's cookie or the area light's image. Loading resolves it from the settings key; a script can assign its own.</summary>
+    public Texture? Cookie
+    {
+        get => _cookie;
+        set
+        {
+            _cookie = value;
+            ResolvedKey = TextureKey;
+        }
+    }
+
+    /// <summary>The point light's cube cookie. Loading resolves it from the settings key; a script can assign its own.</summary>
+    public CubeTexture? CubeCookie
+    {
+        get => _cubeCookie;
+        set
+        {
+            _cubeCookie = value;
+            ResolvedKey = TextureKey;
+        }
+    }
+
+    /// <summary>The settings key the textures were resolved for; a different key in the settings resolves them again.</summary>
+    internal string? ResolvedKey { get; private set; }
+
+    internal string? TextureKey => Node.Components switch
+    {
+        { PointLight: { } point } => point.Cookie,
+        { SpotLight: { } spot } => spot.Cookie,
+        { AreaLight: { } area } => area.Image,
+        _ => null,
+    };
+
+    /// <summary>Resolves the textures again when the key in the settings changed since the last time.</summary>
+    internal void Refresh(Func<string, bool, Texture?>? resolveTexture, Func<string, CubeTexture?>? resolveCube)
+    {
+        var key = TextureKey;
+        if (key == ResolvedKey) return;
+        var point = Type == LightType.Point;
+        if (key is not null && (point ? resolveCube is null : resolveTexture is null)) return;
+        _cookie = key is null || point ? null : resolveTexture!(key, false);
+        _cubeCookie = key is null || !point ? null : resolveCube!(key);
+        ResolvedKey = key;
+    }
+#endif
+
+    private void Update(Func<DirectionalLightSettings, DirectionalLightSettings> sun, Func<PointLightSettings, PointLightSettings> point,
+        Func<SpotLightSettings, SpotLightSettings> spot, Func<AreaLightSettings, AreaLightSettings> area)
+    {
+        if (Node.Components is not { } components) return;
+        Node.Components = components switch
+        {
+            { DirectionalLight: { } value } => components with { DirectionalLight = sun(value) },
+            { PointLight: { } value } => components with { PointLight = point(value) },
+            { SpotLight: { } value } => components with { SpotLight = spot(value) },
+            { AreaLight: { } value } => components with { AreaLight = area(value) },
+            _ => components,
+        };
+    }
+}
+
+/// <summary>
+/// The lights of one frame, gathered from the light components of the visible nodes: the per-frame arrays the renderer
+/// draws. Point, spot and area lights together are limited to <see cref="Renderer.MaxLights"/>; the rest are ignored.
+/// </summary>
+internal sealed class LightGather
+{
+    public List<PointLight> Points { get; } = [];
+    public List<SpotLight> Spots { get; } = [];
+    public List<RectLight> Rects { get; } = [];
+    public DirectionalLight? Sun { get; set; }
+
+    public void Clear()
+    {
+        Points.Clear();
+        Spots.Clear();
+        Rects.Clear();
+        Sun = null;
+    }
+
+    /// <summary>Adds the lights of <paramref name="scene"/>; the sun only from a scene that may drive it, and only the first one.</summary>
+    public void Add(Scene scene, bool sun)
+    {
+        Add(scene, scene.Root, sun);
+        foreach (var flame in scene.Flames)
+            if (flame.LightIntensity > 0) Points.Add(flame.CreateLight());
+    }
+
+    private void Add(Scene scene, Node node, bool sun)
+    {
+        if (!node.Visible) return;
+        if (node.Components is { } components)
+        {
+            var world = node.WorldMatrix;
+#if !VULTURED_BROWSER
+            var runtime = node.Runtime.Light;
+            runtime?.Refresh(scene.ResolveSceneTexture, scene.ResolveSceneCube);
+#endif
+            if (components.DirectionalLight is { } directional && sun && Sun is null)
+                Sun = new DirectionalLight(Forward(world), directional.Color * directional.Intensity);
+            if (components.PointLight is { } point)
+                Points.Add(new PointLight(world.Translation, point.Color * point.Intensity, point.Range
+#if !VULTURED_BROWSER
+                    , runtime!.CubeCookie
+#endif
+                    )
+                {
+                    CastShadows = point.CastShadows, ShadowResolution = point.ShadowResolution, ShadowBias = point.ShadowBias,
+                });
+            if (components.SpotLight is { } spot)
+                Spots.Add(new SpotLight(world.Translation, Forward(world), spot.Color * spot.Intensity, spot.Range,
+                    spot.InnerAngle, spot.OuterAngle
+#if !VULTURED_BROWSER
+                    , runtime!.Cookie
+#endif
+                    ));
+            if (components.AreaLight is { } area)
+            {
+                var (right, up) = AreaAxes(world, area.Size);
+                Rects.Add(new RectLight(world.Translation, right, up, area.Color, area.Intensity, area.Range, area.TwoSided
+#if !VULTURED_BROWSER
+                    , runtime!.Cookie
+#endif
+                    ));
+            }
+        }
+        foreach (var child in node.Children) Add(scene, child, sun);
+    }
+
+    /// <summary>The node's forward axis (local -Z) in world space, unit length; straight down for a degenerate matrix.</summary>
+    public static Vector3 Forward(in Matrix4x4 world)
+    {
+        var forward = -new Vector3(world.M31, world.M32, world.M33);
+        return forward.LengthSquared() > 1e-12f ? Vector3.Normalize(forward) : -Vector3.UnitY;
+    }
+
+    /// <summary>The rectangle's half extents: width along local -X, height along local +Y, scaled by <paramref name="size"/> and not by the node.</summary>
+    public static (Vector3 Right, Vector3 Up) AreaAxes(in Matrix4x4 world, Vector2 size)
+    {
+        var x = new Vector3(world.M11, world.M12, world.M13);
+        var y = new Vector3(world.M21, world.M22, world.M23);
+        x = x.LengthSquared() > 1e-12f ? Vector3.Normalize(x) : Vector3.UnitX;
+        y = y.LengthSquared() > 1e-12f ? Vector3.Normalize(y) : Vector3.UnitY;
+        return (-x * (size.X * 0.5f), y * (size.Y * 0.5f));
+    }
 }

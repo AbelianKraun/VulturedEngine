@@ -127,7 +127,7 @@ internal sealed unsafe class IblMaps : IDisposable
             || Math.Abs(Altitude - previous.Altitude) > 0.1f;
     }
 
-    private sealed record Build(Bank Target, Lighting Lighting, AtmosphereSample? Atmosphere,
+    private sealed record Build(Bank Target, FrameLighting Lighting, AtmosphereSample? Atmosphere,
         DescriptorSet? Hdr, double StartedAt, bool Atomic);
 
     private readonly Bank _first;
@@ -141,7 +141,7 @@ internal sealed unsafe class IblMaps : IDisposable
     private readonly Pipeline _brdfPass;
     private Pipeline _sheenBrdfPass;
     private bool _brdfDone, _sheenBrdfDone;
-    private Lighting? _builtFor;
+    private FrameLighting? _builtFor;
     private AtmosphereSample? _builtAtmosphere;
     private double _builtAt;
     private Build? _build;
@@ -200,7 +200,7 @@ internal sealed unsafe class IblMaps : IDisposable
         _build = null;
     }
 
-    public void Prepare(in Lighting lighting, AtmosphereSample? atmosphere, DescriptorSet? hdrSet, double now)
+    public void Prepare(in FrameLighting lighting, AtmosphereSample? atmosphere, DescriptorSet? hdrSet, double now)
     {
         var sourceChanged = _builtFor is null || atmosphere.HasValue != _builtAtmosphere.HasValue;
         if (_build is not null && !sourceChanged) return;

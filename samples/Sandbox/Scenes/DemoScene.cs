@@ -67,8 +67,8 @@ internal abstract class DemoScene
         if (pointer is not { } position || (!Options.Deterministic && (App.Ui.WantsMouse || App.Gui.WantsPointer)))
             return false;
         var pixel = Camera.WindowToFramebuffer(position, window, framebuffer);
-        if (!Scene.Camera.ContainsScreenPoint(pixel, framebuffer)) return false;
-        ray = Scene.Camera.ScreenPointToRay(pixel, framebuffer);
+        if (!Scene.MainCamera.ContainsScreenPoint(pixel, framebuffer)) return false;
+        ray = Scene.MainCamera.ScreenPointToRay(pixel, framebuffer);
         return true;
     }
 
@@ -85,7 +85,7 @@ internal abstract class DemoScene
     {
         var framebuffer = FramebufferSize;
         if (framebuffer.X <= 0 || framebuffer.Y <= 0) return;
-        var point = Scene.Camera.WorldToScreenPoint(world, framebuffer);
+        var point = Scene.MainCamera.WorldToScreenPoint(world, framebuffer);
         if (point.Behind || !point.InDepthRange) return;
         var canvas = App.Canvas;
         var position = point.Position * canvas.Size / framebuffer;
@@ -129,7 +129,55 @@ internal abstract class DemoScene
     /// <summary>Puts the camera at <paramref name="position"/> looking at <paramref name="target"/>.</summary>
     protected void PlaceCamera(Vector3 position, Vector3 target)
     {
-        Scene.Camera.Position = position;
-        Scene.Camera.LookAt(target);
+        Scene.MainCamera.Position = position;
+        Scene.MainCamera.LookAt(target);
+    }
+
+    /// <summary>The "Sun" node the host gives every scene: its Directional light lights the scene from far away.</summary>
+    protected Node Sun => Scene.SunNode!;
+
+    /// <summary>Where the sun's light travels, from the sun towards the scene.</summary>
+    protected Vector3 SunDirection => Sun.Runtime.Light!.Direction;
+
+    /// <summary>Aims the sun along <paramref name="direction"/> and, when given, sets its linear RGB <paramref name="color"/>.</summary>
+    protected void SetSun(Vector3? direction = null, Vector3? color = null)
+    {
+        if (direction is { } towards) Sun.PointAlong(towards);
+        if (color is { } rgb) Sun.Components = Sun.Components! with { DirectionalLight = new() { Color = rgb, Intensity = 1 } };
+    }
+
+    /// <summary>Adds a Point light node under the root, with the colour as given and intensity 1.</summary>
+    protected Node AddPointLight(Vector3 position, Vector3 color, float range, string name = "Point light") =>
+        Scene.CreatePointLight(name, position, new() { Color = color, Range = range });
+
+    /// <summary>Adds a Spot light node under the root, shining along <paramref name="direction"/>.</summary>
+    protected Node AddSpotLight(Vector3 position, Vector3 direction, Vector3 color, float range, float innerAngle, float outerAngle,
+        string name = "Spot light") =>
+        Scene.CreateSpotLight(name, position, direction, new() { Color = color, Range = range, InnerAngle = innerAngle, OuterAngle = outerAngle });
+
+    /// <summary>
+    /// Adds an Area light node under the root: a rectangle centred on <paramref name="position"/> with half extents
+    /// <paramref name="right"/> and <paramref name="up"/>, emitting along <c>cross(right, up)</c> like the renderer's rect lights.
+    /// </summary>
+    protected Node AddAreaLight(Vector3 position, Vector3 right, Vector3 up, Vector3 color, float intensity, float range,
+        bool twoSided = false, Texture? image = null, string name = "Area light")
+    {
+        var node = Scene.CreateAreaLight(name, position, AreaRotation(right, up), new()
+        {
+            Color = color, Intensity = intensity, Range = range, Size = new(2 * right.Length(), 2 * up.Length()), TwoSided = twoSided,
+        });
+        if (image is not null) node.Runtime.Light!.Cookie = image;
+        return node;
+    }
+
+    /// <summary>The rotation that lays an Area light's width along <paramref name="right"/> and its height along <paramref name="up"/>.</summary>
+    protected static Quaternion AreaRotation(Vector3 right, Vector3 up)
+    {
+        // The width runs along local -X and the height along local +Y, so the light faces local -Z.
+        var x = -Vector3.Normalize(right);
+        var y = Vector3.Normalize(up - Vector3.Dot(up, x) * x);
+        var z = Vector3.Cross(x, y);
+        return Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(new Matrix4x4(
+            x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1)));
     }
 }

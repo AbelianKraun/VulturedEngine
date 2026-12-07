@@ -30,7 +30,7 @@ internal sealed class VehiclesScene : DemoScene
     protected override void OnLoad()
     {
         _world = Own(new PhysicsWorld());
-        Scene.Camera.Far = 400;
+        Scene.MainCamera.Far = 400;
         var grassMaterial = _world.CreateMaterial(0.5f, 0.45f, 0.05f);
         var iceMaterial = _world.CreateMaterial(0.06f, 0.04f, 0.05f);
         _surfaces = new TyreSurfaceTable();
@@ -82,7 +82,7 @@ internal sealed class VehiclesScene : DemoScene
         Add("Skid marks", _skids.Mesh, Paint(new(0.02f, 0.02f, 0.02f, 1), roughness: 1), Vector3.Zero);
         _sound = Own(new VehicleEngineSound(App.Audio));
         _world.Advance(0);
-        _camera.Update(Scene.Camera, _player, 0);
+        _camera.Update(Scene.MainCamera, _player, 0);
     }
 
     private Vehicle AddCar(Vector3 position, Quaternion rotation, Vector4 color, VehicleBackend backend)
@@ -192,7 +192,7 @@ internal sealed class VehiclesScene : DemoScene
         }
         foreach (var (car, _, _) in _cars) _skids.Update(car);
         _sound.Update(_player);
-        _camera.Update(Scene.Camera, _player, dt);
+        _camera.Update(Scene.MainCamera, _player, dt);
         DrawHud();
         DrawHint("WASD / frecce  Guida    Spazio / A  Freno a mano    Q E / LB RB  Marce    M  Cambio manuale    B  Backend    R  Riparti");
     }

@@ -13,13 +13,12 @@ internal sealed class BakingScene : DemoScene
         PlaceCamera(new(0, 5.2f, 14), new(0, 0.65f, -1.3f));
         Scene.Lighting = Lighting.Default with
         {
-            SunDirection = new(-0.45f, -1, -0.5f),
-            SunColor = new(0.65f, 0.82f, 1.05f),
             SkyZenith = new(0.10f, 0.20f, 0.36f),
             SkyHorizon = new(0.24f, 0.33f, 0.45f),
             GroundColor = new(0.12f, 0.11f, 0.09f),
             CloudCoverage = 0,
         };
+        SetSun(new(-0.45f, -1, -0.5f), new(0.65f, 0.82f, 1.05f));
         Scene.Rendering.Exposure = 1.12f;
         Scene.Baking = new()
         {
@@ -52,16 +51,14 @@ internal sealed class BakingScene : DemoScene
         {
             var x = i == 0 ? -4.8f : 4.8f;
             Box($"Recessed lamp {i + 1}", new(x, 2.91f, -5.4f), new(2, 0.09f, 0.15f), glass);
-            Scene.PointLights.Add(new(new(x, 2.66f, -5.4f), i == 0 ? new(11, 6, 2.7f) : new(4, 8, 12), 8)
-            {
-                CastShadows = true,
-            });
+            Scene.CreatePointLight($"Lamp light {i + 1}", new(x, 2.66f, -5.4f),
+                new() { Color = i == 0 ? new(11, 6, 2.7f) : new(4, 8, 12), Range = 8, CastShadows = true });
         }
-        Scene.PointLights.Add(new(new(0.1f, 2.05f, 4.2f), new(6.5f, 4.1f, 2.1f), 7) { CastShadows = true });
+        Scene.CreatePointLight("Point light", new(0.1f, 2.05f, 4.2f), new() { Color = new(6.5f, 4.1f, 2.1f), Range = 7, CastShadows = true });
 
         var geometry = BakeGeometry.Capture(Scene);
         Scene.Navigation.Mesh = NavMeshBaker.Bake(geometry.Navigation, Scene.Baking.Navigation);
-        Scene.Occlusion = OcclusionBaker.Bake(geometry.Meshes, Scene.Baking.Occlusion, cameraPosition: Scene.Camera.Position);
+        Scene.Occlusion = OcclusionBaker.Bake(geometry.Meshes, Scene.Baking.Occlusion, cameraPosition: Scene.MainCamera.Position);
         Scene.Lightmaps = LightmapBaker.Bake(geometry, Scene.Baking.Lightmaps);
         Log.Info($"Baking: {Scene.Navigation.Mesh.Polygons.Length} nav polygons, {Scene.Navigation.Mesh.RegionCount} regions, "
             + $"{Scene.Occlusion.Cells.Length} PVS cells, {Scene.Lightmaps.Size}x{Scene.Lightmaps.Size} RGBA16F atlas.");

@@ -17,17 +17,16 @@ internal sealed class AdvancedMaterialsScene : DemoScene
     protected override void OnLoad()
     {
         PlaceCamera(new Vector3(0, 0, 13), Vector3.Zero);
-        Scene.Camera.FieldOfView = 0.64f;
-        Scene.Camera.Far = 50;
+        Scene.MainCamera.FieldOfView = 0.64f;
+        Scene.MainCamera.Far = 50;
         Scene.Lighting = Lighting.Default with
         {
             CloudCoverage = 0,
-            SunDirection = new Vector3(0.65f, -0.75f, -0.7f),
-            SunColor = new Vector3(3.2f, 3f, 2.8f),
             SkyZenith = new Vector3(0.25f, 0.36f, 0.62f),
             SkyHorizon = new Vector3(0.45f, 0.51f, 0.65f),
             GroundColor = new Vector3(0.22f, 0.18f, 0.16f),
         };
+        SetSun(new Vector3(0.65f, -0.75f, -0.7f), new Vector3(3.2f, 3f, 2.8f));
 
         var backdrop = Paint(new Vector4(0, 0, 0, 1), roughness: 1);
         backdrop.EmissiveColor = new Vector3(0.020f, 0.025f, 0.040f);
@@ -79,14 +78,14 @@ internal sealed class AdvancedMaterialsScene : DemoScene
         var leaf = Add("Backlit leaf", leafPlane, _leaf, new Vector3(5.78f, -0.08f, 0.12f), new Vector3(0.66f, 1, 0.89f));
         leaf.Transform.Rotation = Quaternion.CreateFromYawPitchRoll(-0.2f, MathF.PI / 2.5f, 0.13f);
         _labels.Add(("Foglia", new Vector3(5.78f, -0.89f, 0.12f)));
-        Scene.PointLights.Add(new PointLight(new Vector3(5.85f, 0.02f, -0.45f), new Vector3(3.2f, 3.0f, 1.7f), 1.25f));
+        AddPointLight(new Vector3(5.85f, 0.02f, -0.45f), new Vector3(3.2f, 3.0f, 1.7f), 1.25f);
 
         Stripes(3.47f, -0.10f);
         Stripes(-3.38f, -2.49f);
-        Scene.RectLights.Add(new RectLight(new Vector3(-2.2f, 3.07f, 3.05f), new Vector3(1.55f, 0, 0),
-            new Vector3(0, -0.27f, 0), new Vector3(1, 0.87f, 0.76f), 8, 14));
-        Scene.RectLights.Add(new RectLight(new Vector3(4.5f, -1.05f, 3.35f), new Vector3(0.25f, 0, 0),
-            new Vector3(0, -0.90f, 0), new Vector3(0.46f, 0.65f, 1), 5, 11));
+        AddAreaLight(new Vector3(-2.2f, 3.07f, 3.05f), new Vector3(1.55f, 0, 0),
+            new Vector3(0, -0.27f, 0), new Vector3(1, 0.87f, 0.76f), 8, 14);
+        AddAreaLight(new Vector3(4.5f, -1.05f, 3.35f), new Vector3(0.25f, 0, 0),
+            new Vector3(0, -0.90f, 0), new Vector3(0.46f, 0.65f, 1), 5, 11);
         Scene.Rendering.SubsurfaceRadius = 0.25f;
         ApplyControls();
     }

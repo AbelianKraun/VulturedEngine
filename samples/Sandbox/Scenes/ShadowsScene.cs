@@ -20,7 +20,7 @@ internal sealed class ShadowsScene : DemoScene
     protected override void OnLoad()
     {
         PlaceCamera(new Vector3(3.2f, 2.2f, 4.2f), new Vector3(0, 0.4f, 0));
-        _start = Scene.Camera.Position;
+        _start = Scene.MainCamera.Position;
         Add("Ground", Shared.Ground, Paint(new Vector4(0.6f, 0.6f, 0.6f, 1), roughness: 0.9f), Vector3.Zero);
 
         AddAlphaTestedFence();
@@ -66,6 +66,6 @@ internal sealed class ShadowsScene : DemoScene
 
     public override void Update(float deltaSeconds)
     {
-        if (Options.ShimmerOffset is { } offset) Scene.Camera.Position = _start + Scene.Camera.Right * offset;
+        if (Options.ShimmerOffset is { } offset) Scene.MainCamera.Position = _start + Scene.MainCamera.Right * offset;
     }
 }

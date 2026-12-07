@@ -16,7 +16,7 @@ public sealed class EditorProjectTests : IDisposable
     public void UpdatingProjectSettingsKeepsManifestFilename()
     {
         var project = NewProject("Sample App", demo: false);
-        Assert.Empty(project.Load("Main").Scene.Root.Children);
+        Assert.Equal(["Main Camera", "Sun"], project.Load("Main").Scene.Root.Children.Select(node => node.Name));
         project.CreateScene("Level2", demo: true);
         var original = project.ProjectFile;
         var previous = new ProjectSettings("Sample App", "Main", Window: new(800, 600, 1),

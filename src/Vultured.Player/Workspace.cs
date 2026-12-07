@@ -162,9 +162,6 @@ internal sealed partial class Workspace(string path)
         {
             var group = CopyLayer(file);
             scene.Root.Add(group);
-            scene.PointLights.AddRange(file.Scene.PointLights);
-            scene.SpotLights.AddRange(file.Scene.SpotLights);
-            scene.RectLights.AddRange(file.Scene.RectLights);
         }
         return scene;
     }

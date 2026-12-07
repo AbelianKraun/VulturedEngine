@@ -57,7 +57,7 @@ Inter Regular è il testo di base a 13 pt. Inter SemiBold distingue titoli, puls
 - Usa `BeginPanel` per le finestre richiudibili. **View** le riapre e **Reset layout** ricrea il dock iniziale.
 - Apri menu, popup e tooltip con `EditorWidgets`. Il widget disegna l'ombra nella lista della finestra, così segue l'ordine di sovrapposizione quando più pannelli sono aperti. Menu e tooltip usano raggio 8 pt, spostamento verticale 4 pt e sfocatura di 14 pt. Dialoghi e pannelli flottanti usano raggio 10 pt, spostamento 8 pt e sfocatura di 28 pt.
 
-La gerarchia rappresenta i tipi di oggetto con glifi distinti. Le luci locali sono proprietà della scena. Seleziona una luce nella gerarchia per aprirne le proprietà nella scheda **Scene**. **Assets** mostra il glifo del formato accanto all'eventuale anteprima.
+La gerarchia rappresenta i tipi di oggetto con glifi distinti. Luci e camere sono nodi con un componente, come in Unity: la gerarchia li mostra con il glifo del tipo di luce o della camera, e il loro componente si modifica dal vivo nella scheda **Object**. La scheda **Scene** contiene solo le impostazioni dell'ambiente. **Assets** mostra il glifo del formato accanto all'eventuale anteprima.
 
 Nel launcher, ogni riga mostra il nome, il percorso e la data dell'ultima apertura registrata. Usa Tab per entrare nella lista, le frecce per spostare la selezione e Invio per aprire il progetto. Con il puntatore puoi usare il doppio clic o **Open selected**.
 

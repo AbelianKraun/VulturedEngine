@@ -61,7 +61,7 @@ public sealed record BakeMesh(Guid Id, Matrix4x4 Transform, Vertex[] Vertices, u
     }
 }
 
-public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, Lighting Lighting,
+public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, Lighting Lighting, DirectionalLight Sun,
     PointLight[] PointLights, SpotLight[] SpotLights, RectLight[] RectLights)
 {
     internal static bool IsStatic(Node node)
@@ -96,7 +96,10 @@ public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, 
         List<BakeTriangle> navigation = [];
         List<BakeMesh> meshes = [];
         Visit(scene.Root, false);
-        return new([.. navigation], [.. meshes], scene.Lighting, [.. scene.PointLights], [.. scene.SpotLights], [.. scene.RectLights]);
+        var lights = new LightGather();
+        lights.Add(scene, sun: true);
+        return new([.. navigation], [.. meshes], scene.Lighting, lights.Sun ?? DirectionalLight.None,
+            [.. lights.Points], [.. lights.Spots], [.. lights.Rects]);
 
         void Visit(Node node, bool inheritedStatic)
         {

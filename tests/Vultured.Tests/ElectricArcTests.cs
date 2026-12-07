@@ -111,7 +111,7 @@ public sealed class ElectricArcTests
         const string end = "cb656038-02df-4981-9c05-0deafcdd75f5";
         var scene = Load($$"""
             {
-              "version": 2,
+              "version": 3,
               "root": { "name": "Root", "children": [
                 { "id": "{{start}}", "name": "Start", "position": { "x": 1, "y": 2 } },
                 { "id": "{{end}}", "name": "End", "position": { "x": 6, "y": 2 } }

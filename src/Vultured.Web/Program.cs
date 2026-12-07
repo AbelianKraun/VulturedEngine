@@ -183,9 +183,9 @@ internal sealed partial class BrowserSession : IDisposable
             item.Renderer.UpdateAnimations(item.Scene, _time.Delta);
             item.Media.Update(item.Scene);
         }
-        WebMedia.Listen(active.Camera);
+        WebMedia.Listen(active.MainCamera);
         WebGpuRenderer.BeginFrame(active, _running.Values.Select(item => item.Scene), (float)width / Math.Max(1, height));
-        foreach (var item in _running.Values) item.Renderer.DrawScene(item.Scene, active.Camera, item.Media);
+        foreach (var item in _running.Values) item.Renderer.DrawScene(item.Scene, active.MainCamera, item.Media);
         WebGpuRenderer.Submit();
         _time.CountFrame();
     }
@@ -197,14 +197,14 @@ internal sealed partial class BrowserSession : IDisposable
         {
             if (node.Components?.Character is not { Keyboard: true } config ||
                 item.App.GetCharacter(node) is not { } character) continue;
-            var forward = item.Scene.Camera.Forward;
+            var forward = item.Scene.MainCamera.Forward;
             forward.Y = 0;
             forward = forward.LengthSquared() < 1e-6f ? -System.Numerics.Vector3.UnitZ : System.Numerics.Vector3.Normalize(forward);
             var right = System.Numerics.Vector3.Cross(forward, System.Numerics.Vector3.UnitY);
             var motion = forward * (Down(Key.W) - Down(Key.S)) + right * (Down(Key.D) - Down(Key.A));
             if (motion.LengthSquared() > 0) motion = System.Numerics.Vector3.Normalize(motion) * config.MoveSpeed;
             character.Move(motion, _time.Delta, Down(Key.Space) > 0);
-            if (config.FollowCamera) item.Scene.Camera.Position = node.WorldMatrix.Translation + config.CameraOffset;
+            if (config.FollowCamera) item.Scene.MainCamera.Position = node.WorldMatrix.Translation + config.CameraOffset;
         }
         int Down(Key key) => keyboard.IsKeyPressed(key) ? 1 : 0;
     }

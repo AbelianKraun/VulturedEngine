@@ -17,10 +17,9 @@ internal sealed class DecalsScene : DemoScene
         Scene.DecalsEnabled = !Options.NoDecals;
         Scene.Lighting = Lighting.Default with
         {
-            SunDirection = Vector3.Normalize(new Vector3(-0.72f, -0.62f, -0.47f)),
-            SunColor = new(3.3f, 2.85f, 2.45f),
             CloudCoverage = 0,
         };
+        SetSun(Vector3.Normalize(new Vector3(-0.72f, -0.62f, -0.47f)), new(3.3f, 2.85f, 2.45f));
         var concrete = Paint(new(0.39f, 0.41f, 0.4f, 1), roughness: 0.83f);
         var dark = Paint(new(0.15f, 0.18f, 0.19f, 1), roughness: 0.73f);
         var steel = Paint(new(0.24f, 0.33f, 0.39f, 1), metallic: 0.55f, roughness: 0.34f);
@@ -32,7 +31,7 @@ internal sealed class DecalsScene : DemoScene
         Add("Painted steel, decal opt-out", Shared.Cube, steel, new(2.48f, 0.67f, -2.55f), new(1.34f, 1.33f, 0.66f))
             .LayerMask = 2;
         Add("Steel base", Shared.Cube, dark, new(2.48f, 0.11f, -2.45f), new(1.54f, 0.22f, 0.95f));
-        Scene.PointLights.Add(new PointLight(new(1.25f, 2.58f, -1.6f), new(9, 6.03f, 3.42f), 6f));
+        AddPointLight(new(1.25f, 2.58f, -1.6f), new(9, 6.03f, 3.42f), 6f);
 
         Project("Graffiti", new(-1.83f, 2.28f, BackFace), Vector3.UnitZ, new(4.5f, 1.7f, 0.40f),
             new DecalMaterial(MakeTexture("Graffiti", Graffiti)), new DecalSettings { Roughness = 0.56f, SortOrder = 1 });
@@ -71,8 +70,8 @@ internal sealed class DecalsScene : DemoScene
         var node = Scene.Root.Add(new Node(name)
         {
             Components = new NodeComponents { Decal = settings with { Size = size } },
-            DecalMaterial = material,
         });
+        node.Runtime.Decal!.Material = material;
         node.Transform.Position = position;
         node.Transform.Rotation = Quaternion.CreateFromRotationMatrix(pose);
     }
@@ -208,7 +207,7 @@ internal sealed class ImpactDecalScript : KeyScript
         var down = Input.Mice.FirstOrDefault()?.IsButtonPressed(MouseButton.Left) == true;
         if (down && !_held && PointerRay is { } pointer) Stamp(pointer);
         _held = down;
-        if (Pressed(Key.F)) Stamp(new Ray(Scene.Camera.Position, Scene.Camera.Forward));
+        if (Pressed(Key.F)) Stamp(new Ray(Scene.MainCamera.Position, Scene.MainCamera.Forward));
     }
 
     private void Stamp(Ray ray)

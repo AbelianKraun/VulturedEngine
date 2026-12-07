@@ -37,7 +37,6 @@ internal sealed partial class EditorApp
     private readonly HashSet<string> _buildScenes = new(StringComparer.Ordinal);
     private string _nodeName = "";
     private string _hierarchySearch = "";
-    private bool _inspectLight;
     private string _scriptSearch = "";
     private string? _reloadTarget;
     private Guid? _inspected;
@@ -171,14 +170,15 @@ internal sealed partial class EditorApp
         if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add object")) ImGui.OpenPopup("Add object");
         if (EditorWidgets.BeginPopup("Add object"))
         {
-            foreach (var primitive in SceneEditing.Primitives)
-                if (ImGui.MenuItem(primitive))
-                    Try(() => Mutate($"Add {primitive}", () =>
-                    {
-                        var node = SceneEditing.Add(_editScene, _selection.Active, primitive, null);
-                        _graphics.Bind(_editScene);
-                        _selection.Replace(node.Id);
-                    }));
+            foreach (var primitive in SceneEditing.Primitives) AddObjectItem(primitive, primitive);
+            ImGui.Separator();
+            if (ImGui.BeginMenu("Light"))
+            {
+                foreach (var light in SceneEditing.Entities.Where(entity => entity.EndsWith(" light", StringComparison.Ordinal)))
+                    AddObjectItem(light, EditorWidgets.Label(LightIcon(light), light[..^" light".Length]));
+                ImGui.EndMenu();
+            }
+            AddObjectItem("Camera", EditorWidgets.Label(EditorIcon.Camera, "Camera"));
             ImGui.EndPopup();
         }
         ImGui.SetNextItemWidth(-1);
@@ -188,7 +188,7 @@ internal sealed partial class EditorApp
         var filter = HierarchyFilter.Create(_editScene.Root, _hierarchySearch);
         var showNodes = filter is null || filter.Shown.Count > 0;
         if (showNodes) DrawNode(_editScene.Root, filter);
-        if (!DrawHierarchyLights() && !showNodes) EditorWidgets.EmptyState("No matches.");
+        if (!showNodes) EditorWidgets.EmptyState("No matches.");
         ImGui.EndChild();
         if (_draggedNode is not null && ImGui.IsMouseReleased(ImGuiMouseButton.Left)) _draggedNode = null;
         ImGui.Separator();
@@ -238,34 +238,33 @@ internal sealed partial class EditorApp
         ImGui.End();
     }
 
-    private bool DrawHierarchyLights()
+    private void AddObjectItem(string kind, string label)
     {
-        var matched = false;
-        foreach (var kind in Enum.GetValues<LightKind>())
+        if (!ImGui.MenuItem(label)) return;
+        Try(() => Mutate($"Add {kind.ToLowerInvariant()}", () =>
         {
-            for (var index = 0; index < ScenePresentationEditing.Count(_editScene, kind); index++)
-            {
-                var name = $"{kind} light {index + 1}";
-                if (!TextFilter.Matches(name, _hierarchySearch)) continue;
-                matched = true;
-                if (EditorWidgets.SelectionRow(EditorWidgets.Label(EditorIcon.Lightbulb, name),
-                    _lightDraftRevision == _revision && _lightDraft is not null &&
-                    _lightKind == kind && _lightIndex == index && _selection.Active is null))
-                {
-                    _selection.Replace([]);
-                    SelectLight(kind, index);
-                    _inspectLight = _inspectorOpen = true;
-                    ImGui.SetWindowFocus(EditorDock.Inspector);
-                }
-            }
-        }
-        return matched;
+            var node = SceneEditing.Add(_editScene, _selection.Active, kind, null);
+            _graphics.Bind(_editScene);
+            _selection.Replace(node.Id);
+        }));
     }
+
+    private static EditorIcon LightIcon(string kind) => kind switch
+    {
+        "Directional light" => EditorIcon.Sun,
+        "Spot light" => EditorIcon.Spotlight,
+        "Area light" => EditorIcon.RectangleHorizontal,
+        _ => EditorIcon.Lightbulb,
+    };
 
     private static EditorIcon NodeIcon(Node node) => node.Components switch
     {
         _ when node.Prefab is not null => EditorIcon.Package,
         { Camera: not null } => EditorIcon.Camera,
+        { DirectionalLight: not null } => EditorIcon.Sun,
+        { PointLight: not null } => EditorIcon.Lightbulb,
+        { SpotLight: not null } => EditorIcon.Spotlight,
+        { AreaLight: not null } => EditorIcon.RectangleHorizontal,
         { Projector: not null } => EditorIcon.Projector,
         { Decal: not null } => EditorIcon.Sticker,
         { Audio: not null } => EditorIcon.Volume2,
@@ -340,7 +339,7 @@ internal sealed partial class EditorApp
                 DrawObjectInspector();
                 ImGui.EndTabItem();
             }
-            if (EditorWidgets.Tab("Scene", _inspectLight ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
+            if (EditorWidgets.Tab("Scene"))
             {
                 DrawSceneInspector();
                 ImGui.EndTabItem();
@@ -411,7 +410,7 @@ internal sealed partial class EditorApp
                 if (EditorWidgets.Toolbar(EditorIcon.Trash2, "Delete node", EditorTone.Danger)) _pendingDelete = [id];
             }
         }
-        else EditorWidgets.EmptyState("Select a node in the hierarchy or the Scene View. Lights and scene settings are in the Scene tab.");
+        else EditorWidgets.EmptyState("Select a node in the hierarchy or the Scene View. Scene and environment settings are in the Scene tab.");
     }
 
     /// <summary>The node's C# behaviours, and one searchable picker of the compiled types, like Add component.</summary>

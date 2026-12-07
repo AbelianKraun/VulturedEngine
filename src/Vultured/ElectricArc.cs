@@ -218,12 +218,7 @@ public sealed partial class Scene
 
     internal ElectricArcInstance? PrepareElectricArc(Node node, float delta)
     {
-        if (node.ElectricArc is not { } settings)
-        {
-            node.ArcState = null;
-            return null;
-        }
-        var state = node.ArcState ??= new ElectricArcState();
+        if (node.ElectricArc is not { } settings || node.Runtime.ElectricArc is not { } state) return null;
         state.Update(Root, node, settings, delta);
         return new ElectricArcInstance(settings, state);
     }

@@ -39,13 +39,10 @@ public sealed class VolumetricFlame
     /// <summary>Offsets the flicker, so two flames side by side don't pulse together.</summary>
     public float Seed { get; set; }
 
-    /// <summary>Peak brightness of the point light the flame drives, as a multiple of its colour.</summary>
+    /// <summary>Peak brightness of the point light the flame drives, as a multiple of its colour; zero drives no light.</summary>
     public float LightIntensity { get; set; } = 8f;
 
     public float LightRange { get; set; } = 7f;
-
-    /// <summary>Index into <see cref="Scene.PointLights"/> of the light this flame drives, or -1 for none.</summary>
-    public int LightIndex { get; set; } = -1;
 
     /// <summary>Seconds of animation, set by <see cref="Update"/>.</summary>
     public float Time { get; private set; }

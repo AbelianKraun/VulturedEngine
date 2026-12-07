@@ -9,6 +9,7 @@ internal sealed class AnimationScene : DemoScene
     private readonly List<(EaseType Ease, Vector3 Position)> _labels = [];
     private readonly AnimationCurve _lightCurve = AnimationCurve.EaseInOut(0, 0.3f, 1.15f, 12);
     private Node _lamp = null!;
+    private Node _light = null!;
     private Material _lampMaterial = null!;
     private float _elapsed;
     private bool _paused;
@@ -20,8 +21,8 @@ internal sealed class AnimationScene : DemoScene
     {
         var cameraX = App.ShowStats ? -1.05f : 0f;
         PlaceCamera(new(cameraX, 8.4f, 10.8f), new(cameraX, 0.2f, 0));
-        Scene.Camera.Projection = ProjectionMode.Orthographic;
-        Scene.Camera.OrthographicSize = 4.5f;
+        Scene.MainCamera.Projection = ProjectionMode.Orthographic;
+        Scene.MainCamera.OrthographicSize = 4.5f;
         AddGround(new(0.25f, 0.33f, 0.45f, 1), checkered: false);
         var rows = new[]
         {
@@ -61,7 +62,7 @@ internal sealed class AnimationScene : DemoScene
         _lampMaterial = Paint(new(0.1f, 0.16f, 0.2f, 1));
         _lamp = Add("Curve light", Shared.Sphere, _lampMaterial, new(3.4f, 0.66f, 3.2f), new(0.48f));
         _lightCurve.PostWrap = WrapMode.PingPong;
-        Scene.PointLights.Add(new PointLight(_lamp.Transform.Position, Vector3.One, 3.4f));
+        _light = AddPointLight(_lamp.Transform.Position, Vector3.One, 3.4f);
     }
 
     public override void KeyDown(Key key)
@@ -77,7 +78,7 @@ internal sealed class AnimationScene : DemoScene
             _tweens.Update(deltaSeconds);
         }
         var light = new Vector3(0.15f, 0.65f, 1f) * _lightCurve.Evaluate(_elapsed);
-        Scene.PointLights[0] = Scene.PointLights[0] with { Color = light };
+        _light.Runtime.Light!.Color = light;
         _lampMaterial.EmissiveColor = light * 0.36f;
 
         foreach (var (ease, position) in _labels) DrawWorldLabel(ease.ToString(), position, 12);

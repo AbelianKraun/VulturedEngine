@@ -64,7 +64,7 @@ internal sealed partial class EditorApp : Application
         ShowStats = false;
     }
 
-    protected override Camera RenderCamera => _play is null ? _viewCamera : Scene.Camera;
+    protected override Camera RenderCamera => _play is null ? _viewCamera : Scene.MainCamera;
     protected override IReadOnlyList<Scene> AdditiveScenes => _play?.Additive ?? [];
     protected override void OnDrawOverlay()
     {
@@ -406,7 +406,7 @@ internal sealed partial class EditorApp : Application
 
     private void ResetView()
     {
-        SceneViewPose.Read(_editScene.Camera).Apply(_viewCamera);
+        SceneViewPose.Read(_editScene.MainCamera).Apply(_viewCamera);
         _viewPivot = _viewCamera.Position + _viewCamera.Forward * 6;
     }
 

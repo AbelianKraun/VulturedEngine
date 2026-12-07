@@ -95,6 +95,9 @@ try {
         'cloth'       = @('--scene', 'cloth', '--frames', '180')
         'toon'        = @('--scene', 'toon', '--frames', '60')
         'scripting'   = @('--scene', 'scripting', '--frames', '300')
+        'entities'    = @('--scene', 'entities', '--frames', '90')
+        'entities-overhead' = @('--scene', 'entities', '--frames', '90',
+            '--input-script', '"wait 0.1;key C down;wait 0.1;key C up"')
         'scene-loading' = @('--scene', 'scene-loading', '--frames', '60')
         'baking' = @('--scene', 'baking', '--frames', '120')
     }

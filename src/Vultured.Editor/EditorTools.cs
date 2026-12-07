@@ -61,7 +61,7 @@ internal sealed partial class EditorTools(Workspace project)
             a => project.SetStartup(a.Text("scene")), [Scene()]),
         Change("node_add", "Add an empty object or a primitive beneath a parent.", (scene, a) =>
             SceneEditing.Describe(SceneEditing.Add(scene, a.IdOrNull("parentId"), a.TextOrNull("primitive") ?? "Empty", a.TextOrNull("name"))),
-            [Value("primitive", "Empty, Cube, Sphere, Plane, Cylinder, Cone or Capsule.", false),
+            [Value("primitive", "Empty, Cube, Sphere, Plane, Cylinder, Cone, Capsule, Point light, Spot light, Area light, Directional light or Camera.", false),
              Parent(), Value("name", "Display name.", false)]),
         Change("node_update", "Change any combination of name, visibility and local transform.", (scene, a) =>
             SceneEditing.Describe(SceneEditing.Update(scene, a.Id("nodeId"), a.TextOrNull("name"), a.Flag("visible"),
@@ -113,11 +113,11 @@ internal sealed partial class EditorTools(Workspace project)
             (scene, a) => SceneEditing.Describe(NodeClipboard.Duplicate(scene, a.Id("nodeId"))), [NodeId()]),
         Change("node_remove","Delete a node and its descendants.", (scene, a) =>
             new { removed = SceneEditing.Remove(scene, a.Id("nodeId")).Id }, [NodeId()], destructive: true),
-        Change("camera_set", "Position the game camera and aim it at a world-space target.", (scene, a) =>
+        Change("camera_set", "Move the main camera node (creating one if the scene has none) and aim it at a world-space target.", (scene, a) =>
         {
             SceneEditing.SetCamera(scene, SceneEditing.Vector(a.Vector("position")!, "position"),
                 SceneEditing.Vector(a.Vector("target")!, "target"));
-            return CameraInfo(scene.Camera);
+            return CameraInfo(scene.MainCamera);
         }, [Vector("position", "World position [x,y,z]."), Vector("target", "World target [x,y,z].")]),
         .. PresentationTools(),
         .. ComponentTools(),
@@ -388,7 +388,7 @@ internal sealed partial class EditorTools(Workspace project)
 
     private static object CameraInfo(Camera camera) => new
     {
-        position = SceneEditing.Components(camera.Position), camera.Yaw, camera.Pitch, camera.FieldOfView,
+        nodeId = camera.Node?.Id, position = SceneEditing.Components(camera.Position), camera.Yaw, camera.Pitch, camera.FieldOfView,
         camera.Near, camera.Far, projection = camera.Projection.ToString(), camera.OrthographicSize, camera.Viewport,
     };
 
@@ -398,11 +398,10 @@ internal sealed partial class EditorTools(Workspace project)
 
     private static object Summary(SceneFile file) => new
     {
-        scene = file.Name, file.Revision, camera = CameraInfo(file.Scene.Camera),
+        scene = file.Name, file.Revision, camera = CameraInfo(file.Scene.MainCamera),
         nodes = SceneEditing.Traverse(file.Scene.Root).Select(SceneEditing.Describe).ToArray(),
         environment = EnvironmentInfo(file.Scene.Lighting),
         rendering = RenderingInfo(file.Scene),
-        lights = LightInfo(file.Scene),
         terrain = file.Scene.Landscape,
     };
 }

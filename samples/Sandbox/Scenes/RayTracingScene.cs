@@ -21,13 +21,13 @@ internal sealed class RayTracingScene : DemoScene
         Scene.Rendering.RayTracing.Reflections = true;
         Scene.Rendering.RayTracing.Probes = new ProbeGrid(new(-2.7f, 0.42f, -4.1f), 0.9f, 7, 4, 7);
         Scene.Rendering.ScreenSpace.Reflections = true;
-        Scene.Lighting = new Lighting(Vector3.Normalize(new(-0.65f, -0.75f, -0.55f)),
-            new(4.5f, 4.1f, 3.5f), new(0.13f, 0.19f, 0.32f), new(0.19f, 0.20f, 0.23f), new(0.04f))
+        SetSun(Vector3.Normalize(new(-0.65f, -0.75f, -0.55f)), new(4.5f, 4.1f, 3.5f));
+        Scene.Lighting = new Lighting(new(0.13f, 0.19f, 0.32f), new(0.19f, 0.20f, 0.23f), new(0.04f))
         {
             CloudCoverage = 0,
             ShadowDistance = 25,
         };
-        Scene.PointLights.Add(new(new(0.7f, 3.0f, -1.6f), new(18f, 14f, 10f), 8) { CastShadows = true });
+        Scene.CreatePointLight("Point light", new(0.7f, 3.0f, -1.6f), new() { Color = new(18f, 14f, 10f), Range = 8, CastShadows = true });
 
         var plaster = Paint(new(0.70f, 0.68f, 0.62f, 1), roughness: 0.86f);
         var red = Paint(new(0.68f, 0.055f, 0.045f, 1), roughness: 0.9f);

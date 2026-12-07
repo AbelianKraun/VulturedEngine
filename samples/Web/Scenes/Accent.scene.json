@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "root": {
     "name": "Accent root",
     "id": "19a81c69-822a-5a19-9839-894c0453ce3e",
@@ -82,22 +82,43 @@
             "gain": 0.14
           }
         }
+      },
+      {
+        "name": "Point light 1",
+        "id": "e0833f89-abe7-4ca6-a131-4bbf0cd412c0",
+        "components": {
+          "pointLight": {
+            "color": {
+              "x": 1,
+              "y": 5,
+              "z": 1.7
+            },
+            "intensity": 1,
+            "range": 4,
+            "castShadows": false,
+            "shadowResolution": 0,
+            "shadowBias": 1
+          }
+        },
+        "visible": true,
+        "position": {
+          "x": -0.75,
+          "y": 1.55,
+          "z": -2.1
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0,
+          "w": 1
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "children": []
       }
     ]
-  },
-  "pointLights": [
-    {
-      "position": {
-        "x": -0.75,
-        "y": 1.55,
-        "z": -2.1
-      },
-      "color": {
-        "x": 1,
-        "y": 5,
-        "z": 1.7
-      },
-      "range": 4
-    }
-  ]
+  }
 }

@@ -17,7 +17,8 @@ internal sealed class CustomShadersScene : DemoScene
         string Shader(string file) => Path.Combine(shaders, file);
 
         PlaceCamera(new(0, 2.85f, 6.7f), new(0, 0.95f, 0));
-        Scene.Lighting = Lighting.Default with { CloudCoverage = 0, SunDirection = new(-0.65f, -0.8f, -0.4f) };
+        Scene.Lighting = Lighting.Default with { CloudCoverage = 0 };
+        SetSun(direction: new Vector3(-0.65f, -0.8f, -0.4f));
         Scene.Rendering.ScreenSpace.AmbientOcclusion = true;
         Scene.Rendering.ScreenSpace.Reflections = true;
         var display = Paint(new(0.13f, 0.18f, 0.24f, 1), metallic: 0.28f, roughness: 0.33f);

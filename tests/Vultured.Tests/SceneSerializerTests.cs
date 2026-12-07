@@ -63,24 +63,33 @@ public class SceneSerializerTests
         parent.Transform.Scale = new Vector3(2, 3, 4);
         var child = parent.Add(new Node("child") { Visible = false, Components = new() { MeshRenderer = new() { Mesh = "sphere" } }, LayerMask = 4 });
         child.Transform.Position = new Vector3(-1, 0, 0.5f);
-        scene.Camera = new Camera { Position = new Vector3(4, 5, 6), Yaw = 0.7f, Pitch = -0.3f, FieldOfView = 1.1f, Near = 0.2f, Far = 250f };
-        scene.Camera.Projection = ProjectionMode.Orthographic;
-        scene.Camera.OrthographicSize = 9;
-        scene.Camera.Viewport = new(0, 0, 0.5f, 1);
-        scene.Lighting = Lighting.Default with { SunColor = new Vector3(1, 2, 3) };
-        scene.PointLights.Add(new PointLight(new Vector3(1, 1, 1), new Vector3(0.5f, 0.6f, 0.7f), 7f)
+        var camera = scene.CreateCamera("Main Camera", new Vector3(4, 5, 6), Vector3.Zero, new CameraSettings
         {
-            CastShadows = true, ShadowResolution = PointShadowResolution.High, ShadowBias = 1.75f,
+            Main = true, Projection = ProjectionMode.Orthographic, OrthographicSize = 9, FieldOfView = 1.1f, Near = 0.2f, Far = 250f,
+            Viewport = new(0, 0, 0.5f, 1),
         });
-        scene.PointLights.Add(new PointLight(new Vector3(-2, 0, 2), new Vector3(1, 0, 0)));
-        scene.SpotLights.Add(new SpotLight(new Vector3(0, 4, 1), new Vector3(0, -1, 0.25f), new Vector3(9, 8, 7), 12f, 0.2f, 0.5f));
-        scene.SpotLights.Add(new SpotLight(new Vector3(-3, 1, 0), Vector3.UnitX, Vector3.One));
+        scene.MainCamera.Yaw = 0.7f;
+        scene.MainCamera.Pitch = -0.3f;
+        scene.Lighting = Lighting.Default with { CloudCoverage = 0.25f };
+        scene.CreateSun(new Vector3(0.2f, -1, 0.3f), new DirectionalLightSettings { Color = new(1, 2, 3), Intensity = 2 });
+        scene.CreatePointLight("Lamp", new Vector3(1, 1, 1), new PointLightSettings
+        {
+            Color = new(0.5f, 0.6f, 0.7f), Range = 7f, CastShadows = true, ShadowResolution = PointShadowResolution.High, ShadowBias = 1.75f,
+        });
+        scene.CreateSpotLight("Spot", new Vector3(0, 4, 1), new Vector3(0, -1, 0.25f), new SpotLightSettings
+        {
+            Color = new(9, 8, 7), Intensity = 3, Range = 12f, InnerAngle = 0.2f, OuterAngle = 0.5f, Cookie = "gobo.png",
+        });
+        scene.CreateAreaLight("Panel", new Vector3(0, 2, 0), Quaternion.CreateFromYawPitchRoll(0.4f, 0, 0), new AreaLightSettings
+        {
+            Size = new(2, 0.5f), TwoSided = true, Image = "screen.png",
+        });
 
         var loaded = Load(SceneSerializer.Save(scene));
 
         Assert.Equal("World", loaded.Root.Name);
-        var p = Assert.Single(loaded.Root.Children);
-        Assert.Equal("parent", p.Name);
+        Assert.Equal(["parent", "Main Camera", "Sun", "Lamp", "Spot", "Panel"], loaded.Root.Children.Select(node => node.Name));
+        var p = loaded.Root.Children[0];
         Assert.Equal(parent.Id, p.Id);
         Assert.Equal(parent.Behaviours, p.Behaviours);
         Assert.Equal(parent.Transform.Position, p.Transform.Position);
@@ -97,43 +106,40 @@ public class SceneSerializerTests
         Assert.Equal(child.Transform.Position, c.Transform.Position);
         Assert.Same(p, c.Parent);
 
-        Assert.Equal(scene.Camera.Position, loaded.Camera.Position);
-        Assert.Equal(scene.Camera.Yaw, loaded.Camera.Yaw);
-        Assert.Equal(scene.Camera.Pitch, loaded.Camera.Pitch);
-        Assert.Equal(scene.Camera.FieldOfView, loaded.Camera.FieldOfView);
-        Assert.Equal(scene.Camera.Near, loaded.Camera.Near);
-        Assert.Equal(scene.Camera.Far, loaded.Camera.Far);
-        Assert.Equal(scene.Camera.Projection, loaded.Camera.Projection);
-        Assert.Equal(scene.Camera.OrthographicSize, loaded.Camera.OrthographicSize);
-        Assert.Equal(scene.Camera.Viewport, loaded.Camera.Viewport);
+        Assert.Equal(camera.Id, loaded.MainCameraNode!.Id);
+        Assert.Equal(scene.MainCamera.Position, loaded.MainCamera.Position);
+        Assert.Equal(scene.MainCamera.Yaw, loaded.MainCamera.Yaw, 5);
+        Assert.Equal(scene.MainCamera.Pitch, loaded.MainCamera.Pitch, 5);
+        Assert.Equal(1.1f, loaded.MainCamera.FieldOfView);
+        Assert.Equal(0.2f, loaded.MainCamera.Near);
+        Assert.Equal(250f, loaded.MainCamera.Far);
+        Assert.Equal(ProjectionMode.Orthographic, loaded.MainCamera.Projection);
+        Assert.Equal(9, loaded.MainCamera.OrthographicSize);
+        Assert.Equal(new ViewportRect(0, 0, 0.5f, 1), loaded.MainCamera.Viewport);
         Assert.Equal(scene.Lighting, loaded.Lighting);
-        Assert.Equal(scene.PointLights, loaded.PointLights);
-        Assert.Equal(scene.SpotLights, loaded.SpotLights);
+        for (var i = 1; i < scene.Root.Children.Count; i++)
+        {
+            Assert.Equal(scene.Root.Children[i].Components, loaded.Root.Children[i].Components);
+            Assert.Equal(scene.Root.Children[i].Transform.Rotation, loaded.Root.Children[i].Transform.Rotation);
+        }
+        Assert.Equal("Sun", loaded.SunNode!.Name);
     }
 
     [Fact]
-    public void Legacy_point_lights_use_shadow_defaults()
+    public void Point_lights_saved_without_shadow_fields_use_the_defaults()
     {
         var scene = new Scene();
-        scene.PointLights.Add(new PointLight(Vector3.One, Vector3.One));
+        scene.CreatePointLight("Lamp", Vector3.One, new PointLightSettings());
         var root = System.Text.Json.Nodes.JsonNode.Parse(SceneSerializer.Save(scene))!;
-        var light = root["pointLights"]![0]!.AsObject();
+        var light = root["root"]!["children"]![0]!["components"]!["pointLight"]!.AsObject();
         light.Remove("castShadows");
         light.Remove("shadowResolution");
         light.Remove("shadowBias");
 
-        var loaded = Assert.Single(Load(root.ToJsonString()).PointLights);
+        var loaded = Load(root.ToJsonString()).Root.Children[0].Components!.PointLight!;
         Assert.False(loaded.CastShadows);
         Assert.Equal(PointShadowResolution.Medium, loaded.ShadowResolution);
         Assert.Equal(1f, loaded.ShadowBias);
-    }
-
-    [Fact]
-    public void Scene_saved_without_spot_lights_loads_with_none()
-    {
-        var json = SceneSerializer.Save(new Scene()).Replace("\"spotLights\"", "\"unknown\"");
-
-        Assert.Empty(Load(json).SpotLights);
     }
 
     [Fact]
@@ -209,7 +215,7 @@ public class SceneSerializerTests
     [Fact]
     public void Unknown_version_throws_a_clear_exception()
     {
-        var json = SceneSerializer.Save(new Scene()).Replace("\"version\": 2", "\"version\": 99");
+        var json = SceneSerializer.Save(new Scene()).Replace("\"version\": 3", "\"version\": 99");
 
         var ex = Assert.Throws<NotSupportedException>(() => Load(json));
         Assert.Contains("99", ex.Message);
@@ -226,11 +232,9 @@ public class SceneSerializerTests
     {
         const string json = """
             {
-              "version": 2,
+              "version": 3,
               "root": { "name": "Root" },
               "lighting": {
-                "sunDirection": { "x": 0, "y": -1, "z": 0 },
-                "sunColor": { "x": 1, "y": 1, "z": 1 },
                 "skyZenith": { "x": 0.1, "y": 0.2, "z": 0.5 },
                 "skyHorizon": { "x": 0.4, "y": 0.5, "z": 0.6 },
                 "groundColor": { "x": 0.1, "y": 0.1, "z": 0.1 }
@@ -240,7 +244,7 @@ public class SceneSerializerTests
 
         var lighting = Load(json).Lighting;
 
-        Assert.Equal(new Vector3(1, 1, 1), lighting.SunColor);
+        Assert.Equal(new Vector3(0.1f, 0.2f, 0.5f), lighting.SkyZenith);
         Assert.Equal(Lighting.Default.CloudCoverage, lighting.CloudCoverage);
         Assert.Equal(Lighting.Default.CloudDensity, lighting.CloudDensity);
         Assert.Equal(Lighting.Default.CloudAltitude, lighting.CloudAltitude);
@@ -258,46 +262,44 @@ public class SceneSerializerTests
     }
 
     [Fact]
-    public void Rect_lights_and_cookies_round_trip_through_the_texture_resolvers()
+    public void Light_cookies_round_trip_through_the_texture_resolvers()
     {
         var gobo = KeyedTexture("cookies/window.png");
         var screen = KeyedTexture("images/tv.png");
         var cube = new CubeTexture(1, new byte[6 * 4]) { Key = "cookies/star.cube" };
         var scene = new Scene();
-        scene.PointLights.Add(new PointLight(Vector3.One, Vector3.One, 5f, cube));
-        scene.PointLights.Add(new PointLight(Vector3.Zero, Vector3.One));
-        scene.SpotLights.Add(new SpotLight(Vector3.UnitY, -Vector3.UnitY, Vector3.One, 9f, 0.1f, 0.4f, gobo));
-        scene.RectLights.Add(new RectLight(new Vector3(1, 2, 3), new Vector3(1.5f, 0, 0), new Vector3(0, 0.8f, 0), new Vector3(1, 0.9f, 0.8f),
-            Intensity: 12f, Range: 15f, TwoSided: true, Image: screen));
-        scene.RectLights.Add(new RectLight(Vector3.Zero, Vector3.UnitX, Vector3.UnitZ, Vector3.One));
+        scene.CreatePointLight("Star", Vector3.One, new PointLightSettings { Range = 5, Cookie = cube.Key });
+        scene.CreatePointLight("Plain", Vector3.Zero, new PointLightSettings());
+        scene.CreateSpotLight("Window", Vector3.UnitY, -Vector3.UnitY, new SpotLightSettings { Cookie = gobo.Key });
+        scene.CreateAreaLight("TV", new Vector3(1, 2, 3), Quaternion.Identity,
+            new AreaLightSettings { Size = new(3, 1.6f), Intensity = 12, Range = 15, TwoSided = true, Image = screen.Key });
 
         var json = SceneSerializer.Save(scene);
         var textures = new Dictionary<string, Texture> { [gobo.Key!] = gobo, [screen.Key!] = screen };
         var cubes = new Dictionary<string, CubeTexture> { [cube.Key!] = cube };
         var loaded = SceneSerializer.Load(json, _ => null, _ => null, k => textures.GetValueOrDefault(k), k => cubes.GetValueOrDefault(k));
 
-        Assert.Equal(scene.PointLights, loaded.PointLights);
-        Assert.Equal(scene.SpotLights, loaded.SpotLights);
-        Assert.Equal(scene.RectLights, loaded.RectLights);
+        Assert.Equal(scene.Root.Children.Select(node => node.Components), loaded.Root.Children.Select(node => node.Components));
         Assert.Contains("cookies/window.png", json);
-        Assert.Same(screen, loaded.RectLights[0].Image);
-        Assert.Same(cube, loaded.PointLights[0].Cookie);
+        Assert.Same(cube, loaded.Root.Find("Star")!.Runtime.Light!.CubeCookie);
+        Assert.Null(loaded.Root.Find("Plain")!.Runtime.Light!.CubeCookie);
+        Assert.Same(gobo, loaded.Root.Find("Window")!.Runtime.Light!.Cookie);
+        Assert.Same(screen, loaded.Root.Find("TV")!.Runtime.Light!.Cookie);
     }
 
     [Fact]
-    public void Cookies_without_a_resolver_load_as_no_cookie_and_old_files_without_rect_lights_still_load()
+    public void Cookies_without_a_resolver_load_as_no_cookie_and_keep_their_keys()
     {
         var scene = new Scene();
-        scene.SpotLights.Add(new SpotLight(Vector3.UnitY, -Vector3.UnitY, Vector3.One, Cookie: KeyedTexture("a.png")));
-        scene.RectLights.Add(new RectLight(Vector3.Zero, Vector3.UnitX, Vector3.UnitY, Vector3.One, Image: KeyedTexture("b.png")));
+        scene.CreateSpotLight("Spot", Vector3.UnitY, -Vector3.UnitY, new SpotLightSettings { Cookie = "a.png" });
+        scene.CreateAreaLight("Panel", Vector3.Zero, Quaternion.Identity, new AreaLightSettings { Image = "b.png" });
 
         var loaded = Load(SceneSerializer.Save(scene));
 
-        Assert.Null(loaded.SpotLights[0].Cookie);
-        Assert.Null(loaded.RectLights[0].Image);
+        Assert.Null(loaded.Root.Find("Spot")!.Runtime.Light!.Cookie);
+        Assert.Null(loaded.Root.Find("Panel")!.Runtime.Light!.Cookie);
         var savedAgain = SceneSerializer.Save(loaded);
         Assert.Contains("\"cookie\": \"a.png\"", savedAgain);
         Assert.Contains("\"image\": \"b.png\"", savedAgain);
-        Assert.Empty(Load(SceneSerializer.Save(new Scene()).Replace("\"rectLights\"", "\"unknown\"")).RectLights);
     }
 }

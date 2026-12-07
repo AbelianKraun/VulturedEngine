@@ -27,6 +27,9 @@ internal static class BuildDependencies
             Add(c?.Projector?.Image, BuildAssetKind.Color);
             Add(c?.Widget?.Image, BuildAssetKind.Color);
             Add(c?.Widget?.Skin, BuildAssetKind.Color);
+            Add(c?.SpotLight?.Cookie, BuildAssetKind.Color);
+            Add(c?.AreaLight?.Image, BuildAssetKind.Color);
+            foreach (var face in c?.PointLight?.Cookie?.Split(';') ?? []) Add(face, BuildAssetKind.Pixels);
             if (c?.Surface is { } surface) assets.UnionWith(SurfaceTextures(surface, source));
             if (c?.Paint is { } paint)
             {
@@ -36,10 +39,6 @@ internal static class BuildDependencies
                 Add(paint.Source ?? albedo, BuildAssetKind.Pixels);
             }
         }
-        foreach (var light in scene.SpotLights) Add(light.CookieKey, BuildAssetKind.Color);
-        foreach (var light in scene.RectLights) Add(light.ImageKey, BuildAssetKind.Color);
-        foreach (var light in scene.PointLights)
-            foreach (var face in light.CookieKey?.Split(';') ?? []) Add(face, BuildAssetKind.Pixels);
         Add(scene.Rendering.SkyboxKey);
         Add(scene.Landscape?.Heightmap, BuildAssetKind.Heightmap);
         foreach (var layer in scene.Landscape?.Layers ?? []) Add(layer.Texture, BuildAssetKind.Pixels);

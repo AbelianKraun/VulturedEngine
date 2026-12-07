@@ -271,10 +271,10 @@ internal static class BuildExport
                 if (!keys.Contains(key)) throw new InvalidDataException($"Node '{node.Name}' uses missing GLB part '{key}'.");
             }
         }
-        foreach (var key in scene.SpotLights.Select(light => light.CookieKey).Concat(scene.RectLights.Select(light => light.ImageKey))
-                     .OfType<string>())
+        var components = SceneEditing.Traverse(scene.Root).Select(node => node.Components).OfType<NodeComponents>().ToList();
+        foreach (var key in components.SelectMany(c => new[] { c.SpotLight?.Cookie, c.AreaLight?.Image }).OfType<string>())
             assets.ValidateImage(key);
-        foreach (var key in scene.PointLights.Select(light => light.CookieKey).OfType<string>().Distinct())
+        foreach (var key in components.Select(c => c.PointLight?.Cookie).OfType<string>().Distinct())
             assets.LoadCube(key);
         if (scene.Rendering.SkyboxKey is { } skybox) assets.ValidateSkybox(skybox);
     }

@@ -136,7 +136,7 @@ public sealed partial class SceneRuntime : IDisposable
                     var player = _services.Videos.Open(path);
                     player.Loop = settings.Loop;
                     player.Volume = settings.Volume;
-                    if (node.Projector is not null) node.ProjectorVideo = player;
+                    if (node.Runtime.Projector is { } projector) projector.Video = player;
                     else player.BindMaterial(node);
                     if (_widgets.GetValueOrDefault(node) is Image image) player.BindImage(image);
                     if (settings.Autoplay) player.Play();
@@ -247,8 +247,8 @@ public sealed partial class SceneRuntime : IDisposable
             if (settings.DriveCamera)
             {
                 var ahead = Vector3.TransformNormal(follower.Frame.Tangent * follower.Direction, world);
-                _scene.Camera.Position = position;
-                if (settings.Orient && ahead.LengthSquared() > 1e-8f) _scene.Camera.LookAt(position + ahead);
+                _scene.MainCamera.Position = position;
+                if (settings.Orient && ahead.LengthSquared() > 1e-8f) _scene.MainCamera.LookAt(position + ahead);
             }
         }
     }
@@ -276,7 +276,7 @@ public sealed partial class SceneRuntime : IDisposable
             var velocity = Vector3.Zero;
             if (!_application.Gui.WantsKeyboard && !_application.DebugUiWantsKeyboard && _application.Input.Keyboards.FirstOrDefault() is { } input)
             {
-                var forward = new Vector3(MathF.Sin(_scene.Camera.Yaw), 0, -MathF.Cos(_scene.Camera.Yaw));
+                var forward = new Vector3(MathF.Sin(_scene.MainCamera.Yaw), 0, -MathF.Cos(_scene.MainCamera.Yaw));
                 var right = Vector3.Cross(forward, Vector3.UnitY);
                 if (input.IsKeyPressed(Key.W)) velocity += forward;
                 if (input.IsKeyPressed(Key.S)) velocity -= forward;
@@ -291,7 +291,7 @@ public sealed partial class SceneRuntime : IDisposable
         var foot = controller.FootPosition;
         if (Matrix4x4.Invert(node.Parent?.WorldMatrix ?? Matrix4x4.Identity, out var inverse))
             node.Transform.Position = Vector3.Transform(foot, inverse);
-        if (settings.FollowCamera) _scene.Camera.Position = foot + settings.CameraOffset;
+        if (settings.FollowCamera) _scene.MainCamera.Position = foot + settings.CameraOffset;
     }
 
     private readonly HashSet<CharacterController> _characterJumpHeld = [];
@@ -397,11 +397,6 @@ public sealed partial class SceneRuntime : IDisposable
             TurbulenceSpeed = settings.TurbulenceSpeed, Seed = settings.Seed,
             LightIntensity = settings.LightIntensity, LightRange = settings.LightRange,
         };
-        if (settings.LightIntensity > 0)
-        {
-            flame.LightIndex = scene.PointLights.Count;
-            scene.PointLights.Add(flame.CreateLight());
-        }
         scene.Flames.Add(flame);
         _flames.Add((node, flame, settings.Intensity, settings.LightIntensity));
     }
@@ -509,7 +504,7 @@ public sealed partial class SceneRuntime : IDisposable
         if (ReferenceEquals(_scene.ResolveSceneTexture, _sceneTextureResolver)) _scene.ResolveSceneTexture = null;
         DisposeSimulation();
         foreach (var (node, player) in _videos)
-            if (ReferenceEquals(node.ProjectorVideo, player)) node.ProjectorVideo = null;
+            if (node.Runtime.Projector is { } projector && ReferenceEquals(projector.Video, player)) projector.Video = null;
         _application.ReleaseVideos(_services.Videos);
         foreach (var (_, emitter, _) in _particles) _scene.Emitters.Remove(emitter);
         foreach (var (_, emitter) in _trails) _scene.Trails.Remove(emitter);
@@ -520,10 +515,7 @@ public sealed partial class SceneRuntime : IDisposable
         foreach (var text in _authoredTexts) _scene.WorldTexts.Remove(text);
         for (var index = _flames.Count - 1; index >= 0; index--)
         {
-            var flame = _flames[index].Flame;
-            if ((uint)flame.LightIndex < (uint)_scene.PointLights.Count && _scene.PointLights[flame.LightIndex] == flame.CreateLight())
-                _scene.PointLights.RemoveAt(flame.LightIndex);
-            _scene.Flames.Remove(flame);
+            _scene.Flames.Remove(_flames[index].Flame);
         }
         foreach (var (owner, instance) in _ownedModels) owner.Remove(instance);
         if (_isolatedWidgets)

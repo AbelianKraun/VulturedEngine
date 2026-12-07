@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "root": {
     "name": "Root",
     "id": "9411c804-da94-4c75-bb27-2cb917b8c865",
@@ -145,40 +145,155 @@
             "volume": 0
           }
         }
+      },
+      {
+        "name": "Main Camera",
+        "id": "8bb2ab80-008b-408a-a470-6ad263248b0d",
+        "components": {
+          "camera": {
+            "main": true,
+            "projection": 0,
+            "fieldOfView": 0.67,
+            "orthographicSize": 5,
+            "near": 0.1,
+            "far": 100,
+            "viewport": {
+              "x": 0,
+              "y": 0,
+              "z": 1,
+              "w": 1
+            },
+            "layerMask": 4294967295,
+            "order": 0,
+            "outputWidth": 0,
+            "outputHeight": 0
+          }
+        },
+        "visible": true,
+        "position": {
+          "x": 1.7,
+          "y": 2.7,
+          "z": 7.85
+        },
+        "rotation": {
+          "x": -0.119589925,
+          "y": 0.10059106,
+          "z": 0.012180233,
+          "w": 0.9876393
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "children": []
+      },
+      {
+        "name": "Sun",
+        "id": "5c1a477b-4937-48b1-ae71-7170aa520b66",
+        "components": {
+          "directionalLight": {
+            "color": {
+              "x": 4.5,
+              "y": 4.275,
+              "z": 3.825
+            },
+            "intensity": 1
+          }
+        },
+        "visible": true,
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "rotation": {
+          "x": -0.23026913,
+          "y": 0.76471466,
+          "z": 0.3725833,
+          "w": 0.4726196
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "children": []
+      },
+      {
+        "name": "Point light 1",
+        "id": "3b113e3f-f160-40d4-8733-ee6e11c2b31c",
+        "components": {
+          "pointLight": {
+            "color": {
+              "x": 12,
+              "y": 4.32,
+              "z": 1.44
+            },
+            "intensity": 1,
+            "range": 7,
+            "castShadows": false,
+            "shadowResolution": 0,
+            "shadowBias": 1
+          }
+        },
+        "visible": true,
+        "position": {
+          "x": 0.7,
+          "y": 1.8,
+          "z": 1.3
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0,
+          "w": 1
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "children": []
+      },
+      {
+        "name": "Spot light 1",
+        "id": "059e2942-2965-44e1-a46e-dbf55ad74104",
+        "components": {
+          "spotLight": {
+            "color": {
+              "x": 8,
+              "y": 3.8,
+              "z": 1.3
+            },
+            "intensity": 1,
+            "range": 9,
+            "innerAngle": 0.32,
+            "outerAngle": 0.54
+          }
+        },
+        "visible": true,
+        "position": {
+          "x": -3,
+          "y": 4,
+          "z": 0.5
+        },
+        "rotation": {
+          "x": -0.48219183,
+          "y": -0.30147436,
+          "z": -0.18117641,
+          "w": 0.8023587
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "children": []
       }
     ]
   },
-  "camera": {
-    "position": {
-      "x": 1.7,
-      "y": 2.7,
-      "z": 7.85
-    },
-    "yaw": -0.203,
-    "pitch": -0.241,
-    "fieldOfView": 0.67,
-    "near": 0.1,
-    "far": 100,
-    "projection": 0,
-    "orthographicSize": 5,
-    "viewport": {
-      "x": 0,
-      "y": 0,
-      "width": 1,
-      "height": 1
-    }
-  },
   "lighting": {
-    "sunDirection": {
-      "x": -0.7,
-      "y": -1,
-      "z": 0.35
-    },
-    "sunColor": {
-      "x": 4.5,
-      "y": 4.275,
-      "z": 3.825
-    },
     "skyZenith": {
       "x": 0.1,
       "y": 0.22,
@@ -201,42 +316,5 @@
     "cloudThickness": 1500,
     "windX": 8,
     "windZ": 3
-  },
-  "pointLights": [
-    {
-      "position": {
-        "x": 0.7,
-        "y": 1.8,
-        "z": 1.3
-      },
-      "color": {
-        "x": 12,
-        "y": 4.32,
-        "z": 1.44
-      },
-      "range": 7
-    }
-  ],
-  "spotLights": [
-    {
-      "position": {
-        "x": -3,
-        "y": 4,
-        "z": 0.5
-      },
-      "direction": {
-        "x": 0.35,
-        "y": -1,
-        "z": -0.4
-      },
-      "color": {
-        "x": 8,
-        "y": 3.8,
-        "z": 1.3
-      },
-      "range": 9,
-      "innerAngle": 0.32,
-      "outerAngle": 0.54
-    }
-  ]
+  }
 }

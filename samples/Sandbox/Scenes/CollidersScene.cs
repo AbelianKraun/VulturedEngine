@@ -57,7 +57,7 @@ internal sealed class CollidersScene : DemoScene
     {
         _tool.KeyDown(key);
         if (key != Key.F) return;
-        var camera = Scene.Camera;
+        var camera = Scene.MainCamera;
         var body = _world.CreateDynamic(new ColliderShape.Sphere(0.20f), camera.Position + camera.Forward);
         body.LinearVelocity = camera.Forward * 12;
         Track("Projectile", body, Shared.Sphere, _projectile, new(0.4f));

@@ -25,7 +25,7 @@ public sealed unsafe partial class Renderer
         WriteImage(set, 18, _atmosphere.Sampler, _atmosphere.AerialTransmittance);
     }
 
-    private Lighting PrepareAtmosphere(Camera camera, in Lighting lighting, Extent2D extent)
+    private FrameLighting PrepareAtmosphere(Camera camera, in FrameLighting lighting, Extent2D extent)
     {
         if (TimeOfDay is not { } clock || _skybox is not null)
         {

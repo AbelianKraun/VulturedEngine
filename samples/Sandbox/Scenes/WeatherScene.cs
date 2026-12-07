@@ -62,7 +62,7 @@ internal sealed class WeatherScene : DemoScene
         }
 
         Add("Shelter lamp", Shared.Cube, lamp, new Vector3(-4.4f, 2.53f, -0.58f), new Vector3(0.47f, 0.10f, 0.18f));
-        Scene.PointLights.Add(new PointLight(new Vector3(-4.4f, 2.32f, -0.58f), new Vector3(10, 5.1f, 2.2f), 5.5f));
+        AddPointLight(new Vector3(-4.4f, 2.32f, -0.58f), new Vector3(10, 5.1f, 2.2f), 5.5f);
 
         var cylinder = Own(Mesh.Create(Device, MeshData.Cylinder(0.5f, 1, 32)));
         var first = Coil(new Vector3(1.7f, 0, -1.7f), 3.35f);

@@ -70,7 +70,7 @@ public sealed class ProjectorTests
         Assert.Equal(settings, restored.Projector);
         Assert.Equal(video, restored.Components!.Video);
         Assert.Equal(node.Transform.Position, restored.Transform.Position);
-        Assert.Null(restored.ProjectorVideo);
+        Assert.Null(restored.Runtime.Projector!.Video);
     }
 
     [Fact]

@@ -126,6 +126,18 @@ internal static class ComponentEditing
         new("camera", "Camera", typeof(CameraSettings), config => config.Camera,
             (config, value) => config with { Camera = (CameraSettings?)value },
             (node, value, _) => CheckCamera(node, (CameraSettings)value)),
+        new("directionalLight", "Directional light", typeof(DirectionalLightSettings), config => config.DirectionalLight,
+            (config, value) => config with { DirectionalLight = (DirectionalLightSettings?)value },
+            (_, value, _) => CheckLight(((DirectionalLightSettings)value).Color, ((DirectionalLightSettings)value).Intensity)),
+        new("pointLight", "Point light", typeof(PointLightSettings), config => config.PointLight,
+            (config, value) => config with { PointLight = (PointLightSettings?)value },
+            (_, value, assets) => CheckPointLight((PointLightSettings)value, assets)),
+        new("spotLight", "Spot light", typeof(SpotLightSettings), config => config.SpotLight,
+            (config, value) => config with { SpotLight = (SpotLightSettings?)value },
+            (_, value, assets) => CheckSpotLight((SpotLightSettings)value, assets)),
+        new("areaLight", "Area light", typeof(AreaLightSettings), config => config.AreaLight,
+            (config, value) => config with { AreaLight = (AreaLightSettings?)value },
+            (_, value, assets) => CheckAreaLight((AreaLightSettings)value, assets)),
         new("worldText", "3D text", typeof(WorldTextSettings), config => config.WorldText,
             (config, value) => config with { WorldText = (WorldTextSettings?)value },
             (_, value, _) => CheckWorldText((WorldTextSettings)value)),
@@ -231,6 +243,40 @@ internal static class ComponentEditing
         _ = settings.CreateView();
         if (settings.MonitorNode is { } id && !(FindReference(node, id) is { } monitor && HasMesh(monitor)))
             throw new ArgumentException("Choose a monitor node with a mesh.");
+    }
+
+    private static void CheckLight(Vector3 color, float intensity, float range = 1)
+    {
+        Color(new Vector4(color, 1), "color");
+        Range(intensity, "intensity", 0);
+        Range(range, "range", 0.01f);
+    }
+
+    private static void CheckPointLight(PointLightSettings settings, ProjectAssets assets)
+    {
+        CheckLight(settings.Color, settings.Intensity, settings.Range);
+        Range(settings.ShadowBias, "shadowBias", 0, 16);
+        if (!Enum.IsDefined(settings.ShadowResolution)) throw new ArgumentException("Choose a shadow resolution.");
+        if (settings.Cookie is not { Length: > 0 } cookie) return;
+        var faces = cookie.Split(';');
+        if (faces.Length != CubeTexture.FaceCount) throw new ArgumentException("A point cookie requires six square image files in Assets.");
+        foreach (var face in faces) assets.ValidateImage(face);
+    }
+
+    private static void CheckSpotLight(SpotLightSettings settings, ProjectAssets assets)
+    {
+        CheckLight(settings.Color, settings.Intensity, settings.Range);
+        Range(settings.OuterAngle, "outerAngle", 0.001f, MathF.PI / 2 - 0.001f);
+        Range(settings.InnerAngle, "innerAngle", 0, settings.OuterAngle);
+        if (settings.Cookie is { Length: > 0 } cookie) assets.ValidateImage(cookie);
+    }
+
+    private static void CheckAreaLight(AreaLightSettings settings, ProjectAssets assets)
+    {
+        CheckLight(settings.Color, settings.Intensity, settings.Range);
+        Range(settings.Size.X, "size.x", 0.001f);
+        Range(settings.Size.Y, "size.y", 0.001f);
+        if (settings.Image is { Length: > 0 } image) assets.ValidateImage(image);
     }
 
     private static void CheckRipple(Node node, RippleSettings settings)
@@ -643,7 +689,7 @@ internal static class ComponentEditing
     }
 
     /// <summary>The Add component menu groups, in menu order.</summary>
-    public static readonly string[] Categories = ["Rendering", "Effects", "Physics", "Animation", "Navigation", "Audio and video", "UI"];
+    public static readonly string[] Categories = ["Rendering", "Lighting", "Effects", "Physics", "Animation", "Navigation", "Audio and video", "UI"];
 
     /// <summary>Every component type grouped by <see cref="Categories"/>, the order of the menu and of a node's component list.</summary>
     public static ComponentType[] MenuOrder => field ??= [.. Types.OrderBy(type => Array.IndexOf(Categories, Category(type)))];
@@ -651,6 +697,7 @@ internal static class ComponentEditing
     public static string Category(ComponentType type) => type.Name switch
     {
         "meshRenderer" or "material" or "model" or "decal" or "projector" or "mirror" or "camera" or "worldText" or "paint" => "Rendering",
+        "directionalLight" or "pointLight" or "spotLight" or "areaLight" => "Lighting",
         "particles" or "trail" or "flame" or "electricArc" or "river" or "ripple" => "Effects",
         "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" => "Physics",
         "animator" or "tween" or "path" or "follower" => "Animation",
@@ -673,6 +720,8 @@ internal static class ComponentEditing
             return $"{surface} already drives this node's surface.";
         var reason = type.Name switch
         {
+            "directionalLight" or "pointLight" or "spotLight" or "areaLight" when LightKind(components) is { } light =>
+                $"{light} is on this node; a node holds one light.",
             "material" or "paint" when !HasMesh(node) => "Needs a Mesh renderer with a mesh.",
             "animator" when components.Model?.Asset is null => "Needs a Linked glTF model.",
             "body" when components.Character is not null => "Character controller has its own collider.",
@@ -695,6 +744,15 @@ internal static class ComponentEditing
         {
             return error.GetBaseException().Message;
         }
+
+        static string? LightKind(NodeComponents components) => components switch
+        {
+            { DirectionalLight: not null } => "Directional light",
+            { PointLight: not null } => "Point light",
+            { SpotLight: not null } => "Spot light",
+            { AreaLight: not null } => "Area light",
+            _ => null,
+        };
 
         static string? SurfaceDriver(NodeComponents components) => components switch
         {
@@ -726,7 +784,7 @@ internal static class ComponentEditing
     public static bool InDegrees(ComponentType type, string name) => RadianFields.Contains($"{type.Name}.{name}");
 
     private static readonly HashSet<string> RadianFields =
-        ["particles.coneAngle", "trail.cornerAngle", "camera.fieldOfView", "joint.swingY", "joint.swingZ"];
+        ["particles.coneAngle", "trail.cornerAngle", "camera.fieldOfView", "spotLight.innerAngle", "spotLight.outerAngle", "joint.swingY", "joint.swingZ"];
 
     private static readonly HashSet<string> DegreeFields =
         ["decal.angleStart", "decal.angleEnd", "projector.fieldOfView", "character.slopeLimit", "vehicle.maxSteerDegrees"];
@@ -739,7 +797,8 @@ internal static class ComponentEditing
             + "trail.maxLength trail.width trail.softnessDistance particles.softnessDistance particles.startSize particles.endSize "
             + "electricArc.width electricArc.lightRange vehicle.wheelRadius vehicle.wheelbase vehicle.track vehicle.suspensionTravel "
             + "worldText.size ripple.radius path.width path.spacing follower.startDistance projector.near projector.far "
-            + "projector.orthographicSize camera.near camera.far camera.orthographicSize decal.fadeStart decal.fadeEnd"),
+            + "projector.orthographicSize camera.near camera.far camera.orthographicSize decal.fadeStart decal.fadeEnd "
+            + "pointLight.range spotLight.range areaLight.range areaLight.size"),
         ("s", "particles.lifetimeMin particles.lifetimeMax trail.maxAge tween.duration tween.delay ripple.interval "
             + "electricArc.refreshSeconds model.startTime animator.startTime"),
         ("m/s", "particles.speedMin particles.speedMax character.jumpSpeed character.moveSpeed follower.speed navAgent.speed"),

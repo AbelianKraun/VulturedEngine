@@ -89,17 +89,17 @@ public sealed class DisplacementDemo : Behaviour
             _markers[i] = Add($"Shadow caster {i + 1}", sphere, marker, new(x, 0.34f, 0.35f));
         }
         Add("Studio floor", cube, trim, new(0, -0.35f, 0), new(25, 0.12f, 25));
-        Scene.Lighting = Lighting.Default with { CloudCoverage = 0, SunColor = new Vector3(3.2f, 2.85f, 2.5f) };
+        Scene.Lighting = Lighting.Default with { CloudCoverage = 0 };
+        var sun = App.GetLight(Scene.SunNode!)!;
+        sun.Color = new Vector3(3.2f, 2.85f, 2.5f);
+        sun.Intensity = 1;
         Select(null);
     }
 
     public override void Update(Time time)
     {
         var seconds = (float)time.Total;
-        Scene.Lighting = Scene.Lighting with
-        {
-            SunDirection = Vector3.Normalize(new Vector3(-1.0f + 0.65f * MathF.Sin(seconds * 0.7f), -0.50f, -0.65f)),
-        };
+        Scene.SunNode!.PointAlong(Vector3.Normalize(new Vector3(-1.0f + 0.65f * MathF.Sin(seconds * 0.7f), -0.50f, -0.65f)));
         for (var i = 0; i < 3; i++)
             _markers[i].Transform.Position = new(BayX(i) + 0.55f * MathF.Sin(seconds * 1.1f), 0.34f, 0.48f);
     }

@@ -133,7 +133,7 @@ public sealed unsafe partial class Renderer
     }
 
     private bool RecordMirrors(CommandBuffer cmd, Camera source, Extent2D extent, in FrameUniforms primary,
-        in Lighting lighting, ReadOnlySpan<RenderItem> items, ReadOnlySpan<PointLight> pointLights,
+        in FrameLighting lighting, ReadOnlySpan<RenderItem> items, ReadOnlySpan<PointLight> pointLights,
         ReadOnlySpan<SpotLight> spotLights, ReadOnlySpan<RectLight> rectLights, ReadOnlySpan<ParticleEmitter> emitters,
         ReadOnlySpan<VolumetricFlame> flames, ReadOnlySpan<WorldText> texts, ReadOnlySpan<Vultured.Splines.TrailEmitter> trails, bool terrainVisible, ImageView prefiltered, ImageView irradiance, uint decalLayers)
     {

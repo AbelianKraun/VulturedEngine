@@ -43,7 +43,7 @@ public sealed class VehicleController : Behaviour
         _gripHeld = grip;
 
         // The physics step runs after scripts, so this follows last frame's pose: a frame of lag a chase camera hides.
-        _camera.Update(Scene.Camera, vehicle, time.Delta);
+        _camera.Update(Scene.MainCamera, vehicle, time.Delta);
         var gear = vehicle.Gear switch { < 0 => "R", 0 => "N", var g => g.ToString() };
         App.Canvas.DrawText($"{vehicle.SpeedKmh:F0} km/h   {vehicle.EngineRpm:F0} rpm   {gear}   {vehicle.Description.Differential.Layout}{(_rain ? "   pioggia" : "")}",
             new Vector2(18, 18), 20, Vector4.One);

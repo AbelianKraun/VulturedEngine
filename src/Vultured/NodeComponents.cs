@@ -43,6 +43,14 @@ public sealed record NodeComponents
     public MirrorPlane? Mirror { get; init; }
     public VehicleSettings? Vehicle { get; init; }
     public CameraSettings? Camera { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PointLightSettings? PointLight { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SpotLightSettings? SpotLight { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AreaLightSettings? AreaLight { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DirectionalLightSettings? DirectionalLight { get; init; }
     public WorldTextSettings? WorldText { get; init; }
     public RiverSettings? River { get; init; }
     public RippleSettings? Ripple { get; init; }

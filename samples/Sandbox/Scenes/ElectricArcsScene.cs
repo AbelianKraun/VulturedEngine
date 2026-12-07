@@ -15,12 +15,11 @@ internal sealed class ElectricArcsScene : DemoScene
         PlaceCamera(new(0, 8.5f, 13.8f), new(0, 1.15f, -0.8f));
         Scene.Lighting = Scene.Lighting with
         {
-            SunDirection = Vector3.Normalize(new Vector3(-1, -2, 1)),
-            SunColor = new(0.65f, 0.72f, 0.9f),
             SkyZenith = new(0.035f, 0.07f, 0.15f),
             SkyHorizon = new(0.15f, 0.20f, 0.31f),
             CloudDensity = 0,
         };
+        SetSun(Vector3.Normalize(new Vector3(-1, -2, 1)), new(0.65f, 0.72f, 0.9f));
         Scene.Rendering.BloomStrength = 0.35f;
         var floor = Paint(new(0.065f, 0.086f, 0.12f, 1), roughness: 0.55f);
         var brass = Paint(new(0.56f, 0.26f, 0.08f, 1), metallic: 0.65f, roughness: 0.38f);

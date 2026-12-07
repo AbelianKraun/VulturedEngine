@@ -13,12 +13,11 @@ internal sealed class LightsScene : DemoScene
         // A low, dim sun and a dark sky, so the small lights carry the picture.
         Scene.Lighting = Lighting.Default with
         {
-            SunDirection = new Vector3(-0.6f, -0.2f, 0.4f),
-            SunColor = new Vector3(1f, 0.55f, 0.3f) * 0.6f,
             SkyZenith = new Vector3(0.02f, 0.03f, 0.08f),
             SkyHorizon = new Vector3(0.12f, 0.08f, 0.1f),
             GroundColor = new Vector3(0.02f),
         };
+        SetSun(new Vector3(-0.6f, -0.2f, 0.4f), new Vector3(1f, 0.55f, 0.3f) * 0.6f);
         AddGround();
 
         const int side = 10;
@@ -28,7 +27,7 @@ internal sealed class LightsScene : DemoScene
         {
             var hue = (ix * side + iz) / (float)(side * side);
             var position = new Vector3((ix - (side - 1) / 2f) * spacing, 0.25f, (iz - (side - 1) / 2f) * spacing);
-            Scene.PointLights.Add(new PointLight(position, SharedAssets.HueToRgb(hue) * 0.7f, Range: 1.8f));
+            AddPointLight(position, SharedAssets.HueToRgb(hue) * 0.7f, range: 1.8f);
         }
 
         // Three props, each under its own spot.
@@ -41,7 +40,7 @@ internal sealed class LightsScene : DemoScene
         var white = Paint(new Vector4(0.85f, 0.85f, 0.85f, 1), roughness: 0.4f);
         foreach (var (position, target, color, mesh, scale) in spots)
         {
-            Scene.SpotLights.Add(new SpotLight(position, target - position, color * 45f, Range: 8f, InnerAngle: 0.18f, OuterAngle: 0.4f));
+            AddSpotLight(position, target - position, color * 45f, range: 8f, innerAngle: 0.18f, outerAngle: 0.4f);
             Add("Spot target", mesh, white, target with { Y = scale.Y / 2 }, scale);
         }
     }

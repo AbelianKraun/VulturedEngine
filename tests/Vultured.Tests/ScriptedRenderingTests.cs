@@ -106,7 +106,7 @@ public sealed class ScriptedRenderingTests
         });
 
         var post = scene.Rendering.PostProcessing;
-        Assert.True(LensEffects.NeedsDof(post, scene.Camera));
+        Assert.True(LensEffects.NeedsDof(post, scene.MainCamera));
         Assert.True(LensEffects.NeedsMotion(post));
         Assert.Equal(270f / 720f, PostProcessMath.ExposureParameters(post, PostProcessMath.MotionReferenceSeconds).X);
         Assert.Equal(new Vector2(3, 0.085f), new Vector2(PostProcessMath.Lens(post, 720).X, PostProcessMath.Lens(post, 720).Y));
@@ -211,9 +211,9 @@ public sealed class ScriptedRenderingTests
     {
         var scene = Run(s =>
         {
-            s.Views.Add(new View(s.Camera) { Viewport = new ViewportRect(0, 0, 0.5f, 1) });
+            s.Views.Add(new View(s.MainCamera) { Viewport = new ViewportRect(0, 0, 0.5f, 1) });
             s.Views.Add(new View(new Camera()) { Viewport = new ViewportRect(0.5f, 0, 0.5f, 1) });
-            s.PointLights.Add(new PointLight(new(0, 2, 0), new(4, 3, 2), 6));
+            s.CreatePointLight("Lamp", new(0, 2, 0), new PointLightSettings { Color = new(4, 3, 2), Range = 6 });
             s.Weather = new WeatherSystem(WeatherPreset.Clear);
             s.Ocean = new OceanSettings { Preset = WaterPreset.Stylized };
         }, (s, _) => s.Weather!.SetPreset(WeatherPreset.Snow, 0));
@@ -222,7 +222,7 @@ public sealed class ScriptedRenderingTests
         Assert.Equal(WeatherPreset.Snow, scene.Weather!.Preset);
 
         var loaded = RoundTrip(scene);
-        Assert.Equal(scene.PointLights, loaded.PointLights);
+        Assert.Equal(scene.Root.Find("Lamp")!.Components, loaded.Root.Find("Lamp")!.Components);
         Assert.Equal(WeatherPreset.Snow, loaded.Weather!.Preset);
         Assert.Equal(scene.Ocean, loaded.Ocean);
     }

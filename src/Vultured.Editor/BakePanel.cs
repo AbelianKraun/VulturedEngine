@@ -120,7 +120,7 @@ internal sealed partial class EditorApp
         var scene = _editScene;
         var settings = scene.Baking;
         var geometry = BakeGeometry.Capture(scene);
-        var cameraPosition = scene.Camera.Position;
+        var cameraPosition = scene.MainCamera.Position;
         var cancel = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
         var token = cancel.Token;
         var progress = new BakeProgress();

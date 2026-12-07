@@ -44,7 +44,7 @@ internal sealed class CharacterScene : DemoScene
         _character = _world.CreateCharacter(new CharacterOptions { CrouchingHeight = 1.0f, StepOffset = 0.35f }, new(0, 0.05f, 3.8f));
         var capsule = Own(Mesh.Create(Device, MeshData.Capsule(radius: 0.35f, height: 1.8f)));
         _avatar = Add("Player", capsule, Paint(new(0.15f, 0.65f, 0.96f, 1), 0.28f, 0.32f), Vector3.Zero);
-        _rig.Update(Scene.Camera, _character.FootPosition + Vector3.UnitY * 1.25f, 0, _world);
+        _rig.Update(Scene.MainCamera, _character.FootPosition + Vector3.UnitY * 1.25f, 0, _world);
     }
 
     private PhysicsBody MovingBox(string name, Vector3 position, Vector3 size, Material material, bool kinematic = false, float density = 500)
@@ -107,7 +107,7 @@ internal sealed class CharacterScene : DemoScene
         var feet = _character.FootPosition;
         _avatar.Transform.Position = feet + Vector3.UnitY * (_character.Height / 2);
         _avatar.Transform.Scale = new Vector3(1, _character.Height / 1.8f, 1);
-        _rig.Update(Scene.Camera, feet + Vector3.UnitY * (_character.Height * 0.73f), dt, _world);
+        _rig.Update(Scene.MainCamera, feet + Vector3.UnitY * (_character.Height * 0.73f), dt, _world);
         DrawHint("WASD / Stick sx  Muovi    Spazio / A  Salta    Shift / L3  Corri    Ctrl / B  Abbassati    RMB / Stick dx  Guarda");
     }
 }

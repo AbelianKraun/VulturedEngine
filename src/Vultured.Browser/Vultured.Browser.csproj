@@ -67,6 +67,7 @@
                       ../Vultured/NativeAssetFile.cs;
                       ../Vultured/NativeDocument.cs;
                       ../Vultured/NodeComponents.cs;
+                      ../Vultured/NodeRuntime.cs;
                       ../Vultured/PaintBrush.cs;
                       ../Vultured/ParticleEmitter.cs;
                       ../Vultured/PointShadowMath.cs;

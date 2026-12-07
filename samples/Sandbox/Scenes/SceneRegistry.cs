@@ -51,6 +51,7 @@ internal static class SceneRegistry
         () => new WeatherScene(),
         () => new ElectricArcsScene(),
         () => new ScriptingScene(),
+        () => new EntitiesScene(),
         () => new AuthoredComponentsScene(),
 
         () => new SceneLoadingScene(),

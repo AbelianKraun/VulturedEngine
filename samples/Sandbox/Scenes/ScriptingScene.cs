@@ -52,10 +52,10 @@ internal sealed class SecondViewScript : Behaviour
 
     public override void Start()
     {
-        Scene.Camera.Position = new Vector3(8.5f, 3.6f, 10.5f);
-        Scene.Camera.Far = 600;
-        Scene.Camera.LookAt(new Vector3(0, 0.8f, 0));
-        Scene.Views.Add(new View(Scene.Camera));
+        Scene.MainCamera.Position = new Vector3(8.5f, 3.6f, 10.5f);
+        Scene.MainCamera.Far = 600;
+        Scene.MainCamera.LookAt(new Vector3(0, 0.8f, 0));
+        Scene.Views.Add(new View(Scene.MainCamera));
         Scene.Views.Add(new View(_orbit) { Viewport = new ViewportRect(0.66f, 0.04f, 0.31f, 0.31f), Order = 1 });
     }
 
@@ -120,7 +120,7 @@ internal sealed class EffectsScript : KeyScript
 internal sealed class SpawnerScript : KeyScript
 {
     private const int MaxBodies = 24;
-    private readonly List<(Node Node, PhysicsBody? Body, int Light)> _bodies = [];
+    private readonly List<(Node Node, PhysicsBody? Body, Node Light)> _bodies = [];
     private PhysicsWorld? _world;
     private Mesh _sphere = null!, _cube = null!;
 
@@ -162,7 +162,7 @@ internal sealed class SpawnerScript : KeyScript
             body.GetInterpolatedPose(_world!.Alpha, out var position, out var rotation);
             node.Transform.Position = position;
             node.Transform.Rotation = rotation;
-            Scene.PointLights[light] = Scene.PointLights[light] with { Position = position + new Vector3(0, 0.6f, 0) };
+            light.Transform.Position = position + new Vector3(0, 0.6f, 0);
         }
     }
 
@@ -179,8 +179,7 @@ internal sealed class SpawnerScript : KeyScript
         node.Transform.Scale = new Vector3(size);
         var body = _world?.CreateDynamic(sphere ? new ColliderShape.Sphere(size / 2) : new ColliderShape.Box(new Vector3(size)), position,
             Quaternion.CreateFromYawPitchRoll(index * 0.7f, index * 0.3f, 0));
-        Scene.PointLights.Add(new PointLight(position, color * 5, Range: 4.5f));
-        _bodies.Add((node, body, Scene.PointLights.Count - 1));
+        _bodies.Add((node, body, Scene.CreatePointLight("Body light", position, new() { Color = color * 5, Range = 4.5f })));
     }
 }
 

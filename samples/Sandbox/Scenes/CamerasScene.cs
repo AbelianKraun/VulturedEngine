@@ -36,7 +36,7 @@ internal sealed class CamerasScene : DemoScene
         Add("Monitor bezel", Shared.Cube, dark, new(1.7f, 1.52f, -1.1f), new(2.57f, 1.67f, 0.12f)).LayerMask = 2;
         Add("Monitor stand", Shared.Cube, dark, new(1.7f, 0.39f, -1.08f), new(0.32f, 0.78f, 0.44f)).LayerMask = 2;
 
-        _views = [new View(Scene.Camera),
+        _views = [new View(Scene.MainCamera),
             new View(Aim(new(-5, 3.2f, 5), new(0, 0.9f, 0))),
             new View(Aim(new(6, 4.5f, 1), new(0, 1, 0))),
             new View(Aim(new(0, 7, 0.6f), new(-0.2f, 0, 0)))];

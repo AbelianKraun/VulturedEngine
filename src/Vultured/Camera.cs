@@ -40,32 +40,154 @@ public readonly record struct ProjectedPoint(Vector2 Position, float Depth, floa
 public sealed class Camera
 {
     private const float MaxPitch = 89f * MathF.PI / 180f;
-    private float _pitch;
 
-    public Vector3 Position { get; set; } = new(0, 0, 3);
-    public float Yaw { get; set; }
+    // A camera made by a node's Camera component reads and writes that node: the pose is the node's world transform
+    // and the lens is the component's settings, so the node stays the single source of the view.
+    private readonly Node? _node;
+    private Vector3 _position = new(0, 0, 3);
+    private float _yaw;
+    private float _pitch;
+    private float _fieldOfView = MathF.PI / 3;
+    private float _near = 0.1f;
+    private float _far = 100f;
+    private ProjectionMode _projection = ProjectionMode.Perspective;
+    private float _orthographicSize = 5f;
+    private ViewportRect _viewport = ViewportRect.Full;
+
+    public Camera() { }
+
+    internal Camera(Node node) => _node = node;
+
+    /// <summary>The node whose Camera component this camera belongs to, or null for a free camera.</summary>
+    public Node? Node => _node;
+
+    public Vector3 Position
+    {
+        get => _node?.WorldMatrix.Translation ?? _position;
+        set
+        {
+            if (_node is null) _position = value;
+            else _node.Transform.Position = _node.Parent is { } parent && Matrix4x4.Invert(parent.WorldMatrix, out var inverse)
+                ? Vector3.Transform(value, inverse) : value;
+        }
+    }
+
+    public float Yaw
+    {
+        get => _node is null ? _yaw : CachedPose() is { } pose ? pose.Yaw : YawOf(Forward);
+        set
+        {
+            if (_node is null) _yaw = value;
+            else Orient(value, Pitch);
+        }
+    }
+
     public float Pitch
     {
-        get => _pitch;
-        set => _pitch = Math.Clamp(value, -MaxPitch, MaxPitch);
+        get => _node is null ? _pitch : CachedPose() is { } pose ? pose.Pitch : MathF.Asin(Math.Clamp(Forward.Y, -1, 1));
+        set
+        {
+            var pitch = Math.Clamp(value, -MaxPitch, MaxPitch);
+            if (_node is null) _pitch = pitch;
+            else Orient(Yaw, pitch);
+        }
     }
-    public float FieldOfView { get; set; } = MathF.PI / 3;
-    public float Near { get; set; } = 0.1f;
-    public float Far { get; set; } = 100f;
 
-    public ProjectionMode Projection { get; set; } = ProjectionMode.Perspective;
+    public float FieldOfView
+    {
+        get => _node is null ? _fieldOfView : Lens.FieldOfView;
+        set
+        {
+            if (_node is null) _fieldOfView = value;
+            else Lens = Lens with { FieldOfView = value };
+        }
+    }
+
+    public float Near
+    {
+        get => _node is null ? _near : Lens.Near;
+        set
+        {
+            if (_node is null) _near = value;
+            else Lens = Lens with { Near = value };
+        }
+    }
+
+    public float Far
+    {
+        get => _node is null ? _far : Lens.Far;
+        set
+        {
+            if (_node is null) _far = value;
+            else Lens = Lens with { Far = value };
+        }
+    }
+
+    public ProjectionMode Projection
+    {
+        get => _node is null ? _projection : Lens.Projection;
+        set
+        {
+            if (_node is null) _projection = value;
+            else Lens = Lens with { Projection = value };
+        }
+    }
 
     /// <summary>Half the height of the view volume in world units when <see cref="Projection"/> is orthographic; the width follows the aspect ratio.</summary>
-    public float OrthographicSize { get; set; } = 5f;
+    public float OrthographicSize
+    {
+        get => _node is null ? _orthographicSize : Lens.OrthographicSize;
+        set
+        {
+            if (_node is null) _orthographicSize = value;
+            else Lens = Lens with { OrthographicSize = value };
+        }
+    }
 
     /// <summary>Where on the render target this camera draws. Conversions honour it, so a split-screen camera maps its own half.</summary>
-    public ViewportRect Viewport { get; set; } = ViewportRect.Full;
+    public ViewportRect Viewport
+    {
+        get => _node is null ? _viewport : new ViewportRect(Lens.Viewport.X, Lens.Viewport.Y, Lens.Viewport.Z, Lens.Viewport.W);
+        set
+        {
+            if (_node is null) _viewport = value;
+            else Lens = Lens with { Viewport = new Vector4(value.X, value.Y, value.Width, value.Height) };
+        }
+    }
+
+    private CameraSettings Lens
+    {
+        get => _node!.Components?.Camera ?? new();
+        set => _node!.Components = (_node.Components ?? new()) with { Camera = value };
+    }
 
     // Scene cameras created through the original API keep their existing light and shadow coverage.
     internal bool UseProjectionForLighting { get; init; }
-    internal (Vector3 Forward, Vector3 Up)? ViewBasis { get; set; }
+    private (Vector3 Forward, Vector3 Up)? _viewBasis;
 
-    public Vector3 Forward => ViewBasis?.Forward ?? new Vector3(
+    internal (Vector3 Forward, Vector3 Up)? ViewBasis
+    {
+        get
+        {
+            if (_node is null) return _viewBasis;
+            // Aimed through Yaw, Pitch or LookAt and not rotated since: the free-camera formulas give the same view
+            // without the rounding of a round trip through the node's quaternion.
+            if (CachedPose() is not null) return null;
+            var world = _node.WorldMatrix;
+            var right = new Vector3(world.M11, world.M12, world.M13);
+            // No roll: the free-camera view (looking along the node's forward with world up) is the same view.
+            if (MathF.Abs(right.Y) < 1e-6f * right.Length()) return null;
+            var up = new Vector3(world.M21, world.M22, world.M23);
+            return (LightGather.Forward(world), up.LengthSquared() > 1e-12f ? Vector3.Normalize(up) : Vector3.UnitY);
+        }
+        set
+        {
+            if (_node is not null) throw new InvalidOperationException("A component camera follows its node; rotate the node instead.");
+            _viewBasis = value;
+        }
+    }
+
+    public Vector3 Forward => _node is not null && CachedPose() is null ? LightGather.Forward(_node.WorldMatrix) : ViewBasis?.Forward ?? new Vector3(
         MathF.Sin(Yaw) * MathF.Cos(Pitch),
         MathF.Sin(Pitch),
         -MathF.Cos(Yaw) * MathF.Cos(Pitch));
@@ -77,9 +199,40 @@ public sealed class Camera
     public void LookAt(Vector3 target)
     {
         var direction = Vector3.Normalize(target - Position);
-        Pitch = MathF.Asin(direction.Y);
-        Yaw = MathF.Atan2(direction.X, -direction.Z);
+        var pitch = MathF.Asin(Math.Clamp(direction.Y, -1, 1));
+        var yaw = YawOf(direction);
+        if (_node is null)
+        {
+            Pitch = pitch;
+            _yaw = yaw;
+        }
+        else Orient(yaw, Math.Clamp(pitch, -MaxPitch, MaxPitch));
     }
+
+    /// <summary>
+    /// The rotation that turns the rest direction (-Z) to <paramref name="yaw"/> and <paramref name="pitch"/>, in the
+    /// convention of <see cref="Yaw"/> and <see cref="Pitch"/>; assign it to a camera node's transform.
+    /// </summary>
+    public static Quaternion Orientation(float yaw, float pitch) => Quaternion.CreateFromYawPitchRoll(-yaw, pitch, 0);
+
+    private static float YawOf(Vector3 forward) => MathF.Atan2(forward.X, -forward.Z);
+
+    private void Orient(float yaw, float pitch)
+    {
+        var world = Orientation(yaw, pitch);
+        var parentWorld = _node!.Parent?.WorldMatrix ?? Matrix4x4.Identity;
+        var local = Matrix4x4.Decompose(parentWorld, out _, out var parentRotation, out _)
+            ? Quaternion.Normalize(Quaternion.Inverse(parentRotation) * world) : world;
+        _node.Transform.Rotation = local;
+        _pose = (local, parentWorld, yaw, pitch);
+    }
+
+    // The yaw and pitch last given to a component camera, with the node rotation they produced.
+    private (Quaternion Local, Matrix4x4 Parent, float Yaw, float Pitch)? _pose;
+
+    private (float Yaw, float Pitch)? CachedPose() =>
+        _pose is { } pose && _node!.Transform.Rotation == pose.Local && (_node.Parent?.WorldMatrix ?? Matrix4x4.Identity) == pose.Parent
+            ? (pose.Yaw, pose.Pitch) : null;
 
     public Matrix4x4 ViewMatrix => ViewBasis is { } basis
         ? Matrix4x4.CreateLookTo(Position, basis.Forward, basis.Up)

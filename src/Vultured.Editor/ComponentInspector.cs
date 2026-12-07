@@ -77,6 +77,14 @@ internal sealed partial class EditorApp
                 : $"{driver} replaces this mesh with its simulated surface in Play mode. The material below still applies.");
         if (current.DataType == typeof(ProjectorSettings))
             ImGui.TextWrapped("Projects along local −Z. Aspect 0 uses the image dimensions. Intensity is in candela (perspective) or lux (orthographic). Add a Video player to this node for playback in Play mode.");
+        if (current.DataType == typeof(DirectionalLightSettings))
+            ImGui.TextWrapped(_editScene.SunNode is { } sun && sun != node
+                ? $"'{sun.Name}' comes first in the hierarchy and drives the sun; this light is ignored."
+                : "Shines along local −Z from infinitely far away; the node's position does not matter.");
+        if (current.DataType == typeof(SpotLightSettings) || current.DataType == typeof(AreaLightSettings))
+            ImGui.TextWrapped("Shines along local −Z.");
+        if (current.Name == "camera" && settings["main"]?.GetValue<bool>() == true && _editScene.MainCameraNode is { } main && main != node)
+            ImGui.TextWrapped($"'{main.Name}' comes first in the hierarchy and is the main camera; this one is not used as the game view.");
         if (current.DataType == typeof(NavAgentSettings))
             ImGui.TextWrapped("Walks to Destination over the baked navmesh in Play mode. Bake the navmesh in the Bake panel.");
         var enabledFirst = current.Fields.OrderBy(field => field.Name == "enabled" && field.Type == typeof(bool) ? 0 : 1);
@@ -151,6 +159,10 @@ internal sealed partial class EditorApp
         "material" => EditorIcon.Palette,
         "model" => EditorIcon.Package,
         "camera" => EditorIcon.Camera,
+        "directionalLight" => EditorIcon.Sun,
+        "pointLight" => EditorIcon.Lightbulb,
+        "spotLight" => EditorIcon.Spotlight,
+        "areaLight" => EditorIcon.RectangleHorizontal,
         "projector" => EditorIcon.Projector,
         "decal" => EditorIcon.Sticker,
         "mirror" => EditorIcon.MirrorRectangular,

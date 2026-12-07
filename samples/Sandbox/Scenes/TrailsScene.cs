@@ -28,7 +28,7 @@ internal sealed class TrailsScene : DemoScene
     protected override void OnLoad()
     {
         PlaceCamera(new(0, 13.7f, 14.5f), new(0, 0.3f, -0.65f));
-        Scene.Camera.FieldOfView = 0.75f;
+        Scene.MainCamera.FieldOfView = 0.75f;
         AddGround(new(0.026f, 0.042f, 0.064f, 1), checkered: false).Transform.Scale = new Vector3(5, 1, 5);
         var deck = Paint(new(0.10f, 0.15f, 0.20f, 1), metallic: 0.28f);
         var rim = Glow(new(0.11f, 0.36f, 0.62f), 0.35f);

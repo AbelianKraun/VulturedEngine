@@ -14,13 +14,12 @@ internal sealed class MirrorsScene : DemoScene
     protected override void OnLoad()
     {
         PlaceCamera(new(0.35f, 2.45f, 6.2f), new(0, 1.48f, -1.2f));
-        Scene.Camera.FieldOfView = 0.86f;
+        Scene.MainCamera.FieldOfView = 0.86f;
         Scene.Lighting = Scene.Lighting with
         {
-            SunDirection = Vector3.Normalize(new Vector3(0.52f, -0.75f, -0.43f)),
-            SunColor = new(1.45f, 1.34f, 1.14f),
             CloudCoverage = 0.15f,
         };
+        SetSun(Vector3.Normalize(new Vector3(0.52f, -0.75f, -0.43f)), new(1.45f, 1.34f, 1.14f));
         var grout = Paint(new(0.13f, 0.19f, 0.20f, 1), roughness: 0.86f);
         var tiles = new[]
         {
@@ -89,8 +88,8 @@ internal sealed class MirrorsScene : DemoScene
         lamp.EmissiveColor = new(2.3f, 1.75f, 0.96f);
         Block("Opal vanity light", lamp, new(-1.65f, 3.23f, -2.39f), new(2.8f, 0.095f, 0.14f));
         Block("Opal tall mirror light", lamp, new(2.4f, 3.23f, -2.39f), new(1.58f, 0.095f, 0.14f));
-        Scene.PointLights.Add(new PointLight(new(-1.65f, 3.11f, -1.98f), new(15, 11, 6), Range: 7));
-        Scene.PointLights.Add(new PointLight(new(2.4f, 3.11f, -1.98f), new(13, 9, 6), Range: 7));
+        AddPointLight(new(-1.65f, 3.11f, -1.98f), new(15, 11, 6), range: 7);
+        AddPointLight(new(2.4f, 3.11f, -1.98f), new(13, 9, 6), range: 7);
 
         // The tall shelf sits behind the starting camera and can be seen in the wall mirrors.
         Block("Rear shelf", cabinet, new(-2.20f, 1.20f, 6.7f), new(2.1f, 2.4f, 0.5f));
@@ -201,9 +200,9 @@ public sealed class MirrorDemoBehaviour : Behaviour
         _cube.Transform.Position = new(1.5f, 1.06f + MathF.Sin(_seconds * 2.2f) * 0.24f, 0.1f);
         _cube.Transform.Rotation = Quaternion.CreateFromYawPitchRoll(_seconds, _seconds * 0.6f, 0.25f);
         if (!AnimateCamera) return;
-        Scene.Camera.Position = new(0.35f + MathF.Sin(_seconds * 0.45f) * 0.82f,
+        Scene.MainCamera.Position = new(0.35f + MathF.Sin(_seconds * 0.45f) * 0.82f,
             2.45f + MathF.Sin(_seconds * 0.60f) * 0.15f, 6.2f);
-        Scene.Camera.LookAt(new(0, 1.48f, -1.2f));
+        Scene.MainCamera.LookAt(new(0, 1.48f, -1.2f));
     }
 
     public override void Stop()

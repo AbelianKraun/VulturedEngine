@@ -223,7 +223,7 @@ public static class LightmapBaker
         progress?.Report(0.2f);
         var pixels = new ushort[chosen.Length * 4];
         var completed = 0;
-        var sunDirection = Unit(-geometry.Lighting.SunDirection);
+        var sunDirection = Unit(-geometry.Sun.Direction);
         Parallel.For(0, size, new ParallelOptions { CancellationToken = token }, y =>
         {
             for (var x = 0; x < size; x++)
@@ -275,7 +275,7 @@ public static class LightmapBaker
         Vector3 Direct(Vector3 position, Vector3 normal)
         {
             var origin = position + normal * 0.001f;
-            var total = Evaluate(sunDirection, float.PositiveInfinity, geometry.Lighting.SunColor);
+            var total = Evaluate(sunDirection, float.PositiveInfinity, geometry.Sun.Color);
             foreach (var light in geometry.PointLights)
                 total += Local(light.Position, light.Range, light.Color);
             foreach (var light in geometry.SpotLights)

@@ -106,17 +106,14 @@ public sealed class BakingTests
     [Fact]
     public void LightmapBakeIsDeterministicAndStoresHdrDirectAndSky()
     {
-        var geometry = new BakeGeometry([], [Quad()], Lighting.Default with
-        {
-            SunDirection = -Vector3.UnitY, SunColor = new(8),
-        }, [], [], []);
+        var geometry = new BakeGeometry([], [Quad()], Lighting.Default, new DirectionalLight(-Vector3.UnitY, new(8)), [], [], []);
         var settings = new LightmapBakeSettings(32, 8, 8);
         var first = LightmapBaker.Bake(geometry, settings);
         var second = LightmapBaker.Bake(geometry, settings);
         Assert.Equal(first.RgbaHalf, second.RgbaHalf);
         Assert.Equal(first.Bindings[0].CornerUvs, second.Bindings[0].CornerUvs);
         Assert.Contains(first.RgbaHalf, value => (float)BitConverter.UInt16BitsToHalf(value) > 8 / MathF.PI);
-        var skyOnly = LightmapBaker.Bake(geometry with { Lighting = geometry.Lighting with { SunColor = Vector3.Zero } }, settings);
+        var skyOnly = LightmapBaker.Bake(geometry with { Sun = DirectionalLight.None }, settings);
         Assert.Contains(skyOnly.RgbaHalf, value => (float)BitConverter.UInt16BitsToHalf(value) is > 0 and < 1);
         using var stream = new MemoryStream();
         BakeAssets.Write(stream, first);

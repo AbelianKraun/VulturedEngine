@@ -21,46 +21,10 @@ internal sealed partial class EditorApp
         var hitDepth = float.PositiveInfinity;
         Dictionary<Guid, Node>? targets = null;
 
-        var sun = _editScene.Lighting;
-        if (sun.SunColor.LengthSquared() > 0 && sun.SunDirection.LengthSquared() > 0)
-        {
-            var direction = Vector3.Normalize(sun.SunDirection);
-            var position = -3 * direction;
-            Icon(position, OverlayIcon.Light, LightColor);
-            DebugDraw.Ray(new Ray(position, direction), 1.4f, LightColor);
-        }
-        // Every light shows its icon; only the selected one draws its range, so lit interiors stay readable.
-        for (var index = 0; index < _editScene.PointLights.Count; index++)
-        {
-            var light = _editScene.PointLights[index];
-            Icon(light.Position, OverlayIcon.Light, LightColor);
-            if (LightSelected(LightKind.Point, index)) DebugDraw.Sphere(light.Position, light.Range, LightColor);
-        }
-        for (var index = 0; index < _editScene.SpotLights.Count; index++)
-        {
-            var light = _editScene.SpotLights[index];
-            Icon(light.Position, OverlayIcon.Light, LightColor);
-            if (LightSelected(LightKind.Spot, index)) Cone(light.Position, light.Direction, light.Range, light.OuterAngle, LightColor);
-        }
-        foreach (var light in _editScene.RectLights)
-        {
-            Icon(light.Position, OverlayIcon.Light, LightColor);
-            var (p, right, up) = (light.Position, light.Right, light.Up);
-            DebugDraw.Line(p - right - up, p + right - up, LightColor);
-            DebugDraw.Line(p + right - up, p + right + up, LightColor);
-            DebugDraw.Line(p + right + up, p - right + up, LightColor);
-            DebugDraw.Line(p - right + up, p - right - up, LightColor);
-            var normal = Vector3.Cross(right, up);
-            if (normal.LengthSquared() > 0) DebugDraw.Line(p, p + Vector3.Normalize(normal) * MathF.Min(1, light.Range), LightColor);
-        }
-
-        CameraGizmo(_editScene.Camera, size);
-
-        bool LightSelected(LightKind kind, int index) => _selection.Active is null && _lightKind == kind && _lightIndex == index;
         foreach (var view in _editScene.Views)
-            if (view.Camera != _editScene.Camera)
+            if (view.Owner is null && view.Camera != _editScene.MainCamera)
                 CameraGizmo(view.Camera, view.Target is { } target ? new Vector2(target.Width, target.Height)
-                    : size * new Vector2(view.Viewport.Width, view.Viewport.Height));
+                    : size * new Vector2(view.Viewport.Width, view.Viewport.Height), null);
 
         Visit(_editScene.Root);
         return hit;
@@ -69,6 +33,13 @@ internal sealed partial class EditorApp
         {
             if (!node.Visible || node.Transient) return;
             var world = node.WorldMatrix;
+            DrawLightGizmo(node, world);
+            if (node.Runtime.Camera is { } camera)
+            {
+                var settings = node.Components!.Camera!;
+                CameraGizmo(camera, settings.OutputWidth > 0 ? new Vector2(settings.OutputWidth, settings.OutputHeight)
+                    : size * new Vector2(settings.Viewport.Z, settings.Viewport.W), node.Id);
+            }
             if (node.Components?.Audio is { } audio)
             {
                 Icon(world.Translation, OverlayIcon.Audio, AudioColor, node.Id);
@@ -111,9 +82,44 @@ internal sealed partial class EditorApp
                 DebugDraw.Line(anchor, node.WorldMatrix.Translation, JointColor);
         }
 
-        void CameraGizmo(Camera camera, Vector2 target)
+        // Every light shows its icon; only a selected light draws its range, so lit interiors stay readable.
+        void DrawLightGizmo(Node node, Matrix4x4 world)
         {
-            Icon(camera.Position, OverlayIcon.Camera, CameraColor);
+            if (node.Components is not { } components) return;
+            var position = world.Translation;
+            var forward = LightGather.Forward(world);
+            var selected = _selection.Ids.Contains(node.Id);
+            if (components.DirectionalLight is not null)
+            {
+                Icon(position, OverlayIcon.Light, LightColor, node.Id);
+                DebugDraw.Ray(new Ray(position, forward), 1.4f, LightColor);
+            }
+            if (components.PointLight is { } point)
+            {
+                Icon(position, OverlayIcon.Light, LightColor, node.Id);
+                if (selected) DebugDraw.Sphere(position, point.Range, LightColor);
+            }
+            if (components.SpotLight is { } spot)
+            {
+                Icon(position, OverlayIcon.Light, LightColor, node.Id);
+                if (selected) Cone(position, forward, spot.Range, spot.OuterAngle, LightColor);
+                else DebugDraw.Ray(new Ray(position, forward), 0.6f, LightColor);
+            }
+            if (components.AreaLight is { } area)
+            {
+                Icon(position, OverlayIcon.Light, LightColor, node.Id);
+                var (right, up) = LightGather.AreaAxes(world, area.Size);
+                DebugDraw.Line(position - right - up, position + right - up, LightColor);
+                DebugDraw.Line(position + right - up, position + right + up, LightColor);
+                DebugDraw.Line(position + right + up, position - right + up, LightColor);
+                DebugDraw.Line(position - right + up, position - right - up, LightColor);
+                DebugDraw.Line(position, position + forward * MathF.Min(1, area.Range), LightColor);
+            }
+        }
+
+        void CameraGizmo(Camera camera, Vector2 target, Guid? id)
+        {
+            Icon(camera.Position, OverlayIcon.Camera, CameraColor, id);
             // Show a short section of the lens volume so a distant far plane does not obscure nearby objects.
             var reach = MathF.Min(camera.Far, MathF.Max(2, camera.Near * 2));
             Span<Vector3> near = stackalloc Vector3[4];

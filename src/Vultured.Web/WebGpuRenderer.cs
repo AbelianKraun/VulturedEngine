@@ -34,21 +34,28 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private record struct DrawData(Matrix4x4 World, Matrix4x4 Normals, Vector4 BaseColor, Vector4 Surface, Vector4 Emissive);
 
+    private static readonly LightGather Gathered = new();
+
     internal static void BeginFrame(Scene active, IEnumerable<Scene> scenes, float aspect)
     {
-        var camera = active.Camera;
+        var camera = active.MainCamera;
         var lighting = active.Lighting;
         var projection = WebSceneRendering.ViewProjection(camera, aspect);
         Matrix4x4.Invert(projection, out var inverse);
-        var sun = WebSceneRendering.SunProjection(camera, aspect, lighting, ShadowSize);
+        Gathered.Clear();
+        Gathered.Add(active, sun: true);
+        var sunLight = Gathered.Sun ?? DirectionalLight.None;
+        var sun = WebSceneRendering.SunProjection(camera, aspect, lighting, sunLight.Direction, ShadowSize);
         Span<Vector4> lights = stackalloc Vector4[3 * MaxLights];
         lights.Clear();
         var count = 0;
         foreach (var scene in scenes)
         {
-            foreach (var light in scene.PointLights.Take(Math.Min(8, MaxLights - count)))
+            Gathered.Clear();
+            Gathered.Add(scene, sun: false);
+            foreach (var light in Gathered.Points.Take(Math.Min(8, MaxLights - count)))
                 AddLight(lights, count++, light.Position, light.Range, light.Color, Vector3.Zero, 0, 1);
-            foreach (var light in scene.SpotLights.Take(MaxLights - count))
+            foreach (var light in Gathered.Spots.Take(MaxLights - count))
             {
                 if (light.Direction.LengthSquared() < 1e-10f) continue;
                 var outerAngle = Math.Clamp(light.OuterAngle, 0.001f, MathF.PI / 2);
@@ -59,9 +66,9 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
                     scale, -outer * scale);
             }
         }
-        var enabled = sun != default && lighting.SunColor.LengthSquared() > 0;
-        var frame = new Frame(projection, inverse, sun, new(camera.Position, count), new(lighting.SunDirection, enabled ? 1 : 0),
-            new(lighting.SunColor, active.Rendering.Exposure), new(lighting.SkyHorizon, 0),
+        var enabled = sun != default && sunLight.Color.LengthSquared() > 0;
+        var frame = new Frame(projection, inverse, sun, new(camera.Position, count), new(sunLight.Direction, enabled ? 1 : 0),
+            new(sunLight.Color, active.Rendering.Exposure), new(lighting.SkyHorizon, 0),
             new(lighting.SkyZenith, 0), new(lighting.GroundColor, 0));
         Begin(Bytes(frame), MemoryMarshal.AsBytes(lights).ToArray(), enabled);
 

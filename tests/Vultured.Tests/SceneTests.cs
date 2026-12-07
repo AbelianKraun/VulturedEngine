@@ -20,33 +20,29 @@ public class SceneTests
     }
 
     [Fact]
-    public void Clear_empties_nodes_lights_emitters_and_flames_and_restores_default_lighting_but_keeps_the_camera()
+    public void Clear_empties_nodes_lights_cameras_emitters_and_flames_and_restores_default_lighting()
     {
         var scene = new Scene();
         var node = scene.Root.Add(new Node("a"));
         node.Add(new Node("b"));
         scene.Root.Add(new Node("c"));
-        scene.PointLights.Add(new PointLight(Vector3.Zero, Vector3.One));
-        scene.SpotLights.Add(new SpotLight(Vector3.Zero, -Vector3.UnitY, Vector3.One));
-        scene.RectLights.Add(new RectLight(Vector3.Zero, Vector3.UnitX, Vector3.UnitY, Vector3.One));
+        scene.CreatePointLight("Point", Vector3.Zero, new PointLightSettings());
+        scene.CreateSun(-Vector3.UnitY, DirectionalLightSettings.Daylight);
+        scene.CreateCamera("Main Camera", Vector3.One, Vector3.Zero, new CameraSettings { Main = true });
         scene.Emitters.Add(new ParticleEmitter(maxParticles: 4));
         scene.Flames.Add(new VolumetricFlame());
-        scene.Lighting = Lighting.Default with { SunColor = Vector3.Zero };
-        var camera = scene.Camera;
-        camera.Position = new Vector3(1, 2, 3);
+        scene.Lighting = Lighting.Default with { CloudCoverage = 0 };
 
         scene.Clear();
 
         Assert.Empty(scene.Root.Children);
         Assert.Null(node.Parent);
-        Assert.Empty(scene.PointLights);
-        Assert.Empty(scene.SpotLights);
-        Assert.Empty(scene.RectLights);
+        Assert.Null(scene.SunNode);
+        Assert.Null(scene.MainCameraNode);
+        Assert.Null(scene.MainCamera.Node);
         Assert.Empty(scene.Emitters);
         Assert.Empty(scene.Flames);
         Assert.Equal(Lighting.Default, scene.Lighting);
-        Assert.Same(camera, scene.Camera);
-        Assert.Equal(new Vector3(1, 2, 3), scene.Camera.Position);
     }
 
     [Fact]

@@ -38,7 +38,7 @@ internal partial class TerrainScene : DemoScene
             VegetationMeshes.BushKind() with { Density = 0.22f },
         ]);
 
-        Scene.Camera.Far = 1500f;
+        Scene.MainCamera.Far = 1500f;
         Scene.Lighting = Scene.Lighting with { ShadowDistance = 250f };
         var start = new Vector2(-150, 170);
         PlaceCamera(new Vector3(start.X, _field.GetHeight(start.X, start.Y) + 14f, start.Y),
@@ -93,7 +93,7 @@ internal partial class TerrainScene : DemoScene
             if (_throwRequested)
             {
                 _throwRequested = false;
-                _physics.Throw(Scene.Camera, 1f);
+                _physics.Throw(Scene.MainCamera, 1f);
             }
             _physics.Step(deltaSeconds);
             if (Options.WalkTest) LogWalkTest();

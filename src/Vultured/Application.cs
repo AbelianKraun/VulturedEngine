@@ -74,7 +74,7 @@ public abstract partial class Application : IDisposable
     public GraphicsDevice Device { get; }
     public Renderer Renderer { get; }
     public Scene Scene { get; protected set; } = new();
-    protected virtual Camera RenderCamera => Scene.Camera;
+    protected virtual Camera RenderCamera => Scene.MainCamera;
     internal virtual ReadOnlySpan<View> RenderViews => CollectionsMarshal.AsSpan(Scene.Views);
     internal virtual float? SimulationDelta => Time.Delta;
     internal virtual double SimulationSeconds => Time.Total;
@@ -86,8 +86,14 @@ public abstract partial class Application : IDisposable
     internal virtual void OnDebugUiRendered() { }
     internal virtual Vector2 GuiPointerOrigin => Vector2.Zero;
 
-    protected virtual (List<PointLight> Points, List<SpotLight> Spots, List<RectLight> Rectangles) RenderLights =>
-        (Scene.PointLights, Scene.SpotLights, Scene.RectLights);
+    private readonly LightGather _lights = new();
+
+    /// <summary>Gathers the frame's lights from the light components: the sun from <see cref="Scene"/>, local lights from every scene drawn.</summary>
+    internal virtual void GatherLights(LightGather lights)
+    {
+        lights.Add(Scene, sun: true);
+        foreach (var scene in AdditiveScenes) lights.Add(scene, sun: false);
+    }
 
     /// <summary>False holds <see cref="SceneRendering.TimeOfDay"/> still, e.g. while an editor shows the authored scene.</summary>
     protected virtual bool AdvanceTimeOfDay => true;
@@ -181,7 +187,7 @@ public abstract partial class Application : IDisposable
     }
 
     /// <summary>Creates a fly camera that stands down while the debug UI or the GUI wants the mouse or keyboard.</summary>
-    public FlyCameraController CreateFlyCamera() => new(Scene.Camera, Input)
+    public FlyCameraController CreateFlyCamera() => new(Scene.MainCamera, Input)
     {
         MouseBlocked = () => (_debugUi?.WantsMouse == true) || Gui.WantsPointer,
         KeyboardBlocked = () => DebugUiWantsKeyboard || Gui.WantsKeyboard,
@@ -291,12 +297,13 @@ public abstract partial class Application : IDisposable
             Renderer.PrepareBakes(Scene, AdditiveScenes, _renderItems);
             if (Scene.ActiveLightmaps is not null) Renderer.Timings.Lap("Baked lightmaps (CPU)", lap);
             Renderer.FrameDeltaSeconds = SimulationDelta ?? 0;
-            var lights = RenderLights;
-            if (!Renderer.DrawFrame(camera, Scene.Lighting, Scene.Rendering,
-                    RenderList(static scene => scene.PointLights, lights.Points), RenderList(static scene => scene.SpotLights, lights.Spots),
+            _lights.Clear();
+            GatherLights(_lights);
+            if (!Renderer.DrawFrame(camera, Scene.Lighting, _lights.Sun ?? DirectionalLight.None, Scene.Rendering,
+                    CollectionsMarshal.AsSpan(_lights.Points), CollectionsMarshal.AsSpan(_lights.Spots),
                     CollectionsMarshal.AsSpan(_renderItems),
                     RenderList(static scene => scene.Emitters), RenderList(static scene => scene.Flames),
-                    RenderList(static scene => scene.RectLights, lights.Rectangles), RenderList(static scene => scene.WorldTexts),
+                    CollectionsMarshal.AsSpan(_lights.Rects), RenderList(static scene => scene.WorldTexts),
                     RenderViews, Scene.Weather, CollectionsMarshal.AsSpan(_renderElectricArcs),
                     RenderList(static scene => scene.Trails), Scene.MirrorBudget, CollectionsMarshal.AsSpan(_renderDecals),
                     CollectionsMarshal.AsSpan(_renderProjectors)))
@@ -311,15 +318,15 @@ public abstract partial class Application : IDisposable
         finally { OnUnload(); }
 
         Log.Info(FormattableString.Invariant(
-            $"Camera: {Scene.Camera.Position:F2} yaw={Scene.Camera.Yaw:F3} pitch={Scene.Camera.Pitch:F3}"));
+            $"Camera: {Scene.MainCamera.Position:F2} yaw={Scene.MainCamera.Yaw:F3} pitch={Scene.MainCamera.Pitch:F3}"));
         Log.Info($"Last frame: {Renderer.Stats}");
         Log.Info($"Median and 95th percentile in ms:{Environment.NewLine}{Renderer.Timings.Summary()}");
         Log.Info($"Frames: {Time.FrameCount}, validation errors: {Device.ValidationErrorCount}");
         return Device.ValidationErrorCount == 0 ? 0 : 1;
     }
 
-    private ReadOnlySpan<T> RenderList<T>(Func<Scene, List<T>> select, List<T>? primary = null) => AdditiveScenes.Count == 0
-        ? CollectionsMarshal.AsSpan(primary ?? select(Scene))
+    private ReadOnlySpan<T> RenderList<T>(Func<Scene, List<T>> select) => AdditiveScenes.Count == 0
+        ? CollectionsMarshal.AsSpan(select(Scene))
         : select(Scene).Concat(AdditiveScenes.SelectMany(select)).ToArray();
 
 #if !VULTURED_DISTRIBUTION
@@ -364,7 +371,7 @@ public abstract partial class Application : IDisposable
                     if (series.Name is "Decals (CPU)" or "Opaque with decals" or "Opaque with decals and projectors")
                         ImGui.Text(FormattableString.Invariant($"{series.Name}: {series.Recent:F3} ms"));
             }
-            ImGui.Text(FormattableString.Invariant($"Camera: {Scene.Camera.Position:F1}"));
+            ImGui.Text(FormattableString.Invariant($"Camera: {Scene.MainCamera.Position:F1}"));
             ImGui.Separator();
             var rendering = Scene.Rendering;
             var exposure = rendering.Exposure;

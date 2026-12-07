@@ -11,10 +11,9 @@ internal static class WebSceneRendering
         return camera.ViewMatrix * projection;
     }
 
-    internal static Matrix4x4 SunProjection(Camera camera, float aspect, Lighting lighting, int resolution)
+    internal static Matrix4x4 SunProjection(Camera camera, float aspect, Lighting lighting, Vector3 sun, int resolution)
     {
         var range = Math.Clamp(lighting.ShadowDistance, camera.Near, camera.Far);
-        var sun = lighting.SunDirection;
         if (range <= camera.Near || sun.LengthSquared() < 1e-10f ||
             !Matrix4x4.Invert(ViewProjection(camera, aspect), out var inverse)) return default;
         sun = Vector3.Normalize(sun);

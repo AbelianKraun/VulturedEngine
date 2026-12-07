@@ -12,30 +12,6 @@ internal sealed partial class EditorApp
     private readonly Dictionary<string, OpenDocument> _openScenes = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _additiveScenes = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<(Node Root, Scene Source)> _overlays = [];
-    private readonly List<PointLight> _visiblePoints = [];
-    private readonly List<SpotLight> _visibleSpots = [];
-    private readonly List<RectLight> _visibleRectangles = [];
-
-    protected override (List<PointLight> Points, List<SpotLight> Spots, List<RectLight> Rectangles) RenderLights
-    {
-        get
-        {
-            if (_play is not null || _overlays.Count == 0) return base.RenderLights;
-            _visiblePoints.Clear();
-            _visibleSpots.Clear();
-            _visibleRectangles.Clear();
-            AddLights(_editScene);
-            foreach (var (_, layer) in _overlays) AddLights(layer);
-            return (_visiblePoints, _visibleSpots, _visibleRectangles);
-        }
-    }
-
-    private void AddLights(Scene scene)
-    {
-        _visiblePoints.AddRange(scene.PointLights);
-        _visibleSpots.AddRange(scene.SpotLights);
-        _visibleRectangles.AddRange(scene.RectLights);
-    }
 
     private bool HasUnsavedScenes => _dirty || _openScenes.Values.Any(document => document.Dirty);
 
@@ -110,9 +86,6 @@ internal sealed partial class EditorApp
         {
             var scene = new Scene();
             scene.Root.Add(Workspace.CopyLayer(file));
-            scene.PointLights.AddRange(file.Scene.PointLights);
-            scene.SpotLights.AddRange(file.Scene.SpotLights);
-            scene.RectLights.AddRange(file.Scene.RectLights);
             _project.Prefabs.Resolve(scene);
             _graphics.Bind(scene);
             var group = scene.Root.Children[0];

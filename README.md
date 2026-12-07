@@ -92,11 +92,12 @@ Il Sandbox mostra una scena di prova alla volta, una per funzionalità. Si scegl
 | `electric-arcs` | Scariche tra bobine mobili, lungo un cavo e tra piloni. `K` cambia le scintille, `B` le diramazioni e `M` alterna segmento e spline sulle bobine |
 | `scene-loading` | Caricamento da `Behaviour`. `1` carica Blue, `2` carica Amber in asincrono, `3` aggiunge Accent e `4` lo scarica |
 | `scripting` | Tutto il contenuto viene da script `Behaviour`: seconda vista, ora del giorno e nuvole, corpi fisici luminosi, pioggia e oceano. `F` nebbia, `R` SSR, `G` GTAO, `D` profondità di campo, `C` pass CRT, `T` accelera l'orologio, Spazio lancia un corpo, `1`–`4` meteo, `O` cambia oceano |
+| `entities` | Luci e camere come nodi con componenti, creati e animati da uno script `Behaviour`: la lampada gira e cambia colore, lo spot segue un bersaglio, un pannello ad area illumina di lato. `C` sposta il flag Main sull'altra camera, `L` spegne la lampada nascondendo il nodo |
 | `vehicles` | Pista con rampa, dossi, curva sopraelevata, erba e ghiaccio. WASD o frecce guidano, Spazio è il freno a mano, `Q`/`E` cambiano marcia, `M` passa al cambio manuale, `B` cambia backend (Raycast o PhysX Vehicle2), `R` riporta l'auto alla partenza. Supporta il gamepad |
 
 I vecchi flag restano: `--terrain` e `--walk-test` aprono `terrain`, `--shadow-shimmer <metri>` apre `shadows`, `--look-at-sun` apre `effects`. `--cycle-scenes <frame>` passa alla scena successiva ogni tanti frame, per provare i cambi di scena senza input: a ogni cambio e all'uscita il log riporta le allocazioni GPU ancora vive, che non devono crescere da un giro al successivo.
 
-Cambiare scena la scarica del tutto: `Scene.Clear()` toglie nodi, luci, emettitori, fiamme, testi 3D e viste, riporta `Scene.Rendering` ai valori predefiniti, `Renderer.Terrain` torna `null`, e la scena libera tutto ciò che ha registrato con `Own` (mesh, texture, materiali, mondo fisico, sorgenti audio). Poi `GraphicsDevice.WaitIdle()` esegue subito le distruzioni rimandate. Una scena crea solo quello che usa: niente `PhysicsWorld`, terreno o suoni se non servono.
+Cambiare scena la scarica del tutto: `Scene.Clear()` toglie nodi (luci e camere comprese), emettitori, fiamme, testi 3D e viste, riporta `Scene.Rendering` ai valori predefiniti, `Renderer.Terrain` torna `null`, e la scena libera tutto ciò che ha registrato con `Own` (mesh, texture, materiali, mondo fisico, sorgenti audio). Poi `GraphicsDevice.WaitIdle()` esegue subito le distruzioni rimandate. Una scena crea solo quello che usa: niente `PhysicsWorld`, terreno o suoni se non servono.
 
 Per aggiungere una scena:
 
@@ -149,7 +150,8 @@ I riferimenti dipendono da GPU, driver, risoluzione effettiva della finestra e f
 Le classi principali di `src/Vultured`:
 
 - `Application` possiede finestra, device, renderer e scena, ed esegue il ciclo principale. Un gioco deriva da questa classe e ridefinisce `OnLoad` e `OnUpdate`.
-- `Scene` contiene l'albero di `Node`, la `Camera`, la luce direzionale, le luci puntiformi e in `Rendering` le impostazioni d'immagine della scena, che il renderer legge a ogni frame.
+- `Scene` contiene l'albero di `Node`, l'ambiente (`Lighting`: cielo, nuvole, vento) e in `Rendering` le impostazioni d'immagine della scena, che il renderer legge a ogni frame. Luci e camere sono nodi con un componente.
+- `Node` ha solo nome, id, trasformazione, visibilità, layer mask e tag; tutto il resto è un componente in `Node.Components` (come in Unity). La parte runtime di un componente (mesh e materiale GPU, cookie delle luci, camera, texture di decal e proiettori) si raggiunge da `App`.
 - `Renderer` disegna una lista di `RenderItem` in tre passi: shadow map del sole, scena in HDR con materiali PBR e MSAA, post-processing con bloom, tone mapping, gradazione del colore, vignettatura, grana e FXAA (`Scene.Rendering.PostProcessing`, `--no-fxaa` nel Sandbox). Scarta gli oggetti fuori dalla vista.
 - `GraphicsDevice` incapsula istanza, device e code Vulkan.
 - `Mesh`, `Texture`, `Material` e `Model` sono le risorse. `MeshData` genera cubi, piani e sfere, `Model` carica file glTF 2.0.
@@ -161,6 +163,7 @@ Le classi principali di `src/Vultured`:
 - Le matrici sono `System.Numerics.Matrix4x4`, con vettori riga: un punto si trasforma con `modello * vista * proiezione`.
 - Colori e luci sono in spazio lineare. Le texture di colore sono sRGB e la conversione la fa la GPU.
 - Chi crea una risorsa GPU la possiede e la libera con `Dispose`, dopo che il renderer ha smesso di usarla. Vale anche per `Material`, che restituisce il suo descriptor set. `Application.Own` lo fa alla chiusura.
+- Luci e camere sono nodi. Una luce prende posizione e direzione dalla trasformazione del nodo e illumina lungo il suo asse locale −Z; colore, intensità, portata, angoli, ombre e cookie stanno nelle impostazioni del componente. La luce emessa è `Color × Intensity`.
 - Ogni feature si può pilotare da script. Un `Behaviour` deve poterla creare, leggere, modificare e rimuovere a runtime tramite `Scene` o `App` (`AppServices`), senza passare da `Application` o `Renderer`. Ogni feature nuova ha uno script di esempio, e un test verifica che lo stato cambiato da script arrivi al motore.
 
 ## Scripting
@@ -168,9 +171,11 @@ Le classi principali di `src/Vultured`:
 Un `Behaviour` riceve `Node`, `Scene`, `Input` e `App` e ridefinisce `Start`, `Update(Time)` e `Stop`. La scena `scripting` del Sandbox è costruita solo così, con `SceneRuntime` e `App.AddBehaviour<T>(node)`. Da uno script si raggiungono:
 
 - `Scene.Rendering`: `Exposure`, `BloomStrength`, `GodRayStrength`, `LensFlareStrength`, `PostProcessing` (FXAA, profondità di campo, motion blur, vignettatura), `Fog` (nebbia volumetrica e volumi), `ScreenSpace` (GTAO e SSR), `Outlines`, `SubsurfaceRadius` e `SubsurfaceStrength`, `WorldTextFogDensity`, `TimeOfDay` (cielo fisico), `Skybox` e `SkyboxKey`, `CustomPostProcessing`, budget e distanza delle ombre puntiformi e `RayTracing`. Il renderer le legge dalla scena attiva a ogni frame; il salvataggio della scena le include tutte tranne `Skybox` (salvata per chiave) e i pass personalizzati.
-- `Scene`: `Camera` e `Views` (viste, viewport, target), `Lighting` (sole, cielo, nuvole, vento), `PointLights`, `SpotLights`, `RectLights`, `MirrorBudget`, `Trails`, `Emitters`, `Flames`, `WorldTexts`, `Weather`, `Ocean`, `Landscape`, `LightUiTheme` e l'albero di `Node`.
-- `App`: `CreateMaterial`, `CreateCustomPostPass`, `CreateSound` e `PlaySound`, `Videos` e `GetVideo`, `GetMeshRenderer`, `Physics` e `GetBody`/`GetCharacter`/`GetRagdoll`, `Canvas` (Canvas2D), `Gui` e `GetWidget`, `Audio`, `Assets` e `AssetPath`, `Entities` e `Systems` (ECS), `Tweens`, `AddBehaviour`/`GetBehaviour`/`RemoveBehaviour` e `Own` per le risorse da liberare all'uscita. `App.Graphics` e `App.Renderer` restano per creare risorse GPU (mesh, texture).
+- `Scene`: `MainCamera` e `MainCameraNode`, `SunNode`, `Views` (viste, viewport, target), `Lighting` (cielo, nuvole, vento), `CreatePointLight`, `CreateSpotLight`, `CreateAreaLight`, `CreateSun` e `CreateCamera`, `MirrorBudget`, `Trails`, `Emitters`, `Flames`, `WorldTexts`, `Weather`, `Ocean`, `Landscape`, `LightUiTheme` e l'albero di `Node`.
+- `App`: `CreateMaterial`, `CreateCustomPostPass`, `CreateSound` e `PlaySound`, `Videos` e `GetVideo`, `GetMeshRenderer`, `GetLight`, `GetCamera`, `GetDecal`, `GetProjector`, `Physics` e `GetBody`/`GetCharacter`/`GetRagdoll`, `Canvas` (Canvas2D), `Gui` e `GetWidget`, `Audio`, `Assets` e `AssetPath`, `Entities` e `Systems` (ECS), `Tweens`, `AddBehaviour`/`GetBehaviour`/`RemoveBehaviour` e `Own` per le risorse da liberare all'uscita. `App.Graphics` e `App.Renderer` restano per creare risorse GPU (mesh, texture).
 - Un nodo disegna una mesh tramite il componente Mesh Renderer. `NodeComponents.MeshRenderer` contiene le chiavi `Mesh` e `Material` e `RayMask`, salvate nella scena. `App.GetMeshRenderer(node)` restituisce il `MeshRenderer` con la `Mesh` e il `Material` GPU, oppure null se il nodo non ha il componente. Usa `node.AddMeshRenderer(mesh, material)` o `new Node(nome, mesh, materiale)` per aggiungerlo e `node.Components = node.Components with { MeshRenderer = null }` per toglierlo. Cambia le impostazioni salvate con `renderer.Settings = renderer.Settings with { RayMask = 0 }`. Il caricamento risolve le chiavi; a runtime assegna `Mesh` e `Material`. Assegnare `Node.Components` per intero sostituisce tutti i componenti: per aggiungerne uno a un nodo con mesh usa `with`. La scena `asset-formats` aggiunge e scambia le mesh di due nodi da script.
+- Le luci sono componenti Point light, Spot light, Area light e Directional light. Per spostare o puntare una luce muovi o ruota il suo nodo (`node.PointAlong(direzione)`, `node.LookAt(punto)`); per spegnerla nascondi il nodo. `App.GetLight(node)` restituisce la `Light` con `Color`, `Intensity`, `Position`, `Direction` e i cookie a runtime (`Cookie`, `CubeCookie`), oppure null se il nodo non ha una luce. Un nodo ha al massimo una luce. Il sole è il primo nodo visibile con una Directional light (`Scene.SunNode`); le altre luci direzionali sono ignorate e conta solo la rotazione del nodo, non la posizione.
+- La camera è un componente Camera. Il nodo con `CameraSettings.Main` (il primo nell'albero) è la vista della scena: `Scene.MainCamera` legge e scrive il suo nodo (posa) e le sue impostazioni (lente), quindi muovere la camera muove il nodo e viceversa. Per cambiare camera principale togli `Main` a una e mettilo all'altra. Una camera non principale disegna in una propria vista. `App.GetCamera(node)` restituisce la camera di qualunque nodo con il componente. La scena `entities` del Sandbox sposta, punta e ricolora le luci e passa da una camera all'altra da script.
 - `App.InputBindings` legge i tasti associati alle azioni del progetto. Usa `IsDown("Jump")` per leggere lo stato e `Get`, `Set` e `Remove` per modificare le associazioni durante la sessione di gioco.
 - Per riprodurre un WAV PCM non spaziale da uno script, usa `App.PlaySoundEffect("beep.wav", 0.35f)`. Aggiungi il file agli asset extra del build. Il player usa OpenAL su desktop e Web Audio nel browser.
 
@@ -249,22 +254,23 @@ Usa `App.OpenAsset("percorso")` per leggere uno stream di un file di dati generi
 
 ## Luci ad area
 
-`Scene.RectLights` contiene rettangoli luminosi ombreggiati con le LTC (linearly transformed cosines): danno luce diffusa morbida e riflessi rettangolari che si allargano con la rugosità. `Color × Intensity` è la radianza della superficie, nelle stesse unità di `SunColor`. Un rettangolo piccolo di area `A` illumina come una luce puntiforme di colore `Color × Intensity × A`, quindi un soft box di 2 m² con intensità 10 a 4 m dà circa 1,2 di irradianza, un quarto del sole predefinito (4,5): di giorno sole e cielo la coprono e resta visibile soprattutto nei riflessi. La luce emette dal lato verso cui punta `cross(Right, Up)`, o da entrambi con `TwoSided`, e non proietta ombre. Il renderer disegna ogni rettangolo come un quad emissivo con l'eventuale `Image`.
+Il componente Area light è un rettangolo luminoso ombreggiato con le LTC (linearly transformed cosines): dà luce diffusa morbida e riflessi rettangolari che si allargano con la rugosità. `Size` è larghezza (lungo l'asse locale −X) e altezza (lungo +Y) in metri. `Color × Intensity` è la radianza della superficie, nelle stesse unità del colore del sole. Un rettangolo piccolo di area `A` illumina come una luce puntiforme di colore `Color × Intensity × A`, quindi un soft box di 2 m² con intensità 10 a 4 m dà circa 1,2 di irradianza, un quarto del sole predefinito (4,5): di giorno sole e cielo la coprono e resta visibile soprattutto nei riflessi. La luce emette lungo l'asse locale −Z del nodo, o da entrambi i lati con `TwoSided`, e non proietta ombre. Il renderer disegna ogni rettangolo come un quad emissivo con l'eventuale `Image`.
 
 ## Ombre delle luci puntiformi
 
-Imposta `PointLight.CastShadows` per far partecipare la luce alla selezione delle ombre. `ShadowResolution` imposta la dimensione di ogni faccia. Usa `Low` per 128 texel, `Medium` per 256 e `High` per 512. `ShadowBias` moltiplica l'offset lungo la normale geometrica e il bias in funzione della pendenza. Aumentalo se vedi auto-ombreggiatura. Il valore predefinito è 1.
+Imposta `PointLightSettings.CastShadows` per far partecipare la luce alla selezione delle ombre. `ShadowResolution` imposta la dimensione di ogni faccia. Usa `Low` per 128 texel, `Medium` per 256 e `High` per 512. `ShadowBias` moltiplica l'offset lungo la normale geometrica e il bias in funzione della pendenza. Aumentalo se vedi auto-ombreggiatura. Il valore predefinito è 1.
 
 ```csharp
-Scene.PointLights.Add(new PointLight(new Vector3(2, 3, 0), new Vector3(22, 12, 6), Range: 9)
+Scene.CreatePointLight("Lamp", new Vector3(2, 3, 0), new PointLightSettings
 {
+    Color = new Vector3(22, 12, 6), Range = 9,
     CastShadows = true,
     ShadowResolution = PointShadowResolution.High,
     ShadowBias = 1f,
 });
 ```
 
-Nell'editor trovi questi campi in **Lights**, scegliendo **Point**. Il file scena li conserva. Le scene precedenti caricano le luci con ombre disattivate e risoluzione `Medium`.
+Nell'editor trovi questi campi nel componente **Point light** del nodo. Il file scena li conserva.
 
 `Scene.Rendering.PointShadowBudget` limita la selezione a quattro luci per frame. Impostalo a zero per disattivare le ombre puntiformi. Il renderer ordina le luci per luminanza RGB divisa per il quadrato della distanza dalla camera, con un denominatore minimo di 1. Considera le luci il cui raggio raggiunge la zona d'ombra. `Scene.Rendering.PointShadowDistance` vale 60 unità di mondo. Le ombre sfumano nell'ultimo 20% di quella distanza.
 
@@ -432,10 +438,10 @@ pwsh tools/perf.ps1 -Scene custom-shaders -Frames 300
 
 ## Camere e viste
 
-Con `Scene.Views` vuota, il motore usa `Scene.Camera` a schermo intero. Aggiungi due viste per dividere la finestra in colonne.
+Con `Scene.Views` vuota, il motore usa `Scene.MainCamera` a schermo intero. Aggiungi due viste per dividere la finestra in colonne.
 
 ```csharp
-Scene.Views.Add(new View(Scene.Camera) { Viewport = new ViewportRect(0, 0, 0.5f, 1) });
+Scene.Views.Add(new View(Scene.MainCamera) { Viewport = new ViewportRect(0, 0, 0.5f, 1) });
 Scene.Views.Add(new View(secondCamera) { Viewport = new ViewportRect(0.5f, 0, 0.5f, 1) });
 ```
 

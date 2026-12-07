@@ -98,7 +98,7 @@ internal sealed class WaterScene : DemoScene
                 old.Body.Destroy();
                 _floaters.RemoveAt(3);
             }
-            AddFloater(Scene.Camera.Position + Scene.Camera.Forward * 8 + Vector3.UnitY * 1.5f, 0.31f, _ball, spherical: true);
+            AddFloater(Scene.MainCamera.Position + Scene.MainCamera.Forward * 8 + Vector3.UnitY * 1.5f, 0.31f, _ball, spherical: true);
         }
 
         foreach (var f in _floaters)

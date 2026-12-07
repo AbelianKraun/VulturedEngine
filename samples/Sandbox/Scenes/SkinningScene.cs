@@ -16,7 +16,7 @@ internal sealed class SkinningScene : DemoScene
     protected override void OnLoad()
     {
         PlaceCamera(new(0.4f, 2.45f, 5.15f), new(0, 0.95f, 0));
-        Scene.Lighting = Scene.Lighting with { SunDirection = new(0.9f, -1, -0.75f) };
+        SetSun(direction: new Vector3(0.9f, -1, -0.75f));
         AddGround(new(0.34f, 0.42f, 0.49f, 1), checkered: false);
         var data = SkinnedGltfFixture.Import();
         _opaque = Own(Model.Create(Device, Renderer, data));

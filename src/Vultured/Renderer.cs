@@ -531,9 +531,11 @@ public sealed unsafe partial class Renderer : IDisposable
     private float WorldTextFogDensity => _settings.WorldTextFogDensity;
 
     /// <summary>Draws one frame. Returns false when nothing was presented, e.g. while minimized.</summary>
+    /// <param name="environment">Sky, clouds and shadow distance, usually <see cref="Scene.Lighting"/>.</param>
+    /// <param name="sun">The directional light of the frame, or <see cref="DirectionalLight.None"/>.</param>
     /// <param name="rendering">The scene's image settings, usually <see cref="Scene.Rendering"/>.</param>
     public bool DrawFrame(
-        Camera camera, in Lighting lighting, SceneRendering rendering,
+        Camera camera, in Lighting environment, in DirectionalLight sun, SceneRendering rendering,
         ReadOnlySpan<PointLight> pointLights, ReadOnlySpan<SpotLight> spotLights,
         ReadOnlySpan<RenderItem> items, ReadOnlySpan<ParticleEmitter> emitters = default,
         ReadOnlySpan<VolumetricFlame> flames = default, ReadOnlySpan<RectLight> rectLights = default,
@@ -542,6 +544,7 @@ public sealed unsafe partial class Renderer : IDisposable
         ReadOnlySpan<DecalInstance> decals = default, ReadOnlySpan<ProjectorInstance> projectors = default)
     {
         UseSettings(rendering);
+        var lighting = FrameLighting.From(environment, sun);
         var size = _window.FramebufferSize;
         if (size.X == 0 || size.Y == 0) return false;
 
@@ -838,7 +841,7 @@ public sealed unsafe partial class Renderer : IDisposable
     }
 
     private FrameUniforms BuildUniforms(
-        Camera camera, Extent2D extent, int bufferSlot, in Lighting lighting,
+        Camera camera, Extent2D extent, int bufferSlot, in FrameLighting lighting,
         ReadOnlySpan<PointLight> pointLights, ReadOnlySpan<SpotLight> spotLights,
         ReadOnlySpan<RectLight> rectLights, FrameUniforms? sharedShadows = null)
     {

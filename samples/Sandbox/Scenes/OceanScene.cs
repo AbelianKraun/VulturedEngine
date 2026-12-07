@@ -13,13 +13,12 @@ internal sealed class OceanScene : DemoScene
     protected override void OnLoad()
     {
         PlaceCamera(new(7, 5.2f, 16), new(1, 0.6f, -12));
-        Scene.Camera.Far = 1400;
+        Scene.MainCamera.Far = 1400;
         Scene.Lighting = Scene.Lighting with
         {
-            SunDirection = new(-0.15f, -0.22f, 1),
-            SunColor = new(4.5f, 3.75f, 2.85f),
             CloudCoverage = 0.33f,
         };
+        SetSun(new(-0.15f, -0.22f, 1), new(4.5f, 3.75f, 2.85f));
         _ocean = WaterBody.Ocean(rippleCenter: new(1, 7), rippleExtent: 56);
         _ocean.Preset = WaterPreset.Realistic;
         _ocean.WindDirectionDegrees = 64;

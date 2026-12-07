@@ -44,10 +44,10 @@ internal sealed class CompressedTexturesScene : DemoScene
         }
 
         PlaceCamera(new(0, 0, 8), Vector3.Zero);
-        Scene.Camera.Projection = ProjectionMode.Orthographic;
-        Scene.Camera.OrthographicSize = 2.45f;
-        Scene.Lighting = new Lighting(new Vector3(0, -0.3f, -1), new Vector3(2.8f),
-            new Vector3(0.028f, 0.043f, 0.075f), new Vector3(0.055f, 0.072f, 0.095f),
+        Scene.MainCamera.Projection = ProjectionMode.Orthographic;
+        Scene.MainCamera.OrthographicSize = 2.45f;
+        SetSun(new Vector3(0, -0.3f, -1), new Vector3(2.8f));
+        Scene.Lighting = new Lighting(new Vector3(0.028f, 0.043f, 0.075f), new Vector3(0.055f, 0.072f, 0.095f),
             new Vector3(0.03f, 0.04f, 0.065f)) { CloudCoverage = 0, ShadowDistance = 0 };
         Scene.Rendering.BloomStrength = 0;
         Scene.Rendering.LensFlareStrength = 0;

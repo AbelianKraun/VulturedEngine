@@ -15,8 +15,9 @@ internal sealed class ProjectorsScene : DemoScene
     protected override void OnLoad()
     {
         PlaceCamera(new(5.85f, 3.55f, 7.3f), new(-.75f, 2, -2.5f));
-        Scene.Camera.Far = 35;
-        Scene.Lighting = new Lighting(-Vector3.UnitY, Vector3.Zero, new(.045f, .048f, .074f),
+        Scene.MainCamera.Far = 35;
+        SetSun(-Vector3.UnitY, Vector3.Zero);
+        Scene.Lighting = new Lighting(new(.045f, .048f, .074f),
             new(.067f, .073f, .105f), new(.035f, .027f, .035f)) { CloudCoverage = 0 };
         Scene.Rendering.Fog.Enabled = true;
         Scene.Rendering.Fog.Density = .052f;
@@ -54,9 +55,9 @@ internal sealed class ProjectorsScene : DemoScene
         lamp.EmissiveColor = new(1.9f, .65f, .13f);
         for (var i = 0; i < 5; i++)
             Add("Step marker", Shared.Cube, lamp, new(1.4f + i, .12f, 1.94f), new(.18f, .035f, .032f));
-        Scene.PointLights.Add(new PointLight(new(0, 3.3f, 3.8f), new Vector3(.42f, .55f, 1) * 9, 10));
-        Scene.PointLights.Add(new PointLight(new(4.25f, 2, 1.55f), new Vector3(1, .52f, .28f) * 4, 7));
-        Scene.PointLights.Add(new PointLight(new(-5.4f, 2.5f, -.3f), new Vector3(.41f, .32f, 1) * 2.5f, 5));
+        AddPointLight(new(0, 3.3f, 3.8f), new Vector3(.42f, .55f, 1) * 9, 10);
+        AddPointLight(new(4.25f, 2, 1.55f), new Vector3(1, .52f, .28f) * 4, 7);
+        AddPointLight(new(-5.4f, 2.5f, -.3f), new Vector3(.41f, .32f, 1) * 2.5f, 5);
 
         var console = Add("Cinema projector housing", Shared.Cube, charcoal, new(-3.03f, 2.62f, 2.63f), new(.77f, .36f, .72f));
         Add("Mount", Shared.Cube, bronze, new(-3.03f, 4.08f, 2.63f), new(.07f, 2.6f, .07f));
@@ -150,14 +151,14 @@ internal sealed class ProjectorsScene : DemoScene
                 Enabled = !disabled, FieldOfView = 28, Intensity = 630, Far = 15, ReceiveMask = ScreenLayer, VolumetricBeam = true,
             });
             _cinema.Transform.Position = new(-3, 2.62f, 2.18f);
-            _cinema.ProjectorImage = still;
+            App.GetProjector(_cinema)!.Image = still;
             _stage = Scene.CreateProjector("Stage gobo", new ProjectorSettings
             {
                 Enabled = !disabled, Projection = ProjectionMode.Orthographic, OrthographicSize = 1.95f,
                 Far = 9, Intensity = 6, Color = new(1, .76f, .57f), ReceiveMask = StageLayer,
             });
             _stage.Transform.Position = new(3.55f, 4.99f, -.8f);
-            _stage.ProjectorImage = gobo;
+            App.GetProjector(_stage)!.Image = gobo;
             if (!deterministic && !disabled) ToggleVideo();
         }
 
@@ -194,9 +195,10 @@ internal sealed class ProjectorsScene : DemoScene
 
         private void ToggleVideo()
         {
-            if (_cinema.ProjectorVideo is not null)
+            var projector = App.GetProjector(_cinema)!;
+            if (projector.Video is not null)
             {
-                _cinema.ProjectorVideo = null;
+                projector.Video = null;
                 Video!.Pause();
             }
             else
@@ -204,7 +206,7 @@ internal sealed class ProjectorsScene : DemoScene
                 Video ??= App.Videos.Open(App.AssetPath("video-signal.avi"));
                 Video.Loop = true;
                 Video.Volume = 0;
-                _cinema.ProjectorVideo = Video;
+                projector.Video = Video;
                 Video.Play();
             }
             Scene.Rendering.Fog.ResetHistory();

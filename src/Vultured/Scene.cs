@@ -40,6 +40,21 @@ public sealed class Transform
         _matrixDirty = true;
         _owner?.InvalidateWorld();
     }
+
+    /// <summary>
+    /// The rotation that turns the forward axis (local -Z) to <paramref name="forward"/> and keeps local +Y as close to
+    /// <paramref name="up"/> (world +Y by default) as it can. Straight up or down falls back to world -Z as up.
+    /// </summary>
+    public static Quaternion LookRotation(Vector3 forward, Vector3? up = null)
+    {
+        var z = -Vector3.Normalize(forward);
+        var reference = up ?? Vector3.UnitY;
+        if (MathF.Abs(Vector3.Dot(Vector3.Normalize(reference), z)) > 0.9999f) reference = -Vector3.UnitZ;
+        var x = Vector3.Normalize(Vector3.Cross(reference, z));
+        var y = Vector3.Cross(z, x);
+        var basis = new Matrix4x4(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1);
+        return Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(basis));
+    }
 }
 
 /// <summary>A node in the scene tree. It is drawn when its Mesh Renderer has both a mesh and a material.</summary>
@@ -66,22 +81,23 @@ public sealed class Node
     public Guid Id { get; internal set; } = Guid.NewGuid();
     public List<string> Behaviours { get; } = [];
     private NodeComponents? _components;
+    private NodeRuntime? _runtime;
     public NodeComponents? Components
     {
         get => _components;
         set
         {
             _components = value;
-#if !VULTURED_BROWSER
-            if (value?.MeshRenderer is null) _meshRenderer = null;
-#endif
+            _runtime?.Prune(value);
         }
     }
+
+    /// <summary>The runtime halves of this node's components, created as they are first needed.</summary>
+    internal NodeRuntime Runtime => _runtime ??= new(this);
 #if !VULTURED_BROWSER
-    private MeshRenderer? _meshRenderer;
 
     /// <summary>The Mesh Renderer component's mesh and material, present while <see cref="NodeComponents.MeshRenderer"/> is.</summary>
-    public MeshRenderer? MeshRenderer => _components?.MeshRenderer is null ? null : _meshRenderer ??= new(this);
+    public MeshRenderer? MeshRenderer => Runtime.MeshRenderer;
 
     /// <summary>Adds a Mesh Renderer, or keeps the existing one, and assigns <paramref name="mesh"/> and <paramref name="material"/> to it.</summary>
     public MeshRenderer AddMeshRenderer(Mesh? mesh = null, Material? material = null)
@@ -93,7 +109,6 @@ public sealed class Node
         return renderer;
     }
 #endif
-    internal ElectricArcState? ArcState { get; set; }
     public ElectricArcSettings? ElectricArc
     {
         get => Components?.ElectricArc;
@@ -102,17 +117,8 @@ public sealed class Node
             if (value is null && ElectricArc is null) return;
             var updated = (Components ?? new NodeComponents()) with { ElectricArc = value };
             Components = updated == new NodeComponents() ? null : updated;
-            if (value is null) ArcState = null;
         }
     }
-#if !VULTURED_BROWSER
-    /// <summary>Runtime textures for this node's decal. Overrides its authored texture keys.</summary>
-    public DecalMaterial? DecalMaterial { get; set; }
-    /// <summary>A caller-owned image that overrides the projector's authored image key.</summary>
-    public Texture? ProjectorImage { get; set; }
-    /// <summary>A player opened through App.Videos. While bound, its presented frame takes precedence over the still image.</summary>
-    public VideoPlayer? ProjectorVideo { get; set; }
-#endif
     public ProjectorSettings? Projector
     {
         get => Components?.Projector;
@@ -120,13 +126,6 @@ public sealed class Node
         {
             var updated = (Components ?? new NodeComponents()) with { Projector = value };
             Components = updated == new NodeComponents() ? null : updated;
-#if !VULTURED_BROWSER
-            if (value is null)
-            {
-                ProjectorImage = null;
-                ProjectorVideo = null;
-            }
-#endif
         }
     }
     public MirrorPlane? Mirror
@@ -194,6 +193,21 @@ public sealed class Node
         child.InvalidateWorld();
     }
 
+    /// <summary>
+    /// Turns the node so its forward axis (local -Z), which lights and cameras point along, faces
+    /// <paramref name="target"/> in world space, with world +Y as up. Does nothing when the target is the node's position.
+    /// </summary>
+    public void LookAt(Vector3 target) => PointAlong(target - WorldMatrix.Translation);
+
+    /// <summary>Turns the node so its forward axis (local -Z) points along the world <paramref name="direction"/>, with world +Y as up.</summary>
+    public void PointAlong(Vector3 direction)
+    {
+        if (direction.LengthSquared() < 1e-12f) return;
+        var world = Transform.LookRotation(direction);
+        Transform.Rotation = Parent is { } parent && Matrix4x4.Decompose(parent.WorldMatrix, out _, out var parentRotation, out _)
+            ? Quaternion.Normalize(Quaternion.Inverse(parentRotation) * world) : world;
+    }
+
     /// <summary>Depth-first search of this node and its descendants.</summary>
     public Node? Find(string name)
     {
@@ -225,7 +239,7 @@ public sealed class Node
 #endif
 }
 
-/// <summary>Everything a frame needs: the node tree, the camera and the lighting.</summary>
+/// <summary>Everything a frame needs: the node tree (with its lights and cameras) and the environment.</summary>
 public sealed partial class Scene
 {
     public Node Root { get; } = new("Root");
@@ -236,8 +250,44 @@ public sealed partial class Scene
     public OcclusionBake? ActiveOcclusion => Baking.OcclusionEnabled ? Occlusion : null;
     public LightmapBake? ActiveLightmaps => Baking.LightmapsEnabled ? Lightmaps : null;
     public int OcclusionCulled { get; internal set; }
-    public Camera Camera { get; set; } = new();
-    /// <summary>When populated, replaces the implicit full-window view of <see cref="Camera"/>.</summary>
+    private readonly Camera _noCamera = new();
+
+    /// <summary>The first node in tree order whose Camera component is marked <see cref="CameraSettings.Main"/>, or null.</summary>
+    public Node? MainCameraNode => FindMainCamera(Root);
+
+    /// <summary>
+    /// The scene's view: the camera of <see cref="MainCameraNode"/>. Its pose is that node's world transform and its lens
+    /// the node's Camera settings, so moving the camera moves the node and the other way round. A scene without a main
+    /// camera returns a free default camera.
+    /// </summary>
+    public Camera MainCamera => MainCameraNode?.Runtime.Camera ?? _noCamera;
+
+    /// <summary>
+    /// The node whose Directional light drives the sun: the first visible one in hierarchy order. Other directional
+    /// lights are ignored, since the renderer draws one sun.
+    /// </summary>
+    public Node? SunNode => FindSun(Root);
+
+    private static Node? FindSun(Node node)
+    {
+        if (!node.Visible) return null;
+        if (node.Components?.DirectionalLight is not null) return node;
+        foreach (var child in node.Children)
+            if (FindSun(child) is { } found)
+                return found;
+        return null;
+    }
+
+    private static Node? FindMainCamera(Node node)
+    {
+        if (node.Components?.Camera is { Main: true }) return node;
+        foreach (var child in node.Children)
+            if (FindMainCamera(child) is { } found)
+                return found;
+        return null;
+    }
+
+    /// <summary>When populated, replaces the implicit full-window view of <see cref="MainCamera"/>.</summary>
     public List<View> Views { get; } = [];
     /// <summary>Maximum planar reflection captures per frame, shared by all mirrors.</summary>
     public int MirrorBudget { get; set; } = 3;
@@ -283,14 +333,6 @@ public sealed partial class Scene
                     yield return node;
     }
 
-    /// <summary>Point, spot and rectangular lights together are limited to <see cref="Renderer.MaxLights"/>; the rest are ignored.</summary>
-    public List<PointLight> PointLights { get; } = [];
-
-    public List<SpotLight> SpotLights { get; } = [];
-
-    /// <summary>Rectangular area lights; they count towards <see cref="Renderer.MaxLights"/> too.</summary>
-    public List<RectLight> RectLights { get; } = [];
-
     /// <summary>Particle sources, drawn after the transparent meshes.</summary>
     public List<ParticleEmitter> Emitters { get; } = [];
 
@@ -309,16 +351,13 @@ public sealed partial class Scene
     public List<VolumetricFlame> Flames { get; } = [];
 
     /// <summary>
-    /// Empties the scene: removes every node under <see cref="Root"/>, every light, emitter and flame, and restores the
-    /// default lighting and rendering settings. The camera stays. Meshes, materials, textures and custom passes belong to
-    /// whoever created them.
+    /// Empties the scene: removes every node under <see cref="Root"/> (lights and cameras included), every emitter and
+    /// flame, and restores the default lighting and rendering settings. Meshes, materials, textures and custom passes
+    /// belong to whoever created them.
     /// </summary>
     public void Clear()
     {
         for (var i = Root.Children.Count - 1; i >= 0; i--) Root.Remove(Root.Children[i]);
-        PointLights.Clear();
-        SpotLights.Clear();
-        RectLights.Clear();
         Emitters.Clear();
         Trails.Clear();
 #if !VULTURED_BROWSER
@@ -352,20 +391,46 @@ public sealed partial class Scene
     public List<WorldText> WorldTexts { get; } = [];
 
 #endif
-    /// <summary>Advances every flame to <paramref name="time"/> seconds and refreshes the lights they drive.</summary>
+    /// <summary>Advances every flame to <paramref name="time"/> seconds; the point light each one drives follows its flicker.</summary>
     public void UpdateFlames(float time)
     {
-        foreach (var flame in Flames)
-        {
-            flame.Update(time);
-            if (flame.LightIndex >= 0 && flame.LightIndex < PointLights.Count)
-                PointLights[flame.LightIndex] = flame.CreateLight();
-        }
+        foreach (var flame in Flames) flame.Update(time);
     }
 
     public void UpdateEmitters(float deltaSeconds)
     {
         foreach (var emitter in Emitters) emitter.Update(deltaSeconds);
+    }
+
+    /// <summary>Adds a node with a Point light under <see cref="Root"/>. Remove the node, or the component, to remove the light.</summary>
+    public Node CreatePointLight(string name, Vector3 position, PointLightSettings settings) =>
+        Root.Add(Placed(name, position, Quaternion.Identity, new() { PointLight = settings }));
+
+    /// <summary>Adds a node with a Spot light under <see cref="Root"/>, at <paramref name="position"/> and shining along <paramref name="direction"/>.</summary>
+    public Node CreateSpotLight(string name, Vector3 position, Vector3 direction, SpotLightSettings settings) =>
+        Root.Add(Placed(name, position, Transform.LookRotation(direction), new() { SpotLight = settings }));
+
+    /// <summary>Adds a node with an Area light under <see cref="Root"/>. The light faces the node's local -Z; see <see cref="AreaLightSettings"/>.</summary>
+    public Node CreateAreaLight(string name, Vector3 position, Quaternion rotation, AreaLightSettings settings) =>
+        Root.Add(Placed(name, position, rotation, new() { AreaLight = settings }));
+
+    /// <summary>Adds a node with a Directional light, shining along <paramref name="direction"/>, under <see cref="Root"/>.</summary>
+    public Node CreateSun(Vector3 direction, DirectionalLightSettings settings, string name = "Sun") =>
+        Root.Add(Placed(name, Vector3.Zero, Transform.LookRotation(direction), new() { DirectionalLight = settings }));
+
+    /// <summary>
+    /// Adds a node with a Camera under <see cref="Root"/>, at <paramref name="position"/> and looking at
+    /// <paramref name="target"/>. Mark the settings <see cref="CameraSettings.Main"/> to make it the scene's view.
+    /// </summary>
+    public Node CreateCamera(string name, Vector3 position, Vector3 target, CameraSettings settings) =>
+        Root.Add(Placed(name, position, Transform.LookRotation(target - position), new() { Camera = settings }));
+
+    private static Node Placed(string name, Vector3 position, Quaternion rotation, NodeComponents components)
+    {
+        var node = new Node(name) { Components = components };
+        node.Transform.Position = position;
+        node.Transform.Rotation = rotation;
+        return node;
     }
 
     /// <summary>Adds a projector node to this scene. Assign null to Node.Projector to remove the component.</summary>
@@ -374,9 +439,10 @@ public sealed partial class Scene
 
 #if !VULTURED_BROWSER
     internal Func<string, bool, Texture?>? ResolveSceneTexture { get; set; }
+    internal Func<string, CubeTexture?>? ResolveSceneCube { get; set; }
 
     internal Texture? ResolveProjectorImage(Node node) =>
-        Live(node.ProjectorVideo?.Texture) ?? Live(node.ProjectorImage)
+        Live(node.Runtime.Projector?.Video?.Texture) ?? Live(node.Runtime.Projector?.Image)
         ?? (node.Projector?.Image is { Length: > 0 } key ? Live(ResolveSceneTexture?.Invoke(key, false)) : null);
 
     private static Texture? Live(Texture? texture) => texture is { IsDisposed: false } ? texture : null;
@@ -389,7 +455,7 @@ public sealed partial class Scene
         if (node.Projector is { Enabled: true, Intensity: > 0 } settings)
         {
             var source = ResolveProjectorImage(node);
-            if ((source is not null || string.IsNullOrEmpty(settings.Image) && node.ProjectorVideo is not { IsDisposed: false })
+            if ((source is not null || string.IsNullOrEmpty(settings.Image) && node.Runtime.Projector?.Video is not { IsDisposed: false })
                 && ProjectorProjection.TryCreate(node.WorldMatrix, settings,
                     source is null ? 1 : (float)source.Width / source.Height, out var projection))
                 destination.Add(new ProjectorInstance(projection, settings, source, node.LayerMask));
@@ -409,10 +475,11 @@ public sealed partial class Scene
         if (!node.Visible) return;
         if (node.Components?.Decal is { Enabled: true } settings)
         {
-            var material = node.DecalMaterial ?? new DecalMaterial(
+            var assigned = node.Runtime.Decal?.Material;
+            var material = assigned ?? new DecalMaterial(
                 settings.AlbedoTexture is { } albedo ? ResolveSceneTexture?.Invoke(albedo, false) : null,
                 settings.NormalTexture is { } normal ? ResolveSceneTexture?.Invoke(normal, true) : null);
-            if (node.DecalMaterial is not null || settings.AlbedoTexture is null || material.Albedo is not null)
+            if (assigned is not null || settings.AlbedoTexture is null || material.Albedo is not null)
                 destination.Add(new DecalInstance(node.WorldMatrix, material, settings));
         }
         foreach (var child in node.Children) CollectNodeDecals(child, destination);

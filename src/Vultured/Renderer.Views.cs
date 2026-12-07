@@ -110,7 +110,7 @@ public sealed unsafe partial class Renderer
         });
     }
 
-    private void RecordViews(in Frame frame, uint imageIndex, GpuBuffer? capture, in Lighting lighting,
+    private void RecordViews(in Frame frame, uint imageIndex, GpuBuffer? capture, in FrameLighting lighting,
         ReadOnlySpan<RenderItem> items, ReadOnlySpan<PointLight> pointLights, ReadOnlySpan<SpotLight> spotLights,
         ReadOnlySpan<RectLight> rectLights, ReadOnlySpan<ParticleEmitter> emitters, ReadOnlySpan<VolumetricFlame> flames,
         ReadOnlySpan<WorldText> worldTexts, ReadOnlySpan<ElectricArcInstance> electricArcs, ReadOnlySpan<TrailEmitter> trails)

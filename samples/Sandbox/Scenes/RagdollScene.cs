@@ -27,7 +27,7 @@ internal sealed class RagdollScene : DemoScene
     protected override void OnLoad()
     {
         PlaceCamera(new(0.10f, 2.45f, 5.85f), new(0, 1.46f, 0));
-        Scene.Lighting = Scene.Lighting with { SunDirection = new(.55f, -1, -.65f) };
+        SetSun(direction: new Vector3(.55f, -1, -.65f));
         AddGround(new(.22f, .29f, .34f, 1), checkered: false);
         if (!PhysicsWorld.IsNativeAvailable) return;
         _world = Own(new PhysicsWorld());
@@ -110,7 +110,7 @@ internal sealed class RagdollScene : DemoScene
             oldest.Body.Destroy();
             Scene.Root.Remove(oldest.Node);
         }
-        var camera = Scene.Camera;
+        var camera = Scene.MainCamera;
         var start = camera.Position + camera.Forward * .6f;
         var body = _world!.CreateDynamic(new ColliderShape.Sphere(radius), start);
         body.Mass = 1.4f;

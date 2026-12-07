@@ -34,7 +34,7 @@ internal partial class TerrainScene
         if (Options.WalkTest && _walkTestStart < 0)
         {
             _walkTestStart = Time.Total;
-            Scene.Camera.Pitch = -0.15f;
+            Scene.MainCamera.Pitch = -0.15f;
             SetWalking(true);
         }
         if (_toggleWalkRequested)
@@ -49,7 +49,7 @@ internal partial class TerrainScene
     {
         _walking = walking;
         // The capsule exists only while walking, so it never blocks thrown spheres as an invisible post.
-        if (walking) _walker = _physics!.World.CreateCharacter(new CharacterOptions(), GroundBelow(Scene.Camera.Position));
+        if (walking) _walker = _physics!.World.CreateCharacter(new CharacterOptions(), GroundBelow(Scene.MainCamera.Position));
         else { _walker?.Destroy(); _walker = null; }
         Log.Info(walking ? "Camera: walking" : "Camera: free");
     }
@@ -71,7 +71,7 @@ internal partial class TerrainScene
 
     private void Walk(WalkInput input)
     {
-        var camera = Scene.Camera;
+        var camera = Scene.MainCamera;
         var forward = Vector3.Normalize(new Vector3(camera.Forward.X, 0, camera.Forward.Z));
         var right = Vector3.Normalize(new Vector3(camera.Right.X, 0, camera.Right.Z));
         var wish = forward * input.Move.Y + right * input.Move.X;
@@ -88,11 +88,11 @@ internal partial class TerrainScene
     private WalkInput ScriptedWalkInput()
     {
         var t = (float)(Time.Total - _walkTestStart);
-        if (t > 5f && t < 6f) Scene.Camera.Yaw += Time.Delta * (MathF.PI / 2);
+        if (t > 5f && t < 6f) Scene.MainCamera.Yaw += Time.Delta * (MathF.PI / 2);
         if (t > 6f && !_walkTestSphereDropped)
         {
             _walkTestSphereDropped = true;
-            var p = Scene.Camera.Position + Vector3.Normalize(new Vector3(Scene.Camera.Forward.X, 0, Scene.Camera.Forward.Z)) * 4f;
+            var p = Scene.MainCamera.Position + Vector3.Normalize(new Vector3(Scene.MainCamera.Forward.X, 0, Scene.MainCamera.Forward.Z)) * 4f;
             _walkTestSphere = _physics!.SpawnSphere(new Vector3(p.X, _field.GetHeight(p.X, p.Z) + 1.5f, p.Z), Vector3.Zero);
         }
         var jump = (t > 3f && t < 3.1f) || (t > 4f && t < 4.1f);

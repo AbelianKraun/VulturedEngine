@@ -31,7 +31,7 @@ public sealed class WebExample : Behaviour
 #if VULTURED_BROWSER
         if (mouseDown && !_mouseWasDown)
         {
-            var ray = Scene.Camera.ScreenPointToRay(mouse.Position, App.ViewportSize);
+            var ray = Scene.MainCamera.ScreenPointToRay(mouse.Position, App.ViewportSize);
             if (App.Physics.Raycast(ray) is { } hit && hit.Node.Components?.Surface is { } surface)
                 hit.Node.Components = hit.Node.Components with
                 {
@@ -52,8 +52,8 @@ public sealed class WebExample : Behaviour
         var lightDown = keyboard.IsKeyPressed(Key.L);
         if (lightDown && !_lightWasDown)
         {
-            if (Scene.PointLights.Count > 0) Scene.PointLights.Clear();
-            else Scene.PointLights.Add(new(new(0.7f, 1.8f, 1.3f), new Vector3(1, 0.36f, 0.12f) * 12f, 7));
+            // The lamp is a node with a Point light component: hiding the node switches the light off.
+            if (Scene.Root.Find("Point light 1") is { } lamp) lamp.Visible = !lamp.Visible;
         }
         _lightWasDown = lightDown;
 

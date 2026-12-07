@@ -55,8 +55,8 @@ internal sealed class QueriesScene : DemoScene
         {
             _sweep = false;
             const float sweepSeconds = 1.4f;
-            var start = Scene.Camera.Position + Scene.Camera.Forward;
-            var direction = Scene.Camera.Forward;
+            var start = Scene.MainCamera.Position + Scene.MainCamera.Forward;
+            var direction = Scene.MainCamera.Forward;
             var hit = _world.SphereCast(start, 0.42f, direction, 18, out var sweep, filter);
             var end = start + direction * (hit ? sweep.Distance : 18);
             DebugDraw.Sphere(end, 0.42f, new(1, 0.65f, 0.1f, 1), sweepSeconds);

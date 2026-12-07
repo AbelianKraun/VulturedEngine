@@ -11,7 +11,7 @@ namespace Vultured;
 /// </summary>
 public static partial class SceneSerializer
 {
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
 #if !VULTURED_BROWSER
     private static readonly JsonSerializerOptions Options = new()
@@ -30,7 +30,6 @@ public static partial class SceneSerializer
         {
             Version = CurrentVersion,
             Root = root,
-            Camera = ToDto(scene.Camera),
             Lighting = ToDto(scene.Lighting),
             Rendering = ToDto(scene.Rendering),
             Baking = scene.Baking == new SceneBakeSettings() ? null : scene.Baking,
@@ -41,13 +40,6 @@ public static partial class SceneSerializer
             DecalsEnabled = scene.DecalsEnabled ? null : false,
             Landscape = scene.Landscape,
             Weather = scene.Weather is { } weather ? new(weather.Preset, weather.TransitionSeconds, weather.Seed) : null,
-            PointLights = scene.PointLights.ConvertAll(l => new PointLightDto(
-                Vec(l.Position), Vec(l.Color), l.Range, KeyOf(l.Cookie, l.Cookie is null ? l.CookieKey : l.Cookie.Key),
-                l.CastShadows, l.ShadowResolution, l.ShadowBias)),
-            SpotLights = scene.SpotLights.ConvertAll(l => new SpotLightDto(
-                Vec(l.Position), Vec(l.Direction), Vec(l.Color), l.Range, l.InnerAngle, l.OuterAngle, KeyOf(l.Cookie, l.Cookie is null ? l.CookieKey : l.Cookie.Key))),
-            RectLights = scene.RectLights.ConvertAll(l => new RectLightDto(
-                Vec(l.Position), Vec(l.Right), Vec(l.Up), Vec(l.Color), l.Intensity, l.Range, l.TwoSided, KeyOf(l.Image, l.Image is null ? l.ImageKey : l.Image.Key))),
         };
 
     internal static JsonElement SaveSettings(Scene scene) => JsonSerializer.SerializeToElement(Describe(scene, null), CompactOptions);
@@ -56,19 +48,11 @@ public static partial class SceneSerializer
 
     private static readonly JsonSerializerOptions CompactOptions = new(Options) { WriteIndented = false };
 
-    /// <summary>The key of a light's texture, or null (with a warning) when the texture has none and cannot be saved.</summary>
-    private static string? KeyOf(object? texture, string? key)
-    {
-        if (texture is not null && key is null)
-            Log.Warning("A light uses a texture without a Key; the scene is saved without it.");
-        return key;
-    }
-
 #endif
     /// <summary>
     /// Rebuilds a scene. A resolver that returns null leaves the node's mesh or material unset,
     /// but the key is kept so the scene can be saved again. Light cookies and area-light images come from the
-    /// texture resolvers by their <see cref="Texture.Key"/>; without one (or when it returns null) the light has none.
+    /// texture resolvers by the key in the light's settings; without one (or when it returns null) the light has none.
     /// </summary>
     /// <exception cref="NotSupportedException">The document's format version is missing or not supported.</exception>
     /// <exception cref="JsonException">The document is not valid scene JSON.</exception>
@@ -102,7 +86,6 @@ public static partial class SceneSerializer
             , resolveMesh, resolveMaterial
 #endif
         );
-        if (document.Camera is { } camera) scene.Camera = FromDto(camera);
         if (document.Lighting is { } lighting) scene.Lighting = FromDto(lighting);
         if (document.Baking is { } baking) scene.Baking = baking;
         if (document.Rendering is { } rendering) scene.Rendering = FromDto(rendering);
@@ -115,74 +98,14 @@ public static partial class SceneSerializer
         if (document.Weather is { } weather)
             scene.Weather = new WeatherSystem(weather.Preset, weather.Seed) { TransitionSeconds = weather.TransitionSeconds };
         if (document.ElectricArcs is { Count: > 0 } arcs) MigrateElectricArcs(scene, arcs);
-        foreach (var light in document.PointLights ?? [])
-        {
-
 #if !VULTURED_BROWSER
-            var cookie = Resolve(light.Cookie, resolveCube);
+        if (resolveTexture is not null || resolveCube is not null)
+            foreach (var node in Scene.AuthoredNodes(scene.Root))
+                node.Runtime.Light?.Refresh(resolveTexture is null ? null : (key, _) => resolveTexture(key), resolveCube);
 #endif
-            scene.PointLights.Add(new PointLight(
-                Vec(light.Position), Vec(light.Color), light.Range
-#if !VULTURED_BROWSER
-                , cookie
-#endif
-            )
-            {
-#if VULTURED_BROWSER
-                CookieKey = light.Cookie,
-#else
-                CookieKey = cookie is null ? light.Cookie : null,
-#endif
-                CastShadows = light.CastShadows, ShadowResolution = light.ShadowResolution, ShadowBias = light.ShadowBias,
-            });
-        }
-        foreach (var light in document.SpotLights ?? [])
-        {
-#if !VULTURED_BROWSER
-            var cookie = Resolve(light.Cookie, resolveTexture);
-#endif
-            scene.SpotLights.Add(new SpotLight(
-                Vec(light.Position), Vec(light.Direction), Vec(light.Color), light.Range, light.InnerAngle, light.OuterAngle
-#if !VULTURED_BROWSER
-                , cookie
-#endif
-                )
-            {
-#if VULTURED_BROWSER
-                CookieKey = light.Cookie,
-#else
-                CookieKey = cookie is null ? light.Cookie : null,
-#endif
-            });
-        }
-        foreach (var light in document.RectLights ?? [])
-        {
-#if !VULTURED_BROWSER
-            var image = Resolve(light.Image, resolveTexture);
-#endif
-            scene.RectLights.Add(new RectLight(
-                Vec(light.Position), Vec(light.Right), Vec(light.Up), Vec(light.Color), light.Intensity, light.Range,
-                light.TwoSided
-#if !VULTURED_BROWSER
-                , image
-#endif
-                )
-            {
-#if VULTURED_BROWSER
-                ImageKey = light.Image,
-#else
-                ImageKey = image is null ? light.Image : null,
-#endif
-            });
-        }
         return scene;
     }
 
-#if !VULTURED_BROWSER
-    private static T? Resolve<T>(string? key, Func<string, T?>? resolver) where T : class =>
-        key is null ? null : resolver?.Invoke(key);
-
-#endif
     private static void Apply(NodeDto dto, Node node
 #if !VULTURED_BROWSER
         , Func<string, Mesh?> resolveMesh, Func<string, Material?> resolveMaterial
@@ -249,27 +172,17 @@ public static partial class SceneSerializer
     internal static JsonNode SavePrefabLink(PrefabLink link) => JsonSerializer.SerializeToNode(link, Options)!;
 
 #endif
-    private static CameraDto ToDto(Camera c) => new(Vec(c.Position), c.Yaw, c.Pitch, c.FieldOfView, c.Near, c.Far,
-        c.Projection, c.OrthographicSize, c.Viewport);
-
-    private static Camera FromDto(CameraDto c) => new()
-    {
-        Position = Vec(c.Position), Yaw = c.Yaw, Pitch = c.Pitch, FieldOfView = c.FieldOfView, Near = c.Near, Far = c.Far,
-        Projection = c.Projection ?? ProjectionMode.Perspective, OrthographicSize = c.OrthographicSize ?? 5,
-        Viewport = c.Viewport ?? ViewportRect.Full,
-    };
-
     // Lighting fields beyond the constructor (ShadowDistance, clouds) are mapped here and in FromDto below;
     // if Lighting renames one, adapt the matching line in each.
     private static LightingDto ToDto(Lighting l) => new(
-        Vec(l.SunDirection), Vec(l.SunColor), Vec(l.SkyZenith), Vec(l.SkyHorizon), Vec(l.GroundColor), l.ShadowDistance,
+        Vec(l.SkyZenith), Vec(l.SkyHorizon), Vec(l.GroundColor), l.ShadowDistance,
         l.CloudCoverage, l.CloudDensity, l.CloudAltitude, l.CloudThickness, l.WindVelocity.X, l.WindVelocity.Y);
 
     // Fields added after version 1 are nullable in the DTO, so older files fall back to the Lighting defaults.
     private static Lighting FromDto(LightingDto l)
     {
         var d = Lighting.Default;
-        return new Lighting(Vec(l.SunDirection), Vec(l.SunColor), Vec(l.SkyZenith), Vec(l.SkyHorizon), Vec(l.GroundColor))
+        return new Lighting(Vec(l.SkyZenith), Vec(l.SkyHorizon), Vec(l.GroundColor))
         {
             ShadowDistance = l.ShadowDistance ?? d.ShadowDistance,
             CloudCoverage = l.CloudCoverage ?? d.CloudCoverage,
@@ -337,10 +250,8 @@ public static partial class SceneSerializer
 
     private readonly record struct Vec3Dto(float X, float Y, float Z);
     private readonly record struct QuatDto(float X, float Y, float Z, float W);
-    private sealed record CameraDto(Vec3Dto Position, float Yaw, float Pitch, float FieldOfView, float Near, float Far,
-        ProjectionMode? Projection, float? OrthographicSize, ViewportRect? Viewport);
     private sealed record LightingDto(
-        Vec3Dto SunDirection, Vec3Dto SunColor, Vec3Dto SkyZenith, Vec3Dto SkyHorizon, Vec3Dto GroundColor, float? ShadowDistance,
+        Vec3Dto SkyZenith, Vec3Dto SkyHorizon, Vec3Dto GroundColor, float? ShadowDistance,
         float? CloudCoverage, float? CloudDensity, float? CloudAltitude, float? CloudThickness, float? WindX, float? WindZ);
     private sealed record WeatherDto(WeatherPreset Preset, float TransitionSeconds, int Seed);
     private static void MigrateElectricArcs(Scene scene, List<ElectricArcDto> arcs)
@@ -375,13 +286,6 @@ public static partial class SceneSerializer
 
     private sealed record ElectricArcDto(Vec3Dto Start, Vec3Dto End, Guid? StartNode, Guid? EndNode,
         Vec3Dto Color, float Width, float Intensity, float LightRange, float RefreshSeconds, bool Sparks, uint LayerMask, int Seed);
-    private sealed record PointLightDto(Vec3Dto Position, Vec3Dto Color, float Range, string? Cookie = null,
-        bool CastShadows = false, PointShadowResolution ShadowResolution = PointShadowResolution.Medium, float ShadowBias = 1f);
-    private sealed record SpotLightDto(
-        Vec3Dto Position, Vec3Dto Direction, Vec3Dto Color, float Range, float InnerAngle, float OuterAngle, string? Cookie = null);
-    private sealed record RectLightDto(
-        Vec3Dto Position, Vec3Dto Right, Vec3Dto Up, Vec3Dto Color, float Intensity, float Range, bool TwoSided, string? Image = null);
-
     // Missing members keep the SceneRendering defaults.
     private sealed class RenderingDto
     {
@@ -448,7 +352,6 @@ public static partial class SceneSerializer
     {
         public int Version { get; set; }
         public NodeDto? Root { get; set; }
-        public CameraDto? Camera { get; set; }
         public LightingDto? Lighting { get; set; }
         public SceneBakeSettings? Baking { get; set; }
         public RenderingDto? Rendering { get; set; }
@@ -460,8 +363,5 @@ public static partial class SceneSerializer
         public LandscapeSettings? Landscape { get; set; }
         public WeatherDto? Weather { get; set; }
         public List<ElectricArcDto>? ElectricArcs { get; set; }
-        public List<PointLightDto>? PointLights { get; set; }
-        public List<SpotLightDto>? SpotLights { get; set; }
-        public List<RectLightDto>? RectLights { get; set; }
     }
 }

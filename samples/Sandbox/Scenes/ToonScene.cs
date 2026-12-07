@@ -14,16 +14,15 @@ internal sealed class ToonScene : DemoScene
     protected override void OnLoad()
     {
         PlaceCamera(new(3.2f, 3.2f, 9.5f), new(0, 1.45f, 0));
-        Scene.Camera.FieldOfView = 0.62f;
+        Scene.MainCamera.FieldOfView = 0.62f;
         Scene.Lighting = Scene.Lighting with
         {
-            SunDirection = new(0.85f, -0.85f, -0.45f),
-            SunColor = new(4.0f, 3.4f, 2.85f),
             SkyZenith = new(0.09f, 0.26f, 0.50f),
             SkyHorizon = new(0.55f, 0.65f, 0.73f),
             CloudCoverage = 0,
             ShadowDistance = 35,
         };
+        SetSun(new(0.85f, -0.85f, -0.45f), new(4.0f, 3.4f, 2.85f));
         Scene.Rendering.Outlines.InvertedHull = true;
         Scene.Rendering.Outlines.ScreenSpace = true;
         Scene.Rendering.Fog.Enabled = true;
@@ -38,14 +37,13 @@ internal sealed class ToonScene : DemoScene
         AddExplorer("Turchese", new(1.45f, 0, -0.35f), 0.2f, new(0.035f, 0.46f, 0.49f, 1), ramp, true);
 
         AddTerrain();
-        Scene.PointLights.Add(new PointLight(new(1, 2.8f, 3), new Vector3(0.50f, 0.77f, 1) * 1.8f, 6));
+        AddPointLight(new(1, 2.8f, 3), new Vector3(0.50f, 0.77f, 1) * 1.8f, 6);
         var gobo = Own(new Texture(Device, 4, 1, [255, 200, 150, 255, 75, 50, 30, 255,
             255, 200, 150, 255, 75, 50, 30, 255], name: "Toon spot stripes"));
         var spot = new Vector3(-3.2f, 4.1f, 2.2f);
-        Scene.SpotLights.Add(new SpotLight(spot, new Vector3(-1.4f, 1, 0) - spot,
-            new Vector3(2.4f, 1.9f, 1.5f), Range: 7, Cookie: gobo));
-        Scene.RectLights.Add(new RectLight(new(5.9f, 3.7f, 1.1f), Vector3.UnitZ * 0.7f, Vector3.UnitY * 0.6f,
-            new(0.65f, 0.80f, 1), Intensity: 3, Range: 8));
+        AddSpotLight(spot, new Vector3(-1.4f, 1, 0) - spot, new Vector3(2.4f, 1.9f, 1.5f), range: 7, innerAngle: 0.35f, outerAngle: 0.6f)
+            .Runtime.Light!.Cookie = gobo;
+        AddAreaLight(new(5.9f, 3.7f, 1.1f), Vector3.UnitZ * 0.7f, Vector3.UnitY * 0.6f, new(0.65f, 0.80f, 1), intensity: 3, range: 8);
     }
 
     private void AddExplorer(string name, Vector3 position, float yaw, Vector4 paint, Texture ramp, bool textured)

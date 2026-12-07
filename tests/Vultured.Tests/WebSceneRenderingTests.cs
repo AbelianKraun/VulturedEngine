@@ -34,6 +34,8 @@ public sealed class WebSceneRenderingTests
     public void CompiledBehaviourChangesTheLiveWebFrame()
     {
         var scene = new Scene();
+        scene.CreateCamera("Main Camera", Vector3.Zero, -Vector3.UnitZ, new CameraSettings { Main = true });
+        var lamp = scene.CreatePointLight("Lamp", Vector3.Zero, new PointLightSettings());
         var parent = scene.Root.Add(new Node());
         parent.Transform.Scale = new(3, 1, 0.5f);
         var node = parent.Add(new Node { Components = new() { MeshRenderer = new() { Mesh = "builtin:Cube" } } });
@@ -46,8 +48,11 @@ public sealed class WebSceneRenderingTests
         var submitted = Assert.Single(WebSceneRendering.VisibleNodes(scene.Root), item => item.Components?.MeshRenderer?.Mesh is not null);
         Assert.Equal(new Vector3(3, 2, 1.5f), submitted.WorldMatrix.Translation);
         Assert.Equal(new Vector3(1f / 3, 1, 2), Vector3.TransformNormal(Vector3.One, NormalMatrix.Compute(submitted.WorldMatrix)));
-        Assert.Equal(new Vector3(1, 2, 3), Assert.Single(scene.PointLights).Position);
-        Assert.Equal(new Vector3(0, 2, 6), scene.Camera.Position);
+        var lights = new LightGather();
+        lights.Add(scene, sun: true);
+        Assert.Equal(new Vector3(1, 2, 3), Assert.Single(lights.Points).Position);
+        Assert.Equal(lamp.Transform.Position, lights.Points[0].Position);
+        Assert.Equal(new Vector3(0, 2, 6), scene.MainCamera.Position);
 
         parent.Visible = false;
         Assert.DoesNotContain(node, WebSceneRendering.VisibleNodes(scene.Root));
@@ -61,8 +66,8 @@ public sealed class WebSceneRenderingTests
         var camera = new Camera { Projection = mode, Position = new(3, 4, 6), Near = 0.1f, Far = 100 };
         camera.LookAt(Vector3.Zero);
         const float aspect = 16f / 9;
-        var lighting = Lighting.Default with { ShadowDistance = 15, SunDirection = -Vector3.UnitY };
-        var sun = WebSceneRendering.SunProjection(camera, aspect, lighting, 1024);
+        var lighting = Lighting.Default with { ShadowDistance = 15 };
+        var sun = WebSceneRendering.SunProjection(camera, aspect, lighting, -Vector3.UnitY, 1024);
         Assert.True(Matrix4x4.Invert(WebSceneRendering.ViewProjection(camera, aspect), out var inverse));
         foreach (var x in new[] { -1f, 1f })
         foreach (var y in new[] { -1f, 1f })
@@ -79,7 +84,7 @@ public sealed class WebSceneRenderingTests
                 Assert.InRange(clip.Z, 0, 1);
             }
         }
-        Assert.Equal(default, WebSceneRendering.SunProjection(camera, aspect, lighting with { ShadowDistance = 0 }, 1024));
+        Assert.Equal(default, WebSceneRendering.SunProjection(camera, aspect, lighting with { ShadowDistance = 0 }, -Vector3.UnitY, 1024));
     }
 
     [Fact]
@@ -105,8 +110,8 @@ public sealed class WebSceneRenderingTests
         public override void Update(Time time)
         {
             Node.Transform.Position = new(1, 2, 3);
-            Scene.Camera.Position = new(0, 2, 6);
-            Scene.PointLights.Add(new(new(1, 2, 3), Vector3.One));
+            Scene.MainCamera.Position = new(0, 2, 6);
+            Scene.Root.Find("Lamp")!.Transform.Position = new(1, 2, 3);
         }
     }
 

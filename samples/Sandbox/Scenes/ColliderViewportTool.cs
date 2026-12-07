@@ -46,7 +46,7 @@ internal sealed class ColliderViewportTool
         if (_selected is null || _selected.IsDestroyed) _selected = SelectedBody?.Colliders.FirstOrDefault();
         if (!down || _edit?.Collider != Selected) _edit = null;
 
-        var camera = app.Scene.Camera;
+        var camera = app.Scene.MainCamera;
         var framebuffer = new Vector2(app.Window.FramebufferSize.X, app.Window.FramebufferSize.Y);
         var window = app.Canvas.Size;
         if (framebuffer.X <= 0 || framebuffer.Y <= 0 || window.X <= 0 || window.Y <= 0) return;

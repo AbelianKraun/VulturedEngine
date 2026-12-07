@@ -4,7 +4,7 @@ using Silk.NET.Input;
 
 internal sealed class PointShadowsScene : DemoScene
 {
-    private readonly PointLight[] _lights = new PointLight[6];
+    private readonly Node[] _lights = new Node[6];
     private readonly Node[] _terrainBulbs = new Node[4];
     private Node _movingLamp = null!;
     private Node _lantern = null!;
@@ -18,15 +18,14 @@ internal sealed class PointShadowsScene : DemoScene
     protected override void OnLoad()
     {
         PlaceCamera(new(1.7f, 9.8f, 21.3f), new(1.25f, 1.15f, 0));
-        Scene.Camera.FieldOfView = 0.96f;
+        Scene.MainCamera.FieldOfView = 0.96f;
         Scene.Lighting = Lighting.Default with
         {
-            SunDirection = Vector3.Normalize(new Vector3(0.55f, -0.5f, -0.6f)),
-            SunColor = new(0.11f, 0.13f, 0.20f),
             SkyZenith = new(0.08f, 0.12f, 0.28f),
             SkyHorizon = new(0.13f, 0.15f, 0.21f),
             GroundColor = new(0.045f, 0.055f, 0.085f),
         };
+        SetSun(Vector3.Normalize(new Vector3(0.55f, -0.5f, -0.6f)), new(0.11f, 0.13f, 0.20f));
 
         BuildRoom();
         BuildTerrain();
@@ -138,8 +137,8 @@ internal sealed class PointShadowsScene : DemoScene
         return node;
     }
 
-    private static PointLight ShadowLight(Vector3 position, Vector3 color, float range, PointShadowResolution tier) =>
-        new(position, color, range) { CastShadows = true, ShadowResolution = tier };
+    private Node ShadowLight(Vector3 position, Vector3 color, float range, PointShadowResolution tier) =>
+        Scene.CreatePointLight("Shadow light", position, new() { Color = color, Range = range, CastShadows = true, ShadowResolution = tier });
 
     public override void KeyDown(Key key)
     {
@@ -153,11 +152,14 @@ internal sealed class PointShadowsScene : DemoScene
         _movingLamp.Transform.Position = new(-9.65f + 1.55f * MathF.Sin(1.35f * time), 1.65f, -0.65f + 0.58f * MathF.Cos(time));
         _lantern.Transform.Rotation = Quaternion.CreateFromYawPitchRoll(
             0.24f * MathF.Sin(time), 0.17f * MathF.Cos(1.9f * time), 0.53f * MathF.Sin(1.9f * time));
-        _lights[0] = _lights[0] with { Position = _movingLamp.Transform.Position };
-        _lights[1] = _lights[1] with { Position = _lanternBulb.WorldMatrix.Translation };
-        Scene.PointLights.Clear();
-        for (var i = 0; i < _lightCount; i++)
-            Scene.PointLights.Add(_lights[i] with { CastShadows = _shadows });
+        _lights[0].Transform.Position = _movingLamp.Transform.Position;
+        _lights[1].Transform.Position = _lanternBulb.WorldMatrix.Translation;
+        for (var i = 0; i < _lights.Length; i++)
+        {
+            var light = _lights[i];
+            light.Visible = i < _lightCount;
+            light.Components = light.Components! with { PointLight = light.Components.PointLight! with { CastShadows = _shadows } };
+        }
         for (var i = 0; i < _terrainBulbs.Length; i++)
             _terrainBulbs[i].Visible = i + 2 < _lightCount;
 

@@ -141,7 +141,7 @@ internal sealed class SplinesScene : DemoScene
                 _spline.GetPositionAtDistance((_follower.Distance + 3.3f) % _spline.Length) + frame.Up * 0.55f);
 
         _trail.Update(deltaSeconds, frame.Position + frame.Up * 0.25f - frame.Tangent * 0.68f);
-        _trail.Build(Scene.Camera.Position);
+        _trail.Build(Scene.MainCamera.Position);
         for (var i = 2; i < _trail.Vertices.Count; i += 2)
         {
             var previous = (_trail.Vertices[i - 2].Position + _trail.Vertices[i - 1].Position) / 2;

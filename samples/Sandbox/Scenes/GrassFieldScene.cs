@@ -33,7 +33,7 @@ internal sealed class GrassFieldScene : DemoScene
         for (var z = -115f; z < 40; z += 1.5f)
             terrain.Paint(1, new Vector2(-14 + 5.5f * MathF.Sin(z * 0.105f), z), 1.8f, 0.9f, 0.62f);
         PlaceCamera(new(1.7f, field.GetHeight(1.7f, 7.6f) + 2.7f, 7.6f), new(-4.4f, 1.8f, -23f));
-        Scene.Camera.Far = 400;
+        Scene.MainCamera.Far = 400;
         Scene.Lighting = Scene.Lighting with { WindVelocity = new(3.2f, -1.6f), ShadowDistance = 130 };
         Scene.Rendering.TimeOfDay = new TimeOfDay { Date = new DateOnly(2026, 6, 1), Hour = 16.4, Latitude = 42, Speed = 0 };
         Scene.Rendering.Fog.Density = 0.018f;

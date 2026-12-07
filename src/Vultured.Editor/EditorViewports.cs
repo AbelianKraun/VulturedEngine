@@ -29,7 +29,7 @@ internal sealed partial class EditorApp
         _sceneTexture = Own(Renderer.CreateViewTexture(1, 1, "Editor scene view"));
         _gameTexture = Own(new ViewTexture(Device, Renderer.OutputFormat, 1, 1, "Editor game view", copySource: true));
         _sceneView = new View(_viewCamera) { Target = _sceneTexture };
-        _gameView = new View(_editScene.Camera) { Target = _gameTexture, CaptureMirrors = true, ShowDebugLines = false, ShowCanvas = true };
+        _gameView = new View(_editScene.MainCamera) { Target = _gameTexture, CaptureMirrors = true, ShowDebugLines = false, ShowCanvas = true };
         _sceneImage = Ui.RegisterViewTexture(_sceneTexture);
         _gameImage = Ui.RegisterViewTexture(_gameTexture);
         Renderer.CanvasInViewOnly = true;
@@ -129,7 +129,7 @@ internal sealed partial class EditorApp
         {
             if (lastWindowView is null)
             {
-                _gameView.Camera = Scene.Camera;
+                _gameView.Camera = Scene.MainCamera;
                 _views.Add(_gameView);
             }
             else

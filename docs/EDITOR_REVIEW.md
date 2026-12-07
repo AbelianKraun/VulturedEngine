@@ -53,7 +53,7 @@ Screenshot in `artifacts/editor-live/before` e `artifacts/editor-live/after`, pr
 ## Cosa resta, in ordine di priorità
 
 1. **Ordine dei componenti fisso.** L'elenco segue i gruppi del menu e non si può riordinare: i componenti sono campi di `NodeComponents`, non una lista.
-2. **Luci e terreno con bozza.** Le luci e il terreno della scheda Scene usano ancora una bozza da confermare. Le luci diventeranno componenti con la voce "Entità come in Unity" del TODO; il terreno va portato alla modifica dal vivo con lo stesso schema di `ComponentCard`. Le impostazioni di progetto (finestra, layer, tag) restano un modulo da salvare, perché scrivono file condivisi da tutte le scene.
+2. **Terreno con bozza.** Il terreno della scheda Scene usa ancora una bozza da confermare e va portato alla modifica dal vivo con lo stesso schema di `ComponentCard`. Le luci sono diventate componenti (voce "Entità come in Unity" del TODO) e si modificano già dal vivo. Le impostazioni di progetto (finestra, layer, tag) restano un modulo da salvare, perché scrivono file condivisi da tutte le scene.
 3. **Menu Edit senza Group**, e il menu Assets non ha "New → Material" disattivato con motivo quando manca la selezione per "Prefab from selection".
 4. **"Scene View"** resta in Title Case: è l'ID della finestra nel layout salvato, e rinominarlo staccherebbe la vista dal dock nei progetti esistenti.
 5. **Nomi propri nelle enumerazioni**: la conversione in sentence case scrive `Catmull rom` per `CatmullRom`.

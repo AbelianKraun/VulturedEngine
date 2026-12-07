@@ -60,7 +60,8 @@ internal sealed class Sandbox(ApplicationOptions appOptions, SandboxOptions opti
         UnloadCurrent();
         var live = Device.Allocator.LiveAllocations;
 
-        Scene.Camera = new Camera();
+        Scene.CreateCamera("Main Camera", new Vector3(0, 0, 3), new Vector3(0, 0, 2), new CameraSettings { Main = true });
+        Scene.CreateSun(DirectionalLightSettings.DefaultDirection, DirectionalLightSettings.Daylight);
         Scene.Rendering.RayTracing.BuildGeometry = options.RtGeometry;
         if (options.NoFxaa) Scene.Rendering.PostProcessing.Fxaa = false;
         if (options.Exposure is { } exposure) Scene.Rendering.Exposure = exposure;

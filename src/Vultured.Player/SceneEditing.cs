@@ -14,8 +14,8 @@ internal static class SceneEditing
     public static Scene NewScene(bool demo)
     {
         var scene = new Scene();
-        scene.Camera.Position = new(4, 3, 6);
-        scene.Camera.LookAt(new(0, 0.5f, 0));
+        scene.CreateCamera("Main Camera", new(4, 3, 6), new(0, 0.5f, 0), new CameraSettings { Main = true });
+        scene.CreateSun(DirectionalLightSettings.DefaultDirection, DirectionalLightSettings.Daylight);
         if (!demo) return scene;
         Add(scene, null, "Plane", "Ground").Transform.Scale = new(10, 1, 10);
         Add(scene, null, "Cube", "Starter Cube").Transform.Position = new(0, 0.5f, 0);
@@ -28,8 +28,13 @@ internal static class SceneEditing
         : Traverse(scene.Root).FirstOrDefault(node => node.Id == id)
             ?? throw new ArgumentException($"No node with ID '{id}' exists in this scene.");
 
+    /// <summary>The objects Add object makes besides the primitives: one per light component, and a camera.</summary>
+    public static readonly string[] Entities = ["Point light", "Spot light", "Area light", "Directional light", "Camera"];
+
     public static Node Add(Scene scene, Guid? parent, string primitive, string? name)
     {
+        if (Entities.FirstOrDefault(type => type.Equals(primitive, StringComparison.OrdinalIgnoreCase)) is { } entity)
+            return Find(scene, parent).Add(CreateEntity(scene, entity, name is null ? entity : Name(name)));
         var kind = Primitives.FirstOrDefault(type => type.Equals(primitive, StringComparison.OrdinalIgnoreCase))
             ?? throw new ArgumentException($"Unknown primitive '{primitive}'.");
         var node = new Node(name is null ? kind : Name(name));
@@ -41,6 +46,25 @@ internal static class SceneEditing
             } };
         }
         return Find(scene, parent).Add(node);
+    }
+
+    // Lights start three metres up, the local ones shining down; a camera starts back from the origin looking at it and
+    // becomes the main camera when the scene has none.
+    private static Node CreateEntity(Scene scene, string entity, string name)
+    {
+        var node = new Node(name);
+        var down = Transform.LookRotation(-Vector3.UnitY);
+        (node.Components, node.Transform.Position, node.Transform.Rotation) = entity switch
+        {
+            "Point light" => (new NodeComponents { PointLight = new() { Intensity = 5 } }, new Vector3(0, 3, 0), Quaternion.Identity),
+            "Spot light" => (new NodeComponents { SpotLight = new() { Intensity = 20 } }, new Vector3(0, 3, 0), down),
+            "Area light" => (new NodeComponents { AreaLight = new() { Intensity = 5 } }, new Vector3(0, 3, 0), down),
+            "Directional light" => (new NodeComponents { DirectionalLight = DirectionalLightSettings.Daylight }, Vector3.Zero,
+                Transform.LookRotation(DirectionalLightSettings.DefaultDirection)),
+            _ => (new NodeComponents { Camera = new() { Main = scene.MainCameraNode is null } }, new Vector3(0, 1.5f, 6),
+                Transform.LookRotation(new Vector3(0, -1.5f, -6))),
+        };
+        return node;
     }
 
     public static Node Update(Scene scene, Guid id, string? name = null, bool? visible = null,
@@ -92,8 +116,9 @@ internal static class SceneEditing
         var offset = target - position;
         if (!float.IsFinite(offset.LengthSquared()) || offset.LengthSquared() < 1e-8f)
             throw new ArgumentException("Camera position and target must be distinct finite points.");
-        scene.Camera.Position = position;
-        scene.Camera.LookAt(target);
+        var camera = scene.MainCameraNode ?? scene.CreateCamera("Main Camera", position, target, new CameraSettings { Main = true });
+        camera.Transform.Position = position;
+        camera.LookAt(target);
     }
 
     public static NodeInfo Describe(Node node) => new(node.Id, node.Parent?.Id, node.Name, node.Visible,

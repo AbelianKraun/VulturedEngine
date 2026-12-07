@@ -32,8 +32,8 @@ internal sealed class ShowcaseScene : DemoScene
         moon.Transform.Position = new Vector3(1.3f, 0.2f, 0);
         moon.Transform.Scale = new Vector3(0.5f);
 
-        Scene.PointLights.Add(new PointLight(new Vector3(-2.5f, 1.2f, 2.8f), new Vector3(0.2f, 0.5f, 1f) * 6f, Range: 6));
-        Scene.PointLights.Add(new PointLight(new Vector3(2.5f, 1.0f, 2.2f), new Vector3(1f, 0.35f, 0.1f) * 6f, Range: 6));
+        AddPointLight(new Vector3(-2.5f, 1.2f, 2.8f), new Vector3(0.2f, 0.5f, 1f) * 6f, range: 6);
+        AddPointLight(new Vector3(2.5f, 1.0f, 2.2f), new Vector3(1f, 0.35f, 0.1f) * 6f, range: 6);
     }
 
     public override void Update(float deltaSeconds) =>

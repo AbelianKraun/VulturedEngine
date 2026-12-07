@@ -36,9 +36,9 @@ internal sealed class VideoScene : DemoScene
         var status = Paint(new(0.012f, 0.22f, 0.13f, 1));
         status.EmissiveColor = new(0.08f, 1, 0.4f);
         Add("TV status LED", Shared.Cube, status, new(0.77f, 1.16f, -0.873f), new(0.07f, 0.025f, 0.012f));
-        Scene.PointLights.Add(new PointLight(new(1.9f, 3.4f, 2.2f), new(10, 6.7f, 4), 9));
-        Scene.PointLights.Add(new PointLight(new(-3.7f, 2.8f, -0.25f), new(1.8f, 4, 5.5f), 5));
-        Scene.Lighting = Lighting.Default with { SunColor = new(0.19f, 0.22f, 0.26f) };
+        AddPointLight(new(1.9f, 3.4f, 2.2f), new(10, 6.7f, 4), 9);
+        AddPointLight(new(-3.7f, 2.8f, -0.25f), new(1.8f, 4, 5.5f), 5);
+        SetSun(color: new Vector3(0.19f, 0.22f, 0.26f));
 
         _runtime = Own(new SceneRuntime(App, Scene, assets: new SceneRuntimeResources
         {

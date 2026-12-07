@@ -63,7 +63,7 @@ public sealed partial class SceneRuntime
             }
             entry.Visual?.Update();
             entry.Sound?.Update(vehicle);
-            entry.Camera?.Update(_scene.Camera, vehicle, time.Delta);
+            entry.Camera?.Update(_scene.MainCamera, vehicle, time.Delta);
         }
     }
 }

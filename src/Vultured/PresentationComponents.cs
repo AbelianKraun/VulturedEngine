@@ -5,6 +5,11 @@ namespace Vultured;
 /// <summary>A camera attached to the node's local -Z axis. A positive output size renders offscreen.</summary>
 public sealed record CameraSettings
 {
+    /// <summary>
+    /// This camera is the scene's view: <see cref="Scene.MainCamera"/> and the game window show what it sees. The first
+    /// main camera in tree order wins; the others draw nothing. A camera that is not main draws into its own view.
+    /// </summary>
+    public bool Main { get; init; }
     public ProjectionMode Projection { get; init; }
     public float FieldOfView { get; init; } = MathF.PI / 3;
     public float OrthographicSize { get; init; } = 5;

@@ -35,7 +35,7 @@ public sealed unsafe partial class Renderer
         return Matrix4x4.CreateLookAt(origin, origin - Vector3.UnitY, -Vector3.UnitZ) * ortho;
     }
 
-    private Lighting ApplyWeather(in Lighting lighting)
+    private FrameLighting ApplyWeather(in FrameLighting lighting)
     {
         if (_weather is null) return lighting;
         var weather = _weatherState;

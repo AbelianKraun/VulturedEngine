@@ -64,7 +64,7 @@ internal sealed class PhysicsScene : DemoScene
         if (_throwRequested)
         {
             _throwRequested = false;
-            _physics.Throw(Scene.Camera, 0.6f);
+            _physics.Throw(Scene.MainCamera, 0.6f);
         }
         _physics.Step(deltaSeconds);
     }
