@@ -93,6 +93,22 @@ internal sealed partial class EditorApp
         return EditorSelection.Roots(nodes, nodes.Select(node => node.Id).ToHashSet()).ToArray();
     }
 
+    private void SelectAll() =>
+        _selection.Replace([.. SceneEditing.Traverse(_editScene.Root).Where(node => node.Parent is not null && !node.Transient).Select(node => node.Id)]);
+
+    /// <summary>Moves the other selected nodes under the active one, the node selected last, like dropping them on it in the hierarchy.</summary>
+    private void ParentSelectionToActive()
+    {
+        if (_selection.Active is not { } id) return;
+        var parent = SceneEditing.Find(_editScene, id);
+        var children = SelectedSubtrees().Where(node => node != parent).ToArray();
+        if (children.Length == 0) return;
+        Try(() => Mutate(children.Length == 1 ? $"Parent {children[0].Name} to {parent.Name}" : $"Parent {children.Length} objects to {parent.Name}", () =>
+        {
+            foreach (var child in children) SceneEditing.Reparent(_editScene, child.Id, id);
+        }));
+    }
+
     private void RequestGroupDelete()
     {
         var targets = SelectedSubtrees();

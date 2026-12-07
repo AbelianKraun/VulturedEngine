@@ -235,7 +235,10 @@ public sealed class NavMesh
     }
 }
 
-public sealed record NavAgentSettings(Vector3 Destination = default, float Speed = 2, float TurnSpeed = 12);
+public sealed record NavAgentSettings(Vector3 Destination = default, float Speed = 2, float TurnSpeed = 12)
+{
+    public NavAgentSettings() : this(default(Vector3)) { }
+}
 
 /// <summary>Runtime navigation component. The node origin represents the agent's feet.</summary>
 public sealed class NavAgent(Node node)

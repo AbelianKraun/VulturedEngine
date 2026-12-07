@@ -20,7 +20,7 @@ internal sealed partial class EditorApp
     private string[] _scriptFiles = [];
     private string _newScene = "";
     private string _scriptName = "";
-    private string _scriptType = "";
+    private string _behaviourSearch = "";
     private string _buildPath = "";
     private string _buildName = "";
     private string _buildCompany = "";
@@ -155,6 +155,8 @@ internal sealed partial class EditorApp
         if (ShortcutPressed(EditorCommand.Paste)) Paste();
         if (ShortcutPressed(EditorCommand.Rename) && _selection.Active is { } id) BeginRename(id);
         if (ShortcutPressed(EditorCommand.Delete)) RequestGroupDelete();
+        if (ShortcutPressed(EditorCommand.SelectAll)) SelectAll();
+        if (ShortcutPressed(EditorCommand.Parent)) ParentSelectionToActive();
     }
 
     private void DrawHierarchy()
@@ -219,7 +221,6 @@ internal sealed partial class EditorApp
                 if (EditorWidgets.Action("Create C#")) Try(() =>
                 {
                     _sources.Create(_scriptName.Trim());
-                    _scriptType = $"Scripts.{_scriptName.Trim()}";
                     _scriptName = "";
                     RefreshLists();
                     Report("Created C# behaviour");
@@ -403,26 +404,7 @@ internal sealed partial class EditorApp
             if (node.MeshRenderer?.Material is CustomMaterial custom) DrawCustomMaterial(custom);
             DrawTexturePaintControls(node);
             ImGui.Spacing();
-            EditorWidgets.Section(EditorIcon.FileCode, "C# Behaviours");
-            foreach (var type in node.Behaviours.ToArray())
-            {
-                ImGui.PushID(type);
-                if (EditorWidgets.Action("Detach", EditorTone.Danger))
-                    Try(() => MutateNode($"Detach {type}", node, () => SceneEditing.Bind(_editScene, id, type, false)));
-                ImGui.SameLine();
-                ImGui.TextUnformatted(type);
-                ImGui.PopID();
-            }
-            if (_scriptTypes.Length > 0 && EditorWidgets.BeginCombo("Available types", _scriptType))
-            {
-                foreach (var type in _scriptTypes)
-                    if (EditorWidgets.SelectionRow(type, type == _scriptType)) _scriptType = type;
-                ImGui.EndCombo();
-            }
-            ImGui.SetNextItemWidth(-1);
-            EditorWidgets.InputTextWithHint("##scriptType", "Scripts.BehaviourType", ref _scriptType, 256);
-            if (EditorWidgets.Action("Attach behaviour"))
-                Try(() => MutateNode($"Attach {_scriptType.Trim()}", node, () => SceneEditing.Bind(_editScene, id, _scriptType.Trim(), true)));
+            DrawBehaviours(node);
             if (node.Parent is not null)
             {
                 ImGui.Spacing();
@@ -430,6 +412,44 @@ internal sealed partial class EditorApp
             }
         }
         else EditorWidgets.EmptyState("Select a node in the hierarchy or the Scene View. Lights and scene settings are in the Scene tab.");
+    }
+
+    /// <summary>The node's C# behaviours, and one searchable picker of the compiled types, like Add component.</summary>
+    private void DrawBehaviours(Node node)
+    {
+        EditorWidgets.Section(EditorIcon.FileCode, "C# behaviours");
+        foreach (var type in node.Behaviours.ToArray())
+        {
+            ImGui.PushID(type);
+            if (EditorWidgets.IconButton(EditorIcon.Trash2, "Remove behaviour"))
+                Try(() => MutateNode($"Remove {type} from {node.Name}", node, () => SceneEditing.Bind(_editScene, node.Id, type, false)));
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(type);
+            ImGui.PopID();
+        }
+        if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add behaviour"))
+        {
+            _behaviourSearch = "";
+            ImGui.OpenPopup("Behaviours");
+        }
+        ImGui.SetNextWindowSizeConstraints(new Vector2(250, 0) * Scale, new Vector2(340, 360) * Scale);
+        if (!EditorWidgets.BeginPopup("Behaviours")) return;
+        if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
+        EditorWidgets.Search("##behaviourSearch", "Search behaviours", ref _behaviourSearch, 64);
+        var query = _behaviourSearch.Trim();
+        var matches = _scriptTypes.Where(type => query.Length == 0 || type.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        foreach (var type in matches)
+        {
+            var attached = node.Behaviours.Contains(type);
+            if (ImGui.MenuItem(type, "", false, !attached))
+                Try(() => MutateNode($"Attach {type} to {node.Name}", node, () => SceneEditing.Bind(_editScene, node.Id, type, true)));
+            if (attached && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("Already on this node.");
+        }
+        if (_scriptTypes.Length == 0)
+            EditorWidgets.EmptyState(_scriptJob is null ? "No compiled behaviours. Create one under Scripts, then Compile." : "Compiling C#…");
+        else if (matches.Length == 0) ImGui.TextColored(EditorPalette.Muted, "No behaviours match.");
+        ImGui.EndPopup();
     }
 
     private void DragEdit(string field, bool changed, Action change, IReadOnlyList<Node>? nodes = null, string? name = null)

@@ -167,7 +167,8 @@ internal sealed partial class EditorApp
     {
         void EditVector(string label, Vector3 value, Func<Lighting, Vector3, Lighting> set, bool color)
         {
-            var changed = EditorWidgets.DragFloat3(label, ref value, 0.02f, color ? 0 : -1000, 1000);
+            var changed = color ? EditorWidgets.ColorEdit3(label, ref value, ImGuiColorEditFlags.Float | ImGuiColorEditFlags.HDR)
+                : EditorWidgets.DragFloat3(label, ref value, 0.02f, -1000, 1000);
             DragEdit(label, changed, () =>
                 ScenePresentationEditing.SetEnvironment(_editScene, set(_editScene.Lighting, value)));
         }
@@ -181,17 +182,17 @@ internal sealed partial class EditorApp
 
         var light = _editScene.Lighting;
         EditVector("Sun direction", light.SunDirection, (l, value) => l with { SunDirection = value }, false);
-        EditVector("Sun RGB", light.SunColor, (l, value) => l with { SunColor = value }, true);
-        EditVector("Sky zenith RGB", light.SkyZenith, (l, value) => l with { SkyZenith = value }, true);
-        EditVector("Horizon RGB", light.SkyHorizon, (l, value) => l with { SkyHorizon = value }, true);
-        EditVector("Ground RGB", light.GroundColor, (l, value) => l with { GroundColor = value }, true);
-        EditNumber("Shadow distance", light.ShadowDistance, (l, value) => l with { ShadowDistance = value }, 0.001f, 100000, 0.25f);
+        EditVector("Sun color", light.SunColor, (l, value) => l with { SunColor = value }, true);
+        EditVector("Sky zenith color", light.SkyZenith, (l, value) => l with { SkyZenith = value }, true);
+        EditVector("Horizon color", light.SkyHorizon, (l, value) => l with { SkyHorizon = value }, true);
+        EditVector("Ground color", light.GroundColor, (l, value) => l with { GroundColor = value }, true);
+        EditNumber("Shadow distance (m)", light.ShadowDistance, (l, value) => l with { ShadowDistance = value }, 0.001f, 100000, 0.25f);
         EditNumber("Cloud coverage", light.CloudCoverage, (l, value) => l with { CloudCoverage = value }, 0, 1, 0.005f);
         EditNumber("Cloud density", light.CloudDensity, (l, value) => l with { CloudDensity = value }, 0, 10, 0.025f);
-        EditNumber("Cloud altitude", light.CloudAltitude, (l, value) => l with { CloudAltitude = value }, 0, 100000, 1);
-        EditNumber("Cloud thickness", light.CloudThickness, (l, value) => l with { CloudThickness = value }, 0.001f, 100000, 1);
+        EditNumber("Cloud altitude (m)", light.CloudAltitude, (l, value) => l with { CloudAltitude = value }, 0, 100000, 1);
+        EditNumber("Cloud thickness (m)", light.CloudThickness, (l, value) => l with { CloudThickness = value }, 0.001f, 100000, 1);
         var wind = light.WindVelocity;
-        DragEdit("Cloud wind", EditorWidgets.DragFloat2("Cloud wind XZ", ref wind, 0.1f), () =>
+        DragEdit("Cloud wind", EditorWidgets.DragFloat2("Cloud wind XZ (m/s)", ref wind, 0.1f), () =>
             ScenePresentationEditing.SetEnvironment(_editScene, _editScene.Lighting with { WindVelocity = wind }));
 
         var clock = _editScene.Rendering.TimeOfDay;
@@ -205,7 +206,7 @@ internal sealed partial class EditorApp
         DragEdit("Day of year", EditorWidgets.DragInt("Day of year", ref day, 1, 1, 365),
             () => Clock().Date = new DateOnly(Clock().Date.Year, 1, 1).AddDays(day - 1));
         var latitude = (float)clock.Latitude;
-        DragEdit("Latitude", EditorWidgets.DragFloat("Latitude (deg)", ref latitude, 0.1f, -90, 90), () => Clock().Latitude = latitude);
+        DragEdit("Latitude", EditorWidgets.DragFloat("Latitude (°)", ref latitude, 0.1f, -90, 90), () => Clock().Latitude = latitude);
         var speed = (float)clock.Speed;
         DragEdit("Clock speed", EditorWidgets.DragFloat("Hours per second in Play", ref speed, 0.005f, -24, 24), () => Clock().Speed = speed);
 
@@ -223,9 +224,6 @@ internal sealed partial class EditorApp
                 _editScene.Rendering.SkyboxKey = skybox;
                 _graphics.BindSkybox(_editScene);
             }));
-        var lightTheme = _editScene.LightUiTheme;
-        if (EditorWidgets.CheckProperty("Light game UI theme", ref lightTheme))
-            Try(() => MutateSettings("Change game UI theme", () => _editScene.LightUiTheme = lightTheme));
         var post = rendering.PostProcessing;
         Toggle("FXAA", post.Fxaa, (r, value) => r.PostProcessing.Fxaa = value);
         Number("Exposure", rendering.Exposure, (r, value) => r.Exposure = value, 0.001f, 4);
@@ -265,18 +263,23 @@ internal sealed partial class EditorApp
         Toggle("Motion blur", post.MotionBlur, (r, value) => r.PostProcessing.MotionBlur = value);
         if (post.MotionBlur)
         {
-            Number("Shutter angle (deg)", post.ShutterAngle, (r, value) => r.PostProcessing.ShutterAngle = value, 0, 360);
+            Number("Shutter angle (°)", post.ShutterAngle, (r, value) => r.PostProcessing.ShutterAngle = value, 0, 360);
             Number("Motion blur radius (px)", post.MotionBlurMaxRadius,
                 (r, value) => r.PostProcessing.MotionBlurMaxRadius = value, 0, PostProcessMath.MaxMotionRadius);
         }
-        Number("GUI backdrop blur (px)", post.BackgroundBlurRadius, (r, value) => r.PostProcessing.BackgroundBlurRadius = value, 0, 96);
+
+        EditorWidgets.Section(EditorIcon.PanelsTopLeft, "Game UI");
+        var lightTheme = _editScene.LightUiTheme;
+        if (EditorWidgets.CheckProperty("Light theme", ref lightTheme))
+            Try(() => MutateSettings("Change game UI theme", () => _editScene.LightUiTheme = lightTheme));
+        Number("Backdrop blur (px)", post.BackgroundBlurRadius, (r, value) => r.PostProcessing.BackgroundBlurRadius = value, 0, 96);
 
         EditorWidgets.Section(EditorIcon.Settings, "Volumetric fog");
         var fog = rendering.Fog;
         Toggle("Fog enabled", fog.Enabled, (r, value) => r.Fog.Enabled = value);
         Number("Fog density", fog.Density, (r, value) => r.Fog.Density = value, 0, 1, 0.001f);
         Number("Fog height falloff", fog.HeightFalloff, (r, value) => r.Fog.HeightFalloff = value, 0, 10);
-        Number("Fog base height", fog.BaseHeight, (r, value) => r.Fog.BaseHeight = value, -100000, 100000, 0.1f);
+        Number("Fog base height (m)", fog.BaseHeight, (r, value) => r.Fog.BaseHeight = value, -100000, 100000, 0.1f);
         Number("Fog anisotropy", fog.Anisotropy, (r, value) => r.Fog.Anisotropy = value, -0.95f, 0.95f);
         Number("Fog noise strength", fog.NoiseStrength, (r, value) => r.Fog.NoiseStrength = value, 0, 1);
         var albedo = fog.Albedo;
@@ -289,11 +292,11 @@ internal sealed partial class EditorApp
         EditorWidgets.Section(EditorIcon.Settings, "Screen-space lighting");
         var screen = rendering.ScreenSpace;
         Toggle("GTAO", screen.AmbientOcclusion, (r, value) => r.ScreenSpace.AmbientOcclusion = value);
-        Number("AO radius", screen.OcclusionRadius, (r, value) => r.ScreenSpace.OcclusionRadius = value, 0.05f, 20);
+        Number("AO radius (m)", screen.OcclusionRadius, (r, value) => r.ScreenSpace.OcclusionRadius = value, 0.05f, 20);
         Number("AO strength", screen.OcclusionStrength, (r, value) => r.ScreenSpace.OcclusionStrength = value, 0, 1);
         Toggle("SSR", screen.Reflections, (r, value) => r.ScreenSpace.Reflections = value);
-        Number("SSR distance", screen.ReflectionDistance, (r, value) => r.ScreenSpace.ReflectionDistance = value, 1, 100);
-        Number("SSR thickness", screen.ReflectionThickness, (r, value) => r.ScreenSpace.ReflectionThickness = value, 0.01f, 2);
+        Number("SSR distance (m)", screen.ReflectionDistance, (r, value) => r.ScreenSpace.ReflectionDistance = value, 1, 100);
+        Number("SSR thickness (m)", screen.ReflectionThickness, (r, value) => r.ScreenSpace.ReflectionThickness = value, 0.01f, 2);
 
         EditorWidgets.Section(EditorIcon.Settings, "Subsurface and world text");
         Number("Scattering radius", rendering.SubsurfaceRadius, (r, value) => r.SubsurfaceRadius = value, 0, 1, 0.001f);
@@ -364,7 +367,7 @@ internal sealed partial class EditorApp
         else if (!Renderer.SupportsRayMaterials) ImGui.TextDisabled("Ray-traced reflections and DDGI unavailable");
         var ray = _editScene.Rendering.RayTracing;
         var grid = ray.Probes ?? new ProbeGrid(new(-3, 0.5f, -3), 1f, 7, 4, 7);
-        Toggle("Build acceleration structures", ray.BuildGeometry, value => Current().BuildGeometry = value);
+        Toggle("Acceleration structures", ray.BuildGeometry, value => Current().BuildGeometry = value);
         Toggle("Ray-traced shadows", ray.Shadows, value => Current().Shadows = value);
         Toggle("Ray-traced reflections", ray.Reflections, value => Current().Reflections = value);
         Toggle("DDGI", ray.DiffuseGlobalIllumination, value =>
@@ -377,7 +380,8 @@ internal sealed partial class EditorApp
             Try(() => MutateSettings("Change ray visibility mask", () => Current().Mask = (byte)mask));
         if (ray.Shadows)
         {
-            Number("Sun radius (rad)", ray.SunRadius, value => Current().SunRadius = value, 0, 0.25f, 0.001f);
+            Number("Sun radius (°)", float.RadiansToDegrees(ray.SunRadius), value => Current().SunRadius = float.DegreesToRadians(value),
+                0, float.RadiansToDegrees(0.25f), 0.05f);
             Number("Local light radius (m)", ray.LocalLightRadius, value => Current().LocalLightRadius = value, 0, 10);
         }
         if (ray.Reflections)
@@ -451,7 +455,7 @@ internal sealed partial class EditorApp
         if (_lightDraft is not { } light) return;
         var (position, color, range) = (light.Position, light.Color, light.Range);
         EditorWidgets.DragFloat3("Light position", ref position, 0.05f);
-        EditorWidgets.DragFloat3("Light RGB", ref color, 0.05f, 0, 1000);
+        EditorWidgets.ColorEdit3("Light color", ref color, ImGuiColorEditFlags.Float | ImGuiColorEditFlags.HDR);
         EditorWidgets.DragFloat("Range", ref range, 0.15f, 0.001f, 100000);
         light = light with { Position = position, Color = color, Range = range };
         if (_lightKind == LightKind.Point)

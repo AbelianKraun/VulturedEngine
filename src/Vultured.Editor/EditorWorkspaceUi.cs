@@ -191,14 +191,15 @@ internal sealed partial class EditorApp
             foreach (var command in Enum.GetValues<EditorCommand>())
             {
                 ImGui.PushID((int)command);
-                var binding = _captureShortcut == command ? "Press a keyâ€¦" : _preferences.Shortcut(command).ToString();
+                var binding = _captureShortcut == command ? "Press a key…" : _preferences.Shortcut(command).ToString();
                 if (EditorWidgets.Action($"{binding}###binding", minimumWidth: 125)) _captureShortcut = command;
                 ImGui.SameLine();
                 ImGui.TextUnformatted(command switch
                 {
                     EditorCommand.PlayStop => "Play / Stop",
                     EditorCommand.PauseResume => "Pause / Resume",
-                    _ => command.ToString(),
+                    EditorCommand.Parent => "Parent to active",
+                    _ => ComponentEditing.FieldLabel(command.ToString()),
                 });
                 ImGui.PopID();
             }

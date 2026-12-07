@@ -51,7 +51,7 @@ internal sealed partial class EditorApp
         Float("Agent radius (m)", navigation.AgentRadius, 0, 20, v => Edit(s => s with { Navigation = s.Navigation with { AgentRadius = v } }));
         Float("Agent height (m)", navigation.AgentHeight, 0.05f, 20, v => Edit(s => s with { Navigation = s.Navigation with { AgentHeight = v } }));
         Float("Maximum step (m)", navigation.MaxStep, 0, 10, v => Edit(s => s with { Navigation = s.Navigation with { MaxStep = v } }));
-        Float("Maximum slope (degrees)", navigation.MaxSlope, 0, 89, v => Edit(s => s with { Navigation = s.Navigation with { MaxSlope = v } }));
+        Float("Max slope (°)", navigation.MaxSlope, 0, 89, v => Edit(s => s with { Navigation = s.Navigation with { MaxSlope = v } }));
         Toggle("Show navmesh", settings.ShowNavigation, v => Edit(s => s with { ShowNavigation = v }, merge: false));
         if (EditorWidgets.Toolbar(EditorIcon.Flame, "Bake navmesh", EditorTone.Primary)) Try(() => StartBake(BakeKind.Navigation));
         if (_editScene.Navigation.Mesh is { } nav)
@@ -113,25 +113,6 @@ internal sealed partial class EditorApp
         if (EditorWidgets.CheckProperty("Opaque box occluder", ref occluder))
             Try(() => Mutate("Toggle occluder", () => node.Components = components with { BakeOccluder = occluder, BakeStatic = occluder || components.BakeStatic }));
         if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip("Use for a closed, opaque, axis-aligned box that fills its bounds.");
-        if (components.NavAgent is not { } settings)
-        {
-            if (EditorWidgets.Action("Add NavAgent"))
-                Try(() => Mutate("Add NavAgent", () => node.Components = components with { NavAgent = new(node.WorldMatrix.Translation) }));
-            return;
-        }
-        if (EditorWidgets.Action("Remove NavAgent", EditorTone.Danger))
-            Try(() => Mutate("Remove NavAgent", () => node.Components = components with { NavAgent = null }));
-        var destination = settings.Destination;
-        DragEdit("nav destination", EditorWidgets.DragFloat3("Destination", ref destination, 0.05f),
-            () => Change(settings with { Destination = destination }));
-        var speed = settings.Speed;
-        DragEdit("nav speed", EditorWidgets.DragFloat("Speed (m/s)", ref speed, 0.05f, 0, 100, "%.2f", ImGuiSliderFlags.AlwaysClamp),
-            () => Change(settings with { Speed = speed }));
-        var turn = settings.TurnSpeed;
-        DragEdit("nav turn", EditorWidgets.DragFloat("Turn responsiveness", ref turn, 0.05f, 0, 100, "%.2f", ImGuiSliderFlags.AlwaysClamp),
-            () => Change(settings with { TurnSpeed = turn }));
-
-        void Change(NavAgentSettings updated) => node.Components = (node.Components ?? new()) with { NavAgent = updated };
     }
 
     private void StartBake(BakeKind kind)

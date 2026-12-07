@@ -226,10 +226,6 @@ internal sealed partial class EditorApp
                 foreach (var node in nodes) _assets.AssignMaterial(node, key);
                 _graphics.Bind(_editScene);
             }, nodes: nodes);
-            // An open Mesh Renderer card would otherwise apply its stale material over the assignment.
-            if (_componentNode is { } open && nodes.Contains(open) && _componentType is { Name: "meshRenderer" } renderer
-                && renderer.Get(open) is { } settings)
-                EditComponent(open, renderer, settings);
             Report(nodes.Length == 1 ? $"Assigned {DisplayName(Path.GetFileName(key))} to {nodes[0].Name}"
                 : $"Assigned {DisplayName(Path.GetFileName(key))} to {nodes.Length} nodes");
         }
@@ -268,8 +264,8 @@ internal sealed partial class EditorApp
         if (_materialDraft is { } material)
         {
             EditorWidgets.Section(EditorIcon.Settings, "Surface");
-            foreach (var field in ComponentEditing.Types.Single(type => type.Name == "material").Fields)
-                DrawComponentField(field, material);
+            var surface = ComponentEditing.Find("material");
+            foreach (var field in surface.Fields) DrawComponentField(null, surface, field, material);
             if (EditorWidgets.Action("Save material")) Try(() =>
             {
                 using (_project.Lock()) _assets.WriteMaterial(key, material.Deserialize<SurfaceSettings>(Workspace.Json)!, overwrite: true);

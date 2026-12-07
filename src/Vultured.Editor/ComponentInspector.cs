@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -10,22 +11,15 @@ namespace Vultured.Editor;
 
 internal sealed partial class EditorApp
 {
-    private Node? _componentNode;
-    private ComponentType? _componentType;
-    private JsonObject? _componentDraft;
-    private string? _componentError;
+    private ComponentCard? _componentCard;
     private string _componentSearch = "";
 
     private void DrawComponents(Node node)
     {
         EditorWidgets.Section(EditorIcon.Layers, "Components");
-        if (!ReferenceEquals(node, _componentNode))
-        {
-            _componentNode = node;
-            _componentType = null;
-            _componentDraft = null;
-            _componentError = null;
-        }
+        if (_componentCard is { } open && open.Node != node.Id) _componentCard = null;
+        // A drag or a typed value is one undo step: it ends when no field is active any more.
+        if (!ImGui.IsAnyItemActive()) _componentCard?.EndGesture();
         if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add component"))
         {
             _componentSearch = "";
@@ -34,14 +28,21 @@ internal sealed partial class EditorApp
         DrawAddComponentMenu(node);
         foreach (var type in ComponentEditing.MenuOrder)
         {
-            if (type.Get(node) is not { } settings) continue;
+            if (type.Get(node) is null) continue;
             var label = type.Name == "meshRenderer" && ComponentEditing.MeshDriver(node.Components) is { } meshDriver
                 ? $"{type.Label}  (mesh driven by {meshDriver})" : type.Label;
-            if (EditorWidgets.SelectionRow(EditorWidgets.Label(ComponentIcon(type), label), _componentType == type))
-                EditComponent(node, type, settings);
+            if (EditorWidgets.SelectionRow(EditorWidgets.Label(ComponentIcon(type), label), _componentCard?.Type == type))
+                OpenComponent(node, type);
         }
         if (node.Components?.Body is not null) DrawColliderTools();
-        if (_componentType is not { } current || _componentDraft is not { } draft) return;
+        if (_componentCard is not { } card) return;
+        // Undo, redo or an external edit may have removed the component under the open card.
+        if (card.Read(node) is not { } settings)
+        {
+            _componentCard = null;
+            return;
+        }
+        var current = card.Type;
 
         ImGui.PushID(current.Name);
         var visible = ImGui.BeginChild("##component", Vector2.Zero,
@@ -53,22 +54,19 @@ internal sealed partial class EditorApp
             return;
         }
 
-        var attached = current.Get(node) is not null;
         if (EditorWidgets.IconButton(EditorIcon.Ellipsis, "Component actions")) ImGui.OpenPopup("Component actions");
         ImGui.SameLine();
         EditorWidgets.Section(ComponentIcon(current), current.Label);
         if (EditorWidgets.BeginPopup("Component actions"))
         {
-            if (ImGui.MenuItem("Remove component", "", false, attached)) Try(() => MutateNode($"Remove {current.Label} from {node.Name}", node, () =>
+            if (ImGui.MenuItem("Remove component")) Try(() => MutateNode($"Remove {current.Label} from {node.Name}", node, () =>
             {
                 current.Remove(node);
                 _graphics.Bind(_editScene);
-                _componentType = null;
+                _componentCard = null;
             }));
             ImGui.EndPopup();
         }
-        if (draft["enabled"] is JsonValue active && active.TryGetValue<bool>(out var enabled) &&
-            EditorWidgets.CheckProperty("Enabled", ref enabled)) draft["enabled"] = enabled;
         if (current.DataType == typeof(MirrorPlane))
             ImGui.TextWrapped("Use a Plane mesh facing local +Y. Distortion uses the Surface material's normal map.");
         if (current.DataType == typeof(DecalSettings))
@@ -79,54 +77,72 @@ internal sealed partial class EditorApp
                 : $"{driver} replaces this mesh with its simulated surface in Play mode. The material below still applies.");
         if (current.DataType == typeof(ProjectorSettings))
             ImGui.TextWrapped("Projects along local −Z. Aspect 0 uses the image dimensions. Intensity is in candela (perspective) or lux (orthographic). Add a Video player to this node for playback in Play mode.");
-        foreach (var field in current.Fields)
+        if (current.DataType == typeof(NavAgentSettings))
+            ImGui.TextWrapped("Walks to Destination over the baked navmesh in Play mode. Bake the navmesh in the Bake panel.");
+        var enabledFirst = current.Fields.OrderBy(field => field.Name == "enabled" && field.Type == typeof(bool) ? 0 : 1);
+        foreach (var field in enabledFirst)
         {
-            if (field.Name == "enabled" && field.Type == typeof(bool)) continue;
-            if (current.Name == "electricArc")
+            if (!ShowsField(node, current, field.Name, settings)) continue;
+            var before = settings[field.Name]?.DeepClone();
+            DrawCardField(node, current, field, settings);
+            if (card.Rejected is { } rejected && rejected.Field == field.Name)
             {
-                var path = draft["mode"]?.GetValue<string>() == nameof(ElectricArcMode.Path);
-                if (path && field.Name is ("endNode" or "endOffset" or "endNodeOffset")
-                    || !path && field.Name is ("pathNode" or "pathStart" or "pathEnd")) continue;
-                if (field.Name == "endOffset" && draft["endNode"] is not null
-                    || field.Name == "endNodeOffset" && draft["endNode"] is null) continue;
+                EditorWidgets.OutlineInvalid();
+                EditorWidgets.ErrorText(rejected.Message);
             }
-            if (current.Name == "model" && node.Components?.Animator is not null && field.Name != "asset") continue;
-            if (current.Name is "model" or "animator" && field.Name == "clipIndex" && DrawClipChoice(node, draft)) continue;
-            if (current.Name == "body" && field.Name == "layer")
-            {
-                var layer = draft["layer"]!.GetValue<int>();
-                if (SelectLayer("Collision layer", Layers, ref layer)) draft["layer"] = layer;
-                continue;
-            }
-            if (current.Name == "body")
-            {
-                var shape = draft["shape"]?.GetValue<string>();
-                if (field.Name == "boxSize" && shape != nameof(BodyShape.Box)
-                    || field.Name == "radius" && shape is not (nameof(BodyShape.Sphere) or nameof(BodyShape.Capsule))
-                    || field.Name == "height" && shape != nameof(BodyShape.Capsule)) continue;
-            }
-            DrawComponentField(field, draft);
+            if (!JsonNode.DeepEquals(before, settings[field.Name])) EditComponentField(node, card, field.Name, settings[field.Name]);
         }
         if (current.Name == "animator" || current.Name == "model" && node.Components?.Animator is null)
-            DrawAnimationPreview(node, draft);
-        if (current.Name == "camera" && draft["outputWidth"]!.GetValue<int>() == 0 && draft["outputHeight"]!.GetValue<int>() == 0)
+            DrawAnimationPreview(node, settings);
+        if (current.Name == "camera" && settings["outputWidth"]!.GetValue<int>() == 0 && settings["outputHeight"]!.GetValue<int>() == 0)
             ImGui.TextWrapped("This camera draws into a region of the game window.");
-        if (current.Name == "audio" && draft["clip"]?.GetValue<string>() is { } clip)
+        if (current.Name == "audio" && settings["clip"]?.GetValue<string>() is { } clip)
         {
             if (EditorWidgets.Action("Preview audio"))
-                Try(() => PlayAudioPreview(clip, draft["gain"]!.GetValue<float>(), draft["pitch"]!.GetValue<float>()));
+                Try(() => PlayAudioPreview(clip, settings["gain"]!.GetValue<float>(), settings["pitch"]!.GetValue<float>()));
             if (_audioPreview is not null)
             {
                 ImGui.SameLine();
                 if (EditorWidgets.Action("Stop preview")) StopAudioPreview();
             }
         }
-        if (_componentError is { } problem) EditorWidgets.ErrorText(problem);
-        if (EditorWidgets.Dialog(attached ? "Apply component" : "Add component", EditorTone.Primary)) ApplyComponent(node, current, draft);
-        if (ImGui.GetWindowWidth() >= 270 * Scale) ImGui.SameLine();
-        if (EditorWidgets.Dialog("Cancel")) _componentType = null;
         ImGui.EndChild();
         ImGui.PopID();
+    }
+
+    /// <summary>Whether the card shows <paramref name="name"/>: fields that the current mode or shape ignores stay hidden.</summary>
+    private static bool ShowsField(Node node, ComponentType type, string name, JsonObject settings)
+    {
+        switch (type.Name)
+        {
+            case "electricArc":
+                var path = settings["mode"]?.GetValue<string>() == nameof(ElectricArcMode.Path);
+                return !(path && name is "endNode" or "endOffset" or "endNodeOffset"
+                    || !path && name is "pathNode" or "pathStart" or "pathEnd"
+                    || name == "endOffset" && settings["endNode"] is not null
+                    || name == "endNodeOffset" && settings["endNode"] is null);
+            case "model":
+                return node.Components?.Animator is null || name == "asset";
+            case "body":
+                var shape = settings["shape"]?.GetValue<string>();
+                return !(name == "boxSize" && shape != nameof(BodyShape.Box)
+                    || name == "radius" && shape is not (nameof(BodyShape.Sphere) or nameof(BodyShape.Capsule))
+                    || name == "height" && shape != nameof(BodyShape.Capsule));
+            default:
+                return true;
+        }
+    }
+
+    private void DrawCardField(Node node, ComponentType type, ComponentField field, JsonObject settings)
+    {
+        if (type.Name is "model" or "animator" && field.Name == "clipIndex" && DrawClipChoice(node, settings)) return;
+        if (type.Name == "body" && field.Name == "layer")
+        {
+            var layer = settings["layer"]!.GetValue<int>();
+            if (SelectLayer("Collision layer", Layers, ref layer)) settings["layer"] = layer;
+            return;
+        }
+        DrawComponentField(node, type, field, settings);
     }
 
     private static EditorIcon ComponentIcon(ComponentType type) => type.Name switch
@@ -158,6 +174,7 @@ internal sealed partial class EditorApp
         "tween" => EditorIcon.Move3d,
         "path" => EditorIcon.Spline,
         "follower" => EditorIcon.Route,
+        "navAgent" => EditorIcon.Navigation,
         "widget" => EditorIcon.PanelsTopLeft,
         _ => EditorIcon.Layers,
     };
@@ -179,7 +196,7 @@ internal sealed partial class EditorApp
             EditorWidgets.MenuHeading(category);
             foreach (var type in matches)
             {
-                var reason = ComponentEditing.Unavailable(node, type);
+                var reason = ComponentEditing.Unavailable(node, type, _assets);
                 if (ImGui.MenuItem(EditorWidgets.Label(ComponentIcon(type), type.Label), "", false, reason is null))
                     AddComponent(node, type);
                 if (reason is not null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip(reason);
@@ -189,83 +206,64 @@ internal sealed partial class EditorApp
         ImGui.EndPopup();
     }
 
-    /// <summary>Attaches <paramref name="type"/> with its defaults as one undo step, or opens a draft explaining what the defaults lack.</summary>
-    private void AddComponent(Node node, ComponentType type)
+    /// <summary>Attaches <paramref name="type"/> with its defaults as one undo step and opens its card.</summary>
+    private void AddComponent(Node node, ComponentType type) => Try(() =>
     {
-        try
+        MutateNode($"Add {type.Label} to {node.Name}", node, () =>
         {
-            MutateNode($"Add {type.Label} to {node.Name}", node, () =>
-            {
-                ComponentEditing.AddDefault(node, type, _assets);
-                _graphics.Bind(_editScene);
-            });
-            EditComponent(node, type, type.Get(node)!);
-            Report($"{type.Label} added");
-        }
-        catch (Exception error)
-        {
-            EditComponent(node, type, type.Default);
-            _componentError = error.GetBaseException().Message;
-        }
-    }
+            ComponentEditing.AddDefault(node, type, _assets);
+            _graphics.Bind(_editScene);
+        });
+        OpenComponent(node, type);
+        Report($"{type.Label} added");
+    });
 
-    private void ApplyComponent(Node node, ComponentType type, JsonObject draft)
+    private void OpenComponent(Node node, ComponentType type)
     {
-        try
-        {
-            var attached = type.Get(node) is not null;
-            MutateNode($"{(attached ? "Apply" : "Add")} {type.Label} to {node.Name}", node, () =>
-            {
-                type.Set(node, draft, _assets);
-                _graphics.Bind(_editScene);
-            });
-            _componentError = null;
-            Report($"{type.Label} {(attached ? "applied" : "added")}");
-        }
-        catch (Exception error)
-        {
-            _componentError = error.GetBaseException().Message;
-            Report(_componentError, error: true);
-        }
-    }
-
-    private void EditComponent(Node node, ComponentType type, object settings)
-    {
-        _componentError = null;
         ResetAnimationPreview();
         _curveKey = -1;
         _curveDragRange = null;
-        _componentType = type;
-        _componentNode = node;
-        _componentDraft = JsonSerializer.SerializeToNode(settings, type.DataType, Workspace.Json)!.AsObject();
+        _componentCard = new ComponentCard(node.Id, type);
     }
 
-    private void DrawComponentField(ComponentField field, JsonObject settings)
+    /// <summary>Writes one field of the open card to the node, or leaves the node as it is and flags the field.</summary>
+    private void EditComponentField(Node node, ComponentCard card, string field, JsonNode? value)
+    {
+        var start = Stopwatch.GetTimestamp();
+        try
+        {
+            if (card.Edit(node, field, value, _assets, _history)) Try(() => _graphics.Bind(_editScene));
+        }
+        finally { RecordHistoryTime(start); }
+    }
+
+    private void DrawComponentField(Node? node, ComponentType component, ComponentField field, JsonObject settings)
     {
         var type = field.Type;
         var name = field.Name;
-        var label = ComponentEditing.FieldLabel(name);
+        var label = ComponentEditing.FieldLabel(component, name);
         var current = settings[name];
         if (type == typeof(MaterialLayers))
         {
             if (!EditorWidgets.TreeSection(EditorIcon.Layers, "Advanced material layers")) return;
             var layers = current?.AsObject() ?? JsonSerializer.SerializeToNode(MaterialLayers.Default, Workspace.Json)!.AsObject();
-            foreach (var layer in ComponentField.MaterialLayerFields) DrawComponentField(layer, layers);
+            foreach (var layer in ComponentField.MaterialLayerFields) DrawComponentField(node, component, layer, layers);
             if (current is null && layers.Deserialize<MaterialLayers>(Workspace.Json) != MaterialLayers.Default)
                 settings[name] = layers;
             ImGui.TreePop();
         }
         else if (type == typeof(float))
         {
+            var degrees = ComponentEditing.InDegrees(component, name);
             var value = current!.GetValue<float>();
-            EditorWidgets.PropertyValue(label, 104);
-            if (EditorWidgets.DragFloat("##" + name, ref value, 0.02f)) settings[name] = value;
+            if (degrees) value = float.RadiansToDegrees(value);
+            if (EditorWidgets.DragFloat(label, ref value, degrees ? 0.5f : 0.02f))
+                settings[name] = degrees ? float.DegreesToRadians(value) : value;
         }
         else if (type == typeof(int))
         {
             var value = current!.GetValue<int>();
-            EditorWidgets.PropertyValue(label, 104);
-            if (EditorWidgets.DragInt("##" + name, ref value, 1)) settings[name] = value;
+            if (EditorWidgets.DragInt(label, ref value, 1)) settings[name] = value;
         }
         else if (type == typeof(uint))
         {
@@ -295,26 +293,22 @@ internal sealed partial class EditorApp
         else if (type == typeof(Vector3))
         {
             var value = current.Deserialize<Vector3>(Workspace.Json);
-            EditorWidgets.PropertyValue(label, 104);
-            if (EditorWidgets.DragFloat3("##" + name, ref value, 0.025f)) settings[name] = JsonSerializer.SerializeToNode(value, Workspace.Json);
+            if (EditorWidgets.DragFloat3(label, ref value, 0.025f)) settings[name] = JsonSerializer.SerializeToNode(value, Workspace.Json);
         }
         else if (type == typeof(Vector2))
         {
             var value = current.Deserialize<Vector2>(Workspace.Json);
-            EditorWidgets.PropertyValue(label, 104);
-            if (EditorWidgets.DragFloat2("##" + name, ref value, 0.025f)) settings[name] = JsonSerializer.SerializeToNode(value, Workspace.Json);
+            if (EditorWidgets.DragFloat2(label, ref value, 0.025f)) settings[name] = JsonSerializer.SerializeToNode(value, Workspace.Json);
         }
         else if (type == typeof(Vector4))
         {
             var value = current.Deserialize<Vector4>(Workspace.Json);
-            EditorWidgets.PropertyValue(label, 104);
-            if (EditorWidgets.DragFloat4("##" + name, ref value, 0.025f)) settings[name] = JsonSerializer.SerializeToNode(value, Workspace.Json);
+            if (EditorWidgets.DragFloat4(label, ref value, 0.025f)) settings[name] = JsonSerializer.SerializeToNode(value, Workspace.Json);
         }
         else if (type == typeof(Quaternion))
         {
             var rotation = current.Deserialize<Quaternion>(Workspace.Json);
-            EditorWidgets.PropertyValue(label + " (°)", 104);
-            if (EditorWidgets.RotationField("##" + name, ref rotation))
+            if (EditorWidgets.RotationField(label + " (°)", ref rotation))
                 settings[name] = JsonSerializer.SerializeToNode(rotation, Workspace.Json);
         }
         else if (type == typeof(SplinePoint[])) DrawSplinePoints(settings, name, current!.Deserialize<SplinePoint[]>(Workspace.Json)!);
@@ -327,16 +321,16 @@ internal sealed partial class EditorApp
             if (EditorWidgets.InputTextMultiline(label, ref text, 4096, new Vector2(ImGui.GetContentRegionAvail().X * 0.62f, 66 * Scale)))
                 settings[name] = JsonSerializer.SerializeToNode(text.Split('\n', StringSplitOptions.RemoveEmptyEntries), Workspace.Json);
         }
-        else if (type.IsEnum && EditorWidgets.BeginCombo(label, current!.GetValue<string>()))
+        else if (type.IsEnum && EditorWidgets.BeginCombo(label, ComponentEditing.FieldLabel(current!.GetValue<string>())))
         {
             foreach (var value in Enum.GetNames(type))
-                if (EditorWidgets.SelectionRow(value, value == current.GetValue<string>())) settings[name] = value;
+                if (EditorWidgets.SelectionRow($"{ComponentEditing.FieldLabel(value)}##{value}", value == current.GetValue<string>())) settings[name] = value;
             ImGui.EndCombo();
         }
         else if (type == typeof(string))
         {
             var value = current?.GetValue<string>();
-            if (_componentType?.Name == "meshRenderer")
+            if (component.Name == "meshRenderer")
             {
                 string[] choices = name == "mesh"
                     ? [.. SceneEditing.Primitives.Skip(1).Select(primitive => $"builtin:{primitive}")]
@@ -366,16 +360,16 @@ internal sealed partial class EditorApp
             }
             else if (name is "riverNode" or "monitorNode")
             {
-                var candidates = SceneEditing.Traverse(_editScene.Root).Where(node => name == "riverNode"
-                    ? node.Components?.River is not null : node.MeshRenderer?.Mesh is not null).ToArray();
-                var choice = candidates.FirstOrDefault(node => node.Id.ToString() == value)?.Name;
+                var candidates = SceneEditing.Traverse(_editScene.Root).Where(other => name == "riverNode"
+                    ? other.Components?.River is not null : other.MeshRenderer?.Mesh is not null).ToArray();
+                var choice = candidates.FirstOrDefault(other => other.Id.ToString() == value)?.Name;
                 if (!EditorWidgets.BeginCombo(label, choice ?? (name == "riverNode" ? "This node" : "None"))) return;
                 if (EditorWidgets.SelectionRow(name == "riverNode" ? "This node" : "None", value is null)) settings[name] = null;
-                foreach (var node in candidates)
-                    if (EditorWidgets.SelectionRow($"{node.Name}##{node.Id}", value == node.Id.ToString())) settings[name] = node.Id.ToString();
+                foreach (var other in candidates)
+                    if (EditorWidgets.SelectionRow($"{other.Name}##{other.Id}", value == other.Id.ToString())) settings[name] = other.Id.ToString();
                 ImGui.EndCombo();
             }
-            else if (_componentType?.Name == "electricArc" && name is ("endNode" or "pathNode"))
+            else if (component.Name == "electricArc" && name is ("endNode" or "pathNode"))
             {
                 var path = name == "pathNode";
                 var fallback = path ? "This node" : "Local offset";
@@ -383,7 +377,7 @@ internal sealed partial class EditorApp
                 if (!EditorWidgets.BeginCombo(label, target?.Name ?? (value is null ? fallback : $"Missing: {value}"))) return;
                 if (EditorWidgets.SelectionRow(fallback, value is null)) settings[name] = null;
                 foreach (var candidate in SceneEditing.Traverse(_editScene.Root))
-                    if (candidate != _componentNode && (!path || candidate.Components?.Path is not null)
+                    if (candidate != node && (!path || candidate.Components?.Path is not null)
                         && EditorWidgets.SelectionRow($"{candidate.Name}##{candidate.Id}", candidate == target))
                         settings[name] = candidate.Id.ToString();
                 ImGui.EndCombo();
@@ -399,7 +393,7 @@ internal sealed partial class EditorApp
             else if (name is "text" or "tooltip" or "placeholder" or "file")
             {
                 var text = value ?? "";
-                if (_componentType?.Name == "worldText" && name == "text")
+                if (component.Name == "worldText" && name == "text")
                 {
                     if (EditorWidgets.InputTextMultiline(label, ref text, 4096, new Vector2(-1, 70 * Scale))) settings[name] = text;
                 }
@@ -412,14 +406,15 @@ internal sealed partial class EditorApp
     /// <summary>Colors are edited with a picker; HDR keeps emissive and light colors above 1 instead of clamping them.</summary>
     private const ImGuiColorEditFlags ColorFlags = ImGuiColorEditFlags.Float | ImGuiColorEditFlags.HDR;
 
-    private static bool IsColor(ComponentField field) => field.Name.EndsWith("Color", StringComparison.Ordinal) || field.Name == "color";
+    private static bool IsColor(ComponentField field) =>
+        field.Name.EndsWith("Color", StringComparison.Ordinal) || field.Name is "color" or "tint" or "background";
 
     private static bool EnumCombo<T>(string label, ref T current) where T : struct, Enum
     {
-        if (!EditorWidgets.BeginCombo(label, current.ToString())) return false;
+        if (!EditorWidgets.BeginCombo(label, ComponentEditing.FieldLabel(current.ToString()))) return false;
         var previous = current;
         foreach (var value in Enum.GetValues<T>())
-            if (EditorWidgets.SelectionRow(value.ToString(), value.Equals(current))) current = value;
+            if (EditorWidgets.SelectionRow($"{ComponentEditing.FieldLabel(value.ToString())}##{value}", value.Equals(current))) current = value;
         ImGui.EndCombo();
         return !previous.Equals(current);
     }
@@ -436,7 +431,12 @@ internal sealed partial class EditorApp
             {
                 var (position, roll, scale, handleIn, handleOut) = points[index];
                 var edited = EditorWidgets.DragFloat3("Position", ref position, 0.05f);
-                edited |= EditorWidgets.DragFloat("Roll (rad)", ref roll, 0.02f);
+                var rollDegrees = float.RadiansToDegrees(roll);
+                if (EditorWidgets.DragFloat("Roll (°)", ref rollDegrees, 0.5f))
+                {
+                    roll = float.DegreesToRadians(rollDegrees);
+                    edited = true;
+                }
                 edited |= EditorWidgets.DragFloat("Scale", ref scale, 0.02f, 0.001f, 1000);
                 edited |= EditorWidgets.DragFloat3("Incoming handle", ref handleIn, 0.025f);
                 edited |= EditorWidgets.DragFloat3("Outgoing handle", ref handleOut, 0.025f);

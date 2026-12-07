@@ -13,15 +13,18 @@ internal sealed class SceneEditState : Dictionary<SceneEditKey, string>
     public static SceneEditState Capture(Scene scene, IReadOnlyList<Node>? nodes = null, bool settingsOnly = false)
     {
         var state = new SceneEditState();
-        if (nodes is not null)
-        {
-            foreach (var node in nodes)
-                state[new(SceneEditPart.Node, node.Id)] = SceneSerializer.SaveNodeFields(node);
-            return state;
-        }
-
+        if (nodes is not null) return Capture(nodes);
         if (settingsOnly) state.AddSettings(scene);
         else state.Complete(scene);
+        return state;
+    }
+
+    /// <summary>The fields of <paramref name="nodes"/> alone, for an edit that cannot touch the hierarchy or the scene settings.</summary>
+    public static SceneEditState Capture(IReadOnlyList<Node> nodes)
+    {
+        var state = new SceneEditState();
+        foreach (var node in nodes)
+            state[new(SceneEditPart.Node, node.Id)] = SceneSerializer.SaveNodeFields(node);
         return state;
     }
 

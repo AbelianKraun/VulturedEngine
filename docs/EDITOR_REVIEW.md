@@ -35,14 +35,25 @@ In ordine di gravità.
 
 Il formato di `--input-script` accetta anche `type <testo>` e `scroll <tacche>`. Servono per cercare nel menu dei componenti e scorrere l'inspector da script.
 
+## Seconda tornata: modifica dal vivo (dicembre 2026)
+
+Screenshot in `artifacts/editor-live/before` e `artifacts/editor-live/after`, presi pilotando l'editor su un progetto nuovo e su NightWorkshop.
+
+1. **Fatto: niente più bozza e Apply.** Ogni campo di una scheda scrive nel nodo appena cambia (`after/02-live-edit.png`). Un trascinamento o un valore digitato è un solo passo di undo, chiuso al rilascio del campo (`after/03-history.png`). La scheda non copia le impostazioni: `ComponentCard` rilegge il nodo a ogni frame, quindi undo, redo, `component_set` da CLI o MCP e gli script si vedono senza riaprirla (`after/04-undo.png`, `after/06-external-change.png`). Un valore non valido non si scrive: il campo resta bordato di rosso con il motivo sotto (`after/05-invalid.png`). Il codice delle bozze è sparito, compresi gli aggiornamenti della bozza dal gizmo del collider, dal doppio clic su un materiale e dal GUI layout. Se i valori predefiniti di un componente non sono validi, la voce di Add component è disattivata con l'errore nel tooltip invece di aprire una bozza; Ripple emitter e Spline follower puntano al primo fiume o alla prima spline della scena.
+2. **Fatto: Nav agent è un componente**, nel gruppo Navigation di Add component, con destinazione iniziale nella posizione del nodo (`after/07-add-component-navigation.png`). `NavAgentSettings` ha ora un costruttore senza parametri ed è già un campo di `NodeComponents`, quindi entra nel modello senza eccezioni. Il pulsante sotto Baking non c'è più.
+3. **Fatto: C# behaviours ha un solo picker.** **Add behaviour** apre un menu con ricerca dei tipi compilati, come Add component; i tipi già sul nodo sono disattivati. Via il campo di testo libero e la combo duplicata.
+4. **Fatto: etichette troncate.** La colonna delle etichette è circa il 42% del pannello invece di 104–126 pt fissi, e tutti i campi di una scheda usano la stessa larghezza, quindi i controlli sono allineati. Il tooltip mostra il testo intero; "Build acceleration structures" è diventato "Acceleration structures".
+5. **Fatto: unità coerenti.** Le grandezze dei componenti scrivono l'unità nella forma `Label (unit)`: `Width (m)`, `Lifetime min (s)`, `Speed (m/s)`, `Mass (kg)`. Gli angoli sono tutti in gradi con `(°)`: Cone angle, Corner angle, Field of view della camera, Swing del joint, Roll dei punti spline e Sun radius restano salvati in radianti ma si modificano in gradi; `(deg)` e `(degrees)` sono diventati `(°)`.
+6. **Fatto: "Light game UI theme"** è ora **Light theme** nella nuova sezione **Game UI** della scheda Scene (dentro Image and post-processing), insieme a **Backdrop blur (px)** (`after/09b-scene-tab-game-ui.png`).
+7. **Fatto: menu Edit con Select all (Ctrl+A) e Parent to active (Ctrl+P)**, riassegnabili in Preferences. Parent to active sposta i nodi selezionati sotto quello selezionato per ultimo (`after/10-edit-menu.png`).
+8. **Fatto: barra di stato in Play.** Ora dice "Playing · Scene edits are locked until Stop".
+9. **Fatto: colori.** I colori della scheda Scene (sole, cielo, orizzonte, terreno) e delle luci erano tre numeri: ora usano il campione condiviso con HDR. Anche `tint` e `background` dei componenti usano il campione. Lo screenshot `after/08-cloth-added.png` della prima tornata mostrava ancora Title Case e quattro numeri per Color perché era stato preso con un binario precedente a quelle correzioni; `editor-live/before/01-cloth-card.png` mostra lo stato reale di partenza.
+10. **Fatto: sentence case anche nei valori.** Le enumerazioni si leggono `First column`, non `FirstColumn`; il componente si chiama **Mesh renderer**.
+
 ## Cosa resta, in ordine di priorità
 
-1. **Bozza e Apply per modificare un componente.** Aggiungere è immediato, modificare no: i campi cambiano una bozza da applicare. Una scheda aperta può diventare vecchia dopo un undo o una modifica da CLI. L'obiettivo è la modifica dal vivo di ogni campo, come per il Transform, con un passo di undo per trascinamento.
-2. **NavAgent fuori dai componenti.** È un pulsante sotto Baking, con un flusso proprio. Andrebbe portato in `ComponentEditing.Types`, con un costruttore senza parametri.
-3. **C# Behaviours.** Un campo di testo libero e una combo duplicata; sarebbe meglio una sola combo dei tipi compilati con ricerca, come Add component.
-4. **Etichette troncate** nella colonna stretta (es. "Build acceleration s…", "Maximum slope (degr…"). Il tooltip mostra il testo intero; alcune etichette andrebbero accorciate.
-5. **Unità incoerenti nelle etichette**: alcune hanno l'unità tra parentesi (`(m)`, `(rad)`), molte no; `Sun radius` è in radianti mentre la rotazione ora è in gradi.
-6. **"Light game UI theme"** sta in Image and post-processing; appartiene a Project o a una sezione UI.
-7. **Ordine dei componenti fisso.** L'elenco segue i gruppi del menu e non si può riordinare: i componenti sono campi di `NodeComponents`, non una lista.
-8. **Menu Edit senza Select all, Group, Parent**, e il menu Assets non ha "New → Material" disattivato con motivo quando manca la selezione per "Prefab from selection".
-9. **Status bar in Play** ripete "Playing · Play mode".
+1. **Ordine dei componenti fisso.** L'elenco segue i gruppi del menu e non si può riordinare: i componenti sono campi di `NodeComponents`, non una lista.
+2. **Luci e terreno con bozza.** Le luci e il terreno della scheda Scene usano ancora una bozza da confermare. Le luci diventeranno componenti con la voce "Entità come in Unity" del TODO; il terreno va portato alla modifica dal vivo con lo stesso schema di `ComponentCard`. Le impostazioni di progetto (finestra, layer, tag) restano un modulo da salvare, perché scrivono file condivisi da tutte le scene.
+3. **Menu Edit senza Group**, e il menu Assets non ha "New → Material" disattivato con motivo quando manca la selezione per "Prefab from selection".
+4. **"Scene View"** resta in Title Case: è l'ID della finestra nel layout salvato, e rinominarlo staccherebbe la vista dal dock nei progetti esistenti.
+5. **Nomi propri nelle enumerazioni**: la conversione in sentence case scrive `Catmull rom` per `CatmullRom`.

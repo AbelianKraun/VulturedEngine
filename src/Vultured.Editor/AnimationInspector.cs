@@ -16,22 +16,22 @@ internal sealed partial class EditorApp
     private bool _dopeSheet;
     private Vector2? _curveDragRange;
 
-    private bool DrawClipChoice(Node node, JsonObject draft)
+    private bool DrawClipChoice(Node node, JsonObject settings)
     {
-        if (!MatchesPreviewModel(node, draft) ||
+        if (!MatchesPreviewModel(node, settings) ||
             _graphics.InstanceFor(node) is not { } instance) return false;
-        var index = draft["clipIndex"]!.GetValue<int>();
+        var index = settings["clipIndex"]!.GetValue<int>();
         var caption = (uint)index < (uint)instance.Clips.Count ? instance.Clips[index].Name : "Bind pose";
         if (!EditorWidgets.BeginCombo("Clip", caption)) return true;
-        if (EditorWidgets.SelectionRow("Bind pose", index == -1)) draft["clipIndex"] = -1;
+        if (EditorWidgets.SelectionRow("Bind pose", index == -1)) settings["clipIndex"] = -1;
         for (var i = 0; i < instance.Clips.Count; i++)
-            if (EditorWidgets.SelectionRow($"{instance.Clips[i].Name}##{i}", index == i)) draft["clipIndex"] = i;
+            if (EditorWidgets.SelectionRow($"{instance.Clips[i].Name}##{i}", index == i)) settings["clipIndex"] = i;
         ImGui.EndCombo();
         return true;
     }
 
-    private static bool MatchesPreviewModel(Node node, JsonObject draft) =>
-        !draft.ContainsKey("asset") || draft["asset"]?.GetValue<string>() == node.Components?.Model?.Asset;
+    private static bool MatchesPreviewModel(Node node, JsonObject settings) =>
+        !settings.ContainsKey("asset") || settings["asset"]?.GetValue<string>() == node.Components?.Model?.Asset;
 
     private void ResetAnimationPreview()
     {
@@ -47,10 +47,10 @@ internal sealed partial class EditorApp
         _previewPlaying = false;
     }
 
-    private void DrawAnimationPreview(Node node, JsonObject draft)
+    private void DrawAnimationPreview(Node node, JsonObject settings)
     {
-        var index = draft["clipIndex"]!.GetValue<int>();
-        if (!MatchesPreviewModel(node, draft) ||
+        var index = settings["clipIndex"]!.GetValue<int>();
+        if (!MatchesPreviewModel(node, settings) ||
             _graphics.InstanceFor(node) is not { } instance || (uint)index >= (uint)instance.Clips.Count)
         {
             ResetAnimationPreview();
@@ -63,7 +63,7 @@ internal sealed partial class EditorApp
             ResetAnimationPreview();
             _previewNode = node;
             _previewClip = clip;
-            _previewTime = Math.Clamp(draft["startTime"]!.GetValue<float>(), 0, clip.Duration);
+            _previewTime = Math.Clamp(settings["startTime"]!.GetValue<float>(), 0, clip.Duration);
         }
         if (EditorWidgets.Action(_previewPlaying ? "Pause preview" : "Play preview")) _previewPlaying = !_previewPlaying;
         ImGui.SameLine();
@@ -71,10 +71,10 @@ internal sealed partial class EditorApp
 
         if (_previewPlaying && clip.Duration > 0)
         {
-            _previewTime += Time.Delta * MathF.Max(0, draft["speed"]!.GetValue<float>());
+            _previewTime += Time.Delta * MathF.Max(0, settings["speed"]!.GetValue<float>());
             if (_previewTime >= clip.Duration)
             {
-                if (draft["loop"]!.GetValue<bool>()) _previewTime %= clip.Duration;
+                if (settings["loop"]!.GetValue<bool>()) _previewTime %= clip.Duration;
                 else { _previewTime = clip.Duration; _previewPlaying = false; }
             }
         }

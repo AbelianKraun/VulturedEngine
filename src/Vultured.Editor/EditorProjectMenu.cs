@@ -21,6 +21,10 @@ internal sealed partial class EditorApp
         var rename = _selection.Active is { } id && SceneEditing.Find(_editScene, id).Parent is not null ? id : (Guid?)null;
         DrawNodeCommands(selected, rename);
         ImGui.Separator();
+        if (ImGui.MenuItem("Select all", ShortcutLabel(EditorCommand.SelectAll))) SelectAll();
+        if (ImGui.MenuItem("Parent to active", ShortcutLabel(EditorCommand.Parent), false, _selection.Ids.Count > 1)) ParentSelectionToActive();
+        if (_selection.Ids.Count <= 1 && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            EditorWidgets.SetTooltip("Select the children, then the new parent last.");
         if (ImGui.MenuItem("Frame selection", ShortcutLabel(EditorCommand.Focus), false, selected)
             && SelectedInView() is { Length: > 0 } nodes) Focus(nodes);
         ImGui.EndMenu();

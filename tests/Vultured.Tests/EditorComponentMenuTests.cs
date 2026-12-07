@@ -24,18 +24,18 @@ public class EditorComponentMenuTests
     {
         var cloth = ComponentEditing.Find("cloth");
         var node = new Node("Flag");
-        Assert.Null(ComponentEditing.Unavailable(node, cloth));
+        Assert.Null(ComponentEditing.Unavailable(node, cloth, Assets));
 
         node.Components = new() { SoftBody = new() };
-        Assert.Equal("Soft body already drives this node's surface.", ComponentEditing.Unavailable(node, cloth));
+        Assert.Equal("Soft body already drives this node's surface.", ComponentEditing.Unavailable(node, cloth, Assets));
         Assert.Throws<ArgumentException>(() => ComponentEditing.AddDefault(node, cloth, Assets));
-        Assert.Equal("Already on this node.", ComponentEditing.Unavailable(node, ComponentEditing.Find("softBody")));
-        Assert.NotNull(ComponentEditing.Unavailable(node, ComponentEditing.Find("river")));
+        Assert.Equal("Already on this node.", ComponentEditing.Unavailable(node, ComponentEditing.Find("softBody"), Assets));
+        Assert.NotNull(ComponentEditing.Unavailable(node, ComponentEditing.Find("river"), Assets));
 
         var empty = new Node("Empty");
-        Assert.NotNull(ComponentEditing.Unavailable(empty, ComponentEditing.Find("material")));
-        Assert.NotNull(ComponentEditing.Unavailable(empty, ComponentEditing.Find("animator")));
-        Assert.NotNull(ComponentEditing.Unavailable(new Node("Car") { Components = new() { Body = new() } }, ComponentEditing.Find("vehicle")));
+        Assert.NotNull(ComponentEditing.Unavailable(empty, ComponentEditing.Find("material"), Assets));
+        Assert.NotNull(ComponentEditing.Unavailable(empty, ComponentEditing.Find("animator"), Assets));
+        Assert.NotNull(ComponentEditing.Unavailable(new Node("Car") { Components = new() { Body = new() } }, ComponentEditing.Find("vehicle"), Assets));
     }
 
     [Fact]

@@ -31,6 +31,7 @@ internal enum EditorIcon : ushort
     Mountain = 57905,
     Move = 0xe121,
     Move3d = 0xe2e5,
+    Navigation = 57635,
     Package = 0xe129,
     Paintbrush = 0xe2e7,
     Palette = 0xe1dd,

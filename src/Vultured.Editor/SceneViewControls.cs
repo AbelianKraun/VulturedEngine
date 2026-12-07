@@ -61,7 +61,7 @@ internal sealed partial class EditorApp
             ImGui.SetNextItemWidth(95 * Scale);
             EditorWidgets.DragFloat("Grid step", ref _gridStep, 0.05f, 0.01f, 100, "%.2f", ImGuiSliderFlags.AlwaysClamp);
             ImGui.SetNextItemWidth(95 * Scale);
-            EditorWidgets.DragFloat("Angle step (deg)", ref _angleStep, 1, 1, 180, "%.0f", ImGuiSliderFlags.AlwaysClamp);
+            EditorWidgets.DragFloat("Angle step (°)", ref _angleStep, 1, 1, 180, "%.0f", ImGuiSliderFlags.AlwaysClamp);
             ImGui.SetNextItemWidth(95 * Scale);
             EditorWidgets.DragFloat("Scale step", ref _scaleStep, 0.01f, 0.01f, 1, "%.2f", ImGuiSliderFlags.AlwaysClamp);
             if (_viewCamera.Projection == ProjectionMode.Orthographic)

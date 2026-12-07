@@ -84,8 +84,7 @@ internal sealed partial class EditorApp
                 var components = selectedNode.Components!;
                 var updated = edit(components.Widget!);
                 selectedNode.Components = components with { Widget = updated };
-                if (_componentNode == selectedNode && _componentType?.Name == "widget")
-                    EditComponent(selectedNode, _componentType, updated);
+
             }
         }
     }

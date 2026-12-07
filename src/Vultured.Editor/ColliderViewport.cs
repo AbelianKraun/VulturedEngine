@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Text.Json;
 using Vultured.Physics;
 using ImGuiNET;
 
@@ -76,7 +75,6 @@ internal sealed partial class EditorApp
                     MutateNode($"Edit collider of {node.Name}", node,
                         () => node.Components = node.Components! with { Body = updated }, mergeUndo: edit.Changed);
                     edit.Changed = true;
-                    UpdateColliderDraft(node, settings, updated);
                 });
             }
         }
@@ -122,13 +120,4 @@ internal sealed partial class EditorApp
         return settings with { Radius = authoredRadius, Height = MathF.Max(2 * authoredRadius, result.Height / heightScale) };
     }
 
-    private void UpdateColliderDraft(Node node, BodySettings previous, BodySettings updated)
-    {
-        if (_componentNode != node || _componentType?.Name != "body" || _componentDraft is not { } draft) return;
-        if (previous.Offset != updated.Offset) draft["offset"] = JsonSerializer.SerializeToNode(updated.Offset, Workspace.Json);
-        if (previous.OffsetRotation != updated.OffsetRotation) draft["offsetRotation"] = JsonSerializer.SerializeToNode(updated.OffsetRotation, Workspace.Json);
-        if (previous.BoxSize != updated.BoxSize) draft["boxSize"] = JsonSerializer.SerializeToNode(updated.BoxSize, Workspace.Json);
-        if (previous.Radius != updated.Radius) draft["radius"] = updated.Radius;
-        if (previous.Height != updated.Height) draft["height"] = updated.Height;
-    }
 }

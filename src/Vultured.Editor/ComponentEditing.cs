@@ -57,7 +57,15 @@ internal sealed class ComponentType
 
     public object Set(Node node, JsonObject patch, ProjectAssets assets)
     {
-        var merged = JsonSerializer.SerializeToNode(Get(node) ?? Default, DataType, Workspace.Json)!.AsObject();
+        var settings = Validated(node, patch, assets);
+        Assign(node, settings);
+        return settings;
+    }
+
+    /// <summary>The node's settings with <paramref name="patch"/> merged in and validated; the node is not changed.</summary>
+    public object Validated(Node node, JsonObject patch, ProjectAssets assets)
+    {
+        var merged = Serialize(Get(node) ?? Default);
         foreach (var (key, value) in patch)
         {
             var field = Array.Find(Fields, field => field.Name == key)
@@ -76,9 +84,12 @@ internal sealed class ComponentType
         }
         var settings = merged.Deserialize(DataType, Workspace.Json)!;
         _validate(node, settings, assets);
-        node.Components = _set(node.Components ?? new(), settings);
         return settings;
     }
+
+    public void Assign(Node node, object settings) => node.Components = _set(node.Components ?? new(), settings);
+
+    public JsonObject Serialize(object settings) => JsonSerializer.SerializeToNode(settings, DataType, Workspace.Json)!.AsObject();
 
     public void Remove(Node node)
     {
@@ -97,7 +108,7 @@ internal static class ComponentEditing
 {
     public static ComponentType[] Types { get; } =
     [
-        new("meshRenderer", "Mesh Renderer", typeof(MeshRendererSettings), config => config.MeshRenderer,
+        new("meshRenderer", "Mesh renderer", typeof(MeshRendererSettings), config => config.MeshRenderer,
             (config, value) => config with { MeshRenderer = (MeshRendererSettings?)value },
             (_, value, assets) => CheckMeshRenderer((MeshRendererSettings)value, assets)),
         new("particles", "Particle emitter", typeof(ParticleSettings), config => config.Particles,
@@ -204,6 +215,15 @@ internal static class ComponentEditing
         new("paint", "Paintable surface", typeof(SurfacePaintSettings), config => config.Paint,
             (config, value) => config with { Paint = (SurfacePaintSettings?)value },
             (node, value, assets) => CheckPaint(node, (SurfacePaintSettings)value, assets)),
+        new("navAgent", "Nav agent", typeof(NavAgentSettings), config => config.NavAgent,
+            (config, value) => config with { NavAgent = (NavAgentSettings?)value },
+            (_, value, _) =>
+            {
+                var agent = (NavAgentSettings)value;
+                Vector(agent.Destination, "destination");
+                Range(agent.Speed, "speed", 0, 100);
+                Range(agent.TurnSpeed, "turnSpeed", 0, 100);
+            }),
     ];
 
     private static void CheckCamera(Node node, CameraSettings settings)
@@ -597,12 +617,33 @@ internal static class ComponentEditing
     /// <summary>What Add component does: attaches <paramref name="type"/> with its default settings, or throws what the defaults lack.</summary>
     public static object AddDefault(Node node, ComponentType type, ProjectAssets assets)
     {
-        if (Unavailable(node, type) is { } reason) throw new ArgumentException(reason);
-        return type.Set(node, new JsonObject(), assets);
+        if (Unavailable(node, type, assets) is { } reason) throw new ArgumentException(reason);
+        return type.Set(node, InitialPatch(node, type), assets);
+    }
+
+    /// <summary>
+    /// What Add component changes in the defaults: a nav agent starts where it stands, and a ripple or a follower
+    /// points at the scene's first river or spline when the node has none of its own.
+    /// </summary>
+    private static JsonObject InitialPatch(Node node, ComponentType type)
+    {
+        var root = node;
+        while (root.Parent is { } parent) root = parent;
+        return type.Name switch
+        {
+            "navAgent" => new() { ["destination"] = JsonSerializer.SerializeToNode(node.WorldMatrix.Translation, Workspace.Json) },
+            "ripple" when node.Components?.River is null => Reference("riverNode", other => other.Components?.River is not null),
+            "follower" => Reference("pathNode", other => other != node && other.Components?.Path is not null
+                && !SceneEditing.Traverse(node).Contains(other)),
+            _ => [],
+        };
+
+        JsonObject Reference(string field, Func<Node, bool> match) =>
+            Scene.AuthoredNodes(root).FirstOrDefault(match) is { } target ? new() { [field] = target.Id.ToString() } : [];
     }
 
     /// <summary>The Add component menu groups, in menu order.</summary>
-    public static readonly string[] Categories = ["Rendering", "Effects", "Physics", "Animation", "Audio and video", "UI"];
+    public static readonly string[] Categories = ["Rendering", "Effects", "Physics", "Animation", "Navigation", "Audio and video", "UI"];
 
     /// <summary>Every component type grouped by <see cref="Categories"/>, the order of the menu and of a node's component list.</summary>
     public static ComponentType[] MenuOrder => field ??= [.. Types.OrderBy(type => Array.IndexOf(Categories, Category(type)))];
@@ -613,6 +654,7 @@ internal static class ComponentEditing
         "particles" or "trail" or "flame" or "electricArc" or "river" or "ripple" => "Effects",
         "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" => "Physics",
         "animator" or "tween" or "path" or "follower" => "Animation",
+        "navAgent" => "Navigation",
         "audio" or "video" => "Audio and video",
         "widget" => "UI",
         _ => throw new ArgumentException($"Component '{type.Name}' has no Add component group."),
@@ -620,25 +662,39 @@ internal static class ComponentEditing
 
     /// <summary>
     /// Why <paramref name="type"/> cannot be added to <paramref name="node"/> as it stands, or null when it can.
-    /// Mirrors the validators, so the Add component menu explains a refusal before the user picks the entry.
+    /// Mirrors the validators, so the Add component menu explains a refusal before the user picks the entry,
+    /// and ends with the validators themselves, so every entry the menu offers can be added.
     /// </summary>
-    public static string? Unavailable(Node node, ComponentType type)
+    public static string? Unavailable(Node node, ComponentType type, ProjectAssets assets)
     {
         if (type.Get(node) is not null) return "Already on this node.";
         var components = node.Components ?? new();
         if (type.Name is "cloth" or "softBody" or "river" && SurfaceDriver(components) is { } surface)
             return $"{surface} already drives this node's surface.";
-        return type.Name switch
+        var reason = type.Name switch
         {
-            "material" or "paint" when !HasMesh(node) => "Needs a Mesh Renderer with a mesh.",
+            "material" or "paint" when !HasMesh(node) => "Needs a Mesh renderer with a mesh.",
             "animator" when components.Model?.Asset is null => "Needs a Linked glTF model.",
             "body" when components.Character is not null => "Character controller has its own collider.",
             "character" when components.Body is not null => "Physics body is on this node; use a child node.",
             "vehicle" when components is { Body: not null } or { Character: not null } or { Ragdoll: not null } =>
                 "A vehicle builds its own body: remove Physics body, Character controller or Humanoid ragdoll.",
             "body" or "character" or "ragdoll" when components.Vehicle is not null => "The Vehicle builds its own body.",
+            "joint" when components.Body is not { Motion: not BodyMotion.Static } => "Needs a dynamic or kinematic Physics body on this node.",
+            "ripple" when !InitialPatch(node, type).ContainsKey("riverNode") && components.River is null => "Needs River water on this or another node.",
+            "follower" when !InitialPatch(node, type).ContainsKey("pathNode") => "Needs a Spline path on another node.",
             _ => null,
         };
+        if (reason is not null) return reason;
+        try
+        {
+            _ = type.Validated(node, InitialPatch(node, type), assets);
+            return null;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            return error.GetBaseException().Message;
+        }
 
         static string? SurfaceDriver(NodeComponents components) => components switch
         {
@@ -650,6 +706,50 @@ internal static class ComponentEditing
     }
 
     /// <summary>The inspector label of a camelCase setting, in sentence case like the rest of the editor: <c>rayMask</c> reads "Ray mask".</summary>
+    public static string FieldLabel(ComponentType type, string name)
+    {
+        var key = $"{type.Name}.{name}";
+        var label = key switch
+        {
+            "vehicle.maxSteerDegrees" => "Max steer",
+            "vehicle.peakTorqueRpm" => "Peak torque at",
+            "vehicle.redlineRpm" => "Redline",
+            "electricArc.refreshSeconds" => "Refresh",
+            "navAgent.turnSpeed" => "Turn responsiveness",
+            _ => FieldLabel(name),
+        };
+        return InDegrees(type, name) || DegreeFields.Contains(key) ? $"{label} (°)"
+            : Units.TryGetValue(key, out var unit) ? $"{label} ({unit})" : label;
+    }
+
+    /// <summary>Settings stored in radians that the inspector shows and edits in degrees, like every other angle in the editor.</summary>
+    public static bool InDegrees(ComponentType type, string name) => RadianFields.Contains($"{type.Name}.{name}");
+
+    private static readonly HashSet<string> RadianFields =
+        ["particles.coneAngle", "trail.cornerAngle", "camera.fieldOfView", "joint.swingY", "joint.swingZ"];
+
+    private static readonly HashSet<string> DegreeFields =
+        ["decal.angleStart", "decal.angleEnd", "projector.fieldOfView", "character.slopeLimit", "vehicle.maxSteerDegrees"];
+
+    /// <summary>The unit each dimensional setting names in its label, in the "Label (unit)" form the rest of the editor uses.</summary>
+    private static readonly Dictionary<string, string> Units = new[]
+    {
+        ("m", "cloth.width cloth.length flame.radius flame.height flame.lightRange flame.softnessDistance audio.referenceDistance "
+            + "audio.maxDistance body.radius body.height character.radius character.height character.stepOffset trail.minDistance "
+            + "trail.maxLength trail.width trail.softnessDistance particles.softnessDistance particles.startSize particles.endSize "
+            + "electricArc.width electricArc.lightRange vehicle.wheelRadius vehicle.wheelbase vehicle.track vehicle.suspensionTravel "
+            + "worldText.size ripple.radius path.width path.spacing follower.startDistance projector.near projector.far "
+            + "projector.orthographicSize camera.near camera.far camera.orthographicSize decal.fadeStart decal.fadeEnd"),
+        ("s", "particles.lifetimeMin particles.lifetimeMax trail.maxAge tween.duration tween.delay ripple.interval "
+            + "electricArc.refreshSeconds model.startTime animator.startTime"),
+        ("m/s", "particles.speedMin particles.speedMax character.jumpSpeed character.moveSpeed follower.speed navAgent.speed"),
+        ("kg", "body.mass vehicle.mass"),
+        ("K", "flame.temperature"),
+        ("N·m", "vehicle.peakTorque vehicle.brakeTorque vehicle.handbrakeTorque"),
+        ("rpm", "vehicle.peakTorqueRpm vehicle.redlineRpm"),
+        ("px", "camera.outputWidth camera.outputHeight"),
+    }.SelectMany(group => group.Item2.Split(' ').Select(key => (key, unit: group.Item1))).ToDictionary(pair => pair.key, pair => pair.unit);
+
     public static string FieldLabel(string name)
     {
         var words = System.Text.RegularExpressions.Regex.Split(name, "(?<=[a-z0-9])(?=[A-Z])");

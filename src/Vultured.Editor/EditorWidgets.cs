@@ -176,6 +176,11 @@ internal static partial class EditorWidgets
         ImGui.PopStyleColor();
     }
 
+    /// <summary>A red frame around the last field, for a value the validator refused; pair it with <see cref="ErrorText"/>.</summary>
+    internal static void OutlineInvalid() =>
+        ImGui.GetWindowDrawList().AddRect(ImGui.GetItemRectMin(), ImGui.GetItemRectMax(),
+            ImGui.GetColorU32(EditorPalette.Red), ImGui.GetStyle().FrameRounding, ImDrawFlags.None, 1.5f * Scale);
+
     /// <summary>An inline validation message, wrapped to the panel, next to the control it refers to.</summary>
     internal static void ErrorText(string message)
     {
@@ -190,7 +195,9 @@ internal static partial class EditorWidgets
             label = label[..marker];
         ImGui.AlignTextToFramePadding();
         var start = ImGui.GetCursorPosX();
-        var width = MathF.Min(labelWidth * Scale, ImGui.GetContentRegionAvail().X * .47f);
+        // The label column grows with the panel, so a wide inspector shows long labels in full; the tooltip covers the rest.
+        var available = ImGui.GetContentRegionAvail().X;
+        var width = MathF.Min(MathF.Max(labelWidth * Scale, available * .42f), available * .5f);
         ImGui.TextColored(EditorPalette.Muted, FitLabel(label, width - 6 * Scale));
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort) && ImGui.CalcTextSize(label).X > width - 6 * Scale)
             SetTooltip(label);

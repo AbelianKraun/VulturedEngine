@@ -151,7 +151,7 @@ internal sealed partial class EditorApp
         EditorWidgets.DragFloat("Min blade height (m)", ref minHeight, 0.01f, 0, maxHeight);
         EditorWidgets.DragFloat("Max blade height (m)", ref maxHeight, 0.01f, minHeight, 10);
         EditorWidgets.DragFloat("Min layer weight", ref weight, 0.01f, 0, 1);
-        EditorWidgets.DragFloat("Max slope (degrees)", ref slope, 0.5f, 0, 90);
+        EditorWidgets.DragFloat("Max slope (°)", ref slope, 0.5f, 0, 90);
         EditorWidgets.DragInt("Blade budget", ref budget, 1000, 1, GrassFieldMath.MaxBlades);
         EditorWidgets.InputInt("Grass seed", ref seed);
         EditorWidgets.DragFloat("Wind strength", ref wind, 0.02f, 0, 4);
