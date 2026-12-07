@@ -260,27 +260,30 @@ internal sealed partial class EditorApp
         {
             var index = i;
             var volume = volumes[i];
-            var center = new Vector3(volume.CenterDensity.X, volume.CenterDensity.Y, volume.CenterDensity.Z);
-            var extent = new Vector3(volume.ExtentsShape.X, volume.ExtentsShape.Y, volume.ExtentsShape.Z);
-            var density = volume.CenterDensity.W;
-            var sphere = volume.ExtentsShape.W != 0;
+            var center = volume.Center;
+            var extent = volume.HalfExtents;
+            var amount = volume.Amount;
+            var clear = volume.Blend == FogVolumeBlend.Clear;
             ImGui.PushID(i);
+            if (EditorWidgets.CheckProperty("Clears fog", ref clear))
+                Try(() => MutateSettings("Change fog volume blend",
+                    () => Replace(volume.With(clear ? FogVolumeBlend.Clear : FogVolumeBlend.Add))));
             DragEdit($"Fog volume {i} centre", EditorWidgets.DragFloat3("Center", ref center, 0.1f),
-                () => Replace(center, extent, density));
-            var resized = sphere ? EditorWidgets.DragFloat("Radius", ref extent.X, 0.1f, 0.01f, 100000)
+                () => Replace(volume.With(center, extent, amount)));
+            var resized = volume.IsSphere ? EditorWidgets.DragFloat("Radius", ref extent.X, 0.1f, 0.01f, 100000)
                 : EditorWidgets.DragFloat3("Half extents", ref extent, 0.1f, 0.01f, 100000);
-            DragEdit($"Fog volume {i} extent", resized, () => Replace(center, extent, density));
-            DragEdit($"Fog volume {i} density", EditorWidgets.DragFloat("Density", ref density, 0.01f, 0, 100),
-                () => Replace(center, extent, density));
+            DragEdit($"Fog volume {i} extent", resized, () => Replace(volume.With(center, extent, amount)));
+            var changed = clear ? EditorWidgets.DragFloat("Clearing", ref amount, 0.01f, 0, 1)
+                : EditorWidgets.DragFloat("Density", ref amount, 0.01f, 0, 100);
+            DragEdit($"Fog volume {i} amount", changed, () => Replace(volume.With(center, extent, amount)));
             if (EditorWidgets.Action("Remove volume", EditorTone.Danger))
                 Try(() => MutateSettings("Remove fog volume", () => fog.SetVolumes([.. volumes[..index], .. volumes[(index + 1)..]])));
             ImGui.PopID();
 
-            void Replace(Vector3 position, Vector3 halfExtents, float amount)
+            void Replace(FogVolume replacement)
             {
                 var updated = fog.Volumes.ToArray();
-                updated[index] = sphere ? FogVolume.Sphere(position, halfExtents.X, amount)
-                    : FogVolume.Box(position, halfExtents, amount);
+                updated[index] = replacement;
                 fog.SetVolumes(updated);
             }
         }
@@ -291,6 +294,9 @@ internal sealed partial class EditorApp
             ImGui.SameLine();
             if (EditorWidgets.Action("Add sphere"))
                 Try(() => MutateSettings("Add spherical fog volume", () => fog.SetVolumes([.. volumes, FogVolume.Sphere(Vector3.Zero, 1, 0.1f)])));
+            ImGui.SameLine();
+            if (EditorWidgets.Action("Add clearing box"))
+                Try(() => MutateSettings("Add clearing fog volume", () => fog.SetVolumes([.. volumes, FogVolume.ClearBox(Vector3.Zero, Vector3.One, 0.9f)])));
         }
         ImGui.TreePop();
     }

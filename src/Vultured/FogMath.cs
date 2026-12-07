@@ -17,6 +17,27 @@ internal static class FogMath
     public static float Density(VolumetricFogSettings settings, WeatherState? weather) =>
         MathF.Max(settings.Enabled ? settings.Density : 0, weather?.FogDensity ?? 0);
 
+    /// <summary>
+    /// CPU reference for extinctionAt in fog_inject.comp before the noise: height fog at <paramref name="baseDensity"/>
+    /// plus the added volumes, scaled by what every clear volume leaves.
+    /// </summary>
+    public static float LocalDensity(VolumetricFogSettings settings, float baseDensity, Vector3 p)
+    {
+        var density = baseDensity * MathF.Exp(-settings.HeightFalloff * MathF.Max(p.Y - settings.BaseHeight, 0));
+        var kept = 1f;
+        foreach (var volume in settings.Volumes)
+        {
+            if (volume.Amount <= 0) continue;
+            var q = Vector3.Abs(p - volume.Center) / volume.HalfExtents;
+            var distance = volume.IsSphere ? q.Length() : MathF.Max(q.X, MathF.Max(q.Y, q.Z));
+            var t = Math.Clamp((distance - 0.75f) / 0.25f, 0, 1);
+            var weight = volume.Amount * (1 - t * t * (3 - 2 * t));
+            if (volume.Blend == FogVolumeBlend.Clear) kept *= 1 - weight;
+            else density += weight;
+        }
+        return density * kept;
+    }
+
     // CPU reference for fog_grid.glsl and fog_integrate.comp.
     public static float SliceDepth(float slice, float near, float logDepthRange) =>
         near * MathF.Exp(logDepthRange * (slice / Slices));

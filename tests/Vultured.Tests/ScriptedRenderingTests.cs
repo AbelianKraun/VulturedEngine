@@ -141,6 +141,39 @@ public sealed class ScriptedRenderingTests
     }
 
     [Fact]
+    public void Script_clears_fog_inside_a_volume_and_changes_it_at_runtime()
+    {
+        var room = new Vector3(0, 1.5f, -3);
+        var frame = 0;
+        var scene = Run(s =>
+        {
+            s.Rendering.Fog.Enabled = true;
+            s.Rendering.Fog.Density = 0.1f;
+            s.Rendering.Fog.HeightFalloff = 0;
+            s.Rendering.Fog.SetVolumes([FogVolume.Box(new(0, 1, 0), new(10), 0.05f), FogVolume.ClearBox(room, new(2, 1.5f, 2), 0.95f)]);
+        }, (s, _) =>
+        {
+            // On the second frame the script reads the clear volume back and lets more fog drift in.
+            if (++frame != 2) return;
+            var volumes = s.Rendering.Fog.Volumes.ToArray();
+            var index = Array.FindIndex(volumes, volume => volume.Blend == FogVolumeBlend.Clear);
+            volumes[index] = volumes[index].With(volumes[index].Center, volumes[index].HalfExtents, 0.6f);
+            s.Rendering.Fog.SetVolumes(volumes);
+        }, frames: 3);
+
+        var fog = scene.Rendering.Fog;
+        var outside = FogMath.LocalDensity(fog, FogMath.Density(fog, null), room + new Vector3(0, 0, 5));
+        var inside = FogMath.LocalDensity(fog, FogMath.Density(fog, null), room);
+        Assert.Equal(0.15f, outside, 5);
+        Assert.Equal(0.15f * 0.4f, inside, 5);
+
+        var loaded = RoundTrip(scene).Rendering.Fog;
+        Assert.Equal(fog.Volumes.ToArray(), loaded.Volumes.ToArray());
+        Assert.Equal(FogVolumeBlend.Clear, loaded.Volumes[1].Blend);
+        Assert.Equal(inside, FogMath.LocalDensity(loaded, FogMath.Density(loaded, null), room), 6);
+    }
+
+    [Fact]
     public void Script_enables_occlusion_and_reflections()
     {
         var scene = Run(s =>

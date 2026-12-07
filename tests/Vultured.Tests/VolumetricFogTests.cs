@@ -100,6 +100,36 @@ public class VolumetricFogTests
     }
 
     [Fact]
+    public void ClearVolumesThinAllFogInsideAndFadeAtTheirEdge()
+    {
+        var settings = new VolumetricFogSettings { Enabled = true, Density = 0.1f, HeightFalloff = 0 };
+        var room = new Vector3(0, 1.5f, 0);
+        settings.SetVolumes(
+        [
+            FogVolume.ClearBox(room, new Vector3(2, 1.5f, 2), 0.9f),
+            FogVolume.Box(room, new Vector3(4), 0.2f),
+        ]);
+
+        // Inside, the clear volume keeps a tenth of the height fog and the added volume together, in any order.
+        Assert.Equal(0.03f, FogMath.LocalDensity(settings, 0.1f, room), 5);
+        // Over the soft outer quarter of the box the clearing fades: halfway through it, half of it applies.
+        Assert.Equal(0.3f * (1 - 0.9f * 0.5f), FogMath.LocalDensity(settings, 0.1f, room + new Vector3(1.75f, 0, 0)), 5);
+        // Past the box only the added volume remains.
+        Assert.Equal(0.3f, FogMath.LocalDensity(settings, 0.1f, room + new Vector3(2.5f, 0, 0)), 5);
+
+        // Overlapping clear volumes multiply what they leave.
+        settings.SetVolumes([FogVolume.ClearSphere(room, 3, 0.5f), FogVolume.ClearSphere(room, 3, 0.5f)]);
+        Assert.Equal(0.025f, FogMath.LocalDensity(settings, 0.1f, room), 5);
+
+        var clear = FogVolume.ClearBox(room, Vector3.One, 0.4f);
+        Assert.Equal((FogVolumeBlend.Clear, false, 0.4f), (clear.Blend, clear.IsSphere, clear.Amount));
+        Assert.Equal(FogVolume.Box(room, Vector3.One, 0.4f), clear.With(FogVolumeBlend.Add));
+        Assert.Equal(1, FogVolume.Box(room, Vector3.One, 3).With(FogVolumeBlend.Clear).Amount);
+        Assert.Throws<ArgumentOutOfRangeException>(() => FogVolume.ClearBox(room, Vector3.One, 1.2f));
+        Assert.Throws<ArgumentOutOfRangeException>(() => FogVolume.ClearSphere(room, 1, -0.1f));
+    }
+
+    [Fact]
     public void ReplacingVolumesCopiesInputAndResetsHistoryOnlyForChanges()
     {
         var settings = new VolumetricFogSettings();

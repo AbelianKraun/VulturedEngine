@@ -42,14 +42,20 @@ float densityNoise(vec3 p) {
 }
 
 float extinctionAt(vec3 p) {
+    // CPU reference: FogMath.LocalDensity. Added volumes sum; clear volumes then scale the total.
     float density = fog.height.x * exp(-fog.height.y * max(p.y - fog.height.z, 0.0));
+    float kept = 1.0;
     for (int i = 0; i < int(fog.previousGrid.w); i++) {
         Volume volume = fog.volumes[i];
         if (volume.centerDensity.w <= 0.0) continue;
+        int flags = int(volume.extentsShape.w + 0.5);
         vec3 q = abs(p - volume.centerDensity.xyz) / volume.extentsShape.xyz;
-        float distance = volume.extentsShape.w > 0.5 ? length(q) : max(q.x, max(q.y, q.z));
-        density += volume.centerDensity.w * (1.0 - smoothstep(0.75, 1.0, distance));
+        float distance = (flags & 1) != 0 ? length(q) : max(q.x, max(q.y, q.z));
+        float weight = volume.centerDensity.w * (1.0 - smoothstep(0.75, 1.0, distance));
+        if ((flags & 2) != 0) kept *= 1.0 - weight;
+        else density += weight;
     }
+    density *= kept;
     if (density > 0.0 && fog.height.w > 0.0) {
         vec3 advected = (p - fog.windTime.xyz * fog.windTime.w) * 0.25;
         density *= 1.0 + fog.height.w * (2.0 * densityNoise(advected) - 1.0);

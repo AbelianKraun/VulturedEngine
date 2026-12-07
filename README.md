@@ -78,6 +78,7 @@ Il Sandbox mostra una scena di prova alla volta, una per funzionalità. Si scegl
 | `ragdoll` | Tre manichini animati con corpi PhysX. `F` lancia una sfera, `R` attiva o disattiva il ragdoll, `G` avvia il recupero, `P` attiva i drive |
 | `sky` | Atmosfera fisica sul terreno. `[` e `]` cambiano l'ora solare, `N` accelera il tempo |
 | `fog` | Fasci di luce nella nebbia tra i pilastri. `V` attiva o disattiva la nebbia |
+| `fog-clearing` | Capanna nella nebbia fitta con un volume che dirada l'interno, aggiunto da uno script. `C` attiva o disattiva il volume, `1`–`3` ne cambiano l'intensità |
 | `water` | Oceano Gerstner, fiume estruso e casse galleggianti. `F` lascia cadere una sfera |
 | `ocean` | Costa e boe. `1` seleziona Realistic, `2` Stylized, `3` Gerstner e `F` genera un'increspatura |
 | `water-shapes` | Un solo componente `Water` per mare infinito, piscina rettangolare e pozzanghere circolari sotto la pioggia. Le pozzanghere hanno riva sfumata, terreno bagnato attorno, riflessi a specchio e anelli di pioggia. Lo script `RainyCourtyard` riempie una pozzanghera e la schizza, la fontana `Ripple` increspa la piscina e la palla la colpisce con il suo corpo fisico. `1` pioggia o sereno, `F` tuffo, `P` svuota e riempie la pozzanghera, `M` riflessi a specchio |
@@ -683,7 +684,8 @@ pwsh tools/render-test.ps1 -Scene electric-arcs
 - `Density` imposta l'estinzione all'altezza `BaseHeight` e sotto di essa. `HeightFalloff` controlla il decadimento esponenziale sopra quella quota. Entrambi sono espressi in unità di mondo inverse.
 - `Albedo` imposta la frazione di luce diffusa in RGB lineare. `Anisotropy` controlla la diffusione di Henyey-Greenstein. Con un valore positivo i fasci risaltano quando si guarda verso la sorgente.
 - `Wind` sposta il rumore tridimensionale in unità di mondo al secondo. `NoiseStrength = 0` rende uniforme la densità a parità di quota e volume locale.
-- `SetVolumes` sostituisce fino a 32 volumi locali additivi. Crea una scatola allineata agli assi con `FogVolume.Box(centro, semiEstensioni, densità)` o una sfera con `FogVolume.Sphere(centro, raggio, densità)`. Usa `Density = 0` per lasciare visibili solo i volumi locali.
+- `SetVolumes` sostituisce fino a 32 volumi locali. Crea una scatola allineata agli assi con `FogVolume.Box(centro, semiEstensioni, densità)` o una sfera con `FogVolume.Sphere(centro, raggio, densità)`: aggiungono la loro densità. Usa `Density = 0` per lasciare visibili solo i volumi locali.
+- `FogVolume.ClearBox(centro, semiEstensioni, diradamento)` e `FogVolume.ClearSphere(centro, raggio, diradamento)` tolgono la frazione `diradamento` (da 0 a 1) di tutta la nebbia al loro interno, in altezza e dei volumi additivi, per gli interni e i ripari. I volumi che diradano si moltiplicano fra loro e l'ordine dei volumi non conta. Come gli altri volumi sfumano nell'ultimo quarto della loro estensione: dimensionali poco più grandi della stanza e un filo di nebbia entra dalle porte. `Center`, `HalfExtents`, `IsSphere`, `Blend` e `Amount` leggono un volume; `With(...)` ne restituisce una copia con posizione, dimensioni, quantità o modo diversi. La scena `fog-clearing` del Sandbox aggiunge, cambia e toglie un volume così da script.
 - Con un meteo attivo vale la densità maggiore tra `Density` e quella del meteo: la pioggia può addensare la nebbia della scena, ma un cielo sereno non la dirada.
 - `ResetHistory()` scarta la storia temporale dopo un taglio di camera. Il rumore animato usa `Renderer.SimulatedSeconds` in modalità deterministica e il jitter dipende dal numero di frame.
 

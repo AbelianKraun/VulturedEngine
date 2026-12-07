@@ -76,6 +76,7 @@ try {
         'ragdoll'     = @('--scene', 'ragdoll', '--frames', '75')
         'sky'         = @('--scene', 'sky', '--frames', '60')
         'fog'         = @('--scene', 'fog', '--frames', '60')
+        'fog-clearing' = @('--scene', 'fog-clearing', '--frames', '90')
         'water'       = @('--scene', 'water', '--frames', '180')
         'ocean'       = @('--scene', 'ocean', '--frames', '180')
         'water-shapes' = @('--scene', 'water-shapes', '--frames', '240')
@@ -148,6 +149,11 @@ try {
         if ($name -eq 'projectors' -and ($output -notmatch 'Projector demo: Behaviour set FoV 30 and intensity 520' -or
                 $output -notmatch 'Last frame: .*VisibleProjectors = 2, ProjectorShadowMaps = 2\b')) {
             Write-Host "FAIL $name : expected the Behaviour optics change and two rendered projector shadow maps"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'fog-clearing' -and $output -notmatch 'Fog clearing demo: Behaviour added a Clear box clearing 0\.95 of the fog\.') {
+            Write-Host "FAIL $name : expected the Behaviour to add the clearing volume"
             $failed += $name
             continue
         }

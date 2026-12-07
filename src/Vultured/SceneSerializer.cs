@@ -203,8 +203,9 @@ public static partial class SceneSerializer
         {
             Enabled = r.Fog.Enabled, Density = r.Fog.Density, HeightFalloff = r.Fog.HeightFalloff, BaseHeight = r.Fog.BaseHeight,
             Albedo = Vec(r.Fog.Albedo), Anisotropy = r.Fog.Anisotropy, Wind = Vec(r.Fog.Wind), NoiseStrength = r.Fog.NoiseStrength,
-            Volumes = r.Fog.Volumes.IsEmpty ? null : [.. r.Fog.Volumes.ToArray().Select(v => new FogVolumeDto(
-                Vec(v.CenterDensity.AsVector3()), Vec(v.ExtentsShape.AsVector3()), v.CenterDensity.W, v.ExtentsShape.W > 0))],
+            Volumes = r.Fog.Volumes.IsEmpty ? null : [.. r.Fog.Volumes.ToArray().Select(v => v.Blend == FogVolumeBlend.Clear
+                ? new FogVolumeDto(Vec(v.Center), Vec(v.HalfExtents), 0, v.IsSphere, v.Amount)
+                : new FogVolumeDto(Vec(v.Center), Vec(v.HalfExtents), v.Amount, v.IsSphere))],
         },
         SubsurfaceRadius = r.SubsurfaceRadius, SubsurfaceStrength = r.SubsurfaceStrength, WorldTextFogDensity = r.WorldTextFogDensity,
         TimeOfDay = r.TimeOfDay is { } clock ? new TimeOfDayDto(clock.Hour, clock.Date, clock.Latitude, clock.Speed) : null,
@@ -236,9 +237,13 @@ public static partial class SceneSerializer
             target.Anisotropy = fog.Anisotropy;
             target.Wind = Vec(fog.Wind);
             target.NoiseStrength = fog.NoiseStrength;
-            target.SetVolumes([.. (fog.Volumes ?? []).Select(v => v.Sphere
-                ? FogVolume.Sphere(Vec(v.Center), v.HalfExtents.X, v.Density)
-                : FogVolume.Box(Vec(v.Center), Vec(v.HalfExtents), v.Density))]);
+            target.SetVolumes([.. (fog.Volumes ?? []).Select(v => (v.Sphere, v.Clearing) switch
+            {
+                (true, { } clearing) => FogVolume.ClearSphere(Vec(v.Center), v.HalfExtents.X, clearing),
+                (false, { } clearing) => FogVolume.ClearBox(Vec(v.Center), Vec(v.HalfExtents), clearing),
+                (true, null) => FogVolume.Sphere(Vec(v.Center), v.HalfExtents.X, v.Density),
+                (false, null) => FogVolume.Box(Vec(v.Center), Vec(v.HalfExtents), v.Density),
+            })]);
         }
         return rendering;
     }
@@ -320,7 +325,8 @@ public static partial class SceneSerializer
         public List<FogVolumeDto>? Volumes { get; set; }
     }
 
-    private sealed record FogVolumeDto(Vec3Dto Center, Vec3Dto HalfExtents, float Density, bool Sphere);
+    // Clearing is set only on clear volumes: the fraction of fog they remove. Density is then unused.
+    private sealed record FogVolumeDto(Vec3Dto Center, Vec3Dto HalfExtents, float Density, bool Sphere, float? Clearing = null);
     private sealed record TimeOfDayDto(double Hour, DateOnly Date, double Latitude, double Speed);
 
     private sealed class NodeDto
