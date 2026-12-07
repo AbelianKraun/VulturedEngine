@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 
 namespace Vultured.Editor;
 
-internal enum EditorCommand { Save, Undo, Redo, Duplicate, Copy, Paste, Rename, Focus, Grid, PlayStop, PauseResume, Step }
+internal enum EditorCommand { Save, Undo, Redo, Duplicate, Copy, Paste, Rename, Focus, Grid, PlayStop, PauseResume, Step, Delete }
 
 internal readonly record struct EditorShortcut(ImGuiKey Key, bool Ctrl = false, bool Shift = false, bool Alt = false, bool Super = false)
 {
@@ -66,6 +66,7 @@ internal sealed class EditorPreferences
         EditorCommand.PlayStop => new(ImGuiKey.F5),
         EditorCommand.PauseResume => new(ImGuiKey.F6),
         EditorCommand.Step => new(ImGuiKey.F7),
+        EditorCommand.Delete => new(ImGuiKey.Delete),
         _ => throw new ArgumentOutOfRangeException(nameof(command)),
     };
 

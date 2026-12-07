@@ -15,14 +15,22 @@ internal sealed partial class EditorApp
         if (!EditorWidgets.BeginPopupContextItem()) return;
         if (!_selection.Ids.Contains(node.Id)) _selection.Replace(node.Id);
         var child = node.Parent is not null;
-        if (ImGui.MenuItem("Rename", "F2", false, child)) BeginRename(node.Id);
-        if (ImGui.MenuItem("Duplicate", "Ctrl+D", false, child)) DuplicateSelection();
-        if (ImGui.MenuItem("Copy", "Ctrl+C", false, child)) CopySelection();
-        if (ImGui.MenuItem("Paste as child", "Ctrl+V")) Paste();
-        ImGui.Separator();
-        if (ImGui.MenuItem("Delete", "", false, child)) RequestGroupDelete();
+        DrawNodeCommands(child, child ? node.Id : null);
         ImGui.EndPopup();
     }
+
+    /// <summary>The node commands shared by the hierarchy menu and Edit, labelled with the user's current shortcuts.</summary>
+    private void DrawNodeCommands(bool enabled, Guid? renameTarget)
+    {
+        if (ImGui.MenuItem("Rename", ShortcutLabel(EditorCommand.Rename), false, renameTarget is not null)) BeginRename(renameTarget!.Value);
+        if (ImGui.MenuItem("Duplicate", ShortcutLabel(EditorCommand.Duplicate), false, enabled)) DuplicateSelection();
+        if (ImGui.MenuItem("Copy", ShortcutLabel(EditorCommand.Copy), false, enabled)) CopySelection();
+        if (ImGui.MenuItem("Paste as child", ShortcutLabel(EditorCommand.Paste))) Paste();
+        ImGui.Separator();
+        if (ImGui.MenuItem("Delete", ShortcutLabel(EditorCommand.Delete), false, enabled)) RequestGroupDelete();
+    }
+
+    private string ShortcutLabel(EditorCommand command) => _preferences.Shortcut(command).ToString();
 
     private void BeginRename(Guid id)
     {

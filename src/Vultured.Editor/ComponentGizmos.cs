@@ -29,15 +29,18 @@ internal sealed partial class EditorApp
             Icon(position, OverlayIcon.Light, LightColor);
             DebugDraw.Ray(new Ray(position, direction), 1.4f, LightColor);
         }
-        foreach (var light in _editScene.PointLights)
+        // Every light shows its icon; only the selected one draws its range, so lit interiors stay readable.
+        for (var index = 0; index < _editScene.PointLights.Count; index++)
         {
+            var light = _editScene.PointLights[index];
             Icon(light.Position, OverlayIcon.Light, LightColor);
-            DebugDraw.Sphere(light.Position, light.Range, LightColor);
+            if (LightSelected(LightKind.Point, index)) DebugDraw.Sphere(light.Position, light.Range, LightColor);
         }
-        foreach (var light in _editScene.SpotLights)
+        for (var index = 0; index < _editScene.SpotLights.Count; index++)
         {
+            var light = _editScene.SpotLights[index];
             Icon(light.Position, OverlayIcon.Light, LightColor);
-            Cone(light.Position, light.Direction, light.Range, light.OuterAngle, LightColor);
+            if (LightSelected(LightKind.Spot, index)) Cone(light.Position, light.Direction, light.Range, light.OuterAngle, LightColor);
         }
         foreach (var light in _editScene.RectLights)
         {
@@ -52,6 +55,8 @@ internal sealed partial class EditorApp
         }
 
         CameraGizmo(_editScene.Camera, size);
+
+        bool LightSelected(LightKind kind, int index) => _selection.Active is null && _lightKind == kind && _lightIndex == index;
         foreach (var view in _editScene.Views)
             if (view.Camera != _editScene.Camera)
                 CameraGizmo(view.Camera, view.Target is { } target ? new Vector2(target.Width, target.Height)

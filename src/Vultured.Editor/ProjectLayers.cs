@@ -76,15 +76,8 @@ internal sealed partial class EditorApp
                     Try(() => MutateNode($"Set tag of {node.Name} to {tag}", node, () => node.Tag = tag));
             ImGui.EndCombo();
         }
-        if (EditorWidgets.BeginCombo("Render layers", $"0x{node.LayerMask:X8}"))
-        {
-            for (var index = 0; index < PhysicsLayers.Count; index++)
-            {
-                var bit = PhysicsLayers.Bit(index);
-                if (EditorWidgets.SelectionRow($"{Layers.NameOf(index)}##render{index}", (node.LayerMask & bit) != 0))
-                    Try(() => MutateNode($"Change render layers of {node.Name}", node, () => node.LayerMask ^= bit));
-            }
-            ImGui.EndCombo();
-        }
+        var mask = node.LayerMask;
+        if (EditorWidgets.MaskCombo("Render layers", ref mask, PhysicsLayers.Count, Layers.NameOf))
+            Try(() => MutateNode($"Change render layers of {node.Name}", node, () => node.LayerMask = mask));
     }
 }

@@ -70,19 +70,19 @@ internal static class EditorDock
         AddNode(dock, 1 << 10);
         SetNodeSize(dock, size);
         SplitNode(dock, ImGuiDir.Left, .18f, out var left, out var center);
-        SplitNode(center, ImGuiDir.Right, .27f, out var right, out center);
+        SplitNode(center, ImGuiDir.Right, .30f, out var right, out center);
         SplitNode(left, ImGuiDir.Down, .42f, out var assets, out left);
         if (sourceControlOpen)
         {
             SplitNode(center, ImGuiDir.Down, .27f, out var sourceControl, out center);
             DockWindow(SourceControl, sourceControl);
         }
-        SplitNode(right, ImGuiDir.Down, .30f, out var history, out right);
         DockWindow(Hierarchy, left);
         DockWindow(Assets, assets);
+        // The inspector keeps the full column height; Bake and History are tabs beside it.
         DockWindow(Inspector, right);
-        DockWindow(History, history);
         DockWindow("Bake", right);
+        DockWindow(History, right);
         DockWindow(Viewport, center);
         Finish(dock);
     }

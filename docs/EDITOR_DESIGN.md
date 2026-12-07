@@ -47,8 +47,11 @@ Inter Regular è il testo di base a 13 pt. Inter SemiBold distingue titoli, puls
 
 - Usa `Toolbar` per azioni con icona ed etichetta. Scegli Primary per l'azione principale, Secondary per gli strumenti, Positive per confermare un risultato e Danger per un'azione distruttiva.
 - Usa `Dialog` per le azioni nei dialoghi. Usa `Search` per i filtri di alberi ed elenchi.
-- Usa `TreeRow` nella gerarchia, `Section` per i gruppi di proprietà e `SectionCard` per i gruppi richiudibili. Le schede dei componenti offrono **Detach** nel menu delle azioni. La casella **Enabled** appare se il componente espone quel campo.
+- Usa `TreeRow` nella gerarchia, `Section` per i gruppi di proprietà e `SectionCard` per i gruppi richiudibili. Le schede dei componenti offrono **Remove component** nel menu delle azioni. La casella **Enabled** appare se il componente espone quel campo.
 - Usa i controlli in `EditorWidgets.Fields.cs` per le proprietà. Allineano l'etichetta a sinistra e il controllo a destra. I campi numerici usano JetBrains Mono. Passa un ID che inizia con `##` quando hai già disegnato l'etichetta.
+- I colori usano `ColorEdit3` e `ColorEdit4`: un campione largo quanto il campo che apre il selettore, senza quattro numeri compressi. Le rotazioni usano `RotationField` in gradi. Le maschere di bit usano `MaskCombo`, che nell'anteprima scrive Everything, Nothing o i nomi dei bit attivi.
+- Le etichette dei campi sono in sentence case (`Ray mask`, non `Ray Mask`); `ComponentEditing.FieldLabel` le ricava dai nomi dei campi.
+- Un elenco vuoto mostra `EmptyState`: testo Muted che dice cosa fare. Un errore di validazione accanto al controllo usa `ErrorText`. Nei menu lunghi, `MenuHeading` separa i gruppi e `Search` filtra le voci; una voce non disponibile resta disattivata con il motivo nel tooltip.
 - Usa `Tab` per le schede interne. Le schede del dock usano `Card` quando selezionate e `TabStrip` a riposo. `EditorDock` sposta in basso il tratto di accento da 2 pt intervenendo sulla geometria di disegno di ImGui. ImGui gestisce i bersagli di chiusura, il trascinamento e l'aggancio.
 - Usa `BeginPanel` per le finestre richiudibili. **View** le riapre e **Reset layout** ricrea il dock iniziale.
 - Apri menu, popup e tooltip con `EditorWidgets`. Il widget disegna l'ombra nella lista della finestra, così segue l'ordine di sovrapposizione quando più pannelli sono aperti. Menu e tooltip usano raggio 8 pt, spostamento verticale 4 pt e sfocatura di 14 pt. Dialoghi e pannelli flottanti usano raggio 10 pt, spostamento 8 pt e sfocatura di 28 pt.

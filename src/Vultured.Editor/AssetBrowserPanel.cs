@@ -73,6 +73,12 @@ internal sealed partial class EditorApp
         if (ImGui.BeginChild("##assetEntries", new Vector2(0, MathF.Max(1, ImGui.GetContentRegionAvail().Y))))
         {
             var searching = !string.IsNullOrWhiteSpace(_assetSearch);
+            if (searching && !_assetFiles.Any(asset => TextFilter.Matches(asset, _assetSearch)))
+                EditorWidgets.EmptyState("No matches.");
+            else if (!searching && AssetFolderEmpty)
+                EditorWidgets.EmptyState(_assetFolder.Length == 0
+                    ? "No assets yet. Drop files here, import a path, or use New asset to create a material."
+                    : "This folder is empty.");
             if (!searching)
                 foreach (var folder in _assetFolders)
                     if (EditorWidgets.SelectionRow(EditorWidgets.Label(EditorIcon.Folder, Path.GetFileName(folder))))
@@ -109,6 +115,9 @@ internal sealed partial class EditorApp
         }
         ImGui.EndChild();
     }
+
+    private bool AssetFolderEmpty => _assetFolders.Length == 0
+        && !_assetFiles.Any(asset => (Path.GetDirectoryName(asset) ?? "").Replace('\\', '/') == _assetFolder);
 
     private static EditorIcon AssetIcon(string asset)
     {
@@ -207,12 +216,22 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsMaterial(key))
         {
             var nodes = SceneEditing.Traverse(_editScene.Root).Where(node => _selection.Ids.Contains(node.Id)).ToArray();
-            if (nodes.Length == 0) return;
+            if (nodes.Length == 0)
+            {
+                Report($"Select a node to assign {DisplayName(Path.GetFileName(key))}.", error: true);
+                return;
+            }
             Mutate("Assign shared material", () =>
             {
                 foreach (var node in nodes) _assets.AssignMaterial(node, key);
                 _graphics.Bind(_editScene);
             }, nodes: nodes);
+            // An open Mesh Renderer card would otherwise apply its stale material over the assignment.
+            if (_componentNode is { } open && nodes.Contains(open) && _componentType is { Name: "meshRenderer" } renderer
+                && renderer.Get(open) is { } settings)
+                EditComponent(open, renderer, settings);
+            Report(nodes.Length == 1 ? $"Assigned {DisplayName(Path.GetFileName(key))} to {nodes[0].Name}"
+                : $"Assigned {DisplayName(Path.GetFileName(key))} to {nodes.Length} nodes");
         }
         else if (ProjectAssets.IsModel(key) || ProjectAssets.IsPrefab(key))
             Mutate("Add " + Path.GetFileName(key), () =>
@@ -228,7 +247,7 @@ internal sealed partial class EditorApp
     {
         if (_selectedAsset is not { } key)
         {
-            ImGui.TextWrapped("Select an item in Assets.");
+            EditorWidgets.EmptyState("Select an item in Assets.");
             return;
         }
         ImGui.TextWrapped(key);

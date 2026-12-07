@@ -192,9 +192,13 @@ internal sealed partial class EditorApp
         }
         if (_gitRepository is not { } repo || _gitStatus is not { } status)
         {
-            if (_gitScan is not null || _gitOperation is not null) ImGui.TextUnformatted("Checking repository...");
-            else if (EditorWidgets.Action("Init repository"))
-                RunGit("init", (token, log) => GitRepository.Init(_project.PathOnDisk, token, log));
+            if (_gitScan is not null || _gitOperation is not null) EditorWidgets.EmptyState("Checking repository...");
+            else
+            {
+                EditorWidgets.EmptyState("This project is not in a Git repository. Create one to commit, compare and restore scenes and assets.");
+                if (EditorWidgets.Action("Init repository"))
+                    RunGit("init", (token, log) => GitRepository.Init(_project.PathOnDisk, token, log));
+            }
             return;
         }
         ImGui.TextUnformatted(status.Upstream is { } upstream

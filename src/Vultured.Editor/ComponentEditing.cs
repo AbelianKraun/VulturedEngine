@@ -594,6 +594,79 @@ internal static class ComponentEditing
         _ => null,
     };
 
+    /// <summary>What Add component does: attaches <paramref name="type"/> with its default settings, or throws what the defaults lack.</summary>
+    public static object AddDefault(Node node, ComponentType type, ProjectAssets assets)
+    {
+        if (Unavailable(node, type) is { } reason) throw new ArgumentException(reason);
+        return type.Set(node, new JsonObject(), assets);
+    }
+
+    /// <summary>The Add component menu groups, in menu order.</summary>
+    public static readonly string[] Categories = ["Rendering", "Effects", "Physics", "Animation", "Audio and video", "UI"];
+
+    /// <summary>Every component type grouped by <see cref="Categories"/>, the order of the menu and of a node's component list.</summary>
+    public static ComponentType[] MenuOrder => field ??= [.. Types.OrderBy(type => Array.IndexOf(Categories, Category(type)))];
+
+    public static string Category(ComponentType type) => type.Name switch
+    {
+        "meshRenderer" or "material" or "model" or "decal" or "projector" or "mirror" or "camera" or "worldText" or "paint" => "Rendering",
+        "particles" or "trail" or "flame" or "electricArc" or "river" or "ripple" => "Effects",
+        "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" => "Physics",
+        "animator" or "tween" or "path" or "follower" => "Animation",
+        "audio" or "video" => "Audio and video",
+        "widget" => "UI",
+        _ => throw new ArgumentException($"Component '{type.Name}' has no Add component group."),
+    };
+
+    /// <summary>
+    /// Why <paramref name="type"/> cannot be added to <paramref name="node"/> as it stands, or null when it can.
+    /// Mirrors the validators, so the Add component menu explains a refusal before the user picks the entry.
+    /// </summary>
+    public static string? Unavailable(Node node, ComponentType type)
+    {
+        if (type.Get(node) is not null) return "Already on this node.";
+        var components = node.Components ?? new();
+        if (type.Name is "cloth" or "softBody" or "river" && SurfaceDriver(components) is { } surface)
+            return $"{surface} already drives this node's surface.";
+        return type.Name switch
+        {
+            "material" or "paint" when !HasMesh(node) => "Needs a Mesh Renderer with a mesh.",
+            "animator" when components.Model?.Asset is null => "Needs a Linked glTF model.",
+            "body" when components.Character is not null => "Character controller has its own collider.",
+            "character" when components.Body is not null => "Physics body is on this node; use a child node.",
+            "vehicle" when components is { Body: not null } or { Character: not null } or { Ragdoll: not null } =>
+                "A vehicle builds its own body: remove Physics body, Character controller or Humanoid ragdoll.",
+            "body" or "character" or "ragdoll" when components.Vehicle is not null => "The Vehicle builds its own body.",
+            _ => null,
+        };
+
+        static string? SurfaceDriver(NodeComponents components) => components switch
+        {
+            { Cloth: not null } => "Cloth",
+            { SoftBody: not null } => "Soft body",
+            { River: not null } => "River water",
+            _ => null,
+        };
+    }
+
+    /// <summary>The inspector label of a camelCase setting, in sentence case like the rest of the editor: <c>rayMask</c> reads "Ray mask".</summary>
+    public static string FieldLabel(string name)
+    {
+        var words = System.Text.RegularExpressions.Regex.Split(name, "(?<=[a-z0-9])(?=[A-Z])");
+        return string.Join(' ', words.Select((word, index) => index == 0 ? char.ToUpperInvariant(word[0]) + word[1..]
+            : word.Length > 1 && word.All(char.IsUpper) ? word : word.ToLowerInvariant()));
+    }
+
+    /// <summary>A readable name for a Mesh Renderer mesh or material key: <c>builtin:Cube</c> reads "Cube (built-in)".</summary>
+    public static string AssetKeyLabel(string? key) => key switch
+    {
+        null => "None",
+        _ when key.StartsWith("builtin:", StringComparison.Ordinal) => $"{key["builtin:".Length..]} (built-in)",
+        _ when key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal) =>
+            key[MaterialAssets.Prefix.Length..].Replace(".material.json", "", StringComparison.OrdinalIgnoreCase),
+        _ => key,
+    };
+
     private static void CheckMeshRenderer(MeshRendererSettings settings, ProjectAssets assets)
     {
         if (settings.Mesh is { } mesh)

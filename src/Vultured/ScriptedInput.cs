@@ -15,6 +15,7 @@ namespace Vultured;
 /// key W down | key W up            mouse 640 360 (window position) | mouseby 20 5
 /// button Right down | button Right up    wait 0.5 (seconds; 0 = next frame)    exit (closes the window)
 /// stick left 0 -1 (x y as a pad reports them: -1 is up) | trigger right 1 (0..1) | pad A down | pad A up
+/// type Crate 2 (characters, as typed text) | scroll -3 (wheel notches; negative scrolls down)
 /// </code>
 /// Steps are separated by newlines or <c>;</c>, and <c>#</c> starts a comment.
 /// </summary>
@@ -96,6 +97,12 @@ public sealed class ScriptedInput : IInputContext
                 case InputStep.PadButtonChange padButton:
                     _gamepad.SetButton(padButton.Button, padButton.Down);
                     break;
+                case InputStep.Text text:
+                    _keyboard.Type(text.Characters);
+                    break;
+                case InputStep.Scroll scroll:
+                    _mouse.ScrollBy(scroll.Notches);
+                    break;
                 case InputStep.Exit:
 #if !VULTURED_BROWSER
                     _window?.Close();
@@ -134,6 +141,11 @@ public sealed class ScriptedInput : IInputContext
             (down ? KeyDown : KeyUp)?.Invoke(this, key, 0);
         }
 
+        public void Type(string characters)
+        {
+            foreach (var character in characters) KeyChar?.Invoke(this, character);
+        }
+
         public bool IsKeyPressed(Key key) => _down.Contains(key);
         public void ReleaseAll()
         {
@@ -149,7 +161,7 @@ public sealed class ScriptedInput : IInputContext
         public void EndInput() { }
         public event Action<IKeyboard, Key, int>? KeyDown;
         public event Action<IKeyboard, Key, int>? KeyUp;
-        public event Action<IKeyboard, char>? KeyChar { add { } remove { } }
+        public event Action<IKeyboard, char>? KeyChar;
     }
 
     private sealed class ScriptedMouse : IMouse
@@ -167,6 +179,8 @@ public sealed class ScriptedInput : IInputContext
             if (down ? !_down.Add(button) : !_down.Remove(button)) return;
             (down ? MouseDown : MouseUp)?.Invoke(this, button);
         }
+
+        public void ScrollBy(float notches) => Scroll?.Invoke(this, new ScrollWheel(0, notches));
 
         public bool IsButtonPressed(MouseButton button) => _down.Contains(button);
         public void ReleaseAll()
@@ -187,7 +201,7 @@ public sealed class ScriptedInput : IInputContext
         public event Action<IMouse, Vector2>? MouseMove;
         public event Action<IMouse, MouseButton, Vector2>? Click { add { } remove { } }
         public event Action<IMouse, MouseButton, Vector2>? DoubleClick { add { } remove { } }
-        public event Action<IMouse, ScrollWheel>? Scroll { add { } remove { } }
+        public event Action<IMouse, ScrollWheel>? Scroll;
     }
 
     /// <summary>Records what Vultured asks of the cursor without capturing the real one.</summary>
@@ -259,6 +273,8 @@ internal abstract record InputStep
     public sealed record TriggerMove(int Index, float Value) : InputStep;
     public sealed record PadButtonChange(ButtonName Button, bool Down) : InputStep;
     public sealed record Exit : InputStep;
+    public sealed record Text(string Characters) : InputStep;
+    public sealed record Scroll(float Notches) : InputStep;
 
     public static IReadOnlyList<InputStep> Parse(string script)
     {
@@ -268,6 +284,11 @@ internal abstract record InputStep
             var line = raw.Split('#')[0].Trim();
             if (line.Length == 0) continue;
             var words = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words[0].Equals("type", StringComparison.OrdinalIgnoreCase) && words.Length > 1)
+            {
+                steps.Add(new Text(line[4..].TrimStart()));
+                continue;
+            }
             steps.Add((words[0].ToLowerInvariant(), words.Length) switch
             {
                 ("wait", 2) => new Wait(Number(words[1])),
@@ -278,6 +299,7 @@ internal abstract record InputStep
                 ("stick", 4) => new StickMove(Side(words[1]), new Vector2(Number(words[2]), Number(words[3]))),
                 ("trigger", 3) => new TriggerMove(Side(words[1]), Math.Clamp(Number(words[2]), 0, 1)),
                 ("pad", 3) => new PadButtonChange(Enum.Parse<ButtonName>(words[1], ignoreCase: true), IsDown(words[2])),
+                ("scroll", 2) => new Scroll(Number(words[1])),
                 ("exit", 1) => new Exit(),
                 _ => throw new FormatException($"Unknown input step '{line}'."),
             });

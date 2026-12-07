@@ -21,8 +21,8 @@ internal sealed partial class EditorApp
     {
         if (EditorWidgets.SectionCard(EditorIcon.Camera, "Main camera", ImGuiTreeNodeFlags.DefaultOpen)) DrawLens();
         if (EditorWidgets.SectionCard(EditorIcon.Lightbulb, "Sun, sky and clouds")) DrawEnvironment();
-        if (EditorWidgets.SectionCard(EditorIcon.Settings, "Image and post-processing")) DrawPresentation();
-        if (EditorWidgets.SectionCard(EditorIcon.Settings, "Ray tracing")) DrawRayPresentation();
+        if (EditorWidgets.SectionCard(EditorIcon.Image, "Image and post-processing")) DrawPresentation();
+        if (EditorWidgets.SectionCard(EditorIcon.Sparkles, "Ray tracing")) DrawRayPresentation();
         if (_inspectLight) ImGui.SetNextItemOpen(true);
         if (EditorWidgets.SectionCard(EditorIcon.Lightbulb, "Local lights", ImGuiTreeNodeFlags.DefaultOpen))
         {
@@ -31,8 +31,8 @@ internal sealed partial class EditorApp
             DrawLights();
         }
         if (EditorWidgets.SectionCard(EditorIcon.Zap, "Weather and electricity")) DrawWeatherInspector();
-        if (EditorWidgets.SectionCard(EditorIcon.Settings, "Terrain")) DrawTerrainInspector();
-        if (EditorWidgets.SectionCard(EditorIcon.Settings, "Ocean")) DrawOceanInspector();
+        if (EditorWidgets.SectionCard(EditorIcon.Mountain, "Terrain")) DrawTerrainInspector();
+        if (EditorWidgets.SectionCard(EditorIcon.Waves, "Ocean")) DrawOceanInspector();
         if (EditorWidgets.SectionCard(EditorIcon.Sticker, "Decals"))
         {
             var enabled = _editScene.DecalsEnabled;
@@ -42,13 +42,13 @@ internal sealed partial class EditorApp
             DragEdit("dynamic decal budget", EditorWidgets.DragInt("Dynamic decal budget", ref budget, 1, 0, DecalPool.MaxBudget),
                 () => _editScene.Decals.Budget = Math.Clamp(budget, 0, DecalPool.MaxBudget));
         }
-        if (EditorWidgets.SectionCard(EditorIcon.Settings, "Planar reflections"))
+        if (EditorWidgets.SectionCard(EditorIcon.MirrorRectangular, "Planar reflections"))
         {
             var budget = _editScene.MirrorBudget;
             DragEdit("mirror budget", EditorWidgets.DragInt("Mirrors per frame", ref budget, 1, 0, int.MaxValue),
                 () => _editScene.MirrorBudget = Math.Max(0, budget));
         }
-        if (EditorWidgets.SectionCard(EditorIcon.Settings, "PhysX queries")) DrawPhysicsQuery();
+        if (EditorWidgets.SectionCard(EditorIcon.Atom, "PhysX queries")) DrawPhysicsQuery();
     }
 
     private void DrawOceanInspector()
@@ -372,9 +372,9 @@ internal sealed partial class EditorApp
             Current().DiffuseGlobalIllumination = value;
             if (value) Current().Probes ??= grid;
         });
-        var mask = (int)ray.Mask;
-        DragEdit("Ray visibility mask", EditorWidgets.DragInt("Ray visibility mask", ref mask, 1, 0, byte.MaxValue),
-            () => Current().Mask = (byte)Math.Clamp(mask, 0, byte.MaxValue));
+        var mask = (uint)ray.Mask;
+        if (EditorWidgets.MaskCombo("Ray visibility mask", ref mask, 8, EditorWidgets.RayGroup))
+            Try(() => MutateSettings("Change ray visibility mask", () => Current().Mask = (byte)mask));
         if (ray.Shadows)
         {
             Number("Sun radius (rad)", ray.SunRadius, value => Current().SunRadius = value, 0, 0.25f, 0.001f);

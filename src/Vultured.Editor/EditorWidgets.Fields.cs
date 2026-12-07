@@ -116,9 +116,82 @@ internal static partial class EditorWidgets
     internal static bool SliderFloat(string label, ref float value, float min, float max) =>
         ImGui.SliderFloat(FieldId(label), ref value, min, max);
 
-    internal static bool ColorEdit3(string label, ref Vector3 value, ImGuiColorEditFlags flags = ImGuiColorEditFlags.None) =>
-        ImGui.ColorEdit3(FieldId(label), ref value, flags);
+    internal static bool ColorEdit3(string label, ref Vector3 value, ImGuiColorEditFlags flags = ImGuiColorEditFlags.None)
+    {
+        var color = new Vector4(value, 1);
+        if (!ColorField(label, ref color, flags | ImGuiColorEditFlags.NoAlpha)) return false;
+        value = new Vector3(color.X, color.Y, color.Z);
+        return true;
+    }
 
     internal static bool ColorEdit4(string label, ref Vector4 value, ImGuiColorEditFlags flags = ImGuiColorEditFlags.None) =>
-        ImGui.ColorEdit4(FieldId(label), ref value, flags);
+        ColorField(label, ref value, flags);
+
+    /// <summary>A swatch as wide as a field that opens a picker, so a color never squeezes four numbers into a narrow inspector.</summary>
+    private static bool ColorField(string label, ref Vector4 value, ImGuiColorEditFlags flags)
+    {
+        var id = FieldId(label);
+        var size = new Vector2(ImGui.CalcItemWidth(), ImGui.GetFrameHeight());
+        if (ImGui.ColorButton(id, value, (flags & ImGuiColorEditFlags.NoAlpha) | ImGuiColorEditFlags.AlphaPreviewHalf, size))
+            ImGui.OpenPopup(id + "Picker");
+        OutlineActiveField();
+        if (!BeginPopup(id + "Picker")) return false;
+        var changed = ImGui.ColorPicker4("##picker", ref value, flags | ImGuiColorEditFlags.AlphaBar);
+        ImGui.EndPopup();
+        return changed;
+    }
+
+
+    /// <summary>
+    /// A bit mask as a combo of named toggles, so masks read the same everywhere: the preview names the set bits
+    /// instead of showing the raw number.
+    /// </summary>
+    internal static bool MaskCombo(string label, ref uint mask, int bits, Func<int, string> name)
+    {
+        if (!BeginCombo(label, MaskSummary(mask, bits, name))) return false;
+        var before = mask;
+        for (var bit = 0; bit < bits; bit++)
+        {
+            var on = (mask & (1u << bit)) != 0;
+            if (Toggle($"{name(bit)}##bit{bit}", ref on)) mask ^= 1u << bit;
+        }
+        ImGui.EndCombo();
+        return mask != before;
+    }
+
+    /// <summary>"Everything", "Nothing", the names of up to two set bits, or how many are set.</summary>
+    internal static string MaskSummary(uint mask, int bits, Func<int, string> name)
+    {
+        var all = bits >= 32 ? uint.MaxValue : (1u << bits) - 1;
+        mask &= all;
+        if (mask == all) return "Everything";
+        if (mask == 0) return "Nothing";
+        var set = Enumerable.Range(0, bits).Where(bit => (mask & (1u << bit)) != 0).ToArray();
+        return set.Length <= 2 ? string.Join(", ", set.Select(name)) : $"{set.Length} of {bits}";
+    }
+
+    /// <summary>Ray tracing visibility groups: an instance is hit when its mask shares a bit with the scene's ray mask.</summary>
+    internal static string RayGroup(int bit) => $"Ray group {bit + 1}";
+
+    /// <summary>A rotation shown as Euler angles in degrees (X pitch, Y yaw, Z roll), edited without exposing the quaternion.</summary>
+    internal static bool RotationField(string label, ref Quaternion rotation)
+    {
+        var degrees = EulerDegrees(rotation);
+        if (!DragFloat3(label, ref degrees, 0.5f)) return false;
+        rotation = FromEulerDegrees(degrees);
+        return true;
+    }
+
+    internal static Vector3 EulerDegrees(Quaternion q)
+    {
+        // Inverse of Quaternion.CreateFromYawPitchRoll: X is pitch, Y is yaw, Z is roll.
+        var sinPitch = 2 * (q.W * q.X - q.Y * q.Z);
+        var pitch = MathF.Abs(sinPitch) >= 1 ? MathF.CopySign(MathF.PI / 2, sinPitch) : MathF.Asin(sinPitch);
+        var yaw = MathF.Atan2(2 * (q.W * q.Y + q.X * q.Z), 1 - 2 * (q.X * q.X + q.Y * q.Y));
+        var roll = MathF.Atan2(2 * (q.W * q.Z + q.X * q.Y), 1 - 2 * (q.X * q.X + q.Z * q.Z));
+        return new Vector3(float.RadiansToDegrees(pitch), float.RadiansToDegrees(yaw), float.RadiansToDegrees(roll));
+    }
+
+    internal static Quaternion FromEulerDegrees(Vector3 degrees) => Quaternion.CreateFromYawPitchRoll(
+        float.DegreesToRadians(degrees.Y), float.DegreesToRadians(degrees.X), float.DegreesToRadians(degrees.Z));
 }

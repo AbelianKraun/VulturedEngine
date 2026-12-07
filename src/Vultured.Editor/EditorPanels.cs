@@ -154,6 +154,7 @@ internal sealed partial class EditorApp
         if (ShortcutPressed(EditorCommand.Copy)) CopySelection();
         if (ShortcutPressed(EditorCommand.Paste)) Paste();
         if (ShortcutPressed(EditorCommand.Rename) && _selection.Active is { } id) BeginRename(id);
+        if (ShortcutPressed(EditorCommand.Delete)) RequestGroupDelete();
     }
 
     private void DrawHierarchy()
@@ -185,7 +186,7 @@ internal sealed partial class EditorApp
         var filter = HierarchyFilter.Create(_editScene.Root, _hierarchySearch);
         var showNodes = filter is null || filter.Shown.Count > 0;
         if (showNodes) DrawNode(_editScene.Root, filter);
-        if (!DrawHierarchyLights() && !showNodes) ImGui.TextColored(Muted, "No matches.");
+        if (!DrawHierarchyLights() && !showNodes) EditorWidgets.EmptyState("No matches.");
         ImGui.EndChild();
         if (_draggedNode is not null && ImGui.IsMouseReleased(ImGuiMouseButton.Left)) _draggedNode = null;
         ImGui.Separator();
@@ -384,25 +385,19 @@ internal sealed partial class EditorApp
                 Try(() => MutateNode($"Change visibility of {node.Name}", node, () => SceneEditing.Update(_editScene, id, visible: visible)));
             ImGui.Spacing();
             EditorWidgets.Section(EditorIcon.Move, "Transform");
-            ImGui.PushFont(EditorFonts.Mono);
             var position = node.Transform.Position;
             var scale = node.Transform.Scale;
-            var rotation = new Vector4(node.Transform.Rotation.X, node.Transform.Rotation.Y, node.Transform.Rotation.Z, node.Transform.Rotation.W);
-            EditorWidgets.PropertyValue("Position", 80);
-            DragEdit("position", EditorWidgets.DragFloat3("##position", ref position, 0.025f),
+            var rotation = node.Transform.Rotation;
+            DragEdit("position", EditorWidgets.DragFloat3("Position", ref position, 0.025f),
                 () => SceneEditing.Update(_editScene, id, position: SceneEditing.Components(position)), [node], $"Move {node.Name}");
-            EditorWidgets.PropertyValue("Rotation", 80);
-            DragEdit("rotation", EditorWidgets.DragFloat4("##rotation", ref rotation, 0.01f),
+            DragEdit("rotation", EditorWidgets.RotationField("Rotation (°)", ref rotation),
                 () => SceneEditing.Update(_editScene, id, rotation: [rotation.X, rotation.Y, rotation.Z, rotation.W]), [node], $"Rotate {node.Name}");
-            EditorWidgets.PropertyValue("Scale", 80);
-            DragEdit("scale", EditorWidgets.DragFloat3("##scale", ref scale, 0.025f),
+            DragEdit("scale", EditorWidgets.DragFloat3("Scale", ref scale, 0.025f),
                 () => SceneEditing.Update(_editScene, id, scale: SceneEditing.Components(scale)), [node], $"Scale {node.Name}");
-
             ImGui.Spacing();
-            ImGui.PopFont();
             DrawAssetLinks(node);
             DrawNodeLabels(node);
-            if (EditorWidgets.Action("GUI layout")) _guiLayoutOpen = true;
+            if (node.Components?.Widget is not null && EditorWidgets.Action("GUI layout")) _guiLayoutOpen = true;
             DrawComponents(node);
             DrawBakeComponents(node);
             if (node.MeshRenderer?.Material is CustomMaterial custom) DrawCustomMaterial(custom);
@@ -434,7 +429,7 @@ internal sealed partial class EditorApp
                 if (EditorWidgets.Toolbar(EditorIcon.Trash2, "Delete node", EditorTone.Danger)) _pendingDelete = [id];
             }
         }
-        else ImGui.TextColored(Muted, "Select a node in the scene.");
+        else EditorWidgets.EmptyState("Select a node in the hierarchy or the Scene View. Lights and scene settings are in the Scene tab.");
     }
 
     private void DragEdit(string field, bool changed, Action change, IReadOnlyList<Node>? nodes = null, string? name = null)

@@ -17,21 +17,19 @@ internal sealed partial class EditorApp
             foreach (var node in nodes) node.Visible = visible;
         }, nodes: nodes));
 
-        EditorWidgets.Section(EditorIcon.Settings, "Local transform");
+        EditorWidgets.Section(EditorIcon.Move, "Transform");
         ImGui.TextWrapped("Changes use the active object's values as a reference.");
         var position = active.Transform.Position;
         var rotation = active.Transform.Rotation;
-        var rotationField = new Vector4(rotation.X, rotation.Y, rotation.Z, rotation.W);
+        var target = rotation;
         var scale = active.Transform.Scale;
         DragEdit("group position", EditorWidgets.DragFloat3("Position", ref position, 0.025f), () =>
         {
             var delta = position - active.Transform.Position;
             foreach (var node in nodes) node.Transform.Position += delta;
         }, nodes, $"Move {nodes.Length} objects");
-        var rotated = EditorWidgets.DragFloat4("Rotation", ref rotationField, 0.01f);
-        DragEdit("group rotation", rotated && rotationField.LengthSquared() > 0, () =>
+        DragEdit("group rotation", EditorWidgets.RotationField("Rotation (°)", ref target), () =>
         {
-            var target = Quaternion.Normalize(new(rotationField.X, rotationField.Y, rotationField.Z, rotationField.W));
             var delta = Quaternion.Conjugate(rotation) * target;
             foreach (var node in nodes) node.Transform.Rotation = Quaternion.Normalize(node.Transform.Rotation * delta);
         }, nodes, $"Rotate {nodes.Length} objects");

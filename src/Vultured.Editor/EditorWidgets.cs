@@ -159,6 +159,31 @@ internal static partial class EditorWidgets
         return open;
     }
 
+    /// <summary>A muted group heading inside a menu or popup list.</summary>
+    internal static void MenuHeading(string title)
+    {
+        ImGui.Dummy(new Vector2(0, 2 * Scale));
+        ImGui.PushFont(EditorFonts.Semibold);
+        ImGui.TextColored(EditorPalette.Muted, title.ToUpperInvariant());
+        ImGui.PopFont();
+    }
+
+    /// <summary>What a panel or list shows when it has nothing to list: muted, wrapped, and saying what to do next.</summary>
+    internal static void EmptyState(string message)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, EditorPalette.Muted);
+        ImGui.TextWrapped(message);
+        ImGui.PopStyleColor();
+    }
+
+    /// <summary>An inline validation message, wrapped to the panel, next to the control it refers to.</summary>
+    internal static void ErrorText(string message)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, EditorPalette.Red);
+        ImGui.TextWrapped(message);
+        ImGui.PopStyleColor();
+    }
+
     internal static void PropertyValue(string label, float labelWidth = 126)
     {
         if (label.IndexOf("##", StringComparison.Ordinal) is var marker && marker >= 0)

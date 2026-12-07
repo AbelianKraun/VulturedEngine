@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Vultured.Animation;
+using Vultured.Physics;
 using Vultured.Splines;
 using ImGuiNET;
 
@@ -12,6 +13,8 @@ internal sealed partial class EditorApp
     private Node? _componentNode;
     private ComponentType? _componentType;
     private JsonObject? _componentDraft;
+    private string? _componentError;
+    private string _componentSearch = "";
 
     private void DrawComponents(Node node)
     {
@@ -21,18 +24,22 @@ internal sealed partial class EditorApp
             _componentNode = node;
             _componentType = null;
             _componentDraft = null;
+            _componentError = null;
         }
-        if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add component")) ImGui.OpenPopup("Components");
-        if (EditorWidgets.BeginPopup("Components"))
+        if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add component"))
         {
-            foreach (var type in ComponentEditing.Types)
-                if (ImGui.MenuItem(type.Label, "", false, type.Get(node) is null))
-                    EditComponent(node, type, type.Default);
-            ImGui.EndPopup();
+            _componentSearch = "";
+            ImGui.OpenPopup("Components");
         }
-        foreach (var type in ComponentEditing.Types)
-            if (type.Get(node) is { } settings && EditorWidgets.SelectionRow(EditorWidgets.Label(ComponentIcon(type), type.Label), _componentType == type))
+        DrawAddComponentMenu(node);
+        foreach (var type in ComponentEditing.MenuOrder)
+        {
+            if (type.Get(node) is not { } settings) continue;
+            var label = type.Name == "meshRenderer" && ComponentEditing.MeshDriver(node.Components) is { } meshDriver
+                ? $"{type.Label}  (mesh driven by {meshDriver})" : type.Label;
+            if (EditorWidgets.SelectionRow(EditorWidgets.Label(ComponentIcon(type), label), _componentType == type))
                 EditComponent(node, type, settings);
+        }
         if (node.Components?.Body is not null) DrawColliderTools();
         if (_componentType is not { } current || _componentDraft is not { } draft) return;
 
@@ -52,7 +59,7 @@ internal sealed partial class EditorApp
         EditorWidgets.Section(ComponentIcon(current), current.Label);
         if (EditorWidgets.BeginPopup("Component actions"))
         {
-            if (ImGui.MenuItem("Detach", "", false, attached)) Try(() => MutateNode($"Detach {current.Label} from {node.Name}", node, () =>
+            if (ImGui.MenuItem("Remove component", "", false, attached)) Try(() => MutateNode($"Remove {current.Label} from {node.Name}", node, () =>
             {
                 current.Remove(node);
                 _graphics.Bind(_editScene);
@@ -82,12 +89,6 @@ internal sealed partial class EditorApp
                     || !path && field.Name is ("pathNode" or "pathStart" or "pathEnd")) continue;
                 if (field.Name == "endOffset" && draft["endNode"] is not null
                     || field.Name == "endNodeOffset" && draft["endNode"] is null) continue;
-                if (field.Name == "color")
-                {
-                    var color = draft["color"].Deserialize<Vector3>(Workspace.Json);
-                    if (EditorWidgets.ColorEdit3("Color", ref color)) draft["color"] = JsonSerializer.SerializeToNode(color, Workspace.Json);
-                    continue;
-                }
             }
             if (current.Name == "model" && node.Components?.Animator is not null && field.Name != "asset") continue;
             if (current.Name is "model" or "animator" && field.Name == "clipIndex" && DrawClipChoice(node, draft)) continue;
@@ -120,12 +121,8 @@ internal sealed partial class EditorApp
                 if (EditorWidgets.Action("Stop preview")) StopAudioPreview();
             }
         }
-        if (EditorWidgets.Dialog("Apply component", EditorTone.Primary)) Try(() => MutateNode($"Apply {current.Label} to {node.Name}", node, () =>
-        {
-            current.Set(node, draft, _assets);
-            _graphics.Bind(_editScene);
-            Report($"{current.Label} applied");
-        }));
+        if (_componentError is { } problem) EditorWidgets.ErrorText(problem);
+        if (EditorWidgets.Dialog(attached ? "Apply component" : "Add component", EditorTone.Primary)) ApplyComponent(node, current, draft);
         if (ImGui.GetWindowWidth() >= 270 * Scale) ImGui.SameLine();
         if (EditorWidgets.Dialog("Cancel")) _componentType = null;
         ImGui.EndChild();
@@ -134,21 +131,107 @@ internal sealed partial class EditorApp
 
     private static EditorIcon ComponentIcon(ComponentType type) => type.Name switch
     {
+        "meshRenderer" => EditorIcon.Box,
+        "material" => EditorIcon.Palette,
+        "model" => EditorIcon.Package,
         "camera" => EditorIcon.Camera,
         "projector" => EditorIcon.Projector,
         "decal" => EditorIcon.Sticker,
+        "mirror" => EditorIcon.MirrorRectangular,
+        "worldText" => EditorIcon.Type,
+        "paint" => EditorIcon.Paintbrush,
         "audio" => EditorIcon.Volume2,
+        "video" => EditorIcon.Film,
         "particles" or "trail" => EditorIcon.Sparkles,
         "flame" => EditorIcon.Flame,
         "electricArc" => EditorIcon.Zap,
-        "path" or "follower" => EditorIcon.Spline,
+        "river" => EditorIcon.Waves,
+        "ripple" => EditorIcon.Droplets,
+        "body" => EditorIcon.Atom,
+        "joint" => EditorIcon.Link,
+        "character" => EditorIcon.PersonStanding,
+        "ragdoll" => EditorIcon.Bone,
+        "vehicle" => EditorIcon.Car,
+        "cloth" => EditorIcon.Shirt,
+        "softBody" => EditorIcon.CircleBounce,
+        "animator" => EditorIcon.Play,
+        "tween" => EditorIcon.Move3d,
+        "path" => EditorIcon.Spline,
+        "follower" => EditorIcon.Route,
         "widget" => EditorIcon.PanelsTopLeft,
-        "meshRenderer" or "model" or "body" => EditorIcon.Box,
         _ => EditorIcon.Layers,
     };
 
+    private void DrawAddComponentMenu(Node node)
+    {
+        ImGui.SetNextWindowSizeConstraints(new Vector2(250, 0) * Scale, new Vector2(340, 440) * Scale);
+        if (!EditorWidgets.BeginPopup("Components")) return;
+        if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
+        EditorWidgets.Search("##componentSearch", "Search components", ref _componentSearch, 64);
+        var query = _componentSearch.Trim();
+        var any = false;
+        foreach (var category in ComponentEditing.Categories)
+        {
+            var matches = ComponentEditing.MenuOrder.Where(type => ComponentEditing.Category(type) == category
+                && (query.Length == 0 || type.Label.Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
+            if (matches.Length == 0) continue;
+            any = true;
+            EditorWidgets.MenuHeading(category);
+            foreach (var type in matches)
+            {
+                var reason = ComponentEditing.Unavailable(node, type);
+                if (ImGui.MenuItem(EditorWidgets.Label(ComponentIcon(type), type.Label), "", false, reason is null))
+                    AddComponent(node, type);
+                if (reason is not null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip(reason);
+            }
+        }
+        if (!any) ImGui.TextColored(EditorPalette.Muted, "No components match.");
+        ImGui.EndPopup();
+    }
+
+    /// <summary>Attaches <paramref name="type"/> with its defaults as one undo step, or opens a draft explaining what the defaults lack.</summary>
+    private void AddComponent(Node node, ComponentType type)
+    {
+        try
+        {
+            MutateNode($"Add {type.Label} to {node.Name}", node, () =>
+            {
+                ComponentEditing.AddDefault(node, type, _assets);
+                _graphics.Bind(_editScene);
+            });
+            EditComponent(node, type, type.Get(node)!);
+            Report($"{type.Label} added");
+        }
+        catch (Exception error)
+        {
+            EditComponent(node, type, type.Default);
+            _componentError = error.GetBaseException().Message;
+        }
+    }
+
+    private void ApplyComponent(Node node, ComponentType type, JsonObject draft)
+    {
+        try
+        {
+            var attached = type.Get(node) is not null;
+            MutateNode($"{(attached ? "Apply" : "Add")} {type.Label} to {node.Name}", node, () =>
+            {
+                type.Set(node, draft, _assets);
+                _graphics.Bind(_editScene);
+            });
+            _componentError = null;
+            Report($"{type.Label} {(attached ? "applied" : "added")}");
+        }
+        catch (Exception error)
+        {
+            _componentError = error.GetBaseException().Message;
+            Report(_componentError, error: true);
+        }
+    }
+
     private void EditComponent(Node node, ComponentType type, object settings)
     {
+        _componentError = null;
         ResetAnimationPreview();
         _curveKey = -1;
         _curveDragRange = null;
@@ -161,8 +244,7 @@ internal sealed partial class EditorApp
     {
         var type = field.Type;
         var name = field.Name;
-        var label = string.Concat(name.Select((character, index) => char.IsUpper(character) && index != 0 ? $" {character}" : character.ToString()));
-        label = char.ToUpperInvariant(label[0]) + label[1..];
+        var label = ComponentEditing.FieldLabel(name);
         var current = settings[name];
         if (type == typeof(MaterialLayers))
         {
@@ -187,22 +269,28 @@ internal sealed partial class EditorApp
         }
         else if (type == typeof(uint))
         {
-            var value = current!.GetValue<uint>().ToString("X8");
-            if (EditorWidgets.InputText(label + " (hex)", ref value, 9, ImGuiInputTextFlags.CharsHexadecimal)
-                && uint.TryParse(value, System.Globalization.NumberStyles.HexNumber, null, out var mask))
-                settings[name] = mask;
+            var mask = current!.GetValue<uint>();
+            if (EditorWidgets.MaskCombo(label, ref mask, PhysicsLayers.Count, Layers.NameOf)) settings[name] = mask;
         }
         else if (type == typeof(byte))
         {
-            var value = current!.GetValue<byte>().ToString("X2");
-            if (EditorWidgets.InputText(label + " (hex)", ref value, 3, ImGuiInputTextFlags.CharsHexadecimal)
-                && byte.TryParse(value, System.Globalization.NumberStyles.HexNumber, null, out var mask))
-                settings[name] = mask;
+            var mask = (uint)current!.GetValue<byte>();
+            if (EditorWidgets.MaskCombo(label, ref mask, 8, EditorWidgets.RayGroup)) settings[name] = (byte)mask;
         }
         else if (type == typeof(bool))
         {
             var value = current!.GetValue<bool>();
             if (EditorWidgets.CheckProperty(label, ref value)) settings[name] = value;
+        }
+        else if (IsColor(field) && type == typeof(Vector3))
+        {
+            var value = current.Deserialize<Vector3>(Workspace.Json);
+            if (EditorWidgets.ColorEdit3(label, ref value, ColorFlags)) settings[name] = JsonSerializer.SerializeToNode(value, Workspace.Json);
+        }
+        else if (IsColor(field) && type == typeof(Vector4))
+        {
+            var value = current.Deserialize<Vector4>(Workspace.Json);
+            if (EditorWidgets.ColorEdit4(label, ref value, ColorFlags)) settings[name] = JsonSerializer.SerializeToNode(value, Workspace.Json);
         }
         else if (type == typeof(Vector3))
         {
@@ -225,10 +313,9 @@ internal sealed partial class EditorApp
         else if (type == typeof(Quaternion))
         {
             var rotation = current.Deserialize<Quaternion>(Workspace.Json);
-            var value = new Vector4(rotation.X, rotation.Y, rotation.Z, rotation.W);
-            EditorWidgets.PropertyValue(label, 104);
-            if (EditorWidgets.DragFloat4("##" + name, ref value, 0.01f))
-                settings[name] = JsonSerializer.SerializeToNode(new Quaternion(value.X, value.Y, value.Z, value.W), Workspace.Json);
+            EditorWidgets.PropertyValue(label + " (°)", 104);
+            if (EditorWidgets.RotationField("##" + name, ref rotation))
+                settings[name] = JsonSerializer.SerializeToNode(rotation, Workspace.Json);
         }
         else if (type == typeof(SplinePoint[])) DrawSplinePoints(settings, name, current!.Deserialize<SplinePoint[]>(Workspace.Json)!);
         else if (type == typeof(Keyframe[]))
@@ -254,10 +341,10 @@ internal sealed partial class EditorApp
                 string[] choices = name == "mesh"
                     ? [.. SceneEditing.Primitives.Skip(1).Select(primitive => $"builtin:{primitive}")]
                     : ["builtin:Default", "builtin:Ground", .. _assetFiles.Where(ProjectAssets.IsMaterial).Select(file => MaterialAssets.Prefix + file)];
-                if (!EditorWidgets.BeginCombo(label, value ?? "None")) return;
+                if (!EditorWidgets.BeginCombo(label, Path.GetFileName(ComponentEditing.AssetKeyLabel(value)))) return;
                 if (EditorWidgets.SelectionRow("None", value is null)) settings[name] = null;
                 foreach (var choice in value is null || choices.Contains(value) ? choices : [value, .. choices])
-                    if (EditorWidgets.SelectionRow(choice, value == choice)) settings[name] = choice;
+                    if (EditorWidgets.SelectionRow($"{ComponentEditing.AssetKeyLabel(choice)}##{choice}", value == choice)) settings[name] = choice;
                 ImGui.EndCombo();
             }
             else if (name is "clip" or "asset" or "module")
@@ -321,6 +408,11 @@ internal sealed partial class EditorApp
             else if (AssetCombo(label, "Default", ref value, hdr: false)) settings[name] = value;
         }
     }
+
+    /// <summary>Colors are edited with a picker; HDR keeps emissive and light colors above 1 instead of clamping them.</summary>
+    private const ImGuiColorEditFlags ColorFlags = ImGuiColorEditFlags.Float | ImGuiColorEditFlags.HDR;
+
+    private static bool IsColor(ComponentField field) => field.Name.EndsWith("Color", StringComparison.Ordinal) || field.Name == "color";
 
     private static bool EnumCombo<T>(string label, ref T current) where T : struct, Enum
     {

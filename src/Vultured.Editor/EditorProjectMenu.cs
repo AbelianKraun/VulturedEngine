@@ -11,6 +11,21 @@ internal sealed partial class EditorApp
     private string _projectFormTitle = "";
     public Workspace? NextProject { get; private set; }
 
+    private void DrawEditMenu()
+    {
+        if (!EditorWidgets.BeginMenu("Edit", Editing)) return;
+        if (ImGui.MenuItem("Undo", ShortcutLabel(EditorCommand.Undo))) Try(() => Undo(redo: false));
+        if (ImGui.MenuItem("Redo", ShortcutLabel(EditorCommand.Redo))) Try(() => Undo(redo: true));
+        ImGui.Separator();
+        var selected = _selection.Ids.Count > 0;
+        var rename = _selection.Active is { } id && SceneEditing.Find(_editScene, id).Parent is not null ? id : (Guid?)null;
+        DrawNodeCommands(selected, rename);
+        ImGui.Separator();
+        if (ImGui.MenuItem("Frame selection", ShortcutLabel(EditorCommand.Focus), false, selected)
+            && SelectedInView() is { Length: > 0 } nodes) Focus(nodes);
+        ImGui.EndMenu();
+    }
+
     private void DrawFileMenu()
     {
         if (ImGui.BeginMenuBar())
@@ -28,11 +43,13 @@ internal sealed partial class EditorApp
                             Try(() => SwitchScene(scene, additive: false));
                     ImGui.EndMenu();
                 }
+                if (ImGui.MenuItem("Save", ShortcutLabel(EditorCommand.Save), false, Editing)) Try(Save);
                 if (ImGui.MenuItem("Save all scenes", "", false, Editing)) Try(SaveAllScenes);
                 ImGui.Separator();
                 if (ImGui.MenuItem("Open in IDE")) Try(() => ProjectIde.Open(_project));
                 ImGui.EndMenu();
             }
+            DrawEditMenu();
             DrawViewMenu();
             ImGui.EndMenuBar();
         }

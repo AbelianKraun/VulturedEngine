@@ -45,6 +45,19 @@ public class ScriptedInputTests
         Assert.Equal([$"move {new Vector2(100, 60)}", "down Left"], events);
     }
 
+    [Fact]
+    public void Type_and_scroll_steps_reach_the_text_and_wheel_events()
+    {
+        using var input = new ScriptedInput("type Cloth 2; scroll -3");
+        var typed = "";
+        var wheel = 0f;
+        input.Keyboards[0].KeyChar += (_, character) => typed += character;
+        input.Mice[0].Scroll += (_, scroll) => wheel += scroll.Y;
+        input.Advance(0.016);
+        Assert.Equal("Cloth 2", typed);
+        Assert.Equal(-3, wheel);
+    }
+
     [Theory]
     [InlineData("jump")]
     [InlineData("key W sideways")]
