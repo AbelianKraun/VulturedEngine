@@ -69,6 +69,51 @@ public sealed partial class AppServices
     public PhysicsBody? GetBody(Node node) => _body(node);
     /// <summary>The mesh and material <paramref name="node"/> draws, or null when it has no Mesh Renderer component.</summary>
     public MeshRenderer? GetMeshRenderer(Node node) => node.MeshRenderer;
+
+    /// <summary>
+    /// A mesh this script can change at any time (<see cref="Mesh.SetGeometry"/>, <see cref="Mesh.Edit"/>,
+    /// <see cref="Mesh.RecalculateNormals"/>), starting from a copy of <paramref name="data"/>, released with the scene.
+    /// Pick <see cref="MeshUsage.Dynamic"/> for a mesh edited every frame or growing; a static one that keeps changing
+    /// turns dynamic by itself. Draw it with <c>node.AddMeshRenderer(mesh, material)</c> or <c>GetMeshRenderer(node).Mesh = mesh</c>.
+    /// </summary>
+    public Mesh CreateMesh(MeshData data, MeshUsage usage = MeshUsage.Static) => Own(new Mesh(_application?.Device, data, usage));
+
+    /// <inheritdoc cref="CreateMesh(MeshData, MeshUsage)"/>
+    public Mesh CreateMesh(ReadOnlySpan<Vertex> vertices, ReadOnlySpan<uint> indices, MeshUsage usage = MeshUsage.Static) =>
+        CreateMesh(Mesh.ToData(vertices, indices), usage);
+
+    /// <summary>
+    /// Cooks the Convex mesh or Triangle mesh collider of <paramref name="node"/>'s Body component again from the mesh
+    /// the node draws now. Cooking runs on this thread and grows with the triangle count (milliseconds for tens of
+    /// thousands): call it after edits that matter to collisions, not every frame.
+    /// </summary>
+    public void RebuildMeshCollider(Node node)
+    {
+        var settings = node.Components?.Body ?? throw new ArgumentException($"Node '{node.Name}' has no Body component.", nameof(node));
+        if (settings.Shape is not (BodyShape.ConvexMesh or BodyShape.TriangleMesh))
+            throw new ArgumentException($"The body of '{node.Name}' is a {settings.Shape}, not a mesh collider.", nameof(node));
+        var body = GetBody(node) ?? throw new InvalidOperationException($"Node '{node.Name}' has no running body.");
+        var (scale, _, _) = PhysicsAuthoring.Pose(node);
+        body.Colliders[0].Shape = PhysicsAuthoring.Shape(node, settings, scale, static item => item.MeshRenderer?.Mesh?.Source);
+    }
+
+    /// <summary>
+    /// Writes the current geometry of <paramref name="mesh"/> to <c>Assets/</c><paramref name="assetPath"/> as a binary
+    /// glTF, replacing any file there, and returns the Mesh Renderer key that loads it (<c>glb:</c><paramref name="assetPath"/><c>#0</c>).
+    /// The editor lists it in the asset browser after Play stops.
+    /// </summary>
+    public string SaveMeshAsset(Mesh mesh, string assetPath)
+    {
+        var data = mesh.Source ?? throw new ArgumentException("This mesh has no CPU geometry to save.", nameof(mesh));
+        var key = assetPath.Replace('\\', '/');
+        if (Path.IsPathRooted(key) || key.Split('/').Any(segment => segment is "" or "." or "..") || key.Contains('#')
+            || !key.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"Expected a .glb path relative to Assets/, not '{assetPath}'.", nameof(assetPath));
+        var file = AssetPath(key);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllBytes(file, MeshGlb.Write(data, Path.GetFileNameWithoutExtension(key)));
+        return $"glb:{key}#0";
+    }
     /// <summary>The runtime textures of <paramref name="node"/>'s decal, or null when it has no Decal component.</summary>
     public Decal? GetDecal(Node node) => node.Runtime.Decal;
     /// <summary>The runtime image and video of <paramref name="node"/>'s projector, or null when it has no Projector component.</summary>

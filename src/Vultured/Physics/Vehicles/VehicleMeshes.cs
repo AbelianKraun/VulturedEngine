@@ -107,7 +107,7 @@ public sealed class SkidMarks : IDisposable
             var v = (uint)i * 4;
             indices.AsSpan(i * 6, 6).SetValues(v, v + 1, v + 2, v, v + 2, v + 3);
         }
-        Mesh = Mesh.CreateDynamic(device, _vertices, indices);
+        Mesh = Mesh.CreateEditable(device, _vertices, indices, MeshUsage.Dynamic);
     }
 
     public Mesh Mesh { get; }
@@ -152,7 +152,7 @@ public sealed class SkidMarks : IDisposable
             _dirty = true;
         }
         if (!_dirty) return;
-        Mesh.UpdateVertices(_vertices);
+        Mesh.SetVertices(_vertices);
         _dirty = false;
     }
 
@@ -161,7 +161,7 @@ public sealed class SkidMarks : IDisposable
         Array.Clear(_vertices);
         _last.Clear();
         _next = 0;
-        Mesh.UpdateVertices(_vertices);
+        Mesh.SetVertices(_vertices);
     }
 
     public void Dispose() => Mesh.Dispose();

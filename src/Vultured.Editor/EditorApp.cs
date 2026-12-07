@@ -466,6 +466,8 @@ internal sealed partial class EditorApp : Application
         Scene = _editScene;
         _graphics.ApplyTerrain(Scene);
         Renderer.ResetScreenSpaceHistory();
+        // Scripts may have saved assets during Play, such as meshes from App.SaveMeshAsset.
+        RefreshLists();
 
         Report("Returned to editing");
     }

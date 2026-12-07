@@ -51,7 +51,7 @@ internal sealed class RayTracingScene : DemoScene
         var mesh = MeshData.Cube();
         _rest = mesh.Vertices.ToArray();
         _deformed = new Vertex[_rest.Length];
-        _deformingMesh = Own(Mesh.CreateDynamic(Device, mesh));
+        _deformingMesh = Own(Mesh.CreateEditable(Device, mesh, MeshUsage.Dynamic));
         _cube = Add("Rotating and deforming cube", _deformingMesh, Paint(new(0.14f, 0.32f, 0.62f, 1), 0.2f, 0.25f),
             new(0.9f, 1.66f, -2.6f), new(0.66f));
 
@@ -77,7 +77,7 @@ internal sealed class RayTracingScene : DemoScene
             var vertex = _rest[i];
             _deformed[i] = vertex with { Position = vertex.Position * stretch };
         }
-        _deformingMesh.UpdateVertices(_deformed);
+        _deformingMesh.SetVertices(_deformed);
         var ray = Scene.Rendering.RayTracing;
         var shadows = Renderer.SupportsRayQuery && ray.Shadows ? "ON" : "OFF";
         var gi = Renderer.SupportsRayMaterials && ray.DiffuseGlobalIllumination ? "ON" : "OFF";

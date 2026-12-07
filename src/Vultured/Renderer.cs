@@ -1306,7 +1306,7 @@ public sealed unsafe partial class Renderer : IDisposable
                 ? (item.Mesh.VertexBufferFor(_frameIndex).Handle, 0ul)
                 : _skinning.Vertices(_frameIndex, in item);
             _vk.CmdBindVertexBuffers(cmd, 0, 1, in vertexBuffer, in offset);
-            _vk.CmdBindIndexBuffer(cmd, item.Mesh.Indices.Handle, 0, IndexType.Uint32);
+            _vk.CmdBindIndexBuffer(cmd, item.Mesh.IndexBufferFor(_frameIndex).Handle, 0, IndexType.Uint32);
             boundMesh = item.Skin is null ? item.Mesh : null;
         }
 

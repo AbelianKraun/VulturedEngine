@@ -75,6 +75,9 @@ internal sealed partial class EditorApp
             ImGui.TextWrapped(driver == "Spline path"
                 ? "The Spline path generates this mesh; the material below still applies."
                 : $"{driver} replaces this mesh with its simulated surface in Play mode. The material below still applies.");
+        if (current.DataType == typeof(MeshRendererSettings) && node.MeshRenderer?.Mesh is { IsEditable: true } runtimeMesh)
+            ImGui.TextWrapped($"A script draws a runtime mesh here: {runtimeMesh.VertexCount} vertices, {runtimeMesh.IndexCount / 3} triangles, " +
+                $"{runtimeMesh.Usage.ToString().ToLowerInvariant()}. App.SaveMeshAsset keeps it as a .glb under Assets.");
         if (current.DataType == typeof(ProjectorSettings))
             ImGui.TextWrapped("Projects along local −Z. Aspect 0 uses the image dimensions. Intensity is in candela (perspective) or lux (orthographic). Add a Video player to this node for playback in Play mode.");
         if (current.DataType == typeof(DirectionalLightSettings))

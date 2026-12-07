@@ -52,6 +52,7 @@ internal static class SceneRegistry
         () => new ElectricArcsScene(),
         () => new ScriptingScene(),
         () => new EntitiesScene(),
+        () => new RuntimeMeshesScene(),
         () => new AuthoredComponentsScene(),
 
         () => new SceneLoadingScene(),

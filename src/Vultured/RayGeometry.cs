@@ -43,6 +43,7 @@ internal sealed unsafe class RayGeometry : IDisposable
         public QueryPool CompactionQuery { get; set; }
         public int CompactionSlot { get; set; }
         public long Version { get; set; }
+        public long Topology { get; set; }
 
         public Structure(RayGeometry owner, ulong size, AccelerationStructureTypeKHR type, string name, bool address)
             : this(owner, size, name)
@@ -143,11 +144,20 @@ internal sealed unsafe class RayGeometry : IDisposable
             var entries = deformed ? frame.Deformed : _static;
             if (_used.Add(key))
             {
-                if (!entries.TryGetValue(key, out var bottom) ||
-                    (deformed && (item.Skin is not null || item.Mesh.VertexVersion != bottom.Version)))
+                entries.TryGetValue(key, out var bottom);
+                if (bottom is not null && !deformed && bottom.Version != item.Mesh.VertexVersion)
+                {
+                    // An edited static mesh: other frames in flight may still trace the old structure, so build a new one.
+                    entries.Remove(key);
+                    bottom.Dispose();
+                    bottom = null;
+                }
+                if (bottom is null || (deformed && (item.Skin is not null || item.Mesh.VertexVersion != bottom.Version)))
                 {
                     var vertexAddress = VertexAddress(slot, in item, skinning);
-                    entries[key] = BuildBottom(cmd, frame, slot, item.Mesh, vertexAddress, deformed, bottom, profiler);
+                    // Moved vertices refit the structure; a new vertex count or new triangles rebuild it.
+                    var refit = bottom is not null && bottom.Topology == item.Mesh.TopologyVersion;
+                    entries[key] = BuildBottom(cmd, frame, slot, item.Mesh, vertexAddress, deformed, bottom, refit, profiler);
                 }
                 else if (bottom.CompactionQuery.Handle != 0 && bottom.CompactionSlot == slot)
                     entries[key] = Compact(cmd, bottom, profiler);
@@ -157,7 +167,7 @@ internal sealed unsafe class RayGeometry : IDisposable
             _instances.Add(new RayInstance(item.Transform, (uint)_instances.Count, item.RayMask,
                 (byte)GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr, entries[key].Address));
             if (materials is not null)
-                materials.Add(in item, VertexAddress(slot, in item, skinning), item.Mesh.Indices.DeviceAddress);
+                materials.Add(in item, VertexAddress(slot, in item, skinning), item.Mesh.IndexBufferFor(slot).DeviceAddress);
         }
         materials?.Upload(slot);
         RetireUnused(_static);
@@ -188,7 +198,7 @@ internal sealed unsafe class RayGeometry : IDisposable
         item.Skin is null ? item.Mesh.VertexBufferFor(slot).DeviceAddress : skinning.VertexAddress(slot, in item);
 
     private Structure BuildBottom(CommandBuffer cmd, Frame frame, int slot, Mesh mesh, ulong vertices, bool deformed,
-        Structure? bottom, GpuProfiler profiler)
+        Structure? bottom, bool refit, GpuProfiler profiler)
     {
         var geometry = new AccelerationStructureGeometryKHR
         {
@@ -205,18 +215,18 @@ internal sealed unsafe class RayGeometry : IDisposable
                     VertexStride = (uint)sizeof(Vertex),
                     MaxVertex = (uint)mesh.VertexCount - 1,
                     IndexType = IndexType.Uint32,
-                    IndexData = new DeviceOrHostAddressConstKHR { DeviceAddress = mesh.Indices.DeviceAddress },
+                    IndexData = new DeviceOrHostAddressConstKHR { DeviceAddress = mesh.IndexBufferFor(slot).DeviceAddress },
                 },
             },
         };
         var flags = deformed
             ? BuildAccelerationStructureFlagsKHR.AllowUpdateBitKhr | BuildAccelerationStructureFlagsKHR.PreferFastBuildBitKhr
             : BuildAccelerationStructureFlagsKHR.AllowCompactionBitKhr | BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr;
-        var update = bottom is not null;
         bottom = Build(cmd, frame, &geometry, mesh.IndexCount / 3, AccelerationStructureTypeKHR.BottomLevelKhr,
-            flags, bottom, bottom?.Name ?? $"RT BLAS {++_nextBottom}", update, profiler,
-            update ? "RT BLAS refit" : "RT BLAS build");
+            flags, bottom, bottom?.Name ?? $"RT BLAS {++_nextBottom}", refit, profiler,
+            refit ? "RT BLAS refit" : "RT BLAS build");
         bottom.Version = mesh.VertexVersion;
+        bottom.Topology = mesh.TopologyVersion;
         if (deformed) return bottom;
 
         var query = new QueryPoolCreateInfo
@@ -289,6 +299,8 @@ internal sealed unsafe class RayGeometry : IDisposable
         _as.CmdCopyAccelerationStructure(cmd, &copy);
         profiler.End(cmd, scope);
         Barrier(cmd, BuildStage, AsWrite, BuildStage, AsRead | AsWrite);
+        compact.Version = bottom.Version;
+        compact.Topology = bottom.Topology;
         bottom.Dispose();
         return compact;
     }

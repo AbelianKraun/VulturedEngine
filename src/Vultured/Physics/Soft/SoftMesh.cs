@@ -16,7 +16,7 @@ public sealed class SoftMesh : IDisposable
         _body = body;
         var data = body.CreateMeshData();
         _vertices = data.Vertices.ToArray();
-        Mesh = Mesh.CreateDynamic(gd, _vertices, CollectionsMarshal.AsSpan(data.Indices));
+        Mesh = Mesh.CreateEditable(gd, _vertices, CollectionsMarshal.AsSpan(data.Indices), MeshUsage.Dynamic);
     }
 
     public Mesh Mesh { get; }
@@ -25,7 +25,7 @@ public sealed class SoftMesh : IDisposable
     public void Update(float alpha)
     {
         _body.WriteVertices(_vertices, alpha);
-        Mesh.UpdateVertices(_vertices);
+        Mesh.SetVertices(_vertices);
     }
 
     public void Dispose() => Mesh.Dispose();

@@ -98,6 +98,9 @@ try {
         'entities'    = @('--scene', 'entities', '--frames', '90')
         'entities-overhead' = @('--scene', 'entities', '--frames', '90',
             '--input-script', '"wait 0.1;key C down;wait 0.1;key C up"')
+        'runtime-meshes' = @('--scene', 'runtime-meshes', '--frames', '150')
+        'runtime-meshes-terraced' = @('--scene', 'runtime-meshes', '--frames', '150',
+            '--input-script', '"wait 0.5;key T down;wait 0.1;key T up"')
         'scene-loading' = @('--scene', 'scene-loading', '--frames', '60')
         'baking' = @('--scene', 'baking', '--frames', '120')
     }
