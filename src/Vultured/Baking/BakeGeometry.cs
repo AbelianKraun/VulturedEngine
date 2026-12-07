@@ -106,17 +106,17 @@ public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, 
             var world = node.WorldMatrix;
             var body = components?.Body;
             var staticCollider = body is { Motion: BodyMotion.Static, IsTrigger: false };
-            if (node.Mesh is { Source: { } source, IsDynamic: false, Skin: null }
+            if (node.MeshRenderer is { Mesh: { Source: { } source, IsDynamic: false, Skin: null }, DrivenBy: null } renderer
                 && (bakeStatic || staticCollider))
             {
-                var material = node.Material;
+                var material = renderer.Material;
                 var mesh = new BakeMesh(NodeId(node), world, [.. source.Vertices], [.. source.Indices],
                     source.LightmapUvs?.ToArray(), material is null ? Vector3.One :
                     new Vector3(material.BaseColor.X, material.BaseColor.Y, material.BaseColor.Z) * (1 - material.Metallic),
                     material?.EmissiveColor ?? Vector3.Zero, components?.BakeOccluder == true, BakeMesh.Hash(source));
                 if (bakeStatic || !staticCollider) navigation.AddRange(mesh.Triangles());
                 if (material is { AlphaMode: AlphaMode.Opaque, ShadingModel: ShadingModel.Lit }
-                    && material is not CustomMaterial && !material.Layers.Refracts && !node.MeshInWorldSpace)
+                    && material is not CustomMaterial && !material.Layers.Refracts)
                     meshes.Add(mesh);
             }
             if (staticCollider)
@@ -129,7 +129,7 @@ public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, 
                     BodyShape.Box => (MeshData.Cube(), body.BoxSize * extent),
                     BodyShape.Sphere => (MeshData.Sphere(radius: radius), Vector3.One),
                     BodyShape.Capsule => (MeshData.Capsule(radius: radius, height: MathF.Max(2 * radius, body.Height * extent.Y)), Vector3.One),
-                    _ => (node.Mesh?.Source, scale),
+                    _ => (node.MeshRenderer?.Mesh?.Source, scale),
                 };
                 if (collider.Item1 is { } data)
                 {

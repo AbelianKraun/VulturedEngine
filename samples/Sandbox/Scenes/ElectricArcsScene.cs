@@ -74,7 +74,7 @@ internal sealed class ElectricArcsScene : DemoScene
                     position + new Vector3(0, height * ring / 6, 0), new(0.74f, 0.095f, 0.74f));
             var terminal = Scene.Root.Add(new Node(name));
             terminal.Transform.Position = position + new Vector3(0, height, 0);
-            var sphere = terminal.Add(new Node("Terminal") { Mesh = Shared.Sphere, Material = brass });
+            var sphere = terminal.Add(new Node("Terminal", Shared.Sphere, brass));
             sphere.Transform.Scale = new(0.65f, 0.43f, 0.65f);
             return terminal;
         }
@@ -85,7 +85,7 @@ internal sealed class ElectricArcsScene : DemoScene
             var mesh = Own(Mesh.Create(Device, SplineExtruder.Extrude(ScenePaths.Curve(path), ExtrusionProfile.Circle(radius, 8),
                 new ExtrudeOptions { Spacing = 0.12f })));
             var node = Add(name, mesh, material, Vector3.Zero);
-            node.Components = new NodeComponents { Path = path };
+            node.Components = node.Components! with { Path = path };
             return node;
         }
     }

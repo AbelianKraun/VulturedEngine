@@ -65,21 +65,22 @@ public sealed class Model : IDisposable
         var poses = new Dictionary<SkinPose, SkinPose>();
         var root = Copy(Root);
         foreach (var (source, target) in copies)
-            if (source.SkinSpace is { } skinSpace) target.SkinSpace = copies[skinSpace];
+            if (source.MeshRenderer?.SkinSpace is { } skinSpace) target.MeshRenderer!.SkinSpace = copies[skinSpace];
         var animated = _nodes.ToDictionary(entry => entry.Key, entry => copies[entry.Value]);
         return new ModelInstance(root, Animations, animated, poses.Values.ToArray());
 
         Node Copy(Node source)
         {
-            var target = new Node(source.Name) { Mesh = source.Mesh, Material = source.Material, Visible = source.Visible };
+            var target = new Node(source.Name) { Visible = source.Visible };
+            if (source.MeshRenderer is { } renderer) target.AddMeshRenderer(renderer.Mesh, renderer.Material);
             target.Transform.Position = source.Transform.Position;
             target.Transform.Rotation = source.Transform.Rotation;
             target.Transform.Scale = source.Transform.Scale;
             copies.Add(source, target);
-            if (source.Skin is { } skin)
+            if (source.MeshRenderer?.Skin is { } skin)
             {
                 if (!poses.TryGetValue(skin, out var pose)) poses[skin] = pose = new SkinPose(skin.Skeleton);
-                target.Skin = pose;
+                target.MeshRenderer!.Skin = pose;
             }
             foreach (var child in source.Children) target.Add(Copy(child));
             return target;
@@ -138,16 +139,15 @@ public sealed class Model : IDisposable
                     var mesh = GetMesh(source.Mesh, i);
                     var material = GetMaterial(primitives[i].Material);
                     var target = primitives.Count == 1 ? node : node.Add(new Node($"{node.Name} part {i}"));
-                    target.Mesh = mesh;
-                    target.Material = material;
+                    var renderer = target.AddMeshRenderer(mesh, material);
                     if (source.Skin >= 0)
                     {
                         var pose = model.GetPose(source.Skin);
                         if (mesh.Skin is not { } skin || skin.Bounds.RequiredJoints > pose.JointMatrices.Length)
                             throw new InvalidDataException($"Mesh '{source.Name}' has missing or invalid influences for its glTF skin.");
                         // glTF joint transforms already place the mesh in model space.
-                        target.Skin = pose;
-                        target.SkinSpace = model.Root;
+                        renderer.Skin = pose;
+                        renderer.SkinSpace = model.Root;
                     }
                 }
             }

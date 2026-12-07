@@ -16,13 +16,13 @@ internal sealed class WebQueriesScene : DemoScene
         _runtime = Own(new SceneRuntime(App, Scene));
         PlaceCamera(new(3.5f, 3.1f, 5.2f), new(0, 0.6f, 0));
         var ground = AddGround(new(0.23f, 0.30f, 0.32f, 1));
-        ground.Components = new() { Body = new() { BoxSize = new(20, 1, 20), Offset = new(0, -0.5f, 0) } };
+        ground.Components = ground.Components! with { Body = new() { BoxSize = new(20, 1, 20), Offset = new(0, -0.5f, 0) } };
         var cube = Add("Triangle mesh", Shared.Cube, Paint(new(0.82f, 0.32f, 0.07f, 1)),
             new(0, 0.6f, 0), new(1.2f));
-        cube.MeshKey = "query-cube";
-        cube.Components = new() { Body = new() { Shape = BodyShape.TriangleMesh } };
+        cube.Components = cube.Components! with { MeshRenderer = new() { Mesh = "query-cube" } };
+        cube.Components = cube.Components! with { Body = new() { Shape = BodyShape.TriangleMesh } };
         var sphere = Add("Sphere collider", Shared.Sphere, Paint(new(0.13f, 0.62f, 0.38f, 1)), new(-2, 0.6f, -0.3f), new(1.2f));
-        sphere.Components = new() { Body = new() { Shape = BodyShape.Sphere } };
+        sphere.Components = sphere.Components! with { Body = new() { Shape = BodyShape.Sphere } };
         var player = Scene.Root.Add(new Node("Character") { Components = new() { Character = new() } });
         player.Transform.Position = new(1.9f, 0, 0.3f);
         var avatar = Add("Character mesh", Shared.Sphere, Paint(new(0.07f, 0.34f, 0.83f, 1)),

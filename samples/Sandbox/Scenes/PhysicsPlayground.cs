@@ -51,7 +51,7 @@ internal sealed class PhysicsPlayground : IDisposable
         Quaternion? rotation = null, PhysicsMaterial? surface = null, float density = 500f)
     {
         var body = World.CreateDynamic(shape, position, rotation, surface, density);
-        var node = _scene.Root.Add(new Node("Physics body") { Mesh = mesh, Material = material });
+        var node = _scene.Root.Add(new Node("Physics body", mesh, material));
         node.Transform.Scale = scale;
         node.Transform.Position = body.Position;
         node.Transform.Rotation = body.Rotation;
@@ -71,7 +71,7 @@ internal sealed class PhysicsPlayground : IDisposable
 
         var body = World.CreateDynamic(new ColliderShape.Sphere(ThrowRadius), start, density: 3000f);
         body.LinearVelocity = velocity;
-        var node = _scene.Root.Add(new Node("Thrown sphere") { Mesh = _sphere, Material = _thrownMaterial });
+        var node = _scene.Root.Add(new Node("Thrown sphere", _sphere, _thrownMaterial));
         node.Transform.Scale = new Vector3(ThrowRadius * 2);
         node.Transform.Position = start;
         var entity = _entities.CreateWithNode(node);

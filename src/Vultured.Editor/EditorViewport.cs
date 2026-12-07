@@ -53,7 +53,7 @@ internal sealed partial class EditorApp
                     image is null ? 1 : (float)image.Width / image.Height, out var projection))
                     DebugDraw.Frustum(projection.ViewProjection, new Vector4(1, 0.75f, 0.25f, 1));
             }
-            if (target.Mesh is { } mesh)
+            if (target.MeshRenderer?.Mesh is { } mesh)
                 DebugDraw.Box(mesh.LocalBox.Transform(target.WorldMatrix), new Vector4(0.37f, 0.82f, 1, 0.95f));
         }
 
@@ -142,7 +142,7 @@ internal sealed partial class EditorApp
             if (!node.Visible) return;
             if (!node.Transient) owner = node;
             else if (_overlays.Any(overlay => ReferenceEquals(overlay.Root, node))) return;
-            var bounds = node.Mesh?.LocalBox ?? new Aabb(Vector3.Zero, Vector3.Zero);
+            var bounds = node.MeshRenderer?.Mesh?.LocalBox ?? new Aabb(Vector3.Zero, Vector3.Zero);
             if (owner.Parent is not null && ViewportSelection.Intersects(_viewCamera, size, min, max, bounds, node.WorldMatrix))
                 found.Add(owner.Id);
             foreach (var child in node.Children) Visit(child, owner);
@@ -188,7 +188,7 @@ internal sealed partial class EditorApp
         var bounds = Aabb.Empty;
         foreach (var node in nodes)
         {
-            var local = node.Mesh?.LocalBox ?? new Aabb(Vector3.Zero, Vector3.Zero);
+            var local = node.MeshRenderer?.Mesh?.LocalBox ?? new Aabb(Vector3.Zero, Vector3.Zero);
             bounds = bounds.Encapsulate(local.Transform(node.WorldMatrix));
         }
 

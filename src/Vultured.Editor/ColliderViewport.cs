@@ -30,7 +30,7 @@ internal sealed partial class EditorApp
         if (!Matrix4x4.Decompose(node.WorldMatrix, out var scale, out var rotation, out var position)
             || MathF.Min(MathF.Abs(scale.X), MathF.Min(MathF.Abs(scale.Y), MathF.Abs(scale.Z))) < 0.0001f) return false;
 
-        var source = node.Mesh?.Source;
+        var source = node.MeshRenderer?.Mesh?.Source;
         ColliderShape shape;
         DebugLine[]? outline = null;
         if (settings.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh)

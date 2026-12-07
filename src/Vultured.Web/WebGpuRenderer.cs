@@ -104,14 +104,14 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         {
             var world = node.WorldMatrix;
             var video = media.VideoId(node);
-            if (node.MeshKey is { } key)
+            if (node.Components?.MeshRenderer is { Mesh: { } key, Material: var materialKey })
             {
                 var part = ResolvePart(key);
-                var imported = node.MaterialKey?.StartsWith("glb:", StringComparison.Ordinal) == true
-                    ? ResolvePart(node.MaterialKey) : part;
-                var surface = node.Components?.Surface ?? (node.MaterialKey is null ||
-                    node.MaterialKey.StartsWith("glb:", StringComparison.Ordinal)
-                    ? imported.Material : ResolveMaterial(node.MaterialKey));
+                var imported = materialKey?.StartsWith("glb:", StringComparison.Ordinal) == true
+                    ? ResolvePart(materialKey) : part;
+                var surface = node.Components.Surface ?? (materialKey is null ||
+                    materialKey.StartsWith("glb:", StringComparison.Ordinal)
+                    ? imported.Material : ResolveMaterial(materialKey));
                 DrawPart(part, imported, surface, world, [], camera, video);
             }
             if (node.Components?.Model?.Asset is not { } asset || GetAnimator(node) is not { } pose) continue;

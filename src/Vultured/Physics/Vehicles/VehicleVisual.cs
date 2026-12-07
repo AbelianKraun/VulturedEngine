@@ -39,7 +39,7 @@ public sealed class VehicleVisual : IDisposable
         {
             var wheel = vehicle.Description.Wheels[i];
             _wheels[i] = Child(chassis, $"Wheel {i}", Own(Mesh.Create(device, VehicleMeshes.Tyre(wheel.Radius, wheel.Width))), rubber);
-            var hub = _wheels[i].Add(new Node("Hub") { Mesh = Own(Mesh.Create(device, VehicleMeshes.Hub(wheel.Radius, wheel.Width))), Material = rim });
+            var hub = _wheels[i].Add(new Node("Hub", Own(Mesh.Create(device, VehicleMeshes.Hub(wheel.Radius, wheel.Width))), rim));
             hub.Transient = true;
         }
         Vehicle = vehicle;
@@ -72,7 +72,7 @@ public sealed class VehicleVisual : IDisposable
 
     private Node Child(Node parent, string name, Mesh mesh, Material material)
     {
-        var node = parent.Add(new Node(name) { Mesh = mesh, Material = material });
+        var node = parent.Add(new Node(name, mesh, material));
         node.Transient = true;
         _children.Add(node);
         return node;

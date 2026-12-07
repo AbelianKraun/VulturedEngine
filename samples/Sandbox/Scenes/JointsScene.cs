@@ -55,7 +55,7 @@ internal sealed class JointsScene : DemoScene
         var wheel = Dynamic("Motor wheel", axle, blue, pivot, new(1.55f, 0.40f, 1.55f),
             new ColliderShape.Capsule(0.7f, 1.4f), Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2));
         var wheelNode = _moving[^1].Visual;
-        wheelNode.Add(new Node("Rotation marker") { Mesh = Shared.Cube, Material = amber }).Transform.Position = new(0.27f, 0.64f, 0);
+        wheelNode.Add(new Node("Rotation marker", Shared.Cube, amber)).Transform.Position = new(0.27f, 0.64f, 0);
         wheelNode.Children[^1].Transform.Scale = new(0.14f, 0.20f, 0.38f);
         _motor = _world.CreateRevoluteJoint(null, wheel, JointFrames.FromWorld(null, wheel, pivot, Vector3.UnitZ));
         _motor.SetMotor(2, 100);

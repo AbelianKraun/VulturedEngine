@@ -113,7 +113,7 @@ internal abstract class DemoScene
     /// <summary>Adds a node under the root at <paramref name="position"/>.</summary>
     protected Node Add(string name, Mesh mesh, Material material, Vector3 position, Vector3? scale = null)
     {
-        var node = Scene.Root.Add(new Node(name) { Mesh = mesh, Material = material });
+        var node = Scene.Root.Add(new Node(name, mesh, material));
         node.Transform.Position = position;
         if (scale is { } s) node.Transform.Scale = s;
         return node;

@@ -154,11 +154,11 @@ public sealed class EditorAssetTests : IDisposable
         var settings = new SurfaceSettings { Metallic = 0.75f };
         assets.WriteMaterial(key, settings, overwrite: false);
         var file = workspace.Load("Main");
-        var cube = file.Scene.Root.Children.Single(node => node.MeshKey == "builtin:Cube");
+        var cube = file.Scene.Root.Children.Single(node => node.Components?.MeshRenderer?.Mesh == "builtin:Cube");
         assets.AssignMaterial(cube, key);
         workspace.Save(file.Name, file.Scene, file.Revision);
         Assert.Equal(settings, assets.ReadMaterial(key));
-        Assert.Equal(MaterialAssets.Prefix + key, SceneEditing.Find(workspace.Load("Main").Scene, cube.Id).MaterialKey);
+        Assert.Equal(MaterialAssets.Prefix + key, SceneEditing.Find(workspace.Load("Main").Scene, cube.Id).Components!.MeshRenderer!.Material);
     }
 
     [Fact]
@@ -172,13 +172,13 @@ public sealed class EditorAssetTests : IDisposable
         var node = scene.Root.Add(new Node("Script"));
         var script = new MaterialScript(shared) { App = services, Node = node };
         script.Start();
-        Assert.Same(shared, node.Material);
-        Assert.Same(shared, node.Children[0].Material);
-        Assert.Equal(new Vector4(0, 1, 0, 1), node.Material!.BaseColor);
+        Assert.Same(shared, node.MeshRenderer!.Material);
+        Assert.Same(shared, node.Children[0].MeshRenderer!.Material);
+        Assert.Equal(new Vector4(0, 1, 0, 1), node.MeshRenderer!.Material!.BaseColor);
         script.Update(new Time());
-        Assert.Same(project, node.Material);
+        Assert.Same(project, node.MeshRenderer!.Material);
         Assert.Null(services.Materials.Get("Runtime"));
-        Assert.Null(node.Children[0].Material);
+        Assert.Null(node.Children[0].MeshRenderer!.Material);
     }
 
     private sealed class MaterialScript(Material shared) : Behaviour

@@ -56,12 +56,12 @@ public class SceneSerializerTests
     {
         var scene = new Scene();
         scene.Root.Name = "World";
-        var parent = scene.Root.Add(new Node("parent") { MeshKey = "cube", MaterialKey = "red" });
+        var parent = scene.Root.Add(new Node("parent") { Components = new() { MeshRenderer = new() { Mesh = "cube", Material = "red" } } });
         parent.Behaviours.Add("Scripts.Rotate");
         parent.Transform.Position = new Vector3(1, 2, 3);
         parent.Transform.Rotation = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(0.3f, 0.2f, 0.1f));
         parent.Transform.Scale = new Vector3(2, 3, 4);
-        var child = parent.Add(new Node("child") { Visible = false, MeshKey = "sphere", LayerMask = 4 });
+        var child = parent.Add(new Node("child") { Visible = false, Components = new() { MeshRenderer = new() { Mesh = "sphere" } }, LayerMask = 4 });
         child.Transform.Position = new Vector3(-1, 0, 0.5f);
         scene.Camera = new Camera { Position = new Vector3(4, 5, 6), Yaw = 0.7f, Pitch = -0.3f, FieldOfView = 1.1f, Near = 0.2f, Far = 250f };
         scene.Camera.Projection = ProjectionMode.Orthographic;
@@ -88,14 +88,12 @@ public class SceneSerializerTests
         Assert.Equal(parent.Transform.Scale, p.Transform.Scale);
         Assert.True(p.Visible);
         Assert.Equal(1u, p.LayerMask);
-        Assert.Equal("cube", p.MeshKey);
-        Assert.Equal("red", p.MaterialKey);
+        Assert.Equal(new MeshRendererSettings { Mesh = "cube", Material = "red" }, p.Components!.MeshRenderer);
         var c = Assert.Single(p.Children);
         Assert.Equal("child", c.Name);
         Assert.False(c.Visible);
         Assert.Equal(4u, c.LayerMask);
-        Assert.Equal("sphere", c.MeshKey);
-        Assert.Null(c.MaterialKey);
+        Assert.Equal(new MeshRendererSettings { Mesh = "sphere" }, c.Components!.MeshRenderer);
         Assert.Equal(child.Transform.Position, c.Transform.Position);
         Assert.Same(p, c.Parent);
 
@@ -196,7 +194,7 @@ public class SceneSerializerTests
     public void Resolvers_receive_the_stored_keys()
     {
         var scene = new Scene();
-        scene.Root.Add(new Node("n") { MeshKey = "m1", MaterialKey = "mat1" });
+        scene.Root.Add(new Node("n") { Components = new() { MeshRenderer = new() { Mesh = "m1", Material = "mat1" } } });
         var meshKeys = new List<string>();
         var materialKeys = new List<string>();
 
@@ -211,7 +209,7 @@ public class SceneSerializerTests
     [Fact]
     public void Unknown_version_throws_a_clear_exception()
     {
-        var json = SceneSerializer.Save(new Scene()).Replace("\"version\": 1", "\"version\": 99");
+        var json = SceneSerializer.Save(new Scene()).Replace("\"version\": 2", "\"version\": 99");
 
         var ex = Assert.Throws<NotSupportedException>(() => Load(json));
         Assert.Contains("99", ex.Message);
@@ -228,7 +226,7 @@ public class SceneSerializerTests
     {
         const string json = """
             {
-              "version": 1,
+              "version": 2,
               "root": { "name": "Root" },
               "lighting": {
                 "sunDirection": { "x": 0, "y": -1, "z": 0 },

@@ -64,9 +64,9 @@ internal sealed class AdvancedMaterialsScene : DemoScene
             new Vector3(0.62f, 0.24f, 0.13f), skin, roughness: 0.47f, heroMesh: head);
 
         var skinPosition = skinRow.Transform.Position;
-        Add("Nose", Shared.Sphere, skinRow.Material!, skinPosition + new Vector3(0, -0.03f, 0.44f), new Vector3(0.22f, 0.30f, 0.35f));
+        Add("Nose", Shared.Sphere, skinRow.MeshRenderer!.Material!, skinPosition + new Vector3(0, -0.03f, 0.44f), new Vector3(0.22f, 0.30f, 0.35f));
         for (var side = -1; side <= 1; side += 2)
-            Add("Ear", Shared.Sphere, skinRow.Material!, skinPosition + new Vector3(side * 0.46f, -0.01f, 0), new Vector3(0.25f, 0.40f, 0.29f));
+            Add("Ear", Shared.Sphere, skinRow.MeshRenderer!.Material!, skinPosition + new Vector3(side * 0.46f, -0.01f, 0), new Vector3(0.25f, 0.40f, 0.29f));
 
         var leafPlane = Own(Mesh.Create(Device, MeshData.Plane()));
         _leaf = Paint(new Vector4(0.30f, 0.61f, 0.18f, 1), roughness: 0.70f, albedo: LeafTexture());

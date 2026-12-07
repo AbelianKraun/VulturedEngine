@@ -41,11 +41,11 @@ public sealed partial class SceneRuntime
     {
         if (node.Components?.Camera?.MonitorNode is not { } target || _cameraViews[node].Target is not { } texture) return;
         var id = Guid.Parse(target);
-        var monitor = nodes.FirstOrDefault(candidate => candidate.Id == id && candidate.Mesh is not null)
+        var monitor = nodes.FirstOrDefault(candidate => candidate.Id == id && candidate.MeshRenderer?.Mesh is not null)
             ?? throw new ArgumentException($"Camera '{node.Name}' needs a monitor node with a mesh.");
-        if (!_monitorMaterials.TryAdd(monitor, monitor.Material))
+        if (!_monitorMaterials.TryAdd(monitor, monitor.MeshRenderer!.Material))
             throw new ArgumentException($"Monitor '{monitor.Name}' already displays another camera.");
-        monitor.Material = _services.CreateViewMaterial(texture);
+        monitor.MeshRenderer.Material = _services.CreateViewMaterial(texture);
     }
 
     private void UpdateCameras()

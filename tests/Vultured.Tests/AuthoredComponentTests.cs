@@ -162,7 +162,7 @@ public sealed class AuthoredComponentTests
         var group = scene.Root.Add(new Node("Group"));
         var river = group.Add(new Node("River"));
         var emitter = group.Add(new Node("Ripple"));
-        var monitor = group.Add(new Node("Monitor") { MeshKey = "builtin:Cube" });
+        var monitor = group.Add(new Node("Monitor") { Components = new() { MeshRenderer = new() { Mesh = "builtin:Cube" } } });
         var camera = group.Add(new Node("Camera"));
         ComponentEditing.Find("river").Set(river, new JsonObject { ["flowRate"] = 2f }, assets);
         ComponentEditing.Find("ripple").Set(emitter, new JsonObject { ["riverNode"] = river.Id.ToString() }, assets);

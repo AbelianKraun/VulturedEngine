@@ -113,7 +113,7 @@ public static class SceneQueries
     internal readonly record struct RayGeometry(BoundingSphere Sphere, Aabb Box, MeshData? Source);
 
     private static readonly Func<Node, RayGeometry?> MeshGeometry = static node =>
-        node.Mesh is { } mesh ? new RayGeometry(mesh.Bounds, mesh.LocalBox, mesh.Source) : null;
+        node.MeshRenderer?.Mesh is { } mesh ? new RayGeometry(mesh.Bounds, mesh.LocalBox, mesh.Source) : null;
 
     private static Ray Normalised(Ray ray)
     {

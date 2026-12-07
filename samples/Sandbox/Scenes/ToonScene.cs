@@ -95,7 +95,7 @@ internal sealed class ToonScene : DemoScene
 
         Node Part(string part, (Material Analytic, Material Textured) palette, Vector3 center, Vector3 scale)
         {
-            var node = explorer.Add(new Node(part) { Mesh = Shared.Sphere, Material = textured ? palette.Textured : palette.Analytic });
+            var node = explorer.Add(new Node(part, Shared.Sphere, textured ? palette.Textured : palette.Analytic));
             node.Transform.Position = center;
             node.Transform.Scale = scale;
             _parts.Add((node, palette.Analytic, palette.Textured, textured));
@@ -143,7 +143,7 @@ internal sealed class ToonScene : DemoScene
                 foreach (var (node, analytic, textured, startsTextured) in _parts)
                 {
                     analytic.ToonBands = _ramp switch { 1 => 2, 2 => 5, _ => 3 };
-                    node.Material = _ramp == 3 || (_ramp == 0 && startsTextured) ? textured : analytic;
+                    node.MeshRenderer!.Material = _ramp == 3 || (_ramp == 0 && startsTextured) ? textured : analytic;
                 }
                 break;
         }

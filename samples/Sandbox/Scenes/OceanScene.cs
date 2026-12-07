@@ -39,7 +39,7 @@ internal sealed class OceanScene : DemoScene
         Node AddBuoy(Vector3 position, float size)
         {
             var node = Add("Buoy", Shared.Sphere, buoy, position, new(size, size * 0.7f, size));
-            var top = node.Add(new Node("Beacon") { Mesh = Shared.Cube, Material = marker });
+            var top = node.Add(new Node("Beacon", Shared.Cube, marker));
             top.Transform.Position = new(0, 0.59f, 0);
             top.Transform.Scale = new(0.23f, 0.47f, 0.23f);
             return node;

@@ -59,11 +59,7 @@ internal class MaterialsScene : DemoScene
         Scene.Root.Add(pyramid.Root);
 
         // The manager also resolves scene keys: a second gold tip built from "path#Tip".
-        var tip = Scene.Root.Add(new Node("Resolved tip")
-        {
-            Mesh = assets.ResolveMesh(pyramidPath + "#Tip"),
-            Material = assets.ResolveMaterial(pyramidPath + "#Tip"),
-        });
+        var tip = Scene.Root.Add(new Node("Resolved tip", assets.ResolveMesh(pyramidPath + "#Tip"), assets.ResolveMaterial(pyramidPath + "#Tip")));
         tip.Transform.Position = new Vector3(-3.2f, 0.2f, 0.6f);
         tip.Transform.Scale = new Vector3(0.35f);
     }

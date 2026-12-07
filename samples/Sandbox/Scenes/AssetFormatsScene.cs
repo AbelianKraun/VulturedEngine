@@ -77,17 +77,15 @@ internal sealed class AssetFormatScript : KeyScript
         var obj = App.Own(App.Assets.AcquireImportedModel(AssetFormatsScene.ObjId)).Asset;
         var left = FirstMesh(gltf.Root);
         var right = FirstMesh(obj.Root);
-        _gltf = left.Mesh!;
-        _obj = right.Mesh!;
+        _gltf = left.MeshRenderer!.Mesh!;
+        _obj = right.MeshRenderer!.Mesh!;
         Node.Children[0].Transform.Scale = Node.Children[1].Transform.Scale = new(1.65f);
-        Node.Children[0].Mesh = _gltf;
-        Node.Children[1].Mesh = _obj;
-        Node.Children[0].Material = left.Material;
-        Node.Children[1].Material = right.Material;
+        Node.Children[0].AddMeshRenderer(_gltf, left.MeshRenderer!.Material);
+        Node.Children[1].AddMeshRenderer(_obj, right.MeshRenderer!.Material);
     }
 
-    private static Node FirstMesh(Node node) => node.Mesh is not null ? node
-        : node.Children.SelectMany(Descendants).First(child => child.Mesh is not null);
+    private static Node FirstMesh(Node node) => node.MeshRenderer?.Mesh is not null ? node
+        : node.Children.SelectMany(Descendants).First(child => child.MeshRenderer?.Mesh is not null);
 
     private static IEnumerable<Node> Descendants(Node node)
     {
@@ -99,18 +97,15 @@ internal sealed class AssetFormatScript : KeyScript
     {
         if (!Pressed(Key.M)) return;
         _swapped = !_swapped;
-        Node.Children[0].Mesh = _swapped ? _obj : _gltf;
-        Node.Children[1].Mesh = _swapped ? _gltf : _obj;
-        if (ReferenceEquals(Node.Children[0].Mesh, _obj) && ReferenceEquals(Node.Children[1].Mesh, _gltf))
+        var (left, right) = (App.GetMeshRenderer(Node.Children[0])!, App.GetMeshRenderer(Node.Children[1])!);
+        left.Mesh = _swapped ? _obj : _gltf;
+        right.Mesh = _swapped ? _gltf : _obj;
+        if (ReferenceEquals(left.Mesh, _obj) && ReferenceEquals(right.Mesh, _gltf))
             Log.Info("Asset format demo: mesh swap completed.");
     }
 
     public override void Stop()
     {
-        foreach (var child in Node.Children)
-        {
-            child.Mesh = null;
-            child.Material = null;
-        }
+        foreach (var child in Node.Children) child.Components = child.Components! with { MeshRenderer = null };
     }
 }

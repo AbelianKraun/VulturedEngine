@@ -23,7 +23,7 @@ internal sealed record ComponentField(string Name, Type Type)
             : Type == typeof(TextureStroke[]) ? "textureStrokes"
             : Type.IsEnum ? "enum"
             : Type == typeof(bool) ? "boolean"
-            : Type == typeof(int) || Type == typeof(uint) ? "integer"
+            : Type == typeof(int) || Type == typeof(uint) || Type == typeof(byte) ? "integer"
             : Type == typeof(float) ? "number" : Type == typeof(MaterialLayers) ? "object" : "string",
         values = Type.IsEnum ? Enum.GetNames(Type) : null,
     };
@@ -97,6 +97,9 @@ internal static class ComponentEditing
 {
     public static ComponentType[] Types { get; } =
     [
+        new("meshRenderer", "Mesh Renderer", typeof(MeshRendererSettings), config => config.MeshRenderer,
+            (config, value) => config with { MeshRenderer = (MeshRendererSettings?)value },
+            (_, value, assets) => CheckMeshRenderer((MeshRendererSettings)value, assets)),
         new("particles", "Particle emitter", typeof(ParticleSettings), config => config.Particles,
             (config, value) => config with { Particles = (ParticleSettings?)value },
             (_, value, assets) => CheckParticles((ParticleSettings)value, assets)),
@@ -172,7 +175,12 @@ internal static class ComponentEditing
             (config, value) => config with { Vehicle = (VehicleSettings?)value },
             (node, value, _) => CheckVehicle(node, (VehicleSettings)value)),
         new("path", "Spline path", typeof(PathSettings), config => config.Path,
-            (config, value) => config with { Path = (PathSettings?)value },
+            (config, value) => config with
+            {
+                Path = (PathSettings?)value,
+                // Generated geometry is drawn through a Mesh Renderer, so a path that generates one brings it along.
+                MeshRenderer = value is PathSettings { Geometry: not PathGeometry.None } ? config.MeshRenderer ?? new() : config.MeshRenderer,
+            },
             (_, value, assets) => PathEditing.Validate((PathSettings)value, assets)),
         new("electricArc", "Electric arc", typeof(ElectricArcSettings), config => config.ElectricArc,
             (config, value) => config with { ElectricArc = (ElectricArcSettings?)value },
@@ -201,8 +209,7 @@ internal static class ComponentEditing
     private static void CheckCamera(Node node, CameraSettings settings)
     {
         _ = settings.CreateView();
-        if (settings.MonitorNode is { } id && FindReference(node, id) is not
-            ({ MeshKey: not null } or { Mesh: not null } or { Components.Path.Geometry: not PathGeometry.None }))
+        if (settings.MonitorNode is { } id && !(FindReference(node, id) is { } monitor && HasMesh(monitor)))
             throw new ArgumentException("Choose a monitor node with a mesh.");
     }
 
@@ -574,8 +581,41 @@ internal static class ComponentEditing
         Range(color.W, name, 0, 1);
     }
 
-    private static bool HasMesh(Node node) => node.MeshKey is not null
-        || node.Components?.Path is { Geometry: not PathGeometry.None };
+    private static bool HasMesh(Node node) => node.Components is { MeshRenderer: { } renderer } components
+        && (renderer.Mesh is not null || components.Path is { Geometry: not PathGeometry.None });
+
+    /// <summary>The component that replaces the node's Mesh Renderer mesh, or null when the authored mesh is drawn.</summary>
+    public static string? MeshDriver(NodeComponents? components) => components switch
+    {
+        { Cloth: not null } => "Cloth",
+        { SoftBody: not null } => "Soft body",
+        { River: not null } => "River water",
+        { Path.Geometry: not PathGeometry.None } => "Spline path",
+        _ => null,
+    };
+
+    private static void CheckMeshRenderer(MeshRendererSettings settings, ProjectAssets assets)
+    {
+        if (settings.Mesh is { } mesh)
+        {
+            if (mesh.StartsWith("builtin:", StringComparison.Ordinal))
+            {
+                if (!SceneEditing.Primitives.Skip(1).Contains(mesh[8..], StringComparer.Ordinal))
+                    throw new ArgumentException($"Unknown built-in mesh '{mesh}'.");
+            }
+            else if (!mesh.StartsWith("glb:", StringComparison.Ordinal) || mesh.IndexOf('#') is var hash && hash < 5)
+                throw new ArgumentException($"Use a builtin: or glb: mesh key, not '{mesh}'.");
+            else _ = assets.Read(mesh[4..hash]);
+        }
+        if (settings.Material is { } material)
+        {
+            if (material.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal)) assets.ReadMaterial(material[MaterialAssets.Prefix.Length..]);
+            else if (material.StartsWith("builtin:", StringComparison.Ordinal) && material is not ("builtin:Ground" or "builtin:Default"))
+                throw new ArgumentException($"Unknown built-in material '{material}'.");
+            else if (!material.StartsWith("builtin:", StringComparison.Ordinal) && !material.StartsWith("glb:", StringComparison.Ordinal))
+                throw new ArgumentException($"Use a builtin:, glb: or {MaterialAssets.Prefix} material key, not '{material}'.");
+        }
+    }
 
     private static void Vector(Vector3 vector, string name)
     {

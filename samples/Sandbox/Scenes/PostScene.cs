@@ -47,7 +47,7 @@ internal sealed class PostScene : DemoScene
         _ribbon = Own(Model.Create(Device, Renderer, fixture));
         _bend = fixture.Animations[0];
         _ribbon.Root.Transform.Position = new(-2.2f, 0.1f, 0.1f);
-        _ribbon.FindNode("Ribbon")!.Material = Paint(new(0.82f, 0.19f, 0.51f, 1), roughness: 0.35f);
+        _ribbon.FindNode("Ribbon")!.MeshRenderer!.Material = Paint(new(0.82f, 0.19f, 0.51f, 1), roughness: 0.35f);
         Scene.Root.Add(_ribbon.Root);
 
         var warmLamp = Paint(new(1, 0.74f, 0.28f, 1));

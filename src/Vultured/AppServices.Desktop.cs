@@ -67,6 +67,8 @@ public sealed partial class AppServices
 
     public PhysicsWorld Physics => _physics();
     public PhysicsBody? GetBody(Node node) => _body(node);
+    /// <summary>The mesh and material <paramref name="node"/> draws, or null when it has no Mesh Renderer component.</summary>
+    public MeshRenderer? GetMeshRenderer(Node node) => node.MeshRenderer;
     public Animator? GetAnimator(Node node) => Animators.GetValueOrDefault(node);
     public void SetAnimator(Node node, Animator? animator)
     {

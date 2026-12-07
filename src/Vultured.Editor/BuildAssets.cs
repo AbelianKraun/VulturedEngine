@@ -8,7 +8,7 @@ internal static class BuildDependencies
         var prefabs = new List<string>();
         foreach (var node in SceneEditing.Traverse(scene.Root))
         {
-            foreach (var key in new[] { node.MeshKey, node.MaterialKey })
+            foreach (var key in new[] { node.Components?.MeshRenderer?.Mesh, node.Components?.MeshRenderer?.Material })
                 if (key is not null && key.StartsWith("glb:", StringComparison.Ordinal) && key.IndexOf('#') is var end && end > 4)
                     Add(key[4..end], BuildAssetKind.Native);
 
@@ -31,7 +31,7 @@ internal static class BuildDependencies
             if (c?.Paint is { } paint)
             {
                 var albedo = c.Surface?.Albedo;
-                if (c.Surface is null && node.MaterialKey is { } shared && shared.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal))
+                if (c.Surface is null && c.MeshRenderer?.Material is { } shared && shared.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal))
                     albedo = source?.ReadMaterial(shared[MaterialAssets.Prefix.Length..]).Albedo;
                 Add(paint.Source ?? albedo, BuildAssetKind.Pixels);
             }

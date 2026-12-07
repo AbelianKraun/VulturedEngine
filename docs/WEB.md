@@ -50,7 +50,7 @@ Le funzioni web corrispondono agli inspector esistenti per Lighting, Exposure, S
 
 Assegna un `BodySettings` ai nodi da interrogare. `App.Physics.Raycast` restituisce il nodo più vicino con distanza in metri, punto, normale e UV per i triangoli. `OverlapSphere` restituisce i nodi che intersecano una sfera. Entrambe le API accettano una maschera di layer, un nodo da ignorare e l'opzione di includere i trigger.
 
-Il backend usa box, sfere, capsule e triangoli della mesh indicata da `Node.MeshKey`. Per `ConvexMesh` usa i triangoli sorgente. L'overlap con una mesh testa la superficie triangolata. L'overlap con primitive scalate in modo non uniforme usa un raggio conservativo. Lo skinning deforma la mesh visibile, mentre le query usano la geometria di riposo.
+Il backend usa box, sfere, capsule e triangoli della mesh indicata dalla chiave `Mesh` del Mesh Renderer del nodo. Per `ConvexMesh` usa i triangoli sorgente. L'overlap con una mesh testa la superficie triangolata. L'overlap con primitive scalate in modo non uniforme usa un raggio conservativo. Lo skinning deforma la mesh visibile, mentre le query usano la geometria di riposo.
 
 `App.GetCharacter(node)` legge il componente Character. Con `Keyboard` attivo il player usa WASD e Spazio. Disattiva `Keyboard` per chiamare `Move(velocity, seconds, jump)` da un `Behaviour`. Il controller usa l'origine del nodo come posizione dei piedi e combina passi discreti, overlap per gli ostacoli e raycast verso il suolo. Supporta gravità, salto e scorrimento sugli assi. La simulazione PhysX, i giunti, i contatti dinamici, gli sweep e `StepOffset` restano fuori dal backend. La scena Sandbox `web-queries` dimostra le stesse query CPU con rendering desktop.
 

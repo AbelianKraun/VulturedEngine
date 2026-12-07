@@ -42,7 +42,7 @@ public sealed class Transform
     }
 }
 
-/// <summary>A node in the scene tree. It is drawn when it has both a mesh and a material.</summary>
+/// <summary>A node in the scene tree. It is drawn when its Mesh Renderer has both a mesh and a material.</summary>
 public sealed class Node
 {
     private readonly List<Node> _children = [];
@@ -57,10 +57,42 @@ public sealed class Node
         Transform = new Transform(this);
     }
 
+#if !VULTURED_BROWSER
+    /// <summary>A node with a Mesh Renderer that draws <paramref name="mesh"/> with <paramref name="material"/>.</summary>
+    public Node(string name, Mesh? mesh, Material? material) : this(name) => AddMeshRenderer(mesh, material);
+#endif
+
     public string Name { get; set; }
     public Guid Id { get; internal set; } = Guid.NewGuid();
     public List<string> Behaviours { get; } = [];
-    public NodeComponents? Components { get; set; }
+    private NodeComponents? _components;
+    public NodeComponents? Components
+    {
+        get => _components;
+        set
+        {
+            _components = value;
+#if !VULTURED_BROWSER
+            if (value?.MeshRenderer is null) _meshRenderer = null;
+#endif
+        }
+    }
+#if !VULTURED_BROWSER
+    private MeshRenderer? _meshRenderer;
+
+    /// <summary>The Mesh Renderer component's mesh and material, present while <see cref="NodeComponents.MeshRenderer"/> is.</summary>
+    public MeshRenderer? MeshRenderer => _components?.MeshRenderer is null ? null : _meshRenderer ??= new(this);
+
+    /// <summary>Adds a Mesh Renderer, or keeps the existing one, and assigns <paramref name="mesh"/> and <paramref name="material"/> to it.</summary>
+    public MeshRenderer AddMeshRenderer(Mesh? mesh = null, Material? material = null)
+    {
+        if (_components?.MeshRenderer is null) Components = (_components ?? new()) with { MeshRenderer = new() };
+        var renderer = MeshRenderer!;
+        renderer.Mesh = mesh;
+        renderer.Material = material;
+        return renderer;
+    }
+#endif
     internal ElectricArcState? ArcState { get; set; }
     public ElectricArcSettings? ElectricArc
     {
@@ -107,29 +139,11 @@ public sealed class Node
         }
     }
     public Transform Transform { get; }
-#if !VULTURED_BROWSER
-    public Mesh? Mesh { get; set; }
-    public Material? Material { get; set; }
-    internal SkinPose? Skin { get; set; }
-    internal Node? SkinSpace { get; set; }
-#endif
     internal bool Transient { get; set; }
     internal PrefabLink? Prefab { get; set; }
-#if !VULTURED_BROWSER
-    internal bool MeshInWorldSpace { get; set; }
-
-#endif
-    /// <summary>Key <see cref="SceneSerializer"/> uses to find <see cref="Mesh"/> again on load.</summary>
-    public string? MeshKey { get; set; }
-
-    /// <summary>Key <see cref="SceneSerializer"/> uses to find <see cref="Material"/> again on load.</summary>
-    public string? MaterialKey { get; set; }
-
     public bool Visible { get; set; } = true;
     public uint LayerMask { get; set; } = 1;
     public string? Tag { get; set; }
-    /// <summary>Visibility bits for hardware ray queries. Zero excludes this node's mesh.</summary>
-    public byte RayMask { get; set; } = byte.MaxValue;
     public Node? Parent { get; private set; }
     public IReadOnlyList<Node> Children => _children;
 
@@ -194,11 +208,18 @@ public sealed class Node
     internal void Collect(List<RenderItem> items, Scene scene)
     {
         if (!Visible) return;
-        if (Mesh is not null && Material is not null)
-            items.Add(new RenderItem(Mesh, Material, MeshInWorldSpace ? Matrix4x4.Identity : SkinSpace?.WorldMatrix ?? WorldMatrix)
-            {
-                Skin = Skin, LayerMask = LayerMask, MotionKey = this, RayMask = RayMask, BakeScene = scene,
-            });
+        if (MeshRenderer is { } renderer)
+        {
+            var simulation = renderer.Simulation;
+            var mesh = simulation is null ? renderer.Mesh : simulation.WorldMesh;
+            var material = renderer.Material ?? simulation?.Fallback;
+            if (mesh is not null && material is not null)
+                items.Add(new RenderItem(mesh, material, simulation is not null ? Matrix4x4.Identity : renderer.SkinSpace?.WorldMatrix ?? WorldMatrix)
+                {
+                    Skin = simulation is null ? renderer.Skin : null, LayerMask = LayerMask, MotionKey = this,
+                    RayMask = renderer.Settings.RayMask, BakeScene = scene,
+                });
+        }
         foreach (var child in _children) child.Collect(items, scene);
     }
 #endif

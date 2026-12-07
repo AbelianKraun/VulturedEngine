@@ -4,8 +4,8 @@ namespace Vultured;
 
 public sealed partial class SceneRuntime
 {
-    private readonly Dictionary<Node, (SoftObject Body, SoftMesh Mesh, Node Display, Mesh? Original)> _deformables = [];
-    private readonly Dictionary<Node, (WaterBody Body, Mesh? Original)> _rivers = [];
+    private readonly Dictionary<Node, (SoftObject Body, SoftMesh Mesh, SurfaceSimulation Surface)> _deformables = [];
+    private readonly Dictionary<Node, WaterBody> _rivers = [];
     private readonly List<(Node Node, RippleSettings Settings, Node Target)> _ripples = [];
     private readonly Dictionary<Node, double> _nextRipple = [];
     private SoftWorld? _soft;
@@ -26,10 +26,10 @@ public sealed partial class SceneRuntime
             throw new ArgumentException($"Node '{node.Name}' can have one river, cloth or soft body surface.");
         if (node.Components?.River is { } settings)
         {
-            var river = settings.Create(node, node.Mesh?.Source, Linear(settings.FlowMap), Linear(settings.NormalMap));
+            var river = settings.Create(node, node.MeshRenderer?.Mesh?.Source, Linear(settings.FlowMap), Linear(settings.NormalMap));
             _services.AddWater(river);
-            _rivers.Add(node, (river, node.Mesh));
-            node.Mesh = null;
+            _rivers.Add(node, river);
+            if (node.MeshRenderer is { } renderer) renderer.Simulation = new(SimulatedSurface.River, null, null);
         }
         if (node.Components?.Cloth is { } cloth) AddDeformable(node, cloth.Create(node), cloth.Color);
         else if (node.Components?.SoftBody is { } softBody) AddDeformable(node, softBody.Create(node), softBody.Color);
@@ -38,22 +38,20 @@ public sealed partial class SceneRuntime
             _services.Own(_services.Assets.AcquireTexture(assets.AssetPath(key), srgb: false)).Asset;
     }
 
+    /// <summary>Draws <paramref name="body"/> through the node's Mesh Renderer, adding an empty one when the node has none.</summary>
     private void AddDeformable(Node node, SoftObject body, System.Numerics.Vector4 color)
     {
         if (_rivers.ContainsKey(node) || _deformables.ContainsKey(node))
             throw new InvalidOperationException($"Node '{node.Name}' already has a simulated surface.");
-        var material = node.Material ?? _services.CreateMaterial(color);
+        var renderer = node.MeshRenderer ?? node.AddMeshRenderer();
+        var fallback = renderer.Material is null ? _services.CreateMaterial(color) : null;
         var mesh = new SoftMesh(_application.Device, body);
         try
         {
             GetSoftWorld().Add(body);
-            var display = node.Add(new Node("Deformed surface")
-            {
-                Transient = true, MeshInWorldSpace = true, Mesh = mesh.Mesh, Material = material,
-                LayerMask = node.LayerMask, RayMask = node.RayMask,
-            });
-            _deformables.Add(node, (body, mesh, display, node.Mesh));
-            node.Mesh = null;
+            var surface = new SurfaceSimulation(body is Cloth ? SimulatedSurface.Cloth : SimulatedSurface.SoftBody, mesh.Mesh, fallback);
+            _deformables.Add(node, (body, mesh, surface));
+            renderer.Simulation = surface;
         }
         catch
         {
@@ -67,8 +65,7 @@ public sealed partial class SceneRuntime
     {
         if (!_deformables.Remove(node, out var item)) return false;
         _soft?.Remove(item.Body);
-        node.Remove(item.Display);
-        node.Mesh ??= item.Original;
+        if (node.MeshRenderer is { } renderer) renderer.Simulation = null;
         item.Mesh.Dispose();
         return true;
     }
@@ -88,16 +85,16 @@ public sealed partial class SceneRuntime
         if (_soft is not null)
         {
             if (!_softLinked) _soft.Advance(time.Delta);
-            foreach (var (node, (body, mesh, display, _)) in _deformables)
+            foreach (var (node, (body, mesh, surface)) in _deformables)
             {
-                display.Visible = body.World == _soft;
-                display.LayerMask = node.LayerMask;
-                if (display.Visible) mesh.Update(_soft.Alpha);
+                var simulated = body.World == _soft;
+                if (node.MeshRenderer is { } renderer) renderer.Simulation = simulated ? surface : surface with { WorldMesh = null };
+                if (simulated) mesh.Update(_soft.Alpha);
             }
         }
         foreach (var (node, settings, target) in _ripples)
         {
-            var river = _rivers[target].Body;
+            var river = _rivers[target];
             if (river.Owner is null || !Visible(node) || time.Total < _nextRipple.GetValueOrDefault(node)) continue;
             settings.Emit(node, river);
             _nextRipple[node] = time.Total + settings.Interval;
@@ -108,7 +105,8 @@ public sealed partial class SceneRuntime
     {
         _services.ClearWater();
         foreach (var node in _deformables.Keys.ToArray()) RemoveDeformable(node);
-        foreach (var (node, (_, mesh)) in _rivers) node.Mesh = mesh;
+        foreach (var node in _rivers.Keys)
+            if (node.MeshRenderer is { } renderer) renderer.Simulation = null;
         _soft?.Dispose();
     }
 }

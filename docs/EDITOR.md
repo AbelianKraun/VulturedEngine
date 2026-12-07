@@ -22,6 +22,8 @@ $project = ".\artifacts\MioGioco"
 
 Il progetto contiene un file JSON `<nome>.vulturedproj`, la cartella `Scenes/` per le scene, `Assets/` per gli asset e `Scripts/` per i sorgenti C#.
 
+Le scene usano il formato versione 2, in cui mesh, materiale e maschera ray tracing di un nodo stanno nel componente `meshRenderer`. L'editor non apre le scene in versione 1. Per convertirle, esegui `dotnet run tools/migrate-mesh-renderer.cs -- <cartella del progetto>` dalla cartella del motore. Lo script aggiorna anche i prefab e si può rieseguire senza effetti.
+
 Usa **File → New project** o **File → Open project** per cambiare progetto. Se ci sono modifiche in una scena aperta, l'editor chiede se salvare o scartare. Usa **File → Open scene** e **File → New scene** per lavorare sulle scene del progetto corrente.
 
 Nella scheda **Project** dell'inspector puoi impostare nome, versione, scena di avvio, finestra, layer, tag e associazioni di input. **Build settings** contiene l'elenco ordinato delle scene da esportare e le impostazioni del player. Il campo JSON `version` identifica il formato del manifest. `projectVersion` è la versione del gioco, usata come valore iniziale per l'export.
@@ -115,7 +117,7 @@ Seleziona un asset e apri **Inspector → Asset** per vedere il GUID, l'anteprim
 
 Il progetto salva un file JSON `<sorgente>.meta` accanto a ogni asset importato. La migrazione crea i file mancanti e legge le impostazioni dei vecchi `.import.json`. Le scene esistenti continuano a usare i propri percorsi. Conserva i `.meta` nel controllo versione. Sposta l'asset con il suo `.meta` oppure usa `asset_move` da CLI o MCP. Il GUID resta stabile. Se una scena usa il vecchio percorso, aggiornalo dopo lo spostamento. Sposta insieme ai modelli anche le dipendenze relative.
 
-Usa **New → Material** per creare un file `.material.json`. Modifica i parametri della superficie nell'inspector dell'asset e salva con **Save material**. Su un nodo con mesh, scegli l'asset in **Object → Shared material**. Tutti i nodi che lo usano ricevono le modifiche salvate. Il componente **Surface material** applica una superficie locale al nodo.
+Usa **New → Material** per creare un file `.material.json`. Modifica i parametri della superficie nell'inspector dell'asset e salva con **Save material**. Su un nodo con mesh, scegli l'asset in **Material** del componente **Mesh Renderer**. Tutti i nodi che lo usano ricevono le modifiche salvate. Il componente **Surface material** applica una superficie locale al nodo.
 
 ## Crea prefab e varianti
 
@@ -184,6 +186,7 @@ La console conserva gli ultimi 1000 messaggi.
 | Skybox HDR, esposizione, bloom, god rays, lens flare, post-processing, nebbia volumetrica, GTAO e SSR | **Scene → Image and post-processing** | `presentation_set` |
 | Contorni, subsurface scattering e nebbia del testo 3D | **Scene → Image and post-processing** | Non disponibile, `scene_inspect` li mostra in `rendering` |
 | Risoluzione, MSAA e VSync | **Project** | `project_configure` |
+| Mesh e materiale di un nodo | **Object → Add component → Mesh Renderer** | `component_set` con `meshRenderer` |
 | Materiali Lit e Toon, texture e sagoma inverted hull | **Object → Add component → Surface material** | `component_set` con `material` |
 | Pittura di texture attraverso le UV | **Paintable surface** e **Texture paint** | `component_set` con `paint`, `surface_paint`, `scene_raycast` |
 | Particelle e fiamme volumetriche | **Particle emitter**, **Volumetric flame** | `component_set` con `particles` o `flame` |
@@ -211,8 +214,9 @@ Per un cookie puntiforme assegna sei immagini quadrate della stessa misura nell'
 
 - Sul nodo di un modello glTF, aggiungi **Animator** e scegli un nome in **Clip**. Scorri la timeline dei canali o usa **Play preview**. **Apply component** salva clip e impostazioni. Il grafico di **Transform tween** e **Trail emitter** permette di trascinare le chiavi. **Dope sheet** mostra la loro sola posizione nel tempo.
 - In **Camera**, imposta **Viewport** come `x, y, larghezza, altezza` in unità normalizzate. Lascia le dimensioni di uscita a zero per una vista su schermo. Per un monitor, assegna due dimensioni positive e un nodo mesh in **Monitor node**. Usa **Play** per vedere il risultato.
+- Un nodo con mesh ha il componente **Mesh Renderer**. Scegli una primitiva in **Mesh** e un materiale predefinito o un file `.material.json` in **Material**. **Ray mask** esclude la mesh dagli effetti ray tracing quando vale zero. Le primitive aggiunte dalla gerarchia e i modelli glTF hanno già il componente. Una **Spline path** con geometria aggiunge un Mesh Renderer vuoto e genera la sua mesh.
 - Aggiungi **River water** a un piano o a un nodo con mesh generata da una spline. Aggiungi **Ripple emitter** sul fiume o su un altro nodo. In quest'ultimo caso seleziona il fiume in **River node**. Posiziona l'emettitore dentro il fiume.
-- Aggiungi **Cloth** o **Soft body** a un nodo vuoto. La posa mondo del nodo determina lo stato iniziale. Il tessuto parte sul piano locale XZ. Per una bandiera, ruotalo e fissa il bordo con **Pin**. In presenza di corpi PhysX, il mondo deformabile usa le loro forme.
+- Aggiungi **Cloth** o **Soft body** a un nodo vuoto. La posa mondo del nodo determina lo stato iniziale. Il tessuto parte sul piano locale XZ. Per una bandiera, ruotalo e fissa il bordo con **Pin**. In presenza di corpi PhysX, il mondo deformabile usa le loro forme. In Play la superficie simulata sostituisce la mesh del **Mesh Renderer** del nodo e usa il suo materiale; il nodo resta uguale nella gerarchia. Se il nodo non ha un Mesh Renderer, il Play ne aggiunge uno vuoto e usa il colore del componente. L'inspector del Mesh Renderer indica quale componente guida la mesh.
 - Apri **GUI layout** dall'inspector del nodo. Cambia la risoluzione di prova e fai clic su un rettangolo per selezionare il widget. Modifica dimensioni, margini e ancore. Per l'aspetto completo dei widget, apri la scena in **Play**.
 - Seleziona un WAV in **Assets** oppure usa **Preview audio** sul componente. La prova del componente usa volume e pitch della scheda e riproduce il suono senza attenuazione spaziale.
 - Apri **Project → Layers, tags and collision matrix**. Assegna un nome a ogni slot usato, scrivi un tag per riga e configura le coppie in **Allowed pairs**. Salva. Assegna il tag e i layer di rendering nel nodo, e il layer fisico in **Physics body**. La matrice salvata si applica al prossimo **Play** e al player esportato.

@@ -123,7 +123,7 @@ internal sealed class TrailsScene : DemoScene
 
     private static Node Part(Node parent, string name, Mesh mesh, Material material, Vector3 position, Vector3 scale)
     {
-        var node = parent.Add(new Node(name) { Mesh = mesh, Material = material });
+        var node = parent.Add(new Node(name, mesh, material));
         node.Transform.Position = position;
         node.Transform.Scale = scale;
         return node;

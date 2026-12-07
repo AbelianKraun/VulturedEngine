@@ -164,10 +164,10 @@ public sealed class AssetManager : IDisposable
 
 #if !VULTURED_BROWSER
     /// <summary>Resolver for <see cref="SceneSerializer.Load"/>. Returns null when the file or node is missing.</summary>
-    public Mesh? ResolveMesh(string key) => ResolveNode(key, static n => n.Mesh is not null)?.Mesh;
+    public Mesh? ResolveMesh(string key) => ResolveNode(key, static n => n.MeshRenderer?.Mesh is not null)?.MeshRenderer!.Mesh;
 
     /// <summary>Resolver for <see cref="SceneSerializer.Load"/>. Returns null when the file or node is missing.</summary>
-    public Material? ResolveMaterial(string key) => ResolveNode(key, static n => n.Material is not null)?.Material;
+    public Material? ResolveMaterial(string key) => ResolveNode(key, static n => n.MeshRenderer?.Material is not null)?.MeshRenderer!.Material;
 
     private Node? ResolveNode(string key, Func<Node, bool> hasAsset)
     {

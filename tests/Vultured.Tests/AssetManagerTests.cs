@@ -186,12 +186,12 @@ public class AssetManagerTests
         var (manager, loads) = NewManager();
         var path = Path.Combine(Path.GetTempPath(), "model.gltf");
         var scene = new Scene();
-        scene.Root.Add(new Node("Prop") { MeshKey = path + "#Body", MaterialKey = path });
+        scene.Root.Add(new Node("Prop") { Components = new() { MeshRenderer = new() { Mesh = path + "#Body", Material = path } } });
         var json = SceneSerializer.Save(scene);
 
         var loaded = SceneSerializer.Load(json, manager.ResolveMesh, manager.ResolveMaterial);
 
-        Assert.Equal(path + "#Body", loaded.Root.Children[0].MeshKey);
+        Assert.Equal(path + "#Body", loaded.Root.Children[0].Components!.MeshRenderer!.Mesh);
         Assert.Single(loads.Keys);
     }
 }

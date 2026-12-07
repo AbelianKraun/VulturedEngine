@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "root": {
     "name": "Root",
     "id": "9411c804-da94-4c75-bb27-2cb917b8c865",
@@ -17,9 +17,11 @@
           "y": 1,
           "z": 12
         },
-        "meshKey": "builtin:Plane",
-        "materialKey": "builtin:Ground",
         "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Plane",
+            "material": "builtin:Ground"
+          },
           "body": {
             "shape": 4
           }
@@ -38,12 +40,14 @@
           "y": 1.24,
           "z": 1.1
         },
-        "meshKey": "builtin:Cube",
-        "materialKey": "builtin:Default",
         "behaviours": [
           "Scripts.WebExample"
         ],
         "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Cube",
+            "material": "builtin:Default"
+          },
           "surface": {
             "albedo": "checker.png",
             "roughness": 0.38,
@@ -67,9 +71,11 @@
           "y": 1.26,
           "z": 1.26
         },
-        "meshKey": "builtin:Sphere",
-        "materialKey": "builtin:Default",
         "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Sphere",
+            "material": "builtin:Default"
+          },
           "surface": {
             "baseColor": {
               "x": 0.14,
@@ -120,10 +126,19 @@
           "y": 0.93,
           "z": 0.04
         },
-        "meshKey": "builtin:Cube",
-        "materialKey": "builtin:Default",
         "components": {
-          "surface": { "baseColor": { "x": 1, "y": 1, "z": 1, "w": 1 } },
+          "meshRenderer": {
+            "mesh": "builtin:Cube",
+            "material": "builtin:Default"
+          },
+          "surface": {
+            "baseColor": {
+              "x": 1,
+              "y": 1,
+              "z": 1,
+              "w": 1
+            }
+          },
           "video": {
             "file": "video-signal.webm",
             "loop": true,

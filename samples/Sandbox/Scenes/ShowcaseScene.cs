@@ -28,7 +28,7 @@ internal sealed class ShowcaseScene : DemoScene
         checker.Roughness = 0.35f;
         _cube = Add("Cube", Shared.Cube, checker, new Vector3(0, 0.5f, 0));
         // A child follows its parent: this sphere orbits with the spinning cube.
-        var moon = _cube.Add(new Node("Moon") { Mesh = Shared.Sphere, Material = checker });
+        var moon = _cube.Add(new Node("Moon", Shared.Sphere, checker));
         moon.Transform.Position = new Vector3(1.3f, 0.2f, 0);
         moon.Transform.Scale = new Vector3(0.5f);
 

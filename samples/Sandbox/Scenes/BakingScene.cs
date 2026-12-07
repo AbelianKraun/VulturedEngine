@@ -76,7 +76,7 @@ internal sealed class BakingScene : DemoScene
         Node Box(string name, Vector3 position, Vector3 scale, Material material, bool occluder = false)
         {
             var node = Add(name, Shared.Cube, material, position, scale);
-            node.Components = new() { BakeStatic = true, BakeOccluder = occluder };
+            node.Components = node.Components! with { BakeStatic = true, BakeOccluder = occluder };
             return node;
         }
 
@@ -94,7 +94,7 @@ internal sealed class BakingScene : DemoScene
 
             void Part(string part, Vector3 position, Vector3 scale, Material material)
             {
-                var node = root.Add(new Node(part) { Mesh = Shared.Cube, Material = material });
+                var node = root.Add(new Node(part, Shared.Cube, material));
                 node.Transform.Position = position;
                 node.Transform.Scale = scale;
             }

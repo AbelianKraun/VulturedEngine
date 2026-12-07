@@ -13,9 +13,9 @@ internal sealed class SharedMaterialsScene : DemoScene
         PlaceCamera(new(6, 3.2f, 9), new(0, 0.8f, 0));
         AddGround();
         var group = Scene.Root.Add(new Node("Shared material"));
-        group.Add(new Node("Sphere") { Mesh = Shared.Sphere }).Transform.Position = new(-2.2f, 1, 0);
-        group.Add(new Node("Cube") { Mesh = Shared.Cube }).Transform.Position = new(0, 1, 0);
-        group.Add(new Node("Second sphere") { Mesh = Shared.Sphere }).Transform.Position = new(2.2f, 1, 0);
+        group.Add(new Node("Sphere", Shared.Sphere, null)).Transform.Position = new(-2.2f, 1, 0);
+        group.Add(new Node("Cube", Shared.Cube, null)).Transform.Position = new(0, 1, 0);
+        group.Add(new Node("Second sphere", Shared.Sphere, null)).Transform.Position = new(2.2f, 1, 0);
         _runtime = new SceneRuntime(App, Scene);
         _runtime.App.AddBehaviour<SharedMaterialScript>(group);
     }

@@ -177,8 +177,8 @@ public sealed unsafe partial class Renderer
         bool Matches(Scene scene, OcclusionObject baked, out Node node)
         {
             if (_occlusionNodes.TryGetValue((scene, baked.Id), out var item) && item.MotionKey is Node live
-                && item.Transform == baked.Transform && live.Mesh?.BakeHash == baked.GeometryHash
-                && live.Mesh is { IsDynamic: false, Skin: null })
+                && item.Transform == baked.Transform && live.MeshRenderer?.Mesh?.BakeHash == baked.GeometryHash
+                && live.MeshRenderer is { Mesh: { IsDynamic: false, Skin: null }, DrivenBy: null })
             {
                 node = live;
                 return true;

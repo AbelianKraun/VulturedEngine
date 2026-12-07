@@ -128,11 +128,11 @@ internal sealed class SpawnerScript : KeyScript
     {
         _sphere = App.Own(Mesh.Create(App.Graphics, MeshData.Sphere()));
         _cube = App.Own(Mesh.Create(App.Graphics, MeshData.Cube()));
-        var island = Scene.Root.Add(new Node("Island") { Mesh = _cube, Material = App.CreateMaterial(new(0.46f, 0.42f, 0.34f, 1)) });
+        var island = Scene.Root.Add(new Node("Island", _cube, App.CreateMaterial(new(0.46f, 0.42f, 0.34f, 1))));
         island.Transform.Position = new Vector3(0, 0, 0);
         island.Transform.Scale = new Vector3(14, 0.6f, 14);
-        island.Material!.Roughness = 0.35f;
-        var pillar = Scene.Root.Add(new Node("Pillar") { Mesh = _cube, Material = App.CreateMaterial(new(0.2f, 0.24f, 0.3f, 1)) });
+        island.MeshRenderer!.Material!.Roughness = 0.35f;
+        var pillar = Scene.Root.Add(new Node("Pillar", _cube, App.CreateMaterial(new(0.2f, 0.24f, 0.3f, 1))));
         pillar.Transform.Position = new Vector3(-2.5f, 1.8f, -4);
         pillar.Transform.Scale = new Vector3(1.2f, 3, 1.2f);
         try
@@ -174,7 +174,7 @@ internal sealed class SpawnerScript : KeyScript
         material.Roughness = 0.3f;
         material.EmissiveColor = color * 0.8f;
         var size = sphere ? 0.7f : 0.6f;
-        var node = Scene.Root.Add(new Node(sphere ? "Glowing sphere" : "Glowing crate") { Mesh = sphere ? _sphere : _cube, Material = material });
+        var node = Scene.Root.Add(new Node(sphere ? "Glowing sphere" : "Glowing crate", sphere ? _sphere : _cube, material));
         node.Transform.Position = position;
         node.Transform.Scale = new Vector3(size);
         var body = _world?.CreateDynamic(sphere ? new ColliderShape.Sphere(size / 2) : new ColliderShape.Box(new Vector3(size)), position,

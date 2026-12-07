@@ -297,16 +297,6 @@ internal sealed partial class EditorApp
 
     private void DrawAssetLinks(Node node)
     {
-        var shared = node.MaterialKey is { } key && key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal)
-            ? key[MaterialAssets.Prefix.Length..] : null;
-        if ((node.MeshKey is not null || node.Components?.Path is { Geometry: not PathGeometry.None })
-            && EditorWidgets.BeginCombo("Shared material", shared ?? "Local / default"))
-        {
-            if (shared is not null && EditorWidgets.SelectionRow("Local / default")) Try(() => SetNodeMaterial(node, null));
-            foreach (var material in _assetFiles.Where(ProjectAssets.IsMaterial))
-                if (EditorWidgets.SelectionRow(material, material == shared)) Try(() => SetNodeMaterial(node, material));
-            ImGui.EndCombo();
-        }
         if (node.Prefab is not { } prefab) return;
         ImGui.TextWrapped($"Prefab  {prefab.Asset}");
         if (EditorWidgets.Action("Apply overrides")) Try(() =>
@@ -327,12 +317,6 @@ internal sealed partial class EditorApp
         ImGui.SameLine();
         if (EditorWidgets.Action("Unpack", EditorTone.Danger)) Try(() => MutateNode($"Unpack prefab {node.Name}", node, () => node.Prefab = null));
     }
-
-    private void SetNodeMaterial(Node node, string? key) => MutateNode($"Change material of {node.Name}", node, () =>
-    {
-        _assets.AssignMaterial(node, key);
-        _graphics.Bind(_editScene);
-    });
 
     private void RefreshAssetResources()
     {

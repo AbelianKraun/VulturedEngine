@@ -49,7 +49,7 @@ internal sealed class AuthoredComponentsScene : DemoScene
         });
         var ball = Add("Filtered ball", Shared.Sphere, Paint(new(1, 0.62f, 0.13f, 1)), new(0.9f, 2.7f, 0.8f), new(0.54f));
         ball.Tag = "Filtered";
-        ball.Components = new() { Body = new BodySettings { Motion = BodyMotion.Dynamic, Shape = BodyShape.Sphere, Radius = 0.5f, Layer = 1 } };
+        ball.Components = ball.Components! with { Body = new BodySettings { Motion = BodyMotion.Dynamic, Shape = BodyShape.Sphere, Radius = 0.5f, Layer = 1 } };
 
         var data = SkinnedGltfFixture.Import();
         var model = Own(Model.Create(Device, Renderer, data));
@@ -85,7 +85,17 @@ internal sealed class AuthoredComponentsScene : DemoScene
 
 internal sealed class ComponentControls : KeyScript
 {
-    public override void Start() => App.SoftPhysics.Wind = new Vector3(0.7f, 0, 1.8f);
+    public override void Start()
+    {
+        App.SoftPhysics.Wind = new Vector3(0.7f, 0, 1.8f);
+        // Simulated surfaces replace the mesh of the node's own Mesh Renderer instead of adding a child node.
+        foreach (var (name, surface) in new[] { ("Flag", SimulatedSurface.Cloth), ("Jelly", SimulatedSurface.SoftBody) })
+        {
+            var node = Scene.Root.Find(name)!;
+            if (App.GetMeshRenderer(node)?.DrivenBy != surface || node.Children.Count != 0)
+                throw new InvalidOperationException($"'{name}' does not draw its {surface} through its own Mesh Renderer.");
+        }
+    }
 
     public override void Update(Vultured.Time time)
     {

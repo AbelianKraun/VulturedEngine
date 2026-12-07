@@ -274,7 +274,7 @@ internal sealed partial class EditorApp
         { Widget: not null } => EditorIcon.PanelsTopLeft,
         { WorldText: not null } => EditorIcon.Type,
         { Model: not null } => EditorIcon.Box,
-        _ when node.Mesh is not null || node.MeshKey is not null => EditorIcon.Box,
+        _ when node.Components?.MeshRenderer is not null => EditorIcon.Box,
         _ => EditorIcon.CircleDashed,
     };
 
@@ -405,7 +405,7 @@ internal sealed partial class EditorApp
             if (EditorWidgets.Action("GUI layout")) _guiLayoutOpen = true;
             DrawComponents(node);
             DrawBakeComponents(node);
-            if (node.Material is CustomMaterial custom) DrawCustomMaterial(custom);
+            if (node.MeshRenderer?.Material is CustomMaterial custom) DrawCustomMaterial(custom);
             DrawTexturePaintControls(node);
             ImGui.Spacing();
             EditorWidgets.Section(EditorIcon.FileCode, "C# Behaviours");
@@ -428,7 +428,6 @@ internal sealed partial class EditorApp
             EditorWidgets.InputTextWithHint("##scriptType", "Scripts.BehaviourType", ref _scriptType, 256);
             if (EditorWidgets.Action("Attach behaviour"))
                 Try(() => MutateNode($"Attach {_scriptType.Trim()}", node, () => SceneEditing.Bind(_editScene, id, _scriptType.Trim(), true)));
-            if (node.MeshKey is { } key) ImGui.TextWrapped($"Mesh  {key}");
             if (node.Parent is not null)
             {
                 ImGui.Spacing();

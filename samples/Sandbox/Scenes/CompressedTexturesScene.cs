@@ -60,12 +60,12 @@ internal sealed class CompressedTexturesScene : DemoScene
         var quad = Own(Mesh.Create(Device, MeshData.Plane(2.45f)));
         for (int i = 0; i < Samples.Length; i++)
         {
-            var node = Scene.Root.Add(new Node(Samples[i]) { Mesh = quad });
+            var node = Scene.Root.Add(new Node(Samples[i], quad, null));
             node.Transform.Position = new((i - 1) * 2.72f, 0.05f, 0);
             node.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
             _panels[i] = _runtime.App.AddBehaviour<CompressionPanel>(node);
             _uploads[i] = Device.TextureUploads;
-            var texture = node.Material!.Albedo;
+            var texture = node.MeshRenderer!.Material!.Albedo;
             Log.Info(FormattableString.Invariant(
                 $"Texture comparison {_size}x{_size} {Labels[i]}: {texture.PixelFormat}, {texture.MipLevels} mips, {texture.GpuBytes} GPU bytes, cook {_cookMs[i]:F2} ms, load {_uploads[i].LastLoadMilliseconds:F2} ms, GPU {_uploads[i].LastGpuMilliseconds:F3} ms, PSNR {_psnr[i]:F2} dB"));
         }
@@ -177,8 +177,8 @@ internal sealed class CompressionPanel : KeyScript
     public override void Start()
     {
         Source = App.LoadTexture(Node.Name);
-        Node.Material = App.CreateMaterial(Vector4.One, Source);
-        Node.Material.Roughness = 1;
+        Node.MeshRenderer!.Material = App.CreateMaterial(Vector4.One, Source);
+        Node.MeshRenderer!.Material.Roughness = 1;
     }
 
     public override void Update(Time time)
@@ -187,15 +187,15 @@ internal sealed class CompressionPanel : KeyScript
         bool showError = !ShowError;
         if (showError) _heatmap ??= App.LoadTexture(CompressedTexturesScene.Heatmap(Node.Name));
         var selected = showError ? _heatmap! : Source;
-        App.SetMaterialAlbedo(Node.Material!, selected);
+        App.SetMaterialAlbedo(Node.MeshRenderer!.Material!, selected);
         ShowError = showError;
-        if (!ReferenceEquals(Node.Material!.Albedo, selected))
+        if (!ReferenceEquals(Node.MeshRenderer!.Material!.Albedo, selected))
             throw new InvalidOperationException("The scripted texture swap did not reach the material.");
     }
 
     public override void Stop()
     {
-        Node.Material = null;
+        Node.MeshRenderer!.Material = null;
         _heatmap?.Dispose();
         Source?.Dispose();
     }

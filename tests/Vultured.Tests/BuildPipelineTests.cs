@@ -75,10 +75,9 @@ public sealed class BuildPipelineTests
     {
         var scene = new Scene();
         var node = scene.Root.Add(new Node("Textured"));
-        node.MeshKey = "glb:terrain.glb#0";
-        node.MaterialKey = node.MeshKey;
         node.Components = new()
         {
+            MeshRenderer = new() { Mesh = "glb:terrain.glb#0", Material = "glb:terrain.glb#0" },
             Surface = new() { Albedo = "shared.png", NormalMap = "shared.png" },
             Paint = new() { Source = "source.png" },
             Video = new() { File = "media/video.avi" },

@@ -243,17 +243,18 @@ internal static class BuildExport
         var modelKeys = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var node in SceneEditing.Traverse(scene.Root))
         {
-            foreach (var key in new[] { node.MeshKey, node.MaterialKey }.OfType<string>())
+            if (node.Components?.MeshRenderer is not { } renderer) continue;
+            foreach (var key in new[] { renderer.Mesh, renderer.Material }.OfType<string>())
             {
-                if (key == node.MaterialKey && key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal))
+                if (key == renderer.Material && key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal))
                 {
                     assets.ReadMaterial(key[MaterialAssets.Prefix.Length..]);
                     continue;
                 }
                 if (key.StartsWith("builtin:", StringComparison.Ordinal))
                 {
-                    if ((key == node.MeshKey && !SceneEditing.Primitives.Skip(1).Contains(key[8..], StringComparer.Ordinal))
-                        || (key == node.MaterialKey && key is not ("builtin:Ground" or "builtin:Default")))
+                    if ((key == renderer.Mesh && !SceneEditing.Primitives.Skip(1).Contains(key[8..], StringComparer.Ordinal))
+                        || (key == renderer.Material && key is not ("builtin:Ground" or "builtin:Default")))
                         throw new InvalidDataException($"Node '{node.Name}' uses unknown built-in asset '{key}'.");
                     continue;
                 }
@@ -264,7 +265,7 @@ internal static class BuildExport
                 if (!modelKeys.TryGetValue(asset, out var keys))
                 {
                     var root = ProjectAssets.CreateHierarchy(assets.Read(asset), asset);
-                    modelKeys[asset] = keys = SceneEditing.Traverse(root).Select(part => part.MeshKey)
+                    modelKeys[asset] = keys = SceneEditing.Traverse(root).Select(part => part.Components?.MeshRenderer?.Mesh)
                         .OfType<string>().ToHashSet(StringComparer.Ordinal);
                 }
                 if (!keys.Contains(key)) throw new InvalidDataException($"Node '{node.Name}' uses missing GLB part '{key}'.");

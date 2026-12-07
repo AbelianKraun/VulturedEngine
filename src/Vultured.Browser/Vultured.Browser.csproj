@@ -58,6 +58,7 @@
                       ../Vultured/LightSettings.cs;
                       ../Vultured/Log.cs;
                       ../Vultured/MaterialLayers.cs;
+                      ../Vultured/MeshRenderer.cs;
                       ../Vultured/MeshData.cs;
                       ../Vultured/SkinWeights.cs;
                       ../Vultured/Ui2D/WorldTextOrientation.cs;

@@ -14,7 +14,7 @@ internal sealed partial class EditorApp
         {
             foreach (var node in SceneEditing.Traverse(Scene.Root))
             {
-                if (node.Material is not CustomMaterial material) continue;
+                if (node.MeshRenderer?.Material is not CustomMaterial material) continue;
                 ImGui.PushID(node.Id.ToString());
                 if (EditorWidgets.TreeSection(EditorIcon.FileCode, node.Name))
                 {

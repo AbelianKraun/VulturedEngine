@@ -11,7 +11,7 @@ namespace Vultured;
 /// </summary>
 public static partial class SceneSerializer
 {
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
 #if !VULTURED_BROWSER
     private static readonly JsonSerializerOptions Options = new()
@@ -197,15 +197,15 @@ public static partial class SceneSerializer
         node.Visible = dto.Visible;
         node.LayerMask = dto.LayerMask ?? 1;
         node.Tag = dto.Tag;
-        node.RayMask = dto.RayMask ?? byte.MaxValue;
         node.Transform.Position = Vec(dto.Position);
         node.Transform.Rotation = new Quaternion(dto.Rotation.X, dto.Rotation.Y, dto.Rotation.Z, dto.Rotation.W);
         node.Transform.Scale = Vec(dto.Scale);
-        node.MeshKey = dto.MeshKey;
-        node.MaterialKey = dto.MaterialKey;
 #if !VULTURED_BROWSER
-        if (dto.MeshKey is not null) node.Mesh = resolveMesh(dto.MeshKey);
-        if (dto.MaterialKey is not null) node.Material = resolveMaterial(dto.MaterialKey);
+        if (dto.Components?.MeshRenderer is { } renderer)
+        {
+            node.MeshRenderer!.Mesh = renderer.Mesh is { } mesh ? resolveMesh(mesh) : null;
+            node.MeshRenderer.Material = renderer.Material is { } material ? resolveMaterial(material) : null;
+        }
 #endif
         foreach (var child in dto.Children ?? [])
             Apply(child, node.Add(new Node())
@@ -228,12 +228,9 @@ public static partial class SceneSerializer
         Visible = node.Visible,
         LayerMask = node.LayerMask == 1 ? null : node.LayerMask,
         Tag = node.Tag,
-        RayMask = node.RayMask == byte.MaxValue ? null : node.RayMask,
         Position = Vec(node.Transform.Position),
         Rotation = new QuatDto(node.Transform.Rotation.X, node.Transform.Rotation.Y, node.Transform.Rotation.Z, node.Transform.Rotation.W),
         Scale = Vec(node.Transform.Scale),
-        MeshKey = node.MeshKey,
-        MaterialKey = node.MaterialKey,
         Children = includeChildren ? node.Children.Where(child => !child.Transient).Select(ToDto).ToList() : null,
     };
 
@@ -434,12 +431,9 @@ public static partial class SceneSerializer
         public bool Visible { get; set; } = true;
         public uint? LayerMask { get; set; }
         public string? Tag { get; set; }
-        public byte? RayMask { get; set; }
         public Vec3Dto Position { get; set; }
         public QuatDto Rotation { get; set; } = new(0, 0, 0, 1);
         public Vec3Dto Scale { get; set; } = new(1, 1, 1);
-        public string? MeshKey { get; set; }
-        public string? MaterialKey { get; set; }
         public List<NodeDto>? Children { get; set; }
     }
 

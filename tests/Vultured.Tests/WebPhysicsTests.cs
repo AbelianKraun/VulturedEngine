@@ -14,8 +14,7 @@ public sealed class WebPhysicsTests
         var scene = new Scene();
         var node = scene.Root.Add(new Node
         {
-            MeshKey = "cube",
-            Components = new() { Body = new() { Shape = shape, Offset = new(0, 0.2f, 0), Layer = 3 } },
+            Components = new() { MeshRenderer = new() { Mesh = "cube" }, Body = new() { Shape = shape, Offset = new(0, 0.2f, 0), Layer = 3 } },
         });
         node.Transform.Scale = new(-1, 2, 3);
         node.Transform.Position = new(1, 0, 2);

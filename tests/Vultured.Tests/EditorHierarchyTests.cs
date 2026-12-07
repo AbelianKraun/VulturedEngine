@@ -11,8 +11,8 @@ public class EditorHierarchyTests
         var anchor = scene.Root.Add(new Node("Anchor") { Components = new() { Body = new() } });
         var rig = scene.Root.Insert(0, new Node("Rig")
         {
-            MeshKey = "builtin:Cube", MaterialKey = "builtin:Default", Visible = false, LayerMask = 6,
-            Components = new() { Body = new() { Motion = BodyMotion.Dynamic, Mass = 3 }, Path = new() { Width = 2 } },
+            Visible = false, LayerMask = 6,
+            Components = new() { MeshRenderer = new() { Mesh = "builtin:Cube", Material = "builtin:Default" }, Body = new() { Motion = BodyMotion.Dynamic, Mass = 3 }, Path = new() { Width = 2 } },
         });
         rig.Behaviours.Add("App.Spin");
         rig.Transform.Position = new(1, 2, 3);
@@ -40,7 +40,8 @@ public class EditorHierarchyTests
         Assert.All(SceneEditing.Traverse(copy), node => Assert.DoesNotContain(node.Id, before));
         Assert.Equal(new Vector3(1, 2, 3), copy.Transform.Position);
         Assert.Equal(new Vector3(2, 2, 2), copy.Transform.Scale);
-        Assert.Equal(("builtin:Cube", "builtin:Default", false, 6u), (copy.MeshKey, copy.MaterialKey, copy.Visible, copy.LayerMask));
+        Assert.Equal(("builtin:Cube", "builtin:Default", false, 6u),
+            (copy.Components!.MeshRenderer!.Mesh, copy.Components.MeshRenderer.Material, copy.Visible, copy.LayerMask));
         Assert.Equal(["App.Spin"], copy.Behaviours);
         Assert.Equal(rig.Components!.Body, copy.Components!.Body);
         Assert.Equal(2, copy.Components.Path!.Width);
@@ -103,8 +104,8 @@ public class EditorHierarchyTests
     [InlineData("")]
     [InlineData("hello")]
     [InlineData("{}")]
-    [InlineData("""{"version":1,"root":{"name":"Root","children":[]}}""")]
-    [InlineData("""{"version":1,"root":{"name":"Root","children":[{"name":"A"},{"name":"B"}]}}""")]
+    [InlineData("""{"version":2,"root":{"name":"Root","children":[]}}""")]
+    [InlineData("""{"version":2,"root":{"name":"Root","children":[{"name":"A"},{"name":"B"}]}}""")]
     public void Reading_text_that_is_not_one_copied_node_gives_null(string? text) => Assert.Null(NodeClipboard.Read(text));
 
     [Fact]

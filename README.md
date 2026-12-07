@@ -169,7 +169,8 @@ Un `Behaviour` riceve `Node`, `Scene`, `Input` e `App` e ridefinisce `Start`, `U
 
 - `Scene.Rendering`: `Exposure`, `BloomStrength`, `GodRayStrength`, `LensFlareStrength`, `PostProcessing` (FXAA, profondità di campo, motion blur, vignettatura), `Fog` (nebbia volumetrica e volumi), `ScreenSpace` (GTAO e SSR), `Outlines`, `SubsurfaceRadius` e `SubsurfaceStrength`, `WorldTextFogDensity`, `TimeOfDay` (cielo fisico), `Skybox` e `SkyboxKey`, `CustomPostProcessing`, budget e distanza delle ombre puntiformi e `RayTracing`. Il renderer le legge dalla scena attiva a ogni frame; il salvataggio della scena le include tutte tranne `Skybox` (salvata per chiave) e i pass personalizzati.
 - `Scene`: `Camera` e `Views` (viste, viewport, target), `Lighting` (sole, cielo, nuvole, vento), `PointLights`, `SpotLights`, `RectLights`, `MirrorBudget`, `Trails`, `Emitters`, `Flames`, `WorldTexts`, `Weather`, `Ocean`, `Landscape`, `LightUiTheme` e l'albero di `Node`.
-- `App`: `CreateMaterial`, `CreateCustomPostPass`, `CreateSound` e `PlaySound`, `Videos` e `GetVideo`, `Physics` e `GetBody`/`GetCharacter`/`GetRagdoll`, `Canvas` (Canvas2D), `Gui` e `GetWidget`, `Audio`, `Assets` e `AssetPath`, `Entities` e `Systems` (ECS), `Tweens`, `AddBehaviour`/`GetBehaviour`/`RemoveBehaviour` e `Own` per le risorse da liberare all'uscita. `App.Graphics` e `App.Renderer` restano per creare risorse GPU (mesh, texture).
+- `App`: `CreateMaterial`, `CreateCustomPostPass`, `CreateSound` e `PlaySound`, `Videos` e `GetVideo`, `GetMeshRenderer`, `Physics` e `GetBody`/`GetCharacter`/`GetRagdoll`, `Canvas` (Canvas2D), `Gui` e `GetWidget`, `Audio`, `Assets` e `AssetPath`, `Entities` e `Systems` (ECS), `Tweens`, `AddBehaviour`/`GetBehaviour`/`RemoveBehaviour` e `Own` per le risorse da liberare all'uscita. `App.Graphics` e `App.Renderer` restano per creare risorse GPU (mesh, texture).
+- Un nodo disegna una mesh tramite il componente Mesh Renderer. `NodeComponents.MeshRenderer` contiene le chiavi `Mesh` e `Material` e `RayMask`, salvate nella scena. `App.GetMeshRenderer(node)` restituisce il `MeshRenderer` con la `Mesh` e il `Material` GPU, oppure null se il nodo non ha il componente. Usa `node.AddMeshRenderer(mesh, material)` o `new Node(nome, mesh, materiale)` per aggiungerlo e `node.Components = node.Components with { MeshRenderer = null }` per toglierlo. Cambia le impostazioni salvate con `renderer.Settings = renderer.Settings with { RayMask = 0 }`. Il caricamento risolve le chiavi; a runtime assegna `Mesh` e `Material`. Assegnare `Node.Components` per intero sostituisce tutti i componenti: per aggiungerne uno a un nodo con mesh usa `with`. La scena `asset-formats` aggiunge e scambia le mesh di due nodi da script.
 - `App.InputBindings` legge i tasti associati alle azioni del progetto. Usa `IsDown("Jump")` per leggere lo stato e `Get`, `Set` e `Remove` per modificare le associazioni durante la sessione di gioco.
 - Per riprodurre un WAV PCM non spaziale da uno script, usa `App.PlaySoundEffect("beep.wav", 0.35f)`. Aggiungi il file agli asset extra del build. Il player usa OpenAL su desktop e Web Audio nel browser.
 
@@ -185,7 +186,7 @@ Nel browser, imposta `Node.Components.Body` per usare `App.Physics.Raycast` o `O
 
 ```csharp
 var handle = App.Own(App.Assets.AcquireImportedModel(new Guid("73c46ea7-c819-4226-8785-705958db18c0")));
-Node.Mesh = handle.Asset.Root.Children[0].Mesh;
+App.GetMeshRenderer(Node)!.Mesh = handle.Asset.Root.Children[0].MeshRenderer!.Mesh;
 ```
 
 Per trovare la mesh in un modello con gerarchia, visita i figli di `handle.Asset.Root`. La scena Sandbox `asset-formats` mostra il caricamento per percorso e per GUID, lo scambio delle mesh e lo scollegamento a fine scena. Per creare un suono, passa `AudioAsset.Pcm` a `App.CreateSound`. Per le texture da assegnare a un materiale usa `App.LoadTexture`. Per i materiali condivisi usa `App.Materials`.
@@ -208,7 +209,7 @@ Per creare asset, prefab e varianti, o aprire più scene, consulta la [guida del
 - `App.GetAnimator(node)` recupera il riproduttore del modello glTF. Usa `Select`, `Seek` e `Playing` durante il gioco. `App.SetAnimator(node, animator)` registra un riproduttore. Passa `null` per rimuoverlo. Nelle scene precedenti valgono le impostazioni del modello collegato.
 - `WorldTextSettings.Create(node, font)` crea il testo SDF. Registra o rimuovi il testo in `Scene.WorldTexts`. Il componente usa il font di sistema del motore.
 - `RiverSettings.Create(node, mesh)` crea un fiume dalla mesh in coordinate locali. Se ometti la mesh, crea un piano. `App.AddWater` e `App.RemoveWater` gestiscono la registrazione. `App.GetWater(node)` recupera il fiume del componente. `WaterBody.AddImpulse` riceve una posizione mondo, un raggio e una velocità verticale.
-- `ClothSettings.Create(node)` e `SoftBodySettings.Create(node)` creano gli oggetti deformabili. Usa `App.AddCloth` o `App.AddSoftBody` per creare anche la mesh del nodo. `App.SoftPhysics` espone il vento e la simulazione. `App.RemoveSoftObject` rimuove l'oggetto e la sua mesh. `App.GetSoftObject(node)` recupera l'oggetto creato dal componente. In Play Vultured aggiorna le mesh dei componenti registrati.
+- `ClothSettings.Create(node)` e `SoftBodySettings.Create(node)` creano gli oggetti deformabili. Usa `App.AddCloth` o `App.AddSoftBody` per disegnarli con il Mesh Renderer del nodo, che viene aggiunto vuoto se manca. In Play la superficie simulata sostituisce la mesh del Mesh Renderer e usa il suo materiale, oppure il colore del componente se il materiale manca. `MeshRenderer.Mesh` e `Material` restano quelli dell'autore e `MeshRenderer.DrivenBy` indica `Cloth`, `SoftBody` o `River`. Il fiume nasconde la mesh del Mesh Renderer e la usa come forma dell'acqua. `App.SoftPhysics` espone il vento e la simulazione. `App.RemoveSoftObject` rimuove l'oggetto e la sua mesh simulata. `App.GetSoftObject(node)` recupera l'oggetto creato dal componente. In Play Vultured aggiorna le mesh dei componenti registrati.
 - `Node.Tag` è il tag del nodo. `Node.LayerMask` controlla la visibilità nelle viste. `PhysicsBody.Layer` indica il layer di simulazione e query del corpo. Usa `App.Physics.SetLayerCollision(a, b, enabled)` per cambiare le coppie di simulazione durante il gioco. La coppia è simmetrica. `QueryFilter.LayerMask` continua a scegliere i layer inclusi nella query.
 
 ### Cuocere navigazione, occlusione e luce diffusa
@@ -289,7 +290,7 @@ ray.Probes = new ProbeGrid(new Vector3(-2.7f, 0.42f, -4.1f), 0.9f, 7, 4, 7);
 
 - `GraphicsDevice.SupportsRayQuery` e `Renderer.SupportsRayQuery` indicano la disponibilità di `VK_KHR_ray_query`, `VK_KHR_acceleration_structure` e delle relative feature. `Renderer.SupportsRayMaterials` indica anche la disponibilità dell'indicizzazione non uniforme delle texture per DDGI e riflessi.
 - Il renderer compatta i BLAS delle mesh statiche. Le mesh da `Mesh.CreateDynamic`, incluse le stoffe, e le coppie mesh/posa usano un BLAS aggiornabile per slot. La TLAS viene ricostruita a ogni frame attivo. `Scene.Rendering.RayTracing.BuildGeometry` la costruisce anche senza effetti, per misurare il lavoro di geometria.
-- `Node.RayMask` e `RenderItem.RayMask` controllano la visibilità dell'istanza. Una query vede l'istanza quando la maschera ha almeno un bit in comune con `RayTracing.Mask`. Usa zero per escludere una mesh. La TLAS include le mesh triangolari opache con i vertici di base, anche dopo skinning o aggiornamenti dinamici. La tessellazione hardware e la height map vengono valutate solo dai pass raster. I raggi per ombre, riflessi e DDGI vedono la geometria di base. Gli specchi piani conservano la propria cattura raster e la usano sulla loro superficie; il resto della vista può usare i riflessi RT. Terreno procedurale, vegetazione istanziata internamente e materiali con trasparenza o ritaglio alpha restano nel percorso raster.
+- `MeshRendererSettings.RayMask` e `RenderItem.RayMask` controllano la visibilità dell'istanza. Una query vede l'istanza quando la maschera ha almeno un bit in comune con `RayTracing.Mask`. Usa zero per escludere una mesh. La TLAS include le mesh triangolari opache con i vertici di base, anche dopo skinning o aggiornamenti dinamici. La tessellazione hardware e la height map vengono valutate solo dai pass raster. I raggi per ombre, riflessi e DDGI vedono la geometria di base. Gli specchi piani conservano la propria cattura raster e la usano sulla loro superficie; il resto della vista può usare i riflessi RT. Terreno procedurale, vegetazione istanziata internamente e materiali con trasparenza o ritaglio alpha restano nel percorso raster.
 - `SunRadius` è il raggio angolare del sole in radianti. `LocalLightRadius` è il raggio in unità di mondo per luci puntiformi e spot. Le luci rettangolari usano le proprie dimensioni. Il passaggio campiona una volta per pixel il sole e fino a tre luci locali. Dà precedenza alle luci puntiformi selezionate dal budget delle mappe cubiche e usa gli slot rimasti per spot e rettangoli. Le luci puntiformi oltre i tre slot mantengono le mappe cubiche. Poi filtra per profondità e normale e riproietta lo storico. Le cascate del sole servono anche alla nebbia e alle superfici fuori dal prepass.
 - `ReflectionRoughness` limita la rugosità dei pixel tracciati. `ReflectionDistance` è la distanza massima in unità di mondo. Il passaggio compute usa profondità e normali del prepass. Colora il punto colpito con albedo, metallicità, emissione e luce diretta. Usa fino a 64 texture bindless, incluso il bianco di riserva, e valuta fino a otto luci locali al colpo. Quando il raggio manca, usa SSR e poi il cielo.
 - `ProbeGrid` prende l'origine della prima probe, la spaziatura in unità di mondo e da 2 a 16 probe per asse. Il DDGI aggiorna 64 raggi per probe per frame. Conserva irradianza diffusa e momenti della distanza in due atlanti ottaedrici. Le probe si spostano vicino agli ostacoli e si disattivano dentro le superfici. `ProbeHysteresis` regola il peso dello storico. `DebugProbes` disegna i centri attivi in giallo, quelli riposizionati in azzurro e quelli inattivi in rosso.
@@ -333,7 +334,7 @@ Da un `Behaviour`, crea un materiale con `App.CreateMaterial(Vector4.One, albedo
 
 ```csharp
 var material = App.CreateMaterial(Vector4.One, albedo, normalMap: normal, heightMap: height);
-Node.Material = material;
+App.GetMeshRenderer(Node)!.Material = material;
 material.Displacement = new DisplacementSettings
 {
     Mode = DisplacementMode.Tessellation,
@@ -344,7 +345,7 @@ material.Displacement = new DisplacementSettings
 };
 ```
 
-- `None` disattiva il rilievo. Puoi cambiare `Node.Material.Displacement` a runtime. Per cambiare o rimuovere la mappa, assegna a `Node.Material` un materiale con la nuova mappa oppure senza mappa.
+- `None` disattiva il rilievo. Puoi cambiare `Displacement` del materiale a runtime. Per cambiare o rimuovere la mappa, assegna a `MeshRenderer.Material` un materiale con la nuova mappa oppure senza mappa.
 - `Parallax` usa da 8 a 32 passi e raffina l'intersezione tra i due campioni che attraversano la superficie. Il sole tiene conto delle occlusioni sulla mappa. Tra 12 e 25 m passa a un solo campione e tra 25 e 40 m sfuma fino a spegnersi. `ParallaxDepthWrite` sposta anche la profondità nei passaggi opachi, inclusi prepass, contatti e SSR. La silhouette e la geometria delle ombre proiettate seguono la mesh di base.
 - `Tessellation` suddivide la mesh e sposta i vertici lungo le normali interpolate. I passaggi condividono la geometria tra colore, prepass, cascata del sole e profondità per la pioggia. `MaxTessellationFactor` va da 1 a 64. I bordi adiacenti coincidono quando condividono posizioni, normali e UV compatibili con la mappa. Sulle GPU senza `tessellationShader` usa `Parallax`. `App.SupportsTessellation` espone la disponibilità hardware.
 - Nell'editor usa **Surface material** per scegliere mappa, modalità, scala, livello neutro, profondità POM e fattore massimo. Fisica, raycast CPU e terreno continuano a usare le rispettive geometrie.
@@ -394,7 +395,7 @@ material.AlphaMode = AlphaMode.Mask;
 material.Parameters.SetFloat("threshold", 0.45f);
 material.Parameters.SetColor("rimColor", new Vector4(2.4f, 0.4f, 0.1f, 1));
 material.Parameters.SetTexture("noiseMap", noiseTexture);
-node.Material = material;
+App.GetMeshRenderer(node)!.Material = material;
 ```
 
 - `SurfaceInput` espone `uv`, `worldPosition`, `worldNormal`, `worldTangent` e `viewDirection`. Il vettore `viewDirection` punta verso la camera.

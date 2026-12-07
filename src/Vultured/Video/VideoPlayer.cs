@@ -245,18 +245,18 @@ public sealed class VideoPlayer : IDisposable
 
     private void ApplyMaterial()
     {
-        if (_node is not { } node || Texture is not { } texture || _renderer is null) return;
-        _originalMaterial = node.Material;
+        if (_node?.MeshRenderer is not { } target || Texture is not { } texture || _renderer is null) return;
+        _originalMaterial = target.Material;
         _material = _renderer.CreateMaterial(texture, baseColor: new Vector4(0, 0, 0, 1),
             emissive: texture);
         _material.EmissiveColor = Vector3.One;
-        node.Material = _material;
+        target.Material = _material;
     }
 
     private void ReleaseMaterial()
     {
         if (_material is null) return;
-        if (_node is { } node && ReferenceEquals(node.Material, _material)) node.Material = _originalMaterial;
+        if (_node?.MeshRenderer is { } target && ReferenceEquals(target.Material, _material)) target.Material = _originalMaterial;
         _material.Dispose();
         _originalMaterial = _material = null;
     }

@@ -246,3 +246,8 @@ Stato attuale: shell ImGui con docking (gerarchia, inspector Object/Scene/Projec
 - [x] Night Workshop: scena ray tracing dinamica, con oggetti e luci in movimento. Lampada a sospensione che oscilla, piatto rotante con sfera cromata, neon che sfarfalla; RT ON attiva riflessi, ombre e GI.
 - [ ] Riflessi RT sulle pozze di After the Storm: macchie nere e rumore ai bordi. Causa da trovare; non è l'alpha test, perché tutti i materiali del bosco sono opachi. Per ora la demo usa SSR.
 - [ ] Sostituire le primitive con asset Quixel Megascans (scaricati dall'utente in D:\Projects\Megascans).
+
+## Componenti e revisione editor
+- [x] Mesh Renderer come componente: `NodeComponents.MeshRenderer` (chiavi e `RayMask`) più `MeshRenderer` runtime da `App.GetMeshRenderer`; cloth, soft body e river guidano la sua mesh senza figli nascosti; scene in formato 2 migrate con `tools/migrate-mesh-renderer.cs`.
+- [ ] Revisione completa dell'editor: flusso per aggiungere e togliere componenti, coerenza degli inspector, gerarchia, asset browser, scorciatoie, stati vuoti ed errori. Screenshot prima e dopo.
+

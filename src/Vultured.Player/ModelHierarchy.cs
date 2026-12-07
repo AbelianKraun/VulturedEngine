@@ -30,9 +30,10 @@ internal static class ModelHierarchy
 
         void SetKeys(Node node, string path, ImportedPrimitive mesh)
         {
-            node.MaterialKey = node.MeshKey = $"glb:{asset}#{path}";
-            primitive?.Invoke(node.MeshKey, mesh.Data);
-            part?.Invoke(node.MeshKey, mesh);
+            var key = $"glb:{asset}#{path}";
+            node.Components = (node.Components ?? new()) with { MeshRenderer = new() { Mesh = key, Material = key } };
+            primitive?.Invoke(key, mesh.Data);
+            part?.Invoke(key, mesh);
         }
     }
 }

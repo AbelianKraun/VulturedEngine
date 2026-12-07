@@ -37,9 +37,9 @@ internal sealed class SplinesScene : DemoScene
         _world.CreateStatic(new ColliderShape.Box(new(20, 1, 20)), new(0, -0.5f, 0));
         var pavement = Paint(new(0.16f, 0.20f, 0.24f, 1), roughness: 0.93f);
         var metal = Paint(new(0.72f, 0.77f, 0.82f, 1), metallic: 0.48f);
-        _road = Scene.Root.Add(new Node("Road") { Material = pavement });
-        _leftRail = Scene.Root.Add(new Node("Left guardrail") { Material = metal });
-        _rightRail = Scene.Root.Add(new Node("Right guardrail") { Material = metal });
+        _road = Scene.Root.Add(new Node("Road", null, pavement));
+        _leftRail = Scene.Root.Add(new Node("Left guardrail", null, metal));
+        _rightRail = Scene.Root.Add(new Node("Right guardrail", null, metal));
 
         _spline = Spline.FromPositions(SplineType.CatmullRom, closed: true, Route);
         _spline.AutoSmoothHandles();
@@ -58,7 +58,7 @@ internal sealed class SplinesScene : DemoScene
 
     private void AddPart(Node parent, string name, Material material, Vector3 position, Vector3 size)
     {
-        var node = parent.Add(new Node(name) { Mesh = Shared.Cube, Material = material });
+        var node = parent.Add(new Node(name, Shared.Cube, material));
         node.Transform.Position = position;
         node.Transform.Scale = size;
     }
@@ -84,16 +84,16 @@ internal sealed class SplinesScene : DemoScene
 
     private void ReplaceMesh(Node node, MeshData data)
     {
-        var old = node.Mesh;
-        node.Mesh = Mesh.Create(Device, data);
+        var old = node.MeshRenderer!.Mesh;
+        node.MeshRenderer!.Mesh = Mesh.Create(Device, data);
         old?.Dispose();
     }
 
     protected override void OnUnload()
     {
-        _road.Mesh?.Dispose();
-        _leftRail.Mesh?.Dispose();
-        _rightRail.Mesh?.Dispose();
+        _road.MeshRenderer!.Mesh?.Dispose();
+        _leftRail.MeshRenderer!.Mesh?.Dispose();
+        _rightRail.MeshRenderer!.Mesh?.Dispose();
     }
 
     private void Overview() => PlaceCamera(new(1.5f, 12.5f, 12.3f), new(0, 0.1f, 0));

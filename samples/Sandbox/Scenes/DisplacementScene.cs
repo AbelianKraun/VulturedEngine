@@ -142,7 +142,7 @@ public sealed class DisplacementDemo : Behaviour
 
     private Node Add(string name, Mesh mesh, Material material, Vector3 position, Vector3? size = null)
     {
-        var node = Node.Add(new Node(name) { Mesh = mesh, Material = material });
+        var node = Node.Add(new Node(name, mesh, material));
         node.Transform.Position = position;
         if (size is { } scale) node.Transform.Scale = scale;
         return node;

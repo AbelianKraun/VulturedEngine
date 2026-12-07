@@ -44,8 +44,7 @@ internal sealed class SceneLoadingScene : DemoScene
         if (mode == SceneLoadMode.Replace)
             foreach (var existing in _layers.Keys.ToArray()) Remove(existing);
         var cube = incoming.Root.Children.Single();
-        cube.Mesh = _box;
-        cube.Material = _materials[name];
+        cube.AddMeshRenderer(_box, _materials[name]);
         _layers.Add(name, Scene.Root.Add(incoming.Root));
     }
 

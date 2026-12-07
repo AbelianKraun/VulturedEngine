@@ -135,16 +135,16 @@ internal sealed partial class ProjectAssets
 
     public void AssignMaterial(Node node, string? key)
     {
-        if (key is not null)
+        if (node.Components?.MeshRenderer is not { } renderer) throw new ArgumentException("Select a node with a Mesh Renderer.");
+        if (key is not null) ReadMaterial(key);
+        var material = key is not null ? MaterialAssets.Prefix + key
+            : renderer.Mesh?.StartsWith("glb:", StringComparison.Ordinal) == true ? renderer.Mesh
+            : renderer.Mesh is not null ? "builtin:Default" : null;
+        node.Components = node.Components with
         {
-            if (node.MeshKey is null && node.Components?.Path is not { Geometry: not PathGeometry.None })
-                throw new ArgumentException("Select a node with a mesh.");
-            ReadMaterial(key);
-        }
-        node.MaterialKey = key is not null ? MaterialAssets.Prefix + key
-            : node.MeshKey?.StartsWith("glb:", StringComparison.Ordinal) == true ? node.MeshKey
-            : node.MeshKey is not null ? "builtin:Default" : null;
-        if (key is not null && node.Components?.Surface is not null) node.Components = node.Components with { Surface = null };
+            MeshRenderer = renderer with { Material = material },
+            Surface = key is null ? node.Components.Surface : null,
+        };
     }
 
     public AssetImportSettings ImportSettings(string key)
@@ -567,10 +567,14 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         {
             var path = node.Components?.Path;
             var generatesMesh = path is { Geometry: not PathGeometry.None };
-            node.Mesh = generatesMesh ? ResolveSpline(path!) : node.MeshKey is { } mesh ? ResolveMesh(mesh) : null;
-            node.Material = node.Components?.Surface is { } surface ? ResolveSurface(surface)
-                : node.MaterialKey is { } material ? ResolveMaterial(material)
-                : generatesMesh ? ResolveMaterial("builtin:Default") : null;
+            if (node.MeshRenderer is { } renderer)
+            {
+                var settings = renderer.Settings;
+                renderer.Mesh = generatesMesh ? ResolveSpline(path!) : settings.Mesh is { } mesh ? ResolveMesh(mesh) : null;
+                renderer.Material = node.Components!.Surface is { } surface ? ResolveSurface(surface)
+                    : settings.Material is { } material ? ResolveMaterial(material)
+                    : generatesMesh ? ResolveMaterial("builtin:Default") : null;
+            }
             BindModel(node);
             ApplyTexturePaint(node);
         }
@@ -679,7 +683,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
 
     private Mesh? ResolveMesh(string key)
     {
-        if (!key.StartsWith("builtin:", StringComparison.Ordinal)) return ResolvePart(key)?.Mesh;
+        if (!key.StartsWith("builtin:", StringComparison.Ordinal)) return ResolvePart(key)?.MeshRenderer?.Mesh;
         if (_primitives.TryGetValue(key, out var primitive)) return primitive;
         return _primitives[key] = Mesh.Create(device, SceneEditing.PrimitiveMesh(key));
     }
@@ -688,7 +692,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     {
         if (key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal))
             return ResolveSharedMaterial(key[MaterialAssets.Prefix.Length..]);
-        if (!key.StartsWith("builtin:", StringComparison.Ordinal)) return ResolvePart(key)?.Material;
+        if (!key.StartsWith("builtin:", StringComparison.Ordinal)) return ResolvePart(key)?.MeshRenderer?.Material;
         if (_materials.TryGetValue(key, out var material)) return material;
         var color = key switch
         {
@@ -798,7 +802,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
             return;
         }
         var surface = node.Components.Surface
-            ?? (node.MaterialKey is { } key && key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal)
+            ?? (node.Components.MeshRenderer?.Material is { } key && key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal)
                 ? ReadSharedMaterial(key[MaterialAssets.Prefix.Length..]).Settings : new SurfaceSettings());
         if (binding is not null && binding.Surface == surface
             && binding.Paint with { Strokes = null } == settings with { Strokes = null }
@@ -807,7 +811,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
             foreach (var stroke in (settings.Strokes ?? []).AsSpan(binding.Paint.Strokes?.Length ?? 0))
                 TexturePainting.Apply(binding.Texture, stroke);
             binding.Paint = settings;
-            node.Material = binding.Material;
+            if (node.MeshRenderer is { } bound) bound.Material = binding.Material;
             return;
         }
         var pixels = assets.PaintPixels(settings, surface.Albedo);
@@ -826,7 +830,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         Discard();
         _paintBindings.Add(node, created);
         _paintResources.Add(created);
-        node.Material = created.Material;
+        if (node.MeshRenderer is { } renderer) renderer.Material = created.Material;
 
         void Discard()
         {

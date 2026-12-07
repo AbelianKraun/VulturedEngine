@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Vultured.Player;
 
 internal sealed record NodeInfo(Guid Id, Guid? ParentId, string Name, bool Visible, float[] Position,
-    float[] Rotation, float[] Scale, string? Mesh, string? Material, string[] Behaviours, NodeComponents? Components, uint LayerMask, string? Tag, string? Prefab);
+    float[] Rotation, float[] Scale, string[] Behaviours, NodeComponents? Components, uint LayerMask, string? Tag, string? Prefab);
 
 internal static class SceneEditing
 {
@@ -35,8 +35,10 @@ internal static class SceneEditing
         var node = new Node(name is null ? kind : Name(name));
         if (kind != "Empty")
         {
-            node.MeshKey = $"builtin:{kind}";
-            node.MaterialKey = kind == "Plane" ? "builtin:Ground" : "builtin:Default";
+            node.Components = new() { MeshRenderer = new()
+            {
+                Mesh = $"builtin:{kind}", Material = kind == "Plane" ? "builtin:Ground" : "builtin:Default",
+            } };
         }
         return Find(scene, parent).Add(node);
     }
@@ -96,7 +98,7 @@ internal static class SceneEditing
 
     public static NodeInfo Describe(Node node) => new(node.Id, node.Parent?.Id, node.Name, node.Visible,
         Components(node.Transform.Position), Components(node.Transform.Rotation), Components(node.Transform.Scale),
-        node.MeshKey, node.MaterialKey, [.. node.Behaviours], node.Components, node.LayerMask, node.Tag, node.Prefab?.Asset);
+        [.. node.Behaviours], node.Components, node.LayerMask, node.Tag, node.Prefab?.Asset);
 
     public static float[] Components(Vector3 value) => [value.X, value.Y, value.Z];
     private static float[] Components(Quaternion value) => [value.X, value.Y, value.Z, value.W];

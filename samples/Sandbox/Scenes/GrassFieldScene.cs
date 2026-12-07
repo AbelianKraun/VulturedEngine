@@ -43,16 +43,12 @@ internal sealed class GrassFieldScene : DemoScene
         {
             var x = 6.5f + ((i * 3) % 7) * 1.65f;
             var z = -8.5f - i * 1.1f;
-            var rock = Scene.Root.Add(new Node("Boulder") { Mesh = Shared.Sphere, Material = stone });
+            var rock = Scene.Root.Add(new Node("Boulder", Shared.Sphere, stone));
             rock.Transform.Position = new(x, field.GetHeight(x, z) + 0.36f, z);
             rock.Transform.Scale = new(2.4f + 0.16f * i, 1.45f + 0.19f * (i % 3), 1.9f);
         }
 
-        var sphere = Scene.Root.Add(new Node("Trampling sphere")
-        {
-            Mesh = Shared.Sphere,
-            Material = Paint(new Vector4(0.08f, 0.33f, 0.48f, 1), roughness: 0.36f),
-        });
+        var sphere = Scene.Root.Add(new Node("Trampling sphere", Shared.Sphere, Paint(new Vector4(0.08f, 0.33f, 0.48f, 1), roughness: 0.36f)));
         sphere.Transform.Scale = new(1.8f);
         _runtime = Own(new SceneRuntime(App, Scene));
         Renderer.Terrain = terrain;

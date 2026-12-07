@@ -14,6 +14,8 @@ public sealed record NodeComponents
     public bool BakeStatic { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool BakeOccluder { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MeshRendererSettings? MeshRenderer { get; init; }
     public NavAgentSettings? NavAgent { get; init; }
     public ParticleSettings? Particles { get; init; }
     public TrailSettings? Trail { get; init; }

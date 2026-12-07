@@ -48,13 +48,13 @@ public sealed class RayTracingTests
         var scene = new Scene();
         scene.Rendering.RayTracing.DiffuseGlobalIllumination = true;
         scene.Rendering.RayTracing.Probes = probes;
-        scene.Root.Add(new Node("Ray visibility") { RayMask = 7 });
+        scene.Root.Add(new Node("Ray visibility") { Components = new() { MeshRenderer = new() { RayMask = 7 } } });
 
         var loaded = SceneSerializer.Load(SceneSerializer.Save(scene), _ => null, _ => null);
 
         Assert.True(loaded.Rendering.RayTracing.DiffuseGlobalIllumination);
         Assert.Equal(probes, loaded.Rendering.RayTracing.Probes);
-        Assert.Equal(7, loaded.Root.Children.Single().RayMask);
+        Assert.Equal(7, loaded.Root.Children.Single().MeshRenderer!.Settings.RayMask);
     }
 
     [Theory]

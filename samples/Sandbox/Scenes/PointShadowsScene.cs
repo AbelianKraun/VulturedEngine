@@ -132,7 +132,7 @@ internal sealed class PointShadowsScene : DemoScene
 
     private Node LanternPart(string name, Mesh mesh, Material material, Vector3 position, Vector3 scale)
     {
-        var node = _lantern.Add(new Node(name) { Mesh = mesh, Material = material });
+        var node = _lantern.Add(new Node(name, mesh, material));
         node.Transform.Position = position;
         node.Transform.Scale = scale;
         return node;

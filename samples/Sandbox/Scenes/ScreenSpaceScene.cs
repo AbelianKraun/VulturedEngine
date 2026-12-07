@@ -9,7 +9,7 @@ internal sealed class ScreenSpaceScene : MaterialsScene
     protected override void OnLoad()
     {
         base.OnLoad();
-        if (Scene.Root.Children.First(n => n.Name == "Ground").Material is { } floor)
+        if (Scene.Root.Children.First(n => n.Name == "Ground").MeshRenderer!.Material is { } floor)
         {
             floor.BaseColor = new(0.38f, 0.43f, 0.52f, 1);
             floor.Metallic = 0.65f;

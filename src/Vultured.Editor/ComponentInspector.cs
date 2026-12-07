@@ -66,6 +66,10 @@ internal sealed partial class EditorApp
             ImGui.TextWrapped("Use a Plane mesh facing local +Y. Distortion uses the Surface material's normal map.");
         if (current.DataType == typeof(DecalSettings))
             ImGui.TextWrapped("Local +Z faces the receiver normal. Use -1 to preserve roughness or metallic, and 0 for Fade end to disable distance fade.");
+        if (current.DataType == typeof(MeshRendererSettings) && ComponentEditing.MeshDriver(node.Components) is { } driver)
+            ImGui.TextWrapped(driver == "Spline path"
+                ? "The Spline path generates this mesh; the material below still applies."
+                : $"{driver} replaces this mesh with its simulated surface in Play mode. The material below still applies.");
         if (current.DataType == typeof(ProjectorSettings))
             ImGui.TextWrapped("Projects along local −Z. Aspect 0 uses the image dimensions. Intensity is in candela (perspective) or lux (orthographic). Add a Video player to this node for playback in Play mode.");
         foreach (var field in current.Fields)
@@ -139,7 +143,7 @@ internal sealed partial class EditorApp
         "electricArc" => EditorIcon.Zap,
         "path" or "follower" => EditorIcon.Spline,
         "widget" => EditorIcon.PanelsTopLeft,
-        "model" or "body" => EditorIcon.Box,
+        "meshRenderer" or "model" or "body" => EditorIcon.Box,
         _ => EditorIcon.Layers,
     };
 
@@ -186,6 +190,13 @@ internal sealed partial class EditorApp
             var value = current!.GetValue<uint>().ToString("X8");
             if (EditorWidgets.InputText(label + " (hex)", ref value, 9, ImGuiInputTextFlags.CharsHexadecimal)
                 && uint.TryParse(value, System.Globalization.NumberStyles.HexNumber, null, out var mask))
+                settings[name] = mask;
+        }
+        else if (type == typeof(byte))
+        {
+            var value = current!.GetValue<byte>().ToString("X2");
+            if (EditorWidgets.InputText(label + " (hex)", ref value, 3, ImGuiInputTextFlags.CharsHexadecimal)
+                && byte.TryParse(value, System.Globalization.NumberStyles.HexNumber, null, out var mask))
                 settings[name] = mask;
         }
         else if (type == typeof(bool))
@@ -238,7 +249,18 @@ internal sealed partial class EditorApp
         else if (type == typeof(string))
         {
             var value = current?.GetValue<string>();
-            if (name is "clip" or "asset" or "module")
+            if (_componentType?.Name == "meshRenderer")
+            {
+                string[] choices = name == "mesh"
+                    ? [.. SceneEditing.Primitives.Skip(1).Select(primitive => $"builtin:{primitive}")]
+                    : ["builtin:Default", "builtin:Ground", .. _assetFiles.Where(ProjectAssets.IsMaterial).Select(file => MaterialAssets.Prefix + file)];
+                if (!EditorWidgets.BeginCombo(label, value ?? "None")) return;
+                if (EditorWidgets.SelectionRow("None", value is null)) settings[name] = null;
+                foreach (var choice in value is null || choices.Contains(value) ? choices : [value, .. choices])
+                    if (EditorWidgets.SelectionRow(choice, value == choice)) settings[name] = choice;
+                ImGui.EndCombo();
+            }
+            else if (name is "clip" or "asset" or "module")
             {
                 if (!EditorWidgets.BeginCombo(label, value ?? "None")) return;
                 if (EditorWidgets.SelectionRow("None", value is null)) settings[name] = null;
@@ -258,7 +280,7 @@ internal sealed partial class EditorApp
             else if (name is "riverNode" or "monitorNode")
             {
                 var candidates = SceneEditing.Traverse(_editScene.Root).Where(node => name == "riverNode"
-                    ? node.Components?.River is not null : node.Mesh is not null).ToArray();
+                    ? node.Components?.River is not null : node.MeshRenderer?.Mesh is not null).ToArray();
                 var choice = candidates.FirstOrDefault(node => node.Id.ToString() == value)?.Name;
                 if (!EditorWidgets.BeginCombo(label, choice ?? (name == "riverNode" ? "This node" : "None"))) return;
                 if (EditorWidgets.SelectionRow(name == "riverNode" ? "This node" : "None", value is null)) settings[name] = null;

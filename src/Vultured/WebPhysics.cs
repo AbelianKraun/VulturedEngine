@@ -23,7 +23,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
             Vector2? uv = null;
             if (body.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh)
             {
-                if (node.MeshKey is not { } key || mesh(key) is not { } data ||
+                if (node.Components?.MeshRenderer?.Mesh is not { } key || mesh(key) is not { } data ||
                     !HitMesh(local, data, maxDistance, out distance, out normal, out uv)) continue;
             }
             else if (!HitPrimitive(local, body, out distance, out normal)) continue;
@@ -48,7 +48,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
         {
             if (body.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh)
             {
-                if (node.MeshKey is { } key && mesh(key) is { } data && OverlapsMesh(data, world, center, radius))
+                if (node.Components?.MeshRenderer?.Mesh is { } key && mesh(key) is { } data && OverlapsMesh(data, world, center, radius))
                     hits.Add(node);
                 continue;
             }

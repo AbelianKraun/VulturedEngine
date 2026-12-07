@@ -36,14 +36,14 @@ public sealed class WebSceneRenderingTests
         var scene = new Scene();
         var parent = scene.Root.Add(new Node());
         parent.Transform.Scale = new(3, 1, 0.5f);
-        var node = parent.Add(new Node { MeshKey = "builtin:Cube" });
+        var node = parent.Add(new Node { Components = new() { MeshRenderer = new() { Mesh = "builtin:Cube" } } });
         node.Behaviours.Add(nameof(Move));
         using var scripts = ScriptSession.FromCompiled(scene, null!, null!, name =>
             name == nameof(Move) ? new Move() : throw new InvalidOperationException(name));
         scripts.Start();
         scripts.Update(new Time());
 
-        var submitted = Assert.Single(WebSceneRendering.VisibleNodes(scene.Root), item => item.MeshKey is not null);
+        var submitted = Assert.Single(WebSceneRendering.VisibleNodes(scene.Root), item => item.Components?.MeshRenderer?.Mesh is not null);
         Assert.Equal(new Vector3(3, 2, 1.5f), submitted.WorldMatrix.Translation);
         Assert.Equal(new Vector3(1f / 3, 1, 2), Vector3.TransformNormal(Vector3.One, NormalMatrix.Compute(submitted.WorldMatrix)));
         Assert.Equal(new Vector3(1, 2, 3), Assert.Single(scene.PointLights).Position);

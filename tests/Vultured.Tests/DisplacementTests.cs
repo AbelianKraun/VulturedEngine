@@ -68,25 +68,25 @@ public class DisplacementTests
     public void Behaviour_changes_effective_displacement_and_can_remove_it()
     {
         var scene = new Scene();
-        var node = scene.Root.Add(new Node("Wall") { Material = new Material(null!, null, Vector4.One, default) });
+        var node = scene.Root.Add(new Node("Wall", null, new Material(null!, null, Vector4.One, default)));
         using var scripts = new ScriptSession(scene, null!, null!, null);
         var script = scripts.Add(node, new AnimateRelief());
 
         Assert.Equal(new Vector4(0.2f, 0.5f, 24, 3),
-            node.Material!.Displacement.Pack(hasHeightMap: true, supportsTessellation: true));
+            node.MeshRenderer!.Material!.Displacement.Pack(hasHeightMap: true, supportsTessellation: true));
         Assert.Equal(new Vector4(0.2f, 0.5f, 24, 2),
-            node.Material.Displacement.Pack(hasHeightMap: true, supportsTessellation: false));
-        Assert.Equal(Vector4.Zero, node.Material.Displacement.Pack(hasHeightMap: false, supportsTessellation: true));
+            node.MeshRenderer!.Material.Displacement.Pack(hasHeightMap: true, supportsTessellation: false));
+        Assert.Equal(Vector4.Zero, node.MeshRenderer!.Material.Displacement.Pack(hasHeightMap: false, supportsTessellation: true));
 
         scripts.Update(new Time());
-        Assert.Equal(0.1f, node.Material.Displacement.Pack(true, true).X);
+        Assert.Equal(0.1f, node.MeshRenderer!.Material.Displacement.Pack(true, true).X);
         Assert.True(scripts.Remove(script));
-        Assert.Equal(Vector4.Zero, node.Material.Displacement.Pack(true, true));
+        Assert.Equal(Vector4.Zero, node.MeshRenderer!.Material.Displacement.Pack(true, true));
     }
 
     private sealed class AnimateRelief : Behaviour
     {
-        public override void Start() => Node.Material!.Displacement = new DisplacementSettings
+        public override void Start() => Node.MeshRenderer!.Material!.Displacement = new DisplacementSettings
         {
             Mode = DisplacementMode.Tessellation,
             HeightScale = 0.2f,
@@ -94,8 +94,8 @@ public class DisplacementTests
         };
 
         public override void Update(Time time) =>
-            Node.Material!.Displacement = Node.Material.Displacement with { HeightScale = 0.1f };
+            Node.MeshRenderer!.Material!.Displacement = Node.MeshRenderer!.Material.Displacement with { HeightScale = 0.1f };
 
-        public override void Stop() => Node.Material!.Displacement = DisplacementSettings.Default;
+        public override void Stop() => Node.MeshRenderer!.Material!.Displacement = DisplacementSettings.Default;
     }
 }

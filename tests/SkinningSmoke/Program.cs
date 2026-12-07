@@ -47,7 +47,7 @@ using (gd)
     masked.Root.Transform.Position = new Vector3(1, .05f, 0);
     scene.Root.Add(opaque.Root);
     scene.Root.Add(masked.Root);
-    scene.Root.Add(new Node("Ground") { Mesh = ground, Material = groundMaterial });
+    scene.Root.Add(new Node("Ground", ground, groundMaterial));
     scene.Camera.Position = new Vector3(0, 2, 6);
     scene.Camera.LookAt(new Vector3(0, .9f, 0));
     var items = new List<RenderItem>();

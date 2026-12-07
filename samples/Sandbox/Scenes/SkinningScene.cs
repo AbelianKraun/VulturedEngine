@@ -24,7 +24,7 @@ internal sealed class SkinningScene : DemoScene
         _clip = data.Animations[0];
         _opaque.Root.Transform.Position = new(-1.1f, 0.08f, 0);
         _masked.Root.Transform.Position = new(1.1f, 0.08f, 0);
-        _opaque.FindNode("Ribbon")!.Material = Paint(new(0.08f, 0.47f, 0.92f, 1), roughness: 0.35f);
+        _opaque.FindNode("Ribbon")!.MeshRenderer!.Material = Paint(new(0.08f, 0.47f, 0.92f, 1), roughness: 0.35f);
 
         var pixels = new byte[32 * 32 * 4];
         for (var y = 0; y < 32; y++)
@@ -38,7 +38,7 @@ internal sealed class SkinningScene : DemoScene
         var mask = Paint(new(0.96f, 0.42f, 0.12f, 1), roughness: 0.4f, albedo: cutout);
         mask.AlphaMode = AlphaMode.Mask;
         mask.AlphaCutoff = 0.5f;
-        _masked.FindNode("Ribbon")!.Material = mask;
+        _masked.FindNode("Ribbon")!.MeshRenderer!.Material = mask;
         Scene.Root.Add(_opaque.Root);
         Scene.Root.Add(_masked.Root);
     }

@@ -72,7 +72,7 @@ public sealed partial class SceneRuntime : IDisposable
             InputBindings = assets.InputBindings ?? new(key => application.Input.Keyboards.Any(device => device.IsKeyPressed(key))),
             OpenAssetStream = assets.OpenAsset,
             OpenTextureStream = assets.OpenTextureAsset,
-            ResolveWater = node => _rivers.TryGetValue(node, out var river) && river.Body.Owner is not null ? river.Body : null,
+            ResolveWater = node => _rivers.TryGetValue(node, out var river) && river.Owner is not null ? river : null,
             ResolveSoft = node => _deformables.TryGetValue(node, out var soft) && soft.Body.World is not null ? soft.Body : null,
             AddDeformable = AddDeformable,
             RemoveDeformable = RemoveDeformable,
@@ -212,7 +212,7 @@ public sealed partial class SceneRuntime : IDisposable
     private void AddPathCollision(Node node)
     {
         if (node.Components?.Body is not null) return;
-        PhysicsAuthoring.CreatePath(_physics!, node, static item => item.Mesh?.Source);
+        PhysicsAuthoring.CreatePath(_physics!, node, static item => item.MeshRenderer?.Mesh?.Source);
     }
 
     private void AddFollower(Node node, PathFollowerSettings settings)
@@ -422,7 +422,7 @@ public sealed partial class SceneRuntime : IDisposable
 
     private void AddBody(Node node, BodySettings settings)
     {
-        var body = PhysicsAuthoring.CreateBody(_physics!, node, settings, static item => item.Mesh?.Source);
+        var body = PhysicsAuthoring.CreateBody(_physics!, node, settings, static item => item.MeshRenderer?.Mesh?.Source);
         _bodies.Add((node, body, settings.Motion));
     }
 
@@ -515,7 +515,8 @@ public sealed partial class SceneRuntime : IDisposable
         foreach (var (_, emitter) in _trails) _scene.Trails.Remove(emitter);
         foreach (var view in _cameraViews.Values) _scene.Views.Remove(view);
         if (_implicitCameraView is not null) _scene.Views.Remove(_implicitCameraView);
-        foreach (var (node, material) in _monitorMaterials) node.Material = material;
+        foreach (var (node, material) in _monitorMaterials)
+            if (node.MeshRenderer is { } renderer) renderer.Material = material;
         foreach (var text in _authoredTexts) _scene.WorldTexts.Remove(text);
         for (var index = _flames.Count - 1; index >= 0; index--)
         {

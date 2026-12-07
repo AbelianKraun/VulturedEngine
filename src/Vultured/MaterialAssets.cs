@@ -26,8 +26,10 @@ public sealed class MaterialAssets
     /// <summary>Assigns a shared material to a node. Pass null to clear the assignment.</summary>
     public void Assign(Node node, string? name)
     {
-        node.Material = name is null ? null : Get(name) ?? throw new KeyNotFoundException($"Material asset '{name}' was not found.");
-        node.MaterialKey = name is null ? null : Prefix + name;
+        var material = name is null ? null : Get(name) ?? throw new KeyNotFoundException($"Material asset '{name}' was not found.");
+        var renderer = node.MeshRenderer ?? node.AddMeshRenderer();
+        renderer.Settings = renderer.Settings with { Material = name is null ? null : Prefix + name };
+        renderer.Material = material;
         if (node.Components?.Surface is not null) node.Components = node.Components with { Surface = null };
     }
 }
