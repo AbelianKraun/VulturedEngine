@@ -22,6 +22,21 @@ public class ScriptedInputTests
     }
 
     [Fact]
+    public void A_fixed_step_counts_frames_instead_of_measured_time()
+    {
+        // A deterministic run's first frames can take seconds of wall time; the script must not run ahead of them.
+        using var input = new ScriptedInput("wait 0.5; key W down") { FixedStep = 0.1 };
+        var keyboard = input.Keyboards[0];
+        for (var frame = 0; frame < 5; frame++)
+        {
+            input.Advance(3);
+            Assert.False(keyboard.IsKeyPressed(Key.W));
+        }
+        input.Advance(3);
+        Assert.True(keyboard.IsKeyPressed(Key.W));
+    }
+
+    [Fact]
     public void A_wait_of_zero_gives_the_next_steps_their_own_frame()
     {
         using var input = new ScriptedInput("button Right down; wait 0; mouseby 20 5");

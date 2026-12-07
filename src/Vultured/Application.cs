@@ -33,7 +33,7 @@ public sealed record ApplicationOptions
 
     /// <summary>
     /// Makes runs reproducible: 1/60 s per frame, <see cref="Time.Total"/> counted in frames, clouds and sky reflections
-    /// driven by that clock, and no stats window. Animation that depends only on <see cref="Time"/> and seeded random
+    /// driven by that clock, input script waits counted in frames, and no stats window. Animation that depends only on <see cref="Time"/> and seeded random
     /// numbers then draws the same image on every run.
     /// </summary>
     public bool Deterministic { get; init; }
@@ -164,7 +164,9 @@ public abstract partial class Application : IDisposable
             WindowBorder = options.Borderless ? WindowBorder.Hidden : WindowOptions.DefaultVulkan.WindowBorder,
         });
         Window.Initialize();
-        Input = options.InputScript is { } script ? new ScriptedInput(script, Window) : Window.CreateInput();
+        Input = options.InputScript is { } script
+            ? new ScriptedInput(script, Window) { FixedStep = options.Deterministic ? Time.FixedStep : null }
+            : Window.CreateInput();
         Device = new GraphicsDevice(Window, options.Validation, enableRayQuery: options.EnableRayQuery);
         Renderer = new Renderer(Device, Window, options.Samples, options.VSync);
 #if !VULTURED_DISTRIBUTION

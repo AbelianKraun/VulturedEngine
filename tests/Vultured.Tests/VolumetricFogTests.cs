@@ -25,6 +25,23 @@ public class VolumetricFogTests
         Assert.Equal(FogMath.Slices, FogMath.SliceCoordinate(far * 2, near, logRange));
     }
 
+    [Fact]
+    public void WeatherThickensTheSceneFogButNeverThinsIt()
+    {
+        var rain = WeatherState.For(WeatherPreset.Rain);
+        var clear = WeatherState.For(WeatherPreset.Clear);
+        var dense = new VolumetricFogSettings { Enabled = true, Density = 0.15f };
+        var thin = new VolumetricFogSettings { Enabled = true, Density = 0.002f };
+        var off = new VolumetricFogSettings { Enabled = false, Density = 0.15f };
+
+        Assert.Equal(0.15f, FogMath.Density(dense, rain));
+        Assert.Equal(0.15f, FogMath.Density(dense, clear));
+        Assert.Equal(rain.FogDensity, FogMath.Density(thin, rain));
+        Assert.Equal(rain.FogDensity, FogMath.Density(off, rain));
+        Assert.Equal(0, FogMath.Density(off, clear));
+        Assert.Equal(0.15f, FogMath.Density(dense, null));
+    }
+
     [Theory]
     [InlineData(-0.95f)]
     [InlineData(-0.4f)]

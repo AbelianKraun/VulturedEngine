@@ -58,6 +58,12 @@ public sealed class ScriptedInput : IInputContext
 
     public bool Finished => _next == _steps.Count;
 
+    /// <summary>
+    /// The seconds each frame counts as, ignoring the measured frame time. Deterministic runs set it to their fixed step
+    /// so a <c>wait</c> lasts the same number of frames however long loading or a slow frame takes.
+    /// </summary>
+    public double? FixedStep { get; set; }
+
     internal void SetKey(Key key, bool down) => _keyboard.Set(key, down);
     internal void SetMouseButton(MouseButton button, bool down) => _mouse.Set(button, down);
     internal void MoveMouse(Vector2 position) => _mouse.MoveTo(position);
@@ -70,7 +76,7 @@ public sealed class ScriptedInput : IInputContext
     /// <summary>Runs the steps due by now, stopping at the next <c>wait</c> so each batch gets its own frame.</summary>
     public void Advance(double deltaSeconds)
     {
-        _clock += deltaSeconds;
+        _clock += FixedStep ?? deltaSeconds;
         while (_next < _steps.Count && _clock >= _resumeAt)
         {
             var step = _steps[_next++];

@@ -266,7 +266,7 @@ internal sealed unsafe class VolumetricFogPass : IDisposable
         }
 
         var grid = new Vector2(near, FogMath.LogDepthRange(near, far));
-        var height = new Vector4(FiniteClamp(weather?.FogDensity ?? settings.Density, 0, 10), FiniteClamp(settings.HeightFalloff, 0, 10),
+        var height = new Vector4(FiniteClamp(FogMath.Density(settings, weather), 0, 10), FiniteClamp(settings.HeightFalloff, 0, 10),
             FiniteClamp(settings.BaseHeight, -float.MaxValue, float.MaxValue), FiniteClamp(settings.NoiseStrength, 0, 1));
         var albedoPhase = new Vector4(FiniteClamp(settings.Albedo.X, 0, 1), FiniteClamp(settings.Albedo.Y, 0, 1),
             FiniteClamp(settings.Albedo.Z, 0, 1), FiniteClamp(settings.Anisotropy, -0.95f, 0.95f));

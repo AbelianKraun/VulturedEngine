@@ -38,5 +38,10 @@ void main() {
         }
         alpha *= exposed;
     }
+    // Drops and splashes show the sky around them, so they are only as bright as that light. The colours above are
+    // their look under the default daylight sky, whose mean luminance (0.3525) is the reference; at dusk or at night
+    // the precipitation dims with the sky instead of glowing.
+    float sky = dot(0.5 * (frame.skyZenith.rgb + frame.skyHorizon.rgb), vec3(0.2126, 0.7152, 0.0722));
+    color *= sky / 0.3525;
     outColor = vec4(applyFog(color, 1.0 / gl_FragCoord.w), alpha * effect.x);
 }

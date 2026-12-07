@@ -10,6 +10,13 @@ internal static class FogMath
 
     public static float LogDepthRange(float near, float far) => MathF.Log(far / near);
 
+    /// <summary>
+    /// Extinction at the base height. Weather can only thicken the scene's own fog: an enabled scene fog keeps its
+    /// density under a lighter preset, and the preset's density fills in when the scene fog is off or thinner.
+    /// </summary>
+    public static float Density(VolumetricFogSettings settings, WeatherState? weather) =>
+        MathF.Max(settings.Enabled ? settings.Density : 0, weather?.FogDensity ?? 0);
+
     // CPU reference for fog_grid.glsl and fog_integrate.comp.
     public static float SliceDepth(float slice, float near, float logDepthRange) =>
         near * MathF.Exp(logDepthRange * (slice / Slices));
