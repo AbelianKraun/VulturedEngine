@@ -23,7 +23,17 @@ public sealed record DecalSettings
     public float AngleEnd { get; init; } = 75;
     public float FadeStart { get; init; } = 25;
     public float FadeEnd { get; init; } = 40;
+    /// <summary>Paint for authored decals; the wet masks soak the receiver instead, as around water.</summary>
+    internal DecalMask Mask { get; init; }
 }
+
+/// <summary>
+/// How a decal changes its receivers. Paint blends the tint and maps. The wet masks multiply the albedo by the tint and
+/// pull the roughness towards <see cref="DecalSettings.Roughness"/>, fully below the box height that
+/// <see cref="DecalSettings.AlbedoWeight"/> gives (−0.5 bottom to 0.5 top) and fading out to the top, inside a
+/// rectangle or the inscribed ellipse.
+/// </summary>
+internal enum DecalMask { Paint, WetRectangle, WetEllipse }
 
 #if !VULTURED_BROWSER
 public readonly record struct DecalMaterial(Texture? Albedo = null, Texture? Normal = null);

@@ -8,7 +8,7 @@ public sealed partial class SceneRuntime
 {
     private readonly Dictionary<Node, (SoftObject Body, SoftMesh Mesh, SurfaceSimulation Surface)> _deformables = [];
     private readonly Dictionary<Node, double> _nextRipple = [];
-    private readonly Dictionary<PhysicsBody, float> _bodyDepths = [];
+    private readonly BodySplashes _splashes = new();
     private readonly List<WaterBody> _water = [];
     private SoftWorld? _soft;
     private bool _softLinked;
@@ -76,11 +76,11 @@ public sealed partial class SceneRuntime
         CollectWater(_scene.Root);
         if (_water.Count == 0)
         {
-            _bodyDepths.Clear();
+            _splashes.Clear();
             return;
         }
         EmitRipples(_scene.Root, time);
-        SplashBodies();
+        if (_physics is not null) _splashes.Update(_bodies, WaterAt);
     }
 
     private void CollectWater(Node node)
@@ -119,32 +119,6 @@ public sealed partial class SceneRuntime
 
     private WaterBody? FindWater(string id) =>
         Guid.TryParse(id, out var guid) ? Scene.AuthoredNodes(_scene.Root).FirstOrDefault(node => node.Id == guid)?.Runtime.Water : null;
-
-    // A dynamic body whose centre drops through a water surface splashes it, harder the faster it falls.
-    private void SplashBodies()
-    {
-        if (_physics is null) return;
-        foreach (var (node, body, motion) in _bodies)
-        {
-            if (motion != BodyMotion.Dynamic || body.IsDestroyed) continue;
-            var position = body.Position;
-            var water = WaterAt(position, out var height);
-            var depth = height - position.Y;
-            var before = _bodyDepths.GetValueOrDefault(body, float.NaN);
-            _bodyDepths[body] = depth;
-            var falling = -body.LinearVelocity.Y;
-            if (water is not null && before < 0 && depth >= 0 && falling > 0.5f)
-                water.Splash(position, SplashRadius(node.Components?.Body, node.WorldMatrix), Math.Clamp(falling, 0.5f, 12));
-        }
-    }
-
-    private static float SplashRadius(BodySettings? settings, Matrix4x4 world)
-    {
-        var scale = MathF.Max(new Vector3(world.M11, world.M12, world.M13).Length(), new Vector3(world.M31, world.M32, world.M33).Length());
-        var size = settings is null ? 0.5f : settings.Shape is BodyShape.Box
-            ? 0.5f * MathF.Max(settings.BoxSize.X, settings.BoxSize.Z) : settings.Radius;
-        return Math.Clamp(1.6f * size * scale, 0.1f, 4);
-    }
 
     private void DisposeSimulation()
     {

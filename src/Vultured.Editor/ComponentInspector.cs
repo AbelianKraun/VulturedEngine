@@ -145,8 +145,9 @@ internal sealed partial class EditorApp
         ("Puddle", new()
         {
             ["shape"] = nameof(WaterShape.Circle), ["waves"] = nameof(WaterWaves.Still),
-            ["deepColor"] = new JsonObject { ["x"] = 0.035f, ["y"] = 0.03f, ["z"] = 0.022f },
-            ["absorption"] = new JsonObject { ["x"] = 2.4f, ["y"] = 2.6f, ["z"] = 2.9f },
+            ["deepColor"] = new JsonObject { ["x"] = 0.02f, ["y"] = 0.018f, ["z"] = 0.015f },
+            ["absorption"] = new JsonObject { ["x"] = 0.9f, ["y"] = 1, ["z"] = 1.2f },
+            ["shoreBlend"] = 0.008f, ["wetShore"] = 0.02f, ["screenReflections"] = true, ["roughness"] = 0.03f,
         }),
     ];
 
@@ -168,7 +169,8 @@ internal sealed partial class EditorApp
                 return !(name == "size" && settings["shape"]?.GetValue<string>() == nameof(WaterShape.Mesh)
                     || name is "preset" or "windSpeed" or "windDirectionDegrees" && waves != nameof(WaterWaves.Ocean)
                     || name is "flowMap" or "flowRate" or "flowDistance" && waves != nameof(WaterWaves.Flow)
-                    || name is "normalMap" or "normalTiling" or "rainRipples" && waves == nameof(WaterWaves.Ocean));
+                    || name is "normalMap" or "normalTiling" or "rainRipples" or "shoreBlend" or "wetShore" or "screenReflections"
+                        or "roughness" && waves == nameof(WaterWaves.Ocean));
             case "body":
                 var shape = settings["shape"]?.GetValue<string>();
                 return !(name == "boxSize" && shape != nameof(BodyShape.Box)

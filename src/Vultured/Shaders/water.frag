@@ -1,5 +1,6 @@
 #version 450
 #define VULTURED_CUSTOM_PUSH_CONSTANTS
+#define WEATHER_DEPTH
 #include "common.glsl"
 #include "water.glsl"
 #define VULTURED_WATER_LIGHTING

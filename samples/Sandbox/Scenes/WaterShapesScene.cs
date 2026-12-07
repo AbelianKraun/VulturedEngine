@@ -31,14 +31,19 @@ internal sealed class WaterShapesScene : DemoScene
         Scene.MainCamera.Far = 900;
         SetSun(new(-0.35f, -0.5f, -0.8f), new(3.4f, 3.1f, 2.7f));
         Scene.Weather = new WeatherSystem(WeatherPreset.Rain, seed: 11);
+        // The puddles mirror the quay through the scene's screen-space reflections.
+        Scene.Rendering.ScreenSpace.Reflections = true;
 
-        var paving = Paint(new(0.34f, 0.33f, 0.31f, 1), roughness: 0.75f);
+        var paving = Paint(new(0.24f, 0.235f, 0.225f, 1), roughness: 0.7f);
         var stone = Paint(new(0.52f, 0.49f, 0.44f, 1), roughness: 0.85f);
         var tiles = Paint(new(0.32f, 0.55f, 0.62f, 1), roughness: 0.35f);
         Add("Quay", Own(Mesh.Create(Device, Quay())), paving, Vector3.Zero);
         Add("Pool floor", Shared.Cube, tiles, new(PoolCenter.X, -0.98f, PoolCenter.Y), new(PoolHalf.X * 2, 0.1f, PoolHalf.Y * 2));
         Add("Bollard", Shared.Cube, stone, new(-4.6f, 0.45f, -4.1f), new(0.5f, 0.9f, 0.5f));
         Add("Bollard", Shared.Cube, stone, new(4.4f, 0.45f, -4.1f), new(0.5f, 0.9f, 0.5f));
+        // A post behind the second puddle, so its mirror image shows in the water.
+        Add("Lamp post", Shared.Cube, stone, new(-1.1f, 1.5f, 3.1f), new(0.14f, 3, 0.14f));
+        Add("Lamp head", Shared.Cube, Paint(new(0.95f, 0.8f, 0.45f, 1), roughness: 0.3f), new(-1.1f, 3.05f, 3.1f), new(0.4f, 0.12f, 0.4f));
         // The awning keeps the rain off the puddle under it, so only the others ring.
         Add("Awning", Shared.Cube, stone, new(3.4f, 2.4f, 3.1f), new(2.6f, 0.08f, 2.4f));
         Add("Awning post", Shared.Cube, stone, new(4.6f, 1.2f, 4.2f), new(0.12f, 2.4f, 0.12f));
@@ -56,12 +61,9 @@ internal sealed class WaterShapesScene : DemoScene
         for (var i = 0; i < Puddles.Length; i++)
         {
             var (center, radius, depth) = Puddles[i];
-            // A circle wider than the dip: the paving hides its edge, so the water's outline follows the ground.
-            AddWater($"Puddle {i + 1}", new(center.X, -depth * 0.25f, center.Y), new WaterSettings
-            {
-                Shape = WaterShape.Circle, Size = new(radius * 2.4f), Waves = WaterWaves.Still,
-                DeepColor = new(0.012f, 0.012f, 0.011f), Absorption = new(7, 7.5f, 8),
-            });
+            // A circle wider than the dip: the paving hides its edge, so the water's outline follows the ground, thins
+            // out over the last centimetres and leaves a soaked ring above the level.
+            AddWater($"Puddle {i + 1}", new(center.X, -depth * 0.25f, center.Y), PuddleWater with { Size = new(radius * 2.4f) });
         }
 
         var fountain = Scene.Root.Add(new Node("Fountain") { Components = new() { Ripple = new() { Interval = 0.45f, Radius = 0.22f, Strength = 1.6f } } });
@@ -79,6 +81,12 @@ internal sealed class WaterShapesScene : DemoScene
         _runtime = new SceneRuntime(App, Scene);
         _runtime.App.AddBehaviour<RainyCourtyard>(Scene.Root.Add(new Node("Courtyard script")));
     }
+
+    internal static readonly WaterSettings PuddleWater = new()
+    {
+        Shape = WaterShape.Circle, Waves = WaterWaves.Still, DeepColor = new(0.02f, 0.018f, 0.015f), Absorption = new(0.9f, 1, 1.2f),
+        ShoreBlend = 0.008f, WetShore = 0.02f, ScreenReflections = true, Roughness = 0.03f,
+    };
 
     private void AddWater(string name, Vector3 position, WaterSettings settings)
     {
@@ -129,7 +137,7 @@ internal sealed class WaterShapesScene : DemoScene
     public override void Update(float deltaSeconds)
     {
         _runtime!.Update(Time);
-        DrawHint($"1  Pioggia / sereno    F  Tuffo    P  Svuota e riempi la pozzanghera    |    {Scene.Weather!.Preset}");
+        DrawHint($"1  Pioggia / sereno    F  Tuffo    P  Svuota e riempi la pozzanghera    M  Riflessi a specchio    |    {Scene.Weather!.Preset}");
     }
 
     protected override void OnUnload() => _runtime?.Dispose();
@@ -177,6 +185,11 @@ internal sealed class RainyCourtyard : KeyScript
             }
         }
         if (Pressed(Key.P)) _fill = _fill > 0.5f ? 0 : 1;
+        // The puddles mirror the scene or only the sky; the settings change through the Water component, as in the editor.
+        if (Pressed(Key.M))
+            for (var i = 0; i < WaterShapesScene.Puddles.Length; i++)
+                if (App.GetWater(Scene.Root.Find($"Puddle {i + 1}")!) is { } water)
+                    water.Settings = water.Settings with { ScreenReflections = !water.Settings.ScreenReflections };
         if (Pressed(Key.Number1))
             Scene.Weather.SetPreset(Scene.Weather.Preset == WeatherPreset.Rain ? WeatherPreset.Clear : WeatherPreset.Rain);
     }

@@ -16,6 +16,7 @@ layout(push_constant) uniform Water {
     vec4 absorption; // rgb = extinction, w = normal tiling
     vec4 deepColor; // rgb = deep colour, w = flow distance
     vec4 flow; // xy = phase offsets, z = weight of the second layer, w = WaterPreset
+    vec4 shore; // flowing and still water: x = shore blend depth, y = screen reflections, z = rain rings, w = roughness
 } water;
 
 float rippleHeight(vec2 position) {

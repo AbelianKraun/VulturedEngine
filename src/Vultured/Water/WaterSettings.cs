@@ -81,6 +81,27 @@ public sealed record WaterSettings
     /// <summary>Scene rain drops ripples on flowing and still water where nothing above shelters it.</summary>
     public bool RainRipples { get; init; } = true;
 
+    /// <summary>
+    /// Depth in metres over which flowing and still water thins out into the ground beneath it, measured from the scene
+    /// depth, so the edge follows the level. 0 keeps a sharp waterline.
+    /// </summary>
+    public float ShoreBlend { get; init; }
+
+    /// <summary>
+    /// Height in metres above the level up to which the ground around a rectangle, circle or mesh of flowing or still
+    /// water is soaked: darker and glossier, fading out upwards. 0 leaves the ground as it is.
+    /// </summary>
+    public float WetShore { get; init; }
+
+    /// <summary>
+    /// Flowing and still water mirror the scene with screen-space rays when the scene's screen-space reflections are on,
+    /// and the sky where the rays leave the screen. Off, they reflect only the sky.
+    /// </summary>
+    public bool ScreenReflections { get; init; }
+
+    /// <summary>Microsurface roughness of flowing and still water, 0.02–1: low values mirror, high values blur the reflection.</summary>
+    public float Roughness { get; init; } = 0.16f;
+
     public void Validate()
     {
         if (!Enum.IsDefined(Shape) || !Enum.IsDefined(Waves) || !Enum.IsDefined(Preset))
@@ -95,6 +116,10 @@ public sealed record WaterSettings
         if (!float.IsFinite(DeepColor.LengthSquared()) || !float.IsFinite(Absorption.LengthSquared()) ||
             Vector3.Min(DeepColor, Vector3.Zero) != Vector3.Zero || Vector3.Min(Absorption, Vector3.Zero) != Vector3.Zero)
             throw new ArgumentException("Water colour and absorption must be finite and nonnegative.");
+        if (!float.IsFinite(ShoreBlend) || ShoreBlend is < 0 or > 10 || !float.IsFinite(WetShore) || WetShore is < 0 or > 10)
+            throw new ArgumentException("Shore blend and wet shore must be 0–10 metres.");
+        if (!float.IsFinite(Roughness) || Roughness is < 0.02f or > 1)
+            throw new ArgumentException("Water roughness must be 0.02–1.");
     }
 }
 

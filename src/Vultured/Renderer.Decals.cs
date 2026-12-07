@@ -22,7 +22,7 @@ public sealed unsafe partial class Renderer
         public Vector4 Tint;
         public Vector4 Surface; // blend, albedo weight, roughness, metallic
         public Vector4 Fade; // grazing cosines, distance fade range
-        public Vector4 Maps; // albedo and normal layers, normal strength, unused
+        public Vector4 Maps; // albedo and normal layers, normal strength, DecalMask
         public uint ReceiveMask, Padding0, Padding1, Padding2;
     }
 
@@ -105,7 +105,7 @@ public sealed unsafe partial class Renderer
                 Surface = new Vector4(settings.Blend, settings.AlbedoWeight, settings.Roughness, settings.Metallic),
                 Fade = new Vector4(angle.X, angle.Y, Math.Clamp(settings.FadeStart, 0, Math.Max(0, settings.FadeEnd - 0.001f)),
                     settings.FadeEnd),
-                Maps = new Vector4(albedo, normal, settings.NormalStrength, 0),
+                Maps = new Vector4(albedo, normal, settings.NormalStrength, (float)settings.Mask),
                 ReceiveMask = settings.ReceiveMask,
             };
             _decalBounds[count++] = tiles;

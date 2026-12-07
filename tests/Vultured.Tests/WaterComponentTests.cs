@@ -117,6 +117,96 @@ public sealed class WaterComponentTests
     }
 
     [Fact]
+    public void A_script_soaks_the_shore_and_the_wet_ground_follows_the_level()
+    {
+        var scene = new Scene();
+        var node = scene.Root.Add(new Node("Puddle"));
+        node.Transform.Position = new(3, 0, -2);
+        var services = Services(scene);
+        using var scripts = new ScriptSession(scene, null!, services, null);
+        var script = scripts.Add(node, new SoakingPuddle());
+        var water = script.Water;
+
+        var decals = new List<DecalInstance>();
+        scene.CollectDecals(decals);
+        var wet = Assert.Single(decals);
+        Assert.Equal(DecalMask.WetEllipse, wet.Settings.Mask);
+        AssertWetBox(wet, level: -0.05f, top: 0.02f);
+        // The ellipse is a third wider than the 2 × 1 m water, centred on it.
+        var box = DecalProjection.Box(in wet);
+        Assert.Equal(2 * 1.35f, new Vector3(box.M11, box.M12, box.M13).Length(), 4);
+        Assert.Equal(1 * 1.35f, new Vector3(box.M21, box.M22, box.M23).Length(), 4);
+        Assert.Equal(3, box.M41, 4);
+        Assert.Equal(-2, box.M43, 4);
+
+        // Rain fills the puddle and the soaked band rises with it; the script also turns off the mirror.
+        scripts.Update(new Time());
+        Assert.False(water.Settings.ScreenReflections);
+        decals.Clear();
+        scene.CollectDecals(decals);
+        AssertWetBox(Assert.Single(decals), level: 0.01f, top: 0.04f);
+
+        water.Settings = water.Settings with { WetShore = 0 };
+        decals.Clear();
+        scene.CollectDecals(decals);
+        Assert.Empty(decals);
+        water.Settings = water.Settings with { WetShore = 0.03f, Waves = WaterWaves.Ocean };
+        scene.CollectDecals(decals);
+        Assert.Empty(decals);
+
+        static void AssertWetBox(DecalInstance decal, float level, float top)
+        {
+            var box = DecalProjection.Box(in decal);
+            var bottom = Vector3.Transform(new Vector3(0, 0, -0.5f), box).Y;
+            Assert.Equal(top, Vector3.Transform(new Vector3(0, 0, 0.5f), box).Y, 4);
+            Assert.Equal(level - 0.5f, bottom, 4);
+            // The fade starts at the level: AlbedoWeight is its height in box units.
+            Assert.Equal(level, Vector3.Transform(new Vector3(0, 0, decal.Settings.AlbedoWeight), box).Y, 4);
+        }
+    }
+
+    [Fact]
+    public void Shore_settings_reject_values_out_of_range()
+    {
+        new WaterSettings { ShoreBlend = 0.02f, WetShore = 0.05f, Roughness = 0.03f, ScreenReflections = true }.Validate();
+        Assert.Throws<ArgumentException>(() => new WaterSettings { ShoreBlend = -0.01f }.Validate());
+        Assert.Throws<ArgumentException>(() => new WaterSettings { WetShore = float.NaN }.Validate());
+        Assert.Throws<ArgumentException>(() => new WaterSettings { Roughness = 0 }.Validate());
+    }
+
+    [Fact]
+    public void A_falling_body_splashes_once_and_is_forgotten_when_destroyed()
+    {
+        var scene = new Scene();
+        var pool = Water(scene, "Pool", new() { Shape = WaterShape.Rectangle, Size = new(4, 4) }, Vector3.Zero).Runtime.Water!;
+        using var world = new Vultured.Physics.PhysicsWorld();
+        var node = scene.Root.Add(new Node("Ball"));
+        var ball = world.CreateDynamic(new Vultured.Physics.ColliderShape.Sphere(0.25f), new Vector3(0, 0.5f, 0));
+        var resting = world.CreateDynamic(new Vultured.Physics.ColliderShape.Sphere(0.25f), new Vector3(1, 0.5f, 1));
+        var bodies = new List<(Node, Vultured.Physics.PhysicsBody, BodyMotion)> { (node, ball, BodyMotion.Dynamic), (node, resting, BodyMotion.Dynamic) };
+        var splashes = new BodySplashes();
+        BodySplashes.WaterLookup waterAt = (Vector3 position, out float height) =>
+        {
+            height = pool.GetHeight(position.X, position.Z);
+            return float.IsNaN(height) ? null : pool;
+        };
+
+        splashes.Update(bodies, waterAt);
+        Assert.Equal(2, splashes.Tracked);
+        ball.SetPose(new Vector3(0, -0.1f, 0), Quaternion.Identity);
+        ball.LinearVelocity = new Vector3(0, -3, 0);
+        splashes.Update(bodies, waterAt);
+        Assert.Single(pool.PendingImpulses);
+
+        world.Destroy(ball);
+        splashes.Update(bodies, waterAt);
+        Assert.Equal(1, splashes.Tracked);
+        world.Destroy(resting);
+        splashes.Update(bodies, waterAt);
+        Assert.Equal(0, splashes.Tracked);
+    }
+
+    [Fact]
     public void A_mesh_water_follows_runtime_edits_of_its_mesh()
     {
         var mesh = new Mesh(null, MeshData.Plane(2), MeshUsage.Static);
@@ -172,6 +262,30 @@ public sealed class WaterComponentTests
         Assert.Throws<ArgumentException>(() => water.Set(flag, new() { ["shape"] = nameof(WaterShape.Mesh) }, assets));
         water.Set(flag, new() { ["shape"] = nameof(WaterShape.Circle) }, assets);
         Assert.Equal("Wind direction (°)", ComponentEditing.FieldLabel(water, "windDirectionDegrees"));
+    }
+
+    private sealed class SoakingPuddle : Behaviour
+    {
+        public WaterBody Water { get; private set; } = null!;
+
+        public override void Start()
+        {
+            Node.Components = (Node.Components ?? new()) with
+            {
+                Water = new WaterSettings
+                {
+                    Shape = WaterShape.Circle, Size = new(2, 1), ShoreBlend = 0.01f, WetShore = 0.07f, ScreenReflections = true,
+                },
+            };
+            Water = App.GetWater(Node)!;
+            Water.Level = -0.05f;
+        }
+
+        public override void Update(Time time)
+        {
+            Water.Level = 0.01f;
+            Water.Settings = Water.Settings with { WetShore = 0.03f, ScreenReflections = false };
+        }
     }
 
     private sealed class FillingPuddle : Behaviour

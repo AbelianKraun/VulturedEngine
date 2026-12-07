@@ -177,6 +177,47 @@ public sealed class WaterBody
         }
     }
 
+    /// <summary>
+    /// The decal that soaks the ground under and around flowing or still water with <see cref="WaterSettings.WetShore"/>:
+    /// a box on the outline, a third wider, from half a metre below the level to <c>WetShore</c> above it. Null for none.
+    /// </summary>
+    internal DecalInstance? WetShoreDecal()
+    {
+        if (!Refresh() || Current is not { WetShore: > 0 } settings || HasOceanWaves || settings.Shape == WaterShape.Infinite)
+            return null;
+        var world = _node.WorldMatrix;
+        var (center, size) = settings.Shape == WaterShape.Mesh
+            ? _node.MeshRenderer?.Mesh?.LocalBox is { } box && box.Max.X >= box.Min.X
+                ? ((box.Min + box.Max) * 0.5f, new Vector2(box.Max.X - box.Min.X, box.Max.Z - box.Min.Z))
+                : (Vector3.Zero, Vector2.Zero)
+            : (Vector3.Zero, settings.Size);
+        var across = Vector3.TransformNormal(Vector3.UnitX, world) with { Y = 0 };
+        var along = Vector3.TransformNormal(Vector3.UnitZ, world) with { Y = 0 };
+        if (size.X <= 0 || size.Y <= 0 || across.LengthSquared() < 1e-12f || along.LengthSquared() < 1e-12f) return null;
+        const float Margin = 1.35f;
+        across *= size.X * Margin;
+        along *= -size.Y * Margin;
+        // The box reaches SoakedBelow under the level, where the bed is wet too, and WetShore above it.
+        var height = settings.WetShore + SoakedBelow;
+        var middle = Vector3.Transform(center, world) with { Y = Elevation + 0.5f * (settings.WetShore - SoakedBelow) };
+        var placement = new Matrix4x4(across.X, 0, across.Z, 0, along.X, 0, along.Z, 0, 0, 1, 0, 0, middle.X, middle.Y, middle.Z, 1);
+        return new DecalInstance(placement, default, WetShoreLook with
+        {
+            Size = new Vector3(1, 1, height),
+            AlbedoWeight = (Elevation - middle.Y) / height,
+            Mask = settings.Shape == WaterShape.Rectangle ? DecalMask.WetRectangle : DecalMask.WetEllipse,
+        });
+    }
+
+    private const float SoakedBelow = 0.5f;
+
+    // Soaked ground: albedo about halved, roughness close to a film of water, applied after painted decals.
+    private static readonly DecalSettings WetShoreLook = new()
+    {
+        Tint = new Vector4(0.5f, 0.5f, 0.5f, 1), Roughness = 0.08f, SortOrder = int.MaxValue,
+        AngleStart = 35, AngleEnd = 80, FadeStart = 70, FadeEnd = 100,
+    };
+
     /// <summary>True when the world XZ point lies over this water's surface. Infinite water contains every point.</summary>
     public bool Contains(float x, float z) => float.IsFinite(x) && float.IsFinite(z) && Refresh() && Inside(new Vector2(x, z));
 

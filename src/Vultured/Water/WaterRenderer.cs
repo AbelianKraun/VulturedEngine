@@ -12,7 +12,7 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct SurfaceConstants(
-        Vector4 OriginAndTime, Vector4 RippleGrid, Vector4 Absorption, Vector4 DeepColor, Vector4 Flow);
+        Vector4 OriginAndTime, Vector4 RippleGrid, Vector4 Absorption, Vector4 DeepColor, Vector4 Flow, Vector4 Shore);
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct StepConstants(Vector4 Impulse, Vector4 Settings);
@@ -222,7 +222,8 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
                 new Vector4(body.Ripples.Origin, 1 / body.Ripples.Spacing, open ? OpenOcean : oceanWaves ? OceanInShape : CurrentOrStill),
                 new Vector4(settings.Absorption, settings.NormalTiling),
                 new Vector4(settings.DeepColor, settings.Waves == WaterWaves.Flow ? settings.FlowDistance : 0),
-                new Vector4(WaterFlow.Phases(body.Seconds * settings.FlowRate), oceanWaves ? (float)settings.Preset : 0));
+                new Vector4(WaterFlow.Phases(body.Seconds * settings.FlowRate), oceanWaves ? (float)settings.Preset : 0),
+                new Vector4(settings.ShoreBlend, settings.ScreenReflections ? 1 : 0, settings.RainRipples ? 1 : 0, settings.Roughness));
 
             var fft = oceanWaves && settings.Preset == WaterPreset.Realistic && surface.Ocean is not null ? _fft : null;
             var layout = fft?.GraphicsLayout ?? _graphicsLayout;

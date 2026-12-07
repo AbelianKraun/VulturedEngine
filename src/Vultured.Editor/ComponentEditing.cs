@@ -805,7 +805,7 @@ internal static class ComponentEditing
             + "audio.maxDistance body.radius body.height character.radius character.height character.stepOffset trail.minDistance "
             + "trail.maxLength trail.width trail.softnessDistance particles.softnessDistance particles.startSize particles.endSize "
             + "electricArc.width electricArc.lightRange vehicle.wheelRadius vehicle.wheelbase vehicle.track vehicle.suspensionTravel "
-            + "worldText.size ripple.radius water.size path.width path.spacing follower.startDistance projector.near projector.far "
+            + "worldText.size ripple.radius water.size water.shoreBlend water.wetShore path.width path.spacing follower.startDistance projector.near projector.far "
             + "projector.orthographicSize camera.near camera.far camera.orthographicSize decal.fadeStart decal.fadeEnd "
             + "pointLight.range spotLight.range areaLight.range areaLight.size"),
         ("s", "particles.lifetimeMin particles.lifetimeMax trail.maxAge tween.duration tween.delay ripple.interval "

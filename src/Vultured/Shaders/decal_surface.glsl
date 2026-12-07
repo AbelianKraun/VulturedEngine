@@ -41,6 +41,17 @@ void applyDecals(vec3 position, vec3 geometric, uint receiver, inout vec3 normal
             weight *= 1.0 - smoothstep(decal.fade.z, decal.fade.w, distance(position, frame.cameraPosition.xyz));
         if (weight <= 0.0) continue;
 
+        if (decal.maps.w > 0.0) {
+            // Wet mask (DecalMask): soaked below the box height surface.y, drying out towards the top and the outline.
+            vec2 across = abs(local.xy) * 2.0;
+            float outline = decal.maps.w > 1.5 ? length(across) : max(across.x, across.y);
+            float soak = weight * clamp(decal.surface.x, 0.0, 1.0) * (1.0 - smoothstep(decal.surface.y, 0.5, local.z))
+                * (1.0 - smoothstep(0.7, 1.0, outline));
+            albedo *= mix(vec3(1.0), decal.tint.rgb, soak);
+            if (decal.surface.z >= 0.0) roughness = mix(roughness, clamp(decal.surface.z, 0.045, 1.0), soak);
+            normal = normalize(mix(normal, geometric, 0.6 * soak));
+            continue;
+        }
         vec3 u = vec3(box[0].x, box[1].x, box[2].x);
         vec3 v = -vec3(box[0].y, box[1].y, box[2].y);
         vec2 uv = vec2(0.5 + local.x, 0.5 - local.y);
