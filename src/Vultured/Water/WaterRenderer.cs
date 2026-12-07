@@ -39,6 +39,7 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
     private readonly DescriptorSetLayout _frameLayout, _sceneLayout, _bodyLayout;
     private readonly PipelineLayout _graphicsLayout, _computeLayout;
     private readonly Pipeline _graphicsPipeline, _computePipeline;
+    private Pipeline _prepassPipeline;
     private readonly Sampler _colorSampler, _depthSampler;
     private readonly GpuBuffer _waves;
     private readonly Dictionary<WaterBody, Surface> _surfaces = [];
@@ -75,9 +76,15 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
     internal IEnumerable<WaterBody> Bodies => _surfaces.Keys;
 
     private Pipeline CreateSurfacePipeline(PipelineLayout layout, string shader) =>
-        PipelineFactory.Create(_gd, layout, new PipelineOptions(
-            shader + ".vert", shader + ".frag", VertexInput.PositionNormalUv, RenderTarget.HdrFormat, _samples,
-            CompareOp.LessOrEqual, DepthWrite: true));
+        PipelineFactory.Create(_gd, layout, SurfaceOptions(shader));
+
+    private PipelineOptions SurfaceOptions(string shader) => new(
+        shader + ".vert", shader + ".frag", VertexInput.PositionNormalUv, RenderTarget.HdrFormat, _samples,
+        CompareOp.LessOrEqual, DepthWrite: true);
+
+    // Still and flowing water reflects the screen through the material SSR pass, which traces what the prepass drew.
+    private static bool ReflectsScreen(WaterBody body, bool open) =>
+        !open && !body.HasOceanWaves && body.Current.ScreenReflections;
 
     public void Add(WaterBody body, Texture defaultTexture)
     {
@@ -197,9 +204,31 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
         Vk.CmdPipelineBarrier2(cmd, in dependency);
     }
 
+    /// <summary>
+    /// Draws the depth, roughness and motion of the surfaces that reflect the screen into the screen prepass that is
+    /// recording, so the SSR pass traces their reflections.
+    /// </summary>
+    public void RecordPrepass(CommandBuffer cmd, DescriptorSet frame)
+    {
+        var bound = false;
+        foreach (var (body, surface) in _surfaces)
+        {
+            if (!ReflectsScreen(body, surface.Mesh is null)) continue;
+            if (!bound)
+            {
+                if (_prepassPipeline.Handle == 0)
+                    _prepassPipeline = PipelineFactory.Create(_gd, _graphicsLayout,
+                        ScreenSpacePasses.PrepassOptions(SurfaceOptions("water")));
+                Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _prepassPipeline);
+                Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _graphicsLayout, 0, 1, in frame, 0, null);
+                bound = true;
+            }
+            Draw(cmd, _graphicsLayout, surface, Constants(body, false, default));
+        }
+    }
+
     public void RecordSurfaces(CommandBuffer cmd, DescriptorSet frame, Camera camera)
     {
-
         var sets = stackalloc DescriptorSet[] { frame, _inputs!.Set };
         Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _graphicsLayout, 0, 2, sets, 0, null);
         var cameraX = MathF.Floor(camera.Position.X / OceanGrid.NearSpacing) * OceanGrid.NearSpacing;
@@ -214,18 +243,8 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
         foreach (var (body, surface) in _surfaces)
         {
             var open = surface.Mesh is null;
-            var oceanWaves = body.HasOceanWaves;
-            var mesh = surface.Mesh ?? _oceanMesh!;
             var settings = body.Current;
-            var constants = new SurfaceConstants(
-                new Vector4(cameraX, cameraZ, body.Elevation, (float)body.Seconds),
-                new Vector4(body.Ripples.Origin, 1 / body.Ripples.Spacing, open ? OpenOcean : oceanWaves ? OceanInShape : CurrentOrStill),
-                new Vector4(settings.Absorption, settings.NormalTiling),
-                new Vector4(settings.DeepColor, settings.Waves == WaterWaves.Flow ? settings.FlowDistance : 0),
-                new Vector4(WaterFlow.Phases(body.Seconds * settings.FlowRate), oceanWaves ? (float)settings.Preset : 0),
-                new Vector4(settings.ShoreBlend, settings.ScreenReflections ? 1 : 0, settings.RainRipples ? 1 : 0, settings.Roughness));
-
-            var fft = oceanWaves && settings.Preset == WaterPreset.Realistic && surface.Ocean is not null ? _fft : null;
+            var fft = body.HasOceanWaves && settings.Preset == WaterPreset.Realistic && surface.Ocean is not null ? _fft : null;
             var layout = fft?.GraphicsLayout ?? _graphicsLayout;
             Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, fft?.Graphics ?? _graphicsPipeline);
             if (fft is not null)
@@ -234,15 +253,36 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
                 Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, layout, 3, 1, in maps, 0, null);
             }
 
-            var bodySet = surface.Sets[surface.Current];
-            Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, layout, 2, 1, in bodySet, 0, null);
-            Vk.CmdPushConstants(cmd, layout, SurfaceStages, 0, (uint)sizeof(SurfaceConstants), &constants);
-            var vertex = mesh.Vertices.Handle;
-            ulong offset = 0;
-            Vk.CmdBindVertexBuffers(cmd, 0, 1, in vertex, in offset);
-            Vk.CmdBindIndexBuffer(cmd, mesh.Indices.Handle, 0, IndexType.Uint32);
-            Vk.CmdDrawIndexed(cmd, open ? _oceanIndexCounts[level] : mesh.IndexCount, 1, 0, 0, 0);
+            Draw(cmd, layout, surface, Constants(body, open, new Vector2(cameraX, cameraZ)), level);
         }
+    }
+
+    // oceanCenter is the camera position snapped to the open ocean's grid.
+    private SurfaceConstants Constants(WaterBody body, bool open, Vector2 oceanCenter)
+    {
+        var settings = body.Current;
+        var oceanWaves = body.HasOceanWaves;
+        var screenReflections = ReflectsScreen(body, open);
+        return new SurfaceConstants(
+            new Vector4(oceanCenter, body.Elevation, (float)body.Seconds),
+            new Vector4(body.Ripples.Origin, 1 / body.Ripples.Spacing, open ? OpenOcean : oceanWaves ? OceanInShape : CurrentOrStill),
+            new Vector4(settings.Absorption, settings.NormalTiling),
+            new Vector4(settings.DeepColor, settings.Waves == WaterWaves.Flow ? settings.FlowDistance : 0),
+            new Vector4(WaterFlow.Phases(body.Seconds * settings.FlowRate), oceanWaves ? (float)settings.Preset : 0),
+            new Vector4(settings.ShoreBlend, screenReflections ? 1 : 0, settings.RainRipples ? 1 : 0, settings.Roughness));
+    }
+
+    private void Draw(CommandBuffer cmd, PipelineLayout layout, Surface surface, SurfaceConstants constants, int level = 0)
+    {
+        var mesh = surface.Mesh ?? _oceanMesh!;
+        var bodySet = surface.Sets[surface.Current];
+        Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, layout, 2, 1, in bodySet, 0, null);
+        Vk.CmdPushConstants(cmd, layout, SurfaceStages, 0, (uint)sizeof(SurfaceConstants), &constants);
+        var vertex = mesh.Vertices.Handle;
+        ulong offset = 0;
+        Vk.CmdBindVertexBuffers(cmd, 0, 1, in vertex, in offset);
+        Vk.CmdBindIndexBuffer(cmd, mesh.Indices.Handle, 0, IndexType.Uint32);
+        Vk.CmdDrawIndexed(cmd, surface.Mesh is null ? _oceanIndexCounts[level] : mesh.IndexCount, 1, 0, 0, 0);
     }
 
     private DescriptorSetLayout CreateSetLayout(string name, params (DescriptorType Type, ShaderStageFlags Stages)[] fields)
@@ -351,6 +391,7 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
         _gd.DeferDestroy(() =>
         {
             Vk.DestroyPipeline(_gd.Device, _graphicsPipeline, null);
+            if (_prepassPipeline.Handle != 0) Vk.DestroyPipeline(_gd.Device, _prepassPipeline, null);
             Vk.DestroyPipeline(_gd.Device, _computePipeline, null);
             Vk.DestroyPipelineLayout(_gd.Device, _graphicsLayout, null);
             Vk.DestroyPipelineLayout(_gd.Device, _computeLayout, null);

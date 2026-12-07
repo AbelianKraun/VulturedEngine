@@ -154,6 +154,7 @@ public sealed unsafe partial class Renderer
             DrawBatch(cmd, batch, bindMaterial: true, ref material, ref mesh);
         }
         if (terrainVisible) _terrain.Record(cmd, profiler: null, prepass: true);
+        if (_screenSsr) _water?.RecordPrepass(cmd, frameSet);
         passes.EndPrepass(cmd, _frameIndex);
         _profiler.End(cmd, scope);
 
