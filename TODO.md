@@ -250,4 +250,4 @@ Stato attuale: shell ImGui con docking (gerarchia, inspector Object/Scene/Projec
 ## Componenti e revisione editor
 - [x] Mesh Renderer come componente: `NodeComponents.MeshRenderer` (chiavi e `RayMask`) più `MeshRenderer` runtime da `App.GetMeshRenderer`; cloth, soft body e river guidano la sua mesh senza figli nascosti; scene in formato 2 migrate con `tools/migrate-mesh-renderer.cs`.
 - [x] Revisione completa dell'editor: Add component immediato con ricerca, gruppi e motivi di indisponibilità, rotazioni in gradi, maschere e colori coerenti, menu Edit e tasto Canc, gizmo delle luci solo sulla selezione, stati vuoti; esiti e residui in [docs/EDITOR_REVIEW.md](docs/EDITOR_REVIEW.md).
-
+- [ ] Modifica dei componenti dal vivo, campo per campo, senza bozza e Apply; più i residui della revisione in docs/EDITOR_REVIEW.md (NavAgent come componente, campo C# Behaviours, etichette troncate, unità, menu Edit, barra di stato).
