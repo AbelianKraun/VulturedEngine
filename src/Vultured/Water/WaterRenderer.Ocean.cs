@@ -165,7 +165,7 @@ internal sealed unsafe partial class WaterRenderer
         var scope = -1;
         foreach (var (body, surface) in _surfaces)
         {
-            if (!body.IsOcean || body.Preset != WaterPreset.Realistic)
+            if (!body.HasOceanWaves || body.Current.Preset != WaterPreset.Realistic)
             {
                 if (surface.Ocean is { } paused) paused.ResetFoam = true;
                 continue;
@@ -186,7 +186,7 @@ internal sealed unsafe partial class WaterRenderer
 
     private void RecordOcean(CommandBuffer cmd, WaterBody body, OceanResources ocean, OceanPipelines pipelines, float delta)
     {
-        var wind = new Vector3(OceanSpectrum.WindDirection(body.WindDirectionDegrees), body.WindSpeed);
+        var wind = new Vector3(OceanSpectrum.WindDirection(body.WindDirectionDegrees), Math.Clamp(body.Current.WindSpeed, 0, 35));
         var refresh = !ocean.Initialized || wind != ocean.PreviousWind;
         ocean.PreviousWind = wind;
         var constants = new OceanConstants(

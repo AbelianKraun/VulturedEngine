@@ -57,7 +57,10 @@ public class OceanTests
     [Fact]
     public void Preset_changes_keep_the_ripple_contribution_and_wind_changes_refresh_buoyancy()
     {
-        var ocean = WaterBody.Ocean(elevation: 3);
+        var node = new Node("Ocean") { Components = new() { Water = new() { Shape = WaterShape.Infinite, Waves = WaterWaves.Ocean, Size = new(64, 64) } } };
+        node.Transform.Position = new(0, 3, 0);
+        var ocean = node.Runtime.Water!;
+        Assert.True(ocean.Refresh());
         ocean.AdvanceClock(0.55f);
         var p = new Vector2(1.4f, -2.6f);
         var impulse = new WaterImpulse(ocean.Ripples.ToGrid(p), 2, 0.08f);
@@ -66,29 +69,35 @@ public class OceanTests
         var ripple = ocean.Ripples.Height(p);
         Assert.True(ripple > 0);
 
-        ocean.Preset = WaterPreset.Stylized;
+        ocean.Settings = ocean.Settings with { Preset = WaterPreset.Stylized };
         Assert.Equal(3 + ToonWaves.Height(p, (float)ocean.Seconds) + ripple, ocean.GetHeight(p.X, p.Y), 5);
         var toonHeight = ocean.GetHeight(p.X, p.Y);
-        ocean.Preset = WaterPreset.Realistic;
+        ocean.Settings = ocean.Settings with { Preset = WaterPreset.Realistic };
         Assert.NotEqual(toonHeight, ocean.GetHeight(p.X, p.Y));
-        ocean.WindSpeed = 0;
+        ocean.Settings = ocean.Settings with { WindSpeed = 0 };
         Assert.Equal(3 + ripple, ocean.GetHeight(p.X, p.Y), 5);
-        ocean.WindSpeed = 16;
-        ocean.WindDirectionDegrees = -30;
+        ocean.Settings = ocean.Settings with { WindSpeed = 16, WindDirectionDegrees = -30 };
         Assert.Equal(330, ocean.WindDirectionDegrees);
         Assert.NotEqual(3 + ripple, ocean.GetHeight(p.X, p.Y));
-        ocean.Preset = WaterPreset.Gerstner;
-        Assert.Equal(3 + OceanWaves.Height(ocean.Waves, p, (float)ocean.Seconds) + ripple, ocean.GetHeight(p.X, p.Y), 5);
+        ocean.Settings = ocean.Settings with { Preset = WaterPreset.Gerstner };
+        Assert.Equal(3 + OceanWaves.Height(WaterBody.GerstnerWaves, p, (float)ocean.Seconds) + ripple, ocean.GetHeight(p.X, p.Y), 5);
+        Assert.Throws<ArgumentException>(() => ocean.Settings = ocean.Settings with { WindSpeed = 40 });
     }
 
     [Fact]
-    public void Optional_scene_ocean_round_trips_and_is_cleared_with_the_scene()
+    public void An_ocean_is_a_water_node_that_round_trips_with_the_scene()
     {
-        var settings = new OceanSettings { Preset = WaterPreset.Realistic, Elevation = 2, WindSpeed = 19, WindDirectionDegrees = 126 };
-        var scene = SceneSerializer.Load(SceneSerializer.Save(new Scene { Ocean = settings }), _ => null, _ => null);
-        Assert.Equal(settings, scene.Ocean);
-        scene.Clear();
-        Assert.Null(scene.Ocean);
-        Assert.Null(SceneSerializer.Load(SceneSerializer.Save(scene), _ => null, _ => null).Ocean);
+        var settings = new WaterSettings
+        {
+            Shape = WaterShape.Infinite, Waves = WaterWaves.Ocean, Preset = WaterPreset.Realistic, WindSpeed = 19, WindDirectionDegrees = 126,
+        };
+        var source = new Scene();
+        source.Root.Add(new Node("Ocean") { Components = new() { Water = settings } }).Transform.Position = new(0, 2, 0);
+        var text = SceneSerializer.Save(source);
+        Assert.Contains("\"version\": 4", text);
+        Assert.DoesNotContain("\"ocean\"", text);
+        var ocean = SceneSerializer.Load(text, _ => null, _ => null).Root.Find("Ocean")!;
+        Assert.Equal(settings, ocean.Components!.Water);
+        Assert.Equal(2, ocean.Runtime.Water!.Level);
     }
 }

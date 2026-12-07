@@ -146,7 +146,8 @@ public class MeshRendererTests
     {
         Assert.Equal("Cloth", ComponentEditing.MeshDriver(new() { MeshRenderer = new(), Cloth = new() }));
         Assert.Equal("Soft body", ComponentEditing.MeshDriver(new() { SoftBody = new() }));
-        Assert.Equal("River water", ComponentEditing.MeshDriver(new() { River = new() }));
+        Assert.Equal("Water", ComponentEditing.MeshDriver(new() { Water = new() { Shape = WaterShape.Mesh } }));
+        Assert.Null(ComponentEditing.MeshDriver(new() { Water = new() { Shape = WaterShape.Rectangle } }));
         Assert.Null(ComponentEditing.MeshDriver(new() { MeshRenderer = new() }));
     }
 

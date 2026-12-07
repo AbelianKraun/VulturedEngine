@@ -141,9 +141,9 @@ internal static class ComponentEditing
         new("worldText", "3D text", typeof(WorldTextSettings), config => config.WorldText,
             (config, value) => config with { WorldText = (WorldTextSettings?)value },
             (_, value, _) => CheckWorldText((WorldTextSettings)value)),
-        new("river", "River water", typeof(RiverSettings), config => config.River,
-            (config, value) => config with { River = (RiverSettings?)value },
-            (node, value, assets) => CheckRiver(node, (RiverSettings)value, assets)),
+        new("water", "Water", typeof(WaterSettings), config => config.Water,
+            (config, value) => config with { Water = (WaterSettings?)value },
+            (node, value, assets) => CheckWater(node, (WaterSettings)value, assets)),
         new("ripple", "Ripple emitter", typeof(RippleSettings), config => config.Ripple,
             (config, value) => config with { Ripple = (RippleSettings?)value },
             (node, value, _) => CheckRipple(node, (RippleSettings)value)),
@@ -151,14 +151,14 @@ internal static class ComponentEditing
             (config, value) => config with { Cloth = (ClothSettings?)value },
             (node, value, _) =>
             {
-                CheckSurfaceConflict(node, node.Components is { River: not null } or { SoftBody: not null });
+                CheckSurfaceConflict(node, node.Components is { Water.Shape: WaterShape.Mesh } or { SoftBody: not null });
                 ((ClothSettings)value).Validate();
             }),
         new("softBody", "Soft body", typeof(SoftBodySettings), config => config.SoftBody,
             (config, value) => config with { SoftBody = (SoftBodySettings?)value },
             (node, value, _) =>
             {
-                CheckSurfaceConflict(node, node.Components is { River: not null } or { Cloth: not null });
+                CheckSurfaceConflict(node, node.Components is { Water.Shape: WaterShape.Mesh } or { Cloth: not null });
                 ((SoftBodySettings)value).Validate();
             }),
         new("flame", "Volumetric flame", typeof(FlameSettings), config => config.Flame,
@@ -282,8 +282,8 @@ internal static class ComponentEditing
     private static void CheckRipple(Node node, RippleSettings settings)
     {
         settings.Validate();
-        var river = settings.RiverNode is { } id ? FindReference(node, id) : node;
-        if (river?.Components?.River is null) throw new ArgumentException("Choose a node with River water.");
+        if (settings.WaterNode is { } id && FindReference(node, id)?.Components?.Water is null)
+            throw new ArgumentException("Choose a node with Water, or none for the water under this node.");
     }
 
     private static Node? FindReference(Node node, string id)
@@ -295,13 +295,13 @@ internal static class ComponentEditing
 
     private static void CheckSurfaceConflict(Node node, bool conflict)
     {
-        if (conflict) throw new ArgumentException($"Node '{node.Name}' can have one river, cloth or soft body surface.");
+        if (conflict) throw new ArgumentException($"Node '{node.Name}' can have one mesh-shaped water, cloth or soft body surface.");
     }
 
-    private static void CheckRiver(Node node, RiverSettings settings, ProjectAssets assets)
+    private static void CheckWater(Node node, WaterSettings settings, ProjectAssets assets)
     {
-        CheckSurfaceConflict(node, node.Components is { Cloth: not null } or { SoftBody: not null });
-        _ = settings.Create(node);
+        settings.Validate();
+        if (settings.Shape == WaterShape.Mesh) CheckSurfaceConflict(node, node.Components is { Cloth: not null } or { SoftBody: not null });
         if (settings.FlowMap is { } flow) assets.ValidateImage(flow);
         if (settings.NormalMap is { } normal) assets.ValidateImage(normal);
     }
@@ -655,7 +655,7 @@ internal static class ComponentEditing
     {
         { Cloth: not null } => "Cloth",
         { SoftBody: not null } => "Soft body",
-        { River: not null } => "River water",
+        { Water.Shape: WaterShape.Mesh } => "Water",
         { Path.Geometry: not PathGeometry.None } => "Spline path",
         _ => null,
     };
@@ -668,8 +668,8 @@ internal static class ComponentEditing
     }
 
     /// <summary>
-    /// What Add component changes in the defaults: a nav agent starts where it stands, and a ripple or a follower
-    /// points at the scene's first river or spline when the node has none of its own.
+    /// What Add component changes in the defaults: a nav agent starts where it stands, and a follower points at the
+    /// scene's first spline when the node has none of its own.
     /// </summary>
     private static JsonObject InitialPatch(Node node, ComponentType type)
     {
@@ -678,7 +678,6 @@ internal static class ComponentEditing
         return type.Name switch
         {
             "navAgent" => new() { ["destination"] = JsonSerializer.SerializeToNode(node.WorldMatrix.Translation, Workspace.Json) },
-            "ripple" when node.Components?.River is null => Reference("riverNode", other => other.Components?.River is not null),
             "follower" => Reference("pathNode", other => other != node && other.Components?.Path is not null
                 && !SceneEditing.Traverse(node).Contains(other)),
             _ => [],
@@ -698,7 +697,7 @@ internal static class ComponentEditing
     {
         "meshRenderer" or "material" or "model" or "decal" or "projector" or "mirror" or "camera" or "worldText" or "paint" => "Rendering",
         "directionalLight" or "pointLight" or "spotLight" or "areaLight" => "Lighting",
-        "particles" or "trail" or "flame" or "electricArc" or "river" or "ripple" => "Effects",
+        "particles" or "trail" or "flame" or "electricArc" or "water" or "ripple" => "Effects",
         "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" => "Physics",
         "animator" or "tween" or "path" or "follower" => "Animation",
         "navAgent" => "Navigation",
@@ -716,7 +715,7 @@ internal static class ComponentEditing
     {
         if (type.Get(node) is not null) return "Already on this node.";
         var components = node.Components ?? new();
-        if (type.Name is "cloth" or "softBody" or "river" && SurfaceDriver(components) is { } surface)
+        if (type.Name is "cloth" or "softBody" && SurfaceDriver(components) is { } surface)
             return $"{surface} already drives this node's surface.";
         var reason = type.Name switch
         {
@@ -730,7 +729,7 @@ internal static class ComponentEditing
                 "A vehicle builds its own body: remove Physics body, Character controller or Humanoid ragdoll.",
             "body" or "character" or "ragdoll" when components.Vehicle is not null => "The Vehicle builds its own body.",
             "joint" when components.Body is not { Motion: not BodyMotion.Static } => "Needs a dynamic or kinematic Physics body on this node.",
-            "ripple" when !InitialPatch(node, type).ContainsKey("riverNode") && components.River is null => "Needs River water on this or another node.",
+            "ripple" when !Scene.AuthoredNodes(Root(node)).Any(other => other.Components?.Water is not null) => "Needs Water on this or another node.",
             "follower" when !InitialPatch(node, type).ContainsKey("pathNode") => "Needs a Spline path on another node.",
             _ => null,
         };
@@ -758,9 +757,15 @@ internal static class ComponentEditing
         {
             { Cloth: not null } => "Cloth",
             { SoftBody: not null } => "Soft body",
-            { River: not null } => "River water",
+            { Water.Shape: WaterShape.Mesh } => "Water",
             _ => null,
         };
+
+        static Node Root(Node node)
+        {
+            while (node.Parent is { } parent) node = parent;
+            return node;
+        }
     }
 
     /// <summary>The inspector label of a camelCase setting, in sentence case like the rest of the editor: <c>rayMask</c> reads "Ray mask".</summary>
@@ -774,6 +779,10 @@ internal static class ComponentEditing
             "vehicle.redlineRpm" => "Redline",
             "electricArc.refreshSeconds" => "Refresh",
             "navAgent.turnSpeed" => "Turn responsiveness",
+            "water.waves" => "Wave model",
+            "water.preset" => "Ocean model",
+            "water.windDirectionDegrees" => "Wind direction",
+            "water.flowRate" => "Flow cycles",
             _ => FieldLabel(name),
         };
         return InDegrees(type, name) || DegreeFields.Contains(key) ? $"{label} (°)"
@@ -787,7 +796,7 @@ internal static class ComponentEditing
         ["particles.coneAngle", "trail.cornerAngle", "camera.fieldOfView", "spotLight.innerAngle", "spotLight.outerAngle", "joint.swingY", "joint.swingZ"];
 
     private static readonly HashSet<string> DegreeFields =
-        ["decal.angleStart", "decal.angleEnd", "projector.fieldOfView", "character.slopeLimit", "vehicle.maxSteerDegrees"];
+        ["decal.angleStart", "decal.angleEnd", "projector.fieldOfView", "character.slopeLimit", "vehicle.maxSteerDegrees", "water.windDirectionDegrees"];
 
     /// <summary>The unit each dimensional setting names in its label, in the "Label (unit)" form the rest of the editor uses.</summary>
     private static readonly Dictionary<string, string> Units = new[]
@@ -796,12 +805,15 @@ internal static class ComponentEditing
             + "audio.maxDistance body.radius body.height character.radius character.height character.stepOffset trail.minDistance "
             + "trail.maxLength trail.width trail.softnessDistance particles.softnessDistance particles.startSize particles.endSize "
             + "electricArc.width electricArc.lightRange vehicle.wheelRadius vehicle.wheelbase vehicle.track vehicle.suspensionTravel "
-            + "worldText.size ripple.radius path.width path.spacing follower.startDistance projector.near projector.far "
+            + "worldText.size ripple.radius water.size path.width path.spacing follower.startDistance projector.near projector.far "
             + "projector.orthographicSize camera.near camera.far camera.orthographicSize decal.fadeStart decal.fadeEnd "
             + "pointLight.range spotLight.range areaLight.range areaLight.size"),
         ("s", "particles.lifetimeMin particles.lifetimeMax trail.maxAge tween.duration tween.delay ripple.interval "
             + "electricArc.refreshSeconds model.startTime animator.startTime"),
-        ("m/s", "particles.speedMin particles.speedMax character.jumpSpeed character.moveSpeed follower.speed navAgent.speed"),
+        ("m/s", "particles.speedMin particles.speedMax character.jumpSpeed character.moveSpeed follower.speed navAgent.speed "
+            + "water.windSpeed ripple.strength"),
+        ("1/s", "water.flowRate"),
+        ("1/m", "water.absorption"),
         ("kg", "body.mass vehicle.mass"),
         ("K", "flame.temperature"),
         ("N·m", "vehicle.peakTorque vehicle.brakeTorque vehicle.handbrakeTorque"),

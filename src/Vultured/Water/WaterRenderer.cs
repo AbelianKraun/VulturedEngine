@@ -17,15 +17,21 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct StepConstants(Vector4 Impulse, Vector4 Settings);
 
-    private sealed class Surface(Mesh? mesh, GpuBuffer[] buffers, DescriptorPool pool, DescriptorSet[] sets)
+    private sealed class Surface(Mesh? mesh, GpuBuffer[] buffers, DescriptorPool pool, DescriptorSet[] sets,
+        int version, Texture flow, Texture normal)
     {
         public readonly Mesh? Mesh = mesh;
         public readonly GpuBuffer[] Buffers = buffers;
         public readonly DescriptorPool Pool = pool;
         public readonly DescriptorSet[] Sets = sets;
+        public readonly int Version = version;
+        public readonly Texture Flow = flow, Normal = normal;
         public int Current;
         public OceanResources? Ocean;
     }
+
+    // RippleGrid.w in the surface constants: how the shaders place and shade the surface.
+    private const float OpenOcean = 0, CurrentOrStill = 1, OceanInShape = 2;
 
     private readonly GraphicsDevice _gd;
     private Vk Vk => _gd.Vk;
@@ -62,11 +68,11 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
         _computePipeline = PipelineFactory.CreateCompute(gd, _computeLayout, "water_ripple.comp");
         _colorSampler = CreateClampSampler(Filter.Linear, "Water opaque colour sampler");
         _depthSampler = CreateClampSampler(Filter.Nearest, "Water opaque depth sampler");
-        _waves = GpuBuffer.CreateWithData<Vector4>(gd, [.. OceanWaves.Create(), .. ToonWaves.Waves], BufferUsageFlags.UniformBufferBit, "Analytic ocean waves");
+        _waves = GpuBuffer.CreateWithData<Vector4>(gd, [.. WaterBody.GerstnerWaves, .. ToonWaves.Waves], BufferUsageFlags.UniformBufferBit, "Analytic ocean waves");
     }
 
     public bool Active => _surfaces.Count != 0;
-    internal IEnumerable<WaterBody> Oceans => _surfaces.Keys.Where(body => body.IsOcean);
+    internal IEnumerable<WaterBody> Bodies => _surfaces.Keys;
 
     private Pipeline CreateSurfacePipeline(PipelineLayout layout, string shader) =>
         PipelineFactory.Create(_gd, layout, new PipelineOptions(
@@ -75,7 +81,7 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
 
     public void Add(WaterBody body, Texture defaultTexture)
     {
-        if (body.Mesh is null) _oceanMesh ??= Mesh.Create(_gd, OceanGrid.Create(_oceanIndexCounts));
+        if (body.Surface is null) _oceanMesh ??= Mesh.Create(_gd, OceanGrid.Create(_oceanIndexCounts));
         var buffers = new[]
         {
             GpuBuffer.CreateWithData(_gd, body.Ripples.Cells, BufferUsageFlags.StorageBufferBit, "Water ripple grid A"),
@@ -87,31 +93,47 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
             new DescriptorPoolSize(DescriptorType.UniformBuffer, 2),
             new DescriptorPoolSize(DescriptorType.CombinedImageSampler, 4));
         var sets = new DescriptorSet[2];
+        var flow = body.FlowTexture ?? defaultTexture;
+        var normal = body.NormalTexture ?? defaultTexture;
         for (var i = 0; i < sets.Length; i++)
         {
             var set = sets[i] = AllocateSet(pool, _bodyLayout, $"Water surface grid {i}");
             WriteBuffer(set, 0, buffers[i], DescriptorType.StorageBuffer);
             WriteBuffer(set, 1, buffers[1 - i], DescriptorType.StorageBuffer);
             WriteBuffer(set, 2, _waves, DescriptorType.UniformBuffer);
-            var flow = body.FlowMap ?? defaultTexture;
-            var normal = body.NormalMap ?? defaultTexture;
             WriteImage(set, 3, flow.Sampler, flow.View);
             WriteImage(set, 4, normal.Sampler, normal.View);
         }
-        var mesh = body.Mesh is { } geometry ? Mesh.Create(_gd, geometry) : null;
-        _surfaces.Add(body, new Surface(mesh, buffers, pool, sets));
+        var mesh = body.Surface is { } geometry ? Mesh.Create(_gd, geometry) : null;
+        _surfaces.Add(body, new Surface(mesh, buffers, pool, sets, body.SurfaceVersion, flow, normal));
+    }
+
+    /// <summary>Rebuilds the GPU copy of <paramref name="body"/> when its surface, ripple area or textures changed.</summary>
+    public void Refresh(WaterBody body, Texture defaultTexture)
+    {
+        var surface = _surfaces[body];
+        if (surface.Version == body.SurfaceVersion && surface.Flow == (body.FlowTexture ?? defaultTexture)
+            && surface.Normal == (body.NormalTexture ?? defaultTexture)) return;
+        Release(body, surface);
+        Add(body, defaultTexture);
     }
 
     public bool Remove(WaterBody body)
     {
-        if (!_surfaces.Remove(body, out var surface)) return false;
+        if (!_surfaces.TryGetValue(body, out var surface)) return false;
+        Release(body, surface);
         body.Owner = null;
+        if (_surfaces.Count == 0) DisposeInputs();
+        return true;
+    }
+
+    private void Release(WaterBody body, Surface surface)
+    {
+        _surfaces.Remove(body);
         surface.Mesh?.Dispose();
         surface.Ocean?.Dispose();
         foreach (var buffer in surface.Buffers) buffer.Dispose();
         _gd.DeferDestroy(() => Vk.DestroyDescriptorPool(_gd.Device, surface.Pool, null));
-        if (_surfaces.Count == 0) DisposeInputs();
-        return true;
     }
 
     public void RecordSimulation(CommandBuffer cmd, float delta)
@@ -191,16 +213,18 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
         }
         foreach (var (body, surface) in _surfaces)
         {
-            var ocean = surface.Mesh is null;
+            var open = surface.Mesh is null;
+            var oceanWaves = body.HasOceanWaves;
             var mesh = surface.Mesh ?? _oceanMesh!;
+            var settings = body.Current;
             var constants = new SurfaceConstants(
                 new Vector4(cameraX, cameraZ, body.Elevation, (float)body.Seconds),
-                new Vector4(body.Ripples.Origin, 1 / body.Ripples.Spacing, ocean ? 0 : 1),
-                new Vector4(body.Absorption, body.NormalTiling),
-                new Vector4(body.DeepColor, body.FlowDistance),
-                new Vector4(WaterFlow.Phases(body.Seconds * body.FlowRate), (float)body.Preset));
+                new Vector4(body.Ripples.Origin, 1 / body.Ripples.Spacing, open ? OpenOcean : oceanWaves ? OceanInShape : CurrentOrStill),
+                new Vector4(settings.Absorption, settings.NormalTiling),
+                new Vector4(settings.DeepColor, settings.Waves == WaterWaves.Flow ? settings.FlowDistance : 0),
+                new Vector4(WaterFlow.Phases(body.Seconds * settings.FlowRate), oceanWaves ? (float)settings.Preset : 0));
 
-            var fft = ocean && body.Preset == WaterPreset.Realistic && surface.Ocean is not null ? _fft : null;
+            var fft = oceanWaves && settings.Preset == WaterPreset.Realistic && surface.Ocean is not null ? _fft : null;
             var layout = fft?.GraphicsLayout ?? _graphicsLayout;
             Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, fft?.Graphics ?? _graphicsPipeline);
             if (fft is not null)
@@ -216,7 +240,7 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
             ulong offset = 0;
             Vk.CmdBindVertexBuffers(cmd, 0, 1, in vertex, in offset);
             Vk.CmdBindIndexBuffer(cmd, mesh.Indices.Handle, 0, IndexType.Uint32);
-            Vk.CmdDrawIndexed(cmd, ocean ? _oceanIndexCounts[level] : mesh.IndexCount, 1, 0, 0, 0);
+            Vk.CmdDrawIndexed(cmd, open ? _oceanIndexCounts[level] : mesh.IndexCount, 1, 0, 0, 0);
         }
     }
 

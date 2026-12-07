@@ -26,7 +26,11 @@ internal sealed class WaterScene : DemoScene
         PlaceCamera(new(6.5f, 6.8f, 14), new(1, 0.1f, -3.1f));
         Scene.Lighting = Scene.Lighting with { CloudCoverage = 0.34f };
         _world = Own(new PhysicsWorld());
-        _ocean = WaterBody.Ocean(rippleExtent: 42);
+        var sea = Scene.Root.Add(new Node("Ocean")
+        {
+            Components = new() { Water = new WaterSettings { Shape = WaterShape.Infinite, Waves = WaterWaves.Ocean, Size = new(42, 42) } },
+        });
+        _ocean = sea.Runtime.Water!;
         var splashes = new ParticleEmitter(320, seed: 8)
         {
             Rate = 0,
@@ -48,12 +52,19 @@ internal sealed class WaterScene : DemoScene
             new ExtrudeOptions { Spacing = 0.28f });
         var flow = Own(new Texture(Device, 2, 2,
             [125, 225, 0, 255, 139, 238, 0, 255, 130, 212, 0, 255, 111, 235, 0, 255], srgb: false));
-        _river = WaterBody.River(channel, flow, Shared.Bumps);
-        _river.DeepColor = new(0.025f, 0.23f, 0.19f);
-        _river.Absorption = new(3.1f, 1.15f, 0.76f);
-        _river.FlowRate = 1.3f;
-        Renderer.AddWater(_ocean);
-        Renderer.AddWater(_river);
+        // The extruded channel is already in world space, so the river node stays at the origin and draws it as water.
+        var stream = Scene.Root.Add(new Node("River", Own(Mesh.Create(Device, channel)), null));
+        stream.Components = stream.Components! with
+        {
+            Water = new WaterSettings
+            {
+                Shape = WaterShape.Mesh, Waves = WaterWaves.Flow, FlowRate = 1.3f,
+                DeepColor = new(0.025f, 0.23f, 0.19f), Absorption = new(3.1f, 1.15f, 0.76f),
+            },
+        };
+        _river = stream.Runtime.Water!;
+        _river.FlowMap = flow;
+        _river.NormalMap = Shared.Bumps;
 
         var stone = Paint(new(0.41f, 0.31f, 0.21f, 1), roughness: 0.94f);
         var bank = SplineExtruder.Extrude(route, ExtrusionProfile.Road(4.4f, 0.73f, 0.87f, 0.57f),
@@ -110,7 +121,7 @@ internal sealed class WaterScene : DemoScene
 
             var velocity = f.Body.LinearVelocity;
             if (!f.Wet && f.Spherical && velocity.Y < -1f)
-                _ocean.AddImpulse(position, f.Radius * 1.6f, Math.Clamp(-velocity.Y, 1.5f, 12f));
+                _ocean.Splash(position, f.Radius * 1.6f, Math.Clamp(-velocity.Y, 1.5f, 12f));
             f.Wet = true;
             var acceleration = Math.Clamp(42f * depth - velocity.Y * 5f, 0, 38f);
             f.Body.ApplyImpulse(f.Body.Mass * deltaSeconds * new Vector3(-velocity.X * 1.4f, acceleration, -velocity.Z * 1.4f));
@@ -124,11 +135,5 @@ internal sealed class WaterScene : DemoScene
             f.Visual.Transform.Rotation = rotation;
         }
         DrawHint("F  Lascia cadere una sfera    WASD + mouse  Esplora");
-    }
-
-    protected override void OnUnload()
-    {
-        Renderer.RemoveWater(_river);
-        Renderer.RemoveWater(_ocean);
     }
 }

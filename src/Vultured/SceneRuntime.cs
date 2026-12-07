@@ -26,6 +26,7 @@ public sealed partial class SceneRuntime : IDisposable
     private readonly Dictionary<string, Texture> _resolvedTextures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Texture> _resolvedDecalNormals = new(StringComparer.Ordinal);
     private readonly Func<string, bool, Texture?>? _sceneTextureResolver;
+    private readonly Func<string, Texture?>? _linearTextureResolver;
     private readonly Application _application;
     private readonly AppServices _services;
     private readonly Dictionary<Node, VideoPlayer> _videos = [];
@@ -72,7 +73,6 @@ public sealed partial class SceneRuntime : IDisposable
             InputBindings = assets.InputBindings ?? new(key => application.Input.Keyboards.Any(device => device.IsKeyPressed(key))),
             OpenAssetStream = assets.OpenAsset,
             OpenTextureStream = assets.OpenTextureAsset,
-            ResolveWater = node => _rivers.TryGetValue(node, out var river) && river.Owner is not null ? river : null,
             ResolveSoft = node => _deformables.TryGetValue(node, out var soft) && soft.Body.World is not null ? soft.Body : null,
             AddDeformable = AddDeformable,
             RemoveDeformable = RemoveDeformable,
@@ -84,7 +84,9 @@ public sealed partial class SceneRuntime : IDisposable
         {
             if (scene.ResolveSceneTexture is null)
                 scene.ResolveSceneTexture = _sceneTextureResolver = (key, normal) =>
-                    normal ? ResolveDecalNormal(key, assets) : ResolveTexture(key, assets);
+                    normal ? ResolveLinear(key, assets) : ResolveTexture(key, assets);
+            if (scene.ResolveLinearSceneTexture is null)
+                scene.ResolveLinearSceneTexture = _linearTextureResolver = key => ResolveLinear(key, assets);
             var nodes = Scene.AuthoredNodes(scene.Root).ToArray();
             if (nodes.Any(node => node.Components is { Body: not null } or { Character: not null } or { Path.Collision: true } or { Ragdoll: not null } or { Vehicle: not null })
                 || scene.Landscape?.Collision == true) _physics = CreatePhysics();
@@ -123,7 +125,7 @@ public sealed partial class SceneRuntime : IDisposable
             foreach (var node in nodes)
             {
                 BindMonitor(node, nodes);
-                AddSimulation(node, assets);
+                AddSimulation(node);
                 if (node.Components?.Joint is { } joint) AddJoint(node, joint);
                 if (node.Components?.Video is { File: { Length: > 0 } file } settings)
                 {
@@ -143,8 +145,6 @@ public sealed partial class SceneRuntime : IDisposable
                     _videos.Add(node, player);
                 }
             }
-            foreach (var node in nodes)
-                if (node.Components?.Ripple is { } ripple) AddRipple(node, ripple);
             if (!_isolatedWidgets) application.Gui.Theme = scene.LightUiTheme ? Theme.Light() : Theme.Dark();
             _scripts = new ScriptSession(scene, application.Input, _services, assembly, sharedScripts);
             _scripts.Start();
@@ -488,7 +488,7 @@ public sealed partial class SceneRuntime : IDisposable
         return _resolvedTextures[key] = handle.Asset;
     }
 
-    private Texture ResolveDecalNormal(string key, SceneRuntimeResources assets)
+    private Texture ResolveLinear(string key, SceneRuntimeResources assets)
     {
         if (assets.ResolveLinearTexture?.Invoke(key) is { } provided) return provided;
         if (_resolvedDecalNormals.TryGetValue(key, out var cached)) return cached;
@@ -502,6 +502,7 @@ public sealed partial class SceneRuntime : IDisposable
         _disposed = true;
         _scripts?.Dispose();
         if (ReferenceEquals(_scene.ResolveSceneTexture, _sceneTextureResolver)) _scene.ResolveSceneTexture = null;
+        if (ReferenceEquals(_scene.ResolveLinearSceneTexture, _linearTextureResolver)) _scene.ResolveLinearSceneTexture = null;
         DisposeSimulation();
         foreach (var (node, player) in _videos)
             if (node.Runtime.Projector is { } projector && ReferenceEquals(projector.Video, player)) projector.Video = null;

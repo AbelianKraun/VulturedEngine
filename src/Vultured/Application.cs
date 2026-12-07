@@ -104,6 +104,7 @@ public abstract partial class Application : IDisposable
     public DebugUi Ui => _debugUi ?? throw new InvalidOperationException("The debug overlay is disabled.");
     internal bool DebugUiWantsKeyboard => _debugUi?.WantsKeyboard == true;
     protected virtual IReadOnlyList<Scene> AdditiveScenes => Array.Empty<Scene>();
+    private readonly List<Scene> _waterScenes = [];
 
     /// <summary>Audio output. Runs silent when the machine has no audio device.</summary>
     public AudioDevice Audio { get; }
@@ -251,7 +252,10 @@ public abstract partial class Application : IDisposable
             OnDrawOverlay();
             var camera = RenderCamera;
             Audio.SetListener(camera.Position, camera.Forward, camera.Up);
-            Renderer.ApplySceneOcean(Scene);
+            _waterScenes.Clear();
+            _waterScenes.Add(Scene);
+            _waterScenes.AddRange(AdditiveScenes);
+            Renderer.ApplySceneWater(_waterScenes, SimulationDelta);
             Renderer.ApplySceneGrass(Scene);
             if (SimulationDelta is { } sceneDelta)
             {
@@ -410,7 +414,6 @@ public abstract partial class Application : IDisposable
             }
             DrawScreenSpace(rendering.ScreenSpace);
             DrawRayTracing();
-            DrawOceanSettings();
             if (Renderer.VisibleMirrors > 0 && ImGui.CollapsingHeader("Planar reflections"))
             {
                 ImGui.Text($"{Renderer.UpdatedMirrors} updated, {Renderer.VisibleMirrors} visible");
@@ -461,20 +464,6 @@ public abstract partial class Application : IDisposable
             DrawTimings();
         }
         ImGui.End();
-    }
-
-    private void DrawOceanSettings()
-    {
-        if (!Renderer.Oceans.Any() || !ImGui.CollapsingHeader("Ocean")) return;
-        var i = 0;
-        foreach (var body in Renderer.Oceans)
-        {
-            ImGui.PushID(i++);
-            var settings = body.OceanSettings;
-            var edited = WaterInspector.DrawSettings(settings);
-            if (edited != settings) body.ApplyOceanSettings(edited);
-            ImGui.PopID();
-        }
     }
 
     private static void DrawPostProcessing(PostProcessSettings post)

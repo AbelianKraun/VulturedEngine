@@ -72,9 +72,12 @@ internal sealed partial class EditorApp
         if (current.DataType == typeof(DecalSettings))
             ImGui.TextWrapped("Local +Z faces the receiver normal. Use -1 to preserve roughness or metallic, and 0 for Fade end to disable distance fade.");
         if (current.DataType == typeof(MeshRendererSettings) && ComponentEditing.MeshDriver(node.Components) is { } driver)
-            ImGui.TextWrapped(driver == "Spline path"
-                ? "The Spline path generates this mesh; the material below still applies."
-                : $"{driver} replaces this mesh with its simulated surface in Play mode. The material below still applies.");
+            ImGui.TextWrapped(driver switch
+            {
+                "Spline path" => "The Spline path generates this mesh; the material below still applies.",
+                "Water" => "Water draws this mesh as its surface, so the material below is not used.",
+                _ => $"{driver} replaces this mesh with its simulated surface in Play mode. The material below still applies.",
+            });
         if (current.DataType == typeof(MeshRendererSettings) && node.MeshRenderer?.Mesh is { IsEditable: true } runtimeMesh)
             ImGui.TextWrapped($"A script draws a runtime mesh here: {runtimeMesh.VertexCount} vertices, {runtimeMesh.IndexCount / 3} triangles, " +
                 $"{runtimeMesh.Usage.ToString().ToLowerInvariant()}. App.SaveMeshAsset keeps it as a .glb under Assets.");
@@ -88,6 +91,18 @@ internal sealed partial class EditorApp
             ImGui.TextWrapped("Shines along local −Z.");
         if (current.Name == "camera" && settings["main"]?.GetValue<bool>() == true && _editScene.MainCameraNode is { } main && main != node)
             ImGui.TextWrapped($"'{main.Name}' comes first in the hierarchy and is the main camera; this one is not used as the game view.");
+        if (current.DataType == typeof(WaterSettings))
+        {
+            ImGui.TextWrapped("The node's height is the water level. Infinite water follows the camera to the horizon; Mesh draws this node's Mesh renderer as water.");
+            foreach (var (preset, patch) in WaterPresets)
+            {
+                if (EditorWidgets.Action(preset))
+                    Try(() => MutateNode($"Make {node.Name} {preset.ToLowerInvariant()} water", node, () => current.Set(node, patch.DeepClone().AsObject(), _assets)));
+                ImGui.SameLine();
+            }
+            ImGui.NewLine();
+            settings = card.Read(node) ?? settings;
+        }
         if (current.DataType == typeof(NavAgentSettings))
             ImGui.TextWrapped("Walks to Destination over the baked navmesh in Play mode. Bake the navmesh in the Bake panel.");
         var enabledFirst = current.Fields.OrderBy(field => field.Name == "enabled" && field.Type == typeof(bool) ? 0 : 1);
@@ -121,6 +136,20 @@ internal sealed partial class EditorApp
         ImGui.PopID();
     }
 
+    /// <summary>Shape and wave model of the common kinds of water, applied by the buttons on the Water card.</summary>
+    private static readonly (string Label, JsonObject Patch)[] WaterPresets =
+    [
+        ("Ocean", new() { ["shape"] = nameof(WaterShape.Infinite), ["waves"] = nameof(WaterWaves.Ocean), ["size"] = new JsonObject { ["x"] = 64, ["y"] = 64 } }),
+        ("River", new() { ["shape"] = nameof(WaterShape.Mesh), ["waves"] = nameof(WaterWaves.Flow) }),
+        ("Pool", new() { ["shape"] = nameof(WaterShape.Rectangle), ["waves"] = nameof(WaterWaves.Still) }),
+        ("Puddle", new()
+        {
+            ["shape"] = nameof(WaterShape.Circle), ["waves"] = nameof(WaterWaves.Still),
+            ["deepColor"] = new JsonObject { ["x"] = 0.035f, ["y"] = 0.03f, ["z"] = 0.022f },
+            ["absorption"] = new JsonObject { ["x"] = 2.4f, ["y"] = 2.6f, ["z"] = 2.9f },
+        }),
+    ];
+
     /// <summary>Whether the card shows <paramref name="name"/>: fields that the current mode or shape ignores stay hidden.</summary>
     private static bool ShowsField(Node node, ComponentType type, string name, JsonObject settings)
     {
@@ -134,6 +163,12 @@ internal sealed partial class EditorApp
                     || name == "endNodeOffset" && settings["endNode"] is null);
             case "model":
                 return node.Components?.Animator is null || name == "asset";
+            case "water":
+                var waves = settings["waves"]?.GetValue<string>();
+                return !(name == "size" && settings["shape"]?.GetValue<string>() == nameof(WaterShape.Mesh)
+                    || name is "preset" or "windSpeed" or "windDirectionDegrees" && waves != nameof(WaterWaves.Ocean)
+                    || name is "flowMap" or "flowRate" or "flowDistance" && waves != nameof(WaterWaves.Flow)
+                    || name is "normalMap" or "normalTiling" or "rainRipples" && waves == nameof(WaterWaves.Ocean));
             case "body":
                 var shape = settings["shape"]?.GetValue<string>();
                 return !(name == "boxSize" && shape != nameof(BodyShape.Box)
@@ -176,7 +211,7 @@ internal sealed partial class EditorApp
         "particles" or "trail" => EditorIcon.Sparkles,
         "flame" => EditorIcon.Flame,
         "electricArc" => EditorIcon.Zap,
-        "river" => EditorIcon.Waves,
+        "water" => EditorIcon.Waves,
         "ripple" => EditorIcon.Droplets,
         "body" => EditorIcon.Atom,
         "joint" => EditorIcon.Link,
@@ -373,13 +408,13 @@ internal sealed partial class EditorApp
                     if (EditorWidgets.SelectionRow($"{body.Name}##{body.Id}", value == body.Id.ToString())) settings[name] = body.Id.ToString();
                 ImGui.EndCombo();
             }
-            else if (name is "riverNode" or "monitorNode")
+            else if (name is "waterNode" or "monitorNode")
             {
-                var candidates = SceneEditing.Traverse(_editScene.Root).Where(other => name == "riverNode"
-                    ? other.Components?.River is not null : other.MeshRenderer?.Mesh is not null).ToArray();
+                var candidates = SceneEditing.Traverse(_editScene.Root).Where(other => name == "waterNode"
+                    ? other.Components?.Water is not null : other.MeshRenderer?.Mesh is not null).ToArray();
                 var choice = candidates.FirstOrDefault(other => other.Id.ToString() == value)?.Name;
-                if (!EditorWidgets.BeginCombo(label, choice ?? (name == "riverNode" ? "This node" : "None"))) return;
-                if (EditorWidgets.SelectionRow(name == "riverNode" ? "This node" : "None", value is null)) settings[name] = null;
+                if (!EditorWidgets.BeginCombo(label, choice ?? (name == "waterNode" ? "Water under this node" : "None"))) return;
+                if (EditorWidgets.SelectionRow(name == "waterNode" ? "Water under this node" : "None", value is null)) settings[name] = null;
                 foreach (var other in candidates)
                     if (EditorWidgets.SelectionRow($"{other.Name}##{other.Id}", value == other.Id.ToString())) settings[name] = other.Id.ToString();
                 ImGui.EndCombo();

@@ -116,8 +116,9 @@ void main() {
 #ifdef REALISTIC_OCEAN
     vec3 normal = spectralNormal(foam, crest);
 #else
-    bool stylized = water.rippleGrid.w == 0.0 && water.flow.w == 2.0;
-    vec3 normal = water.rippleGrid.w != 0.0 ? riverSurfaceNormal()
+    // rippleGrid.w: 0 = open ocean, 1 = flowing or still water, 2 = ocean waves inside a shape.
+    bool stylized = water.rippleGrid.w != 1.0 && water.flow.w == 2.0;
+    vec3 normal = water.rippleGrid.w == 1.0 ? riverSurfaceNormal()
         : stylized ? toonNormal() : oceanSurfaceNormal(foam, crest);
 #endif
     float cellSize = 1.0 / water.rippleGrid.z;

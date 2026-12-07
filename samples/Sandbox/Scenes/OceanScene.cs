@@ -19,11 +19,20 @@ internal sealed class OceanScene : DemoScene
             CloudCoverage = 0.33f,
         };
         SetSun(new(-0.15f, -0.22f, 1), new(4.5f, 3.75f, 2.85f));
-        _ocean = WaterBody.Ocean(rippleCenter: new(1, 7), rippleExtent: 56);
-        _ocean.Preset = WaterPreset.Realistic;
-        _ocean.WindDirectionDegrees = 64;
-        _ocean.WindSpeed = 17;
-        Renderer.AddWater(_ocean);
+        // Ripples run in the 56 m square around the node.
+        var sea = Scene.Root.Add(new Node("Ocean")
+        {
+            Components = new()
+            {
+                Water = new WaterSettings
+                {
+                    Shape = WaterShape.Infinite, Size = new(56, 56), Waves = WaterWaves.Ocean,
+                    Preset = WaterPreset.Realistic, WindDirectionDegrees = 64, WindSpeed = 17,
+                },
+            },
+        });
+        sea.Transform.Position = new(1, 0, 7);
+        _ocean = sea.Runtime.Water!;
 
         var sand = Paint(new(0.54f, 0.40f, 0.22f, 1), roughness: 0.96f);
         var rock = Paint(new(0.24f, 0.25f, 0.23f, 1), roughness: 0.91f);
@@ -77,10 +86,10 @@ internal sealed class OceanScene : DemoScene
     {
         switch (key)
         {
-            case Key.Number1: _ocean.Preset = WaterPreset.Realistic; break;
-            case Key.Number2: _ocean.Preset = WaterPreset.Stylized; break;
-            case Key.Number3: _ocean.Preset = WaterPreset.Gerstner; break;
-            case Key.F: _ocean.AddImpulse(_buoys[0].Transform.Position, 0.8f, 9); break;
+            case Key.Number1: _ocean.Settings = _ocean.Settings with { Preset = WaterPreset.Realistic }; break;
+            case Key.Number2: _ocean.Settings = _ocean.Settings with { Preset = WaterPreset.Stylized }; break;
+            case Key.Number3: _ocean.Settings = _ocean.Settings with { Preset = WaterPreset.Gerstner }; break;
+            case Key.F: _ocean.Splash(_buoys[0].Transform.Position, 0.8f, 9); break;
         }
     }
 
@@ -91,8 +100,6 @@ internal sealed class OceanScene : DemoScene
             var p = buoy.Transform.Position;
             buoy.Transform.Position = p with { Y = _ocean.GetHeight(p.X, p.Z) + 0.11f };
         }
-        DrawHint($"1  Realistico    2  Stilizzato    3  Gerstner    F  Increspatura    |    {_ocean.Preset}");
+        DrawHint($"1  Realistico    2  Stilizzato    3  Gerstner    F  Increspatura    |    {_ocean.Settings.Preset}");
     }
-
-    protected override void OnUnload() => Renderer.RemoveWater(_ocean);
 }

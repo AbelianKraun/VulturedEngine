@@ -237,7 +237,7 @@ internal sealed class PrefabAssets(ProjectAssets assets)
             Rewrite(components["joint"], "bodyB");
             Rewrite(components["follower"], "pathNode");
             Rewrite(components["camera"], "monitorNode");
-            Rewrite(components["ripple"], "riverNode");
+            Rewrite(components["ripple"], "waterNode");
         }
         return copy;
 

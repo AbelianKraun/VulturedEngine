@@ -1,3 +1,5 @@
+using System.Numerics;
+using Vultured.Physics;
 using Vultured.Physics.Soft;
 
 namespace Vultured;
@@ -5,9 +7,9 @@ namespace Vultured;
 public sealed partial class SceneRuntime
 {
     private readonly Dictionary<Node, (SoftObject Body, SoftMesh Mesh, SurfaceSimulation Surface)> _deformables = [];
-    private readonly Dictionary<Node, WaterBody> _rivers = [];
-    private readonly List<(Node Node, RippleSettings Settings, Node Target)> _ripples = [];
     private readonly Dictionary<Node, double> _nextRipple = [];
+    private readonly Dictionary<PhysicsBody, float> _bodyDepths = [];
+    private readonly List<WaterBody> _water = [];
     private SoftWorld? _soft;
     private bool _softLinked;
 
@@ -18,30 +20,18 @@ public sealed partial class SceneRuntime
         return _soft = new SoftWorld(_physics, new SoftWorldOptions { GroundHeight = _softLinked ? null : 0 });
     }
 
-    private void AddSimulation(Node node, SceneRuntimeResources assets)
+    private void AddSimulation(Node node)
     {
-        if (node.Components is { } components &&
-            (components.Cloth is not null && components.SoftBody is not null ||
-             components.River is not null && (components.Cloth is not null || components.SoftBody is not null)))
-            throw new ArgumentException($"Node '{node.Name}' can have one river, cloth or soft body surface.");
-        if (node.Components?.River is { } settings)
-        {
-            var river = settings.Create(node, node.MeshRenderer?.Mesh?.Source, Linear(settings.FlowMap), Linear(settings.NormalMap));
-            _services.AddWater(river);
-            _rivers.Add(node, river);
-            if (node.MeshRenderer is { } renderer) renderer.Simulation = new(SimulatedSurface.River, null, null);
-        }
+        if (node.Components is { Cloth: not null, SoftBody: not null })
+            throw new ArgumentException($"Node '{node.Name}' can have one cloth or soft body surface.");
         if (node.Components?.Cloth is { } cloth) AddDeformable(node, cloth.Create(node), cloth.Color);
         else if (node.Components?.SoftBody is { } softBody) AddDeformable(node, softBody.Create(node), softBody.Color);
-
-        Texture? Linear(string? key) => key is null ? null : assets.ResolveLinearTexture?.Invoke(key) ??
-            _services.Own(_services.Assets.AcquireTexture(assets.AssetPath(key), srgb: false)).Asset;
     }
 
     /// <summary>Draws <paramref name="body"/> through the node's Mesh Renderer, adding an empty one when the node has none.</summary>
     private void AddDeformable(Node node, SoftObject body, System.Numerics.Vector4 color)
     {
-        if (_rivers.ContainsKey(node) || _deformables.ContainsKey(node))
+        if (_deformables.ContainsKey(node))
             throw new InvalidOperationException($"Node '{node.Name}' already has a simulated surface.");
         var renderer = node.MeshRenderer ?? node.AddMeshRenderer();
         var fallback = renderer.Material is null ? _services.CreateMaterial(color) : null;
@@ -70,16 +60,6 @@ public sealed partial class SceneRuntime
         return true;
     }
 
-    private void AddRipple(Node node, RippleSettings settings)
-    {
-        settings.Validate();
-        var target = settings.RiverNode is null ? node :
-            Guid.TryParse(settings.RiverNode, out var id) ? _rivers.Keys.FirstOrDefault(river => river.Id == id) : null;
-        if (target is null || !_rivers.ContainsKey(target))
-            throw new ArgumentException($"Ripple on '{node.Name}' needs a river node.");
-        _ripples.Add((node, settings, target));
-    }
-
     private void UpdateSimulation(Time time)
     {
         if (_soft is not null)
@@ -92,21 +72,83 @@ public sealed partial class SceneRuntime
                 if (simulated) mesh.Update(_soft.Alpha);
             }
         }
-        foreach (var (node, settings, target) in _ripples)
+        _water.Clear();
+        CollectWater(_scene.Root);
+        if (_water.Count == 0)
         {
-            var river = _rivers[target];
-            if (river.Owner is null || !Visible(node) || time.Total < _nextRipple.GetValueOrDefault(node)) continue;
-            settings.Emit(node, river);
-            _nextRipple[node] = time.Total + settings.Interval;
+            _bodyDepths.Clear();
+            return;
         }
+        EmitRipples(_scene.Root, time);
+        SplashBodies();
+    }
+
+    private void CollectWater(Node node)
+    {
+        if (!node.Visible) return;
+        if (node.Runtime.Water is { } water) _water.Add(water);
+        foreach (var child in node.Children) CollectWater(child);
+    }
+
+    // Of the visible water covering the XZ of the point, the one whose surface is nearest its height.
+    private WaterBody? WaterAt(Vector3 position, out float height)
+    {
+        WaterBody? best = null;
+        height = float.NaN;
+        foreach (var water in _water)
+            if (water.GetHeight(position.X, position.Z) is var surface && !float.IsNaN(surface)
+                && (best is null || MathF.Abs(surface - position.Y) < MathF.Abs(height - position.Y)))
+                (best, height) = (water, surface);
+        return best;
+    }
+
+    // Ripple components drop a ring every interval on their water: the referenced node's, or the water under them.
+    private void EmitRipples(Node node, Time time)
+    {
+        if (!node.Visible) return;
+        if (node.Components?.Ripple is { } ripple && time.Total >= _nextRipple.GetValueOrDefault(node))
+        {
+            var position = node.WorldMatrix.Translation;
+            var water = ripple.WaterNode is { } id ? FindWater(id) : WaterAt(position, out _);
+            if (water is not null && ripple.Radius > 0 && float.IsFinite(ripple.Strength))
+                water.Splash(position, ripple.Radius, ripple.Strength);
+            _nextRipple[node] = time.Total + Math.Max(ripple.Interval, 0.05f);
+        }
+        foreach (var child in node.Children) EmitRipples(child, time);
+    }
+
+    private WaterBody? FindWater(string id) =>
+        Guid.TryParse(id, out var guid) ? Scene.AuthoredNodes(_scene.Root).FirstOrDefault(node => node.Id == guid)?.Runtime.Water : null;
+
+    // A dynamic body whose centre drops through a water surface splashes it, harder the faster it falls.
+    private void SplashBodies()
+    {
+        if (_physics is null) return;
+        foreach (var (node, body, motion) in _bodies)
+        {
+            if (motion != BodyMotion.Dynamic || body.IsDestroyed) continue;
+            var position = body.Position;
+            var water = WaterAt(position, out var height);
+            var depth = height - position.Y;
+            var before = _bodyDepths.GetValueOrDefault(body, float.NaN);
+            _bodyDepths[body] = depth;
+            var falling = -body.LinearVelocity.Y;
+            if (water is not null && before < 0 && depth >= 0 && falling > 0.5f)
+                water.Splash(position, SplashRadius(node.Components?.Body, node.WorldMatrix), Math.Clamp(falling, 0.5f, 12));
+        }
+    }
+
+    private static float SplashRadius(BodySettings? settings, Matrix4x4 world)
+    {
+        var scale = MathF.Max(new Vector3(world.M11, world.M12, world.M13).Length(), new Vector3(world.M31, world.M32, world.M33).Length());
+        var size = settings is null ? 0.5f : settings.Shape is BodyShape.Box
+            ? 0.5f * MathF.Max(settings.BoxSize.X, settings.BoxSize.Z) : settings.Radius;
+        return Math.Clamp(1.6f * size * scale, 0.1f, 4);
     }
 
     private void DisposeSimulation()
     {
-        _services.ClearWater();
         foreach (var node in _deformables.Keys.ToArray()) RemoveDeformable(node);
-        foreach (var node in _rivers.Keys)
-            if (node.MeshRenderer is { } renderer) renderer.Simulation = null;
         _soft?.Dispose();
     }
 }

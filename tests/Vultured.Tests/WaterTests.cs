@@ -21,12 +21,14 @@ public class WaterTests
     {
         Assert.Equal(0, OceanWaves.AngularFrequency(0));
         Assert.Equal(2 * OceanWaves.AngularFrequency(0.5f), OceanWaves.AngularFrequency(2), 5);
-        var ocean = WaterBody.Ocean(elevation: 3);
+        var node = new Node { Components = new() { Water = new() { Shape = WaterShape.Infinite, Waves = WaterWaves.Ocean } } };
+        node.Transform.Position = new(0, 3, 0);
+        var ocean = node.Runtime.Water!;
         ocean.AdvanceClock(0.6f);
         var rest = new Vector2(1.7f, -2.4f);
-        var steepness = ocean.Waves.Sum(w => new Vector2(w.X, w.Y).Length() * w.Z * OceanWaves.Choppiness);
+        var steepness = WaterBody.GerstnerWaves.Sum(w => new Vector2(w.X, w.Y).Length() * w.Z * OceanWaves.Choppiness);
         Assert.InRange(steepness, 0.6f, 0.95f);
-        var d = OceanWaves.Displacement(ocean.Waves, rest, (float)ocean.Seconds);
+        var d = OceanWaves.Displacement(WaterBody.GerstnerWaves, rest, (float)ocean.Seconds);
         Assert.Equal(3 + d.Y, ocean.GetHeight(rest.X + d.X, rest.Y + d.Z), 4);
     }
 
@@ -80,18 +82,22 @@ public class WaterTests
             mesh.Vertices[i] = vertex with { Position = p with { Y = 4 + p.X * 0.5f } };
         }
         var emitter = new ParticleEmitter(100) { Enabled = false };
-        var river = WaterBody.CreateRiver(mesh, null, null);
+        var node = new Node("River");
+        node.AddMeshRenderer(new Mesh(null, mesh, MeshUsage.Static));
+        node.Components = node.Components! with { Water = new() { Shape = WaterShape.Mesh, Waves = WaterWaves.Flow } };
+        var river = node.Runtime.Water!;
         river.SplashEmitter = emitter;
+        Assert.Equal(SimulatedSurface.Water, node.MeshRenderer!.DrivenBy);
         Assert.Equal(4.5f, river.GetHeight(1, -2), 5);
         Assert.True(float.IsNaN(river.GetHeight(3.1f, 0)));
         Assert.True(float.IsNaN(river.GetHeight(float.NaN, 0)));
 
-        river.AddImpulse(new Vector3(1, 25, -2), 1, 0.5f);
+        Assert.True(river.Splash(new Vector3(1, 25, -2), 1, 0.5f));
         Assert.Equal(0, emitter.Count);
-        river.AddImpulse(new Vector3(1, 25, -2), 1, -2);
+        Assert.True(river.Splash(new Vector3(1, 25, -2), 1, -2));
         Assert.Equal(12, emitter.Count);
         Assert.Equal(new Vector3(1, 4.5f, -2), emitter.Position);
-        river.AddImpulse(new Vector3(3.1f, 0, 0), 1, 2);
+        Assert.False(river.Splash(new Vector3(3.1f, 0, 0), 1, 2));
         Assert.Equal(2, river.PendingImpulses.Count);
         foreach (var impulse in river.PendingImpulses) river.Ripples.Impulse(in impulse);
         river.Ripples.Step();

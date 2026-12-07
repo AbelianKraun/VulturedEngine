@@ -1,3 +1,4 @@
+using System.Numerics;
 using Silk.NET.Vulkan;
 
 namespace Vultured;
@@ -6,40 +7,66 @@ public sealed unsafe partial class Renderer
 {
     private WaterRenderer? _water;
     private double? _lastWaterFrame;
-    private Scene? _oceanScene;
-    private WaterBody? _sceneOcean;
-    private OceanSettings? _sceneOceanSettings;
+    private readonly HashSet<WaterBody> _sceneWater = [];
+    private readonly List<WaterBody> _staleWater = [];
 
-    internal void ApplySceneOcean(Scene scene)
+    /// <summary>
+    /// Draws the Water component of every visible node in <paramref name="scenes"/>, following edits to the settings and
+    /// the node transforms, and stops drawing the ones that are gone. With <paramref name="delta"/> it also drops this
+    /// frame's rain on them from the first scene's weather.
+    /// </summary>
+    internal void ApplySceneWater(IReadOnlyList<Scene> scenes, float? delta)
     {
-        var settings = scene.Ocean;
-        if (ReferenceEquals(scene, _oceanScene) && _sceneOceanSettings == settings) return;
-        if (_sceneOcean is { } existing && (settings is null || !ReferenceEquals(scene, _oceanScene)))
+        _sceneWater.Clear();
+        foreach (var scene in scenes) CollectWater(scene.Root);
+        foreach (var body in _sceneWater)
         {
-            RemoveWater(existing);
-            _sceneOcean = null;
+            if (!ReferenceEquals(body.Owner, this)) AddWater(body);
+            else _water!.Refresh(body, _flatNormalMap);
         }
-        if (settings is not null)
+        _staleWater.Clear();
+        if (_water is not null)
+            foreach (var body in _water.Bodies)
+                if (!_sceneWater.Contains(body)) _staleWater.Add(body);
+        foreach (var body in _staleWater) RemoveWater(body);
+
+        if (delta is { } seconds && scenes.Count > 0 && scenes[0].Weather?.Current.Rain is float rain and > 0)
         {
-            if (_sceneOcean is null)
+            var scene = scenes[0];
+            foreach (var body in _sceneWater) body.Rain(seconds, rain, point => Sheltered(scene, point));
+        }
+
+        void CollectWater(Node node)
+        {
+            if (!node.Visible) return;
+            if (node.Components?.Water is not null && node.Runtime.Water is { } body && body.Refresh())
             {
-                var body = WaterBody.Ocean(settings.Elevation);
-                body.ApplyOceanSettings(settings);
-                AddWater(body);
-                _sceneOcean = body;
+                if (Resolver(node) is { } resolve) body.ResolveTextures(resolve);
+                _sceneWater.Add(body);
             }
-            else _sceneOcean.ApplyOceanSettings(settings);
+            foreach (var child in node.Children) CollectWater(child);
         }
-        _oceanScene = settings is null ? null : scene;
-        _sceneOceanSettings = settings;
-    }
-    internal IEnumerable<WaterBody> Oceans => _water?.Oceans ?? Enumerable.Empty<WaterBody>();
 
-    /// <summary>Registers a water body. Use the render thread, as with other renderer resources.</summary>
-    public void AddWater(WaterBody body)
+        Func<string, Texture?>? Resolver(Node node)
+        {
+            while (node.Parent is { } parent) node = parent;
+            foreach (var scene in scenes)
+                if (scene.Root == node) return scene.ResolveLinearSceneTexture;
+            return null;
+        }
+    }
+
+    // Rain reaches a point on the water unless a drawn mesh other than water lies above it.
+    private static bool Sheltered(Scene scene, Vector3 point) =>
+        SceneQueries.RaycastWith(scene.Root, ShelterGeometry, new Ray(point + Vector3.UnitY * 0.05f, Vector3.UnitY),
+            out _, 200, RaycastPrecision.Triangles, cullBackFaces: false);
+
+    private static readonly Func<Node, SceneQueries.RayGeometry?> ShelterGeometry = static node =>
+        node.Components?.Water is null && node.MeshRenderer?.Mesh is { } mesh
+            ? new SceneQueries.RayGeometry(mesh.Bounds, mesh.LocalBox, mesh.Source) : null;
+
+    private void AddWater(WaterBody body)
     {
-        ArgumentNullException.ThrowIfNull(body);
-        if (ReferenceEquals(body.Owner, this)) return;
         if (body.Owner is not null) throw new InvalidOperationException("The water body belongs to another renderer.");
         if (!_gd.GraphicsQueueSupportsCompute)
             throw new NotSupportedException("Water requires compute support on the graphics/present queue.");
@@ -48,16 +75,14 @@ public sealed unsafe partial class Renderer
         body.Owner = this;
     }
 
-    /// <summary>Stops drawing the water body and releases its GPU resources after frames in flight finish.</summary>
-    public bool RemoveWater(WaterBody body)
+    private void RemoveWater(WaterBody body)
     {
-        if (_water is not { } water || !water.Remove(body)) return false;
+        if (_water is not { } water || !water.Remove(body)) return;
         if (!water.Active)
         {
             _water = null;
             _gd.DeferDestroy(water.Dispose);
         }
-        return true;
     }
 
     private void RecordWaterSimulation(CommandBuffer cmd)

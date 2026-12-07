@@ -40,6 +40,7 @@ internal static class SceneRegistry
         () => new FogScene(),
         () => new WaterScene(),
         () => new OceanScene(),
+        () => new WaterShapesScene(),
         () => new Text3DScene(),
         () => new CamerasScene(),
         () => new MirrorsScene(),

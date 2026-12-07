@@ -215,7 +215,7 @@ public sealed class ScriptedRenderingTests
             s.Views.Add(new View(new Camera()) { Viewport = new ViewportRect(0.5f, 0, 0.5f, 1) });
             s.CreatePointLight("Lamp", new(0, 2, 0), new PointLightSettings { Color = new(4, 3, 2), Range = 6 });
             s.Weather = new WeatherSystem(WeatherPreset.Clear);
-            s.Ocean = new OceanSettings { Preset = WaterPreset.Stylized };
+            s.Root.Add(new Node("Ocean") { Components = new() { Water = new() { Shape = WaterShape.Infinite, Waves = WaterWaves.Ocean, Preset = WaterPreset.Stylized } } });
         }, (s, _) => s.Weather!.SetPreset(WeatherPreset.Snow, 0));
 
         Assert.Equal(2, scene.Views.Count);
@@ -224,7 +224,7 @@ public sealed class ScriptedRenderingTests
         var loaded = RoundTrip(scene);
         Assert.Equal(scene.Root.Find("Lamp")!.Components, loaded.Root.Find("Lamp")!.Components);
         Assert.Equal(WeatherPreset.Snow, loaded.Weather!.Preset);
-        Assert.Equal(scene.Ocean, loaded.Ocean);
+        Assert.Equal(scene.Root.Find("Ocean")!.Components, loaded.Root.Find("Ocean")!.Components);
     }
 
     [Fact]

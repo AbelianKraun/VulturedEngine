@@ -52,7 +52,7 @@ public sealed record NodeComponents
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DirectionalLightSettings? DirectionalLight { get; init; }
     public WorldTextSettings? WorldText { get; init; }
-    public RiverSettings? River { get; init; }
+    public WaterSettings? Water { get; init; }
     public RippleSettings? Ripple { get; init; }
     public ClothSettings? Cloth { get; init; }
     public SoftBodySettings? SoftBody { get; init; }

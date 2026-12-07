@@ -3,7 +3,7 @@ namespace Vultured;
 /// <summary>
 /// The runtime halves of a node's components: objects that exist while the matching settings do and hold what settings
 /// cannot, such as GPU resources, textures resolved from keys and simulation state. Scripts reach each one through
-/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetDecal</c>, <c>GetProjector</c>).
+/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>).
 /// </summary>
 internal sealed class NodeRuntime(Node node)
 {
@@ -11,6 +11,7 @@ internal sealed class NodeRuntime(Node node)
     private MeshRenderer? _meshRenderer;
     private Decal? _decal;
     private Projector? _projector;
+    private WaterBody? _water;
 #endif
     private Light? _light;
     private Camera? _camera;
@@ -20,6 +21,7 @@ internal sealed class NodeRuntime(Node node)
     public MeshRenderer? MeshRenderer => node.Components?.MeshRenderer is null ? null : _meshRenderer ??= new(node);
     public Decal? Decal => node.Components?.Decal is null ? null : _decal ??= new();
     public Projector? Projector => node.Components?.Projector is null ? null : _projector ??= new();
+    public WaterBody? Water => node.Components?.Water is null ? null : _water ??= new(node);
 #endif
     public Light? Light => HasLight(node.Components) ? _light ??= new(node) : null;
     public Camera? Camera => node.Components?.Camera is null ? null : _camera ??= new(node);
@@ -32,6 +34,7 @@ internal sealed class NodeRuntime(Node node)
         if (components?.MeshRenderer is null) _meshRenderer = null;
         if (components?.Decal is null) _decal = null;
         if (components?.Projector is null) _projector = null;
+        if (components?.Water is null) _water = null;
 #endif
         if (!HasLight(components)) _light = null;
         if (components?.Camera is null) _camera = null;

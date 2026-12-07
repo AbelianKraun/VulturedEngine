@@ -14,7 +14,7 @@ public sealed record MeshRendererSettings
 }
 
 /// <summary>A component that replaces the authored mesh with a simulated surface while it runs.</summary>
-public enum SimulatedSurface { Cloth, SoftBody, River }
+public enum SimulatedSurface { Cloth, SoftBody, Water }
 
 #if !VULTURED_BROWSER
 /// <summary>
@@ -39,17 +39,19 @@ public sealed class MeshRenderer
     }
 
     /// <summary>
-    /// The cloth, soft body or river that draws its simulated surface in place of <see cref="Mesh"/> in Play mode,
-    /// or null. <see cref="Mesh"/> and <see cref="Material"/> keep their authored values meanwhile.
+    /// The cloth or soft body that draws its simulated surface in place of <see cref="Mesh"/> in Play mode, or Water
+    /// when a Water component with the Mesh shape draws this mesh as water; null when the mesh is drawn as authored.
+    /// <see cref="Mesh"/> and <see cref="Material"/> keep their authored values meanwhile.
     /// </summary>
-    public SimulatedSurface? DrivenBy => Simulation?.Kind;
+    public SimulatedSurface? DrivenBy => Simulation?.Kind
+        ?? (_node.Components?.Water is { Shape: WaterShape.Mesh } ? SimulatedSurface.Water : null);
 
     internal SkinPose? Skin { get; set; }
     internal Node? SkinSpace { get; set; }
     internal SurfaceSimulation? Simulation { get; set; }
 }
 
-/// <param name="WorldMesh">The simulated surface in world space, or null to draw nothing (a river draws its own water).</param>
+/// <param name="WorldMesh">The simulated surface in world space, or null to draw nothing.</param>
 /// <param name="Fallback">The material drawn when the renderer has none.</param>
 internal sealed record SurfaceSimulation(SimulatedSurface Kind, Mesh? WorldMesh, Material? Fallback);
 #endif

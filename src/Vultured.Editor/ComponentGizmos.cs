@@ -5,13 +5,14 @@ namespace Vultured.Editor;
 
 internal sealed partial class EditorApp
 {
-    private enum OverlayIcon { Light, Camera, Audio, Collider, Joint }
+    private enum OverlayIcon { Light, Camera, Audio, Collider, Joint, Water }
 
     private static readonly Vector4 LightColor = new(1, 0.83f, 0.36f, 0.85f);
     private static readonly Vector4 CameraColor = new(0.39f, 0.76f, 1, 0.85f);
     private static readonly Vector4 AudioColor = new(0.86f, 0.59f, 1, 0.85f);
     private static readonly Vector4 ColliderColor = new(1, 0.75f, 0.38f, 0.85f);
     private static readonly Vector4 JointColor = new(0.49f, 0.92f, 0.62f, 0.85f);
+    private static readonly Vector4 WaterColor = new(0.36f, 0.78f, 1, 0.85f);
     private bool _showComponentGizmos = true;
 
     private Guid? DrawComponentGizmos(ImDrawListPtr draw, Vector2 origin, Vector2 size, Vector2 mouse, Node? colliderWithHandles)
@@ -55,6 +56,13 @@ internal sealed partial class EditorApp
                 Icon(Vector3.Transform(body.Offset, world), OverlayIcon.Collider, ColliderColor, node.Id, -18);
                 if (node != colliderWithHandles) DrawCollider(node, mouse - origin, size, overView: false, handles: false);
             }
+            if (node.Components?.Water is { } water)
+            {
+                Icon(world.Translation, OverlayIcon.Water, WaterColor, node.Id, node.Components.Body is null ? 0 : 18);
+                WaterOutline(water, world, _selection.Ids.Contains(node.Id) ? WaterColor : WaterColor with { W = 0.45f });
+            }
+            if (node.Components?.Ripple is { } ripple)
+                DebugDraw.Circle(world.Translation, Vector3.UnitY, ripple.Radius, WaterColor with { W = 0.6f });
             if (node.Components?.Joint is { } joint)
             {
                 var anchor = Vector3.Transform(joint.Offset, world);
@@ -191,7 +199,49 @@ internal sealed partial class EditorApp
                 draw.AddCircle(At(-2.2f, 1.5f), 3 * scale, ink, 14, scale);
                 draw.AddCircle(At(2.2f, -1.5f), 3 * scale, ink, 14, scale);
                 break;
+            case OverlayIcon.Water:
+                for (var row = -1; row <= 1; row += 2)
+                {
+                    draw.PathClear();
+                    for (var step = 0; step <= 8; step++)
+                    {
+                        var x = -5 + step * 1.25f;
+                        draw.PathLineTo(At(x, row * 2 + MathF.Sin(x * 1.2f) * 1.2f));
+                    }
+                    draw.PathStroke(ink, ImDrawFlags.None, scale);
+                }
+                break;
         }
+    }
+
+    /// <summary>The bounds of a rectangle or circle of water, or the ripple area of infinite water, on the node's plane.</summary>
+    private static void WaterOutline(WaterSettings water, Matrix4x4 world, Vector4 color)
+    {
+        if (water.Shape == WaterShape.Mesh) return;
+        var half = water.Size * 0.5f;
+        if (water.Shape == WaterShape.Infinite)
+        {
+            // The ripple area is a world-aligned square around the node, whatever its rotation and scale.
+            var side = MathF.Max(half.X, half.Y);
+            world = Matrix4x4.CreateTranslation(world.Translation);
+            half = new Vector2(side);
+        }
+        Vector3 At(float x, float z) => Vector3.Transform(new Vector3(x, 0, z), world);
+        if (water.Shape == WaterShape.Circle)
+        {
+            const int sides = 48;
+            for (var i = 0; i < sides; i++)
+            {
+                var (sinA, cosA) = MathF.SinCos(i * MathF.Tau / sides);
+                var (sinB, cosB) = MathF.SinCos((i + 1) * MathF.Tau / sides);
+                DebugDraw.Line(At(cosA * half.X, sinA * half.Y), At(cosB * half.X, sinB * half.Y), color);
+            }
+            return;
+        }
+        DebugDraw.Line(At(-half.X, -half.Y), At(half.X, -half.Y), color);
+        DebugDraw.Line(At(half.X, -half.Y), At(half.X, half.Y), color);
+        DebugDraw.Line(At(half.X, half.Y), At(-half.X, half.Y), color);
+        DebugDraw.Line(At(-half.X, half.Y), At(-half.X, -half.Y), color);
     }
 
     private static void Cone(Vector3 apex, Vector3 direction, float length, float angle, Vector4 color)

@@ -563,6 +563,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     public void Bind(Scene scene)
     {
         scene.ResolveSceneTexture = ResolveSceneTexture;
+        scene.ResolveLinearSceneTexture = key => ResolveTexture(key, srgb: false);
         scene.ResolveSceneCube = ResolveCube;
         foreach (var node in SceneEditing.Traverse(scene.Root))
         {

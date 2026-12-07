@@ -253,12 +253,4 @@ Stato attuale: shell ImGui con docking (gerarchia, inspector Object/Scene/Projec
 - [x] Modifica dei componenti dal vivo: ogni campo scrive nel nodo con un passo di undo per trascinamento, i valori non validi restano in rosso sul campo e la scheda riflette undo, CLI e script; chiusi anche i residui della revisione in [docs/EDITOR_REVIEW.md](docs/EDITOR_REVIEW.md).
 - [x] Entità come in Unity: luci (Point, Spot, Area, Directional) e camera (Main) sono componenti su nodi in gerarchia, con posa dalla transform; via `Scene.PointLights/SpotLights/RectLights`, `Scene.Camera` e il sole in `Lighting`; decal, proiettore e arco elettrico runtime passano dai componenti (`App.GetLight`, `GetCamera`, `GetDecal`, `GetProjector`); formato scena v3 con `tools/migrate-entities.cs`.
 - [x] Mesh create e modificate a runtime da script: `App.CreateMesh` con `MeshUsage` statico o dinamico, `SetGeometry`/`SetVertices`/`SetIndices`/`Edit` con qualunque numero di vertici e triangoli, normali e tangenti su richiesta, bounds, BLAS (refit o ricostruzione) e picking aggiornati, `App.RebuildMeshCollider` e `App.SaveMeshAsset` (.glb in `Assets/`); scena `runtime-meshes`.
-- [ ] Acqua unificata come componente. Oggi l'oceano è un'impostazione di scena sempre infinita, il fiume è un componente a parte, le ripple funzionano solo sui fiumi e le pozzanghere dello showcase usano uno shader del progetto. Serve un unico componente Water su un nodo:
-  - forma infinita, rettangolare, circolare o da mesh;
-  - modello d'onda oceano (spettro), corrente (fiume) o calma (piscina, pozzanghera);
-  - livello dell'acqua modificabile da script, come per le pozze che si riempiono.
-  Le ripple si generano:
-  - in punti precisi, dal componente Ripple o da script con `App` (per esempio uno splash in una posizione);
-  - in automatico con la pioggia del meteo;
-  - dai contatti dei corpi fisici.
-  Migrazione di `Scene.Ocean` e del componente River, scena demo con oceano, piscina e pozzanghere sotto la pioggia, test da script.
+- [x] Acqua unificata come componente: `Water` su un nodo con forma Infinite/Rectangle/Circle/Mesh, onde Ocean/Flow/Still e livello dalla Y del nodo (`App.GetWater(node).Level`); increspature dal componente Ripple, da `App.SplashWater`, dalla pioggia (con riparo) e dai corpi dinamici che attraversano la superficie; `Scene.Ocean` e River rimossi, formato scena v4 con `tools/migrate-water.cs`; scena `water-shapes`.

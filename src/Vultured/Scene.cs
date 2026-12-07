@@ -222,7 +222,8 @@ public sealed class Node
     internal void Collect(List<RenderItem> items, Scene scene)
     {
         if (!Visible) return;
-        if (MeshRenderer is { } renderer)
+        // A Water component with the Mesh shape draws this mesh as water instead.
+        if (MeshRenderer is { } renderer && Components?.Water is not { Shape: WaterShape.Mesh })
         {
             var simulation = renderer.Simulation;
             var mesh = simulation is null ? renderer.Mesh : simulation.WorldMesh;
@@ -296,8 +297,6 @@ public sealed partial class Scene
     public SceneRendering Rendering { get; set; } = new();
     /// <summary>Starts the scene's game UI with <see cref="Ui.Theme.Light"/> instead of the dark theme.</summary>
     public bool LightUiTheme { get; set; }
-    /// <summary>Optional ocean created by Application for this scene.</summary>
-    public OceanSettings? Ocean { get; set; }
     public LandscapeSettings? Landscape { get; set; }
     private GrassSettings? _proceduralGrass;
     internal bool OverridesProceduralGrass { get; private set; }
@@ -379,7 +378,6 @@ public sealed partial class Scene
         Lightmaps = null;
         OcclusionCulled = 0;
         LightUiTheme = false;
-        Ocean = null;
         Landscape = null;
         _proceduralGrass = null;
         OverridesProceduralGrass = false;
@@ -439,6 +437,8 @@ public sealed partial class Scene
 
 #if !VULTURED_BROWSER
     internal Func<string, bool, Texture?>? ResolveSceneTexture { get; set; }
+    /// <summary>Loads a linear (not sRGB) texture by key, such as a water flow or normal map.</summary>
+    internal Func<string, Texture?>? ResolveLinearSceneTexture { get; set; }
     internal Func<string, CubeTexture?>? ResolveSceneCube { get; set; }
 
     internal Texture? ResolveProjectorImage(Node node) =>

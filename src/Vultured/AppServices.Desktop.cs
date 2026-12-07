@@ -19,8 +19,6 @@ public sealed partial class AppServices
     private readonly VideoService _videos;
     private readonly Dictionary<string, AudioSource> _effects = new(StringComparer.Ordinal);
     private Texture? _white;
-    private readonly HashSet<WaterBody> _water = [];
-    internal Func<Node, WaterBody?> ResolveWater { get; init; } = null!;
     internal Func<Node, SoftObject?> ResolveSoft { get; init; } = null!;
     internal Func<SoftWorld> ResolveSoftWorld { get; init; } = null!;
     internal Action<Node, SoftObject, Vector4> AddDeformable { get; init; } = null!;
@@ -142,22 +140,21 @@ public sealed partial class AppServices
     }
 
     public bool RemoveSoftObject(Node node) => RemoveDeformable(node);
-    public WaterBody? GetWater(Node node) => ResolveWater(node);
+    /// <summary>
+    /// The Water component of <paramref name="node"/> at runtime, or null when it has none: level, heights and splashes.
+    /// Add, change or remove the component through <see cref="Node.Components"/>.
+    /// </summary>
+    public WaterBody? GetWater(Node node) => node.Runtime.Water;
 
-    public void AddWater(WaterBody body)
-    {
-        if (_water.Contains(body)) return;
-        Renderer.AddWater(body);
-        _water.Add(body);
-    }
+    /// <summary>The visible water under <paramref name="position"/>: of those covering its XZ, the one whose surface is nearest its Y.</summary>
+    public WaterBody? WaterAt(Vector3 position) => WaterBody.At(_scene.Root, position);
 
-    public bool RemoveWater(WaterBody body) => _water.Remove(body) && Renderer.RemoveWater(body);
-
-    internal void ClearWater()
-    {
-        foreach (var body in _water) Renderer.RemoveWater(body);
-        _water.Clear();
-    }
+    /// <summary>
+    /// Splashes the water under <paramref name="position"/> over <paramref name="radius"/> metres; a positive
+    /// <paramref name="strength"/> in m/s kicks the surface up. False when no water lies there.
+    /// </summary>
+    public bool SplashWater(Vector3 position, float radius, float strength) =>
+        WaterAt(position) is { } water && water.Splash(position, radius, strength);
 
     public CharacterController? GetCharacter(Node node) => _character(node);
     public Ragdoll? GetRagdoll(Node node) => _ragdoll(node);

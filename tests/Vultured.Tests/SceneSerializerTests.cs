@@ -215,7 +215,7 @@ public class SceneSerializerTests
     [Fact]
     public void Unknown_version_throws_a_clear_exception()
     {
-        var json = SceneSerializer.Save(new Scene()).Replace("\"version\": 3", "\"version\": 99");
+        var json = SceneSerializer.Save(new Scene()).Replace("\"version\": 4", "\"version\": 99");
 
         var ex = Assert.Throws<NotSupportedException>(() => Load(json));
         Assert.Contains("99", ex.Message);
@@ -232,7 +232,7 @@ public class SceneSerializerTests
     {
         const string json = """
             {
-              "version": 3,
+              "version": 4,
               "root": { "name": "Root" },
               "lighting": {
                 "skyZenith": { "x": 0.1, "y": 0.2, "z": 0.5 },

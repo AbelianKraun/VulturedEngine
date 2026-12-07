@@ -97,7 +97,7 @@ public class EditorLiveComponentTests
     public void Every_component_the_menu_offers_can_be_added()
     {
         var scene = SceneEditing.NewScene(demo: false);
-        scene.Root.Add(new Node("River") { Components = new() { MeshRenderer = new() { Mesh = "builtin:Plane" }, River = new() } });
+        scene.Root.Add(new Node("River") { Components = new() { MeshRenderer = new() { Mesh = "builtin:Plane" }, Water = new() { Shape = WaterShape.Mesh } } });
         scene.Root.Add(new Node("Track") { Components = new() { Path = new() } });
         foreach (var type in ComponentEditing.Types)
         {

@@ -14,8 +14,8 @@ internal static class BuildDependencies
 
             if (node.Prefab is { } link) prefabs.Add(link.Asset);
             var c = node.Components;
-            Add(c?.River?.FlowMap, BuildAssetKind.Linear);
-            Add(c?.River?.NormalMap, BuildAssetKind.Linear);
+            Add(c?.Water?.FlowMap, BuildAssetKind.Linear);
+            Add(c?.Water?.NormalMap, BuildAssetKind.Linear);
             Add(c?.Model?.Asset, BuildAssetKind.Native);
             Add(c?.Path?.Module, BuildAssetKind.Native);
             Add(c?.Audio?.Clip);

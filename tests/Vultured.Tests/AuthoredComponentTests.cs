@@ -19,7 +19,7 @@ public sealed class AuthoredComponentTests
         {
             Camera = camera, Animator = new AnimatorSettings { ClipIndex = 0, Speed = 0.5f },
             Cloth = new ClothSettings { Columns = 3, Rows = 4 }, SoftBody = new SoftBodySettings { Size = new(2, 1, 3) },
-            River = new RiverSettings { FlowRate = 1.5f }, Ripple = new RippleSettings { Interval = 0.2f },
+            Water = new WaterSettings { Shape = WaterShape.Circle, FlowRate = 1.5f }, Ripple = new RippleSettings { Interval = 0.2f },
             WorldText = new WorldTextSettings { Text = "A\nB", ShadowOffset = new(0.02f, 0.01f) },
         };
         scene.Root.Add(new Node("Camera") { Components = settings, Tag = "Overlay", LayerMask = 1u << 31 });
@@ -65,17 +65,16 @@ public sealed class AuthoredComponentTests
     }
 
     [Fact]
-    public void RiverAndRippleUseWorldPositionAndAuthoredParameters()
+    public void MeshWaterWithoutAMeshIsAPlanePlacedByTheNode()
     {
-        var riverNode = new Node();
+        var riverNode = new Node { Components = new() { Water = new WaterSettings { Shape = WaterShape.Mesh, Waves = WaterWaves.Flow, FlowRate = 2 } } };
         riverNode.Transform.Position = new(4, 2, 3);
         riverNode.Transform.Scale = new(6, 1, 2);
-        var river = new RiverSettings { FlowRate = 2 }.Create(riverNode);
-        Assert.Equal(2, river.FlowRate);
+        var river = riverNode.Runtime.Water!;
+        Assert.Equal(2, river.Settings.FlowRate);
         Assert.Equal(2, river.GetHeight(4, 3), 5);
         Assert.True(float.IsNaN(river.GetHeight(0, 0)));
-        var emitter = riverNode.Add(new Node());
-        new RippleSettings { Strength = 3 }.Emit(emitter, river);
+        Assert.True(river.Splash(new Vector3(4.5f, 0, 3), 0.5f, 3));
         Assert.Single(river.PendingImpulses);
     }
 
@@ -164,14 +163,14 @@ public sealed class AuthoredComponentTests
         var emitter = group.Add(new Node("Ripple"));
         var monitor = group.Add(new Node("Monitor") { Components = new() { MeshRenderer = new() { Mesh = "builtin:Cube" } } });
         var camera = group.Add(new Node("Camera"));
-        ComponentEditing.Find("river").Set(river, new JsonObject { ["flowRate"] = 2f }, assets);
-        ComponentEditing.Find("ripple").Set(emitter, new JsonObject { ["riverNode"] = river.Id.ToString() }, assets);
+        ComponentEditing.Find("water").Set(river, new JsonObject { ["flowRate"] = 2f }, assets);
+        ComponentEditing.Find("ripple").Set(emitter, new JsonObject { ["waterNode"] = river.Id.ToString() }, assets);
         ComponentEditing.Find("camera").Set(camera, new JsonObject
         {
             ["outputWidth"] = 320, ["outputHeight"] = 200, ["monitorNode"] = monitor.Id.ToString(),
         }, assets);
         var copy = NodeClipboard.Duplicate(scene, group.Id);
-        Assert.Equal(copy.Find("River")!.Id.ToString(), copy.Find("Ripple")!.Components!.Ripple!.RiverNode);
+        Assert.Equal(copy.Find("River")!.Id.ToString(), copy.Find("Ripple")!.Components!.Ripple!.WaterNode);
         Assert.Equal(copy.Find("Monitor")!.Id.ToString(), copy.Find("Camera")!.Components!.Camera!.MonitorNode);
         ComponentEditing.Find("ripple").Remove(emitter);
         Assert.Null(emitter.Components);

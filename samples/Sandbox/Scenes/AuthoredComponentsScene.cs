@@ -7,7 +7,7 @@ internal sealed class AuthoredComponentsScene : DemoScene
     private SceneRuntime? _runtime;
     public override bool FreeCamera => Options.Frames is null;
     public override string Name => "authored-components";
-    public override string Description => "Componenti serializzabili: camera su monitor, testo 3D, fiume con increspature, stoffa e corpi deformabili.";
+    public override string Description => "Componenti serializzabili: camera su monitor, testo 3D, acqua corrente con increspature, stoffa e corpi deformabili.";
 
     protected override void OnLoad()
     {
@@ -25,12 +25,15 @@ internal sealed class AuthoredComponentsScene : DemoScene
             [125, 225, 0, 255, 139, 238, 0, 255, 130, 212, 0, 255, 111, 235, 0, 255], srgb: false));
         var river = CreateNode("River", new(0, 0.23f, 2.45f), new()
         {
-            River = new RiverSettings { FlowMap = "flow", NormalMap = "normal", Absorption = new(3.1f, 1.15f, 0.76f) },
+            Water = new WaterSettings
+            {
+                Shape = WaterShape.Mesh, Waves = WaterWaves.Flow, FlowMap = "flow", NormalMap = "normal", Absorption = new(3.1f, 1.15f, 0.76f),
+            },
         });
         river.Transform.Scale = new Vector3(8, 1, 2.5f);
         CreateNode("Ripple", new(0.3f, 0.02f, 2.35f), new()
         {
-            Ripple = new RippleSettings { RiverNode = river.Id.ToString(), Radius = 0.65f, Interval = 0.75f, Strength = 3 },
+            Ripple = new RippleSettings { WaterNode = river.Id.ToString(), Radius = 0.65f, Interval = 0.75f, Strength = 3 },
         });
         var cloth = CreateNode("Flag", new(-2.2f, 2.55f, -0.8f), new()
         {
@@ -112,7 +115,7 @@ internal sealed class ComponentControls : KeyScript
         if (Pressed(Key.R))
         {
             var river = Scene.Root.Find("River")!;
-            App.GetWater(river)?.AddImpulse(new Vector3(0.3f, 0, 2.35f), 1, 5);
+            App.GetWater(river)?.Splash(new Vector3(0.3f, 0, 2.35f), 1, 5);
         }
         if (Pressed(Key.V)) App.SoftPhysics.Wind = App.SoftPhysics.Wind == Vector3.Zero ? new(0.7f, 0, 1.8f) : Vector3.Zero;
         if (Pressed(Key.P) && App.GetAnimator(Scene.Root.Find("Animator")!) is { } animator) animator.Playing = !animator.Playing;

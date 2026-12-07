@@ -78,6 +78,7 @@ try {
         'fog'         = @('--scene', 'fog', '--frames', '60')
         'water'       = @('--scene', 'water', '--frames', '180')
         'ocean'       = @('--scene', 'ocean', '--frames', '180')
+        'water-shapes' = @('--scene', 'water-shapes', '--frames', '240')
         'text3d'      = @('--scene', 'text3d', '--frames', '60')
         'cameras'     = @('--scene', 'cameras', '--frames', '60')
         'mirrors'     = @('--scene', 'mirrors', '--frames', '120')

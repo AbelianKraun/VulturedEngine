@@ -2,200 +2,273 @@ using System.Numerics;
 
 namespace Vultured;
 
-/// <summary>A camera-centred ocean or a river mesh specified in world coordinates.</summary>
+/// <summary>
+/// The runtime half of the Water component, from <c>App.GetWater(node)</c>: heights, ripples and splashes. It exists
+/// while the node has <see cref="NodeComponents.Water"/> settings and follows them and the node transform every frame.
+/// </summary>
 public sealed class WaterBody
 {
+    // Generated rectangles and circles get a vertex about every half metre, so ocean waves and ripples bend them.
+    private const float VertexSpacing = 0.5f;
+    private const int MaxSegments = 128;
+    // Rain: drops per square metre per second at full intensity, and caps that keep a sea of puddles cheap.
+    internal const float DropsPerSquareMetre = 6;
+    internal const float MaxDropsPerSecond = 150;
+    private const int MaxDropsPerFrame = 6;
+
+    private readonly Node _node;
+    private readonly Random _rain;
     private double _stepDebt;
-    private float _windSpeed = OceanSettings.DefaultSpeed;
-    private float _windDirection = OceanSettings.DefaultDirection;
+    private double _rainDebt;
     private OceanSpectrum.Mode[]? _buoyancyModes;
-    private WaterPreset _preset;
+    private Vector2 _buoyancyWind;
+    private SurfaceKey? _key;
+    private WaterSettings? _checked;
+    private bool _invalid;
+    private Vector3 _planeNormal = Vector3.UnitY;
+    private Matrix4x4 _inversePlacement = Matrix4x4.Identity;
+    private (string? Key, Texture? Texture) _flow, _normal;
 
-    public bool IsOcean => Mesh is null;
-
-    /// <summary>Ocean preset. River meshes always use flow-map shading.</summary>
-    public WaterPreset Preset
+    internal WaterBody(Node node)
     {
-        get => _preset;
+        _node = node;
+        _rain = new Random(StableSeed(node.Name));
+        Current = node.Components?.Water ?? new();
+        Ripples = new RippleGrid(Vector2.Zero, 1);
+    }
+
+    /// <summary>Gerstner wave table shared by every <see cref="WaterPreset.Gerstner"/> ocean: xy = k, z = amplitude, w = phase.</summary>
+    internal static readonly Vector4[] GerstnerWaves = OceanWaves.Create();
+
+    public Node Node => _node;
+
+    /// <summary>The component's settings on the node. Assigning replaces them, as editing the component does.</summary>
+    public WaterSettings Settings
+    {
+        get => _node.Components?.Water ?? Current;
         set
         {
-            if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value));
-            _preset = value;
+            ArgumentNullException.ThrowIfNull(value);
+            value.Validate();
+            _node.Components = (_node.Components ?? new()) with { Water = value };
         }
     }
 
-    /// <summary>Realistic ocean wind in m/s, clamped to 0–35.</summary>
-    public float WindSpeed
+    /// <summary>The water level: the node's world Y. Setting it moves the node, so a puddle fills or a pool drains.</summary>
+    public float Level
     {
-        get => _windSpeed;
+        get => _node.WorldMatrix.Translation.Y;
         set
         {
             if (!float.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(value));
-            var speed = Math.Clamp(value, 0, 35);
-            if (_windSpeed == speed) return;
-            _windSpeed = speed;
-            _buoyancyModes = null;
+            var target = _node.WorldMatrix.Translation with { Y = value };
+            if (Matrix4x4.Invert(_node.Parent?.WorldMatrix ?? Matrix4x4.Identity, out var inverse))
+                _node.Transform.Position = Vector3.Transform(target, inverse);
         }
     }
 
-    /// <summary>Realistic ocean wind in degrees from +X towards +Z.</summary>
-    public float WindDirectionDegrees
-    {
-        get => _windDirection;
-        set
-        {
-            if (!float.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(value));
-            var degrees = value % 360;
-            if (degrees < 0) degrees += 360;
-            if (_windDirection == degrees) return;
-            _windDirection = degrees;
-            _buoyancyModes = null;
-        }
-    }
+    /// <summary>A caller-owned flow texture that overrides <see cref="WaterSettings.FlowMap"/> while set.</summary>
+    public Texture? FlowMap { get; set; }
 
-    private WaterBody(MeshData? mesh, Texture? flowMap, Texture? normalMap, float elevation,
-        Vector2 rippleCenter, float rippleExtent)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(rippleExtent, 0.01f);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(rippleExtent, 1_000_000);
-        if (!float.IsFinite(rippleExtent) || !float.IsFinite(elevation)
-            || !float.IsFinite(rippleCenter.X) || !float.IsFinite(rippleCenter.Y))
-            throw new ArgumentException("Water elevation and ripple bounds must be finite.");
+    /// <summary>A caller-owned normal map that overrides <see cref="WaterSettings.NormalMap"/> while set.</summary>
+    public Texture? NormalMap { get; set; }
 
-        Mesh = mesh;
-        FlowMap = flowMap;
-        NormalMap = normalMap;
-        Elevation = elevation;
-        Ripples = new RippleGrid(rippleCenter, rippleExtent);
-        Waves = mesh is null ? OceanWaves.Create() : [];
-    }
-
-    /// <summary>Creates an ocean with a fixed ripple patch centred at the given world XZ coordinates.</summary>
-    public static WaterBody Ocean(float elevation = 0, Vector2 rippleCenter = default, float rippleExtent = 64) =>
-        new(null, null, null, elevation, rippleCenter, rippleExtent);
-
-    /// <summary>
-    /// Creates a river from indexed world-space geometry. Use linear RG for the flow (0.5 is still)
-    /// and a repeating linear normal map. The caller owns both textures.
-    /// </summary>
-    public static WaterBody River(MeshData mesh, Texture flowMap, Texture normalMap)
-    {
-        ArgumentNullException.ThrowIfNull(flowMap);
-        ArgumentNullException.ThrowIfNull(normalMap);
-        return CreateRiver(mesh, flowMap, normalMap);
-    }
-
-    internal static WaterBody CreateRiver(MeshData mesh, Texture? flowMap, Texture? normalMap)
-    {
-        ArgumentNullException.ThrowIfNull(mesh);
-        var copy = new MeshData();
-        copy.Vertices.AddRange(mesh.Vertices);
-        copy.Indices.AddRange(mesh.Indices);
-        if (copy.Vertices.Count < 3 || copy.Indices.Count < 3 || copy.Indices.Count % 3 != 0
-            || copy.Indices.Exists(i => i >= copy.Vertices.Count))
-            throw new ArgumentException("A river needs a valid indexed triangle mesh.", nameof(mesh));
-
-        var min = new Vector2(float.PositiveInfinity);
-        var max = new Vector2(float.NegativeInfinity);
-        foreach (var vertex in copy.Vertices)
-        {
-            min = Vector2.Min(min, Xz(vertex.Position));
-            max = Vector2.Max(max, Xz(vertex.Position));
-        }
-        var span = Vector2.Max(max - min, Vector2.One);
-        // Keep the zero-height boundary just beyond the mesh's banks.
-        return new WaterBody(copy, flowMap, normalMap, 0, min + (max - min) * 0.5f, 1.1f * MathF.Max(span.X, span.Y));
-    }
-
-    /// <summary>Per-channel Beer–Lambert attenuation in inverse world units.</summary>
-    public Vector3 Absorption { get; set; } = new(0.46f, 0.15f, 0.075f);
-
-    /// <summary>Linear colour seen through deep water.</summary>
-    public Vector3 DeepColor { get; set; } = new(0.018f, 0.13f, 0.17f);
-
-    /// <summary>Normal-map UV tiling, per flow-map UV unit.</summary>
-    public float NormalTiling { get; set; } = 8;
-
-    /// <summary>Maximum UV displacement in one flow cycle.</summary>
-    public float FlowDistance { get; set; } = 0.42f;
-
-    /// <summary>Flow cycles per second.</summary>
-    public float FlowRate { get; set; } = 0.8f;
-
-    /// <summary>Optional emitter configured for droplets. Register it with the scene for update and drawing.</summary>
+    /// <summary>Optional emitter configured for droplets, registered with the scene. Splashes at least <see cref="SplashThreshold"/> strong burst it.</summary>
     public ParticleEmitter? SplashEmitter { get; set; }
 
-    /// <summary>Minimum absolute impulse speed for a splash, in world units per second.</summary>
+    /// <summary>Minimum absolute splash strength that bursts <see cref="SplashEmitter"/>, in metres per second.</summary>
     public float SplashThreshold { get; set; } = 1;
 
-    internal OceanSettings OceanSettings => new()
-    {
-        Preset = Preset, Elevation = Elevation, WindSpeed = WindSpeed, WindDirectionDegrees = WindDirectionDegrees,
-    };
-
-    internal void ApplyOceanSettings(OceanSettings settings)
-    {
-        if (!float.IsFinite(settings.Elevation)) throw new ArgumentOutOfRangeException(nameof(settings));
-        Preset = settings.Preset;
-        Elevation = settings.Elevation;
-        WindSpeed = settings.WindSpeed;
-        WindDirectionDegrees = settings.WindDirectionDegrees;
-    }
-
+    internal WaterSettings Current { get; private set; }
     internal Renderer? Owner { get; set; }
-    internal MeshData? Mesh { get; }
-    internal Texture? FlowMap { get; }
-    internal Texture? NormalMap { get; }
+    /// <summary>The flow and normal textures the renderer binds: the script overrides or the resolved setting keys.</summary>
+    internal Texture? FlowTexture => FlowMap ?? _flow.Texture;
+    internal Texture? NormalTexture => NormalMap ?? _normal.Texture;
+    /// <summary>The surface in world space with the level taken out, or null for an infinite ocean.</summary>
+    internal MeshData? Surface { get; private set; }
+    /// <summary>Changes whenever <see cref="Surface"/> or the ripple area does, so the renderer rebuilds its copy.</summary>
+    internal int SurfaceVersion { get; private set; }
     internal float Elevation { get; private set; }
-    internal Vector4[] Waves { get; }
-    internal RippleGrid Ripples { get; }
+    internal float Area { get; private set; }
+    internal RippleGrid Ripples { get; private set; }
     internal List<WaterImpulse> PendingImpulses { get; } = [];
     internal bool HasRipples { get; set; }
     internal double Seconds { get; private set; }
+    internal bool HasOceanWaves => Current.Waves == WaterWaves.Ocean;
+    internal float WindDirectionDegrees => Normalized(Settings.WindDirectionDegrees);
 
     /// <summary>
-    /// Queues a vertical velocity impulse at a world XZ position in the ripple patch.
-    /// Radius is in world units and strength is in world units per second. Y is ignored.
+    /// Brings the surface up to date with the node's settings and transform. False when the settings or the transform
+    /// cannot make a surface, which the renderer then skips.
     /// </summary>
-    public void AddImpulse(Vector3 worldPos, float radius, float strength)
+    internal bool Refresh()
     {
-        if (!float.IsFinite(worldPos.X) || !float.IsFinite(worldPos.Z)
-            || !float.IsFinite(radius) || radius <= 0 || !float.IsFinite(strength))
-            throw new ArgumentException("Water impulse coordinates, radius and strength must be finite, and radius must be positive.");
-
-        if (strength == 0) return;
-        var grid = Ripples.ToGrid(Xz(worldPos));
-        if (grid.X < 0 || grid.Y < 0 || grid.X >= RippleGrid.Size - 1 || grid.Y >= RippleGrid.Size - 1) return;
-
-        var height = GetHeight(worldPos.X, worldPos.Z);
-        if (float.IsNaN(height)) return;
-        var gridRadius = Math.Clamp(radius / Ripples.Spacing, 1, 2 * RippleGrid.Size);
-        PendingImpulses.Add(new WaterImpulse(grid, gridRadius, strength * RippleGrid.StepSeconds));
-        if (SplashEmitter is { } emitter && MathF.Abs(strength) >= SplashThreshold)
+        if (_node.Components?.Water is not { } settings) return !_invalid && _key is not null;
+        if (!ReferenceEquals(settings, _checked))
         {
-            emitter.Position = new Vector3(worldPos.X, height, worldPos.Z);
-            emitter.Burst((int)Math.Clamp(MathF.Abs(strength) * 6, 1, 48));
+            _checked = settings;
+            try
+            {
+                settings.Validate();
+                _invalid = false;
+            }
+            catch (ArgumentException error)
+            {
+                _invalid = true;
+                Log.Warning($"Water on '{_node.Name}': {error.Message}");
+            }
+        }
+        if (_invalid) return false;
+        Current = settings;
+
+        var world = _node.WorldMatrix;
+        Elevation = world.M42;
+        var placement = world with { M42 = 0 };
+        var mesh = settings.Shape == WaterShape.Mesh ? _node.MeshRenderer?.Mesh : null;
+        var key = new SurfaceKey(settings.Shape, settings.Size, placement, mesh, mesh?.VertexVersion ?? 0, mesh?.TopologyVersion ?? 0);
+        if (key == _key) return true;
+        if (settings.Shape != WaterShape.Infinite && !Matrix4x4.Invert(placement, out _inversePlacement))
+        {
+            if (_key is not null) Log.Warning($"Water on '{_node.Name}' needs a transform with nonzero scale.");
+            _key = null;
+            return false;
+        }
+        _key = key;
+
+        Surface = settings.Shape switch
+        {
+            WaterShape.Infinite => null,
+            WaterShape.Rectangle => Placed(Rectangle(settings.Size, placement), placement),
+            WaterShape.Circle => Placed(Ellipse(settings.Size, placement), placement),
+            _ => Placed(mesh?.Source ?? MeshData.Plane(), placement),
+        };
+        _planeNormal = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitY, Matrix4x4.Transpose(_inversePlacement)));
+        var (center, extent) = RippleArea(settings, placement);
+        if (Ripples.Origin != center - new Vector2(extent * 0.5f) || MathF.Abs(Ripples.Spacing * (RippleGrid.Size - 1) - extent) > 1e-4f * extent)
+        {
+            Ripples = new RippleGrid(center, extent);
+            PendingImpulses.Clear();
+            HasRipples = false;
+        }
+        Area = Surface is null ? extent * extent : SurfaceArea(Surface);
+        SurfaceVersion++;
+        return true;
+    }
+
+    /// <summary>Loads the flow and normal maps the settings name, once per key; a key that fails to load draws without it.</summary>
+    internal void ResolveTextures(Func<string, Texture?> resolve)
+    {
+        _flow = Resolve(_flow, Current.FlowMap);
+        _normal = Resolve(_normal, Current.NormalMap);
+
+        (string?, Texture?) Resolve((string? Key, Texture? Texture) loaded, string? key)
+        {
+            if (key == loaded.Key) return loaded;
+            if (key is null) return (null, null);
+            try
+            {
+                return (key, resolve(key));
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException)
+            {
+                Log.Warning($"Water on '{_node.Name}': cannot load '{key}': {error.Message}");
+                return (key, null);
+            }
         }
     }
 
-    /// <summary>Latest simulated world Y, or NaN outside a river mesh.</summary>
+    /// <summary>True when the world XZ point lies over this water's surface. Infinite water contains every point.</summary>
+    public bool Contains(float x, float z) => float.IsFinite(x) && float.IsFinite(z) && Refresh() && Inside(new Vector2(x, z));
+
+    /// <summary>The latest simulated world Y of the surface at the XZ point, or NaN where there is no water.</summary>
     public float GetHeight(float x, float z)
     {
-        if (!float.IsFinite(x) || !float.IsFinite(z)) return float.NaN;
+        if (!float.IsFinite(x) || !float.IsFinite(z) || !Refresh()) return float.NaN;
         var position = new Vector2(x, z);
-        var height = Mesh is null
-            ? Elevation + OceanHeight(position)
-            : RiverHeight(Mesh, position);
-        return height + Ripples.Height(position);
+        var surface = SurfaceHeight(position);
+        if (float.IsNaN(surface)) return float.NaN;
+        var waves = HasOceanWaves ? OceanHeight(position) : 0;
+        return Elevation + surface + waves + Ripples.Height(position);
     }
 
-    private float OceanHeight(Vector2 position) => Preset switch
+    /// <summary>
+    /// Kicks the surface around the world XZ of <paramref name="worldPosition"/>: up for a positive
+    /// <paramref name="strength"/>, in metres per second, over <paramref name="radius"/> metres; the ring then spreads.
+    /// Returns false when the point is outside the water or its ripple area. Y is ignored.
+    /// </summary>
+    public bool Splash(Vector3 worldPosition, float radius, float strength) => Splash(worldPosition, radius, strength, particles: true);
+
+    internal bool Splash(Vector3 worldPosition, float radius, float strength, bool particles)
     {
-        WaterPreset.Realistic => OceanSpectrum.Height(
-            _buoyancyModes ??= OceanSpectrum.BuoyancyModes(WindSpeed, WindDirectionDegrees), position, (float)Seconds),
-        WaterPreset.Stylized => ToonWaves.Height(position, (float)Seconds),
-        _ => OceanWaves.Height(Waves, position, (float)Seconds),
-    };
+        if (!float.IsFinite(worldPosition.X) || !float.IsFinite(worldPosition.Z)
+            || !float.IsFinite(radius) || radius <= 0 || !float.IsFinite(strength))
+            throw new ArgumentException("Splash coordinates, radius and strength must be finite, and radius must be positive.");
+
+        if (strength == 0) return false;
+        var height = GetHeight(worldPosition.X, worldPosition.Z);
+        if (float.IsNaN(height)) return false;
+        var grid = Ripples.ToGrid(new Vector2(worldPosition.X, worldPosition.Z));
+        if (grid.X < 0 || grid.Y < 0 || grid.X >= RippleGrid.Size - 1 || grid.Y >= RippleGrid.Size - 1) return false;
+
+        var gridRadius = Math.Clamp(radius / Ripples.Spacing, 1, 2 * RippleGrid.Size);
+        PendingImpulses.Add(new WaterImpulse(grid, gridRadius, strength * RippleGrid.StepSeconds));
+        if (particles && SplashEmitter is { } emitter && MathF.Abs(strength) >= SplashThreshold)
+        {
+            emitter.Position = new Vector3(worldPosition.X, height, worldPosition.Z);
+            emitter.Burst((int)Math.Clamp(MathF.Abs(strength) * 6, 1, 48));
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Drops this frame's share of rain on flowing and still water. <paramref name="sheltered"/> says whether something
+    /// above a point on the surface keeps the rain off it.
+    /// </summary>
+    internal int Rain(float delta, float intensity, Func<Vector3, bool>? sheltered)
+    {
+        if (!Current.RainRipples || HasOceanWaves || intensity <= 0 || delta <= 0 || !Refresh())
+        {
+            _rainDebt = 0;
+            return 0;
+        }
+        _rainDebt += MathF.Min(intensity * DropsPerSquareMetre * Area, MaxDropsPerSecond) * delta;
+        var drops = (int)_rainDebt;
+        _rainDebt -= drops;
+        var landed = 0;
+        var extent = Ripples.Spacing * (RippleGrid.Size - 1);
+        for (var i = 0; i < Math.Min(drops, MaxDropsPerFrame); i++)
+        {
+            var point = Ripples.Origin + new Vector2(_rain.NextSingle(), _rain.NextSingle()) * extent;
+            var radius = float.Lerp(0.05f, 0.11f, _rain.NextSingle());
+            var strength = float.Lerp(0.5f, 1.3f, _rain.NextSingle()) * (0.6f + 0.4f * intensity);
+            if (!Inside(point)) continue;
+            var height = GetHeight(point.X, point.Y);
+            if (float.IsNaN(height) || sheltered?.Invoke(new Vector3(point.X, height, point.Y)) == true) continue;
+            if (Splash(new Vector3(point.X, height, point.Y), radius, strength, particles: false)) landed++;
+        }
+        return landed;
+    }
+
+    /// <summary>The visible water under <paramref name="root"/> covering the XZ of <paramref name="position"/> whose surface is nearest its Y.</summary>
+    internal static WaterBody? At(Node root, Vector3 position)
+    {
+        WaterBody? best = null;
+        var bestGap = float.PositiveInfinity;
+        Visit(root);
+        return best;
+
+        void Visit(Node node)
+        {
+            if (!node.Visible) return;
+            if (node.Runtime.Water is { } water && water.GetHeight(position.X, position.Z) is var height && !float.IsNaN(height)
+                && MathF.Abs(height - position.Y) < bestGap)
+            {
+                best = water;
+                bestGap = MathF.Abs(height - position.Y);
+            }
+            foreach (var child in node.Children) Visit(child);
+        }
+    }
 
     internal int AdvanceClock(float delta)
     {
@@ -207,10 +280,168 @@ public sealed class WaterBody
         return steps;
     }
 
-    private static Vector2 Xz(Vector3 point) => new(point.X, point.Z);
-    private static float Cross(Vector2 a, Vector2 b) => a.X * b.Y - a.Y * b.X;
+    private bool Inside(Vector2 point)
+    {
+        var settings = Current;
+        if (settings.Shape == WaterShape.Infinite) return true;
+        if (settings.Shape == WaterShape.Mesh) return !float.IsNaN(MeshHeight(Surface!, point));
+        var local = Vector3.Transform(new Vector3(point.X, PlaneHeight(point), point.Y), _inversePlacement);
+        var half = settings.Size * 0.5f;
+        var u = local.X / half.X;
+        var v = local.Z / half.Y;
+        const float edge = 1 + 1e-5f;
+        return settings.Shape == WaterShape.Rectangle ? MathF.Abs(u) <= edge && MathF.Abs(v) <= edge : u * u + v * v <= edge;
+    }
 
-    private static float RiverHeight(MeshData mesh, Vector2 point)
+    // Height of the authored surface, without level, waves or ripples; NaN outside it.
+    private float SurfaceHeight(Vector2 point) => Current.Shape switch
+    {
+        WaterShape.Infinite => 0,
+        WaterShape.Mesh => MeshHeight(Surface!, point),
+        _ => Inside(point) ? PlaneHeight(point) : float.NaN,
+    };
+
+    // The generated rectangle and circle lie on the plane through the node's origin, tilted with the node.
+    private float PlaneHeight(Vector2 point)
+    {
+        var origin = _key?.Placement.Translation ?? Vector3.Zero;
+        var n = _planeNormal;
+        return MathF.Abs(n.Y) < 1e-6f ? 0 : -(n.X * (point.X - origin.X) + n.Z * (point.Y - origin.Z)) / n.Y;
+    }
+
+    private float OceanHeight(Vector2 position)
+    {
+        var settings = Current;
+        switch (settings.Preset)
+        {
+            case WaterPreset.Realistic:
+                var wind = new Vector2(Math.Clamp(settings.WindSpeed, 0, 35), WindDirectionDegrees);
+                if (_buoyancyModes is null || wind != _buoyancyWind)
+                {
+                    _buoyancyModes = OceanSpectrum.BuoyancyModes(wind.X, wind.Y);
+                    _buoyancyWind = wind;
+                }
+                return OceanSpectrum.Height(_buoyancyModes, position, (float)Seconds);
+            case WaterPreset.Stylized:
+                return ToonWaves.Height(position, (float)Seconds);
+            default:
+                // Generated shapes move only vertically, so they keep their outline; the open ocean sways sideways too.
+                return settings.Shape == WaterShape.Infinite
+                    ? OceanWaves.Height(GerstnerWaves, position, (float)Seconds)
+                    : OceanWaves.Displacement(GerstnerWaves, position, (float)Seconds).Y;
+        }
+    }
+
+    private (Vector2 Center, float Extent) RippleArea(WaterSettings settings, Matrix4x4 placement)
+    {
+        if (Surface is null)
+            return (new Vector2(placement.M41, placement.M43), MathF.Max(settings.Size.X, settings.Size.Y));
+        var min = new Vector2(float.PositiveInfinity);
+        var max = new Vector2(float.NegativeInfinity);
+        foreach (var vertex in Surface.Vertices)
+        {
+            min = Vector2.Min(min, Xz(vertex.Position));
+            max = Vector2.Max(max, Xz(vertex.Position));
+        }
+        var span = Vector2.Max(max - min, Vector2.One);
+        // Keep the zero-height boundary just beyond the surface's edges.
+        return (min + (max - min) * 0.5f, 1.1f * MathF.Max(span.X, span.Y));
+    }
+
+    private static MeshData Rectangle(Vector2 size, Matrix4x4 placement)
+    {
+        var columns = Segments(size.X * new Vector3(placement.M11, placement.M12, placement.M13).Length());
+        var rows = Segments(size.Y * new Vector3(placement.M31, placement.M32, placement.M33).Length());
+        var mesh = new MeshData();
+        for (var row = 0; row <= rows; row++)
+        for (var column = 0; column <= columns; column++)
+        {
+            var uv = new Vector2((float)column / columns, (float)row / rows);
+            mesh.Vertices.Add(Flat(new Vector3((uv.X - 0.5f) * size.X, 0, (uv.Y - 0.5f) * size.Y), uv));
+        }
+        for (var row = 0; row < rows; row++)
+        for (var column = 0; column < columns; column++)
+        {
+            var a = (uint)(row * (columns + 1) + column);
+            var b = a + (uint)(columns + 1);
+            mesh.Indices.AddRange([a, b, a + 1, a + 1, b, b + 1]);
+        }
+        return mesh;
+    }
+
+    private static MeshData Ellipse(Vector2 size, Matrix4x4 placement)
+    {
+        var reach = 0.5f * MathF.Max(size.X * new Vector3(placement.M11, placement.M12, placement.M13).Length(),
+            size.Y * new Vector3(placement.M31, placement.M32, placement.M33).Length());
+        var rings = Math.Clamp((int)MathF.Ceiling(reach / VertexSpacing), 1, MaxSegments / 2);
+        var sides = Math.Clamp((int)MathF.Ceiling(MathF.Tau * reach / VertexSpacing), 24, MaxSegments);
+        var mesh = new MeshData();
+        mesh.Vertices.Add(Flat(Vector3.Zero, new Vector2(0.5f)));
+        for (var ring = 1; ring <= rings; ring++)
+        for (var side = 0; side < sides; side++)
+        {
+            var (sin, cos) = MathF.SinCos(side * MathF.Tau / sides);
+            var unit = new Vector2(cos, sin) * ((float)ring / rings);
+            mesh.Vertices.Add(Flat(new Vector3(unit.X * size.X * 0.5f, 0, unit.Y * size.Y * 0.5f), unit * 0.5f + new Vector2(0.5f)));
+        }
+        for (var side = 0; side < sides; side++)
+            mesh.Indices.AddRange([0u, (uint)(1 + (side + 1) % sides), (uint)(1 + side)]);
+        for (var ring = 1; ring < rings; ring++)
+        for (var side = 0; side < sides; side++)
+        {
+            var inner = (uint)(1 + (ring - 1) * sides);
+            var outer = inner + (uint)sides;
+            var next = (uint)((side + 1) % sides);
+            mesh.Indices.AddRange([inner + (uint)side, inner + next, outer + (uint)side, inner + next, outer + next, outer + (uint)side]);
+        }
+        return mesh;
+    }
+
+    private static int Segments(float length) => Math.Clamp((int)MathF.Ceiling(length / VertexSpacing), 1, MaxSegments);
+
+    private static Vertex Flat(Vector3 position, Vector2 uv) => new(position, Vector3.UnitY, uv, new Vector4(1, 0, 0, 1));
+
+    /// <summary>The local surface moved by <paramref name="placement"/>, with normals, tangents and winding kept consistent.</summary>
+    private static MeshData Placed(MeshData source, Matrix4x4 placement)
+    {
+        if (source.Vertices.Count < 3 || source.Indices.Count < 3 || source.Indices.Count % 3 != 0
+            || source.Indices.Exists(i => i >= source.Vertices.Count))
+            throw new ArgumentException("Water needs a valid indexed triangle mesh.", nameof(source));
+        Matrix4x4.Invert(placement, out var inverse);
+        var normalMatrix = Matrix4x4.Transpose(inverse);
+        var mirrored = placement.GetDeterminant() < 0;
+        var mesh = new MeshData();
+        foreach (var vertex in source.Vertices)
+        {
+            var tangent = Vector3.Normalize(Vector3.TransformNormal(new Vector3(vertex.Tangent.X, vertex.Tangent.Y, vertex.Tangent.Z), placement));
+            mesh.Vertices.Add(vertex with
+            {
+                Position = Vector3.Transform(vertex.Position, placement),
+                Normal = Vector3.Normalize(Vector3.TransformNormal(vertex.Normal, normalMatrix)),
+                Tangent = new Vector4(tangent, mirrored ? -vertex.Tangent.W : vertex.Tangent.W),
+            });
+        }
+        mesh.Indices.AddRange(source.Indices);
+        if (mirrored)
+            for (var index = 0; index + 2 < mesh.Indices.Count; index += 3)
+                (mesh.Indices[index + 1], mesh.Indices[index + 2]) = (mesh.Indices[index + 2], mesh.Indices[index + 1]);
+        return mesh;
+    }
+
+    private static float SurfaceArea(MeshData mesh)
+    {
+        var area = 0f;
+        for (var i = 0; i + 2 < mesh.Indices.Count; i += 3)
+        {
+            var a = Xz(mesh.Vertices[(int)mesh.Indices[i]].Position);
+            var b = Xz(mesh.Vertices[(int)mesh.Indices[i + 1]].Position);
+            var c = Xz(mesh.Vertices[(int)mesh.Indices[i + 2]].Position);
+            area += 0.5f * MathF.Abs(Cross(b - a, c - a));
+        }
+        return area;
+    }
+
+    private static float MeshHeight(MeshData mesh, Vector2 point)
     {
         var height = float.NegativeInfinity;
         for (var i = 0; i < mesh.Indices.Count; i += 3)
@@ -230,4 +461,22 @@ public sealed class WaterBody
         }
         return float.IsNegativeInfinity(height) ? float.NaN : height;
     }
+
+    private static float Normalized(float degrees)
+    {
+        degrees %= 360;
+        return degrees < 0 ? degrees + 360 : degrees;
+    }
+
+    private static int StableSeed(string name)
+    {
+        var hash = 2166136261u;
+        foreach (var c in name) hash = (hash ^ c) * 16777619u;
+        return (int)(hash & 0x7fffffff);
+    }
+
+    private static Vector2 Xz(Vector3 point) => new(point.X, point.Z);
+    private static float Cross(Vector2 a, Vector2 b) => a.X * b.Y - a.Y * b.X;
+
+    private readonly record struct SurfaceKey(WaterShape Shape, Vector2 Size, Matrix4x4 Placement, Mesh? Mesh, long Vertices, long Topology);
 }

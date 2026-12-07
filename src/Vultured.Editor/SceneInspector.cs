@@ -19,7 +19,6 @@ internal sealed partial class EditorApp
         if (EditorWidgets.SectionCard(EditorIcon.Sparkles, "Ray tracing")) DrawRayPresentation();
         if (EditorWidgets.SectionCard(EditorIcon.Zap, "Weather and electricity")) DrawWeatherInspector();
         if (EditorWidgets.SectionCard(EditorIcon.Mountain, "Terrain")) DrawTerrainInspector();
-        if (EditorWidgets.SectionCard(EditorIcon.Waves, "Ocean")) DrawOceanInspector();
         if (EditorWidgets.SectionCard(EditorIcon.Sticker, "Decals"))
         {
             var enabled = _editScene.DecalsEnabled;
@@ -36,27 +35,6 @@ internal sealed partial class EditorApp
                 () => _editScene.MirrorBudget = Math.Max(0, budget));
         }
         if (EditorWidgets.SectionCard(EditorIcon.Atom, "PhysX queries")) DrawPhysicsQuery();
-    }
-
-    private void DrawOceanInspector()
-    {
-        var settings = _editScene.Ocean;
-        var enabled = settings is not null;
-        if (EditorWidgets.CheckProperty("Enable ocean", ref enabled))
-        {
-            Try(() => MutateSettings(enabled ? "Enable ocean" : "Disable ocean", () => _editScene.Ocean = enabled ? new OceanSettings() : null));
-            return;
-        }
-        if (settings is null) return;
-
-        var elevation = settings.Elevation;
-        DragEdit("ocean elevation", EditorWidgets.DragFloat("Elevation (m)", ref elevation, 0.1f),
-            () => _editScene.Ocean = settings with { Elevation = elevation });
-        WaterInspector.DrawSettings(_editScene.Ocean ?? settings, (field, changed, edited) =>
-        {
-            if (field == "ocean preset") Try(() => MutateSettings("Change ocean preset", () => _editScene.Ocean = edited));
-            else DragEdit(field, changed, () => _editScene.Ocean = edited);
-        });
     }
 
     private void DrawProjectInspector()

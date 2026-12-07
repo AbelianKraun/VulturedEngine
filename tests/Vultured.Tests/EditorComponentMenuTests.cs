@@ -30,7 +30,7 @@ public class EditorComponentMenuTests
         Assert.Equal("Soft body already drives this node's surface.", ComponentEditing.Unavailable(node, cloth, Assets));
         Assert.Throws<ArgumentException>(() => ComponentEditing.AddDefault(node, cloth, Assets));
         Assert.Equal("Already on this node.", ComponentEditing.Unavailable(node, ComponentEditing.Find("softBody"), Assets));
-        Assert.NotNull(ComponentEditing.Unavailable(node, ComponentEditing.Find("river"), Assets));
+        Assert.NotNull(ComponentEditing.Unavailable(node, ComponentEditing.Find("ripple"), Assets));
 
         var empty = new Node("Empty");
         Assert.NotNull(ComponentEditing.Unavailable(empty, ComponentEditing.Find("material"), Assets));

@@ -12,7 +12,7 @@ layout(std140, set = 2, binding = 2) uniform OceanWaves {
 
 layout(push_constant) uniform Water {
     vec4 originAndTime; // xy = ocean grid centre, z = elevation, w = time
-    vec4 rippleGrid; // xy = world origin, z = reciprocal spacing, w = river flag
+    vec4 rippleGrid; // xy = world origin, z = reciprocal spacing, w = 0 open ocean, 1 flowing or still, 2 ocean in a shape
     vec4 absorption; // rgb = extinction, w = normal tiling
     vec4 deepColor; // rgb = deep colour, w = flow distance
     vec4 flow; // xy = phase offsets, z = weight of the second layer, w = WaterPreset

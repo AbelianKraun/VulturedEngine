@@ -11,7 +11,7 @@ namespace Vultured;
 /// </summary>
 public static partial class SceneSerializer
 {
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
 #if !VULTURED_BROWSER
     private static readonly JsonSerializerOptions Options = new()
@@ -34,7 +34,6 @@ public static partial class SceneSerializer
             Rendering = ToDto(scene.Rendering),
             Baking = scene.Baking == new SceneBakeSettings() ? null : scene.Baking,
             LightUiTheme = scene.LightUiTheme ? true : null,
-            Ocean = scene.Ocean,
             MirrorBudget = scene.MirrorBudget == 3 ? null : scene.MirrorBudget,
             DecalBudget = scene.DecalBudget == DecalSettings.DefaultBudget ? null : scene.DecalBudget,
             DecalsEnabled = scene.DecalsEnabled ? null : false,
@@ -90,7 +89,6 @@ public static partial class SceneSerializer
         if (document.Baking is { } baking) scene.Baking = baking;
         if (document.Rendering is { } rendering) scene.Rendering = FromDto(rendering);
         scene.LightUiTheme = document.LightUiTheme == true;
-        scene.Ocean = document.Ocean;
         scene.MirrorBudget = document.MirrorBudget ?? 3;
         scene.DecalBudget = document.DecalBudget ?? DecalSettings.DefaultBudget;
         scene.DecalsEnabled = document.DecalsEnabled ?? true;
@@ -356,7 +354,6 @@ public static partial class SceneSerializer
         public SceneBakeSettings? Baking { get; set; }
         public RenderingDto? Rendering { get; set; }
         public bool? LightUiTheme { get; set; }
-        public OceanSettings? Ocean { get; set; }
         public int? MirrorBudget { get; set; }
         public int? DecalBudget { get; set; }
         public bool? DecalsEnabled { get; set; }

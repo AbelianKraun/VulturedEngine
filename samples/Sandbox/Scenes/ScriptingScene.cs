@@ -191,7 +191,17 @@ internal sealed class WeatherOceanScript : KeyScript
     public override void Start()
     {
         Scene.Weather = new WeatherSystem(WeatherPreset.Clear, seed: 7);
-        Scene.Ocean = new OceanSettings { Preset = WaterPreset.Gerstner, Elevation = -0.1f, WindSpeed = 9 };
+        var ocean = Scene.Root.Add(new Node("Ocean")
+        {
+            Components = new()
+            {
+                Water = new WaterSettings
+                {
+                    Shape = WaterShape.Infinite, Size = new(64, 64), Waves = WaterWaves.Ocean, Preset = WaterPreset.Gerstner, WindSpeed = 9,
+                },
+            },
+        });
+        ocean.Transform.Position = new(0, -0.1f, 0);
     }
 
     public override void Update(Time time)
@@ -206,8 +216,8 @@ internal sealed class WeatherOceanScript : KeyScript
         if (Pressed(Key.Number2)) weather.SetPreset(WeatherPreset.Rain);
         if (Pressed(Key.Number3)) weather.SetPreset(WeatherPreset.Snow);
         if (Pressed(Key.Number4)) weather.SetPreset(WeatherPreset.Storm);
-        if (Pressed(Key.O) && Scene.Ocean is { } ocean)
-            Scene.Ocean = ocean with { Preset = (WaterPreset)(((int)ocean.Preset + 1) % Enum.GetValues<WaterPreset>().Length) };
+        if (Pressed(Key.O) && App.GetWater(Scene.Root.Find("Ocean")!) is { } ocean)
+            ocean.Settings = ocean.Settings with { Preset = (WaterPreset)(((int)ocean.Settings.Preset + 1) % Enum.GetValues<WaterPreset>().Length) };
     }
 }
 
@@ -221,7 +231,7 @@ internal sealed class HintScript : Behaviour
         var crt = rendering.CustomPostProcessing.Count > 0 && rendering.CustomPostProcessing[0].Enabled;
         var text = $"F  Nebbia {On(rendering.Fog.Enabled)}   R  SSR {On(rendering.ScreenSpace.Reflections)}   " +
             $"G  GTAO {On(rendering.ScreenSpace.AmbientOcclusion)}   D  DOF {On(rendering.PostProcessing.DepthOfField)}   " +
-            $"C  CRT {On(crt)}   T  Tempo   Spazio  Corpo   1-4  {Scene.Weather?.Preset}   O  {Scene.Ocean?.Preset}";
+            $"C  CRT {On(crt)}   T  Tempo   Spazio  Corpo   1-4  {Scene.Weather?.Preset}   O  {(Scene.Root.Find("Ocean") is { } ocean ? App.GetWater(ocean)?.Settings.Preset : null)}";
         var canvas = App.Canvas;
         var size = canvas.MeasureText(text, 17);
         var position = new Vector2(18, canvas.Size.Y - size.Y - 16);

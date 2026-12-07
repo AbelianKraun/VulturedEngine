@@ -28,7 +28,7 @@
                       ../Vultured/Physics/PhysicsJointSettings.cs;
                       ../Vultured/Physics/Vehicles/VehicleSettings.cs;
                       ../Vultured/Physics/Vehicles/VehicleDescription.cs;
-                      ../Vultured/Water/WaterPreset.cs;
+                      ../Vultured/Water/WaterSettings.cs;
                       ../Vultured/Terrain/GrassSettings.cs;
                       ../Vultured/Ui2D/Gui/Geometry.cs;
                       ../Vultured/Ui2D/Gui/LabelStyle.cs" />
