@@ -253,3 +253,12 @@ Stato attuale: shell ImGui con docking (gerarchia, inspector Object/Scene/Projec
 - [ ] Modifica dei componenti dal vivo, campo per campo, senza bozza e Apply; più i residui della revisione in docs/EDITOR_REVIEW.md (NavAgent come componente, campo C# Behaviours, etichette troncate, unità, menu Edit, barra di stato).
 - [ ] Entità come in Unity: un nodo ha solo nome, transform, visibilità, layer e tag; tutto il resto è componente. Luci puntiformi, spot, area e direzionale (sole) diventano componenti su nodi visibili in gerarchia, con posizione e direzione dalla transform. La camera della scena diventa un nodo con il componente Camera (Main camera). Via le liste `Scene.PointLights/SpotLights/RectLights` e la camera di scena; restano in `Scene` solo le impostazioni d'ambiente (cielo, nebbia, rendering). Anche i campi runtime rimasti su `Node` (decal, proiettore, video, arco elettrico) passano ai rispettivi componenti. Migrazione di scene e prefab con script.
 - [ ] Mesh create e modificate a runtime da script. Oggi esistono `Mesh.CreateDynamic` e `UpdateVertices`, ma servono il `GraphicsDevice` e i vertici devono restare dello stesso numero con gli indici fissi. Serve un'API da `App` e `Behaviour`, senza passare dal renderer, per: creare una mesh da `MeshData`; cambiare vertici, indici e numero di triangoli; ricalcolare normali, tangenti e bounds; assegnarla a un Mesh Renderer; aggiornare collider PhysX e ray tracing; salvarla come asset del progetto. Scena demo con una mesh deformata o generata in Play e test che la modifica da script.
+- [ ] Acqua unificata come componente. Oggi l'oceano è un'impostazione di scena sempre infinita, il fiume è un componente a parte, le ripple funzionano solo sui fiumi e le pozzanghere dello showcase usano uno shader del progetto. Serve un unico componente Water su un nodo:
+  - forma infinita, rettangolare, circolare o da mesh;
+  - modello d'onda oceano (spettro), corrente (fiume) o calma (piscina, pozzanghera);
+  - livello dell'acqua modificabile da script, come per le pozze che si riempiono.
+  Le ripple si generano:
+  - in punti precisi, dal componente Ripple o da script con `App` (per esempio uno splash in una posizione);
+  - in automatico con la pioggia del meteo;
+  - dai contatti dei corpi fisici.
+  Migrazione di `Scene.Ocean` e del componente River, scena demo con oceano, piscina e pozzanghere sotto la pioggia, test da script.
