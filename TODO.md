@@ -244,5 +244,5 @@ Stato attuale: shell ImGui con docking (gerarchia, inspector Object/Scene/Projec
 - [x] Cistern at Dawn: eliminare lo sfarfallio della luce nella nebbia. Gli spot nella nebbia usano due campioni fissi per froxel invece del punto con jitter: varianza temporale nel fascio da 30,2 a 2,4.
 - [x] After the Storm: pozzanghere vere nel bosco. Dieci pozze scavate nel terreno, bordi bagnati e increspature, livello che segue la pioggia, riflessi SSR.
 - [x] Night Workshop: scena ray tracing dinamica, con oggetti e luci in movimento. Lampada a sospensione che oscilla, piatto rotante con sfera cromata, neon che sfarfalla; RT ON attiva riflessi, ombre e GI.
-- [ ] Riflessi RT puliti sul fogliame con alpha test (oggi esclusi dal TLAS: le pozze di After the Storm mostrano macchie nere).
+- [ ] Riflessi RT sulle pozze di After the Storm: macchie nere e rumore ai bordi. Causa da trovare; non è l'alpha test, perché tutti i materiali del bosco sono opachi. Per ora la demo usa SSR.
 - [ ] Sostituire le primitive con asset Quixel Megascans (scaricati dall'utente in D:\Projects\Megascans).
