@@ -4,13 +4,21 @@ using ImGuiNET;
 
 namespace Vultured.Editor;
 
+/// <summary>A dock node: either tabbed windows or a split whose <see cref="DockSplit.Side"/> part holds <see cref="DockSplit.Fraction"/> of the space.</summary>
+internal abstract record DockArea;
+internal sealed record DockTabs(params string[] Windows) : DockArea;
+internal sealed record DockSplit(ImGuiDir Side, float Fraction, DockArea Taken, DockArea Rest) : DockArea;
+
 internal static class EditorDock
 {
     internal const string LayoutFile = ".editor-layout.ini";
+    /// <summary>Raised when the default layout changes, so saved layouts from before reset to it once.</summary>
+    internal const int LayoutVersion = 2;
     internal const string Hierarchy = "Hierarchy";
     internal const string Inspector = "Inspector";
     internal const string Assets = "Assets";
     internal const string History = "History";
+    internal const string Bake = "Bake";
     internal const string Viewport = "Scene View";
     internal const string SourceControl = "Source control";
     internal const float TabHeight = 28;
@@ -63,28 +71,70 @@ internal static class EditorDock
 
     public static bool Exists(uint id) => GetNode(id) != 0;
 
-    public static void Build(uint dock, Vector2 size, bool sourceControlOpen)
+    /// <summary>
+    /// The asset browser spans the bottom, as in Unity's Project window, with Source control as a tab beside it.
+    /// Above it sit the hierarchy, the viewport and the inspector, which keeps the full height of its column with
+    /// Bake and History as tabs.
+    /// </summary>
+    public static DockArea DefaultLayout(bool sourceControlOpen) =>
+        new DockSplit(ImGuiDir.Down, .32f, new DockTabs(sourceControlOpen ? [Assets, SourceControl] : [Assets]),
+            new DockSplit(ImGuiDir.Left, .18f, new DockTabs(Hierarchy),
+                new DockSplit(ImGuiDir.Right, .30f, new DockTabs(Inspector, Bake, History), new DockTabs(Viewport))));
+
+    /// <summary>Whether a saved layout must give way to <see cref="DefaultLayout"/>: it is missing, has no docking data, or predates the current default.</summary>
+    public static bool NeedsReset(string? savedLayout, int savedVersion) =>
+        savedLayout is null || !savedLayout.Contains("[Docking][Data]", StringComparison.Ordinal) || savedVersion < LayoutVersion;
+
+    /// <summary>Where each window of <paramref name="area"/> lands inside <paramref name="bounds"/> (x, y, width, height).</summary>
+    public static Dictionary<string, Vector4> Bounds(DockArea area, Vector4 bounds)
+    {
+        var placed = new Dictionary<string, Vector4>(StringComparer.Ordinal);
+        Place(area, bounds);
+        return placed;
+
+        void Place(DockArea node, Vector4 rect)
+        {
+            if (node is DockTabs tabs)
+            {
+                foreach (var window in tabs.Windows) placed.Add(window, rect);
+                return;
+            }
+            var split = (DockSplit)node;
+            var (x, y, width, height) = (rect.X, rect.Y, rect.Z, rect.W);
+            var (taken, rest) = split.Side switch
+            {
+                ImGuiDir.Left => (new Vector4(x, y, width * split.Fraction, height), new Vector4(x + width * split.Fraction, y, width * (1 - split.Fraction), height)),
+                ImGuiDir.Right => (new Vector4(x + width * (1 - split.Fraction), y, width * split.Fraction, height), new Vector4(x, y, width * (1 - split.Fraction), height)),
+                ImGuiDir.Up => (new Vector4(x, y, width, height * split.Fraction), new Vector4(x, y + height * split.Fraction, width, height * (1 - split.Fraction))),
+                ImGuiDir.Down => (new Vector4(x, y + height * (1 - split.Fraction), width, height * split.Fraction), new Vector4(x, y, width, height * (1 - split.Fraction))),
+                _ => throw new ArgumentOutOfRangeException(nameof(area)),
+            };
+            Place(split.Taken, taken);
+            Place(split.Rest, rest);
+        }
+    }
+
+    public static void Build(uint dock, Vector2 size, DockArea layout)
     {
         RemoveNode(dock);
         // ImGuiDockNodeFlags_DockSpace is an internal flag from the bundled cimgui docking API.
         AddNode(dock, 1 << 10);
         SetNodeSize(dock, size);
-        SplitNode(dock, ImGuiDir.Left, .18f, out var left, out var center);
-        SplitNode(center, ImGuiDir.Right, .30f, out var right, out center);
-        SplitNode(left, ImGuiDir.Down, .42f, out var assets, out left);
-        if (sourceControlOpen)
-        {
-            SplitNode(center, ImGuiDir.Down, .27f, out var sourceControl, out center);
-            DockWindow(SourceControl, sourceControl);
-        }
-        DockWindow(Hierarchy, left);
-        DockWindow(Assets, assets);
-        // The inspector keeps the full column height; Bake and History are tabs beside it.
-        DockWindow(Inspector, right);
-        DockWindow("Bake", right);
-        DockWindow(History, right);
-        DockWindow(Viewport, center);
+        Place(layout, dock);
         Finish(dock);
+
+        static void Place(DockArea area, uint node)
+        {
+            if (area is DockTabs tabs)
+            {
+                foreach (var window in tabs.Windows) DockWindow(window, node);
+                return;
+            }
+            var split = (DockSplit)area;
+            SplitNode(node, split.Side, split.Fraction, out var taken, out var rest);
+            Place(split.Taken, taken);
+            Place(split.Rest, rest);
+        }
     }
 
     [DllImport("cimgui", CallingConvention = CallingConvention.Cdecl, EntryPoint = "igDockBuilderGetNode")]

@@ -114,6 +114,34 @@ public sealed class EditorProjectTests : IDisposable
     }
 
     [Fact]
+    public async Task A_behaviour_file_created_in_the_asset_browser_attaches_to_a_node()
+    {
+        var project = NewProject("Browser Script");
+        var sources = new ScriptSources(project);
+        Assert.Equal("Gameplay", sources.NewFolder("", "Gameplay"));
+        sources.Create("Spinner", "Gameplay");
+        Assert.Contains("Gameplay", sources.ListFolders());
+        Assert.Contains("Gameplay/Spinner.cs", sources.List());
+
+        var file = project.Load("Main");
+        var cube = SceneEditing.Add(file.Scene, null, "Cube", "Crate");
+        var refusal = Assert.Throws<InvalidOperationException>(() => ScriptSources.Attach(file.Scene, [cube], "Gameplay/Spinner.cs", []));
+        Assert.Contains("compile", refusal.Message);
+
+        using var timeout = new CancellationTokenSource(System.TimeSpan.FromMinutes(2));
+        var artifact = await sources.Compile(timeout.Token);
+        var assembly = new ScriptAssembly(artifact.Assembly);
+        string[] types;
+        try { types = assembly.Types; }
+        finally { assembly.Unload(); }
+
+        Assert.Equal("Scripts.Spinner", ScriptSources.Attach(file.Scene, [cube], "Gameplay/Spinner.cs", types));
+        project.Save("Main", file.Scene, file.Revision);
+        var saved = SceneEditing.Find(project.Load("Main").Scene, cube.Id);
+        Assert.Equal(["Scripts.Spinner"], saved.Behaviours);
+    }
+
+    [Fact]
     public async Task GeneratedSolutionCanReferenceAndBuildVulturedSource()
     {
         var project = NewProject("Source Project");

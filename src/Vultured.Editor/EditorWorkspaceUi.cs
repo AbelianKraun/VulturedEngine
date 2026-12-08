@@ -41,12 +41,13 @@ internal sealed partial class EditorApp
         _historyMemoryMiB = _preferences.HistoryMemoryMiB;
         ApplyHistoryLimits();
         ImGui.GetIO().ConfigFlags |= ImGuiConfigFlags.DockingEnable;
-        _resetDock = !File.Exists(LayoutPath);
-        if (!_resetDock) Try(() =>
+        _resetDock = true;
+        Try(() =>
         {
-            var layout = Workspace.Read(LayoutPath);
-            _resetDock = !layout.Contains("[Docking][Data]", StringComparison.Ordinal);
-            if (!_resetDock) ImGui.LoadIniSettingsFromMemory(layout);
+            var layout = File.Exists(LayoutPath) ? Workspace.Read(LayoutPath) : null;
+            // A layout saved before the current default resets to it once; later changes the user makes are kept.
+            _resetDock = EditorDock.NeedsReset(layout, _preferences.LayoutVersion);
+            if (!_resetDock) ImGui.LoadIniSettingsFromMemory(layout!);
         });
     }
 
@@ -87,7 +88,8 @@ internal sealed partial class EditorApp
         var id = ImGui.GetID("Workspace");
         if (_resetDock || !EditorDock.Exists(id))
         {
-            EditorDock.Build(id, available, _sourceControlOpen);
+            EditorDock.Build(id, available, EditorDock.DefaultLayout(_sourceControlOpen));
+            _preferences.LayoutVersion = EditorDock.LayoutVersion;
             _resetDock = false;
         }
         ImGui.PushFont(EditorFonts.Semibold);
@@ -124,7 +126,7 @@ internal sealed partial class EditorApp
         ImGui.MenuItem(EditorDock.Inspector, "", ref _inspectorOpen);
         ImGui.MenuItem(EditorDock.Assets, "", ref _assetsOpen);
         ImGui.MenuItem(EditorDock.History, "", ref _historyOpen);
-        ImGui.MenuItem("Bake", "", ref _bakeOpen);
+        ImGui.MenuItem(EditorDock.Bake, "", ref _bakeOpen);
         ImGui.MenuItem("Console", "", ref _consoleOpen);
         ImGui.MenuItem(EditorDock.SourceControl, "", ref _sourceControlOpen);
         ImGui.MenuItem("Profiler", "", ref _profilerOpen);
@@ -141,9 +143,7 @@ internal sealed partial class EditorApp
         var io = ImGui.GetIO();
         if (_captureShortcut is not null || io.WantTextInput || ImGui.IsAnyItemActive()
             || ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel)) return false;
-        var shortcut = _preferences.Shortcut(command);
-        return shortcut.Matches(io.KeyCtrl, io.KeyShift, io.KeyAlt, io.KeySuper)
-            && ImGui.IsKeyPressed(shortcut.Key, repeat: false);
+        return _preferences.Shortcut(command).IsPressed();
     }
 
     private void DrawPreferences()

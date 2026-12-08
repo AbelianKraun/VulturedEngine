@@ -13,11 +13,25 @@ internal sealed partial class ScriptSources(Workspace project)
         .Select(path => Path.GetRelativePath(project.Scripts, path).Replace('\\', '/'))
         .Order(StringComparer.Ordinal).ToArray();
 
-    public object Create(string name)
+    /// <summary>Every folder under Scripts/, relative to it, with '/' separators.</summary>
+    public string[] ListFolders() => Directory.EnumerateDirectories(project.Scripts, "*", Recursive)
+        .Select(path => Path.GetRelativePath(project.Scripts, path).Replace('\\', '/'))
+        .Order(StringComparer.Ordinal).ToArray();
+
+    public string NewFolder(string folder, string name)
+    {
+        Workspace.CheckName(name);
+        var relative = ProjectAssets.InFolder(folder, name);
+        Directory.CreateDirectory(Path.Combine(project.Scripts, relative));
+        return relative;
+    }
+
+    /// <summary>Writes a Behaviour template to <c>Scripts/&lt;folder&gt;/&lt;name&gt;.cs</c>; the class is named like the file.</summary>
+    public object Create(string name, string folder = "")
     {
         if (!ClassName().IsMatch(name) || ReservedTypes.Contains(name))
             throw new ArgumentException("Use a PascalCase C# type name such as Rotate or PlayerMovement.");
-        var file = name + ".cs";
+        var file = ProjectAssets.InFolder(folder, name + ".cs");
         var source = $$"""
             using System.Numerics;
             using Vultured;
@@ -35,6 +49,23 @@ internal sealed partial class ScriptSources(Workspace project)
             """;
         Write(file, source, overwrite: false);
         return new { file, type = $"Scripts.{name}" };
+    }
+
+    /// <summary>The compiled behaviour <paramref name="file"/> defines: the type named like the file, as in Unity.</summary>
+    public static string? BehaviourType(string file, IEnumerable<string> types)
+    {
+        var name = Path.GetFileNameWithoutExtension(file);
+        return types.FirstOrDefault(type => type == name || type.EndsWith("." + name, StringComparison.Ordinal));
+    }
+
+    /// <summary>Attaches the behaviour <paramref name="file"/> defines to <paramref name="nodes"/> and returns its type.</summary>
+    public static string Attach(Scene scene, IReadOnlyList<Node> nodes, string file, IEnumerable<string> types)
+    {
+        if (nodes.Count == 0) throw new InvalidOperationException("Select a node to attach the behaviour to.");
+        var type = BehaviourType(file, types) ?? throw new InvalidOperationException(
+            $"No compiled behaviour is named {Path.GetFileNameWithoutExtension(file)}. Name the class like the file, then compile.");
+        foreach (var node in nodes) SceneEditing.Bind(scene, node.Id, type, true);
+        return type;
     }
 
     public string Read(string file) => Workspace.Read(SourcePath(file));

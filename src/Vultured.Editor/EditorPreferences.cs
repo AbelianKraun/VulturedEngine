@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 
 namespace Vultured.Editor;
 
-internal enum EditorCommand { Save, Undo, Redo, Duplicate, Copy, Paste, Rename, Focus, Grid, PlayStop, PauseResume, Step, Delete, SelectAll, Parent }
+internal enum EditorCommand { Save, Undo, Redo, Duplicate, Copy, Paste, Rename, Focus, Grid, PlayStop, PauseResume, Step, Delete, SelectAll, Parent, ReleaseCursor }
 
 internal readonly record struct EditorShortcut(ImGuiKey Key, bool Ctrl = false, bool Shift = false, bool Alt = false, bool Super = false)
 {
@@ -15,6 +15,13 @@ internal readonly record struct EditorShortcut(ImGuiKey Key, bool Ctrl = false, 
 
     public bool Matches(bool ctrl, bool shift, bool alt, bool super) =>
         Ctrl == ctrl && Shift == shift && Alt == alt && Super == super;
+
+    /// <summary>Whether the key went down this frame with exactly these modifiers held.</summary>
+    public bool IsPressed()
+    {
+        var io = ImGui.GetIO();
+        return Matches(io.KeyCtrl, io.KeyShift, io.KeyAlt, io.KeySuper) && ImGui.IsKeyPressed(Key, repeat: false);
+    }
 
     public override string ToString() =>
         (Ctrl ? "Ctrl+" : "") + (Shift ? "Shift+" : "") + (Alt ? "Alt+" : "") + (Super ? "Super+" : "")
@@ -38,6 +45,8 @@ internal sealed class EditorPreferences
     public int HistoryStepLimit { get; set; } = EditHistory.DefaultStepLimit;
     public int HistoryMemoryMiB { get; set; } = (int)(EditHistory.DefaultByteBudget / (1024 * 1024));
     public float SceneFraction { get; set; } = .5f;
+    /// <summary>The <see cref="EditorDock.LayoutVersion"/> of the saved dock layout; 0 for layouts saved before versions existed.</summary>
+    public int LayoutVersion { get; set; }
     public Dictionary<EditorCommand, EditorShortcut> Shortcuts { get; set; } = [];
 
     public EditorShortcut Shortcut(EditorCommand command) =>
@@ -69,6 +78,7 @@ internal sealed class EditorPreferences
         EditorCommand.Delete => new(ImGuiKey.Delete),
         EditorCommand.SelectAll => new(ImGuiKey.A, Ctrl: true),
         EditorCommand.Parent => new(ImGuiKey.P, Ctrl: true),
+        EditorCommand.ReleaseCursor => new(ImGuiKey.F1, Shift: true),
         _ => throw new ArgumentOutOfRangeException(nameof(command)),
     };
 

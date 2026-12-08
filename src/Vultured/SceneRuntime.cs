@@ -146,7 +146,7 @@ public sealed partial class SceneRuntime : IDisposable
                 }
             }
             if (!_isolatedWidgets) application.Gui.Theme = scene.LightUiTheme ? Theme.Light() : Theme.Dark();
-            _scripts = new ScriptSession(scene, application.Input, _services, assembly, sharedScripts);
+            _scripts = new ScriptSession(scene, application.ScriptInput, _services, assembly, sharedScripts);
             _scripts.Start();
         }
         catch

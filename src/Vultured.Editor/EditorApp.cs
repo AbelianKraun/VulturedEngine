@@ -28,6 +28,7 @@ internal sealed partial class EditorApp : Application
     private Task? _job;
     private Action? _finishJob;
     private ScenePlayer? _play;
+    private PlayInput? _playInput;
     private PlayClock? _playClock;
     private bool _advancePlay;
     private readonly bool _playOnStart;
@@ -64,6 +65,7 @@ internal sealed partial class EditorApp : Application
         ShowStats = false;
     }
 
+    internal override Silk.NET.Input.IInputContext ScriptInput => _playInput ?? Input;
     protected override Camera RenderCamera => _play is null ? _viewCamera : Scene.MainCamera;
     protected override IReadOnlyList<Scene> AdditiveScenes => _play?.Additive ?? [];
     protected override void OnDrawOverlay()
@@ -233,6 +235,8 @@ internal sealed partial class EditorApp : Application
         if (_automated && _playClock is { } clock)
             Log.Info($"Play frames: {clock.Time.FrameCount}, paused: {clock.Paused}");
         _play?.Dispose();
+        _playInput?.Dispose();
+        if (_automated) Log.Info($"Cursor: {string.Join(", ", Input.Mice.Select(mouse => mouse.Cursor.CursorMode))}");
     }
 
     private void StartScriptCompile() => _scriptJob = Task.Run(() => _sources.Compile(_shutdown.Token), _shutdown.Token);
@@ -252,7 +256,7 @@ internal sealed partial class EditorApp : Application
             });
         }
         if (_scriptJob is not null || _job is not null || _scriptWatcher?.TakeReady() != true) return;
-        Try(() => _scriptFiles = _sources.List());
+        Try(RefreshScriptFiles);
         if (_preferences.AutoCompile) StartScriptCompile();
     }
 
@@ -429,6 +433,7 @@ internal sealed partial class EditorApp : Application
     private void EnterPlay(ScriptArtifact artifact, Dictionary<string, string> snapshots)
     {
         var settings = _project.Settings;
+        _playInput = new PlayInput(Input);
         var session = new ScenePlayer(this, _assets, _project.ListScenes(), name =>
         {
             var scene = snapshots.TryGetValue(name, out var saved)
@@ -445,6 +450,8 @@ internal sealed partial class EditorApp : Application
         catch
         {
             session.Dispose();
+            _playInput.Dispose();
+            _playInput = null;
             Scene = _editScene;
             throw;
         }
@@ -460,6 +467,9 @@ internal sealed partial class EditorApp : Application
     {
         _play?.Dispose();
         _play = null;
+        // Behaviours may have captured the cursor; the editor takes it back whatever they did.
+        _playInput?.Dispose();
+        _playInput = null;
         _playClock = null;
         Audio.SetPaused(false);
         _advancePlay = false;

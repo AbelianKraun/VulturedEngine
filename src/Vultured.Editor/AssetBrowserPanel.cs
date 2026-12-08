@@ -5,16 +5,27 @@ using ImGuiNET;
 
 namespace Vultured.Editor;
 
+/// <summary>The two project folders the asset browser shows: assets under Assets/ and C# behaviours under Scripts/.</summary>
+internal enum AssetRoot { Assets, Scripts }
+
 internal sealed partial class EditorApp
 {
+    private const string ScriptPayload = "VULTURED_SCRIPT";
     private readonly Dictionary<string, AssetPreview> _assetPreviews = new(StringComparer.Ordinal);
     private string[] _assetFiles = [];
-    private string[] _assetFolders = [];
+    private string[] _scriptFiles = [];
+    private string[] _assetFolderTree = [];
+    private string[] _scriptFolders = [];
+    private AssetRoot _assetRoot;
     private string _assetFolder = "";
+    private bool _revealAssetFolder;
+    private float _assetTreeWidth = 220;
     private string _assetSearch = "";
     private string _assetFile = "";
     private string _newAssetName = "";
     private string? _selectedAsset;
+    private string? _selectedScript;
+    private string? _draggedScript;
     private AssetImportSettings? _importDraft;
     private Guid? _selectedAssetGuid;
     private string _reimportSource = "";
@@ -23,16 +34,40 @@ internal sealed partial class EditorApp
     private void RefreshAssetBrowser()
     {
         _assetFiles = _assets.ListFiles();
-        if (_assetFolder.Length != 0 && !Directory.Exists(_assets.TextureFile(_assetFolder))) _assetFolder = "";
-        _assetFolders = _assets.ListFolders(_assetFolder);
+        _assetFolderTree = Directory.EnumerateDirectories(_project.Assets, "*", ProjectAssets.Recursive)
+            .Select(path => Path.GetRelativePath(_project.Assets, path).Replace('\\', '/'))
+            .Order(StringComparer.Ordinal).ToArray();
+        RefreshScriptFiles();
+        if (_assetFolder.Length != 0 && !Folders(_assetRoot).Contains(_assetFolder)) _assetFolder = "";
         if (_selectedAsset is { } key && !_assetFiles.Contains(key)) _selectedAsset = null;
         _assetPreviews.Clear();
     }
 
+    private void RefreshScriptFiles()
+    {
+        _scriptFiles = _sources.List();
+        _scriptFolders = _sources.ListFolders();
+        if (_selectedScript is { } script && !_scriptFiles.Contains(script)) _selectedScript = null;
+    }
+
+    private string[] Folders(AssetRoot root) => root == AssetRoot.Assets ? _assetFolderTree : _scriptFolders;
+    private string[] Files(AssetRoot root) => root == AssetRoot.Assets ? _assetFiles : _scriptFiles;
+    private string RootPath(AssetRoot root) => root == AssetRoot.Assets ? _project.Assets : _project.Scripts;
+    private static string ParentFolder(string path) => (Path.GetDirectoryName(path) ?? "").Replace('\\', '/');
+
+    private void OpenAssetFolder(AssetRoot root, string folder, bool reveal = false)
+    {
+        _assetRoot = root;
+        _assetFolder = folder;
+        _revealAssetFolder |= reveal;
+    }
+
     private void DrawAssetsWindow()
     {
+        // The hierarchy and the inspector, drawn before this window, have taken a script dropped this frame.
+        if (ImGui.IsMouseReleased(ImGuiMouseButton.Left)) _draggedScript = null;
         if (!_assetsOpen) { _assetsDockId = 0; return; }
-        var visible = EditorWidgets.BeginPanel(EditorDock.Assets, ref _assetsOpen);
+        var visible = EditorWidgets.BeginPanel(EditorDock.Assets, ref _assetsOpen, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
         _assetsDockId = ImGui.GetWindowDockID();
         if (visible)
         {
@@ -43,81 +78,203 @@ internal sealed partial class EditorApp
         ImGui.End();
     }
 
+    /// <summary>A toolbar over the folder tree of Assets/ and Scripts/ on the left and the open folder's files on the right.</summary>
     private void DrawAssetBrowser()
     {
-        ImGui.TextWrapped(_assetFolder.Length == 0 ? "Assets/" : "Assets/" + _assetFolder);
-        if (_assetFolder.Length > 0)
-        {
-            if (EditorWidgets.IconButton(EditorIcon.ChevronUp, "Parent folder"))
-                Try(() =>
-                {
-                    var slash = _assetFolder.LastIndexOf('/');
-                    _assetFolder = slash < 0 ? "" : _assetFolder[..slash];
-                    _assetFolders = _assets.ListFolders(_assetFolder);
-                });
-            ImGui.SameLine();
-        }
         if (EditorWidgets.IconButton(EditorIcon.RotateCw, "Refresh assets")) Try(RefreshAssetResources);
         ImGui.SameLine();
-        if (EditorWidgets.Toolbar(EditorIcon.Plus, "New asset")) ImGui.OpenPopup("New asset");
-        DrawCreateAsset();
-        ImGui.SetNextItemWidth(-1);
-        EditorWidgets.Search("##assetSearch", "Search assets", ref _assetSearch, 128);
-        ImGui.SetNextItemWidth(-1);
-        if (EditorWidgets.InputTextWithHint("##importFile", "File path", ref _assetFile, 1024, ImGuiInputTextFlags.EnterReturnsTrue))
-            ImportFileFromField();
+        if (EditorWidgets.Toolbar(EditorIcon.Plus, "New")) ImGui.OpenPopup("New asset");
+        ImGui.SameLine();
         if (EditorWidgets.Toolbar(EditorIcon.Upload, "Import file")) ImportFileFromField();
         ImGui.SameLine();
-        ImGui.TextColored(Muted, "or drop files");
+        var row = ImGui.GetContentRegionAvail().X;
+        ImGui.SetNextItemWidth(MathF.Min(320 * Scale, row * .45f));
+        if (EditorWidgets.InputTextWithHint("##importFile", "File path to import, or drop files", ref _assetFile, 1024, ImGuiInputTextFlags.EnterReturnsTrue))
+            ImportFileFromField();
+        ImGui.SameLine();
+        EditorWidgets.Search("##assetSearch", "Search assets and scripts", ref _assetSearch, 128);
 
-        if (ImGui.BeginChild("##assetEntries", new Vector2(0, MathF.Max(1, ImGui.GetContentRegionAvail().Y))))
+        var available = ImGui.GetContentRegionAvail();
+        var height = MathF.Max(1, available.Y);
+        var gap = MathF.Max(6, ImGui.GetStyle().ItemSpacing.X);
+        _assetTreeWidth = Math.Clamp(_assetTreeWidth, 120 * Scale, MathF.Max(120 * Scale, available.X * .6f));
+        var origin = ImGui.GetCursorScreenPos();
+        if (ImGui.BeginChild("##assetFolders", new Vector2(_assetTreeWidth, height)))
         {
-            var searching = !string.IsNullOrWhiteSpace(_assetSearch);
-            if (searching && !_assetFiles.Any(asset => TextFilter.Matches(asset, _assetSearch)))
-                EditorWidgets.EmptyState("No matches.");
-            else if (!searching && AssetFolderEmpty)
-                EditorWidgets.EmptyState(_assetFolder.Length == 0
-                    ? "No assets yet. Drop files here, import a path, or use New asset to create a material."
-                    : "This folder is empty.");
-            if (!searching)
-                foreach (var folder in _assetFolders)
-                    if (EditorWidgets.SelectionRow(EditorWidgets.Label(EditorIcon.Folder, Path.GetFileName(folder))))
-                        Try(() => { _assetFolder = folder; _assetFolders = _assets.ListFolders(folder); });
-
-            foreach (var asset in _assetFiles)
-            {
-                var inFolder = (Path.GetDirectoryName(asset) ?? "").Replace('\\', '/') == _assetFolder;
-                if (searching ? !TextFilter.Matches(asset, _assetSearch) : !inFolder) continue;
-                ImGui.PushID(asset);
-                var visible = ImGui.IsRectVisible(new Vector2(36 * Scale));
-                var preview = visible ? Preview(asset) : null;
-                if (preview is not null) preview.Draw(32 * Scale);
-                else ImGui.Dummy(new Vector2(32 * Scale));
-                ImGui.SameLine();
-                var label = searching ? asset : Path.GetFileName(asset);
-                var clicked = EditorWidgets.SelectionRow(GitBadge(_assets.TextureFile(asset)) + EditorWidgets.Label(AssetIcon(asset), DisplayName(label)), asset == _selectedAsset,
-                    ImGuiSelectableFlags.AllowDoubleClick, height: 32);
-                if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip(asset);
-                if (clicked)
-                    Try(() =>
-                    {
-                        SelectAsset(asset);
-                        if (_sourceControlOpen) SelectGitFile(_assets.TextureFile(asset), showHistory: false);
-                        if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) UseAsset(asset);
-                    });
-                if (_gitRepository is not null && EditorWidgets.BeginPopupContextItem("Asset source control"))
-                {
-                    if (ImGui.MenuItem("Source control history")) SelectGitFile(_assets.TextureFile(asset));
-                    ImGui.EndPopup();
-                }
-                ImGui.PopID();
-            }
+            DrawFolderRoot(AssetRoot.Assets, EditorIcon.Folder);
+            DrawFolderRoot(AssetRoot.Scripts, EditorIcon.FileCode);
+            _revealAssetFolder = false;
         }
         ImGui.EndChild();
+
+        ImGui.SetCursorScreenPos(origin + new Vector2(_assetTreeWidth, 0));
+        ImGui.InvisibleButton("##assetSplitter", new(gap, height));
+        if (ImGui.IsItemHovered() || ImGui.IsItemActive()) ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeEW);
+        if (ImGui.IsItemActive()) _assetTreeWidth += ImGui.GetIO().MouseDelta.X;
+
+        ImGui.SetCursorScreenPos(origin + new Vector2(_assetTreeWidth + gap, 0));
+        var openCreate = false;
+        if (ImGui.BeginChild("##assetEntries", new Vector2(MathF.Max(1, available.X - _assetTreeWidth - gap), height)))
+        {
+            DrawAssetEntries();
+            openCreate = ImGui.IsWindowHovered() && !ImGui.IsAnyItemHovered() && ImGui.IsMouseReleased(ImGuiMouseButton.Right);
+        }
+        ImGui.EndChild();
+        if (openCreate) ImGui.OpenPopup("New asset");
+        DrawCreateAsset();
     }
 
-    private bool AssetFolderEmpty => _assetFolders.Length == 0
-        && !_assetFiles.Any(asset => (Path.GetDirectoryName(asset) ?? "").Replace('\\', '/') == _assetFolder);
+    private void DrawFolderRoot(AssetRoot root, EditorIcon icon)
+    {
+        var current = _assetRoot == root;
+        var flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.SpanAvailWidth | ImGuiTreeNodeFlags.DefaultOpen
+            | (current && _assetFolder.Length == 0 ? ImGuiTreeNodeFlags.Selected : ImGuiTreeNodeFlags.None)
+            | (Folders(root).Length == 0 ? ImGuiTreeNodeFlags.Leaf : ImGuiTreeNodeFlags.None);
+        if (_revealAssetFolder && current && _assetFolder.Length > 0) ImGui.SetNextItemOpen(true);
+        var open = EditorWidgets.TreeRow(icon, root.ToString(), flags);
+        if (ImGui.IsItemClicked() && !ImGui.IsItemToggledOpen()) OpenAssetFolder(root, "");
+        DrawFolderMenu(root, "");
+        if (!open) return;
+        DrawFolderChildren(root, "");
+        ImGui.TreePop();
+    }
+
+    private void DrawFolderChildren(AssetRoot root, string parent)
+    {
+        var folders = Folders(root);
+        foreach (var folder in folders)
+        {
+            if (ParentFolder(folder) != parent) continue;
+            var current = _assetRoot == root && _assetFolder == folder;
+            var flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.SpanAvailWidth
+                | (current ? ImGuiTreeNodeFlags.Selected : ImGuiTreeNodeFlags.None)
+                | (folders.Any(child => ParentFolder(child) == folder) ? ImGuiTreeNodeFlags.None : ImGuiTreeNodeFlags.Leaf);
+            if (_revealAssetFolder && _assetRoot == root && _assetFolder.StartsWith(folder + "/", StringComparison.Ordinal))
+                ImGui.SetNextItemOpen(true);
+            var open = EditorWidgets.TreeRow(EditorIcon.Folder, $"{DisplayName(Path.GetFileName(folder))}##{root}/{folder}", flags);
+            if (ImGui.IsItemClicked() && !ImGui.IsItemToggledOpen()) OpenAssetFolder(root, folder);
+            DrawFolderMenu(root, folder);
+            if (!open) continue;
+            DrawFolderChildren(root, folder);
+            ImGui.TreePop();
+        }
+    }
+
+    private void DrawFolderMenu(AssetRoot root, string folder)
+    {
+        if (!EditorWidgets.BeginPopupContextItem()) return;
+        if (ImGui.MenuItem("Show in file explorer"))
+            Try(() => OpenExternal(folder.Length == 0 ? RootPath(root) : Path.Combine(RootPath(root), folder)));
+        ImGui.EndPopup();
+    }
+
+    private void DrawAssetEntries()
+    {
+        var searching = !string.IsNullOrWhiteSpace(_assetSearch);
+        var shown = 0;
+        if (!searching)
+            foreach (var folder in Folders(_assetRoot).Where(folder => ParentFolder(folder) == _assetFolder))
+            {
+                shown++;
+                if (EditorWidgets.SelectionRow(EditorWidgets.Label(EditorIcon.Folder, DisplayName(Path.GetFileName(folder))),
+                        flags: ImGuiSelectableFlags.AllowDoubleClick, height: 32) && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+                    OpenAssetFolder(_assetRoot, folder, reveal: true);
+            }
+        foreach (var root in Enum.GetValues<AssetRoot>())
+        {
+            if (!searching && root != _assetRoot) continue;
+            foreach (var file in Files(root))
+            {
+                if (searching ? !TextFilter.Matches(file, _assetSearch) : ParentFolder(file) != _assetFolder) continue;
+                shown++;
+                var label = searching ? $"{root}/{file}" : Path.GetFileName(file);
+                if (root == AssetRoot.Assets) DrawAssetRow(file, label);
+                else DrawScriptRow(file, label);
+            }
+        }
+        if (shown > 0) return;
+        if (searching) EditorWidgets.EmptyState("No matches.");
+        else if (_assetFolder.Length > 0) EditorWidgets.EmptyState("This folder is empty. Right-click to create something here.");
+        else if (_assetRoot == AssetRoot.Scripts)
+            EditorWidgets.EmptyState("No scripts yet. Right-click or use New → C# behaviour to write one.");
+        else EditorWidgets.EmptyState("No assets yet. Drop files here, import a path, or use New to create a material.");
+    }
+
+    private void DrawAssetRow(string asset, string label)
+    {
+        ImGui.PushID(asset);
+        var visible = ImGui.IsRectVisible(new Vector2(36 * Scale));
+        var preview = visible ? Preview(asset) : null;
+        if (preview is not null) preview.Draw(32 * Scale);
+        else ImGui.Dummy(new Vector2(32 * Scale));
+        ImGui.SameLine();
+        var clicked = EditorWidgets.SelectionRow(GitBadge(_assets.TextureFile(asset)) + EditorWidgets.Label(AssetIcon(asset), DisplayName(label)), asset == _selectedAsset,
+            ImGuiSelectableFlags.AllowDoubleClick, height: 32);
+        if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip(asset);
+        if (clicked)
+            Try(() =>
+            {
+                SelectAsset(asset);
+                if (_sourceControlOpen) SelectGitFile(_assets.TextureFile(asset), showHistory: false);
+                if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) UseAsset(asset);
+            });
+        if (_gitRepository is not null && EditorWidgets.BeginPopupContextItem("Asset source control"))
+        {
+            if (ImGui.MenuItem("Source control history")) SelectGitFile(_assets.TextureFile(asset));
+            ImGui.EndPopup();
+        }
+        ImGui.PopID();
+    }
+
+    /// <summary>A C# behaviour file: double-click opens it in the IDE, dragging it onto a node in the hierarchy attaches it.</summary>
+    private void DrawScriptRow(string file, string label)
+    {
+        ImGui.PushID("script:" + file);
+        var path = Path.Combine(_project.Scripts, file);
+        ImGui.Dummy(new Vector2(32 * Scale));
+        ImGui.SameLine();
+        var clicked = EditorWidgets.SelectionRow(GitBadge(path) + EditorWidgets.Label(EditorIcon.FileCode, DisplayName(label)), file == _selectedScript,
+            ImGuiSelectableFlags.AllowDoubleClick, height: 32);
+        if (ImGui.IsItemHovered() && !ImGui.IsMouseDragging(ImGuiMouseButton.Left))
+            EditorWidgets.SetTooltip($"Scripts/{file}\nDouble-click to open in the IDE. Drag onto a node to attach it.");
+        if (ImGui.BeginDragDropSource())
+        {
+            _draggedScript = file;
+            ImGui.SetDragDropPayload(ScriptPayload, IntPtr.Zero, 0);
+            ImGui.TextUnformatted(EditorWidgets.Label(EditorIcon.FileCode, Path.GetFileNameWithoutExtension(file)));
+            ImGui.EndDragDropSource();
+        }
+        if (clicked)
+            Try(() =>
+            {
+                SelectScript(file);
+                if (_sourceControlOpen) SelectGitFile(path, showHistory: false);
+                if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) ProjectIde.Open(_project, path);
+            });
+        if (EditorWidgets.BeginPopupContextItem("Script"))
+        {
+            if (ImGui.MenuItem("Open in IDE")) Try(() => ProjectIde.Open(_project, path));
+            if (ImGui.MenuItem("Attach to selection", "", false, _selection.Ids.Count > 0)) AttachScript(file, SelectedInEditScene());
+            if (_gitRepository is not null && ImGui.MenuItem("Source control history")) SelectGitFile(path);
+            ImGui.EndPopup();
+        }
+        ImGui.PopID();
+    }
+
+    private Node[] SelectedInEditScene() =>
+        SceneEditing.Traverse(_editScene.Root).Where(node => _selection.Ids.Contains(node.Id)).ToArray();
+
+    /// <summary>Attaches the behaviour <paramref name="file"/> defines to <paramref name="nodes"/>, in one undo step.</summary>
+    private void AttachScript(string file, IReadOnlyList<Node> nodes) => Try(() =>
+    {
+        if (_scriptJob is not null && ScriptSources.BehaviourType(file, _scriptTypes) is null)
+            throw new InvalidOperationException("Compiling C#… Drop the script again when it finishes.");
+        var name = Path.GetFileNameWithoutExtension(file);
+        var type = "";
+        Mutate(nodes.Count == 1 ? $"Attach {name} to {nodes[0].Name}" : $"Attach {name} to {nodes.Count} nodes",
+            () => type = ScriptSources.Attach(_editScene, nodes, file, _scriptTypes), nodes: nodes);
+        Report(nodes.Count == 1 ? $"Attached {type} to {nodes[0].Name}" : $"Attached {type} to {nodes.Count} nodes");
+    });
 
     private static EditorIcon AssetIcon(string asset)
     {
@@ -139,8 +296,15 @@ internal sealed partial class EditorApp
     private void DrawCreateAsset()
     {
         if (!EditorWidgets.BeginPopup("New asset")) return;
+        var inScripts = _assetRoot == AssetRoot.Scripts;
+        ImGui.TextColored(Muted, $"In {_assetRoot}/{_assetFolder}");
         EditorWidgets.InputTextWithHint("##name", "Name", ref _newAssetName, 65);
-        if (EditorWidgets.Action("Folder")) CreateAsset(name => _assets.NewFolder(_assetFolder, name), folder: true);
+        if (EditorWidgets.Action("Folder"))
+            CreateAsset(name => inScripts ? _sources.NewFolder(_assetFolder, name) : _assets.NewFolder(_assetFolder, name), folder: true);
+        // A behaviour always lives under Scripts/: in the open Scripts folder, or at its top from Assets.
+        if (EditorWidgets.Action("C# behaviour"))
+            CreateScript(_newAssetName.Trim(), inScripts ? _assetFolder : "");
+        ImGui.BeginDisabled(inScripts);
         if (EditorWidgets.Action("Material"))
             CreateAsset(name =>
             {
@@ -153,6 +317,8 @@ internal sealed partial class EditorApp
         if (EditorWidgets.Action(selected?.Prefab is null ? "Prefab from selection" : "Variant from selection"))
             CreateAsset(name => _project.Prefabs.Create(ProjectAssets.InFolder(_assetFolder, name + PrefabAssets.Extension), selected!));
         ImGui.EndDisabled();
+        ImGui.EndDisabled();
+        if (inScripts && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("Materials and prefabs go under Assets.");
         ImGui.EndPopup();
     }
 
@@ -162,12 +328,26 @@ internal sealed partial class EditorApp
         Workspace.CheckName(name);
         string key;
         using (_project.Lock()) key = create(name);
-        if (folder) _assetFolder = key;
         RefreshLists();
-        if (!folder) SelectAsset(key);
+        if (folder) OpenAssetFolder(_assetRoot, key, reveal: true);
+        else SelectAsset(key);
         _newAssetName = "";
         ImGui.CloseCurrentPopup();
-        Report($"Created {key}");
+        Report($"Created {_assetRoot}/{key}");
+    });
+
+    /// <summary>Writes a behaviour template, shows it in the browser and compiles it, so it can be attached right away.</summary>
+    private void CreateScript(string name, string folder) => Try(() =>
+    {
+        _sources.Create(name, folder);
+        var file = ProjectAssets.InFolder(folder, name + ".cs");
+        RefreshScriptFiles();
+        OpenAssetFolder(AssetRoot.Scripts, folder, reveal: true);
+        SelectScript(file);
+        _newAssetName = "";
+        ImGui.CloseCurrentPopup();
+        if (_scriptJob is null) StartScriptCompile();
+        Report($"Created Scripts/{file}");
     });
 
     private AssetPreview Preview(string key)
@@ -178,9 +358,24 @@ internal sealed partial class EditorApp
         catch (Exception error) when (error is not OutOfMemoryException) { return _assetPreviews[key] = new(error.Message); }
     }
 
-    private void SelectAsset(string key)
+    private void SelectScript(string file)
     {
+        SelectAsset(null);
+        _selectedScript = file;
+    }
+
+    private void SelectAsset(string? key)
+    {
+        _selectedScript = null;
         if (key == _selectedAsset) return;
+        if (key is null)
+        {
+            _selectedAsset = null;
+            _selectedAssetGuid = null;
+            _importDraft = null;
+            _materialDraft = null;
+            return;
+        }
         var settings = ProjectAssets.CanImport(key) ? _assets.ImportSettings(key) : null;
         var material = ProjectAssets.IsMaterial(key) ? JsonSerializer.SerializeToNode(_assets.ReadMaterial(key), Workspace.Json)!.AsObject() : null;
         _selectedAssetGuid = ProjectAssets.HasNativeAsset(key) ? _assets.Metadata(key).Guid : null;
@@ -205,8 +400,10 @@ internal sealed partial class EditorApp
     private void ImportOneFile(string source)
     {
         string key;
-        using (_project.Lock()) key = _assets.ImportFile(source, _assetFolder);
+        var folder = _assetRoot == AssetRoot.Assets ? _assetFolder : "";
+        using (_project.Lock()) key = _assets.ImportFile(source, folder);
         RefreshLists();
+        OpenAssetFolder(AssetRoot.Assets, folder);
         SelectAsset(key);
         Report($"Imported {key}");
     }
@@ -241,6 +438,11 @@ internal sealed partial class EditorApp
 
     private void DrawAssetInspector()
     {
+        if (_selectedScript is { } script)
+        {
+            DrawScriptInspector(script);
+            return;
+        }
         if (_selectedAsset is not { } key)
         {
             EditorWidgets.EmptyState("Select an item in Assets.");
@@ -307,6 +509,25 @@ internal sealed partial class EditorApp
             RefreshAssetResources();
             Report($"Reimported {key}");
         });
+        ImGui.EndDisabled();
+    }
+
+    private void DrawScriptInspector(string file)
+    {
+        var path = Path.Combine(_project.Scripts, file);
+        ImGui.TextWrapped("Scripts/" + file);
+        var type = ScriptSources.BehaviourType(file, _scriptTypes);
+        ImGui.TextColored(Muted, type is not null ? $"Behaviour {type}"
+            : _scriptJob is not null ? "Compiling C#…"
+            : $"No compiled behaviour named {Path.GetFileNameWithoutExtension(file)}. Compile, or name the class like the file.");
+        if (EditorWidgets.Action("Open in IDE")) Try(() => ProjectIde.Open(_project, path));
+        ImGui.SameLine();
+        ImGui.BeginDisabled(type is null || _selection.Ids.Count == 0);
+        if (EditorWidgets.Action("Attach to selection")) AttachScript(file, SelectedInEditScene());
+        ImGui.EndDisabled();
+        ImGui.SameLine();
+        ImGui.BeginDisabled(_scriptJob is not null);
+        if (EditorWidgets.Action("Compile")) StartScriptCompile();
         ImGui.EndDisabled();
     }
 

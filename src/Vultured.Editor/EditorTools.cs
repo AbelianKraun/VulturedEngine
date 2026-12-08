@@ -220,7 +220,8 @@ internal sealed partial class EditorTools(Workspace project)
             [Value("asset", "Model path relative to Assets."), Parent(), Flag("linked", "Link static models as instances too.", false)]),
         Sync("script_list", "List project C# source files.", true, _ => new { scripts = Scripts.List() }),
         Sync("script_create", "Generate a C# Behaviour template with a rotating example.", false, a =>
-            Scripts.Create(a.Text("name")), [Value("name", "PascalCase C# type name.")]),
+            Scripts.Create(a.Text("name"), a.TextOrNull("folder") ?? ""),
+            [Value("name", "PascalCase C# type name, also the file name."), Value("folder", "Folder under Scripts, e.g. Gameplay/Enemies.", false)]),
         Sync("script_read", "Read one project C# source file and its revision.", true, a =>
         {
             var file = a.Text("file");

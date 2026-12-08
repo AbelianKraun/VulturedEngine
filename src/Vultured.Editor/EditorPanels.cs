@@ -17,9 +17,7 @@ internal sealed partial class EditorApp
     private string[] _models = [];
     private string[] _images = [];
     private string[] _audioClips = [];
-    private string[] _scriptFiles = [];
     private string _newScene = "";
-    private string _scriptName = "";
     private string _behaviourSearch = "";
     private string _buildPath = "";
     private string _buildName = "";
@@ -37,7 +35,6 @@ internal sealed partial class EditorApp
     private readonly HashSet<string> _buildScenes = new(StringComparer.Ordinal);
     private string _nodeName = "";
     private string _hierarchySearch = "";
-    private string _scriptSearch = "";
     private string? _reloadTarget;
     private Guid? _inspected;
     private string? _activeField;
@@ -56,7 +53,6 @@ internal sealed partial class EditorApp
         _models = _assets.ListModels();
         _images = _assets.ListImages();
         _audioClips = _assets.ListAudio();
-        _scriptFiles = _sources.List();
         RefreshAssetBrowser();
     }
 
@@ -112,6 +108,9 @@ internal sealed partial class EditorApp
             if (EditorWidgets.Toolbar(EditorIcon.Square, "Stop", EditorTone.Danger)) StopPlay();
         }
         else if (EditorWidgets.Toolbar(EditorIcon.Play, "Play", EditorTone.Primary, canEdit)) Try(StartPlay);
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled | ImGuiHoveredFlags.DelayShort))
+            EditorWidgets.SetTooltip($"{(clock is null ? "Play" : "Stop")} ({ShortcutLabel(EditorCommand.PlayStop)})\n"
+                + $"While playing, {ShortcutLabel(EditorCommand.ReleaseCursor)} releases the cursor without stopping.");
         ImGui.SameLine();
         if (EditorWidgets.IconButton(clock?.Paused == true ? EditorIcon.Play : EditorIcon.Pause,
             clock?.Paused == true ? "Resume" : "Pause", clock is not null)) clock?.TogglePause();
@@ -132,6 +131,12 @@ internal sealed partial class EditorApp
 
     private void HandleShortcuts()
     {
+        // Checked first and without the usual guards: whatever a playing game does, this key gets the cursor back.
+        if (_captureShortcut is null && _playInput?.ReleaseOnHotkey(_preferences.Shortcut(EditorCommand.ReleaseCursor)) == true)
+        {
+            ImGui.SetWindowFocus(null);
+            Report("Cursor released. Click App to give it back to the game.");
+        }
         if (_transformDrag is not null || ImGui.IsMouseDown(ImGuiMouseButton.Right)) return;
         if (ShortcutPressed(EditorCommand.PlayStop))
         {
@@ -205,31 +210,6 @@ internal sealed partial class EditorApp
                 if (EditorWidgets.Action("Create scene")) CreateScene();
                 if (EditorWidgets.Action("Set current as startup"))
                     Try(() => { _project.SetStartup(_sceneName); Report($"{_sceneName} is the startup scene"); });
-                ImGui.EndTabItem();
-            }
-            if (EditorWidgets.Tab("Scripts"))
-            {
-                ImGui.SetNextItemWidth(-1);
-                EditorWidgets.Search("##scriptSearch", "Filter scripts", ref _scriptSearch, 128);
-                ImGui.PushFont(EditorFonts.Mono);
-                foreach (var file in _scriptFiles.Where(file => TextFilter.Matches(file, _scriptSearch)))
-                    if (EditorWidgets.SelectionRow(file) && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
-                        Try(() => OpenExternal(Path.Combine(_project.Scripts, file)));
-                ImGui.PopFont();
-                ImGui.SetNextItemWidth(-1);
-                EditorWidgets.InputTextWithHint("##newScript", "C# type name", ref _scriptName, 64);
-                if (EditorWidgets.Action("Create C#")) Try(() =>
-                {
-                    _sources.Create(_scriptName.Trim());
-                    _scriptName = "";
-                    RefreshLists();
-                    Report("Created C# behaviour");
-                });
-                ImGui.SameLine();
-                ImGui.BeginDisabled(_scriptJob is not null);
-                if (EditorWidgets.Action("Compile")) StartScriptCompile();
-                ImGui.EndDisabled();
-                if (EditorWidgets.Action("Open Scripts folder")) Try(() => OpenExternal(_project.Scripts));
                 ImGui.EndTabItem();
             }
             ImGui.EndTabBar();
@@ -311,6 +291,7 @@ internal sealed partial class EditorApp
                 Try(() => Mutate($"Reparent {SceneEditing.Find(_editScene, moving).Name}", () => SceneEditing.Reparent(_editScene, moving, node.Id)));
             ImGui.EndDragDropTarget();
         }
+        AcceptScriptDrop(node);
         if (renaming)
         {
             ImGui.SameLine();
@@ -432,6 +413,7 @@ internal sealed partial class EditorApp
             _behaviourSearch = "";
             ImGui.OpenPopup("Behaviours");
         }
+        AcceptScriptDrop(node);
         ImGui.SetNextWindowSizeConstraints(new Vector2(250, 0) * Scale, new Vector2(340, 360) * Scale);
         if (!EditorWidgets.BeginPopup("Behaviours")) return;
         if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
@@ -446,9 +428,22 @@ internal sealed partial class EditorApp
             if (attached && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("Already on this node.");
         }
         if (_scriptTypes.Length == 0)
-            EditorWidgets.EmptyState(_scriptJob is null ? "No compiled behaviours. Create one under Scripts, then Compile." : "Compiling C#…");
+            EditorWidgets.EmptyState(_scriptJob is null ? "No compiled behaviours. Create one in Assets with New → C# behaviour." : "Compiling C#…");
         else if (matches.Length == 0) ImGui.TextColored(EditorPalette.Muted, "No behaviours match.");
+        ImGui.Separator();
+        ImGui.BeginDisabled(_scriptJob is not null);
+        if (EditorWidgets.Action("Compile")) StartScriptCompile();
+        ImGui.EndDisabled();
         ImGui.EndPopup();
+    }
+
+    /// <summary>Makes the last item a drop target for a C# behaviour file dragged from the asset browser.</summary>
+    private unsafe void AcceptScriptDrop(Node node)
+    {
+        if (_draggedScript is not { } file || !ImGui.BeginDragDropTarget()) return;
+        var payload = ImGui.AcceptDragDropPayload(ScriptPayload);
+        if (payload.NativePtr != null && payload.IsDelivery()) AttachScript(file, [node]);
+        ImGui.EndDragDropTarget();
     }
 
     private void DragEdit(string field, bool changed, Action change, IReadOnlyList<Node>? nodes = null, string? name = null)
@@ -483,7 +478,8 @@ internal sealed partial class EditorApp
         ImGui.AlignTextToFramePadding();
         ImGui.TextColored(counts.Warnings > 0 ? Warning : Muted, EditorWidgets.Label(EditorIcon.TriangleAlert, counts.Warnings.ToString()));
         ImGui.SameLine(140 * Scale);
-        var line = _status.Split('\n')[0].TrimEnd('\r');
+        var line = _playInput?.Captured == true ? $"{ShortcutLabel(EditorCommand.ReleaseCursor)} releases the cursor"
+            : _status.Split('\n')[0].TrimEnd('\r');
         var state = _playClock is null ? line : (_playClock.Paused ? "Paused" : "Playing") + "  ·  " + line;
         var branch = _gitStatus is { } git ? EditorWidgets.Label(EditorIcon.GitBranch, DisplayName(git.Branch)) : "";
         var branchWidth = MathF.Min(size.X * .26f, ImGui.CalcTextSize(branch).X);

@@ -71,6 +71,8 @@ public abstract partial class Application : IDisposable
 
     public IWindow Window { get; }
     public IInputContext Input { get; }
+    /// <summary>The input behaviours receive as <see cref="Behaviour.Input"/>. The editor narrows it so Play cannot keep its cursor.</summary>
+    internal virtual IInputContext ScriptInput => Input;
     public GraphicsDevice Device { get; }
     public Renderer Renderer { get; }
     public Scene Scene { get; protected set; } = new();

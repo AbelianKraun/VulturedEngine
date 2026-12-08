@@ -83,14 +83,18 @@ internal static class ProjectIde
         return null;
     }
 
-    public static void Open(Workspace project)
+    /// <summary>Opens the solution, or only <paramref name="file"/>: Visual Studio edits it in the running instance, VS Code opens it with the project folder.</summary>
+    public static void Open(Workspace project, string? file = null)
     {
         var solution = Generate(project, refresh: true);
         var devenv = FindOnPath("devenv.exe") ?? FindVisualStudio();
         var executable = devenv ?? FindCode()
             ?? throw new FileNotFoundException("Install Visual Studio or make the VS Code executable available on PATH.");
         var start = new ProcessStartInfo(executable) { WorkingDirectory = project.PathOnDisk };
-        start.ArgumentList.Add(devenv is null ? project.PathOnDisk : solution);
+        if (devenv is null) start.ArgumentList.Add(project.PathOnDisk);
+        else if (file is null) start.ArgumentList.Add(solution);
+        else start.ArgumentList.Add("/Edit");
+        if (file is not null) start.ArgumentList.Add(file);
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the IDE.");
     }
 

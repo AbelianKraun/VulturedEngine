@@ -34,7 +34,7 @@ internal sealed partial class EditorApp
         FinishBake();
         if (!_bakeOpen) return;
         if (_inspectorDockId != 0) ImGui.SetNextWindowDockID(_inspectorDockId, ImGuiCond.FirstUseEver);
-        if (!EditorWidgets.BeginPanel("Bake", ref _bakeOpen))
+        if (!EditorWidgets.BeginPanel(EditorDock.Bake, ref _bakeOpen))
         {
             ImGui.End();
             return;

@@ -17,11 +17,10 @@ internal sealed partial class EditorApp
     private Vector2 _gameOrigin;
     private bool _sceneHovered;
     private bool _gameHovered;
-    private bool _gameFocused;
 
     internal override ReadOnlySpan<View> RenderViews => CollectionsMarshal.AsSpan(_views);
-    internal override bool GuiPointerBlocked => !_gameHovered;
-    internal override bool GuiKeyboardBlocked => !_gameFocused || ImGui.GetIO().WantTextInput;
+    internal override bool GuiPointerBlocked => !_gameHovered && _playInput?.Captured != true;
+    internal override bool GuiKeyboardBlocked => _playInput?.GameFocused != true || ImGui.GetIO().WantTextInput;
     internal override Vector2 GuiPointerOrigin => _gameOrigin / Canvas.Scale;
 
     private void CreateViewports()
@@ -38,9 +37,13 @@ internal sealed partial class EditorApp
     private void DrawViewport()
     {
         _sceneHovered = _gameHovered = false;
+        // While the game holds the cursor, the editor UI ignores the mouse, so clicks stay in the game.
+        var io = ImGui.GetIO();
+        if (_playInput?.Captured == true) io.ConfigFlags |= ImGuiConfigFlags.NoMouse;
+        else io.ConfigFlags &= ~ImGuiConfigFlags.NoMouse;
         if (!_viewportOpen)
         {
-            _gameFocused = false;
+            _playInput?.ReleaseCursor();
             UpdateSceneFlyCamera();
             return;
         }
@@ -81,11 +84,19 @@ internal sealed partial class EditorApp
                 ResizeView(_gameTexture, gameSize);
                 ImGui.Image(_gameImage, gameSize);
                 _gameHovered = ImGui.IsItemHovered();
-                if (ImGui.IsMouseClicked(ImGuiMouseButton.Left)) _gameFocused = _gameHovered;
+                if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+                {
+                    _playInput?.Click(_gameHovered);
+                    // ImGui focuses a clicked window only at the end of the frame; the game needs it now.
+                    if (_gameHovered) ImGui.SetWindowFocus();
+                }
             }
         }
-        _gameFocused &= _play is not null && ImGui.IsWindowFocused() && !ImGui.IsWindowCollapsed()
-            && !ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel);
+        // A captured cursor's clicks belong to the game, even when they land on another window: keep this one focused.
+        if (_playInput?.Captured == true) ImGui.SetWindowFocus();
+        else if (!ImGui.IsWindowFocused() || ImGui.IsWindowCollapsed()
+            || ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
+            _playInput?.ReleaseCursor();
         ImGui.End();
         UpdateSceneFlyCamera();
     }
