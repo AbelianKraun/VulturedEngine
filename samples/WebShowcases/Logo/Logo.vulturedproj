@@ -1,0 +1,11 @@
+{
+  "name": "Vultured | Logo",
+  "version": 1,
+  "startupScene": "Main",
+  "build": {
+    "runtime": "browser-wasm",
+    "scenes": [
+      "Main"
+    ]
+  }
+}

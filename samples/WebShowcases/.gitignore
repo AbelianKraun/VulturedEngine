@@ -1,0 +1,6 @@
+Library/
+.build-cache/
+.editor.lock
+.editor-layout.ini
+.editor-preferences.json
+.editor-views/

@@ -12,33 +12,26 @@ concurrency:
 jobs:
   prepare:
     if: github.ref == 'refs/heads/master'
-    runs-on: ubuntu-latest
+    runs-on: windows-2025
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          sparse-checkout: |
-            /site/
-            /LICENSE
-          sparse-checkout-cone-mode: false
-      - name: Stage the public pages
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir "$RUNNER_TEMP/vultured-pages"
-          for file in index.html styles.css vultured.svg; do
-            test -f "site/$file" && test ! -L "site/$file"
-            cp -- "site/$file" "$RUNNER_TEMP/vultured-pages/"
-          done
-          test -f LICENSE && test ! -L LICENSE
-          cp -- LICENSE "$RUNNER_TEMP/vultured-pages/"
-          echo '391e221570996a4588ed22ddfe9b05f8981601f34d293d643b21e11846512616  vultured.svg' |
-            (cd "$RUNNER_TEMP/vultured-pages" && sha256sum --check)
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.100'
+      - name: Install the WebAssembly workloads
+        shell: pwsh
+        run: dotnet workload install wasm-tools wasm-experimental
+      - name: Export and stage the public showcases
+        shell: pwsh
+        run: ./tools/build-vultured-showcase-preview.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'vultured-pages')
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: ${{ runner.temp }}/vultured-pages
+          path: ${{ runner.temp }}/vultured-pages/VulturedEngine
 
   deploy:
     needs: prepare

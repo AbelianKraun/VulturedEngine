@@ -8,15 +8,16 @@
   <title>Vultured — C# 3D Engine</title>
   <link rel="icon" href="./vultured.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./showcases.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="masthead wrap">
     <a class="wordmark" href="./"><img src="./vultured.svg" width="32" height="32" alt="">Vultured</a>
     <nav aria-label="Main navigation">
+      <a href="#showcases">Showcases</a>
       <a href="#devlog">Devlog</a>
-      <a href="#desktop">Desktop</a>
-      <a href="#web">Web</a>
+      <a href="https://github.com/AbelianKraun/VulturedEngine">Source</a>
     </nav>
   </header>
   <main id="main">
@@ -25,10 +26,37 @@
         <p class="label">C# / .NET 11</p>
         <h1 id="title">Vultured<span>.</span></h1>
         <p class="lede">A 3D engine with a Vulkan 1.3 desktop renderer, a scene editor and a dedicated WebGPU player.</p>
-        <a class="button" href="#devlog">Read the devlog <span aria-hidden="true">↓</span></a>
+        <div class="hero-actions">
+          <a class="button" href="https://github.com/AbelianKraun/VulturedEngine/releases/download/v0.1.0/Vultured-v0.1.0-win-x64.zip">Download for Windows x64 <span aria-hidden="true">↓</span></a>
+          <a class="button secondary" href="./demos/logo/" data-demo="Vultured in 3D" data-poster="./media/logo.webp">Try in browser <span aria-hidden="true">↗</span></a>
+        </div>
+        <p class="download-details">Portable ZIP · <a href="https://github.com/AbelianKraun/VulturedEngine/releases/tag/v0.1.0">v0.1.0 release notes</a></p>
       </div>
-      <div class="hero-art" aria-hidden="true">
-        <img src="./vultured.svg" width="384" height="384" alt="">
+      <figure class="hero-art">
+        <img src="./media/logo.webp" width="1080" height="608" fetchpriority="high" alt="The green Vultured emblem with two hexagonal cutouts, lit above a dark platform">
+        <figcaption>Frame captured in the Vultured WebGPU player</figcaption>
+      </figure>
+    </section>
+    <section class="showcases wrap" id="showcases" aria-labelledby="showcases-title">
+      <h2 id="showcases-title">Showcases</h2>
+      <p class="section-description">Run a scene exported from Vultured. These demos require a browser and GPU with WebGPU support.</p>
+      <div class="showcase-grid">
+        <article class="showcase">
+          <img src="./media/logo.webp" width="1080" height="608" loading="lazy" alt="">
+          <div class="showcase-copy">
+            <h3>Vultured in 3D</h3>
+            <p>The original V, extruded and beveled under angled studio lighting.</p>
+            <a class="text-link" href="./demos/logo/" data-demo="Vultured in 3D" data-poster="./media/logo.webp">Run logo demo <span aria-hidden="true">↗</span></a>
+          </div>
+        </article>
+        <article class="showcase">
+          <img src="./media/lighting.webp" width="1080" height="608" loading="lazy" alt="">
+          <div class="showcase-copy">
+            <h3>Light switch</h3>
+            <p>Switch an amber point light on and off over three different materials.</p>
+            <a class="text-link" href="./demos/lighting/" data-demo="Light switch" data-poster="./media/lighting.webp">Run lighting demo <span aria-hidden="true">↗</span></a>
+          </div>
+        </article>
       </div>
     </section>
     <section class="devlog wrap" id="devlog" aria-labelledby="devlog-title">
@@ -53,5 +81,14 @@
     </section>
   </main>
   <footer class="wrap footer"><a href="./">Vultured</a></footer>
+  <dialog id="player" aria-labelledby="player-title">
+    <div class="player-bar">
+      <h1 id="player-title"></h1>
+      <form method="dialog"><button class="button secondary compact" autofocus>Close</button></form>
+    </div>
+    <p id="player-status" role="status" hidden></p>
+    <div id="player-view" class="player-view"></div>
+    <a id="player-standalone" class="text-link" href="./demos/logo/">Open standalone <span aria-hidden="true">↗</span></a>
+  </dialog>
 </body>
 </html>

@@ -1,0 +1,273 @@
+{
+  "version": 4,
+  "root": {
+    "name": "Root",
+    "id": "b64ed624-1257-5dc1-a7e6-a0d0b148b0e7",
+    "children": [
+      {
+        "name": "Camera",
+        "id": "dbc988fe-9166-5d91-b541-096e6747fe5f",
+        "position": {
+          "x": 0.15,
+          "y": 2.12,
+          "z": 6.65
+        },
+        "rotation": {
+          "x": -0.10977165931694323,
+          "y": 0.010933296586263245,
+          "z": 0.0012075369568698526,
+          "w": 0.9938959642191226
+        },
+        "components": {
+          "camera": {
+            "main": true,
+            "fieldOfView": 0.58,
+            "near": 0.05,
+            "far": 55
+          }
+        }
+      },
+      {
+        "name": "Sun",
+        "id": "fa200500-56e9-5763-9f47-4128d5566295",
+        "rotation": {
+          "x": -0.23342498584994453,
+          "y": -0.1834458165792662,
+          "z": -0.04489225536004056,
+          "w": 0.9538580050349256
+        },
+        "components": {
+          "directionalLight": {
+            "color": {
+              "x": 0.15,
+              "y": 0.23,
+              "z": 0.39
+            },
+            "intensity": 1
+          }
+        }
+      },
+      {
+        "name": "Fill",
+        "id": "fc2e3728-326f-5a01-aa30-0e5de91f7580",
+        "position": {
+          "x": -3,
+          "y": 1.15,
+          "z": -1.7
+        },
+        "components": {
+          "pointLight": {
+            "color": {
+              "x": 0.5,
+              "y": 1.1,
+              "z": 5.6
+            },
+            "intensity": 1,
+            "range": 7.0
+          }
+        }
+      },
+      {
+        "name": "Switchable light",
+        "id": "48413ff8-25c8-509f-852a-7d2541489974",
+        "position": {
+          "x": 1.25,
+          "y": 1.96,
+          "z": 1.09
+        },
+        "components": {
+          "pointLight": {
+            "color": {
+              "x": 28,
+              "y": 13,
+              "z": 4.2
+            },
+            "intensity": 1,
+            "range": 5.2
+          }
+        }
+      },
+      {
+        "name": "Floor",
+        "id": "02c57018-aae8-51c2-9d1a-2094da45c2a3",
+        "position": {
+          "x": 0,
+          "y": -0.25,
+          "z": 0
+        },
+        "scale": {
+          "x": 22,
+          "y": 1,
+          "z": 22
+        },
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Plane",
+            "material": "builtin:Default"
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.19,
+              "y": 0.2,
+              "z": 0.25,
+              "w": 1
+            },
+            "roughness": 0.57,
+            "metallic": 0
+          }
+        }
+      },
+      {
+        "name": "Platform",
+        "id": "24ba844d-4c86-5ef6-9967-e2283a6737ed",
+        "position": {
+          "x": 0,
+          "y": -0.09,
+          "z": 0
+        },
+        "scale": {
+          "x": 4,
+          "y": 0.32,
+          "z": 3.2
+        },
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Cylinder",
+            "material": "builtin:Default"
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.14,
+              "y": 0.15,
+              "z": 0.19,
+              "w": 1
+            },
+            "roughness": 0.44,
+            "metallic": 0.2
+          }
+        }
+      },
+      {
+        "name": "Sphere",
+        "id": "e007ae15-2664-5916-a540-c362b997a6f5",
+        "position": {
+          "x": -1.04,
+          "y": 0.59,
+          "z": -0.06
+        },
+        "scale": {
+          "x": 1.2,
+          "y": 1.2,
+          "z": 1.2
+        },
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Sphere",
+            "material": "builtin:Default"
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.19,
+              "y": 0.62,
+              "z": 0.86,
+              "w": 1
+            },
+            "roughness": 0.27,
+            "metallic": 0.48
+          }
+        }
+      },
+      {
+        "name": "Column",
+        "id": "43e1b91d-eb52-5f05-a34d-b3dcaaba0767",
+        "position": {
+          "x": 0.3,
+          "y": 0.64,
+          "z": 0.06
+        },
+        "scale": {
+          "x": 0.75,
+          "y": 1.24,
+          "z": 0.75
+        },
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Cylinder",
+            "material": "builtin:Default"
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.62,
+              "y": 0.44,
+              "z": 0.22,
+              "w": 1
+            },
+            "roughness": 0.29,
+            "metallic": 0.51
+          }
+        }
+      },
+      {
+        "name": "Block",
+        "id": "f974579a-fd24-52f2-8f90-465d52597fe6",
+        "position": {
+          "x": 1.27,
+          "y": 0.31,
+          "z": 0.16
+        },
+        "scale": {
+          "x": 0.78,
+          "y": 0.65,
+          "z": 0.78
+        },
+        "rotation": {
+          "x": 0.0,
+          "y": 0.17410813759359595,
+          "z": -0.0,
+          "w": 0.9847265389049334
+        },
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Cube",
+            "material": "builtin:Default"
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.58,
+              "y": 0.68,
+              "z": 0.77,
+              "w": 1
+            },
+            "roughness": 0.44,
+            "metallic": 0.18
+          }
+        }
+      },
+      {
+        "name": "Light switch",
+        "id": "7e4f7fe9-fcf3-587d-8395-fb7e6e94e675",
+        "behaviours": [
+          "Showcases.Lighting"
+        ]
+      }
+    ]
+  },
+  "lighting": {
+    "skyHorizon": {
+      "x": 0.027,
+      "y": 0.034,
+      "z": 0.064
+    },
+    "skyZenith": {
+      "x": 0.034,
+      "y": 0.055,
+      "z": 0.12
+    },
+    "groundColor": {
+      "x": 0.11,
+      "y": 0.12,
+      "z": 0.17
+    },
+    "shadowDistance": 13
+  }
+}
