@@ -17,7 +17,7 @@ internal static class ProjectIde
         var editor = typeof(ProjectIde).Assembly.Location;
         var sourceProject = useVulturedSource ? FindVulturedSource(project.PathOnDisk) ?? FindVulturedSource(Path.GetDirectoryName(editor)!) : null;
         using var locked = project.Lock();
-        WriteXml(Path.Combine(project.PathOnDisk, Scripts), ScriptProject.Create("Scripts", sourceProject));
+        WriteXml(Path.Combine(project.PathOnDisk, Scripts), ScriptProject.Create("", sourceProject));
         WriteXml(solution, new XElement("Solution", new XElement("Project", new XAttribute("Path", Scripts))));
 
         var vscode = Path.Combine(project.PathOnDisk, ".vscode");

@@ -77,9 +77,7 @@ internal static class BuildExport
                     token.ThrowIfCancellationRequested();
                     Copy(project.BakePath(key), snapshot.BakePath(key));
                 }
-                Directory.CreateDirectory(snapshot.Scripts);
-                foreach (var file in Directory.EnumerateFiles(project.Scripts, "*.cs", ScriptSources.Recursive))
-                    Copy(file, Path.Combine(snapshot.Scripts, Path.GetRelativePath(project.Scripts, file)));
+                CopyScripts(project, snapshot);
             }
 
             var assets = new ProjectAssets(snapshot.Assets);
@@ -113,7 +111,7 @@ internal static class BuildExport
             }
             var publishProperties = Path.Combine(buildFiles, "player.props");
             branding.WritePublishProperties(publishProperties, executableIcon);
-            var scripts = await new ScriptSources(snapshot).Compile(token, options.Configuration, project.Scripts);
+            var scripts = await new ScriptSources(snapshot).Compile(token, options.Configuration, project.PathOnDisk);
             var assembly = new ScriptAssembly(scripts.Assembly);
             string? webRegistry = null;
             try
@@ -159,7 +157,7 @@ internal static class BuildExport
             if (web) WriteManifest();
             else Directory.Delete(snapshot.PathOnDisk, recursive: true);
             await PlayerPublish.Run(payload, buildFiles, rid, options.Configuration, publishProperties, token,
-                web ? snapshot.Scripts : null, webRegistry);
+                web ? ScriptProject.Includes(ScriptProject.Escape(snapshot.PathOnDisk) + "/") : null, webRegistry);
             if (web) Directory.Delete(snapshot.PathOnDisk, recursive: true);
             Directory.Delete(buildFiles, recursive: true);
             if (!web && usesPhysX && !File.Exists(Path.Combine(payload, "runtimes", rid, "native", PhysXLibrary(rid))))
@@ -231,6 +229,13 @@ internal static class BuildExport
         "osx" => "libmagicphysx.dylib",
         _ => "libmagicphysx.so",
     };
+
+    /// <summary>Copies every script, from Scripts/ and from Assets/, to the same project-relative path in <paramref name="snapshot"/>.</summary>
+    internal static void CopyScripts(Workspace project, Workspace snapshot)
+    {
+        foreach (var file in new ScriptSources(project).List())
+            Copy(Path.Combine(project.PathOnDisk, file), Path.Combine(snapshot.PathOnDisk, file));
+    }
 
     private static void Copy(string source, string destination)
     {

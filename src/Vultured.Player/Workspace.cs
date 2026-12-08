@@ -33,6 +33,8 @@ internal sealed partial class Workspace(string path)
     public string PathOnDisk { get; } = Path.GetFullPath(path);
     public string Assets => Path.Combine(PathOnDisk, "Assets");
     public string Scripts => Path.Combine(PathOnDisk, "Scripts");
+    /// <summary>The project folders whose C# files compile into the scripts assembly, as in Unity: Scripts/ and anywhere under Assets/.</summary>
+    public static readonly string[] ScriptRoots = ["Scripts", "Assets"];
     public PrefabAssets Prefabs => new(new ProjectAssets(Assets));
     private string Scenes => Path.Combine(PathOnDisk, "Scenes");
     public string ProjectFile => FindProjectFile()

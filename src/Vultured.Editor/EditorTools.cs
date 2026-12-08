@@ -9,6 +9,7 @@ internal sealed partial class EditorTools(Workspace project)
 {
     private ProjectAssets Assets => new(project.Assets);
     private ScriptSources Scripts => new(project);
+    private const string ScriptFile = "Path relative to the project, under Scripts or Assets, including the .cs extension, e.g. Scripts/Rotate.cs.";
 
     private sealed record Parameter(string Name, string Type, string Description, bool Required = true, int? Length = null,
         string? ElementType = null);
@@ -218,23 +219,32 @@ internal sealed partial class EditorTools(Workspace project)
         Change("asset_instantiate", "Add an imported model to a scene. Animated and skinned models create linked instances.", (scene, a) =>
             SceneEditing.Describe(Assets.Instantiate(scene, a.Text("asset"), a.IdOrNull("parentId"), a.Flag("linked") ?? false)),
             [Value("asset", "Model path relative to Assets."), Parent(), Flag("linked", "Link static models as instances too.", false)]),
-        Sync("script_list", "List project C# source files.", true, _ => new { scripts = Scripts.List() }),
+        Sync("script_list", "List project C# source files under Scripts and Assets, relative to the project.", true, _ => new { scripts = Scripts.List() }),
         Sync("script_create", "Generate a C# Behaviour template with a rotating example.", false, a =>
-            Scripts.Create(a.Text("name"), a.TextOrNull("folder") ?? ""),
-            [Value("name", "PascalCase C# type name, also the file name."), Value("folder", "Folder under Scripts, e.g. Gameplay/Enemies.", false)]),
+            Scripts.Create(a.Text("name"), a.TextOrNull("folder") ?? "Scripts"),
+            [Value("name", "PascalCase C# type name, also the file name."),
+                Value("folder", "Project folder under Scripts or Assets, e.g. Scripts/Gameplay or Assets/Enemies/Zombie. Defaults to Scripts.", false)]),
+        Sync("script_move", "Move or rename a C# source file between folders of Scripts and Assets. A rename also renames the class.", false, a =>
+            new { file = Scripts.Move(a.Text("file"), a.Text("destination")) },
+            [Value("file", ScriptFile), Value("destination", "New path relative to the project, including the .cs extension.")]),
+        Sync("script_delete", "Delete a C# source file.", false, a =>
+        {
+            Scripts.Delete(a.Text("file"));
+            return new { deleted = a.Text("file") };
+        }, [Value("file", ScriptFile)], destructive: true),
         Sync("script_read", "Read one project C# source file and its revision.", true, a =>
         {
             var file = a.Text("file");
             var source = Scripts.Read(file);
             return new { file, source, revision = Workspace.Revision(source) };
         },
-            [Value("file", "Path relative to Scripts, including the .cs extension.")]),
-        Sync("script_write", "Write C# source in Scripts. Existing files require overwrite=true.", false, a =>
+            [Value("file", ScriptFile)]),
+        Sync("script_write", "Write C# source under Scripts or Assets. Existing files require overwrite=true.", false, a =>
         {
             var file = a.Text("file");
             var revision = Scripts.Write(file, a.Text("source"), a.Flag("overwrite") ?? false, a.TextOrNull("expectedRevision"));
             return new { file, revision };
-        }, [Value("file", "Path relative to Scripts, including the .cs extension."), Value("source", "Complete C# source."),
+        }, [Value("file", ScriptFile), Value("source", "Complete C# source."),
             Flag("overwrite", "Replace an existing source file.", false),
             Value("expectedRevision", "Apply only to this revision from script_read.", false)], destructive: true),
         Async("script_compile", "Compile project C# sources and list attachable Behaviour types.", true, async (_, token) =>

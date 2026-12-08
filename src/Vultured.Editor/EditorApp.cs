@@ -123,9 +123,11 @@ internal sealed partial class EditorApp : Application
         Try(_assets.WarmImportedAssets);
         try
         {
-            _scriptWatcher = new ScriptChangeWatcher(_project.Scripts);
+            _scriptWatcher = new ScriptChangeWatcher(Workspace.ScriptRoots.Select(root => Path.Combine(_project.PathOnDisk, root))
+                .Where(Directory.Exists));
+            // C# files under Assets/ are scripts: the script watcher compiles them, and they never import.
             _assetWatcher = new ScriptChangeWatcher(_project.Assets, relevant: path =>
-                !path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase));
+                !Path.GetExtension(path).Equals(".cs", StringComparison.OrdinalIgnoreCase));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

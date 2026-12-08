@@ -20,7 +20,7 @@
   <ItemGroup>
     <ProjectReference Include="../Vultured.Browser/Vultured.Browser.csproj" GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishTrimmed" />
     <Compile Include="$(WebBehaviourRegistry)" Condition="'$(WebBehaviourRegistry)' != ''" />
-    <Compile Include="$(WebScriptSources)/**/*.cs" Condition="'$(WebScriptSources)' != ''" />
+    <Compile Include="$(WebScriptSources)" Condition="'$(WebScriptSources)' != ''" />
   </ItemGroup>
   <Import Project="CompressWebFiles.targets" />
   <!-- Assemble a site from the installed Mono workload without the separate WebAssembly SDK NuGet pack. -->

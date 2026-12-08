@@ -104,6 +104,26 @@ public class EditorWorkspaceTests
         while (!watcher.TakeReady()) await Task.Delay(20, timeout.Token);
     }
 
+    [Fact]
+    public async Task WatcherCompilesForScriptsUnderAssetsButNotForOtherAssets()
+    {
+        using var sandbox = new EditorTestDirectory();
+        var scripts = Directory.CreateDirectory(Path.Combine(sandbox.Path, "Scripts")).FullName;
+        var assets = Directory.CreateDirectory(Path.Combine(sandbox.Path, "Assets", "Enemies")).FullName;
+        using var watcher = new ScriptChangeWatcher([scripts, Path.GetDirectoryName(assets)!], TimeSpan.FromMilliseconds(50));
+
+        File.WriteAllBytes(Path.Combine(assets, "Zombie.png"), [1, 2, 3]);
+        Workspace.Write(Path.Combine(assets, "Zombie.material.json"), "{}");
+        await Task.Delay(400);
+        Assert.False(watcher.TakeReady());
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Workspace.Write(Path.Combine(assets, "Zombie.cs"), "class Zombie {}");
+        while (!watcher.TakeReady()) await Task.Delay(20, timeout.Token);
+        Workspace.Write(Path.Combine(assets, "Zombie.cs"), "class Zombie { int Hunger; }");
+        while (!watcher.TakeReady()) await Task.Delay(20, timeout.Token);
+    }
+
     private sealed class EditorTestDirectory : IDisposable
     {
         public string Path { get; } = Directory.CreateTempSubdirectory("vultured-editor-tests-").FullName;

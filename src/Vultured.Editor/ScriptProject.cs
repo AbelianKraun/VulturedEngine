@@ -10,7 +10,11 @@ internal static class ScriptProject
     public const string Framework = "net11.0";
     public const string DefaultConfiguration = "Debug";
 
-    public static XElement Create(string sources, string? sourceProject = null, string? pathMap = null) =>
+    /// <summary>The compile globs for the script roots under <paramref name="project"/>, a path prefix ending in '/' or empty.</summary>
+    public static string Includes(string project) =>
+        string.Join(";", Workspace.ScriptRoots.Select(root => project + root + "/**/*.cs"));
+
+    public static XElement Create(string project, string? sourceProject = null, string? pathMap = null) =>
         new("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
             new XElement("PropertyGroup",
                 new XElement("AssemblyName", AssemblyName),
@@ -25,7 +29,7 @@ internal static class ScriptProject
                 new XElement("DebugType", new XAttribute("Condition", "'$(Configuration)' == 'Release'"), "none"),
                 pathMap is null ? null : new XElement("PathMap", pathMap)),
             new XElement("ItemGroup",
-                new XElement("Compile", new XAttribute("Include", sources + "/**/*.cs")),
+                new XElement("Compile", new XAttribute("Include", Includes(project))),
                 sourceProject is null ? Reference(typeof(Behaviour).Assembly)
                     : new XElement("ProjectReference", new XAttribute("Include", Escape(sourceProject)),
                         new XElement("ExcludeAssets", "all"), new XElement("Private", "false")),

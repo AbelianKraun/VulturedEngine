@@ -213,6 +213,12 @@ Stato attuale: shell ImGui con docking (gerarchia, inspector Object/Scene/Projec
 - [x] Anteprima WAV nel browser Assets e in **Audio source**, con arresto della riproduzione.
 - [x] Audit. SSR, GTAO, profondità di campo e motion blur sono già in **Scene → Image and post-processing**. Le luci rettangolari con texture sono in **Scene → Local lights**.
 
+### Overhaul in stile Unity
+- [ ] Scorciatoie come Unity: Q/W/E/R/T/Y per gli strumenti, F per inquadrare la selezione (Shift+F per seguirla), Z pivot/centro, X locale/mondo, Ctrl+D duplica, Ctrl+Shift+N nodo vuoto, Alt+Shift+A attiva/disattiva, Ctrl+P/Ctrl+Shift+P/Ctrl+Alt+P per Play/Pausa/Step, Ctrl+Shift+F allinea alla vista, Ctrl+Alt+F sposta alla vista. Navigazione come Unity, anche senza tenere premuto il tasto destro: frecce per spostarsi sul piano, centrale (o Q mano + sinistro) per spostare la vista, Alt + sinistro per orbitare attorno al pivot, Alt + destro e rotella per lo zoom, doppio clic nella gerarchia per inquadrare. Tasto destro + WASD/QE resta il volo, con Shift per correre e rotella per la velocità.
+- [ ] Snapping: Ctrl tenuto per gli incrementi di spostamento, rotazione e scala configurabili, V per il vertex snap (vertice sotto il cursore su vertice di un'altra mesh), Ctrl+Shift per lo snap sulla superficie con allineamento alla normale, comando per allineare la selezione alla griglia, griglia visibile nella vista.
+- [ ] Trascinamento dal browser degli asset: modello nella vista scena (posato sulla superficie sotto il cursore, con anteprima mentre trascini) o nella gerarchia (come figlio), materiale su un oggetto, prefab, script su un nodo, audio e texture con il componente o il materiale adatti.
+- [ ] Strumento Rect (T) e strumento combinato (Y); maniglie a piano sul gizmo di spostamento.
+
 ### Più avanti
 - [x] Nomi layer e tag in **Project**. I nodi salvano tag e maschera di rendering. I corpi salvano il layer PhysX. La matrice simmetrica filtra le coppie di shape tramite i dati di simulazione PhysX.
 - [x] Bake: lightmap, occlusion, navmesh

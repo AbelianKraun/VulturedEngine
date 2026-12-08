@@ -73,7 +73,7 @@ public sealed class EditorProjectTests : IDisposable
         var solution = ProjectIde.Generate(project, useVulturedSource: false);
         var sources = new ScriptSources(project);
         sources.Create("Rotate");
-        sources.Write("Nested/Probe.cs", """
+        sources.Write("Scripts/Nested/Probe.cs", """
             using Vultured;
             using Silk.NET.Input;
 
@@ -83,7 +83,8 @@ public sealed class EditorProjectTests : IDisposable
                 public override void Start() => App.InputBindings.Set("Jump", _keys[0]);
             }
             """, overwrite: false);
-        // A C# file outside Scripts belongs to neither build.
+        // A script next to its assets under Assets/ belongs to both builds; a C# file outside Scripts/ and Assets/ to neither.
+        sources.Write("Assets/Enemies/Zombie/Lurch.cs", "public class Lurch : Vultured.Behaviour { }", overwrite: false);
         File.WriteAllText(Path.Combine(project.PathOnDisk, "Ignored.cs"), "#error not a game script");
         using var timeout = new CancellationTokenSource(System.TimeSpan.FromMinutes(2));
         var built = await Build(solution, timeout.Token);
@@ -94,7 +95,7 @@ public sealed class EditorProjectTests : IDisposable
         foreach (var bytes in binaries)
         {
             var assembly = new ScriptAssembly(bytes);
-            try { Assert.Equal(["Probe", "Scripts.Rotate"], assembly.Types); }
+            try { Assert.Equal(["Lurch", "Probe", "Scripts.Rotate"], assembly.Types); }
             finally { assembly.Unload(); }
             using var pe = new PEReader(new MemoryStream(bytes));
             var pdb = pe.ReadDebugDirectory().Single(entry => entry.Type == DebugDirectoryEntryType.EmbeddedPortablePdb);
@@ -102,15 +103,16 @@ public sealed class EditorProjectTests : IDisposable
             var reader = provider.GetMetadataReader();
             var paths = reader.Documents.Select(handle => reader.GetString(reader.GetDocument(handle).Name).Replace('\\', '/'));
             Assert.Contains(Path.Combine(project.Scripts, "Nested", "Probe.cs").Replace('\\', '/'), paths);
+            Assert.Contains(Path.Combine(project.Assets, "Enemies", "Zombie", "Lurch.cs").Replace('\\', '/'), paths);
         }
 
-        sources.Write("Nested/Bad.cs", "public class Bad { public MissingType Field; }", overwrite: false);
+        sources.Write("Assets/Nested/Bad.cs", "public class Bad { public MissingType Field; }", overwrite: false);
         var ideError = await Build(solution, timeout.Token);
         Assert.NotEqual(0, ideError.ExitCode);
         Assert.Contains("CS0246", ideError.Output);
         var runtimeError = await Assert.ThrowsAsync<InvalidOperationException>(() => sources.Compile(timeout.Token));
         Assert.Contains("CS0246", runtimeError.Message);
-        Assert.Contains("Bad.cs", runtimeError.Message);
+        Assert.Contains(Path.Combine(project.Assets, "Nested", "Bad.cs"), runtimeError.Message);
     }
 
     [Fact]
@@ -119,13 +121,13 @@ public sealed class EditorProjectTests : IDisposable
         var project = NewProject("Browser Script");
         var sources = new ScriptSources(project);
         Assert.Equal("Gameplay", sources.NewFolder("", "Gameplay"));
-        sources.Create("Spinner", "Gameplay");
+        sources.Create("Spinner", "Scripts/Gameplay");
         Assert.Contains("Gameplay", sources.ListFolders());
-        Assert.Contains("Gameplay/Spinner.cs", sources.List());
+        Assert.Contains("Scripts/Gameplay/Spinner.cs", sources.List());
 
         var file = project.Load("Main");
         var cube = SceneEditing.Add(file.Scene, null, "Cube", "Crate");
-        var refusal = Assert.Throws<InvalidOperationException>(() => ScriptSources.Attach(file.Scene, [cube], "Gameplay/Spinner.cs", []));
+        var refusal = Assert.Throws<InvalidOperationException>(() => ScriptSources.Attach(file.Scene, [cube], "Scripts/Gameplay/Spinner.cs", []));
         Assert.Contains("compile", refusal.Message);
 
         using var timeout = new CancellationTokenSource(System.TimeSpan.FromMinutes(2));
@@ -135,10 +137,99 @@ public sealed class EditorProjectTests : IDisposable
         try { types = assembly.Types; }
         finally { assembly.Unload(); }
 
-        Assert.Equal("Scripts.Spinner", ScriptSources.Attach(file.Scene, [cube], "Gameplay/Spinner.cs", types));
+        Assert.Equal("Scripts.Spinner", ScriptSources.Attach(file.Scene, [cube], "Scripts/Gameplay/Spinner.cs", types));
         project.Save("Main", file.Scene, file.Revision);
         var saved = SceneEditing.Find(project.Load("Main").Scene, cube.Id);
         Assert.Equal(["Scripts.Spinner"], saved.Behaviours);
+    }
+
+    [Fact]
+    public async Task A_behaviour_under_an_Assets_subfolder_attaches_survives_reload_and_runs()
+    {
+        var project = NewProject("Assets Script");
+        var sources = new ScriptSources(project);
+        sources.Create("Foo", "Assets/Sub");
+        Assert.Equal(["Assets/Sub/Foo.cs"], sources.List());
+        // Scripts are not assets: nothing imports, cooks or gives them metadata.
+        Assert.DoesNotContain(new ProjectAssets(project.Assets).ListFiles(), key => key.EndsWith(".cs", StringComparison.Ordinal));
+        Assert.False(ProjectAssets.HasNativeAsset("Sub/Foo.cs"));
+        // One name, one class: a second Foo anywhere would claim Scripts.Foo too.
+        Assert.Throws<IOException>(() => sources.Create("Foo", "Scripts"));
+
+        var file = project.Load("Main");
+        var cube = SceneEditing.Add(file.Scene, null, "Cube", "Crate");
+        Assert.Equal("Scripts.Foo", ScriptSources.Attach(file.Scene, [cube], "Assets/Sub/Foo.cs", await CompiledTypes(sources)));
+        project.Save("Main", file.Scene, file.Revision);
+
+        var reloaded = project.Load("Main").Scene;
+        Assert.Equal(["Scripts.Foo"], SceneEditing.Find(reloaded, cube.Id).Behaviours);
+        Assert.True(await RunsBehaviour(sources, reloaded, cube.Id));
+        Assert.Empty(Directory.EnumerateFiles(project.Assets, "*.meta", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task Moving_a_script_between_Scripts_and_Assets_keeps_the_node_reference()
+    {
+        var project = NewProject("Moved Script");
+        var sources = new ScriptSources(project);
+        sources.Create("Wander");
+        var file = project.Load("Main");
+        var cube = SceneEditing.Add(file.Scene, null, "Cube", "Crate");
+        ScriptSources.Attach(file.Scene, [cube], "Scripts/Wander.cs", await CompiledTypes(sources));
+        project.Save("Main", file.Scene, file.Revision);
+
+        Assert.Equal("Assets/Enemies/Wander.cs", sources.Move("Scripts/Wander.cs", "Assets/Enemies/Wander.cs"));
+        Assert.Equal(["Assets/Enemies/Wander.cs"], sources.List());
+        Assert.True(await RunsBehaviour(sources, project.Load("Main").Scene, cube.Id));
+
+        sources.Move("Assets/Enemies/Wander.cs", "Scripts/AI/Wander.cs");
+        Assert.Equal(["Scripts/AI/Wander.cs"], sources.List());
+        Assert.True(await RunsBehaviour(sources, project.Load("Main").Scene, cube.Id));
+
+        // A rename keeps file and class in step, so the drag-and-drop attach still finds it.
+        sources.Move("Scripts/AI/Wander.cs", "Assets/Roam.cs");
+        Assert.Contains("class Roam : Behaviour", sources.Read("Assets/Roam.cs"));
+        Assert.Equal("Scripts.Roam", ScriptSources.BehaviourType("Assets/Roam.cs", await CompiledTypes(sources)));
+        Assert.Throws<ArgumentException>(() => sources.Move("Assets/Roam.cs", "Ignored/Roam.cs"));
+
+        sources.Delete("Assets/Roam.cs");
+        Assert.Empty(sources.List());
+    }
+
+    [Fact]
+    public async Task Export_compiles_scripts_from_Scripts_and_Assets()
+    {
+        var project = NewProject("Exported Scripts");
+        var sources = new ScriptSources(project);
+        sources.Create("Spin");
+        sources.Create("Foo", "Assets/Sub");
+        var snapshot = new Workspace(Path.Combine(_root.FullName, "Exported Scripts snapshot"));
+        BuildExport.CopyScripts(project, snapshot);
+        Assert.Equal(["Assets/Sub/Foo.cs", "Scripts/Spin.cs"], new ScriptSources(snapshot).List());
+        Assert.Equal(["Scripts.Foo", "Scripts.Spin"], await CompiledTypes(new ScriptSources(snapshot)));
+    }
+
+    private static async Task<string[]> CompiledTypes(ScriptSources sources)
+    {
+        using var timeout = new CancellationTokenSource(System.TimeSpan.FromMinutes(2));
+        var assembly = new ScriptAssembly((await sources.Compile(timeout.Token)).Assembly);
+        try { return assembly.Types; }
+        finally { assembly.Unload(); }
+    }
+
+    /// <summary>Starts the scene's behaviours as Play does and reports whether the template turned the node.</summary>
+    private static async Task<bool> RunsBehaviour(ScriptSources sources, Scene scene, Guid node)
+    {
+        using var timeout = new CancellationTokenSource(System.TimeSpan.FromMinutes(2));
+        var artifact = await sources.Compile(timeout.Token);
+        var services = new AppServices(null!, scene, null!, () => null!, _ => null, _ => null, _ => null, _ => null, _ => null,
+            _ => { }, key => key, null!, null!, _ => null);
+        using var session = new ScriptSession(scene, null!, services, artifact.Assembly);
+        session.Start();
+        var time = new Time();
+        time.Advance(0.1);
+        session.Update(time);
+        return SceneEditing.Find(scene, node).Transform.Rotation != System.Numerics.Quaternion.Identity;
     }
 
     [Fact]
