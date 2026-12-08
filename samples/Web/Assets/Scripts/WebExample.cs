@@ -15,6 +15,7 @@ public sealed class WebExample : Behaviour
     private bool _weatherWasDown;
     private bool _puddleWasDown;
     private bool _cloudsWasDown;
+    private bool _occlusionWasDown;
     private bool _additiveWasDown;
     private bool _replaceWasDown;
 #if VULTURED_BROWSER
@@ -116,6 +117,16 @@ public sealed class WebExample : Behaviour
         }
         _puddleWasDown = puddleDown;
 
+        // Screen-space ambient occlusion is a scene setting: O darkens creases and contacts, with a 0.8 m radius.
+        var occlusionDown = keyboard.IsKeyPressed(Key.O);
+        if (occlusionDown && !_occlusionWasDown)
+        {
+            var screenSpace = Scene.Rendering.ScreenSpace;
+            screenSpace.AmbientOcclusion = !screenSpace.AmbientOcclusion;
+            screenSpace.OcclusionRadius = 0.8f;
+        }
+        _occlusionWasDown = occlusionDown;
+
         // The cloud layer is part of the scene's Lighting: C clears the sky and brings the clouds back.
         var cloudsDown = keyboard.IsKeyPressed(Key.C);
         if (cloudsDown && !_cloudsWasDown)
@@ -139,7 +150,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike.
-        const string help = "Click  pick     L  light     F  fog     G  grade     T  rain     P  puddle     C  clouds     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     F  fog     G  grade     T  rain     P  puddle     O  occlusion     C  clouds     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         var size = canvas.MeasureText(help, 16);
         var at = new Vector2(16, canvas.Size.Y - size.Y - 14);

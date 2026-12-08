@@ -26,6 +26,7 @@ struct Frame {
     lightning: vec4f,       // strike position, flash intensity
     cloud_shape: vec4f,     // coverage, density, slab bottom altitude, slab thickness
     cloud_wind: vec4f,      // xy = wind velocity in m/s, z = seconds
+    screen_space: vec4f,    // x = AO strength (0 off), y = reflections on, z = their roughness cutoff
     lights: array<Light, 16>,
 };
 struct DrawData {
@@ -607,6 +608,10 @@ fn environment_radiance(direction: vec3f, pixel: vec2f) -> vec3f {
 @group(0) @binding(23) var prefiltered_map: texture_cube<f32>;
 @group(0) @binding(24) var irradiance_map: texture_cube<f32>;
 @group(0) @binding(25) var brdf_lut: texture_2d<f32>;
+// The full-resolution screen-space AO and premultiplied reflections, read by opaque surfaces only.
+@group(0) @binding(26) var screen_ao: texture_2d<f32>;
+@group(0) @binding(27) var screen_reflection: texture_2d<f32>;
+override opaque_pass: bool = false;
 struct IblFace {
     face_roughness: vec4f, // x = cube face, y = roughness of the prefiltered mip
 };
@@ -730,8 +735,8 @@ fn importance_sample_ggx(xi: vec2f, n: vec3f, a: f32) -> vec3f {
 }
 
 // The split-sum ambient of environment() in surface_lighting.glsl: irradiance for the diffuse lobe, the prefiltered
-// cube for the specular one.
-fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f) -> vec3f {
+// cube for the specular one, with the screen-space AO and reflections on opaque surfaces.
+fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f, pixel: vec2f) -> vec3f {
     let nv = max(dot(n, v), 1e-4);
     let f0 = mix(vec3f(0.04), albedo, metallic);
     let f = f0 + (max(vec3f(1.0 - roughness), f0) - f0) * pow(1.0 - nv, 5.0);
@@ -739,7 +744,18 @@ fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f)
     let max_mip = f32(textureNumLevels(prefiltered_map) - 1);
     let prefiltered = textureSampleLevel(prefiltered_map, light_sampler, reflect(-v, n), roughness * max_mip).rgb;
     let brdf = textureSampleLevel(brdf_lut, light_sampler, vec2f(nv, roughness), 0.0).rg;
-    return diffuse + prefiltered * (f * brdf.x + brdf.y);
+    var ao = 1.0;
+    var ssr = vec4f(0);
+    if opaque_pass {
+        let texel = vec2i(pixel);
+        if frame.screen_space.x > 0.0 { ao = mix(1.0, textureLoad(screen_ao, texel, 0).r, frame.screen_space.x); }
+        if frame.screen_space.y > 0.0 && roughness < frame.screen_space.z { ssr = textureLoad(screen_reflection, texel, 0); }
+    }
+    // Multi-bounce AO (Jimenez et al. 2016) and the specular occlusion of Lagarde and de Rousiers 2014.
+    let bounced = max(vec3f(ao), ((2.0404 * albedo - 0.3324) * ao + (-4.7951 * albedo + 0.6417)) * ao * ao
+        + (2.7552 * albedo + 0.6903) * ao);
+    let specular_occlusion = clamp(pow(nv + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
+    return diffuse * min(bounced, vec3f(1)) + (prefiltered * (1.0 - ssr.a) + ssr.rgb) * (f * brdf.x + brdf.y) * specular_occlusion;
 }
 
 @fragment fn fragment_main(input: Varyings) -> @location(0) vec4f {
@@ -773,7 +789,7 @@ fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f)
     let metallic = weathered.metallic;
     let sun = direction(-frame.sun_direction.xyz);
     // Occlusion is baked ambient shadowing, so it dims the environment only, as on desktop.
-    var result = environment(color, metallic, roughness, n, v) * mix(1.0, ao, instance.emissive_occlusion.w);
+    var result = environment(color, metallic, roughness, n, v, input.clip.xy) * mix(1.0, ao, instance.emissive_occlusion.w);
     result += frame.sun_color.rgb * shadow(input.position, geometric_normal, sun) *
         shade(n, v, sun, color, roughness, metallic);
     for (var i = 0u; i < u32(frame.eye_count.w); i++) {
@@ -790,6 +806,27 @@ fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f)
     }
     let view_depth = (frame.view_projection * vec4f(input.position, 1)).w;
     return vec4f(apply_fog(result + emissive, input.clip.xy, view_depth), albedo.a);
+}
+
+// The screen prepass (mesh_prepass.frag): the weathered roughness and the mapped normal of each opaque surface, which
+// the reflection trace reads, over a depth of its own.
+@fragment fn prepass_fragment(input: Varyings) -> @location(0) vec4f {
+    let albedo = textureSample(albedo_map, surface_sampler, input.uv) * instance.base_color;
+    let mr = textureSample(metallic_roughness_map, surface_sampler, input.uv).gb;
+    let mapped_xy = textureSample(normal_map, surface_sampler, input.uv).xy * 2.0 - 1.0;
+    let mapped_normal = vec3f(mapped_xy, sqrt(max(0.0, 1.0 - dot(mapped_xy, mapped_xy))));
+    if albedo.a < instance.surface.z { discard; }
+    let geometric_normal = direction(input.normal);
+    var n = geometric_normal;
+    if instance.surface.w != 0 && dot(input.tangent.xyz, input.tangent.xyz) > 0.000001 {
+        let t = direction(input.tangent.xyz - n * dot(input.tangent.xyz, n));
+        let b = cross(n, t) * input.tangent.w;
+        n = direction(t * mapped_normal.x * instance.surface.w + b * mapped_normal.y * instance.surface.w + n * mapped_normal.z);
+    }
+    let soaked = wet_shore(input.position, geometric_normal, WeatheredSurface(n,
+        albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0), clamp(instance.surface.y * mr.x, 0.045, 1.0)));
+    let weathered = weather_surface(input.position, geometric_normal, soaked);
+    return vec4f(weathered.roughness, n * 0.5 + 0.5);
 }
 
 // The half-resolution cloud march and its temporal filter (cloud_march.glsl, cloud_temporal.frag), then the sky with the
@@ -1059,7 +1096,6 @@ struct Water {
     deep_color: vec4f,  // rgb = deep colour, w = flow distance
     flow: vec4f,        // xy = phase offsets, z = weight of the second layer, w = WaterPreset
     shore: vec4f,       // x = shore blend depth, y = screen reflections, z = rain rings, w = roughness
-    screen: vec4f,      // x = scene SSR on, y = SSR distance, z = SSR thickness
 };
 struct OceanWaves {
     waves: array<vec4f, 8>,
@@ -1275,51 +1311,34 @@ fn water_point_highlights(position: vec3f, normal: vec3f, view: vec3f, roughness
     return color;
 }
 
-// The scene mirrored in the water: a ray from the surface marched through the copy of the opaque depth, then the
-// colour of the opaque copy where it lands, faded as the desktop SSR fades (ScreenSpaceMath edge width, distance and
-// roughness). Premultiplied by the confidence, which the sky reflection fills up to one.
-fn water_screen_reflection(position: vec3f, ray: vec3f, roughness: f32, pixel_uv: vec2f, jitter: f32) -> vec4f {
-    let reach = water.screen.y;
-    let confidence = 1.0 - smoothstep(0.35, 0.65, roughness);
-    if water.screen.x == 0.0 || reach <= 0.0 || confidence <= 0.0 { return vec4f(0); }
-    let steps = 48;
-    var previous = 0.0;
-    var hit = -1.0;
-    for (var i = 1; i <= steps; i++) {
-        let fraction = (f32(i) - 1.0 + jitter) / f32(steps);
-        let t = reach * fraction * fraction;
-        let screen = world_to_screen(position + ray * t);
-        if any(screen.xy < vec2f(0)) || any(screen.xy >= vec2f(1)) || screen.z < 0.0 || screen.z >= 1.0 { break; }
-        let ray_depth = (frame.view_projection * vec4f(position + ray * t, 1)).w;
-        let scene_depth = opaque_depth_at(screen.xy);
-        if scene_depth < 1.0 {
-            let surface_depth = (frame.view_projection * vec4f(screen_to_world(screen.xy, scene_depth), 1)).w;
-            let gap = ray_depth - surface_depth;
-            if gap >= -0.001 && gap < water.screen.z + 0.003 * surface_depth {
-                hit = t;
-                break;
-            }
-        }
-        previous = t;
-    }
-    if hit < 0.0 { return vec4f(0); }
-    // Bisect between the last sample in front of the scene and the first behind it.
-    var near = previous;
-    var far = hit;
-    for (var i = 0; i < 6; i++) {
-        let middle = 0.5 * (near + far);
-        let screen = world_to_screen(position + ray * middle);
-        let surface = screen_to_world(screen.xy, opaque_depth_at(screen.xy));
-        let behind = (frame.view_projection * vec4f(position + ray * middle, 1)).w >=
-            (frame.view_projection * vec4f(surface, 1)).w;
-        far = select(far, middle, behind);
-        near = select(middle, near, behind);
-    }
-    let uv = world_to_screen(position + ray * far).xy;
-    let edge = min(min(uv, 1.0 - uv), min(pixel_uv, 1.0 - pixel_uv));
-    var weight = confidence * smoothstep(0.0, 0.08, min(edge.x, edge.y));
-    weight *= 1.0 - smoothstep(0.75, 1.0, far / reach);
-    return vec4f(textureSampleLevel(opaque_color, opaque_sampler, uv, 0.0).rgb * weight, weight);
+// The material SSR pass traced this surface flat from the screen prepass and holds its reflection premultiplied by the
+// confidence. Ripples bend that image: they turn the reflected ray from flat to rippled, which moves the mirrored point as
+// if it lay as far beyond the surface as the eye is in front of it. The bent read stays on pixels under the water
+// (screenSpaceReflection in water_fragment.glsl).
+fn reflection_at(uv: vec2f) -> vec4f {
+    let size = vec2f(textureDimensions(screen_reflection));
+    return textureLoad(screen_reflection, vec2i(min(uv * size, size - 1.0)), 0);
+}
+
+fn water_screen_reflection(uv: vec2f, flat_normal: vec3f, normal: vec3f, view: vec3f, position: vec3f) -> vec4f {
+    let still = reflection_at(uv);
+    var rippled = reflect(-view, normal);
+    rippled = normalize(vec3f(rippled.x, max(rippled.y, 0.02), rippled.z));
+    let image = rippled - 2.0 * dot(rippled, flat_normal) * flat_normal;
+    let reach = length(frame.eye_count.xyz - position);
+    let clip = frame.view_projection * vec4f(position + image * reach, 1.0);
+    if clip.w <= 1e-4 { return still; }
+    let bent_uv = clamp(vec2f(0.5 + 0.5 * clip.x / clip.w, 0.5 - 0.5 * clip.y / clip.w), vec2f(0), vec2f(1));
+    let depth = opaque_depth_at(bent_uv);
+    if depth >= 1.0 || dot(screen_to_world(bent_uv, depth) - position, flat_normal) > 0.0 { return still; }
+    return reflection_at(bent_uv);
+}
+
+// Still and flowing water with screen reflections joins the screen prepass as a flat surface, so the material SSR pass
+// traces it like any opaque surface (water_prepass.frag).
+@fragment fn water_prepass(input: WaterVaryings) -> @location(0) vec4f {
+    let n = select(vec3f(0, 1, 0), input.river_normal, dot(input.river_normal, input.river_normal) > 1e-6);
+    return vec4f(water.shore.w, normalize(n) * 0.5 + 0.5);
 }
 
 fn toon_water(position: vec3f, uv: vec2f, depth: f32, normal: vec3f, view: vec3f, light: vec3f) -> vec3f {
@@ -1387,9 +1406,9 @@ fn toon_water(position: vec3f, uv: vec2f, depth: f32, normal: vec3f, view: vec3f
     var sun = 1.0;
     if shaped {
         sun = shadow(position, normal, light);
-        if water.shore.y > 0.0 {
-            let scene = water_screen_reflection(position, normalize(vec3f(mirrored.x, max(mirrored.y, 0.02), mirrored.z)),
-                roughness, pixel_uv, cloud_jitter(input.clip.xy, frame.cloud_wind.z * 60.0));
+        if water.shore.y > 0.0 && frame.screen_space.y > 0.0 {
+            let flat_normal = select(vec3f(0, 1, 0), normalize(input.river_normal), dot(input.river_normal, input.river_normal) > 1e-6);
+            let scene = water_screen_reflection(pixel_uv, flat_normal, normal, view, position);
             reflected = reflected * (1.0 - scene.a) + scene.rgb;
         }
     }
@@ -1918,4 +1937,379 @@ fn flare_blob(distance: f32, radius: f32) -> f32 {
     let ring = exp(-r * r);
     color += vec3f(0.9, 0.85, 1.0) * ring * 0.2;
     return vec4f(color * visible * post.values.z, 1);
+}
+
+// Screen-space ambient occlusion and reflections (ScreenSpacePasses.cs, screen_*.frag): half-resolution GTAO and a Hi-Z
+// reflection trace over the screen prepass, each filtered against its reprojected history and upsampled bilaterally.
+// The matrices are the camera's Vulkan projection, whose NDC Y runs down like texture rows, so uv math matches desktop.
+struct ScreenSpace {
+    projection: mat4x4f,
+    inverse_projection: mat4x4f,
+    previous_clip_from_view: mat4x4f,
+    parameters: vec4f,      // AO radius, SSR distance, SSR thickness, AO strength
+    temporal: vec4f,        // valid AO history, valid SSR history, frame sequence, near plane
+    reflection_fade: vec4f, // edge width, roughness fade start and end
+};
+@group(0) @binding(90) var<uniform> screen: ScreenSpace;
+@group(0) @binding(91) var depth_image: texture_depth_2d;
+@group(0) @binding(92) var previous_depth: texture_depth_2d;
+@group(0) @binding(93) var roughness_image: texture_2d<f32>;
+@group(0) @binding(94) var depth_bounds: texture_2d<f32>;
+@group(0) @binding(95) var previous_hdr: texture_2d<f32>;
+@group(0) @binding(96) var raw_effect: texture_2d<f32>;
+@group(0) @binding(97) var previous_effect: texture_2d<f32>;
+@group(0) @binding(98) var screen_linear: sampler;
+@group(0) @binding(100) var reduce_depth: texture_depth_2d;
+@group(0) @binding(101) var reduce_source: texture_2d<f32>;
+// 0 for ambient occlusion, 1 for premultiplied reflections (the effect constant of screen_filter.frag and
+// screen_upsample.frag).
+override screen_effect: u32 = 0u;
+
+fn on_screen(uv: vec2f) -> bool { return all(uv >= vec2f(0)) && all(uv < vec2f(1)); }
+
+fn full_pixel(uv: vec2f) -> vec2i {
+    let size = vec2i(textureDimensions(depth_image));
+    return clamp(vec2i(uv * vec2f(size)), vec2i(0), size - 1);
+}
+
+fn full_uv(pixel: vec2i) -> vec2f { return (vec2f(pixel) + 0.5) / vec2f(textureDimensions(depth_image)); }
+fn depth_at(pixel: vec2i) -> f32 { return textureLoad(depth_image, pixel, 0); }
+
+fn view_position(uv: vec2f, depth: f32) -> vec3f {
+    let point = screen.inverse_projection * vec4f(uv * 2.0 - 1.0, depth, 1.0);
+    return point.xyz / point.w;
+}
+
+fn view_depth(depth: f32) -> f32 { return screen.projection[3][2] / (depth + screen.projection[2][2]); }
+
+fn view_normal(pixel: vec2i, depth: f32, point: vec3f) -> vec3f {
+    let size = vec2i(textureDimensions(depth_image));
+    let left = max(pixel - vec2i(1, 0), vec2i(0));
+    let right = min(pixel + vec2i(1, 0), size - 1);
+    let top = max(pixel - vec2i(0, 1), vec2i(0));
+    let bottom = min(pixel + vec2i(0, 1), size - 1);
+    let zl = depth_at(left);
+    let zr = depth_at(right);
+    let zt = depth_at(top);
+    let zb = depth_at(bottom);
+    // Choose the neighbour most likely to lie on the same surface, including at the screen boundary.
+    var dx = view_position(full_uv(right), zr) - point;
+    if pixel.x == right.x || (pixel.x > 0 && abs(zl - depth) < abs(zr - depth)) { dx = point - view_position(full_uv(left), zl); }
+    var dy = view_position(full_uv(bottom), zb) - point;
+    if pixel.y == bottom.y || (pixel.y > 0 && abs(zt - depth) < abs(zb - depth)) { dy = point - view_position(full_uv(top), zt); }
+    let n = cross(dy, dx);
+    if dot(n, n) < 1e-20 { return normalize(-point); }
+    return normalize(select(n, -n, dot(n, point) > 0.0));
+}
+
+// The previous frame's uv of a view-space point, where the previous depth agrees that the same surface was there.
+fn previous_surface(point: vec3f, previous_uv: ptr<function, vec2f>) -> bool {
+    let clip = screen.previous_clip_from_view * vec4f(point, 1.0);
+    if clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w { return false; }
+    *previous_uv = clip.xy / clip.w * 0.5 + 0.5;
+    if !on_screen(*previous_uv) { return false; }
+    let size = vec2i(textureDimensions(previous_depth));
+    let depth = textureLoad(previous_depth, clamp(vec2i(*previous_uv * vec2f(size)), vec2i(0), size - 1), 0);
+    return depth < 1.0 && abs(view_depth(depth) - clip.w) < max(0.035, 0.015 * clip.w);
+}
+
+fn surface_weight(center: vec3f, normal: vec3f, sample_point: vec3f) -> f32 {
+    let delta = sample_point - center;
+    // The local tangent plane lets a sloping surface interpolate while rejecting silhouette crossings.
+    let plane_error = abs(dot(delta, normal)) / max(0.015, 0.006 * -center.z);
+    let depth_error = abs(delta.z) / max(0.1, 0.05 * -center.z);
+    return exp2(-4.0 * plane_error - depth_error);
+}
+
+fn horizon_integral(h: f32, n: f32) -> f32 {
+    return 0.25 * (cos(n) + 2.0 * h * sin(n) - cos(2.0 * h - n));
+}
+
+// screen_gtao.frag: three slices of four steps per side, with the analytic cosine-weighted integral.
+@fragment fn screen_gtao(input: PostVaryings) -> @location(0) vec4f {
+    let pixel = full_pixel(input.uv);
+    let depth = depth_at(pixel);
+    if depth >= 1.0 { return vec4f(1); }
+    let center_uv = full_uv(pixel);
+    let point = view_position(center_uv, depth);
+    let normal = view_normal(pixel, depth, point);
+    let to_eye = normalize(-point);
+    let pixel_size = 1.0 / vec2f(textureDimensions(depth_image));
+    let radius = screen.parameters.x;
+    let pixel_radius = min(96.0, radius * abs(screen.projection[1][1]) / (-2.0 * point.z * pixel_size.y));
+    if pixel_radius < 1.0 { return vec4f(1); }
+
+    // The spatial pattern and rotation depend only on integer pixel and frame indices.
+    let noise = fract(dot(vec2f(pixel & vec2i(3)), vec2f(0.5, 0.25)));
+    let rotation = PI * fract(noise + screen.temporal.z * 0.61803398875);
+    var result = 0.0;
+    let slices = 3;
+    let steps = 4;
+    for (var slice = 0; slice < slices; slice++) {
+        let angle = rotation + f32(slice) * PI / f32(slices);
+        let direction = vec2f(cos(angle), sin(angle)) * pixel_size;
+        var tangent = view_position(center_uv + direction, depth) - point;
+        tangent = normalize(tangent - dot(tangent, to_eye) * to_eye);
+        let projected_normal = vec2f(dot(normal, to_eye), dot(normal, tangent));
+        let projected_length = length(projected_normal);
+        if projected_length < 1e-4 { continue; }
+        let n = atan2(projected_normal.y, max(projected_normal.x, 0.0));
+        var horizon = vec2f(-1.0);
+        for (var side = 0; side < 2; side++) {
+            for (var tap_step = 0; tap_step < steps; tap_step++) {
+                let f = (f32(tap_step) + 0.5 + 0.4 * (noise - 0.5)) / f32(steps);
+                let offset = max(1.0, pixel_radius * f * f);
+                let sample_uv = center_uv + direction * offset * select(1.0, -1.0, side == 0);
+                if !on_screen(sample_uv) { continue; }
+                let tap = full_pixel(sample_uv);
+                let tap_depth = depth_at(tap);
+                if tap_depth >= 1.0 { continue; }
+                let delta = view_position(full_uv(tap), tap_depth) - point;
+                let distance = length(delta);
+                if distance < 1e-4 || distance >= radius { continue; }
+                // Thin foreground surfaces stop occluding as they approach the radius.
+                let falloff = 1.0 - smoothstep(0.35 * radius, radius, distance);
+                horizon[side] = max(horizon[side], mix(-1.0, dot(delta / distance, to_eye), falloff));
+            }
+        }
+        let h0 = max(-acos(clamp(horizon.x, -1.0, 1.0)), n - 0.5 * PI);
+        let h1 = min(acos(clamp(horizon.y, -1.0, 1.0)), n + 0.5 * PI);
+        result += projected_length * (horizon_integral(h0, n) + horizon_integral(h1, n));
+    }
+    return vec4f(clamp(result / f32(slices), 0.0, 1.0));
+}
+
+fn project_view(p: vec3f) -> vec3f {
+    let clip = screen.projection * vec4f(p, 1.0);
+    return vec3f(clip.xy / clip.w * 0.5 + 0.5, clip.z / clip.w);
+}
+
+fn edge_fade(p: vec2f) -> f32 {
+    let edge = min(p, 1.0 - p);
+    return smoothstep(0.0, screen.reflection_fade.x, min(edge.x, edge.y));
+}
+
+struct TraceHit {
+    found: bool,
+    uv: vec2f,
+    travel: f32,
+};
+
+// The Hi-Z trace of screen_reflections.frag. NDC depth is affine along the projected line: traverse cell boundaries in
+// that space and use view depth for the thickness test. Level -1 is the full-resolution prepass depth.
+fn trace_reflection(origin: vec3f, to: vec3f, ray: vec3f) -> TraceHit {
+    var result = TraceHit(false, vec2f(0), 0.0);
+    let start = project_view(origin);
+    let delta = project_view(to) - start;
+    let pixels = length(delta.xy * vec2f(textureDimensions(depth_image)));
+    if pixels <= 2.0 { return result; }
+    let epsilon = 0.001 / pixels;
+    var t = 1.5 / pixels;
+    let max_level = min(5, i32(textureNumLevels(depth_bounds)) - 1);
+    var level = min(1, max_level);
+    let inverse_direction = vec2f(select(1e20, 1.0 / delta.x, abs(delta.x) > 1e-8), select(1e20, 1.0 / delta.y, abs(delta.y) > 1e-8));
+    for (var i = 0; i < 96 && t < 1.0; i++) {
+        let current = start + delta * t;
+        if !on_screen(current.xy) || current.z < 0.0 || current.z >= 1.0 { break; }
+        var size = vec2i(textureDimensions(depth_image));
+        if level >= 0 { size = vec2i(textureDimensions(depth_bounds, level)); }
+        let cell = min(vec2i(current.xy * vec2f(size)), size - 1);
+        let boundary = (vec2f(cell) + step(vec2f(0.0), delta.xy)) / vec2f(size);
+        var cell_exit = (boundary - start.xy) * inverse_direction;
+        if abs(delta.x) <= 1e-8 { cell_exit.x = 1.0; }
+        if abs(delta.y) <= 1e-8 { cell_exit.y = 1.0; }
+        let exit_t = min(max(min(cell_exit.x, cell_exit.y), t + epsilon), 1.0);
+        let exit_z = min(start.z + delta.z * exit_t, 1.0);
+        let min_ray_depth = view_depth(min(current.z, exit_z));
+        let max_ray_depth = view_depth(max(current.z, exit_z));
+        let thickness = screen.parameters.z + 0.003 * min_ray_depth;
+        var scene = vec2f(depth_at(cell));
+        if level >= 0 { scene = textureLoad(depth_bounds, cell, level).rg; }
+        let intersects = scene.x < 1.0 && view_depth(scene.x) <= max_ray_depth && view_depth(scene.y) + thickness >= min_ray_depth;
+        if intersects && level >= 0 {
+            level--;
+            continue;
+        }
+        if intersects {
+            var candidate_t = t;
+            if abs(delta.z) > 1e-7 { candidate_t = clamp((scene.x - start.z) / delta.z, t, exit_t); }
+            let candidate = start + delta * candidate_t;
+            let penetration = view_depth(candidate.z) - view_depth(scene.x);
+            let hit_target = view_position(full_uv(cell), scene.x);
+            let normal = view_normal(cell, scene.x, hit_target);
+            if penetration >= -0.001 && penetration < thickness && dot(normal, ray) < -0.05 {
+                return TraceHit(true, full_uv(cell), candidate_t * pixels);
+            }
+        }
+        t = exit_t + epsilon;
+        level = min(level + 1, max_level);
+    }
+    return result;
+}
+
+// screen_reflections.frag: the reflected ray traced through the Hi-Z depth, then the previous frame's HDR image where
+// it lands, blurred by a cone that widens with roughness and distance. Premultiplied by the confidence.
+@fragment fn screen_reflections(input: PostVaryings) -> @location(0) vec4f {
+    if screen.temporal.y == 0.0 { return vec4f(0); }
+    let pixel = full_pixel(input.uv);
+    let depth = depth_at(pixel);
+    if depth >= 1.0 { return vec4f(0); }
+    let roughness = textureLoad(roughness_image, pixel, 0).r;
+    var confidence = 1.0 - smoothstep(screen.reflection_fade.y, screen.reflection_fade.z, roughness);
+    if confidence <= 0.0 { return vec4f(0); }
+
+    let p = view_position(full_uv(pixel), depth);
+    let n = view_normal(pixel, depth, p);
+    let ray = reflect(normalize(p), n);
+    let origin = p + n * max(0.015, -p.z * 0.001);
+    var distance = screen.parameters.y;
+    if ray.z > 0.0 { distance = min(distance, (-screen.temporal.w * 1.01 - origin.z) / ray.z); }
+    if distance <= 0.0 { return vec4f(0); }
+    let hit = trace_reflection(origin, origin + ray * distance, ray);
+    if !hit.found { return vec4f(0); }
+
+    let hit_point = view_position(hit.uv, depth_at(full_pixel(hit.uv)));
+    var source_uv: vec2f;
+    if !previous_surface(hit_point, &source_uv) { return vec4f(0); }
+    confidence *= edge_fade(input.uv) * edge_fade(hit.uv) * edge_fade(source_uv);
+    confidence *= 1.0 - smoothstep(0.75, 1.0, length(hit_point - origin) / screen.parameters.y);
+    let cone_radius = 0.5 * roughness * roughness * hit.travel;
+    let lod = log2(max(1.0, cone_radius));
+    return vec4f(textureSampleLevel(previous_hdr, screen_linear, source_uv, lod).rgb * confidence, confidence);
+}
+
+// screen_filter.frag: a 3 x 3 surface-aware blur of the raw half-resolution effect, blended with its reprojected history
+// clamped to the neighbourhood.
+@fragment fn screen_filter(input: PostVaryings) -> @location(0) vec4f {
+    let empty = select(vec4f(0.0), vec4f(1.0), screen_effect == 0u);
+    let pixel = full_pixel(input.uv);
+    let depth = depth_at(pixel);
+    if depth >= 1.0 { return empty; }
+    let point = view_position(full_uv(pixel), depth);
+    let normal = view_normal(pixel, depth, point);
+    let size = vec2i(textureDimensions(raw_effect));
+    let center = vec2i(input.clip.xy);
+    let current = textureLoad(raw_effect, center, 0);
+    var low = current;
+    var high = current;
+    var sum = current;
+    var total = 1.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            if x == 0 && y == 0 { continue; }
+            let tap = clamp(center + vec2i(x, y), vec2i(0), size - 1);
+            let tap_pixel = full_pixel((vec2f(tap) + 0.5) / vec2f(size));
+            let tap_depth = depth_at(tap_pixel);
+            if tap_depth >= 1.0 { continue; }
+            var weight = surface_weight(point, normal, view_position(full_uv(tap_pixel), tap_depth));
+            let value = textureLoad(raw_effect, tap, 0);
+            weight *= select(0.25, 0.65, screen_effect == 0u);
+            sum += value * weight;
+            total += weight;
+            if weight > 0.04 {
+                low = min(low, value);
+                high = max(high, value);
+            }
+        }
+    }
+
+    let filtered = sum / total;
+    var old_uv: vec2f;
+    let valid = select(screen.temporal.y, screen.temporal.x, screen_effect == 0u);
+    if valid > 0.0 && previous_surface(point, &old_uv) {
+        let old_tap = vec2i(old_uv * vec2f(size));
+        // Validate the actual full-depth texel represented by the half-resolution history.
+        let previous_size = vec2i(textureDimensions(previous_depth));
+        let old_pixel = clamp(vec2i((vec2f(old_tap) + 0.5) / vec2f(size) * vec2f(previous_size)), vec2i(0), previous_size - 1);
+        let old_depth = textureLoad(previous_depth, old_pixel, 0);
+        let old_clip = screen.previous_clip_from_view * vec4f(point, 1.0);
+        if old_depth >= 1.0 || abs(view_depth(old_depth) - old_clip.w) > max(0.035, 0.02 * old_clip.w) { return filtered; }
+        let history = textureLoad(previous_effect, old_tap, 0);
+        let margin = select(max((high - low) * 0.1, vec4f(0.003)), vec4f(0.025), screen_effect == 0u);
+        if screen_effect == 1u && high.a <= 0.001 { return filtered; }
+        return mix(filtered, clamp(history, low - margin, high + margin), select(0.65, 0.85, screen_effect == 0u));
+    }
+    return filtered;
+}
+
+// screen_upsample.frag: the half-resolution result weighted bilinearly and by the surface it came origin.
+@fragment fn screen_upsample(input: PostVaryings) -> @location(0) vec4f {
+    let empty = select(vec4f(0.0), vec4f(1.0), screen_effect == 0u);
+    let pixel = vec2i(input.clip.xy);
+    let depth = depth_at(pixel);
+    if depth >= 1.0 { return empty; }
+    let center = view_position(input.uv, depth);
+    let normal = view_normal(pixel, depth, center);
+    let size = vec2i(textureDimensions(raw_effect));
+    let half_pixel = input.uv * vec2f(size) - 0.5;
+    let origin = vec2i(floor(half_pixel));
+    var sum = vec4f(0.0);
+    var total = 0.0;
+    for (var y = 0; y <= 1; y++) {
+        for (var x = 0; x <= 1; x++) {
+            let sample_pixel = origin + vec2i(x, y);
+            let tap = clamp(sample_pixel, vec2i(0), size - 1);
+            let tap_pixel = full_pixel((vec2f(tap) + 0.5) / vec2f(size));
+            let tap_depth = depth_at(tap_pixel);
+            if tap_depth >= 1.0 { continue; }
+            let bilinear = 1.0 - abs(vec2f(sample_pixel) - half_pixel);
+            let weight = bilinear.x * bilinear.y * surface_weight(center, normal, view_position(full_uv(tap_pixel), tap_depth));
+            sum += textureLoad(raw_effect, tap, 0) * weight;
+            total += weight;
+        }
+    }
+    if total > 0.01 { return sum / total; }
+    return empty;
+}
+
+// screen_reduce.frag: depth bounds (nearest, farthest) per cell for the Hi-Z trace, origin the prepass depth or the level
+// above, and an area-weighted mip of the HDR history for blurred reflections.
+fn reduce_footprint(pixel: vec2i, size: vec2i) -> vec4i {
+    let cells = max(size / 2, vec2i(1));
+    return vec4i(pixel * size / cells, ((pixel + 1) * size + cells - 1) / cells);
+}
+
+@fragment fn hiz_base(input: PostVaryings) -> @location(0) vec4f {
+    let span = reduce_footprint(vec2i(input.clip.xy), vec2i(textureDimensions(reduce_depth)));
+    var bounds = vec2f(1.0, 0.0);
+    for (var y = span.y; y < span.w; y++) {
+        for (var x = span.x; x < span.z; x++) {
+            let value = textureLoad(reduce_depth, vec2i(x, y), 0);
+            bounds = vec2f(min(bounds.x, value), max(bounds.y, value));
+        }
+    }
+    return vec4f(bounds, 0, 0);
+}
+
+@fragment fn hiz_reduce(input: PostVaryings) -> @location(0) vec4f {
+    let span = reduce_footprint(vec2i(input.clip.xy), vec2i(textureDimensions(reduce_source)));
+    var bounds = vec2f(1.0, 0.0);
+    for (var y = span.y; y < span.w; y++) {
+        for (var x = span.x; x < span.z; x++) {
+            let value = textureLoad(reduce_source, vec2i(x, y), 0).rg;
+            bounds = vec2f(min(bounds.x, value.x), max(bounds.y, value.y));
+        }
+    }
+    return vec4f(bounds, 0, 0);
+}
+
+@fragment fn hdr_reduce(input: PostVaryings) -> @location(0) vec4f {
+    let pixel = vec2i(input.clip.xy);
+    let size = vec2i(textureDimensions(reduce_source));
+    let cells = max(size / 2, vec2i(1));
+    let span = reduce_footprint(pixel, size);
+    // Area weighting for odd dimensions, where a source texel can straddle two cells.
+    let begin = vec2f(pixel * size) / vec2f(cells);
+    let end = vec2f((pixel + 1) * size) / vec2f(cells);
+    var color = vec4f(0.0);
+    var total = 0.0;
+    for (var y = span.y; y < span.w; y++) {
+        for (var x = span.x; x < span.z; x++) {
+            let overlap = min(end, vec2f(f32(x + 1), f32(y + 1))) - max(begin, vec2f(f32(x), f32(y)));
+            let weight = overlap.x * overlap.y;
+            total += weight;
+            color += textureLoad(reduce_source, vec2i(x, y), 0) * weight;
+        }
+    }
+    return color / total;
 }

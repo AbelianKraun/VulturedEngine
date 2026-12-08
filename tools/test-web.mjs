@@ -59,6 +59,7 @@ let cloudConstants;
 let cloudSlot;
 let sunScreen;
 let environmentBakes = 0;
+let screenConstants;
 let waterDraws = [];
 let wetShoreCount = 0;
 let rainDrops = 0;
@@ -81,8 +82,11 @@ function floats(bytes) {
 
 const start = performance.now();
 const player = await loadRuntime({
-    beginFrame(view, lights, shadow, fog, post, precipitation, clouds, write, sun, environment) {
-        assert.equal(view.byteLength, 480);
+    beginFrame(view, lights, shadow, fog, post, precipitation, clouds, write, sun, environment, screenSpace) {
+        assert.equal(view.byteLength, 496);
+        // ScreenSpaceHistory.Uniforms while the scene asks for screen-space AO or reflections.
+        assert.ok(screenSpace.byteLength === 0 || screenSpace.byteLength === 240);
+        screenConstants = screenSpace.byteLength ? [...floats(screenSpace)] : undefined;
         assert.equal(typeof environment, "boolean");
         if (environment) environmentBakes++;
         precipitationCounts = [...precipitation];
@@ -155,7 +159,7 @@ const player = await loadRuntime({
     waterWaves(waves) { assert.equal(waves.byteLength, 11 * 16); },
     drawWater(id, mesh, indexCount, uniforms, flow, normal, impulses, steps, courant, damping) {
         assert.ok(waters.has(id) && meshes.has(mesh));
-        assert.equal(uniforms.byteLength, 112);
+        assert.equal(uniforms.byteLength, 96);
         assert.equal(impulses.length % 4, 0);
         assert.ok(indexCount > 0 && indexCount % 3 === 0 && steps >= 0 && courant > 0 && damping > 0);
         waterDraws.push({ id, values: [...floats(uniforms)], flow, normal, impulses: [...impulses], steps });
@@ -296,6 +300,19 @@ frame();
 assert.equal(cloudSlot, 1 - firstSlot, "The cloud history ping-pongs.");
 assert.equal(cloudConstants[19], 1, "The second cloud frame reprojects the first.");
 assert.ok(cloudConstants[20] < 0 && cloudConstants[22] < 0, "The wind moved the clouds since the previous frame.");
+// The script turns the scene's screen-space ambient occlusion on: its strength reaches the surfaces and the GTAO pass
+// reprojects its history from the second frame, then turns it off again.
+assert.equal(screenConstants, undefined, "The example starts without screen-space effects.");
+assert.equal(frameValues[120], 0);
+key("O");
+assert.equal(frameValues[120], 1, "OcclusionStrength reaches the surfaces.");
+assert.ok(Math.abs(screenConstants[48] - 0.8) < 1e-6, "OcclusionRadius reaches the GTAO pass.");
+assert.equal(screenConstants[52], 0);
+frame();
+assert.equal(screenConstants[52], 1, "The second GTAO frame reprojects the first.");
+key("O");
+assert.equal(screenConstants, undefined);
+assert.equal(frameValues[120], 0);
 // The script clears the sky through Scene.Lighting, which stops the march, and brings the clouds back.
 const bakesBeforeClear = environmentBakes;
 key("C");
@@ -377,7 +394,12 @@ assert.ok(Math.abs(puddle[2] - 0.01) < 1e-6, "The node's height is the water lev
 assert.equal(puddle[7], 1, "Still water in a rectangle.");
 assert.deepEqual(puddle.slice(8, 11), [26, 28, 30]);
 assert.ok(Math.abs(puddle[20] - 0.008) < 1e-6 && Math.abs(puddle[23] - 0.035) < 1e-6);
-assert.deepEqual([puddle[21], puddle[22], puddle[24], puddle[25]], [1, 1, 1, 25], "Screen reflections and rain rings are on.");
+assert.deepEqual([puddle[21], puddle[22]], [1, 1], "Screen reflections and rain rings are on.");
+assert.equal(frameValues[121], 1, "The script turned the scene's screen-space reflections on for the puddle.");
+assert.ok(screenConstants, "The reflection trace runs over the screen prepass.");
+assert.equal(screenConstants[53], 0, "The first traced frame has no reflection history.");
+assert.ok(Math.abs(screenConstants[49] - 25) < 1e-6 && Math.abs(screenConstants[50] - 0.18) < 1e-6,
+    "ReflectionDistance and ReflectionThickness reach the trace.");
 assert.equal(wetShoreCount, 1, "The wet shore soaks the ground around the puddle.");
 assert.ok(waterDraws[0].flow === 0 && waterDraws[0].normal === 0);
 assert.equal(waterDraws[0].impulses.length, 4, "The puddle's Ripple component drops its first ring.");
@@ -387,6 +409,7 @@ for (let i = 0; i < 125; i++) {
     rings += waterDraws[0].impulses.length / 4;
 }
 assert.equal(rings, 2, "The Ripple component drops a ring every second.");
+assert.equal(screenConstants[53], 1, "Later traced frames read the previous frame's reflections.");
 // A second press splashes it: the impulse reaches the ripple grid, which then steps every frame.
 frame();
 key("P");

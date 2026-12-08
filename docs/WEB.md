@@ -21,6 +21,7 @@ Apri `http://localhost:8080/` in un browser con WebGPU. Dovresti vedere il cubo 
 | **G** | Alterna una gradazione fredda e desaturata con vignettatura e l'immagine neutra |
 | **T** | Porta la pioggia in tre secondi e poi la toglie. Le superfici esposte si bagnano |
 | **P** | Posa una pozzanghera davanti alla camera, con riflessi, bordo bagnato e un anello al secondo. Premuto di nuovo la schizza |
+| **O** | Attiva o spegne l'occlusione ambientale in screen space della scena, con raggio di 0,8 m |
 | **C** | Toglie le nuvole dal cielo tramite `Scene.Lighting` e poi le rimette |
 | **A** | Carica o scarica `Accent`, con un pannello trasparente, una luce e una sorgente audio 3D |
 | **R** | Ricarica `Main` e scarica le scene additive |
@@ -94,11 +95,19 @@ Le funzioni web corrispondono agli inspector esistenti per Lighting, Exposure, S
 - Non ancora portato, non usato da Vesper Lane: lo skybox HDR equirettangolare (`SceneRendering.Skybox`), che sul desktop sostituisce il cielo nella cubemap (`env_equirect.frag`). WebGPU lo consente.
 - Non ancora portato, non usato da Vesper Lane: il cielo fisico dell'ora del giorno (`TimeOfDay`), con le sue LUT di atmosfera calcolate in compute, la luna e le stelle. WebGPU lo consente.
 
+### Occlusione e riflessi in screen space
+
+- `Scene.Rendering.ScreenSpace` guida gli stessi pass di `ScreenSpacePasses` del desktop. Un prepass scrive profondità, roughness bagnata e normali delle superfici opache. GTAO (`screen_gtao.frag`) e la traccia Hi-Z dei riflessi (`screen_reflections.frag`) girano a metà risoluzione. Un filtro 3 × 3 li fonde con la storia riproiettata e un upsample bilaterale li riporta a piena risoluzione.
+- `AmbientOcclusion`, `OcclusionRadius` e `OcclusionStrength` scuriscono la luce ambiente delle superfici opache con il rimbalzo multiplo e l'occlusione speculare del desktop. `Reflections`, `ReflectionDistance` e `ReflectionThickness` sostituiscono la cubemap con la scena del frame precedente dove il raggio la trova, sfocata per mip secondo la roughness.
+- Costanti e storia vengono da `ScreenSpaceHistory`, condiviso con il desktop. Uno script cambia le impostazioni a runtime: il frame dopo la storia riparte.
+- Lo shader delle superfici legge 17 texture per stage, una più del minimo WebGPU. Il player chiede `maxSampledTexturesPerShaderStage` 17 e su un adattatore che non lo concede si ferma con un errore.
+- `Rendering.RayTracing.Reflections` non ha effetto sul web: WebGPU non espone ray query né acceleration structure. I riflessi restano quelli in screen space.
+
 ### Acqua
 
 - Il componente Water (`WaterSettings`) funziona come su desktop: rettangoli, cerchi, mesh del Mesh Renderer del nodo e oceano infinito, con acqua ferma, corrente con flow map e onde analitiche (`Gerstner` e `Stylized`). `App.GetWater(node)`, `App.WaterAt` e `App.SplashWater` restituiscono lo stesso `WaterBody` del desktop. Uno script cambia livello, impostazioni o forma a runtime e il frame successivo li disegna.
 - I valori di ogni superficie arrivano allo shader da `WaterSurfaceUniforms`, condiviso con `WaterRenderer`. L'acqua si disegna dopo le superfici opache su una copia di colore HDR e profondità, con la rifrazione e l'assorbimento di Beer-Lambert, il fresnel, il riflesso del cielo, il sole, i riflessi delle luci puntiformi, la sponda sottile (`ShoreBlend`) e gli anelli della pioggia di `water_fragment.glsl`. Come su desktop salta la nebbia volumetrica.
-- Con `ScreenReflections` e `Scene.Rendering.ScreenSpace.Reflections` attivi, l'acqua ferma e corrente riflette la scena: lo shader dell'acqua marcia il raggio riflesso, già piegato dalle increspature, nella copia della profondità fino a `ReflectionDistance` con spessore `ReflectionThickness`, e sfuma ai bordi dello schermo e con la rugosità come il pass SSR del desktop. Sul desktop il pass SSR dei materiali traccia la superficie piatta e lo shader dell'acqua ne piega la lettura: il web non ha il pass SSR dei materiali.
+- Con `ScreenReflections` e `Scene.Rendering.ScreenSpace.Reflections` attivi, l'acqua ferma e corrente entra nel prepass come superficie piatta e il pass SSR dei materiali la traccia. Lo shader dell'acqua piega poi la lettura con le increspature, come `water_fragment.glsl`.
 - Le griglie delle increspature (128 × 128) avanzano a 120 passi al secondo con lo stesso compute di `water_ripple.comp`. La pioggia della scena attiva cade sull'acqua dove nulla la ripara, con lo stesso raycast verso l'alto del desktop sulle mesh dei Mesh Renderer e dei modelli. Il web non simula la copia CPU delle griglie (`RippleGrid.Step`): il WASM interpretato non regge 16.384 celle per passo. `WaterBody.GetHeight` quindi non include le increspature sul web.
 - `WetShore` bagna il terreno attorno a rettangoli, cerchi e mesh con la maschera di `decal_surface.glsl` (fino a 32 maschere visibili per frame), come il decal che il desktop aggiunge per ogni specchio d'acqua.
 - Non ancora portato, non usato da Vesper Lane: l'oceano `Realistic`, che sul desktop calcola lo spettro con FFT in compute. Sul web non si disegna e il player lo segnala una volta nel log. WebGPU lo consente.
@@ -144,7 +153,7 @@ Con il server in esecuzione, ripeti lo smoke test Node.
 node tools/test-web.mjs artifacts/web-ext http://localhost:8080/ --precompressed
 ```
 
-Il test esegue Mono WASM e i `Behaviour` per 800 frame. Verifica gli upload, la nebbia, la gradazione, la pioggia, la pozzanghera e le nuvole attivate da script, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
+Il test esegue Mono WASM e i `Behaviour` per 800 frame. Verifica gli upload, la nebbia, la gradazione, l'occlusione ambientale, la pioggia, la pozzanghera con i riflessi e le nuvole attivate da script, la cottura dell'illuminazione ambiente, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
 
 ### Checklist WebGPU
 

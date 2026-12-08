@@ -14,9 +14,6 @@ internal sealed partial class WebGpuRenderer
 
     private sealed record WaterSurface(int Water, int Mesh, int Version, int IndexCount, bool Owned);
 
-    [StructLayout(LayoutKind.Sequential)]
-    private record struct WaterDraw(WaterSurfaceUniforms Surface, Vector4 Screen);
-
     private readonly Dictionary<WaterBody, WaterSurface> _water = [];
     private readonly HashSet<WaterBody> _sceneWater = [];
     private readonly List<WaterBody> _staleWater = [];
@@ -40,8 +37,6 @@ internal sealed partial class WebGpuRenderer
         foreach (var body in _staleWater) ReleaseWater(body);
 
         var (oceanCenter, level) = WaterSurfaceUniforms.OceanPlacement(camera.Position, camera.Far);
-        var screenSpace = scene.Rendering.ScreenSpace;
-        var screen = new Vector4(screenSpace.Reflections ? 1 : 0, screenSpace.ReflectionDistance, screenSpace.ReflectionThickness, 0);
         foreach (var body in _sceneWater)
         {
             if (rain > 0) body.Rain(delta, rain, sheltered);
@@ -70,7 +65,7 @@ internal sealed partial class WebGpuRenderer
             if (!body.HasRipples) steps = 0;
 
             var open = body.Surface is null;
-            var draw = new WaterDraw(WaterSurfaceUniforms.For(body, open, open ? oceanCenter : default), screen);
+            var draw = WaterSurfaceUniforms.For(body, open, open ? oceanCenter : default);
             DrawWaterSurface(surface.Water, surface.Mesh, open ? (int)OceanIndexCounts[level] : surface.IndexCount, Bytes(draw),
                 WaterTexture(body.Current.FlowMap), WaterTexture(body.Current.NormalMap), [.. impulses], steps,
                 body.Ripples.CourantSquared, RippleGrid.Damping);

@@ -26,11 +26,7 @@ internal sealed unsafe class ScreenSpacePasses : IDisposable
     private Geometry? _geometry;
     private DepthHierarchy? _hierarchy;
     private Targets? _targets;
-    private Matrix4x4 _previousViewProjection;
-    private Matrix4x4 _previousProjection;
-    private Vector4 _previousParameters;
-    private bool _previousAo, _previousSsr;
-    private uint _sequence;
+    private readonly ScreenSpaceHistory _history = new();
     internal ViewMotionHistory Motion;
     internal RenderTarget Depth(int slot) => _geometry!.Depth[slot];
     internal RenderTarget Surface => _geometry!.Surface;
@@ -38,10 +34,6 @@ internal sealed unsafe class ScreenSpacePasses : IDisposable
     internal RayReflectionsPass? RayReflections;
     // Current UV minus previous UV, before shutter scaling.
     internal RenderTarget Velocity => _geometry!.Velocity;
-
-    private readonly record struct Uniforms(
-        Matrix4x4 Projection, Matrix4x4 InverseProjection, Matrix4x4 PreviousClipFromView,
-        Vector4 Parameters, Vector4 Temporal, Vector4 ReflectionFade);
 
     private sealed record Geometry(GraphicsDevice Device, DescriptorPool Pool, RenderTarget[] Depth,
         RenderTarget Surface, RenderTarget Velocity, DescriptorSet[] OutlineSets) : IDisposable
@@ -129,7 +121,7 @@ internal sealed unsafe class ScreenSpacePasses : IDisposable
         NearestSampler = CreateSampler(Filter.Nearest, SamplerMipmapMode.Nearest, "Screen space nearest");
         _linear = CreateSampler(Filter.Linear, SamplerMipmapMode.Linear, "Screen space linear");
         for (var i = 0; i < _uniforms.Length; i++)
-            _uniforms[i] = new GpuBuffer(gd, (ulong)sizeof(Uniforms), BufferUsageFlags.UniformBufferBit,
+            _uniforms[i] = new GpuBuffer(gd, (ulong)sizeof(ScreenSpaceHistory.Uniforms), BufferUsageFlags.UniformBufferBit,
                 MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, $"Screen space uniforms {i}");
     }
 
@@ -171,8 +163,7 @@ internal sealed unsafe class ScreenSpacePasses : IDisposable
     /// <summary>Discard history on resize, projection changes, settings changes or an explicit camera cut.</summary>
     internal void ResetHistory()
     {
-        _previousAo = _previousSsr = false;
-        _sequence = 0;
+        _history.Reset();
         RayShadows?.Reset();
     }
 
@@ -200,21 +191,9 @@ internal sealed unsafe class ScreenSpacePasses : IDisposable
         if (ao || ssr) CreateIndirectLightingPipelines();
         var targets = ao || ssr ? _targets ??= CreateTargets(hdr) : null;
         var projection = camera.ProjectionMatrix((float)hdr.Extent.Width / hdr.Extent.Height);
-        var view = camera.ViewMatrix;
-        Matrix4x4.Invert(projection, out var inverseProjection);
-        Matrix4x4.Invert(view, out var inverseView);
-        if (projection != _previousProjection || parameters != _previousParameters) ResetHistory();
-
-        var values = new Uniforms(projection, inverseProjection, inverseView * _previousViewProjection, parameters,
-            new Vector4(_previousAo ? 1f : 0f, _previousSsr ? 1f : 0f, _sequence++ % 24, camera.Near),
-            new Vector4(ScreenSpaceMath.ReflectionEdgeWidth, ScreenSpaceMath.ReflectionFadeStart,
-                ScreenSpaceMath.ReflectionFadeEnd, 0));
-        _uniforms[slot].Write(new ReadOnlySpan<Uniforms>(in values));
-        _previousViewProjection = view * projection;
-        _previousProjection = projection;
-        _previousParameters = parameters;
-        _previousAo = ao;
-        _previousSsr = ssr;
+        if (_history.Changed(in projection, parameters)) RayShadows?.Reset();
+        var values = _history.Next(in projection, camera.ViewMatrix, camera.Near, ao, ssr, parameters);
+        _uniforms[slot].Write(new ReadOnlySpan<ScreenSpaceHistory.Uniforms>(in values));
         return targets is null ? default : (targets.Ao.View, targets.Reflection.View);
     }
 
@@ -482,7 +461,7 @@ internal sealed unsafe class ScreenSpacePasses : IDisposable
             PSetLayouts = &layout,
         };
         _vk.AllocateDescriptorSets(_gd.Device, in info, out var set).ThrowOnError("vkAllocateDescriptorSets (screen space)");
-        var buffer = new DescriptorBufferInfo(_uniforms[slot].Handle, 0, (ulong)sizeof(Uniforms));
+        var buffer = new DescriptorBufferInfo(_uniforms[slot].Handle, 0, (ulong)sizeof(ScreenSpaceHistory.Uniforms));
         var writes = stackalloc WriteDescriptorSet[images.Length + 1];
         writes[0] = new WriteDescriptorSet
         {

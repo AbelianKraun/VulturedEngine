@@ -38,7 +38,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private record struct Frame(Matrix4x4 ViewProjection, Matrix4x4 InverseViewProjection, Matrix4x4 SunProjection,
         Vector4 Eye, Vector4 SunDirection, Vector4 SunColor, Vector4 Horizon, Vector4 Zenith, Vector4 Ground,
         Vector4 View, Vector4 FogGrid, Matrix4x4 WeatherProjection, Vector4 Weather, Vector4 WeatherVolume,
-        Vector4 WeatherDrift, Vector4 Lightning, Vector4 CloudShape, Vector4 CloudWind);
+        Vector4 WeatherDrift, Vector4 Lightning, Vector4 CloudShape, Vector4 CloudWind, Vector4 ScreenSpace);
 
     [StructLayout(LayoutKind.Sequential)]
     private record struct DrawData(Matrix4x4 World, Matrix4x4 Normals, Vector4 BaseColor, Vector4 Surface, Vector4 Emissive);
@@ -47,6 +47,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private static readonly List<WebLight> Selected = [];
     private static readonly FogHistory Fog = new();
     private static readonly CloudHistory Clouds = new();
+    private static readonly ScreenSpaceHistory Screen = new();
     private static readonly Dictionary<string, (int Layer, long Used)> LightImages = new(StringComparer.Ordinal);
     private static long _frameNumber;
     private static bool _ltcUploaded;
@@ -107,11 +108,21 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         var drift = weather is null ? default : WeatherRendering.Drift(weather, lighting.CloudThickness);
         var cloudShape = new Vector4(lighting.CloudCoverage, lighting.CloudDensity, lighting.CloudAltitude, lighting.CloudThickness);
         var cloudWind = new Vector4(lighting.WindVelocity, seconds, 0);
+        // Screen-space AO and reflections over the screen prepass, with their history (Renderer.PrepareScreenSpace).
+        var screenSpace = active.Rendering.ScreenSpace;
+        var parameters = screenSpace.Parameters;
+        var ambientOcclusion = screenSpace.AmbientOcclusion && parameters.W > 0;
+        var reflections = screenSpace.Reflections;
+        byte[] screen = [];
+        if (ambientOcclusion || reflections)
+            screen = Bytes(Screen.Next(camera.ProjectionMatrix(aspect), camera.ViewMatrix, camera.Near, ambientOcclusion,
+                reflections, parameters));
+        else Screen.Reset();
         var frame = new Frame(projection, inverse, sun, new(camera.Position, Selected.Count), new(sunLight.Direction, enabled ? 1 : 0),
             new(lighting.SunColor, 0), new(lighting.SkyHorizon, 0), new(lighting.SkyZenith, 0), new(lighting.GroundColor, 0),
             new(width, height, camera.Near, 0), fogGrid, weatherProjection, WeatherRendering.Intensities(state),
             reaches ? new(top, WeatherRendering.DepthRange, 0, 0) : default, drift, WeatherRendering.Lightning(weather),
-            cloudShape, cloudWind);
+            cloudShape, cloudWind, new(ambientOcclusion ? parameters.W : 0, reflections ? 1 : 0, ScreenSpaceMath.ReflectionFadeEnd, 0));
         // The half-resolution cloud march and its history, as Renderer.Clouds.cs prepares them.
         byte[] clouds = [];
         var cloudWrite = 0;
@@ -134,7 +145,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             _environmentAt = time;
         }
         Begin(Bytes(frame), MemoryMarshal.AsBytes(lights.AsSpan()).ToArray(), enabled, fogGrid == default ? [] : Bytes(fog), Bytes(post),
-            WeatherRendering.PrecipitationCounts(state), clouds, cloudWrite, Bytes(sunScreen), bakeEnvironment);
+            WeatherRendering.PrecipitationCounts(state), clouds, cloudWrite, Bytes(sunScreen), bakeEnvironment, screen);
     }
 
     /// <summary>The precipitation occlusion map's view this frame, or null while the weather leaves surfaces dry.</summary>
@@ -437,6 +448,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         _wavesUploaded = false;
         Fog.Invalidate();
         Clouds.Reset();
+        Screen.Reset();
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -447,7 +459,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
 
     [JSImport("beginFrame", "vulturedWeb")]
     private static partial void Begin(byte[] frame, byte[] lights, bool shadow, byte[] fog, byte[] post, int[] precipitation,
-        byte[] clouds, int cloudWrite, byte[] sun, bool environment);
+        byte[] clouds, int cloudWrite, byte[] sun, bool environment, byte[] screen);
     [JSImport("lightImage", "vulturedWeb")]
     private static partial void LightImage(int layer, byte[] rgba);
     [JSImport("ltcTable", "vulturedWeb")]

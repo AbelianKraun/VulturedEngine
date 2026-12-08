@@ -109,6 +109,7 @@
                       ../Vultured/SceneRendering.cs;
                       ../Vultured/SceneSerializer.cs;
                       ../Vultured/ScreenSpaceSettings.cs;
+                      ../Vultured/ScreenSpaceHistory.cs;
                       ../Vultured/ScriptedInput.cs;
                       ../Vultured/ScriptRuntime.cs;
                       ../Vultured/SimulationComponents.cs;

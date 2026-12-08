@@ -1,6 +1,6 @@
 const msPerNanosecond = 1e-6;
 // The Frame struct of mesh.wgsl followed by its 16 lights.
-const frameBytes = 480 + 16 * 96;
+const frameBytes = 496 + 16 * 96;
 // WeatherRendering.DepthSize: the precipitation occlusion map, drawn while rain, snow, wetness or snow cover is above zero.
 const weatherSize = 512;
 // The float index of weather_volume.y (the map's depth range) in the frame, zero while the weather leaves surfaces dry.
@@ -23,7 +23,7 @@ const postPasses = 2 * bloomLevels + 5;
 const sunPostSlot = 2 * bloomLevels + 2;
 const depthFormat = "depth32float";
 // WaterDraw in WebGpuRenderer.Water.cs, the 128 x 128 ripple grid of water_ripple.comp, the wet-shore masks.
-const waterUniformBytes = 112;
+const waterUniformBytes = 96;
 const rippleBytes = 128 * 128 * 8;
 const rippleGroups = 128 / 8;
 const wetShoreBytes = 16 + 32 * 128;
@@ -37,6 +37,11 @@ const prefilterSize = 128;
 const prefilterMips = 8;
 const irradianceSize = 32;
 const brdfSize = 128;
+// ScreenSpaceHistory.Uniforms, and the most HDR history mips the reflections blur through (ScreenSpacePasses).
+const screenUniformBytes = 240;
+const reflectionHdrMips = 7;
+// The float index of the frame's screen_space vector.
+const frameScreenSpaceFloat = 120;
 const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
 const srgbToLinear = value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
@@ -93,8 +98,14 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const timed = profile && adapter.features.has("timestamp-query");
     // The desktop build's BC7 and BC5 textures upload as they are wherever the adapter samples BC formats.
     const blockCompression = adapter.features.has("texture-compression-bc");
+    // Opaque surfaces sample 17 textures: 12 frame-wide (shadows, light images, fog, LTC, weather, cloud noise, image-based
+    // lighting, screen-space AO and reflections) and 5 material maps, one above WebGPU's default per-stage limit.
+    const sampledTextures = 17;
+    if (adapter.limits.maxSampledTexturesPerShaderStage < sampledTextures)
+        throw new Error(`WebGPU allows ${adapter.limits.maxSampledTexturesPerShaderStage} sampled textures per shader stage; the player needs ${sampledTextures}.`);
     const device = await adapter.requestDevice({
         requiredFeatures: [...(timed ? ["timestamp-query"] : []), ...(blockCompression ? ["texture-compression-bc"] : [])],
+        requiredLimits: { maxSampledTexturesPerShaderStage: sampledTextures },
     });
     const context = canvas.getContext("webgpu");
     if (!context) throw new Error("Could not create the WebGPU canvas.");
@@ -138,6 +149,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 19, visibility: fragment, texture: { viewDimension: "3d" } },
         { binding: 23, visibility: fragment, texture: { viewDimension: "cube" } },
         { binding: 25, visibility: fragment, texture: {} },
+        { binding: 26, visibility: fragment, texture: { sampleType: "unfilterable-float" } },
+        { binding: 27, visibility: fragment, texture: { sampleType: "unfilterable-float" } },
     ]);
     const lightingLayout = makeLayout(lightingEntries(compute));
     const fogStorage = { access: "write-only", format: "rgba16float", viewDimension: "3d" };
@@ -208,6 +221,20 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const iblCubeLayout = makeLayout([iblFace, { binding: 81, visibility: fragment, texture: { viewDimension: "cube" } }, iblSampler]);
     const iblLevelLayout = makeLayout([iblFace, { binding: 82, visibility: fragment, texture: { viewDimension: "2d-array" } }, iblSampler]);
     const emptyLayout = makeLayout([]);
+    // The screen-space passes: their constants, then the images each one reads (ScreenSpacePasses' descriptor sets).
+    const screenEntry = (binding, texture) => ({ binding, visibility: fragment, ...(texture ? { texture } : { buffer: { type: "uniform" } }) });
+    const unfilterable = { sampleType: "unfilterable-float" };
+    const depthTexture = { sampleType: "depth" };
+    const screenLayouts = {
+        gtao: makeLayout([screenEntry(90), screenEntry(91, depthTexture)]),
+        trace: makeLayout([screenEntry(90), screenEntry(91, depthTexture), screenEntry(92, depthTexture), screenEntry(93, unfilterable),
+            screenEntry(94, unfilterable), screenEntry(95, {}), { binding: 98, visibility: fragment, sampler: {} }]),
+        filter: makeLayout([screenEntry(90), screenEntry(91, depthTexture), screenEntry(92, depthTexture), screenEntry(96, unfilterable),
+            screenEntry(97, unfilterable)]),
+        upsample: makeLayout([screenEntry(90), screenEntry(91, depthTexture), screenEntry(96, unfilterable)]),
+        base: makeLayout([screenEntry(100, depthTexture)]),
+        reduce: makeLayout([screenEntry(101, unfilterable)]),
+    };
     const pipelineLayout = (...bindGroupLayouts) => device.createPipelineLayout({ bindGroupLayouts });
     const geometryLayout = pipelineLayout(frameLayout, drawLayout);
     const shadowLayout = pipelineLayout(globalLayout, drawLayout);
@@ -242,7 +269,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     })));
     const [water, waterRipple, opaque, transparent, shadows, weatherShadows, precipitation, sky, cloudMarch, cloudTemporal, bakeNoise,
         bloomDown, bloomUp, toneMap, fxaa, sunMask, godRays, lensFlare, overlay, fogInject, fogIntegrate,
-        environmentSky, environmentDownsample, prefilter, irradiance, brdf] = await Promise.all([
+        environmentSky, environmentDownsample, prefilter, irradiance, brdf, prepass, waterPrepass,
+        gtao, trace, aoFilter, reflectionFilter, aoUpsample, reflectionUpsample, hizBase, hizReduce, hdrReduce] = await Promise.all([
         // Water writes depth over the opaque scene it refracts, unculled as on desktop.
         pipeline({
             label: "Vultured Web water", layout: pipelineLayout(frameLayout, waterLayout),
@@ -259,7 +287,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             label: blended ? "Vultured Web transparent" : "Vultured Web opaque",
             layout: geometryLayout,
             vertex: { module: shader, entryPoint: "vertex_main", buffers },
-            fragment: { module: shader, entryPoint: "fragment_main", targets: [{ format: hdrFormat, blend: blended ? blend : undefined }] },
+            fragment: { module: shader, entryPoint: "fragment_main", targets: [{ format: hdrFormat, blend: blended ? blend : undefined }],
+                constants: { opaque_pass: blended ? 0 : 1 } },
             primitive: { frontFace, cullMode: "back" },
             depthStencil: { format: depthFormat, depthWriteEnabled: !blended, depthCompare: "less" },
         })))),
@@ -322,6 +351,31 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             vertex: { module: shader, entryPoint: "post_vertex" },
             fragment: { module: shader, entryPoint, targets: [{ format: hdrFormat }] },
         })),
+        // The screen prepass: roughness and normals over a depth of its own (ScreenSpacePasses.BeginPrepass).
+        Promise.all(["ccw", "cw"].map(frontFace => pipeline({
+            label: "Vultured Web screen prepass", layout: geometryLayout,
+            vertex: { module: shader, entryPoint: "vertex_main", buffers },
+            fragment: { module: shader, entryPoint: "prepass_fragment", targets: [{ format: "rgba8unorm" }] },
+            primitive: { frontFace, cullMode: "back" },
+            depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less" },
+        }))),
+        pipeline({
+            label: "Vultured Web water prepass", layout: pipelineLayout(frameLayout, waterLayout),
+            vertex: { module: shader, entryPoint: "water_vertex", buffers },
+            fragment: { module: shader, entryPoint: "water_prepass", targets: [{ format: "rgba8unorm" }] },
+            primitive: { cullMode: "none" },
+            depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less-equal" },
+        }),
+        ...[["screen_gtao", "gtao", "r16float"], ["screen_reflections", "trace", hdrFormat],
+            ["screen_filter", "filter", "r16float", 0], ["screen_filter", "filter", hdrFormat, 1],
+            ["screen_upsample", "upsample", "r16float", 0], ["screen_upsample", "upsample", hdrFormat, 1],
+            ["hiz_base", "base", "rg32float"], ["hiz_reduce", "reduce", "rg32float"], ["hdr_reduce", "reduce", hdrFormat]]
+            .map(([entryPoint, layout, targetFormat, effect]) => pipeline({
+                label: `Vultured Web ${entryPoint}`, layout: pipelineLayout(screenLayouts[layout]),
+                vertex: { module: shader, entryPoint: "post_vertex" },
+                fragment: { module: shader, entryPoint, targets: [{ format: targetFormat }],
+                    constants: effect === undefined ? undefined : { screen_effect: effect } },
+            })),
     ]);
 
     const buffer = (label, size, usage) => device.createBuffer({ label, size, usage: usage | GPUBufferUsage.COPY_DST });
@@ -438,7 +492,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         device.queue.submit([encoder.finish()]);
         noiseVolumes.forEach(volume => volume.values.destroy());
     }
-    const frameGroup = group(frameLayout, [...lightingResources,
+    const frameResources = [...lightingResources,
         { binding: 4, resource: integrated },
         { binding: 5, resource: fogSampler },
         { binding: 8, resource: ltc.createView({ dimension: "2d-array" }) },
@@ -450,7 +504,15 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 19, resource: noiseVolumes[1].view },
         { binding: 23, resource: prefilteredCube.createView({ dimension: "cube" }) },
         { binding: 25, resource: brdfTable.createView() },
-    ]);
+    ];
+    // Rebuilt with the screen-space AO and reflections whenever the canvas changes size.
+    let frameGroup;
+    const screenUniform = buffer("Vultured Web screen space", screenUniformBytes, GPUBufferUsage.UNIFORM);
+    const screenLinear = device.createSampler({ ...clamped, mipmapFilter: "linear" });
+    let screen;
+    let screenSlot = 0;
+    let screenValues;
+    let frameScreenSpace;
     // The half-resolution clouds: the raw march, then two accumulations and distances that swap roles every frame.
     const cloudUniform = buffer("Vultured Web cloud history", cloudUniformBytes, GPUBufferUsage.UNIFORM);
     const cloudLinear = device.createSampler(clamped);
@@ -670,6 +732,75 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             sunMask: groups[sunPostSlot], godRays: groups[sunPostSlot + 1], lensFlare: groups[sunPostSlot + 2],
             targets: levels, ldrView, sunMaskView,
         };
+        screen = createScreenTargets(width, height, color);
+        frameGroup = group(frameLayout, [...frameResources,
+            { binding: 26, resource: screen.ao },
+            { binding: 27, resource: screen.reflection },
+        ]);
+    }
+
+    // ScreenSpacePasses' targets: two prepass depths that alternate as current and previous, the surface image, AO and
+    // reflections at half resolution with two histories each, their full-resolution results, the Hi-Z depth bounds
+    // and the mipmapped HDR image of the previous frame that the reflections read.
+    function createScreenTargets(width, height, color) {
+        screen?.textures.forEach(texture => texture.destroy());
+        const half = [Math.ceil(width / 2), Math.ceil(height / 2)];
+        const mipCount = (w, h) => Math.floor(Math.log2(Math.max(w, h))) + 1;
+        const depths = [0, 1].map(slot => device.createTexture({
+            label: `Vultured Web screen depth ${slot}`, size: [width, height], format: depthFormat,
+            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+        }));
+        const surface = color("Vultured Web screen roughness and normals", [width, height], "rgba8unorm");
+        const aoRaw = color("Vultured Web GTAO raw", half, "r16float");
+        const aoHistory = [0, 1].map(slot => color(`Vultured Web GTAO history ${slot}`, half, "r16float"));
+        const ao = color("Vultured Web GTAO", [width, height], "r16float");
+        const reflectionRaw = color("Vultured Web SSR raw", half, hdrFormat);
+        const reflectionHistory = [0, 1].map(slot => color(`Vultured Web SSR history ${slot}`, half, hdrFormat));
+        const reflection = color("Vultured Web SSR", [width, height], hdrFormat);
+        const bounds = [Math.max(1, width >> 1), Math.max(1, height >> 1)];
+        const mipped = (label, size, format, mipLevelCount) => device.createTexture({
+            label, size, format, mipLevelCount,
+            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+        });
+        const hiZ = mipped("Vultured Web Hi-Z depth bounds", bounds, "rg32float", mipCount(...bounds));
+        const history = mipped("Vultured Web previous HDR", [width, height], hdrFormat, Math.min(reflectionHdrMips, mipCount(width, height)));
+        const mip = (texture, level) => texture.createView({ baseMipLevel: level, mipLevelCount: 1 });
+        const depthViews = depths.map(depthTexture => depthTexture.createView());
+        const views = target => target.createView();
+        const uniformEntry = { binding: 90, resource: { buffer: screenUniform } };
+        const slots = [0, 1].map(slot => {
+            const current = { binding: 91, resource: depthViews[slot] };
+            const previous = { binding: 92, resource: depthViews[1 - slot] };
+            return {
+                depth: depthViews[slot],
+                gtao: group(screenLayouts.gtao, [uniformEntry, current]),
+                trace: group(screenLayouts.trace, [uniformEntry, current, previous, { binding: 93, resource: views(surface) },
+                    { binding: 94, resource: views(hiZ) }, { binding: 95, resource: views(history) }, { binding: 98, resource: screenLinear }]),
+                aoFilter: group(screenLayouts.filter, [uniformEntry, current, previous, { binding: 96, resource: views(aoRaw) },
+                    { binding: 97, resource: views(aoHistory[1 - slot]) }]),
+                reflectionFilter: group(screenLayouts.filter, [uniformEntry, current, previous,
+                    { binding: 96, resource: views(reflectionRaw) }, { binding: 97, resource: views(reflectionHistory[1 - slot]) }]),
+                aoUpsample: group(screenLayouts.upsample, [uniformEntry, current, { binding: 96, resource: views(aoHistory[slot]) }]),
+                reflectionUpsample: group(screenLayouts.upsample, [uniformEntry, current,
+                    { binding: 96, resource: views(reflectionHistory[slot]) }]),
+                hizBase: group(screenLayouts.base, [{ binding: 100, resource: depthViews[slot] }]),
+                aoHistory: views(aoHistory[slot]),
+                reflectionHistory: views(reflectionHistory[slot]),
+            };
+        });
+        return {
+            textures: [...depths, surface, aoRaw, ...aoHistory, ao, reflectionRaw, ...reflectionHistory, reflection, hiZ, history],
+            slots, surface: views(surface), ao: views(ao), reflection: views(reflection),
+            aoRaw: views(aoRaw), reflectionRaw: views(reflectionRaw), history,
+            hiZLevels: Array.from({ length: hiZ.mipLevelCount }, (_, level) => ({
+                target: mip(hiZ, level),
+                source: level ? group(screenLayouts.reduce, [{ binding: 101, resource: mip(hiZ, level - 1) }]) : null,
+            })),
+            historyLevels: Array.from({ length: history.mipLevelCount }, (_, level) => ({
+                target: mip(history, level),
+                source: level ? group(screenLayouts.reduce, [{ binding: 101, resource: mip(history, level - 1) }]) : null,
+            })),
+        };
     }
 
     const timer = timed ? createTimer(device, profile) : null;
@@ -785,24 +916,14 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     }
 
     // Water over a snapshot of the opaque scene, which it refracts and mirrors (Renderer.RecordWater on desktop).
-    function drawWater(encoder) {
-        if (!waterDraws.length) return;
-        const size = [hdr.width, hdr.height];
-        encoder.copyTextureToTexture({ texture: hdr }, { texture: opaqueColor }, size);
-        encoder.copyTextureToTexture({ texture: depth }, { texture: opaqueDepth }, size);
+    // Each water draw's values and bind group, used by the screen prepass and the water pass.
+    function prepareWater() {
         const colorView = opaqueColor.createView();
         const depthCopy = opaqueDepth.createView();
-        const pass = encoder.beginRenderPass({
-            label: "Water",
-            colorAttachments: [{ view: hdrView, loadOp: "load", storeOp: "store" }],
-            depthStencilAttachment: { view: depthView, depthLoadOp: "load", depthStoreOp: "store" },
-        });
-        pass.setPipeline(water);
-        pass.setBindGroup(0, frameGroup);
         for (const item of waterDraws) {
             const { surface } = item;
             device.queue.writeBuffer(surface.uniform, 0, item.uniforms);
-            pass.setBindGroup(1, group(waterLayout, [
+            item.group = group(waterLayout, [
                 { binding: 40, resource: { buffer: surface.uniform } },
                 { binding: 41, resource: { buffer: surface.grids[surface.current] } },
                 { binding: 42, resource: textures.get(item.flow || -1).view },
@@ -812,13 +933,88 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 { binding: 46, resource: depthCopy },
                 { binding: 47, resource: opaqueSampler },
                 { binding: 48, resource: { buffer: oceanBuffer } },
-            ]));
+            ]);
+            // WaterSurfaceUniforms.ReflectsScreen, in shore.y.
+            item.reflectsScreen = new Float32Array(item.uniforms.buffer, item.uniforms.byteOffset, 24)[21] > 0;
+        }
+    }
+
+    function drawWaterSurfaces(pass, list) {
+        for (const item of list) {
+            pass.setBindGroup(1, item.group);
             const mesh = meshes.get(item.mesh);
             pass.setVertexBuffer(0, mesh.vertex);
             pass.setIndexBuffer(mesh.index, "uint32");
             pass.drawIndexed(item.indexCount);
         }
+    }
+
+    function drawWater(encoder) {
+        if (!waterDraws.length) return;
+        const size = [hdr.width, hdr.height];
+        encoder.copyTextureToTexture({ texture: hdr }, { texture: opaqueColor }, size);
+        encoder.copyTextureToTexture({ texture: depth }, { texture: opaqueDepth }, size);
+        const pass = encoder.beginRenderPass({
+            label: "Water",
+            colorAttachments: [{ view: hdrView, loadOp: "load", storeOp: "store" }],
+            depthStencilAttachment: { view: depthView, depthLoadOp: "load", depthStoreOp: "store" },
+        });
+        pass.setPipeline(water);
+        pass.setBindGroup(0, frameGroup);
+        drawWaterSurfaces(pass, waterDraws);
         pass.end();
+    }
+
+    // Renderer.RecordScreenSpace: the prepass, then GTAO and the reflection trace, each filtered against its history and
+    // upsampled (ScreenSpacePasses.Record).
+    function recordScreenSpace(encoder, solid, ao, reflections) {
+        const slot = screen.slots[screenSlot];
+        device.queue.writeBuffer(screenUniform, 0, screenValues);
+        const prepassPass = encoder.beginRenderPass({
+            label: "Screen surface prepass",
+            colorAttachments: [{ view: screen.surface, clearValue: [0, 0, 0, 0], loadOp: "clear", storeOp: "store" }],
+            depthStencilAttachment: { view: slot.depth, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" },
+        });
+        prepassPass.setBindGroup(0, frameGroup);
+        draw(prepassPass, solid, prepass);
+        const reflective = waterDraws.filter(item => item.reflectsScreen);
+        if (reflections && reflective.length) {
+            prepassPass.setPipeline(waterPrepass);
+            prepassPass.setBindGroup(0, frameGroup);
+            drawWaterSurfaces(prepassPass, reflective);
+        }
+        prepassPass.end();
+        const fullscreen = (label, view, pipelineToUse, bindGroup) => {
+            const pass = encoder.beginRenderPass({ label, colorAttachments: [{ view, loadOp: "clear", storeOp: "store" }] });
+            pass.setPipeline(pipelineToUse);
+            pass.setBindGroup(0, bindGroup);
+            pass.draw(3);
+            pass.end();
+        };
+        if (ao) {
+            fullscreen("GTAO", screen.aoRaw, gtao, slot.gtao);
+            fullscreen("GTAO filter", slot.aoHistory, aoFilter, slot.aoFilter);
+            fullscreen("GTAO upsample", screen.ao, aoUpsample, slot.aoUpsample);
+        }
+        if (reflections) {
+            screen.hiZLevels.forEach(({ target, source }) =>
+                fullscreen("Hi-Z", target, source ? hizReduce : hizBase, source ?? slot.hizBase));
+            fullscreen("SSR trace", screen.reflectionRaw, trace, slot.trace);
+            fullscreen("SSR filter", slot.reflectionHistory, reflectionFilter, slot.reflectionFilter);
+            fullscreen("SSR upsample", screen.reflection, reflectionUpsample, slot.reflectionUpsample);
+        }
+    }
+
+    // ScreenSpacePasses.CaptureHdr: the finished scene and its mips, which next frame's reflections read.
+    function captureReflectionHistory(encoder) {
+        encoder.copyTextureToTexture({ texture: hdr }, { texture: screen.history }, [hdr.width, hdr.height]);
+        for (const { target, source } of screen.historyLevels.slice(1)) {
+            const pass = encoder.beginRenderPass({ label: "SSR HDR mip", colorAttachments: [{ view: target, loadOp: "clear", storeOp: "store" }] });
+            pass.setPipeline(hdrReduce);
+            pass.setBindGroup(0, source);
+            pass.draw(3);
+            pass.end();
+        }
     }
 
     function endFrame() {
@@ -866,6 +1062,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             fogSlot = 1 - fogSlot;
         }
         simulateWater(encoder);
+        prepareWater();
+        // Frame floats screen_space: the AO strength and whether reflections are on.
+        const [aoStrength, reflectionsOn] = screenValues ? frameScreenSpace : [0, 0];
+        if (screenValues) recordScreenSpace(encoder, solid, aoStrength > 0, reflectionsOn > 0);
         // One timing spans the scene passes: the first writes the start, the last the end.
         const sceneTiming = measure?.(1);
         const scene = encoder.beginRenderPass({
@@ -927,6 +1127,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             });
         }
         blended.end();
+        if (screenValues) {
+            if (reflectionsOn > 0) captureReflectionHistory(encoder);
+            screenSlot = 1 - screenSlot;
+        }
 
         const target = context.getCurrentTexture();
         const output = target.createView({ format: overlayFormat });
@@ -1040,7 +1244,9 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             device.destroy();
         },
         imports: {
-            beginFrame(frame, lights, shadow, fog, post, precipitation, clouds, write, sun, environment) {
+            beginFrame(frame, lights, shadow, fog, post, precipitation, clouds, write, sun, environment, screenSpace) {
+                screenValues = screenSpace.byteLength ? screenSpace.slice() : undefined;
+                frameScreenSpace = new Float32Array(frame.slice().buffer, frameScreenSpaceFloat * 4, 2);
                 bakeEnvironmentNow = environment;
                 precipitationCounts = [...precipitation];
                 cloudValues = clouds.byteLength ? new Float32Array(clouds.slice().buffer) : undefined;
