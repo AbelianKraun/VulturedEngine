@@ -85,7 +85,15 @@ public class WeatherTests
         Assert.False(WeatherRendering.Reaches(WeatherState.For(WeatherPreset.Clear)));
         weather.Update(2, Vector3.Zero);
         Assert.Equal(new Vector4(rain.Wind * 2, 2, rain.CloudDarkness), WeatherRendering.Drift(weather, 750));
-        Assert.Equal(7790u, WeatherRendering.Count(rain.Rain, WeatherRendering.RainDrops));
+    }
+
+    [Fact]
+    public void Rain_draws_streaks_and_splash_rings_with_four_droplets_each()
+    {
+        Assert.Equal([7790, 0, 533, 2132], WeatherRendering.PrecipitationCounts(WeatherState.For(WeatherPreset.Rain)));
+        Assert.Equal([0, 0, 0, 0], WeatherRendering.PrecipitationCounts(WeatherState.For(WeatherPreset.Clear)));
+        var snow = WeatherRendering.PrecipitationCounts(WeatherState.For(WeatherPreset.Snow));
+        Assert.True(snow[1] > 0 && snow[0] == 0 && snow[2] == 0);
     }
 
     [Fact]

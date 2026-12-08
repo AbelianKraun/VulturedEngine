@@ -54,6 +54,7 @@ let activeShadow;
 let fogUniforms;
 let postUniforms;
 let frameValues;
+let precipitationCounts;
 let ltcTexels = 0;
 let nextId = 1;
 const meshes = new Map();
@@ -72,8 +73,9 @@ function floats(bytes) {
 
 const start = performance.now();
 const player = await loadRuntime({
-    beginFrame(view, lights, shadow, fog, post) {
+    beginFrame(view, lights, shadow, fog, post, precipitation) {
         assert.equal(view.byteLength, 480);
+        precipitationCounts = [...precipitation];
         assert.equal(post.byteLength, 48);
         postUniforms = [...floats(post)];
         frameValues = [...floats(view)];
@@ -256,6 +258,7 @@ const dryWeather = frameValues.slice(96, 104);
 const drySun = frameValues[56];
 assert.deepEqual(dryWeather, [0, 0, 0, 0, 0, 0, 0, 0], "The example starts without weather.");
 assert.ok(!submissions.some(draw => draw.occludes), "Without weather no surface draws into the occlusion map.");
+assert.deepEqual(precipitationCounts, [0, 0, 0, 0], "Without weather nothing falls.");
 // The script brings rain in: the session advances the weather, which wets surfaces, dims the sun and draws the map.
 key("T");
 for (let i = 0; i < 200; i++) frame();
@@ -264,9 +267,12 @@ assert.equal(frameValues[101], 256);
 assert.ok(Math.abs(frameValues[56] / drySun - 0.38) < 1e-4, "Rain dims the sun as on desktop.");
 assert.ok(frameValues[104] !== 0, "The weather's wind drifts the clouds.");
 assert.ok(submissions.some(draw => draw.occludes && !draw.blended), "Opaque surfaces under the sky occlude the rain.");
+// Rain streaks, snowflakes, splash rings and their four droplets each, as the desktop draws them.
+assert.deepEqual(precipitationCounts, [7790, 0, 533, 2132], "Rain falls and splashes at the desktop's counts.");
 key("T");
 for (let i = 0; i < 200; i++) frame();
 assert.deepEqual(frameValues.slice(96, 100), [0, 0, 0, 0], "The script clears the weather again.");
+assert.deepEqual(precipitationCounts, [0, 0, 0, 0], "The rain stops with the weather.");
 key("A");
 frame();
 assert.equal(statuses.at(-1), "Accent");

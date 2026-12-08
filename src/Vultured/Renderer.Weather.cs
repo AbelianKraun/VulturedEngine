@@ -172,11 +172,8 @@ public sealed unsafe partial class Renderer
                     "precipitation.vert", "precipitation.frag", VertexInput.None, RenderTarget.HdrFormat, _samples,
                     CompareOp.Less, DepthWrite: false, CullModeFlags.None, Blend: BlendMode.Alpha), "Precipitation");
             _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _precipitationPipeline);
-            DrawPrecipitation(cmd, 0, WeatherRendering.Count(_weatherState.Rain, WeatherRendering.RainDrops));
-            DrawPrecipitation(cmd, 1, WeatherRendering.Count(_weatherState.Snow, WeatherRendering.Snowflakes));
-            var splashCount = WeatherRendering.Count(_weatherState.Rain, WeatherRendering.Splashes);
-            DrawPrecipitation(cmd, 2, splashCount);
-            DrawPrecipitation(cmd, 3, splashCount * 4);
+            var counts = WeatherRendering.PrecipitationCounts(_weatherState);
+            for (var kind = 0; kind < counts.Length; kind++) DrawPrecipitation(cmd, kind, (uint)counts[kind]);
             _profiler.End(cmd, scope);
         }
         if (_electricCount > 0)

@@ -52,8 +52,14 @@ internal static class WeatherRendering
     internal static bool Reaches(WeatherState weather) =>
         weather.Rain > 0 || weather.Snow > 0 || weather.Wetness > 0 || weather.SnowCover > 0;
 
-    internal static uint Count(float intensity, int capacity) =>
-        (uint)Math.Clamp((int)MathF.Ceiling(intensity * capacity), 0, capacity);
+    /// <summary>Instances of each precipitation kind this frame: rain streaks, snowflakes, splash rings, splash droplets.</summary>
+    internal static int[] PrecipitationCounts(WeatherState weather)
+    {
+        var splashes = Count(weather.Rain, Splashes);
+        return [Count(weather.Rain, RainDrops), Count(weather.Snow, Snowflakes), splashes, splashes * 4];
+    }
+
+    private static int Count(float intensity, int capacity) => Math.Clamp((int)MathF.Ceiling(intensity * capacity), 0, capacity);
 
     /// <summary>The strike position and flash of a storm's lightning, zero between strikes.</summary>
     internal static Vector4 Lightning(WeatherSystem? weather) =>

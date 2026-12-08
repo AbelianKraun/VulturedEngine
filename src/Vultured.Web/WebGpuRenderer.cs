@@ -108,7 +108,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             new(lighting.WindVelocity, seconds, 0));
         var rendering = active.Rendering;
         var post = PostUniforms.Create(rendering.PostProcessing, rendering.Exposure, rendering.BloomStrength, (ulong)_frameNumber);
-        Begin(Bytes(frame), MemoryMarshal.AsBytes(lights.AsSpan()).ToArray(), enabled, fogGrid == default ? [] : Bytes(fog), Bytes(post));
+        Begin(Bytes(frame), MemoryMarshal.AsBytes(lights.AsSpan()).ToArray(), enabled, fogGrid == default ? [] : Bytes(fog), Bytes(post),
+            WeatherRendering.PrecipitationCounts(state));
     }
 
     /// <summary>The precipitation occlusion map's view this frame, or null while the weather leaves surfaces dry.</summary>
@@ -410,7 +411,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref value, 1)).ToArray();
 
     [JSImport("beginFrame", "vulturedWeb")]
-    private static partial void Begin(byte[] frame, byte[] lights, bool shadow, byte[] fog, byte[] post);
+    private static partial void Begin(byte[] frame, byte[] lights, bool shadow, byte[] fog, byte[] post, int[] precipitation);
     [JSImport("lightImage", "vulturedWeb")]
     private static partial void LightImage(int layer, byte[] rgba);
     [JSImport("ltcTable", "vulturedWeb")]

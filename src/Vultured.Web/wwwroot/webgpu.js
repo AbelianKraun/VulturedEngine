@@ -139,6 +139,11 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 6, visibility: fragment, sampler: {} },
         { binding: 7, visibility: vertex, buffer: { type: "read-only-storage" } },
     ]);
+    // Which precipitation a draw is and the view depth it fades against, read while the depth is attached read-only.
+    const precipitationLayout = makeLayout([
+        { binding: 30, visibility: vertex | fragment, buffer: { type: "uniform" } },
+        { binding: 31, visibility: fragment, texture: { sampleType: "depth" } },
+    ]);
     const pipelineLayout = (...bindGroupLayouts) => device.createPipelineLayout({ bindGroupLayouts });
     const geometryLayout = pipelineLayout(frameLayout, drawLayout);
     const shadowLayout = pipelineLayout(globalLayout, drawLayout);
@@ -171,7 +176,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         primitive: { frontFace, cullMode: "back" },
         depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less", depthBias: 1, depthBiasSlopeScale: 1 },
     })));
-    const [opaque, transparent, shadows, weatherShadows, sky, bloomDown, bloomUp, toneMap, fxaa, overlay, fogInject, fogIntegrate] = await Promise.all([
+    const [opaque, transparent, shadows, weatherShadows, precipitation, sky, bloomDown, bloomUp, toneMap, fxaa, overlay, fogInject, fogIntegrate] = await Promise.all([
         ...[false, true].map(blended => Promise.all(["ccw", "cw"].map(frontFace => pipeline({
             label: blended ? "Vultured Web transparent" : "Vultured Web opaque",
             layout: geometryLayout,
@@ -182,6 +187,13 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         })))),
         depthPipelines("Vultured Web sun shadow", "shadow_vertex"),
         depthPipelines("Vultured Web precipitation occlusion", "weather_vertex"),
+        pipeline({
+            label: "Vultured Web precipitation", layout: pipelineLayout(frameLayout, precipitationLayout),
+            vertex: { module: shader, entryPoint: "precipitation_vertex" },
+            fragment: { module: shader, entryPoint: "precipitation_fragment", targets: [{ format: hdrFormat, blend }] },
+            primitive: { cullMode: "none" },
+            depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "less" },
+        }),
         pipeline({
             label: "Vultured Web gradient sky", layout: pipelineLayout(frameLayout),
             vertex: { module: shader, entryPoint: "screen_vertex" },
@@ -234,6 +246,11 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     });
     const weatherView = weatherDepth.createView();
     let weatherActive = false;
+    // Rain streaks, snowflakes, splash rings and splash droplets this frame, each drawn with its kind's uniform slot.
+    let precipitationCounts = [0, 0, 0, 0];
+    const precipitationKinds = buffer("Vultured Web precipitation kinds", 4 * 256, GPUBufferUsage.UNIFORM);
+    [0, 1, 2, 3].forEach(kind => device.queue.writeBuffer(precipitationKinds, kind * 256, new Uint32Array([kind, 0, 0, 0])));
+    let precipitationGroups;
     const clamped = { magFilter: "linear", minFilter: "linear" };
     const volume = (label, depth) => device.createTexture({
         label, size: [fogSize[0], fogSize[1], depth], dimension: "3d", format: "rgba16float",
@@ -388,7 +405,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         ldr?.destroy();
         bloom.forEach(level => level.destroy());
         depth = device.createTexture({
-            label: "Vultured Web view depth", size: [width, height], format: depthFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT,
+            label: "Vultured Web view depth", size: [width, height], format: depthFormat,
+            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
         });
         hdr = device.createTexture({
             label: "Vultured Web linear HDR", size: [width, height], format: hdrFormat,
@@ -396,6 +414,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         });
         depthView = depth.createView();
         hdrView = hdr.createView();
+        precipitationGroups = [0, 1, 2, 3].map(kind => group(precipitationLayout, [
+            { binding: 30, resource: { buffer: precipitationKinds, offset: kind * 256, size: 16 } },
+            { binding: 31, resource: depthView },
+        ]));
         const color = (label, size, colorFormat, viewFormats = []) => device.createTexture({
             label, size, format: colorFormat, viewFormats,
             usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
@@ -515,17 +537,38 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             pass.end();
             fogSlot = 1 - fogSlot;
         }
+        // One timing spans the scene passes: the first writes the start, the last the end.
+        const sceneTiming = measure?.(1);
         const scene = encoder.beginRenderPass({
-            label: "Sky and geometry", timestampWrites: measure?.(1),
+            label: "Sky and geometry",
+            timestampWrites: sceneTiming && { querySet: sceneTiming.querySet, beginningOfPassWriteIndex: sceneTiming.beginningOfPassWriteIndex },
             colorAttachments: [{ view: hdrView, clearValue: [0, 0, 0, 1], loadOp: "clear", storeOp: "store" }],
-            depthStencilAttachment: { view: depthView, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard" },
+            depthStencilAttachment: { view: depthView, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" },
         });
         scene.setPipeline(sky);
         scene.setBindGroup(0, frameGroup);
         scene.draw(3);
         draw(scene, solid, opaque);
-        draw(scene, alpha, transparent);
         scene.end();
+        // Transparent surfaces, then rain and snow, which fade where they meet the depth the opaque pass left.
+        const blended = encoder.beginRenderPass({
+            label: "Transparent and precipitation",
+            timestampWrites: sceneTiming && { querySet: sceneTiming.querySet, endOfPassWriteIndex: sceneTiming.endOfPassWriteIndex },
+            colorAttachments: [{ view: hdrView, loadOp: "load", storeOp: "store" }],
+            depthStencilAttachment: { view: depthView, depthReadOnly: true },
+        });
+        blended.setBindGroup(0, frameGroup);
+        draw(blended, alpha, transparent);
+        if (precipitationCounts.some(count => count > 0)) {
+            blended.setPipeline(precipitation);
+            blended.setBindGroup(0, frameGroup);
+            precipitationCounts.forEach((count, kind) => {
+                if (!count) return;
+                blended.setBindGroup(1, precipitationGroups[kind]);
+                blended.draw(6, count);
+            });
+        }
+        blended.end();
 
         const target = context.getCurrentTexture();
         const output = target.createView({ format: overlayFormat });
@@ -630,7 +673,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             device.destroy();
         },
         imports: {
-            beginFrame(frame, lights, shadow, fog, post) {
+            beginFrame(frame, lights, shadow, fog, post, precipitation) {
+                precipitationCounts = [...precipitation];
                 postValues = new Float32Array(post.slice().buffer, 0, 12);
                 weatherActive = new Float32Array(frame.slice().buffer)[weatherRangeFloat] > 0;
                 device.queue.writeBuffer(frameBuffer, 0, frame);

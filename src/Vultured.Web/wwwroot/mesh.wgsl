@@ -502,6 +502,130 @@ fn weather_surface(position: vec3f, geometric_normal: vec3f, input: WeatheredSur
     return vec4f(apply_fog(color, input.clip.xy, fog_slice_depth(frame.fog_grid.x)), 1);
 }
 
+// Rain, snow and splashes (precipitation.vert and precipitation.frag): camera-centred instanced quads, kept off
+// sheltered ground by the occlusion map and faded where they meet the scene.
+struct WeatherDraw {
+    kind: vec4u, // x = rain, snow, splash ring or splash droplets
+};
+struct PrecipitationVaryings {
+    @builtin(position) clip: vec4f,
+    @location(0) uv: vec2f,
+    @location(1) world_position: vec3f,
+    @location(2) @interpolate(flat) effect: vec2f,
+    @location(3) view_depth: f32,
+};
+@group(1) @binding(30) var<uniform> weather_draw: WeatherDraw;
+@group(1) @binding(31) var scene_depth: texture_depth_2d;
+
+fn precipitation_hash(value: u32) -> u32 {
+    var x = value;
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    return x ^ (x >> 16u);
+}
+
+fn random01(x: u32) -> f32 { return f32(precipitation_hash(x) >> 8u) * (1.0 / 16777216.0); }
+
+// GLSL's mod, which floors where WGSL's % truncates.
+fn glsl_mod(x: vec2f, y: f32) -> vec2f { return x - y * floor(x / y); }
+fn glsl_mod1(x: f32, y: f32) -> f32 { return x - y * floor(x / y); }
+
+@vertex fn precipitation_vertex(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32)
+    -> PrecipitationVaryings {
+    let corners = array<vec2f, 6>(vec2f(-1, -1), vec2f(1, -1), vec2f(1, 1), vec2f(-1, -1), vec2f(1, 1), vec2f(-1, 1));
+    let kind = weather_draw.kind.x;
+    let id = select(instance, instance / 4u, kind == 3u) * 11u + 13u;
+    let random = vec3f(random01(id), random01(id + 1u), random01(id + 2u));
+    let uv = corners[vertex];
+    let time = frame.cloud_wind.z;
+    let camera = frame.eye_count.xyz;
+    let wind = frame.cloud_wind.xy;
+    var center: vec3f;
+    var world_position: vec3f;
+    var effect = vec2f(1.0);
+
+    if kind >= 2u {
+        let clock = time * (1.05 + random.z * 0.8) + random.y * 19.0;
+        let age = fract(clock);
+        let cycle = u32(floor(clock)) * 541u;
+        var sample_xz = vec2f(random01(id + cycle), random01(id + cycle + 1u)) * 37.0;
+        sample_xz = camera.xz + glsl_mod(sample_xz - camera.xz + 18.5, 37.0) - 18.5;
+        let map_uv = weather_coordinates(vec3f(sample_xz.x, camera.y, sample_xz.y)).xy;
+        let depth = weather_depth_at(map_uv);
+        let hit = frame.weather_volume.x - depth * frame.weather_volume.y;
+        let progress = age / 0.29;
+        center = vec3f(sample_xz.x, hit + 0.05, sample_xz.y);
+        let radius = mix(0.035, 0.22, progress) * mix(0.5, 1.3, random.z);
+        world_position = center + vec3f(uv.x, 0.0, uv.y) * radius;
+        effect.x = select(0.0, max(1.0 - progress, 0.0), depth < 1.0);
+        if kind == 3u {
+            let angle = (f32(instance % 4u) + random.y) * 1.5708;
+            let side = normalize(cross(camera - center, vec3f(0, 1, 0)) + vec3f(1e-5, 0, 0));
+            let arc = 4.0 * progress * max(1.0 - progress, 0.0) * (0.10 + random.z * 0.13);
+            world_position = center + vec3f(cos(angle) * radius, arc, sin(angle) * radius)
+                + (side * uv.x + vec3f(0, uv.y, 0)) * 0.021;
+        }
+    } else {
+        let snow = kind == 1u;
+        let speed = select(mix(13.0, 24.0, random.z), mix(0.9, 2.3, random.z), snow);
+        let altitude = camera.y + glsl_mod1(random.y * 24.0 - speed * time - camera.y + 12.0, 24.0) - 12.0;
+        var drift = frame.weather_drift.xy * select(0.65, 0.72, snow);
+        if snow { drift += 0.46 * vec2f(sin(time * 2.3 + random.x * 47.0), cos(time * 1.7 + random.z * 43.0)); }
+        let offset = glsl_mod(random.xz * 44.0 + drift - camera.xz + 22.0, 44.0) - 22.0;
+        center = vec3f(camera.x + offset.x, altitude, camera.z + offset.y);
+        let sight = normalize(camera - center + vec3f(0, 0, 1e-5));
+        let axis = select(normalize(vec3f(wind.x * 0.65, -speed, wind.y * 0.65)), vec3f(0, 1, 0), snow);
+        let side = normalize(cross(sight, axis) + vec3f(1e-5, 0, 0));
+        let up = select(axis, cross(side, sight), snow);
+        let width = select(mix(0.008, 0.023, random.y), mix(0.019, 0.065, random.x), snow);
+        let height = select(speed * mix(0.012, 0.027, random.x), width, snow);
+        world_position = center + side * (uv.x * width) + up * (uv.y * height);
+        let edge = max(max(abs(offset.x), abs(offset.y)) / 22.0, abs(altitude - camera.y) / 12.0);
+        let distance_to_camera = distance(center, camera);
+        effect.x = (1.0 - smoothstep(0.78, 1.0, edge)) * smoothstep(0.35, 1.25, distance_to_camera);
+        effect.y = random.z;
+    }
+
+    let clip = frame.view_projection * vec4f(world_position, 1.0);
+    return PrecipitationVaryings(select(vec4f(0, 0, -1, 1), clip, effect.x > 0.0), uv, world_position, effect, clip.w);
+}
+
+@fragment fn precipitation_fragment(input: PrecipitationVaryings) -> @location(0) vec4f {
+    let kind = weather_draw.kind.x;
+    var alpha: f32;
+    var color: vec3f;
+    let radius = length(input.uv);
+    if kind >= 2u {
+        alpha = select((1.0 - smoothstep(0.16, 1.0, radius)) * 0.82,
+            (1.0 - smoothstep(0.09, 0.26, abs(radius - 0.65))) * 0.58, kind == 2u);
+        color = vec3f(0.66, 0.82, 1.0);
+    } else {
+        let exposed = weather_sky_exposure(input.world_position, 0.0);
+        if exposed <= 0.0 { discard; }
+        if kind == 0u {
+            alpha = pow(max(1.0 - abs(input.uv.x), 0.0), 1.4) * max(1.0 - abs(input.uv.y), 0.0) * 0.65;
+            color = vec3f(0.49, 0.68, 0.87) * mix(0.55, 1.2, input.effect.y);
+        } else {
+            alpha = (1.0 - smoothstep(0.23, 1.0, radius)) * 0.9;
+            color = vec3f(0.8, 0.88, 1.0) * mix(0.6, 1.12, input.effect.y);
+        }
+        let depth = textureLoad(scene_depth, vec2u(input.clip.xy), 0);
+        if depth < 1.0 {
+            let pixel = input.clip.xy / frame.view.xy;
+            let scene = frame.inverse_view_projection * vec4f(pixel.x * 2.0 - 1.0, 1.0 - pixel.y * 2.0, depth, 1.0);
+            alpha *= clamp(length(scene.xyz / scene.w - input.world_position) / 0.24, 0.0, 1.0);
+        }
+        alpha *= exposed;
+    }
+    // Drops and splashes show the sky around them, so they are only as bright as that light. The colours above are
+    // their look under the default daylight sky, whose mean luminance (0.3525) is the reference.
+    let sky = dot(0.5 * (frame.zenith.rgb + frame.horizon.rgb), vec3f(0.2126, 0.7152, 0.0722));
+    color *= sky / 0.3525;
+    return vec4f(apply_fog(color, input.clip.xy, input.view_depth), alpha * input.effect.x);
+}
+
 // The post chain of PostProcess.cs, with the same order and math: bloom (bloom_down.frag, bloom_up.frag), tone mapping
 // with grading (tonemap.frag), then FXAA (fxaa.frag). Each pass reads one image; values and extra are the desktop push
 // constants.

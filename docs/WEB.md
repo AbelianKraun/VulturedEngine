@@ -73,6 +73,7 @@ Le funzioni web corrispondono agli inspector esistenti per Lighting, Exposure, S
 - Il meteo attenua sole e cielo, infittisce e scurisce le nuvole e porta il suo vento (`WeatherRendering.Apply`, condiviso con il desktop). Anche la luce ambiente del web legge il cielo attenuato. Nei temporali il lampo aggiunge la sua luce puntiforme e il tuono suona con il ritardo della distanza, come su desktop.
 - Pioggia, neve, bagnato e neve al suolo usano la mappa di occlusione del desktop: 512 × 512 texel di profondità vista dall'alto, su 64 m attorno alla camera. Le superfici opache dentro la sua vista la scrivono, quindi sotto un tetto il suolo resta asciutto.
 - Le superfici esposte si scuriscono, diventano lucide, formano pozzanghere con gli anelli della pioggia e si coprono di neve con la matematica di `weatherSurface` in `surface_lighting.glsl`.
+- Gocce di pioggia, fiocchi di neve, anelli degli schizzi e le loro quattro goccioline sono quad istanziati attorno alla camera, nelle quantità del desktop (`WeatherRendering.PrecipitationCounts`). Si disegnano dopo le superfici trasparenti, con la profondità della scena in sola lettura: spariscono sotto i tetti, sfumano dove toccano la geometria e prendono la luminosità del cielo e la nebbia, come in `precipitation.frag`. Come sul desktop non le illuminano le luci locali.
 
 ### Post-processing
 
