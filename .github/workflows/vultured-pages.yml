@@ -29,6 +29,9 @@ jobs:
       - name: Install the WebAssembly workloads
         shell: pwsh
         run: dotnet workload install wasm-tools wasm-experimental
+      - name: Restore WebGPU build dependencies for offline export
+        shell: pwsh
+        run: dotnet restore ./src/Vultured.Web/Vultured.Web.csproj --artifacts-path (Join-Path $env:RUNNER_TEMP 'vultured-web-restore') -p:Configuration=Release
       - name: Export and stage the public showcases
         shell: pwsh
         run: ./tools/build-vultured-showcase-preview.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'vultured-pages')
