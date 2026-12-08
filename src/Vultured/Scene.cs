@@ -482,7 +482,8 @@ public sealed partial class Scene
             if (assigned is not null || settings.AlbedoTexture is null || material.Albedo is not null)
                 destination.Add(new DecalInstance(node.WorldMatrix, material, settings));
         }
-        if (node.Components?.Water is { WetShore: > 0 } && node.Runtime.Water?.WetShoreDecal() is { } wet) destination.Add(wet);
+        if (node.Components?.Water is { WetShore: > 0 } && node.Runtime.Water?.WetShoreDecal() is { } wet)
+            destination.Add(new DecalInstance(wet.Transform, default, wet.Settings));
         foreach (var child in node.Children) CollectNodeDecals(child, destination);
     }
 

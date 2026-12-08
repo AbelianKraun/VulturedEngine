@@ -20,6 +20,11 @@ const bloomLevels = 5;
 const postSlot = 256;
 const postPasses = 2 * bloomLevels + 2;
 const depthFormat = "depth32float";
+// WaterDraw in WebGpuRenderer.Water.cs, the 128 x 128 ripple grid of water_ripple.comp, the wet-shore masks.
+const waterUniformBytes = 112;
+const rippleBytes = 128 * 128 * 8;
+const rippleGroups = 128 / 8;
+const wetShoreBytes = 16 + 32 * 128;
 const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
 const srgbToLinear = value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
@@ -114,6 +119,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 8, visibility: fragment, texture: { viewDimension: "2d-array" } },
         { binding: 9, visibility: fragment, sampler: {} },
         { binding: 16, visibility: vertex | fragment, texture: { sampleType: "depth" } },
+        { binding: 17, visibility: fragment, buffer: { type: "uniform" } },
     ]);
     const lightingLayout = makeLayout(lightingEntries(compute));
     const fogStorage = { access: "write-only", format: "rgba16float", viewDimension: "3d" };
@@ -143,6 +149,23 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const precipitationLayout = makeLayout([
         { binding: 30, visibility: vertex | fragment, buffer: { type: "uniform" } },
         { binding: 31, visibility: fragment, texture: { sampleType: "depth" } },
+    ]);
+    // One water surface: its values and ripple grid, flow and normal maps, the opaque snapshot it refracts, the wave tables.
+    const waterLayout = makeLayout([
+        { binding: 40, visibility: vertex | fragment, buffer: { type: "uniform" } },
+        { binding: 41, visibility: vertex | fragment, buffer: { type: "read-only-storage" } },
+        { binding: 42, visibility: fragment, texture: {} },
+        { binding: 43, visibility: fragment, texture: {} },
+        { binding: 44, visibility: fragment, sampler: {} },
+        { binding: 45, visibility: fragment, texture: {} },
+        { binding: 46, visibility: fragment, texture: { sampleType: "depth" } },
+        { binding: 47, visibility: fragment, sampler: {} },
+        { binding: 48, visibility: vertex | fragment, buffer: { type: "uniform" } },
+    ]);
+    const rippleLayout = makeLayout([
+        { binding: 70, visibility: compute, buffer: { type: "read-only-storage" } },
+        { binding: 71, visibility: compute, buffer: { type: "storage" } },
+        { binding: 72, visibility: compute, buffer: { type: "uniform", hasDynamicOffset: true } },
     ]);
     const pipelineLayout = (...bindGroupLayouts) => device.createPipelineLayout({ bindGroupLayouts });
     const geometryLayout = pipelineLayout(frameLayout, drawLayout);
@@ -176,7 +199,19 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         primitive: { frontFace, cullMode: "back" },
         depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less", depthBias: 1, depthBiasSlopeScale: 1 },
     })));
-    const [opaque, transparent, shadows, weatherShadows, precipitation, sky, bloomDown, bloomUp, toneMap, fxaa, overlay, fogInject, fogIntegrate] = await Promise.all([
+    const [water, waterRipple, opaque, transparent, shadows, weatherShadows, precipitation, sky, bloomDown, bloomUp, toneMap, fxaa, overlay, fogInject, fogIntegrate] = await Promise.all([
+        // Water writes depth over the opaque scene it refracts, unculled as on desktop.
+        pipeline({
+            label: "Vultured Web water", layout: pipelineLayout(frameLayout, waterLayout),
+            vertex: { module: shader, entryPoint: "water_vertex", buffers },
+            fragment: { module: shader, entryPoint: "water_fragment", targets: [{ format: hdrFormat }] },
+            primitive: { cullMode: "none" },
+            depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less-equal" },
+        }),
+        device.createComputePipelineAsync({
+            label: "Vultured Web water ripples", layout: pipelineLayout(rippleLayout),
+            compute: { module: shader, entryPoint: "water_ripple" },
+        }),
         ...[false, true].map(blended => Promise.all(["ccw", "cw"].map(frontFace => pipeline({
             label: blended ? "Vultured Web transparent" : "Vultured Web opaque",
             layout: geometryLayout,
@@ -251,6 +286,18 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const precipitationKinds = buffer("Vultured Web precipitation kinds", 4 * 256, GPUBufferUsage.UNIFORM);
     [0, 1, 2, 3].forEach(kind => device.queue.writeBuffer(precipitationKinds, kind * 256, new Uint32Array([kind, 0, 0, 0])));
     let precipitationGroups;
+    const wetShoreBuffer = buffer("Vultured Web wet shores", wetShoreBytes, GPUBufferUsage.UNIFORM);
+    // Water surfaces by id, the frame's water draws, the snapshot of the opaque scene they refract, the wave tables.
+    const waters = new Map();
+    let waterDraws = [];
+    let opaqueColor;
+    let opaqueDepth;
+    const oceanBuffer = buffer("Vultured Web ocean waves", 11 * 16, GPUBufferUsage.UNIFORM);
+    let rippleSteps = buffer("Vultured Web ripple steps", 64 * 256, GPUBufferUsage.UNIFORM);
+    const waterSampler = device.createSampler({
+        addressModeU: "repeat", addressModeV: "repeat", magFilter: "linear", minFilter: "linear", mipmapFilter: "linear",
+    });
+    const opaqueSampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
     const clamped = { magFilter: "linear", minFilter: "linear" };
     const volume = (label, depth) => device.createTexture({
         label, size: [fogSize[0], fogSize[1], depth], dimension: "3d", format: "rgba16float",
@@ -281,6 +328,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 8, resource: ltc.createView({ dimension: "2d-array" }) },
         { binding: 9, resource: fogSampler },
         { binding: 16, resource: weatherView },
+        { binding: 17, resource: { buffer: wetShoreBuffer } },
     ]);
     const lightingGroup = group(lightingLayout, lightingResources);
     const injectGroups = [0, 1].map(slot => group(injectLayout, [
@@ -345,6 +393,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         return id;
     }
     addTexture(1, 1, false, new Uint8Array([255, 255, 255, 255]), 0);
+    // Still flow and a flat normal: the water maps when the settings name none.
+    addTexture(1, 1, false, new Uint8Array([128, 128, 255, 255]), -1);
 
     function addTextureLevels(format, width, height, bytes, lengths) {
         const blockBytes = format.startsWith("bc1") ? 8 : format.startsWith("bc") ? 16 : 0;
@@ -402,15 +452,25 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         canvas.height = height;
         depth?.destroy();
         hdr?.destroy();
+        opaqueColor?.destroy();
+        opaqueDepth?.destroy();
         ldr?.destroy();
         bloom.forEach(level => level.destroy());
         depth = device.createTexture({
             label: "Vultured Web view depth", size: [width, height], format: depthFormat,
-            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
         });
         hdr = device.createTexture({
             label: "Vultured Web linear HDR", size: [width, height], format: hdrFormat,
-            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
+        });
+        opaqueColor = device.createTexture({
+            label: "Vultured Web water opaque colour", size: [width, height], format: hdrFormat,
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+        });
+        opaqueDepth = device.createTexture({
+            label: "Vultured Web water opaque depth", size: [width, height], format: depthFormat,
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
         });
         depthView = depth.createView();
         hdrView = hdr.createView();
@@ -494,6 +554,83 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         }
     }
 
+    // Each impulse, then each fixed step, reads one ripple grid and writes the other (WaterRenderer.RecordSimulation).
+    function simulateWater(encoder) {
+        const slots = waterDraws.reduce((sum, item) => sum + item.impulses.length / 4 + (item.steps > 0 ? 1 : 0), 0);
+        if (!slots) return;
+        if (rippleSteps.size < slots * 256) {
+            rippleSteps.destroy();
+            rippleSteps = buffer("Vultured Web ripple steps", slots * 2 * 256, GPUBufferUsage.UNIFORM);
+            waters.forEach(surface => { surface.computeGroups = null; });
+        }
+        const values = new Float32Array(slots * 64);
+        let slot = 0;
+        const dispatches = [];
+        for (const item of waterDraws) {
+            for (let i = 0; i < item.impulses.length; i += 4) {
+                values.set(item.impulses.subarray(i, i + 4), slot * 64);
+                dispatches.push([item.surface, slot++, 1]);
+            }
+            if (item.steps > 0) {
+                values.set([0, 0, 0, 0, item.courant, item.damping, 0, 0], slot * 64);
+                dispatches.push([item.surface, slot++, item.steps]);
+            }
+        }
+        device.queue.writeBuffer(rippleSteps, 0, values);
+        const pass = encoder.beginComputePass({ label: "Water ripples" });
+        pass.setPipeline(waterRipple);
+        for (const [surface, index, count] of dispatches) {
+            surface.computeGroups ??= [0, 1].map(current => group(rippleLayout, [
+                { binding: 70, resource: { buffer: surface.grids[current] } },
+                { binding: 71, resource: { buffer: surface.grids[1 - current] } },
+                { binding: 72, resource: { buffer: rippleSteps, size: 32 } },
+            ]));
+            for (let i = 0; i < count; i++) {
+                pass.setBindGroup(0, surface.computeGroups[surface.current], [index * 256]);
+                pass.dispatchWorkgroups(rippleGroups, rippleGroups);
+                surface.current = 1 - surface.current;
+            }
+        }
+        pass.end();
+    }
+
+    // Water over a snapshot of the opaque scene, which it refracts and mirrors (Renderer.RecordWater on desktop).
+    function drawWater(encoder) {
+        if (!waterDraws.length) return;
+        const size = [hdr.width, hdr.height];
+        encoder.copyTextureToTexture({ texture: hdr }, { texture: opaqueColor }, size);
+        encoder.copyTextureToTexture({ texture: depth }, { texture: opaqueDepth }, size);
+        const colorView = opaqueColor.createView();
+        const depthCopy = opaqueDepth.createView();
+        const pass = encoder.beginRenderPass({
+            label: "Water",
+            colorAttachments: [{ view: hdrView, loadOp: "load", storeOp: "store" }],
+            depthStencilAttachment: { view: depthView, depthLoadOp: "load", depthStoreOp: "store" },
+        });
+        pass.setPipeline(water);
+        pass.setBindGroup(0, frameGroup);
+        for (const item of waterDraws) {
+            const { surface } = item;
+            device.queue.writeBuffer(surface.uniform, 0, item.uniforms);
+            pass.setBindGroup(1, group(waterLayout, [
+                { binding: 40, resource: { buffer: surface.uniform } },
+                { binding: 41, resource: { buffer: surface.grids[surface.current] } },
+                { binding: 42, resource: textures.get(item.flow || -1).view },
+                { binding: 43, resource: textures.get(item.normal || -1).view },
+                { binding: 44, resource: waterSampler },
+                { binding: 45, resource: colorView },
+                { binding: 46, resource: depthCopy },
+                { binding: 47, resource: opaqueSampler },
+                { binding: 48, resource: { buffer: oceanBuffer } },
+            ]));
+            const mesh = meshes.get(item.mesh);
+            pass.setVertexBuffer(0, mesh.vertex);
+            pass.setIndexBuffer(mesh.index, "uint32");
+            pass.drawIndexed(item.indexCount);
+        }
+        pass.end();
+    }
+
     function endFrame() {
         statements.forEach((item, index) => prepareDraw(index, item));
         for (let i = statements.length; i < slots.length; i++) {
@@ -537,6 +674,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             pass.end();
             fogSlot = 1 - fogSlot;
         }
+        simulateWater(encoder);
         // One timing spans the scene passes: the first writes the start, the last the end.
         const sceneTiming = measure?.(1);
         const scene = encoder.beginRenderPass({
@@ -550,6 +688,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         scene.draw(3);
         draw(scene, solid, opaque);
         scene.end();
+        drawWater(encoder);
         // Transparent surfaces, then rain and snow, which fade where they meet the depth the opaque pass left.
         const blended = encoder.beginRenderPass({
             label: "Transparent and precipitation",
@@ -675,6 +814,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         imports: {
             beginFrame(frame, lights, shadow, fog, post, precipitation) {
                 precipitationCounts = [...precipitation];
+                waterDraws = [];
                 postValues = new Float32Array(post.slice().buffer, 0, 12);
                 weatherActive = new Float32Array(frame.slice().buffer)[weatherRangeFloat] > 0;
                 device.queue.writeBuffer(frameBuffer, 0, frame);
@@ -720,6 +860,32 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             },
             drawMesh(mesh, albedo, normal, mr, occlusion, emission, data, palette, mirrored, blended, distance, video, occludes) {
                 statements.push({ mesh, maps: [albedo, normal, mr, occlusion, emission], data, palette, mirrored, blended, distance, video, occludes });
+            },
+            addWater() {
+                const id = nextResource++;
+                waters.set(id, {
+                    grids: [0, 1].map(i => buffer(`Vultured Web ripple grid ${i}`, rippleBytes, GPUBufferUsage.STORAGE)),
+                    uniform: buffer("Vultured Web water", waterUniformBytes, GPUBufferUsage.UNIFORM),
+                    current: 0,
+                });
+                return id;
+            },
+            removeWater(id) {
+                const surface = waters.get(id);
+                surface.grids.forEach(grid => grid.destroy());
+                surface.uniform.destroy();
+                waters.delete(id);
+            },
+            waterWaves(waves) {
+                device.queue.writeBuffer(oceanBuffer, 0, waves);
+            },
+            drawWater(id, mesh, indexCount, uniforms, flow, normal, impulses, steps, courant, damping) {
+                waterDraws.push({ surface: waters.get(id), mesh, indexCount, uniforms, flow, normal,
+                    impulses: Float32Array.from(impulses), steps, courant, damping });
+            },
+            wetShores(count, masks) {
+                device.queue.writeBuffer(wetShoreBuffer, 0, new Uint32Array([count, 0, 0, 0]));
+                device.queue.writeBuffer(wetShoreBuffer, 16, masks);
             },
             canvasAtlas(width, height, rgba) {
                 overlayAtlas?.destroy();

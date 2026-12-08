@@ -27,7 +27,9 @@ public sealed class WaterBody
     private bool _invalid;
     private Vector3 _planeNormal = Vector3.UnitY;
     private Matrix4x4 _inversePlacement = Matrix4x4.Identity;
+#if !VULTURED_BROWSER
     private (string? Key, Texture? Texture) _flow, _normal;
+#endif
 
     internal WaterBody(Node node)
     {
@@ -67,11 +69,13 @@ public sealed class WaterBody
         }
     }
 
+#if !VULTURED_BROWSER
     /// <summary>A caller-owned flow texture that overrides <see cref="WaterSettings.FlowMap"/> while set.</summary>
     public Texture? FlowMap { get; set; }
 
     /// <summary>A caller-owned normal map that overrides <see cref="WaterSettings.NormalMap"/> while set.</summary>
     public Texture? NormalMap { get; set; }
+#endif
 
     /// <summary>Optional emitter configured for droplets, registered with the scene. Splashes at least <see cref="SplashThreshold"/> strong burst it.</summary>
     public ParticleEmitter? SplashEmitter { get; set; }
@@ -80,10 +84,15 @@ public sealed class WaterBody
     public float SplashThreshold { get; set; } = 1;
 
     internal WaterSettings Current { get; private set; }
+#if !VULTURED_BROWSER
     internal Renderer? Owner { get; set; }
     /// <summary>The flow and normal textures the renderer binds: the script overrides or the resolved setting keys.</summary>
     internal Texture? FlowTexture => FlowMap ?? _flow.Texture;
     internal Texture? NormalTexture => NormalMap ?? _normal.Texture;
+#else
+    /// <summary>The web player's source data of a node's Mesh Renderer mesh, which shapes <see cref="WaterShape.Mesh"/> water.</summary>
+    internal static Func<Node, MeshData?>? MeshSource { get; set; }
+#endif
     /// <summary>The surface in world space with the level taken out, or null for an infinite ocean.</summary>
     internal MeshData? Surface { get; private set; }
     /// <summary>Changes whenever <see cref="Surface"/> or the ripple area does, so the renderer rebuilds its copy.</summary>
@@ -124,8 +133,8 @@ public sealed class WaterBody
         var world = _node.WorldMatrix;
         Elevation = world.M42;
         var placement = world with { M42 = 0 };
-        var mesh = settings.Shape == WaterShape.Mesh ? _node.MeshRenderer?.Mesh : null;
-        var key = new SurfaceKey(settings.Shape, settings.Size, placement, mesh, mesh?.VertexVersion ?? 0, mesh?.TopologyVersion ?? 0);
+        var mesh = settings.Shape == WaterShape.Mesh ? ShapeMesh() : default;
+        var key = new SurfaceKey(settings.Shape, settings.Size, placement, mesh.Identity, mesh.Vertices, mesh.Topology);
         if (key == _key) return true;
         if (settings.Shape != WaterShape.Infinite && !Matrix4x4.Invert(placement, out _inversePlacement))
         {
@@ -140,7 +149,7 @@ public sealed class WaterBody
             WaterShape.Infinite => null,
             WaterShape.Rectangle => Placed(Rectangle(settings.Size, placement), placement),
             WaterShape.Circle => Placed(Ellipse(settings.Size, placement), placement),
-            _ => Placed(mesh?.Source ?? MeshData.Plane(), placement),
+            _ => Placed(mesh.Source ?? MeshData.Plane(), placement),
         };
         _planeNormal = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitY, Matrix4x4.Transpose(_inversePlacement)));
         var (center, extent) = RippleArea(settings, placement);
@@ -155,6 +164,19 @@ public sealed class WaterBody
         return true;
     }
 
+    /// <summary>The node's mesh that shapes <see cref="WaterShape.Mesh"/> water, with what changes when it is edited.</summary>
+    private (object? Identity, MeshData? Source, long Vertices, long Topology, Aabb? Box) ShapeMesh()
+    {
+#if VULTURED_BROWSER
+        var data = MeshSource?.Invoke(_node);
+        return (data, data, 0, 0, data is null ? null : Aabb.FromVertices(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(data.Vertices)));
+#else
+        var mesh = _node.MeshRenderer?.Mesh;
+        return (mesh, mesh?.Source, mesh?.VertexVersion ?? 0, mesh?.TopologyVersion ?? 0, mesh?.LocalBox);
+#endif
+    }
+
+#if !VULTURED_BROWSER
     /// <summary>Loads the flow and normal maps the settings name, once per key; a key that fails to load draws without it.</summary>
     internal void ResolveTextures(Func<string, Texture?> resolve)
     {
@@ -177,17 +199,19 @@ public sealed class WaterBody
         }
     }
 
+#endif
+
     /// <summary>
     /// The decal that soaks the ground under and around flowing or still water with <see cref="WaterSettings.WetShore"/>:
     /// a box on the outline, a third wider, from half a metre below the level to <c>WetShore</c> above it. Null for none.
     /// </summary>
-    internal DecalInstance? WetShoreDecal()
+    internal (Matrix4x4 Transform, DecalSettings Settings)? WetShoreDecal()
     {
         if (!Refresh() || Current is not { WetShore: > 0 } settings || HasOceanWaves || settings.Shape == WaterShape.Infinite)
             return null;
         var world = _node.WorldMatrix;
         var (center, size) = settings.Shape == WaterShape.Mesh
-            ? _node.MeshRenderer?.Mesh?.LocalBox is { } box && box.Max.X >= box.Min.X
+            ? ShapeMesh().Box is { } box && box.Max.X >= box.Min.X
                 ? ((box.Min + box.Max) * 0.5f, new Vector2(box.Max.X - box.Min.X, box.Max.Z - box.Min.Z))
                 : (Vector3.Zero, Vector2.Zero)
             : (Vector3.Zero, settings.Size);
@@ -201,7 +225,7 @@ public sealed class WaterBody
         var height = settings.WetShore + SoakedBelow;
         var middle = Vector3.Transform(center, world) with { Y = Elevation + 0.5f * (settings.WetShore - SoakedBelow) };
         var placement = new Matrix4x4(across.X, 0, across.Z, 0, along.X, 0, along.Z, 0, 0, 1, 0, 0, middle.X, middle.Y, middle.Z, 1);
-        return new DecalInstance(placement, default, WetShoreLook with
+        return (placement, WetShoreLook with
         {
             Size = new Vector3(1, 1, height),
             AlbedoWeight = (Elevation - middle.Y) / height,
@@ -519,5 +543,5 @@ public sealed class WaterBody
     private static Vector2 Xz(Vector3 point) => new(point.X, point.Z);
     private static float Cross(Vector2 a, Vector2 b) => a.X * b.Y - a.Y * b.X;
 
-    private readonly record struct SurfaceKey(WaterShape Shape, Vector2 Size, Matrix4x4 Placement, Mesh? Mesh, long Vertices, long Topology);
+    private readonly record struct SurfaceKey(WaterShape Shape, Vector2 Size, Matrix4x4 Placement, object? Mesh, long Vertices, long Topology);
 }

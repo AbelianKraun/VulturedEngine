@@ -166,6 +166,49 @@ public sealed class WaterComponentTests
     }
 
     [Fact]
+    public void Both_renderers_read_a_puddle_from_the_same_uniforms_and_wet_mask()
+    {
+        var scene = new Scene();
+        var settings = new WaterSettings
+        {
+            Size = new(3, 2), DeepColor = new(0.01f, 0.011f, 0.012f), Absorption = new(26, 28, 30), ShoreBlend = 0.008f,
+            WetShore = 0.02f, ScreenReflections = true, Roughness = 0.035f,
+        };
+        var water = Water(scene, "Puddle", settings, new(1, 0.03f, -4)).Runtime.Water!;
+        Assert.True(water.Refresh());
+        water.AdvanceClock(0.5f);
+
+        var uniforms = WaterSurfaceUniforms.For(water, open: false, default);
+        Assert.Equal(new Vector4(0, 0, 0.03f, 0.5f), uniforms.OriginAndTime);
+        Assert.Equal(WaterSurfaceUniforms.CurrentOrStill, uniforms.RippleGrid.W);
+        Assert.Equal(1 / water.Ripples.Spacing, uniforms.RippleGrid.Z);
+        Assert.Equal(new Vector4(26, 28, 30, 8), uniforms.Absorption);
+        Assert.Equal(new Vector4(0.008f, 1, 1, 0.035f), uniforms.Shore);
+        // A script turning the mirror off reaches the shaders the next frame.
+        water.Settings = water.Settings with { ScreenReflections = false };
+        Assert.True(water.Refresh());
+        Assert.Equal(0, WaterSurfaceUniforms.For(water, open: false, default).Shore.Y);
+
+        var wet = water.WetShoreDecal()!.Value;
+        var mask = WetMask.From(wet.Transform, wet.Settings)!.Value;
+        Assert.Equal((float)DecalMask.WetRectangle, mask.Maps.W);
+        // The puddle's centre at the level lies inside the box, at the height where the soaked band starts to dry.
+        var local = Vector3.Transform(new Vector3(1, 0.03f, -4), mask.WorldToBox);
+        Assert.Equal(0, local.X, 4);
+        Assert.Equal(0, local.Y, 4);
+        Assert.Equal(mask.Surface.Y, local.Z, 4);
+        // Culled like a desktop decal: outside the view, or past its fade distance, it is skipped.
+        var lens = Matrix4x4.CreatePerspectiveFieldOfView(1, 1, 0.1f, 500);
+        var eye = new Vector3(1, 2, 2);
+        Assert.True(mask.Visible(new Frustum(Matrix4x4.CreateLookAt(eye, new(1, 0, -4), Vector3.UnitY) * lens), eye));
+        Assert.False(mask.Visible(new Frustum(Matrix4x4.CreateLookAt(eye, new(1, 0, 8), Vector3.UnitY) * lens), eye));
+        var far = new Vector3(1, 2, 200);
+        Assert.False(mask.Visible(new Frustum(Matrix4x4.CreateLookAt(far, new(1, 0, -4), Vector3.UnitY) * lens), far));
+        Assert.Equal(MathF.Cos(80 * MathF.PI / 180), mask.Fade.X, 5);
+        Assert.Equal(MathF.Cos(35 * MathF.PI / 180), mask.Fade.Y, 5);
+    }
+
+    [Fact]
     public void Shore_settings_reject_values_out_of_range()
     {
         new WaterSettings { ShoreBlend = 0.02f, WetShore = 0.05f, Roughness = 0.03f, ScreenReflections = true }.Validate();

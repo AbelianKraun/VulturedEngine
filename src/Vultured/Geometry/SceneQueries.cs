@@ -61,6 +61,7 @@ public static class SceneQueries
         return true;
     }
 
+#if !VULTURED_BROWSER
     /// <summary>Closest hit among the visible drawable nodes under <paramref name="scene"/>'s root.</summary>
     /// <param name="maxDistance">Hits further along the ray are ignored.</param>
     public static bool Raycast(this Scene scene, Ray ray, out SceneHit hit, float maxDistance = float.PositiveInfinity,
@@ -71,6 +72,7 @@ public static class SceneQueries
     public static bool Raycast(this Node root, Ray ray, out SceneHit hit, float maxDistance = float.PositiveInfinity,
         RaycastPrecision precision = RaycastPrecision.Triangles, bool cullBackFaces = false) =>
         RaycastWith(root, MeshGeometry, ray, out hit, maxDistance, precision, cullBackFaces);
+#endif
 
     internal static bool RaycastWith(Node root, Func<Node, RayGeometry?> geometryOf, Ray ray, out SceneHit hit, float maxDistance,
         RaycastPrecision precision, bool cullBackFaces)
@@ -89,6 +91,7 @@ public static class SceneQueries
         return found;
     }
 
+#if !VULTURED_BROWSER
     /// <summary>Every hit along the ray, nearest first, written to <paramref name="results"/> (cleared first). Returns the count.</summary>
     public static int RaycastAll(this Scene scene, Ray ray, List<SceneHit> results, float maxDistance = float.PositiveInfinity,
         RaycastPrecision precision = RaycastPrecision.Triangles, bool cullBackFaces = false) =>
@@ -97,6 +100,7 @@ public static class SceneQueries
     public static int RaycastAll(this Node root, Ray ray, List<SceneHit> results, float maxDistance = float.PositiveInfinity,
         RaycastPrecision precision = RaycastPrecision.Triangles, bool cullBackFaces = false) =>
         RaycastAllWith(root, MeshGeometry, ray, results, maxDistance, precision, cullBackFaces);
+#endif
 
     internal static int RaycastAllWith(Node root, Func<Node, RayGeometry?> geometryOf, Ray ray, List<SceneHit> results, float maxDistance,
         RaycastPrecision precision, bool cullBackFaces)
@@ -112,8 +116,10 @@ public static class SceneQueries
     /// <summary>What a ray needs to know about a node's shape, in the node's own space.</summary>
     internal readonly record struct RayGeometry(BoundingSphere Sphere, Aabb Box, MeshData? Source);
 
+#if !VULTURED_BROWSER
     private static readonly Func<Node, RayGeometry?> MeshGeometry = static node =>
         node.MeshRenderer?.Mesh is { } mesh ? new RayGeometry(mesh.Bounds, mesh.LocalBox, mesh.Source) : null;
+#endif
 
     private static Ray Normalised(Ray ray)
     {

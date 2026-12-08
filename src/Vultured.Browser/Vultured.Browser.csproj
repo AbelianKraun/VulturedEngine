@@ -20,7 +20,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Vultured/Animation/*.cs;../Vultured/Ecs/*.cs;../Vultured/Geometry/*.cs;../Vultured/Splines/*.cs"
-             Exclude="../Vultured/Geometry/SceneQueries.cs" />
+ />
     <Compile Include="../Vultured/Audio/WavFile.cs;
                       ../Vultured/Audio/AudioAttenuation.cs;
                       ../Vultured/Audio/WeatherThunder.cs;
@@ -40,6 +40,13 @@
                       ../Vultured/Physics/Vehicles/VehicleSettings.cs;
                       ../Vultured/Physics/Vehicles/VehicleDescription.cs;
                       ../Vultured/Water/WaterSettings.cs;
+                      ../Vultured/Water/WaterBody.cs;
+                      ../Vultured/Water/WaterSurfaceUniforms.cs;
+                      ../Vultured/Water/OceanGrid.cs;
+                      ../Vultured/Water/RippleGrid.cs;
+                      ../Vultured/Water/OceanWaves.cs;
+                      ../Vultured/Water/OceanSpectrum.cs;
+                      ../Vultured/Water/ToonWaves.cs;
                       ../Vultured/Terrain/GrassSettings.cs;
                       ../Vultured/Ui2D/Gui/Geometry.cs;
                       ../Vultured/Ui2D/Gui/LabelStyle.cs" />

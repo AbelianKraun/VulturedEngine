@@ -78,6 +78,7 @@ internal sealed partial class BrowserSession : IDisposable
         internal readonly Scene Scene = scene;
         internal readonly WebGpuRenderer Renderer = new(project);
         internal readonly WebMedia Media = new(project, audio, sound, id);
+        internal readonly WebRipples Ripples = new();
         internal readonly List<IDisposable> Owned = [];
         internal AppServices App = null!;
         internal ScriptSession? Scripts;
@@ -113,6 +114,7 @@ internal sealed partial class BrowserSession : IDisposable
         _project = new PackedAssets(_pack);
         _canvas = new Canvas2D(new CanvasGeometry(font));
         _thunder = new Vultured.Audio.WeatherThunder(_audio);
+        WaterBody.MeshSource = node => node.Components?.MeshRenderer?.Mesh is { } key ? FindMesh(key) : null;
         _loading = new SceneLoading(settings.Scenes, Read, Activate, Remove);
         _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene), FindMesh);
         _bindings = new InputBindings(Input.Keyboards[0].IsKeyPressed);
@@ -202,6 +204,7 @@ internal sealed partial class BrowserSession : IDisposable
         {
             item.App.ViewportSize = new(Math.Max(1, width), Math.Max(1, height));
             item.Scripts!.Update(_time);
+            item.Ripples.Update(item.Scene, _time.Total);
             UpdateCharacters(item);
             item.Scene.Navigation.Update(item.Scene.Root, _time.Delta);
             item.App.Systems.Update(item.App.Entities, _time.Delta);
@@ -216,9 +219,15 @@ internal sealed partial class BrowserSession : IDisposable
         _thunder.Update(active.Weather, camera.Position, _time.Total);
         WebGpuRenderer.BeginFrame(_project, active, _running.Values.Select(item => item.Scene), Math.Max(1, width),
             Math.Max(1, height), _time.Total);
-        foreach (var item in _running.Values) item.Renderer.DrawScene(item.Scene, camera, item.Media, item.App.Materials);
+        var shelter = _running[_loading.Active!].Renderer;
+        var rain = active.Weather?.Current.Rain ?? 0;
+        foreach (var item in _running.Values)
+        {
+            item.Renderer.DrawScene(item.Scene, camera, item.Media, item.App.Materials);
+            item.Renderer.DrawWater(item.Scene, camera, _time.Delta, rain, point => shelter.Sheltered(active, point));
+        }
         WebGpuRenderer.DrawCanvas(_canvas.Geometry);
-        WebGpuRenderer.Submit();
+        WebGpuRenderer.EndFrame();
         _time.CountFrame();
     }
 

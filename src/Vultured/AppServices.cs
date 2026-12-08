@@ -34,6 +34,22 @@ public sealed partial class AppServices
     /// </summary>
     public Camera? GetCamera(Node node) => node.Runtime.Camera;
 
+    /// <summary>
+    /// The Water component of <paramref name="node"/> at runtime, or null when it has none: level, heights and splashes.
+    /// Add, change or remove the component through <see cref="Node.Components"/>.
+    /// </summary>
+    public WaterBody? GetWater(Node node) => node.Runtime.Water;
+
+    /// <summary>The visible water under <paramref name="position"/>: of those covering its XZ, the one whose surface is nearest its Y.</summary>
+    public WaterBody? WaterAt(System.Numerics.Vector3 position) => WaterBody.At(_scene.Root, position);
+
+    /// <summary>
+    /// Splashes the water under <paramref name="position"/> over <paramref name="radius"/> metres; a positive
+    /// <paramref name="strength"/> in m/s kicks the surface up. False when no water lies there.
+    /// </summary>
+    public bool SplashWater(System.Numerics.Vector3 position, float radius, float strength) =>
+        WaterAt(position) is { } water && water.Splash(position, radius, strength);
+
     /// <summary>Plays an imported PCM WAV as a non-spatial effect. Retriggering restarts that clip.</summary>
     public void PlaySoundEffect(string key, float gain = 1)
     {

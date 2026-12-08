@@ -13,6 +13,7 @@ public sealed class WebExample : Behaviour
     private bool _fogWasDown;
     private bool _gradeWasDown;
     private bool _weatherWasDown;
+    private bool _puddleWasDown;
     private bool _additiveWasDown;
     private bool _replaceWasDown;
 #if VULTURED_BROWSER
@@ -87,6 +88,33 @@ public sealed class WebExample : Behaviour
         }
         _weatherWasDown = weatherDown;
 
+        // Water is a node component: P lays a puddle on the ground in front of the camera, which mirrors the scene and
+        // rings with the rain; pressing P again splashes it through App.
+        var puddleDown = keyboard.IsKeyPressed(Key.P);
+        if (puddleDown && !_puddleWasDown)
+        {
+            if (Scene.Root.Find("Puddle") is { } puddle) App.SplashWater(puddle.WorldMatrix.Translation, 0.4f, 3);
+            else
+            {
+                // Still water mirrors the scene through the scene's screen-space reflections.
+                Scene.Rendering.ScreenSpace.Reflections = true;
+                puddle = Scene.Root.Add(new Node("Puddle"));
+                puddle.Transform.Position = new Vector3(0, 0.01f, 2.5f);
+                puddle.Components = new NodeComponents
+                {
+                    Water = new WaterSettings
+                    {
+                        Size = new Vector2(3, 2), Waves = WaterWaves.Still, DeepColor = new(0.01f, 0.011f, 0.012f),
+                        Absorption = new(26, 28, 30), ShoreBlend = 0.008f, WetShore = 0.02f, ScreenReflections = true,
+                        Roughness = 0.035f,
+                    },
+                    // A Ripple component drops a ring on the water under it every second.
+                    Ripple = new RippleSettings { Interval = 1, Radius = 0.3f, Strength = 1.5f },
+                };
+            }
+        }
+        _puddleWasDown = puddleDown;
+
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
         if (_sceneChange is null || _sceneChange.IsCompleted)
@@ -104,7 +132,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike.
-        const string help = "Click  pick     L  light     F  fog     G  grade     T  rain     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     F  fog     G  grade     T  rain     P  puddle     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         var size = canvas.MeasureText(help, 16);
         var at = new Vector2(16, canvas.Size.Y - size.Y - 14);

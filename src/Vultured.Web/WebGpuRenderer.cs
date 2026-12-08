@@ -99,6 +99,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         var top = 0f;
         var weatherProjection = reaches ? WeatherRendering.Projection(camera.Position, vulkan: false, out top) : default;
         WeatherView = reaches ? new Frustum(weatherProjection) : null;
+        ViewFrustum = new Frustum(projection);
         var frame = new Frame(projection, inverse, sun, new(camera.Position, Selected.Count), new(sunLight.Direction, enabled ? 1 : 0),
             new(lighting.SunColor, 0), new(lighting.SkyHorizon, 0), new(lighting.SkyZenith, 0), new(lighting.GroundColor, 0),
             new(width, height, camera.Near, 0), fogGrid, weatherProjection, WeatherRendering.Intensities(state),
@@ -114,6 +115,9 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
 
     /// <summary>The precipitation occlusion map's view this frame, or null while the weather leaves surfaces dry.</summary>
     private static Frustum? WeatherView { get; set; }
+
+    /// <summary>The camera's view this frame, which culls the wet-shore masks.</summary>
+    private static Frustum ViewFrustum { get; set; }
 
     /// <summary>
     /// The light image layer holding a cookie or area-light image, uploading it at <see cref="LightImageSize"/> squared
@@ -386,7 +390,9 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     {
         foreach (var part in _meshes.Values)
             if (part.Mesh != 0) ReleaseMesh(part.Mesh);
-        foreach (var texture in _textures.Values) ReleaseTexture(texture);
+        foreach (var texture in _textures.Values)
+            if (texture != 0) ReleaseTexture(texture);
+        foreach (var body in _water.Keys.ToArray()) ReleaseWater(body);
         ResetGpu();
     }
 
@@ -394,6 +400,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     {
         foreach (var part in _meshes.Values) part.Mesh = 0;
         _textures.Clear();
+        _water.Clear();
     }
 
     /// <summary>The device was replaced: the shared light images, LTC table and fog history are gone with it.</summary>
@@ -401,6 +408,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     {
         LightImages.Clear();
         _ltcUploaded = false;
+        _oceanMesh = 0;
+        _wavesUploaded = false;
         Fog.Invalidate();
     }
 
@@ -434,5 +443,5 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     [JSImport("drawCanvas", "vulturedWeb")]
     private static partial void Canvas(byte[] vertices, byte[] batches, float scale);
     [JSImport("endFrame", "vulturedWeb")]
-    internal static partial void Submit();
+    private static partial void Submit();
 }

@@ -20,6 +20,7 @@ Apri `http://localhost:8080/` in un browser con WebGPU. Dovresti vedere il cubo 
 | **F** | Attiva o spegne la nebbia volumetrica della scena |
 | **G** | Alterna una gradazione fredda e desaturata con vignettatura e l'immagine neutra |
 | **T** | Porta la pioggia in tre secondi e poi la toglie. Le superfici esposte si bagnano |
+| **P** | Posa una pozzanghera davanti alla camera, con riflessi, bordo bagnato e un anello al secondo. Premuto di nuovo la schizza |
 | **A** | Carica o scarica `Accent`, con un pannello trasparente, una luce e una sorgente audio 3D |
 | **R** | Ricarica `Main` e scarica le scene additive |
 | **Enable audio**, poi **Spazio** | Abilita l'audio del gioco e riproduce un tono |
@@ -75,6 +76,17 @@ Le funzioni web corrispondono agli inspector esistenti per Lighting, Exposure, S
 - Le superfici esposte si scuriscono, diventano lucide, formano pozzanghere con gli anelli della pioggia e si coprono di neve con la matematica di `weatherSurface` in `surface_lighting.glsl`.
 - Gocce di pioggia, fiocchi di neve, anelli degli schizzi e le loro quattro goccioline sono quad istanziati attorno alla camera, nelle quantità del desktop (`WeatherRendering.PrecipitationCounts`). Si disegnano dopo le superfici trasparenti, con la profondità della scena in sola lettura: spariscono sotto i tetti, sfumano dove toccano la geometria e prendono la luminosità del cielo e la nebbia, come in `precipitation.frag`. Come sul desktop non le illuminano le luci locali.
 
+### Acqua
+
+- Il componente Water (`WaterSettings`) funziona come su desktop: rettangoli, cerchi, mesh del Mesh Renderer del nodo e oceano infinito, con acqua ferma, corrente con flow map e onde analitiche (`Gerstner` e `Stylized`). `App.GetWater(node)`, `App.WaterAt` e `App.SplashWater` restituiscono lo stesso `WaterBody` del desktop. Uno script cambia livello, impostazioni o forma a runtime e il frame successivo li disegna.
+- I valori di ogni superficie arrivano allo shader da `WaterSurfaceUniforms`, condiviso con `WaterRenderer`. L'acqua si disegna dopo le superfici opache su una copia di colore HDR e profondità, con la rifrazione e l'assorbimento di Beer-Lambert, il fresnel, il riflesso del cielo, il sole, i riflessi delle luci puntiformi, la sponda sottile (`ShoreBlend`) e gli anelli della pioggia di `water_fragment.glsl`. Come su desktop salta la nebbia volumetrica.
+- Con `ScreenReflections` e `Scene.Rendering.ScreenSpace.Reflections` attivi, l'acqua ferma e corrente riflette la scena: lo shader dell'acqua marcia il raggio riflesso, già piegato dalle increspature, nella copia della profondità fino a `ReflectionDistance` con spessore `ReflectionThickness`, e sfuma ai bordi dello schermo e con la rugosità come il pass SSR del desktop. Sul desktop il pass SSR dei materiali traccia la superficie piatta e lo shader dell'acqua ne piega la lettura: il web non ha il pass SSR dei materiali.
+- Le griglie delle increspature (128 × 128) avanzano a 120 passi al secondo con lo stesso compute di `water_ripple.comp`. La pioggia della scena attiva cade sull'acqua dove nulla la ripara, con lo stesso raycast verso l'alto del desktop sulle mesh dei Mesh Renderer e dei modelli. Il web non simula la copia CPU delle griglie (`RippleGrid.Step`): il WASM interpretato non regge 16.384 celle per passo. `WaterBody.GetHeight` quindi non include le increspature sul web.
+- `WetShore` bagna il terreno attorno a rettangoli, cerchi e mesh con la maschera di `decal_surface.glsl` (fino a 32 maschere visibili per frame), come il decal che il desktop aggiunge per ogni specchio d'acqua.
+- Non ancora portato, non usato da Vesper Lane: l'oceano `Realistic`, che sul desktop calcola lo spettro con FFT in compute. Sul web non si disegna e il player lo segnala una volta nel log. WebGPU lo consente.
+- Il componente Ripple (`RippleSettings`) lascia un anello a ogni intervallo sull'acqua indicata o su quella sotto il nodo, come su desktop (`WebRipples`).
+- Gli schizzi dei corpi che cadono in acqua (`BodySplashes`) seguono i corpi dinamici PhysX, che il browser non esegue.
+
 ### Post-processing
 
 - Il player esegue la catena di `PostProcess.cs` con lo stesso ordine e la stessa matematica del desktop. Il bloom dimezza l'immagine HDR in cinque livelli e risale sommando ogni livello sfocato al precedente, poi all'immagine HDR con `Scene.Rendering.BloomStrength`. Il tone mapping applica `Exposure`, bilanciamento del bianco, saturazione, contrasto, la curva ACES di Narkowicz, vignettatura e grana di `tonemap.frag`. FXAA (`fxaa.frag`) lavora sull'immagine già mappata.
@@ -113,7 +125,7 @@ Con il server in esecuzione, ripeti lo smoke test Node.
 node tools/test-web.mjs artifacts/web-ext http://localhost:8080/ --precompressed
 ```
 
-Il test esegue Mono WASM e i `Behaviour` per 800 frame. Verifica gli upload, la nebbia, la gradazione e la pioggia attivate da script, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
+Il test esegue Mono WASM e i `Behaviour` per 800 frame. Verifica gli upload, la nebbia, la gradazione, la pioggia e la pozzanghera attivate da script, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
 
 ### Checklist WebGPU
 

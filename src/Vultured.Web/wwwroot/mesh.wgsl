@@ -442,6 +442,56 @@ fn weather_surface(position: vec3f, geometric_normal: vec3f, input: WeatheredSur
     return s;
 }
 
+// The wet masks around water (WaterSettings.WetShore): the DecalMask branch of applyDecals in decal_surface.glsl.
+struct WetMask {
+    world_to_box: mat4x4f,
+    tint: vec4f,
+    surface: vec4f, // blend, height below which the ground is soaked (-0.5 bottom to 0.5 top), roughness, metallic
+    fade: vec4f,    // grazing cosines, distance fade range
+    maps: vec4f,    // w = 1 rectangle, 2 ellipse
+};
+struct WetShores {
+    count: vec4u,
+    masks: array<WetMask, 32>,
+};
+@group(0) @binding(17) var<uniform> wet_shores: WetShores;
+
+fn wet_shore(position: vec3f, geometric: vec3f, input: WeatheredSurface) -> WeatheredSurface {
+    var s = input;
+    for (var i = 0u; i < wet_shores.count.x; i++) {
+        let mask = wet_shores.masks[i];
+        let box = mask.world_to_box;
+        let local = (box * vec4f(position, 1.0)).xyz;
+        if any(abs(local) > vec3f(0.5)) { continue; }
+        let axis = normalize(vec3f(box[0].z, box[1].z, box[2].z));
+        var weight = smoothstep(mask.fade.x, mask.fade.y, dot(geometric, axis));
+        if mask.fade.w > 0.0 {
+            weight *= 1.0 - smoothstep(mask.fade.z, mask.fade.w, distance(position, frame.eye_count.xyz));
+        }
+        if weight <= 0.0 { continue; }
+        // Soaked below the box height surface.y, drying out towards the top and the outline.
+        let across = abs(local.xy) * 2.0;
+        let outline = select(max(across.x, across.y), length(across), mask.maps.w > 1.5);
+        let soak = weight * clamp(mask.surface.x, 0.0, 1.0) * (1.0 - smoothstep(mask.surface.y, 0.5, local.z))
+            * (1.0 - smoothstep(0.7, 1.0, outline));
+        s.albedo *= mix(vec3f(1.0), mask.tint.rgb, soak);
+        if mask.surface.z >= 0.0 { s.roughness = mix(s.roughness, clamp(mask.surface.z, 0.045, 1.0), soak); }
+        s.n = normalize(mix(s.n, geometric, 0.6 * soak));
+    }
+    return s;
+}
+
+// Interleaved gradient noise that moves each frame by the golden ratio, which jitters ray marches across pixels.
+fn cloud_jitter(pixel: vec2f, frame_index: f32) -> f32 {
+    let spatial = fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715))));
+    return fract(spatial + frame_index * 0.61803398875);
+}
+
+// What a mirror-like surface reflects where the screen holds nothing: the sky (prefilteredMap on desktop).
+fn environment_radiance(direction: vec3f, pixel: vec2f) -> vec3f {
+    return sky_color(direction.y);
+}
+
 @fragment fn fragment_main(input: Varyings) -> @location(0) vec4f {
     let albedo = textureSample(albedo_map, surface_sampler, input.uv) * instance.base_color;
     let mr = textureSample(metallic_roughness_map, surface_sampler, input.uv).gb;
@@ -464,8 +514,9 @@ fn weather_surface(position: vec3f, geometric_normal: vec3f, input: WeatheredSur
         n = direction(t * mapped_normal.x * instance.surface.w + b * mapped_normal.y * instance.surface.w + n * mapped_normal.z);
     }
     let v = direction(frame.eye_count.xyz - input.position);
-    let weathered = weather_surface(input.position, geometric_normal, WeatheredSurface(n,
+    let soaked = wet_shore(input.position, geometric_normal, WeatheredSurface(n,
         albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0), clamp(instance.surface.y * mr.x, 0.045, 1.0)));
+    let weathered = weather_surface(input.position, geometric_normal, soaked);
     n = weathered.n;
     let color = weathered.albedo;
     let roughness = weathered.roughness;
@@ -624,6 +675,414 @@ fn glsl_mod1(x: f32, y: f32) -> f32 { return x - y * floor(x / y); }
     let sky = dot(0.5 * (frame.zenith.rgb + frame.horizon.rgb), vec3f(0.2126, 0.7152, 0.0722));
     color *= sky / 0.3525;
     return vec4f(apply_fog(color, input.clip.xy, input.view_depth), alpha * input.effect.x);
+}
+
+// Water (water.glsl, water_vertex.glsl, water_fragment.glsl and water_ripple.comp): flowing and still surfaces with the
+// ripple grid, rain rings, refraction through Beer-Lambert absorption, screen-space and sky reflections, sun and local
+// highlights, the shore blend, and the analytic ocean waves inside a shape or out to the horizon.
+const RIPPLE_SIZE = 128;
+const GRAVITY = 9.81;
+const CHOPPINESS = 0.9;
+
+// WaterUniforms.cs, the push constants of water.glsl plus the scene's screen-space reflection settings.
+struct Water {
+    origin_time: vec4f, // xy = ocean grid centre, z = elevation, w = time
+    ripple_grid: vec4f, // xy = world origin, z = reciprocal spacing, w = 0 open ocean, 1 flowing or still, 2 ocean in a shape
+    absorption: vec4f,  // rgb = extinction, w = normal tiling
+    deep_color: vec4f,  // rgb = deep colour, w = flow distance
+    flow: vec4f,        // xy = phase offsets, z = weight of the second layer, w = WaterPreset
+    shore: vec4f,       // x = shore blend depth, y = screen reflections, z = rain rings, w = roughness
+    screen: vec4f,      // x = scene SSR on, y = SSR distance, z = SSR thickness
+};
+struct OceanWaves {
+    waves: array<vec4f, 8>,
+    cartoon: array<vec4f, 3>,
+};
+struct WaterVaryings {
+    @builtin(position) clip: vec4f,
+    @location(0) world_position: vec3f,
+    @location(1) rest_position: vec2f,
+    @location(2) river_normal: vec3f,
+    @location(3) tex_coord: vec2f,
+    @location(4) river_position: vec3f,
+};
+@group(1) @binding(40) var<uniform> water: Water;
+@group(1) @binding(41) var<storage, read> ripple: array<vec2f>;
+@group(1) @binding(42) var flow_map: texture_2d<f32>;
+@group(1) @binding(43) var water_normal_map: texture_2d<f32>;
+@group(1) @binding(44) var water_sampler: sampler;
+@group(1) @binding(45) var opaque_color: texture_2d<f32>;
+@group(1) @binding(46) var opaque_depth: texture_depth_2d;
+@group(1) @binding(47) var opaque_sampler: sampler;
+@group(1) @binding(48) var<uniform> ocean: OceanWaves;
+
+fn ripple_height(position: vec2f) -> f32 {
+    let grid = (position - water.ripple_grid.xy) * water.ripple_grid.z;
+    if any(grid < vec2f(0)) || any(grid >= vec2f(f32(RIPPLE_SIZE - 1))) { return 0.0; }
+    let cell = vec2i(grid);
+    let i = cell.y * RIPPLE_SIZE + cell.x;
+    let f = fract(grid);
+    return mix(mix(ripple[i].x, ripple[i + 1].x, f.x), mix(ripple[i + RIPPLE_SIZE].x, ripple[i + RIPPLE_SIZE + 1].x, f.x), f.y);
+}
+
+fn wave_phase(wave: vec4f, position: vec2f) -> f32 {
+    return dot(wave.xy, position) - sqrt(GRAVITY * length(wave.xy)) * water.origin_time.w + wave.w;
+}
+
+fn toon_phase(wave: vec4f, position: vec2f) -> f32 {
+    return dot(wave.xy, position) - wave.w * water.origin_time.w;
+}
+
+// Adds the ocean waves at rest position xz. Shaped water moves only vertically so it keeps its outline.
+fn add_ocean_waves(p: vec3f, xz: vec2f, lateral: bool) -> vec3f {
+    var result = p;
+    if water.flow.w == 2.0 {
+        for (var i = 0; i < 3; i++) {
+            let wave = ocean.cartoon[i];
+            result.y += wave.z * sin(toon_phase(wave, xz));
+        }
+    } else {
+        for (var i = 0; i < 8; i++) {
+            let wave = ocean.waves[i];
+            let phase = wave_phase(wave, xz);
+            if lateral {
+                let sway = CHOPPINESS * wave.z * cos(phase) * normalize(wave.xy);
+                result += vec3f(sway.x, 0, sway.y);
+            }
+            result.y += wave.z * sin(phase);
+        }
+    }
+    return result;
+}
+
+@vertex fn water_vertex(input: VertexData) -> WaterVaryings {
+    var world = input.position;
+    var rest = input.position.xz + water.origin_time.xy;
+    if water.ripple_grid.w == 0.0 {
+        world = add_ocean_waves(vec3f(rest.x, water.origin_time.z, rest.y), rest, true);
+    } else {
+        // Shaped surfaces are stored with the level taken out, so a script can raise the water for free.
+        world.y += water.origin_time.z;
+        if water.ripple_grid.w == 2.0 {
+            rest = input.position.xz;
+            world = add_ocean_waves(world, rest, false);
+        }
+    }
+    world.y += ripple_height(world.xz);
+    return WaterVaryings(frame.view_projection * vec4f(world, 1), world, rest, input.normal, input.uv, input.position);
+}
+
+fn river_surface_normal(input: WaterVaryings) -> vec3f {
+    let dpdx_p = dpdx(input.river_position);
+    let dpdy_p = dpdy(input.river_position);
+    let face = cross(dpdx_p, dpdy_p);
+    let duvdx = dpdx(input.tex_coord);
+    let duvdy = dpdy(input.tex_coord);
+    let velocity = (textureSample(flow_map, water_sampler, input.tex_coord).rg * 2.0 - 1.0) * water.deep_color.w;
+    let detail_uv = input.tex_coord * water.absorption.w;
+    let a = textureSample(water_normal_map, water_sampler, detail_uv - velocity * water.flow.x).xyz * 2.0 - 1.0;
+    let b = textureSample(water_normal_map, water_sampler, detail_uv - velocity * water.flow.y + vec2f(0.37, 0.19)).xyz * 2.0 - 1.0;
+    let n = select(normalize(select(face, -face, face.y < 0.0)), normalize(input.river_normal),
+        dot(input.river_normal, input.river_normal) > 1e-6);
+    let det = duvdx.x * duvdy.y - duvdx.y * duvdy.x;
+    if abs(det) < 1e-12 { return n; }
+    var tangent = (dpdx_p * duvdy.y - dpdy_p * duvdx.y) * sign(det);
+    let bitangent = (dpdx_p * duvdy.x - dpdy_p * duvdx.x) * sign(det);
+    tangent = normalize(tangent - n * dot(n, tangent));
+    let b2 = normalize(cross(n, tangent)) * sign(dot(cross(n, tangent), bitangent));
+    let detail = mix(a, b, water.flow.z);
+    return normalize(mat3x3f(tangent, b2, n) * detail);
+}
+
+struct OceanSurface {
+    normal: vec3f,
+    foam: f32,
+    crest: f32,
+};
+
+fn ocean_surface_normal(rest: vec2f) -> OceanSurface {
+    var tangent_x = vec3f(1, 0, 0);
+    var tangent_z = vec3f(0, 0, 1);
+    var crest = 0.0;
+    for (var i = 0; i < 8; i++) {
+        let wave = ocean.waves[i];
+        let phase = wave_phase(wave, rest);
+        let height = wave.z * sin(phase);
+        let lateral = -CHOPPINESS * height * normalize(wave.xy);
+        let derivative = vec3f(lateral.x, wave.z * cos(phase), lateral.y);
+        tangent_x += derivative * wave.x;
+        tangent_z += derivative * wave.y;
+        crest += height;
+    }
+    let jacobian = tangent_x.x * tangent_z.z - tangent_x.z * tangent_z.x;
+    return OceanSurface(normalize(cross(tangent_z, tangent_x)), 1.0 - smoothstep(0.24, 0.60, jacobian), crest);
+}
+
+fn toon_normal(rest: vec2f) -> vec3f {
+    var slope = vec2f(0);
+    for (var i = 0; i < 3; i++) {
+        let wave = ocean.cartoon[i];
+        slope += wave.xy * wave.z * cos(toon_phase(wave, rest));
+    }
+    return normalize(vec3f(-slope.x, 1, -slope.y));
+}
+
+// WebGPU NDC has Y up while texture rows start at the top.
+fn screen_to_world(uv: vec2f, depth: f32) -> vec3f {
+    let hit = frame.inverse_view_projection * vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1);
+    return hit.xyz / hit.w;
+}
+
+fn world_to_screen(p: vec3f) -> vec3f {
+    let clip = frame.view_projection * vec4f(p, 1);
+    return vec3f(0.5 + 0.5 * clip.x / clip.w, 0.5 - 0.5 * clip.y / clip.w, clip.z / clip.w);
+}
+
+fn opaque_depth_at(uv: vec2f) -> f32 {
+    let size = textureDimensions(opaque_depth);
+    return textureLoad(opaque_depth, min(vec2u(clamp(uv, vec2f(0), vec2f(1)) * vec2f(size)), size - 1u), 0);
+}
+
+fn thickness_at(position: vec3f, uv: vec2f, ray: vec3f, depth: f32) -> f32 {
+    if depth >= 1.0 { return 80.0; }
+    return clamp(dot(screen_to_world(uv, depth) - position, ray), 0.0, 80.0);
+}
+
+fn rain_hash(cell: vec2f) -> vec3f {
+    var n = fract(vec3f(cell.xyx) * vec3f(0.1031, 0.1030, 0.0973));
+    n += dot(n, n.yxz + 33.33);
+    return fract((n.xxy + n.yzz) * n.zyx);
+}
+
+// Height slope of the rings raindrops leave on calm water: one drop per cell of a jittered grid, each ring widening and
+// fading over its life, so rings overlap without a visible grid.
+fn rain_ring_slope(position: vec2f, seconds: f32) -> vec2f {
+    let spacing = 0.46;
+    let grid = position / spacing;
+    let base_cell = floor(grid - 0.5);
+    var slope = vec2f(0);
+    for (var z = 0; z < 2; z++) {
+        for (var x = 0; x < 2; x++) {
+            let cell = base_cell + vec2f(f32(x), f32(z));
+            let seed = rain_hash(cell + 17.0);
+            let age = fract(seconds * (1.29 + 0.64 * seed.x) + 7.3 * seed.z);
+            let delta = (grid - cell - mix(vec2f(0.22), vec2f(0.78), seed.xy)) * spacing;
+            let radius = length(delta);
+            let wave = radius - age * (0.18 + 0.043 * seed.y);
+            let window = 1.0 - smoothstep(0.005, 0.041, abs(wave));
+            let life = smoothstep(0.0, 0.13, age) * (1.0 - smoothstep(0.35, 0.97, age));
+            slope += delta / max(0.006, radius) * (cos(wave * 225.0) * window * life);
+        }
+    }
+    return slope * 0.21;
+}
+
+fn water_specular(n: vec3f, v: vec3f, l: vec3f, roughness: f32) -> f32 {
+    let nv = max(dot(n, v), 0.0);
+    let nl = max(dot(n, l), 0.0);
+    if nv == 0.0 || nl == 0.0 { return 0.0; }
+    let h = normalize(v + l);
+    let nh = max(dot(n, h), 0.0);
+    let a2 = pow(roughness, 4.0);
+    let d = nh * nh * (a2 - 1.0) + 1.0;
+    let distribution = a2 / (PI * d * d);
+    let visibility = 0.5 / (nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2));
+    let fresnel = 0.0204 + 0.9796 * pow(1.0 - clamp(dot(v, h), 0.0, 1.0), 5.0);
+    return distribution * visibility * fresnel * nl;
+}
+
+// Highlights of the point lights on the water (waterPointHighlights). Spots and area lights are left out as on desktop.
+fn water_point_highlights(position: vec3f, normal: vec3f, view: vec3f, roughness: f32, stylized: bool,
+    dpdx_world: vec3f, dpdy_world: vec3f) -> vec3f {
+    var color = vec3f(0);
+    for (var i = 0u; i < u32(frame.eye_count.w); i++) {
+        let light = frame.lights[i];
+        if light.extra.x != 0.0 || light.direction_scale.w != 0.0 { continue; }
+        var l: vec3f;
+        let attenuation = light_attenuation(light, position, &l);
+        if attenuation <= 0.0 || dot(normal, l) <= 0.0 { continue; }
+        let highlight = select(water_specular(normal, view, l, roughness),
+            0.35 * step(0.97, dot(normal, normalize(l + view))), stylized);
+        color += light.color_offset.rgb * attenuation * light_cookie(light, position, dpdx_world, dpdy_world) * highlight;
+    }
+    return color;
+}
+
+// The scene mirrored in the water: a ray from the surface marched through the copy of the opaque depth, then the
+// colour of the opaque copy where it lands, faded as the desktop SSR fades (ScreenSpaceMath edge width, distance and
+// roughness). Premultiplied by the confidence, which the sky reflection fills up to one.
+fn water_screen_reflection(position: vec3f, ray: vec3f, roughness: f32, pixel_uv: vec2f, jitter: f32) -> vec4f {
+    let reach = water.screen.y;
+    let confidence = 1.0 - smoothstep(0.35, 0.65, roughness);
+    if water.screen.x == 0.0 || reach <= 0.0 || confidence <= 0.0 { return vec4f(0); }
+    let steps = 48;
+    var previous = 0.0;
+    var hit = -1.0;
+    for (var i = 1; i <= steps; i++) {
+        let fraction = (f32(i) - 1.0 + jitter) / f32(steps);
+        let t = reach * fraction * fraction;
+        let screen = world_to_screen(position + ray * t);
+        if any(screen.xy < vec2f(0)) || any(screen.xy >= vec2f(1)) || screen.z < 0.0 || screen.z >= 1.0 { break; }
+        let ray_depth = (frame.view_projection * vec4f(position + ray * t, 1)).w;
+        let scene_depth = opaque_depth_at(screen.xy);
+        if scene_depth < 1.0 {
+            let surface_depth = (frame.view_projection * vec4f(screen_to_world(screen.xy, scene_depth), 1)).w;
+            let gap = ray_depth - surface_depth;
+            if gap >= -0.001 && gap < water.screen.z + 0.003 * surface_depth {
+                hit = t;
+                break;
+            }
+        }
+        previous = t;
+    }
+    if hit < 0.0 { return vec4f(0); }
+    // Bisect between the last sample in front of the scene and the first behind it.
+    var near = previous;
+    var far = hit;
+    for (var i = 0; i < 6; i++) {
+        let middle = 0.5 * (near + far);
+        let screen = world_to_screen(position + ray * middle);
+        let surface = screen_to_world(screen.xy, opaque_depth_at(screen.xy));
+        let behind = (frame.view_projection * vec4f(position + ray * middle, 1)).w >=
+            (frame.view_projection * vec4f(surface, 1)).w;
+        far = select(far, middle, behind);
+        near = select(middle, near, behind);
+    }
+    let uv = world_to_screen(position + ray * far).xy;
+    let edge = min(min(uv, 1.0 - uv), min(pixel_uv, 1.0 - pixel_uv));
+    var weight = confidence * smoothstep(0.0, 0.08, min(edge.x, edge.y));
+    weight *= 1.0 - smoothstep(0.75, 1.0, far / reach);
+    return vec4f(textureSampleLevel(opaque_color, opaque_sampler, uv, 0.0).rgb * weight, weight);
+}
+
+fn toon_water(position: vec3f, uv: vec2f, depth: f32, normal: vec3f, view: vec3f, light: vec3f) -> vec3f {
+    var gap = 80.0;
+    if depth < 1.0 { gap = max(position.y - screen_to_world(uv, depth).y, 0.0); }
+    var color = water.deep_color.rgb * vec3f(0.55, 0.83, 1.35);
+    if gap < 2.2 { color = water.deep_color.rgb * vec3f(1.8, 1.6, 1.85); }
+    if gap < 0.85 { color = mix(water.deep_color.rgb, vec3f(0.055, 0.57, 0.53), 0.72); }
+    if gap < 0.30 { color = vec3f(0.17, 0.67, 0.57); }
+    let shine = dot(normal, normalize(light + view));
+    color += vec3f(0.75, 0.90, 0.95) * (step(0.973, shine) * 0.11 + step(0.991, shine) * 0.48) * step(0.0, light.y);
+    let wobble = 0.04 * sin(dot(position.xz, vec2f(2.3, 1.7)) - water.origin_time.w * 2.8);
+    var line = 1.0 - smoothstep(0.028, 0.065, abs(gap - 0.11 - wobble));
+    let sweep = fract(water.origin_time.w * 0.65);
+    line = max(line, sin(sweep * PI) * (1.0 - smoothstep(0.02, 0.054, abs(gap - 0.15 - 0.45 * sweep + wobble))));
+    return mix(color, vec3f(0.86, 0.97, 0.94), line * 0.9);
+}
+
+@fragment fn water_fragment(input: WaterVaryings) -> @location(0) vec4f {
+    let position = input.world_position;
+    // Derivatives and implicit-lod samples need uniform control flow, so every path's normal is taken up front.
+    let river = river_surface_normal(input);
+    let dpdx_world = dpdx(position);
+    let dpdy_world = dpdy(position);
+    let open_waves = ocean_surface_normal(input.rest_position);
+    let stylized = water.ripple_grid.w != 1.0 && water.flow.w == 2.0;
+    var foam = 0.0;
+    var crest = 0.0;
+    var normal = river;
+    if water.ripple_grid.w != 1.0 {
+        if stylized {
+            normal = toon_normal(input.rest_position);
+        } else {
+            normal = open_waves.normal;
+            foam = open_waves.foam;
+            crest = open_waves.crest;
+        }
+    }
+    let cell_size = 1.0 / water.ripple_grid.z;
+    let x = vec2f(cell_size, 0);
+    let z = x.yx;
+    let p = position.xz;
+    var slope = vec2f(ripple_height(p + x) - ripple_height(p - x), ripple_height(p + z) - ripple_height(p - z)) * (0.5 / cell_size);
+    if water.ripple_grid.w == 1.0 && water.shore.z > 0.0 && frame.weather.x > 0.0 {
+        slope += rain_ring_slope(p, water.origin_time.w) * frame.weather.x * weather_sky_exposure(position, 0.08);
+    }
+    normal = normalize(normal - vec3f(slope.x, 0, slope.y) * max(normal.y, 0.0));
+
+    let view = normalize(frame.eye_count.xyz - position);
+    if dot(normal, view) < 0.0 { normal = -normal; }
+    let light = normalize(-frame.sun_direction.xyz);
+    let pixel_uv = input.clip.xy / frame.view.xy;
+    var uv = pixel_uv;
+    let depth = opaque_depth_at(uv);
+    if stylized {
+        let highlights = water_point_highlights(position, normal, view, 0.2, true, dpdx_world, dpdy_world);
+        return vec4f(toon_water(position, uv, depth, normal, view, light) + highlights, 1);
+    }
+    let shaped = water.ripple_grid.w == 1.0;
+    let roughness = select(mix(0.16, 0.42, foam), water.shore.w, shaped);
+    let fresnel = 0.0204 + 0.9796 * pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0);
+    let mirrored = reflect(-view, normal);
+    var reflected = environment_radiance(mirrored, input.clip.xy);
+    var sun = 1.0;
+    if shaped {
+        sun = shadow(position, normal, light);
+        if water.shore.y > 0.0 {
+            let scene = water_screen_reflection(position, normalize(vec3f(mirrored.x, max(mirrored.y, 0.02), mirrored.z)),
+                roughness, pixel_uv, cloud_jitter(input.clip.xy, frame.cloud_wind.z * 60.0));
+            reflected = reflected * (1.0 - scene.a) + scene.rgb;
+        }
+    }
+    var thickness = thickness_at(position, uv, -view, depth);
+    let distorted = frame.view_projection * vec4f(position + vec3f(normal.x, 0, normal.z) * (0.30 * smoothstep(0.0, 2.0, thickness)), 1.0);
+    let distorted_ndc = distorted.xy / max(distorted.w, 1e-5);
+    let refracted_uv = vec2f(0.5 + 0.5 * distorted_ndc.x, 0.5 - 0.5 * distorted_ndc.y);
+    if all(refracted_uv > vec2f(0)) && all(refracted_uv < vec2f(1)) {
+        let refracted_depth = opaque_depth_at(refracted_uv);
+        // Reject displaced samples above the local water plane or in front of the surface.
+        if refracted_depth > input.clip.z
+            && (refracted_depth >= 1.0 || dot(screen_to_world(refracted_uv, refracted_depth) - position, normal) < 0.0) {
+            uv = refracted_uv;
+            thickness = thickness_at(position, uv, -view, refracted_depth);
+        }
+    }
+    let transmission = exp(-max(water.absorption.rgb, vec3f(0)) * thickness);
+    let refracted = mix(water.deep_color.rgb, textureSampleLevel(opaque_color, opaque_sampler, uv, 0.0).rgb, transmission);
+    var color = mix(refracted, reflected, fresnel);
+    color += frame.sun_color.rgb * sun * water_specular(normal, view, light, roughness);
+    color += water_point_highlights(position, normal, view, roughness, false, dpdx_world, dpdy_world);
+    let backlight = pow(max(dot(light, -view), 0.0), 3.0) * max(light.y, 0.0);
+    color += (1.0 - fresnel) * smoothstep(0.25, 1.5, crest) * backlight * water.deep_color.rgb * (0.55 + 0.2 * frame.sun_color.rgb);
+    let foam_light = 0.52 * frame.horizon.rgb + 0.25 + 0.17 * frame.sun_color.rgb * max(dot(normal, light), 0.0);
+    color = mix(color, vec3f(0.80, 0.91, 0.94) * foam_light, foam * 0.85);
+    // Thin water at the edge lets the ground beneath show through, so the waterline follows the level.
+    if shaped && water.shore.x > 0.0 && depth < 1.0 {
+        let gap = position.y - screen_to_world(pixel_uv, depth).y;
+        color = mix(textureSampleLevel(opaque_color, opaque_sampler, pixel_uv, 0.0).rgb, color, smoothstep(0.0, water.shore.x, gap));
+    }
+    // As on desktop, flowing, still and analytic water skip the volumetric fog.
+    return vec4f(color, 1);
+}
+
+// water_ripple.comp: one damped wave step, or one impulse, of a 128 x 128 ripple grid, read from one buffer into the other.
+struct RippleStep {
+    impulse: vec4f,  // xy = grid centre, z = radius, w = velocity increment
+    settings: vec4f, // x = Courant number squared, y = velocity damping
+};
+@group(0) @binding(70) var<storage, read> ripple_current: array<vec2f>;
+@group(0) @binding(71) var<storage, read_write> ripple_next: array<vec2f>;
+@group(0) @binding(72) var<uniform> ripple_step: RippleStep;
+
+@compute @workgroup_size(8, 8, 1) fn water_ripple(@builtin(global_invocation_id) id: vec3u) {
+    let p = vec2i(id.xy);
+    let i = p.y * RIPPLE_SIZE + p.x;
+    if p.x == 0 || p.y == 0 || p.x == RIPPLE_SIZE - 1 || p.y == RIPPLE_SIZE - 1 {
+        ripple_next[i] = vec2f(0);
+        return;
+    }
+    var state = ripple_current[i];
+    if ripple_step.impulse.z > 0.0 {
+        let weight = max(1.0 - distance(vec2f(p), ripple_step.impulse.xy) / ripple_step.impulse.z, 0.0);
+        state.y += ripple_step.impulse.w * weight * weight;
+    } else {
+        let laplacian = ripple_current[i - 1].x + ripple_current[i + 1].x
+            + ripple_current[i - RIPPLE_SIZE].x + ripple_current[i + RIPPLE_SIZE].x - 4.0 * state.x;
+        state.y = ripple_step.settings.y * state.y + ripple_step.settings.x * laplacian;
+        state.x += state.y;
+    }
+    ripple_next[i] = state;
 }
 
 // The post chain of PostProcess.cs, with the same order and math: bloom (bloom_down.frag, bloom_up.frag), tone mapping

@@ -115,7 +115,7 @@ internal sealed unsafe partial class WaterRenderer
             ComputeLayout = owner.CreatePipelineLayout("Ocean simulation layout", ComputeStage,
                 (uint)sizeof(OceanConstants), ComputeSet);
             GraphicsLayout = owner.CreatePipelineLayout("Ocean surface layout", SurfaceStages,
-                (uint)sizeof(SurfaceConstants), owner._frameLayout, owner._sceneLayout, owner._bodyLayout, SampleSet);
+                (uint)sizeof(WaterSurfaceUniforms), owner._frameLayout, owner._sceneLayout, owner._bodyLayout, SampleSet);
             Seed = PipelineFactory.CreateCompute(_gd, ComputeLayout, "ocean_seed.comp");
             Evolve = PipelineFactory.CreateCompute(_gd, ComputeLayout, "ocean_evolve.comp");
             Stockham = PipelineFactory.CreateCompute(_gd, ComputeLayout, "ocean_stockham.comp");

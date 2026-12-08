@@ -139,21 +139,6 @@ public sealed partial class AppServices
     }
 
     public bool RemoveSoftObject(Node node) => RemoveDeformable(node);
-    /// <summary>
-    /// The Water component of <paramref name="node"/> at runtime, or null when it has none: level, heights and splashes.
-    /// Add, change or remove the component through <see cref="Node.Components"/>.
-    /// </summary>
-    public WaterBody? GetWater(Node node) => node.Runtime.Water;
-
-    /// <summary>The visible water under <paramref name="position"/>: of those covering its XZ, the one whose surface is nearest its Y.</summary>
-    public WaterBody? WaterAt(Vector3 position) => WaterBody.At(_scene.Root, position);
-
-    /// <summary>
-    /// Splashes the water under <paramref name="position"/> over <paramref name="radius"/> metres; a positive
-    /// <paramref name="strength"/> in m/s kicks the surface up. False when no water lies there.
-    /// </summary>
-    public bool SplashWater(Vector3 position, float radius, float strength) =>
-        WaterAt(position) is { } water && water.Splash(position, radius, strength);
 
     public CharacterController? GetCharacter(Node node) => _character(node);
     public Ragdoll? GetRagdoll(Node node) => _ragdoll(node);

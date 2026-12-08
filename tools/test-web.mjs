@@ -55,6 +55,10 @@ let fogUniforms;
 let postUniforms;
 let frameValues;
 let precipitationCounts;
+let waterDraws = [];
+let wetShoreCount = 0;
+let rainDrops = 0;
+const waters = new Set();
 let ltcTexels = 0;
 let nextId = 1;
 const meshes = new Map();
@@ -87,6 +91,7 @@ const player = await loadRuntime({
         fogUniforms = fog.byteLength ? [...floats(fog)] : undefined;
         activeShadow = shadow;
         submissions = [];
+        waterDraws = [];
     },
     ltcTable(texels) {
         assert.equal(texels.byteLength, 64 * 64 * 8 * 2);
@@ -130,6 +135,23 @@ const player = await loadRuntime({
         });
     },
     endFrame() { frames++; },
+    addWater() {
+        waters.add(nextId);
+        return nextId++;
+    },
+    removeWater(id) { assert.ok(waters.delete(id)); },
+    waterWaves(waves) { assert.equal(waves.byteLength, 11 * 16); },
+    drawWater(id, mesh, indexCount, uniforms, flow, normal, impulses, steps, courant, damping) {
+        assert.ok(waters.has(id) && meshes.has(mesh));
+        assert.equal(uniforms.byteLength, 112);
+        assert.equal(impulses.length % 4, 0);
+        assert.ok(indexCount > 0 && indexCount % 3 === 0 && steps >= 0 && courant > 0 && damping > 0);
+        waterDraws.push({ id, values: [...floats(uniforms)], flow, normal, impulses: [...impulses], steps });
+    },
+    wetShores(count, masks) {
+        assert.equal(masks.byteLength, 32 * 128);
+        wetShoreCount = count;
+    },
     loadingStatus(name) { statuses.push(name); },
     addSound(id, channels, rate, pcm) {
         assert.equal(channels, 1);
@@ -309,8 +331,44 @@ assert.equal(ltcTexels, 2, "A new device receives the LTC table again.");
 assert.equal(textures.size, 2);
 assert.equal(videos.size, 1);
 
+// The script lays a puddle: its level, look, reflections and wet shore reach the water pass (WaterSurfaceUniforms).
+assert.equal(waters.size, 0);
+key("P");
+assert.equal(waters.size, 1);
+const puddle = waterDraws[0].values;
+assert.equal(waterDraws.length, 1);
+assert.ok(Math.abs(puddle[2] - 0.01) < 1e-6, "The node's height is the water level.");
+assert.equal(puddle[7], 1, "Still water in a rectangle.");
+assert.deepEqual(puddle.slice(8, 11), [26, 28, 30]);
+assert.ok(Math.abs(puddle[20] - 0.008) < 1e-6 && Math.abs(puddle[23] - 0.035) < 1e-6);
+assert.deepEqual([puddle[21], puddle[22], puddle[24], puddle[25]], [1, 1, 1, 25], "Screen reflections and rain rings are on.");
+assert.equal(wetShoreCount, 1, "The wet shore soaks the ground around the puddle.");
+assert.ok(waterDraws[0].flow === 0 && waterDraws[0].normal === 0);
+assert.equal(waterDraws[0].impulses.length, 4, "The puddle's Ripple component drops its first ring.");
+let rings = 0;
+for (let i = 0; i < 125; i++) {
+    frame();
+    rings += waterDraws[0].impulses.length / 4;
+}
+assert.equal(rings, 2, "The Ripple component drops a ring every second.");
+// A second press splashes it: the impulse reaches the ripple grid, which then steps every frame.
+frame();
+key("P");
+assert.equal(waterDraws[0].impulses.length, 4);
+assert.ok(waterDraws[0].impulses[3] > 0 && waterDraws[0].steps > 0);
+frame();
+assert.ok(waterDraws[0].steps > 0 && waterDraws[0].impulses.length === 0);
+// Rain drops rings on the open puddle, as on desktop.
+key("T");
+for (let i = 0; i < 200; i++) {
+    frame();
+    rainDrops += waterDraws[0].impulses.length / 4;
+}
+assert.ok(rainDrops > 5, `Rain lands on the puddle (${rainDrops} drops).`);
+
 while (frames < 800) frame();
 player.Unload();
+assert.equal(waters.size, 0, "Unloading releases the water.");
 assert.equal(frames, 800);
 assert.equal(meshes.size, 0);
 assert.equal(textures.size, 0);
