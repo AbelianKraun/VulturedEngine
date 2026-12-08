@@ -104,6 +104,8 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly Dictionary<string, RunningScene> _running = new(StringComparer.Ordinal);
     private readonly Time _time = new();
     private readonly Vultured.Audio.WeatherThunder _thunder;
+    private readonly byte[] _font;
+    private WorldTextFont? _worldFont;
     private int _sceneId;
     private string? _loadingName;
     internal ScriptedInput Input { get; } = new();
@@ -112,6 +114,7 @@ internal sealed partial class BrowserSession : IDisposable
     {
         _pack = new AssetPack(new MemoryStream(pack, writable: false));
         _project = new PackedAssets(_pack);
+        _font = font;
         _canvas = new Canvas2D(new CanvasGeometry(font));
         _thunder = new Vultured.Audio.WeatherThunder(_audio);
         WaterBody.MeshSource = node => node.Components?.MeshRenderer?.Mesh is { } key ? FindMesh(key) : null;
@@ -159,6 +162,7 @@ internal sealed partial class BrowserSession : IDisposable
             var assets = new AssetManager();
             assets.BindImportedAssets(_project.LoadImported, _project.LoadImported);
             item.Owned.Add(assets);
+            AddWorldText(scene);
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas,
                 item.Renderer.MaterialAsset, _project.Open)
             {
@@ -175,6 +179,17 @@ internal sealed partial class BrowserSession : IDisposable
         if (mode == SceneLoadMode.Replace)
             foreach (var key in _running.Keys.ToArray()) Remove(key);
         _running.Add(name, item);
+    }
+
+    /// <summary>
+    /// The scene's World Text components, as SceneRuntime creates them. The page's Inter Regular stands in for the desktop's
+    /// system font; its signed distance atlas is baked once per session, when a scene first needs it.
+    /// </summary>
+    private void AddWorldText(Scene scene)
+    {
+        foreach (var node in WebPhysics.Nodes(scene.Root))
+            if (node.Components?.WorldText is { } text)
+                scene.WorldTexts.Add(text.Create(node, _worldFont ??= new WorldTextFont(_font)));
     }
 
     private void Remove(string name)
@@ -226,6 +241,7 @@ internal sealed partial class BrowserSession : IDisposable
             item.Renderer.DrawScene(item.Scene, camera, item.Media, item.App.Materials);
             item.Renderer.DrawWater(item.Scene, camera, _time.Delta, rain, point => shelter.Sheltered(active, point));
         }
+        WebGpuRenderer.DrawWorldText(active, _running.Values.Select(item => item.Scene), Math.Max(1, height));
         WebGpuRenderer.DrawCanvas(_canvas.Geometry);
         WebGpuRenderer.EndFrame();
         _time.CountFrame();
@@ -261,6 +277,7 @@ internal sealed partial class BrowserSession : IDisposable
     public void Dispose()
     {
         foreach (var key in _running.Keys.ToArray()) Remove(key);
+        WebGpuRenderer.ReleaseWorldText();
         _thunder.Dispose();
         foreach (var sound in _sounds.Values) sound.Dispose();
         _sounds.Clear();

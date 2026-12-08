@@ -181,6 +181,12 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 30, visibility: vertex | fragment, buffer: { type: "uniform" } },
         { binding: 31, visibility: fragment, texture: { sampleType: "depth" } },
     ]);
+    // World text: its fog and distance range, and one font's signed distance atlas.
+    const worldTextLayout = makeLayout([
+        { binding: 110, visibility: fragment, buffer: { type: "uniform" } },
+        { binding: 111, visibility: fragment, texture: {} },
+        { binding: 112, visibility: fragment, sampler: {} },
+    ]);
     // One water surface: its values and ripple grid, flow and normal maps, the opaque snapshot it refracts, the wave tables.
     const waterLayout = makeLayout([
         { binding: 40, visibility: vertex | fragment, buffer: { type: "uniform" } },
@@ -270,7 +276,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const [water, waterRipple, opaque, transparent, shadows, weatherShadows, precipitation, sky, cloudMarch, cloudTemporal, bakeNoise,
         bloomDown, bloomUp, toneMap, fxaa, sunMask, godRays, lensFlare, overlay, fogInject, fogIntegrate,
         environmentSky, environmentDownsample, prefilter, irradiance, brdf, prepass, waterPrepass,
-        gtao, trace, aoFilter, reflectionFilter, aoUpsample, reflectionUpsample, hizBase, hizReduce, hdrReduce] = await Promise.all([
+        gtao, trace, aoFilter, reflectionFilter, aoUpsample, reflectionUpsample, hizBase, hizReduce, hdrCopy, hdrReduce,
+        worldTextDepthTested, worldTextOnTop] = await Promise.all([
         // Water writes depth over the opaque scene it refracts, unculled as on desktop.
         pipeline({
             label: "Vultured Web water", layout: pipelineLayout(frameLayout, waterLayout),
@@ -369,13 +376,27 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         ...[["screen_gtao", "gtao", "r16float"], ["screen_reflections", "trace", hdrFormat],
             ["screen_filter", "filter", "r16float", 0], ["screen_filter", "filter", hdrFormat, 1],
             ["screen_upsample", "upsample", "r16float", 0], ["screen_upsample", "upsample", hdrFormat, 1],
-            ["hiz_base", "base", "rg32float"], ["hiz_reduce", "reduce", "rg32float"], ["hdr_reduce", "reduce", hdrFormat]]
+            ["hiz_base", "base", "rg32float"], ["hiz_reduce", "reduce", "rg32float"], ["hdr_copy", "reduce", hdrFormat],
+            ["hdr_reduce", "reduce", hdrFormat]]
             .map(([entryPoint, layout, targetFormat, effect]) => pipeline({
                 label: `Vultured Web ${entryPoint}`, layout: pipelineLayout(screenLayouts[layout]),
                 vertex: { module: shader, entryPoint: "post_vertex" },
                 fragment: { module: shader, entryPoint, targets: [{ format: targetFormat }],
                     constants: effect === undefined ? undefined : { screen_effect: effect } },
             })),
+        // World text: SDF glyph quads, one 128-byte GlyphInstance each, blended over the scene like world_text.frag.
+        ...["less-equal", "always"].map(depthCompare => pipeline({
+            label: `Vultured Web world text (${depthCompare})`, layout: pipelineLayout(frameLayout, worldTextLayout),
+            vertex: {
+                module: shader, entryPoint: "world_text_vertex", buffers: [{
+                    arrayStride: 128, stepMode: "instance",
+                    attributes: [...Array(8).keys()].map(location => ({ format: "float32x4", offset: location * 16, shaderLocation: location })),
+                }],
+            },
+            fragment: { module: shader, entryPoint: "world_text_fragment", targets: [{ format: hdrFormat, blend }] },
+            primitive: { cullMode: "none" },
+            depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare },
+        })),
     ]);
 
     const buffer = (label, size, usage) => device.createBuffer({ label, size, usage: usage | GPUBufferUsage.COPY_DST });
@@ -572,6 +593,11 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     let overlayGroup;
     let overlayAtlas;
     let overlayDraw;
+    const worldTextUniform = buffer("Vultured Web world text", 16, GPUBufferUsage.UNIFORM);
+    const worldTextSampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
+    const worldTextGroups = new Map();
+    let worldTextBuffer;
+    let worldTextDraw;
 
     function addTexture(width, height, srgb, rgba, id = nextResource++) {
         const mipLevelCount = Math.floor(Math.log2(Math.max(width, height))) + 1;
@@ -798,7 +824,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             })),
             historyLevels: Array.from({ length: history.mipLevelCount }, (_, level) => ({
                 target: mip(history, level),
-                source: level ? group(screenLayouts.reduce, [{ binding: 101, resource: mip(history, level - 1) }]) : null,
+                source: group(screenLayouts.reduce, [{ binding: 101, resource: level ? mip(history, level - 1) : hdrView }]),
             })),
         };
     }
@@ -1007,14 +1033,44 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
 
     // ScreenSpacePasses.CaptureHdr: the finished scene and its mips, which next frame's reflections read.
     function captureReflectionHistory(encoder) {
-        encoder.copyTextureToTexture({ texture: hdr }, { texture: screen.history }, [hdr.width, hdr.height]);
-        for (const { target, source } of screen.historyLevels.slice(1)) {
+        screen.historyLevels.forEach(({ target, source }, level) => {
             const pass = encoder.beginRenderPass({ label: "SSR HDR mip", colorAttachments: [{ view: target, loadOp: "clear", storeOp: "store" }] });
-            pass.setPipeline(hdrReduce);
+            pass.setPipeline(level ? hdrReduce : hdrCopy);
             pass.setBindGroup(0, source);
             pass.draw(3);
             pass.end();
+        });
+    }
+
+    // The frame's world text after rain and snow, as Renderer records it: depth-tested batches, then those drawn on top.
+    function drawWorldText(pass) {
+        if (!worldTextDraw) return;
+        const { instances, batches, style } = worldTextDraw;
+        worldTextDraw = undefined;
+        if (!worldTextBuffer || worldTextBuffer.size < instances.byteLength) {
+            worldTextBuffer?.destroy();
+            worldTextBuffer = buffer("Vultured Web world text glyphs", Math.max(16384, instances.byteLength * 2), GPUBufferUsage.VERTEX);
         }
+        device.queue.writeBuffer(worldTextBuffer, 0, instances);
+        device.queue.writeBuffer(worldTextUniform, 0, style);
+        pass.setBindGroup(0, frameGroup);
+        pass.setVertexBuffer(0, worldTextBuffer);
+        for (let i = 0; i < batches.length; i += 4) {
+            const [atlas, first, count, onTop] = batches.subarray(i, i + 4);
+            pass.setPipeline(onTop ? worldTextOnTop : worldTextDepthTested);
+            pass.setBindGroup(1, worldTextGroups.get(atlas) ?? worldTextGroup(atlas));
+            pass.draw(6, count, 0, first);
+        }
+    }
+
+    function worldTextGroup(atlas) {
+        const result = group(worldTextLayout, [
+            { binding: 110, resource: { buffer: worldTextUniform } },
+            { binding: 111, resource: textures.get(atlas).view },
+            { binding: 112, resource: worldTextSampler },
+        ]);
+        worldTextGroups.set(atlas, result);
+        return result;
     }
 
     function endFrame() {
@@ -1126,6 +1182,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 blended.draw(6, count);
             });
         }
+        drawWorldText(blended);
         blended.end();
         if (screenValues) {
             if (reflectionsOn > 0) captureReflectionHistory(encoder);
@@ -1293,6 +1350,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             addTexture,
             addTextureLevels,
             releaseTexture(id) {
+                worldTextGroups.delete(id);
                 textures.get(id).texture.destroy();
                 textures.delete(id);
             },
@@ -1337,6 +1395,9 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                     { binding: 1, resource: overlayAtlas.createView() },
                     { binding: 2, resource: overlaySampler },
                 ]);
+            },
+            drawWorldText(instances, batches, style) {
+                worldTextDraw = { instances, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), style };
             },
             drawCanvas(vertices, batches, scale) {
                 overlayDraw = { vertices, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), scale };

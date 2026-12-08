@@ -67,13 +67,11 @@ public sealed record WorldTextSettings
     public Vector2 ShadowOffset { get; init; } = new(0.04f, 0.04f);
     public bool DrawOnTop { get; init; }
 
-#if !VULTURED_BROWSER
     public WorldText Create(Node node, WorldTextFont font) => new(node, font, Text)
     {
         Alignment = Alignment, Orientation = Orientation, Size = Size, ScreenSize = ScreenSize,
         Color = Color, OutlineColor = OutlineColor, OutlineWidth = OutlineWidth, ShadowColor = ShadowColor,
         ShadowOffset = ShadowOffset, DrawOnTop = DrawOnTop,
     };
-#endif
 
 }

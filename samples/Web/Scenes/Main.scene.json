@@ -114,6 +114,35 @@
         }
       },
       {
+        "name": "Sign",
+        "id": "5b0f7c1e-3c8a-4d52-9a57-2f1e6b8c4d10",
+        "position": {
+          "x": 0,
+          "y": 2.3,
+          "z": 0
+        },
+        "components": {
+          "worldText": {
+            "text": "VULTURED",
+            "alignment": 1,
+            "size": 0.42,
+            "color": {
+              "x": 1,
+              "y": 0.82,
+              "z": 0.45,
+              "w": 1
+            },
+            "outlineColor": {
+              "x": 0.05,
+              "y": 0.02,
+              "z": 0,
+              "w": 1
+            },
+            "outlineWidth": 0.04
+          }
+        }
+      },
+      {
         "name": "Video panel",
         "id": "7f858f87-bc0e-5b52-995c-01ea14af8f63",
         "position": {

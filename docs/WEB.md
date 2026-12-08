@@ -22,6 +22,7 @@ Apri `http://localhost:8080/` in un browser con WebGPU. Dovresti vedere il cubo 
 | **T** | Porta la pioggia in tre secondi e poi la toglie. Le superfici esposte si bagnano |
 | **P** | Posa una pozzanghera davanti alla camera, con riflessi, bordo bagnato e un anello al secondo. Premuto di nuovo la schizza |
 | **O** | Attiva o spegne l'occlusione ambientale in screen space della scena, con raggio di 0,8 m |
+| **N** | Riscrive l'insegna `World Text` sopra il cubo e accende la nebbia del testo |
 | **C** | Toglie le nuvole dal cielo tramite `Scene.Lighting` e poi le rimette |
 | **A** | Carica o scarica `Accent`, con un pannello trasparente, una luce e una sorgente audio 3D |
 | **R** | Ricarica `Main` e scarica le scene additive |
@@ -101,7 +102,14 @@ Le funzioni web corrispondono agli inspector esistenti per Lighting, Exposure, S
 - `AmbientOcclusion`, `OcclusionRadius` e `OcclusionStrength` scuriscono la luce ambiente delle superfici opache con il rimbalzo multiplo e l'occlusione speculare del desktop. `Reflections`, `ReflectionDistance` e `ReflectionThickness` sostituiscono la cubemap con la scena del frame precedente dove il raggio la trova, sfocata per mip secondo la roughness.
 - Costanti e storia vengono da `ScreenSpaceHistory`, condiviso con il desktop. Uno script cambia le impostazioni a runtime: il frame dopo la storia riparte.
 - Lo shader delle superfici legge 17 texture per stage, una più del minimo WebGPU. Il player chiede `maxSampledTexturesPerShaderStage` 17 e su un adattatore che non lo concede si ferma con un errore.
+- La copia HDR che i riflessi leggono nel frame dopo resta nell'intervallo finito del half float, su web e desktop (`screen_reduce.frag`). Un pixel saturo non si propaga così di frame in frame attraverso le superfici che lo riflettono.
 - `Rendering.RayTracing.Reflections` non ha effetto sul web: WebGPU non espone ray query né acceleration structure. I riflessi restano quelli in screen space.
+
+### Testo nel mondo
+
+- Il componente World Text (`WorldTextSettings`) crea lo stesso `WorldText` del desktop quando la scena si carica. Gli script lo trovano in `Scene.WorldTexts` e ne cambiano testo, colori, dimensione e orientamento a runtime. Il frame dopo li disegna.
+- `WorldTextBatcher`, condiviso con `WorldTextRenderer`, prepara i glifi: per font, prima le etichette con test di profondità e poi quelle in primo piano, ciascun gruppo dal fondo verso la camera. Lo shader è `world_text.frag`: campo di distanza con contorno e ombra, poi nebbia esponenziale verso l'orizzonte con `Rendering.WorldTextFogDensity`. Come su desktop il testo si disegna dopo pioggia e neve e salta la nebbia volumetrica.
+- Il font è l'Inter Regular della pagina, dove il desktop usa il primo font di sistema. L'atlante del campo di distanza si cuoce una volta per sessione, alla prima scena con testo, in circa un secondo di WASM.
 
 ### Acqua
 
@@ -153,7 +161,7 @@ Con il server in esecuzione, ripeti lo smoke test Node.
 node tools/test-web.mjs artifacts/web-ext http://localhost:8080/ --precompressed
 ```
 
-Il test esegue Mono WASM e i `Behaviour` per 800 frame. Verifica gli upload, la nebbia, la gradazione, l'occlusione ambientale, la pioggia, la pozzanghera con i riflessi e le nuvole attivate da script, la cottura dell'illuminazione ambiente, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
+Il test esegue Mono WASM e i `Behaviour` per 800 frame. Verifica gli upload, la nebbia, la gradazione, l'occlusione ambientale, la pioggia, la pozzanghera con i riflessi e le nuvole attivate da script, la cottura dell'illuminazione ambiente, il testo nel mondo riscritto da script, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
 
 ### Checklist WebGPU
 

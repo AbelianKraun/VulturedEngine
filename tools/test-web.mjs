@@ -73,6 +73,7 @@ const sounds = new Map();
 const voices = new Map();
 let canvasVertices = 0;
 let canvasAtlas;
+let worldText;
 const statuses = [];
 let uploadedAudio = 0;
 let playedAudio = 0;
@@ -203,6 +204,14 @@ const player = await loadRuntime({
         assert.equal(width * height * 4, rgba.byteLength);
         canvasAtlas = { width, height };
     },
+    drawWorldText(instances, batches, style) {
+        // WorldTextBatcher.GlyphInstance is eight vec4s; each batch is atlas, first glyph, glyph count, on top.
+        assert.equal(instances.byteLength % 128, 0);
+        assert.equal(batches.byteLength % 16, 0);
+        const draws = new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4);
+        worldText = { glyphs: instances.byteLength / 128, batches: [...draws], style: [...floats(style)], frame: frames };
+        for (let i = 0; i < draws.length; i += 4) assert.ok(textures.has(draws[i]), "World text samples an uploaded atlas.");
+    },
     drawCanvas(vertices, batches, scale) {
         assert.equal(vertices.byteLength % 120, 0);
         assert.equal(batches.byteLength % 24, 0);
@@ -243,6 +252,11 @@ assert.equal(textures.get(submissions[1].normal), false);
 assert.equal(videos.size, 1);
 assert.ok(canvasAtlas.width > 0, "The Canvas2D font atlas reaches the GPU.");
 assert.ok(canvasVertices > 6, "The example's HUD text reaches the overlay pass.");
+// The sign's World Text component: one depth-tested batch of eight glyphs over Inter's signed distance atlas.
+assert.equal(worldText?.glyphs, 8, "The sign's VULTURED reaches the scene pass.");
+assert.deepEqual(worldText.batches.slice(1), [0, 8, 0]);
+assert.deepEqual(worldText.style, [0, 8, 0, 0], "No world text fog; distance range of 8 texels.");
+const textAtlas = worldText.batches[0];
 assert.equal(player.WantsPointerLock(), false);
 player.PointerLocked(true);
 assert.equal(player.WantsPointerLock(), true);
@@ -268,6 +282,14 @@ function key(name) {
     frame();
     player.Keyboard(name, false);
 }
+// The script rewrites the sign and turns on the world text fog.
+key("N");
+assert.equal(worldText.glyphs, 9, "HELLO, WEB draws nine glyphs.");
+assert.equal(worldText.batches[0], textAtlas, "The font's atlas uploads once.");
+assert.ok(Math.abs(worldText.style[0] - 0.08) < 1e-6, "WorldTextFogDensity reaches the text pass.");
+frame();
+key("N");
+assert.equal(worldText.glyphs, 8);
 // The script switches the scene's volumetric fog on: its density, albedo and anisotropy reach the fog pass.
 key("F");
 assert.ok(fogUniforms, "Fog uniforms reach the fog pass.");
@@ -381,7 +403,7 @@ player.ResetGpu();
 frame();
 assert.equal(meshes.size, baseMeshes);
 assert.equal(ltcTexels, 2, "A new device receives the LTC table again.");
-assert.equal(textures.size, 2);
+assert.equal(textures.size, 3, "A new device receives the scene's maps and the world text atlas again.");
 assert.equal(videos.size, 1);
 
 // The script lays a puddle: its level, look, reflections and wet shore reach the water pass (WaterSurfaceUniforms).

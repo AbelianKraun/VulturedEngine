@@ -16,6 +16,7 @@ public sealed class WebExample : Behaviour
     private bool _puddleWasDown;
     private bool _cloudsWasDown;
     private bool _occlusionWasDown;
+    private bool _textWasDown;
     private bool _additiveWasDown;
     private bool _replaceWasDown;
 #if VULTURED_BROWSER
@@ -127,6 +128,15 @@ public sealed class WebExample : Behaviour
         }
         _occlusionWasDown = occlusionDown;
 
+        // The sign is a World Text component: N rewrites it and lets the distance fog swallow far text.
+        var textDown = keyboard.IsKeyPressed(Key.N);
+        if (textDown && !_textWasDown && Scene.WorldTexts.FirstOrDefault(text => text.Node.Name == "Sign") is { } sign)
+        {
+            sign.Text = sign.Text == "VULTURED" ? "HELLO, WEB" : "VULTURED";
+            Scene.Rendering.WorldTextFogDensity = Scene.Rendering.WorldTextFogDensity > 0 ? 0 : 0.08f;
+        }
+        _textWasDown = textDown;
+
         // The cloud layer is part of the scene's Lighting: C clears the sky and brings the clouds back.
         var cloudsDown = keyboard.IsKeyPressed(Key.C);
         if (cloudsDown && !_cloudsWasDown)
@@ -150,7 +160,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike.
-        const string help = "Click  pick     L  light     F  fog     G  grade     T  rain     P  puddle     O  occlusion     C  clouds     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         var size = canvas.MeasureText(help, 16);
         var at = new Vector2(16, canvas.Size.Y - size.Y - 14);

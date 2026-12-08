@@ -365,9 +365,7 @@ public sealed partial class Scene
         DecalBudget = DecalSettings.DefaultBudget;
         DecalsEnabled = true;
         Flames.Clear();
-#if !VULTURED_BROWSER
         WorldTexts.Clear();
-#endif
         Views.Clear();
         MirrorBudget = 3;
         Lighting = Lighting.Default;
@@ -384,11 +382,9 @@ public sealed partial class Scene
         GrassInteractions.Clear();
         Weather = null;
     }
-#if !VULTURED_BROWSER
     /// <summary>Text anchored to nodes, drawn after the other HDR scene content.</summary>
     public List<WorldText> WorldTexts { get; } = [];
 
-#endif
     /// <summary>Advances every flame to <paramref name="time"/> seconds; the point light each one drives follows its flicker.</summary>
     public void UpdateFlames(float time)
     {

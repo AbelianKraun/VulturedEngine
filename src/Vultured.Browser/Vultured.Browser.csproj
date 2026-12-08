@@ -87,6 +87,10 @@
                       ../Vultured/MeshData.cs;
                       ../Vultured/SkinWeights.cs;
                       ../Vultured/Ui2D/WorldTextOrientation.cs;
+                      ../Vultured/Ui2D/WorldText.cs;
+                      ../Vultured/Ui2D/WorldTextFont.cs;
+                      ../Vultured/Ui2D/WorldTextBatcher.cs;
+                      ../Vultured/Ui2D/SignedDistanceField.cs;
                       ../Vultured/Ui2D/TextAlign.cs;
                       ../Vultured/MirrorPlane.cs;
                       ../Vultured/NativeAssetFile.cs;

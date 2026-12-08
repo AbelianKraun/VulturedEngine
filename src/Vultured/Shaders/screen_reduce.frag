@@ -8,7 +8,9 @@ layout(constant_id = 0) const int mode = 0; // 0: depth base, 1: depth bounds, 2
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     if (mode == 2) {
-        reduced = texelFetch(source, pixel, 0);
+        // Reflections light the next frame's HDR from this copy: keep it in the finite half-float range, so one
+        // overflowing pixel cannot feed back through every surface that reflects it.
+        reduced = clamp(texelFetch(source, pixel, 0), 0.0, 65504.0);
         return;
     }
     ivec2 size = textureSize(source, 0);

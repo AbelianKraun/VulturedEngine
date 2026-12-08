@@ -2293,6 +2293,12 @@ fn reduce_footprint(pixel: vec2i, size: vec2i) -> vec4i {
     return vec4f(bounds, 0, 0);
 }
 
+// screen_reduce.frag's HDR copy: reflections light the next frame's HDR from this base level, so it stays in the finite
+// half-float range and one overflowing pixel cannot feed back through every surface that reflects it.
+@fragment fn hdr_copy(input: PostVaryings) -> @location(0) vec4f {
+    return clamp(textureLoad(reduce_source, vec2i(input.clip.xy), 0), vec4f(0.0), vec4f(65504.0));
+}
+
 @fragment fn hdr_reduce(input: PostVaryings) -> @location(0) vec4f {
     let pixel = vec2i(input.clip.xy);
     let size = vec2i(textureDimensions(reduce_source));
@@ -2312,4 +2318,80 @@ fn reduce_footprint(pixel: vec2i, size: vec2i) -> vec4i {
         }
     }
     return color / total;
+}
+
+// World text (world_text.vert/.frag): instanced SDF glyph quads in the HDR scene, with exponential fog toward the horizon.
+struct WorldTextStyle {
+    fog_and_spread: vec4f, // x = fog density in inverse metres (toward the sky horizon), y = distance range in texels
+};
+@group(1) @binding(110) var<uniform> world_text: WorldTextStyle;
+@group(1) @binding(111) var world_text_atlas: texture_2d<f32>;
+@group(1) @binding(112) var world_text_sampler: sampler;
+
+struct GlyphInstance {
+    @location(0) origin: vec4f,
+    @location(1) across: vec4f,
+    @location(2) down: vec4f,
+    @location(3) rect: vec4f,
+    @location(4) color: vec4f,
+    @location(5) outline: vec4f,
+    @location(6) shadow: vec4f,
+    @location(7) style: vec4f,
+};
+struct GlyphVaryings {
+    @builtin(position) clip: vec4f,
+    @location(0) uv: vec2f,
+    @location(1) position: vec3f,
+    @location(2) @interpolate(flat) rect: vec4f,
+    @location(3) @interpolate(flat) color: vec4f,
+    @location(4) @interpolate(flat) outline: vec4f,
+    @location(5) @interpolate(flat) shadow: vec4f,
+    @location(6) @interpolate(flat) style: vec3f,
+};
+
+@vertex fn world_text_vertex(@builtin(vertex_index) vertex: u32, glyph: GlyphInstance) -> GlyphVaryings {
+    var corners = array<vec2f, 6>(vec2f(0, 0), vec2f(0, 1), vec2f(1, 0), vec2f(1, 0), vec2f(0, 1), vec2f(1, 1));
+    let corner = corners[vertex];
+    var out: GlyphVaryings;
+    out.position = glyph.origin.xyz + corner.x * glyph.across.xyz + corner.y * glyph.down.xyz;
+    out.clip = frame.view_projection * vec4f(out.position, 1.0);
+    out.uv = mix(glyph.rect.xy, glyph.rect.zw, corner);
+    out.rect = glyph.rect;
+    out.color = glyph.color;
+    out.outline = glyph.outline;
+    out.shadow = glyph.shadow;
+    out.style = glyph.style.xyz;
+    return out;
+}
+
+fn glyph_distance(uv: vec2f, rect: vec4f, texel: vec2f) -> f32 {
+    let clamped = clamp(uv, rect.xy + 0.5 * texel, rect.zw - 0.5 * texel);
+    return (textureSampleLevel(world_text_atlas, world_text_sampler, clamped, 0.0).r - 0.5) * (2.0 * world_text.fog_and_spread.y);
+}
+
+fn glyph_layer(rgba: vec4f, coverage: f32) -> vec4f {
+    let alpha = rgba.a * coverage;
+    return vec4f(rgba.rgb * alpha, alpha);
+}
+
+@fragment fn world_text_fragment(input: GlyphVaryings) -> @location(0) vec4f {
+    let texel = 1.0 / vec2f(textureDimensions(world_text_atlas));
+    let distance = glyph_distance(input.uv, input.rect, texel);
+    let edge = clamp(0.5 * fwidth(distance), 0.02, 2.0);
+    // Sampled in uniform control flow: the shadow's weight, not a branch, drops it when its colour is clear.
+    let shadow_distance = glyph_distance(input.uv - input.style.yz * texel, input.rect, texel);
+    let softness = max(edge, 0.75);
+    var result = select(vec4f(0.0), glyph_layer(input.shadow, smoothstep(-softness, softness, shadow_distance)),
+        input.shadow.a > 0.0);
+
+    let fill_coverage = smoothstep(-edge, edge, distance);
+    // The outline occupies the band outside the fill contour. Combine their disjoint coverages, then composite the
+    // result over the shadow.
+    let outline_coverage = smoothstep(-edge, edge, distance + input.style.x) - fill_coverage;
+    let face = glyph_layer(input.color, fill_coverage) + glyph_layer(input.outline, outline_coverage);
+    result = face + result * (1.0 - face.a);
+
+    let fog = 1.0 - exp(-world_text.fog_and_spread.x * length(input.position - frame.eye_count.xyz));
+    let rgb = result.rgb / max(result.a, 1e-6);
+    return vec4f(mix(rgb, frame.horizon.rgb, fog), result.a);
 }

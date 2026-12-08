@@ -265,7 +265,7 @@ internal static unsafe class PipelineFactory
             else if (options.VertexInput == VertexInput.WorldTextInstance)
             {
                 const int fields = 8; // Eight vec4 fields in GlyphInstance, in shader location order.
-                var glyphBinding = new VertexInputBindingDescription(0, (uint)sizeof(WorldTextRenderer.GlyphInstance),
+                var glyphBinding = new VertexInputBindingDescription(0, (uint)sizeof(WorldTextBatcher.GlyphInstance),
                     VertexInputRate.Instance);
                 var glyphAttributes = stackalloc VertexInputAttributeDescription[fields];
                 for (uint location = 0; location < fields; location++)

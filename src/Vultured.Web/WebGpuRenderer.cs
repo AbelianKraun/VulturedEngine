@@ -48,6 +48,9 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private static readonly FogHistory Fog = new();
     private static readonly CloudHistory Clouds = new();
     private static readonly ScreenSpaceHistory Screen = new();
+    private static readonly WorldTextBatcher TextBatcher = new();
+    private static readonly Dictionary<WorldTextFont, int> TextAtlases = [];
+    private static readonly List<WorldText> WorldTexts = [];
     private static readonly Dictionary<string, (int Layer, long Used)> LightImages = new(StringComparer.Ordinal);
     private static long _frameNumber;
     private static bool _ltcUploaded;
@@ -335,6 +338,39 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
 
     internal static void ForgetCanvasAtlas() => _canvasAtlas = 0;
 
+    /// <summary>
+    /// Hands the world text of every loaded scene to the blended pass, batched as <c>WorldTextRenderer</c> batches it,
+    /// with the active scene's <see cref="SceneRendering.WorldTextFogDensity"/>. Each font's atlas uploads on first use.
+    /// </summary>
+    internal static void DrawWorldText(Scene active, IEnumerable<Scene> scenes, int height)
+    {
+        WorldTexts.Clear();
+        foreach (var scene in scenes) WorldTexts.AddRange(scene.WorldTexts);
+        if (WorldTexts.Count == 0) return;
+        TextBatcher.Prepare(active.MainCamera, (uint)height, CollectionsMarshal.AsSpan(WorldTexts));
+        WorldTexts.Clear();
+        if (TextBatcher.Batches.Count == 0) return;
+        var batches = new int[TextBatcher.Batches.Count * 4];
+        for (var i = 0; i < TextBatcher.Batches.Count; i++)
+        {
+            var (font, first, count, onTop) = TextBatcher.Batches[i];
+            if (!TextAtlases.TryGetValue(font, out var atlas))
+                TextAtlases[font] = atlas = AddTexture(WorldTextFont.AtlasWidth, font.AtlasHeight, false, font.Pixels);
+            ((ReadOnlySpan<int>)[atlas, first, count, onTop ? 1 : 0]).CopyTo(batches.AsSpan(i * 4));
+        }
+        var style = new Vector4(MathF.Max(0, active.Rendering.WorldTextFogDensity), WorldTextFont.Spread, 0, 0);
+        DrawText(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(TextBatcher.Glyphs)).ToArray(),
+            MemoryMarshal.AsBytes(batches.AsSpan()).ToArray(), Bytes(style));
+    }
+
+    /// <summary>The session ends: its fonts' atlases go with it.</summary>
+    internal static void ReleaseWorldText()
+    {
+        foreach (var atlas in TextAtlases.Values) ReleaseTexture(atlas);
+        TextAtlases.Clear();
+        TextBatcher.Clear();
+    }
+
     private ImportedModel Model(string key) =>
         _models.TryGetValue(key, out var model) ? model : _models[key] = assets.Read(key) with { Name = key };
 
@@ -449,6 +485,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         Fog.Invalidate();
         Clouds.Reset();
         Screen.Reset();
+        TextAtlases.Clear();
+        TextBatcher.Clear();
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -479,6 +517,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private static partial void ReleaseTexture(int texture);
     [JSImport("canvasAtlas", "vulturedWeb")]
     private static partial void CanvasAtlas(int width, int height, byte[] rgba);
+    [JSImport("drawWorldText", "vulturedWeb")]
+    private static partial void DrawText(byte[] instances, byte[] batches, byte[] style);
     [JSImport("drawCanvas", "vulturedWeb")]
     private static partial void Canvas(byte[] vertices, byte[] batches, float scale);
     [JSImport("endFrame", "vulturedWeb")]
