@@ -37,6 +37,10 @@ jobs:
           if ($env:REPOSITORY_PRIVATE -ne 'false' -or $env:APPROVED_RELEASE_COMMIT -cne (git rev-parse HEAD)) {
             throw 'The public updater requires a public Releases repository and redistribution approval for this exact commit.'
           }
+      - name: Fetch and verify the pinned installer compiler
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: ./tools/Get-VulturedNsisArchive.ps1 -Destination (Join-Path $env:RUNNER_TEMP 'nsis-3.13.zip')
       - name: Prepare Rust MSVC
         shell: pwsh
         run: rustup default stable-x86_64-pc-windows-msvc
@@ -70,7 +74,6 @@ jobs:
           if ((Get-FileHash -LiteralPath $baseline).Hash -ne $digest) { throw 'Baseline ZIP hash mismatch.' }
           "$digest  $archive" | Set-Content -LiteralPath "$baseline.sha256" -Encoding ascii
           $compiler = Join-Path $env:RUNNER_TEMP 'nsis-3.13.zip'
-          Invoke-WebRequest 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip' -OutFile $compiler
           ./tools/package-vultured-setup.ps1 -Version v0.1.0 -ReleaseDirectory $legacy.FullName -CompilerArchive $compiler
           ./tools/package-vultured-setup.ps1 -Version $env:GITHUB_REF_NAME -ReleaseDirectory $release -CompilerArchive $compiler
           ./tools/test-vultured-setup.ps1 -PreviousSetup (Join-Path $legacy.FullName 'Vultured-v0.1.0-win-x64-setup.exe') `

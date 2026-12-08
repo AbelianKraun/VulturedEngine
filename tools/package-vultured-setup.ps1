@@ -28,8 +28,7 @@ $work = [IO.Directory]::CreateTempSubdirectory('vultured-setup-')
 try {
     if (!$CompilerArchive) {
         $CompilerArchive = Join-Path $work.FullName 'nsis.zip'
-        $url = 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip'
-        Invoke-WebRequest -Uri $url -OutFile $CompilerArchive
+        & (Join-Path $PSScriptRoot 'Get-VulturedNsisArchive.ps1') -Destination $CompilerArchive
     }
     if ((Get-FileHash -LiteralPath $CompilerArchive).Hash -ne 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8') {
         throw 'NSIS 3.13 archive hash mismatch.'
