@@ -64,14 +64,13 @@ Collega `JumpIndicator` a un nodo per renderlo visibile mentre tieni premuto il 
 
 ## Modifica la scena
 
-- Fai clic sulla geometria o sull’icona di un oggetto nella vista 3D. Puoi selezionarlo anche dalla gerarchia. Premi **F** per inquadrare la selezione e **G** per mostrare o nascondere la griglia.
-- Tieni premuto il tasto destro del mouse e usa **WASD** per navigare. Usa **Spazio** e **Ctrl** per salire e scendere.
+- Fai clic sulla geometria o sull’icona di un oggetto nella vista 3D. Puoi selezionarlo anche dalla gerarchia. Premi **F** per inquadrare la selezione e **G** per mostrare o nascondere la griglia. Per muovere la camera vedi [Naviga nella vista 3D](#naviga-nella-vista-3d).
 - Aggiungi un oggetto con **+ Add**. Trascinalo nella gerarchia per cambiargli padre. Il cambio di padre conserva il transform locale.
 - Luci e camere sono oggetti della gerarchia, con la loro icona. **+ Add → Light** crea una luce Point, Spot, Area o Directional, **+ Add → Camera** una camera (la prima di una scena senza camera principale diventa **Main**). Sposta e ruota il nodo con i gizmo per spostare e puntare la luce: illumina lungo l'asse locale −Z. Colore, intensità, portata, angoli, ombre e cookie si modificano dal vivo nella scheda del componente. Il sole è la prima luce Directional visibile; la scheda delle altre lo segnala. La camera con **Main** è la vista del gioco e del Play.
 - Premi **Ctrl+D** per duplicare gli oggetti selezionati con tutti i figli. La copia compare subito dopo l'originale con il nome `Nome (1)`, ID nuovi e gli stessi componenti, comportamenti, mesh e materiali. I riferimenti fra nodi della copia, come i corpi di un giunto o la spline seguita da un follower, puntano ai nodi copiati. I riferimenti a nodi esterni restano invariati.
 - **Ctrl+C** copia la selezione e i figli negli appunti di sistema come JSON di scena. **Ctrl+V** li incolla come figli dell’oggetto attivo, o della radice se non c'è selezione, con ID nuovi a ogni incolla. Puoi incollare anche in un'altra scena o in un'altra istanza dell'editor.
-- Premi **F2** o fai doppio clic su un nodo per rinominarlo nella gerarchia. **Invio** conferma e **Esc** annulla. Anche un clic altrove conferma. La rinomina si annulla con **Ctrl+Z**.
-- Il tasto destro su un nodo apre il menu con **Rename**, **Duplicate**, **Copy**, **Paste as child** e **Delete**. Gli stessi comandi, con **Undo**, **Redo**, **Select all** (Ctrl+A), **Parent to active** (Ctrl+P) e **Frame selection**, sono nel menu **Edit**. **Parent to active** sposta i nodi selezionati sotto quello selezionato per ultimo, come trascinarli su di lui nella gerarchia. I menu mostrano le scorciatoie impostate in **Preferences**. **Canc** elimina la selezione dopo la conferma.
+- Premi **F2** per rinominare il nodo selezionato nella gerarchia. **Invio** conferma e **Esc** annulla. Anche un clic altrove conferma. La rinomina si annulla con **Ctrl+Z**. Un doppio clic su un nodo della gerarchia lo inquadra nella vista, come in Unity.
+- Il tasto destro su un nodo apre il menu con **Rename**, **Duplicate**, **Copy**, **Paste as child** e **Delete**. Gli stessi comandi, con **Undo**, **Redo**, **Select all** (Ctrl+A), **Parent to active** (Ctrl+G), **Frame selection**, **Follow selection**, **New empty node**, **Toggle active**, **Align with view**, **Move to view** e **Snap selection to grid**, sono nel menu **Edit**. **Parent to active** sposta i nodi selezionati sotto quello selezionato per ultimo, come trascinarli su di lui nella gerarchia. I menu mostrano le scorciatoie impostate in **Preferences**. **Canc** elimina la selezione dopo la conferma.
 - Il campo **Search nodes** sopra la gerarchia mostra i nodi il cui nome contiene il testo cercato, senza distinguere maiuscole e minuscole. Gli antenati dei risultati restano visibili in grigio e si espandono da soli. Il campo di ricerca del pannello **Assets** filtra allo stesso modo asset e script.
 - Modifica posizione, rotazione, scala e visibilità nell’inspector. La rotazione si inserisce in gradi (X beccheggio, Y imbardata, Z rollio) e la scena la salva come quaternione. **Render layers** elenca i layer del progetto per nome.
 - Usa **Inspector → Scene → Main camera** per cambiare proiezione, clipping e inquadratura della camera.
@@ -86,23 +85,81 @@ Usa **View** per chiudere o riaprire un pannello. Nel layout iniziale il pannell
 
 Trascina il bordo tra due pannelli per ridimensionarli. Trascina una scheda fuori dal dock per renderla flottante nella finestra dell’editor. Per agganciarla, trascinala su uno degli indicatori di aggancio. Il layout viene salvato in `.editor-layout.ini` nella cartella del progetto. Usa **View → Reset layout** per ripristinare la disposizione iniziale.
 
-Apri **Preferences** con l'icona a ingranaggio della barra superiore o da **View**. Scegli il tema **Charcoal** (predefinito), **Dark**, **Ocean**, **Forest**, **Amethyst** o **Midnight**. Per cambiare una scorciatoia, fai clic sulla combinazione corrente e premi il nuovo tasto con gli eventuali modificatori. **Esc** annulla l’assegnazione. Le preferenze si salvano in `.editor-preferences.json` nella cartella del progetto.
+Apri **Preferences** con l'icona a ingranaggio della barra superiore o da **View**. Scegli il tema **Charcoal** (predefinito), **Dark**, **Ocean**, **Forest**, **Amethyst** o **Midnight**. Per cambiare una scorciatoia, fai clic sulla combinazione corrente e premi il nuovo tasto con gli eventuali modificatori. **Esc** annulla l’assegnazione. Le preferenze si salvano in `.editor-preferences.json` nella cartella del progetto, con il campo `ShortcutsVersion`. Quando apri preferenze salvate con una versione precedente delle scorciatoie, l'editor conserva le tue assegnazioni tranne quelle che ora occupano il tasto predefinito di un altro comando: in quel caso vince il predefinito, che segue Unity.
+
+### Scorciatoie
+
+I comandi **Scena** funzionano solo quando hanno il focus la vista 3D o la gerarchia; gli altri ovunque. Mentre scrivi in un campo di testo i tasti vanno al campo. Il passaggio del mouse su un comando in **Preferences → Shortcuts** ne mostra l'ambito.
+
+| Tasto | Comando | Ambito |
+| --- | --- | --- |
+| **Q** / **W** / **E** / **R** / **T** / **Y** | Strumento View (mano), Move, Rotate, Scale, Rect, Transform | Scena |
+| **F** | Inquadra la selezione | Scena |
+| **Shift+F** | Segui la selezione mentre si muove (un altro gesto di camera la ferma) | Scena |
+| **Z** | Perno sul pivot dell'oggetto attivo o sul centro della selezione | Scena |
+| **X** | Assi locali o globali | Scena |
+| **V** (tieni premuto) | Snap ai vertici durante lo spostamento | Scena |
+| **G** | Mostra o nascondi la griglia | Scena |
+| **Ctrl+D** | Duplica | Scena |
+| **Ctrl+C** / **Ctrl+V** | Copia e incolla nodi | Scena |
+| **Ctrl+A** | Seleziona tutto | Scena |
+| **Ctrl+G** | Sposta la selezione sotto l'oggetto attivo | Scena |
+| **F2** | Rinomina | Scena |
+| **Canc** | Elimina la selezione, dopo la conferma | Scena |
+| **Ctrl+Shift+N** | Nuovo nodo vuoto | Globale |
+| **Alt+Shift+A** | Attiva o disattiva la selezione | Globale |
+| **Ctrl+Shift+F** | Porta la selezione nella posizione e nell’orientamento della camera di scena | Globale |
+| **Ctrl+Alt+F** | Porta la selezione al perno della vista, senza ruotarla | Globale |
+| **Ctrl+\\** | Allinea la selezione alla griglia di snap | Globale |
+| **Ctrl+P** | Play / Stop | Globale |
+| **Ctrl+Shift+P** | Pausa / Riprendi | Globale |
+| **Ctrl+Alt+P** | Avanza di un frame in pausa | Globale |
+| **Ctrl+S** / **Ctrl+Z** / **Ctrl+Y** | Salva, annulla, ripeti | Globale |
+| **Shift+F1** | Libera il cursore durante il Play | Globale |
 
 Apri **Profiler** da **View**. La finestra mostra FPS, oggetti disegnati e draw call, heap gestito, byte allocati per frame sul thread dell’editor e allocazioni GPU. Le sezioni CPU e GPU riportano le medie mobili dei tempi del renderer in millisecondi.
 
 ## Usa il gizmo e la camera di scena
 
 - Tieni premuto **Shift** per aggiungere oggetti o **Ctrl** per invertire la loro selezione. Trascina nella vista 3D per selezionare gli oggetti i cui ingombri proiettati toccano il rettangolo. I modificatori valgono anche per il rettangolo. Le icone di audio, collider e giunti selezionano il nodo del componente.
-- Scegli **Move**, **Rotate** o **Scale** sopra la vista 3D. Trascina un asse, un anello o una maniglia quadrata. **World** usa gli assi della scena. **Local** usa gli assi dell’oggetto attivo. Il gizmo usa il centro delle origini dei sottoalberi selezionati.
-- Attiva **Snap** e imposta i passi in **View**. In modalità **World** lo spostamento allinea il perno alla griglia lungo l’asse trascinato. In modalità **Local** lo spostamento procede a incrementi dall’origine del trascinamento. Rotazione e scala usano incrementi di angolo e di fattore. Con oggetti ruotati rispetto all’asse, il gizmo proietta la scala sugli assi locali.
+- Scegli lo strumento nella barra sopra la vista 3D o con **Q W E R T Y**, come in Unity. **View** (Q) non mostra il gizmo: il tasto sinistro trascina la vista. **Move** (W) ha frecce per gli assi e quadrati per i piani XY, YZ e XZ, sempre sul lato rivolto alla camera. **Rotate** (E) ha un anello per asse. **Scale** (R) ha un cubetto per asse e uno centrale per la scala uniforme. **Rect** (T) disegna il rettangolo che contiene la selezione sul piano più rivolto alla camera: trascina un angolo o un lato per ridimensionarla con il lato opposto fermo, oppure l'interno per spostarla sul piano. **Transform** (Y) unisce frecce, piani, anelli e scala uniforme.
+- **Pivot** / **Center** (Z) mette il gizmo sull'origine dell'oggetto attivo o al centro delle origini dei sottoalberi selezionati. **Global** / **Local** (X) usa gli assi della scena o dell’oggetto attivo.
 - L’inspector **Object** mostra i valori locali dell’oggetto attivo. Una modifica di gruppo applica a tutti gli oggetti la stessa variazione di posizione, rotazione o scala locale. **Visible** imposta la visibilità del gruppo. Un trascinamento del gizmo o di un campo dell’inspector si annulla con un solo **Ctrl+Z**. **Esc** annulla un trascinamento del gizmo in corso.
 - Apri **View → Component overlays** per mostrare o nascondere icone e wireframe. Attiva **View → Collider handles** o **Collider gizmo** nell’inspector del corpo per usare le maniglie del collider selezionato.
 - Fai clic su un asse con segno per orientare la camera e passare alla vista ortografica. Usa **Persp** o **Ortho** per cambiare proiezione. In ortografica puoi regolare la dimensione della vista con **View → Ortho half height**.
 - Usa **View → Camera bookmarks** per salvare, richiamare o liberare uno dei quattro slot. Ogni slot conserva posizione, orientamento, proiezione e perno della camera di scena. L’editor salva gli slot del progetto in `.editor-views/<scena>.json`.
 
+### Naviga nella vista 3D
+
+La navigazione segue Unity e non richiede di tenere premuto il tasto destro. I gesti valgono con il puntatore sulla vista; i tasti quando la vista ha il focus, che un clic qualsiasi le dà.
+
+- **Tasto centrale** trascinato, o **tasto sinistro** con lo strumento **View** (Q): sposta la vista.
+- **Alt + tasto sinistro**: orbita intorno al perno della vista.
+- **Rotella**, o **Alt + tasto destro** trascinato: avvicina e allontana dal perno.
+- **Frecce**: avanti, indietro e di lato sul piano orizzontale. **Shift** accelera.
+- **Tasto destro** tenuto premuto: guarda intorno. Intanto **WASD** muove, **E** e **Q** salgono e scendono, **Shift** accelera e la rotella cambia la velocità di volo.
+- **F** inquadra la selezione e porta lì il perno; **Shift+F** la segue finché non muovi la camera.
+
+### Usa lo snap
+
+- Tieni premuto **Ctrl** mentre trascini il gizmo per procedere a incrementi: spostamento in metri, rotazione in gradi, scala come fattore. Imposta i passi nel menu **Snap** della barra della vista; **Always snap** applica gli incrementi senza **Ctrl**. Con assi **Global** lo spostamento allinea il perno alla griglia; con assi **Local** procede a incrementi dall’origine del trascinamento.
+- Tieni premuto **V** con **Move** o **Transform**: il vertice delle mesh selezionate più vicino al cursore si evidenzia. Trascinalo e la selezione si sposta finché quel vertice coincide con il vertice di un'altra mesh più vicino al cursore. Lo snap usa la geometria CPU delle mesh, incluse quelle generate a runtime.
+- Tieni premuti **Ctrl+Shift** mentre trascini una freccia o un piano del gizmo di spostamento: il perno della selezione scorre sulla superficie sotto il cursore. Con **Align to surface normal** nel menu **Snap** ruota anche, allineando il suo asse Y alla normale.
+- **Edit → Snap selection to grid** (**Ctrl+\\**) arrotonda la posizione nel mondo di ogni oggetto selezionato al passo di spostamento.
+- La griglia sul piano y = 0 cambia passo con l’altezza della camera, rinforza una linea ogni dieci e sfuma in lontananza.
+
 ## Importa e riusa gli asset
 
 Il pannello **Assets** mostra a sinistra l'albero delle cartelle `Assets/` e `Scripts/` del progetto e a destra il contenuto della cartella aperta. Trascina il divisore per allargare l'albero. Fai clic su una cartella per aprirla, oppure fai doppio clic su una sottocartella a destra. Crea una cartella con **New → Folder** o con il tasto destro su uno spazio vuoto a destra. Il tasto destro su una cartella dell'albero offre **Show in file explorer**. Trascina un file sulla finestra per importarlo nella cartella corrente oppure incolla il percorso nel campo accanto a **Import file**. Gli asset importati vanno sempre sotto `Assets/`. I file `.cs` sotto `Assets/` sono script: compaiono nella cartella con gli altri file, non vengono importati né cotti e non ricevono un file `.meta`, come quelli sotto `Scripts/`. Per glTF e OBJ, tieni le dipendenze nella cartella sorgente o in una sua sottocartella. L'editor copia anche buffer, librerie MTL e immagini referenziate.
+
+Trascina un asset dal pannello **Assets** nella vista 3D o nella gerarchia, come in Unity. Ogni rilascio si annulla con un solo **Ctrl+Z**.
+
+- **Modello** o **prefab** nella vista: mentre trascini, l'oggetto compare appoggiato sulla superficie sotto il cursore, o sul piano y = 0 se sotto non c'è niente, e lo segue. Al rilascio diventa un nodo con i suoi **Mesh Renderer** (un prefab diventa un'istanza collegata) e resta selezionato. Con **Ctrl** la posizione si allinea al passo di snap. Se esci dalla vista o annulli, l'anteprima sparisce senza lasciare traccia.
+- **Modello** o **prefab** sulla gerarchia: il quarto superiore di una riga lo inserisce prima del nodo, quello inferiore dopo, il centro come figlio.
+- **Materiale**: si assegna al **Mesh Renderer** dell'oggetto sotto il cursore, che si evidenzia durante il trascinamento.
+- **Texture**: crea una volta `Materials/<nome>.material.json` con la texture come albedo e lo assegna all'oggetto sotto il cursore. Rilasci successivi della stessa texture riusano quel materiale.
+- **Script**: si aggiunge come comportamento all'oggetto sotto il cursore, nella vista o nella gerarchia.
+- **Clip WAV**: aggiunge un **Audio Source** all'oggetto sotto il cursore, o crea un nodo con l'Audio Source nel punto indicato.
 
 | Tipo | Sorgenti e impostazioni |
 | --- | --- |
@@ -232,7 +289,7 @@ Gli script sono file `.cs` sotto `Scripts/` o in una cartella qualsiasi di `Asse
 
 Per collegare uno script a un nodo, trascinalo dal pannello **Assets** sul nodo nella gerarchia o sul pulsante **Add behaviour** dell'inspector. In alternativa, seleziona il nodo, premi **Add behaviour** nella sezione **C# behaviours** e scegli `Scripts.Rotate`: il menu elenca i tipi compilati, con un campo di ricerca, e disattiva quelli già sul nodo. Puoi anche selezionare lo script e usare **Attach to selection** nella scheda **Asset** dell'inspector o nel menu del tasto destro. Il trascinamento e **Attach to selection** usano la classe con lo stesso nome del file, come in Unity. L'icona del cestino accanto a un comportamento lo rimuove. **Compile**, in fondo al menu **Add behaviour** e nella scheda **Asset** di uno script, mostra gli errori di compilazione o aggiorna i tipi disponibili. L’editor compila anche quando salvi, rinomini o elimini un file C# sotto `Scripts/` o `Assets/`. Le modifiche agli altri file di `Assets/` non avviano la compilazione. Disattiva **Compile C# on save** in **Preferences** per compilare solo su richiesta. Gli errori e i risultati compaiono nella console.
 
-Premi **Play** o **F5** per compilare i sorgenti e avviare una copia della scena. La camera dell’editor appare in **Scene**, la camera del gioco e la sua interfaccia appaiono in **App**. Trascina il divisore per ridimensionare le due viste. Fai clic su **App** per dare il focus al gioco. Un gioco può catturare il cursore solo mentre **App** ha il focus. Premi **Shift+F1** per liberare il cursore e tornare all'interfaccia dell'editor senza fermare il Play. Gli script non possono intercettare questo tasto. Fai di nuovo clic su **App** per restituire il cursore al gioco. Mentre il gioco tiene il cursore, la barra di stato ricorda il tasto, e un clic fuori da **App** resta al gioco. **Stop** restituisce sempre il cursore normale all'editor, qualunque cosa abbia chiesto lo script. Puoi cambiare il tasto in **Preferences → Shortcuts → Release cursor**. **Pause** o **F6** sospende la simulazione. Mentre è in pausa, **Step** o **F7** esegue un frame di 1/60 s. **Stop** o **F5** torna alla scena in modifica.
+Premi **Play** o **Ctrl+P** per compilare i sorgenti e avviare una copia della scena. La camera dell’editor appare in **Scene**, la camera del gioco e la sua interfaccia appaiono in **App**. Trascina il divisore per ridimensionare le due viste. Fai clic su **App** per dare il focus al gioco. Un gioco può catturare il cursore solo mentre **App** ha il focus. Premi **Shift+F1** per liberare il cursore e tornare all'interfaccia dell'editor senza fermare il Play. Gli script non possono intercettare questo tasto. Fai di nuovo clic su **App** per restituire il cursore al gioco. Mentre il gioco tiene il cursore, la barra di stato ricorda il tasto, e un clic fuori da **App** resta al gioco. **Stop** restituisce sempre il cursore normale all'editor, qualunque cosa abbia chiesto lo script. Puoi cambiare il tasto in **Preferences → Shortcuts → Release cursor**. **Pause** o **Ctrl+Shift+P** sospende la simulazione. Mentre è in pausa, **Step** o **Ctrl+Alt+P** esegue un frame di 1/60 s. **Stop** o **Ctrl+P** torna alla scena in modifica.
 
 Un comportamento deriva da `Vultured.Behaviour` e ha un costruttore pubblico senza argomenti. `Start()`, `Update(Vultured.Time)` e `Stop()` sono opzionali. Usa `Node` per accedere all'oggetto, `Scene` per la scena in esecuzione e `Input` per tastiera, mouse e controller tramite Silk.NET. Il runtime carica una nuova assembly a ogni Play. Per applicare una modifica al codice durante Play, ferma e riavvia la simulazione.
 
@@ -311,7 +368,7 @@ Per provare una scena salvata prima di esportare, esegui `Vultured.Editor.exe pl
 
 In `build_export` puoi passare `"additive":["Props","Lighting"]` per caricare queste scene accanto alla scena principale all’avvio. Ogni scena resta disponibile separatamente tramite `App.Scenes`. Il cooker risolve prefab, varianti e override prima di salvare le scene binarie. I materiali condivisi mantengono le chiavi usate da `App.Materials` e le loro texture vengono cucinate. Il manifest del player conserva nomi di layer, tag e matrice di collisione.
 
-Nell’editor, `--play-on-start` avvia Play prima del primo frame. Con `--input-script PATH` puoi pilotare le scorciatoie con input in-process. Il file usa lo stesso formato di `tools/input-test.ps1`. Una riga `key F6 down` seguita da `wait 0` e `key F6 up` mette in pausa. `type Crate` scrive testo nel campo attivo e `scroll -3` muove la rotella, così uno script può cercare un componente o scorrere l'inspector.
+Nell’editor, `--play-on-start` avvia Play prima del primo frame. Con `--input-script PATH` puoi pilotare le scorciatoie con input in-process. Il file usa lo stesso formato di `tools/input-test.ps1`. Le righe `key ControlLeft down`, `key ShiftLeft down`, `key P down`, `wait 0` e poi i rilasci (`key P up`, `key ShiftLeft up`, `key ControlLeft up`) mettono in pausa; `mouse X Y`, `mouseby DX DY` e `button Middle down` pilotano la navigazione e i gizmo. `type Crate` scrive testo nel campo attivo e `scroll -3` muove la rotella, così uno script può cercare un componente o scorrere l'inspector.
 
 ```powershell
 & $editor edit $project Main --frames 300 --validation --input-script gestures.txt --screenshot viewport.png

@@ -232,7 +232,8 @@ internal sealed partial class EditorApp
         ImGui.SameLine();
         var clicked = EditorWidgets.SelectionRow(GitBadge(_assets.TextureFile(asset)) + EditorWidgets.Label(AssetIcon(asset), DisplayName(label)), asset == _selectedAsset,
             ImGuiSelectableFlags.AllowDoubleClick, height: 32);
-        if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip(asset);
+        if (ImGui.IsItemHovered() && !ImGui.IsMouseDragging(ImGuiMouseButton.Left)) EditorWidgets.SetTooltip(asset);
+        DragAssetSource(asset);
         if (clicked)
             Try(() =>
             {

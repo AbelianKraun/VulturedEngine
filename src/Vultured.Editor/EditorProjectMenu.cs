@@ -25,8 +25,14 @@ internal sealed partial class EditorApp
         if (ImGui.MenuItem("Parent to active", ShortcutLabel(EditorCommand.Parent), false, _selection.Ids.Count > 1)) ParentSelectionToActive();
         if (_selection.Ids.Count <= 1 && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             EditorWidgets.SetTooltip("Select the children, then the new parent last.");
-        if (ImGui.MenuItem("Frame selection", ShortcutLabel(EditorCommand.Focus), false, selected)
-            && SelectedInView() is { Length: > 0 } nodes) Focus(nodes);
+        if (ImGui.MenuItem("Frame selection", ShortcutLabel(EditorCommand.Focus), false, selected)) FrameNodes(SelectedInView());
+        if (ImGui.MenuItem("Follow selection", ShortcutLabel(EditorCommand.FollowSelection), false, selected)) StartFollowing();
+        ImGui.Separator();
+        if (ImGui.MenuItem("New empty node", ShortcutLabel(EditorCommand.NewEmpty))) CreateEmptyNode();
+        if (ImGui.MenuItem("Toggle active", ShortcutLabel(EditorCommand.ToggleActive), false, selected)) ToggleSelectionActive();
+        if (ImGui.MenuItem("Align with view", ShortcutLabel(EditorCommand.AlignWithView), false, selected)) AlignWithView();
+        if (ImGui.MenuItem("Move to view", ShortcutLabel(EditorCommand.MoveToView), false, selected)) MoveToView();
+        if (ImGui.MenuItem("Snap selection to grid", ShortcutLabel(EditorCommand.SnapToGrid), false, selected)) SnapSelectionToGrid();
         ImGui.EndMenu();
     }
 

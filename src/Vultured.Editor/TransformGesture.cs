@@ -2,7 +2,11 @@ using System.Numerics;
 
 namespace Vultured.Editor;
 
-internal enum TransformTool { Move, Rotate, Scale }
+/// <summary>
+/// The Scene View tools, as in Unity: View (Q) only navigates, Move (W), Rotate (E), Scale (R), Rect (T) resizes a
+/// rectangle facing the camera, and Transform (Y) combines move, rotate and uniform scale.
+/// </summary>
+internal enum TransformTool { View, Move, Rotate, Scale, Rect, Transform }
 
 internal readonly record struct LocalTransform(Vector3 Position, Quaternion Rotation, Vector3 Scale)
 {
@@ -16,14 +20,21 @@ internal readonly record struct LocalTransform(Vector3 Position, Quaternion Rota
     }
 }
 
+/// <summary>
+/// One drag of a transform tool. It remembers where every target started, and each call sets the targets to the start
+/// changed by the whole drag so far, so a drag never accumulates rounding and Escape returns to the start with
+/// <c>Apply(0)</c>. All offsets, axes and rotations are in world space.
+/// </summary>
 internal sealed class TransformGesture
 {
-    private readonly (Node Node, LocalTransform Local, Matrix4x4 World, Matrix4x4 InverseParent,
-        Quaternion ParentRotation)[] _targets;
+    private readonly record struct Target(Node Node, LocalTransform Local, Matrix4x4 World, Matrix4x4 InverseParent, Quaternion ParentRotation);
+
+    private readonly Target[] _targets;
     private readonly Vector3 _pivot;
     private readonly Vector3 _axis;
     private readonly TransformTool _tool;
 
+    /// <param name="axis">The axis <see cref="Apply"/> moves, rotates or scales along; zero scales uniformly.</param>
     public TransformGesture(IEnumerable<Node> nodes, Vector3 pivot, Vector3 axis, TransformTool tool)
     {
         _pivot = pivot;
@@ -33,60 +44,90 @@ internal sealed class TransformGesture
         {
             if (!Matrix4x4.Invert(node.Parent?.WorldMatrix ?? Matrix4x4.Identity, out var inverse))
                 throw new InvalidOperationException("The selected object's parent has a singular transform.");
-            return (node, LocalTransform.Read(node), node.WorldMatrix, inverse, WorldRotation(node.Parent));
+            return new Target(node, LocalTransform.Read(node), node.WorldMatrix, inverse, WorldRotation(node.Parent));
         }).ToArray();
     }
 
-    public bool Apply(float amount)
+    /// <summary>Moves by <paramref name="amount"/> metres, rotates by that many radians or scales by 1 + amount along the gesture's axis.</summary>
+    public bool Apply(float amount) => amount == 0 ? Write(target => target.Local) : _tool switch
+    {
+        TransformTool.Rotate => Write(target => Rotated(target, Quaternion.CreateFromAxisAngle(_axis, amount))),
+        TransformTool.Scale when _axis == Vector3.Zero => Write(target => Scaled(target, MathF.Max(0.01f, 1 + amount))),
+        TransformTool.Scale => Write(target => Stretched(target, _pivot, _axis, MathF.Max(0.01f, 1 + amount))),
+        _ => Translate(_axis * amount),
+    };
+
+    /// <summary>Moves every target by <paramref name="offset"/> from where it started.</summary>
+    public bool Translate(Vector3 offset) => Write(target => Moved(target.Local, target, offset));
+
+    /// <summary>Turns the targets by <paramref name="rotation"/> about the pivot, then moves them by <paramref name="offset"/>.</summary>
+    public bool Place(Vector3 offset, Quaternion rotation) => Write(target => Moved(Rotated(target, rotation), target, offset));
+
+    /// <summary>
+    /// Stretches the targets by <paramref name="factorA"/> along <paramref name="axisA"/> and <paramref name="factorB"/> along
+    /// <paramref name="axisB"/>, two perpendicular axes, keeping <paramref name="anchor"/> in place: the Rect tool.
+    /// </summary>
+    public bool Stretch(Vector3 anchor, Vector3 axisA, float factorA, Vector3 axisB, float factorB) => Write(target =>
+    {
+        var once = Stretched(target, anchor, axisA, factorA);
+        var stretched = target with { Local = once, World = WorldOf(target, once) };
+        return Stretched(stretched, anchor, axisB, factorB);
+    });
+
+    private bool Write(Func<Target, LocalTransform> next)
     {
         var changed = false;
-        foreach (var (node, local, world, inverseParent, parentRotation) in _targets)
+        foreach (var target in _targets)
         {
-            var next = local;
-            if (amount != 0)
-            {
-                var offset = world.Translation - _pivot;
-                switch (_tool)
-                {
-                    case TransformTool.Move:
-                        next = local with { Position = local.Position + Vector3.TransformNormal(_axis * amount, inverseParent) };
-                        break;
-                    case TransformTool.Rotate:
-                        var rotation = Quaternion.CreateFromAxisAngle(_axis, amount);
-                        next = local with
-                        {
-                            Position = WorldPosition(Vector3.Transform(offset, rotation), inverseParent),
-                            Rotation = Quaternion.Normalize(Quaternion.Conjugate(parentRotation) * rotation * parentRotation * local.Rotation),
-                        };
-                        break;
-                    case TransformTool.Scale:
-                        var factor = MathF.Max(0.01f, 1 + amount);
-                        var scale = local.Scale;
-                        // Project each scaled world-space basis vector back onto its local axis.
-                        // A rotated node can store the diagonal part of this stretch in its TRS.
-                        var basis = Matrix4x4.CreateFromQuaternion(parentRotation * local.Rotation);
-                        for (var index = 0; index < 3; index++)
-                        {
-                            var direction = new Vector3(basis[index, 0], basis[index, 1], basis[index, 2]);
-                            var alignment = Vector3.Dot(direction, _axis);
-                            scale[index] *= 1 + (factor - 1) * alignment * alignment;
-                        }
-                        next = local with { Position = WorldPosition(Stretch(offset, factor), inverseParent), Scale = scale };
-                        break;
-                }
-            }
-            if (next == LocalTransform.Read(node)) continue;
-            next.Write(node);
+            var value = next(target);
+            if (value == LocalTransform.Read(target.Node)) continue;
+            value.Write(target.Node);
             changed = true;
         }
         return changed;
     }
 
-    private Vector3 WorldPosition(Vector3 offset, Matrix4x4 inverseParent) =>
-        Vector3.Transform(_pivot + offset, inverseParent);
+    private static LocalTransform Moved(LocalTransform local, Target target, Vector3 offset) =>
+        local with { Position = local.Position + Vector3.TransformNormal(offset, target.InverseParent) };
 
-    private Vector3 Stretch(Vector3 vector, float factor) =>
-        vector + _axis * (Vector3.Dot(vector, _axis) * (factor - 1));
+    private LocalTransform Rotated(Target target, Quaternion rotation)
+    {
+        var offset = target.World.Translation - _pivot;
+        return target.Local with
+        {
+            Position = Vector3.Transform(_pivot + Vector3.Transform(offset, rotation), target.InverseParent),
+            Rotation = Quaternion.Normalize(Quaternion.Conjugate(target.ParentRotation) * rotation * target.ParentRotation * target.Local.Rotation),
+        };
+    }
+
+    private LocalTransform Scaled(Target target, float factor) => target.Local with
+    {
+        Position = Vector3.Transform(_pivot + (target.World.Translation - _pivot) * factor, target.InverseParent),
+        Scale = target.Local.Scale * factor,
+    };
+
+    private static LocalTransform Stretched(Target target, Vector3 anchor, Vector3 axis, float factor)
+    {
+        var scale = target.Local.Scale;
+        // Project the world-space stretch onto each local axis; a rotated node keeps the diagonal part of it in its TRS.
+        var basis = Matrix4x4.CreateFromQuaternion(target.ParentRotation * target.Local.Rotation);
+        for (var index = 0; index < 3; index++)
+        {
+            var direction = new Vector3(basis[index, 0], basis[index, 1], basis[index, 2]);
+            var alignment = Vector3.Dot(direction, axis);
+            scale[index] *= 1 + (factor - 1) * alignment * alignment;
+        }
+        var offset = target.World.Translation - anchor;
+        var moved = anchor + offset + axis * (Vector3.Dot(offset, axis) * (factor - 1));
+        return target.Local with { Position = Vector3.Transform(moved, target.InverseParent), Scale = scale };
+    }
+
+    private static Matrix4x4 WorldOf(Target target, LocalTransform local)
+    {
+        Matrix4x4.Invert(target.InverseParent, out var parent);
+        return Matrix4x4.CreateScale(local.Scale) * Matrix4x4.CreateFromQuaternion(local.Rotation)
+            * Matrix4x4.CreateTranslation(local.Position) * parent;
+    }
 
     public static Quaternion WorldRotation(Node? node)
     {
@@ -95,6 +136,17 @@ internal sealed class TransformGesture
         return Quaternion.Normalize(rotation);
     }
 
+    /// <summary>Puts <paramref name="node"/> at a world position and rotation, keeping its local scale.</summary>
+    public static void SetWorldPose(Node node, Vector3 position, Quaternion rotation)
+    {
+        var parent = node.Parent?.WorldMatrix ?? Matrix4x4.Identity;
+        if (!Matrix4x4.Invert(parent, out var inverse))
+            throw new InvalidOperationException("The node's parent has a singular transform.");
+        node.Transform.Position = Vector3.Transform(position, inverse);
+        node.Transform.Rotation = Quaternion.Normalize(Quaternion.Conjugate(WorldRotation(node.Parent)) * rotation);
+    }
+
+    /// <summary>The mean of the nodes' world positions.</summary>
     public static Vector3 Pivot(IReadOnlyCollection<Node> nodes)
     {
         var sum = Vector3.Zero;
@@ -102,7 +154,7 @@ internal sealed class TransformGesture
         return sum / nodes.Count;
     }
 
-    public static float Snap(float value, float step) => MathF.Round(value / step) * step;
+    public static float Snap(float value, float step) => TransformSnapping.Increment(value, step);
 
     public static float SignedAngle(Vector3 from, Vector3 to, Vector3 axis) =>
         MathF.Atan2(Vector3.Dot(axis, Vector3.Cross(from, to)), Vector3.Dot(from, to));

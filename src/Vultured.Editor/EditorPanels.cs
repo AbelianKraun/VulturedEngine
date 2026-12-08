@@ -129,6 +129,19 @@ internal sealed partial class EditorApp
         ImGui.End();
     }
 
+    private static readonly (EditorCommand Command, TransformTool Tool)[] ToolCommands =
+    [
+        (EditorCommand.ViewTool, TransformTool.View), (EditorCommand.MoveTool, TransformTool.Move),
+        (EditorCommand.RotateTool, TransformTool.Rotate), (EditorCommand.ScaleTool, TransformTool.Scale),
+        (EditorCommand.RectTool, TransformTool.Rect), (EditorCommand.TransformTool, TransformTool.Transform),
+    ];
+
+    private void SelectTool(TransformTool tool)
+    {
+        _transformTool = tool;
+        _showColliderHandles = false;
+    }
+
     private void HandleShortcuts()
     {
         // Checked first and without the usual guards: whatever a playing game does, this key gets the cursor back.
@@ -137,7 +150,7 @@ internal sealed partial class EditorApp
             ImGui.SetWindowFocus(null);
             Report("Cursor released. Click App to give it back to the game.");
         }
-        if (_transformDrag is not null || ImGui.IsMouseDown(ImGuiMouseButton.Right)) return;
+        if (_transformDrag is not null || _navigation != NavigationDrag.None || ImGui.IsMouseDown(ImGuiMouseButton.Right)) return;
         if (ShortcutPressed(EditorCommand.PlayStop))
         {
             if (_play is not null) StopPlay();
@@ -149,8 +162,23 @@ internal sealed partial class EditorApp
             if (ShortcutPressed(EditorCommand.Step)) clock.Step();
         }
         if (ShortcutPressed(EditorCommand.Grid)) _grid = !_grid;
-        if (ShortcutPressed(EditorCommand.Focus) && SelectedInView() is { Length: > 0 } selected) Focus(selected);
+        if (ShortcutPressed(EditorCommand.Focus))
+        {
+            _followed = null;
+            FrameNodes(SelectedInView());
+        }
+        if (ShortcutPressed(EditorCommand.FollowSelection)) StartFollowing();
+        foreach (var (command, tool) in ToolCommands)
+            if (ShortcutPressed(command)) SelectTool(tool);
+        if (ShortcutPressed(EditorCommand.TogglePivot))
+            _pivotMode = _pivotMode == PivotMode.Pivot ? PivotMode.Center : PivotMode.Pivot;
+        if (ShortcutPressed(EditorCommand.ToggleSpace)) _localAxes = !_localAxes;
         if (!Editing) return;
+        if (ShortcutPressed(EditorCommand.NewEmpty)) CreateEmptyNode();
+        if (ShortcutPressed(EditorCommand.ToggleActive)) ToggleSelectionActive();
+        if (ShortcutPressed(EditorCommand.AlignWithView)) AlignWithView();
+        if (ShortcutPressed(EditorCommand.MoveToView)) MoveToView();
+        if (ShortcutPressed(EditorCommand.SnapToGrid)) SnapSelectionToGrid();
         if (ShortcutPressed(EditorCommand.Save)) Try(Save);
         if (ShortcutPressed(EditorCommand.Undo)) Try(() => Undo(redo: false));
         if (ShortcutPressed(EditorCommand.Redo)) Try(() => Undo(redo: true));
@@ -165,12 +193,14 @@ internal sealed partial class EditorApp
 
     private void DrawHierarchy()
     {
+        _hierarchyFocused = false;
         if (!_hierarchyOpen) return;
         if (!EditorWidgets.BeginPanel(EditorDock.Hierarchy, ref _hierarchyOpen))
         {
             ImGui.End();
             return;
         }
+        _hierarchyFocused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
         ImGui.BeginDisabled(!Editing || _transformDrag is not null);
         if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add object")) ImGui.OpenPopup("Add object");
         if (EditorWidgets.BeginPopup("Add object"))
@@ -275,7 +305,12 @@ internal sealed partial class EditorApp
         if (ancestorOfMatch) ImGui.PopStyleColor();
         if (ImGui.IsItemClicked() && !ImGui.IsItemToggledOpen())
             _selection.Apply([node.Id], MouseSelectionMode());
-        if (MouseSelectionMode() == SelectionMode.Replace && node.Parent is not null && ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) BeginRename(node.Id);
+        // Double-click frames the node in the Scene View, as in Unity; F2 renames.
+        if (MouseSelectionMode() == SelectionMode.Replace && node.Parent is not null && ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+        {
+            _followed = null;
+            FrameNodes([node]);
+        }
         DrawNodeMenu(node);
         if (node.Parent is not null && ImGui.BeginDragDropSource())
         {
@@ -292,6 +327,7 @@ internal sealed partial class EditorApp
             ImGui.EndDragDropTarget();
         }
         AcceptScriptDrop(node);
+        AcceptHierarchyAssetDrop(node);
         if (renaming)
         {
             ImGui.SameLine();

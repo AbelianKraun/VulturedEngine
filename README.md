@@ -10,7 +10,7 @@ Scegli **Web** in **Build settings** per esportare un sito statico con .NET WebA
 
 Avvia Vultured Editor senza argomenti per aprire il launcher e scegliere un progetto recente, aprire una cartella o creare un progetto da un modello. Il file `.vulturedproj` contiene le impostazioni del progetto. Gli script `Behaviour` sono file `.cs` sotto `Scripts/` o in una cartella qualsiasi di `Assets/`, come in Unity. **File → Open in IDE** apre la soluzione C# generata per Visual Studio o VS Code. Consulta la [procedura di compilazione e debug](docs/EDITOR.md#compila-e-avvia-il-debug-degli-script).
 
-L’editor salva il layout e le preferenze nella cartella del progetto. Durante **Play** mostra le due camere affiancate. **F6** mette in pausa o riprende la simulazione e **F7** avanza di un frame mentre è in pausa. Per una verifica automatica, usa `Vultured.Editor.exe edit <progetto> Main --play-on-start --frames 300 --validation --screenshot editor.png`.
+L’editor salva il layout e le preferenze nella cartella del progetto. Durante **Play** mostra le due camere affiancate. **Ctrl+Shift+P** mette in pausa o riprende la simulazione e **Ctrl+Alt+P** avanza di un frame mentre è in pausa. Per una verifica automatica, usa `Vultured.Editor.exe edit <progetto> Main --play-on-start --frames 300 --validation --screenshot editor.png`.
 
 Nella viewport dell’editor puoi trasformare selezioni multiple, allineare le modifiche alla griglia o a passi angolari e salvare quattro inquadrature per scena. CLI e MCP espongono la trasformazione di gruppo con `nodes_transform` e la lettura delle inquadrature con `scene_view_bookmarks`. Consulta i [comandi della viewport e della camera di scena](docs/EDITOR.md#usa-il-gizmo-e-la-camera-di-scena).
 

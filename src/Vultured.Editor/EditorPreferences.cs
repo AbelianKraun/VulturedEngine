@@ -4,14 +4,12 @@ using System.Text.Json.Nodes;
 
 namespace Vultured.Editor;
 
-internal enum EditorCommand { Save, Undo, Redo, Duplicate, Copy, Paste, Rename, Focus, Grid, PlayStop, PauseResume, Step, Delete, SelectAll, Parent, ReleaseCursor }
-
 internal readonly record struct EditorShortcut(ImGuiKey Key, bool Ctrl = false, bool Shift = false, bool Alt = false, bool Super = false)
 {
     public static bool IsSupported(ImGuiKey key) =>
         key is >= ImGuiKey.A and <= ImGuiKey.Z or >= ImGuiKey._0 and <= ImGuiKey._9
             or >= ImGuiKey.F1 and <= ImGuiKey.F24 or ImGuiKey.Space or ImGuiKey.Insert or ImGuiKey.Delete
-            or ImGuiKey.Home or ImGuiKey.End or ImGuiKey.PageUp or ImGuiKey.PageDown;
+            or ImGuiKey.Home or ImGuiKey.End or ImGuiKey.PageUp or ImGuiKey.PageDown or ImGuiKey.Backslash;
 
     public bool Matches(bool ctrl, bool shift, bool alt, bool super) =>
         Ctrl == ctrl && Shift == shift && Alt == alt && Super == super;
@@ -23,9 +21,16 @@ internal readonly record struct EditorShortcut(ImGuiKey Key, bool Ctrl = false, 
         return Matches(io.KeyCtrl, io.KeyShift, io.KeyAlt, io.KeySuper) && ImGui.IsKeyPressed(Key, repeat: false);
     }
 
+    /// <summary>Whether the key is down with exactly these modifiers held, for commands that last while held.</summary>
+    public bool IsHeld()
+    {
+        var io = ImGui.GetIO();
+        return Matches(io.KeyCtrl, io.KeyShift, io.KeyAlt, io.KeySuper) && ImGui.IsKeyDown(Key);
+    }
+
     public override string ToString() =>
         (Ctrl ? "Ctrl+" : "") + (Shift ? "Shift+" : "") + (Alt ? "Alt+" : "") + (Super ? "Super+" : "")
-        + Key.ToString().TrimStart('_');
+        + (Key == ImGuiKey.Backslash ? "\\" : Key.ToString().TrimStart('_'));
 }
 
 internal sealed class EditorPreferences
@@ -47,11 +52,22 @@ internal sealed class EditorPreferences
     public float SceneFraction { get; set; } = .5f;
     /// <summary>The <see cref="EditorDock.LayoutVersion"/> of the saved dock layout; 0 for layouts saved before versions existed.</summary>
     public int LayoutVersion { get; set; }
+    /// <summary>The <see cref="EditorCommands.ShortcutsVersion"/> the saved bindings were made under; 0 for files saved before versions existed.</summary>
+    public int ShortcutsVersion { get; set; } = EditorCommands.ShortcutsVersion;
+    /// <summary>Only the bindings the user changed; every other command uses its default.</summary>
     public Dictionary<EditorCommand, EditorShortcut> Shortcuts { get; set; } = [];
+    /// <summary>Move increment in metres, for Ctrl-drag, grid snapping and Snap selection to grid.</summary>
+    public float SnapMove { get; set; } = 1;
+    /// <summary>Rotate increment in degrees.</summary>
+    public float SnapRotate { get; set; } = 15;
+    /// <summary>Scale increment, as a fraction of the starting scale.</summary>
+    public float SnapScale { get; set; } = 0.1f;
+    /// <summary>Whether surface snapping (Ctrl+Shift while moving) also turns the selection's up axis to the surface normal.</summary>
+    public bool SnapAlignToNormal { get; set; }
 
     public EditorShortcut Shortcut(EditorCommand command) =>
         Shortcuts.TryGetValue(command, out var shortcut) && EditorShortcut.IsSupported(shortcut.Key)
-            ? shortcut : DefaultShortcut(command);
+            ? shortcut : EditorCommands.Info(command).Default;
 
     public bool Bind(EditorCommand command, EditorShortcut shortcut)
     {
@@ -60,27 +76,6 @@ internal sealed class EditorPreferences
         Shortcuts[command] = shortcut;
         return true;
     }
-
-    private static EditorShortcut DefaultShortcut(EditorCommand command) => command switch
-    {
-        EditorCommand.Save => new(ImGuiKey.S, Ctrl: true),
-        EditorCommand.Undo => new(ImGuiKey.Z, Ctrl: true),
-        EditorCommand.Redo => new(ImGuiKey.Y, Ctrl: true),
-        EditorCommand.Duplicate => new(ImGuiKey.D, Ctrl: true),
-        EditorCommand.Copy => new(ImGuiKey.C, Ctrl: true),
-        EditorCommand.Paste => new(ImGuiKey.V, Ctrl: true),
-        EditorCommand.Rename => new(ImGuiKey.F2),
-        EditorCommand.Focus => new(ImGuiKey.F),
-        EditorCommand.Grid => new(ImGuiKey.G),
-        EditorCommand.PlayStop => new(ImGuiKey.F5),
-        EditorCommand.PauseResume => new(ImGuiKey.F6),
-        EditorCommand.Step => new(ImGuiKey.F7),
-        EditorCommand.Delete => new(ImGuiKey.Delete),
-        EditorCommand.SelectAll => new(ImGuiKey.A, Ctrl: true),
-        EditorCommand.Parent => new(ImGuiKey.P, Ctrl: true),
-        EditorCommand.ReleaseCursor => new(ImGuiKey.F1, Shift: true),
-        _ => throw new ArgumentOutOfRangeException(nameof(command)),
-    };
 
     public static EditorPreferences Read(string path)
     {
@@ -95,12 +90,25 @@ internal sealed class EditorPreferences
             ?? throw new InvalidDataException("Missing editor preferences.");
         if (!Enum.IsDefined(preferences.Theme)) preferences.Theme = EditorTheme.Charcoal;
         preferences.Shortcuts ??= [];
+        if (json is JsonObject saved && !saved.ContainsKey("shortcutsVersion")) preferences.ShortcutsVersion = 0;
+        // Bindings saved under older defaults keep working unless they now take a default's key: the default wins.
+        if (preferences.ShortcutsVersion < EditorCommands.ShortcutsVersion)
+        {
+            EditorCommands.ResolveConflicts(preferences.Shortcuts);
+            preferences.ShortcutsVersion = EditorCommands.ShortcutsVersion;
+        }
         if (!float.IsFinite(preferences.SceneFraction)) preferences.SceneFraction = .5f;
         preferences.SceneFraction = Math.Clamp(preferences.SceneFraction, .2f, .8f);
         preferences.HistoryStepLimit = Math.Max(1, preferences.HistoryStepLimit);
         preferences.HistoryMemoryMiB = Math.Max(1, preferences.HistoryMemoryMiB);
+        preferences.SnapMove = Limit(preferences.SnapMove, 1, 0.001f, 1000);
+        preferences.SnapRotate = Limit(preferences.SnapRotate, 15, 0.1f, 180);
+        preferences.SnapScale = Limit(preferences.SnapScale, 0.1f, 0.001f, 10);
         return preferences;
     }
+
+    private static float Limit(float value, float fallback, float minimum, float maximum) =>
+        float.IsFinite(value) ? Math.Clamp(value, minimum, maximum) : fallback;
 
     public void Save(string path) => Workspace.Write(path, JsonSerializer.Serialize(this, Workspace.Json));
 }

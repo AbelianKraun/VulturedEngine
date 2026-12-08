@@ -25,7 +25,10 @@ internal sealed partial class EditorApp
         draw.PushClipRect(min, max, true);
         overView &= !overControls;
         var overAxes = DrawViewAxes(draw, min, max, mouse, overView && _marquee is null && _transformDrag is null);
-        overView &= !overAxes && !ImGui.IsMouseDown(ImGuiMouseButton.Right);
+        overView &= !overAxes;
+        var navigating = UpdateSceneNavigation(size, overView);
+        // Alt+click orbits and the right button flies: neither selects nor grabs the gizmo.
+        overView &= !navigating && !ImGui.IsMouseDown(ImGuiMouseButton.Right) && !ImGui.GetIO().KeyAlt;
         if (_grid) DrawGrid();
         if (Editing) DrawPhysicsProbe();
         var canBrush = Editing && overView && _transformDrag is null && _marquee is null;
@@ -57,11 +60,12 @@ internal sealed partial class EditorApp
                 DebugDraw.Box(mesh.LocalBox.Transform(target.WorldMatrix), new Vector4(0.37f, 0.82f, 1, 0.95f));
         }
 
-        var canStart = Editing && overView && !painting && _marquee is null
-            && MouseSelectionMode() == SelectionMode.Replace;
+        // The gizmo also starts with Ctrl or Ctrl+Shift held, which snap; elsewhere those keys change the selection.
+        var canGrab = Editing && overView && !painting && _marquee is null;
+        var canStart = canGrab && MouseSelectionMode() == SelectionMode.Replace;
         var colliderCaptured = colliderMode && DrawCollider(single!, localMouse, size, canStart, handles: true);
-        if (active is not null && !colliderMode)
-            DrawTransformGizmo(selected, active, min, size, canStart, draw);
+        if (active is not null && !colliderMode && _transformTool != TransformTool.View)
+            DrawTransformGizmo(selected, active, min, size, canGrab, draw);
 
         if (Editing && !painting && !colliderCaptured && _transformDrag is null)
             UpdateViewportSelection(draw, min, max, size, mouse, overView, iconHit);
@@ -183,32 +187,18 @@ internal sealed partial class EditorApp
             DebugDraw.Point(Vector3.Transform(point.Position, matrix), size: 0.12f, color: Accent);
     }
 
-    private void Focus(Node[] nodes)
-    {
-        var bounds = Aabb.Empty;
-        foreach (var node in nodes)
-        {
-            var local = node.MeshRenderer?.Mesh?.LocalBox ?? new Aabb(Vector3.Zero, Vector3.Zero);
-            bounds = bounds.Encapsulate(local.Transform(node.WorldMatrix));
-        }
+    private readonly List<GridSegment> _gridSegments = [];
 
-        _viewPivot = bounds.Center;
-        var distance = MathF.Max(3.5f, bounds.Size.Length() * 1.15f);
-        _viewCamera.OrthographicSize = MathF.Max(1, bounds.Size.Length() * 0.75f);
-        _viewCamera.Position = _viewPivot - _viewCamera.Forward * distance;
-    }
-
+    /// <summary>The ground grid around the camera, in steps of the move increment, fading out with distance.</summary>
     private void DrawGrid()
     {
         var minor = new Vector4(0.25f, 0.38f, 0.46f, 0.37f);
         var major = new Vector4(0.35f, 0.54f, 0.65f, 0.56f);
-        for (var index = -12; index <= 12; index++)
+        SceneGrid.Build(_viewCamera.Position, _viewPivot, _preferences.SnapMove, _gridSegments);
+        foreach (var segment in _gridSegments)
         {
-            var shade = index % 5 == 0 ? major : minor;
-            var line = index * _gridStep;
-            var extent = 12 * _gridStep;
-            DebugDraw.Line(new(line, 0.003f, -extent), new(line, 0.003f, extent), shade);
-            DebugDraw.Line(new(-extent, 0.003f, line), new(extent, 0.003f, line), shade);
+            var color = segment.Major ? major : minor;
+            DebugDraw.Line(segment.From, segment.To, color with { W = color.W * segment.Alpha });
         }
     }
 

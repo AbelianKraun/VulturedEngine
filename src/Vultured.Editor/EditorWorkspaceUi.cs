@@ -138,13 +138,22 @@ internal sealed partial class EditorApp
         ImGui.EndMenu();
     }
 
-    private bool ShortcutPressed(EditorCommand command)
+    private bool ShortcutPressed(EditorCommand command) => ShortcutAvailable(command) && _preferences.Shortcut(command).IsPressed();
+
+    /// <summary>Whether a held command, such as vertex snap, is down. Text fields keep their keys.</summary>
+    private bool ShortcutHeld(EditorCommand command) =>
+        _captureShortcut is null && !ImGui.GetIO().WantTextInput && InScope(command) && _preferences.Shortcut(command).IsHeld();
+
+    private bool ShortcutAvailable(EditorCommand command)
     {
         var io = ImGui.GetIO();
-        if (_captureShortcut is not null || io.WantTextInput || ImGui.IsAnyItemActive()
-            || ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel)) return false;
-        return _preferences.Shortcut(command).IsPressed();
+        return _captureShortcut is null && !io.WantTextInput && !ImGui.IsAnyItemActive()
+            && !ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel) && InScope(command);
     }
+
+    /// <summary>Scene keys reach the Scene View and the hierarchy when one of them has focus, and never a game that has the keyboard.</summary>
+    private bool InScope(EditorCommand command) => EditorCommands.Info(command).Scope == CommandScope.Global
+        || (_sceneViewFocused || _hierarchyFocused) && _playInput?.GameFocused != true;
 
     private void DrawPreferences()
     {
@@ -188,19 +197,15 @@ internal sealed partial class EditorApp
             }
             ImGui.EndDisabled();
             EditorWidgets.Section(EditorIcon.Settings, "Shortcuts");
-            foreach (var command in Enum.GetValues<EditorCommand>())
+            foreach (var (command, label, _, scope) in EditorCommands.All)
             {
                 ImGui.PushID((int)command);
                 var binding = _captureShortcut == command ? "Press a key…" : _preferences.Shortcut(command).ToString();
                 if (EditorWidgets.Action($"{binding}###binding", minimumWidth: 125)) _captureShortcut = command;
                 ImGui.SameLine();
-                ImGui.TextUnformatted(command switch
-                {
-                    EditorCommand.PlayStop => "Play / Stop",
-                    EditorCommand.PauseResume => "Pause / Resume",
-                    EditorCommand.Parent => "Parent to active",
-                    _ => ComponentEditing.FieldLabel(command.ToString()),
-                });
+                ImGui.TextUnformatted(label);
+                if (scope == CommandScope.Scene && ImGui.IsItemHovered())
+                    EditorWidgets.SetTooltip("Works while the Scene View or the hierarchy has focus.");
                 ImGui.PopID();
             }
             if (EditorWidgets.Action("Restore default shortcuts"))
@@ -215,7 +220,7 @@ internal sealed partial class EditorApp
                 if (ImGui.IsKeyPressed(ImGuiKey.Escape, repeat: false)) _captureShortcut = null;
                 else
                 {
-                    for (var key = ImGuiKey.Tab; key <= ImGuiKey.F24; key++)
+                    for (var key = ImGuiKey.Tab; key <= ImGuiKey.Backslash; key++)
                     {
                         if (!EditorShortcut.IsSupported(key) || !ImGui.IsKeyPressed(key, repeat: false)) continue;
                         if (_preferences.Bind(capturing, new(key, io.KeyCtrl, io.KeyShift, io.KeyAlt, io.KeySuper)))

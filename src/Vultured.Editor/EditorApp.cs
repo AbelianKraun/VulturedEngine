@@ -29,6 +29,7 @@ internal sealed partial class EditorApp : Application
     private Action? _finishJob;
     private ScenePlayer? _play;
     private PlayInput? _playInput;
+    private string _closingCursor = "";
     private PlayClock? _playClock;
     private bool _advancePlay;
     private readonly bool _playOnStart;
@@ -102,22 +103,33 @@ internal sealed partial class EditorApp : Application
         {
             _fly = new FlyCameraController(_viewCamera, Input)
             {
-                MouseBlocked = () => !_sceneHovered || _transformDrag is not null || _marquee is not null,
-                KeyboardBlocked = () => ImGui.GetIO().WantTextInput || !_sceneHovered || !ImGui.IsMouseDown(ImGuiMouseButton.Right),
+                UpKey = Silk.NET.Input.Key.E,
+                DownKey = Silk.NET.Input.Key.Q,
+                // Alt+right zooms instead of flying.
+                MouseBlocked = () => !_sceneHovered || _transformDrag is not null || _marquee is not null
+                    || _navigation != NavigationDrag.None || ImGui.GetIO().KeyAlt,
+                // WASD/QE fly only while the right button looks around from the Scene View.
+                KeyboardBlocked = () => ImGui.GetIO().WantTextInput || _fly?.Looking != true,
                 GamepadBlocked = () => Ui.WantsGamepad || _play is not null,
             };
         }
-        if (!_automated)
+        // The window is gone by OnUnload (Window.Run has returned), and GLFW then rejects cursor calls:
+        // hand the cursor back and read its final state here, while the window still exists.
+        Window.Closing += () =>
         {
-            Window.Closing += () =>
+            if (!_automated && !_allowClose)
             {
-                if (_allowClose) return;
                 CommitTransformDrag();
-                if (!HasUnsavedScenes) return;
-                Window.IsClosing = false;
-                _confirmClose = true;
-            };
-        }
+                if (HasUnsavedScenes)
+                {
+                    Window.IsClosing = false;
+                    _confirmClose = true;
+                    return;
+                }
+            }
+            _playInput?.Dispose();
+            _closingCursor = string.Join(", ", Input.Mice.Select(mouse => mouse.Cursor.CursorMode));
+        };
         RefreshLists();
         if (_playOnStart) StartPlayOnLoad();
         Try(_assets.WarmImportedAssets);
@@ -237,8 +249,16 @@ internal sealed partial class EditorApp : Application
         if (_automated && _playClock is { } clock)
             Log.Info($"Play frames: {clock.Time.FrameCount}, paused: {clock.Paused}");
         _play?.Dispose();
-        _playInput?.Dispose();
-        if (_automated) Log.Info($"Cursor: {string.Join(", ", Input.Mice.Select(mouse => mouse.Cursor.CursorMode))}");
+        if (_automated)
+        {
+            Log.Info($"Cursor: {_closingCursor}");
+            // Scripted UI runs (--input-script) check navigation and tools against these lines.
+            Log.Info(FormattableString.Invariant(
+                $"Scene view: camera {_viewCamera.Position:F2}, pivot {_viewPivot:F2}, tool {_transformTool}, {_pivotMode}, {(_localAxes ? "Local" : "Global")}"));
+            foreach (var node in SelectedInView())
+                Log.Info(FormattableString.Invariant($"Selected: {node.Name} at {node.WorldMatrix.Translation:F2}, children {node.Children.Count}"));
+            Log.Info($"Nodes: {SceneEditing.Traverse(_editScene.Root).Count()}, undo steps: {_history.Position}");
+        }
     }
 
     private void StartScriptCompile() => _scriptJob = Task.Run(() => _sources.Compile(_shutdown.Token), _shutdown.Token);
@@ -315,6 +335,7 @@ internal sealed partial class EditorApp : Application
         _colliderEdit = null;
         _colliderMeshes.Clear();
         _transformDrag = null;
+        _dropPreview = null;
         _marquee = null;
         var restored = Workspace.Decode(json);
         _project.LoadBakes(restored);
@@ -382,6 +403,7 @@ internal sealed partial class EditorApp : Application
         _renaming = null;
         _activeField = null;
         _transformDrag = null;
+        _dropPreview = null;
         _marquee = null;
         _colliderEdit = null;
         _colliderMeshes.Clear();

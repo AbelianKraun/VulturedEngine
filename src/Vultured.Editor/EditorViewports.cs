@@ -41,6 +41,7 @@ internal sealed partial class EditorApp
         var io = ImGui.GetIO();
         if (_playInput?.Captured == true) io.ConfigFlags |= ImGuiConfigFlags.NoMouse;
         else io.ConfigFlags &= ~ImGuiConfigFlags.NoMouse;
+        _sceneViewFocused = false;
         if (!_viewportOpen)
         {
             _playInput?.ReleaseCursor();
@@ -52,6 +53,7 @@ internal sealed partial class EditorApp
         ImGui.PopStyleColor();
         if (visible)
         {
+            _sceneViewFocused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
             var available = ImGui.GetContentRegionAvail();
             if (_play is null)
             {
@@ -108,6 +110,11 @@ internal sealed partial class EditorApp
         ResizeView(_sceneTexture, size);
         ImGui.Image(_sceneImage, size);
         _sceneHovered = ImGui.IsItemHovered();
+        _sceneViewSize = size;
+        // Any button focuses the Scene View, so its keys (tools, F, arrows) work after a right-click or middle-click too.
+        if (_sceneHovered && (ImGui.IsMouseClicked(ImGuiMouseButton.Left) || ImGui.IsMouseClicked(ImGuiMouseButton.Right)
+            || ImGui.IsMouseClicked(ImGuiMouseButton.Middle))) ImGui.SetWindowFocus();
+        AcceptSceneDrop(min, size);
         DrawSceneImage(min, size, _sceneHovered);
     }
 
