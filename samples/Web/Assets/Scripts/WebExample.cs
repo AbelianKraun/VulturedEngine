@@ -72,6 +72,14 @@ public sealed class WebExample : Behaviour
         }
         _additiveWasDown = additiveDown;
         _replaceWasDown = replaceDown;
+
+        // Canvas2D draws over the scene on desktop and in the browser alike.
+        const string help = "Click  pick     L  light     A  accent     R  reload     Space  beep";
+        var canvas = App.Canvas;
+        var size = canvas.MeasureText(help, 16);
+        var at = new Vector2(16, canvas.Size.Y - size.Y - 14);
+        canvas.DrawRect(at - new Vector2(8, 5), size + new Vector2(16, 10), new Vector4(0.02f, 0.03f, 0.05f, 0.7f));
+        canvas.DrawText(help, at, 16, new Vector4(0.9f, 0.93f, 0.97f, 1));
     }
 }
 

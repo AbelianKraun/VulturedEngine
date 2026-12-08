@@ -21,6 +21,12 @@ Apri `http://localhost:8080/` in un browser con WebGPU. Dovresti vedere il cubo 
 | **R** | Ricarica `Main` e scarica le scene additive |
 | **Enable audio**, poi **Spazio** | Abilita l'audio del gioco e riproduce un tono |
 
+Una barra Canvas2D in basso riassume i controlli.
+
+### Mouse catturato
+
+Uno script cattura il mouse impostando `mouse.Cursor.CursorMode = CursorMode.Raw`, come su desktop. Il browser concede il pointer lock solo durante un gesto: la pagina lo chiede al clic sul canvas, e nel frame in cui lo script lo vuole se un clic recente è ancora attivo. Una pagina incorporata che nega il pointer lock lascia il mouse libero e `mouse.Position` segue il cursore. Con il pointer lock `mouse.Position` avanza dei movimenti grezzi. **Esc** rilascia il mouse e lo script vede di nuovo `CursorMode.Normal`.
+
 ### Configura l'hosting statico
 
 Su un server remoto usa HTTPS. Distribuisci i file statici, inclusi `vultured.js` e `vultured-runtime.js`, insieme a `_framework/`, `player.json` e `game.pack`. Includi i file precompressi `.br` e `.gz`. La cartella `_framework/` contiene `Vultured.Web.dll`, `Vultured.Browser.dll` e `vultured.wasm`, il runtime Mono WebAssembly dell'SDK .NET.
@@ -39,12 +45,18 @@ Per una richiesta al percorso originale, scegli il file precompresso in base a `
 
 - Usa `App.Scenes.Load(name)` per sostituire la scena attiva. Usa `App.Scenes.LoadAsync(name, SceneLoadMode.Additive)` per aggiungere una scena. Scaricala con `App.Scenes.Unload(name)`. Le richieste vengono applicate tra i frame. `LoadAsync` mostra il nome in `App.Scenes.Loading` e cede un frame prima di leggere la scena sul thread del browser.
 - La scena attiva fornisce la camera principale (`Scene.MainCamera`), il sole (`Scene.SunNode`), `Scene.Lighting` e `Scene.Rendering`. Il player disegna le mesh di tutte le scene caricate e aggrega fino a 16 luci locali dai nodi con un componente luce, con un massimo di 8 puntiformi per scena. `Lighting.ShadowDistance` controlla la copertura della shadow map solare da 1024 px con PCF 3×3. Imposta la distanza a zero per saltare il pass.
-- Usa `Node.Components.Surface` o un materiale condiviso. Il player supporta albedo, normal map, G/B per roughness/metallic, R per occlusione ed emissive. Le mappe di colore si campionano in sRGB. Durante l'upload il player genera i mip, con media in spazio lineare per le mappe di colore. Il pass HDR usa BRDF GGX e ordina i materiali `AlphaMode.Blend` per profondità del centro della mesh. `Scene.Rendering.Exposure` agisce nel pass di tone mapping.
+- Usa `Node.Components.Surface` o un materiale condiviso. `App.Materials.Get("Materials/x.material.json")` restituisce il `Material` condiviso dell'asset: le modifiche a colore base, emissione, roughness, metallic e alpha valgono dal frame successivo per tutti i nodi che lo usano. `Register`, `Remove` e `Assign` funzionano come su desktop. Il browser non ha oggetti texture a runtime, quindi `Material` non espone le mappe. Il player supporta albedo, normal map, G/B per roughness/metallic, R per occlusione ed emissive. Le mappe di colore si campionano in sRGB. Durante l'upload il player genera i mip, con media in spazio lineare per le mappe di colore. Il pass HDR usa BRDF GGX e ordina i materiali `AlphaMode.Blend` per profondità del centro della mesh. `Scene.Rendering.Exposure` agisce nel pass di tone mapping.
 - Imposta `Node.Components.Model.Asset` per istanziare un modello e `Node.Components.Animator` per scegliere clip, tempo iniziale, velocità, loop e pausa. `App.GetAnimator(node)` espone clip e posizione corrente. Il player campiona le pose in C# e applica le matrici delle ossa ai vertici sulla GPU nei pass di geometria e ombre.
 - Il player scarica `game.pack` una volta. L'indice ZIP consente di aprire le entry di scene e asset al primo uso. `App.OpenAsset` apre una entry raw e `App.Assets.LoadImported` legge gli asset importati per chiave o GUID. Sostituzione e scaricamento liberano buffer, texture video e texture di superficie della scena.
 - La proiezione conserva il mondo destrorso, Y verso l'alto, facce frontali antiorarie e profondità 0..1. WGSL legge come colonne le righe delle matrici `System.Numerics`. Il player annulla l'inversione Y della proiezione Vulkan.
 
-Le funzioni web corrispondono agli inspector esistenti per Lighting, Exposure, Surface, Model, Animator, Body, Character, Audio source e Video player. Il rendering usa una camera. Terreno, morph target, viste multipass, Canvas2D e i pass desktop di post-processing restano fuori dal backend web.
+- L'export web usa le texture KTX2 già cotte per il desktop, BC7 per il colore e BC5 per le normal map, e scarta i livelli mip oltre 1024 px (`WebAssetSize`). Se l'adapter espone `texture-compression-bc`, il player carica i blocchi così come sono. Altrimenti li decodifica in RGBA8 sulla CPU. Lo shader ricostruisce la Z delle normal map da X e Y.
+
+Le funzioni web corrispondono agli inspector esistenti per Lighting, Exposure, Surface, Model, Animator, Body, Character, Audio source e Video player. Il rendering usa una camera. Terreno, morph target e viste multipass restano fuori dal backend web.
+
+### Canvas2D
+
+`App.Canvas` ha la stessa forma del desktop: `Size`, `Scale`, `Font`, `MeasureText`, `DrawText` con allineamento e a capo, `DrawRect`, `PushClip` e `PopClip`. L'impaginazione usa lo stesso codice del desktop (`CanvasGeometry`, `BakedFont`, `TextLayout`). Il player disegna i triangoli in un pass WebGPU dopo il tone mapping, su una vista sRGB della swapchain, così la fusione avviene in luce lineare come su desktop. Il font è Inter Regular, servito con la pagina insieme alla licenza OFL. Sul desktop il canvas usa il primo font di sistema, quindi la larghezza del testo può differire di poco. `DrawImage` e `DrawBlurredBackground` mancano: il browser non ha oggetti `Texture` né la cattura dello sfondo.
 
 ### Query CPU e controller cinematico
 
@@ -52,11 +64,13 @@ Assegna un `BodySettings` ai nodi da interrogare. `App.Physics.Raycast` restitui
 
 Il backend usa box, sfere, capsule e triangoli della mesh indicata dalla chiave `Mesh` del Mesh Renderer del nodo. Per `ConvexMesh` usa i triangoli sorgente. L'overlap con una mesh testa la superficie triangolata. L'overlap con primitive scalate in modo non uniforme usa un raggio conservativo. Lo skinning deforma la mesh visibile, mentre le query usano la geometria di riposo.
 
-`App.GetCharacter(node)` legge il componente Character. Con `Keyboard` attivo il player usa WASD e Spazio. Disattiva `Keyboard` per chiamare `Move(velocity, seconds, jump)` da un `Behaviour`. Il controller usa l'origine del nodo come posizione dei piedi e combina passi discreti, overlap per gli ostacoli e raycast verso il suolo. Supporta gravità, salto e scorrimento sugli assi. La simulazione PhysX, i giunti, i contatti dinamici, gli sweep e `StepOffset` restano fuori dal backend. La scena Sandbox `web-queries` dimostra le stesse query CPU con rendering desktop.
+`App.GetCharacter(node)` restituisce un `Vultured.Physics.CharacterController` con la forma del desktop: `Move(velocity, seconds)` restituisce lo spostamento fatto, `Jump()` accoda un salto, `IsGrounded`, `VerticalSpeed`, `Height` e `FootPosition` leggono lo stato, e assegnare `FootPosition` teletrasporta il personaggio. Con `Keyboard` attivo il player usa WASD e Spazio. Il controller usa l'origine del nodo come posizione dei piedi e combina passi discreti, overlap per gli ostacoli e raycast verso il suolo (`WebCharacter`). Supporta gravità, salto, scorrimento sugli assi e gradini fino a `StepOffset`, misurati dall'ultimo pavimento. `App.GetBody(node)` restituisce un `PhysicsBody` che legge e scrive `IsTrigger` e `Layer` del componente Body. La simulazione PhysX, i giunti, i contatti dinamici, gli sweep e le forze restano fuori dal backend: il browser non esegue PhysX. La scena Sandbox `web-queries` dimostra le stesse query CPU con rendering desktop.
 
 ### Audio e video
 
-- `App.PlaySoundEffect` riproduce WAV PCM 16 bit inclusi negli asset. `Node.Components.Audio` avvia una clip quando il componente entra in scena. Con `Spatial` attivo, `PannerNode` usa la posizione del nodo e la camera attiva come listener. Usa un WAV mono per una sorgente spaziale.
+- `App.Audio`, `SoundBuffer` e `AudioSource` hanno la forma del desktop. `App.CreateSound(pcm)` e `App.PlaySound(sound, position, gain, loop)` creano voci Web Audio con `Gain`, `Pitch`, `Loop`, `Position`, `ReferenceDistance`, `MaxDistance`, `RolloffFactor`, `Play`, `Pause`, `Stop` e `IsPlaying`. Una voce con `Position` passa per un `PannerNode` HRTF. Il player calcola l'attenuazione con la legge inversa limitata di OpenAL (`AudioAttenuation`), perché il modello inverso di Web Audio non si ferma a `MaxDistance`.
+- `App.PlaySoundEffect` riproduce WAV PCM 16 bit inclusi negli asset. `Node.Components.Audio` avvia una clip quando il componente entra in scena, con le stesse voci. Usa un WAV mono per una sorgente spaziale.
+- Il browser tiene la pagina muta fino a un gesto: il primo clic o tasto nel canvas, o **Enable audio**, avvia l'audio. I loop avviati prima ripartono in quel momento. I suoni singoli chiesti prima del gesto vanno persi.
 - Imposta `Node.Components.Video` su una mesh con UV. Il browser decodifica l'asset tramite `HTMLVideoElement` e carica il frame con `copyExternalImageToTexture`. Scegli un formato supportato dal browser, come WebM VP8. Usa `Autoplay`, `Loop` e `Volume` per controllare la riproduzione dal componente. Prima di **Enable audio** il video parte in modalità muta. Il WebM del campione deriva dal filmato della scena desktop `video`.
 
 ## Verifica il sito
@@ -93,4 +107,4 @@ Il trasferimento include i corpi Brotli delle risorse di avvio e l'intero `game.
 
 - Automatizzare il readback su una macchina con WebGPU headless. Verificare i pass su più adapter.
 - Valutare texture a blocchi per adapter compatibili e il download differito di asset di grandi dimensioni.
-- Estendere la copertura di materiali, post-processing, terreno e Canvas2D. Valutare WebGL2 in base ai dispositivi da supportare.
+- Estendere la copertura di materiali e terreno. Valutare WebGL2 in base ai dispositivi da supportare.

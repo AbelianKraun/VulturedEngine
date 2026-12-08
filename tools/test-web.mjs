@@ -55,7 +55,10 @@ let nextId = 1;
 const meshes = new Map();
 const textures = new Map();
 const videos = new Set();
-const sources = new Set();
+const sounds = new Map();
+const voices = new Map();
+let canvasVertices = 0;
+let canvasAtlas;
 const statuses = [];
 let uploadedAudio = 0;
 let playedAudio = 0;
@@ -84,6 +87,13 @@ const player = await loadRuntime({
         textures.set(nextId, srgb);
         return nextId++;
     },
+    addTextureLevels(format, width, height, bytes, lengths) {
+        assert.ok(["rgba8unorm", "rgba8unorm-srgb"].includes(format), "Without BC support the player decodes blocks.");
+        assert.equal(lengths[0], width * height * 4);
+        assert.equal(lengths.reduce((sum, length) => sum + length, 0), bytes.byteLength);
+        textures.set(nextId, format.endsWith("-srgb"));
+        return nextId++;
+    },
     releaseTexture(id) { assert.ok(textures.delete(id)); },
     drawMesh(mesh, albedo, normal, mr, ao, emission, uniforms, skin, mirrored, blended, depth, video) {
         assert.equal(uniforms.byteLength, 176);
@@ -99,26 +109,46 @@ const player = await loadRuntime({
     },
     endFrame() { frames++; },
     loadingStatus(name) { statuses.push(name); },
-    addSound(key, channels, rate, pcm) {
-        assert.equal(key, "beep.wav");
+    addSound(id, channels, rate, pcm) {
         assert.equal(channels, 1);
         assert.equal(rate, 22050);
         assert.ok(pcm.byteLength > 0);
+        sounds.set(id, pcm.byteLength);
         uploadedAudio++;
     },
-    playSound(key, gain) {
-        assert.equal(key, "beep.wav");
-        assert.ok(Math.abs(gain - 0.35) < 1e-6);
-        playedAudio++;
+    releaseSound(id) { assert.ok(sounds.delete(id)); },
+    createVoice(id, sound) {
+        assert.ok(sounds.has(sound));
+        voices.set(id, { sound });
     },
-    addAudioSource(id, key, spatial) {
-        assert.equal(key, "beep.wav");
-        assert.equal(spatial, true);
-        sources.add(id);
+    updateVoice(id, gain, pitch, loop, spatial, x, y, z) {
+        assert.ok(voices.has(id));
+        assert.ok(gain >= 0 && pitch > 0 && [x, y, z].every(Number.isFinite));
+        Object.assign(voices.get(id), { gain, spatial });
     },
-    moveAudioSource(id) { assert.ok(sources.has(id)); },
-    removeAudioSource(id) { assert.ok(sources.delete(id)); },
+    playVoice(id) {
+        const voice = voices.get(id);
+        if (!voice.spatial) {
+            assert.ok(Math.abs(voice.gain - 0.35) < 1e-6);
+            playedAudio++;
+        }
+    },
+    pauseVoice(id) { assert.ok(voices.has(id)); },
+    stopVoice(id) { assert.ok(voices.has(id)); },
+    voicePlaying: id => voices.has(id),
+    deleteVoice(id) { assert.ok(voices.delete(id)); },
+    masterGain() {},
     setListener() {},
+    canvasAtlas(width, height, rgba) {
+        assert.equal(width * height * 4, rgba.byteLength);
+        canvasAtlas = { width, height };
+    },
+    drawCanvas(vertices, batches, scale) {
+        assert.equal(vertices.byteLength % 120, 0);
+        assert.equal(batches.byteLength % 24, 0);
+        assert.equal(scale, 1);
+        canvasVertices = vertices.byteLength / 20;
+    },
     addVideo(id, key, bytes) {
         assert.equal(key, "video-signal.webm");
         assert.equal(Buffer.from(bytes.subarray(0, 4)).toString("hex"), "1a45dfa3");
@@ -134,8 +164,9 @@ const player = await loadRuntime({
 
 const pack = new Uint8Array(await (await fetchFile("./game.pack")).arrayBuffer());
 const manifest = await (await fetchFile("./player.json")).text();
-assert.equal(player.Load(pack, manifest), "Vultured Web example");
-const frame = (seconds = 1 / 60) => player.Frame(seconds, 800, 600);
+const font = new Uint8Array(await readFile(new URL("Inter-Regular.ttf", site)));
+assert.equal(player.Load(pack, manifest, font, false), "Vultured Web example");
+const frame = (seconds = 1 / 60) => player.Frame(seconds, 800, 600, 1);
 frame(0);
 const firstFrameMilliseconds = performance.now() - start;
 assert.equal(lightCount, 2);
@@ -147,6 +178,12 @@ assert.ok(submissions[1].normal);
 assert.equal(textures.get(submissions[1].albedo), true);
 assert.equal(textures.get(submissions[1].normal), false);
 assert.equal(videos.size, 1);
+assert.ok(canvasAtlas.width > 0, "The Canvas2D font atlas reaches the GPU.");
+assert.ok(canvasVertices > 6, "The example's HUD text reaches the overlay pass.");
+assert.equal(player.WantsPointerLock(), false);
+player.PointerLocked(true);
+assert.equal(player.WantsPointerLock(), true);
+player.PointerLocked(false);
 const baseMeshes = meshes.size;
 const firstRotation = submissions[1].rotation;
 const firstPalette = submissions.find(draw => draw.joints.length === 32).joints;
@@ -175,12 +212,12 @@ assert.equal(meshes.size, baseMeshes);
 frame();
 assert.deepEqual(statuses.slice(-2), ["Accent", ""]);
 assert.equal(meshes.size, baseMeshes + 2);
-assert.equal(sources.size, 1);
+assert.equal([...voices.values()].filter(voice => voice.spatial).length, 1);
 assert.ok(submissions.some(draw => draw.blended));
 key("A");
 frame();
 assert.equal(meshes.size, baseMeshes);
-assert.equal(sources.size, 0);
+assert.equal([...voices.values()].filter(voice => voice.spatial).length, 0);
 assert.ok(!submissions.some(draw => draw.blended));
 
 key("A");
@@ -192,7 +229,7 @@ frame();
 assert.equal(statuses.at(-1), "Main");
 frame();
 assert.equal(meshes.size, baseMeshes);
-assert.equal(sources.size, 0);
+assert.equal([...voices.values()].filter(voice => voice.spatial).length, 0);
 assert.equal(videos.size, 1);
 
 meshes.clear();
@@ -212,16 +249,18 @@ assert.equal(videos.size, 0);
 assert.equal(playedAudio, 1);
 
 const settings = JSON.parse(manifest);
-player.Load(pack, JSON.stringify({ ...settings, additive: ["Accent"] }));
+player.Load(pack, JSON.stringify({ ...settings, additive: ["Accent"] }), font, false);
 frame(0);
 assert.equal(meshes.size, baseMeshes + 2);
-assert.equal(sources.size, 1);
+assert.equal(voices.size, 1);
 player.Unload();
 assert.equal(meshes.size, 0);
-assert.equal(sources.size, 0);
+assert.equal(voices.size, 0);
+assert.equal(sounds.size, 0);
 
 const assemblies = (await readFile(new URL("_framework/assemblies.txt", site), "utf8")).trim().split(/\r?\n/);
 const startup = ["index.html", "vultured.js", "vultured-runtime.js", "webgpu.js", "media.js", "mesh.wgsl", "game.pack", "player.json",
+    "Inter-Regular.ttf",
     ...["assemblies.txt", "dotnet.js", "dotnet.native.js", "dotnet.runtime.js", "vultured.wasm", ...assemblies]
         .map(file => `_framework/${file}`)];
 if (compression === "--precompressed") {

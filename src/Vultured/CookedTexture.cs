@@ -64,11 +64,52 @@ internal static class CookedTexture
         if (image.Width <= 0 || image.Height <= 0 || (long)image.Width * image.Height * 4 != image.Data.Length)
             throw new ArgumentException("Expected a complete RGBA8 image.", nameof(image));
         if (!Enum.IsDefined(quality)) throw new ArgumentOutOfRangeException(nameof(quality));
+        int count = 1 + BitOperations.Log2((uint)Math.Max(image.Width, image.Height));
+        byte[] source = image.Data;
+        int width = image.Width, height = image.Height;
+        var levels = new byte[count][];
+        for (int level = 0; level < count; level++)
+        {
+            levels[level] = rgba ? source : EncodeBlocks(source, width, height, format, blockSize, quality);
+            if (level + 1 == count) break;
+            source = Downsample(source, width, height, srgb);
+            (width, height) = (Dimension(width, 1), Dimension(height, 1));
+        }
+        WriteLevels(stream, new Data(format, image.Width, image.Height, levels));
+    }
+
+    /// <summary>
+    /// The texture with its largest mip levels dropped until neither side exceeds <paramref name="maxColor"/> for an sRGB
+    /// texture or <paramref name="maxData"/> for a linear one: the smaller levels are already in the file, so this costs no
+    /// resampling. A texture already within the size is returned as it is.
+    /// </summary>
+    public static byte[] Limit(byte[] ktx, int maxColor, int maxData)
+    {
+        using var input = new MemoryStream(ktx, writable: false);
+        var data = ReadData(input, out _);
+        if (data is null) return ktx;
+        var maxSize = data.IsSrgb ? maxColor : maxData;
+        var skip = 0;
+        while (skip + 1 < data.Levels.Length && Math.Max(Dimension(data.Width, skip), Dimension(data.Height, skip)) > maxSize) skip++;
+        if (skip == 0) return ktx;
+        using var output = new MemoryStream();
+        WriteLevels(output, new Data(data.Format, Dimension(data.Width, skip), Dimension(data.Height, skip), data.Levels[skip..]));
+        return output.ToArray();
+    }
+
+    private static void WriteLevels(Stream stream, Data texture)
+    {
+        var (format, levels) = (texture.Format, texture.Levels);
+        int blockSize = BlockSize(format);
+        bool rgba = blockSize == 4;
+        bool srgb = texture.IsSrgb;
         int dfdModel = format switch
         {
             Format.BC1RgbUnormBlock or Format.BC1RgbSrgbBlock => 128,
             Format.BC5UnormBlock => 132,
             Format.BC7UnormBlock or Format.BC7SrgbBlock => 134,
+            Format.BC1RgbaUnormBlock or Format.BC1RgbaSrgbBlock => 128,
+            Format.BC3UnormBlock or Format.BC3SrgbBlock => 130,
             Format.R8G8B8A8Unorm or Format.R8G8B8A8Srgb => 1,
             _ => throw new ArgumentException($"Unsupported KTX2 encoder format {format}.", nameof(format)),
         };
@@ -80,7 +121,7 @@ internal static class CookedTexture
             _ => [(0, 128, 0)],
         };
 
-        int count = 1 + BitOperations.Log2((uint)Math.Max(image.Width, image.Height));
+        int count = levels.Length;
         int dfdOffset = 80 + count * 24;
         int dfdLength = 28 + samples.Length * 16;
         int dataOffset = Align(dfdOffset + dfdLength, blockSize);
@@ -91,7 +132,7 @@ internal static class CookedTexture
         for (int level = count - 1; level >= 0; level--)
         {
             offsets[level] = next;
-            lengths[level] = LevelLength(Dimension(image.Width, level), Dimension(image.Height, level), blockSize);
+            lengths[level] = LevelLength(Dimension(texture.Width, level), Dimension(texture.Height, level), blockSize);
             next += lengths[level];
         }
 
@@ -99,8 +140,8 @@ internal static class CookedTexture
         writer.Write(Identifier);
         writer.Write((int)format);
         writer.Write(1); // typeSize
-        writer.Write(image.Width);
-        writer.Write(image.Height);
+        writer.Write(texture.Width);
+        writer.Write(texture.Height);
         writer.Write(0); // pixelDepth
         writer.Write(0); // layerCount
         writer.Write(1); // faceCount
@@ -138,16 +179,6 @@ internal static class CookedTexture
         }
         writer.Write(new byte[dataOffset - dfdOffset - dfdLength]);
 
-        byte[] source = image.Data;
-        int width = image.Width, height = image.Height;
-        var levels = new byte[count][];
-        for (int level = 0; level < count; level++)
-        {
-            levels[level] = rgba ? source : EncodeBlocks(source, width, height, format, blockSize, quality);
-            if (level + 1 == count) break;
-            source = Downsample(source, width, height, srgb);
-            (width, height) = (Dimension(width, 1), Dimension(height, 1));
-        }
         for (int level = count - 1; level >= 0; level--) writer.Write(levels[level]);
     }
 

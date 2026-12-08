@@ -66,4 +66,26 @@ public sealed class WebPhysicsTests
         for (var frame = 0; frame < 60; frame++) controller.Move(Vector3.Zero, 1f / 60);
         Assert.True(player.Transform.Position.Y < 0);
     }
+
+    [Fact]
+    public void CharacterClimbsACurbWithinItsStepOffset()
+    {
+        var scene = new Scene();
+        scene.Root.Add(new Node { Components = new() { Body = new() { BoxSize = new(20, 1, 20), Offset = new(0, -0.5f, 0) } } });
+        var curb = scene.Root.Add(new Node { Components = new() { Body = new() { BoxSize = new(4, 0.15f, 4) } } });
+        curb.Transform.Position = new(3, 0.075f, 0);
+        var player = scene.Root.Add(new Node { Components = new() { Character = new() { Radius = 0.3f, StepOffset = 0.35f } } });
+        var controller = new WebCharacter(player, new(() => [scene], _ => null));
+        for (var frame = 0; frame < 60; frame++) controller.Move(Vector3.UnitX * 2.3f, 1f / 60);
+        Assert.True(controller.Grounded);
+        Assert.InRange(player.Transform.Position.X, 1.5f, 2.4f);
+        Assert.Equal(0.15f, player.Transform.Position.Y, 3);
+
+        player.Components = player.Components! with { Character = player.Components.Character! with { StepOffset = 0.1f } };
+        var low = new WebCharacter(player, new(() => [scene], _ => null));
+        player.Transform.Position = Vector3.Zero;
+        for (var frame = 0; frame < 60; frame++) low.Move(Vector3.UnitX * 2.3f, 1f / 60);
+        Assert.InRange(player.Transform.Position.X, 0.6f, 0.9f);
+        Assert.InRange(player.Transform.Position.Y, 0, 0.1f);
+    }
 }

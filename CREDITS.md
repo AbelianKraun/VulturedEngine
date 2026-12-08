@@ -15,7 +15,7 @@ Il player web distribuisce il runtime .NET Mono `browser-wasm`, compilato con Em
 
 La migrazione dei sorgenti C# dell'editor usa Roslyn (MIT) dall'SDK .NET. L'editor include i testi dell'SDK in `licenses/dotnet-sdk/`.
 
-L'editor distribuisce Inter Regular e SemiBold (SIL OFL 1.1, rsms/inter via SqlCraft), JetBrains Mono Regular (SIL OFL 1.1) e Lucide (ISC, lucide-static 1.88.0). I testi delle licenze accompagnano i font. [Inter](https://github.com/rsms/inter), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), [Lucide](https://lucide.dev).
+L'editor distribuisce Inter Regular e SemiBold (SIL OFL 1.1, rsms/inter via SqlCraft), JetBrains Mono Regular (SIL OFL 1.1) e Lucide (ISC, lucide-static 1.88.0). I testi delle licenze accompagnano i font. Il player web serve Inter Regular con `OFL-Inter.txt` per Canvas2D. [Inter](https://github.com/rsms/inter), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), [Lucide](https://lucide.dev).
 
 Il logo Vultured è un asset originale del progetto. L'icona Windows riproduce lo stesso SVG nelle risoluzioni da 16 a 256 pixel. Lo ZIP dell'editor include i testi di licenza del runtime .NET e delle dipendenze. Il [manifest del pacchetto portabile](licenses/portable/manifest.json) registra la provenienza dei testi integrativi e delle librerie native verificate.
 

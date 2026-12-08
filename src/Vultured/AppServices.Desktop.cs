@@ -17,7 +17,6 @@ public sealed partial class AppServices
     private readonly Func<Node, VideoPlayer?> _video;
     private readonly Func<string, string> _assetPath;
     private readonly VideoService _videos;
-    private readonly Dictionary<string, AudioSource> _effects = new(StringComparer.Ordinal);
     private Texture? _white;
     internal Func<Node, SoftObject?> ResolveSoft { get; init; } = null!;
     internal Func<SoftWorld> ResolveSoftWorld { get; init; } = null!;
@@ -198,27 +197,4 @@ public sealed partial class AppServices
     /// </summary>
     public CustomPostPass CreateCustomPostPass(string shaderPath, ReadOnlySpan<ShaderParameter> parameters = default) =>
         Own(Renderer.CreateCustomPostPass(shaderPath, parameters));
-
-    /// <summary>Plays <paramref name="sound"/> once, or in a loop, at <paramref name="position"/> or without attenuation when null.</summary>
-    public AudioSource PlaySound(SoundBuffer sound, Vector3? position = null, float gain = 1, bool loop = false)
-    {
-        var source = Own(new AudioSource(Audio, sound) { Gain = gain, Loop = loop, Position = position });
-        source.Play();
-        return source;
-    }
-
-    /// <summary>A sound from PCM samples (see <see cref="ToneSynth"/>), released on exit.</summary>
-    public SoundBuffer CreateSound(PcmData pcm) => Own(new SoundBuffer(Audio, pcm));
-
-    private void PlayEffect(string key, float gain)
-    {
-        if (!_effects.TryGetValue(key, out var source))
-        {
-            var clip = (AudioAsset)Assets.LoadImported(key);
-            source = Own(new AudioSource(Audio, CreateSound(clip.Pcm)));
-            _effects.Add(key, source);
-        }
-        source.Gain = gain;
-        source.Play();
-    }
 }

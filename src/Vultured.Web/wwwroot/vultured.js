@@ -17,6 +17,13 @@ function fail(error) {
     console.error(error);
 }
 
+const locked = () => document.pointerLockElement === canvas;
+
+// Browsers grant pointer lock only during a user gesture: a click captures the mouse when a script asked for it.
+function capture() {
+    if (player.WantsPointerLock() && !locked()) canvas.requestPointerLock()?.catch?.(() => player.PointerLocked(false));
+}
+
 const keyNames = {
     Escape: "Escape", Enter: "Enter", Tab: "Tab", Space: "Space", Backspace: "Backspace",
     ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down",
@@ -34,11 +41,17 @@ function bindInput() {
         if (code !== "Tab") event.preventDefault();
         player.Keyboard(name, down);
     }
+    // Under a pointer lock the cursor stays put; the position scripts read keeps moving by the raw motion, as on desktop.
+    let mouse = [0, 0];
     const position = event => {
         const rect = canvas.getBoundingClientRect();
-        player.MousePosition((event.clientX - rect.left) * canvas.width / rect.width,
-            (event.clientY - rect.top) * canvas.height / rect.height);
+        mouse = locked()
+            ? [mouse[0] + event.movementX * canvas.width / rect.width, mouse[1] + event.movementY * canvas.height / rect.height]
+            : [(event.clientX - rect.left) * canvas.width / rect.width, (event.clientY - rect.top) * canvas.height / rect.height];
+        player.MousePosition(...mouse);
     };
+    document.addEventListener("pointerlockchange", () => player.PointerLocked(locked()));
+    document.addEventListener("pointerlockerror", () => player.PointerLocked(false));
     canvas.addEventListener("keydown", event => keyboard(event, true));
     canvas.addEventListener("keyup", event => keyboard(event, false));
     canvas.addEventListener("pointermove", position);
@@ -46,6 +59,7 @@ function bindInput() {
         canvas.focus();
         position(event);
         player.MouseButton(event.button, true);
+        capture();
     });
     window.addEventListener("pointerup", event => player.MouseButton(event.button, false));
     canvas.addEventListener("pointercancel", () => player.ResetInput());
@@ -70,10 +84,11 @@ async function start() {
         instance.lost.then(info => restore(instance, info));
         return instance;
     };
-    const [initial, pack, manifest] = await Promise.all([
+    const [initial, pack, manifest, font] = await Promise.all([
         makeRenderer(),
         fetchFile("./game.pack").then(response => response.arrayBuffer()),
         fetchFile("./player.json").then(response => response.text()),
+        fetchFile("./Inter-Regular.ttf").then(response => response.arrayBuffer()),
     ]);
     renderer = initial;
     // Keep managed imports stable while the device and its resource handles are replaced.
@@ -84,11 +99,11 @@ async function start() {
         ...imports,
         ...media.imports,
         loadingStatus(name) {
-            status.textContent = name ? `Loading ${name}…` : document.title;
+            status.textContent = name ? `Loading ${name}â€¦` : document.title;
             status.dataset.state = name ? "loading" : "running";
         },
     });
-    document.title = player.Load(new Uint8Array(pack), manifest);
+    document.title = player.Load(new Uint8Array(pack), manifest, new Uint8Array(font), renderer.blockCompression);
     bindInput();
     audioButton.disabled = false;
     if (debug || profile) window.vulturedWeb = {
@@ -101,7 +116,10 @@ async function start() {
         if (!running || restoring) return;
         try {
             renderer.resize();
-            player.Frame(previous === undefined ? 0 : (now - previous) / 1000, canvas.width, canvas.height);
+            player.Frame(previous === undefined ? 0 : (now - previous) / 1000, canvas.width, canvas.height, devicePixelRatio);
+            // A script captures the mouse by setting a raw cursor; a recent click still counts as the gesture.
+            if (player.WantsPointerLock()) { if (navigator.userActivation?.isActive) capture(); }
+            else if (locked()) document.exitPointerLock();
             if (previous === undefined) {
                 status.textContent = document.title;
                 status.dataset.state = "running";
@@ -115,7 +133,7 @@ async function start() {
         if (!running || old !== renderer) return;
         restoring = true;
         cancelAnimationFrame(animation);
-        status.textContent = "Restoring graphics device…";
+        status.textContent = "Restoring graphics deviceâ€¦";
         status.dataset.state = "recovering";
         try {
             old.dispose();

@@ -3,9 +3,9 @@ using System.Runtime.InteropServices.JavaScript;
 
 namespace Vultured.Web;
 
-internal sealed partial class WebMedia(PackedAssets assets, WebAudio audio, int sceneId) : IDisposable
+internal sealed partial class WebMedia(PackedAssets assets, AudioDevice audio, Func<string, SoundBuffer> sound, int sceneId) : IDisposable
 {
-    private readonly Dictionary<Node, AudioSourceSettings> _sources = [];
+    private readonly Dictionary<Node, (AudioSourceSettings Settings, AudioSource Source)> _sources = [];
     private readonly Dictionary<Node, VideoSettings> _videos = [];
     private readonly HashSet<Node> _seen = [];
 
@@ -19,19 +19,29 @@ internal sealed partial class WebMedia(PackedAssets assets, WebAudio audio, int 
         {
             _seen.Add(node);
             var id = Id(node);
-            if (node.Components?.Audio is { Clip: { Length: > 0 } key } source)
+            if (node.Components?.Audio is { Clip: { Length: > 0 } key } settings)
             {
-                if (!_sources.TryGetValue(node, out var previous) || source != previous)
+                if (!_sources.TryGetValue(node, out var entry) || entry.Settings != settings)
                 {
-                    audio.Prepare(key);
-                    AddSource(id, key, source.Spatial, source.Loop, source.Gain, source.Pitch, source.ReferenceDistance,
-                        source.MaxDistance, source.Rolloff);
-                    _sources[node] = source;
+                    entry.Source?.Dispose();
+                    var created = new AudioSource(audio, sound(key))
+                    {
+                        Loop = settings.Loop, Pitch = settings.Pitch, ReferenceDistance = settings.ReferenceDistance,
+                        MaxDistance = settings.MaxDistance, RolloffFactor = settings.Rolloff,
+                    };
+                    _sources[node] = entry = (settings, created);
+                    Place(entry.Source);
+                    created.Play();
                 }
-                var position = node.WorldMatrix.Translation;
-                MoveSource(id, position.X, position.Y, position.Z);
+                else Place(entry.Source);
+
+                void Place(AudioSource source)
+                {
+                    source.Gain = Visible(node) ? settings.Gain : 0;
+                    source.Position = settings.Spatial ? node.WorldMatrix.Translation : null;
+                }
             }
-            else if (_sources.Remove(node)) RemoveSource(id);
+            else if (_sources.Remove(node, out var removed)) removed.Source.Dispose();
 
             if (node.Components?.Video is { File: { Length: > 0 } file } video)
             {
@@ -52,10 +62,7 @@ internal sealed partial class WebMedia(PackedAssets assets, WebAudio audio, int 
         }
 
         foreach (var node in _sources.Keys.Where(node => !_seen.Contains(node)).ToArray())
-        {
-            RemoveSource(Id(node));
-            _sources.Remove(node);
-        }
+            if (_sources.Remove(node, out var removed)) removed.Source.Dispose();
         foreach (var node in _videos.Keys.Where(node => !_seen.Contains(node)).ToArray())
         {
             RemoveVideo(Id(node));
@@ -63,31 +70,21 @@ internal sealed partial class WebMedia(PackedAssets assets, WebAudio audio, int 
         }
     }
 
-    internal static void Listen(Camera camera)
+    private static bool Visible(Node node)
     {
-        var p = camera.Position;
-        var f = camera.Forward;
-        var u = camera.Up;
-        SetListener(p.X, p.Y, p.Z, f.X, f.Y, f.Z, u.X, u.Y, u.Z);
+        for (var current = node; current is not null; current = current.Parent)
+            if (!current.Visible) return false;
+        return true;
     }
 
     public void Dispose()
     {
-        foreach (var node in _sources.Keys) RemoveSource(Id(node));
+        foreach (var (_, source) in _sources.Values) source.Dispose();
         foreach (var node in _videos.Keys) RemoveVideo(Id(node));
         _sources.Clear();
         _videos.Clear();
     }
 
-    [JSImport("addAudioSource", "vulturedWeb")]
-    private static partial void AddSource(string id, string key, bool spatial, bool loop, float gain, float pitch,
-        float referenceDistance, float maxDistance, float rolloff);
-    [JSImport("moveAudioSource", "vulturedWeb")]
-    private static partial void MoveSource(string id, float x, float y, float z);
-    [JSImport("removeAudioSource", "vulturedWeb")]
-    private static partial void RemoveSource(string id);
-    [JSImport("setListener", "vulturedWeb")]
-    private static partial void SetListener(float x, float y, float z, float fx, float fy, float fz, float ux, float uy, float uz);
     [JSImport("addVideo", "vulturedWeb")]
     private static partial void AddVideo(string id, string file, byte[] bytes);
     [JSImport("setVideo", "vulturedWeb")]

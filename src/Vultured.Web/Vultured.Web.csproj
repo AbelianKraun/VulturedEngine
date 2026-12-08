@@ -34,7 +34,7 @@
       <WebRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.RuntimeIdentifier)' == 'browser-wasm'" />
       <WebRuntimeFiles Include="$(PublishDir)dotnet.js;$(PublishDir)dotnet.runtime.js;$(PublishDir)dotnet.native.js" />
       <SiteAssemblies Include="@(WebAssemblyFiles->'$(WebSiteOutput)/_framework/%(Filename)%(Extension)')" />
-      <WebSiteFiles Include="wwwroot/*;../../LICENSE;../../THIRD_PARTY_NOTICES.md" />
+      <WebSiteFiles Include="wwwroot/*;../../LICENSE;../../THIRD_PARTY_NOTICES.md;../Vultured.Editor/Fonts/Inter-Regular.ttf;../Vultured.Editor/Fonts/OFL-Inter.txt" />
       <WebRuntimeNotices Include="@(WebRuntimePack->'%(PackageDirectory)/LICENSE.TXT');@(WebRuntimePack->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')" />
     </ItemGroup>
     <ReadLinesFromFile File="$(WebSiteOutput)/_framework/assemblies.txt"

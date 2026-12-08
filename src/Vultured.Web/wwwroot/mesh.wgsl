@@ -139,7 +139,9 @@ fn sky_color(y: f32) -> vec3f {
     let mr = textureSample(metallic_roughness_map, surface_sampler, input.uv).gb;
     let ao = textureSample(occlusion_map, surface_sampler, input.uv).r;
     let emissive = textureSample(emissive_map, surface_sampler, input.uv).rgb * instance.emissive_occlusion.rgb;
-    let mapped_normal = textureSample(normal_map, surface_sampler, input.uv).xyz * 2.0 - 1.0;
+    // Z comes from X and Y, so two-channel BC5 maps and RGB maps read alike, as on desktop.
+    let mapped_xy = textureSample(normal_map, surface_sampler, input.uv).xy * 2.0 - 1.0;
+    let mapped_normal = vec3f(mapped_xy, sqrt(max(0.0, 1.0 - dot(mapped_xy, mapped_xy))));
     if instance.surface.z == -2.0 { return albedo; }
     if albedo.a < instance.surface.z { discard; }
 

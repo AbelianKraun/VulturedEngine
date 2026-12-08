@@ -94,6 +94,7 @@ $lines += @(
     '| Lucide (lucide-static 1.88.0) | ISC | https://lucide.dev |'
     ''
     'The font license texts are in `src/Vultured.Editor/Fonts/` and ship beside the fonts.'
+    'The browser player serves Inter Regular with `OFL-Inter.txt` for Canvas2D text.'
     'The palette and widget patterns are adapted from VectorCraft, PhotoCraft, and craft-ui through SqlCraft.'
 )
 foreach ($source in 'VectorCraft', 'PhotoCraft', 'craft-ui') {

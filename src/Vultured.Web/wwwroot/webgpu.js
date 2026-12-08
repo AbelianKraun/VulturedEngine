@@ -36,16 +36,41 @@ export function nextMip(source, width, height, srgb) {
     return { width: w, height: h, rgba };
 }
 
+// Canvas2D: logical units from the top left to clip space; sRGB vertex colours become linear for blending.
+const canvasCode = `
+struct Transform { scale: vec2f, translate: vec2f };
+struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1) color: vec4f };
+@group(0) @binding(0) var<uniform> transform: Transform;
+@group(0) @binding(1) var atlas: texture_2d<f32>;
+@group(0) @binding(2) var atlas_sampler: sampler;
+@vertex fn canvas_vertex(@location(0) position: vec2f, @location(1) uv: vec2f, @location(2) color: vec4f) -> Out {
+    let c = color.rgb;
+    let linear = select(c / 12.92, pow((c + 0.055) / 1.055, vec3f(2.4)), c > vec3f(0.04045));
+    return Out(vec4f(position * transform.scale + transform.translate, 0, 1), uv, vec4f(linear, color.a));
+}
+@fragment fn canvas_fragment(input: Out) -> @location(0) vec4f {
+    return input.color * textureSample(atlas, atlas_sampler, input.uv);
+}`;
+
 export async function createRenderer(canvas, code, videos, reportError, profile) {
     if (!navigator.gpu) throw new Error("WebGPU is unavailable. Use localhost or HTTPS in a WebGPU browser.");
     const adapter = await navigator.gpu.requestAdapter();
     if (!adapter) throw new Error("WebGPU could not find a compatible adapter.");
     const timed = profile && adapter.features.has("timestamp-query");
-    const device = await adapter.requestDevice({ requiredFeatures: timed ? ["timestamp-query"] : [] });
+    // The desktop build's BC7 and BC5 textures upload as they are wherever the adapter samples BC formats.
+    const blockCompression = adapter.features.has("texture-compression-bc");
+    const device = await adapter.requestDevice({
+        requiredFeatures: [...(timed ? ["timestamp-query"] : []), ...(blockCompression ? ["texture-compression-bc"] : [])],
+    });
     const context = canvas.getContext("webgpu");
     if (!context) throw new Error("Could not create the WebGPU canvas.");
     const format = navigator.gpu.getPreferredCanvasFormat();
-    context.configure({ device, format, alphaMode: "opaque", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+    // Canvas2D blends in linear light through an sRGB view of the swapchain, as the desktop sRGB swapchain does.
+    const overlayFormat = `${format}-srgb`;
+    context.configure({
+        device, format, alphaMode: "opaque", viewFormats: [overlayFormat],
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+    });
     device.addEventListener("uncapturederror", event => reportError(event.error));
 
     const shader = device.createShaderModule({ label: "Vultured Web lighting", code });
@@ -82,7 +107,13 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
     };
     const pipeline = descriptor => device.createRenderPipelineAsync(descriptor);
-    const [opaque, transparent, shadows, sky, tone] = await Promise.all([
+    const canvasShader = device.createShaderModule({ label: "Vultured Web Canvas2D", code: canvasCode });
+    const canvasLayout = makeLayout([
+        { binding: 0, visibility: vertex, buffer: { type: "uniform" } },
+        { binding: 1, visibility: fragment, texture: {} },
+        { binding: 2, visibility: fragment, sampler: {} },
+    ]);
+    const [opaque, transparent, shadows, sky, tone, overlay] = await Promise.all([
         ...[false, true].map(blended => Promise.all(["ccw", "cw"].map(frontFace => pipeline({
             label: blended ? "Vultured Web transparent" : "Vultured Web opaque",
             layout: geometryLayout,
@@ -109,6 +140,19 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             label: "Vultured Web tone mapping", layout: pipelineLayout(toneLayout),
             vertex: { module: shader, entryPoint: "screen_vertex" },
             fragment: { module: shader, entryPoint: "tone_fragment", targets: [{ format }] },
+        }),
+        pipeline({
+            label: "Vultured Web Canvas2D", layout: pipelineLayout(canvasLayout),
+            vertex: {
+                module: canvasShader, entryPoint: "canvas_vertex", buffers: [{
+                    arrayStride: 20, attributes: [
+                        { format: "float32x2", offset: 0, shaderLocation: 0 },
+                        { format: "float32x2", offset: 8, shaderLocation: 1 },
+                        { format: "unorm8x4", offset: 16, shaderLocation: 2 },
+                    ],
+                }],
+            },
+            fragment: { module: canvasShader, entryPoint: "canvas_fragment", targets: [{ format: overlayFormat, blend }] },
         }),
     ]);
 
@@ -150,6 +194,12 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     let disposed = false;
     let capture;
     let frameCount = 0;
+    const overlayUniform = buffer("Vultured Web Canvas2D transform", 16, GPUBufferUsage.UNIFORM);
+    const overlaySampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
+    let overlayBuffer;
+    let overlayGroup;
+    let overlayAtlas;
+    let overlayDraw;
 
     function addTexture(width, height, srgb, rgba, id = nextResource++) {
         const mipLevelCount = Math.floor(Math.log2(Math.max(width, height))) + 1;
@@ -166,6 +216,30 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         return id;
     }
     addTexture(1, 1, false, new Uint8Array([255, 255, 255, 255]), 0);
+
+    function addTextureLevels(format, width, height, bytes, lengths) {
+        const blockBytes = format.startsWith("bc1") ? 8 : format.startsWith("bc") ? 16 : 0;
+        const texture = device.createTexture({
+            label: "Vultured Web cooked map", size: [width, height], mipLevelCount: lengths.length, format,
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+        });
+        let offset = 0;
+        for (let mipLevel = 0; mipLevel < lengths.length; mipLevel++) {
+            const w = Math.max(1, width >> mipLevel);
+            const h = Math.max(1, height >> mipLevel);
+            const data = bytes.subarray(offset, offset + lengths[mipLevel]);
+            offset += lengths[mipLevel];
+            if (blockBytes) {
+                const blocksWide = Math.ceil(w / 4);
+                const blocksHigh = Math.ceil(h / 4);
+                device.queue.writeTexture({ texture, mipLevel }, data, { bytesPerRow: blocksWide * blockBytes, rowsPerImage: blocksHigh },
+                    [blocksWide * 4, blocksHigh * 4]);
+            } else device.queue.writeTexture({ texture, mipLevel }, data, { bytesPerRow: w * 4 }, [w, h]);
+        }
+        const id = nextResource++;
+        textures.set(id, { texture, view: texture.createView() });
+        return id;
+    }
 
     function videoView(id) {
         const video = videos.get(id);
@@ -301,6 +375,30 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         present.setBindGroup(0, toneGroup);
         present.draw(3);
         present.end();
+        if (overlayDraw?.batches.length && overlayGroup) {
+            const { vertices, batches, scale } = overlayDraw;
+            if (!overlayBuffer || overlayBuffer.size < vertices.byteLength) {
+                overlayBuffer?.destroy();
+                overlayBuffer = buffer("Vultured Web Canvas2D vertices", Math.max(65536, vertices.byteLength * 2), GPUBufferUsage.VERTEX);
+            }
+            device.queue.writeBuffer(overlayBuffer, 0, vertices);
+            device.queue.writeBuffer(overlayUniform, 0, new Float32Array([2 * scale / canvas.width, -2 * scale / canvas.height, -1, 1]));
+            const pass = encoder.beginRenderPass({
+                label: "Canvas2D",
+                colorAttachments: [{ view: target.createView({ format: overlayFormat }), loadOp: "load", storeOp: "store" }],
+            });
+            pass.setPipeline(overlay);
+            pass.setBindGroup(0, overlayGroup);
+            pass.setVertexBuffer(0, overlayBuffer);
+            for (let i = 0; i < batches.length; i += 6) {
+                const [first, count, x, y, width, height] = batches.subarray(i, i + 6);
+                if (!count || width <= 0 || height <= 0) continue;
+                pass.setScissorRect(x, y, Math.min(width, canvas.width - x), Math.min(height, canvas.height - y));
+                pass.draw(count, 1, first);
+            }
+            pass.end();
+        }
+        overlayDraw = undefined;
         if (measure) timer.resolve(encoder);
         const readback = capture;
         capture = undefined;
@@ -313,6 +411,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
 
     return {
         resize,
+        blockCompression,
         lost: device.lost,
         lose: () => device.destroy(),
         stats: () => ({ frames: frameCount, meshes: meshes.size, textures: textures.size - 1, videos: movies.size,
@@ -368,12 +467,29 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 meshes.delete(id);
             },
             addTexture,
+            addTextureLevels,
             releaseTexture(id) {
                 textures.get(id).texture.destroy();
                 textures.delete(id);
             },
             drawMesh(mesh, albedo, normal, mr, occlusion, emission, data, palette, mirrored, blended, distance, video) {
                 statements.push({ mesh, maps: [albedo, normal, mr, occlusion, emission], data, palette, mirrored, blended, distance, video });
+            },
+            canvasAtlas(width, height, rgba) {
+                overlayAtlas?.destroy();
+                overlayAtlas = device.createTexture({
+                    label: "Vultured Web Canvas2D font", size: [width, height], format: "rgba8unorm",
+                    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+                });
+                device.queue.writeTexture({ texture: overlayAtlas }, rgba, { bytesPerRow: width * 4 }, [width, height]);
+                overlayGroup = group(canvasLayout, [
+                    { binding: 0, resource: { buffer: overlayUniform } },
+                    { binding: 1, resource: overlayAtlas.createView() },
+                    { binding: 2, resource: overlaySampler },
+                ]);
+            },
+            drawCanvas(vertices, batches, scale) {
+                overlayDraw = { vertices, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), scale };
             },
             endFrame,
         },

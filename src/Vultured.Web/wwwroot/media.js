@@ -1,77 +1,94 @@
 export function createMedia(button, canvas, removeVideoTexture) {
-    const clips = new Map();
-    const effects = new Map();
-    const sources = new Map();
+    const sounds = new Map();
+    const voices = new Map();
     const videos = new Map();
     let context;
-    let pending;
+    let master;
+    let masterVolume = 1;
+    let listener = [0, 0, 0, 0, 0, -1, 0, 1, 0];
     let enabled = false;
 
-    function audioBuffer(key) {
-        const clip = clips.get(key);
-        if (!clip.buffer) {
-            const frames = clip.samples.length / clip.channels;
-            clip.buffer = context.createBuffer(clip.channels, frames, clip.sampleRate);
-            for (let channel = 0; channel < clip.channels; channel++) {
-                const output = clip.buffer.getChannelData(channel);
-                for (let i = 0; i < frames; i++) output[i] = clip.samples[i * clip.channels + channel] / 32768;
+    function audioBuffer(sound) {
+        if (!sound.buffer) {
+            const frames = sound.samples.length / sound.channels;
+            sound.buffer = context.createBuffer(sound.channels, frames, sound.sampleRate);
+            for (let channel = 0; channel < sound.channels; channel++) {
+                const output = sound.buffer.getChannelData(channel);
+                for (let i = 0; i < frames; i++) output[i] = sound.samples[i * sound.channels + channel] / 32768;
             }
-            clip.samples = undefined;
+            sound.samples = undefined;
         }
-        return clip.buffer;
+        return sound.buffer;
     }
 
-    function playSound(key, volume) {
-        if (context?.state !== "running") {
-            pending = { key, volume };
-            return;
-        }
-        effects.get(key)?.stop();
-        const voice = context.createBufferSource();
-        const gain = context.createGain();
-        voice.buffer = audioBuffer(key);
-        gain.gain.value = Math.max(0, volume);
-        voice.connect(gain).connect(context.destination);
-        voice.onended = () => {
-            if (effects.get(key) === voice) effects.delete(key);
-            gain.disconnect();
+    // A voice keeps its settings while silent; its node chain exists only while it plays.
+    function route(voice) {
+        voice.gainNode.disconnect();
+        if (voice.spatial) {
+            voice.panner ??= Object.assign(context.createPanner(), { panningModel: "HRTF", rolloffFactor: 0 });
+            setPosition(voice.panner, ...voice.position);
+            voice.gainNode.connect(voice.panner).connect(master);
+        } else voice.gainNode.connect(master);
+        voice.routedSpatial = voice.spatial;
+    }
+
+    function startVoice(voice, offset = 0) {
+        const sound = sounds.get(voice.sound);
+        if (!sound || context?.state !== "running") return;
+        stopNode(voice);
+        voice.gainNode ??= context.createGain();
+        voice.gainNode.gain.value = voice.gain;
+        route(voice);
+        const node = context.createBufferSource();
+        node.buffer = audioBuffer(sound);
+        node.loop = voice.loop;
+        node.playbackRate.value = voice.pitch;
+        node.connect(voice.gainNode);
+        node.onended = () => {
+            if (voice.node !== node) return;
+            voice.node = undefined;
+            voice.playing = false;
         };
-        effects.set(key, voice);
-        voice.start();
+        voice.node = node;
+        voice.startedAt = context.currentTime - offset / voice.pitch;
+        node.start(0, offset % node.buffer.duration);
     }
 
-    function startSource(source) {
-        if (source.voice || context?.state !== "running") return;
-        const voice = context.createBufferSource();
-        const gain = context.createGain();
-        voice.buffer = audioBuffer(source.key);
-        voice.loop = source.loop;
-        voice.playbackRate.value = Math.max(0.01, source.pitch);
-        gain.gain.value = Math.max(0, source.gain);
-        voice.connect(gain);
-        if (source.spatial) {
-            const panner = context.createPanner();
-            panner.distanceModel = "inverse";
-            panner.refDistance = Math.max(0.01, source.referenceDistance);
-            panner.maxDistance = Math.max(panner.refDistance, source.maxDistance);
-            panner.rolloffFactor = Math.max(0, source.rolloff);
-            setPosition(panner, ...source.position);
-            gain.connect(panner).connect(context.destination);
-            source.panner = panner;
-        } else gain.connect(context.destination);
-        source.voice = voice;
-        voice.onended = () => {
-            gain.disconnect();
-            source.panner?.disconnect();
-            source.ended = true;
-        };
-        voice.start();
+    function stopNode(voice) {
+        const node = voice.node;
+        voice.node = undefined;
+        if (node) try { node.stop(); } catch { }
     }
 
-    function removeAudioSource(id) {
-        const source = sources.get(id);
-        if (source?.voice && !source.ended) source.voice.stop();
-        sources.delete(id);
+    function enable() {
+        if (enabled) return Promise.resolve();
+        context ??= new AudioContext();
+        master ??= context.createGain();
+        master.gain.value = masterVolume;
+        master.connect(context.destination);
+        return context.resume().then(() => {
+            if (enabled) return;
+            enabled = true;
+            applyListener();
+            // One-shots asked for while the page was silent are gone; loops pick up where the game expects them.
+            for (const voice of voices.values()) if (voice.playing && voice.loop) startVoice(voice);
+            for (const video of videos.values()) updateVideo(video);
+            button.textContent = "Audio enabled";
+            button.disabled = true;
+        });
+    }
+
+    function applyListener() {
+        if (!context) return;
+        const [x, y, z, fx, fy, fz, ux, uy, uz] = listener;
+        const target = context.listener;
+        setPosition(target, x, y, z);
+        target.forwardX.value = fx;
+        target.forwardY.value = fy;
+        target.forwardZ.value = fz;
+        target.upX.value = ux;
+        target.upY.value = uy;
+        target.upZ.value = uz;
     }
 
     function removeVideo(id) {
@@ -95,55 +112,71 @@ export function createMedia(button, canvas, removeVideoTexture) {
         else video.pause();
     }
 
-    button.addEventListener("click", async () => {
-        try {
-            context ??= new AudioContext();
-            await context.resume();
-            enabled = true;
-            if (pending) {
-                playSound(pending.key, pending.volume);
-                pending = undefined;
-            }
-            for (const source of sources.values()) startSource(source);
-            for (const video of videos.values()) updateVideo(video);
-            button.textContent = "Audio enabled";
-            button.disabled = true;
-            canvas.focus();
-        } catch (error) {
-            button.textContent = "Retry audio";
-            console.error(error);
-        }
+    const unlock = () => enable().catch(error => {
+        button.textContent = "Retry audio";
+        console.error(error);
     });
+    button.addEventListener("click", () => unlock().then(() => canvas.focus()));
+    // Browsers start audio only from a gesture: the first click or key press in the game counts as one.
+    canvas.addEventListener("pointerdown", unlock);
+    canvas.addEventListener("keydown", unlock);
 
     return {
         videos,
         imports: {
-            addSound(key, channels, sampleRate, bytes) {
-                clips.set(key, { channels, sampleRate, samples: new Int16Array(bytes.slice().buffer) });
+            addSound(id, channels, sampleRate, bytes) {
+                sounds.set(id, { channels, sampleRate, samples: new Int16Array(bytes.slice().buffer) });
             },
-            playSound,
-            addAudioSource(id, key, spatial, loop, gain, pitch, referenceDistance, maxDistance, rolloff) {
-                removeAudioSource(id);
-                const source = { key, spatial, loop, gain, pitch, referenceDistance, maxDistance, rolloff, position: [0, 0, 0] };
-                sources.set(id, source);
-                startSource(source);
+            releaseSound(id) { sounds.delete(id); },
+            createVoice(id, sound) {
+                voices.set(id, { sound, gain: 1, pitch: 1, loop: false, spatial: false, position: [0, 0, 0], playing: false });
             },
-            moveAudioSource(id, x, y, z) {
-                const source = sources.get(id);
-                source.position = [x, y, z];
-                if (source.panner) setPosition(source.panner, x, y, z);
+            updateVoice(id, gain, pitch, loop, spatial, x, y, z) {
+                const voice = voices.get(id);
+                Object.assign(voice, { gain: Math.max(0, gain), pitch: Math.max(0.01, pitch), loop, spatial, position: [x, y, z] });
+                if (!voice.node) return;
+                voice.gainNode.gain.value = voice.gain;
+                voice.node.playbackRate.value = voice.pitch;
+                voice.node.loop = loop;
+                if (voice.routedSpatial !== spatial) route(voice);
+                else if (spatial) setPosition(voice.panner, x, y, z);
             },
-            removeAudioSource,
-            setListener(x, y, z, fx, fy, fz, ux, uy, uz) {
-                if (!context) return;
-                const listener = context.listener;
-                setPosition(listener, x, y, z);
-                listener.forwardX.value = fx;
-                listener.forwardY.value = fy;
-                listener.forwardZ.value = fz;
-                listener.upX.value = ux;
-                listener.upY.value = uy;
-                listener.upZ.value = uz;
+            playVoice(id) {
+                const voice = voices.get(id);
+                const offset = voice.paused ?? 0;
+                voice.paused = undefined;
+                voice.playing = true;
+                startVoice(voice, offset);
+            },
+            pauseVoice(id) {
+                const voice = voices.get(id);
+                if (!voice.playing) return;
+                voice.paused = voice.node ? (context.currentTime - voice.startedAt) * voice.pitch : 0;
+                voice.playing = false;
+                stopNode(voice);
+            },
+            stopVoice(id) {
+                const voice = voices.get(id);
+                voice.playing = false;
+                voice.paused = undefined;
+                stopNode(voice);
+            },
+            voicePlaying: id => voices.get(id)?.playing ?? false,
+            deleteVoice(id) {
+                const voice = voices.get(id);
+                if (!voice) return;
+                stopNode(voice);
+                voice.gainNode?.disconnect();
+                voice.panner?.disconnect();
+                voices.delete(id);
+            },
+            masterGain(gain) {
+                masterVolume = gain;
+                if (master) master.gain.value = gain;
+            },
+            setListener(...values) {
+                listener = values;
+                applyListener();
             },
             addVideo(id, file, bytes) {
                 removeVideo(id);
@@ -166,7 +199,8 @@ export function createMedia(button, canvas, removeVideoTexture) {
         },
         dispose() {
             for (const id of videos.keys()) removeVideo(id);
-            for (const id of sources.keys()) removeAudioSource(id);
+            for (const voice of voices.values()) stopNode(voice);
+            voices.clear();
             context?.close();
         },
     };

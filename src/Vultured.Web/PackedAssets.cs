@@ -44,6 +44,8 @@ internal sealed class PackedAssets(AssetPack pack)
         return WavFile.Parse(bytes.ToArray());
     }
 
+    internal bool Contains(string key) => HasNative(key) || pack.Contains(PackageEntries.RawEntry(key));
+
     internal SurfaceSettings ReadMaterial(string key)
     {
         if (HasNative(key)) return ((MaterialAsset)LoadImported(key)).Surface;

@@ -12,6 +12,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private const int MaxLights = 16;
     private readonly Dictionary<string, Part> _meshes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SurfaceSettings> _materials = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Material> _materialAssets = new(StringComparer.Ordinal);
+    private static int _canvasAtlas;
     private readonly Dictionary<(string, BuildAssetKind), int> _textures = [];
     private readonly Dictionary<string, ImportedModel> _models = new(StringComparer.Ordinal);
     private readonly Dictionary<Node, (string Asset, WebModelPose Pose)> _poses = [];
@@ -105,7 +107,14 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         foreach (var node in _poses.Keys.Where(node => !_usedPoses.Contains(node)).ToArray()) _poses.Remove(node);
     }
 
-    internal void DrawScene(Scene scene, Camera camera, WebMedia media)
+    /// <summary>The shared runtime material of a project .material.json path, which scripts edit through <c>App.Materials</c>.</summary>
+    internal Material? MaterialAsset(string path)
+    {
+        if (_materialAssets.TryGetValue(path, out var material)) return material;
+        return assets.Contains(path) ? _materialAssets[path] = new Material(assets.ReadMaterial(path)) : null;
+    }
+
+    internal void DrawScene(Scene scene, Camera camera, WebMedia media, MaterialAssets materials)
     {
         foreach (var node in WebSceneRendering.VisibleNodes(scene.Root))
         {
@@ -118,7 +127,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
                     ? ResolvePart(materialKey) : part;
                 var surface = node.Components.Surface ?? (materialKey is null ||
                     materialKey.StartsWith("glb:", StringComparison.Ordinal)
-                    ? imported.Material : ResolveMaterial(materialKey));
+                    ? imported.Material : materials.Resolve(materialKey)?.Surface ?? ResolveMaterial(materialKey));
                 DrawPart(part, imported, surface, world, [], camera, video);
             }
             if (node.Components?.Model?.Asset is not { } asset || GetAnimator(node) is not { } pose) continue;
@@ -171,10 +180,38 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             if (image < 0 || imported.Model is not { } model) return 0;
             var index = ($"embedded:{model.Name}:{image}", kind);
             if (_textures.TryGetValue(index, out var id)) return id;
-            var decoded = ImageResult.FromMemory(model.Images[image].Content, ColorComponents.RedGreenBlueAlpha);
+            var content = model.Images[image].Content;
+            if (CookedTexture.IsKtx2(content))
+            {
+                using var stream = new MemoryStream(content, writable: false);
+                return _textures[index] = UploadCooked(CookedTexture.ReadData(stream), kind);
+            }
+            var decoded = ImageResult.FromMemory(content, ColorComponents.RedGreenBlueAlpha);
             return _textures[index] = AddTexture(decoded.Width, decoded.Height, kind == BuildAssetKind.Color, decoded.Data);
         }
     }
+
+    /// <summary>Uploads the font atlas when it changed and hands the frame's Canvas2D triangles to the overlay pass.</summary>
+    internal static void DrawCanvas(CanvasGeometry canvas)
+    {
+        if (_canvasAtlas != canvas.AtlasVersion)
+        {
+            CanvasAtlas(canvas.Font.Width, canvas.Font.Height, canvas.Font.Pixels);
+            _canvasAtlas = canvas.AtlasVersion;
+        }
+        var batches = new int[canvas.Batches.Count * 6];
+        for (var i = 0; i < canvas.Batches.Count; i++)
+        {
+            var batch = canvas.Batches[i];
+            var (x, y, width, height) = canvas.Scissor(batch, (int)MathF.Round(canvas.Size.X * canvas.Scale),
+                (int)MathF.Round(canvas.Size.Y * canvas.Scale));
+            batch.Deconstruct(out var first, out var count, out _);
+            ((ReadOnlySpan<int>)[first, count, x, y, width, height]).CopyTo(batches.AsSpan(i * 6));
+        }
+        Canvas(MemoryMarshal.AsBytes(canvas.VertexSpan).ToArray(), MemoryMarshal.AsBytes(batches.AsSpan()).ToArray(), canvas.Scale);
+    }
+
+    internal static void ForgetCanvasAtlas() => _canvasAtlas = 0;
 
     private ImportedModel Model(string key) =>
         _models.TryGetValue(key, out var model) ? model : _models[key] = assets.Read(key) with { Name = key };
@@ -222,9 +259,34 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     {
         if (_textures.TryGetValue((key, kind), out var texture)) return texture;
         using var stream = assets.OpenTexture(key, kind) ?? throw new FileNotFoundException($"Missing texture '{key}'.");
-        var data = CookedTexture.ReadData(stream);
-        if (data.IsCompressed) throw new InvalidDataException($"Web texture '{key}' must be cooked as RGBA8.");
-        return _textures[(key, kind)] = AddTexture(data.Width, data.Height, kind == BuildAssetKind.Color, data.Levels[0]);
+        return _textures[(key, kind)] = UploadCooked(CookedTexture.ReadData(stream), kind);
+    }
+
+    /// <summary>Whether the adapter samples BC textures; without it the player decodes blocks to RGBA8 on the CPU.</summary>
+    internal static bool BlockCompression { get; set; }
+
+    /// <summary>Uploads every cooked mip level, block-compressed as the desktop build ships it when the adapter allows.</summary>
+    private static int UploadCooked(CookedTexture.Data data, BuildAssetKind kind)
+    {
+        if (kind is BuildAssetKind.Color or BuildAssetKind.Linear or BuildAssetKind.Normal)
+            data = data.WithColorSpace(kind == BuildAssetKind.Color);
+        // WebGPU needs whole blocks at the base level of a block-compressed texture.
+        var compressed = data.IsCompressed && BlockCompression && data.Width % 4 == 0 && data.Height % 4 == 0;
+        var levels = Enumerable.Range(0, data.Levels.Length)
+            .Select(level => compressed ? data.Levels[level] : data.DecodeLevel(level)).ToArray();
+        var format = compressed ? data.Format switch
+        {
+            KtxFormat.BC7UnormBlock => "bc7-rgba-unorm",
+            KtxFormat.BC7SrgbBlock => "bc7-rgba-unorm-srgb",
+            KtxFormat.BC5UnormBlock => "bc5-rg-unorm",
+            KtxFormat.BC3UnormBlock => "bc3-rgba-unorm",
+            KtxFormat.BC3SrgbBlock => "bc3-rgba-unorm-srgb",
+            KtxFormat.BC1RgbUnormBlock or KtxFormat.BC1RgbaUnormBlock => "bc1-rgba-unorm",
+            KtxFormat.BC1RgbSrgbBlock or KtxFormat.BC1RgbaSrgbBlock => "bc1-rgba-unorm-srgb",
+            _ => throw new InvalidDataException($"Unsupported cooked texture format {data.Format}."),
+        } : data.IsSrgb ? "rgba8unorm-srgb" : "rgba8unorm";
+        return AddTextureLevels(format, data.Width, data.Height, levels.SelectMany(level => level).ToArray(),
+            levels.Select(level => level.Length).ToArray());
     }
 
     private static int Upload(MeshData mesh)
@@ -259,6 +321,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
 
     [JSImport("beginFrame", "vulturedWeb")]
     private static partial void Begin(byte[] frame, byte[] lights, bool shadow);
+    [JSImport("addTextureLevels", "vulturedWeb")]
+    private static partial int AddTextureLevels(string format, int width, int height, byte[] levels, int[] lengths);
     [JSImport("addMesh", "vulturedWeb")]
     private static partial int AddMesh(byte[] vertices, byte[] indices);
     [JSImport("addTexture", "vulturedWeb")]
@@ -270,6 +334,10 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private static partial void ReleaseMesh(int mesh);
     [JSImport("releaseTexture", "vulturedWeb")]
     private static partial void ReleaseTexture(int texture);
+    [JSImport("canvasAtlas", "vulturedWeb")]
+    private static partial void CanvasAtlas(int width, int height, byte[] rgba);
+    [JSImport("drawCanvas", "vulturedWeb")]
+    private static partial void Canvas(byte[] vertices, byte[] batches, float scale);
     [JSImport("endFrame", "vulturedWeb")]
     internal static partial void Submit();
 }

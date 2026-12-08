@@ -14,18 +14,29 @@ public static partial class BrowserPlayer
     public static void Main() { }
 
     [JSExport]
-    public static string Load(byte[] pack, string manifest)
+    public static string Load(byte[] pack, string manifest, byte[] font, bool blockCompression)
     {
+        WebGpuRenderer.BlockCompression = blockCompression;
         var settings = JsonSerializer.Deserialize(manifest, PlayerJson.Default.PlayerSettings)
             ?? throw new InvalidDataException("Missing player settings.");
         _session?.Dispose();
         _session = null;
-        _session = new BrowserSession(pack, settings);
+        _session = new BrowserSession(pack, settings, font);
         return settings.Name;
     }
 
     [JSExport]
-    public static void Frame(double seconds, int width, int height) => _session!.Frame(seconds, width, height);
+    public static void Frame(double seconds, int width, int height, float scale) => _session!.Frame(seconds, width, height, scale);
+
+    /// <summary>Whether a script captured the mouse (raw or disabled cursor): the page then holds a pointer lock on the canvas.</summary>
+    [JSExport]
+    public static bool WantsPointerLock() =>
+        _session?.Input.Mice[0].Cursor.CursorMode is CursorMode.Raw or CursorMode.Disabled;
+
+    /// <summary>The page captured or released the pointer: scripts see the mouse cursor as raw or normal.</summary>
+    [JSExport]
+    public static void PointerLocked(bool locked) =>
+        _session!.Input.Mice[0].Cursor.CursorMode = locked ? CursorMode.Raw : CursorMode.Normal;
 
     [JSExport]
     public static void Keyboard(string name, bool down)
@@ -62,11 +73,11 @@ public static partial class BrowserPlayer
 
 internal sealed partial class BrowserSession : IDisposable
 {
-    private sealed class RunningScene(Scene scene, PackedAssets project, WebAudio audio, int id) : IDisposable
+    private sealed class RunningScene(Scene scene, PackedAssets project, AudioDevice audio, Func<string, SoundBuffer> sound, int id) : IDisposable
     {
         internal readonly Scene Scene = scene;
         internal readonly WebGpuRenderer Renderer = new(project);
-        internal readonly WebMedia Media = new(project, audio, id);
+        internal readonly WebMedia Media = new(project, audio, sound, id);
         internal readonly List<IDisposable> Owned = [];
         internal AppServices App = null!;
         internal ScriptSession? Scripts;
@@ -83,7 +94,9 @@ internal sealed partial class BrowserSession : IDisposable
 
     private readonly AssetPack _pack;
     private readonly PackedAssets _project;
-    private readonly WebAudio _audio;
+    private readonly AudioDevice _audio = new(new WebAudio());
+    private readonly Dictionary<string, SoundBuffer> _sounds = new(StringComparer.Ordinal);
+    private readonly Canvas2D _canvas;
     private readonly SceneLoading _loading;
     private readonly WebPhysics _physics;
     private readonly InputBindings _bindings;
@@ -93,11 +106,11 @@ internal sealed partial class BrowserSession : IDisposable
     private string? _loadingName;
     internal ScriptedInput Input { get; } = new();
 
-    internal BrowserSession(byte[] pack, PlayerSettings settings)
+    internal BrowserSession(byte[] pack, PlayerSettings settings, byte[] font)
     {
         _pack = new AssetPack(new MemoryStream(pack, writable: false));
         _project = new PackedAssets(_pack);
-        _audio = new WebAudio(_project);
+        _canvas = new Canvas2D(new CanvasGeometry(font));
         _loading = new SceneLoading(settings.Scenes, Read, Activate, Remove);
         _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene), FindMesh);
         _bindings = new InputBindings(Input.Keyboards[0].IsKeyPressed);
@@ -134,13 +147,14 @@ internal sealed partial class BrowserSession : IDisposable
 
     private void Activate(string name, Scene scene, SceneLoadMode mode)
     {
-        var item = new RunningScene(scene, _project, _audio, ++_sceneId);
+        var item = new RunningScene(scene, _project, _audio, Sound, ++_sceneId);
         try
         {
             var assets = new AssetManager();
             assets.BindImportedAssets(_project.LoadImported, _project.LoadImported);
             item.Owned.Add(assets);
-            item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio.PlayEffect, _project.Open)
+            item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas,
+                item.Renderer.MaterialAsset, _project.Open)
             {
                 InputBindings = _bindings, Scenes = _loading, Physics = _physics, Animator = item.Renderer.GetAnimator,
             };
@@ -162,8 +176,16 @@ internal sealed partial class BrowserSession : IDisposable
         if (_running.Remove(name, out var item)) item.Dispose();
     }
 
-    internal void Frame(double seconds, int width, int height)
+    /// <summary>A component clip, decoded once per session and shared by every source that plays it.</summary>
+    private SoundBuffer Sound(string key)
     {
+        if (!_sounds.TryGetValue(key, out var sound)) _sounds[key] = sound = new SoundBuffer(_audio, _project.ReadAudio(key));
+        return sound;
+    }
+
+    internal void Frame(double seconds, int width, int height, float scale)
+    {
+        _canvas.Geometry.BeginFrame(new(Math.Max(1, width), Math.Max(1, height)), scale);
         _loading.Update();
         if (_loadingName != _loading.Loading)
         {
@@ -183,9 +205,11 @@ internal sealed partial class BrowserSession : IDisposable
             item.Renderer.UpdateAnimations(item.Scene, _time.Delta);
             item.Media.Update(item.Scene);
         }
-        WebMedia.Listen(active.MainCamera);
+        var camera = active.MainCamera;
+        _audio.SetListener(camera.Position, camera.Forward, camera.Up);
         WebGpuRenderer.BeginFrame(active, _running.Values.Select(item => item.Scene), (float)width / Math.Max(1, height));
-        foreach (var item in _running.Values) item.Renderer.DrawScene(item.Scene, active.MainCamera, item.Media);
+        foreach (var item in _running.Values) item.Renderer.DrawScene(item.Scene, camera, item.Media, item.App.Materials);
+        WebGpuRenderer.DrawCanvas(_canvas.Geometry);
         WebGpuRenderer.Submit();
         _time.CountFrame();
     }
@@ -203,7 +227,8 @@ internal sealed partial class BrowserSession : IDisposable
             var right = System.Numerics.Vector3.Cross(forward, System.Numerics.Vector3.UnitY);
             var motion = forward * (Down(Key.W) - Down(Key.S)) + right * (Down(Key.D) - Down(Key.A));
             if (motion.LengthSquared() > 0) motion = System.Numerics.Vector3.Normalize(motion) * config.MoveSpeed;
-            character.Move(motion, _time.Delta, Down(Key.Space) > 0);
+            if (Down(Key.Space) > 0) character.Jump();
+            character.Move(motion, _time.Delta);
             if (config.FollowCamera) item.Scene.MainCamera.Position = node.WorldMatrix.Translation + config.CameraOffset;
         }
         int Down(Key key) => keyboard.IsKeyPressed(key) ? 1 : 0;
@@ -212,11 +237,14 @@ internal sealed partial class BrowserSession : IDisposable
     internal void ResetGpu()
     {
         foreach (var item in _running.Values) item.Renderer.ResetGpu();
+        WebGpuRenderer.ForgetCanvasAtlas();
     }
 
     public void Dispose()
     {
         foreach (var key in _running.Keys.ToArray()) Remove(key);
+        foreach (var sound in _sounds.Values) sound.Dispose();
+        _sounds.Clear();
         _loading.Dispose();
         Input.Dispose();
         _pack.Dispose();

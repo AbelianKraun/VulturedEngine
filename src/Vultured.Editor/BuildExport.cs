@@ -125,12 +125,17 @@ internal static class BuildExport
             }
             finally { assembly.Unload(); }
 
-            var cache = new CookCache(ProjectAssets.CacheDirectory(project.PathOnDisk), options.TextureQuality, rgba8: web);
+            // The browser uploads the desktop's block-compressed textures as they are, without their largest mip levels.
+            var cache = new CookCache(ProjectAssets.CacheDirectory(project.PathOnDisk), options.TextureQuality);
             var entries = new Dictionary<string, string>(StringComparer.Ordinal);
+            var reducedAssets = Path.Combine(buildFiles, "web-assets");
             foreach (var asset in dependencies)
             {
                 token.ThrowIfCancellationRequested();
-                entries.Add(asset.Entry, cache.Asset(asset, assets));
+                var cooked = cache.Asset(asset, assets);
+                if (web && asset.Kind != BuildAssetKind.Raw)
+                    cooked = WebAssetSize.Reduce(cooked, Path.Combine(reducedAssets, $"{entries.Count}.easset"));
+                entries.Add(asset.Entry, cooked);
             }
             var assetIndex = Path.Combine(snapshot.PathOnDisk, ProjectAssets.NativeIndexEntry);
             File.WriteAllText(assetIndex, System.Text.Json.JsonSerializer.Serialize(assets.AssetIndex(

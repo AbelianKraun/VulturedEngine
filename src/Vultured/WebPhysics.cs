@@ -187,7 +187,19 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
 public sealed class WebCharacter(Node node, WebPhysics physics)
 {
     private float _verticalSpeed;
+    private float? _floor;
     public bool Grounded { get; private set; }
+
+    /// <summary>Upward speed in m/s, negative while falling. Zero on the ground.</summary>
+    public float VerticalSpeed => _verticalSpeed;
+
+    /// <summary>Drops the vertical speed, for a teleport.</summary>
+    public void Halt()
+    {
+        _verticalSpeed = 0;
+        _floor = null;
+        Grounded = false;
+    }
 
     /// <summary>Moves the node with world-space horizontal velocity. The node origin is at the feet.</summary>
     public void Move(Vector3 velocity, float seconds, bool jump = false)
@@ -207,7 +219,7 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
         {
             var horizontal = new Vector3(step.X, 0, step.Z);
             if (!Blocked(world + horizontal)) world += horizontal;
-            else if (settings.Slide)
+            else if (!StepUp(horizontal) && settings.Slide)
             {
                 TryMove(new(step.X, 0, 0));
                 TryMove(new(0, 0, step.Z));
@@ -218,6 +230,7 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
                 floor.Normal.Y >= MathF.Cos(settings.SlopeLimit * MathF.PI / 180))
             {
                 world.Y = floor.Point.Y;
+                _floor = world.Y;
                 Grounded = true;
                 _verticalSpeed = 0;
                 continue;
@@ -225,6 +238,24 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
             if (!TryMove(new(0, step.Y, 0))) _verticalSpeed = 0;
         }
         node.Transform.Position = Vector3.Transform(world, inverse);
+
+        // Climbs a ledge up to StepOffset high, such as a curb: rises, moves, then settles until the capsule rests on it.
+        bool StepUp(Vector3 horizontal)
+        {
+            var rise = Vector3.UnitY * settings.StepOffset;
+            if (settings.StepOffset <= 0 || horizontal == Vector3.Zero || Blocked(world + rise) || Blocked(world + rise + horizontal))
+                return false;
+            const float probe = 0.01f;
+            var lifted = world + rise + horizontal;
+            var drop = 0f;
+            while (drop < settings.StepOffset && !Blocked(lifted - Vector3.UnitY * (drop + probe))) drop += probe;
+            // Resting on an edge part way up counts towards the same step, measured from the last floor stood on.
+            if (lifted.Y - drop - (_floor ?? world.Y) > settings.StepOffset + 0.001f) return false;
+            world = lifted - Vector3.UnitY * drop;
+            Grounded = true;
+            _verticalSpeed = 0;
+            return true;
+        }
 
         bool TryMove(Vector3 offset)
         {

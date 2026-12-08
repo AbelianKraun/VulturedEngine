@@ -9,6 +9,7 @@ public sealed partial class AppServices
     private readonly Scene _scene;
     private readonly Action<IDisposable> _own;
     private readonly Func<ScriptSession> _scripts;
+    private readonly Dictionary<string, AudioSource> _effects = new(StringComparer.Ordinal);
 
     public NavigationService Navigation => _scene.Navigation;
 #if !VULTURED_BROWSER
@@ -34,7 +35,28 @@ public sealed partial class AppServices
     public Camera? GetCamera(Node node) => node.Runtime.Camera;
 
     /// <summary>Plays an imported PCM WAV as a non-spatial effect. Retriggering restarts that clip.</summary>
-    public void PlaySoundEffect(string key, float gain = 1) => PlayEffect(key, gain);
+    public void PlaySoundEffect(string key, float gain = 1)
+    {
+        if (!_effects.TryGetValue(key, out var source))
+        {
+            var clip = (AudioAsset)Assets.LoadImported(key);
+            source = Own(new AudioSource(Audio, CreateSound(clip.Pcm)));
+            _effects.Add(key, source);
+        }
+        source.Gain = gain;
+        source.Play();
+    }
+
+    /// <summary>Plays <paramref name="sound"/> once, or in a loop, at <paramref name="position"/> or without attenuation when null.</summary>
+    public AudioSource PlaySound(SoundBuffer sound, System.Numerics.Vector3? position = null, float gain = 1, bool loop = false)
+    {
+        var source = Own(new AudioSource(Audio, sound) { Gain = gain, Loop = loop, Position = position });
+        source.Play();
+        return source;
+    }
+
+    /// <summary>A sound from PCM samples (see <see cref="ToneSynth"/>), released on exit.</summary>
+    public SoundBuffer CreateSound(PcmData pcm) => Own(new SoundBuffer(Audio, pcm));
 
     public T AddBehaviour<T>(Node node) where T : Behaviour, new() => _scripts().Add(node, new T());
     public T? GetBehaviour<T>(Node node) where T : Behaviour => _scripts().Find<T>(node);
