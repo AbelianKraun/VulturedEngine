@@ -126,16 +126,24 @@ internal sealed class ProjectForm(bool create, string location)
     }
 }
 
-internal sealed class ProjectLauncher(ApplicationOptions options, RecentProject[] recent) : Application(options)
+internal sealed class ProjectLauncher(ApplicationOptions options, RecentProject[] recent, string? updateReady = null) : Application(options)
 {
     private ProjectForm _form = new(false, Environment.CurrentDirectory);
     private bool _creating;
     private string _error = "";
     private int _selectedRecent = -1;
+    private readonly PortableUpdatePanel? _updates = PortableUpdateInstaller.IsSupported ? new() : null;
+    private string? _updateReady = updateReady;
     public Workspace? SelectedProject { get; private set; }
 
     protected override void OnBeforeUpdate()
     {
+        // Two render callbacks mean the launcher rendered once before taking over.
+        if (_updateReady is { } nonce && Time.FrameCount >= 2)
+        {
+            PortableUpdateInstaller.SignalReady(nonce);
+            _updateReady = null;
+        }
         var size = ImGui.GetIO().DisplaySize;
         var scale = EditorStyle.Scale;
         var palette = EditorPalette.For(EditorTheme.Charcoal);
@@ -153,8 +161,15 @@ internal sealed class ProjectLauncher(ApplicationOptions options, RecentProject[
         ImGui.PushFont(EditorFonts.Heading);
         ImGui.TextUnformatted("Vultured Editor");
         ImGui.PopFont();
+        if (_updates?.Draw() == true)
+        {
+            ImGui.End();
+            Window.Close();
+            return;
+        }
         ImGui.Dummy(new Vector2(0, 12 * scale));
         var height = MathF.Min(ImGui.GetContentRegionAvail().Y, 460 * scale);
+        ImGui.BeginDisabled(_updates?.Installing == true);
         if (ImGui.BeginChild("Recent projects", new Vector2(width * .46f, height), ImGuiChildFlags.Borders))
         {
             DrawRecent();
@@ -189,6 +204,7 @@ internal sealed class ProjectLauncher(ApplicationOptions options, RecentProject[
             }
         }
         ImGui.EndChild();
+        ImGui.EndDisabled();
         ImGui.End();
 
         void ChangeMode(bool create)

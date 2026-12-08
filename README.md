@@ -1002,6 +1002,7 @@ Il renderer carica una striscia di triangoli per scia in ciascuna vista sul laye
 In Vultured Editor, aggiungi **Trail emitter** al nodo da seguire. **Width keys** imposta la curva della larghezza. **Start color** ed **End color** impostano gli estremi del gradiente. **Texture** accetta il percorso di un'immagine del progetto. La scena salva le impostazioni del componente e in Play raccoglie i campioni dalla posizione mondo del nodo.
 
 ## Licenze e crediti
+
+- Il codice e la documentazione originali di Vultured sono distribuiti con [licenza MIT](LICENSE).
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): pacchetti NuGet (anche transitivi), codice nativo incluso e asset, con licenze. Generato da `tools/update-notices.ps1`: va rilanciato dopo ogni modifica ai pacchetti, e `tools/update-notices.ps1 -Check` fallisce se il file non è aggiornato. Codice nativo e asset si dichiarano a mano in `tools/native-notices.md`.
 - [CREDITS.md](CREDITS.md): autori, tecniche e articoli da cui sono tratti gli algoritmi.
-- Il progetto stesso non ha ancora una licenza.

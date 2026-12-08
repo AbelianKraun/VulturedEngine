@@ -17,9 +17,11 @@ La migrazione dei sorgenti C# dell'editor usa Roslyn (MIT) dall'SDK .NET. L'edit
 
 L'editor distribuisce Inter Regular e SemiBold (SIL OFL 1.1, rsms/inter via SqlCraft), JetBrains Mono Regular (SIL OFL 1.1) e Lucide (ISC, lucide-static 1.88.0). I testi delle licenze accompagnano i font. [Inter](https://github.com/rsms/inter), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), [Lucide](https://lucide.dev).
 
+Il logo Vultured è un asset originale del progetto. L'icona Windows riproduce lo stesso SVG nelle risoluzioni da 16 a 256 pixel. Lo ZIP dell'editor include i testi di licenza del runtime .NET e delle dipendenze. Il [manifest del pacchetto portabile](licenses/portable/manifest.json) registra la provenienza dei testi integrativi e delle librerie native verificate.
+
 ## Tecniche e riferimenti
 
-- Le palette e i modelli dei widget dell'editor riprendono VectorCraft, PhotoCraft e craft-ui (MIT, ArtCraft Team e contributori) tramite SqlCraft. [Riferimento SqlCraft](artifacts/sqlcraft-reference/DESIGN_SYSTEM.md).
+- Le palette e i modelli dei widget dell'editor riprendono VectorCraft, PhotoCraft e craft-ui (MIT, ArtCraft Team e contributori) tramite SqlCraft. I testi MIT sono nella cartella `licenses/`.
 
 - KTX2 e formati a blocchi per la distribuzione delle texture. [Specifica Khronos KTX2](https://registry.khronos.org/KTX/specs/2.0/ktxspec.v2.html) e [Khronos Data Format, sezioni S3TC, RGTC e BPTC](https://registry.khronos.org/DataFormat/specs/1.3/dataformat.1.3.html).
 - Encoder BC7 in C# con stima degli estremi, raffinamento ai minimi quadrati e scelta del modo in base all'errore. Riferimenti per la ricerca sui modi e la disposizione dei bit. [Rich Geldreich, bc7enc](https://github.com/richgel999/bc7enc_rdo) e [specifica Microsoft BC7](https://learn.microsoft.com/en-us/windows/win32/direct3d11/bc7-format).

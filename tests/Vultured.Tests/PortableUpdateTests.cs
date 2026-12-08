@@ -1,0 +1,154 @@
+using System.IO.Compression;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Vultured.Editor;
+
+namespace Vultured.Tests;
+
+public sealed class PortableUpdateTests : IDisposable
+{
+    private const string Archive = "https://github.com/AbelianKraun/VulturedEngine/releases/download/v1.10.0/Vultured-v1.10.0-win-x64.zip";
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("vultured-update-test-");
+
+    [Theory]
+    [InlineData("1.10.0", "v1.10.0", false)]
+    [InlineData("1.11.0", "v1.10.0", false)]
+    [InlineData("1.9.9", "v1.10.0-rc.1", true)]
+    [InlineData("1.9.9", "v01.10.0", false)]
+    public async Task IgnoresEqualOlderAndUnstableReleases(string current, string tag, bool prerelease)
+    {
+        var source = Source([], tag: tag, prerelease: prerelease);
+        Assert.Null(await source.FindUpdate(Version.Parse(current), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task InstallsNewerVersionBesideCurrentAfterVerification()
+    {
+        var cancellation = CancellationToken.None;
+        var current = PrepareCurrent();
+        var source = Source(Package());
+        var release = Assert.IsType<PortableRelease>(await source.FindUpdate(new Version(1, 9, 9), cancellation));
+        string? launched = null;
+        await new PortableUpdateInstaller(current + Path.DirectorySeparatorChar, source).Install(release, path =>
+        {
+            launched = path;
+            Assert.Equal("new editor", File.ReadAllText(path));
+            Assert.True(File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "soft_oal.dll")));
+            return Task.CompletedTask;
+        }, cancellation);
+        Assert.Equal(Path.Combine(_root.FullName, "Vultured-v1.10.0-win-x64", PortableUpdateInstaller.Editor), launched);
+        Assert.Equal("old editor", File.ReadAllText(Path.Combine(current, PortableUpdateInstaller.Editor)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task KeepsCurrentEditorIfHashOrStartupFails(bool badHash)
+    {
+        var cancellation = CancellationToken.None;
+        var current = PrepareCurrent();
+        var source = Source(Package(), digest: badHash ? new string('0', 64) : null);
+        var release = Assert.IsType<PortableRelease>(await source.FindUpdate(new Version(1, 9, 9), cancellation));
+        var started = false;
+        var task = new PortableUpdateInstaller(current, source).Install(release, _ =>
+        {
+            started = true;
+            throw new IOException("Startup failed.");
+        }, cancellation);
+        if (badHash) await Assert.ThrowsAsync<InvalidDataException>(() => task);
+        else await Assert.ThrowsAsync<IOException>(() => task);
+        Assert.Equal(!badHash, started);
+        Assert.Equal([current], Directory.GetDirectories(_root.FullName));
+        Assert.Equal("old editor", File.ReadAllText(Path.Combine(current, PortableUpdateInstaller.Editor)));
+    }
+
+    [Fact]
+    public async Task RejectsUnexpectedAssetLocation()
+    {
+        var source = Source(Package(), archive: Archive.Replace("github.com", "example.com"));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            source.FindUpdate(new Version(1, 9, 9), CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("release-assets.githubusercontent.com", true)]
+    [InlineData("release-assets.githubusercontent.com.example.com", false)]
+    public async Task OnlyDownloadsFromTheApprovedGitHubAssetHost(string host, bool allowed)
+    {
+        var bytes = Package();
+        var source = Source(bytes, redirect: new Uri($"https://{host}/asset"));
+        var release = Assert.IsType<PortableRelease>(await source.FindUpdate(new Version(1, 9, 9), CancellationToken.None));
+        var destination = Path.Combine(_root.FullName, "asset.zip");
+        var download = source.Download(release, destination, CancellationToken.None);
+        if (allowed)
+        {
+            await download;
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(destination));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => download);
+            Assert.False(File.Exists(destination));
+        }
+    }
+
+    private string PrepareCurrent()
+    {
+        var current = Directory.CreateDirectory(Path.Combine(_root.FullName, "current")).FullName;
+        File.WriteAllText(Path.Combine(current, PortableUpdateInstaller.Editor), "old editor");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native", "soft_oal.dll"), Path.Combine(current, "soft_oal.dll"));
+        return current;
+    }
+
+    private static byte[] Package()
+    {
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            Add(PortableUpdateInstaller.Marker, "1.10.0");
+            Add(PortableUpdateInstaller.Editor, "new editor");
+            void Add(string name, string content)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(name).Open(), Encoding.UTF8);
+                writer.Write(content);
+            }
+        }
+        return buffer.ToArray();
+    }
+
+    private static PortableReleases Source(byte[] bytes, string? digest = null, string tag = "v1.10.0",
+        bool prerelease = false, string archive = Archive, Uri? redirect = null)
+    {
+        var metadata = JsonSerializer.Serialize(new
+        {
+            tag_name = tag, draft = false, prerelease,
+            assets = new[] { new
+            {
+                name = "Vultured-v1.10.0-win-x64.zip", browser_download_url = archive,
+                state = "uploaded", size = bytes.Length, digest = "sha256:" + (digest ?? Convert.ToHexString(SHA256.HashData(bytes))),
+            } },
+        });
+        return new PortableReleases(new HttpClient(new FixtureHttp(request =>
+        {
+            Assert.Null(request.Headers.Authorization);
+            var uri = request.RequestUri!.AbsoluteUri;
+            if (uri == "https://api.github.com/repos/AbelianKraun/VulturedEngine/releases/latest")
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(metadata) };
+            if (uri == Archive && redirect is not null)
+                return new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = redirect } };
+            if (uri == Archive || uri == redirect?.AbsoluteUri)
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+            throw new InvalidOperationException("Unexpected request.");
+        })));
+    }
+
+    public void Dispose() => _root.Delete(recursive: true);
+
+    private sealed class FixtureHttp(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request));
+    }
+}

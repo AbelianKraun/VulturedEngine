@@ -1,0 +1,54 @@
+name: Vultured Pages
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: vultured-pages
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /site/
+            /LICENSE
+          sparse-checkout-cone-mode: false
+      - name: Stage the public pages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/vultured-pages"
+          for file in index.html styles.css vultured.svg; do
+            test -f "site/$file" && test ! -L "site/$file"
+            cp -- "site/$file" "$RUNNER_TEMP/vultured-pages/"
+          done
+          test -f LICENSE && test ! -L LICENSE
+          cp -- LICENSE "$RUNNER_TEMP/vultured-pages/"
+          echo '391e221570996a4588ed22ddfe9b05f8981601f34d293d643b21e11846512616  vultured.svg' |
+            (cd "$RUNNER_TEMP/vultured-pages" && sha256sum --check)
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ runner.temp }}/vultured-pages
+
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

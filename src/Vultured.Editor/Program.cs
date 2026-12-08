@@ -71,7 +71,7 @@ try
             {
                 using var launcher = new ProjectLauncher(
                     Options("Vultured Editor — Projects", flags, new ProjectWindow(1100, 680, 1)) with { ConfigureDebugFontAtlas = EditorFonts.Load },
-                    recents.Read());
+                    recents.Read(), flags.GetValueOrDefault("--update-ready"));
                 var result = launcher.Run();
                 if (launcher.SelectedProject is null || result != 0) return result;
                 workspace = launcher.SelectedProject;
@@ -161,6 +161,9 @@ static (string? Scene, Dictionary<string, string?> Flags) ReadOptions(string[] a
             case "--play-on-start" when editor:
             case "--validation":
                 flags.Add(value, null);
+                break;
+            case "--update-ready" when args is ["launcher", ..] && index + 1 < args.Length:
+                flags.Add(value, args[++index]);
                 break;
             case "--frames" or "--screenshot" or "--input-script" or "--size" or "--additive" when index + 1 < args.Length:
                 flags.Add(value, args[++index]);

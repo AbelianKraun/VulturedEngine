@@ -10,6 +10,7 @@
     <ProjectReference Include="../Vultured/Vultured.csproj" />
     <InternalsVisibleTo Include="Vultured.Editor" />
     <InternalsVisibleTo Include="Vultured.Tests" />
+    <None Include="../../LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="../../THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup Condition="'$(RuntimeIdentifier)' != ''">

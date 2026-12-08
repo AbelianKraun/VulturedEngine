@@ -1,0 +1,202 @@
+{
+  "fonts": {
+    "Inter-Regular.ttf": {
+      "sha256": "40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82",
+      "source": "https://github.com/storytold/craft-fonts/blob/a47c57f4325656580517b601d8c5437812080725/fonts/inter/Inter-Regular.ttf"
+    },
+    "Inter-SemiBold.ttf": {
+      "sha256": "78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3",
+      "source": "https://github.com/storytold/craft-fonts/blob/a47c57f4325656580517b601d8c5437812080725/fonts/inter/Inter-SemiBold.ttf"
+    },
+    "JetBrainsMono-Regular.ttf": {
+      "sha256": "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1",
+      "source": "https://github.com/JetBrains/JetBrainsMono/blob/19371302b95d218af43299bce79ddbddd0bc364d/fonts/ttf/JetBrainsMono-Regular.ttf"
+    },
+    "lucide.ttf": {
+      "sha256": "a4b25cfe1e31c4b314d3d0fc8046bc3a12a9d056325a17b693eb126937d71c26",
+      "source": "https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz"
+    }
+  },
+  "licenses": {
+    "abseil-cpp.txt": {
+      "sha256": "c79a7fea0e3cac04cd43f20e7b648e5a0ff8fa5344e644b0ee09ca1162b62747",
+      "source": "https://raw.githubusercontent.com/abseil/abseil-cpp/1315c900e1ddbb08a23e06eeb9a06450052ccb5e/LICENSE"
+    },
+    "cimgui.txt": {
+      "sha256": "cf6a4390b1ae5b4dfbc79a4ab33c58852db4f17b3f5c6d9300f278050223884d",
+      "source": "https://raw.githubusercontent.com/cimgui/cimgui/e3b48a15f098d8f569f266abd96807094f827624/LICENSE"
+    },
+    "dear-imgui.txt": {
+      "sha256": "0ebf8feb061536bdebd7c6a365b64808ae3479048b1c44113e19037680c5f2be",
+      "source": "https://raw.githubusercontent.com/ocornut/imgui/993fa347495860ed44b83574254ef2a317d0c14f/LICENSE.txt"
+    },
+    "dotnet-extensions-notices.txt": {
+      "sha256": "07f3e74329ed32ac9229a75ae994b98b30aadb1d9947eee926eed3d3fc4cf0c6",
+      "source": "https://raw.githubusercontent.com/dotnet/extensions/25f07afa51034e37b334210642d7dc5f191c142d/THIRD-PARTY-NOTICES.TXT"
+    },
+    "dotnet-extensions.txt": {
+      "sha256": "47f0ad8ba753eae5de6178291cd8f38bbb42d2368b177f8e11714ad17c701275",
+      "source": "https://raw.githubusercontent.com/dotnet/extensions/25f07afa51034e37b334210642d7dc5f191c142d/LICENSE"
+    },
+    "effcee.txt": {
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "source": "https://raw.githubusercontent.com/google/effcee/08da24ec245a274fea3a128ba50068f163390565/LICENSE"
+    },
+    "glfw.txt": {
+      "sha256": "149704059b5d0bf551637e50042dd4de9c2cae921021f6636298911e3a5f9462",
+      "source": "https://raw.githubusercontent.com/glfw/glfw/7b6aead9fb88b3623e3b3725ebb42670cbe4c579/LICENSE.md"
+    },
+    "glslang.txt": {
+      "sha256": "adb783e734e906d1f46db5df29991dbde84bdb0ceab502ac2febb44fe3c2b5f4",
+      "source": "https://raw.githubusercontent.com/KhronosGroup/glslang/efd24d75bcbc55620e759f6bf42c45a32abac5f8/LICENSE.txt"
+    },
+    "googletest.txt": {
+      "sha256": "9702de7e4117a8e2b20dafab11ffda58c198aede066406496bef670d40a22138",
+      "source": "https://raw.githubusercontent.com/google/googletest/1d17ea141d2c11b8917d2c7d029f1c4e2b9769b2/LICENSE"
+    },
+    "imgui-net.txt": {
+      "sha256": "2b7f69d0bee1b042bad2fa24212aa986c03925df0841f932c98c17f3be3cac74",
+      "source": "https://raw.githubusercontent.com/mellinoe/imgui.net/8e26803be78b344fd68834817905405b3cdffb94/LICENSE"
+    },
+    "magicphysx.txt": {
+      "sha256": "691fea33753bb047e3d6380e4ec078275d6732c13be736fb0a248efd464dd6b8",
+      "source": "https://raw.githubusercontent.com/Cysharp/MagicPhysX/241d059094c22148c2913050ca9da571eb3aed76/LICENSE"
+    },
+    "mcp-csharp-sdk-notices.txt": {
+      "sha256": "b9c35f6ab075077d5c2b644fdc58eb5696b8b70f539947f9e1e57331599fc5ce",
+      "source": "https://raw.githubusercontent.com/modelcontextprotocol/csharp-sdk/668a3f817e379f3b74353328ea75b9ac476c56eb/THIRD-PARTY-NOTICES.txt"
+    },
+    "mcp-csharp-sdk.txt": {
+      "sha256": "7c6a686d2b34b86ad8c726e0ac4d76903b525f251d73e617f8db3879fa8f11fc",
+      "source": "https://raw.githubusercontent.com/modelcontextprotocol/csharp-sdk/668a3f817e379f3b74353328ea75b9ac476c56eb/LICENSE"
+    },
+    "re2.txt": {
+      "sha256": "6040cda75d90b1738292a631d89934c411ef7ffd543c4d6a1b7edfc8edf29449",
+      "source": "https://raw.githubusercontent.com/google/re2/4a8cee3dd3c3d81b6fe8b867811e193d5819df07/LICENSE"
+    },
+    "shaderc.txt": {
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "source": "https://raw.githubusercontent.com/google/shaderc/8c2e602ce440b7739c95ff3d69cecb1adf6becda/LICENSE"
+    },
+    "sharpgltf.txt": {
+      "sha256": "5e720094b3423cc2c1aef53325f2b99145d45155e36b81adb9063d18a552e469",
+      "source": "https://raw.githubusercontent.com/vpenades/SharpGLTF/acbc151e70d65ceb8bec24fa95f0067d0e5ed933/LICENSE"
+    },
+    "silk-net.txt": {
+      "sha256": "725919ae6dd430f6302bd4e84958ae5b99f4f231b164382f6197df1413d4a9c1",
+      "source": "https://raw.githubusercontent.com/dotnet/Silk.NET/94605142f7b7bd6e69c9201e8e721d245c69eb7e/LICENSE.md"
+    },
+    "spirv-headers-cc-by.txt": {
+      "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+      "source": "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Headers/2a611a970fdbc41ac2e3e328802aed9985352dca/LICENSES/CC-BY-4.0.txt"
+    },
+    "spirv-headers-mit.txt": {
+      "sha256": "6d7c9e9d7d12c8d3753bdb24417b84819ba4d6c2f025c37948113d86dc81eef9",
+      "source": "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Headers/2a611a970fdbc41ac2e3e328802aed9985352dca/LICENSES/MIT.txt"
+    },
+    "spirv-headers.txt": {
+      "sha256": "ea43b1de38a6f90c488800d66dec1ed671e68cda530266bc96951fb5b6307613",
+      "source": "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Headers/2a611a970fdbc41ac2e3e328802aed9985352dca/LICENSE"
+    },
+    "spirv-tools.txt": {
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source": "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Tools/33e02568181e3312f49a3cf33df470bf96ef293a/LICENSE"
+    },
+    "stb.txt": {
+      "sha256": "eb36e45c704dd0b59730115523e089b051852625b4db0a6fe76c991900af20e7",
+      "source": "https://raw.githubusercontent.com/nothings/stb/6b5799bae8a1fe3792691ef4b72ae26434c3e799/LICENSE"
+    }
+  },
+  "native": {
+    "cimgui.dll": {
+      "sha256": "60ec992bcebd354d59f235ed97cdc3b0eea62c2def53c4a71f22937e500fa80b",
+      "source": "https://github.com/mellinoe/ImGui.NET/blob/8e26803be78b344fd68834817905405b3cdffb94/deps/cimgui/win-x64/cimgui.dll"
+    },
+    "glfw3.dll": {
+      "sha256": "a107a8e8378527897d5e99f3a53d01a7289ef5fda564952fbec2769386eccd58",
+      "source": "https://github.com/dotnet/Silk.NET/blob/aea6c515bf929366e1d56bf7aa2f6f4fa22d2845/src/Native/Silk.NET.GLFW.Native/runtimes/win-x64/native/glfw3.dll"
+    },
+    "shaderc_shared.dll": {
+      "sha256": "8e13592eac48b94755e4aa4c41552b210b41ca906d0bfe35b0a6d47a97d0b7c6",
+      "source": "https://github.com/dotnet/Silk.NET/blob/94605142f7b7bd6e69c9201e8e721d245c69eb7e/src/Native/Silk.NET.Shaderc.Native/runtimes/win-x64/native/shaderc_shared.dll"
+    }
+  },
+  "packages": {
+    "ImGui.NET/1.91.6.1": [
+      "imgui-net.txt",
+      "cimgui.txt",
+      "dear-imgui.txt"
+    ],
+    "MagicPhysX/1.0.0": [
+      "magicphysx.txt"
+    ],
+    "Microsoft.Extensions.AI.Abstractions/10.11.0": [
+      "dotnet-extensions.txt",
+      "dotnet-extensions-notices.txt"
+    ],
+    "ModelContextProtocol.Core/2.4.1": [
+      "mcp-csharp-sdk.txt",
+      "mcp-csharp-sdk-notices.txt"
+    ],
+    "SharpGLTF.Core/1.0.7": [
+      "sharpgltf.txt"
+    ],
+    "Silk.NET.Core/2.23.0": [
+      "silk-net.txt"
+    ],
+    "Silk.NET.GLFW/2.23.0": [
+      "silk-net.txt"
+    ],
+    "Silk.NET.Input.Common/2.23.0": [
+      "silk-net.txt"
+    ],
+    "Silk.NET.Input.Glfw/2.23.0": [
+      "silk-net.txt"
+    ],
+    "Silk.NET.Maths/2.23.0": [
+      "silk-net.txt"
+    ],
+    "Silk.NET.OpenAL/2.23.0": [
+      "silk-net.txt"
+    ],
+    "Silk.NET.Shaderc.Native/2.23.0": [
+      "shaderc.txt",
+      "glslang.txt",
+      "spirv-tools.txt",
+      "spirv-headers.txt",
+      "spirv-headers-mit.txt",
+      "spirv-headers-cc-by.txt",
+      "effcee.txt",
+      "re2.txt",
+      "abseil-cpp.txt",
+      "googletest.txt"
+    ],
+    "Silk.NET.Shaderc/2.23.0": [
+      "silk-net.txt"
+    ],
+    "Silk.NET.Vulkan.Extensions.EXT/2.23.0": [
+      "silk-net.txt"
+    ],
+    "Silk.NET.Vulkan.Extensions.KHR/2.23.0": [
+      "silk-net.txt"
+    ],
+    "Silk.NET.Vulkan/2.23.0": [
+      "silk-net.txt"
+    ],
+    "Silk.NET.Windowing.Common/2.23.0": [
+      "silk-net.txt"
+    ],
+    "Silk.NET.Windowing.Glfw/2.23.0": [
+      "silk-net.txt"
+    ],
+    "StbImageSharp/2.30.16": [
+      "stb.txt"
+    ],
+    "StbTrueTypeSharp/1.26.13": [
+      "stb.txt"
+    ],
+    "Ultz.Native.GLFW/3.4.0": [
+      "glfw.txt"
+    ]
+  }
+}

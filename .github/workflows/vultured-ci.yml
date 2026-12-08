@@ -1,0 +1,100 @@
+name: Vultured CI and releases
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.100'
+      - name: Validate release tag and redistribution approval
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          APPROVED_RELEASE_COMMIT: ${{ vars.VULTURED_APPROVED_RELEASE_COMMIT }}
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          if ($env:GITHUB_REF_NAME -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            throw 'Expected a stable version tag of the form vMAJOR.MINOR.PATCH.'
+          }
+          git merge-base --is-ancestor HEAD origin/master
+          if ($LASTEXITCODE -ne 0) { throw 'The tagged commit must be in master history.' }
+          if ($env:REPOSITORY_PRIVATE -ne 'false' -or $env:APPROVED_RELEASE_COMMIT -cne (git rev-parse HEAD)) {
+            throw 'The public updater requires a public Releases repository and redistribution approval for this exact commit.'
+          }
+      - name: Prepare Rust MSVC
+        shell: pwsh
+        run: rustup default stable-x86_64-pc-windows-msvc
+      - name: Build PhysX for tests
+        shell: pwsh
+        run: ./tools/build-physx.ps1
+      - name: Fetch pinned LGPL FFmpeg for tests
+        shell: pwsh
+        run: ./tools/fetch-ffmpeg.ps1
+      - name: Build
+        run: dotnet build Vultured.slnx -c Release -warnaserror
+      - name: Check third-party notices
+        shell: pwsh
+        run: ./tools/update-notices.ps1 -Check
+      - name: Test
+        run: dotnet test Vultured.slnx -c Release --no-build
+      - name: Assemble portable editor
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: ./tools/package-vultured-win-x64.ps1 -Version $env:GITHUB_REF_NAME -OutputDirectory (Join-Path $env:RUNNER_TEMP 'vultured-release')
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag'
+        with:
+          name: vultured-win-x64
+          path: |
+            ${{ runner.temp }}/vultured-release/*.zip
+            ${{ runner.temp }}/vultured-release/*.sha256
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency: release-${{ github.ref }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: vultured-win-x64
+          path: release
+      - name: Publish the existing tag
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APPROVED_RELEASE_COMMIT: ${{ vars.VULTURED_APPROVED_RELEASE_COMMIT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="Vultured-${GITHUB_REF_NAME}-win-x64.zip"
+          sha256sum --check "$archive.sha256"
+          test "$(gh api "repos/$GH_REPO" --jq .private)" = false
+          test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$APPROVED_RELEASE_COMMIT"
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Vultured $GITHUB_REF_NAME" \
+            --notes "Unsigned Windows x64 portable editor. Extract the ZIP and follow QUICKSTART.md to set up OpenAL Soft. The accompanying SHA-256 file verifies the download." \
+            "$archive" "$archive.sha256"
