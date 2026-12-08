@@ -58,6 +58,7 @@ let precipitationCounts;
 let cloudConstants;
 let cloudSlot;
 let sunScreen;
+let environmentBakes = 0;
 let waterDraws = [];
 let wetShoreCount = 0;
 let rainDrops = 0;
@@ -80,8 +81,10 @@ function floats(bytes) {
 
 const start = performance.now();
 const player = await loadRuntime({
-    beginFrame(view, lights, shadow, fog, post, precipitation, clouds, write, sun) {
+    beginFrame(view, lights, shadow, fog, post, precipitation, clouds, write, sun, environment) {
         assert.equal(view.byteLength, 480);
+        assert.equal(typeof environment, "boolean");
+        if (environment) environmentBakes++;
         precipitationCounts = [...precipitation];
         // CloudConstants while the scene has a cloud layer, and the SunScreen of the god rays and lens flare.
         assert.ok(clouds.byteLength === 0 || clouds.byteLength === 96);
@@ -225,6 +228,7 @@ const firstFrameMilliseconds = performance.now() - start;
 assert.equal(lightCount, 2);
 assert.equal(activeShadow, true);
 assert.equal(ltcTexels, 1, "The area-light LTC table reaches the GPU once.");
+assert.equal(environmentBakes, 1, "The first frame bakes the environment maps.");
 assert.equal(fogUniforms, undefined, "The example starts without fog.");
 assert.equal(submissions.length, 6);
 assert.equal(meshes.size, 5);
@@ -293,10 +297,13 @@ assert.equal(cloudSlot, 1 - firstSlot, "The cloud history ping-pongs.");
 assert.equal(cloudConstants[19], 1, "The second cloud frame reprojects the first.");
 assert.ok(cloudConstants[20] < 0 && cloudConstants[22] < 0, "The wind moved the clouds since the previous frame.");
 // The script clears the sky through Scene.Lighting, which stops the march, and brings the clouds back.
+const bakesBeforeClear = environmentBakes;
 key("C");
 assert.equal(frameValues[112], 0);
 assert.equal(cloudConstants, undefined);
 frame();
+for (let i = 0; i < 10; i++) frame();
+assert.equal(environmentBakes, bakesBeforeClear + 1, "The cleared sky rebakes the environment once (IblSchedule).");
 key("C");
 assert.ok(cloudConstants, "The clouds come back.");
 assert.equal(cloudConstants[19], 0, "History restarts after the sky was clear.");

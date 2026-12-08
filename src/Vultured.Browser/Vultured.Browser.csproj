@@ -78,6 +78,7 @@
                       ../Vultured/LandscapeSettings.cs;
                       ../Vultured/LightCulling.cs;
                       ../Vultured/LightPacking.cs;
+                      ../Vultured/IblSchedule.cs;
                       ../Vultured/LightSettings.cs;
                       ../Vultured/Ltc.cs;
                       ../Vultured/Log.cs;

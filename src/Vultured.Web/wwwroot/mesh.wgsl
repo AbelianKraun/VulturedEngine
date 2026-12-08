@@ -340,10 +340,6 @@ fn shadow(position: vec3f, normal: vec3f, light: vec3f) -> f32 {
     return mix(1.0, visibility / 9.0, smoothstep(0.0, 0.045, edge));
 }
 
-fn sky_color(y: f32) -> vec3f {
-    return mix(frame.horizon.rgb, select(frame.ground.rgb, frame.zenith.rgb, y >= 0), abs(y));
-}
-
 // The froxel grid (fog_grid.glsl): exponential slices between the near and far planes.
 fn fog_slice_depth(slice: f32) -> f32 {
     return frame.view.z * exp(frame.fog_grid.y * slice / max(frame.fog_grid.x, 1.0));
@@ -606,6 +602,146 @@ fn environment_radiance(direction: vec3f, pixel: vec2f) -> vec3f {
 }
 
 
+// Image-based lighting (IblMaps.cs): the sky and its clouds in a cube (env_sky.frag), its GGX-prefiltered copy with one
+// roughness per mip, the irradiance cube and the split-sum BRDF table, read by surfaces, water and fog.
+@group(0) @binding(23) var prefiltered_map: texture_cube<f32>;
+@group(0) @binding(24) var irradiance_map: texture_cube<f32>;
+@group(0) @binding(25) var brdf_lut: texture_2d<f32>;
+struct IblFace {
+    face_roughness: vec4f, // x = cube face, y = roughness of the prefiltered mip
+};
+@group(1) @binding(80) var<uniform> ibl_face: IblFace;
+@group(1) @binding(81) var ibl_source: texture_cube<f32>;
+@group(1) @binding(82) var ibl_level: texture_2d_array<f32>;
+@group(1) @binding(83) var ibl_sampler: sampler;
+
+// Direction through uv (0..1 from the top left) of a cube face, following the Vulkan face table (ibl_common.glsl).
+fn cube_direction(face: u32, uv: vec2f) -> vec3f {
+    let c = uv * 2.0 - 1.0;
+    switch face {
+        case 0u: { return vec3f(1, -c.y, -c.x); }
+        case 1u: { return vec3f(-1, -c.y, c.x); }
+        case 2u: { return vec3f(c.x, 1, c.y); }
+        case 3u: { return vec3f(c.x, -1, -c.y); }
+        case 4u: { return vec3f(c.x, -c.y, 1); }
+        default: { return vec3f(-c.x, -c.y, -1); }
+    }
+}
+
+fn hammersley(i: u32, count: u32) -> vec2f {
+    return vec2f(f32(i) / f32(count), f32(reverseBits(i)) * 2.3283064365386963e-10);
+}
+
+// Half vector sampled from the GGX distribution around n; a is roughness squared.
+fn importance_sample_ggx(xi: vec2f, n: vec3f, a: f32) -> vec3f {
+    let phi = 2.0 * PI * xi.x;
+    let cos_theta = sqrt((1.0 - xi.y) / (1.0 + (a * a - 1.0) * xi.y));
+    let sin_theta = sqrt(max(1.0 - cos_theta * cos_theta, 0.0));
+    let h = vec3f(sin_theta * cos(phi), sin_theta * sin(phi), cos_theta);
+    let up = select(vec3f(1, 0, 0), vec3f(0, 0, 1), abs(n.z) < 0.999);
+    let t = normalize(cross(up, n));
+    let b = cross(n, t);
+    return normalize(t * h.x + b * h.y + n * h.z);
+}
+
+// env_sky.frag: the gradient sky behind the clouds, without the sun disc, which surfaces light analytically.
+@fragment fn env_sky(input: PostVaryings) -> @location(0) vec4f {
+    let face = u32(ibl_face.face_roughness.x);
+    return vec4f(environment_radiance(normalize(cube_direction(face, input.uv)), input.clip.xy), 1);
+}
+
+// The 2 x 2 box filter of a blit between mips: one bilinear tap at the centre of the four source texels.
+@fragment fn env_downsample(input: PostVaryings) -> @location(0) vec4f {
+    return textureSampleLevel(ibl_level, ibl_sampler, input.uv, i32(ibl_face.face_roughness.x), 0.0);
+}
+
+// ibl_prefilter.frag: the environment convolved with the GGX lobe of one roughness, reading coarser mips where the lobe
+// is wide.
+@fragment fn ibl_prefilter(input: PostVaryings) -> @location(0) vec4f {
+    let n = normalize(cube_direction(u32(ibl_face.face_roughness.x), input.uv));
+    let roughness = ibl_face.face_roughness.y;
+    if roughness < 0.001 { return vec4f(textureSampleLevel(ibl_source, ibl_sampler, n, 0.0).rgb, 1); }
+    let a = roughness * roughness;
+    let a2 = a * a;
+    let size = f32(textureDimensions(ibl_source).x);
+    let texel_solid_angle = 4.0 * PI / (6.0 * size * size);
+    let samples = 128u;
+    var sum = vec3f(0);
+    var weight = 0.0;
+    for (var i = 0u; i < samples; i++) {
+        let h = importance_sample_ggx(hammersley(i, samples), n, a);
+        let l = normalize(2.0 * dot(n, h) * h - n);
+        let nl = dot(n, l);
+        if nl <= 0.0 { continue; }
+        let nh = max(dot(n, h), 0.0);
+        let denominator = nh * nh * (a2 - 1.0) + 1.0;
+        let pdf = a2 / (PI * denominator * denominator) * 0.25; // With V = N, NdotH / (4 VdotH) is 1/4.
+        let sample_solid_angle = 1.0 / (f32(samples) * pdf + 1e-4);
+        let lod = max(0.5 * log2(sample_solid_angle / texel_solid_angle), 0.0);
+        sum += textureSampleLevel(ibl_source, ibl_sampler, l, lod).rgb * nl;
+        weight += nl;
+    }
+    return vec4f(sum / max(weight, 1e-4), 1);
+}
+
+// ibl_irradiance.frag: the cosine-weighted average radiance around each direction, from a coarse mip.
+@fragment fn ibl_irradiance(input: PostVaryings) -> @location(0) vec4f {
+    let n = normalize(cube_direction(u32(ibl_face.face_roughness.x), input.uv));
+    let right = normalize(cross(select(vec3f(1, 0, 0), vec3f(0, 1, 0), abs(n.y) < 0.999), n));
+    let up = cross(n, right);
+    let phi_steps = 96;
+    let theta_steps = 24;
+    let d_phi = 2.0 * PI / f32(phi_steps);
+    let d_theta = 0.5 * PI / f32(theta_steps);
+    var sum = vec3f(0);
+    for (var i = 0; i < phi_steps; i++) {
+        let phi = (f32(i) + 0.5) * d_phi;
+        for (var j = 0; j < theta_steps; j++) {
+            let theta = (f32(j) + 0.5) * d_theta;
+            let l = sin(theta) * cos(phi) * right + sin(theta) * sin(phi) * up + cos(theta) * n;
+            sum += textureSampleLevel(ibl_source, ibl_sampler, l, 4.0).rgb * cos(theta) * sin(theta);
+        }
+    }
+    return vec4f(sum * d_phi * d_theta / PI, 1);
+}
+
+// ibl_brdf.frag: the split-sum scale and bias applied to F0, indexed by (N.V, roughness).
+@fragment fn ibl_brdf(input: PostVaryings) -> @location(0) vec4f {
+    let nv = max(input.uv.x, 1e-3);
+    let roughness = input.uv.y;
+    let a = roughness * roughness;
+    let k = a * 0.5;
+    let v = vec3f(sqrt(1.0 - nv * nv), 0, nv);
+    let samples = 256u;
+    var scale = 0.0;
+    var bias = 0.0;
+    for (var i = 0u; i < samples; i++) {
+        let h = importance_sample_ggx(hammersley(i, samples), vec3f(0, 0, 1), a);
+        let l = normalize(2.0 * dot(v, h) * h - v);
+        if l.z <= 0.0 { continue; }
+        let vh = max(dot(v, h), 0.0);
+        let g = (nv / (nv * (1.0 - k) + k)) * (l.z / (l.z * (1.0 - k) + k));
+        let visibility = g * vh / (h.z * nv);
+        let fresnel = pow(1.0 - vh, 5.0);
+        scale += (1.0 - fresnel) * visibility;
+        bias += fresnel * visibility;
+    }
+    return vec4f(vec2f(scale, bias) / f32(samples), 0, 0);
+}
+
+// The split-sum ambient of environment() in surface_lighting.glsl: irradiance for the diffuse lobe, the prefiltered
+// cube for the specular one.
+fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f) -> vec3f {
+    let nv = max(dot(n, v), 1e-4);
+    let f0 = mix(vec3f(0.04), albedo, metallic);
+    let f = f0 + (max(vec3f(1.0 - roughness), f0) - f0) * pow(1.0 - nv, 5.0);
+    let diffuse = (1.0 - f) * (1.0 - metallic) * albedo * textureSampleLevel(irradiance_map, light_sampler, n, 0.0).rgb;
+    let max_mip = f32(textureNumLevels(prefiltered_map) - 1);
+    let prefiltered = textureSampleLevel(prefiltered_map, light_sampler, reflect(-v, n), roughness * max_mip).rgb;
+    let brdf = textureSampleLevel(brdf_lut, light_sampler, vec2f(nv, roughness), 0.0).rg;
+    return diffuse + prefiltered * (f * brdf.x + brdf.y);
+}
+
 @fragment fn fragment_main(input: Varyings) -> @location(0) vec4f {
     let albedo = textureSample(albedo_map, surface_sampler, input.uv) * instance.base_color;
     let mr = textureSample(metallic_roughness_map, surface_sampler, input.uv).gb;
@@ -636,7 +772,8 @@ fn environment_radiance(direction: vec3f, pixel: vec2f) -> vec3f {
     let roughness = weathered.roughness;
     let metallic = weathered.metallic;
     let sun = direction(-frame.sun_direction.xyz);
-    var result = color * sky_color(n.y) * mix(1.0, ao, instance.emissive_occlusion.w) * (1.0 - 0.7 * metallic);
+    // Occlusion is baked ambient shadowing, so it dims the environment only, as on desktop.
+    var result = environment(color, metallic, roughness, n, v) * mix(1.0, ao, instance.emissive_occlusion.w);
     result += frame.sun_color.rgb * shadow(input.position, geometric_normal, sun) *
         shade(n, v, sun, color, roughness, metallic);
     for (var i = 0u; i < u32(frame.eye_count.w); i++) {
@@ -1245,7 +1382,8 @@ fn toon_water(position: vec3f, uv: vec2f, depth: f32, normal: vec3f, view: vec3f
     let roughness = select(mix(0.16, 0.42, foam), water.shore.w, shaped);
     let fresnel = 0.0204 + 0.9796 * pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0);
     let mirrored = reflect(-view, normal);
-    var reflected = environment_radiance(mirrored, input.clip.xy);
+    let last_mip = f32(textureNumLevels(prefiltered_map) - 1);
+    var reflected = textureSampleLevel(prefiltered_map, light_sampler, mirrored, roughness * last_mip).rgb;
     var sun = 1.0;
     if shaped {
         sun = shadow(position, normal, light);
@@ -1555,7 +1693,8 @@ fn sun_visibility(position: vec3f) -> f32 {
 
 fn incident_sky(p: vec3f, ray_direction: vec3f) -> vec3f {
     // The opposing cosine lobes give a low-frequency estimate of the incident ambient radiance.
-    let ambient = 0.5 * (sky_color(1.0) + sky_color(-1.0));
+    let ambient = 0.5 * (textureSampleLevel(irradiance_map, light_sampler, vec3f(0, 1, 0), 0.0).rgb
+        + textureSampleLevel(irradiance_map, light_sampler, vec3f(0, -1, 0), 0.0).rgb);
     let to_sun = direction(-frame.sun_direction.xyz);
     return ambient + frame.sun_color.rgb * phase(dot(ray_direction, to_sun)) * sun_visibility(p);
 }

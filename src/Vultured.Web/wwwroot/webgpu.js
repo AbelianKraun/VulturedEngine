@@ -31,6 +31,12 @@ const wetShoreBytes = 16 + 32 * 128;
 const cloudNoise = [{ size: 128, cells: 16, shape: 1 }, { size: 32, cells: 8, shape: 0 }];
 const cloudUniformBytes = 96;
 const cloudHistoryValidFloat = 19;
+// IblMaps.EnvironmentSize, PrefilterSize with its eight roughness mips, IrradianceSize and BrdfSize.
+const environmentSize = 256;
+const prefilterSize = 128;
+const prefilterMips = 8;
+const irradianceSize = 32;
+const brdfSize = 128;
 const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
 const srgbToLinear = value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
@@ -117,6 +123,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 2, visibility, sampler: { type: "comparison" } },
         { binding: 6, visibility, texture: { viewDimension: "2d-array" } },
         { binding: 7, visibility, sampler: {} },
+        { binding: 24, visibility, texture: { viewDimension: "cube" } },
     ];
     const frameLayout = makeLayout([
         ...lightingEntries(fragment),
@@ -129,6 +136,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 3, visibility: fragment, sampler: {} },
         { binding: 18, visibility: fragment, texture: { viewDimension: "3d" } },
         { binding: 19, visibility: fragment, texture: { viewDimension: "3d" } },
+        { binding: 23, visibility: fragment, texture: { viewDimension: "cube" } },
+        { binding: 25, visibility: fragment, texture: {} },
     ]);
     const lightingLayout = makeLayout(lightingEntries(compute));
     const fogStorage = { access: "write-only", format: "rgba16float", viewDimension: "3d" };
@@ -192,6 +201,13 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 60, visibility: compute, buffer: { type: "uniform" } },
         { binding: 61, visibility: compute, storageTexture: { access: "write-only", format: "rgba8unorm", viewDimension: "3d" } },
     ]);
+    // The face and roughness of one image-based lighting draw, and the cube or mip it reads.
+    const iblFace = { binding: 80, visibility: fragment, buffer: { type: "uniform", hasDynamicOffset: true } };
+    const iblSampler = { binding: 83, visibility: fragment, sampler: {} };
+    const iblFaceLayout = makeLayout([iblFace]);
+    const iblCubeLayout = makeLayout([iblFace, { binding: 81, visibility: fragment, texture: { viewDimension: "cube" } }, iblSampler]);
+    const iblLevelLayout = makeLayout([iblFace, { binding: 82, visibility: fragment, texture: { viewDimension: "2d-array" } }, iblSampler]);
+    const emptyLayout = makeLayout([]);
     const pipelineLayout = (...bindGroupLayouts) => device.createPipelineLayout({ bindGroupLayouts });
     const geometryLayout = pipelineLayout(frameLayout, drawLayout);
     const shadowLayout = pipelineLayout(globalLayout, drawLayout);
@@ -225,7 +241,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less", depthBias: 1, depthBiasSlopeScale: 1 },
     })));
     const [water, waterRipple, opaque, transparent, shadows, weatherShadows, precipitation, sky, cloudMarch, cloudTemporal, bakeNoise,
-        bloomDown, bloomUp, toneMap, fxaa, sunMask, godRays, lensFlare, overlay, fogInject, fogIntegrate] = await Promise.all([
+        bloomDown, bloomUp, toneMap, fxaa, sunMask, godRays, lensFlare, overlay, fogInject, fogIntegrate,
+        environmentSky, environmentDownsample, prefilter, irradiance, brdf] = await Promise.all([
         // Water writes depth over the opaque scene it refracts, unculled as on desktop.
         pipeline({
             label: "Vultured Web water", layout: pipelineLayout(frameLayout, waterLayout),
@@ -298,6 +315,13 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 label: `Vultured Web ${entryPoint}`, layout: pipelineLayout(lightingLayout, layout),
                 compute: { module: shader, entryPoint },
             })),
+        ...[["env_sky", frameLayout, iblFaceLayout], ["env_downsample", emptyLayout, iblLevelLayout],
+            ["ibl_prefilter", emptyLayout, iblCubeLayout], ["ibl_irradiance", emptyLayout, iblCubeLayout],
+            ["ibl_brdf", emptyLayout, iblFaceLayout]].map(([entryPoint, ...layouts]) => pipeline({
+            label: `Vultured Web ${entryPoint}`, layout: pipelineLayout(...layouts),
+            vertex: { module: shader, entryPoint: "post_vertex" },
+            fragment: { module: shader, entryPoint, targets: [{ format: hdrFormat }] },
+        })),
     ]);
 
     const buffer = (label, size, usage) => device.createBuffer({ label, size, usage: usage | GPUBufferUsage.COPY_DST });
@@ -356,11 +380,39 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         label: "Vultured Web LTC table", size: [ltcSize, ltcSize, 2], format: "rgba16float",
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     });
+    // Image-based lighting (IblMaps): the sky cube with its mips, the prefiltered cube, the irradiance and the BRDF table.
+    const iblUsage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
+    const cube = (label, size, mipLevelCount) => device.createTexture({
+        label, size: [size, size, 6], mipLevelCount, format: hdrFormat, usage: iblUsage, textureBindingViewDimension: "cube",
+    });
+    const environmentCube = cube("Vultured Web environment", environmentSize, Math.log2(environmentSize) + 1);
+    const prefilteredCube = cube("Vultured Web prefiltered environment", prefilterSize, prefilterMips);
+    const irradianceCube = cube("Vultured Web irradiance", irradianceSize, 1);
+    const brdfTable = device.createTexture({ label: "Vultured Web BRDF table", size: [brdfSize, brdfSize], format: hdrFormat, usage: iblUsage });
+    const faceView = (texture, mip, face) => texture.createView({
+        dimension: "2d", baseMipLevel: mip, mipLevelCount: 1, baseArrayLayer: face, arrayLayerCount: 1,
+    });
+    // One uniform slot per (mip, face): the face, and the roughness mip / 7 of a prefiltered level.
+    const iblSlots = new Float32Array(environmentCube.mipLevelCount * 6 * 64);
+    for (let mip = 0; mip < environmentCube.mipLevelCount; mip++)
+        for (let face = 0; face < 6; face++) iblSlots.set([face, mip / (prefilterMips - 1)], (mip * 6 + face) * 64);
+    const iblValues = upload(iblSlots, GPUBufferUsage.UNIFORM, "Vultured Web IBL faces");
+    const iblEntry = { binding: 80, resource: { buffer: iblValues, size: 16 } };
+    const iblSamplerEntry = { binding: 83, resource: device.createSampler({ ...clamped, mipmapFilter: "linear" }) };
+    const iblFaceGroup = group(iblFaceLayout, [iblEntry]);
+    const emptyGroup = group(emptyLayout, []);
+    const environmentGroup = group(iblCubeLayout, [iblEntry, { binding: 81, resource: environmentCube.createView({ dimension: "cube" }) }, iblSamplerEntry]);
+    const levelGroups = Array.from({ length: environmentCube.mipLevelCount - 1 }, (_, mip) => group(iblLevelLayout, [iblEntry,
+        { binding: 82, resource: environmentCube.createView({ dimension: "2d-array", baseMipLevel: mip, mipLevelCount: 1 }) },
+        iblSamplerEntry]));
+    let brdfBaked = false;
+    let bakeEnvironmentNow = false;
     const lightingResources = [frameEntry,
         { binding: 1, resource: shadowView },
         { binding: 2, resource: device.createSampler({ compare: "less-equal" }) },
         { binding: 6, resource: lightImages.createView({ dimension: "2d-array" }) },
         { binding: 7, resource: device.createSampler({ ...clamped, mipmapFilter: "linear" }) },
+        { binding: 24, resource: irradianceCube.createView({ dimension: "cube" }) },
     ];
     // CloudNoise.Bake on the GPU, once per device: the same hash and octaves as the desktop's CPU bake.
     const noiseVolumes = cloudNoise.map(({ size, cells, shape }) => {
@@ -396,6 +448,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 3, resource: device.createSampler({ ...clamped, addressModeU: "repeat", addressModeV: "repeat", addressModeW: "repeat" }) },
         { binding: 18, resource: noiseVolumes[0].view },
         { binding: 19, resource: noiseVolumes[1].view },
+        { binding: 23, resource: prefilteredCube.createView({ dimension: "cube" }) },
+        { binding: 25, resource: brdfTable.createView() },
     ]);
     // The half-resolution clouds: the raw march, then two accumulations and distances that swap roles every frame.
     const cloudUniform = buffer("Vultured Web cloud history", cloudUniformBytes, GPUBufferUsage.UNIFORM);
@@ -666,6 +720,30 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         }
     }
 
+    // IblMaps.Record: the sky into each face, the mips as a blit makes them, then each roughness of the prefiltered cube
+    // and the irradiance. The BRDF table is integrated once per device.
+    function bakeEnvironment(encoder) {
+        const face = (view, pipelineToUse, first, second, slot) => {
+            const pass = encoder.beginRenderPass({ label: "Image-based lighting", colorAttachments: [{ view, loadOp: "clear", storeOp: "store" }] });
+            pass.setPipeline(pipelineToUse);
+            pass.setBindGroup(0, first);
+            pass.setBindGroup(1, second, [slot * 256]);
+            pass.draw(3);
+            pass.end();
+        };
+        if (!brdfBaked) face(brdfTable.createView(), brdf, emptyGroup, iblFaceGroup, 0);
+        brdfBaked = true;
+        if (!bakeEnvironmentNow) return;
+        for (let side = 0; side < 6; side++) face(faceView(environmentCube, 0, side), environmentSky, frameGroup, iblFaceGroup, side);
+        for (let mip = 1; mip < environmentCube.mipLevelCount; mip++)
+            for (let side = 0; side < 6; side++)
+                face(faceView(environmentCube, mip, side), environmentDownsample, emptyGroup, levelGroups[mip - 1], side);
+        for (let mip = 0; mip < prefilterMips; mip++)
+            for (let side = 0; side < 6; side++)
+                face(faceView(prefilteredCube, mip, side), prefilter, emptyGroup, environmentGroup, mip * 6 + side);
+        for (let side = 0; side < 6; side++) face(faceView(irradianceCube, 0, side), irradiance, emptyGroup, environmentGroup, side);
+    }
+
     // Each impulse, then each fixed step, reads one ripple grid and writes the other (WaterRenderer.RecordSimulation).
     function simulateWater(encoder) {
         const slots = waterDraws.reduce((sum, item) => sum + item.impulses.length / 4 + (item.steps > 0 ? 1 : 0), 0);
@@ -754,6 +832,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         const alpha = statements.filter(item => item.blended).sort((a, b) => b.distance - a.distance);
         const encoder = device.createCommandEncoder({ label: "Vultured Web frame" });
         const measure = timer?.begin(castShadow, fogEnabled, weatherActive);
+        bakeEnvironment(encoder);
         if (weatherActive) {
             // Opaque geometry under the sky, seen from above: rain, wetness and snow stop beneath it.
             const pass = encoder.beginRenderPass({
@@ -961,7 +1040,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             device.destroy();
         },
         imports: {
-            beginFrame(frame, lights, shadow, fog, post, precipitation, clouds, write, sun) {
+            beginFrame(frame, lights, shadow, fog, post, precipitation, clouds, write, sun, environment) {
+                bakeEnvironmentNow = environment;
                 precipitationCounts = [...precipitation];
                 cloudValues = clouds.byteLength ? new Float32Array(clouds.slice().buffer) : undefined;
                 cloudWrite = write;

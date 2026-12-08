@@ -72,7 +72,7 @@ Le funzioni web corrispondono agli inspector esistenti per Lighting, Exposure, S
 ### Meteo
 
 - `Scene.Weather` (`WeatherSystem`) avanza a ogni frame con l'orologio della simulazione, dopo gli script, come in `Application`. Uno script cambia preset con `Scene.Weather.SetPreset` o assegna un nuovo `WeatherSystem`. La transizione dura `TransitionSeconds`.
-- Il meteo attenua sole e cielo, infittisce e scurisce le nuvole e porta il suo vento (`WeatherRendering.Apply`, condiviso con il desktop). Anche la luce ambiente del web legge il cielo attenuato. Nei temporali il lampo aggiunge la sua luce puntiforme e il tuono suona con il ritardo della distanza, come su desktop.
+- Il meteo attenua sole e cielo, infittisce e scurisce le nuvole e porta il suo vento (`WeatherRendering.Apply`, condiviso con il desktop). Anche l'illuminazione ambiente cotta dal cielo legge il cielo attenuato. Nei temporali il lampo aggiunge la sua luce puntiforme e il tuono suona con il ritardo della distanza, come su desktop.
 - Pioggia, neve, bagnato e neve al suolo usano la mappa di occlusione del desktop: 512 × 512 texel di profondità vista dall'alto, su 64 m attorno alla camera. Le superfici opache dentro la sua vista la scrivono, quindi sotto un tetto il suolo resta asciutto.
 - Le superfici esposte si scuriscono, diventano lucide, formano pozzanghere con gli anelli della pioggia e si coprono di neve con la matematica di `weatherSurface` in `surface_lighting.glsl`.
 - Gocce di pioggia, fiocchi di neve, anelli degli schizzi e le loro quattro goccioline sono quad istanziati attorno alla camera, nelle quantità del desktop (`WeatherRendering.PrecipitationCounts`). Si disegnano dopo le superfici trasparenti, con la profondità della scena in sola lettura: spariscono sotto i tetti, sfumano dove toccano la geometria e prendono la luminosità del cielo e la nebbia, come in `precipitation.frag`. Come sul desktop non le illuminano le luci locali.
@@ -84,7 +84,14 @@ Le funzioni web corrispondono agli inspector esistenti per Lighting, Exposure, S
 - Le nuvole seguono `clouds.glsl`: uno strato di rumore Perlin-Worley tra `CloudAltitude` e `CloudAltitude + CloudThickness`, con `CloudCoverage`, `CloudDensity` e `WindVelocity`, marciato verso il sole con due campioni di luce. Il meteo le infittisce, le scurisce e le sposta con il suo vento. Uno script le cambia con `Scene.Lighting = Scene.Lighting with { ... }`, e il frame successivo le usa.
 - Come su desktop, la marcia (24 passi) gira a metà risoluzione dove la scena lascia vedere il cielo. Un filtro temporale la fonde con il frame precedente riproiettato, spostato del vento trascorso (`CloudHistory`, condiviso con `Renderer.Clouds.cs`). Il cielo poi la ricampiona a piena risoluzione, ignorando i campioni coperti dalla geometria.
 - I due volumi di rumore (128³ per la forma, 32³ per l'erosione) si calcolano una volta per dispositivo con un compute che usa lo stesso hash di `CloudNoise`. Ogni voxel coincide con quello del desktop entro un passo a 8 bit.
-- L'acqua riflette lo stesso cielo con le nuvole, marciate in 16 passi nel suo shader. Sul desktop lo stesso cielo è cotto nella cubemap prefiltrata (`env_sky.frag`).
+- L'acqua riflette il cielo con le nuvole dalla cubemap prefiltrata, come su desktop.
+
+### Illuminazione ambiente
+
+- Il player cuoce le mappe di `IblMaps` con gli stessi shader del desktop: il cielo con le nuvole in una cubemap da 256 px con mip (`env_sky.frag`, senza il disco del sole), la copia prefiltrata GGX da 128 px con una roughness per mip, l'irradianza da 32 px e la tabella BRDF split-sum da 128 px.
+- Superfici, acqua e nebbia le leggono come su desktop: irradianza per la parte diffusa, cubemap prefiltrata e tabella BRDF per la speculare, irradianza verso l'alto e verso il basso per la luce ambiente della nebbia. L'occlusione del materiale attenua solo questa luce.
+- Il cielo si ricuoce quando cambiano `Scene.Lighting` o il meteo, al massimo ogni 0,1 s, e ogni 10 s mentre le nuvole si muovono (`IblSchedule`, condiviso con il desktop). Un nuovo dispositivo ricuoce tutto.
+- Non ancora portato, non usato da Vesper Lane: lo skybox HDR equirettangolare (`SceneRendering.Skybox`), che sul desktop sostituisce il cielo nella cubemap (`env_equirect.frag`). WebGPU lo consente.
 - Non ancora portato, non usato da Vesper Lane: il cielo fisico dell'ora del giorno (`TimeOfDay`), con le sue LUT di atmosfera calcolate in compute, la luna e le stelle. WebGPU lo consente.
 
 ### Acqua

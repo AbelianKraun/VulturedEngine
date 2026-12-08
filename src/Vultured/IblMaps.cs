@@ -16,10 +16,6 @@ internal sealed unsafe class IblMaps : IDisposable
     public const uint BrdfSize = 128;
     private const uint PrefilterMips = 8; // 128 down to 1; mip i holds roughness i / 7.
 
-    /// <summary>The procedural sky is rebuilt at least this often so the clouds in reflections keep drifting.</summary>
-    private const double RefreshSeconds = 10;
-    /// <summary>Upper rate for rebuilds caused by Lighting changes, e.g. while a slider is dragged.</summary>
-    private const double MinRebuildSeconds = 0.1;
     private const float SunRefreshCosine = 0.9998477f; // One degree.
     private const int FinalStage = 3;
 
@@ -210,8 +206,7 @@ internal sealed unsafe class IblMaps : IDisposable
             var age = now - _builtAt;
             var moved = atmosphere is { } current && _builtAtmosphere is { } previous && current.Changed(in previous);
             var changed = moved || !_builtFor!.Value.Equals(lighting);
-            if (!(age < 0 || (changed && age >= MinRebuildSeconds)
-                || (lighting.CloudCoverage > 0 && age >= RefreshSeconds))) return;
+            if (!IblSchedule.Due(changed, age, lighting.CloudCoverage)) return;
         }
 
         // The first result and source switches must be available to the same frame.

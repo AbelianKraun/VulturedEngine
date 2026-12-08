@@ -50,6 +50,9 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private static readonly Dictionary<string, (int Layer, long Used)> LightImages = new(StringComparer.Ordinal);
     private static long _frameNumber;
     private static bool _ltcUploaded;
+    /// <summary>The lighting the environment maps were last baked for, and the time that bake started.</summary>
+    private static FrameLighting? _environmentFor;
+    private static double _environmentAt;
 
     /// <summary>
     /// Sends the frame's view, sun, weather, the local lights nearest the view, the volumetric fog and the post chain's
@@ -122,8 +125,16 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         var post = PostUniforms.Create(rendering.PostProcessing, rendering.Exposure, rendering.BloomStrength, (ulong)_frameNumber);
         var sunScreen = SunScreen.Project(projection, -sunLight.Direction, 1, aspect, rendering.GodRayStrength,
             rendering.LensFlareStrength, yUp: true);
+        // The environment cube, its prefiltered copy and the irradiance follow the weathered lighting, as IblMaps does.
+        var bakeEnvironment = _environmentFor is not { } built
+            || IblSchedule.Due(!built.Equals(lighting), time - _environmentAt, lighting.CloudCoverage);
+        if (bakeEnvironment)
+        {
+            _environmentFor = lighting;
+            _environmentAt = time;
+        }
         Begin(Bytes(frame), MemoryMarshal.AsBytes(lights.AsSpan()).ToArray(), enabled, fogGrid == default ? [] : Bytes(fog), Bytes(post),
-            WeatherRendering.PrecipitationCounts(state), clouds, cloudWrite, Bytes(sunScreen));
+            WeatherRendering.PrecipitationCounts(state), clouds, cloudWrite, Bytes(sunScreen), bakeEnvironment);
     }
 
     /// <summary>The precipitation occlusion map's view this frame, or null while the weather leaves surfaces dry.</summary>
@@ -421,6 +432,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     {
         LightImages.Clear();
         _ltcUploaded = false;
+        _environmentFor = null;
         _oceanMesh = 0;
         _wavesUploaded = false;
         Fog.Invalidate();
@@ -435,7 +447,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
 
     [JSImport("beginFrame", "vulturedWeb")]
     private static partial void Begin(byte[] frame, byte[] lights, bool shadow, byte[] fog, byte[] post, int[] precipitation,
-        byte[] clouds, int cloudWrite, byte[] sun);
+        byte[] clouds, int cloudWrite, byte[] sun, bool environment);
     [JSImport("lightImage", "vulturedWeb")]
     private static partial void LightImage(int layer, byte[] rgba);
     [JSImport("ltcTable", "vulturedWeb")]
