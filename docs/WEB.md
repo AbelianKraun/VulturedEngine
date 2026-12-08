@@ -18,6 +18,7 @@ Apri `http://localhost:8080/` in un browser con WebGPU. Dovresti vedere il cubo 
 | Tasto sinistro premuto | Accelera la rotazione del cubo |
 | **L** | Alterna la luce puntiforme. Sole e spot continuano a illuminare |
 | **F** | Attiva o spegne la nebbia volumetrica della scena |
+| **G** | Alterna una gradazione fredda e desaturata con vignettatura e l'immagine neutra |
 | **A** | Carica o scarica `Accent`, con un pannello trasparente, una luce e una sorgente audio 3D |
 | **R** | Ricarica `Main` e scarica le scene additive |
 | **Enable audio**, poi **Spazio** | Abilita l'audio del gioco e riproduce un tono |
@@ -46,7 +47,7 @@ Per una richiesta al percorso originale, scegli il file precompresso in base a `
 
 - Usa `App.Scenes.Load(name)` per sostituire la scena attiva. Usa `App.Scenes.LoadAsync(name, SceneLoadMode.Additive)` per aggiungere una scena. Scaricala con `App.Scenes.Unload(name)`. Le richieste vengono applicate tra i frame. `LoadAsync` mostra il nome in `App.Scenes.Loading` e cede un frame prima di leggere la scena sul thread del browser.
 - La scena attiva fornisce la camera principale (`Scene.MainCamera`), il sole (`Scene.SunNode`), `Scene.Lighting` e `Scene.Rendering`. Il player disegna le mesh di tutte le scene caricate e illumina con le luci di tutte. `Lighting.ShadowDistance` controlla la copertura della shadow map solare da 1024 px con PCF 3×3. Imposta la distanza a zero per saltare il pass.
-- Usa `Node.Components.Surface` o un materiale condiviso. `App.Materials.Get("Materials/x.material.json")` restituisce il `Material` condiviso dell'asset: le modifiche a colore base, emissione, roughness, metallic e alpha valgono dal frame successivo per tutti i nodi che lo usano. `Register`, `Remove` e `Assign` funzionano come su desktop. Il browser non ha oggetti texture a runtime, quindi `Material` non espone le mappe. Il player supporta albedo, normal map, G/B per roughness/metallic, R per occlusione ed emissive. Le mappe di colore si campionano in sRGB. Durante l'upload il player genera i mip, con media in spazio lineare per le mappe di colore. Il pass HDR usa BRDF GGX e ordina i materiali `AlphaMode.Blend` per profondità del centro della mesh. `Scene.Rendering.Exposure` agisce nel pass di tone mapping.
+- Usa `Node.Components.Surface` o un materiale condiviso. `App.Materials.Get("Materials/x.material.json")` restituisce il `Material` condiviso dell'asset: le modifiche a colore base, emissione, roughness, metallic e alpha valgono dal frame successivo per tutti i nodi che lo usano. `Register`, `Remove` e `Assign` funzionano come su desktop. Il browser non ha oggetti texture a runtime, quindi `Material` non espone le mappe. Il player supporta albedo, normal map, G/B per roughness/metallic, R per occlusione ed emissive. Le mappe di colore si campionano in sRGB. Durante l'upload il player genera i mip, con media in spazio lineare per le mappe di colore. Il pass HDR usa BRDF GGX e ordina i materiali `AlphaMode.Blend` per profondità del centro della mesh. Esposizione, bloom e gradazione seguono la sezione Post-processing.
 - Imposta `Node.Components.Model.Asset` per istanziare un modello e `Node.Components.Animator` per scegliere clip, tempo iniziale, velocità, loop e pausa. `App.GetAnimator(node)` espone clip e posizione corrente. Il player campiona le pose in C# e applica le matrici delle ossa ai vertici sulla GPU nei pass di geometria e ombre.
 - Il player scarica `game.pack` una volta. L'indice ZIP consente di aprire le entry di scene e asset al primo uso. `App.OpenAsset` apre una entry raw e `App.Assets.LoadImported` legge gli asset importati per chiave o GUID. Sostituzione e scaricamento liberano buffer, texture video e texture di superficie della scena.
 - La proiezione conserva il mondo destrorso, Y verso l'alto, facce frontali antiorarie e profondità 0..1. WGSL legge come colonne le righe delle matrici `System.Numerics`. Il player annulla l'inversione Y della proiezione Vulkan.
@@ -65,9 +66,18 @@ Le funzioni web corrispondono agli inspector esistenti per Lighting, Exposure, S
 - La nebbia usa la shadow map del sole a cascata singola del web, come il desktop senza ray tracing. `Rendering.RayTracing.Shadows` non ha effetto sul web: WebGPU non espone ray query né acceleration structure.
 - Non ancora portati, non usati da Vesper Lane: i cookie cubici delle luci puntiformi (`PointLightSettings.Cookie`) e le ombre delle luci puntiformi (`PointShadowBudget`). WebGPU li consente entrambi.
 
+### Post-processing
+
+- Il player esegue la catena di `PostProcess.cs` con lo stesso ordine e la stessa matematica del desktop. Il bloom dimezza l'immagine HDR in cinque livelli e risale sommando ogni livello sfocato al precedente, poi all'immagine HDR con `Scene.Rendering.BloomStrength`. Il tone mapping applica `Exposure`, bilanciamento del bianco, saturazione, contrasto, la curva ACES di Narkowicz, vignettatura e grana di `tonemap.frag`. FXAA (`fxaa.frag`) lavora sull'immagine già mappata.
+- I valori arrivano ogni frame da `Scene.Rendering` e `Scene.Rendering.PostProcessing` (`Contrast`, `Saturation`, `Temperature`, `Vignette`, `FilmGrain`, `Fxaa`), impacchettati da `PostUniforms` come sul desktop. Uno script li cambia a runtime e il frame successivo li usa.
+- Tone mapping e FXAA scrivono attraverso viste sRGB, come la swapchain sRGB del desktop. Canvas2D resta sopra la catena.
+- Il desktop moltiplica l'esposizione per il fattore dell'ora del giorno (`TimeOfDay`). Il web non ha il cielo fisico, quindi usa `Exposure` così com'è.
+- Non ancora portati, non usati da Vesper Lane: raggi del sole (`GodRayStrength`) e lens flare (`LensFlareStrength`) leggono il disco del sole del cielo procedurale desktop, che il cielo a gradiente del web non disegna. La profondità di campo richiede la profondità leggibile dopo il pass di scena e tre pass bokeh. Il motion blur richiede il buffer di velocità, che il web non scrive. WebGPU li consente tutti.
+- `CustomPostProcessing` resta solo desktop: i pass sono shader GLSL compilati a runtime, e WebGPU accetta solo WGSL.
+
 ### Canvas2D
 
-`App.Canvas` ha la stessa forma del desktop: `Size`, `Scale`, `Font`, `MeasureText`, `DrawText` con allineamento e a capo, `DrawRect`, `PushClip` e `PopClip`. L'impaginazione usa lo stesso codice del desktop (`CanvasGeometry`, `BakedFont`, `TextLayout`). Il player disegna i triangoli in un pass WebGPU dopo il tone mapping, su una vista sRGB della swapchain, così la fusione avviene in luce lineare come su desktop. Il font è Inter Regular, servito con la pagina insieme alla licenza OFL. Sul desktop il canvas usa il primo font di sistema, quindi la larghezza del testo può differire di poco. `DrawImage` e `DrawBlurredBackground` mancano: il browser non ha oggetti `Texture` né la cattura dello sfondo.
+`App.Canvas` ha la stessa forma del desktop: `Size`, `Scale`, `Font`, `MeasureText`, `DrawText` con allineamento e a capo, `DrawRect`, `PushClip` e `PopClip`. L'impaginazione usa lo stesso codice del desktop (`CanvasGeometry`, `BakedFont`, `TextLayout`). Il player disegna i triangoli in un pass WebGPU dopo la catena di post-processing, su una vista sRGB della swapchain, così la fusione avviene in luce lineare come su desktop. Il font è Inter Regular, servito con la pagina insieme alla licenza OFL. Sul desktop il canvas usa il primo font di sistema, quindi la larghezza del testo può differire di poco. `DrawImage` e `DrawBlurredBackground` mancano: il browser non ha oggetti `Texture` né la cattura dello sfondo.
 
 ### Query CPU e controller cinematico
 
@@ -94,7 +104,7 @@ Con il server in esecuzione, ripeti lo smoke test Node.
 node tools/test-web.mjs artifacts/web-ext http://localhost:8080/ --precompressed
 ```
 
-Il test esegue Mono WASM e i `Behaviour` per 300 frame. Verifica gli upload, la nebbia attivata da script, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
+Il test esegue Mono WASM e i `Behaviour` per 300 frame. Verifica gli upload, la nebbia e la gradazione attivate da script, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
 
 ### Checklist WebGPU
 
@@ -103,7 +113,7 @@ Il test esegue Mono WASM e i `Behaviour` per 300 frame. Verifica gli upload, la 
 3. Fai clic su cubo e sfera, poi usa **L**. Verifica il cambio di emissione al clic e la variazione della luce puntiforme.
 4. Abilita l'audio. Usa **A** per caricare e scaricare `Accent` e osserva la trasparenza e il ritorno dei contatori di risorse. Usa **R** con `Accent` carica e verifica che la scena riparta dalla configurazione iniziale.
 5. In console, esegui `await vulturedWeb.readPixel()` per leggere un pixel del canvas. Esegui `vulturedWeb.loseDevice()` e verifica che la scena riprenda senza ricaricare la pagina. Ripeti il readback per verificare il nuovo dispositivo.
-6. Leggi `vulturedWeb.stats()`. Con `timestamp-query` disponibile, `timings` riporta l'ultimo campione in millisecondi per shadow map, pass HDR e tone mapping.
+6. Leggi `vulturedWeb.stats()`. Con `timestamp-query` disponibile, `timings` riporta l'ultimo campione in millisecondi per shadow map, pass HDR, nebbia e post-processing.
 
 ## Dimensioni di samples/Web
 

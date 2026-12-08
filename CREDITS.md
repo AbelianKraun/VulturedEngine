@@ -43,8 +43,8 @@ Algoritmi implementati a partire da descrizioni pubbliche, senza copiare codice:
 - Iridescenza di un film sottile con serie di Airy e risposta spettrale XYZ (Belcour e Barla, 2017). [A Practical Extension to Microfacet Theory for the Modeling of Varying Iridescence](https://belcour.github.io/blog/research/publication/2017/05/01/brdf-thin-film.html)
 - Diffusione sottosuperficiale con filtro separabile sul contributo diffuso e profilo RGB per la pelle (Jimenez et al., 2015). [Separable Subsurface Scattering](https://www.iryoku.com/separable-sss/)
 - Tone mapping ACES nel renderer desktop e nel player web. [Approssimazione di Krzysztof Narkowicz](https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/).
-- Bloom a catena di downsample e upsample (Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare", 2014)
-- FXAA basato sulla descrizione di Lottes ("FXAA", NVIDIA, 2009): contrasto di luma, direzione del bordo, ricerca della fine del bordo e spostamento del campione
+- Bloom a catena di downsample e upsample nel renderer desktop e nel player web (Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare", 2014)
+- FXAA nel renderer desktop e nel player web, basato sulla descrizione di Lottes ("FXAA", NVIDIA, 2009): contrasto di luma, direzione del bordo, ricerca della fine del bordo e spostamento del campione
 - Gradazione del colore (bilanciamento del bianco, saturazione, contrasto a potenza attorno al grigio medio 0,18), vignettatura e grana di pellicola con rumore da hash scritto da zero
 - Cascaded shadow maps con suddivisione pratica e aggancio ai texel (Microsoft, "Cascaded Shadow Maps"; Zhang et al., Parallel-Split Shadow Maps)
 - Sfumatura tra una cascata d'ombra e la successiva nell'ultimo tratto di ciascuna (esempio CSM di Microsoft, "Cascaded Shadow Maps"; Zhang et al., "Parallel-Split Shadow Maps on Programmable GPUs", GPU Gems 3, cap. 10)

@@ -13,7 +13,7 @@ struct Frame {
     sun_projection: mat4x4f,
     eye_count: vec4f,
     sun_direction: vec4f,
-    sun_color_exposure: vec4f,
+    sun_color: vec4f,
     horizon: vec4f,
     zenith: vec4f,
     ground: vec4f,
@@ -68,7 +68,6 @@ struct Fog {
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var shadow_map: texture_depth_2d;
 @group(0) @binding(2) var shadow_sampler: sampler_comparison;
-@group(0) @binding(3) var hdr_image: texture_2d<f32>;
 @group(0) @binding(4) var integrated_fog: texture_3d<f32>;
 @group(0) @binding(5) var fog_sampler: sampler;
 @group(0) @binding(6) var light_images: texture_2d_array<f32>;
@@ -383,7 +382,7 @@ fn apply_fog(color: vec3f, pixel: vec2f, view_depth: f32) -> vec3f {
     let metallic = clamp(instance.surface.x * mr.y, 0.0, 1.0);
     let sun = direction(-frame.sun_direction.xyz);
     var result = albedo.rgb * sky_color(n.y) * mix(1.0, ao, instance.emissive_occlusion.w) * (1.0 - 0.7 * metallic);
-    result += frame.sun_color_exposure.rgb * shadow(input.position, geometric_normal, sun) *
+    result += frame.sun_color.rgb * shadow(input.position, geometric_normal, sun) *
         shade(n, v, sun, albedo.rgb, roughness, metallic);
     for (var i = 0u; i < u32(frame.eye_count.w); i++) {
         let light = frame.lights[i];
@@ -413,11 +412,168 @@ fn apply_fog(color: vec3f, pixel: vec2f, view_depth: f32) -> vec3f {
     return vec4f(apply_fog(color, input.clip.xy, fog_slice_depth(frame.fog_grid.x)), 1);
 }
 
-@fragment fn tone_fragment(input: Screen) -> @location(0) vec4f {
-    let x = max(vec3f(0), textureLoad(hdr_image, vec2i(input.clip.xy), 0).rgb * frame.sun_color_exposure.w);
-    let mapped = clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0), vec3f(1));
-    let srgb = select(12.92 * mapped, 1.055 * pow(mapped, vec3f(1.0 / 2.4)) - 0.055, mapped > vec3f(0.0031308));
-    return vec4f(srgb, 1);
+// The post chain of PostProcess.cs, with the same order and math: bloom (bloom_down.frag, bloom_up.frag), tone mapping
+// with grading (tonemap.frag), then FXAA (fxaa.frag). Each pass reads one image; values and extra are the desktop push
+// constants.
+struct PostPass {
+    values: vec4f,
+    extra: vec4f,
+};
+struct PostVaryings {
+    @builtin(position) clip: vec4f,
+    @location(0) uv: vec2f,
+};
+@group(0) @binding(20) var<uniform> post: PostPass;
+@group(0) @binding(21) var post_source: texture_2d<f32>;
+@group(0) @binding(22) var post_sampler: sampler;
+
+// fullscreen.vert: one triangle over the target, with uv from the top left as in texture space.
+@vertex fn post_vertex(@builtin(vertex_index) index: u32) -> PostVaryings {
+    let ndc = array<vec2f, 3>(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3))[index];
+    return PostVaryings(vec4f(ndc, 0, 1), vec2f(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y));
+}
+
+fn post_texel(uv: vec2f) -> vec3f {
+    return textureSampleLevel(post_source, post_sampler, uv, 0).rgb;
+}
+
+// Four bilinear taps average a 4x4 block; the cap stops a single very bright pixel flickering across the bloom.
+@fragment fn bloom_down(input: PostVaryings) -> @location(0) vec4f {
+    let t = post.values.xy;
+    let uv = input.uv;
+    let color = post_texel(uv + vec2f(-t.x, -t.y)) + post_texel(uv + vec2f(t.x, -t.y)) +
+        post_texel(uv + vec2f(-t.x, t.y)) + post_texel(uv + t);
+    return vec4f(min(color * 0.25, vec3f(64)), 1);
+}
+
+// 3x3 tent filter; the pipeline adds the result to what the target already holds.
+@fragment fn bloom_up(input: PostVaryings) -> @location(0) vec4f {
+    let t = post.values.xy;
+    let uv = input.uv;
+    var color = post_texel(uv) * 4.0;
+    color += (post_texel(uv + vec2f(t.x, 0)) + post_texel(uv - vec2f(t.x, 0)) +
+        post_texel(uv + vec2f(0, t.y)) + post_texel(uv - vec2f(0, t.y))) * 2.0;
+    color += post_texel(uv + t) + post_texel(uv - t) + post_texel(uv + vec2f(t.x, -t.y)) + post_texel(uv + vec2f(-t.x, t.y));
+    return vec4f(color / 16.0 * post.values.z, 1);
+}
+
+fn luminance(c: vec3f) -> f32 {
+    return dot(c, vec3f(0.2126, 0.7152, 0.0722));
+}
+
+// Hash noise in -0.5..0.5, different for every pixel and frame.
+fn grain_noise(pixel: vec2f, frame_number: f32) -> f32 {
+    var p = fract(vec3f(pixel, frame_number) * vec3f(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z) - 0.5;
+}
+
+// values: contrast, saturation, temperature, exposure. extra: vignette, film grain, frame number.
+@fragment fn tone_map(input: PostVaryings) -> @location(0) vec4f {
+    let grade = post.values;
+    let finish = post.extra;
+    var color = post_texel(input.uv) * grade.w;
+    // White balance tilts red against blue, saturation blends with the pixel's grey, contrast pivots on middle grey.
+    color *= vec3f(1.0 + 0.25 * grade.z, 1.0, 1.0 - 0.25 * grade.z);
+    color = max(mix(vec3f(luminance(color)), color, grade.y), vec3f(0));
+    color = 0.18 * pow(color / 0.18, vec3f(grade.x));
+    // Narkowicz's fit of the ACES filmic curve.
+    var mapped = clamp((color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14), vec3f(0), vec3f(1));
+    let corner = length(input.uv - 0.5) * 1.4142136;
+    mapped *= 1.0 - finish.x * smoothstep(0.3, 1.0, corner);
+    // Grain is strongest in mid tones, so black and white stay clean.
+    let mid = 4.0 * luminance(mapped) * (1.0 - luminance(mapped));
+    mapped += grain_noise(input.clip.xy, finish.z) * finish.y * 0.12 * (0.3 + 0.7 * mid);
+    return vec4f(max(mapped, vec3f(0)), 1); // The sRGB target applies gamma.
+}
+
+const fxaa_edge_threshold = 0.125;
+const fxaa_edge_threshold_min = 0.0312;
+const fxaa_subpixel_quality = 0.75;
+const fxaa_search_steps = 12;
+const fxaa_search_step = array<f32, 12>(1.0, 1.0, 1.0, 1.0, 1.0, 1.5, 2.0, 2.0, 2.0, 2.0, 4.0, 8.0);
+
+fn fxaa_luma_of(c: vec3f) -> f32 {
+    return sqrt(max(dot(c, vec3f(0.299, 0.587, 0.114)), 0.0));
+}
+
+fn fxaa_luma(uv: vec2f) -> f32 {
+    return fxaa_luma_of(post_texel(uv));
+}
+
+// Lottes' FXAA: find edges by luma contrast, search along them for their ends and shift the sample across the edge.
+// values.xy is the size of one texel.
+@fragment fn fxaa(input: PostVaryings) -> @location(0) vec4f {
+    let px = post.values.xy;
+    let uv = input.uv;
+    let center_color = post_texel(uv);
+    let l_m = fxaa_luma_of(center_color);
+    let l_n = fxaa_luma(uv + vec2f(0, -px.y));
+    let l_s = fxaa_luma(uv + vec2f(0, px.y));
+    let l_w = fxaa_luma(uv + vec2f(-px.x, 0));
+    let l_e = fxaa_luma(uv + vec2f(px.x, 0));
+    let l_max = max(l_m, max(max(l_n, l_s), max(l_w, l_e)));
+    let l_min = min(l_m, min(min(l_n, l_s), min(l_w, l_e)));
+    let range = l_max - l_min;
+    if range < max(fxaa_edge_threshold_min, l_max * fxaa_edge_threshold) {
+        return vec4f(center_color, 1);
+    }
+
+    let l_nw = fxaa_luma(uv + vec2f(-px.x, -px.y));
+    let l_ne = fxaa_luma(uv + vec2f(px.x, -px.y));
+    let l_sw = fxaa_luma(uv + vec2f(-px.x, px.y));
+    let l_se = fxaa_luma(uv + vec2f(px.x, px.y));
+    let edge_h = abs(l_nw + l_ne - 2.0 * l_n) + 2.0 * abs(l_w + l_e - 2.0 * l_m) + abs(l_sw + l_se - 2.0 * l_s);
+    let edge_v = abs(l_nw + l_sw - 2.0 * l_w) + 2.0 * abs(l_n + l_s - 2.0 * l_m) + abs(l_ne + l_se - 2.0 * l_e);
+    let horizontal = edge_h >= edge_v;
+
+    let l1 = select(l_w, l_n, horizontal);
+    let l2 = select(l_e, l_s, horizontal);
+    let g1 = abs(l1 - l_m);
+    let g2 = abs(l2 - l_m);
+    let first_side = g1 >= g2;
+    let gradient = 0.25 * max(g1, g2);
+    let l_edge = 0.5 * (select(l2, l1, first_side) + l_m);
+    var across = select(px.x, px.y, horizontal);
+    if first_side { across = -across; }
+
+    var edge_uv = uv;
+    if horizontal { edge_uv.y += 0.5 * across; } else { edge_uv.x += 0.5 * across; }
+    let along = select(vec2f(0, px.y), vec2f(px.x, 0), horizontal);
+    var uv_a = edge_uv - along;
+    var uv_b = edge_uv + along;
+    var d_a = fxaa_luma(uv_a) - l_edge;
+    var d_b = fxaa_luma(uv_b) - l_edge;
+    var done_a = abs(d_a) >= gradient;
+    var done_b = abs(d_b) >= gradient;
+    for (var i = 1; i < fxaa_search_steps && !(done_a && done_b); i++) {
+        if !done_a {
+            uv_a -= along * fxaa_search_step[i];
+            d_a = fxaa_luma(uv_a) - l_edge;
+            done_a = abs(d_a) >= gradient;
+        }
+        if !done_b {
+            uv_b += along * fxaa_search_step[i];
+            d_b = fxaa_luma(uv_b) - l_edge;
+            done_b = abs(d_b) >= gradient;
+        }
+    }
+
+    let dist_a = select(uv.y - uv_a.y, uv.x - uv_a.x, horizontal);
+    let dist_b = select(uv_b.y - uv.y, uv_b.x - uv.x, horizontal);
+    let near_a = dist_a < dist_b;
+    let offset = 0.5 - min(dist_a, dist_b) / (dist_a + dist_b);
+    // Move only when the near end of the edge bends the same way as this pixel's contrast.
+    let end_varies = select(d_b, d_a, near_a) < 0.0;
+    let edge_offset = select(0.0, offset, end_varies != (l_m < l_edge));
+
+    // Thin lines and isolated pixels have no clean edge: blend them toward their neighbourhood average.
+    let l_average = (2.0 * (l_n + l_s + l_w + l_e) + l_nw + l_ne + l_sw + l_se) / 12.0;
+    let sub = smoothstep(0.0, 1.0, clamp(abs(l_average - l_m) / range, 0.0, 1.0));
+    let shift = max(edge_offset, sub * sub * fxaa_subpixel_quality) * across;
+    var final_uv = uv;
+    if horizontal { final_uv.y += shift; } else { final_uv.x += shift; }
+    return vec4f(post_texel(final_uv), 1);
 }
 
 // Volumetric fog (fog_inject.comp and fog_integrate.comp): scattering and extinction per froxel, then the light
@@ -498,7 +654,7 @@ fn incident_sky(p: vec3f, ray_direction: vec3f) -> vec3f {
     // The opposing cosine lobes give a low-frequency estimate of the incident ambient radiance.
     let ambient = 0.5 * (sky_color(1.0) + sky_color(-1.0));
     let to_sun = direction(-frame.sun_direction.xyz);
-    return ambient + frame.sun_color_exposure.rgb * phase(dot(ray_direction, to_sun)) * sun_visibility(p);
+    return ambient + frame.sun_color.rgb * phase(dot(ray_direction, to_sun)) * sun_visibility(p);
 }
 
 // Spot lights use fixed quadrature points on the froxel's centre ray, so a narrow cone never slips between samples.

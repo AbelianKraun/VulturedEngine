@@ -52,6 +52,7 @@ let submissions;
 let lightCount;
 let activeShadow;
 let fogUniforms;
+let postUniforms;
 let ltcTexels = 0;
 let nextId = 1;
 const meshes = new Map();
@@ -70,8 +71,10 @@ function floats(bytes) {
 
 const start = performance.now();
 const player = await loadRuntime({
-    beginFrame(view, lights, shadow, fog) {
+    beginFrame(view, lights, shadow, fog, post) {
         assert.equal(view.byteLength, 320);
+        assert.equal(post.byteLength, 48);
+        postUniforms = [...floats(post)];
         assert.equal(lights.byteLength, 16 * 96);
         assert.ok(fog.byteLength === 0 || fog.byteLength === 1168);
         lightCount = floats(view)[51];
@@ -230,6 +233,20 @@ frame();
 assert.equal(fogUniforms[18], 1, "The second fog frame reprojects the first.");
 key("F");
 assert.equal(fogUniforms, undefined);
+// PostUniforms: grade (contrast, saturation, temperature, exposure), finish (vignette, grain, frame), effects (bloom, FXAA).
+assert.deepEqual(postUniforms.slice(0, 3), [1, 1, 0]);
+assert.equal(postUniforms[4], 0);
+assert.equal(postUniforms[9], 1, "FXAA is on by default.");
+const grainFrame = postUniforms[6];
+// The script grades the picture: saturation, temperature and vignette reach the tone mapping pass.
+key("G");
+assert.ok(Math.abs(postUniforms[1] - 0.3) < 1e-6);
+assert.ok(Math.abs(postUniforms[2] + 0.4) < 1e-6);
+assert.ok(Math.abs(postUniforms[4] - 0.5) < 1e-6);
+assert.notEqual(postUniforms[6], grainFrame, "The grain moves every frame.");
+frame();
+key("G");
+assert.deepEqual(postUniforms.slice(0, 3), [1, 1, 0]);
 key("A");
 frame();
 assert.equal(statuses.at(-1), "Accent");

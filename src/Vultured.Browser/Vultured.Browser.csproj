@@ -88,6 +88,7 @@
                       ../Vultured/PointShadowMath.cs;
                       ../Vultured/ProjectorSettings.cs;
                       ../Vultured/PostProcessSettings.cs;
+                      ../Vultured/PostUniforms.cs;
                       ../Vultured/PrefabLink.cs;
                       ../Vultured/PresentationComponents.cs;
                       ../Vultured/RayTracingSettings.cs;

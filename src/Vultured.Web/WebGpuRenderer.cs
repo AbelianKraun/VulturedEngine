@@ -49,8 +49,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private static bool _ltcUploaded;
 
     /// <summary>
-    /// Sends the frame's view, sun, the local lights nearest the view and the volumetric fog to WebGPU. The sun and the
-    /// fog come from the active scene, the lights from every loaded scene.
+    /// Sends the frame's view, sun, the local lights nearest the view, the volumetric fog and the post chain's values to
+    /// WebGPU. The sun, the fog and the post settings come from the active scene, the lights from every loaded scene.
     /// </summary>
     internal static void BeginFrame(PackedAssets assets, Scene active, IEnumerable<Scene> scenes, int width, int height, double time)
     {
@@ -89,9 +89,11 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             active.Weather?.Current, out var fog);
         var enabled = sun != default && sunLight.Color.LengthSquared() > 0;
         var frame = new Frame(projection, inverse, sun, new(camera.Position, Selected.Count), new(sunLight.Direction, enabled ? 1 : 0),
-            new(sunLight.Color, active.Rendering.Exposure), new(lighting.SkyHorizon, 0),
+            new(sunLight.Color, 0), new(lighting.SkyHorizon, 0),
             new(lighting.SkyZenith, 0), new(lighting.GroundColor, 0), new(width, height, camera.Near, 0), fogGrid);
-        Begin(Bytes(frame), MemoryMarshal.AsBytes(lights.AsSpan()).ToArray(), enabled, fogGrid == default ? [] : Bytes(fog));
+        var rendering = active.Rendering;
+        var post = PostUniforms.Create(rendering.PostProcessing, rendering.Exposure, rendering.BloomStrength, (ulong)_frameNumber);
+        Begin(Bytes(frame), MemoryMarshal.AsBytes(lights.AsSpan()).ToArray(), enabled, fogGrid == default ? [] : Bytes(fog), Bytes(post));
     }
 
     /// <summary>
@@ -386,7 +388,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref value, 1)).ToArray();
 
     [JSImport("beginFrame", "vulturedWeb")]
-    private static partial void Begin(byte[] frame, byte[] lights, bool shadow, byte[] fog);
+    private static partial void Begin(byte[] frame, byte[] lights, bool shadow, byte[] fog, byte[] post);
     [JSImport("lightImage", "vulturedWeb")]
     private static partial void LightImage(int layer, byte[] rgba);
     [JSImport("ltcTable", "vulturedWeb")]

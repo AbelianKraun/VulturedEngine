@@ -1,10 +1,41 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Xunit;
 
 namespace Vultured.Tests;
 
 public sealed class PostProcessTests
 {
+    [Fact]
+    public void PostUniformsPackTheSceneGradingAndFollowScriptChanges()
+    {
+        // Vesper Lane's look: a cold, desaturated grade with vignette and grain over a faint bloom.
+        var rendering = new SceneRendering { Exposure = 1, BloomStrength = 0.075f };
+        var post = rendering.PostProcessing;
+        post.Contrast = 1.12f;
+        post.Saturation = 0.52f;
+        post.Temperature = -0.18f;
+        post.Vignette = 0.42f;
+        post.FilmGrain = 0.055f;
+
+        var packed = PostUniforms.Create(post, rendering.Exposure, rendering.BloomStrength, PostUniforms.GrainPeriod + 3);
+        Assert.Equal(new Vector4(1.12f, 0.52f, -0.18f, 1), packed.Grade);
+        Assert.Equal(new Vector4(0.42f, 0.055f, 3, 0), packed.Finish);
+        Assert.Equal(0.075f / PostUniforms.BloomLevels, packed.Effects.X, 6);
+        Assert.Equal(1, packed.Effects.Y);
+
+        // The ending's script drains the colour and warms the picture; turning FXAA off skips that pass.
+        post.Saturation = 0.1f;
+        post.Temperature = 0.3f;
+        post.Fxaa = false;
+        rendering.BloomStrength = 0;
+        packed = PostUniforms.Create(post, rendering.Exposure, rendering.BloomStrength, 4);
+        Assert.Equal(new Vector4(1.12f, 0.1f, 0.3f, 1), packed.Grade);
+        Assert.Equal(Vector4.Zero, packed.Effects);
+        // webgpu.js reads the three vectors as 12 floats.
+        Assert.Equal(48, Marshal.SizeOf<PostUniforms>());
+    }
+
     [Fact]
     public void ThinLensHasSignedCircleOfConfusionAndScalesWithAperture()
     {

@@ -16,7 +16,7 @@ internal readonly record struct SunScreen(Vector2 Uv, float AspectRatio, float G
 /// </summary>
 internal sealed unsafe partial class PostProcess : IDisposable
 {
-    private const int BloomLevels = 5;
+    private const int BloomLevels = PostUniforms.BloomLevels;
 
     private readonly GraphicsDevice _gd;
     private readonly Vk _vk;
@@ -34,7 +34,7 @@ internal sealed unsafe partial class PostProcess : IDisposable
     private readonly bool _ownsPipelines;
     private readonly DescriptorSet _ldrSet;
     private RenderTarget _ldr = null!;
-    private uint _frame;
+    private ulong _frame;
     private LensEffects? _lensEffects;
 
     internal void RecordLensEffects(CommandBuffer cmd, int frame, RenderTarget depth, RenderTarget surface,
@@ -197,6 +197,7 @@ internal sealed unsafe partial class PostProcess : IDisposable
         PostProcessSettings settings, in SunScreen sun, Rect2D? outputArea = null, Image outputImage = default,
         CustomPostFrame? custom = null)
     {
+        var post = PostUniforms.Create(settings, exposure, bloomStrength, _frame++);
         Hdr.BeginRead(cmd);
         if (sun.GodRays > 0 || sun.LensFlare > 0) RecordSunEffects(cmd, in sun);
 
@@ -222,8 +223,7 @@ internal sealed unsafe partial class PostProcess : IDisposable
             _bloom[i].BeginRead(cmd);
         }
         Hdr.BeginWrite(cmd, keepContents: true);
-        // Every level contributed, so divide to keep the strength independent of the level count.
-        Draw(cmd, Hdr.View, Hdr.Extent, AttachmentLoadOp.Load, _bloomSets[0], TexelSize(_bloom[0], bloomStrength / BloomLevels));
+        Draw(cmd, Hdr.View, Hdr.Extent, AttachmentLoadOp.Load, _bloomSets[0], TexelSize(_bloom[0], post.Effects.X));
         Hdr.BeginRead(cmd);
         _profiler.End(cmd, bloomScope);
 
@@ -245,8 +245,7 @@ internal sealed unsafe partial class PostProcess : IDisposable
         // so with FXAA on the tone map goes to an intermediate image first.
         var toneMapScope = _profiler.Begin(cmd, "Tone map");
         _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _toneMap);
-        var grade = new Vector4(settings.Contrast, settings.Saturation, settings.Temperature, exposure);
-        var finish = new Vector4(settings.Vignette, settings.FilmGrain, _frame++ % 1024, 0);
+        var (grade, finish, _) = post;
         var customLdr = custom is { After.Count: > 0 };
         if (!settings.Fxaa && !customLdr)
         {

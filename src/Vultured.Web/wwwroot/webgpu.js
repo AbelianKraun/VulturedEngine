@@ -9,6 +9,11 @@ const lightImageSize = 256;
 const lightImageLayers = 8;
 const ltcSize = 64;
 const hdrFormat = "rgba16float";
+// PostUniforms.BloomLevels: the bloom chain halves the HDR image this many times.
+const bloomLevels = 5;
+// Uniform slots of the post chain, one per pass, at WebGPU's uniform offset alignment.
+const postSlot = 256;
+const postPasses = 2 * bloomLevels + 2;
 const depthFormat = "depth24plus";
 const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
@@ -117,7 +122,11 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 15, visibility: compute, storageTexture: fogStorage },
     ]);
     const globalLayout = makeLayout([uniform]);
-    const toneLayout = makeLayout([uniform, { binding: 3, visibility: fragment, texture: { sampleType: "unfilterable-float" } }]);
+    const postLayout = makeLayout([
+        { binding: 20, visibility: fragment, buffer: { type: "uniform" } },
+        { binding: 21, visibility: fragment, texture: {} },
+        { binding: 22, visibility: fragment, sampler: {} },
+    ]);
     const drawLayout = makeLayout([
         uniform,
         ...[1, 2, 3, 4, 5].map(binding => ({ binding, visibility: fragment, texture: {} })),
@@ -143,7 +152,13 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 1, visibility: fragment, texture: {} },
         { binding: 2, visibility: fragment, sampler: {} },
     ]);
-    const [opaque, transparent, shadows, sky, tone, overlay, fogInject, fogIntegrate] = await Promise.all([
+    const additive = { color: { srcFactor: "one", dstFactor: "one" }, alpha: { srcFactor: "one", dstFactor: "one" } };
+    const postPipeline = (entryPoint, targetFormat, targetBlend) => pipeline({
+        label: `Vultured Web ${entryPoint}`, layout: pipelineLayout(postLayout),
+        vertex: { module: shader, entryPoint: "post_vertex" },
+        fragment: { module: shader, entryPoint, targets: [{ format: targetFormat, blend: targetBlend }] },
+    });
+    const [opaque, transparent, shadows, sky, bloomDown, bloomUp, toneMap, fxaa, overlay, fogInject, fogIntegrate] = await Promise.all([
         ...[false, true].map(blended => Promise.all(["ccw", "cw"].map(frontFace => pipeline({
             label: blended ? "Vultured Web transparent" : "Vultured Web opaque",
             layout: geometryLayout,
@@ -166,11 +181,11 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             fragment: { module: shader, entryPoint: "sky_fragment", targets: [{ format: hdrFormat }] },
             depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "always" },
         }),
-        pipeline({
-            label: "Vultured Web tone mapping", layout: pipelineLayout(toneLayout),
-            vertex: { module: shader, entryPoint: "screen_vertex" },
-            fragment: { module: shader, entryPoint: "tone_fragment", targets: [{ format }] },
-        }),
+        postPipeline("bloom_down", hdrFormat),
+        postPipeline("bloom_up", hdrFormat, additive),
+        // The tone-mapped picture is written through sRGB views, as desktop writes its sRGB swapchain.
+        postPipeline("tone_map", overlayFormat),
+        postPipeline("fxaa", overlayFormat),
         pipeline({
             label: "Vultured Web Canvas2D", layout: pipelineLayout(canvasLayout),
             vertex: {
@@ -263,7 +278,16 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     let hdr;
     let depthView;
     let hdrView;
-    let toneGroup;
+    // The bloom levels, the tone-mapped picture FXAA reads, and one bind group per post pass, remade on resize.
+    let bloom = [];
+    let ldr;
+    let postGroups;
+    let postTexels;
+    // PostUniforms from C#: grade, finish and effects.
+    let postValues = new Float32Array(12);
+    const postSlots = new Float32Array(postSlot * postPasses / 4);
+    const postBuffer = buffer("Vultured Web post chain", postSlot * postPasses, GPUBufferUsage.UNIFORM);
+    const postSampler = device.createSampler(clamped);
     let castShadow;
     let disposed = false;
     let capture;
@@ -347,6 +371,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         canvas.height = height;
         depth?.destroy();
         hdr?.destroy();
+        ldr?.destroy();
+        bloom.forEach(level => level.destroy());
         depth = device.createTexture({
             label: "Vultured Web view depth", size: [width, height], format: depthFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT,
         });
@@ -356,7 +382,32 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         });
         depthView = depth.createView();
         hdrView = hdr.createView();
-        toneGroup = group(toneLayout, [frameEntry, { binding: 3, resource: hdrView }]);
+        const color = (label, size, colorFormat, viewFormats = []) => device.createTexture({
+            label, size, format: colorFormat, viewFormats,
+            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+        });
+        bloom = Array.from({ length: bloomLevels }, (_, i) =>
+            color(`Vultured Web bloom ${i}`, [Math.max(1, width >> (i + 1)), Math.max(1, height >> (i + 1))], hdrFormat));
+        ldr = color("Vultured Web tone mapped colour", [width, height], format, [overlayFormat]);
+        const ldrView = ldr.createView({ format: overlayFormat });
+        const postGroup = (slot, view) => group(postLayout, [
+            { binding: 20, resource: { buffer: postBuffer, offset: slot * postSlot, size: 32 } },
+            { binding: 21, resource: view },
+            { binding: 22, resource: postSampler },
+        ]);
+        const levels = bloom.map(level => level.createView());
+        const sizes = bloom.map(level => [level.width, level.height]);
+        // One uniform slot per pass, in pass order. Each group reads the pass's source; texel sizes follow the source.
+        const down = levels.map((_, i) => ({ source: i ? levels[i - 1] : hdrView, size: i ? sizes[i - 1] : [width, height] }));
+        const up = levels.slice(1).reverse().map((source, i) => ({ source, size: sizes[bloomLevels - 1 - i] }));
+        const passes = [...down, ...up, { source: levels[0], size: sizes[0] }, { source: hdrView }, { source: ldrView, size: [width, height] }];
+        postTexels = passes.map(pass => pass.size ? [1 / pass.size[0], 1 / pass.size[1]] : [0, 0]);
+        const groups = passes.map((pass, slot) => postGroup(slot, pass.source));
+        postGroups = {
+            down: groups.slice(0, bloomLevels), up: groups.slice(bloomLevels, 2 * bloomLevels - 1),
+            add: groups[2 * bloomLevels - 1], tone: groups[2 * bloomLevels], fxaa: groups[2 * bloomLevels + 1],
+            targets: levels, ldrView,
+        };
     }
 
     const timer = timed ? createTimer(device, profile) : null;
@@ -453,14 +504,38 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         scene.end();
 
         const target = context.getCurrentTexture();
-        const present = encoder.beginRenderPass({
-            label: "Tone mapping", timestampWrites: measure?.(2),
-            colorAttachments: [{ view: target.createView(), loadOp: "clear", storeOp: "store" }],
-        });
-        present.setPipeline(tone);
-        present.setBindGroup(0, toneGroup);
-        present.draw(3);
-        present.end();
+        const output = target.createView({ format: overlayFormat });
+        // PostProcess.Record: bloom, tone mapping with grading, then FXAA, which needs the finished picture as input.
+        const [grade, finish, effects] = [0, 4, 8].map(i => postValues.subarray(i, i + 4));
+        const withFxaa = effects[1] > 0;
+        postTexels.forEach(([x, y], slot) => postSlots.set([x, y, slot === 2 * bloomLevels - 1 ? effects[0] : 1, 0], slot * postSlot / 4));
+        postSlots.set(grade, 2 * bloomLevels * postSlot / 4);
+        postSlots.set(finish, 2 * bloomLevels * postSlot / 4 + 4);
+        device.queue.writeBuffer(postBuffer, 0, postSlots);
+        const timing = measure?.(2);
+        let firstPost = true;
+        const postPass = (label, view, load, pipeline, bindGroup, last) => {
+            const timestampWrites = timing && (firstPost || last) ? {
+                querySet: timing.querySet,
+                ...(firstPost ? { beginningOfPassWriteIndex: timing.beginningOfPassWriteIndex } : {}),
+                ...(last ? { endOfPassWriteIndex: timing.endOfPassWriteIndex } : {}),
+            } : undefined;
+            firstPost = false;
+            const pass = encoder.beginRenderPass({
+                label, timestampWrites, colorAttachments: [{ view, loadOp: load ? "load" : "clear", storeOp: "store" }],
+            });
+            pass.setPipeline(pipeline);
+            pass.setBindGroup(0, bindGroup);
+            pass.draw(3);
+            pass.end();
+        };
+        const levels = postGroups.targets;
+        postGroups.down.forEach((bindGroup, i) => postPass("Bloom down", levels[i], false, bloomDown, bindGroup));
+        // Walk back up, adding each blurred level onto the sharper one above it, and finally onto the HDR image.
+        postGroups.up.forEach((bindGroup, i) => postPass("Bloom up", levels[bloomLevels - 2 - i], true, bloomUp, bindGroup));
+        postPass("Bloom", hdrView, true, bloomUp, postGroups.add);
+        postPass("Tone mapping", withFxaa ? postGroups.ldrView : output, false, toneMap, postGroups.tone, !withFxaa);
+        if (withFxaa) postPass("FXAA", output, false, fxaa, postGroups.fxaa, true);
         if (overlayDraw?.batches.length && overlayGroup) {
             const { vertices, batches, scale } = overlayDraw;
             if (!overlayBuffer || overlayBuffer.size < vertices.byteLength) {
@@ -471,7 +546,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             device.queue.writeBuffer(overlayUniform, 0, new Float32Array([2 * scale / canvas.width, -2 * scale / canvas.height, -1, 1]));
             const pass = encoder.beginRenderPass({
                 label: "Canvas2D",
-                colorAttachments: [{ view: target.createView({ format: overlayFormat }), loadOp: "load", storeOp: "store" }],
+                colorAttachments: [{ view: output, loadOp: "load", storeOp: "store" }],
             });
             pass.setPipeline(overlay);
             pass.setBindGroup(0, overlayGroup);
@@ -531,7 +606,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             device.destroy();
         },
         imports: {
-            beginFrame(frame, lights, shadow, fog) {
+            beginFrame(frame, lights, shadow, fog, post) {
+                postValues = new Float32Array(post.slice().buffer, 0, 12);
                 device.queue.writeBuffer(frameBuffer, 0, frame);
                 device.queue.writeBuffer(frameBuffer, frame.byteLength, lights);
                 fogEnabled = fog.byteLength > 0;
@@ -600,7 +676,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
 const skipped = (index, shadow, fog) => (index === 0 && !shadow) || (index === 3 && !fog);
 
 function createTimer(device, report) {
-    const names = ["Sun shadow", "Sky and geometry", "Tone mapping", "Volumetric fog"];
+    const names = ["Sun shadow", "Sky and geometry", "Post processing", "Volumetric fog"];
     const size = 8 * names.length * 2;
     const querySet = device.createQuerySet({ type: "timestamp", count: names.length * 2 });
     const result = device.createBuffer({ size, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
