@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Numerics;
 using ImGuiNET;
 
@@ -726,6 +725,4 @@ internal sealed partial class EditorApp
 
     private static string DisplayName(string name) => name.Replace("##", "# #");
 
-    private static void OpenExternal(string path) =>
-        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
 }

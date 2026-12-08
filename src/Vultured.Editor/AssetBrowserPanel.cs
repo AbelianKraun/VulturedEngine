@@ -58,13 +58,6 @@ internal sealed partial class EditorApp
         _revealAssetFolder |= reveal;
     }
 
-    private void DrawAssetsWindow()
-    {
-        DrawAssetsPanel();
-        // The hierarchy, the inspector and the folder tree have taken a script dropped this frame.
-        if (ImGui.IsMouseReleased(ImGuiMouseButton.Left)) _draggedScript = null;
-    }
-
     private void DrawAssetsPanel()
     {
         if (!_assetsOpen) { _assetsDockId = 0; return; }
@@ -163,9 +156,15 @@ internal sealed partial class EditorApp
     private void DrawFolderMenu(string folder)
     {
         if (!EditorWidgets.BeginPopupContextItem()) return;
-        if (ImGui.MenuItem("Show in file explorer"))
-            Try(() => OpenExternal(folder.Length == 0 ? _project.Assets : Path.Combine(_project.Assets, folder)));
+        DrawRevealAsset(folder, folder: true);
         ImGui.EndPopup();
+    }
+
+    private void DrawRevealAsset(string key, bool folder = false)
+    {
+        var label = OperatingSystem.IsWindows() ? "Show in File Explorer" : "Show in File Manager";
+        if (ImGui.MenuItem(label))
+            Try(() => AssetLocation.Open(AssetLocation.Resolve(_project, _assets, key, folder), folder));
     }
 
     private void DrawAssetEntries()
@@ -176,9 +175,13 @@ internal sealed partial class EditorApp
             foreach (var folder in _assetFolderTree.Where(folder => ParentFolder(folder) == _assetFolder))
             {
                 shown++;
-                if (EditorWidgets.SelectionRow(EditorWidgets.Label(EditorIcon.Folder, DisplayName(Path.GetFileName(folder))),
+                ImGui.PushID(folder);
+                if (EditorWidgets.IconSelectionRow(EditorIcon.Folder, DisplayName(Path.GetFileName(folder)),
                         flags: ImGuiSelectableFlags.AllowDoubleClick, height: 32) && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
                     OpenAssetFolder(folder, reveal: true);
+                AcceptScriptMove(folder);
+                DrawFolderMenu(folder);
+                ImGui.PopID();
             }
         foreach (var file in _assetFiles)
             if (Shown(file)) DrawAssetRow(file, Label(file));
@@ -203,13 +206,10 @@ internal sealed partial class EditorApp
         ImGui.PushID(asset);
         var visible = ImGui.IsRectVisible(new Vector2(36 * Scale));
         var preview = visible ? Preview(asset) : null;
-        if (preview is not null) preview.Draw(32 * Scale);
-        else ImGui.Dummy(new Vector2(32 * Scale));
-        ImGui.SameLine();
-        var clicked = EditorWidgets.SelectionRow(GitBadge(_assets.TextureFile(asset)) + EditorWidgets.Label(AssetIcon(asset), DisplayName(label)), asset == _selectedAsset,
-            ImGuiSelectableFlags.AllowDoubleClick, height: 32);
-        if (ImGui.IsItemHovered() && !ImGui.IsMouseDragging(ImGuiMouseButton.Left)) EditorWidgets.SetTooltip(asset);
+        var clicked = EditorWidgets.IconSelectionRow(AssetIcon(asset), GitBadge(_assets.TextureFile(asset)) + DisplayName(label), asset == _selectedAsset,
+            ImGuiSelectableFlags.AllowDoubleClick, height: 32, thumbnail: true, preview: preview);
         DragAssetSource(asset);
+        if (ImGui.IsItemHovered() && !ImGui.IsMouseDragging(ImGuiMouseButton.Left)) EditorWidgets.SetTooltip(asset);
         if (clicked)
             Try(() =>
             {
@@ -217,9 +217,10 @@ internal sealed partial class EditorApp
                 if (_sourceControlOpen) SelectGitFile(_assets.TextureFile(asset), showHistory: false);
                 if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) UseAsset(asset);
             });
-        if (_gitRepository is not null && EditorWidgets.BeginPopupContextItem("Asset source control"))
+        if (EditorWidgets.BeginPopupContextItem("Asset"))
         {
-            if (ImGui.MenuItem("Source control history")) SelectGitFile(_assets.TextureFile(asset));
+            DrawRevealAsset(asset);
+            if (_gitRepository is not null && ImGui.MenuItem("Source control history")) SelectGitFile(_assets.TextureFile(asset));
             ImGui.EndPopup();
         }
         ImGui.PopID();
@@ -233,12 +234,8 @@ internal sealed partial class EditorApp
     {
         ImGui.PushID("script:" + file);
         var path = Path.Combine(_project.PathOnDisk, file);
-        ImGui.Dummy(new Vector2(32 * Scale));
-        ImGui.SameLine();
-        var clicked = EditorWidgets.SelectionRow(GitBadge(path) + EditorWidgets.Label(EditorIcon.FileCode, DisplayName(label)), file == _selectedScript,
-            ImGuiSelectableFlags.AllowDoubleClick, height: 32);
-        if (ImGui.IsItemHovered() && !ImGui.IsMouseDragging(ImGuiMouseButton.Left))
-            EditorWidgets.SetTooltip($"{file}\nDouble-click to open in the IDE. Drag onto a node to attach it, or onto a folder to move it.");
+        var clicked = EditorWidgets.IconSelectionRow(EditorIcon.FileCode, GitBadge(path) + DisplayName(label), file == _selectedScript,
+            ImGuiSelectableFlags.AllowDoubleClick, height: 32, thumbnail: true);
         if (ImGui.BeginDragDropSource())
         {
             _draggedScript = file;
@@ -246,6 +243,8 @@ internal sealed partial class EditorApp
             ImGui.TextUnformatted(EditorWidgets.Label(EditorIcon.FileCode, Path.GetFileNameWithoutExtension(file)));
             ImGui.EndDragDropSource();
         }
+        if (ImGui.IsItemHovered() && !ImGui.IsMouseDragging(ImGuiMouseButton.Left))
+            EditorWidgets.SetTooltip($"{file}\nDouble-click to open in the IDE. Drag onto a node to attach it, or onto a folder to move it.");
         if (clicked)
             Try(() =>
             {
@@ -255,6 +254,7 @@ internal sealed partial class EditorApp
             });
         if (EditorWidgets.BeginPopupContextItem("Script"))
         {
+            DrawRevealAsset(InAssets(file));
             if (ImGui.MenuItem("Open in IDE")) Try(() => ProjectIde.Open(_project, path));
             if (ImGui.MenuItem("Attach to selection", "", false, _selection.Ids.Count > 0)) AttachScript(file, SelectedInEditScene());
             if (ImGui.MenuItem("Rename"))

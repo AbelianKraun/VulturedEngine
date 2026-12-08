@@ -44,9 +44,7 @@ internal static partial class EditorWidgets
         ImGui.PushStyleColor(ImGuiCol.FrameBgActive, Color(ImGuiCol.HeaderActive));
         ImGui.PushStyleColor(ImGuiCol.CheckMark, Vector4.One);
         ImGui.PushStyleColor(ImGuiCol.Border, Color(ImGuiCol.ScrollbarGrab));
-        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(3, 2) * Scale);
         var changed = ImGui.Checkbox(label, ref value);
-        ImGui.PopStyleVar();
         ImGui.PopStyleColor(5);
         return changed;
     }

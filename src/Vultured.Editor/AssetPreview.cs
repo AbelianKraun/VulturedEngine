@@ -163,7 +163,11 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
     {
         var origin = ImGui.GetCursorScreenPos();
         ImGui.Dummy(new Vector2(size));
-        if (!ImGui.IsItemVisible()) return;
+        if (ImGui.IsItemVisible()) DrawAt(origin, size);
+    }
+
+    internal void DrawAt(Vector2 origin, float size)
+    {
         var draw = ImGui.GetWindowDrawList();
         draw.AddRectFilled(origin, origin + new Vector2(size), 0xff241a14, 3);
         if (Pixels is { } pixels)

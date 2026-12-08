@@ -31,8 +31,10 @@ internal sealed partial class EditorApp
             if (type.Get(node) is null) continue;
             var label = type.Name == "meshRenderer" && ComponentEditing.MeshDriver(node.Components) is { } meshDriver
                 ? $"{type.Label}  (mesh driven by {meshDriver})" : type.Label;
-            if (EditorWidgets.SelectionRow(EditorWidgets.Label(ComponentIcon(type), label), _componentCard?.Type == type))
+            ImGui.PushID(type.Name);
+            if (EditorWidgets.IconSelectionRow(ComponentIcon(type), label, _componentCard?.Type == type))
                 OpenComponent(node, type);
+            ImGui.PopID();
         }
         if (node.Components?.Body is not null) DrawColliderTools();
         if (_componentCard is not { } card) return;
@@ -54,9 +56,9 @@ internal sealed partial class EditorApp
             return;
         }
 
-        if (EditorWidgets.IconButton(EditorIcon.Ellipsis, "Component actions")) ImGui.OpenPopup("Component actions");
+        EditorWidgets.Section(ComponentIcon(current), current.Label, rightPadding: 32);
         ImGui.SameLine();
-        EditorWidgets.Section(ComponentIcon(current), current.Label);
+        if (EditorWidgets.IconButton(EditorIcon.Ellipsis, "Component actions")) ImGui.OpenPopup("Component actions");
         if (EditorWidgets.BeginPopup("Component actions"))
         {
             if (ImGui.MenuItem("Remove component")) Try(() => MutateNode($"Remove {current.Label} from {node.Name}", node, () =>

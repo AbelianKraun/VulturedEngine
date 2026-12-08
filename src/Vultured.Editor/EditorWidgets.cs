@@ -102,6 +102,33 @@ internal static partial class EditorWidgets
         return clicked;
     }
 
+    internal static bool IconSelectionRow(EditorIcon icon, string label, bool selected = false,
+        ImGuiSelectableFlags flags = ImGuiSelectableFlags.None, float height = (float)EditorDensity.Dense,
+        bool thumbnail = false, AssetPreview? preview = null)
+    {
+        var start = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        var clicked = SelectionRow("##iconRow", selected, flags, height);
+        if (!ImGui.IsItemVisible()) return clicked;
+        if (thumbnail)
+        {
+            preview?.DrawAt(start + new Vector2(4, (height - 28) / 2) * Scale, 28 * Scale);
+            start.X += 32 * Scale;
+            width -= 32 * Scale;
+        }
+        DrawIconLabel(start, width, height, icon, label);
+        return clicked;
+    }
+
+    private static void DrawIconLabel(Vector2 start, float width, float height, EditorIcon icon, string title)
+    {
+        var draw = ImGui.GetWindowDrawList();
+        var color = ImGui.GetColorU32(ImGuiCol.Text);
+        var y = (height * Scale - ImGui.GetFontSize()) / 2;
+        draw.AddText(start + new Vector2(8 * Scale, y), color, Glyph(icon));
+        draw.AddText(start + new Vector2(28 * Scale, y), color, FitLabel(title, width - 36 * Scale));
+    }
+
     internal static bool RecentRow(string name, string folder, string date, bool selected)
     {
         var start = ImGui.GetCursorScreenPos();
@@ -136,14 +163,13 @@ internal static partial class EditorWidgets
                 ImGui.GetColorU32(ImGuiCol.NavCursor), ImGui.GetStyle().FrameRounding, ImDrawFlags.None, Scale);
     }
 
-    internal static void Section(EditorIcon icon, string title)
+    internal static void Section(EditorIcon icon, string title, float rightPadding = 0)
     {
-        var size = new Vector2(ImGui.GetContentRegionAvail().X, 26 * Scale);
+        var size = new Vector2(MathF.Max(1, ImGui.GetContentRegionAvail().X - rightPadding * Scale), 26 * Scale);
         var start = ImGui.GetCursorScreenPos();
         ImGui.GetWindowDrawList().AddRectFilled(start, start + size, ImGui.GetColorU32(ImGuiCol.Header), 4 * Scale);
         ImGui.PushFont(EditorFonts.Semibold);
-        ImGui.GetWindowDrawList().AddText(start + new Vector2(8 * Scale, (size.Y - ImGui.GetFontSize()) / 2),
-            ImGui.GetColorU32(ImGuiCol.Text), Label(icon, title));
+        DrawIconLabel(start, size.X, 26, icon, title);
         ImGui.PopFont();
         ImGui.Dummy(size);
     }
@@ -197,6 +223,14 @@ internal static partial class EditorWidgets
         var start = ImGui.GetCursorPosX();
         // The label column grows with the panel, so a wide inspector shows long labels in full; the tooltip covers the rest.
         var available = ImGui.GetContentRegionAvail().X;
+        if (available < 212 * Scale)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, EditorPalette.Muted);
+            ImGui.TextWrapped(label);
+            ImGui.PopStyleColor();
+            ImGui.SetNextItemWidth(-1);
+            return;
+        }
         var width = MathF.Min(MathF.Max(labelWidth * Scale, available * .42f), available * .5f);
         ImGui.TextColored(EditorPalette.Muted, FitLabel(label, width - 6 * Scale));
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort) && ImGui.CalcTextSize(label).X > width - 6 * Scale)

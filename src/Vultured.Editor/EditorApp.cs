@@ -132,6 +132,7 @@ internal sealed partial class EditorApp : Application
         };
         RefreshLists();
         if (_playOnStart) StartPlayOnLoad();
+        else if (_preferences.AutoCompile && _scriptFiles.Length > 0) StartScriptCompile();
         Try(_assets.WarmImportedAssets);
         try
         {
@@ -163,11 +164,16 @@ internal sealed partial class EditorApp : Application
         DrawHierarchy();
         DrawInspector();
         DrawBakePanel();
-        DrawAssetsWindow();
+        DrawAssetsPanel();
         DrawHistory();
         if (Editing) Try(DrawGuiLayout);
         var viewportStart = System.Diagnostics.Stopwatch.GetTimestamp();
         DrawViewport();
+        if (ImGui.IsMouseReleased(ImGuiMouseButton.Left))
+        {
+            _draggedAsset = null;
+            _draggedScript = null;
+        }
         Renderer.Timings.Lap("Editor viewport", viewportStart);
         if (_play is not null) DrawPlayShaders();
         var sourceControlStart = Stopwatch.GetTimestamp();
