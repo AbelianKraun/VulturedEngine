@@ -1,19 +1,9 @@
-using System.Numerics;
-using System.Runtime.InteropServices;
 using Silk.NET.Vulkan;
 
 namespace Vultured;
 
 public sealed unsafe partial class Renderer
 {
-    [StructLayout(LayoutKind.Sequential)]
-    private struct CloudConstants
-    {
-        public Matrix4x4 PreviousViewProjection;
-        public Vector4 PreviousCamera;
-        public Vector4 WindDeltaAndJitter;
-    }
-
     private readonly CloudHistory _cloudHistory = new();
     private readonly DescriptorSet[] _cloudSets = new DescriptorSet[2];
     private readonly RenderTarget[] _cloudAccumulated = new RenderTarget[2];
@@ -115,28 +105,14 @@ public sealed unsafe partial class Renderer
 
     private void PrepareClouds(Camera camera, in FrameUniforms uniforms)
     {
-        var shape = uniforms.CloudShape;
-        _drawClouds = _skybox is null && shape.X > 0 && shape.Y > 0 && shape.W > 0;
+        _drawClouds = _skybox is null && CloudHistory.Visible(uniforms.CloudShape);
         if (!_drawClouds)
         {
             ResetCloudHistory();
             return;
         }
-
-        var wind = uniforms.CloudWind;
-        var drift = uniforms.WeatherDrift.Z > 0
-            ? new Vector2(uniforms.WeatherDrift.X, uniforms.WeatherDrift.Y)
-            : new Vector2(wind.X, wind.Y) * wind.Z;
-        var current = new CloudView(uniforms.ViewProjection, camera.Position, camera.Forward, camera.FieldOfView, shape, drift);
-        var (previous, valid, writeIndex, jitterFrame) = _cloudHistory.Advance(in current);
-        var delta = previous.Drift - drift;
-        _cloudWriteIndex = writeIndex;
-        _cloudConstants = new CloudConstants
-        {
-            PreviousViewProjection = previous.ViewProjection,
-            PreviousCamera = new Vector4(previous.Position, valid ? 1 : 0),
-            WindDeltaAndJitter = new Vector4(delta.X, 0, delta.Y, jitterFrame),
-        };
+        (_cloudConstants, _cloudWriteIndex) = _cloudHistory.Prepare(uniforms.ViewProjection, camera, uniforms.CloudShape,
+            uniforms.CloudWind, uniforms.WeatherDrift);
     }
 
     private void InitializeCloudTargets(CommandBuffer cmd)

@@ -82,6 +82,10 @@ struct Fog {
 @group(0) @binding(8) var ltc_table: texture_2d_array<f32>;
 @group(0) @binding(9) var ltc_sampler: sampler;
 @group(0) @binding(16) var weather_depth: texture_depth_2d;
+// CloudNoise: the tiling Perlin-Worley shape volume and the Worley detail volume, baked once by cloud_noise.
+@group(0) @binding(3) var cloud_noise_sampler: sampler;
+@group(0) @binding(18) var cloud_shape_noise: texture_3d<f32>;
+@group(0) @binding(19) var cloud_detail_noise: texture_3d<f32>;
 @group(1) @binding(0) var<uniform> instance: DrawData;
 @group(1) @binding(1) var albedo_map: texture_2d<f32>;
 @group(1) @binding(2) var normal_map: texture_2d<f32>;
@@ -487,10 +491,120 @@ fn cloud_jitter(pixel: vec2f, frame_index: f32) -> f32 {
     return fract(spatial + frame_index * 0.61803398875);
 }
 
-// What a mirror-like surface reflects where the screen holds nothing: the sky (prefilteredMap on desktop).
-fn environment_radiance(direction: vec3f, pixel: vec2f) -> vec3f {
-    return sky_color(direction.y);
+// Clouds (clouds.glsl): a slab of Perlin-Worley noise between the cloud altitude and its thickness, raymarched with a
+// two-tap light march towards the sun, drifting with the wind or the weather.
+const CLOUD_MAX_DISTANCE = 40000.0;
+const CLEAR_CLOUD = vec4f(0.0, 0.0, 0.0, 1.0);
+
+fn cloud_density(position: vec3f, height: f32, detail: bool) -> f32 {
+    let p = position * max(1.0, frame.weather_drift.z);
+    let shape = textureSampleLevel(cloud_shape_noise, cloud_noise_sampler, p * (0.00045 / 16.0), 0.0).r;
+    let profile = smoothstep(0.0, 0.15, height) * (1.0 - smoothstep(0.55, 1.0, height));
+    var d = shape * profile - (1.0 - frame.cloud_shape.x) * 0.75;
+    if detail && d > 0.0 {
+        let erosion = textureSampleLevel(cloud_detail_noise, cloud_noise_sampler, p * (0.00045 * 5.0 / 8.0), 0.0).r;
+        d -= (erosion - 0.46) * 0.18;
+    }
+    return max(d, 0.0) * 4.0 * frame.cloud_shape.y;
 }
+
+fn henyey_greenstein(cos_theta: f32, g: f32) -> f32 {
+    let g2 = g * g;
+    return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * cos_theta, 1.5);
+}
+
+struct CloudSample {
+    color: vec4f,    // premultiplied in-scattered radiance, transmittance
+    distance: f32,   // opacity-weighted distance used to reproject the volume
+};
+
+fn march_clouds(origin: vec3f, direction: vec3f, jitter: f32, steps: i32) -> CloudSample {
+    let bottom = frame.cloud_shape.z;
+    let thickness = frame.cloud_shape.w;
+    if frame.cloud_shape.x <= 0.0 || frame.cloud_shape.y <= 0.0 || thickness <= 0.0 || abs(direction.y) < 1e-3 {
+        return CloudSample(CLEAR_CLOUD, 0.0);
+    }
+    let t_bottom = (bottom - origin.y) / direction.y;
+    let t_top = (bottom + thickness - origin.y) / direction.y;
+    let t_near = max(min(t_bottom, t_top), 0.0);
+    let t_far = min(max(t_bottom, t_top), CLOUD_MAX_DISTANCE);
+    if t_far <= t_near { return CloudSample(CLEAR_CLOUD, 0.0); }
+
+    let step_length = (t_far - t_near) / f32(steps);
+    let to_sun = normalize(-frame.sun_direction.xyz);
+    let cos_theta = dot(direction, to_sun);
+    let phase = mix(henyey_greenstein(cos_theta, -0.25), henyey_greenstein(cos_theta, 0.65), 0.7) * 0.25;
+    let across = normalize(cross(to_sun, select(vec3f(1, 0, 0), vec3f(0, 1, 0), abs(to_sun.y) < 0.9)));
+    let light_step = thickness * 0.3;
+    let light_near = (to_sun + across * 0.12) * light_step * 0.5;
+    let light_far = (to_sun - across * 0.22) * light_step * 1.5;
+    let shift = select(frame.cloud_wind.xy * frame.cloud_wind.z, frame.weather_drift.xy, frame.weather_drift.z > 0.0);
+    let noise_origin = origin - vec3f(shift.x, 0.0, shift.y);
+
+    var transmittance = 1.0;
+    var scattered = vec3f(0.0);
+    var distance = 0.0;
+    var empty = 0;
+    var skipped = false;
+    var i = 0;
+    loop {
+        if i >= steps { break; }
+        let t = t_near + (f32(i) + jitter) * step_length;
+        let height = (origin.y + direction.y * t - bottom) / thickness;
+        let p = noise_origin + direction * t;
+        let density = cloud_density(p, height, true);
+        if density <= 0.001 {
+            // Search at twice the spacing after empty samples. Keep the final sample as an anchor.
+            empty++;
+            skipped = empty >= 2 && i + 2 < steps;
+            i += select(1, 2, skipped);
+            continue;
+        }
+        if skipped {
+            // Revisit the skipped interval before integrating the cloud boundary.
+            skipped = false;
+            empty = 0;
+            i--;
+            continue;
+        }
+        empty = 0;
+
+        let h_near = height + light_near.y / thickness;
+        let h_far = height + light_far.y / thickness;
+        var light_depth = 0.0;
+        if h_near > 0.0 && h_near < 1.0 { light_depth += cloud_density(p + light_near, h_near, false); }
+        if h_far > 0.0 && h_far < 1.0 { light_depth += cloud_density(p + light_far, h_far, false); }
+        light_depth *= light_step * 0.0012;
+        let sun_visibility = exp(-light_depth) + 0.25 * exp(-light_depth * 0.2);
+        let ambient = mix(frame.horizon.rgb, frame.zenith.rgb, height) * mix(0.6, 1.2, height);
+        let light = frame.sun_color.rgb * sun_visibility * phase + ambient;
+        let step_transmittance = exp(-density * step_length * 0.0012);
+        let weight = transmittance * (1.0 - step_transmittance);
+        scattered += weight * light;
+        distance += weight * t;
+        transmittance *= step_transmittance;
+        if transmittance < 0.02 { break; }
+        i++;
+    }
+
+    distance = distance / max(1.0 - transmittance, 1e-6);
+    let fade = 1.0 - smoothstep(0.4, 1.0, t_near / CLOUD_MAX_DISTANCE);
+    return CloudSample(vec4f(scattered * fade, mix(1.0, transmittance, fade)), distance);
+}
+
+// Radiance arriving from a direction: a gradient sky above the horizon, flat ground below (skyRadiance in common.glsl).
+fn sky_radiance(direction: vec3f) -> vec3f {
+    let sky = mix(frame.horizon.rgb, frame.zenith.rgb, pow(max(direction.y, 0.0), 0.5));
+    return mix(frame.ground.rgb, sky, smoothstep(-0.08, 0.02, direction.y));
+}
+
+// What a mirror-like surface reflects where the screen holds nothing (the prefiltered cube env_sky.frag bakes on
+// desktop): the gradient sky behind the clouds, without the sun disc, which the surfaces light analytically.
+fn environment_radiance(direction: vec3f, pixel: vec2f) -> vec3f {
+    let clouds = march_clouds(frame.eye_count.xyz, direction, cloud_jitter(pixel, 0.0), 16).color;
+    return sky_radiance(direction) * clouds.a + clouds.rgb;
+}
+
 
 @fragment fn fragment_main(input: Varyings) -> @location(0) vec4f {
     let albedo = textureSample(albedo_map, surface_sampler, input.uv) * instance.base_color;
@@ -541,15 +655,131 @@ fn environment_radiance(direction: vec3f, pixel: vec2f) -> vec3f {
     return vec4f(apply_fog(result + emissive, input.clip.xy, view_depth), albedo.a);
 }
 
-@vertex fn screen_vertex(@builtin(vertex_index) index: u32) -> Screen {
+// The half-resolution cloud march and its temporal filter (cloud_march.glsl, cloud_temporal.frag), then the sky with the
+// upsampled clouds, the sun and the lightning glow (sky.frag).
+struct CloudHistory {
+    previous_view_projection: mat4x4f,
+    previous_camera: vec4f,         // xyz = position, w = history valid
+    wind_delta_and_jitter: vec4f,   // xyz = drift since the previous frame, w = jitter frame
+};
+struct CloudTargets {
+    @location(0) cloud: vec4f,
+    @location(1) distance: f32,     // negative for foreground, zero for clear sky, positive for a cloud hit in metres
+};
+@group(1) @binding(50) var<uniform> cloud_history: CloudHistory;
+@group(1) @binding(51) var cloud_scene_depth: texture_depth_2d;
+@group(1) @binding(52) var current_cloud: texture_2d<f32>;
+@group(1) @binding(53) var current_distance: texture_2d<f32>;
+@group(1) @binding(54) var previous_cloud: texture_2d<f32>;
+@group(1) @binding(55) var previous_distance: texture_2d<f32>;
+@group(1) @binding(56) var cloud_linear: sampler;
+@group(1) @binding(57) var cloud_nearest: sampler;
+
+fn cloud_direction(uv: vec2f) -> vec3f {
+    let far = frame.inverse_view_projection * vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
+    return normalize(far.xyz / far.w - frame.eye_count.xyz);
+}
+
+fn has_sky(pixel: vec2u) -> bool {
+    return textureLoad(cloud_scene_depth, pixel, 0) >= 1.0;
+}
+
+@fragment fn cloud_march(input: PostVaryings) -> CloudTargets {
+    let size = textureDimensions(cloud_scene_depth);
+    let corner = vec2u(max(vec2i(input.uv * vec2f(size) - 0.5), vec2i(0)));
+    let next = min(corner + 1u, size - 1u);
+    // Keep a low-resolution sample whenever its footprint includes sky.
+    if !has_sky(corner) && !has_sky(vec2u(next.x, corner.y)) && !has_sky(vec2u(corner.x, next.y)) && !has_sky(next) {
+        return CloudTargets(CLEAR_CLOUD, -1.0);
+    }
+    let jitter = cloud_jitter(input.clip.xy, cloud_history.wind_delta_and_jitter.w);
+    let clouds = march_clouds(frame.eye_count.xyz, cloud_direction(input.uv), jitter, 24);
+    return CloudTargets(clouds.color, clouds.distance);
+}
+
+@fragment fn cloud_temporal(input: PostVaryings) -> @location(0) vec4f {
+    let pixel = vec2i(input.clip.xy);
+    let distance_now = textureLoad(current_distance, pixel, 0).r;
+    let now = textureLoad(current_cloud, pixel, 0);
+    // The filtered history read comes before any early return, which keeps it in uniform control flow.
+    let direction = cloud_direction(input.uv);
+    var world = frame.eye_count.xyz + direction * select(20000.0, distance_now, distance_now > 0.0);
+    world += cloud_history.wind_delta_and_jitter.xyz;
+    let clip = cloud_history.previous_view_projection * vec4f(world, 1.0);
+    let old_ndc = clip.xy / clip.w;
+    let old_uv = vec2f(0.5 + 0.5 * old_ndc.x, 0.5 - 0.5 * old_ndc.y);
+    let old_distances = textureGather(0, previous_distance, cloud_nearest, old_uv);
+    let old = textureSampleLevel(previous_cloud, cloud_linear, old_uv, 0.0);
+    if cloud_history.previous_camera.w == 0.0 || distance_now < 0.0 { return now; }
+    if clip.w <= 0.0 { return now; }
+    if any(old_uv < vec2f(0)) || any(old_uv >= vec2f(1)) { return now; }
+
+    let expected_distance = distance(world, cloud_history.previous_camera.xyz);
+    if any(old_distances < vec4f(0.0)) { return now; } // Foreground in the previous footprint.
+    if distance_now > 0.0 && any(abs(old_distances - expected_distance) > vec4f(max(500.0, expected_distance * 0.20))) {
+        return now;
+    }
+    let difference = abs(old - now);
+    let radiance = max(max(now.r, now.g), now.b);
+    if difference.a > 0.38 || max(max(difference.r, difference.g), difference.b) > 0.16 + radiance * 0.4 { return now; }
+
+    // A cross footprint clips stale lighting while avoiding taps through the foreground silhouette.
+    let limit = vec2i(textureDimensions(current_cloud)) - 1;
+    let offsets = array<vec2i, 4>(vec2i(-1, 0), vec2i(1, 0), vec2i(0, -1), vec2i(0, 1));
+    var lo = now;
+    var hi = now;
+    for (var i = 0; i < 4; i++) {
+        let p = clamp(pixel + offsets[i], vec2i(0), limit);
+        if textureLoad(current_distance, p, 0).r < 0.0 { continue; }
+        let sample_cloud = textureLoad(current_cloud, p, 0);
+        lo = min(lo, sample_cloud);
+        hi = max(hi, sample_cloud);
+    }
+    return mix(now, clamp(old, lo, hi), 0.85);
+}
+
+// The resolved half-resolution clouds at a full-resolution sky pixel. Low-resolution taps whose footprint was covered by
+// foreground are ignored and the rest renormalized.
+fn upsample_cloud(uv: vec2f) -> vec4f {
+    let visible = step(vec4f(0.0), textureGather(0, current_distance, cloud_nearest, uv));
+    let filtered = textureSampleLevel(current_cloud, cloud_linear, uv, 0.0);
+    if all(visible == vec4f(1.0)) { return filtered; }
+    let size = vec2i(textureDimensions(current_cloud));
+    let texel = uv * vec2f(size) - 0.5;
+    let f = fract(texel);
+    let weight = visible * vec4f((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+    let sum = dot(weight, vec4f(1.0));
+    if sum <= 0.0001 { return CLEAR_CLOUD; }
+    let base = vec2i(floor(texel));
+    let limit = size - 1;
+    return (weight.x * textureLoad(current_cloud, clamp(base + vec2i(0, 1), vec2i(0), limit), 0) +
+            weight.y * textureLoad(current_cloud, clamp(base + vec2i(1, 1), vec2i(0), limit), 0) +
+            weight.z * textureLoad(current_cloud, clamp(base + vec2i(1, 0), vec2i(0), limit), 0) +
+            weight.w * textureLoad(current_cloud, clamp(base, vec2i(0), limit), 0)) / sum;
+}
+
+@vertex fn sky_vertex(@builtin(vertex_index) index: u32) -> Screen {
+    // One triangle that covers the screen, on the far plane, behind everything the opaque pass drew.
     let ndc = array<vec2f, 3>(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3))[index];
-    return Screen(vec4f(ndc, 0, 1), ndc);
+    return Screen(vec4f(ndc, 1, 1), ndc);
 }
 
 @fragment fn sky_fragment(input: Screen) -> @location(0) vec4f {
     let near = frame.inverse_view_projection * vec4f(input.ndc, 0, 1);
     let far = frame.inverse_view_projection * vec4f(input.ndc, 1, 1);
-    let color = sky_color(direction(far.xyz / far.w - near.xyz / near.w).y);
+    let view_direction = direction(far.xyz / far.w - near.xyz / near.w);
+    let clouds = upsample_cloud(input.clip.xy / frame.view.xy);
+    var color = sky_radiance(view_direction);
+    let toward_sun = max(dot(view_direction, normalize(-frame.sun_direction.xyz)), 0.0);
+    color += frame.sun_color.rgb * (pow(toward_sun, 3000.0) * 20.0 + pow(toward_sun, 60.0) * 0.08);
+    if frame.cloud_shape.x > 0.0 && frame.cloud_shape.y > 0.0 && frame.cloud_shape.w > 0.0 {
+        color = color * clouds.a + clouds.rgb;
+        if frame.lightning.w > 0.0 {
+            let flash_direction = normalize(frame.lightning.xyz + vec3f(0, 54, 0) - frame.eye_count.xyz);
+            let glow = 0.13 + 1.5 * pow(max(dot(view_direction, flash_direction), 0.0), 7.0);
+            color += vec3f(0.51, 0.67, 1.0) * (1.0 - clouds.a) * glow * frame.lightning.w;
+        }
+    }
     return vec4f(apply_fog(color, input.clip.xy, fog_slice_depth(frame.fog_grid.x)), 1);
 }
 
@@ -1415,4 +1645,138 @@ fn reproject(current: vec4f, center: vec3f) -> vec4f {
         textureStore(integrated_out, vec3u(cell.xy, z + 1u), vec4f(min(radiance, vec3f(65504)), transmittance));
         start = end;
     }
+}
+
+// CloudNoise.Bake on the GPU: the tiling Perlin-Worley shape volume and the Worley detail volume, with the same hash.
+struct NoiseBake {
+    size: u32,
+    cells: u32,
+    shape: u32,
+};
+@group(0) @binding(60) var<uniform> noise_bake: NoiseBake;
+@group(0) @binding(61) var noise_out: texture_storage_3d<rgba8unorm, write>;
+
+fn noise_hash(x: i32, y: i32, z: i32, period: i32) -> u32 {
+    // All bake periods are powers of two, so this also wraps negative cell positions.
+    let mask = period - 1;
+    var h = (u32(x & mask) * 0x9E3779B9u) ^ (u32(y & mask) * 0x85EBCA6Bu) ^ (u32(z & mask) * 0xC2B2AE35u);
+    h = (h ^ (h >> 16u)) * 0x7FEB352Du;
+    h = (h ^ (h >> 15u)) * 0x846CA68Bu;
+    return h ^ (h >> 16u);
+}
+
+fn worley(p: vec3f, period: i32) -> f32 {
+    let cell = vec3i(floor(p));
+    let f = p - vec3f(cell);
+    var nearest = 1.0;
+    for (var z = -1; z <= 1; z++) {
+        for (var y = -1; y <= 1; y++) {
+            for (var x = -1; x <= 1; x++) {
+                let hash = noise_hash(cell.x + x, cell.y + y, cell.z + z, period);
+                let feature = vec3f(f32(hash & 1023u), f32((hash >> 10u) & 1023u), f32((hash >> 20u) & 1023u)) / 1024.0;
+                let offset = f - (vec3f(f32(x), f32(y), f32(z)) + feature);
+                nearest = min(nearest, dot(offset, offset));
+            }
+        }
+    }
+    return 1.0 - sqrt(nearest);
+}
+
+fn perlin_corner(cell: vec3i, f: vec3f, i: i32, j: i32, k: i32, period: i32) -> f32 {
+    let h = noise_hash(cell.x + i, cell.y + j, cell.z + k, period);
+    let d = f - vec3f(f32(i), f32(j), f32(k));
+    let u = select(d.x, d.y, h % 3u == 0u);
+    let v = select(d.z, d.y, h % 3u == 2u);
+    return select(-u, u, (h & 4u) == 0u) + select(-v, v, (h & 8u) == 0u);
+}
+
+fn perlin(p: vec3f, period: i32) -> f32 {
+    let cell = vec3i(floor(p));
+    let f = p - vec3f(cell);
+    let t = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    let a = mix(perlin_corner(cell, f, 0, 0, 0, period), perlin_corner(cell, f, 1, 0, 0, period), t.x);
+    let b = mix(perlin_corner(cell, f, 0, 1, 0, period), perlin_corner(cell, f, 1, 1, 0, period), t.x);
+    let c = mix(perlin_corner(cell, f, 0, 0, 1, period), perlin_corner(cell, f, 1, 0, 1, period), t.x);
+    let d = mix(perlin_corner(cell, f, 0, 1, 1, period), perlin_corner(cell, f, 1, 1, 1, period), t.x);
+    return mix(mix(a, b, t.y), mix(c, d, t.y), t.z);
+}
+
+@compute @workgroup_size(8, 8, 1) fn cloud_noise(@builtin(global_invocation_id) voxel: vec3u) {
+    let size = noise_bake.size;
+    if any(voxel >= vec3u(size)) { return; }
+    let cells = i32(noise_bake.cells);
+    let p = (vec3f(voxel) + 0.5) * (f32(cells) / f32(size));
+    var noise = worley(p, cells);
+    if noise_bake.shape != 0u {
+        let broad = 0.58 * perlin(p, cells) + 0.29 * perlin(p * 2.0 + vec3f(3, 5, 7), cells * 2)
+            + 0.13 * perlin(p * 4.0 + vec3f(9, 2, 4), cells * 4);
+        // Modulate the broad Perlin lobes with Worley cells while keeping the coverage threshold and density scale.
+        noise = 0.44 + broad * 0.70 + (noise - 0.48) * 0.20;
+    }
+    textureStore(noise_out, voxel, vec4f(clamp(noise, 0.0, 1.0)));
+}
+
+// Sun shafts and lens flare (sun_mask.frag, god_rays.frag, lens_flare.frag), added to the HDR image before bloom. Both
+// read a half-resolution mask of the sun disc; post.extra holds the sun in uv space and the aspect ratio.
+fn sun_bright(p: vec2f) -> vec3f {
+    // Only the sun disc is far brighter than anything the scene lights, so luminance alone separates it from lit
+    // surfaces; geometry in front of it hides it, which is what shapes the shafts.
+    let c = post_texel(p);
+    return min(c, vec3f(32.0)) * smoothstep(6.0, 14.0, luminance(c));
+}
+
+@fragment fn sun_mask(input: PostVaryings) -> @location(0) vec4f {
+    // A small gather widens the disc so the shafts are thick enough to read.
+    var sum = sun_bright(input.uv);
+    for (var i = 0; i < 8; i++) {
+        let a = f32(i) * 0.785398;
+        let d = vec2f(cos(a), sin(a));
+        sum += sun_bright(input.uv + d * vec2f(0.012, 0.012 * 1.78)) + sun_bright(input.uv + d * vec2f(0.03, 0.03 * 1.78));
+    }
+    return vec4f(sum / 17.0, 1);
+}
+
+@fragment fn god_rays(input: PostVaryings) -> @location(0) vec4f {
+    // March from this pixel towards the sun, gathering the bright mask on the way: wherever geometry blocks the path
+    // the sum drops, leaving shafts.
+    let steps = 64;
+    let delta = (post.extra.xy - input.uv) * (0.95 / f32(steps));
+    var p = input.uv;
+    var weight = 1.0;
+    var sum = vec3f(0.0);
+    for (var i = 0; i < steps; i++) {
+        p += delta;
+        sum += post_texel(p) * weight;
+        weight *= 0.965;
+    }
+    return vec4f(sum / f32(steps) * post.values.z, 1);
+}
+
+fn flare_blob(distance: f32, radius: f32) -> f32 {
+    let x = distance / radius;
+    return exp(-x * x);
+}
+
+@fragment fn lens_flare(input: PostVaryings) -> @location(0) vec4f {
+    let aspect = vec2f(post.extra.z, 1.0);
+    let p = (input.uv - 0.5) * aspect;
+    let sun = (post.extra.xy - 0.5) * aspect;
+    // Visibility: how much of the sun is left in the mask, so the flare vanishes behind geometry.
+    var visible = 0.0;
+    for (var i = 0; i < 5; i++) {
+        let a = f32(i) * 1.2566;
+        let o = select(vec2f(cos(a), sin(a)) * 0.015, vec2f(0.0), i == 0);
+        visible += luminance(post_texel(post.extra.xy + o));
+    }
+    visible = clamp(visible / 5.0 / 3.0, 0.0, 1.0);
+    // Ghosts sit on the line from the sun through the screen centre.
+    var color = vec3f(1.0, 0.7, 0.4) * flare_blob(length(p - sun * -0.45), 0.06) * 0.5;
+    color += vec3f(0.4, 0.8, 1.0) * flare_blob(length(p - sun * -0.8), 0.11) * 0.25;
+    color += vec3f(0.5, 1.0, 0.6) * flare_blob(length(p - sun * 0.35), 0.04) * 0.4;
+    color += vec3f(1.0, 0.5, 0.8) * flare_blob(length(p - sun * -1.5), 0.2) * 0.12;
+    // Halo: a thin ring around the sun. A square, not pow(x, 2.0), which is undefined for the negative x inside the ring.
+    let r = (length(p - sun) - 0.3) / 0.025;
+    let ring = exp(-r * r);
+    color += vec3f(0.9, 0.85, 1.0) * ring * 0.2;
+    return vec4f(color * visible * post.values.z, 1);
 }

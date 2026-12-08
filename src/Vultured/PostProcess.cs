@@ -4,13 +4,6 @@ using Silk.NET.Vulkan;
 namespace Vultured;
 
 /// <summary>
-/// Where the sun lands on screen and how strongly its effects show. The strengths already include
-/// the fade for a sun that is behind the camera or off screen.
-/// </summary>
-/// <param name="Uv">Position in 0..1 texture space, origin top left.</param>
-internal readonly record struct SunScreen(Vector2 Uv, float AspectRatio, float GodRays, float LensFlare);
-
-/// <summary>
 /// Turns the HDR scene image into the final picture: adds sun shafts and a lens flare, then bloom from a chain of
 /// progressively smaller blurred copies, then tone-maps into the swapchain image.
 /// </summary>

@@ -46,6 +46,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private static readonly LightGather Gathered = new();
     private static readonly List<WebLight> Selected = [];
     private static readonly FogHistory Fog = new();
+    private static readonly CloudHistory Clouds = new();
     private static readonly Dictionary<string, (int Layer, long Used)> LightImages = new(StringComparer.Ordinal);
     private static long _frameNumber;
     private static bool _ltcUploaded;
@@ -100,17 +101,29 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         var weatherProjection = reaches ? WeatherRendering.Projection(camera.Position, vulkan: false, out top) : default;
         WeatherView = reaches ? new Frustum(weatherProjection) : null;
         ViewFrustum = new Frustum(projection);
+        var drift = weather is null ? default : WeatherRendering.Drift(weather, lighting.CloudThickness);
+        var cloudShape = new Vector4(lighting.CloudCoverage, lighting.CloudDensity, lighting.CloudAltitude, lighting.CloudThickness);
+        var cloudWind = new Vector4(lighting.WindVelocity, seconds, 0);
         var frame = new Frame(projection, inverse, sun, new(camera.Position, Selected.Count), new(sunLight.Direction, enabled ? 1 : 0),
             new(lighting.SunColor, 0), new(lighting.SkyHorizon, 0), new(lighting.SkyZenith, 0), new(lighting.GroundColor, 0),
             new(width, height, camera.Near, 0), fogGrid, weatherProjection, WeatherRendering.Intensities(state),
-            reaches ? new(top, WeatherRendering.DepthRange, 0, 0) : default,
-            weather is null ? default : WeatherRendering.Drift(weather, lighting.CloudThickness), WeatherRendering.Lightning(weather),
-            new(lighting.CloudCoverage, lighting.CloudDensity, lighting.CloudAltitude, lighting.CloudThickness),
-            new(lighting.WindVelocity, seconds, 0));
+            reaches ? new(top, WeatherRendering.DepthRange, 0, 0) : default, drift, WeatherRendering.Lightning(weather),
+            cloudShape, cloudWind);
+        // The half-resolution cloud march and its history, as Renderer.Clouds.cs prepares them.
+        byte[] clouds = [];
+        var cloudWrite = 0;
+        if (CloudHistory.Visible(cloudShape))
+        {
+            (var constants, cloudWrite) = Clouds.Prepare(projection, camera, cloudShape, cloudWind, drift);
+            clouds = Bytes(constants);
+        }
+        else Clouds.Reset();
         var rendering = active.Rendering;
         var post = PostUniforms.Create(rendering.PostProcessing, rendering.Exposure, rendering.BloomStrength, (ulong)_frameNumber);
+        var sunScreen = SunScreen.Project(projection, -sunLight.Direction, 1, aspect, rendering.GodRayStrength,
+            rendering.LensFlareStrength, yUp: true);
         Begin(Bytes(frame), MemoryMarshal.AsBytes(lights.AsSpan()).ToArray(), enabled, fogGrid == default ? [] : Bytes(fog), Bytes(post),
-            WeatherRendering.PrecipitationCounts(state));
+            WeatherRendering.PrecipitationCounts(state), clouds, cloudWrite, Bytes(sunScreen));
     }
 
     /// <summary>The precipitation occlusion map's view this frame, or null while the weather leaves surfaces dry.</summary>
@@ -411,6 +424,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         _oceanMesh = 0;
         _wavesUploaded = false;
         Fog.Invalidate();
+        Clouds.Reset();
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -420,7 +434,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref value, 1)).ToArray();
 
     [JSImport("beginFrame", "vulturedWeb")]
-    private static partial void Begin(byte[] frame, byte[] lights, bool shadow, byte[] fog, byte[] post, int[] precipitation);
+    private static partial void Begin(byte[] frame, byte[] lights, bool shadow, byte[] fog, byte[] post, int[] precipitation,
+        byte[] clouds, int cloudWrite, byte[] sun);
     [JSImport("lightImage", "vulturedWeb")]
     private static partial void LightImage(int layer, byte[] rgba);
     [JSImport("ltcTable", "vulturedWeb")]

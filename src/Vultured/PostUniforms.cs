@@ -26,3 +26,32 @@ internal readonly record struct PostUniforms(Vector4 Grade, Vector4 Finish, Vect
             // Every level contributes, so dividing keeps the strength independent of the level count.
             new Vector4(bloomStrength / BloomLevels, settings.Fxaa ? 1 : 0, 0, 0));
 }
+
+/// <summary>
+/// Where the sun lands on screen and how strongly its effects show. The strengths already include
+/// the fade for a sun that is behind the camera or off screen.
+/// </summary>
+/// <param name="Uv">Position in 0..1 texture space, origin top left.</param>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct SunScreen(Vector2 Uv, float AspectRatio, float GodRays, float LensFlare)
+{
+    /// <summary>
+    /// Finds the sun on screen and scales the effects down as it leaves the view. <paramref name="yUp"/> is true for
+    /// WebGPU clip space, whose Y points up, and false for Vulkan's.
+    /// </summary>
+    internal static SunScreen Project(Matrix4x4 viewProjection, Vector3 towardSun, float irradianceFade, float aspectRatio,
+        float godRays, float lensFlare, bool yUp)
+    {
+        if ((godRays <= 0 && lensFlare <= 0) || irradianceFade <= 0) return default;
+        // The sun is infinitely far, so project its direction with w = 0 (no camera translation).
+        var clip = Vector4.Transform(new Vector4(towardSun, 0), viewProjection);
+        if (clip.W <= 1e-4f) return default; // Behind the camera.
+        var ndc = new Vector2(clip.X, clip.Y) / clip.W;
+        var offscreen = Math.Max(Math.Abs(ndc.X), Math.Abs(ndc.Y));
+        // Full strength on screen, gone by 1.6x the screen's half-extent: shafts and ghosts still read just past the edge.
+        var t = Math.Clamp((1.6f - offscreen) / 0.6f, 0f, 1f);
+        var fade = t * t * (3 - 2 * t);
+        if (yUp) ndc.Y = -ndc.Y;
+        return new SunScreen(ndc * 0.5f + new Vector2(0.5f), aspectRatio, godRays * fade * irradianceFade, lensFlare * fade * irradianceFade);
+    }
+}

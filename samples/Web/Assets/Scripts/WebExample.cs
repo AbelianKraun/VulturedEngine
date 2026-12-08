@@ -14,6 +14,7 @@ public sealed class WebExample : Behaviour
     private bool _gradeWasDown;
     private bool _weatherWasDown;
     private bool _puddleWasDown;
+    private bool _cloudsWasDown;
     private bool _additiveWasDown;
     private bool _replaceWasDown;
 #if VULTURED_BROWSER
@@ -115,6 +116,12 @@ public sealed class WebExample : Behaviour
         }
         _puddleWasDown = puddleDown;
 
+        // The cloud layer is part of the scene's Lighting: C clears the sky and brings the clouds back.
+        var cloudsDown = keyboard.IsKeyPressed(Key.C);
+        if (cloudsDown && !_cloudsWasDown)
+            Scene.Lighting = Scene.Lighting with { CloudCoverage = Scene.Lighting.CloudCoverage > 0 ? 0 : 0.5f };
+        _cloudsWasDown = cloudsDown;
+
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
         if (_sceneChange is null || _sceneChange.IsCompleted)
@@ -132,7 +139,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike.
-        const string help = "Click  pick     L  light     F  fog     G  grade     T  rain     P  puddle     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     F  fog     G  grade     T  rain     P  puddle     C  clouds     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         var size = canvas.MeasureText(help, 16);
         var at = new Vector2(16, canvas.Size.Y - size.Y - 14);

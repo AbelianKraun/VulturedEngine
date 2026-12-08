@@ -55,6 +55,9 @@ let fogUniforms;
 let postUniforms;
 let frameValues;
 let precipitationCounts;
+let cloudConstants;
+let cloudSlot;
+let sunScreen;
 let waterDraws = [];
 let wetShoreCount = 0;
 let rainDrops = 0;
@@ -77,9 +80,15 @@ function floats(bytes) {
 
 const start = performance.now();
 const player = await loadRuntime({
-    beginFrame(view, lights, shadow, fog, post, precipitation) {
+    beginFrame(view, lights, shadow, fog, post, precipitation, clouds, write, sun) {
         assert.equal(view.byteLength, 480);
         precipitationCounts = [...precipitation];
+        // CloudConstants while the scene has a cloud layer, and the SunScreen of the god rays and lens flare.
+        assert.ok(clouds.byteLength === 0 || clouds.byteLength === 96);
+        cloudConstants = clouds.byteLength ? [...floats(clouds)] : undefined;
+        cloudSlot = write;
+        assert.equal(sun.byteLength, 20);
+        sunScreen = [...floats(sun)];
         assert.equal(post.byteLength, 48);
         postUniforms = [...floats(post)];
         frameValues = [...floats(view)];
@@ -274,6 +283,26 @@ assert.notEqual(postUniforms[6], grainFrame, "The grain moves every frame.");
 frame();
 key("G");
 assert.deepEqual(postUniforms.slice(0, 3), [1, 1, 0]);
+// The example's sky has clouds (coverage 0.5, density 1, 1500 m up, 1500 m thick): each frame marches them into the
+// other history slot and reprojects the previous view, offset by the wind drift since.
+assert.deepEqual(frameValues.slice(112, 116), [0.5, 1, 1500, 1500]);
+assert.ok(cloudConstants, "The cloud layer is marched.");
+const firstSlot = cloudSlot;
+frame();
+assert.equal(cloudSlot, 1 - firstSlot, "The cloud history ping-pongs.");
+assert.equal(cloudConstants[19], 1, "The second cloud frame reprojects the first.");
+assert.ok(cloudConstants[20] < 0 && cloudConstants[22] < 0, "The wind moved the clouds since the previous frame.");
+// The script clears the sky through Scene.Lighting, which stops the march, and brings the clouds back.
+key("C");
+assert.equal(frameValues[112], 0);
+assert.equal(cloudConstants, undefined);
+frame();
+key("C");
+assert.ok(cloudConstants, "The clouds come back.");
+assert.equal(cloudConstants[19], 0, "History restarts after the sky was clear.");
+// Rendering.GodRayStrength and LensFlareStrength (0.4 and 0.25 by default) scale with how far the sun is on screen.
+assert.ok(sunScreen[3] >= 0 && sunScreen[3] <= 0.4 && sunScreen[4] >= 0 && sunScreen[4] <= 0.25);
+assert.ok(sunScreen[3] === 0 || Math.abs(sunScreen[3] / sunScreen[4] - 0.4 / 0.25) < 1e-4);
 // Frame floats: sun colour at 56, weather intensities (rain, snow, wetness, snow cover) at 96, the occlusion map's depth
 // range at 101, the weather drift at 104.
 const dryWeather = frameValues.slice(96, 104);

@@ -18,13 +18,19 @@ const hdrFormat = "rgba16float";
 const bloomLevels = 5;
 // Uniform slots of the post chain, one per pass, at WebGPU's uniform offset alignment.
 const postSlot = 256;
-const postPasses = 2 * bloomLevels + 2;
+// Bloom down and up, the bloom added to HDR, tone mapping, FXAA, then the sun mask, god rays and lens flare.
+const postPasses = 2 * bloomLevels + 5;
+const sunPostSlot = 2 * bloomLevels + 2;
 const depthFormat = "depth32float";
 // WaterDraw in WebGpuRenderer.Water.cs, the 128 x 128 ripple grid of water_ripple.comp, the wet-shore masks.
 const waterUniformBytes = 112;
 const rippleBytes = 128 * 128 * 8;
 const rippleGroups = 128 / 8;
 const wetShoreBytes = 16 + 32 * 128;
+// CloudNoise.ShapeSize and DetailSize with their Worley cells, and CloudConstants (cloud_history.glsl).
+const cloudNoise = [{ size: 128, cells: 16, shape: 1 }, { size: 32, cells: 8, shape: 0 }];
+const cloudUniformBytes = 96;
+const cloudHistoryValidFloat = 19;
 const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
 const srgbToLinear = value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
@@ -120,6 +126,9 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 9, visibility: fragment, sampler: {} },
         { binding: 16, visibility: vertex | fragment, texture: { sampleType: "depth" } },
         { binding: 17, visibility: fragment, buffer: { type: "uniform" } },
+        { binding: 3, visibility: fragment, sampler: {} },
+        { binding: 18, visibility: fragment, texture: { viewDimension: "3d" } },
+        { binding: 19, visibility: fragment, texture: { viewDimension: "3d" } },
     ]);
     const lightingLayout = makeLayout(lightingEntries(compute));
     const fogStorage = { access: "write-only", format: "rgba16float", viewDimension: "3d" };
@@ -167,6 +176,22 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 71, visibility: compute, buffer: { type: "storage" } },
         { binding: 72, visibility: compute, buffer: { type: "uniform", hasDynamicOffset: true } },
     ]);
+    // The cloud march, its temporal filter and the sky read the history constants, the scene depth, the clouds of one
+    // frame and of the previous one, and their distances, which hold floats WebGPU does not filter.
+    const cloudLayout = makeLayout([
+        { binding: 50, visibility: fragment, buffer: { type: "uniform" } },
+        { binding: 51, visibility: fragment, texture: { sampleType: "depth" } },
+        { binding: 52, visibility: fragment, texture: {} },
+        { binding: 53, visibility: fragment, texture: { sampleType: "unfilterable-float" } },
+        { binding: 54, visibility: fragment, texture: {} },
+        { binding: 55, visibility: fragment, texture: { sampleType: "unfilterable-float" } },
+        { binding: 56, visibility: fragment, sampler: {} },
+        { binding: 57, visibility: fragment, sampler: { type: "non-filtering" } },
+    ]);
+    const noiseLayout = makeLayout([
+        { binding: 60, visibility: compute, buffer: { type: "uniform" } },
+        { binding: 61, visibility: compute, storageTexture: { access: "write-only", format: "rgba8unorm", viewDimension: "3d" } },
+    ]);
     const pipelineLayout = (...bindGroupLayouts) => device.createPipelineLayout({ bindGroupLayouts });
     const geometryLayout = pipelineLayout(frameLayout, drawLayout);
     const shadowLayout = pipelineLayout(globalLayout, drawLayout);
@@ -199,7 +224,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         primitive: { frontFace, cullMode: "back" },
         depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less", depthBias: 1, depthBiasSlopeScale: 1 },
     })));
-    const [water, waterRipple, opaque, transparent, shadows, weatherShadows, precipitation, sky, bloomDown, bloomUp, toneMap, fxaa, overlay, fogInject, fogIntegrate] = await Promise.all([
+    const [water, waterRipple, opaque, transparent, shadows, weatherShadows, precipitation, sky, cloudMarch, cloudTemporal, bakeNoise,
+        bloomDown, bloomUp, toneMap, fxaa, sunMask, godRays, lensFlare, overlay, fogInject, fogIntegrate] = await Promise.all([
         // Water writes depth over the opaque scene it refracts, unculled as on desktop.
         pipeline({
             label: "Vultured Web water", layout: pipelineLayout(frameLayout, waterLayout),
@@ -229,17 +255,31 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             primitive: { cullMode: "none" },
             depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "less" },
         }),
+        // The sky fills what the opaque pass left at the far plane.
         pipeline({
-            label: "Vultured Web gradient sky", layout: pipelineLayout(frameLayout),
-            vertex: { module: shader, entryPoint: "screen_vertex" },
+            label: "Vultured Web sky", layout: pipelineLayout(frameLayout, cloudLayout),
+            vertex: { module: shader, entryPoint: "sky_vertex" },
             fragment: { module: shader, entryPoint: "sky_fragment", targets: [{ format: hdrFormat }] },
-            depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "always" },
+            depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "less-equal" },
+        }),
+        ...[["cloud_march", [{ format: hdrFormat }, { format: "r32float" }]], ["cloud_temporal", [{ format: hdrFormat }]]]
+            .map(([entryPoint, targets]) => pipeline({
+                label: `Vultured Web ${entryPoint}`, layout: pipelineLayout(frameLayout, cloudLayout),
+                vertex: { module: shader, entryPoint: "post_vertex" },
+                fragment: { module: shader, entryPoint, targets },
+            })),
+        device.createComputePipelineAsync({
+            label: "Vultured Web cloud noise", layout: pipelineLayout(noiseLayout),
+            compute: { module: shader, entryPoint: "cloud_noise" },
         }),
         postPipeline("bloom_down", hdrFormat),
         postPipeline("bloom_up", hdrFormat, additive),
         // The tone-mapped picture is written through sRGB views, as desktop writes its sRGB swapchain.
         postPipeline("tone_map", overlayFormat),
         postPipeline("fxaa", overlayFormat),
+        postPipeline("sun_mask", hdrFormat),
+        postPipeline("god_rays", hdrFormat, additive),
+        postPipeline("lens_flare", hdrFormat, additive),
         pipeline({
             label: "Vultured Web Canvas2D", layout: pipelineLayout(canvasLayout),
             vertex: {
@@ -322,6 +362,30 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 6, resource: lightImages.createView({ dimension: "2d-array" }) },
         { binding: 7, resource: device.createSampler({ ...clamped, mipmapFilter: "linear" }) },
     ];
+    // CloudNoise.Bake on the GPU, once per device: the same hash and octaves as the desktop's CPU bake.
+    const noiseVolumes = cloudNoise.map(({ size, cells, shape }) => {
+        const texture = device.createTexture({
+            label: `Vultured Web cloud ${shape ? "shape" : "detail"} noise`, size: [size, size, size], dimension: "3d",
+            format: "rgba8unorm", usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
+        });
+        const values = upload(new Uint32Array([size, cells, shape, 0]), GPUBufferUsage.UNIFORM, "Vultured Web cloud noise bake");
+        return { size, view: texture.createView(), values };
+    });
+    {
+        const encoder = device.createCommandEncoder({ label: "Vultured Web cloud noise" });
+        const pass = encoder.beginComputePass({ label: "Cloud noise" });
+        pass.setPipeline(bakeNoise);
+        for (const { size, view, values } of noiseVolumes) {
+            pass.setBindGroup(0, group(noiseLayout, [
+                { binding: 60, resource: { buffer: values } },
+                { binding: 61, resource: view },
+            ]));
+            pass.dispatchWorkgroups(size / 8, size / 8, size);
+        }
+        pass.end();
+        device.queue.submit([encoder.finish()]);
+        noiseVolumes.forEach(volume => volume.values.destroy());
+    }
     const frameGroup = group(frameLayout, [...lightingResources,
         { binding: 4, resource: integrated },
         { binding: 5, resource: fogSampler },
@@ -329,7 +393,22 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 9, resource: fogSampler },
         { binding: 16, resource: weatherView },
         { binding: 17, resource: { buffer: wetShoreBuffer } },
+        { binding: 3, resource: device.createSampler({ ...clamped, addressModeU: "repeat", addressModeV: "repeat", addressModeW: "repeat" }) },
+        { binding: 18, resource: noiseVolumes[0].view },
+        { binding: 19, resource: noiseVolumes[1].view },
     ]);
+    // The half-resolution clouds: the raw march, then two accumulations and distances that swap roles every frame.
+    const cloudUniform = buffer("Vultured Web cloud history", cloudUniformBytes, GPUBufferUsage.UNIFORM);
+    const cloudLinear = device.createSampler(clamped);
+    const cloudNearest = device.createSampler();
+    let cloudTargets = [];
+    let cloudGroups;
+    let cloudValues;
+    let cloudWrite = 0;
+    let cloudHistoryValid = false;
+    // SunScreen from C#: the sun in uv space, the aspect ratio, the god ray and lens flare strengths.
+    let sunValues = new Float32Array(5);
+    let sunMaskTexture;
     const lightingGroup = group(lightingLayout, lightingResources);
     const injectGroups = [0, 1].map(slot => group(injectLayout, [
         { binding: 10, resource: scattering[slot] },
@@ -455,7 +534,9 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         opaqueColor?.destroy();
         opaqueDepth?.destroy();
         ldr?.destroy();
+        sunMaskTexture?.destroy();
         bloom.forEach(level => level.destroy());
+        cloudTargets.forEach(target => target.destroy());
         depth = device.createTexture({
             label: "Vultured Web view depth", size: [width, height], format: depthFormat,
             usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
@@ -486,6 +567,35 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             color(`Vultured Web bloom ${i}`, [Math.max(1, width >> (i + 1)), Math.max(1, height >> (i + 1))], hdrFormat));
         ldr = color("Vultured Web tone mapped colour", [width, height], format, [overlayFormat]);
         const ldrView = ldr.createView({ format: overlayFormat });
+        // CloudHistory.HalfExtent rounds up; the sun mask, as PostProcess makes it, rounds down.
+        const half = [Math.ceil(width / 2), Math.ceil(height / 2)];
+        const [raw, accumulated0, accumulated1, distance0, distance1] = [
+            ["march", hdrFormat], ["history 0", hdrFormat], ["history 1", hdrFormat], ["distance 0", "r32float"], ["distance 1", "r32float"],
+        ].map(([name, targetFormat]) => color(`Vultured Web cloud ${name}`, half, targetFormat));
+        cloudTargets = [raw, accumulated0, accumulated1, distance0, distance1];
+        const accumulated = [accumulated0, accumulated1].map(target => target.createView());
+        const distances = [distance0, distance1].map(target => target.createView());
+        const rawView = raw.createView();
+        const cloudGroup = (current, currentDistance, slot) => group(cloudLayout, [
+            { binding: 50, resource: { buffer: cloudUniform } },
+            { binding: 51, resource: depthView },
+            { binding: 52, resource: current },
+            { binding: 53, resource: currentDistance },
+            { binding: 54, resource: accumulated[1 - slot] },
+            { binding: 55, resource: distances[1 - slot] },
+            { binding: 56, resource: cloudLinear },
+            { binding: 57, resource: cloudNearest },
+        ]);
+        // Slot i writes its own accumulation and distance and reads the other slot's as history.
+        cloudGroups = [0, 1].map(slot => ({
+            march: cloudGroup(accumulated[1 - slot], distances[1 - slot], slot),
+            temporal: cloudGroup(rawView, distances[slot], slot),
+            sky: cloudGroup(accumulated[slot], distances[slot], slot),
+            targets: { raw: rawView, distance: distances[slot], accumulated: accumulated[slot] },
+        }));
+        cloudHistoryValid = false;
+        sunMaskTexture = color("Vultured Web sun mask", [Math.max(1, width >> 1), Math.max(1, height >> 1)], hdrFormat);
+        const sunMaskView = sunMaskTexture.createView();
         const postGroup = (slot, view) => group(postLayout, [
             { binding: 20, resource: { buffer: postBuffer, offset: slot * postSlot, size: 32 } },
             { binding: 21, resource: view },
@@ -496,13 +606,15 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         // One uniform slot per pass, in pass order. Each group reads the pass's source; texel sizes follow the source.
         const down = levels.map((_, i) => ({ source: i ? levels[i - 1] : hdrView, size: i ? sizes[i - 1] : [width, height] }));
         const up = levels.slice(1).reverse().map((source, i) => ({ source, size: sizes[bloomLevels - 1 - i] }));
-        const passes = [...down, ...up, { source: levels[0], size: sizes[0] }, { source: hdrView }, { source: ldrView, size: [width, height] }];
+        const passes = [...down, ...up, { source: levels[0], size: sizes[0] }, { source: hdrView }, { source: ldrView, size: [width, height] },
+            { source: hdrView }, { source: sunMaskView }, { source: sunMaskView }];
         postTexels = passes.map(pass => pass.size ? [1 / pass.size[0], 1 / pass.size[1]] : [0, 0]);
         const groups = passes.map((pass, slot) => postGroup(slot, pass.source));
         postGroups = {
             down: groups.slice(0, bloomLevels), up: groups.slice(bloomLevels, 2 * bloomLevels - 1),
             add: groups[2 * bloomLevels - 1], tone: groups[2 * bloomLevels], fxaa: groups[2 * bloomLevels + 1],
-            targets: levels, ldrView,
+            sunMask: groups[sunPostSlot], godRays: groups[sunPostSlot + 1], lensFlare: groups[sunPostSlot + 2],
+            targets: levels, ldrView, sunMaskView,
         };
     }
 
@@ -678,16 +790,44 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         // One timing spans the scene passes: the first writes the start, the last the end.
         const sceneTiming = measure?.(1);
         const scene = encoder.beginRenderPass({
-            label: "Sky and geometry",
+            label: "Opaque geometry",
             timestampWrites: sceneTiming && { querySet: sceneTiming.querySet, beginningOfPassWriteIndex: sceneTiming.beginningOfPassWriteIndex },
             colorAttachments: [{ view: hdrView, clearValue: [0, 0, 0, 1], loadOp: "clear", storeOp: "store" }],
             depthStencilAttachment: { view: depthView, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" },
         });
-        scene.setPipeline(sky);
         scene.setBindGroup(0, frameGroup);
-        scene.draw(3);
         draw(scene, solid, opaque);
         scene.end();
+        const clouds = cloudGroups[cloudValues ? cloudWrite : 0];
+        if (cloudValues) {
+            // Renderer.RecordClouds: march the clouds at half resolution where the opaque pass left sky, then blend them
+            // with the reprojected history.
+            if (!cloudHistoryValid) cloudValues[cloudHistoryValidFloat] = 0;
+            cloudHistoryValid = true;
+            device.queue.writeBuffer(cloudUniform, 0, cloudValues);
+            const cloudPass = (label, pipeline, bindGroup, targets) => {
+                const pass = encoder.beginRenderPass({
+                    label, colorAttachments: targets.map(view => ({ view, clearValue: [0, 0, 0, 1], loadOp: "clear", storeOp: "store" })),
+                });
+                pass.setPipeline(pipeline);
+                pass.setBindGroup(0, frameGroup);
+                pass.setBindGroup(1, bindGroup);
+                pass.draw(3);
+                pass.end();
+            };
+            cloudPass("Cloud march", cloudMarch, clouds.march, [clouds.targets.raw, clouds.targets.distance]);
+            cloudPass("Cloud temporal", cloudTemporal, clouds.temporal, [clouds.targets.accumulated]);
+        } else cloudHistoryValid = false;
+        const skyPass = encoder.beginRenderPass({
+            label: "Sky",
+            colorAttachments: [{ view: hdrView, loadOp: "load", storeOp: "store" }],
+            depthStencilAttachment: { view: depthView, depthReadOnly: true },
+        });
+        skyPass.setPipeline(sky);
+        skyPass.setBindGroup(0, frameGroup);
+        skyPass.setBindGroup(1, clouds.sky);
+        skyPass.draw(3);
+        skyPass.end();
         drawWater(encoder);
         // Transparent surfaces, then rain and snow, which fade where they meet the depth the opaque pass left.
         const blended = encoder.beginRenderPass({
@@ -717,6 +857,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         postTexels.forEach(([x, y], slot) => postSlots.set([x, y, slot === 2 * bloomLevels - 1 ? effects[0] : 1, 0], slot * postSlot / 4));
         postSlots.set(grade, 2 * bloomLevels * postSlot / 4);
         postSlots.set(finish, 2 * bloomLevels * postSlot / 4 + 4);
+        // PostProcess.RecordSunEffects: the sun mask, then shafts and flare added to the HDR image before bloom.
+        const [sunU, sunV, aspect, rays, flare] = sunValues;
+        [0, rays, flare].forEach((strength, i) =>
+            postSlots.set([0, 0, strength, 0, sunU, sunV, aspect, 0], (sunPostSlot + i) * postSlot / 4));
         device.queue.writeBuffer(postBuffer, 0, postSlots);
         const timing = measure?.(2);
         let firstPost = true;
@@ -736,6 +880,11 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             pass.end();
         };
         const levels = postGroups.targets;
+        if (rays > 0 || flare > 0) {
+            postPass("Sun mask", postGroups.sunMaskView, false, sunMask, postGroups.sunMask);
+            if (rays > 0) postPass("God rays", hdrView, true, godRays, postGroups.godRays);
+            if (flare > 0) postPass("Lens flare", hdrView, true, lensFlare, postGroups.lensFlare);
+        }
         postGroups.down.forEach((bindGroup, i) => postPass("Bloom down", levels[i], false, bloomDown, bindGroup));
         // Walk back up, adding each blurred level onto the sharper one above it, and finally onto the HDR image.
         postGroups.up.forEach((bindGroup, i) => postPass("Bloom up", levels[bloomLevels - 2 - i], true, bloomUp, bindGroup));
@@ -812,8 +961,11 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             device.destroy();
         },
         imports: {
-            beginFrame(frame, lights, shadow, fog, post, precipitation) {
+            beginFrame(frame, lights, shadow, fog, post, precipitation, clouds, write, sun) {
                 precipitationCounts = [...precipitation];
+                cloudValues = clouds.byteLength ? new Float32Array(clouds.slice().buffer) : undefined;
+                cloudWrite = write;
+                sunValues = new Float32Array(sun.slice().buffer, 0, 5);
                 waterDraws = [];
                 postValues = new Float32Array(post.slice().buffer, 0, 12);
                 weatherActive = new Float32Array(frame.slice().buffer)[weatherRangeFloat] > 0;

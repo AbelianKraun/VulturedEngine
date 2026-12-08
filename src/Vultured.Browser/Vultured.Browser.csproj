@@ -62,6 +62,7 @@
                       ../Vultured/AssetManager.cs;
                       ../Vultured/Behaviour.cs;
                       ../Vultured/Camera.cs;
+                      ../Vultured/CloudHistory.cs;
                       ../Vultured/CookedTexture.cs;
                       ../Vultured/Decals.cs;
                       ../Vultured/Bc7*.cs;

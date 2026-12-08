@@ -901,21 +901,11 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <summary>Finds the sun on screen and scales the effects down as it leaves the view.</summary>
     private static SunScreen ProjectSun(in FrameUniforms uniforms, Extent2D extent, float godRays, float lensFlare)
     {
-        if (godRays <= 0 && lensFlare <= 0) return default;
-        // The sun is infinitely far, so project its direction with w = 0 (no camera translation).
         var physical = uniforms.PhysicalSun.W > 0;
-        var towardSun = physical ? new Vector4(uniforms.PhysicalSun.AsVector3(), 0) : -uniforms.SunDirection;
+        var towardSun = physical ? uniforms.PhysicalSun.AsVector3() : -uniforms.SunDirection.AsVector3();
         var irradianceFade = physical ? Math.Clamp(uniforms.PhysicalSunColor.AsVector3().Length(), 0, 1) : 1;
-        if (irradianceFade <= 0) return default;
-        var clip = Vector4.Transform(towardSun, uniforms.ViewProjection);
-        if (clip.W <= 1e-4f) return default; // Behind the camera.
-        var ndc = new Vector2(clip.X, clip.Y) / clip.W;
-        var offscreen = Math.Max(Math.Abs(ndc.X), Math.Abs(ndc.Y));
-        // Full strength on screen, gone by 1.6x the screen's half-extent: shafts and ghosts still read just past the edge.
-        var t = Math.Clamp((1.6f - offscreen) / 0.6f, 0f, 1f);
-        var fade = t * t * (3 - 2 * t);
-        return new SunScreen(ndc * 0.5f + new Vector2(0.5f), (float)extent.Width / extent.Height,
-            godRays * fade * irradianceFade, lensFlare * fade * irradianceFade);
+        return SunScreen.Project(uniforms.ViewProjection, towardSun, irradianceFade, (float)extent.Width / extent.Height,
+            godRays, lensFlare, yUp: false);
     }
 
     private void Record(in Frame frame, uint imageIndex, GpuBuffer? capture, Camera camera, ReadOnlySpan<RenderItem> items,

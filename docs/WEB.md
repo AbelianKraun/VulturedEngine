@@ -21,6 +21,7 @@ Apri `http://localhost:8080/` in un browser con WebGPU. Dovresti vedere il cubo 
 | **G** | Alterna una gradazione fredda e desaturata con vignettatura e l'immagine neutra |
 | **T** | Porta la pioggia in tre secondi e poi la toglie. Le superfici esposte si bagnano |
 | **P** | Posa una pozzanghera davanti alla camera, con riflessi, bordo bagnato e un anello al secondo. Premuto di nuovo la schizza |
+| **C** | Toglie le nuvole dal cielo tramite `Scene.Lighting` e poi le rimette |
 | **A** | Carica o scarica `Accent`, con un pannello trasparente, una luce e una sorgente audio 3D |
 | **R** | Ricarica `Main` e scarica le scene additive |
 | **Enable audio**, poi **Spazio** | Abilita l'audio del gioco e riproduce un tono |
@@ -75,6 +76,16 @@ Le funzioni web corrispondono agli inspector esistenti per Lighting, Exposure, S
 - Pioggia, neve, bagnato e neve al suolo usano la mappa di occlusione del desktop: 512 × 512 texel di profondità vista dall'alto, su 64 m attorno alla camera. Le superfici opache dentro la sua vista la scrivono, quindi sotto un tetto il suolo resta asciutto.
 - Le superfici esposte si scuriscono, diventano lucide, formano pozzanghere con gli anelli della pioggia e si coprono di neve con la matematica di `weatherSurface` in `surface_lighting.glsl`.
 - Gocce di pioggia, fiocchi di neve, anelli degli schizzi e le loro quattro goccioline sono quad istanziati attorno alla camera, nelle quantità del desktop (`WeatherRendering.PrecipitationCounts`). Si disegnano dopo le superfici trasparenti, con la profondità della scena in sola lettura: spariscono sotto i tetti, sfumano dove toccano la geometria e prendono la luminosità del cielo e la nebbia, come in `precipitation.frag`. Come sul desktop non le illuminano le luci locali.
+- Non ancora portato, non usato da Vesper Lane (che usa la pioggia): la scia visibile del fulmine nei temporali e gli archi del componente `ElectricArc`, che il desktop disegna come nastri con `electric.frag`. Sul web il lampo illumina la scena e il cielo, ma la scia non si vede. WebGPU lo consente.
+
+### Cielo e nuvole
+
+- Il cielo è quello a gradiente del desktop (`skyRadiance` e `sky.frag`): zenit, orizzonte e suolo di `Scene.Lighting`, il disco del sole e il suo alone, le nuvole, il bagliore del lampo nei temporali e la nebbia volumetrica. Si disegna dopo le superfici opache, dove la profondità è rimasta sul piano lontano.
+- Le nuvole seguono `clouds.glsl`: uno strato di rumore Perlin-Worley tra `CloudAltitude` e `CloudAltitude + CloudThickness`, con `CloudCoverage`, `CloudDensity` e `WindVelocity`, marciato verso il sole con due campioni di luce. Il meteo le infittisce, le scurisce e le sposta con il suo vento. Uno script le cambia con `Scene.Lighting = Scene.Lighting with { ... }`, e il frame successivo le usa.
+- Come su desktop, la marcia (24 passi) gira a metà risoluzione dove la scena lascia vedere il cielo. Un filtro temporale la fonde con il frame precedente riproiettato, spostato del vento trascorso (`CloudHistory`, condiviso con `Renderer.Clouds.cs`). Il cielo poi la ricampiona a piena risoluzione, ignorando i campioni coperti dalla geometria.
+- I due volumi di rumore (128³ per la forma, 32³ per l'erosione) si calcolano una volta per dispositivo con un compute che usa lo stesso hash di `CloudNoise`. Ogni voxel coincide con quello del desktop entro un passo a 8 bit.
+- L'acqua riflette lo stesso cielo con le nuvole, marciate in 16 passi nel suo shader. Sul desktop lo stesso cielo è cotto nella cubemap prefiltrata (`env_sky.frag`).
+- Non ancora portato, non usato da Vesper Lane: il cielo fisico dell'ora del giorno (`TimeOfDay`), con le sue LUT di atmosfera calcolate in compute, la luna e le stelle. WebGPU lo consente.
 
 ### Acqua
 
@@ -92,8 +103,9 @@ Le funzioni web corrispondono agli inspector esistenti per Lighting, Exposure, S
 - Il player esegue la catena di `PostProcess.cs` con lo stesso ordine e la stessa matematica del desktop. Il bloom dimezza l'immagine HDR in cinque livelli e risale sommando ogni livello sfocato al precedente, poi all'immagine HDR con `Scene.Rendering.BloomStrength`. Il tone mapping applica `Exposure`, bilanciamento del bianco, saturazione, contrasto, la curva ACES di Narkowicz, vignettatura e grana di `tonemap.frag`. FXAA (`fxaa.frag`) lavora sull'immagine già mappata.
 - I valori arrivano ogni frame da `Scene.Rendering` e `Scene.Rendering.PostProcessing` (`Contrast`, `Saturation`, `Temperature`, `Vignette`, `FilmGrain`, `Fxaa`), impacchettati da `PostUniforms` come sul desktop. Uno script li cambia a runtime e il frame successivo li usa.
 - Tone mapping e FXAA scrivono attraverso viste sRGB, come la swapchain sRGB del desktop. Canvas2D resta sopra la catena.
+- Prima del bloom, raggi del sole (`GodRayStrength`) e lens flare (`LensFlareStrength`) leggono una maschera a metà risoluzione del disco del sole e si sommano all'immagine HDR, come in `sun_mask.frag`, `god_rays.frag` e `lens_flare.frag`. La posizione del sole sullo schermo e la sfumatura quando esce dalla vista vengono da `SunScreen.Project`, condiviso con il desktop.
 - Il desktop moltiplica l'esposizione per il fattore dell'ora del giorno (`TimeOfDay`). Il web non ha il cielo fisico, quindi usa `Exposure` così com'è.
-- Non ancora portati, non usati da Vesper Lane: raggi del sole (`GodRayStrength`) e lens flare (`LensFlareStrength`) leggono il disco del sole del cielo procedurale desktop, che il cielo a gradiente del web non disegna. La profondità di campo richiede la profondità leggibile dopo il pass di scena e tre pass bokeh. Il motion blur richiede il buffer di velocità, che il web non scrive. WebGPU li consente tutti.
+- Non ancora portati, non usati da Vesper Lane: la profondità di campo richiede tre pass bokeh sulla profondità della scena. Il motion blur richiede il buffer di velocità, che il web non scrive. WebGPU li consente entrambi.
 - `CustomPostProcessing` resta solo desktop: i pass sono shader GLSL compilati a runtime, e WebGPU accetta solo WGSL.
 
 ### Canvas2D
@@ -125,7 +137,7 @@ Con il server in esecuzione, ripeti lo smoke test Node.
 node tools/test-web.mjs artifacts/web-ext http://localhost:8080/ --precompressed
 ```
 
-Il test esegue Mono WASM e i `Behaviour` per 800 frame. Verifica gli upload, la nebbia, la gradazione, la pioggia e la pozzanghera attivate da script, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
+Il test esegue Mono WASM e i `Behaviour` per 800 frame. Verifica gli upload, la nebbia, la gradazione, la pioggia, la pozzanghera e le nuvole attivate da script, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
 
 ### Checklist WebGPU
 
