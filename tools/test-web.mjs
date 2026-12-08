@@ -51,6 +51,8 @@ let frames = 0;
 let submissions;
 let lightCount;
 let activeShadow;
+let fogUniforms;
+let ltcTexels = 0;
 let nextId = 1;
 const meshes = new Map();
 const textures = new Map();
@@ -68,12 +70,24 @@ function floats(bytes) {
 
 const start = performance.now();
 const player = await loadRuntime({
-    beginFrame(view, lights, shadow) {
-        assert.equal(view.byteLength, 288);
-        assert.equal(lights.byteLength, 768);
+    beginFrame(view, lights, shadow, fog) {
+        assert.equal(view.byteLength, 320);
+        assert.equal(lights.byteLength, 16 * 96);
+        assert.ok(fog.byteLength === 0 || fog.byteLength === 1168);
         lightCount = floats(view)[51];
+        // The fog grid (slices, log depth range) is zero exactly when no fog uniforms are sent.
+        assert.equal(floats(view)[76] === 0, fog.byteLength === 0);
+        fogUniforms = fog.byteLength ? [...floats(fog)] : undefined;
         activeShadow = shadow;
         submissions = [];
+    },
+    ltcTable(texels) {
+        assert.equal(texels.byteLength, 64 * 64 * 8 * 2);
+        ltcTexels++;
+    },
+    lightImage(layer, rgba) {
+        assert.ok(layer >= 0 && layer < 8);
+        assert.equal(rgba.byteLength, 256 * 256 * 4);
     },
     addMesh(vertices, indices) {
         assert.equal(vertices.byteLength % 72, 0);
@@ -171,6 +185,8 @@ frame(0);
 const firstFrameMilliseconds = performance.now() - start;
 assert.equal(lightCount, 2);
 assert.equal(activeShadow, true);
+assert.equal(ltcTexels, 1, "The area-light LTC table reaches the GPU once.");
+assert.equal(fogUniforms, undefined, "The example starts without fog.");
 assert.equal(submissions.length, 6);
 assert.equal(meshes.size, 5);
 assert.ok(submissions[1].albedo);
@@ -205,6 +221,15 @@ function key(name) {
     frame();
     player.Keyboard(name, false);
 }
+// The script switches the scene's volumetric fog on: its density, albedo and anisotropy reach the fog pass.
+key("F");
+assert.ok(fogUniforms, "Fog uniforms reach the fog pass.");
+assert.ok(Math.abs(fogUniforms[20] - 0.035) < 1e-6);
+assert.ok(Math.abs(fogUniforms[27] - 0.4) < 1e-6);
+frame();
+assert.equal(fogUniforms[18], 1, "The second fog frame reprojects the first.");
+key("F");
+assert.equal(fogUniforms, undefined);
 key("A");
 frame();
 assert.equal(statuses.at(-1), "Accent");
@@ -237,6 +262,7 @@ textures.clear();
 player.ResetGpu();
 frame();
 assert.equal(meshes.size, baseMeshes);
+assert.equal(ltcTexels, 2, "A new device receives the LTC table again.");
 assert.equal(textures.size, 2);
 assert.equal(videos.size, 1);
 

@@ -1,6 +1,13 @@
 const msPerNanosecond = 1e-6;
-const frameBytes = 1056;
+const frameBytes = 1856;
 const shadowSize = 1024;
+// FogMath.Width, Height and Slices: the froxel grid, with one more slice for the integrated near plane.
+const fogSize = [160, 90, 48];
+const fogUniformBytes = 1168;
+// WebGpuRenderer.LightImageSize and LightImageLayers: spot cookies and area-light images, one layer each.
+const lightImageSize = 256;
+const lightImageLayers = 8;
+const ltcSize = 64;
 const hdrFormat = "rgba16float";
 const depthFormat = "depth24plus";
 const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -79,12 +86,35 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     if (errors.length) throw new Error(errors.map(message => `WGSL line ${message.lineNum}: ${message.message}`).join("\n"));
     const vertex = GPUShaderStage.VERTEX;
     const fragment = GPUShaderStage.FRAGMENT;
-    const uniform = { binding: 0, visibility: vertex | fragment, buffer: { type: "uniform" } };
+    const compute = GPUShaderStage.COMPUTE;
+    const uniform = { binding: 0, visibility: vertex | fragment | compute, buffer: { type: "uniform" } };
     const makeLayout = entries => device.createBindGroupLayout({ entries });
-    const frameLayout = makeLayout([
+    // The sun shadow map and the light images, read by surfaces and by the fog inject pass.
+    const lightingEntries = visibility => [
         uniform,
-        { binding: 1, visibility: fragment, texture: { sampleType: "depth" } },
-        { binding: 2, visibility: fragment, sampler: { type: "comparison" } },
+        { binding: 1, visibility, texture: { sampleType: "depth" } },
+        { binding: 2, visibility, sampler: { type: "comparison" } },
+        { binding: 6, visibility, texture: { viewDimension: "2d-array" } },
+        { binding: 7, visibility, sampler: {} },
+    ];
+    const frameLayout = makeLayout([
+        ...lightingEntries(fragment),
+        { binding: 4, visibility: fragment, texture: { viewDimension: "3d" } },
+        { binding: 5, visibility: fragment, sampler: {} },
+        { binding: 8, visibility: fragment, texture: { viewDimension: "2d-array" } },
+        { binding: 9, visibility: fragment, sampler: {} },
+    ]);
+    const lightingLayout = makeLayout(lightingEntries(compute));
+    const fogStorage = { access: "write-only", format: "rgba16float", viewDimension: "3d" };
+    const injectLayout = makeLayout([
+        { binding: 10, visibility: compute, storageTexture: fogStorage },
+        { binding: 11, visibility: compute, texture: { viewDimension: "3d" } },
+        { binding: 12, visibility: compute, buffer: { type: "uniform" } },
+        { binding: 13, visibility: compute, sampler: {} },
+    ]);
+    const integrateLayout = makeLayout([
+        { binding: 14, visibility: compute, texture: { viewDimension: "3d" } },
+        { binding: 15, visibility: compute, storageTexture: fogStorage },
     ]);
     const globalLayout = makeLayout([uniform]);
     const toneLayout = makeLayout([uniform, { binding: 3, visibility: fragment, texture: { sampleType: "unfilterable-float" } }]);
@@ -113,7 +143,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 1, visibility: fragment, texture: {} },
         { binding: 2, visibility: fragment, sampler: {} },
     ]);
-    const [opaque, transparent, shadows, sky, tone, overlay] = await Promise.all([
+    const [opaque, transparent, shadows, sky, tone, overlay, fogInject, fogIntegrate] = await Promise.all([
         ...[false, true].map(blended => Promise.all(["ccw", "cw"].map(frontFace => pipeline({
             label: blended ? "Vultured Web transparent" : "Vultured Web opaque",
             layout: geometryLayout,
@@ -131,7 +161,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less", depthBias: 1, depthBiasSlopeScale: 1 },
         }))),
         pipeline({
-            label: "Vultured Web gradient sky", layout: pipelineLayout(globalLayout),
+            label: "Vultured Web gradient sky", layout: pipelineLayout(frameLayout),
             vertex: { module: shader, entryPoint: "screen_vertex" },
             fragment: { module: shader, entryPoint: "sky_fragment", targets: [{ format: hdrFormat }] },
             depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "always" },
@@ -154,6 +184,11 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             },
             fragment: { module: canvasShader, entryPoint: "canvas_fragment", targets: [{ format: overlayFormat, blend }] },
         }),
+        ...[["fog_inject", injectLayout], ["fog_integrate", integrateLayout]].map(([entryPoint, layout]) =>
+            device.createComputePipelineAsync({
+                label: `Vultured Web ${entryPoint}`, layout: pipelineLayout(lightingLayout, layout),
+                compute: { module: shader, entryPoint },
+            })),
     ]);
 
     const buffer = (label, size, usage) => device.createBuffer({ label, size, usage: usage | GPUBufferUsage.COPY_DST });
@@ -171,10 +206,49 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
     const shadowView = shadowTexture.createView();
-    const frameGroup = group(frameLayout, [frameEntry,
+    const clamped = { magFilter: "linear", minFilter: "linear" };
+    const volume = (label, depth) => device.createTexture({
+        label, size: [fogSize[0], fogSize[1], depth], dimension: "3d", format: "rgba16float",
+        usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
+    }).createView();
+    const scattering = [0, 1].map(slot => volume(`Vultured Web fog scattering ${slot}`, fogSize[2]));
+    const integrated = volume("Vultured Web integrated fog", fogSize[2] + 1);
+    const fogUniform = buffer("Vultured Web fog", fogUniformBytes, GPUBufferUsage.UNIFORM);
+    const fogSampler = device.createSampler(clamped);
+    const lightImages = device.createTexture({
+        label: "Vultured Web light images", size: [lightImageSize, lightImageSize, lightImageLayers],
+        mipLevelCount: Math.log2(lightImageSize) + 1, format: "rgba8unorm-srgb",
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    const ltc = device.createTexture({
+        label: "Vultured Web LTC table", size: [ltcSize, ltcSize, 2], format: "rgba16float",
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    const lightingResources = [frameEntry,
         { binding: 1, resource: shadowView },
         { binding: 2, resource: device.createSampler({ compare: "less-equal" }) },
+        { binding: 6, resource: lightImages.createView({ dimension: "2d-array" }) },
+        { binding: 7, resource: device.createSampler({ ...clamped, mipmapFilter: "linear" }) },
+    ];
+    const frameGroup = group(frameLayout, [...lightingResources,
+        { binding: 4, resource: integrated },
+        { binding: 5, resource: fogSampler },
+        { binding: 8, resource: ltc.createView({ dimension: "2d-array" }) },
+        { binding: 9, resource: fogSampler },
     ]);
+    const lightingGroup = group(lightingLayout, lightingResources);
+    const injectGroups = [0, 1].map(slot => group(injectLayout, [
+        { binding: 10, resource: scattering[slot] },
+        { binding: 11, resource: scattering[1 - slot] },
+        { binding: 12, resource: { buffer: fogUniform } },
+        { binding: 13, resource: fogSampler },
+    ]));
+    const integrateGroups = [0, 1].map(slot => group(integrateLayout, [
+        { binding: 14, resource: scattering[slot] },
+        { binding: 15, resource: integrated },
+    ]));
+    let fogSlot = 0;
+    let fogEnabled = false;
     const sampler = device.createSampler({
         addressModeU: "repeat", addressModeV: "repeat", magFilter: "linear", minFilter: "linear", mipmapFilter: "linear",
     });
@@ -343,7 +417,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         const solid = statements.filter(item => !item.blended);
         const alpha = statements.filter(item => item.blended).sort((a, b) => b.distance - a.distance);
         const encoder = device.createCommandEncoder({ label: "Vultured Web frame" });
-        const measure = timer?.begin(castShadow);
+        const measure = timer?.begin(castShadow, fogEnabled);
         if (castShadow) {
             const pass = encoder.beginRenderPass({
                 label: "Sun shadow", colorAttachments: [], timestampWrites: measure?.(0),
@@ -353,15 +427,27 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             draw(pass, solid, shadows);
             pass.end();
         }
+        if (fogEnabled) {
+            // Scattering per froxel, reprojecting the other slot's history, then integration along each froxel column.
+            const pass = encoder.beginComputePass({ label: "Volumetric fog", timestampWrites: measure?.(3) });
+            pass.setBindGroup(0, lightingGroup);
+            pass.setPipeline(fogInject);
+            pass.setBindGroup(1, injectGroups[fogSlot]);
+            pass.dispatchWorkgroups(Math.ceil(fogSize[0] / 8), Math.ceil(fogSize[1] / 8), fogSize[2]);
+            pass.setPipeline(fogIntegrate);
+            pass.setBindGroup(1, integrateGroups[fogSlot]);
+            pass.dispatchWorkgroups(Math.ceil(fogSize[0] / 8), Math.ceil(fogSize[1] / 8), 1);
+            pass.end();
+            fogSlot = 1 - fogSlot;
+        }
         const scene = encoder.beginRenderPass({
             label: "Sky and geometry", timestampWrites: measure?.(1),
             colorAttachments: [{ view: hdrView, clearValue: [0, 0, 0, 1], loadOp: "clear", storeOp: "store" }],
             depthStencilAttachment: { view: depthView, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard" },
         });
         scene.setPipeline(sky);
-        scene.setBindGroup(0, globalGroup);
-        scene.draw(3);
         scene.setBindGroup(0, frameGroup);
+        scene.draw(3);
         draw(scene, solid, opaque);
         draw(scene, alpha, transparent);
         scene.end();
@@ -404,7 +490,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         capture = undefined;
         if (readback) readback.copy(encoder, target);
         device.queue.submit([encoder.finish()]);
-        if (measure) timer.read(castShadow);
+        if (measure) timer.read(castShadow, fogEnabled);
         readback?.read();
         frameCount++;
     }
@@ -445,11 +531,26 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             device.destroy();
         },
         imports: {
-            beginFrame(frame, lights, shadow) {
+            beginFrame(frame, lights, shadow, fog) {
                 device.queue.writeBuffer(frameBuffer, 0, frame);
                 device.queue.writeBuffer(frameBuffer, frame.byteLength, lights);
+                fogEnabled = fog.byteLength > 0;
+                if (fogEnabled) device.queue.writeBuffer(fogUniform, 0, fog);
                 statements = [];
                 castShadow = shadow;
+            },
+            lightImage(layer, rgba) {
+                let level = { width: lightImageSize, height: lightImageSize, rgba };
+                for (let mipLevel = 0; level.width >= 1; mipLevel++) {
+                    device.queue.writeTexture({ texture: lightImages, mipLevel, origin: [0, 0, layer] }, level.rgba,
+                        { bytesPerRow: level.width * 4 }, [level.width, level.height]);
+                    if (level.width === 1) break;
+                    level = nextMip(level.rgba, level.width, level.height, true);
+                }
+            },
+            ltcTable(texels) {
+                device.queue.writeTexture({ texture: ltc }, texels, { bytesPerRow: ltcSize * 8, rowsPerImage: ltcSize },
+                    [ltcSize, ltcSize, 2]);
             },
             addMesh(vertices, indices) {
                 const id = nextResource++;
@@ -496,29 +597,31 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     };
 }
 
+const skipped = (index, shadow, fog) => (index === 0 && !shadow) || (index === 3 && !fog);
+
 function createTimer(device, report) {
-    const names = ["Sun shadow", "Sky and geometry", "Tone mapping"];
+    const names = ["Sun shadow", "Sky and geometry", "Tone mapping", "Volumetric fog"];
     const size = 8 * names.length * 2;
     const querySet = device.createQuerySet({ type: "timestamp", count: names.length * 2 });
     const result = device.createBuffer({ size, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
     const staging = device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     let pending = false;
     return {
-        begin(shadow) {
+        begin(shadow, fog) {
             if (pending) return undefined;
-            return index => index === 0 && !shadow ? undefined :
+            return index => skipped(index, shadow, fog) ? undefined :
                 { querySet, beginningOfPassWriteIndex: index * 2, endOfPassWriteIndex: index * 2 + 1 };
         },
         resolve(encoder) {
             encoder.resolveQuerySet(querySet, 0, names.length * 2, result, 0);
             encoder.copyBufferToBuffer(result, 0, staging, 0, size);
         },
-        read(shadow) {
+        read(shadow, fog) {
             pending = true;
             staging.mapAsync(GPUMapMode.READ).then(() => {
                 const ns = new BigUint64Array(staging.getMappedRange());
                 const times = Object.fromEntries(names.map((name, i) => [
-                    name, i === 0 && !shadow ? 0 : Number(ns[i * 2 + 1] - ns[i * 2]) * msPerNanosecond,
+                    name, skipped(i, shadow, fog) ? 0 : Number(ns[i * 2 + 1] - ns[i * 2]) * msPerNanosecond,
                 ]));
                 staging.unmap();
                 report(times);

@@ -114,6 +114,8 @@ internal sealed partial class BrowserSession : IDisposable
         _loading = new SceneLoading(settings.Scenes, Read, Activate, Remove);
         _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene), FindMesh);
         _bindings = new InputBindings(Input.Keyboards[0].IsKeyPressed);
+        // Light images and fog history keyed by the previous session's assets must not leak into this one.
+        WebGpuRenderer.ResetSharedGpu();
         foreach (var (name, key) in settings.Input ?? []) _bindings.Set(name, key);
         try
         {
@@ -207,7 +209,8 @@ internal sealed partial class BrowserSession : IDisposable
         }
         var camera = active.MainCamera;
         _audio.SetListener(camera.Position, camera.Forward, camera.Up);
-        WebGpuRenderer.BeginFrame(active, _running.Values.Select(item => item.Scene), (float)width / Math.Max(1, height));
+        WebGpuRenderer.BeginFrame(_project, active, _running.Values.Select(item => item.Scene), Math.Max(1, width),
+            Math.Max(1, height), _time.Total);
         foreach (var item in _running.Values) item.Renderer.DrawScene(item.Scene, camera, item.Media, item.App.Materials);
         WebGpuRenderer.DrawCanvas(_canvas.Geometry);
         WebGpuRenderer.Submit();
@@ -237,6 +240,7 @@ internal sealed partial class BrowserSession : IDisposable
     internal void ResetGpu()
     {
         foreach (var item in _running.Values) item.Renderer.ResetGpu();
+        WebGpuRenderer.ResetSharedGpu();
         WebGpuRenderer.ForgetCanvasAtlas();
     }
 

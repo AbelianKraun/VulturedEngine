@@ -19,31 +19,8 @@ internal sealed class RectLightQuads : IDisposable
     public RectLightQuads(GraphicsDevice gd, Func<Texture?, Material> createMaterial)
     {
         _createMaterial = createMaterial;
-        _oneSided = Mesh.Create(gd, Quad(twoSided: false));
-        _twoSided = Mesh.Create(gd, Quad(twoSided: true));
-    }
-
-    /// <summary>The unit quad spans -1..1 in x and y and faces +z, with the image's top at +y, matching <see cref="RectLight.Up"/>.</summary>
-    private static MeshData Quad(bool twoSided)
-    {
-        var data = new MeshData();
-        var tangent = new Vector4(1, 0, 0, 1);
-        data.Vertices.Add(new Vertex(new Vector3(-1, -1, 0), Vector3.UnitZ, new Vector2(0, 1), tangent));
-        data.Vertices.Add(new Vertex(new Vector3(1, -1, 0), Vector3.UnitZ, new Vector2(1, 1), tangent));
-        data.Vertices.Add(new Vertex(new Vector3(1, 1, 0), Vector3.UnitZ, new Vector2(1, 0), tangent));
-        data.Vertices.Add(new Vertex(new Vector3(-1, 1, 0), Vector3.UnitZ, new Vector2(0, 0), tangent));
-        data.Indices.AddRange([0u, 1, 2, 0, 2, 3]);
-        if (twoSided)
-        {
-            var back = new Vector4(-1, 0, 0, 1);
-            data.Vertices.Add(new Vertex(new Vector3(-1, -1, 0), -Vector3.UnitZ, new Vector2(0, 1), back));
-            data.Vertices.Add(new Vertex(new Vector3(1, -1, 0), -Vector3.UnitZ, new Vector2(1, 1), back));
-            data.Vertices.Add(new Vertex(new Vector3(1, 1, 0), -Vector3.UnitZ, new Vector2(1, 0), back));
-            data.Vertices.Add(new Vertex(new Vector3(-1, 1, 0), -Vector3.UnitZ, new Vector2(0, 0), back));
-            // Mirrored winding, so the back face points away; the image shows mirrored from behind, as through a window.
-            data.Indices.AddRange([4u, 6, 5, 4, 7, 6]);
-        }
-        return data;
+        _oneSided = Mesh.Create(gd, RectLightQuad.Mesh(twoSided: false));
+        _twoSided = Mesh.Create(gd, RectLightQuad.Mesh(twoSided: true));
     }
 
     /// <summary>The frame's items followed by one quad per light. Valid until the next call.</summary>
@@ -61,8 +38,7 @@ internal sealed class RectLightQuads : IDisposable
         for (var i = 0; i < lights.Length; i++)
         {
             ref readonly var light = ref lights[i];
-            var normal = Vector3.Cross(light.Right, light.Up);
-            if (normal.LengthSquared() < 1e-12f) continue;
+            if (RectLightQuad.World(in light) is not { } model) continue;
             if (i == _materials.Count || _materials[i].Image != light.Image)
             {
                 var entry = (light.Image, _createMaterial(light.Image));
@@ -75,15 +51,6 @@ internal sealed class RectLightQuads : IDisposable
             }
             var material = _materials[i].Material;
             material.EmissiveColor = light.Color * light.Intensity;
-            var model = new Matrix4x4(
-                light.Right.X, light.Right.Y, light.Right.Z, 0,
-                light.Up.X, light.Up.Y, light.Up.Z, 0,
-                0, 0, 0, 0, // Replaced below by the unit normal.
-                light.Position.X, light.Position.Y, light.Position.Z, 1);
-            var unit = Vector3.Normalize(normal);
-            model.M31 = unit.X;
-            model.M32 = unit.Y;
-            model.M33 = unit.Z;
             _items.Add(new RenderItem(light.TwoSided ? _twoSided : _oneSided, material, model));
         }
         return CollectionsMarshal.AsSpan(_items);

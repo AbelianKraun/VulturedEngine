@@ -10,6 +10,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
 {
     internal const int ShadowSize = 1024;
     private const int MaxLights = 16;
+    /// <summary>The side and count of the light image layers in webgpu.js.</summary>
+    internal const int LightImageSize = 256, LightImageLayers = 8;
     private readonly Dictionary<string, Part> _meshes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SurfaceSettings> _materials = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Material> _materialAssets = new(StringComparer.Ordinal);
@@ -18,6 +20,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private readonly Dictionary<string, ImportedModel> _models = new(StringComparer.Ordinal);
     private readonly Dictionary<Node, (string Asset, WebModelPose Pose)> _poses = [];
     private readonly HashSet<Node> _usedPoses = [];
+    private readonly LightGather _areaLights = new();
+    private readonly Part[] _areaQuads = [new(RectLightQuad.Mesh(twoSided: false), new()), new(RectLightQuad.Mesh(twoSided: true), new())];
 
     private sealed class Part(MeshData data, SurfaceSettings material, ImportedModel? model = null, ImportedMaterial? maps = null)
     {
@@ -30,57 +34,96 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private record struct Frame(Matrix4x4 ViewProjection, Matrix4x4 InverseProjection, Matrix4x4 SunProjection,
-        Vector4 Eye, Vector4 SunDirection, Vector4 SunColor, Vector4 Horizon, Vector4 Zenith, Vector4 Ground);
+    private record struct Frame(Matrix4x4 ViewProjection, Matrix4x4 InverseViewProjection, Matrix4x4 SunProjection,
+        Vector4 Eye, Vector4 SunDirection, Vector4 SunColor, Vector4 Horizon, Vector4 Zenith, Vector4 Ground,
+        Vector4 View, Vector4 FogGrid);
 
     [StructLayout(LayoutKind.Sequential)]
     private record struct DrawData(Matrix4x4 World, Matrix4x4 Normals, Vector4 BaseColor, Vector4 Surface, Vector4 Emissive);
 
     private static readonly LightGather Gathered = new();
+    private static readonly List<WebLight> Selected = [];
+    private static readonly FogHistory Fog = new();
+    private static readonly Dictionary<string, (int Layer, long Used)> LightImages = new(StringComparer.Ordinal);
+    private static long _frameNumber;
+    private static bool _ltcUploaded;
 
-    internal static void BeginFrame(Scene active, IEnumerable<Scene> scenes, float aspect)
+    /// <summary>
+    /// Sends the frame's view, sun, the local lights nearest the view and the volumetric fog to WebGPU. The sun and the
+    /// fog come from the active scene, the lights from every loaded scene.
+    /// </summary>
+    internal static void BeginFrame(PackedAssets assets, Scene active, IEnumerable<Scene> scenes, int width, int height, double time)
     {
         var camera = active.MainCamera;
         var lighting = active.Lighting;
+        var aspect = (float)width / height;
         var projection = WebSceneRendering.ViewProjection(camera, aspect);
         Matrix4x4.Invert(projection, out var inverse);
         Gathered.Clear();
         Gathered.Add(active, sun: true);
+        foreach (var scene in scenes)
+            if (scene != active) Gathered.Add(scene, sun: false);
         var sunLight = Gathered.Sun ?? DirectionalLight.None;
         var sun = WebSceneRendering.SunProjection(camera, aspect, lighting, sunLight.Direction, ShadowSize);
-        Span<Vector4> lights = stackalloc Vector4[3 * MaxLights];
-        lights.Clear();
-        var count = 0;
-        foreach (var scene in scenes)
+        if (!_ltcUploaded)
         {
-            Gathered.Clear();
-            Gathered.Add(scene, sun: false);
-            foreach (var light in Gathered.Points.Take(Math.Min(8, MaxLights - count)))
-                AddLight(lights, count++, light.Position, light.Range, light.Color, Vector3.Zero, 0, 1);
-            foreach (var light in Gathered.Spots.Take(MaxLights - count))
-            {
-                if (light.Direction.LengthSquared() < 1e-10f) continue;
-                var outerAngle = Math.Clamp(light.OuterAngle, 0.001f, MathF.PI / 2);
-                var outer = MathF.Cos(outerAngle);
-                var inner = MathF.Cos(Math.Clamp(light.InnerAngle, 0, outerAngle));
-                var scale = 1 / MathF.Max(0.001f, inner - outer);
-                AddLight(lights, count++, light.Position, light.Range, light.Color, Vector3.Normalize(light.Direction),
-                    scale, -outer * scale);
-            }
+            UploadLtc(MemoryMarshal.AsBytes([.. LtcTable.Texels(0), .. LtcTable.Texels(1)]).ToArray());
+            _ltcUploaded = true;
         }
-        var enabled = sun != default && sunLight.Color.LengthSquared() > 0;
-        var frame = new Frame(projection, inverse, sun, new(camera.Position, count), new(sunLight.Direction, enabled ? 1 : 0),
-            new(sunLight.Color, active.Rendering.Exposure), new(lighting.SkyHorizon, 0),
-            new(lighting.SkyZenith, 0), new(lighting.GroundColor, 0));
-        Begin(Bytes(frame), MemoryMarshal.AsBytes(lights).ToArray(), enabled);
 
-        static void AddLight(Span<Vector4> data, int index, Vector3 position, float range, Vector3 color,
-            Vector3 direction, float scale, float offset)
+        _frameNumber++;
+        WebSceneRendering.SelectLights(Gathered, projection, camera.Position, MaxLights, Selected);
+        var lights = new GpuLight[MaxLights];
+        for (var i = 0; i < Selected.Count; i++)
         {
-            data[index * 3] = new(position, range);
-            data[index * 3 + 1] = new(color, offset);
-            data[index * 3 + 2] = new(direction, scale);
+            var (type, index) = Selected[i];
+            lights[i] = type switch
+            {
+                LightType.Point => LightPacking.Point(Gathered.Points[index], -1),
+                LightType.Spot => LightPacking.Spot(Gathered.Spots[index], ImageLayer(assets, Gathered.Spots[index].Cookie)),
+                _ => LightPacking.Rect(Gathered.Rects[index], ImageLayer(assets, Gathered.Rects[index].Image)),
+            };
         }
+
+        var fogGrid = Fog.Prepare(active.Rendering.Fog, projection, camera.Near, camera.Far, (float)(time % 100000),
+            active.Weather?.Current, out var fog);
+        var enabled = sun != default && sunLight.Color.LengthSquared() > 0;
+        var frame = new Frame(projection, inverse, sun, new(camera.Position, Selected.Count), new(sunLight.Direction, enabled ? 1 : 0),
+            new(sunLight.Color, active.Rendering.Exposure), new(lighting.SkyHorizon, 0),
+            new(lighting.SkyZenith, 0), new(lighting.GroundColor, 0), new(width, height, camera.Near, 0), fogGrid);
+        Begin(Bytes(frame), MemoryMarshal.AsBytes(lights.AsSpan()).ToArray(), enabled, fogGrid == default ? [] : Bytes(fog));
+    }
+
+    /// <summary>
+    /// The light image layer holding a cookie or area-light image, uploading it at <see cref="LightImageSize"/> squared
+    /// the first time; with every layer taken, the image unused for longest gives up its layer. -1 without an image.
+    /// </summary>
+    private static int ImageLayer(PackedAssets assets, string? key)
+    {
+        if (key is null) return -1;
+        if (LightImages.TryGetValue(key, out var entry))
+        {
+            LightImages[key] = entry with { Used = _frameNumber };
+            return entry.Layer;
+        }
+        var layer = LightImages.Count;
+        if (layer == LightImageLayers)
+        {
+            var oldest = LightImages.MinBy(item => item.Value.Used);
+            if (oldest.Value.Used == _frameNumber) return -1; // Every layer serves this frame.
+            LightImages.Remove(oldest.Key);
+            layer = oldest.Value.Layer;
+        }
+        using var stream = assets.OpenTexture(key, BuildAssetKind.Color) ?? throw new FileNotFoundException($"Missing light image '{key}'.");
+        var data = CookedTexture.ReadData(stream);
+        // The smallest mip level that still covers a layer, so the resampling never skips texels.
+        var level = 0;
+        while (level + 1 < data.Levels.Length && CookedTexture.Dimension(data.Width, level + 1) >= LightImageSize
+            && CookedTexture.Dimension(data.Height, level + 1) >= LightImageSize) level++;
+        LightImage(layer, WebSceneRendering.ResizeRgba(data.DecodeLevel(level), CookedTexture.Dimension(data.Width, level),
+            CookedTexture.Dimension(data.Height, level), LightImageSize));
+        LightImages[key] = (layer, _frameNumber);
+        return layer;
     }
 
     internal MeshData? FindMesh(string key) => ResolvePart(key).Data;
@@ -147,6 +190,21 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
                 }
             }
         }
+        // Each area light shows as its glowing rectangle, blended so it casts no sun shadow, as on desktop.
+        _areaLights.Clear();
+        _areaLights.Add(scene, sun: false);
+        foreach (var light in _areaLights.Rects)
+        {
+            if (RectLightQuad.World(in light) is not { } world) continue;
+            var quad = _areaQuads[light.TwoSided ? 1 : 0];
+            var surface = new SurfaceSettings
+            {
+                BaseColor = new(0, 0, 0, 1), Metallic = 0, Roughness = 1, AlphaMode = AlphaMode.Blend,
+                EmissiveColor = light.Color * light.Intensity, EmissiveMap = light.Image,
+            };
+            DrawPart(quad, quad, surface, world, [], camera, "");
+        }
+
         static bool InScene(ImportedModel model, int index)
         {
             while (model.Nodes[index].Parent >= 0) index = model.Nodes[index].Parent;
@@ -313,6 +371,14 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         _textures.Clear();
     }
 
+    /// <summary>The device was replaced: the shared light images, LTC table and fog history are gone with it.</summary>
+    internal static void ResetSharedGpu()
+    {
+        LightImages.Clear();
+        _ltcUploaded = false;
+        Fog.Invalidate();
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private record struct SkinVertex(Vertex Vertex, SkinWeights Skin);
 
@@ -320,7 +386,11 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref value, 1)).ToArray();
 
     [JSImport("beginFrame", "vulturedWeb")]
-    private static partial void Begin(byte[] frame, byte[] lights, bool shadow);
+    private static partial void Begin(byte[] frame, byte[] lights, bool shadow, byte[] fog);
+    [JSImport("lightImage", "vulturedWeb")]
+    private static partial void LightImage(int layer, byte[] rgba);
+    [JSImport("ltcTable", "vulturedWeb")]
+    private static partial void UploadLtc(byte[] texels);
     [JSImport("addTextureLevels", "vulturedWeb")]
     private static partial int AddTextureLevels(string format, int width, int height, byte[] levels, int[] lengths);
     [JSImport("addMesh", "vulturedWeb")]

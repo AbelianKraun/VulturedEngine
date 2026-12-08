@@ -1,11 +1,15 @@
+// The layout of GpuLight (LightPacking.cs), as surface_lighting.glsl reads it on desktop.
 struct Light {
-    position_range: vec4f,
-    color_offset: vec4f,
-    direction_scale: vec4f,
+    position_range: vec4f,  // xyz = position, w = range
+    color_offset: vec4f,    // rgb = colour, w = spot angle offset
+    direction_scale: vec4f, // xyz = direction the light travels (rect: its normal), w = spot angle scale (0 for point lights)
+    extra: vec4f,           // x = kind (0 point or spot, 1 rectangle), y = image layer or -1, z = cube layer or -1, w = rect two-sided
+    axis_a: vec4f,          // spot: cookie x axis / tan(outer angle); rect: right half-extent
+    axis_b: vec4f,          // spot: cookie y axis / tan(outer angle); rect: up half-extent
 };
 struct Frame {
     view_projection: mat4x4f,
-    inverse_projection: mat4x4f,
+    inverse_view_projection: mat4x4f,
     sun_projection: mat4x4f,
     eye_count: vec4f,
     sun_direction: vec4f,
@@ -13,6 +17,8 @@ struct Frame {
     horizon: vec4f,
     zenith: vec4f,
     ground: vec4f,
+    view: vec4f,     // viewport width and height in pixels, near plane
+    fog_grid: vec4f, // fog slices (0 without fog), log(far / near)
     lights: array<Light, 16>,
 };
 struct DrawData {
@@ -45,9 +51,30 @@ struct Screen {
     @builtin(position) clip: vec4f,
     @location(0) ndc: vec2f,
 };
+struct FogVolume {
+    center_density: vec4f,
+    extents_shape: vec4f,
+};
+// FogUniforms in FogUniforms.cs, the fog block of fog_inject.comp.
+struct Fog {
+    previous_view_projection: mat4x4f,
+    previous_grid: vec4f, // previous near, previous log(far / near), history valid, number of volumes
+    height: vec4f,        // density, falloff, base height, noise strength
+    albedo_phase: vec4f,  // scattering albedo in RGB, anisotropy in A
+    wind_time: vec4f,     // noise velocity in xyz, simulation seconds in w
+    jitter: vec4f,
+    volumes: array<FogVolume, 32>,
+};
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var shadow_map: texture_depth_2d;
 @group(0) @binding(2) var shadow_sampler: sampler_comparison;
+@group(0) @binding(3) var hdr_image: texture_2d<f32>;
+@group(0) @binding(4) var integrated_fog: texture_3d<f32>;
+@group(0) @binding(5) var fog_sampler: sampler;
+@group(0) @binding(6) var light_images: texture_2d_array<f32>;
+@group(0) @binding(7) var light_sampler: sampler;
+@group(0) @binding(8) var ltc_table: texture_2d_array<f32>;
+@group(0) @binding(9) var ltc_sampler: sampler;
 @group(1) @binding(0) var<uniform> instance: DrawData;
 @group(1) @binding(1) var albedo_map: texture_2d<f32>;
 @group(1) @binding(2) var normal_map: texture_2d<f32>;
@@ -56,7 +83,14 @@ struct Screen {
 @group(1) @binding(5) var emissive_map: texture_2d<f32>;
 @group(1) @binding(6) var surface_sampler: sampler;
 @group(1) @binding(7) var<storage, read> palette: array<mat4x4f>;
-@group(0) @binding(3) var hdr_image: texture_2d<f32>;
+@group(1) @binding(10) var scattering_out: texture_storage_3d<rgba16float, write>;
+@group(1) @binding(11) var scattering_history: texture_3d<f32>;
+@group(1) @binding(12) var<uniform> fog: Fog;
+@group(1) @binding(13) var history_sampler: sampler;
+@group(1) @binding(14) var scattering_in: texture_3d<f32>;
+@group(1) @binding(15) var integrated_out: texture_storage_3d<rgba16float, write>;
+
+const PI = 3.14159265;
 
 fn skinning(input: VertexData) -> mat4x4f {
     let total = dot(input.weights, vec4f(1));
@@ -95,22 +129,181 @@ fn direction(value: vec3f) -> vec3f {
     return value * inverseSqrt(max(dot(value, value), 0.000001));
 }
 
-// Cook-Torrance GGX, Smith-Schlick and Fresnel, as in surface_lighting.glsl.
+// Cook-Torrance BRDF with GGX distribution, Smith-Schlick geometry and Schlick Fresnel, as shade in surface_lighting.glsl.
 fn shade(n: vec3f, v: vec3f, l: vec3f, color: vec3f, roughness: f32, metallic: f32) -> vec3f {
-    let h = direction(v + l);
     let nl = max(dot(n, l), 0.0);
-    let nv = max(dot(n, v), 0.001);
+    if nl <= 0.0 { return vec3f(0); }
+    let h = direction(v + l);
+    let nv = max(dot(n, v), 0.0001);
     let nh = max(dot(n, h), 0.0);
-    let f0 = mix(vec3f(0.04), color, metallic);
-    let fresnel = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(v, h), 0.0, 1.0), 5.0);
     let a2 = roughness * roughness * roughness * roughness;
     let denominator = nh * nh * (a2 - 1.0) + 1.0;
-    let distribution = a2 / (3.141593 * denominator * denominator);
+    let distribution = a2 / (PI * denominator * denominator);
     let k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
-    let geometry = nv / mix(nv, 1.0, k) * nl / mix(nl, 1.0, k);
-    let specular = fresnel * distribution * geometry / max(4.0 * nv * nl, 0.001);
-    let diffuse = color * (1.0 - metallic) * (1.0 - fresnel) / 3.141593;
+    let geometry = nv / (nv * (1.0 - k) + k) * nl / (nl * (1.0 - k) + k);
+    let f0 = mix(vec3f(0.04), color, metallic);
+    let fresnel = f0 + (1.0 - f0) * pow(1.0 - max(dot(h, v), 0.0), 5.0);
+    let specular = distribution * geometry * fresnel / (4.0 * nv * nl + 0.0001);
+    let diffuse = (1.0 - fresnel) * (1.0 - metallic) * color / PI;
     return (diffuse + specular) * nl;
+}
+
+// Inverse-square falloff windowed to reach exactly zero at the range, times the spot cone's smooth edge
+// (lightAttenuation in surface_lighting.glsl).
+fn light_attenuation(light: Light, position: vec3f, to_light: ptr<function, vec3f>) -> f32 {
+    let offset = light.position_range.xyz - position;
+    let distance_squared = dot(offset, offset);
+    let range = light.position_range.w;
+    let ratio = distance_squared / (range * range);
+    let window = clamp(1.0 - ratio * ratio, 0.0, 1.0);
+    *to_light = offset * inverseSqrt(max(distance_squared, 1e-8));
+    // Point lights have scale 0 and offset 1, so the cone term is 1.
+    let cone = clamp(dot(-*to_light, light.direction_scale.xyz) * light.direction_scale.w + light.color_offset.w, 0.0, 1.0);
+    return window * window * cone * cone / max(distance_squared, 1e-4);
+}
+
+// The cookie projected through the cone as by a camera with a field of view of twice the outer angle. Row 0 is the top.
+fn spot_cookie_uv(light: Light, position: vec3f) -> vec2f {
+    let from_light = position - light.position_range.xyz;
+    let depth = max(dot(from_light, light.direction_scale.xyz), 1e-4);
+    let p = vec2f(dot(from_light, light.axis_a.xyz), dot(from_light, light.axis_b.xyz)) / depth;
+    return vec2f(0.5 + 0.5 * p.x, 0.5 - 0.5 * p.y);
+}
+
+// The cookie's colour at a surface point. The derivatives of the world position pick the mip.
+fn light_cookie(light: Light, position: vec3f, dpdx_world: vec3f, dpdy_world: vec3f) -> vec3f {
+    if light.extra.y < 0.0 { return vec3f(1); }
+    let uv = spot_cookie_uv(light, position);
+    let ddx = spot_cookie_uv(light, position + dpdx_world) - uv;
+    let ddy = spot_cookie_uv(light, position + dpdy_world) - uv;
+    return textureSampleGrad(light_images, light_sampler, uv, i32(light.extra.y), ddx, ddy).rgb;
+}
+
+// Rectangular area lights shaded with linearly transformed cosines (Heitz, Dupuy, Hill, Neubelt 2016), as rectLight in
+// surface_lighting.glsl with the table that Ltc.cs loads.
+const LTC_SIZE = 64.0;
+
+fn ltc_coords(roughness: f32, nv: f32) -> vec2f {
+    let uv = vec2f(sqrt(1.0 - clamp(nv, 0.0, 1.0)), clamp(roughness, 0.0, 1.0));
+    return uv * ((LTC_SIZE - 1.0) / LTC_SIZE) + 0.5 / LTC_SIZE;
+}
+
+fn ltc_edge_vector(v1: vec3f, v2: vec3f) -> vec3f {
+    let x = clamp(dot(v1, v2), -1.0, 1.0);
+    let s = sqrt(1.0 - x * x);
+    let factor = select(acos(x) / s, 1.0, s < 1e-4);
+    return cross(v1, v2) * factor;
+}
+
+struct LtcResult {
+    form: f32,
+    mean_direction: vec3f,
+};
+
+// The fraction of a cosine lobe around +z that the quad covers, clipped to the upper hemisphere.
+fn ltc_integrate(quad: array<vec3f, 4>, two_sided: bool) -> LtcResult {
+    var clipped: array<vec3f, 5>;
+    var count = 0;
+    for (var i = 0; i < 4; i++) {
+        let a = quad[i];
+        let b = quad[(i + 1) & 3];
+        if a.z >= 0.0 {
+            clipped[count] = a;
+            count++;
+        }
+        if (a.z >= 0.0) != (b.z >= 0.0) {
+            clipped[count] = mix(a, b, a.z / (a.z - b.z));
+            count++;
+        }
+    }
+    if count < 3 { return LtcResult(0.0, vec3f(0)); }
+    var sum = vec3f(0);
+    for (var i = 0; i < count; i++) {
+        let next = select(i + 1, 0, i + 1 == count);
+        sum += ltc_edge_vector(normalize(clipped[i]), normalize(clipped[next]));
+    }
+    // The edge sum is positive for corners that wind clockwise seen from the shading point, i.e. a back face.
+    sum = -sum / (2.0 * PI);
+    let form = select(max(sum.z, 0.0), abs(sum.z), two_sided);
+    let len = length(sum);
+    var mean = vec3f(0);
+    if len > 1e-6 { mean = select(sum, -sum, two_sided && sum.z < 0.0) / len; }
+    return LtcResult(form, mean);
+}
+
+// The light's image where the lobe's mean direction meets the rectangle, blurrier for far or wide lobes.
+fn ltc_image(layer: f32, quad: array<vec3f, 4>, mean_direction: vec3f) -> vec3f {
+    let v1 = quad[1] - quad[0];
+    let v2 = quad[3] - quad[0];
+    let normal = cross(v1, v2);
+    let area = length(normal);
+    let plane_distance = dot(normal, quad[0]);
+    let denominator = dot(normal, mean_direction);
+    let size = f32(textureDimensions(light_images).x);
+    if area < 1e-8 || abs(denominator) < 1e-8 {
+        return textureSampleLevel(light_images, light_sampler, vec2f(0.5), i32(layer), log2(size)).rgb;
+    }
+    let hit = mean_direction * (plane_distance / denominator) - quad[0];
+    let a = dot(v1, v1);
+    let b = dot(v1, v2);
+    let c = dot(v2, v2);
+    let e = dot(hit, v1);
+    let f = dot(hit, v2);
+    let st = vec2f(e * c - f * b, f * a - e * b) / (a * c - b * b);
+    let lod = log2(max(size * abs(plane_distance) / (area * sqrt(area)), 1.0));
+    return textureSampleLevel(light_images, light_sampler, vec2f(clamp(st.x, 0.0, 1.0), clamp(1.0 - st.y, 0.0, 1.0)),
+        i32(layer), lod).rgb;
+}
+
+fn rect_light(light: Light, p: vec3f, n: vec3f, v: vec3f, albedo: vec3f, metallic: f32, roughness: f32) -> vec3f {
+    let center = light.position_range.xyz;
+    let right = light.axis_a.xyz;
+    let up = light.axis_b.xyz;
+    let two_sided = light.extra.w > 0.5;
+
+    // Fall to zero at the range, measured from the rectangle's nearest point.
+    let offset = p - center;
+    let in_plane = clamp(vec2f(dot(offset, right) / dot(right, right), dot(offset, up) / dot(up, up)), vec2f(-1), vec2f(1));
+    let ratio = length(offset - right * in_plane.x - up * in_plane.y) / light.position_range.w;
+    var window = clamp(1.0 - ratio * ratio * ratio * ratio, 0.0, 1.0);
+    if window <= 0.0 { return vec3f(0); }
+    window *= window;
+
+    let nv = clamp(dot(n, v), 1e-4, 1.0);
+    let uv = ltc_coords(roughness, nv);
+    let table = textureSampleLevel(ltc_table, ltc_sampler, uv, 0, 0.0);
+    let magnitude = textureSampleLevel(ltc_table, ltc_sampler, uv, 1, 0.0).xy;
+    let lobe_matrix = mat3x3f(vec3f(table.x, 0.0, table.z), vec3f(0.0, 1.0, 0.0), vec3f(table.y, 0.0, table.w));
+
+    // Frame with the view direction in the xz plane, as the table was fitted.
+    var t1 = v - n * dot(v, n);
+    if dot(t1, t1) > 1e-8 {
+        t1 = normalize(t1);
+    } else {
+        t1 = normalize(cross(n, select(vec3f(0, 1, 0), vec3f(1, 0, 0), abs(n.x) < 0.9)));
+    }
+    let to_local = transpose(mat3x3f(t1, cross(n, t1), n));
+    let to_lobe = lobe_matrix * to_local;
+    let corners = array<vec3f, 4>(center - right - up - p, center + right - up - p, center + right + up - p, center - right + up - p);
+    var local: array<vec3f, 4>;
+    var lobe: array<vec3f, 4>;
+    for (var i = 0; i < 4; i++) {
+        local[i] = to_local * corners[i];
+        lobe[i] = to_lobe * corners[i];
+    }
+    let specular_form = ltc_integrate(lobe, two_sided);
+    let diffuse_form = ltc_integrate(local, two_sided);
+    var specular_tint = vec3f(1);
+    var diffuse_tint = vec3f(1);
+    if light.extra.y >= 0.0 {
+        if specular_form.form > 0.0 { specular_tint = ltc_image(light.extra.y, lobe, specular_form.mean_direction); }
+        if diffuse_form.form > 0.0 { diffuse_tint = ltc_image(light.extra.y, local, diffuse_form.mean_direction); }
+    }
+    let f0 = mix(vec3f(0.04), albedo, metallic);
+    let specular = (f0 * magnitude.x + (1.0 - f0) * magnitude.y) * specular_form.form * specular_tint;
+    let fresnel = f0 + (1.0 - f0) * pow(1.0 - nv, 5.0);
+    let diffuse = (1.0 - fresnel) * (1.0 - metallic) * albedo * diffuse_form.form * diffuse_tint;
+    return light.color_offset.rgb * window * (specular + diffuse);
 }
 
 fn shadow(position: vec3f, normal: vec3f, light: vec3f) -> f32 {
@@ -134,6 +327,36 @@ fn sky_color(y: f32) -> vec3f {
     return mix(frame.horizon.rgb, select(frame.ground.rgb, frame.zenith.rgb, y >= 0), abs(y));
 }
 
+// The froxel grid (fog_grid.glsl): exponential slices between the near and far planes.
+fn fog_slice_depth(slice: f32) -> f32 {
+    return frame.view.z * exp(frame.fog_grid.y * slice / max(frame.fog_grid.x, 1.0));
+}
+
+fn fog_slice_coordinate(depth: f32, near: f32, log_depth_range: f32) -> f32 {
+    return log(max(depth, near) / near) * (frame.fog_grid.x / log_depth_range);
+}
+
+// Froxel and screen coordinates start at the top left, as fragment positions do; WebGPU NDC has Y up.
+fn fog_ray(uv: vec2f) -> vec3f {
+    let p = frame.inverse_view_projection * vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+    return (p.xyz / p.w - frame.eye_count.xyz) / frame.view.z;
+}
+
+// Light scattered towards the eye in front of a pixel at a view depth (fog_surface.glsl), and the transmittance.
+fn sample_fog(pixel: vec2f, view_depth: f32) -> vec4f {
+    if frame.fog_grid.x == 0.0 { return vec4f(0, 0, 0, 1); }
+    let slices = frame.fog_grid.x;
+    let z = fog_slice_coordinate(view_depth, frame.view.z, frame.fog_grid.y);
+    // Texel zero is the near plane and texel 'slices' is the far plane.
+    let uvw = vec3f(pixel / frame.view.xy, (clamp(z, 0.0, slices) + 0.5) / (slices + 1.0));
+    return textureSampleLevel(integrated_fog, fog_sampler, uvw, 0.0);
+}
+
+fn apply_fog(color: vec3f, pixel: vec2f, view_depth: f32) -> vec3f {
+    let medium = sample_fog(pixel, view_depth);
+    return color * medium.a + medium.rgb;
+}
+
 @fragment fn fragment_main(input: Varyings) -> @location(0) vec4f {
     let albedo = textureSample(albedo_map, surface_sampler, input.uv) * instance.base_color;
     let mr = textureSample(metallic_roughness_map, surface_sampler, input.uv).gb;
@@ -142,6 +365,9 @@ fn sky_color(y: f32) -> vec3f {
     // Z comes from X and Y, so two-channel BC5 maps and RGB maps read alike, as on desktop.
     let mapped_xy = textureSample(normal_map, surface_sampler, input.uv).xy * 2.0 - 1.0;
     let mapped_normal = vec3f(mapped_xy, sqrt(max(0.0, 1.0 - dot(mapped_xy, mapped_xy))));
+    // Cookies pick their mip from these; derivatives need uniform control flow, so they come before the light loop.
+    let dpdx_world = dpdx(input.position);
+    let dpdy_world = dpdy(input.position);
     if instance.surface.z == -2.0 { return albedo; }
     if albedo.a < instance.surface.z { discard; }
 
@@ -161,16 +387,18 @@ fn sky_color(y: f32) -> vec3f {
         shade(n, v, sun, albedo.rgb, roughness, metallic);
     for (var i = 0u; i < u32(frame.eye_count.w); i++) {
         let light = frame.lights[i];
-        let offset = light.position_range.xyz - input.position;
-        let d2 = dot(offset, offset);
-        let l = direction(offset);
-        let ratio = d2 / max(light.position_range.w * light.position_range.w, 0.0001);
-        let fade = max(0.0, 1.0 - ratio * ratio);
-        let cone = clamp(dot(-l, light.direction_scale.xyz) * light.direction_scale.w + light.color_offset.w, 0.0, 1.0);
-        result += light.color_offset.rgb * fade * fade * cone * cone / max(d2, 0.01) *
+        if light.extra.x > 0.5 {
+            result += rect_light(light, input.position, n, v, albedo.rgb, metallic, roughness);
+            continue;
+        }
+        var l: vec3f;
+        let attenuation = light_attenuation(light, input.position, &l);
+        if attenuation <= 0.0 { continue; }
+        result += light.color_offset.rgb * attenuation * light_cookie(light, input.position, dpdx_world, dpdy_world) *
             shade(n, v, l, albedo.rgb, roughness, metallic);
     }
-    return vec4f(result + emissive, albedo.a);
+    let view_depth = (frame.view_projection * vec4f(input.position, 1)).w;
+    return vec4f(apply_fog(result + emissive, input.clip.xy, view_depth), albedo.a);
 }
 
 @vertex fn screen_vertex(@builtin(vertex_index) index: u32) -> Screen {
@@ -179,9 +407,10 @@ fn sky_color(y: f32) -> vec3f {
 }
 
 @fragment fn sky_fragment(input: Screen) -> @location(0) vec4f {
-    let near = frame.inverse_projection * vec4f(input.ndc, 0, 1);
-    let far = frame.inverse_projection * vec4f(input.ndc, 1, 1);
-    return vec4f(sky_color(direction(far.xyz / far.w - near.xyz / near.w).y), 1);
+    let near = frame.inverse_view_projection * vec4f(input.ndc, 0, 1);
+    let far = frame.inverse_view_projection * vec4f(input.ndc, 1, 1);
+    let color = sky_color(direction(far.xyz / far.w - near.xyz / near.w).y);
+    return vec4f(apply_fog(color, input.clip.xy, fog_slice_depth(frame.fog_grid.x)), 1);
 }
 
 @fragment fn tone_fragment(input: Screen) -> @location(0) vec4f {
@@ -189,4 +418,172 @@ fn sky_color(y: f32) -> vec3f {
     let mapped = clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0), vec3f(1));
     let srgb = select(12.92 * mapped, 1.055 * pow(mapped, vec3f(1.0 / 2.4)) - 0.055, mapped > vec3f(0.0031308));
     return vec4f(srgb, 1);
+}
+
+// Volumetric fog (fog_inject.comp and fog_integrate.comp): scattering and extinction per froxel, then the light
+// scattered towards the eye and the transmittance accumulated from the near plane through every slice.
+
+fn hash_cell(value: vec3f) -> f32 {
+    var p = fract(value * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y) * p.z);
+}
+
+fn density_noise(p: vec3f) -> f32 {
+    let cell = floor(p);
+    let f = fract(p);
+    let w = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash_cell(cell), hash_cell(cell + vec3f(1, 0, 0)), w.x),
+                   mix(hash_cell(cell + vec3f(0, 1, 0)), hash_cell(cell + vec3f(1, 1, 0)), w.x), w.y),
+               mix(mix(hash_cell(cell + vec3f(0, 0, 1)), hash_cell(cell + vec3f(1, 0, 1)), w.x),
+                   mix(hash_cell(cell + vec3f(0, 1, 1)), hash_cell(cell + vec3f(1, 1, 1)), w.x), w.y), w.z);
+}
+
+fn extinction_at(p: vec3f) -> f32 {
+    // CPU reference: FogMath.LocalDensity. Added volumes sum; clear volumes then scale the total.
+    var density = fog.height.x * exp(-fog.height.y * max(p.y - fog.height.z, 0.0));
+    var kept = 1.0;
+    for (var i = 0; i < i32(fog.previous_grid.w); i++) {
+        let volume = fog.volumes[i];
+        if volume.center_density.w <= 0.0 { continue; }
+        let flags = u32(volume.extents_shape.w + 0.5);
+        let q = abs(p - volume.center_density.xyz) / volume.extents_shape.xyz;
+        let distance = select(max(q.x, max(q.y, q.z)), length(q), (flags & 1u) != 0u);
+        let weight = volume.center_density.w * (1.0 - smoothstep(0.75, 1.0, distance));
+        if (flags & 2u) != 0u {
+            kept *= 1.0 - weight;
+        } else {
+            density += weight;
+        }
+    }
+    density *= kept;
+    if density > 0.0 && fog.height.w > 0.0 {
+        let advected = (p - fog.wind_time.xyz * fog.wind_time.w) * 0.25;
+        density *= 1.0 + fog.height.w * (2.0 * density_noise(advected) - 1.0);
+    }
+    return min(density, 10.0);
+}
+
+fn phase(cosine: f32) -> f32 {
+    let g = fog.albedo_phase.w;
+    let g2 = g * g;
+    let d = 1.0 + g2 - 2.0 * g * clamp(cosine, -1.0, 1.0);
+    return (1.0 - g2) * 0.07957747155 / (d * sqrt(d));
+}
+
+fn fog_cookie(light: Light, position: vec3f) -> vec3f {
+    if light.extra.y < 0.0 { return vec3f(1); }
+    return textureSampleLevel(light_images, light_sampler, spot_cookie_uv(light, position), i32(light.extra.y), 0.0).rgb;
+}
+
+fn local_light(light: Light, p: vec3f, ray_direction: vec3f) -> vec3f {
+    var to_light: vec3f;
+    let attenuation = light_attenuation(light, p, &to_light);
+    if attenuation <= 0.0 { return vec3f(0); }
+    return light.color_offset.rgb * fog_cookie(light, p) * (attenuation * phase(dot(ray_direction, to_light)));
+}
+
+// The sun's shadow map with one comparison per froxel, as the desktop fog reads its cascades.
+fn sun_visibility(position: vec3f) -> f32 {
+    if frame.sun_direction.w == 0 { return 1; }
+    let clip = frame.sun_projection * vec4f(position, 1);
+    let uv = clip.xy * vec2f(0.5, -0.5) + 0.5;
+    if any(uv <= vec2f(0)) || any(uv >= vec2f(1)) || clip.z < 0 || clip.z > 1 { return 1; }
+    let visibility = textureSampleCompareLevel(shadow_map, shadow_sampler, uv, clip.z);
+    let edge = min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y));
+    return mix(1.0, visibility, smoothstep(0.0, 0.045, edge));
+}
+
+fn incident_sky(p: vec3f, ray_direction: vec3f) -> vec3f {
+    // The opposing cosine lobes give a low-frequency estimate of the incident ambient radiance.
+    let ambient = 0.5 * (sky_color(1.0) + sky_color(-1.0));
+    let to_sun = direction(-frame.sun_direction.xyz);
+    return ambient + frame.sun_color_exposure.rgb * phase(dot(ray_direction, to_sun)) * sun_visibility(p);
+}
+
+// Spot lights use fixed quadrature points on the froxel's centre ray, so a narrow cone never slips between samples.
+fn spot_scattering(light: Light, center_ray: vec3f, slice: f32) -> vec3f {
+    let start = fog_slice_depth(slice);
+    let end = fog_slice_depth(slice + 1.0);
+    let gauss_offset = 0.28867513459; // 1 / (2 * sqrt(3))
+    let eye = frame.eye_count.xyz;
+    let ray_direction = normalize(center_ray);
+    let near_position = eye + center_ray * mix(start, end, 0.5 - gauss_offset);
+    let far_position = eye + center_ray * mix(start, end, 0.5 + gauss_offset);
+    let near_extinction = extinction_at(near_position);
+    let far_extinction = extinction_at(far_position);
+    var scatter = vec3f(0);
+    if near_extinction > 0.0 { scatter += local_light(light, near_position, ray_direction) * near_extinction; }
+    if far_extinction > 0.0 { scatter += local_light(light, far_position, ray_direction) * far_extinction; }
+    return 0.5 * scatter;
+}
+
+fn scattering_at(p: vec3f, ray_direction: vec3f, extinction: f32, center_ray: vec3f, slice: f32) -> vec3f {
+    var incident = vec3f(0);
+    if extinction > 0.0 { incident = incident_sky(p, ray_direction); }
+    var spots = vec3f(0);
+    // The web frame has no light clusters: every light of the frame is tested against the froxel.
+    for (var i = 0u; i < u32(frame.eye_count.w); i++) {
+        let light = frame.lights[i];
+        if light.extra.x > 0.5 { continue; }
+        if light.direction_scale.w > 0.0 {
+            spots += spot_scattering(light, center_ray, slice);
+        } else if extinction > 0.0 {
+            incident += local_light(light, p, ray_direction);
+        }
+    }
+    return incident * fog.albedo_phase.rgb * extinction + spots * fog.albedo_phase.rgb;
+}
+
+fn reproject(current: vec4f, center: vec3f) -> vec4f {
+    if fog.previous_grid.z == 0.0 { return current; }
+    let clip = fog.previous_view_projection * vec4f(center, 1);
+    if clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w { return current; }
+    let uv = vec2f(0.5 + 0.5 * clip.x / clip.w, 0.5 - 0.5 * clip.y / clip.w);
+    if any(uv < vec2f(0)) || any(uv > vec2f(1)) { return current; }
+    // The history stores scattering and extinction at froxel centres, unlike the integrated volume.
+    let z = fog_slice_coordinate(clip.w, fog.previous_grid.x, fog.previous_grid.y) / frame.fog_grid.x;
+    var history = textureSampleLevel(scattering_history, history_sampler, vec3f(uv, z), 0.0);
+    let relative_change = abs(current.a - history.a) / max(max(current.a, history.a), 1e-4);
+    // Reject disoccluded density, and limit how much a bright light can leave behind when it moves.
+    history = vec4f(clamp(history.rgb, current.rgb * 0.25, current.rgb * 4.0), history.a);
+    return mix(current, history, 0.9 * (1.0 - smoothstep(0.2, 0.8, relative_change)));
+}
+
+@compute @workgroup_size(8, 8, 1) fn fog_inject(@builtin(global_invocation_id) cell: vec3u) {
+    let size = textureDimensions(scattering_out);
+    if any(cell >= size) { return; }
+    let uv = (vec2f(cell.xy) + fog.jitter.xy) / vec2f(size.xy);
+    let depth = fog_slice_depth(f32(cell.z) + fog.jitter.z);
+    let ray = fog_ray(uv);
+    let p = frame.eye_count.xyz + ray * depth;
+    let extinction = extinction_at(p);
+    let center_ray = fog_ray((vec2f(cell.xy) + 0.5) / vec2f(size.xy));
+    let scattering = scattering_at(p, normalize(ray), extinction, center_ray, f32(cell.z));
+    let center = frame.eye_count.xyz + center_ray * fog_slice_depth(f32(cell.z) + 0.5);
+    textureStore(scattering_out, cell, reproject(vec4f(clamp(scattering, vec3f(0), vec3f(65504)), extinction), center));
+}
+
+@compute @workgroup_size(8, 8, 1) fn fog_integrate(@builtin(global_invocation_id) cell: vec3u) {
+    let size = textureDimensions(scattering_in);
+    if any(cell.xy >= size.xy) { return; }
+    let metres_per_depth = length(fog_ray((vec2f(cell.xy) + 0.5) / vec2f(size.xy)));
+    var radiance = vec3f(0);
+    var transmittance = 1.0;
+    textureStore(integrated_out, vec3u(cell.xy, 0u), vec4f(radiance, transmittance));
+    var start = frame.view.z;
+    let depth_ratio = exp(frame.fog_grid.y / f32(size.z));
+    for (var z = 0u; z < size.z; z++) {
+        let end = start * depth_ratio;
+        let distance = (end - start) * metres_per_depth;
+        let medium = textureLoad(scattering_in, vec3u(cell.xy, z), 0);
+        let thickness = medium.a * distance;
+        let transmission = exp(-thickness);
+        // The small-thickness limit avoids cancellation and covers zero extinction.
+        let weight = select((1.0 - transmission) / medium.a, distance * (1.0 - 0.5 * thickness), thickness < 1e-3);
+        radiance += transmittance * weight * medium.rgb;
+        transmittance *= transmission;
+        textureStore(integrated_out, vec3u(cell.xy, z + 1u), vec4f(min(radiance, vec3f(65504)), transmittance));
+        start = end;
+    }
 }

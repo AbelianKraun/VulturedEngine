@@ -101,6 +101,8 @@ public readonly record struct SpotLight(
     Vector3 Position, Vector3 Direction, Vector3 Color, float Range = 10f, float InnerAngle = 0.35f, float OuterAngle = 0.6f
 #if !VULTURED_BROWSER
     , Texture? Cookie = null
+#else
+    , string? Cookie = null
 #endif
     );
 
@@ -124,6 +126,8 @@ public readonly record struct RectLight(
     bool TwoSided = false
 #if !VULTURED_BROWSER
     , Texture? Image = null
+#else
+    , string? Image = null
 #endif
     );
 
@@ -364,6 +368,8 @@ internal sealed class LightGather
                     spot.InnerAngle, spot.OuterAngle
 #if !VULTURED_BROWSER
                     , runtime!.Cookie
+#else
+                    , spot.Cookie
 #endif
                     ));
             if (components.AreaLight is { } area)
@@ -372,6 +378,8 @@ internal sealed class LightGather
                 Rects.Add(new RectLight(world.Translation, right, up, area.Color, area.Intensity, area.Range, area.TwoSided
 #if !VULTURED_BROWSER
                     , runtime!.Cookie
+#else
+                    , area.Image
 #endif
                     ));
             }

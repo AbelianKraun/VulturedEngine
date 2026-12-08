@@ -15,6 +15,10 @@
     <PackageReference Include="StbTrueTypeSharp" Version="1.26.13" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The LTC table for area lights, as the desktop build embeds it. -->
+    <EmbeddedResource Include="../Vultured/Resources/ltc_ggx.bin" LogicalName="ltc_ggx.bin" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="../Vultured/Animation/*.cs;../Vultured/Ecs/*.cs;../Vultured/Geometry/*.cs;../Vultured/Splines/*.cs"
              Exclude="../Vultured/Geometry/SceneQueries.cs" />
     <Compile Include="../Vultured/Audio/WavFile.cs;
@@ -55,13 +59,18 @@
                       ../Vultured/Bc7*.cs;
                       ../Vultured/DisplacementSettings.cs;
                       ../Vultured/ElectricArc.cs;
+                      ../Vultured/FogMath.cs;
+                      ../Vultured/FogUniforms.cs;
                       ../Vultured/Frustum.cs;
                       ../Vultured/AppServices.cs;
                       ../Vultured/GamepadActions.cs;
                       ../Vultured/GltfData.cs;
                       ../Vultured/InputBindings.cs;
                       ../Vultured/LandscapeSettings.cs;
+                      ../Vultured/LightCulling.cs;
+                      ../Vultured/LightPacking.cs;
                       ../Vultured/LightSettings.cs;
+                      ../Vultured/Ltc.cs;
                       ../Vultured/Log.cs;
                       ../Vultured/MaterialLayers.cs;
                       ../Vultured/MeshRenderer.cs;

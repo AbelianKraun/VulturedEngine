@@ -17,6 +17,7 @@ Apri `http://localhost:8080/` in un browser con WebGPU. Dovresti vedere il cubo 
 | Clic su cubo o sfera | Esegue un raycast CPU e cambia l'emissione del materiale colpito |
 | Tasto sinistro premuto | Accelera la rotazione del cubo |
 | **L** | Alterna la luce puntiforme. Sole e spot continuano a illuminare |
+| **F** | Attiva o spegne la nebbia volumetrica della scena |
 | **A** | Carica o scarica `Accent`, con un pannello trasparente, una luce e una sorgente audio 3D |
 | **R** | Ricarica `Main` e scarica le scene additive |
 | **Enable audio**, poi **Spazio** | Abilita l'audio del gioco e riproduce un tono |
@@ -44,7 +45,7 @@ Per una richiesta al percorso originale, scegli il file precompresso in base a `
 ### Scene, rendering e asset
 
 - Usa `App.Scenes.Load(name)` per sostituire la scena attiva. Usa `App.Scenes.LoadAsync(name, SceneLoadMode.Additive)` per aggiungere una scena. Scaricala con `App.Scenes.Unload(name)`. Le richieste vengono applicate tra i frame. `LoadAsync` mostra il nome in `App.Scenes.Loading` e cede un frame prima di leggere la scena sul thread del browser.
-- La scena attiva fornisce la camera principale (`Scene.MainCamera`), il sole (`Scene.SunNode`), `Scene.Lighting` e `Scene.Rendering`. Il player disegna le mesh di tutte le scene caricate e aggrega fino a 16 luci locali dai nodi con un componente luce, con un massimo di 8 puntiformi per scena. `Lighting.ShadowDistance` controlla la copertura della shadow map solare da 1024 px con PCF 3×3. Imposta la distanza a zero per saltare il pass.
+- La scena attiva fornisce la camera principale (`Scene.MainCamera`), il sole (`Scene.SunNode`), `Scene.Lighting` e `Scene.Rendering`. Il player disegna le mesh di tutte le scene caricate e illumina con le luci di tutte. `Lighting.ShadowDistance` controlla la copertura della shadow map solare da 1024 px con PCF 3×3. Imposta la distanza a zero per saltare il pass.
 - Usa `Node.Components.Surface` o un materiale condiviso. `App.Materials.Get("Materials/x.material.json")` restituisce il `Material` condiviso dell'asset: le modifiche a colore base, emissione, roughness, metallic e alpha valgono dal frame successivo per tutti i nodi che lo usano. `Register`, `Remove` e `Assign` funzionano come su desktop. Il browser non ha oggetti texture a runtime, quindi `Material` non espone le mappe. Il player supporta albedo, normal map, G/B per roughness/metallic, R per occlusione ed emissive. Le mappe di colore si campionano in sRGB. Durante l'upload il player genera i mip, con media in spazio lineare per le mappe di colore. Il pass HDR usa BRDF GGX e ordina i materiali `AlphaMode.Blend` per profondità del centro della mesh. `Scene.Rendering.Exposure` agisce nel pass di tone mapping.
 - Imposta `Node.Components.Model.Asset` per istanziare un modello e `Node.Components.Animator` per scegliere clip, tempo iniziale, velocità, loop e pausa. `App.GetAnimator(node)` espone clip e posizione corrente. Il player campiona le pose in C# e applica le matrici delle ossa ai vertici sulla GPU nei pass di geometria e ombre.
 - Il player scarica `game.pack` una volta. L'indice ZIP consente di aprire le entry di scene e asset al primo uso. `App.OpenAsset` apre una entry raw e `App.Assets.LoadImported` legge gli asset importati per chiave o GUID. Sostituzione e scaricamento liberano buffer, texture video e texture di superficie della scena.
@@ -53,6 +54,16 @@ Per una richiesta al percorso originale, scegli il file precompresso in base a `
 - L'export web usa le texture KTX2 già cotte per il desktop, BC7 per il colore e BC5 per le normal map, e scarta i livelli mip oltre 1024 px (`WebAssetSize`). Se l'adapter espone `texture-compression-bc`, il player carica i blocchi così come sono. Altrimenti li decodifica in RGBA8 sulla CPU. Lo shader ricostruisce la Z delle normal map da X e Y.
 
 Le funzioni web corrispondono agli inspector esistenti per Lighting, Exposure, Surface, Model, Animator, Body, Character, Audio source e Video player. Il rendering usa una camera. Terreno, morph target e viste multipass restano fuori dal backend web.
+
+### Luci locali e nebbia volumetrica
+
+- Ogni frame il player sceglie fino a 16 luci locali tra puntiformi, spot e luci ad area di tutte le scene caricate (`WebSceneRendering.SelectLights`). Scarta le luci spente e quelle la cui portata non tocca il frustum. Ordina le altre per quanto la camera è fuori dalla loro portata, poi per distanza dalla sorgente. Una torcia portata dalla camera resta quindi sempre accesa. Il colore vale `Color * Intensity` come su desktop (`LightGather`).
+- Le luci usano il layout `GpuLight` del desktop (`LightPacking`) e la stessa attenuazione, lo stesso cono e la stessa BRDF di `surface_lighting.glsl`. Il web non ha cluster: ogni frammento e ogni froxel provano tutte le luci del frame.
+- Le luci ad area usano le linearly transformed cosines con la tabella `ltc_ggx.bin` del desktop, caricata una volta come texture. Ogni luce ad area si disegna anche come rettangolo emissivo e trasparente. `AreaLightSettings.Image` colora rettangolo e luce.
+- `SpotLightSettings.Cookie` proietta l'immagine nel cono come su desktop, anche nella nebbia. Cookie e immagini delle luci ad area occupano 8 layer da 256 px con mip. Quando i layer finiscono, l'immagine inutilizzata da più tempo cede il suo.
+- `Scene.Rendering.Fog` (`VolumetricFogSettings`) guida la nebbia volumetrica con gli stessi passi compute del desktop: una griglia di 160 × 90 × 48 froxel `rgba16float`, l'iniezione con nebbia in altezza, volumi `Add` e `Clear`, rumore trasportato dal vento, sole con la sua shadow map e luci locali con fase Henyey-Greenstein, la riproiezione temporale e l'integrazione. La nebbia copre superfici opache, trasparenti e cielo. La densità è il massimo tra quella della scena e `WeatherState.FogDensity`, e il vento del meteo muove il rumore (`FogHistory`, condiviso con `VolumetricFogPass`). Uno script può cambiare ogni impostazione o i volumi con `Scene.Rendering.Fog.SetVolumes` a runtime.
+- La nebbia usa la shadow map del sole a cascata singola del web, come il desktop senza ray tracing. `Rendering.RayTracing.Shadows` non ha effetto sul web: WebGPU non espone ray query né acceleration structure.
+- Non ancora portati, non usati da Vesper Lane: i cookie cubici delle luci puntiformi (`PointLightSettings.Cookie`) e le ombre delle luci puntiformi (`PointShadowBudget`). WebGPU li consente entrambi.
 
 ### Canvas2D
 
@@ -83,7 +94,7 @@ Con il server in esecuzione, ripeti lo smoke test Node.
 node tools/test-web.mjs artifacts/web-ext http://localhost:8080/ --precompressed
 ```
 
-Il test esegue Mono WASM e i `Behaviour` per 300 frame. Verifica gli upload, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
+Il test esegue Mono WASM e i `Behaviour` per 300 frame. Verifica gli upload, la nebbia attivata da script, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
 
 ### Checklist WebGPU
 

@@ -10,6 +10,7 @@ public sealed class WebExample : Behaviour
 {
     private bool _soundWasDown;
     private bool _lightWasDown;
+    private bool _fogWasDown;
     private bool _additiveWasDown;
     private bool _replaceWasDown;
 #if VULTURED_BROWSER
@@ -57,6 +58,11 @@ public sealed class WebExample : Behaviour
         }
         _lightWasDown = lightDown;
 
+        // Volumetric fog is a scene setting: turning it on here thickens the air around the lamps on desktop and on the web.
+        var fogDown = keyboard.IsKeyPressed(Key.F);
+        if (fogDown && !_fogWasDown) Scene.Rendering.Fog.Enabled = !Scene.Rendering.Fog.Enabled;
+        _fogWasDown = fogDown;
+
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
         if (_sceneChange is null || _sceneChange.IsCompleted)
@@ -74,7 +80,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike.
-        const string help = "Click  pick     L  light     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     F  fog     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         var size = canvas.MeasureText(help, 16);
         var at = new Vector2(16, canvas.Size.Y - size.Y - 14);
