@@ -109,8 +109,14 @@ try
             var settings = workspace.Settings;
             var (scene, flags) = ReadOptions(args, 2);
             var artifact = await new ScriptSources(workspace).Compile(CancellationToken.None);
-            using var player = new PlayerApp(new ProjectAssets(workspace.Assets), scene ?? settings.StartupScene,
-                workspace.ListScenes(), name => workspace.Load(name).Scene, artifact.Assembly,
+            var assets = new ProjectAssets(workspace.Assets);
+            using var player = new PlayerApp(assets, scene ?? settings.StartupScene, workspace.ListScenes(), name =>
+                {
+                    // Same check as the editor's Play button and export, so a scene that cannot play there fails here too.
+                    var loaded = workspace.Load(name).Scene;
+                    ComponentEditing.ValidateScene(loaded, assets);
+                    return loaded;
+                }, artifact.Assembly,
                 Options(settings.Name, flags, settings.Window), layers: settings.Layers, additive: AdditiveScenes(flags), input: settings.Input);
             return player.Run();
         }
