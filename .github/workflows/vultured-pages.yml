@@ -23,6 +23,9 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '11.0.100'
+      - name: Prepare the editor build's pinned FFmpeg dependency
+        shell: pwsh
+        run: ./tools/fetch-ffmpeg.ps1
       - name: Install the WebAssembly workloads
         shell: pwsh
         run: dotnet workload install wasm-tools wasm-experimental
