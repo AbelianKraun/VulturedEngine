@@ -30,13 +30,15 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         public ImportedModel? Model { get; } = model;
         public ImportedMaterial? Maps { get; } = maps;
         public int Mesh { get; set; }
-        public Vector3 Center { get; } = Aabb.FromVertices(CollectionsMarshal.AsSpan(data.Vertices)).Center;
+        public Aabb Bounds { get; } = Aabb.FromVertices(CollectionsMarshal.AsSpan(data.Vertices));
+        public Vector3 Center => Bounds.Center;
     }
 
     [StructLayout(LayoutKind.Sequential)]
     private record struct Frame(Matrix4x4 ViewProjection, Matrix4x4 InverseViewProjection, Matrix4x4 SunProjection,
         Vector4 Eye, Vector4 SunDirection, Vector4 SunColor, Vector4 Horizon, Vector4 Zenith, Vector4 Ground,
-        Vector4 View, Vector4 FogGrid);
+        Vector4 View, Vector4 FogGrid, Matrix4x4 WeatherProjection, Vector4 Weather, Vector4 WeatherVolume,
+        Vector4 WeatherDrift, Vector4 Lightning, Vector4 CloudShape, Vector4 CloudWind);
 
     [StructLayout(LayoutKind.Sequential)]
     private record struct DrawData(Matrix4x4 World, Matrix4x4 Normals, Vector4 BaseColor, Vector4 Surface, Vector4 Emissive);
@@ -49,13 +51,13 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private static bool _ltcUploaded;
 
     /// <summary>
-    /// Sends the frame's view, sun, the local lights nearest the view, the volumetric fog and the post chain's values to
-    /// WebGPU. The sun, the fog and the post settings come from the active scene, the lights from every loaded scene.
+    /// Sends the frame's view, sun, weather, the local lights nearest the view, the volumetric fog and the post chain's
+    /// values to WebGPU. The sun, the weather, the fog and the post settings come from the active scene, the lights from
+    /// every loaded scene.
     /// </summary>
     internal static void BeginFrame(PackedAssets assets, Scene active, IEnumerable<Scene> scenes, int width, int height, double time)
     {
         var camera = active.MainCamera;
-        var lighting = active.Lighting;
         var aspect = (float)width / height;
         var projection = WebSceneRendering.ViewProjection(camera, aspect);
         Matrix4x4.Invert(projection, out var inverse);
@@ -63,8 +65,12 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         Gathered.Add(active, sun: true);
         foreach (var scene in scenes)
             if (scene != active) Gathered.Add(scene, sun: false);
+        var weather = active.Weather;
+        if (WeatherRendering.FlashLight(weather) is { } flash) Gathered.Points.Insert(0, flash);
         var sunLight = Gathered.Sun ?? DirectionalLight.None;
-        var sun = WebSceneRendering.SunProjection(camera, aspect, lighting, sunLight.Direction, ShadowSize);
+        var lighting = FrameLighting.From(active.Lighting, sunLight);
+        if (weather is not null) lighting = WeatherRendering.Apply(in lighting, weather.Current);
+        var sun = WebSceneRendering.SunProjection(camera, aspect, active.Lighting, sunLight.Direction, ShadowSize);
         if (!_ltcUploaded)
         {
             UploadLtc(MemoryMarshal.AsBytes([.. LtcTable.Texels(0), .. LtcTable.Texels(1)]).ToArray());
@@ -85,16 +91,28 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             };
         }
 
-        var fogGrid = Fog.Prepare(active.Rendering.Fog, projection, camera.Near, camera.Far, (float)(time % 100000),
-            active.Weather?.Current, out var fog);
-        var enabled = sun != default && sunLight.Color.LengthSquared() > 0;
+        var seconds = (float)(time % 100000);
+        var fogGrid = Fog.Prepare(active.Rendering.Fog, projection, camera.Near, camera.Far, seconds, weather?.Current, out var fog);
+        var enabled = sun != default && lighting.SunColor.LengthSquared() > 0;
+        var state = weather?.Current ?? default;
+        var reaches = WeatherRendering.Reaches(state);
+        var top = 0f;
+        var weatherProjection = reaches ? WeatherRendering.Projection(camera.Position, vulkan: false, out top) : default;
+        WeatherView = reaches ? new Frustum(weatherProjection) : null;
         var frame = new Frame(projection, inverse, sun, new(camera.Position, Selected.Count), new(sunLight.Direction, enabled ? 1 : 0),
-            new(sunLight.Color, 0), new(lighting.SkyHorizon, 0),
-            new(lighting.SkyZenith, 0), new(lighting.GroundColor, 0), new(width, height, camera.Near, 0), fogGrid);
+            new(lighting.SunColor, 0), new(lighting.SkyHorizon, 0), new(lighting.SkyZenith, 0), new(lighting.GroundColor, 0),
+            new(width, height, camera.Near, 0), fogGrid, weatherProjection, WeatherRendering.Intensities(state),
+            reaches ? new(top, WeatherRendering.DepthRange, 0, 0) : default,
+            weather is null ? default : WeatherRendering.Drift(weather, lighting.CloudThickness), WeatherRendering.Lightning(weather),
+            new(lighting.CloudCoverage, lighting.CloudDensity, lighting.CloudAltitude, lighting.CloudThickness),
+            new(lighting.WindVelocity, seconds, 0));
         var rendering = active.Rendering;
         var post = PostUniforms.Create(rendering.PostProcessing, rendering.Exposure, rendering.BloomStrength, (ulong)_frameNumber);
         Begin(Bytes(frame), MemoryMarshal.AsBytes(lights.AsSpan()).ToArray(), enabled, fogGrid == default ? [] : Bytes(fog), Bytes(post));
     }
+
+    /// <summary>The precipitation occlusion map's view this frame, or null while the weather leaves surfaces dry.</summary>
+    private static Frustum? WeatherView { get; set; }
 
     /// <summary>
     /// The light image layer holding a cookie or area-light image, uploading it at <see cref="LightImageSize"/> squared
@@ -230,9 +248,13 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             new(appearance.Metallic, appearance.Roughness, cutoff, normal == 0 ? 0 : appearance.NormalStrength),
             new(appearance.EmissiveColor, appearance.OcclusionStrength));
         var distance = -Vector3.Transform(Vector3.Transform(part.Center, world), camera.ViewMatrix).Z;
+        var skinned = part.Data.SkinWeights.Count == part.Data.Vertices.Count;
+        // Opaque surfaces inside the occlusion map's view keep rain and wetness off what lies beneath them, as on desktop.
+        var occludes = WeatherView is { } weather && appearance.AlphaMode != AlphaMode.Blend
+            && (skinned || weather.Intersects(part.Bounds.Transform(world)));
         Draw(part.Mesh, albedo, normal, mr, occ, emissive, Bytes(data),
-            part.Data.SkinWeights.Count == part.Data.Vertices.Count ? MemoryMarshal.AsBytes(palette.AsSpan()).ToArray() : [],
-            mirrored, appearance.AlphaMode == AlphaMode.Blend, distance, video);
+            skinned ? MemoryMarshal.AsBytes(palette.AsSpan()).ToArray() : [],
+            mirrored, appearance.AlphaMode == AlphaMode.Blend, distance, video, occludes);
 
         int Texture(string? key, BuildAssetKind kind, int image)
         {
@@ -401,7 +423,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private static partial int AddTexture(int width, int height, bool srgb, byte[] rgba);
     [JSImport("drawMesh", "vulturedWeb")]
     private static partial void Draw(int mesh, int albedo, int normal, int mr, int occlusion, int emission,
-        byte[] uniforms, byte[] palette, bool mirrored, bool blend, float distance, string video);
+        byte[] uniforms, byte[] palette, bool mirrored, bool blend, float distance, string video, bool occludes);
     [JSImport("releaseMesh", "vulturedWeb")]
     private static partial void ReleaseMesh(int mesh);
     [JSImport("releaseTexture", "vulturedWeb")]

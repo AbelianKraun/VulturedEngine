@@ -102,6 +102,7 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly InputBindings _bindings;
     private readonly Dictionary<string, RunningScene> _running = new(StringComparer.Ordinal);
     private readonly Time _time = new();
+    private readonly Vultured.Audio.WeatherThunder _thunder;
     private int _sceneId;
     private string? _loadingName;
     internal ScriptedInput Input { get; } = new();
@@ -111,6 +112,7 @@ internal sealed partial class BrowserSession : IDisposable
         _pack = new AssetPack(new MemoryStream(pack, writable: false));
         _project = new PackedAssets(_pack);
         _canvas = new Canvas2D(new CanvasGeometry(font));
+        _thunder = new Vultured.Audio.WeatherThunder(_audio);
         _loading = new SceneLoading(settings.Scenes, Read, Activate, Remove);
         _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene), FindMesh);
         _bindings = new InputBindings(Input.Keyboards[0].IsKeyPressed);
@@ -209,6 +211,9 @@ internal sealed partial class BrowserSession : IDisposable
         }
         var camera = active.MainCamera;
         _audio.SetListener(camera.Position, camera.Forward, camera.Up);
+        // The active scene's weather advances on the simulation clock after the scripts, as Application does.
+        active.Weather?.Update(_time.Delta, camera.Position);
+        _thunder.Update(active.Weather, camera.Position, _time.Total);
         WebGpuRenderer.BeginFrame(_project, active, _running.Values.Select(item => item.Scene), Math.Max(1, width),
             Math.Max(1, height), _time.Total);
         foreach (var item in _running.Values) item.Renderer.DrawScene(item.Scene, camera, item.Media, item.App.Materials);
@@ -247,6 +252,7 @@ internal sealed partial class BrowserSession : IDisposable
     public void Dispose()
     {
         foreach (var key in _running.Keys.ToArray()) Remove(key);
+        _thunder.Dispose();
         foreach (var sound in _sounds.Values) sound.Dispose();
         _sounds.Clear();
         _loading.Dispose();

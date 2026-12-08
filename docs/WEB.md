@@ -19,6 +19,7 @@ Apri `http://localhost:8080/` in un browser con WebGPU. Dovresti vedere il cubo 
 | **L** | Alterna la luce puntiforme. Sole e spot continuano a illuminare |
 | **F** | Attiva o spegne la nebbia volumetrica della scena |
 | **G** | Alterna una gradazione fredda e desaturata con vignettatura e l'immagine neutra |
+| **T** | Porta la pioggia in tre secondi e poi la toglie. Le superfici esposte si bagnano |
 | **A** | Carica o scarica `Accent`, con un pannello trasparente, una luce e una sorgente audio 3D |
 | **R** | Ricarica `Main` e scarica le scene additive |
 | **Enable audio**, poi **Spazio** | Abilita l'audio del gioco e riproduce un tono |
@@ -66,6 +67,13 @@ Le funzioni web corrispondono agli inspector esistenti per Lighting, Exposure, S
 - La nebbia usa la shadow map del sole a cascata singola del web, come il desktop senza ray tracing. `Rendering.RayTracing.Shadows` non ha effetto sul web: WebGPU non espone ray query né acceleration structure.
 - Non ancora portati, non usati da Vesper Lane: i cookie cubici delle luci puntiformi (`PointLightSettings.Cookie`) e le ombre delle luci puntiformi (`PointShadowBudget`). WebGPU li consente entrambi.
 
+### Meteo
+
+- `Scene.Weather` (`WeatherSystem`) avanza a ogni frame con l'orologio della simulazione, dopo gli script, come in `Application`. Uno script cambia preset con `Scene.Weather.SetPreset` o assegna un nuovo `WeatherSystem`. La transizione dura `TransitionSeconds`.
+- Il meteo attenua sole e cielo, infittisce e scurisce le nuvole e porta il suo vento (`WeatherRendering.Apply`, condiviso con il desktop). Anche la luce ambiente del web legge il cielo attenuato. Nei temporali il lampo aggiunge la sua luce puntiforme e il tuono suona con il ritardo della distanza, come su desktop.
+- Pioggia, neve, bagnato e neve al suolo usano la mappa di occlusione del desktop: 512 × 512 texel di profondità vista dall'alto, su 64 m attorno alla camera. Le superfici opache dentro la sua vista la scrivono, quindi sotto un tetto il suolo resta asciutto.
+- Le superfici esposte si scuriscono, diventano lucide, formano pozzanghere con gli anelli della pioggia e si coprono di neve con la matematica di `weatherSurface` in `surface_lighting.glsl`.
+
 ### Post-processing
 
 - Il player esegue la catena di `PostProcess.cs` con lo stesso ordine e la stessa matematica del desktop. Il bloom dimezza l'immagine HDR in cinque livelli e risale sommando ogni livello sfocato al precedente, poi all'immagine HDR con `Scene.Rendering.BloomStrength`. Il tone mapping applica `Exposure`, bilanciamento del bianco, saturazione, contrasto, la curva ACES di Narkowicz, vignettatura e grana di `tonemap.frag`. FXAA (`fxaa.frag`) lavora sull'immagine già mappata.
@@ -104,7 +112,7 @@ Con il server in esecuzione, ripeti lo smoke test Node.
 node tools/test-web.mjs artifacts/web-ext http://localhost:8080/ --precompressed
 ```
 
-Il test esegue Mono WASM e i `Behaviour` per 300 frame. Verifica gli upload, la nebbia e la gradazione attivate da script, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
+Il test esegue Mono WASM e i `Behaviour` per 800 frame. Verifica gli upload, la nebbia, la gradazione e la pioggia attivate da script, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
 
 ### Checklist WebGPU
 

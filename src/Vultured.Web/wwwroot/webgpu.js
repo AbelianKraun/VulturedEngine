@@ -1,5 +1,10 @@
 const msPerNanosecond = 1e-6;
-const frameBytes = 1856;
+// The Frame struct of mesh.wgsl followed by its 16 lights.
+const frameBytes = 480 + 16 * 96;
+// WeatherRendering.DepthSize: the precipitation occlusion map, drawn while rain, snow, wetness or snow cover is above zero.
+const weatherSize = 512;
+// The float index of weather_volume.y (the map's depth range) in the frame, zero while the weather leaves surfaces dry.
+const weatherRangeFloat = 101;
 const shadowSize = 1024;
 // FogMath.Width, Height and Slices: the froxel grid, with one more slice for the integrated near plane.
 const fogSize = [160, 90, 48];
@@ -14,7 +19,7 @@ const bloomLevels = 5;
 // Uniform slots of the post chain, one per pass, at WebGPU's uniform offset alignment.
 const postSlot = 256;
 const postPasses = 2 * bloomLevels + 2;
-const depthFormat = "depth24plus";
+const depthFormat = "depth32float";
 const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
 const srgbToLinear = value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
@@ -108,6 +113,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 5, visibility: fragment, sampler: {} },
         { binding: 8, visibility: fragment, texture: { viewDimension: "2d-array" } },
         { binding: 9, visibility: fragment, sampler: {} },
+        { binding: 16, visibility: vertex | fragment, texture: { sampleType: "depth" } },
     ]);
     const lightingLayout = makeLayout(lightingEntries(compute));
     const fogStorage = { access: "write-only", format: "rgba16float", viewDimension: "3d" };
@@ -158,7 +164,14 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         vertex: { module: shader, entryPoint: "post_vertex" },
         fragment: { module: shader, entryPoint, targets: [{ format: targetFormat, blend: targetBlend }] },
     });
-    const [opaque, transparent, shadows, sky, bloomDown, bloomUp, toneMap, fxaa, overlay, fogInject, fogIntegrate] = await Promise.all([
+    const depthPipelines = (label, entryPoint) => Promise.all(["ccw", "cw"].map(frontFace => pipeline({
+        label, layout: shadowLayout,
+        vertex: { module: shader, entryPoint, buffers },
+        fragment: { module: shader, entryPoint: "shadow_fragment", targets: [] },
+        primitive: { frontFace, cullMode: "back" },
+        depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less", depthBias: 1, depthBiasSlopeScale: 1 },
+    })));
+    const [opaque, transparent, shadows, weatherShadows, sky, bloomDown, bloomUp, toneMap, fxaa, overlay, fogInject, fogIntegrate] = await Promise.all([
         ...[false, true].map(blended => Promise.all(["ccw", "cw"].map(frontFace => pipeline({
             label: blended ? "Vultured Web transparent" : "Vultured Web opaque",
             layout: geometryLayout,
@@ -167,14 +180,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             primitive: { frontFace, cullMode: "back" },
             depthStencil: { format: depthFormat, depthWriteEnabled: !blended, depthCompare: "less" },
         })))),
-        Promise.all(["ccw", "cw"].map(frontFace => pipeline({
-            label: "Vultured Web sun shadow",
-            layout: shadowLayout,
-            vertex: { module: shader, entryPoint: "shadow_vertex", buffers },
-            fragment: { module: shader, entryPoint: "shadow_fragment", targets: [] },
-            primitive: { frontFace, cullMode: "back" },
-            depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less", depthBias: 1, depthBiasSlopeScale: 1 },
-        }))),
+        depthPipelines("Vultured Web sun shadow", "shadow_vertex"),
+        depthPipelines("Vultured Web precipitation occlusion", "weather_vertex"),
         pipeline({
             label: "Vultured Web gradient sky", layout: pipelineLayout(frameLayout),
             vertex: { module: shader, entryPoint: "screen_vertex" },
@@ -221,6 +228,12 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
     const shadowView = shadowTexture.createView();
+    const weatherDepth = device.createTexture({
+        label: "Vultured Web precipitation occlusion", size: [weatherSize, weatherSize], format: depthFormat,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    const weatherView = weatherDepth.createView();
+    let weatherActive = false;
     const clamped = { magFilter: "linear", minFilter: "linear" };
     const volume = (label, depth) => device.createTexture({
         label, size: [fogSize[0], fogSize[1], depth], dimension: "3d", format: "rgba16float",
@@ -250,6 +263,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 5, resource: fogSampler },
         { binding: 8, resource: ltc.createView({ dimension: "2d-array" }) },
         { binding: 9, resource: fogSampler },
+        { binding: 16, resource: weatherView },
     ]);
     const lightingGroup = group(lightingLayout, lightingResources);
     const injectGroups = [0, 1].map(slot => group(injectLayout, [
@@ -468,7 +482,17 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         const solid = statements.filter(item => !item.blended);
         const alpha = statements.filter(item => item.blended).sort((a, b) => b.distance - a.distance);
         const encoder = device.createCommandEncoder({ label: "Vultured Web frame" });
-        const measure = timer?.begin(castShadow, fogEnabled);
+        const measure = timer?.begin(castShadow, fogEnabled, weatherActive);
+        if (weatherActive) {
+            // Opaque geometry under the sky, seen from above: rain, wetness and snow stop beneath it.
+            const pass = encoder.beginRenderPass({
+                label: "Weather occlusion", colorAttachments: [], timestampWrites: measure?.(4),
+                depthStencilAttachment: { view: weatherView, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" },
+            });
+            pass.setBindGroup(0, globalGroup);
+            draw(pass, solid.filter(item => item.occludes), weatherShadows);
+            pass.end();
+        }
         if (castShadow) {
             const pass = encoder.beginRenderPass({
                 label: "Sun shadow", colorAttachments: [], timestampWrites: measure?.(0),
@@ -565,7 +589,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         capture = undefined;
         if (readback) readback.copy(encoder, target);
         device.queue.submit([encoder.finish()]);
-        if (measure) timer.read(castShadow, fogEnabled);
+        if (measure) timer.read(castShadow, fogEnabled, weatherActive);
         readback?.read();
         frameCount++;
     }
@@ -608,6 +632,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         imports: {
             beginFrame(frame, lights, shadow, fog, post) {
                 postValues = new Float32Array(post.slice().buffer, 0, 12);
+                weatherActive = new Float32Array(frame.slice().buffer)[weatherRangeFloat] > 0;
                 device.queue.writeBuffer(frameBuffer, 0, frame);
                 device.queue.writeBuffer(frameBuffer, frame.byteLength, lights);
                 fogEnabled = fog.byteLength > 0;
@@ -649,8 +674,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 textures.get(id).texture.destroy();
                 textures.delete(id);
             },
-            drawMesh(mesh, albedo, normal, mr, occlusion, emission, data, palette, mirrored, blended, distance, video) {
-                statements.push({ mesh, maps: [albedo, normal, mr, occlusion, emission], data, palette, mirrored, blended, distance, video });
+            drawMesh(mesh, albedo, normal, mr, occlusion, emission, data, palette, mirrored, blended, distance, video, occludes) {
+                statements.push({ mesh, maps: [albedo, normal, mr, occlusion, emission], data, palette, mirrored, blended, distance, video, occludes });
             },
             canvasAtlas(width, height, rgba) {
                 overlayAtlas?.destroy();
@@ -673,31 +698,31 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     };
 }
 
-const skipped = (index, shadow, fog) => (index === 0 && !shadow) || (index === 3 && !fog);
+const skipped = (index, shadow, fog, weather) => (index === 0 && !shadow) || (index === 3 && !fog) || (index === 4 && !weather);
 
 function createTimer(device, report) {
-    const names = ["Sun shadow", "Sky and geometry", "Post processing", "Volumetric fog"];
+    const names = ["Sun shadow", "Sky and geometry", "Post processing", "Volumetric fog", "Weather occlusion"];
     const size = 8 * names.length * 2;
     const querySet = device.createQuerySet({ type: "timestamp", count: names.length * 2 });
     const result = device.createBuffer({ size, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
     const staging = device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     let pending = false;
     return {
-        begin(shadow, fog) {
+        begin(shadow, fog, weather) {
             if (pending) return undefined;
-            return index => skipped(index, shadow, fog) ? undefined :
+            return index => skipped(index, shadow, fog, weather) ? undefined :
                 { querySet, beginningOfPassWriteIndex: index * 2, endOfPassWriteIndex: index * 2 + 1 };
         },
         resolve(encoder) {
             encoder.resolveQuerySet(querySet, 0, names.length * 2, result, 0);
             encoder.copyBufferToBuffer(result, 0, staging, 0, size);
         },
-        read(shadow, fog) {
+        read(shadow, fog, weather) {
             pending = true;
             staging.mapAsync(GPUMapMode.READ).then(() => {
                 const ns = new BigUint64Array(staging.getMappedRange());
                 const times = Object.fromEntries(names.map((name, i) => [
-                    name, skipped(i, shadow, fog) ? 0 : Number(ns[i * 2 + 1] - ns[i * 2]) * msPerNanosecond,
+                    name, skipped(i, shadow, fog, weather) ? 0 : Number(ns[i * 2 + 1] - ns[i * 2]) * msPerNanosecond,
                 ]));
                 staging.unmap();
                 report(times);

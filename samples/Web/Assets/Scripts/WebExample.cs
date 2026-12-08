@@ -12,6 +12,7 @@ public sealed class WebExample : Behaviour
     private bool _lightWasDown;
     private bool _fogWasDown;
     private bool _gradeWasDown;
+    private bool _weatherWasDown;
     private bool _additiveWasDown;
     private bool _replaceWasDown;
 #if VULTURED_BROWSER
@@ -76,6 +77,16 @@ public sealed class WebExample : Behaviour
         }
         _gradeWasDown = gradeDown;
 
+        // Weather is a scene setting: T brings rain in over three seconds, wetting and darkening what the sky reaches,
+        // and clears it again.
+        var weatherDown = keyboard.IsKeyPressed(Key.T);
+        if (weatherDown && !_weatherWasDown)
+        {
+            var weather = Scene.Weather ??= new WeatherSystem();
+            weather.SetPreset(weather.Preset == WeatherPreset.Rain ? WeatherPreset.Clear : WeatherPreset.Rain);
+        }
+        _weatherWasDown = weatherDown;
+
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
         if (_sceneChange is null || _sceneChange.IsCompleted)
@@ -93,7 +104,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike.
-        const string help = "Click  pick     L  light     F  fog     G  grade     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     F  fog     G  grade     T  rain     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         var size = canvas.MeasureText(help, 16);
         var at = new Vector2(16, canvas.Size.Y - size.Y - 14);

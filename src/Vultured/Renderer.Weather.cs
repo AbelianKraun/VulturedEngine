@@ -5,9 +5,6 @@ namespace Vultured;
 
 public sealed unsafe partial class Renderer
 {
-    private const uint WeatherDepthSize = 512;
-    internal const float WeatherDepthWidth = 64;
-    internal const float WeatherDepthRange = 256;
     private const int MaxElectricSegments = 4096;
     private readonly List<RenderItem> _weatherOccluders = [];
     private readonly List<DrawBatch<RenderItem>> _weatherBatches = [];
@@ -25,30 +22,8 @@ public sealed unsafe partial class Renderer
     public int WeatherOccluders => _weatherOccluders.Count;
     public int ElectricSegments => _electricCount;
 
-    internal static Matrix4x4 WeatherProjection(Vector3 position, out float top)
-    {
-        const float texel = WeatherDepthWidth / WeatherDepthSize;
-        top = MathF.Floor(position.Y) + 112;
-        var origin = new Vector3(MathF.Round(position.X / texel) * texel, top, MathF.Round(position.Z / texel) * texel);
-        var ortho = Matrix4x4.CreateOrthographic(WeatherDepthWidth, WeatherDepthWidth, 0, WeatherDepthRange);
-        ortho.M22 = -ortho.M22; // Vulkan viewport Y.
-        return Matrix4x4.CreateLookAt(origin, origin - Vector3.UnitY, -Vector3.UnitZ) * ortho;
-    }
-
-    private FrameLighting ApplyWeather(in FrameLighting lighting)
-    {
-        if (_weather is null) return lighting;
-        var weather = _weatherState;
-        return lighting with
-        {
-            CloudCoverage = weather.CloudCoverage,
-            CloudDensity = lighting.CloudDensity * float.Lerp(0.8f, 1.65f, weather.CloudDarkness),
-            WindVelocity = weather.Wind,
-            SunColor = lighting.SunColor * weather.SunIntensity,
-            SkyZenith = lighting.SkyZenith * (1 - 0.38f * weather.CloudDarkness),
-            SkyHorizon = lighting.SkyHorizon * (1 - 0.38f * weather.CloudDarkness),
-        };
-    }
+    private FrameLighting ApplyWeather(in FrameLighting lighting) =>
+        _weather is null ? lighting : WeatherRendering.Apply(in lighting, _weatherState);
 
     private void PrepareWeather(ref FrameUniforms uniforms, DescriptorSet set, Camera camera)
     {
@@ -56,38 +31,32 @@ public sealed unsafe partial class Renderer
         var weather = _weatherState;
         if (_weather is { } system)
         {
-            // Smaller authored cloud layers use finer noise so the cloud silhouettes still have detail.
-            var scale = Math.Clamp(1500 / Math.Max(1, uniforms.CloudShape.W), 1, 8);
-            uniforms.WeatherDrift = new Vector4(system.WindOffset, scale, weather.CloudDarkness);
+            uniforms.WeatherDrift = WeatherRendering.Drift(system, uniforms.CloudShape.W);
             var physical = uniforms.PhysicalSunColor;
             uniforms.PhysicalSunColor = new Vector4(physical.AsVector3() * weather.SunIntensity, physical.W);
         }
-        if (weather.Rain > 0 || weather.Snow > 0 || weather.Wetness > 0 || weather.SnowCover > 0)
+        if (WeatherRendering.Reaches(weather))
         {
-            _weatherDepth ??= RenderTarget.SampledDepth(_gd, new Extent2D(WeatherDepthSize, WeatherDepthSize),
+            const uint size = WeatherRendering.DepthSize;
+            _weatherDepth ??= RenderTarget.SampledDepth(_gd, new Extent2D(size, size),
                 "Precipitation occlusion", sampledInVertex: true);
-            uniforms.WeatherProjection = WeatherProjection(camera.Position, out var top);
-            uniforms.Weather = new Vector4(weather.Rain, weather.Snow, weather.Wetness, weather.SnowCover);
-            uniforms.WeatherVolume = new Vector4(top, WeatherDepthRange, 0, 0);
+            uniforms.WeatherProjection = WeatherRendering.Projection(camera.Position, vulkan: true, out var top);
+            uniforms.Weather = WeatherRendering.Intensities(weather);
+            uniforms.WeatherVolume = new Vector4(top, WeatherRendering.DepthRange, 0, 0);
             _weatherFrustum = new Frustum(uniforms.WeatherProjection);
             WriteImage(set, 22, _sceneDepthSampler, _weatherDepth.View);
         }
         else
             WriteImage(set, 22, _whiteTexture.Sampler, _whiteTexture.View);
 
-        if (_weather is { Flash: > 0 } storm)
-            uniforms.Lightning = new Vector4(storm.StrikePosition, storm.Flash);
+        uniforms.Lightning = WeatherRendering.Lightning(_weather);
     }
 
     private ReadOnlySpan<PointLight> WeatherLights(ReadOnlySpan<PointLight> authored, ReadOnlySpan<ElectricArcInstance> arcs, uint layers)
     {
         if (arcs.IsEmpty && _weather is not { Flash: > 0 }) return authored;
         _weatherLights.Clear();
-        if (_weather is { Flash: > 0 } storm)
-        {
-            var position = storm.StrikePosition + new Vector3(0, 7, 0);
-            _weatherLights.Add(new PointLight(position, new Vector3(0.67f, 0.79f, 1) * (storm.Flash * 32000), 250));
-        }
+        if (WeatherRendering.FlashLight(_weather) is { } flash) _weatherLights.Add(flash);
         _weatherLights.AddRange(authored);
         foreach (var arc in arcs)
             if ((arc.Settings.LayerMask & layers) != 0 && arc.Settings.LightRange > 0 && arc.State.Segments.Count > 0)
@@ -203,9 +172,9 @@ public sealed unsafe partial class Renderer
                     "precipitation.vert", "precipitation.frag", VertexInput.None, RenderTarget.HdrFormat, _samples,
                     CompareOp.Less, DepthWrite: false, CullModeFlags.None, Blend: BlendMode.Alpha), "Precipitation");
             _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _precipitationPipeline);
-            DrawPrecipitation(cmd, 0, PrecipitationCount(_weatherState.Rain, 9500));
-            DrawPrecipitation(cmd, 1, PrecipitationCount(_weatherState.Snow, 6500));
-            var splashCount = PrecipitationCount(_weatherState.Rain, 650);
+            DrawPrecipitation(cmd, 0, WeatherRendering.Count(_weatherState.Rain, WeatherRendering.RainDrops));
+            DrawPrecipitation(cmd, 1, WeatherRendering.Count(_weatherState.Snow, WeatherRendering.Snowflakes));
+            var splashCount = WeatherRendering.Count(_weatherState.Rain, WeatherRendering.Splashes);
             DrawPrecipitation(cmd, 2, splashCount);
             DrawPrecipitation(cmd, 3, splashCount * 4);
             _profiler.End(cmd, scope);
@@ -225,9 +194,6 @@ public sealed unsafe partial class Renderer
             _profiler.End(cmd, scope);
         }
     }
-
-    private static uint PrecipitationCount(float intensity, int capacity) =>
-        (uint)Math.Clamp((int)MathF.Ceiling(intensity * capacity), 0, capacity);
 
     private void DrawPrecipitation(CommandBuffer cmd, int kind, uint count)
     {

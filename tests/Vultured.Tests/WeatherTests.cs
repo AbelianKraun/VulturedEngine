@@ -42,14 +42,50 @@ public class WeatherTests
     public void Depth_map_projects_roofs_before_ground_with_vulkan_depth()
     {
         var camera = new Vector3(11.25f, 4, -8.5f);
-        var projection = Renderer.WeatherProjection(camera, out var top);
+        var projection = WeatherRendering.Projection(camera, vulkan: true, out var top);
         Vector3 Project(float x, float y, float z) => Vector3.Transform(new Vector3(x, y, z), projection);
         Assert.Equal(Vector3.Zero, Project(camera.X, top, camera.Z));
-        Assert.Equal(1, Project(camera.X, top - Renderer.WeatherDepthRange, camera.Z).Z, 5);
-        Assert.Equal(1, Project(camera.X + Renderer.WeatherDepthWidth / 2, top, camera.Z).X, 5);
-        Assert.Equal(1, Project(camera.X, top, camera.Z + Renderer.WeatherDepthWidth / 2).Y, 5);
+        Assert.Equal(1, Project(camera.X, top - WeatherRendering.DepthRange, camera.Z).Z, 5);
+        Assert.Equal(1, Project(camera.X + WeatherRendering.DepthWidth / 2, top, camera.Z).X, 5);
+        Assert.Equal(1, Project(camera.X, top, camera.Z + WeatherRendering.DepthWidth / 2).Y, 5);
         Assert.True(Project(12, 4, -8).Z < Project(12, 0, -8).Z);
-        Assert.Equal(projection, Renderer.WeatherProjection(camera + new Vector3(0.02f, 0.1f, -0.02f), out _));
+        Assert.Equal(projection, WeatherRendering.Projection(camera + new Vector3(0.02f, 0.1f, -0.02f), vulkan: true, out _));
+    }
+
+    [Fact]
+    public void Web_occlusion_map_keeps_webgpu_y_and_the_desktop_footprint()
+    {
+        var camera = new Vector3(11.25f, 4, -8.5f);
+        var web = WeatherRendering.Projection(camera, vulkan: false, out var top);
+        var desktop = WeatherRendering.Projection(camera, vulkan: true, out var desktopTop);
+        Assert.Equal(desktopTop, top);
+        var far = new Vector3(camera.X, top, camera.Z + WeatherRendering.DepthWidth / 2);
+        // WebGPU NDC has Y up, so the same world point lands on the opposite edge of clip space and the same texel row.
+        Assert.Equal(-1, Vector3.Transform(far, web).Y, 5);
+        Assert.Equal(1, Vector3.Transform(far, desktop).Y, 5);
+        var ground = new Vector3(12, 0, -8);
+        Assert.Equal(Vector3.Transform(ground, desktop).Z, Vector3.Transform(ground, web).Z, 6);
+    }
+
+    [Fact]
+    public void Rain_dims_the_sun_and_sky_and_thickens_the_clouds_on_every_backend()
+    {
+        var lighting = FrameLighting.From(Lighting.Default with { CloudDensity = 1.2f, CloudThickness = 750 },
+            new DirectionalLight(-Vector3.UnitY, new Vector3(2)));
+        var weather = new WeatherSystem(WeatherPreset.Rain);
+        var rain = weather.Current;
+        var lit = WeatherRendering.Apply(in lighting, rain);
+        Assert.Equal(rain.CloudCoverage, lit.CloudCoverage);
+        Assert.Equal(1.2f * float.Lerp(0.8f, 1.65f, rain.CloudDarkness), lit.CloudDensity, 5);
+        Assert.Equal(new Vector3(2 * rain.SunIntensity), lit.SunColor);
+        Assert.Equal(lighting.SkyZenith * (1 - 0.38f * rain.CloudDarkness), lit.SkyZenith);
+        Assert.Equal(rain.Wind, lit.WindVelocity);
+        Assert.Equal(new Vector4(0.82f, 0, 0.88f, 0), WeatherRendering.Intensities(rain));
+        Assert.True(WeatherRendering.Reaches(rain));
+        Assert.False(WeatherRendering.Reaches(WeatherState.For(WeatherPreset.Clear)));
+        weather.Update(2, Vector3.Zero);
+        Assert.Equal(new Vector4(rain.Wind * 2, 2, rain.CloudDarkness), WeatherRendering.Drift(weather, 750));
+        Assert.Equal(7790u, WeatherRendering.Count(rain.Rain, WeatherRendering.RainDrops));
     }
 
     [Fact]

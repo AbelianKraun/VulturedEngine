@@ -19,6 +19,13 @@ struct Frame {
     ground: vec4f,
     view: vec4f,     // viewport width and height in pixels, near plane
     fog_grid: vec4f, // fog slices (0 without fog), log(far / near)
+    weather_projection: mat4x4f, // the precipitation occlusion map, looking straight down
+    weather: vec4f,         // rain, snow, wetness, snow cover
+    weather_volume: vec4f,  // map top Y and depth range
+    weather_drift: vec4f,   // xy = integrated wind, z = cloud noise scale (0 without weather), w = cloud darkness
+    lightning: vec4f,       // strike position, flash intensity
+    cloud_shape: vec4f,     // coverage, density, slab bottom altitude, slab thickness
+    cloud_wind: vec4f,      // xy = wind velocity in m/s, z = seconds
     lights: array<Light, 16>,
 };
 struct DrawData {
@@ -74,6 +81,7 @@ struct Fog {
 @group(0) @binding(7) var light_sampler: sampler;
 @group(0) @binding(8) var ltc_table: texture_2d_array<f32>;
 @group(0) @binding(9) var ltc_sampler: sampler;
+@group(0) @binding(16) var weather_depth: texture_depth_2d;
 @group(1) @binding(0) var<uniform> instance: DrawData;
 @group(1) @binding(1) var albedo_map: texture_2d<f32>;
 @group(1) @binding(2) var normal_map: texture_2d<f32>;
@@ -117,6 +125,12 @@ fn skinning(input: VertexData) -> mat4x4f {
 @vertex fn shadow_vertex(input: VertexData) -> ShadowVaryings {
     let world = instance.world * skinning(input) * vec4f(input.position, 1);
     return ShadowVaryings(frame.sun_projection * world, input.uv);
+}
+
+// The precipitation occlusion map: opaque geometry seen from above the camera (RecordWeatherDepth in Renderer.Weather.cs).
+@vertex fn weather_vertex(input: VertexData) -> ShadowVaryings {
+    let world = instance.world * skinning(input) * vec4f(input.position, 1);
+    return ShadowVaryings(frame.weather_projection * world, input.uv);
 }
 
 @fragment fn shadow_fragment(input: ShadowVaryings) {
@@ -356,6 +370,78 @@ fn apply_fog(color: vec3f, pixel: vec2f, view_depth: f32) -> vec3f {
     return color * medium.a + medium.rgb;
 }
 
+// Where rain and snow reach (weatherCoordinates and weatherSkyExposure in common.glsl). Texture rows start at the top,
+// which WebGPU NDC puts at +Y.
+fn weather_coordinates(world: vec3f) -> vec3f {
+    let clip = (frame.weather_projection * vec4f(world, 1)).xyz;
+    return vec3f(clip.x * 0.5 + 0.5, 0.5 - 0.5 * clip.y, clip.z);
+}
+
+fn weather_depth_at(uv: vec2f) -> f32 {
+    let size = textureDimensions(weather_depth);
+    return textureLoad(weather_depth, min(vec2u(uv * vec2f(size)), size - 1u), 0);
+}
+
+fn weather_sky_exposure(world: vec3f, tolerance: f32) -> f32 {
+    let uvz = weather_coordinates(world);
+    if any(uvz < vec3f(0)) || any(uvz > vec3f(1)) { return 1.0; }
+    let blocker = weather_depth_at(uvz.xy);
+    return 1.0 - smoothstep(tolerance, tolerance + 0.10, (uvz.z - blocker) * frame.weather_volume.y);
+}
+
+fn weather_noise_hash(p: vec2f) -> f32 {
+    return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453);
+}
+
+fn weather_noise(p: vec2f) -> f32 {
+    let cell = floor(p);
+    var f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(weather_noise_hash(cell), weather_noise_hash(cell + vec2f(1, 0)), f.x),
+        mix(weather_noise_hash(cell + vec2f(0, 1)), weather_noise_hash(cell + 1.0), f.x), f.y);
+}
+
+struct WeatheredSurface {
+    n: vec3f,
+    albedo: vec3f,
+    metallic: f32,
+    roughness: f32,
+};
+
+// Wet, puddled and snowy surfaces where the sky reaches them (weatherSurface in surface_lighting.glsl).
+fn weather_surface(position: vec3f, geometric_normal: vec3f, input: WeatheredSurface) -> WeatheredSurface {
+    var s = input;
+    if frame.weather.z <= 0.0 && frame.weather.w <= 0.0 { return s; }
+    let tolerance = 0.08 + 0.18 * (1.0 - abs(geometric_normal.y));
+    let exposed = weather_sky_exposure(position, tolerance);
+    if exposed <= 0.0 { return s; }
+    let p = position.xz;
+    let grain = weather_noise(p * 1.43) * 0.74 + weather_noise(p * 5.2) * 0.26;
+    let wet = frame.weather.z * exposed * smoothstep(-0.15, 0.58, geometric_normal.y);
+    let puddle = wet * smoothstep(0.982, 0.999, geometric_normal.y) * smoothstep(0.52, 0.73, grain);
+    s.albedo *= 1.0 - 0.36 * wet - 0.24 * puddle;
+    s.roughness = mix(s.roughness, max(0.09, s.roughness * 0.42), wet);
+    s.roughness = mix(s.roughness, 0.055, puddle);
+    if puddle > 0.0 && frame.weather.x > 0.0 {
+        let tile = floor(p * 2.5);
+        let seed = weather_noise_hash(tile);
+        let local = fract(p * 2.5) - 0.5 - vec2f(seed - 0.5, weather_noise_hash(tile + 2.0) - 0.5) * 0.36;
+        let radius = length(local);
+        let age = fract(frame.cloud_wind.z * (0.8 + seed) + seed * 13.0);
+        let ring = sin((radius - age * 0.57) * 44.0) * (1.0 - smoothstep(0.0, 0.16, abs(radius - age * 0.57)));
+        let ripple = ring * (1.0 - age) * (1.0 - smoothstep(0.25, 0.5, length(fract(p * 2.5) - 0.5)));
+        s.n = normalize(mix(s.n, geometric_normal, puddle * 0.8) +
+            vec3f(local.x, 0, local.y) / max(radius, 0.01) * (0.09 * ripple * puddle * frame.weather.x));
+    }
+    let snow = frame.weather.w * exposed * smoothstep(0.48, 0.87, geometric_normal.y)
+        * smoothstep(0.10, 0.67, grain + frame.weather.w * 0.24);
+    s.albedo = mix(s.albedo, vec3f(0.78, 0.86, 0.95), snow);
+    s.metallic = mix(s.metallic, 0.0, snow);
+    s.roughness = mix(s.roughness, 0.82, snow);
+    s.n = normalize(mix(s.n, geometric_normal, snow * 0.75));
+    return s;
+}
+
 @fragment fn fragment_main(input: Varyings) -> @location(0) vec4f {
     let albedo = textureSample(albedo_map, surface_sampler, input.uv) * instance.base_color;
     let mr = textureSample(metallic_roughness_map, surface_sampler, input.uv).gb;
@@ -378,23 +464,27 @@ fn apply_fog(color: vec3f, pixel: vec2f, view_depth: f32) -> vec3f {
         n = direction(t * mapped_normal.x * instance.surface.w + b * mapped_normal.y * instance.surface.w + n * mapped_normal.z);
     }
     let v = direction(frame.eye_count.xyz - input.position);
-    let roughness = clamp(instance.surface.y * mr.x, 0.045, 1.0);
-    let metallic = clamp(instance.surface.x * mr.y, 0.0, 1.0);
+    let weathered = weather_surface(input.position, geometric_normal, WeatheredSurface(n,
+        albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0), clamp(instance.surface.y * mr.x, 0.045, 1.0)));
+    n = weathered.n;
+    let color = weathered.albedo;
+    let roughness = weathered.roughness;
+    let metallic = weathered.metallic;
     let sun = direction(-frame.sun_direction.xyz);
-    var result = albedo.rgb * sky_color(n.y) * mix(1.0, ao, instance.emissive_occlusion.w) * (1.0 - 0.7 * metallic);
+    var result = color * sky_color(n.y) * mix(1.0, ao, instance.emissive_occlusion.w) * (1.0 - 0.7 * metallic);
     result += frame.sun_color.rgb * shadow(input.position, geometric_normal, sun) *
-        shade(n, v, sun, albedo.rgb, roughness, metallic);
+        shade(n, v, sun, color, roughness, metallic);
     for (var i = 0u; i < u32(frame.eye_count.w); i++) {
         let light = frame.lights[i];
         if light.extra.x > 0.5 {
-            result += rect_light(light, input.position, n, v, albedo.rgb, metallic, roughness);
+            result += rect_light(light, input.position, n, v, color, metallic, roughness);
             continue;
         }
         var l: vec3f;
         let attenuation = light_attenuation(light, input.position, &l);
         if attenuation <= 0.0 { continue; }
         result += light.color_offset.rgb * attenuation * light_cookie(light, input.position, dpdx_world, dpdy_world) *
-            shade(n, v, l, albedo.rgb, roughness, metallic);
+            shade(n, v, l, color, roughness, metallic);
     }
     let view_depth = (frame.view_projection * vec4f(input.position, 1)).w;
     return vec4f(apply_fog(result + emissive, input.clip.xy, view_depth), albedo.a);

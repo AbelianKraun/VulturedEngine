@@ -53,6 +53,7 @@ let lightCount;
 let activeShadow;
 let fogUniforms;
 let postUniforms;
+let frameValues;
 let ltcTexels = 0;
 let nextId = 1;
 const meshes = new Map();
@@ -72,9 +73,10 @@ function floats(bytes) {
 const start = performance.now();
 const player = await loadRuntime({
     beginFrame(view, lights, shadow, fog, post) {
-        assert.equal(view.byteLength, 320);
+        assert.equal(view.byteLength, 480);
         assert.equal(post.byteLength, 48);
         postUniforms = [...floats(post)];
+        frameValues = [...floats(view)];
         assert.equal(lights.byteLength, 16 * 96);
         assert.ok(fog.byteLength === 0 || fog.byteLength === 1168);
         lightCount = floats(view)[51];
@@ -112,7 +114,8 @@ const player = await loadRuntime({
         return nextId++;
     },
     releaseTexture(id) { assert.ok(textures.delete(id)); },
-    drawMesh(mesh, albedo, normal, mr, ao, emission, uniforms, skin, mirrored, blended, depth, video) {
+    drawMesh(mesh, albedo, normal, mr, ao, emission, uniforms, skin, mirrored, blended, depth, video, occludes) {
+        assert.equal(typeof occludes, "boolean");
         assert.equal(uniforms.byteLength, 176);
         assert.equal(skin.byteLength % 64, 0);
         assert.ok(meshes.has(mesh));
@@ -121,7 +124,7 @@ const player = await loadRuntime({
         assert.ok(Number.isFinite(depth));
         submissions.push({
             mesh, albedo, normal, rotation: floats(uniforms)[2], emissive: floats(uniforms)[40],
-            joints: [...floats(skin)], blended, video,
+            joints: [...floats(skin)], blended, video, occludes,
         });
     },
     endFrame() { frames++; },
@@ -247,6 +250,23 @@ assert.notEqual(postUniforms[6], grainFrame, "The grain moves every frame.");
 frame();
 key("G");
 assert.deepEqual(postUniforms.slice(0, 3), [1, 1, 0]);
+// Frame floats: sun colour at 56, weather intensities (rain, snow, wetness, snow cover) at 96, the occlusion map's depth
+// range at 101, the weather drift at 104.
+const dryWeather = frameValues.slice(96, 104);
+const drySun = frameValues[56];
+assert.deepEqual(dryWeather, [0, 0, 0, 0, 0, 0, 0, 0], "The example starts without weather.");
+assert.ok(!submissions.some(draw => draw.occludes), "Without weather no surface draws into the occlusion map.");
+// The script brings rain in: the session advances the weather, which wets surfaces, dims the sun and draws the map.
+key("T");
+for (let i = 0; i < 200; i++) frame();
+assert.ok(Math.abs(frameValues[96] - 0.82) < 1e-6 && Math.abs(frameValues[98] - 0.88) < 1e-6, "Rain and wetness reach the surfaces.");
+assert.equal(frameValues[101], 256);
+assert.ok(Math.abs(frameValues[56] / drySun - 0.38) < 1e-4, "Rain dims the sun as on desktop.");
+assert.ok(frameValues[104] !== 0, "The weather's wind drifts the clouds.");
+assert.ok(submissions.some(draw => draw.occludes && !draw.blended), "Opaque surfaces under the sky occlude the rain.");
+key("T");
+for (let i = 0; i < 200; i++) frame();
+assert.deepEqual(frameValues.slice(96, 100), [0, 0, 0, 0], "The script clears the weather again.");
 key("A");
 frame();
 assert.equal(statuses.at(-1), "Accent");
@@ -283,9 +303,9 @@ assert.equal(ltcTexels, 2, "A new device receives the LTC table again.");
 assert.equal(textures.size, 2);
 assert.equal(videos.size, 1);
 
-while (frames < 300) frame();
+while (frames < 800) frame();
 player.Unload();
-assert.equal(frames, 300);
+assert.equal(frames, 800);
 assert.equal(meshes.size, 0);
 assert.equal(textures.size, 0);
 assert.equal(videos.size, 0);

@@ -23,6 +23,7 @@
              Exclude="../Vultured/Geometry/SceneQueries.cs" />
     <Compile Include="../Vultured/Audio/WavFile.cs;
                       ../Vultured/Audio/AudioAttenuation.cs;
+                      ../Vultured/Audio/WeatherThunder.cs;
                       ../Vultured/Ui2D/BakedFont.cs;
                       ../Vultured/Ui2D/CanvasGeometry.cs;
                       ../Vultured/Ui2D/OpenTypeKerning.cs;
@@ -109,6 +110,7 @@
                       ../Vultured/VolumetricFlame.cs;
                       ../Vultured/VolumetricFogSettings.cs;
                       ../Vultured/WeatherSystem.cs;
+                      ../Vultured/WeatherRendering.cs;
                       ../Vultured/WebSceneRendering.cs" />
     <Compile Include="../Vultured.Player/AssetPack.cs;
                       ../Vultured.Player/BuildAsset.cs;
