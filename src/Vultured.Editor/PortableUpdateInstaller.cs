@@ -9,6 +9,7 @@ namespace Vultured.Editor;
 internal sealed class PortableUpdateInstaller(string currentDirectory, PortableReleases releases)
 {
     internal const string Marker = "vultured-portable.version";
+    internal const string SetupMarker = "vultured-setup.version";
     internal const string Editor = "Vultured.Editor.exe";
     private const string OpenAl = "soft_oal.dll";
     private const string OpenAlHash = "A6AB25F02BB6ED35BC301655E11DA63C8BF55614A8C51326C7E4F033041A2957";
@@ -23,11 +24,13 @@ internal sealed class PortableUpdateInstaller(string currentDirectory, PortableR
     }
 
     internal static bool IsSupported => OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64 &&
-        VersionMatches(AppContext.BaseDirectory, CurrentVersion);
+        (VersionMatches(AppContext.BaseDirectory, CurrentVersion) || IsSetup);
 
-    private static bool VersionMatches(string directory, Version version)
+    internal static bool IsSetup => VersionMatches(AppContext.BaseDirectory, CurrentVersion, SetupMarker);
+
+    private static bool VersionMatches(string directory, Version version, string name = Marker)
     {
-        var marker = new FileInfo(Path.Combine(directory, Marker));
+        var marker = new FileInfo(Path.Combine(directory, name));
         return marker.Exists && marker.Length < 64 && File.ReadAllText(marker.FullName).Trim() == version.ToString(3);
     }
 
@@ -57,11 +60,15 @@ internal sealed class PortableUpdateInstaller(string currentDirectory, PortableR
                 File.Exists(Path.Combine(pending, OpenAl)))
                 throw new InvalidDataException("The archive is not the expected portable editor package.");
 
-            var openAl = Path.Combine(pending, OpenAl);
-            File.Copy(Path.Combine(current, OpenAl), openAl);
-            using (var library = File.OpenRead(openAl))
+            var currentOpenAl = Path.Combine(current, OpenAl);
+            if (File.Exists(currentOpenAl))
+            {
+                var openAl = Path.Combine(pending, OpenAl);
+                File.Copy(currentOpenAl, openAl);
+                using var library = File.OpenRead(openAl);
                 if (Convert.ToHexString(SHA256.HashData(library)) != OpenAlHash)
                     throw new InvalidDataException("Re-run the OpenAL setup on your current editor before updating.");
+            }
             cancellationToken.ThrowIfCancellationRequested();
             Directory.Move(pending, target);
             moved = true;

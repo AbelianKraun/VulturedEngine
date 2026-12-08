@@ -46,7 +46,7 @@ public sealed unsafe class AudioDevice : IDisposable
             IsAvailable = true;
             Log.Info($"Audio: {DeviceName}");
         }
-        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException
+        catch (Exception e) when (e is DllNotFoundException or FileNotFoundException or EntryPointNotFoundException or BadImageFormatException
                                       or InvalidOperationException or TypeInitializationException)
         {
             Log.Warning($"Audio: OpenAL is unavailable ({e.GetType().Name}: {e.Message}), running silent.");

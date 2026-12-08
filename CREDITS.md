@@ -19,6 +19,8 @@ L'editor distribuisce Inter Regular e SemiBold (SIL OFL 1.1, rsms/inter via SqlC
 
 Il logo Vultured è un asset originale del progetto. L'icona Windows riproduce lo stesso SVG nelle risoluzioni da 16 a 256 pixel. Lo ZIP dell'editor include i testi di licenza del runtime .NET e delle dipendenze. Il [manifest del pacchetto portabile](licenses/portable/manifest.json) registra la provenienza dei testi integrativi e delle librerie native verificate.
 
+L'installer Windows usa NSIS 3.13. I termini di licenza di NSIS e dei suoi compressori sono inclusi nella cartella `licenses/` dell'installazione. [NSIS 3.13](https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/)
+
 ## Tecniche e riferimenti
 
 - Le palette e i modelli dei widget dell'editor riprendono VectorCraft, PhotoCraft e craft-ui (MIT, ArtCraft Team e contributori) tramite SqlCraft. I testi MIT sono nella cartella `licenses/`.

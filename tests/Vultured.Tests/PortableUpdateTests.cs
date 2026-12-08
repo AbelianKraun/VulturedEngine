@@ -23,11 +23,14 @@ public sealed class PortableUpdateTests : IDisposable
         Assert.Null(await source.FindUpdate(Version.Parse(current), CancellationToken.None));
     }
 
-    [Fact]
-    public async Task InstallsNewerVersionBesideCurrentAfterVerification()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InstallsNewerVersionBesideCurrentAfterVerification(bool withAudio)
     {
         var cancellation = CancellationToken.None;
         var current = PrepareCurrent();
+        if (!withAudio) File.Delete(Path.Combine(current, "soft_oal.dll"));
         var source = Source(Package());
         var release = Assert.IsType<PortableRelease>(await source.FindUpdate(new Version(1, 9, 9), cancellation));
         string? launched = null;
@@ -35,7 +38,7 @@ public sealed class PortableUpdateTests : IDisposable
         {
             launched = path;
             Assert.Equal("new editor", File.ReadAllText(path));
-            Assert.True(File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "soft_oal.dll")));
+            Assert.Equal(withAudio, File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "soft_oal.dll")));
             return Task.CompletedTask;
         }, cancellation);
         Assert.Equal(Path.Combine(_root.FullName, "Vultured-v1.10.0-win-x64", PortableUpdateInstaller.Editor), launched);
@@ -70,6 +73,28 @@ public sealed class PortableUpdateTests : IDisposable
         var source = Source(Package(), archive: Archive.Replace("github.com", "example.com"));
         await Assert.ThrowsAsync<InvalidDataException>(() =>
             source.FindUpdate(new Version(1, 9, 9), CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SetupUpdatesUseOnlyTheNamedInstallerAndVerifyItsHash(bool badHash)
+    {
+        const string name = "Vultured-v1.10.0-win-x64-setup.exe";
+        const string address = "https://github.com/AbelianKraun/VulturedEngine/releases/download/v1.10.0/" + name;
+        var bytes = Encoding.ASCII.GetBytes("installer fixture");
+        var source = Source(bytes, digest: badHash ? new string('0', 64) : null, archive: address, name: name);
+        var current = new Version(1, 9, 9);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => source.FindUpdate(current, CancellationToken.None));
+        var release = Assert.IsType<PortableRelease>(await source.FindUpdate(current, CancellationToken.None, setup: true));
+        var destination = Path.Combine(_root.FullName, name);
+        if (badHash)
+            await Assert.ThrowsAsync<InvalidDataException>(() => source.Download(release, destination, CancellationToken.None));
+        else
+        {
+            await source.Download(release, destination, CancellationToken.None);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(destination));
+        }
     }
 
     [Theory]
@@ -119,14 +144,14 @@ public sealed class PortableUpdateTests : IDisposable
     }
 
     private static PortableReleases Source(byte[] bytes, string? digest = null, string tag = "v1.10.0",
-        bool prerelease = false, string archive = Archive, Uri? redirect = null)
+        bool prerelease = false, string archive = Archive, Uri? redirect = null, string name = "Vultured-v1.10.0-win-x64.zip")
     {
         var metadata = JsonSerializer.Serialize(new
         {
             tag_name = tag, draft = false, prerelease,
             assets = new[] { new
             {
-                name = "Vultured-v1.10.0-win-x64.zip", browser_download_url = archive,
+                name, browser_download_url = archive,
                 state = "uploaded", size = bytes.Length, digest = "sha256:" + (digest ?? Convert.ToHexString(SHA256.HashData(bytes))),
             } },
         });
@@ -136,9 +161,9 @@ public sealed class PortableUpdateTests : IDisposable
             var uri = request.RequestUri!.AbsoluteUri;
             if (uri == "https://api.github.com/repos/AbelianKraun/VulturedEngine/releases/latest")
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(metadata) };
-            if (uri == Archive && redirect is not null)
+            if (uri == archive && redirect is not null)
                 return new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = redirect } };
-            if (uri == Archive || uri == redirect?.AbsoluteUri)
+            if (uri == archive || uri == redirect?.AbsoluteUri)
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
             throw new InvalidOperationException("Unexpected request.");
         })));

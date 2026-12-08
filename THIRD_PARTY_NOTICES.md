@@ -67,6 +67,8 @@ Keep this table in step with the packages above.
 
 The portable Windows editor includes the additional upstream license texts listed in `licenses/portable/manifest.json`. Its setup downloads OpenAL Soft separately. The portable ZIP omits the native PhysX and FFmpeg binaries.
 
+The Windows installer uses NSIS 3.13 (zlib/libpng license with the bundled compression notices) and includes its upstream `COPYING` text under `licenses/NSIS.txt`. [NSIS 3.13](https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/). The installer does not bundle OpenAL Soft. Its quick start explains the optional, separately verified NuGet download.
+
 | Native component | Comes with | License | Notes |
 |---|---|---|---|
 | GLFW | Silk.NET.GLFW | Zlib | Windowing and input |

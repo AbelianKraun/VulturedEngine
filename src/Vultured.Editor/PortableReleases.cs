@@ -27,7 +27,7 @@ internal sealed partial class PortableReleases(HttpClient http)
 
     internal static PortableReleases Create() => new(GitHub);
 
-    internal async Task<PortableRelease?> FindUpdate(Version current, CancellationToken cancellationToken)
+    internal async Task<PortableRelease?> FindUpdate(Version current, CancellationToken cancellationToken, bool setup = false)
     {
         using var request = Request(Latest);
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
@@ -43,7 +43,8 @@ internal sealed partial class PortableReleases(HttpClient http)
             tag is null || !StableTag().IsMatch(tag) || !Version.TryParse(tag[1..], out var version) || version <= current)
             return null;
 
-        var name = $"Vultured-{tag}-win-x64.zip";
+        var suffix = setup ? "-setup.exe" : ".zip";
+        var name = $"Vultured-{tag}-win-x64{suffix}";
         var archive = new Uri($"https://github.com/{Repository}/releases/download/{tag}/{name}");
         foreach (var asset in release.GetProperty("assets").EnumerateArray())
         {
@@ -57,7 +58,7 @@ internal sealed partial class PortableReleases(HttpClient http)
                 throw new InvalidDataException("The update asset does not have valid GitHub metadata.");
             return new PortableRelease(version, archive, size, digest[7..]);
         }
-        throw new InvalidOperationException("This release has no Windows x64 portable update.");
+        throw new InvalidOperationException($"This release has no Windows x64 {(setup ? "Setup" : "portable")} update.");
     }
 
     internal async Task Download(PortableRelease release, string destination, CancellationToken cancellationToken)
