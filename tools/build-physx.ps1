@@ -50,9 +50,9 @@ if ($head -ne $commit) {
 # Local fixes for the archived repository, applied once (a patch that reverses cleanly is already in).
 if (Test-Path $patches) {
     foreach ($patch in Get-ChildItem $patches -Filter *.patch | Sort-Object Name) {
-        git -C $clone apply --reverse --check $patch.FullName 2>$null
+        git -C $clone apply --reverse --check --ignore-space-change $patch.FullName 2>$null
         if ($LASTEXITCODE -eq 0) { "Patch $($patch.Name): already applied"; continue }
-        Invoke-Native "patch $($patch.Name)" { git -C $clone apply $patch.FullName }
+        Invoke-Native "patch $($patch.Name)" { git -C $clone apply --ignore-space-change $patch.FullName }
         "Patch $($patch.Name): applied"
     }
     # The repository gitignores Cargo.lock; ours pins the dependency versions this build was verified with.
