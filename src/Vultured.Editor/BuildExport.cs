@@ -22,8 +22,8 @@ internal static class BuildExport
         if (File.Exists(target) || Directory.Exists(target))
             throw new IOException("Build output already exists. Choose a new directory.");
         var relative = Path.GetRelativePath(project.PathOnDisk, target).Split(Path.DirectorySeparatorChar)[0];
-        if (new[] { "Assets", "Scripts", "Scenes", "Library", ".build-cache" }.Contains(relative, StringComparer.OrdinalIgnoreCase))
-            throw new ArgumentException("Build output must be outside Assets, Scripts, Scenes and the import cache.");
+        if (new[] { "Assets", "Scenes", "Library", ".build-cache" }.Contains(relative, StringComparer.OrdinalIgnoreCase))
+            throw new ArgumentException("Build output must be outside Assets, Scenes and the import cache.");
 
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         var staged = target + "." + Guid.NewGuid().ToString("N") + ".staging";
@@ -230,7 +230,7 @@ internal static class BuildExport
         _ => "libmagicphysx.so",
     };
 
-    /// <summary>Copies every script, from Scripts/ and from Assets/, to the same project-relative path in <paramref name="snapshot"/>.</summary>
+    /// <summary>Copies every script under Assets/ to the same project-relative path in <paramref name="snapshot"/>.</summary>
     internal static void CopyScripts(Workspace project, Workspace snapshot)
     {
         foreach (var file in new ScriptSources(project).List())

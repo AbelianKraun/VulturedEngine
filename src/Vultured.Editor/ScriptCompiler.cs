@@ -8,32 +8,22 @@ internal sealed record ScriptArtifact(byte[]? Assembly, string Diagnostics);
 internal sealed partial class ScriptSources(Workspace project)
 {
     public const string AssemblyName = ScriptProject.AssemblyName;
+    /// <summary>The one project folder whose C# files compile into the scripts assembly, anywhere below it, as in Unity.</summary>
+    public const string Root = "Assets";
+    /// <summary>Where new projects and the CLI put behaviours unless told otherwise.</summary>
+    public const string DefaultFolder = Root + "/Scripts";
 
-    /// <summary>Every C# file under Scripts/ and Assets/, relative to the project, with '/' separators, e.g. <c>Assets/Enemies/Zombie.cs</c>.</summary>
-    public string[] List() => Workspace.ScriptRoots
-        .Select(root => Path.Combine(project.PathOnDisk, root)).Where(Directory.Exists)
-        .SelectMany(root => Directory.EnumerateFiles(root, "*.cs", Recursive))
-        .Select(path => Path.GetRelativePath(project.PathOnDisk, path).Replace('\\', '/'))
-        .Order(StringComparer.Ordinal).ToArray();
-
-    /// <summary>Every folder under Scripts/, relative to it, with '/' separators.</summary>
-    public string[] ListFolders() => Directory.EnumerateDirectories(project.Scripts, "*", Recursive)
-        .Select(path => Path.GetRelativePath(project.Scripts, path).Replace('\\', '/'))
-        .Order(StringComparer.Ordinal).ToArray();
-
-    public string NewFolder(string folder, string name)
-    {
-        Workspace.CheckName(name);
-        var relative = ProjectAssets.InFolder(folder, name);
-        Directory.CreateDirectory(Path.Combine(project.Scripts, relative));
-        return relative;
-    }
+    /// <summary>Every C# file under Assets/, relative to the project, with '/' separators, e.g. <c>Assets/Enemies/Zombie.cs</c>.</summary>
+    public string[] List() => !Directory.Exists(project.Assets) ? []
+        : Directory.EnumerateFiles(project.Assets, "*.cs", Recursive)
+            .Select(path => Path.GetRelativePath(project.PathOnDisk, path).Replace('\\', '/'))
+            .Order(StringComparer.Ordinal).ToArray();
 
     /// <summary>
-    /// Writes a Behaviour template to <c>&lt;folder&gt;/&lt;name&gt;.cs</c>, where <paramref name="folder"/> is Scripts, Assets or a
-    /// folder under either; the class is named like the file.
+    /// Writes a Behaviour template to <c>&lt;folder&gt;/&lt;name&gt;.cs</c>, where <paramref name="folder"/> is Assets or a folder
+    /// under it; the class is named like the file.
     /// </summary>
-    public object Create(string name, string folder = "Scripts")
+    public object Create(string name, string folder = DefaultFolder)
     {
         if (!ClassName().IsMatch(name) || ReservedTypes.Contains(name))
             throw new ArgumentException("Use a PascalCase C# type name such as Rotate or PlayerMovement.");
@@ -193,14 +183,14 @@ internal sealed partial class ScriptSources(Workspace project)
 
     private static string Normalize(string file) => file.Replace('\\', '/');
 
-    /// <summary>The absolute path of a project-relative script such as <c>Scripts/Rotate.cs</c> or <c>Assets/Enemies/Zombie.cs</c>.</summary>
+    /// <summary>The absolute path of a project-relative script such as <c>Assets/Scripts/Rotate.cs</c>.</summary>
     private string SourcePath(string file)
     {
         if (string.IsNullOrWhiteSpace(file) || !file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Expected a .cs path relative to the project, under Scripts/ or Assets/.");
+            throw new ArgumentException("Expected a .cs path relative to the project, under Assets/.");
         var segments = Normalize(file).Split('/');
-        if (segments.Length < 2 || !Workspace.ScriptRoots.Contains(segments[0], StringComparer.Ordinal))
-            throw new ArgumentException($"Scripts live under Scripts/ or Assets/; '{file}' is outside both.");
+        if (segments.Length < 2 || segments[0] != Root)
+            throw new ArgumentException($"Scripts live under Assets/; '{file}' is outside it.");
         foreach (var segment in segments[1..^1])
             if (segment is "" or "." or ".." || segment.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
                 throw new ArgumentException($"Invalid folder name '{segment}'.");

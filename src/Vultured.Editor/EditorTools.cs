@@ -9,7 +9,7 @@ internal sealed partial class EditorTools(Workspace project)
 {
     private ProjectAssets Assets => new(project.Assets);
     private ScriptSources Scripts => new(project);
-    private const string ScriptFile = "Path relative to the project, under Scripts or Assets, including the .cs extension, e.g. Scripts/Rotate.cs.";
+    private const string ScriptFile = "Path relative to the project, under Assets, including the .cs extension, e.g. Assets/Scripts/Rotate.cs.";
 
     private sealed record Parameter(string Name, string Type, string Description, bool Required = true, int? Length = null,
         string? ElementType = null);
@@ -219,12 +219,12 @@ internal sealed partial class EditorTools(Workspace project)
         Change("asset_instantiate", "Add an imported model to a scene. Animated and skinned models create linked instances.", (scene, a) =>
             SceneEditing.Describe(Assets.Instantiate(scene, a.Text("asset"), a.IdOrNull("parentId"), a.Flag("linked") ?? false)),
             [Value("asset", "Model path relative to Assets."), Parent(), Flag("linked", "Link static models as instances too.", false)]),
-        Sync("script_list", "List project C# source files under Scripts and Assets, relative to the project.", true, _ => new { scripts = Scripts.List() }),
+        Sync("script_list", "List project C# source files under Assets, relative to the project.", true, _ => new { scripts = Scripts.List() }),
         Sync("script_create", "Generate a C# Behaviour template with a rotating example.", false, a =>
-            Scripts.Create(a.Text("name"), a.TextOrNull("folder") ?? "Scripts"),
+            Scripts.Create(a.Text("name"), a.TextOrNull("folder") ?? ScriptSources.DefaultFolder),
             [Value("name", "PascalCase C# type name, also the file name."),
-                Value("folder", "Project folder under Scripts or Assets, e.g. Scripts/Gameplay or Assets/Enemies/Zombie. Defaults to Scripts.", false)]),
-        Sync("script_move", "Move or rename a C# source file between folders of Scripts and Assets. A rename also renames the class.", false, a =>
+                Value("folder", "Project folder under Assets, e.g. Assets/Scripts/Gameplay or Assets/Enemies/Zombie. Defaults to Assets/Scripts.", false)]),
+        Sync("script_move", "Move or rename a C# source file between folders of Assets. A rename also renames the class.", false, a =>
             new { file = Scripts.Move(a.Text("file"), a.Text("destination")) },
             [Value("file", ScriptFile), Value("destination", "New path relative to the project, including the .cs extension.")]),
         Sync("script_delete", "Delete a C# source file.", false, a =>
@@ -239,7 +239,7 @@ internal sealed partial class EditorTools(Workspace project)
             return new { file, source, revision = Workspace.Revision(source) };
         },
             [Value("file", ScriptFile)]),
-        Sync("script_write", "Write C# source under Scripts or Assets. Existing files require overwrite=true.", false, a =>
+        Sync("script_write", "Write C# source under Assets. Existing files require overwrite=true.", false, a =>
         {
             var file = a.Text("file");
             var revision = Scripts.Write(file, a.Text("source"), a.Flag("overwrite") ?? false, a.TextOrNull("expectedRevision"));

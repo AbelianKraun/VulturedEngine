@@ -16,6 +16,7 @@ try
         {
             var workspace = new Workspace(args[1]);
             var settings = workspace.Initialize(args.Length == 3 ? args[2] : new DirectoryInfo(workspace.PathOnDisk).Name);
+            new ScriptSources(workspace).Create("Rotate");
             ProjectIde.Generate(workspace);
             Output(settings);
             return 0;

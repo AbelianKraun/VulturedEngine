@@ -32,9 +32,6 @@ internal sealed partial class Workspace(string path)
 
     public string PathOnDisk { get; } = Path.GetFullPath(path);
     public string Assets => Path.Combine(PathOnDisk, "Assets");
-    public string Scripts => Path.Combine(PathOnDisk, "Scripts");
-    /// <summary>The project folders whose C# files compile into the scripts assembly, as in Unity: Scripts/ and anywhere under Assets/.</summary>
-    public static readonly string[] ScriptRoots = ["Scripts", "Assets"];
     public PrefabAssets Prefabs => new(new ProjectAssets(Assets));
     private string Scenes => Path.Combine(PathOnDisk, "Scenes");
     public string ProjectFile => FindProjectFile()
@@ -78,8 +75,7 @@ internal sealed partial class Workspace(string path)
         if (FindProjectFile() is not null || File.Exists(ScenePath("Main")))
             throw new IOException("This project already exists.");
         Directory.CreateDirectory(Scenes);
-        Directory.CreateDirectory(Assets);
-        Directory.CreateDirectory(Scripts);
+        Directory.CreateDirectory(Path.Combine(Assets, "Scripts"));
         var settings = new ProjectSettings(name, "Main", ProjectVersion: "1.0.0");
         var scene = SceneEditing.NewScene(demo);
         ProjectGitTemplates.Write(PathOnDisk);

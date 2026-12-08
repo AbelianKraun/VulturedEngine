@@ -108,9 +108,8 @@ public class EditorWorkspaceTests
     public async Task WatcherCompilesForScriptsUnderAssetsButNotForOtherAssets()
     {
         using var sandbox = new EditorTestDirectory();
-        var scripts = Directory.CreateDirectory(Path.Combine(sandbox.Path, "Scripts")).FullName;
         var assets = Directory.CreateDirectory(Path.Combine(sandbox.Path, "Assets", "Enemies")).FullName;
-        using var watcher = new ScriptChangeWatcher([scripts, Path.GetDirectoryName(assets)!], TimeSpan.FromMilliseconds(50));
+        using var watcher = new ScriptChangeWatcher(Path.GetDirectoryName(assets)!, TimeSpan.FromMilliseconds(50));
 
         File.WriteAllBytes(Path.Combine(assets, "Zombie.png"), [1, 2, 3]);
         Workspace.Write(Path.Combine(assets, "Zombie.material.json"), "{}");

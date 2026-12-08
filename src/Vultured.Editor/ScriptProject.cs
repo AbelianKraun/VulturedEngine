@@ -10,9 +10,8 @@ internal static class ScriptProject
     public const string Framework = "net11.0";
     public const string DefaultConfiguration = "Debug";
 
-    /// <summary>The compile globs for the script roots under <paramref name="project"/>, a path prefix ending in '/' or empty.</summary>
-    public static string Includes(string project) =>
-        string.Join(";", Workspace.ScriptRoots.Select(root => project + root + "/**/*.cs"));
+    /// <summary>The compile glob for every script under <paramref name="project"/>, a path prefix ending in '/' or empty.</summary>
+    public static string Includes(string project) => project + ScriptSources.Root + "/**/*.cs";
 
     public static XElement Create(string project, string? sourceProject = null, string? pathMap = null) =>
         new("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),

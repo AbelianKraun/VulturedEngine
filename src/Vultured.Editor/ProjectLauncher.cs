@@ -84,6 +84,7 @@ internal sealed class ProjectForm(bool create, string location)
                 if (Directory.Exists(project.PathOnDisk) && Directory.EnumerateFileSystemEntries(project.PathOnDisk).Any())
                     throw new IOException("Choose a name and location that give a new or empty project folder.");
                 project.Initialize(name, _demo);
+                new ScriptSources(project).Create("Rotate");
                 return Open(project.PathOnDisk);
             }
             catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException or JsonException)
