@@ -70,6 +70,14 @@
       "sha256": "7c6a686d2b34b86ad8c726e0ac4d76903b525f251d73e617f8db3879fa8f11fc",
       "source": "https://raw.githubusercontent.com/modelcontextprotocol/csharp-sdk/668a3f817e379f3b74353328ea75b9ac476c56eb/LICENSE"
     },
+    "openal-soft-source.txt": {
+      "sha256": "91136e8fbc1217ac792f9e5e61c8f092deefe51573140693b898bc72ed0fa9a3",
+      "source": "Vultured source offer for https://github.com/kcat/openal-soft/tree/d3875f333fb6abe2f39d82caca329414871ae53b"
+    },
+    "openal-soft.txt": {
+      "sha256": "d808ce217e5b611854da622b57ec29fe545584c48bc5352fae72a4b6e5074a15",
+      "source": "https://raw.githubusercontent.com/kcat/openal-soft/d3875f333fb6abe2f39d82caca329414871ae53b/COPYING"
+    },
     "re2.txt": {
       "sha256": "6040cda75d90b1738292a631d89934c411ef7ffd543c4d6a1b7edfc8edf29449",
       "source": "https://raw.githubusercontent.com/google/re2/4a8cee3dd3c3d81b6fe8b867811e193d5819df07/LICENSE"
@@ -119,6 +127,10 @@
     "shaderc_shared.dll": {
       "sha256": "8e13592eac48b94755e4aa4c41552b210b41ca906d0bfe35b0a6d47a97d0b7c6",
       "source": "https://github.com/dotnet/Silk.NET/blob/94605142f7b7bd6e69c9201e8e721d245c69eb7e/src/Native/Silk.NET.Shaderc.Native/runtimes/win-x64/native/shaderc_shared.dll"
+    },
+    "soft_oal.dll": {
+      "sha256": "a6ab25f02bb6ed35bc301655e11da63c8bf55614a8c51326c7e4f033041a2957",
+      "source": "https://api.nuget.org/v3-flatcontainer/silk.net.openal.soft.native/1.23.1/silk.net.openal.soft.native.1.23.1.nupkg (runtimes/win-x64/native/soft_oal.dll)"
     }
   },
   "packages": {
@@ -158,6 +170,10 @@
     ],
     "Silk.NET.OpenAL/2.23.0": [
       "silk-net.txt"
+    ],
+    "Silk.NET.OpenAL.Soft.Native/1.23.1": [
+      "openal-soft.txt",
+      "openal-soft-source.txt"
     ],
     "Silk.NET.Shaderc.Native/2.23.0": [
       "shaderc.txt",

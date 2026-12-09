@@ -137,5 +137,5 @@ jobs:
           test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$APPROVED_RELEASE_COMMIT"
           gh release create "$GITHUB_REF_NAME" --verify-tag \
             --title "Vultured $GITHUB_REF_NAME" \
-            --notes "Windows x64. Run Setup to install for the current user, or extract the portable ZIP. The binaries are unsigned. SHA-256 files verify the downloads, and GitHub provides a build provenance attestation for Setup. Follow the included quick start for the optional, separate OpenAL Soft setup." \
+            --notes "Windows x64. Run Setup to install for the current user, or extract the portable ZIP. The binaries are unsigned. SHA-256 files verify the downloads, and GitHub provides a build provenance attestation for Setup. Audio works out of the box with the included OpenAL Soft 1.23.1 (LGPL-2.0-or-later), a separate replaceable soft_oal.dll; its license and source are listed in licenses/portable-dependencies. Portable editors before v0.1.4 cannot update themselves to this ZIP: download it and extract it to a new folder." \
             "$setup" "$setup.sha256" "$archive" "$archive.sha256"

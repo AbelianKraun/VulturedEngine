@@ -65,15 +65,15 @@ edit `tools/native-notices.md` for native code and assets, then rerun the script
 NuGet metadata names the license of the .NET wrapper, not always of the native library it carries.
 Keep this table in step with the packages above.
 
-The portable Windows editor includes the additional upstream license texts listed in `licenses/portable/manifest.json`. Its setup downloads OpenAL Soft separately. The portable ZIP omits the native PhysX and FFmpeg binaries.
+The portable Windows editor includes the additional upstream license texts listed in `licenses/portable/manifest.json`. It ships OpenAL Soft 1.23.1 as `soft_oal.dll` beside `Vultured.Editor.exe`, with the LGPL text and source offer under `licenses/portable-dependencies/`. The portable ZIP omits the native PhysX and FFmpeg binaries.
 
-The Windows installer uses NSIS 3.13 (zlib/libpng license with the bundled compression notices) and includes its upstream `COPYING` text under `licenses/NSIS.txt`. [NSIS 3.13](https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/). The installer does not bundle OpenAL Soft. Its quick start explains the optional, separately verified NuGet download.
+The Windows installer uses NSIS 3.13 (zlib/libpng license with the bundled compression notices) and includes its upstream `COPYING` text under `licenses/NSIS.txt`. [NSIS 3.13](https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/). The installer installs the same files as the portable ZIP, OpenAL Soft included.
 
 | Native component | Comes with | License | Notes |
 |---|---|---|---|
 | GLFW | Silk.NET.GLFW | Zlib | Windowing and input |
 | shaderc, glslang, SPIRV-Tools | Silk.NET.Shaderc.Native | Apache-2.0 (glslang also BSD-3-Clause and others) | Runtime GLSL to SPIR-V compilation; the ShaderBake build tool reuses the same shaderc to bake SPIR-V at build time |
-| OpenAL Soft | Silk.NET.OpenAL.Soft.Native | LGPL-2.0-or-later | Audio. Shipped as the separate soft_oal.dll, loaded dynamically at runtime, so it can be replaced with another build |
+| OpenAL Soft 1.23.1 | Silk.NET.OpenAL.Soft.Native | LGPL-2.0-or-later | Audio. Shipped as the separate soft_oal.dll, loaded dynamically at runtime, so it can be replaced with another build. The Windows ZIP and Setup verify it by SHA-256 against `licenses/portable/manifest.json`. Source: https://github.com/kcat/openal-soft/tree/1.23.1 (commit d3875f333fb6abe2f39d82caca329414871ae53b). Binary: the Silk.NET.OpenAL.Soft.Native 1.23.1 NuGet package |
 | stb_truetype (ported) | StbTrueTypeSharp | Public domain / MIT | Font rasterization for Canvas2D |
 | Dear ImGui, cimgui | ImGui.NET | MIT | Debug overlay |
 | stb_image (ported) | StbImageSharp | Public domain / MIT | Image loading |

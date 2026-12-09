@@ -61,7 +61,7 @@ try {
                     $name = [IO.Path]::GetFileName($asset)
                     [void]$allowed.Add($name)
                     $file = Join-Path $publish $name
-                    if ($name -eq 'soft_oal.dll' -or -not [IO.File]::Exists($file)) { continue }
+                    if (-not [IO.File]::Exists($file)) { continue }
                     $shipsFiles = $true
                     if ($kind -eq 'native' -and $metadata.type -eq 'package' -and
                         (Get-FileHash -LiteralPath $file).Hash -ne $noticeManifest.native[$name].sha256) {
@@ -74,7 +74,7 @@ try {
     }
     foreach ($item in Get-ChildItem -LiteralPath $publish -Force) {
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked publish item: $($item.Name)" }
-        if ($item.Name -in 'Fonts', 'ffmpeg', 'licenses', 'runtimes', 'soft_oal.dll' -or $item.Extension -eq '.pdb') { continue }
+        if ($item.Name -in 'Fonts', 'ffmpeg', 'licenses', 'runtimes' -or $item.Extension -eq '.pdb') { continue }
         if ($item.PSIsContainer -or -not $allowed.Contains($item.Name)) { throw "Unreviewed publish item: $($item.Name)" }
         Copy-Item -LiteralPath $item.FullName -Destination $stage.FullName
     }
@@ -123,20 +123,19 @@ try {
         Copy-Item -LiteralPath $file -Destination $supplements.FullName
     }
     Copy-Item -LiteralPath (Join-Path $noticeRoot 'manifest.json') -Destination $supplements.FullName
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Install-VulturedOpenAL.ps1') -Destination $stage.FullName
     $number | Set-Content -LiteralPath (Join-Path $stage.FullName 'vultured-portable.version') -Encoding ascii -NoNewline
     @'
 # Vultured portable editor
 
 1. Extract the complete ZIP to its own writable Windows x64 folder.
 2. Install a GPU driver with Vulkan 1.3 support.
-3. In PowerShell, run .\Install-VulturedOpenAL.ps1 from the extracted folder.
-   The script downloads OpenAL Soft 1.23.1 (LGPL-2.0-or-later) from NuGet and
-   verifies its package and library hashes. It needs no administrator access.
-4. Open Vultured.Editor.exe to create or open a project.
+3. Open Vultured.Editor.exe to create or open a project.
 
 The editor includes the .NET runtime. For building C# project scripts or
 exporting players, install the .NET 11 SDK. The editor executable is unsigned.
+Audio uses the included OpenAL Soft 1.23.1 library, soft_oal.dll, under
+LGPL-2.0-or-later. You may replace it with another compatible build. Its
+license and source are listed in licenses/portable-dependencies/.
 PhysX simulation and video playback need their native backends separately.
 
 In the launcher, select Check for updates. Confirm with Install and open.

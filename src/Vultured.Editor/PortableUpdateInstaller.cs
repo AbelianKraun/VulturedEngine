@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 
 namespace Vultured.Editor;
 
@@ -11,8 +10,6 @@ internal sealed class PortableUpdateInstaller(string currentDirectory, PortableR
     internal const string Marker = "vultured-portable.version";
     internal const string SetupMarker = "vultured-setup.version";
     internal const string Editor = "Vultured.Editor.exe";
-    private const string OpenAl = "soft_oal.dll";
-    private const string OpenAlHash = "A6AB25F02BB6ED35BC301655E11DA63C8BF55614A8C51326C7E4F033041A2957";
     private const long MaximumExpandedSize = 1024L * 1024 * 1024;
     internal static Version CurrentVersion
     {
@@ -56,19 +53,8 @@ internal sealed class PortableUpdateInstaller(string currentDirectory, PortableR
                     throw new InvalidDataException("The update package is too large to extract.");
                 zip.ExtractToDirectory(pending);
             }
-            if (!VersionMatches(pending, release.Version) || !File.Exists(Path.Combine(pending, Editor)) ||
-                File.Exists(Path.Combine(pending, OpenAl)))
+            if (!VersionMatches(pending, release.Version) || !File.Exists(Path.Combine(pending, Editor)))
                 throw new InvalidDataException("The archive is not the expected portable editor package.");
-
-            var currentOpenAl = Path.Combine(current, OpenAl);
-            if (File.Exists(currentOpenAl))
-            {
-                var openAl = Path.Combine(pending, OpenAl);
-                File.Copy(currentOpenAl, openAl);
-                using var library = File.OpenRead(openAl);
-                if (Convert.ToHexString(SHA256.HashData(library)) != OpenAlHash)
-                    throw new InvalidDataException("Re-run the OpenAL setup on your current editor before updating.");
-            }
             cancellationToken.ThrowIfCancellationRequested();
             Directory.Move(pending, target);
             moved = true;

@@ -40,8 +40,7 @@ try {
     $marker = Join-Path $payload 'vultured-portable.version'
     $number = $Version.Substring(1)
     if ((Get-Content -LiteralPath $marker -Raw).Trim() -cne $number -or
-        !(Test-Path -LiteralPath (Join-Path $payload 'Vultured.Editor.exe') -PathType Leaf) -or
-        (Test-Path -LiteralPath (Join-Path $payload 'soft_oal.dll'))) {
+        !(Test-Path -LiteralPath (Join-Path $payload 'Vultured.Editor.exe') -PathType Leaf)) {
         throw 'The ZIP is not the expected portable editor payload.'
     }
     Move-Item -LiteralPath $marker -Destination (Join-Path $payload 'vultured-setup.version')
@@ -55,11 +54,9 @@ Install the .NET 11 SDK separately if you build C# project scripts or export pla
 Keep projects in a workspace outside the application folder. Setup and the
 uninstaller leave your projects and editor preferences in place.
 
-Audio is optional. To enable it, open PowerShell in this folder and run:
-    .\Install-VulturedOpenAL.ps1
-The script downloads OpenAL Soft from NuGet and verifies both the package and
-the native library by SHA-256. No download is started by Setup. Repeat this
-step after installing a new version if you use audio.
+Audio uses the included OpenAL Soft 1.23.1 library, soft_oal.dll, under
+LGPL-2.0-or-later. You may replace it with another compatible build. Its
+license and source are listed in licenses\portable-dependencies.
 
 Use the editor's Check for updates button to download a verified Setup.
 Close any open Vultured windows before running the new Setup. You can also

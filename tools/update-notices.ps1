@@ -1,6 +1,8 @@
 # Regenerates THIRD_PARTY_NOTICES.md from the NuGet packages the solution actually resolves
 # (direct and transitive) plus the hand-maintained list of native code in tools/native-notices.md.
 # FFmpeg.AutoGen is managed. Windows and Unix builds of FFmpeg and MagicPhysX are listed in native-notices.md.
+# OpenAL Soft (soft_oal.dll) ships in the Windows ZIP and Setup: its LGPL text, source offer and pinned hash
+# are in licenses/portable/, so update that manifest together with native-notices.md when the package changes.
 # Restore the solution after changing a package. Web runtime notices come from the installed pack.
 # ILLink is an implicit SDK dependency used to publish the web player.
 # Editor font notices and the ArtCraft MIT texts are added below from the bundled assets.

@@ -110,6 +110,11 @@ try {
     $blocker.Delete()
     Invoke-Setup $current
     $newEditor = Get-InstalledEditor $current
+    $audio = Join-Path (Split-Path $newEditor -Parent) 'soft_oal.dll'
+    $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../licenses/portable/manifest.json') -Raw | ConvertFrom-Json -AsHashtable
+    if (!(Test-Path -LiteralPath $audio -PathType Leaf) -or (Get-FileHash -LiteralPath $audio).Hash -ne $manifest.native['soft_oal.dll'].sha256) {
+        throw 'The upgrade did not install the reviewed OpenAL Soft library.'
+    }
     if (Test-Path -LiteralPath $oldEditor) { throw 'The upgrade left the previous app files installed.' }
     Invoke-Setup $previous -Reject
     if ((Get-InstalledEditor $current) -ne $newEditor) { throw 'The rejected downgrade changed the installation.' }
@@ -117,11 +122,11 @@ try {
     Start-Editor $newEditor 'current'
     $hashes = Get-SavedHashes
     Remove-Installation
-    if ((Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $newEditor)) {
+    if ((Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $newEditor) -or (Test-Path -LiteralPath $audio)) {
         throw 'Uninstall left the installed program or its registration.'
     }
     if (Compare-Object $hashes (Get-SavedHashes)) { throw 'Uninstall changed the project or profile.' }
-    'Setup install, first start, upgrade, downgrade rejection, Start link, uninstall, and data preservation passed.'
+    'Setup install, first start, upgrade, bundled audio, downgrade rejection, Start link, uninstall, and data preservation passed.'
 }
 finally {
     $env:VULTURED_LOCAL_APP_DATA = $priorProfile

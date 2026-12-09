@@ -23,14 +23,11 @@ public sealed class PortableUpdateTests : IDisposable
         Assert.Null(await source.FindUpdate(Version.Parse(current), CancellationToken.None));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task InstallsNewerVersionBesideCurrentAfterVerification(bool withAudio)
+    [Fact]
+    public async Task InstallsNewerVersionWithItsAudioBesideCurrentAfterVerification()
     {
         var cancellation = CancellationToken.None;
         var current = PrepareCurrent();
-        if (!withAudio) File.Delete(Path.Combine(current, "soft_oal.dll"));
         var source = Source(Package());
         var release = Assert.IsType<PortableRelease>(await source.FindUpdate(new Version(1, 9, 9), cancellation));
         string? launched = null;
@@ -38,7 +35,7 @@ public sealed class PortableUpdateTests : IDisposable
         {
             launched = path;
             Assert.Equal("new editor", File.ReadAllText(path));
-            Assert.Equal(withAudio, File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "soft_oal.dll")));
+            Assert.Equal("new audio", File.ReadAllText(Path.Combine(Path.GetDirectoryName(path)!, "soft_oal.dll")));
             return Task.CompletedTask;
         }, cancellation);
         Assert.Equal(Path.Combine(_root.FullName, "Vultured-v1.10.0-win-x64", PortableUpdateInstaller.Editor), launched);
@@ -123,7 +120,7 @@ public sealed class PortableUpdateTests : IDisposable
     {
         var current = Directory.CreateDirectory(Path.Combine(_root.FullName, "current")).FullName;
         File.WriteAllText(Path.Combine(current, PortableUpdateInstaller.Editor), "old editor");
-        File.Copy(Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native", "soft_oal.dll"), Path.Combine(current, "soft_oal.dll"));
+        File.WriteAllText(Path.Combine(current, "soft_oal.dll"), "old audio");
         return current;
     }
 
@@ -134,6 +131,7 @@ public sealed class PortableUpdateTests : IDisposable
         {
             Add(PortableUpdateInstaller.Marker, "1.10.0");
             Add(PortableUpdateInstaller.Editor, "new editor");
+            Add("soft_oal.dll", "new audio");
             void Add(string name, string content)
             {
                 using var writer = new StreamWriter(zip.CreateEntry(name).Open(), Encoding.UTF8);

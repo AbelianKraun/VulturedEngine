@@ -1,0 +1,23 @@
+OpenAL Soft 1.23.1 in Vultured for Windows x64
+
+soft_oal.dll is OpenAL Soft 1.23.1, licensed under the GNU Library General
+Public License version 2 or (at your option) any later version. Its license
+text is openal-soft.txt in this folder. Vultured loads it dynamically at run
+time as a separate library. You may replace soft_oal.dll next to
+Vultured.Editor.exe with another compatible OpenAL Soft build.
+
+Binary: runtimes/win-x64/native/soft_oal.dll from the NuGet package
+Silk.NET.OpenAL.Soft.Native 1.23.1 by the .NET Foundation and Contributors.
+  https://api.nuget.org/v3-flatcontainer/silk.net.openal.soft.native/1.23.1/silk.net.openal.soft.native.1.23.1.nupkg
+  Package SHA-256: fcba1d070364f3d6d756dc80e94d52c2f42754109aa75681333747ab581463ea
+  Library SHA-256: a6ab25f02bb6ed35bc301655e11da63c8bf55614a8c51326c7e4f033041a2957
+
+Corresponding source: OpenAL Soft tag 1.23.1, commit
+d3875f333fb6abe2f39d82caca329414871ae53b, the commit the library reports.
+  https://github.com/kcat/openal-soft/tree/1.23.1
+  https://github.com/kcat/openal-soft/archive/refs/tags/1.23.1.tar.gz
+The Silk.NET build scripts for the package are in https://github.com/dotnet/Silk.NET.
+
+For at least three years after we distribute this release, we will give anyone
+who asks a complete copy of this source, for no more than the cost of
+providing it. Ask in an issue at https://github.com/AbelianKraun/VulturedEngine/issues.

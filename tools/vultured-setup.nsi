@@ -26,7 +26,7 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) Vultured contributors"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${VERSION}\${EDITOR}"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\${VERSION}\SETUP.txt"
-!define MUI_FINISHPAGE_SHOWREADME_TEXT "Open the quick start and optional audio setup"
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "Open the quick start"
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES

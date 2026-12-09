@@ -8,6 +8,7 @@
 L'elenco completo, con versioni e licenze, è in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), generato da `tools/update-notices.ps1`.
 La fisica usa NVIDIA PhysX 5 (BSD-3-Clause) tramite MagicPhysX di Cysharp e physx-sys di Embark Studios (MIT); le licenze sono in `licenses/`.
 Il lettore video usa FFmpeg 8.1 (LGPL-3.0-or-later) come libreria condivisa e FFmpeg.AutoGen 8.1.0, binding C# di Ruslan Balanukhin.
+L'audio usa OpenAL Soft 1.23.1 (LGPL-2.0-or-later) di Chris Robinson e contributori, dal pacchetto NuGet Silk.NET.OpenAL.Soft.Native 1.23.1. Lo ZIP e il Setup per Windows lo includono come `soft_oal.dll` separata e sostituibile, con il testo LGPL e l'offerta del sorgente in `licenses/portable-dependencies/`. [Sorgenti OpenAL Soft 1.23.1](https://github.com/kcat/openal-soft/tree/1.23.1).
 
 Per Linux e macOS, `tools/build-native-unix.sh` compila le stesse sorgenti PhysX e le librerie condivise di FFmpeg 8.1 con licenza LGPL-2.1-or-later. [Sorgenti FFmpeg n8.1](https://github.com/FFmpeg/FFmpeg/tree/n8.1).
 
