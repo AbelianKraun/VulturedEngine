@@ -1,72 +1,72 @@
-# Sistema visivo di Vultured Editor
+# Vultured Editor visual system
 
-Vultured Editor e il launcher usano Dear ImGui con le palette e i componenti di SqlCraft. Il progetto salva il tema in `.editor-preferences.json` e la posizione delle finestre in `.editor-layout.ini`. Il launcher usa Charcoal.
+Vultured Editor and the launcher use Dear ImGui with the SqlCraft palettes and components. The project saves the theme in `.editor-preferences.json` and the window positions in `.editor-layout.ini`. The launcher uses Charcoal.
 
-## Colori
+## Colors
 
-`EditorPalette` contiene i tredici ruoli. Usa un ruolo quando aggiungi un pannello o un controllo.
+`EditorPalette` holds the thirteen roles. Use a role when you add a panel or a control.
 
-| Ruolo | Uso |
+| Role | Use |
 | --- | --- |
-| `Chrome` | Barre dell'app e sfondo del dock |
-| `Canvas` | Superficie della vista 3D e righe alternate |
-| `Dock` | Pulsanti secondari e intestazioni |
-| `Card` | Pannelli, dialoghi, menu e scheda attiva |
-| `Field` | Campi e pulsanti disattivati |
-| `Border` | Cornici e divisori |
-| `InputBorder` | Bordo dei pulsanti secondari e superficie del campo attivo |
-| `TabStrip` | Schede inattive |
-| `Hover` | Superficie al passaggio del puntatore |
-| `Selected` | Righe selezionate e testo selezionato |
-| `Accent` | Indicatore della scheda, focus e link |
-| `AccentStrong` | Riempimento delle azioni primarie |
-| `Text` | Testo principale |
+| `Chrome` | App bars and dock background |
+| `Canvas` | 3D view surface and alternating rows |
+| `Dock` | Secondary buttons and headers |
+| `Card` | Panels, dialogs, menus and the active tab |
+| `Field` | Fields and disabled buttons |
+| `Border` | Frames and dividers |
+| `InputBorder` | Secondary button border and active field surface |
+| `TabStrip` | Inactive tabs |
+| `Hover` | Surface under the pointer |
+| `Selected` | Selected rows and selected text |
+| `Accent` | Tab indicator, focus and links |
+| `AccentStrong` | Fill of primary actions |
+| `Text` | Primary text |
 
-Charcoal è il tema predefinito. In **Preferences** sono disponibili anche Dark, Ocean, Forest, Amethyst e Midnight. Il testo principale ha un contrasto di almeno 7:1 sulle superfici e il testo secondario di almeno 4,5:1 sulle carte. I valori esadecimali sono gli stessi della [tabella dei temi di SqlCraft](../artifacts/sqlcraft-reference/DESIGN_SYSTEM.md#temi).
+Charcoal is the default theme. **Preferences** also offers Dark, Ocean, Forest, Amethyst and Midnight. Primary text has a contrast of at least 7:1 on surfaces, and secondary text at least 4.5:1 on cards. The hex values are the same as in the [SqlCraft theme table](../artifacts/sqlcraft-reference/DESIGN_SYSTEM.md#temi).
 
-I colori fissi sono Muted (`#99a2b2`), Green (`#62cd9b`), Red (`#f06060`), PositiveFill (`#207851`) e DangerFill (`#b02c35`). La console usa anche l'ambra (`#e5bf74`) per gli avvisi.
+The fixed colors are Muted (`#99a2b2`), Green (`#62cd9b`), Red (`#f06060`), PositiveFill (`#207851`) and DangerFill (`#b02c35`). The console also uses amber (`#e5bf74`) for warnings.
 
-## Misure e caratteri
+## Sizes and fonts
 
-| Elemento | Misura logica |
+| Element | Logical size |
 | --- | --- |
-| Distanza tra controlli | 6 × 5 pt |
-| Margine interno del pannello | 12 pt |
-| Raggio di finestre, menu, controlli | 10, 8, 4 pt |
+| Spacing between controls | 6 × 5 pt |
+| Panel padding | 12 pt |
+| Radius of windows, menus, controls | 10, 8, 4 pt |
 | Dense, Compact, Form | 22, 24, 32 pt |
-| Pulsanti della barra, pulsanti icona e azioni | 24 pt, come un campo Compact; il pulsante icona è quadrato |
-| Intestazione di sezione e di accordion | 26 pt |
-| Casella di spunta | 16 pt, raggio 3 pt, centrata in verticale nella riga |
-| Azione di dialogo | 32 pt di altezza, almeno 104 pt di larghezza |
-| Schede del dock e divisori | 28 pt, 4 pt |
+| Bar buttons, icon buttons and actions | 24 pt, like a Compact field; the icon button is square |
+| Section and accordion header | 26 pt |
+| Checkbox | 16 pt, 3 pt radius, vertically centered in the row |
+| Dialog action | 32 pt high, at least 104 pt wide |
+| Dock tabs and dividers | 28 pt, 4 pt |
 
-Inter Regular è il testo di base a 13 pt. Inter SemiBold distingue titoli, pulsanti e schede. Il titolo del launcher usa 24 pt. JetBrains Mono è usato per la console e i valori numerici principali. La scala di ImGui adatta misure e caratteri alla densità del monitor.
+Inter Regular is the base text at 13 pt. Inter SemiBold marks titles, buttons and tabs. The launcher title uses 24 pt. JetBrains Mono is used for the console and the main numeric values. ImGui's scale adapts sizes and fonts to the monitor's density.
 
-`EditorIcon` contiene i glifi ricavati da `Fonts/codepoints.json`. `EditorFonts` carica soltanto i glifi della tabella e li unisce ai due pesi di Inter, spostati in basso di 3 pt perché il centro dell'icona coincida con quello delle maiuscole accanto. Usa il nome del glifo in `EditorWidgets` e aggiungi un tooltip ai pulsanti privi di testo.
+`EditorIcon` holds the glyphs taken from `Fonts/codepoints.json`. `EditorFonts` loads only the glyphs in the table and merges them into the two Inter weights, shifted down by 3 pt so the icon's center matches that of the capitals next to it. Use the glyph name in `EditorWidgets` and add a tooltip to buttons without text.
 
-Tutti i pulsanti di una riga sono alti quanto un campo, così pulsanti, icone, campi e testo allineato con `AlignTextToFramePadding` condividono il centro verticale. Il pulsante comunica a ImGui la linea di base della sua etichetta, quindi il testo scritto dopo di lui con `SameLine` si allinea da solo. La barra in alto centra la sua riga sotto il menu e la barra di stato centra la propria.
+Every button in a row is as tall as a field, so buttons, icons, fields and text aligned with `AlignTextToFramePadding` share the same vertical center. The button tells ImGui the baseline of its label, so text written after it with `SameLine` lines up on its own. The top bar centers its row under the menu, and the status bar centers its own.
 
-## Componenti e stati
+## Components and states
 
-- Usa `Toolbar` per azioni con icona ed etichetta. Scegli Primary per l'azione principale, Secondary per gli strumenti, Positive per confermare un risultato e Danger per un'azione distruttiva.
-- Le barre sovrapposte alla vista 3D usano i segmenti di `EditorWidgets.Segments.cs` dentro una pillola: sfondo Card all'86%, bordo Border al 70%, margine interno 4 pt e raggio pari a metà altezza. `Segment` è un'icona quadrata da 24 pt, trasparente a riposo, Hover sotto il puntatore e AccentStrong con glifo bianco quando è selezionata; con `menu` è larga 36 pt e finisce con un chevron Muted più piccolo. `SegmentChevron` è la metà stretta (14 pt) di un segmento diviso, come la calamita dello snap e i suoi passi. I segmenti di un gruppo distano 2 pt; `SegmentSeparator` divide i gruppi con una linea alta metà riga in 11 pt. Un interruttore a due stati mostra lo stato attuale con l'icona, non con un riempimento; un interruttore acceso/spento usa la selezione. Ogni segmento ha un tooltip con nome e scorciatoia, e il menu che apre parte 8 pt sotto la pillola, allineato al segmento.
-- Usa `Dialog` per le azioni nei dialoghi. Usa `Search` per i filtri di alberi ed elenchi.
-- Usa `TreeRow` negli alberi (gerarchia, cartelle degli asset) e `TreeSection` per i gruppi annidati che si chiudono. Entrambi si aprono con lo stesso chevron degli accordion, in Muted, al posto del triangolo di ImGui, centrato in verticale con icona e testo della riga; una foglia non ha chevron. `Section` è un'intestazione di gruppo che non si chiude: icona e titolo sopra una linea sottile, a filo con le etichette dei campi e con un po' di spazio sopra quando non apre la finestra. `Accordion` è l'intestazione che si chiude: riempimento Dock, chevron, icona, titolo e, se serve, il pulsante **⋯** delle azioni sulla stessa riga. Il contenuto aperto sta sotto senza rientro, con le etichette nella stessa colonna dei campi fuori dall'accordion. `SectionCard` è un `Accordion` il cui stato aperto resta nella finestra di ImGui.
-- Ogni componente del nodo è un accordion nella scheda **Object**, nell'ordine del menu **Add component**, che sta sotto l'ultimo. Il menu **⋯** offre **Remove component**. Lo stato aperto o chiuso appartiene al tipo di componente (`ComponentAccordions`) e vale per tutti i nodi finché l'editor resta aperto; ogni tipo parte aperto e un componente appena aggiunto si apre. La casella **Enabled** appare per prima se il componente espone quel campo.
-- Le caselle di spunta usano `Toggle` o `CheckProperty` e misurano sempre 16 pt, in qualsiasi riga: la riga resta alta quanto un campo e la casella sta al centro, allineata con l'etichetta a sinistra e con il testo a destra. Non usare `ImGui.Checkbox`, che è alta quanto il campo e cresce con il suo margine interno (32 pt in una riga Form).
-- Ogni comportamento C# del nodo è un accordion come i componenti, sotto **C# behaviours**: il menu **⋯** offre **Edit script** e **Remove behaviour**, e il doppio clic sull'intestazione apre lo script.
-- I menu a tendina (`BeginCombo`) finiscono con lo stesso chevron degli accordion, in Muted, al posto della freccia di ImGui; l'anteprima troppo lunga si accorcia con i puntini.
-- Le proprietà si modificano dal vivo, senza bozza né **Apply**: ogni campo scrive nel modello appena cambia, e un trascinamento o un valore digitato è un solo passo di undo. Per i componenti lo fa un `ComponentCard` per ogni componente del nodo selezionato, che non copia le impostazioni e rilegge il nodo a ogni frame. Un valore rifiutato dal validatore non si scrive: `OutlineInvalid` borda il campo di rosso e `ErrorText` sotto dice il motivo.
-- Usa i controlli in `EditorWidgets.Fields.cs` per le proprietà. Allineano l'etichetta a sinistra e il controllo a destra. I campi numerici usano JetBrains Mono. Passa un ID che inizia con `##` quando hai già disegnato l'etichetta.
-- I colori usano `ColorEdit3` e `ColorEdit4`: un campione largo quanto il campo che apre il selettore, senza quattro numeri compressi. Le rotazioni usano `RotationField` in gradi. Le maschere di bit usano `MaskCombo`, che nell'anteprima scrive Everything, Nothing o i nomi dei bit attivi.
-- Etichette e valori delle enumerazioni sono in sentence case (`Ray mask`, non `Ray Mask`; `First column`, non `FirstColumn`); `ComponentEditing.FieldLabel` li ricava dai nomi. Una grandezza con unità la scrive tra parentesi alla fine: `Width (m)`, `Duration (s)`, `Speed (m/s)`. Gli angoli sono sempre in gradi con `(°)`, anche quando il valore salvato è in radianti. La colonna delle etichette occupa circa il 42% del pannello; un'etichetta troncata mostra il testo intero nel tooltip.
-- Un elenco vuoto mostra `EmptyState`: testo Muted che dice cosa fare. Un errore di validazione accanto al controllo usa `ErrorText`. Nei menu lunghi, `MenuHeading` separa i gruppi e `Search` filtra le voci; una voce non disponibile resta disattivata con il motivo nel tooltip.
-- Usa `Tab` per le schede interne. Le schede del dock usano `Card` quando selezionate e `TabStrip` a riposo. `EditorDock` sposta in basso il tratto di accento da 2 pt intervenendo sulla geometria di disegno di ImGui. Ogni pannello si chiude dalla **X** sulla propria scheda, accanto al nome, che compare sulla scheda attiva e al passaggio del puntatore; il dock non ha una **X** separata in fondo alla barra delle schede. ImGui gestisce i bersagli di chiusura, il trascinamento e l'aggancio.
-- Usa `BeginPanel` ed `EndPanel` per le finestre richiudibili. **View** le riapre e **Reset layout** ricrea il dock iniziale. Il pannello ritaglia il contenuto dove comincia, non sotto la barra delle schede: scorrendo, il margine interno in alto resta vuoto e il contenuto non tocca le schede.
-- Apri menu, popup e tooltip con `EditorWidgets`. Il widget disegna l'ombra nella lista della finestra, così segue l'ordine di sovrapposizione quando più pannelli sono aperti. Menu e tooltip usano raggio 8 pt, spostamento verticale 4 pt e sfocatura di 14 pt. Dialoghi e pannelli flottanti usano raggio 10 pt, spostamento 8 pt e sfocatura di 28 pt.
+- Use `Toolbar` for actions with an icon and a label. Choose Primary for the main action, Secondary for tools, Positive to confirm a result and Danger for a destructive action.
+- Bars overlaid on the 3D view use the segments in `EditorWidgets.Segments.cs` inside a pill: Card background at 86%, Border border at 70%, 4 pt padding and a radius of half the height. `Segment` is a square 24 pt icon, transparent at rest, Hover under the pointer and AccentStrong with a white glyph when selected; with `menu` it is 36 pt wide and ends in a smaller Muted chevron. `SegmentChevron` is the narrow half (14 pt) of a split segment, like the snap magnet and its steps. Segments in a group are 2 pt apart; `SegmentSeparator` divides groups with a half-row line 11 pt tall. A two-state switch shows the current state with its icon, not with a fill; an on/off switch uses the selection. Every segment has a tooltip with its name and shortcut, and the menu it opens starts 8 pt below the pill, aligned with the segment.
+- Use `Dialog` for actions in dialogs. Use `Search` for filters on trees and lists.
+- Use `TreeRow` in trees (hierarchy, asset folders) and `TreeSection` for nested groups that collapse. Both open with the same chevron as the accordions, in Muted, instead of the ImGui triangle, vertically centered with the row's icon and text; a leaf has no chevron. `Section` is a group header that does not collapse: icon and title above a thin line, flush with the field labels and with some space above when it is not the first item in the window. `Accordion` is the header that collapses: Dock fill, chevron, icon, title and, when needed, the **⋯** actions button on the same row. The open content sits below without indentation, with its labels in the same column as the fields outside the accordion. `SectionCard` is an `Accordion` whose open state stays in the ImGui window.
+- Every component of the node is an accordion in the **Object** tab, in the order of the **Add component** menu, which sits below the last one. The **⋯** menu offers **Remove component**. The open or closed state belongs to the component type (`ComponentAccordions`) and applies to every node while the editor stays open; every type starts open and a newly added component opens. The **Enabled** checkbox comes first if the component exposes that field.
+- Checkboxes use `Toggle` or `CheckProperty` and always measure 16 pt, in any row: the row stays as tall as a field and the box sits in the middle, aligned with the label on the left and the text on the right. Do not use `ImGui.Checkbox`, which is as tall as the field and grows with its padding (32 pt in a Form row).
+- Every C# behaviour of the node is an accordion like the components, under **C# behaviours**: the **⋯** menu offers **Edit script** and **Remove behaviour**, and double-clicking the header opens the script.
+- Dropdowns (`BeginCombo`) end with the same chevron as the accordions, in Muted, instead of the ImGui arrow; a preview that is too long is shortened with an ellipsis.
+- Properties are edited live, with no draft and no **Apply**: every field writes to the model as soon as it changes, and a drag or a typed value is a single undo step. For components, a `ComponentCard` per component of the selected node does this; it does not copy the settings and rereads the node every frame. A value the validator rejects is not written: `OutlineInvalid` gives the field a red border and `ErrorText` below states the reason.
+- Use the controls in `EditorWidgets.Fields.cs` for properties. They align the label on the left and the control on the right. Numeric fields use JetBrains Mono. Pass an ID that starts with `##` when you have already drawn the label.
+- Colors use `ColorEdit3` and `ColorEdit4`: a swatch as wide as the field that opens the picker, with no four cramped numbers. Rotations use `RotationField` in degrees. Bit masks use `MaskCombo`, which writes Everything, Nothing or the names of the set bits in its preview.
+- Labels and enumeration values are in sentence case (`Ray mask`, not `Ray Mask`; `First column`, not `FirstColumn`); `ComponentEditing.FieldLabel` derives them from the names. A quantity with a unit writes it in parentheses at the end: `Width (m)`, `Duration (s)`, `Speed (m/s)`. Angles are always in degrees with `(°)`, even when the saved value is in radians. The label column takes about 42% of the panel; a truncated label shows the full text in its tooltip.
+- An empty list shows `EmptyState`: Muted text that says what to do. A validation error next to the control uses `ErrorText`. In long menus, `MenuHeading` separates the groups and `Search` filters the entries; an unavailable entry stays disabled with the reason in its tooltip.
+- Use `Tab` for inner tabs. Dock tabs use `Card` when selected and `TabStrip` at rest. `EditorDock` moves the 2 pt accent stroke to the bottom by adjusting ImGui's draw geometry. Every panel closes from the **X** on its own tab, next to the name, which appears on the active tab and on hover; the dock has no separate **X** at the end of the tab bar. ImGui handles the close targets, dragging and docking.
+- Use `BeginPanel` and `EndPanel` for closable windows. **View** reopens them and **Reset layout** recreates the initial dock. The panel clips its content where the content starts, not below the tab bar: when you scroll, the top padding stays empty and the content does not touch the tabs.
+- Open menus, popups and tooltips with `EditorWidgets`. The widget draws the shadow in the window's draw list, so it follows the stacking order when several panels are open. Menus and tooltips use an 8 pt radius, a 4 pt vertical offset and a 14 pt blur. Dialogs and floating panels use a 10 pt radius, an 8 pt offset and a 28 pt blur.
 
-La gerarchia rappresenta i tipi di oggetto con glifi distinti. Luci e camere sono nodi con un componente, come in Unity: la gerarchia li mostra con il glifo del tipo di luce o della camera, e il loro componente si modifica dal vivo nella scheda **Object**. La scheda **Scene** contiene solo le impostazioni dell'ambiente. **Assets** mostra il glifo del formato accanto all'eventuale anteprima.
+The hierarchy shows object types with distinct glyphs. Lights and cameras are nodes with a component, as in Unity: the hierarchy shows them with the glyph of the light type or of the camera, and their component is edited live in the **Object** tab. The **Scene** tab holds only the environment settings. **Assets** shows the format glyph next to the preview, if there is one.
 
-Nel launcher, ogni riga mostra il nome, il percorso e la data dell'ultima apertura registrata. Usa Tab per entrare nella lista, le frecce per spostare la selezione e Invio per aprire il progetto. Con il puntatore puoi usare il doppio clic o **Open selected**.
+In the launcher, every row shows the name, the path and the date of the last recorded opening. Use Tab to enter the list, the arrow keys to move the selection and Enter to open the project. With the pointer you can double-click or use **Open selected**.
 
-Il passaggio usa Hover o schiarisce dell'8% i pulsanti pieni. La navigazione da tastiera usa l'indicatore di focus nel colore Accent. I pulsanti condivisi disattivati usano Field e Muted al 60%.
+Hover uses Hover or lightens filled buttons by 8%. Keyboard navigation uses the focus indicator in the Accent color. Shared disabled buttons use Field and Muted at 60%.

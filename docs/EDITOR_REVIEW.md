@@ -1,59 +1,59 @@
-# Revisione dell'editor (dicembre 2026)
+# Editor review (December 2026)
 
-Revisione fatta pilotando l'editor reale con `--input-script` su NightWorkshop, CisternAtDawn, AfterTheStorm e su un progetto nuovo creato con `init`. Gli screenshot prima e dopo sono in `artifacts/editor-review/before` e `artifacts/editor-review/after` (cartella ignorata da Git); i nomi dei file corrispondono tra le due cartelle.
+Review done by driving the real editor with `--input-script` on NightWorkshop, CisternAtDawn, AfterTheStorm and a new project created with `init`. The before and after screenshots are in `artifacts/editor-review/before` and `artifacts/editor-review/after` (a folder Git ignores); the file names match between the two folders.
 
-## Cosa non andava e cosa è cambiato
+## What was wrong and what changed
 
-In ordine di gravità.
+In order of severity.
 
-### Flussi rotti o ambigui
+### Broken or ambiguous flows
 
-1. **Add component non aggiungeva nulla.** La voce scelta apriva una bozza; il componente compariva nel nodo solo dopo **Apply component**, in fondo a una scheda lunga. Aggiungendo Cloth a un cubo, l'elenco dei componenti restava invariato (`before/08-cloth-draft.png`). Ora la voce si aggiunge subito con i valori predefiniti, in un passo di undo, e apre la sua scheda (`after/08-cloth-added.png`). Se i valori predefiniti non sono validi, la scheda resta una bozza con l'errore in rosso e il pulsante **Add component**.
-2. **Il menu Add component era un elenco piatto di 30 voci** in ordine di dichiarazione, senza ricerca né icone distinte, e non diceva perché una voce non si poteva usare (`before/04-add-component.png`). Ora ha un campo di ricerca, sei gruppi (Rendering, Effects, Physics, Animation, Audio and video, UI) e un'icona per tipo. Le voci incompatibili sono disattivate e il tooltip spiega il motivo: componente già presente, superficie già guidata da Cloth, Soft body o River water, mesh o modello glTF mancante, conflitto tra Vehicle, Physics body, Character controller e Humanoid ragdoll (`after/04-add-component.png`, `after/04b-add-component-search.png`). Le regole stanno in `ComponentEditing.Unavailable`, accanto ai validatori.
-3. **Gli errori di Apply comparivano solo nella barra di stato**, lontano dalla scheda. Ora appaiono anche nella scheda, sotto i campi.
-4. **Il Mesh Renderer non diceva chi guida la mesh** se non aprendo la scheda. La riga dell'elenco ora mostra `Mesh Renderer (mesh driven by Cloth)` (`after/08-cloth-added.png`).
-5. **Doppio clic su un materiale senza selezione non faceva nulla**, senza messaggi. Ora la barra di stato chiede di selezionare un nodo e conferma l'assegnazione. Una scheda Mesh Renderer aperta si aggiorna, così **Apply component** non riporta il materiale precedente.
-6. **Il tasto Canc non cancellava la selezione** e i menu non indicavano le scorciatoie reali. C'è un comando **Delete** (Canc, riassegnabile in Preferences) con la stessa conferma del menu, un menu **Edit** (Undo, Redo, Rename, Duplicate, Copy, Paste, Delete, Frame selection) e **File → Save**. Le scorciatoie nei menu leggono le preferenze: prima il menu della gerarchia scriveva `F2` e `Ctrl+D` fissi anche dopo una riassegnazione.
+1. **Add component added nothing.** The chosen entry opened a draft; the component appeared on the node only after **Apply component**, at the bottom of a long card. After adding Cloth to a cube, the component list stayed the same (`before/08-cloth-draft.png`). Now the entry is added at once with its default values, in one undo step, and opens its card (`after/08-cloth-added.png`). If the default values are not valid, the card stays a draft with the error in red and the **Add component** button.
+2. **The Add component menu was a flat list of 30 entries** in declaration order, with no search or distinct icons, and it did not say why an entry could not be used (`before/04-add-component.png`). Now it has a search field, six groups (Rendering, Effects, Physics, Animation, Audio and video, UI) and one icon per type. Incompatible entries are disabled and the tooltip explains why: component already present, surface already driven by Cloth, Soft body or River water, missing mesh or glTF model, conflict between Vehicle, Physics body, Character controller and Humanoid ragdoll (`after/04-add-component.png`, `after/04b-add-component-search.png`). The rules live in `ComponentEditing.Unavailable`, next to the validators.
+3. **Apply errors appeared only in the status bar**, far from the card. Now they also appear in the card, below the fields.
+4. **The Mesh Renderer did not say what drives the mesh** unless you opened its card. The list row now shows `Mesh Renderer (mesh driven by Cloth)` (`after/08-cloth-added.png`).
+5. **Double-clicking a material with no selection did nothing**, with no message. Now the status bar asks you to select a node and confirms the assignment. An open Mesh Renderer card refreshes, so **Apply component** does not restore the previous material.
+6. **The Delete key did not delete the selection** and the menus did not show the real shortcuts. There is a **Delete** command (Delete, rebindable in Preferences) with the same confirmation as the menu, an **Edit** menu (Undo, Redo, Rename, Duplicate, Copy, Paste, Delete, Frame selection) and **File → Save**. The shortcuts in the menus read the preferences: before, the hierarchy menu showed a hard-coded `F2` and `Ctrl+D` even after rebinding.
 
-### Incoerenze
+### Inconsistencies
 
-7. **Rotazione come quaternione.** Transform, selezione multipla e i campi quaternione dei componenti mostravano quattro numeri X Y Z W. Ora `RotationField` mostra e modifica gli angoli in gradi; il formato salvato non cambia (`after/07-cube.png`).
-8. **Maschere in tre formati.** Render layers era `0x00000001`, il Ray mask del Mesh Renderer `FF` in esadecimale, la Ray visibility mask della scena `255` in decimale. Ora `MaskCombo` le mostra tutte allo stesso modo: Everything, Nothing o i nomi dei bit attivi (layer del progetto, oppure Ray group 1–8) (`after/13-ray-tracing.png`, `after/03-mesh-renderer.png`).
-9. **Chiavi grezze negli asset del Mesh Renderer**: `builtin:Cube`, `material:Materials/graphite.material.json`. Ora `Cube (built-in)` e `graphite`, con il percorso nell'elenco.
-10. **Colori come quattro numeri compressi** (Color di Cloth, colori di 3D text, particelle e altri). I campi colore dei componenti ora usano il selettore; `ColorEdit3` e `ColorEdit4` disegnano un campione largo quanto il campo che apre il selettore, con HDR dove serve.
-11. **Etichette in Title Case** generate dai nomi dei campi (`Ray Mask`, `Stretch Compliance`), mentre il resto dell'editor usa il sentence case. Ora `Ray mask`, `Stretch compliance`.
-12. **Etichette del Transform in carattere monospaziato** e più piccole delle altre; ora usano Inter come tutte le etichette, e i valori restano in JetBrains Mono. La selezione multipla chiamava la sezione "Local transform" con un'altra icona; ora è "Transform" come per il singolo nodo.
-13. **Icone generiche.** Sei sezioni della scheda Scene e metà dei componenti usavano la stessa icona. Ora ogni sezione e ogni componente ha un glifo Lucide proprio.
-14. **Detach** per i componenti diventa **Remove component**.
+7. **Rotation as a quaternion.** Transform, multi-selection and the quaternion fields of components showed four numbers X Y Z W. Now `RotationField` shows and edits the angles in degrees; the saved format does not change (`after/07-cube.png`).
+8. **Masks in three formats.** Render layers was `0x00000001`, the Mesh Renderer's Ray mask `FF` in hexadecimal, the scene's Ray visibility mask `255` in decimal. Now `MaskCombo` shows them all the same way: Everything, Nothing or the names of the set bits (project layers, or Ray group 1–8) (`after/13-ray-tracing.png`, `after/03-mesh-renderer.png`).
+9. **Raw keys in the Mesh Renderer assets**: `builtin:Cube`, `material:Materials/graphite.material.json`. Now `Cube (built-in)` and `graphite`, with the path in the list.
+10. **Colors as four cramped numbers** (Cloth's Color, colors of 3D text, particles and others). Component color fields now use the picker; `ColorEdit3` and `ColorEdit4` draw a swatch as wide as the field that opens the picker, with HDR where needed.
+11. **Title Case labels** generated from field names (`Ray Mask`, `Stretch Compliance`), while the rest of the editor uses sentence case. Now `Ray mask`, `Stretch compliance`.
+12. **Transform labels in a monospaced font** and smaller than the others; now they use Inter like every label, and the values stay in JetBrains Mono. Multi-selection called the section "Local transform" with a different icon; now it is "Transform" as for a single node.
+13. **Generic icons.** Six sections of the Scene tab and half of the components used the same icon. Now every section and every component has its own Lucide glyph.
+14. **Detach** for components becomes **Remove component**.
 
-### Rifinitura
+### Polish
 
-15. **Gizmo delle luci.** Ogni luce puntiforme e spot disegnava sempre la sfera o il cono del raggio: in NightWorkshop la vista era coperta di linee gialle (`before/01-open.png`). Ora ogni luce mostra l'icona e solo la luce selezionata disegna il raggio (`after/01-open.png`).
-16. **Inspector schiacciato.** History occupava un terzo della colonna destra. Nel layout iniziale l'inspector ha tutta l'altezza e la colonna è più larga (30%); Bake e History sono schede accanto. I progetti con un `.editor-layout.ini` salvato lo vedono dopo **View → Reset layout**.
-17. **Stati vuoti.** Assets vuoto non mostrava nulla; ora suggerisce cosa fare, e lo stesso vale per una ricerca senza risultati. Source control senza repository mostrava solo **Init repository**; ora spiega a cosa serve. Il testo usa il widget condiviso `EmptyState`, come l'inspector senza selezione.
-18. **GUI layout** compariva su ogni nodo; ora solo sui nodi con UI widget (resta in **View**).
+15. **Light gizmos.** Every point and spot light always drew its range sphere or cone: in NightWorkshop the view was covered in yellow lines (`before/01-open.png`). Now every light shows its icon and only the selected light draws its range (`after/01-open.png`).
+16. **Cramped inspector.** History took a third of the right column. In the default layout the inspector has the full height and the column is wider (30%); Bake and History are tabs next to it. Projects with a saved `.editor-layout.ini` see it after **View → Reset layout**.
+17. **Empty states.** An empty Assets panel showed nothing; now it suggests what to do, and the same goes for a search with no results. Source control without a repository showed only **Init repository**; now it explains what it is for. The text uses the shared `EmptyState` widget, like the inspector with no selection.
+18. **GUI layout** appeared on every node; now only on nodes with a UI widget (it stays in **View**).
 
-Il formato di `--input-script` accetta anche `type <testo>` e `scroll <tacche>`. Servono per cercare nel menu dei componenti e scorrere l'inspector da script.
+The `--input-script` format also accepts `type <text>` and `scroll <notches>`. They let a script search the component menu and scroll the inspector.
 
-## Seconda tornata: modifica dal vivo (dicembre 2026)
+## Second round: live editing (December 2026)
 
-Screenshot in `artifacts/editor-live/before` e `artifacts/editor-live/after`, presi pilotando l'editor su un progetto nuovo e su NightWorkshop.
+Screenshots in `artifacts/editor-live/before` and `artifacts/editor-live/after`, taken by driving the editor on a new project and on NightWorkshop.
 
-1. **Fatto: niente più bozza e Apply.** Ogni campo di una scheda scrive nel nodo appena cambia (`after/02-live-edit.png`). Un trascinamento o un valore digitato è un solo passo di undo, chiuso al rilascio del campo (`after/03-history.png`). La scheda non copia le impostazioni: `ComponentCard` rilegge il nodo a ogni frame, quindi undo, redo, `component_set` da CLI o MCP e gli script si vedono senza riaprirla (`after/04-undo.png`, `after/06-external-change.png`). Un valore non valido non si scrive: il campo resta bordato di rosso con il motivo sotto (`after/05-invalid.png`). Il codice delle bozze è sparito, compresi gli aggiornamenti della bozza dal gizmo del collider, dal doppio clic su un materiale e dal GUI layout. Se i valori predefiniti di un componente non sono validi, la voce di Add component è disattivata con l'errore nel tooltip invece di aprire una bozza; Ripple emitter e Spline follower puntano al primo fiume o alla prima spline della scena.
-2. **Fatto: Nav agent è un componente**, nel gruppo Navigation di Add component, con destinazione iniziale nella posizione del nodo (`after/07-add-component-navigation.png`). `NavAgentSettings` ha ora un costruttore senza parametri ed è già un campo di `NodeComponents`, quindi entra nel modello senza eccezioni. Il pulsante sotto Baking non c'è più.
-3. **Fatto: C# behaviours ha un solo picker.** **Add behaviour** apre un menu con ricerca dei tipi compilati, come Add component; i tipi già sul nodo sono disattivati. Via il campo di testo libero e la combo duplicata.
-4. **Fatto: etichette troncate.** La colonna delle etichette è circa il 42% del pannello invece di 104–126 pt fissi, e tutti i campi di una scheda usano la stessa larghezza, quindi i controlli sono allineati. Il tooltip mostra il testo intero; "Build acceleration structures" è diventato "Acceleration structures".
-5. **Fatto: unità coerenti.** Le grandezze dei componenti scrivono l'unità nella forma `Label (unit)`: `Width (m)`, `Lifetime min (s)`, `Speed (m/s)`, `Mass (kg)`. Gli angoli sono tutti in gradi con `(°)`: Cone angle, Corner angle, Field of view della camera, Swing del joint, Roll dei punti spline e Sun radius restano salvati in radianti ma si modificano in gradi; `(deg)` e `(degrees)` sono diventati `(°)`.
-6. **Fatto: "Light game UI theme"** è ora **Light theme** nella nuova sezione **Game UI** della scheda Scene (dentro Image and post-processing), insieme a **Backdrop blur (px)** (`after/09b-scene-tab-game-ui.png`).
-7. **Fatto: menu Edit con Select all (Ctrl+A) e Parent to active (Ctrl+P)**, riassegnabili in Preferences. Parent to active sposta i nodi selezionati sotto quello selezionato per ultimo (`after/10-edit-menu.png`).
-8. **Fatto: barra di stato in Play.** Ora dice "Playing · Scene edits are locked until Stop".
-9. **Fatto: colori.** I colori della scheda Scene (sole, cielo, orizzonte, terreno) e delle luci erano tre numeri: ora usano il campione condiviso con HDR. Anche `tint` e `background` dei componenti usano il campione. Lo screenshot `after/08-cloth-added.png` della prima tornata mostrava ancora Title Case e quattro numeri per Color perché era stato preso con un binario precedente a quelle correzioni; `editor-live/before/01-cloth-card.png` mostra lo stato reale di partenza.
-10. **Fatto: sentence case anche nei valori.** Le enumerazioni si leggono `First column`, non `FirstColumn`; il componente si chiama **Mesh renderer**.
+1. **Done: no more draft and Apply.** Every field of a card writes to the node as soon as it changes (`after/02-live-edit.png`). A drag or a typed value is a single undo step, closed when the field is released (`after/03-history.png`). The card does not copy the settings: `ComponentCard` rereads the node every frame, so undo, redo, `component_set` from the CLI or MCP, and scripts show up without reopening it (`after/04-undo.png`, `after/06-external-change.png`). An invalid value is not written: the field keeps a red border with the reason below (`after/05-invalid.png`). The draft code is gone, including the draft updates from the collider gizmo, from double-clicking a material and from GUI layout. If a component's default values are not valid, its Add component entry is disabled with the error in the tooltip instead of opening a draft; Ripple emitter and Spline follower point to the scene's first river or first spline.
+2. **Done: Nav agent is a component**, in the Navigation group of Add component, with its initial destination at the node's position (`after/07-add-component-navigation.png`). `NavAgentSettings` now has a parameterless constructor and is already a field of `NodeComponents`, so it fits the model without exceptions. The button under Baking is gone.
+3. **Done: C# behaviours has a single picker.** **Add behaviour** opens a menu with search over the compiled types, like Add component; types already on the node are disabled. The free text field and the duplicate combo are gone.
+4. **Done: truncated labels.** The label column is about 42% of the panel instead of a fixed 104–126 pt, and every field of a card uses the same width, so the controls line up. The tooltip shows the full text; "Build acceleration structures" became "Acceleration structures".
+5. **Done: consistent units.** Component quantities write their unit in the form `Label (unit)`: `Width (m)`, `Lifetime min (s)`, `Speed (m/s)`, `Mass (kg)`. Angles are all in degrees with `(°)`: Cone angle, Corner angle, the camera's Field of view, the joint's Swing, the spline points' Roll and Sun radius stay saved in radians but are edited in degrees; `(deg)` and `(degrees)` became `(°)`.
+6. **Done: "Light game UI theme"** is now **Light theme** in the new **Game UI** section of the Scene tab (inside Image and post-processing), together with **Backdrop blur (px)** (`after/09b-scene-tab-game-ui.png`).
+7. **Done: Edit menu with Select all (Ctrl+A) and Parent to active (Ctrl+P)**, rebindable in Preferences. Parent to active moves the selected nodes under the one selected last (`after/10-edit-menu.png`).
+8. **Done: status bar in Play.** It now says "Playing · Scene edits are locked until Stop".
+9. **Done: colors.** The colors of the Scene tab (sun, sky, horizon, ground) and of the lights were three numbers: now they use the shared swatch with HDR. Component `tint` and `background` also use the swatch. The first round's `after/08-cloth-added.png` screenshot still showed Title Case and four numbers for Color because it was taken with a binary that predated those fixes; `editor-live/before/01-cloth-card.png` shows the real starting state.
+10. **Done: sentence case in values too.** Enumerations read `First column`, not `FirstColumn`; the component is called **Mesh renderer**.
 
-## Cosa resta, in ordine di priorità
+## What remains, in order of priority
 
-1. **Ordine dei componenti fisso.** L'elenco segue i gruppi del menu e non si può riordinare: i componenti sono campi di `NodeComponents`, non una lista.
-2. **Terreno con bozza.** Il terreno della scheda Scene usa ancora una bozza da confermare e va portato alla modifica dal vivo con lo stesso schema di `ComponentCard`. Le luci sono diventate componenti (voce "Entità come in Unity" del TODO) e si modificano già dal vivo. Le impostazioni di progetto (finestra, layer, tag) restano un modulo da salvare, perché scrivono file condivisi da tutte le scene.
-3. **Menu Edit senza Group**, e il menu Assets non ha "New → Material" disattivato con motivo quando manca la selezione per "Prefab from selection".
-4. **"Scene View"** resta in Title Case: è l'ID della finestra nel layout salvato, e rinominarlo staccherebbe la vista dal dock nei progetti esistenti.
-5. **Nomi propri nelle enumerazioni**: la conversione in sentence case scrive `Catmull rom` per `CatmullRom`.
+1. **Fixed component order.** The list follows the menu groups and cannot be reordered: components are fields of `NodeComponents`, not a list.
+2. **Terrain with a draft.** The Scene tab's terrain still uses a draft you have to confirm, and it needs to move to live editing with the same pattern as `ComponentCard`. Lights became components (the "Unity-style entities" TODO item) and are already edited live. Project settings (window, layers, tags) stay a form you save, because they write files shared by every scene.
+3. **Edit menu without Group**, and the Assets menu does not have "New → Material" disabled with a reason when "Prefab from selection" has no selection.
+4. **"Scene View"** stays in Title Case: it is the window ID in the saved layout, and renaming it would detach the view from its dock in existing projects.
+5. **Proper names in enumerations**: the sentence case conversion writes `Catmull rom` for `CatmullRom`.

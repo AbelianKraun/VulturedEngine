@@ -1,8 +1,8 @@
-# Esportazione web con WebAssembly e WebGPU
+# Web export with WebAssembly and WebGPU
 
-## Esporta e avvia il campione
+## Export and run the sample
 
-Dall'editor apri `samples/Web`. In **Build settings** seleziona **Web**, **Release** e le scene **Main** e **Accent**, con **Main** come scena di avvio. Esporta in una directory nuova. Puoi usare gli stessi parametri da CLI o MCP con il runtime `browser-wasm`.
+In the editor, open `samples/Web`. In **Build settings**, select **Web**, **Release** and the scenes **Main** and **Accent**, with **Main** as the startup scene. Export to a new directory. You can pass the same parameters from the CLI or MCP with the `browser-wasm` runtime.
 
 ```powershell
 dotnet build src/Vultured.Editor
@@ -10,200 +10,200 @@ dotnet src/Vultured.Editor/bin/Debug/net11.0/Vultured.Editor.dll call samples/We
 pwsh tools/serve-web.ps1 artifacts/web-ext -Port 8080
 ```
 
-Apri `http://localhost:8080/` in un browser con WebGPU. Dovresti vedere il cubo a scacchi, la sfera, il robot che saluta e il pannello video. I controlli richiedono il focus sul canvas.
+Open `http://localhost:8080/` in a browser with WebGPU. You should see the checkered cube, the sphere, the waving robot and the video panel. The controls need focus on the canvas.
 
-| Controllo | Effetto |
+| Control | Effect |
 | --- | --- |
-| Clic su cubo o sfera | Esegue un raycast CPU e cambia l'emissione del materiale colpito |
-| Tasto sinistro premuto | Accelera la rotazione del cubo |
-| **L** | Alterna la luce puntiforme. Sole e spot continuano a illuminare |
-| **F** | Attiva o spegne la nebbia volumetrica della scena |
-| **G** | Alterna una gradazione fredda e desaturata con vignettatura e l'immagine neutra |
-| **T** | Porta la pioggia in tre secondi e poi la toglie. Le superfici esposte si bagnano |
-| **P** | Posa una pozzanghera davanti alla camera, con riflessi, bordo bagnato e un anello al secondo. Premuto di nuovo la schizza |
-| **O** | Attiva o spegne l'occlusione ambientale in screen space della scena, con raggio di 0,8 m |
-| **N** | Riscrive l'insegna `World Text` sopra il cubo e accende la nebbia del testo |
-| **C** | Toglie le nuvole dal cielo tramite `Scene.Lighting` e poi le rimette |
-| **A** | Carica o scarica `Accent`, con un pannello trasparente, una luce e una sorgente audio 3D |
-| **R** | Ricarica `Main` e scarica le scene additive |
-| **Enable audio**, poi **Spazio** | Abilita l'audio del gioco e riproduce un tono |
+| Click on the cube or sphere | Runs a CPU raycast and changes the emission of the hit material |
+| Hold the left button | Speeds up the cube's rotation |
+| **L** | Toggles the point light. The sun and spot keep lighting the scene |
+| **F** | Turns the scene's volumetric fog on or off |
+| **G** | Switches between a cold, desaturated grade with vignetting and the neutral image |
+| **T** | Brings in rain over three seconds, then removes it. Exposed surfaces get wet |
+| **P** | Places a puddle in front of the camera, with reflections, a wet edge and one ring per second. Press it again to splash it |
+| **O** | Turns the scene's screen-space ambient occlusion on or off, with a radius of 0.8 m |
+| **N** | Rewrites the `World Text` sign above the cube and turns on the text fog |
+| **C** | Removes the clouds from the sky through `Scene.Lighting`, then puts them back |
+| **A** | Loads or unloads `Accent`, with a transparent panel, a light and a 3D audio source |
+| **R** | Reloads `Main` and unloads the additive scenes |
+| **Enable audio**, then **Space** | Enables game audio and plays a tone |
 
-Una barra Canvas2D in basso riassume i controlli.
+A Canvas2D bar at the bottom summarizes the controls.
 
-### Mouse catturato
+### Captured mouse
 
-Uno script cattura il mouse impostando `mouse.Cursor.CursorMode = CursorMode.Raw`, come su desktop. Il browser concede il pointer lock solo durante un gesto: la pagina lo chiede al clic sul canvas, e nel frame in cui lo script lo vuole se un clic recente è ancora attivo. Una pagina incorporata che nega il pointer lock lascia il mouse libero e `mouse.Position` segue il cursore. Con il pointer lock `mouse.Position` avanza dei movimenti grezzi. **Esc** rilascia il mouse e lo script vede di nuovo `CursorMode.Normal`.
+A script captures the mouse by setting `mouse.Cursor.CursorMode = CursorMode.Raw`, as on desktop. The browser grants pointer lock only during a gesture. The page requests it when you click the canvas, and in the frame where the script wants it if a recent click is still active. An embedded page that denies pointer lock leaves the mouse free, and `mouse.Position` follows the cursor. With pointer lock, `mouse.Position` advances by the raw movements. **Esc** releases the mouse and the script sees `CursorMode.Normal` again.
 
-### Configura l'hosting statico
+### Configure static hosting
 
-Su un server remoto usa HTTPS. Distribuisci i file statici, inclusi `vultured.js` e `vultured-runtime.js`, insieme a `_framework/`, `player.json`, `game.pack.json` e le parti `game.pack.000`, `game.pack.001` e seguenti. Includi i file precompressi `.br` e `.gz`. La cartella `_framework/` contiene `Vultured.Web.dll`, `Vultured.Browser.dll` e `vultured.wasm`, il runtime Mono WebAssembly dell'SDK .NET.
+On a remote server, use HTTPS. Deploy the static files, including `vultured.js` and `vultured-runtime.js`, together with `_framework/`, `player.json`, `game.pack.json` and the parts `game.pack.000`, `game.pack.001` and so on. Include the precompressed `.br` and `.gz` files. The `_framework/` folder contains `Vultured.Web.dll`, `Vultured.Browser.dll` and `vultured.wasm`, the Mono WebAssembly runtime from the .NET SDK.
 
-Per una richiesta al percorso originale, scegli il file precompresso in base a `Accept-Encoding`. A parità di preferenza usa Brotli. Servi il file originale se il client richiede `identity` o se manca una variante accettabile e il client consente `identity`. `tools/serve-web.ps1` applica la stessa negoziazione per `GET` e `HEAD`.
+For a request to the original path, pick the precompressed file based on `Accept-Encoding`. When preferences are equal, use Brotli. Serve the original file if the client requests `identity`, or if no acceptable variant exists and the client allows `identity`. `tools/serve-web.ps1` applies the same negotiation for `GET` and `HEAD`.
 
-- Imposta `Content-Encoding: br` per `.br` o `Content-Encoding: gzip` per `.gz`. Evita la ricompressione da parte del server o della CDN.
-- Imposta `Vary: Accept-Encoding` anche per le risposte senza compressione. Se invii `Content-Length`, usa la dimensione del file servito.
-- Usa il MIME del percorso originale. Servi `.wasm` come `application/wasm`, i moduli `.js` come `text/javascript` e `.dll` e le parti del pacchetto come `application/octet-stream`. Le parti sono già compresse con gzip e non hanno file precompressi: servile così come sono, senza `Content-Encoding`.
+- Set `Content-Encoding: br` for `.br` or `Content-Encoding: gzip` for `.gz`. Prevent the server or CDN from compressing again.
+- Set `Vary: Accept-Encoding` on uncompressed responses too. If you send `Content-Length`, use the size of the file you serve.
+- Use the MIME type of the original path. Serve `.wasm` as `application/wasm`, `.js` modules as `text/javascript`, and `.dll` files and package parts as `application/octet-stream`. The parts are already gzip-compressed and have no precompressed files: serve them as they are, without `Content-Encoding`.
 
-### Pacchetto in parti
+### Split package
 
-L'export web non pubblica `game.pack` intero. `WebPack` lo divide in parti da 16 MiB di pacchetto, `game.pack.000`, `game.pack.001` e seguenti, ciascuna compressa con gzip. Accanto scrive `game.pack.json` con la dimensione del pacchetto e, per ogni parte, il nome, i byte da scaricare, i byte di pacchetto che contiene e lo SHA-256 del file. La pagina scarica quattro parti alla volta (`fetchPack` in `vultured-runtime.js`), le decomprime con `DecompressionStream` e le ricompone in un solo buffer per `BrowserPlayer.Load`.
+The web export does not publish `game.pack` whole. `WebPack` splits it into parts of 16 MiB of package data, `game.pack.000`, `game.pack.001` and so on, each compressed with gzip. Next to them it writes `game.pack.json` with the package size and, for each part, the name, the bytes to download, the package bytes it holds and the SHA-256 of the file. The page downloads four parts at a time (`fetchPack` in `vultured-runtime.js`), decompresses them with `DecompressionStream` and reassembles them into a single buffer for `BrowserPlayer.Load`.
 
-- Se una connessione cade a metà, la parte riprende con una richiesta `Range` dal primo byte mancante. Se il server ignora il range o codifica il corpo, la parte riparte da zero. Le richieste fallite riprovano dopo 1, 2, 4 e 8 secondi, e ogni byte nuovo azzera il conteggio.
-- Dopo cinque tentativi di fila senza byte nuovi la pagina mostra l'errore e il pulsante **Retry**. Il clic riprende i download dal punto raggiunto. Un errore fuori dai download mostra lo stesso pulsante, che ricarica la pagina.
-- Una parte con uno SHA-256 diverso, per esempio una copia in cache di un export precedente, si riscarica senza cache. Se non corrisponde ancora, la pagina chiede di caricare di nuovo l'export completo.
-- `player.json`, `mesh.wgsl`, il font, `assemblies.txt`, gli assembly .NET e `vultured.wasm` seguono la stessa politica di retry. Gli assembly e `vultured.wasm` passano per `withResourceLoader` del runtime .NET. Il runtime scarica in parallelo al pacchetto.
-- Durante il download la pagina mostra al centro una barra e il testo `Downloading 37 / 71 MB`, poi `Starting…` fino al primo frame.
+- If a connection drops midway, the part resumes with a `Range` request from the first missing byte. If the server ignores the range or encodes the body, the part restarts from zero. Failed requests retry after 1, 2, 4 and 8 seconds, and every new byte resets the count.
+- After five attempts in a row with no new bytes, the page shows the error and the **Retry** button. Clicking it resumes the downloads from where they stopped. An error outside the downloads shows the same button, which reloads the page.
+- A part with a different SHA-256, for example a cached copy from an earlier export, is downloaded again without the cache. If it still does not match, the page asks you to upload the full export again.
+- `player.json`, `mesh.wgsl`, the font, `assemblies.txt`, the .NET assemblies and `vultured.wasm` follow the same retry policy. The assemblies and `vultured.wasm` go through the .NET runtime's `withResourceLoader`. The runtime downloads in parallel with the package.
+- During the download the page shows a bar in the center and the text `Downloading 37 / 71 MB`, then `Starting…` until the first frame.
 
-La compressione gzip delle parti non dipende dal server: il pacchetto viaggia compresso anche su un host che non negozia `Content-Encoding`. Alcuni host mandano le parti con `Content-Encoding: gzip`. La CDN di itch.io riconosce i byte gzip e li manda così come sono: il browser consegna la parte già decompressa. GitHub Pages invece la comprime di nuovo: il browser toglie solo la seconda compressione e consegna la parte come è salvata. Il loader accetta entrambe le forme. Riconosce quale è arrivata dai primi due byte e controlla la lunghezza corrispondente del manifest. Una parte già decompressa non passa per il controllo SHA-256, che riguarda i byte compressi. Per itch.io carica uno zip con `index.html` nella radice e senza i file `.br` e `.gz`.
+The gzip compression of the parts does not depend on the server: the package travels compressed even on a host that does not negotiate `Content-Encoding`. Some hosts send the parts with `Content-Encoding: gzip`. The itch.io CDN recognizes the gzip bytes and sends them as they are, so the browser delivers the part already decompressed. GitHub Pages compresses it again instead, so the browser removes only the second compression and delivers the part as stored. The loader accepts both forms. It detects which one arrived from the first two bytes and checks the matching length in the manifest. An already decompressed part skips the SHA-256 check, which covers the compressed bytes. For itch.io, upload a zip with `index.html` at the root and without the `.br` and `.gz` files.
 
-## API e limiti del player
+## Player API and limits
 
-`Vultured.Browser` compila le sorgenti CPU di scena e scripting condivise con il desktop. L'export genera un registro per i `Behaviour` agganciati alle scene incluse. Mono interpreta l'IL e la pubblicazione Release applica il trimming. Usa la cultura invariante anche negli script destinati al web. Il simbolo `VULTURED_BROWSER` distingue le API specifiche del browser negli script compilati dall'export.
+`Vultured.Browser` compiles the CPU scene and scripting sources shared with the desktop. The export generates a registry for the `Behaviour` scripts attached to the included scenes. Mono interprets the IL, and the Release publish applies trimming. Use the invariant culture in scripts meant for the web too. The `VULTURED_BROWSER` symbol marks browser-specific APIs in scripts compiled by the export.
 
-### Scene, rendering e asset
+### Scenes, rendering and assets
 
-- Usa `App.Scenes.Load(name)` per sostituire la scena attiva. Usa `App.Scenes.LoadAsync(name, SceneLoadMode.Additive)` per aggiungere una scena. Scaricala con `App.Scenes.Unload(name)`. Le richieste vengono applicate tra i frame. `LoadAsync` mostra il nome in `App.Scenes.Loading` e cede un frame prima di leggere la scena sul thread del browser.
-- La scena attiva fornisce la camera principale (`Scene.MainCamera`), il sole (`Scene.SunNode`), `Scene.Lighting` e `Scene.Rendering`. Il player disegna le mesh di tutte le scene caricate e illumina con le luci di tutte. `Lighting.ShadowDistance` controlla la copertura della shadow map solare da 1024 px con PCF 3×3. Imposta la distanza a zero per saltare il pass.
-- Usa `Node.Components.Surface` o un materiale condiviso. `App.Materials.Get("Materials/x.material.json")` restituisce il `Material` condiviso dell'asset: le modifiche a colore base, emissione, roughness, metallic e alpha valgono dal frame successivo per tutti i nodi che lo usano. `Register`, `Remove` e `Assign` funzionano come su desktop. Il browser non ha oggetti texture a runtime, quindi `Material` non espone le mappe. Il player supporta albedo, normal map, G/B per roughness/metallic, R per occlusione ed emissive. Le mappe di colore si campionano in sRGB. Durante l'upload il player genera i mip, con media in spazio lineare per le mappe di colore. Il pass HDR usa BRDF GGX e ordina i materiali `AlphaMode.Blend` per profondità del centro della mesh. Esposizione, bloom e gradazione seguono la sezione Post-processing.
-- Un modello glTF in scena è la gerarchia di nodi con Mesh Renderer `glb:` che crea l'editor. `Node.Components.Animator` sul nodo radice nomina il file in `Asset` e sceglie clip, tempo iniziale, velocità, loop e pausa. `App.GetAnimator(node)` espone clip e posizione corrente. Il player campiona le pose in C# e applica le matrici delle ossa ai vertici sulla GPU nei pass di geometria e ombre.
-- Il player scarica `game.pack` una volta, nelle parti descritte in [Pacchetto in parti](#pacchetto-in-parti). L'indice ZIP consente di aprire le entry di scene e asset al primo uso. `App.OpenAsset` apre una entry raw e `App.Assets.LoadImported` legge gli asset importati per chiave o GUID. Sostituzione e scaricamento liberano buffer, texture video e texture di superficie della scena.
-- La proiezione conserva il mondo destrorso, Y verso l'alto, facce frontali antiorarie e profondità 0..1. WGSL legge come colonne le righe delle matrici `System.Numerics`. Il player annulla l'inversione Y della proiezione Vulkan.
+- Use `App.Scenes.Load(name)` to replace the active scene. Use `App.Scenes.LoadAsync(name, SceneLoadMode.Additive)` to add a scene. Unload it with `App.Scenes.Unload(name)`. Requests apply between frames. `LoadAsync` shows the name in `App.Scenes.Loading` and yields one frame before reading the scene on the browser thread.
+- The active scene provides the main camera (`Scene.MainCamera`), the sun (`Scene.SunNode`), `Scene.Lighting` and `Scene.Rendering`. The player draws the meshes of all loaded scenes and lights them with the lights of all of them. `Lighting.ShadowDistance` controls the coverage of the 1024 px sun shadow map with 3×3 PCF. Set the distance to zero to skip the pass.
+- Use `Node.Components.Surface` or a shared material. `App.Materials.Get("Materials/x.material.json")` returns the asset's shared `Material`: changes to base color, emission, roughness, metallic and alpha apply from the next frame to every node that uses it. `Register`, `Remove` and `Assign` work as on desktop. The browser has no runtime texture objects, so `Material` does not expose the maps. The player supports albedo, normal map, G/B for roughness/metallic, R for occlusion, and emissive. Color maps are sampled in sRGB. During upload the player generates the mips, averaging in linear space for color maps. The HDR pass uses a GGX BRDF and sorts `AlphaMode.Blend` materials by the depth of the mesh center. Exposure, bloom and grading follow the Post-processing section.
+- A glTF model in a scene is the node hierarchy with `glb:` Mesh Renderers that the editor creates. `Node.Components.Animator` on the root node names the file in `Asset` and picks the clip, start time, speed, loop and pause. `App.GetAnimator(node)` exposes the clips and the current position. The player samples poses in C# and applies the bone matrices to the vertices on the GPU in the geometry and shadow passes.
+- The player downloads `game.pack` once, in the parts described in [Split package](#split-package). The ZIP index lets it open scene and asset entries on first use. `App.OpenAsset` opens a raw entry and `App.Assets.LoadImported` reads imported assets by key or GUID. Replacing and unloading a scene free its buffers, video textures and surface textures.
+- The projection keeps the right-handed world, Y up, counterclockwise front faces and 0..1 depth. WGSL reads the rows of `System.Numerics` matrices as columns. The player undoes the Y flip of the Vulkan projection.
 
-- L'export web usa le texture KTX2 già cotte per il desktop, BC7 per il colore e BC5 per le normal map, e scarta i livelli mip oltre 1024 px (`WebAssetSize`). Se l'adapter espone `texture-compression-bc`, il player carica i blocchi così come sono. Altrimenti li decodifica in RGBA8 sulla CPU. Lo shader ricostruisce la Z delle normal map da X e Y.
+- The web export uses the KTX2 textures already baked for the desktop, BC7 for color and BC5 for normal maps, and drops mip levels above 1024 px (`WebAssetSize`). If the adapter exposes `texture-compression-bc`, the player uploads the blocks as they are. Otherwise it decodes them to RGBA8 on the CPU. The shader rebuilds the Z of normal maps from X and Y.
 
-Le funzioni web corrispondono agli inspector esistenti per Lighting, Exposure, Surface, Mesh Renderer, Animator, Body, Character, Audio source e Video player. Il rendering usa una camera. Terreno, morph target e viste multipass restano fuori dal backend web.
+The web features match the existing inspectors for Lighting, Exposure, Surface, Mesh Renderer, Animator, Body, Character, Audio source and Video player. Rendering uses one camera. Terrain, morph targets and multipass views stay outside the web backend.
 
-### Luci locali e nebbia volumetrica
+### Local lights and volumetric fog
 
-- Ogni frame il player sceglie fino a 16 luci locali tra puntiformi, spot e luci ad area di tutte le scene caricate (`WebSceneRendering.SelectLights`). Scarta le luci spente e quelle la cui portata non tocca il frustum. Ordina le altre per quanto la camera è fuori dalla loro portata, poi per distanza dalla sorgente. Una torcia portata dalla camera resta quindi sempre accesa. Il colore vale `Color * Intensity` come su desktop (`LightGather`).
-- Le luci usano il layout `GpuLight` del desktop (`LightPacking`) e la stessa attenuazione, lo stesso cono e la stessa BRDF di `surface_lighting.glsl`. Il web non ha cluster: ogni frammento e ogni froxel provano tutte le luci del frame.
-- Le luci ad area usano le linearly transformed cosines con la tabella `ltc_ggx.bin` del desktop, caricata una volta come texture. Ogni luce ad area si disegna anche come rettangolo emissivo e trasparente. `AreaLightSettings.Image` colora rettangolo e luce.
-- `SpotLightSettings.Cookie` proietta l'immagine nel cono come su desktop, anche nella nebbia. Cookie e immagini delle luci ad area occupano 8 layer da 256 px con mip. Quando i layer finiscono, l'immagine inutilizzata da più tempo cede il suo.
-- `Scene.Rendering.Fog` (`VolumetricFogSettings`) guida la nebbia volumetrica con gli stessi passi compute del desktop: una griglia di 160 × 90 × 48 froxel `rgba16float`, l'iniezione con nebbia in altezza, volumi `Add` e `Clear`, rumore trasportato dal vento, sole con la sua shadow map e luci locali con fase Henyey-Greenstein, la riproiezione temporale e l'integrazione. La nebbia copre superfici opache, trasparenti e cielo. La densità è il massimo tra quella della scena e `WeatherState.FogDensity`, e il vento del meteo muove il rumore (`FogHistory`, condiviso con `VolumetricFogPass`). Uno script può cambiare ogni impostazione o i volumi con `Scene.Rendering.Fog.SetVolumes` a runtime.
-- La nebbia usa la shadow map del sole a cascata singola del web, come il desktop senza ray tracing. `Rendering.RayTracing.Shadows` non ha effetto sul web: WebGPU non espone ray query né acceleration structure.
-- Non ancora portati, non usati da Vesper Lane: i cookie cubici delle luci puntiformi (`PointLightSettings.Cookie`) e le ombre delle luci puntiformi (`PointShadowBudget`). WebGPU li consente entrambi.
+- Each frame the player picks up to 16 local lights among the point, spot and area lights of all loaded scenes (`WebSceneRendering.SelectLights`). It drops lights that are off and those whose range does not reach the frustum. It sorts the rest by how far the camera is outside their range, then by distance from the source. A torch carried by the camera therefore always stays on. The color is `Color * Intensity`, as on desktop (`LightGather`).
+- The lights use the desktop's `GpuLight` layout (`LightPacking`) and the same attenuation, cone and BRDF as `surface_lighting.glsl`. The web has no clusters: every fragment and every froxel tests all the lights of the frame.
+- Area lights use linearly transformed cosines with the desktop's `ltc_ggx.bin` table, loaded once as a texture. Each area light is also drawn as an emissive, transparent rectangle. `AreaLightSettings.Image` colors both the rectangle and the light.
+- `SpotLightSettings.Cookie` projects the image into the cone as on desktop, in the fog too. Cookies and area light images share 8 layers of 256 px with mips. When the layers run out, the image unused for the longest gives up its layer.
+- `Scene.Rendering.Fog` (`VolumetricFogSettings`) drives the volumetric fog with the same compute steps as the desktop: a grid of 160 × 90 × 48 `rgba16float` froxels, injection with height fog, `Add` and `Clear` volumes, wind-driven noise, the sun with its shadow map and local lights with Henyey-Greenstein phase, temporal reprojection and integration. The fog covers opaque surfaces, transparent surfaces and the sky. The density is the maximum of the scene's and `WeatherState.FogDensity`, and the weather's wind moves the noise (`FogHistory`, shared with `VolumetricFogPass`). A script can change every setting, or the volumes with `Scene.Rendering.Fog.SetVolumes`, at runtime.
+- The fog uses the web's single-cascade sun shadow map, like the desktop without ray tracing. `Rendering.RayTracing.Shadows` has no effect on the web: WebGPU exposes neither ray queries nor acceleration structures.
+- Not yet ported, not used by Vesper Lane: cube cookies for point lights (`PointLightSettings.Cookie`) and point light shadows (`PointShadowBudget`). WebGPU allows both.
 
-### Meteo
+### Weather
 
-- `Scene.Weather` (`WeatherSystem`) avanza a ogni frame con l'orologio della simulazione, dopo gli script, come in `Application`. Uno script cambia preset con `Scene.Weather.SetPreset` o assegna un nuovo `WeatherSystem`. La transizione dura `TransitionSeconds`.
-- Il meteo attenua sole e cielo, infittisce e scurisce le nuvole e porta il suo vento (`WeatherRendering.Apply`, condiviso con il desktop). Anche l'illuminazione ambiente cotta dal cielo legge il cielo attenuato. Nei temporali il lampo aggiunge la sua luce puntiforme e il tuono suona con il ritardo della distanza, come su desktop.
-- Pioggia, neve, bagnato e neve al suolo usano la mappa di occlusione del desktop: 512 × 512 texel di profondità vista dall'alto, su 64 m attorno alla camera. Le superfici opache dentro la sua vista la scrivono, quindi sotto un tetto il suolo resta asciutto.
-- Le superfici esposte si scuriscono, diventano lucide, formano pozzanghere con gli anelli della pioggia e si coprono di neve con la matematica di `weatherSurface` in `surface_lighting.glsl`.
-- Gocce di pioggia, fiocchi di neve, anelli degli schizzi e le loro quattro goccioline sono quad istanziati attorno alla camera, nelle quantità del desktop (`WeatherRendering.PrecipitationCounts`). Si disegnano dopo le superfici trasparenti, con la profondità della scena in sola lettura: spariscono sotto i tetti, sfumano dove toccano la geometria e prendono la luminosità del cielo e la nebbia, come in `precipitation.frag`. Come sul desktop non le illuminano le luci locali.
-- Non ancora portato, non usato da Vesper Lane (che usa la pioggia): la scia visibile del fulmine nei temporali e gli archi del componente `ElectricArc`, che il desktop disegna come nastri con `electric.frag`. Sul web il lampo illumina la scena e il cielo, ma la scia non si vede. WebGPU lo consente.
+- `Scene.Weather` (`WeatherSystem`) advances every frame with the simulation clock, after the scripts, as in `Application`. A script changes the preset with `Scene.Weather.SetPreset` or assigns a new `WeatherSystem`. The transition lasts `TransitionSeconds`.
+- The weather dims the sun and sky, thickens and darkens the clouds and brings its own wind (`WeatherRendering.Apply`, shared with the desktop). The ambient lighting baked from the sky also reads the dimmed sky. In thunderstorms the lightning adds its point light and the thunder plays with the delay of its distance, as on desktop.
+- Rain, snow, wetness and ground snow use the desktop's occlusion map: 512 × 512 texels of depth seen from above, over 64 m around the camera. Opaque surfaces inside its view write to it, so the ground under a roof stays dry.
+- Exposed surfaces darken, turn glossy, form puddles with rain rings and gather snow, using the math of `weatherSurface` in `surface_lighting.glsl`.
+- Raindrops, snowflakes, splash rings and their four droplets are instanced quads around the camera, in the desktop's amounts (`WeatherRendering.PrecipitationCounts`). They are drawn after transparent surfaces, with the scene depth read-only: they vanish under roofs, fade where they touch geometry and take the sky's brightness and the fog, as in `precipitation.frag`. As on desktop, local lights do not light them.
+- Not yet ported, not used by Vesper Lane (which uses rain): the visible lightning bolt in thunderstorms and the arcs of the `ElectricArc` component, which the desktop draws as ribbons with `electric.frag`. On the web the lightning lights the scene and the sky, but the bolt is not visible. WebGPU allows it.
 
-### Cielo e nuvole
+### Sky and clouds
 
-- Il cielo è quello a gradiente del desktop (`skyRadiance` e `sky.frag`): zenit, orizzonte e suolo di `Scene.Lighting`, il disco del sole e il suo alone, le nuvole, il bagliore del lampo nei temporali e la nebbia volumetrica. Si disegna dopo le superfici opache, dove la profondità è rimasta sul piano lontano.
-- Le nuvole seguono `clouds.glsl`: uno strato di rumore Perlin-Worley tra `CloudAltitude` e `CloudAltitude + CloudThickness`, con `CloudCoverage`, `CloudDensity` e `WindVelocity`, marciato verso il sole con due campioni di luce. Il meteo le infittisce, le scurisce e le sposta con il suo vento. Uno script le cambia con `Scene.Lighting = Scene.Lighting with { ... }`, e il frame successivo le usa.
-- Come su desktop, la marcia (24 passi) gira a metà risoluzione dove la scena lascia vedere il cielo. Un filtro temporale la fonde con il frame precedente riproiettato, spostato del vento trascorso (`CloudHistory`, condiviso con `Renderer.Clouds.cs`). Il cielo poi la ricampiona a piena risoluzione, ignorando i campioni coperti dalla geometria.
-- I due volumi di rumore (128³ per la forma, 32³ per l'erosione) si calcolano una volta per dispositivo con un compute che usa lo stesso hash di `CloudNoise`. Ogni voxel coincide con quello del desktop entro un passo a 8 bit.
-- L'acqua riflette il cielo con le nuvole dalla cubemap prefiltrata, come su desktop.
+- The sky is the desktop's gradient sky (`skyRadiance` and `sky.frag`): zenith, horizon and ground from `Scene.Lighting`, the sun disc and its halo, the clouds, the lightning glow in thunderstorms and the volumetric fog. It is drawn after opaque surfaces, where the depth stayed on the far plane.
+- The clouds follow `clouds.glsl`: a layer of Perlin-Worley noise between `CloudAltitude` and `CloudAltitude + CloudThickness`, with `CloudCoverage`, `CloudDensity` and `WindVelocity`, marched toward the sun with two light samples. The weather thickens them, darkens them and moves them with its wind. A script changes them with `Scene.Lighting = Scene.Lighting with { ... }`, and the next frame uses them.
+- As on desktop, the march (24 steps) runs at half resolution where the scene shows the sky. A temporal filter blends it with the reprojected previous frame, shifted by the elapsed wind (`CloudHistory`, shared with `Renderer.Clouds.cs`). The sky then resamples it at full resolution, ignoring samples covered by geometry.
+- The two noise volumes (128³ for shape, 32³ for erosion) are computed once per device with a compute shader that uses the same hash as `CloudNoise`. Every voxel matches the desktop's within one 8-bit step.
+- Water reflects the sky with its clouds from the prefiltered cubemap, as on desktop.
 
-### Illuminazione ambiente
+### Ambient lighting
 
-- Il player cuoce le mappe di `IblMaps` con gli stessi shader del desktop: il cielo con le nuvole in una cubemap da 256 px con mip (`env_sky.frag`, senza il disco del sole), la copia prefiltrata GGX da 128 px con una roughness per mip, l'irradianza da 32 px e la tabella BRDF split-sum da 128 px.
-- Superfici, acqua e nebbia le leggono come su desktop: irradianza per la parte diffusa, cubemap prefiltrata e tabella BRDF per la speculare, irradianza verso l'alto e verso il basso per la luce ambiente della nebbia. L'occlusione del materiale attenua solo questa luce.
-- Il cielo si ricuoce quando cambiano `Scene.Lighting` o il meteo, al massimo ogni 0,1 s, e ogni 10 s mentre le nuvole si muovono (`IblSchedule`, condiviso con il desktop). Un nuovo dispositivo ricuoce tutto.
-- Non ancora portato, non usato da Vesper Lane: lo skybox HDR equirettangolare (`SceneRendering.Skybox`), che sul desktop sostituisce il cielo nella cubemap (`env_equirect.frag`). WebGPU lo consente.
-- Non ancora portato, non usato da Vesper Lane: il cielo fisico dell'ora del giorno (`TimeOfDay`), con le sue LUT di atmosfera calcolate in compute, la luna e le stelle. WebGPU lo consente.
+- The player bakes the `IblMaps` maps with the same shaders as the desktop: the sky with clouds into a 256 px cubemap with mips (`env_sky.frag`, without the sun disc), the 128 px GGX prefiltered copy with one roughness per mip, the 32 px irradiance and the 128 px split-sum BRDF table.
+- Surfaces, water and fog read them as on desktop: irradiance for the diffuse part, the prefiltered cubemap and BRDF table for the specular part, and upward and downward irradiance for the fog's ambient light. Material occlusion dims only this light.
+- The sky is baked again when `Scene.Lighting` or the weather changes, at most every 0.1 s, and every 10 s while the clouds move (`IblSchedule`, shared with the desktop). A new device bakes everything again.
+- Not yet ported, not used by Vesper Lane: the equirectangular HDR skybox (`SceneRendering.Skybox`), which on desktop replaces the sky in the cubemap (`env_equirect.frag`). WebGPU allows it.
+- Not yet ported, not used by Vesper Lane: the physical time-of-day sky (`TimeOfDay`), with its atmosphere LUTs computed in compute shaders, the moon and the stars. WebGPU allows it.
 
-### Occlusione e riflessi in screen space
+### Screen-space occlusion and reflections
 
-- `Scene.Rendering.ScreenSpace` guida gli stessi pass di `ScreenSpacePasses` del desktop. Un prepass scrive profondità, roughness bagnata e normali delle superfici opache. GTAO (`screen_gtao.frag`) e la traccia Hi-Z dei riflessi (`screen_reflections.frag`) girano a metà risoluzione. Un filtro 3 × 3 li fonde con la storia riproiettata e un upsample bilaterale li riporta a piena risoluzione.
-- `AmbientOcclusion`, `OcclusionRadius` e `OcclusionStrength` scuriscono la luce ambiente delle superfici opache con il rimbalzo multiplo e l'occlusione speculare del desktop. `Reflections`, `ReflectionDistance` e `ReflectionThickness` sostituiscono la cubemap con la scena del frame precedente dove il raggio la trova, sfocata per mip secondo la roughness.
-- Costanti e storia vengono da `ScreenSpaceHistory`, condiviso con il desktop. Uno script cambia le impostazioni a runtime: il frame dopo la storia riparte.
-- Lo shader delle superfici legge 17 texture per stage, una più del minimo WebGPU. Il player chiede `maxSampledTexturesPerShaderStage` 17 e su un adattatore che non lo concede si ferma con un errore.
-- La copia HDR che i riflessi leggono nel frame dopo resta nell'intervallo finito del half float, su web e desktop (`screen_reduce.frag`). Un pixel saturo non si propaga così di frame in frame attraverso le superfici che lo riflettono.
-- `Rendering.RayTracing.Reflections` non ha effetto sul web: WebGPU non espone ray query né acceleration structure. I riflessi restano quelli in screen space.
+- `Scene.Rendering.ScreenSpace` drives the same passes as the desktop's `ScreenSpacePasses`. A prepass writes depth, wet roughness and normals of opaque surfaces. GTAO (`screen_gtao.frag`) and the Hi-Z reflection trace (`screen_reflections.frag`) run at half resolution. A 3 × 3 filter blends them with the reprojected history, and a bilateral upsample brings them back to full resolution.
+- `AmbientOcclusion`, `OcclusionRadius` and `OcclusionStrength` darken the ambient light of opaque surfaces with the desktop's multi-bounce and specular occlusion. `Reflections`, `ReflectionDistance` and `ReflectionThickness` replace the cubemap with the previous frame's scene where the ray finds it, blurred by mip according to roughness.
+- Constants and history come from `ScreenSpaceHistory`, shared with the desktop. A script changes the settings at runtime, and the history restarts on the next frame.
+- The surface shader reads 17 textures per stage, one more than the WebGPU minimum. The player requests `maxSampledTexturesPerShaderStage` 17, and on an adapter that does not grant it, it stops with an error.
+- The HDR copy that reflections read on the next frame stays within the finite half-float range, on web and desktop (`screen_reduce.frag`). This keeps a saturated pixel from spreading frame after frame through the surfaces that reflect it.
+- `Rendering.RayTracing.Reflections` has no effect on the web: WebGPU exposes neither ray queries nor acceleration structures. Reflections stay screen-space.
 
-### Testo nel mondo
+### World text
 
-- Il componente World Text (`WorldTextSettings`) crea lo stesso `WorldText` del desktop quando la scena si carica. Gli script lo trovano in `Scene.WorldTexts` e ne cambiano testo, colori, dimensione e orientamento a runtime. Il frame dopo li disegna.
-- `WorldTextBatcher`, condiviso con `WorldTextRenderer`, prepara i glifi: per font, prima le etichette con test di profondità e poi quelle in primo piano, ciascun gruppo dal fondo verso la camera. Lo shader è `world_text.frag`: campo di distanza con contorno e ombra, poi nebbia esponenziale verso l'orizzonte con `Rendering.WorldTextFogDensity`. Come su desktop il testo si disegna dopo pioggia e neve e salta la nebbia volumetrica.
-- Il font è l'Inter Regular della pagina, dove il desktop usa il primo font di sistema. L'atlante del campo di distanza si cuoce una volta per sessione, alla prima scena con testo, in circa un secondo di WASM.
+- The World Text component (`WorldTextSettings`) creates the same `WorldText` as the desktop when the scene loads. Scripts find it in `Scene.WorldTexts` and change its text, colors, size and orientation at runtime. The next frame draws them.
+- `WorldTextBatcher`, shared with `WorldTextRenderer`, prepares the glyphs: per font, first the depth-tested labels and then the foreground ones, each group from back to front. The shader is `world_text.frag`: a distance field with outline and shadow, then exponential fog toward the horizon with `Rendering.WorldTextFogDensity`. As on desktop, text is drawn after rain and snow and skips the volumetric fog.
+- The font is the page's Inter Regular, where the desktop uses the first system font. The distance field atlas is baked once per session, on the first scene with text, in about one second of WASM.
 
-### Acqua
+### Water
 
-- Il componente Water (`WaterSettings`) funziona come su desktop: rettangoli, cerchi, mesh del Mesh Renderer del nodo e oceano infinito, con acqua ferma, corrente con flow map e onde analitiche (`Gerstner` e `Stylized`). `App.GetWater(node)`, `App.WaterAt` e `App.SplashWater` restituiscono lo stesso `WaterBody` del desktop. Uno script cambia livello, impostazioni o forma a runtime e il frame successivo li disegna.
-- I valori di ogni superficie arrivano allo shader da `WaterSurfaceUniforms`, condiviso con `WaterRenderer`. L'acqua si disegna dopo le superfici opache su una copia di colore HDR e profondità, con la rifrazione e l'assorbimento di Beer-Lambert, il fresnel, il riflesso del cielo, il sole, i riflessi delle luci puntiformi, la sponda sottile (`ShoreBlend`) e gli anelli della pioggia di `water_fragment.glsl`. Come su desktop salta la nebbia volumetrica.
-- Con `ScreenReflections` e `Scene.Rendering.ScreenSpace.Reflections` attivi, l'acqua ferma e corrente entra nel prepass come superficie piatta e il pass SSR dei materiali la traccia. Lo shader dell'acqua piega poi la lettura con le increspature, come `water_fragment.glsl`.
-- Le griglie delle increspature (128 × 128) avanzano a 120 passi al secondo con lo stesso compute di `water_ripple.comp`. La pioggia della scena attiva cade sull'acqua dove nulla la ripara, con lo stesso raycast verso l'alto del desktop sulle mesh dei Mesh Renderer e dei modelli. Il web non simula la copia CPU delle griglie (`RippleGrid.Step`): il WASM interpretato non regge 16.384 celle per passo. `WaterBody.GetHeight` quindi non include le increspature sul web.
-- `WetShore` bagna il terreno attorno a rettangoli, cerchi e mesh con la maschera di `decal_surface.glsl` (fino a 32 maschere visibili per frame), come il decal che il desktop aggiunge per ogni specchio d'acqua.
-- Non ancora portato, non usato da Vesper Lane: l'oceano `Realistic`, che sul desktop calcola lo spettro con FFT in compute. Sul web non si disegna e il player lo segnala una volta nel log. WebGPU lo consente.
-- Il componente Ripple (`RippleSettings`) lascia un anello a ogni intervallo sull'acqua indicata o su quella sotto il nodo, come su desktop (`WebRipples`).
-- Gli schizzi dei corpi che cadono in acqua (`BodySplashes`) seguono i corpi dinamici PhysX, che il browser non esegue.
+- The Water component (`WaterSettings`) works as on desktop: rectangles, circles, the mesh of the node's Mesh Renderer, and infinite ocean, with still water, flowing water with a flow map, and analytic waves (`Gerstner` and `Stylized`). `App.GetWater(node)`, `App.WaterAt` and `App.SplashWater` return the same `WaterBody` as the desktop. A script changes the level, settings or shape at runtime and the next frame draws them.
+- The values of each surface reach the shader from `WaterSurfaceUniforms`, shared with `WaterRenderer`. Water is drawn after opaque surfaces on a copy of HDR color and depth, with refraction and Beer-Lambert absorption, fresnel, sky reflection, the sun, point light reflections, the thin shore (`ShoreBlend`) and the rain rings of `water_fragment.glsl`. As on desktop, it skips the volumetric fog.
+- With `ScreenReflections` and `Scene.Rendering.ScreenSpace.Reflections` on, still and flowing water enters the prepass as a flat surface and the material SSR pass traces it. The water shader then bends the lookup with the ripples, as `water_fragment.glsl` does.
+- The ripple grids (128 × 128) advance at 120 steps per second with the same compute shader as `water_ripple.comp`. Rain from the active scene falls on the water wherever nothing shelters it, with the same upward raycast as the desktop against the meshes of Mesh Renderers and models. The web does not simulate the CPU copy of the grids (`RippleGrid.Step`): interpreted WASM cannot handle 16,384 cells per step. `WaterBody.GetHeight` therefore does not include ripples on the web.
+- `WetShore` wets the ground around rectangles, circles and meshes with the mask from `decal_surface.glsl` (up to 32 visible masks per frame), like the decal the desktop adds for each body of water.
+- Not yet ported, not used by Vesper Lane: the `Realistic` ocean, which on desktop computes the spectrum with FFT in compute shaders. On the web it is not drawn, and the player reports it once in the log. WebGPU allows it.
+- The Ripple component (`RippleSettings`) leaves a ring at each interval on the given water or on the water under the node, as on desktop (`WebRipples`).
+- Splashes from bodies falling into water (`BodySplashes`) follow PhysX dynamic bodies, which the browser does not run.
 
 ### Post-processing
 
-- Il player esegue la catena di `PostProcess.cs` con lo stesso ordine e la stessa matematica del desktop. Il bloom dimezza l'immagine HDR in cinque livelli e risale sommando ogni livello sfocato al precedente, poi all'immagine HDR con `Scene.Rendering.BloomStrength`. Il tone mapping applica `Exposure`, bilanciamento del bianco, saturazione, contrasto, la curva ACES di Narkowicz, vignettatura e grana di `tonemap.frag`. FXAA (`fxaa.frag`) lavora sull'immagine già mappata.
-- I valori arrivano ogni frame da `Scene.Rendering` e `Scene.Rendering.PostProcessing` (`Contrast`, `Saturation`, `Temperature`, `Vignette`, `FilmGrain`, `Fxaa`), impacchettati da `PostUniforms` come sul desktop. Uno script li cambia a runtime e il frame successivo li usa.
-- Tone mapping e FXAA scrivono attraverso viste sRGB, come la swapchain sRGB del desktop. Canvas2D resta sopra la catena.
-- Prima del bloom, raggi del sole (`GodRayStrength`) e lens flare (`LensFlareStrength`) leggono una maschera a metà risoluzione del disco del sole e si sommano all'immagine HDR, come in `sun_mask.frag`, `god_rays.frag` e `lens_flare.frag`. La posizione del sole sullo schermo e la sfumatura quando esce dalla vista vengono da `SunScreen.Project`, condiviso con il desktop.
-- Il desktop moltiplica l'esposizione per il fattore dell'ora del giorno (`TimeOfDay`). Il web non ha il cielo fisico, quindi usa `Exposure` così com'è.
-- Non ancora portati, non usati da Vesper Lane: la profondità di campo richiede tre pass bokeh sulla profondità della scena. Il motion blur richiede il buffer di velocità, che il web non scrive. WebGPU li consente entrambi.
-- `CustomPostProcessing` resta solo desktop: i pass sono shader GLSL compilati a runtime, e WebGPU accetta solo WGSL.
+- The player runs the `PostProcess.cs` chain in the same order and with the same math as the desktop. Bloom halves the HDR image over five levels and climbs back up, adding each blurred level to the previous one, then to the HDR image with `Scene.Rendering.BloomStrength`. Tone mapping applies `Exposure`, white balance, saturation, contrast, the Narkowicz ACES curve, vignetting and grain from `tonemap.frag`. FXAA (`fxaa.frag`) works on the already mapped image.
+- The values arrive every frame from `Scene.Rendering` and `Scene.Rendering.PostProcessing` (`Contrast`, `Saturation`, `Temperature`, `Vignette`, `FilmGrain`, `Fxaa`), packed by `PostUniforms` as on desktop. A script changes them at runtime and the next frame uses them.
+- Tone mapping and FXAA write through sRGB views, like the desktop's sRGB swapchain. Canvas2D stays on top of the chain.
+- Before bloom, sun rays (`GodRayStrength`) and lens flare (`LensFlareStrength`) read a half-resolution mask of the sun disc and add to the HDR image, as in `sun_mask.frag`, `god_rays.frag` and `lens_flare.frag`. The sun's screen position and the fade as it leaves the view come from `SunScreen.Project`, shared with the desktop.
+- The desktop multiplies exposure by the time-of-day factor (`TimeOfDay`). The web has no physical sky, so it uses `Exposure` as it is.
+- Not yet ported, not used by Vesper Lane: depth of field needs three bokeh passes over the scene depth. Motion blur needs the velocity buffer, which the web does not write. WebGPU allows both.
+- `CustomPostProcessing` stays desktop-only: its passes are GLSL shaders compiled at runtime, and WebGPU accepts only WGSL.
 
 ### Canvas2D
 
-`App.Canvas` ha la stessa forma del desktop: `Size`, `Scale`, `Font`, `MeasureText`, `DrawText` con allineamento e a capo, `DrawRect`, `PushClip` e `PopClip`. L'impaginazione usa lo stesso codice del desktop (`CanvasGeometry`, `BakedFont`, `TextLayout`). Il player disegna i triangoli in un pass WebGPU dopo la catena di post-processing, su una vista sRGB della swapchain, così la fusione avviene in luce lineare come su desktop. Il font è Inter Regular, servito con la pagina insieme alla licenza OFL. Sul desktop il canvas usa il primo font di sistema, quindi la larghezza del testo può differire di poco. `DrawImage` e `DrawBlurredBackground` mancano: il browser non ha oggetti `Texture` né la cattura dello sfondo.
+`App.Canvas` has the same shape as on desktop: `Size`, `Scale`, `Font`, `MeasureText`, `DrawText` with alignment and wrapping, `DrawRect`, `PushClip` and `PopClip`. Layout uses the same code as the desktop (`CanvasGeometry`, `BakedFont`, `TextLayout`). The player draws the triangles in a WebGPU pass after the post-processing chain, on an sRGB view of the swapchain, so blending happens in linear light as on desktop. The font is Inter Regular, served with the page together with its OFL license. On desktop the canvas uses the first system font, so text width can differ slightly. `DrawImage` and `DrawBlurredBackground` are missing: the browser has no `Texture` objects and no background capture.
 
-### Query CPU e controller cinematico
+### CPU queries and kinematic controller
 
-Assegna un `BodySettings` ai nodi da interrogare. `App.Physics.Raycast` restituisce il nodo più vicino con distanza in metri, punto, normale e UV per i triangoli. `OverlapSphere` restituisce i nodi che intersecano una sfera. Entrambe le API accettano una maschera di layer, un nodo da ignorare e l'opzione di includere i trigger.
+Assign a `BodySettings` to the nodes you want to query. `App.Physics.Raycast` returns the nearest node with distance in meters, point, normal, and UV for triangles. `OverlapSphere` returns the nodes that intersect a sphere. Both APIs accept a layer mask, a node to ignore and an option to include triggers.
 
-Il backend usa box, sfere, capsule e triangoli della mesh indicata dalla chiave `Mesh` del Mesh Renderer del nodo. Per `ConvexMesh` usa i triangoli sorgente. L'overlap con una mesh testa la superficie triangolata. L'overlap con primitive scalate in modo non uniforme usa un raggio conservativo. Lo skinning deforma la mesh visibile, mentre le query usano la geometria di riposo.
+The backend uses boxes, spheres, capsules and the triangles of the mesh named by the `Mesh` key of the node's Mesh Renderer. For `ConvexMesh` it uses the source triangles. An overlap with a mesh tests the triangulated surface. An overlap with non-uniformly scaled primitives uses a conservative radius. Skinning deforms the visible mesh, while queries use the rest geometry.
 
-`App.GetCharacter(node)` restituisce un `Vultured.Physics.CharacterController` con la forma del desktop: `Move(velocity, seconds)` restituisce lo spostamento fatto, `Jump()` accoda un salto, `IsGrounded`, `VerticalSpeed`, `Height` e `FootPosition` leggono lo stato, e assegnare `FootPosition` teletrasporta il personaggio. Con `Keyboard` attivo il player usa WASD e Spazio. Il controller usa l'origine del nodo come posizione dei piedi e combina passi discreti, overlap per gli ostacoli e raycast verso il suolo (`WebCharacter`). Supporta gravità, salto, scorrimento sugli assi e gradini fino a `StepOffset`, misurati dall'ultimo pavimento. `App.GetBody(node)` restituisce un `PhysicsBody` che legge e scrive `IsTrigger` e `Layer` del componente Body. La simulazione PhysX, i giunti, i contatti dinamici, gli sweep e le forze restano fuori dal backend: il browser non esegue PhysX. La scena Sandbox `web-queries` dimostra le stesse query CPU con rendering desktop.
+`App.GetCharacter(node)` returns a `Vultured.Physics.CharacterController` with the desktop's shape: `Move(velocity, seconds)` returns the distance moved, `Jump()` queues a jump, `IsGrounded`, `VerticalSpeed`, `Height` and `FootPosition` read the state, and assigning `FootPosition` teleports the character. With `Keyboard` on, the player uses WASD and Space. The controller uses the node's origin as the foot position and combines discrete steps, overlaps for obstacles and raycasts toward the ground (`WebCharacter`). It supports gravity, jumping, sliding along axes, and steps up to `StepOffset`, measured from the last floor. `App.GetBody(node)` returns a `PhysicsBody` that reads and writes the Body component's `IsTrigger` and `Layer`. PhysX simulation, joints, dynamic contacts, sweeps and forces stay outside the backend: the browser does not run PhysX. The Sandbox scene `web-queries` demonstrates the same CPU queries with desktop rendering.
 
-### Audio e video
+### Audio and video
 
-- `App.Audio`, `SoundBuffer` e `AudioSource` hanno la forma del desktop. `App.CreateSound(pcm)` e `App.PlaySound(sound, position, gain, loop)` creano voci Web Audio con `Gain`, `Pitch`, `Loop`, `Position`, `ReferenceDistance`, `MaxDistance`, `RolloffFactor`, `Play`, `Pause`, `Stop` e `IsPlaying`. Una voce con `Position` passa per un `PannerNode` HRTF. Il player calcola l'attenuazione con la legge inversa limitata di OpenAL (`AudioAttenuation`), perché il modello inverso di Web Audio non si ferma a `MaxDistance`.
-- `App.PlaySoundEffect` riproduce WAV PCM 16 bit inclusi negli asset. `Node.Components.Audio` avvia una clip quando il componente entra in scena, con le stesse voci. Usa un WAV mono per una sorgente spaziale.
-- Il browser tiene la pagina muta fino a un gesto: il primo clic o tasto nel canvas, o **Enable audio**, avvia l'audio. I loop avviati prima ripartono in quel momento. I suoni singoli chiesti prima del gesto vanno persi.
-- Imposta `Node.Components.Video` su una mesh con UV. Il browser decodifica l'asset tramite `HTMLVideoElement` e carica il frame con `copyExternalImageToTexture`. Scegli un formato supportato dal browser, come WebM VP8. Usa `Autoplay`, `Loop` e `Volume` per controllare la riproduzione dal componente. Prima di **Enable audio** il video parte in modalità muta. Il WebM del campione deriva dal filmato della scena desktop `video`.
+- `App.Audio`, `SoundBuffer` and `AudioSource` have the desktop's shape. `App.CreateSound(pcm)` and `App.PlaySound(sound, position, gain, loop)` create Web Audio voices with `Gain`, `Pitch`, `Loop`, `Position`, `ReferenceDistance`, `MaxDistance`, `RolloffFactor`, `Play`, `Pause`, `Stop` and `IsPlaying`. A voice with `Position` goes through an HRTF `PannerNode`. The player computes attenuation with OpenAL's clamped inverse law (`AudioAttenuation`), because the Web Audio inverse model does not stop at `MaxDistance`.
+- `App.PlaySoundEffect` plays 16-bit PCM WAV files included in the assets. `Node.Components.Audio` starts a clip when the component enters the scene, with the same voices. Use a mono WAV for a spatial source.
+- The browser keeps the page muted until a gesture: the first click or key press in the canvas, or **Enable audio**, starts the audio. Loops started earlier restart at that moment. One-shot sounds requested before the gesture are lost.
+- Set `Node.Components.Video` on a mesh with UVs. The browser decodes the asset through `HTMLVideoElement` and uploads the frame with `copyExternalImageToTexture`. Pick a format the browser supports, such as WebM VP8. Use `Autoplay`, `Loop` and `Volume` to control playback from the component. Before **Enable audio**, the video starts muted. The sample's WebM comes from the clip in the desktop `video` scene.
 
-## Verifica il sito
+## Verify the site
 
-L'export usa .NET 11 con i workload locali `wasm-tools` e `wasm-experimental`. Per pubblicare il runtime senza i contenuti di un progetto, esegui `dotnet publish src/Vultured.Web -c Release -warnaserror`. Il risultato si trova in `src/Vultured.Web/bin/Release/net11.0/browser-wasm/publish/site`. Per includere manifest, scene e pacchetto, usa `build_export`.
+The export uses .NET 11 with the local `wasm-tools` and `wasm-experimental` workloads. To publish the runtime without a project's content, run `dotnet publish src/Vultured.Web -c Release -warnaserror`. The output is in `src/Vultured.Web/bin/Release/net11.0/browser-wasm/publish/site`. To include the manifest, scenes and package, use `build_export`.
 
-Con il server in esecuzione, ripeti lo smoke test Node.
+With the server running, run the Node smoke test again.
 
 ```powershell
 node tools/test-web.mjs artifacts/web-ext http://localhost:8080/ --precompressed
 ```
 
-Il test esegue Mono WASM e i `Behaviour` per 800 frame. Verifica gli upload, la nebbia, la gradazione, l'occlusione ambientale, la pioggia, la pozzanghera con i riflessi e le nuvole attivate da script, la cottura dell'illuminazione ambiente, il testo nel mondo riscritto da script, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
+The test runs Mono WASM and the `Behaviour` scripts for 800 frames. It checks uploads, fog, grading, ambient occlusion, rain, the puddle with reflections and the clouds toggled from script, the ambient lighting bake, the world text rewritten from script, picking, the animated palette, scene transitions, the media components, resource recreation and additive startup. With `--precompressed` it checks the HTTP representations and sums the Brotli bytes of the startup resources.
 
-Per provare il download su una rete lenta e instabile, servi l'export con `tools/serve-web-flaky.mjs` e ripeti il test senza `--precompressed`. Con `--gzip-encoding` il server manda le parti come la CDN di itch.io, con `Content-Encoding: gzip` e senza richieste parziali. Con `--gzip-twice` comprime di nuovo ogni file, come GitHub Pages.
+To test the download on a slow, unstable network, serve the export with `tools/serve-web-flaky.mjs` and run the test again without `--precompressed`. With `--gzip-encoding` the server sends the parts like the itch.io CDN, with `Content-Encoding: gzip` and no partial requests. With `--gzip-twice` it compresses every file again, like GitHub Pages.
 
 ```powershell
 node tools/serve-web-flaky.mjs artifacts/web-ext --port 8090 --rate 500000 --drop 0.5 --lifetime 60
 node tools/test-web.mjs artifacts/web-ext http://localhost:8090/
 ```
 
-Il server divide 500.000 byte al secondo tra tutte le connessioni. Taglia a un byte casuale metà delle risposte oltre 1 MB e ogni risposta che dura più di 60 secondi, e accetta i range. Nel log registra ogni taglio e ogni ripresa. Il test Node scarica pacchetto e runtime con i retry della pagina. Per la pagina vera apri lo stesso indirizzo in Chrome.
+The server splits 500,000 bytes per second across all connections. It cuts half of the responses over 1 MB at a random byte, plus every response that lasts more than 60 seconds, and it accepts ranges. It logs every cut and every resume. The Node test downloads the package and runtime with the page's retries. For the real page, open the same address in Chrome.
 
-### Checklist WebGPU
+### WebGPU checklist
 
-1. Apri `http://localhost:8080/?debug&profile`. Verifica che il canvas si aggiorni e che la console sia priva di errori WGSL e WebGPU.
-2. Controlla l'ombra del cubo e del robot, il braccio animato, il rilievo della texture del cubo e il video nel pannello.
-3. Fai clic su cubo e sfera, poi usa **L**. Verifica il cambio di emissione al clic e la variazione della luce puntiforme.
-4. Abilita l'audio. Usa **A** per caricare e scaricare `Accent` e osserva la trasparenza e il ritorno dei contatori di risorse. Usa **R** con `Accent` carica e verifica che la scena riparta dalla configurazione iniziale.
-5. In console, esegui `await vulturedWeb.readPixel()` per leggere un pixel del canvas. Esegui `vulturedWeb.loseDevice()` e verifica che la scena riprenda senza ricaricare la pagina. Ripeti il readback per verificare il nuovo dispositivo.
-6. Leggi `vulturedWeb.stats()`. Con `timestamp-query` disponibile, `timings` riporta l'ultimo campione in millisecondi per shadow map, pass HDR, nebbia e post-processing.
+1. Open `http://localhost:8080/?debug&profile`. Check that the canvas updates and that the console has no WGSL or WebGPU errors.
+2. Check the shadow of the cube and the robot, the animated arm, the relief of the cube texture and the video in the panel.
+3. Click the cube and the sphere, then use **L**. Check the emission change on click and the change in the point light.
+4. Enable audio. Use **A** to load and unload `Accent`, and watch the transparency and the resource counters return. Use **R** with `Accent` loaded and check that the scene restarts from its initial setup.
+5. In the console, run `await vulturedWeb.readPixel()` to read a canvas pixel. Run `vulturedWeb.loseDevice()` and check that the scene resumes without reloading the page. Repeat the readback to check the new device.
+6. Read `vulturedWeb.stats()`. With `timestamp-query` available, `timings` reports the last sample in milliseconds for the shadow map, HDR pass, fog and post-processing.
 
-## Dimensioni di samples/Web
+## samples/Web size
 
-Il trasferimento include i corpi Brotli delle risorse di avvio e le parti gzip di `game.pack`. Il confronto usa export Release dello stesso progetto prima e dopo l'estensione. Il pack nuovo include `Accent`, il robot e il filmato.
+The transfer includes the Brotli bodies of the startup resources and the gzip parts of `game.pack`. The comparison uses Release exports of the same project before and after the extension. The new pack includes `Accent`, the robot and the video clip.
 
-| Misura | Prima | Con l'estensione |
+| Measure | Before | With the extension |
 | --- | ---: | ---: |
-| Trasferimento Brotli all'avvio | 2.051.493 byte | 2.136.690 byte |
-| Risorse di avvio | 27 | 29 |
+| Brotli transfer at startup | 2,051,493 bytes | 2,136,690 bytes |
+| Startup resources | 27 | 29 |
 
-## Piano per le prossime fasi
+## Plan for the next phases
 
-- Automatizzare il readback su una macchina con WebGPU headless. Verificare i pass su più adapter.
-- Valutare texture a blocchi per adapter compatibili e il download differito di asset di grandi dimensioni.
-- Estendere la copertura di materiali e terreno. Valutare WebGL2 in base ai dispositivi da supportare.
+- Automate the readback on a machine with headless WebGPU. Verify the passes on more adapters.
+- Evaluate block-compressed textures for compatible adapters and deferred download of large assets.
+- Extend coverage of materials and terrain. Evaluate WebGL2 based on the devices to support.

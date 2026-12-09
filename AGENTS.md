@@ -1,10 +1,11 @@
-# Regole del progetto
+# Project rules
 
-Leggi README.md (in italiano) prima di lavorare: la sezione "Convenzioni" vale per ogni modifica.
+Read the "Conventions" section of [docs/ENGINE.md](docs/ENGINE.md) before you start: it applies to every change.
 
-- **Ogni feature si può pilotare da script.** Un `Behaviour` deve poterla creare, leggere, modificare e rimuovere a runtime tramite `Scene` o `App` (`AppServices`), senza passare da `Application` o `Renderer`. Le impostazioni per scena stanno in `Scene` (serializzate e modificabili nell'editor). Ogni feature nuova ha uno script `Behaviour` di esempio e un test che cambia lo stato da script e ne verifica l'effetto.
-- Ogni feature ha una postazione in una scena demo di `samples/Sandbox/Scenes`: aggiungila alla scena del suo gruppo (materials, surfaces, lighting, reflections, post, atmosphere, weather, water, terrain, physics, actors, vehicles, animation, ui, scripting) e crea una scena nuova solo se non ci sta. La scena è registrata in `SceneRegistry` e inclusa in `tools/render-test.ps1` con la sua immagine di riferimento. Testi, descrizioni e log delle scene sono in inglese.
-- Le impostazioni di ogni feature compaiono anche nell'editor (`src/Vultured.Editor`), seguendo gli inspector esistenti.
-- Changelog: ogni modifica visibile a chi usa il motore va in `CHANGELOG.md` sotto **Unreleased**. Prima di creare un tag, rinomina quella sezione con la versione e la data: il job `release` la pubblica come note della release (`tools/release-notes.sh`) e si ferma se manca.
-- Licenze e crediti: ogni dipendenza o binario nativo va in CREDITS.md e nelle note di `tools/update-notices.ps1`; le tecniche prese da articoli vanno in "Tecniche e riferimenti".
-- Verifica prima di chiudere: `dotnet build Vultured.slnx` senza avvisi, `dotnet test Vultured.slnx` tutto verde, la scena per 300 frame con "validation errors: 0".
+- **Every feature can be driven from script.** A `Behaviour` must be able to create, read, modify and remove it at runtime through `Scene` or `App` (`AppServices`), without going through `Application` or `Renderer`. Per-scene settings live in `Scene` (serialized and editable in the editor). Every new feature has an example `Behaviour` script and a test that changes its state from script and checks the effect.
+- Every feature has a station in a demo scene in `samples/Sandbox/Scenes`: add it to the scene of its group (materials, surfaces, lighting, reflections, post, atmosphere, weather, water, terrain, physics, actors, vehicles, animation, ui, scripting) and create a new scene only if it does not fit. The scene is registered in `SceneRegistry` and included in `tools/render-test.ps1` with its reference image. Scene text, descriptions and logs are in English.
+- Every feature's settings also appear in the editor (`src/Vultured.Editor`), following the existing inspectors.
+- Changelog: every change visible to engine users goes in `CHANGELOG.md` under **Unreleased**. Before you create a tag, rename that section to the version and date: the `release` job publishes it as the release notes (`tools/release-notes.sh`) and stops if it is missing.
+- Licences and credits: every dependency or native binary goes in CREDITS.md and in the notes of `tools/update-notices.ps1`; techniques taken from articles go in "Techniques and references".
+- Documentation is in English.
+- Verify before you finish: `dotnet build Vultured.slnx` with no warnings, `dotnet test Vultured.slnx` all green, and the scene for 300 frames with "validation errors: 0".

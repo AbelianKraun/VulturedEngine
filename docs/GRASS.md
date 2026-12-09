@@ -1,29 +1,29 @@
-# Erba su terreno
+# Grass on terrain
 
-| Tecnica | Costo e resa |
+| Technique | Cost and result |
 | --- | --- |
-| Ghost of Tsushima | Genera i fili per tile in compute e costruisce la sagoma dei fili con curve di Bézier. La geometria conserva parallasse e silhouette, con un costo che cresce con il numero di vertici. [Eric Wohllaib, GDC 2021](https://gdcvault.com/play/1027033/) |
-| Horizon Zero Dawn | Genera il piazzamento intorno al giocatore con regole e dati del terreno. Le mappe permettono di distribuire e colorare le specie senza salvare ogni istanza. [Jaap van Muijden, GDC 2017](https://www.gdcvault.com/play/1024700/) |
-| Shell e fin | Le shell campionano strati paralleli al terreno. Le fin danno volume alla silhouette radente. Più shell aumentano l'overdraw e richiedono attenzione sui pendii. [Lengyel et al., I3D 2001](https://doi.org/10.1145/364338.364407) |
-| Card e billboard | Una card ritagliata può rappresentare più fili con due triangoli. In primo piano il piano della card diventa visibile durante il movimento della camera. [Kurt Pelzer, GPU Gems](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-7-rendering-countless-blades-waving-grass) |
-| Campi di impostori | Una funzione di texture bidirezionale e una mappa di profondità campionano un ciuffo da più viste e direzioni di luce. Conservano parte della silhouette e della risposta alla luce a distanza, al costo della memoria per i campioni. [Real-time Rendering of Realistic-looking Grass, Eurographics 2005](https://static.aminer.org/pdf/PDF/000/236/343/real_time_rendering_of_realistic_looking_grass.pdf) |
+| Ghost of Tsushima | Generates the blades per tile in compute and builds the blade shape with Bézier curves. The geometry keeps parallax and silhouette, at a cost that grows with the vertex count. [Eric Wohllaib, GDC 2021](https://gdcvault.com/play/1027033/) |
+| Horizon Zero Dawn | Generates placement around the player from rules and terrain data. Maps let it distribute and color species without storing every instance. [Jaap van Muijden, GDC 2017](https://www.gdcvault.com/play/1024700/) |
+| Shells and fins | Shells sample layers parallel to the terrain. Fins give volume to the grazing silhouette. More shells increase overdraw and need care on slopes. [Lengyel et al., I3D 2001](https://doi.org/10.1145/364338.364407) |
+| Cards and billboards | A cutout card can represent several blades with two triangles. Up close, the card's plane becomes visible as the camera moves. [Kurt Pelzer, GPU Gems](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-7-rendering-countless-blades-waving-grass) |
+| Impostor fields | A bidirectional texture function and a depth map sample a tuft from several views and light directions. They keep part of the silhouette and the light response at a distance, at the cost of memory for the samples. [Real-time Rendering of Realistic-looking Grass, Eurographics 2005](https://static.aminer.org/pdf/PDF/000/236/343/real_time_rendering_of_realistic_looking_grass.pdf) |
 
-Il renderer denso usa regole di piazzamento per tile e tre rappresentazioni. I fili vicini sono curve di Bézier campionate in quattro sezioni. A media distanza due segmenti approssimano la curva. In lontananza una card orientata verso la vista ritaglia più fili. Una soglia casuale stabile per candidato distribuisce il cambio di LOD lungo una fascia di transizione. Le card condividono colore e illuminazione con i fili geometrici.
+The dense renderer uses per-tile placement rules and three representations. Near blades are Bézier curves sampled in four sections. At medium distance, two segments approximate the curve. Far away, a view-facing card cuts out several blades. A stable random threshold per candidate spreads the LOD switch across a transition band. Cards share color and lighting with the geometric blades.
 
-Il compute shader scarta le tile fuori dal frustum, oltre la distanza impostata o dietro la profondità opaca del frame corrente. La piramide Hi-Z conserva la profondità massima e verifica l'intera proiezione della tile. Nei riflessi planari il renderer usa distanza e frustum. La GPU compatta le istanze per LOD e scrive i tre comandi indiretti. Ogni card distante rappresenta tre fili. Il contatore nella UI riporta le istanze per LOD lette dai comandi indiretti quando termina il frame.
+The compute shader culls tiles outside the frustum, beyond the set distance or behind the opaque depth of the current frame. The Hi-Z pyramid keeps the maximum depth and tests the tile's whole projection. In planar reflections the renderer uses distance and frustum. The GPU compacts the instances per LOD and writes the three indirect commands. Each distant card represents three blades. The counter in the UI reports the instances per LOD, read from the indirect commands when the frame ends.
 
-La griglia del calpestio è condivisa dalle viste. Ogni cella accumula la piega più forte lungo il tratto percorso da una sorgente e recupera con decadimento esponenziale. La densità e i colori dipendono da mappe e hash deterministici. Quando si raggiunge il budget di istanze, l'ordine di esecuzione dei gruppi GPU determina quali candidati entrano nel budget.
+The trampling grid is shared across views. Each cell accumulates the strongest bend along the path a source travels and recovers with exponential decay. Density and colors depend on maps and deterministic hashes. When the instance budget is reached, the execution order of the GPU groups decides which candidates enter the budget.
 
-## Misura su RTX 3060
+## Measurement on RTX 3060
 
-`pwsh tools/perf.ps1 -Scene grass-field -Width 1920 -Height 1080 -Frames 600` (la scena `grass-field` è ora la postazione del prato nella scena `terrain`) ha registrato 538 campioni GPU utili in Release, con VSync disattivato. La scena ha inviato 22.187 fili vicini, 84.508 fili medi e 141.893 card ai draw indiretti, per 248.588 istanze dopo il culling in compute.
+`pwsh tools/perf.ps1 -Scene grass-field -Width 1920 -Height 1080 -Frames 600` (the `grass-field` scene is now the meadow station in the `terrain` scene) recorded 538 usable GPU samples in Release, with VSync off. The scene sent 22,187 near blades, 84,508 medium blades and 141,893 cards to the indirect draws, for 248,588 instances after compute culling.
 
-| Pass GPU | Mediana (ms) | p95 (ms) |
+| GPU pass | Median (ms) | p95 (ms) |
 | --- | ---: | ---: |
-| Calpestio | 0,025 | 0,046 |
-| Profondità degli occlusori | 0,226 | 0,465 |
-| Riduzione Hi-Z | 0,052 | 0,058 |
-| Generazione e culling | 0,245 | 0,460 |
-| Draw dell'erba | 0,947 | 1,394 |
+| Trampling | 0.025 | 0.046 |
+| Occluder depth | 0.226 | 0.465 |
+| Hi-Z reduction | 0.052 | 0.058 |
+| Generation and culling | 0.245 | 0.460 |
+| Grass draw | 0.947 | 1.394 |
 
-La somma delle mediane è 1,495 ms. La mediana dell'intero frame GPU è 3,891 ms. A 1920×1080 l'ultimo campione Hi-Z ha scartato zero tile. Il test a 1280×720 ha scartato due tile dalla stessa inquadratura. Il budget supporta fino a 1,8 milioni di istanze per vista. La misura riguarda la configurazione della demo.
+The sum of the medians is 1.495 ms. The median of the whole GPU frame is 3.891 ms. At 1920×1080 the last Hi-Z sample culled zero tiles. The test at 1280×720 culled two tiles from the same view. The budget supports up to 1.8 million instances per view. The measurement covers the demo configuration.
