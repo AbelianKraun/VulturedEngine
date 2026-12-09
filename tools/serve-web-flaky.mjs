@@ -1,10 +1,12 @@
 // Serves a web export the way a slow, unreliable host does: one shared bandwidth cap for all connections, and bodies cut
 // off mid-transfer. Single byte ranges are honoured, so a client can resume. Every cut and range is logged.
 //
-// node tools/serve-web-flaky.mjs <site> [--port 8090] [--rate 500000] [--drop 0.5] [--drop-above 1000000] [--lifetime 60] [--seed 1]
+// node tools/serve-web-flaky.mjs <site> [--port 8090] [--rate 500000] [--drop 0.5] [--drop-above 1000000] [--lifetime 60] [--seed 1] [--gzip-encoding]
 //   --rate        bytes per second shared by every response (0: unlimited)
 //   --drop        chance that a response larger than --drop-above is cut at a random byte
 //   --lifetime    seconds after which any response still streaming is cut (0: never)
+//   --gzip-encoding  send files that start with the gzip magic bytes with Content-Encoding: gzip and no range support,
+//                 as itch.io's CDN does, so the browser hands the page the inflated body
 import { createServer } from "node:http";
 import { open, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
@@ -21,6 +23,7 @@ const drop = option("drop", 0.5);
 const dropAbove = option("drop-above", 1_000_000);
 const lifetime = option("lifetime", 60);
 let seed = option("seed", 1);
+const gzipEncoding = args.includes("--gzip-encoding");
 // A seeded generator, so a failing run can be repeated.
 const random = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
 
@@ -54,8 +57,23 @@ createServer(async (request, response) => {
     }
     let start = 0;
     let end = size - 1;
-    const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? "");
     const headers = { "Content-Type": types[extname(file)] ?? "application/octet-stream", "Accept-Ranges": "bytes", "Cache-Control": "no-store" };
+    let gzip = false;
+    if (gzipEncoding && size >= 2) {
+        const probe = await open(file);
+        try {
+            const { buffer } = await probe.read(Buffer.alloc(2), 0, 2, 0);
+            gzip = buffer[0] === 0x1f && buffer[1] === 0x8b;
+        } finally {
+            await probe.close();
+        }
+    }
+    if (gzip) {
+        headers["Content-Encoding"] = "gzip";
+        delete headers["Accept-Ranges"];
+        log(`gzip-encoded ${path}`);
+    }
+    const range = gzip ? null : /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? "");
     if (range) {
         start = Number(range[1]);
         end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;

@@ -28,41 +28,54 @@ function concat(chunks, length) {
  * Reads a whole file over a connection that may drop. A body cut short resumes with a Range request, or starts over when
  * the server ignores the range or encoded the body; failed requests back off. After five failures in a row without new
  * bytes it awaits `retry(error)`, which resolves when the user asks to try again; without `retry` it throws.
- * `received(bytes)` counts the bytes as they arrive, negative when they are thrown away.
+ * `received(bytes)` counts the bytes as they arrive, negative when they are thrown away. `size` is the expected length;
+ * `decoded`, if given, is the length the body has when the server sent it with a Content-Encoding the browser undid,
+ * and its bytes are reported scaled to `size`. The result says whether that happened.
  */
-async function download(path, { retry, received, cache, size } = {}) {
+async function download(path, { retry, received, cache, size, decoded } = {}) {
     const url = new URL(path, import.meta.url);
     const chunks = [];
     let length = 0;
     let resumable = false;
+    let encoded = false;
     let failures = 0;
+    // Bytes reported to `received` so far, so a restart can take back exactly what was counted.
+    let counted = 0;
+    const count = bytes => { counted += bytes; received?.(bytes); };
     for (;;) {
         let gained = 0;
         try {
             if (length && !resumable) {
-                received?.(-length);
+                count(-counted);
                 chunks.length = length = 0;
             }
             const response = await fetch(url, { cache, headers: length ? { Range: `bytes=${length}-` } : {} });
             if (!response.ok) throw new HttpError(url, response.status);
             if (length && !(response.status === 206 && response.headers.get("content-range")?.startsWith(`bytes ${length}-`))) {
-                received?.(-length);
+                count(-counted);
                 chunks.length = length = 0;
             }
-            resumable = !response.headers.get("content-encoding");
+            encoded = !!response.headers.get("content-encoding");
+            resumable = !encoded;
+            // A body the browser decoded arrives at its decoded length; scale it so progress still sums to `size`.
+            const scale = encoded && decoded ? size / decoded : 1;
             const reader = response.body.getReader();
             for (let read; !(read = await reader.read()).done;) {
                 chunks.push(read.value);
                 length += read.value.length;
                 gained += read.value.length;
-                received?.(read.value.length);
+                count(read.value.length * scale);
             }
-            if (size === undefined || length === size) return concat(chunks, length);
-            if (length > size) {
+            const expected = encoded && decoded ? decoded : size;
+            if (expected === undefined || length === expected) {
+                count((expected === undefined ? length : size) - counted);
+                return { bytes: concat(chunks, length), decoded: encoded && decoded !== undefined };
+            }
+            if (length > expected) {
                 resumable = false;
-                throw new Error(`received ${length} bytes instead of ${size}`);
+                throw new Error(`received ${length} bytes instead of ${expected}`);
             }
-            throw new Error(`the connection closed after ${length} of ${size} bytes`);
+            throw new Error(`the connection closed after ${length} of ${expected} bytes`);
         } catch (error) {
             if (!transient(error)) throw error;
             failures = gained ? 1 : failures + 1;
@@ -81,7 +94,7 @@ async function download(path, { retry, received, cache, size } = {}) {
 
 /** Downloads a file with the retry policy of `download` and returns it as a response. */
 export async function fetchFile(path, options) {
-    return new Response(await download(path, options));
+    return new Response((await download(path, options)).bytes);
 }
 
 async function sha256(bytes) {
@@ -89,11 +102,14 @@ async function sha256(bytes) {
 }
 
 async function fetchPart(part, options) {
-    // A cached copy from another export fails the hash; the second request skips the cache.
+    // A cached copy from another export fails the check; the second request skips the cache.
     for (const cache of ["default", "reload"]) {
-        const bytes = await download(`./${part.file}`, { ...options, cache, size: part.size });
+        const { bytes, decoded } = await download(`./${part.file}`, { ...options, cache, size: part.size, decoded: part.length });
+        // Some hosts (itch.io) see the gzip bytes and send them with Content-Encoding: gzip, so the browser hands over the
+        // inflated part. Its length was checked; the hash covers the compressed bytes, which never arrived.
+        if (decoded) return bytes;
         if (await sha256(bytes) !== part.sha256) {
-            options.received(-bytes.length);
+            options.received(-part.size);
             continue;
         }
         const inflated = new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")));
@@ -142,7 +158,7 @@ export async function createRuntime({ retry } = {}) {
             wasmNative: [resource("dotnet.native.wasm", "vultured.wasm")],
         },
     }).withResourceLoader((type, name, url) => type in types
-        ? download(url, { retry }).then(bytes => new Response(bytes, { headers: { "Content-Type": types[type] } }))
+        ? download(url, { retry }).then(({ bytes }) => new Response(bytes, { headers: { "Content-Type": types[type] } }))
         : undefined).create();
 }
 
