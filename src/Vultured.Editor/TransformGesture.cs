@@ -40,6 +40,7 @@ internal sealed class TransformGesture
         _pivot = pivot;
         _axis = axis;
         _tool = tool;
+        CurrentPivot = pivot;
         _targets = nodes.Select(node =>
         {
             if (!Matrix4x4.Invert(node.Parent?.WorldMatrix ?? Matrix4x4.Identity, out var inverse))
@@ -48,31 +49,51 @@ internal sealed class TransformGesture
         }).ToArray();
     }
 
+    /// <summary>Where the drag has carried the pivot it started from, so the gizmo can follow the targets before the drag commits.</summary>
+    public Vector3 CurrentPivot { get; private set; }
+
     /// <summary>Moves by <paramref name="amount"/> metres, rotates by that many radians or scales by 1 + amount along the gesture's axis.</summary>
-    public bool Apply(float amount) => amount == 0 ? Write(target => target.Local) : _tool switch
+    public bool Apply(float amount)
     {
-        TransformTool.Rotate => Write(target => Rotated(target, Quaternion.CreateFromAxisAngle(_axis, amount))),
-        TransformTool.Scale when _axis == Vector3.Zero => Write(target => Scaled(target, MathF.Max(0.01f, 1 + amount))),
-        TransformTool.Scale => Write(target => Stretched(target, _pivot, _axis, MathF.Max(0.01f, 1 + amount))),
-        _ => Translate(_axis * amount),
-    };
+        // Rotating and scaling turn about the pivot, so only a move carries it.
+        if (amount == 0 || _tool != TransformTool.Move) CurrentPivot = _pivot;
+        return amount == 0 ? Write(target => target.Local) : _tool switch
+        {
+            TransformTool.Rotate => Write(target => Rotated(target, Quaternion.CreateFromAxisAngle(_axis, amount))),
+            TransformTool.Scale when _axis == Vector3.Zero => Write(target => Scaled(target, MathF.Max(0.01f, 1 + amount))),
+            TransformTool.Scale => Write(target => Stretched(target, _pivot, _axis, MathF.Max(0.01f, 1 + amount))),
+            _ => Translate(_axis * amount),
+        };
+    }
 
     /// <summary>Moves every target by <paramref name="offset"/> from where it started.</summary>
-    public bool Translate(Vector3 offset) => Write(target => Moved(target.Local, target, offset));
+    public bool Translate(Vector3 offset)
+    {
+        CurrentPivot = _pivot + offset;
+        return Write(target => Moved(target.Local, target, offset));
+    }
 
     /// <summary>Turns the targets by <paramref name="rotation"/> about the pivot, then moves them by <paramref name="offset"/>.</summary>
-    public bool Place(Vector3 offset, Quaternion rotation) => Write(target => Moved(Rotated(target, rotation), target, offset));
+    public bool Place(Vector3 offset, Quaternion rotation)
+    {
+        CurrentPivot = _pivot + offset;
+        return Write(target => Moved(Rotated(target, rotation), target, offset));
+    }
 
     /// <summary>
     /// Stretches the targets by <paramref name="factorA"/> along <paramref name="axisA"/> and <paramref name="factorB"/> along
     /// <paramref name="axisB"/>, two perpendicular axes, keeping <paramref name="anchor"/> in place: the Rect tool.
     /// </summary>
-    public bool Stretch(Vector3 anchor, Vector3 axisA, float factorA, Vector3 axisB, float factorB) => Write(target =>
+    public bool Stretch(Vector3 anchor, Vector3 axisA, float factorA, Vector3 axisB, float factorB)
     {
-        var once = Stretched(target, anchor, axisA, factorA);
-        var stretched = target with { Local = once, World = WorldOf(target, once) };
-        return Stretched(stretched, anchor, axisB, factorB);
-    });
+        CurrentPivot = StretchedPoint(StretchedPoint(_pivot, anchor, axisA, factorA), anchor, axisB, factorB);
+        return Write(target =>
+        {
+            var once = Stretched(target, anchor, axisA, factorA);
+            var stretched = target with { Local = once, World = WorldOf(target, once) };
+            return Stretched(stretched, anchor, axisB, factorB);
+        });
+    }
 
     private bool Write(Func<Target, LocalTransform> next)
     {
@@ -117,10 +138,12 @@ internal sealed class TransformGesture
             var alignment = Vector3.Dot(direction, axis);
             scale[index] *= 1 + (factor - 1) * alignment * alignment;
         }
-        var offset = target.World.Translation - anchor;
-        var moved = anchor + offset + axis * (Vector3.Dot(offset, axis) * (factor - 1));
+        var moved = StretchedPoint(target.World.Translation, anchor, axis, factor);
         return target.Local with { Position = Vector3.Transform(moved, target.InverseParent), Scale = scale };
     }
+
+    private static Vector3 StretchedPoint(Vector3 point, Vector3 anchor, Vector3 axis, float factor) =>
+        point + axis * (Vector3.Dot(point - anchor, axis) * (factor - 1));
 
     private static Matrix4x4 WorldOf(Target target, LocalTransform local)
     {

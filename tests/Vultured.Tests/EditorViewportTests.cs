@@ -50,6 +50,34 @@ public class EditorViewportTests
     }
 
     [Fact]
+    public void The_gizmo_pivot_follows_a_drag_before_it_commits()
+    {
+        var scene = new Scene();
+        var light = scene.Root.Add(new Node("Light") { Components = new() { PointLight = new() } });
+        light.Transform.Position = new(1, 2, 3);
+        var start = light.WorldMatrix.Translation;
+        var before = SceneEditState.Capture(scene, [light]);
+        var history = new EditHistory(scene);
+        var gesture = new TransformGesture([light], start, Vector3.UnitX, TransformTool.Move);
+
+        gesture.Apply(1.5f);
+        Near(light.WorldMatrix.Translation, gesture.CurrentPivot);
+        gesture.Translate(new(0, 0, -2));
+        Near(light.WorldMatrix.Translation, gesture.CurrentPivot);
+        gesture.Place(Vector3.UnitY, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 1));
+        Near(light.WorldMatrix.Translation, gesture.CurrentPivot);
+        gesture.Stretch(Vector3.Zero, Vector3.UnitX, 2, Vector3.UnitY, 3);
+        Near(light.WorldMatrix.Translation, gesture.CurrentPivot);
+        Assert.False(history.CanUndo);
+
+        gesture.Apply(0);
+        Near(start, gesture.CurrentPivot);
+        gesture.Apply(2);
+        Assert.True(history.Record("Move Light", before, SceneEditState.Capture(scene, [light])));
+        Assert.True(history.CanUndo);
+    }
+
+    [Fact]
     public void Group_rotation_changes_positions_and_orientations_about_the_shared_pivot()
     {
         var a = new Node();

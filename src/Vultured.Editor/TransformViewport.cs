@@ -58,7 +58,7 @@ internal sealed partial class EditorApp
             return;
         }
 
-        var pivot = _transformDrag?.Pivot ?? GizmoPivot(roots, active);
+        var pivot = _transformDrag?.Gesture.CurrentPivot ?? GizmoPivot(roots, active);
         var origin = _viewCamera.WorldToScreenPoint(pivot, size);
         if (!origin.InDepthRange) return;
         var length = _transformDrag?.Length ?? _viewCamera.FrustumHeightAt(origin.ViewDistance) * 0.12f;
