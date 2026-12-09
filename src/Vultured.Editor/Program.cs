@@ -129,7 +129,7 @@ try
                   ide <project-directory>
                   edit <project-directory> [scene] [--additive Scene2,Scene3] [--play-on-start] [--input-script SCRIPT]
                   play <project-directory> [scene] [--additive Scene2,Scene3]
-                  edit/play also accept [--frames N] [--screenshot PATH] [--size WIDTHxHEIGHT] [--validation]
+                  edit/play also accept [--frames N] [--screenshot PATH | --capture-dir FOLDER] [--size WIDTHxHEIGHT] [--validation]
                   tools
                   call <project-directory> <operation> ['{"argument":"value"}']
                   mcp <project-directory>
@@ -165,7 +165,7 @@ static (string? Scene, Dictionary<string, string?> Flags) ReadOptions(string[] a
             case "--update-ready" when args is ["launcher", ..] && index + 1 < args.Length:
                 flags.Add(value, args[++index]);
                 break;
-            case "--frames" or "--screenshot" or "--input-script" or "--size" or "--additive" when index + 1 < args.Length:
+            case "--frames" or "--screenshot" or "--capture-dir" or "--input-script" or "--size" or "--additive" when index + 1 < args.Length:
                 flags.Add(value, args[++index]);
                 break;
             default:

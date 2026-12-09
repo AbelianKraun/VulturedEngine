@@ -31,6 +31,7 @@ internal static class LaunchOptions
             Validation = flags.ContainsKey("--validation"),
             FrameLimit = frames is null ? null : int.Parse(frames),
             Deterministic = frames is not null, ScreenshotPath = flags.GetValueOrDefault("--screenshot"),
+            CaptureDirectory = flags.GetValueOrDefault("--capture-dir") is { } capture ? Path.GetFullPath(capture) : null,
             InputScript = script is not null && File.Exists(script) ? File.ReadAllText(script) : script,
         };
     }

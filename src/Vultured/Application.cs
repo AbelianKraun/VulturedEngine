@@ -43,6 +43,12 @@ public sealed record ApplicationOptions
     /// <summary>Writes the last frame (the one at <see cref="FrameLimit"/>) to this PNG file. Needs <see cref="FrameLimit"/>.</summary>
     public string? ScreenshotPath { get; init; }
 
+    /// <summary>
+    /// Writes every presented frame to this folder as <c>frame-00001.png</c>, <c>frame-00002.png</c>, and so on, for
+    /// encoding into a video. Needs <see cref="FrameLimit"/>; with <see cref="Deterministic"/> the frames are 1/60 s apart.
+    /// </summary>
+    public string? CaptureDirectory { get; init; }
+
     /// <summary>TrueType file for <see cref="Application.Canvas"/> text. Null picks a system font.</summary>
     public string? FontPath { get; init; }
 
@@ -156,6 +162,9 @@ public abstract partial class Application : IDisposable
         _options = options;
         if (options.ScreenshotPath is not null && options.FrameLimit is null)
             throw new ArgumentException("ScreenshotPath needs FrameLimit to know which frame to save.", nameof(options));
+        if (options.CaptureDirectory is not null && (options.FrameLimit is null || options.ScreenshotPath is not null))
+            throw new ArgumentException("CaptureDirectory needs FrameLimit and cannot be combined with ScreenshotPath.", nameof(options));
+        if (options.CaptureDirectory is { } directory) Directory.CreateDirectory(directory);
         if (options.Deterministic)
         {
             Time.FixedStep = 1f / 60f;
@@ -223,6 +232,10 @@ public abstract partial class Application : IDisposable
         return resource;
     }
 
+    /// <summary>The file frame <paramref name="frame"/> (counted from 1) is written to under <see cref="ApplicationOptions.CaptureDirectory"/>.</summary>
+    internal static string CaptureFramePath(string directory, long frame) =>
+        Path.Combine(directory, $"frame-{frame:D5}.png");
+
     /// <summary>Runs until the window closes. Returns 0, or 1 when validation reported errors.</summary>
     public int Run()
     {
@@ -240,6 +253,8 @@ public abstract partial class Application : IDisposable
             if (_options.Deterministic) Renderer.SimulatedSeconds = Time.Total;
             if (_options.ScreenshotPath is { } shot && Time.FrameCount + 1 == _options.FrameLimit)
                 Renderer.RequestScreenshot(shot);
+            if (_options.CaptureDirectory is { } frames)
+                Renderer.RequestScreenshot(CaptureFramePath(frames, Time.FrameCount + 1));
             _debugUi?.BeginFrame((float)deltaSeconds);
             BeginCanvasFrame();
             OnBeforeUpdate();

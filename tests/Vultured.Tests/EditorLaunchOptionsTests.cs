@@ -31,4 +31,15 @@ public class EditorLaunchOptionsTests
         Assert.False(launcher.Maximized);
         Assert.Equal((1100, 680), (launcher.Width, launcher.Height));
     }
+
+    [Fact]
+    public void A_capture_folder_records_every_frame_of_a_deterministic_run_as_numbered_pngs()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "frames");
+        var options = Editor(("--frames", "120"), ("--capture-dir", folder));
+        Assert.True(options.Deterministic);
+        Assert.Equal(Path.GetFullPath(folder), options.CaptureDirectory);
+        Assert.Equal(Path.Combine(folder, "frame-00001.png"), Application.CaptureFramePath(folder, 1));
+        Assert.Equal(Path.Combine(folder, "frame-00120.png"), Application.CaptureFramePath(folder, 120));
+    }
 }
