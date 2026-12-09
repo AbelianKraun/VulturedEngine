@@ -4,6 +4,8 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+## v0.1.5 — 2026-12-09
+
 ### Editor
 - The Scene View toolbar has a new segmented design, and F11 puts the running game in fullscreen.
 - The transform gizmo follows the selection while you drag it, instead of jumping at the end.
