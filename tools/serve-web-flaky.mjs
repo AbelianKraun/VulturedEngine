@@ -30,7 +30,8 @@ const random = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
 const types = {
     ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json; charset=utf-8",
     ".wasm": "application/wasm", ".wgsl": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8",
-    ".md": "text/plain; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml",
+    ".md": "text/plain; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml", ".css": "text/css; charset=utf-8",
+    ".webp": "image/webp", ".ttf": "font/ttf",
 };
 const chunk = 16 * 1024;
 let nextSend = performance.now();

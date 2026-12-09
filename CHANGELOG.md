@@ -18,6 +18,8 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ### Site
 - Vesper Lane joins the showcases, playable on itch.io.
+- The home page runs the Vultured logo live in 3D with WebGPU, falling back to a captured frame.
+- The web demos load again: the Pages build now ships the player's Inter font.
 
 ## v0.1.4 — 2026-12-09
 

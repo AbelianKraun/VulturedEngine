@@ -75,3 +75,42 @@ player.addEventListener("close", () => {
   runtimeStatus = undefined;
   view.replaceChildren();
 });
+
+// The hero runs the logo demo live over its captured frame. The frame fades in once the player is running and stays
+// as the picture when WebGPU is missing or the player fails. The demo only sways, so the view takes no input.
+async function startHero() {
+  const view = document.querySelector(".hero-view[data-live]");
+  if (!view) return;
+  let adapter;
+  try {
+    adapter = window.isSecureContext ? await navigator.gpu?.requestAdapter() : null;
+  } catch {
+    return;
+  }
+  if (!adapter) return;
+  const frame = document.createElement("iframe");
+  frame.title = "Vultured in 3D, running live";
+  frame.tabIndex = -1;
+  frame.setAttribute("aria-hidden", "true");
+  frame.src = view.dataset.live;
+  frame.addEventListener("load", () => {
+    const state = frame.contentDocument?.querySelector("[role=status]");
+    if (!state) return frame.remove();
+    const sync = () => {
+      if (state.dataset.state === "running") {
+        view.classList.add("live");
+        view.closest("figure").querySelector("figcaption").textContent = "Running live in the Vultured WebGPU player";
+        observer.disconnect();
+      } else if (state.dataset.state === "error") {
+        observer.disconnect();
+        frame.remove();
+      }
+    };
+    const observer = new MutationObserver(sync);
+    observer.observe(state, { attributes: true, attributeFilter: ["data-state"] });
+    sync();
+  }, { once: true });
+  view.append(frame);
+}
+
+void startHero();

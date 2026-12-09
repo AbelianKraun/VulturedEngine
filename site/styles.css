@@ -65,6 +65,10 @@ h1, h2, h3, p, figure { margin: 0; }
   border: 1px solid var(--rule);
 }
 .hero-art img, .showcase img, .player-view img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
+.hero-view { position: relative; }
+.hero-view iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; pointer-events: none; transition: opacity .6s ease; }
+.hero-view.live iframe { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .hero-view iframe { transition: none; } }
 .hero-art figcaption { padding: .7rem .95rem; color: var(--muted); font-size: .83rem; }
 
 .showcases { padding-block: 2rem 3rem; border-block-start: 1px solid var(--rule); }
