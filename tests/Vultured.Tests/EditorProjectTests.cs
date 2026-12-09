@@ -53,6 +53,30 @@ public sealed class EditorProjectTests : IDisposable
     }
 
     [Fact]
+    public void ForgettingARecentKeepsTheOthersAndTheProject()
+    {
+        var first = NewProject("First");
+        var second = NewProject("Second");
+        var recents = new RecentProjects(Path.Combine(_root.FullName, "Preferences", "recent.json"));
+        recents.Remember(first, first.Settings);
+        recents.Remember(second, second.Settings);
+        recents.Forget(first.PathOnDisk.ToUpperInvariant() == first.PathOnDisk || !OperatingSystem.IsWindows()
+            ? first.PathOnDisk : first.PathOnDisk.ToUpperInvariant());
+        Assert.Equal([second.PathOnDisk], recents.Read().Select(entry => entry.Folder));
+        Assert.True(Directory.Exists(first.PathOnDisk));
+    }
+
+    [Theory]
+    [InlineData(0, "Today")]
+    [InlineData(1, "Yesterday")]
+    [InlineData(4, "4 days ago")]
+    public void RecentDatesReadAsDaysAgo(int days, string expected)
+    {
+        var today = new DateTime(2026, 12, 9);
+        Assert.Equal(expected, ProjectLauncher.When(new DateTimeOffset(today.AddDays(-days).AddHours(12)), today));
+    }
+
+    [Fact]
     public void BindingsCanBeReadReplacedAndRemovedAtRuntime()
     {
         var bindings = new InputBindings(key => key == Key.Space);

@@ -71,7 +71,7 @@ try
             {
                 using var launcher = new ProjectLauncher(
                     Options("Vultured Editor — Projects", flags, new ProjectWindow(1100, 680, 1)) with { ConfigureDebugFontAtlas = EditorFonts.Load },
-                    recents.Read(), flags.GetValueOrDefault("--update-ready"));
+                    recents, flags.GetValueOrDefault("--update-ready"));
                 var result = launcher.Run();
                 if (launcher.SelectedProject is null || result != 0) return result;
                 workspace = launcher.SelectedProject;

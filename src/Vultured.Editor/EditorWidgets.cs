@@ -129,22 +129,23 @@ internal static partial class EditorWidgets
         draw.AddText(start + new Vector2(28 * Scale, y), color, FitLabel(title, width - 36 * Scale));
     }
 
-    internal static bool RecentRow(string name, string folder, string date, bool selected)
+    /// <summary>A two-line project row; <paramref name="missing"/> greys the name and shows the folder line in red.</summary>
+    internal static bool RecentRow(string name, string folder, string date, bool selected, bool missing = false)
     {
         var start = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
-        var clicked = SelectionRow("##recent", selected, ImGuiSelectableFlags.AllowDoubleClick, height: 48);
+        var clicked = SelectionRow("##recent", selected, ImGuiSelectableFlags.AllowOverlap, height: 48);
         var list = ImGui.GetWindowDrawList();
-        var text = ImGui.GetColorU32(ImGuiCol.Text);
         var muted = ImGui.GetColorU32(ImGuiCol.TextDisabled);
+        var text = missing ? muted : ImGui.GetColorU32(ImGuiCol.Text);
         var dateWidth = ImGui.CalcTextSize(date).X;
-        list.AddText(start + new Vector2(8, 8) * Scale, muted, Glyph(EditorIcon.Folder));
-        list.AddText(start + new Vector2(width - dateWidth - 8 * Scale, 8 * Scale), muted, date);
+        list.AddText(start + new Vector2(10, 8) * Scale, muted, Glyph(missing ? EditorIcon.TriangleAlert : EditorIcon.Folder));
+        list.AddText(start + new Vector2(width - dateWidth - 10 * Scale, 8 * Scale), muted, date);
         ImGui.PushFont(EditorFonts.Semibold);
-        list.AddText(start + new Vector2(30, 8) * Scale, text, FitLabel(name, width - dateWidth - 50 * Scale));
+        list.AddText(start + new Vector2(32, 8) * Scale, text, FitLabel(name, width - dateWidth - 56 * Scale));
         ImGui.PopFont();
-        var path = FitLabel(folder, width - 38 * Scale);
-        list.AddText(start + new Vector2(30, 27) * Scale, muted, path);
+        var path = FitLabel(folder, width - 76 * Scale);
+        list.AddText(start + new Vector2(32, 27) * Scale, missing ? ImGui.GetColorU32(EditorPalette.Red) : muted, path);
         if (path.Length < folder.Length && ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort | ImGuiHoveredFlags.NoNavOverride))
             SetTooltip(folder);
         return clicked;

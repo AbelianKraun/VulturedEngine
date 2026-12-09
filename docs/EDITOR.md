@@ -8,7 +8,14 @@ Dalla radice del repository esegui:
 dotnet run --project src/Vultured.Editor
 ```
 
-Senza argomenti, Vultured Editor mostra il launcher. Scegli un progetto recente, usa **Open folder** per aprire un progetto esistente oppure scegli **New project**. Indica il nome e la cartella in cui creare il progetto. **Starter 3D** crea una scena `Main` con un piano e un cubo. **Empty scene** crea una scena `Main` vuota. La lista dei progetti recenti è salvata nel profilo utente.
+Senza argomenti, Vultured Editor mostra il launcher.
+- **Progetti recenti:** un clic su un progetto recente lo apre, e lo apre anche **Invio** sulla riga selezionata. Con più di quattro progetti compare un campo per filtrarli per nome o cartella. Un progetto la cui cartella non esiste più appare in rosso; la **X** sulla riga lo toglie dalla lista senza toccare i file.
+- **Pulsanti in alto:** **Open folder** apre un progetto esistente e **New project** ne crea uno. Tutti e due mostrano un pannello a destra; con **New project** indichi il nome, il modello e la cartella.
+- **Modelli:** **Starter 3D** crea una scena `Main` con un piano e un cubo. **Empty scene** crea una scena `Main` vuota.
+- **Cartella proposta:** è quella accanto all'ultimo progetto aperto, oppure i Documenti.
+- **Primo avvio:** senza progetti recenti il launcher apre subito **New project**.
+
+La lista dei progetti recenti è salvata nel profilo utente.
 
 Per scegliere la cartella di un nuovo progetto, compila l'editor e usa l'eseguibile:
 
