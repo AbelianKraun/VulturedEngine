@@ -64,6 +64,8 @@ internal sealed class EditorPreferences
     public float SnapScale { get; set; } = 0.1f;
     /// <summary>Whether surface snapping (Ctrl+Shift while moving) also turns the selection's up axis to the surface normal.</summary>
     public bool SnapAlignToNormal { get; set; }
+    /// <summary>Asset browser zoom: 0 shows a list, 1 to 4 a grid of ever larger tiles.</summary>
+    public int AssetZoom { get; set; } = AssetBrowserView.DefaultZoom;
 
     public EditorShortcut Shortcut(EditorCommand command) =>
         Shortcuts.TryGetValue(command, out var shortcut) && EditorShortcut.IsSupported(shortcut.Key)
@@ -104,6 +106,7 @@ internal sealed class EditorPreferences
         preferences.SnapMove = Limit(preferences.SnapMove, 1, 0.001f, 1000);
         preferences.SnapRotate = Limit(preferences.SnapRotate, 15, 0.1f, 180);
         preferences.SnapScale = Limit(preferences.SnapScale, 0.1f, 0.001f, 10);
+        preferences.AssetZoom = AssetBrowserView.ClampZoom(preferences.AssetZoom);
         return preferences;
     }
 

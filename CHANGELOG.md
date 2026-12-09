@@ -5,6 +5,8 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 ## Unreleased
 
 ### Editor
+- The Assets panel shows a grid of previews by default. Zoom buttons and Ctrl+wheel resize the tiles, and zooming out past the smallest tile switches to the list.
+- The Assets panel filters by keyword and file type, in the open folder or across the whole project.
 - Hovering a recent project in the launcher no longer pushes the rows below it down.
 
 ## v0.1.5 — 2026-12-09

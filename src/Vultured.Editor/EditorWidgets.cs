@@ -16,7 +16,7 @@ internal static partial class EditorWidgets
     /// Every button on a row is one field high, so buttons, icon buttons, fields and text aligned with
     /// <see cref="ImGui.AlignTextToFramePadding"/> share their vertical centre.
     /// </summary>
-    private const float RowHeight = (float)EditorDensity.Compact;
+    internal const float RowHeight = (float)EditorDensity.Compact;
 
     internal static bool Toolbar(EditorIcon icon, string label, EditorTone tone = EditorTone.Secondary, bool enabled = true) =>
         Button(Label(icon, label), new(0, RowHeight), tone, enabled, 5);
@@ -161,6 +161,40 @@ internal static partial class EditorWidgets
             width -= 32 * Scale;
         }
         DrawIconLabel(start, width, height, icon, label);
+        return clicked;
+    }
+
+    /// <summary>
+    /// A grid tile <paramref name="size"/> points wide: the preview, or the icon drawn large when there is no picture, over
+    /// the name on one line. Place tiles side by side with <see cref="ImGui.SameLine()"/>.
+    /// </summary>
+    internal static bool AssetTile(EditorIcon icon, string label, float size, bool selected = false,
+        ImGuiSelectableFlags flags = ImGuiSelectableFlags.None, AssetPreview? preview = null)
+    {
+        var start = ImGui.GetCursorScreenPos();
+        var pad = 6 * Scale;
+        var line = ImGui.GetFontSize();
+        var tile = new Vector2(size * Scale, size * Scale + line + pad);
+        ImGui.PushStyleColor(ImGuiCol.Header, Color(ImGuiCol.HeaderActive));
+        var clicked = ImGui.Selectable("##tile", selected, flags, tile);
+        ImGui.PopStyleColor();
+        if (!ImGui.IsItemVisible()) return clicked;
+        var draw = ImGui.GetWindowDrawList();
+        var picture = tile.X - 2 * pad;
+        var origin = start + new Vector2(pad);
+        if (preview is { Pixels: not null } or { Lines: not null }) preview.DrawAt(origin, picture);
+        else
+        {
+            draw.AddRectFilled(origin, origin + new Vector2(picture), ImGui.GetColorU32(ImGuiCol.FrameBg), 4 * Scale);
+            var glyph = Glyph(icon);
+            var glyphSize = picture * .42f;
+            var measured = ImGui.CalcTextSize(glyph) * (glyphSize / ImGui.GetFontSize());
+            draw.AddText(ImGui.GetFont(), glyphSize, origin + (new Vector2(picture) - measured) * .5f,
+                ImGui.GetColorU32(EditorPalette.Muted), glyph);
+        }
+        var name = FitLabel(label, tile.X - 2 * pad);
+        var x = start.X + (tile.X - ImGui.CalcTextSize(name).X) * .5f;
+        draw.AddText(new Vector2(x, origin.Y + picture + pad * .5f), ImGui.GetColorU32(ImGuiCol.Text), name);
         return clicked;
     }
 

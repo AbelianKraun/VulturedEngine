@@ -16,6 +16,8 @@ internal sealed partial class EditorApp
     private bool _revealAssetFolder;
     private float _assetTreeWidth = 220;
     private string _assetSearch = "";
+    private AssetType _assetType;
+    private AssetScope _assetScope;
     private string _assetFile = "";
     private string _newAssetName = "";
     private string? _selectedAsset;
@@ -81,12 +83,9 @@ internal sealed partial class EditorApp
         ImGui.SameLine();
         if (EditorWidgets.Toolbar(EditorIcon.Upload, "Import file")) ImportFileFromField();
         ImGui.SameLine();
-        var row = ImGui.GetContentRegionAvail().X;
-        ImGui.SetNextItemWidth(MathF.Min(320 * Scale, row * .45f));
+        ImGui.SetNextItemWidth(MathF.Min(320 * Scale, ImGui.GetContentRegionAvail().X));
         if (EditorWidgets.InputTextWithHint("##importFile", "File path to import, or drop files", ref _assetFile, 1024, ImGuiInputTextFlags.EnterReturnsTrue))
             ImportFileFromField();
-        ImGui.SameLine();
-        EditorWidgets.Search("##assetSearch", "Search assets and scripts", ref _assetSearch, 128);
 
         var available = ImGui.GetContentRegionAvail();
         var height = MathF.Max(1, available.Y);
@@ -107,12 +106,20 @@ internal sealed partial class EditorApp
 
         ImGui.SetCursorScreenPos(origin + new Vector2(_assetTreeWidth + gap, 0));
         var openCreate = false;
-        if (ImGui.BeginChild("##assetEntries", new Vector2(MathF.Max(1, available.X - _assetTreeWidth - gap), height)))
+        ImGui.BeginGroup();
+        var entriesWidth = MathF.Max(1, available.X - _assetTreeWidth - gap);
+        DrawAssetFilters(entriesWidth);
+        // Ctrl+wheel zooms the entries, so it must not also scroll them.
+        var io = ImGui.GetIO();
+        var scrollFlags = io.KeyCtrl ? ImGuiWindowFlags.NoScrollWithMouse : ImGuiWindowFlags.None;
+        if (ImGui.BeginChild("##assetEntries", new Vector2(entriesWidth, MathF.Max(1, ImGui.GetContentRegionAvail().Y)), ImGuiChildFlags.None, scrollFlags))
         {
+            if (io.KeyCtrl && io.MouseWheel != 0 && ImGui.IsWindowHovered()) SetAssetZoom(_preferences.AssetZoom + Math.Sign(io.MouseWheel));
             DrawAssetEntries();
             openCreate = ImGui.IsWindowHovered() && !ImGui.IsAnyItemHovered() && ImGui.IsMouseReleased(ImGuiMouseButton.Right);
         }
         ImGui.EndChild();
+        ImGui.EndGroup();
         if (openCreate) ImGui.OpenPopup("New asset");
         DrawCreateAsset();
         DrawScriptDialogs();
@@ -167,47 +174,123 @@ internal sealed partial class EditorApp
             Try(() => AssetLocation.Open(AssetLocation.Resolve(_project, _assets, key, folder), folder));
     }
 
+    private AssetBrowserView AssetView => new(_preferences.AssetZoom, _assetSearch, _assetType, _assetScope);
+
+    private void SetAssetZoom(int zoom)
+    {
+        zoom = AssetBrowserView.ClampZoom(zoom);
+        if (zoom == _preferences.AssetZoom) return;
+        _preferences.AssetZoom = zoom;
+        SaveEditorSettings();
+    }
+
+    /// <summary>Keyword, type and scope filters over the entries, with the zoom buttons at the right.</summary>
+    private void DrawAssetFilters(float width)
+    {
+        var zoomWidth = 2 * EditorWidgets.RowHeight * Scale + EditorWidgets.SegmentGap * Scale;
+        var typeWidth = 120 * Scale;
+        var scopeWidth = EditorWidgets.ToolbarWidth(EditorIcon.Folder, "This folder") + EditorWidgets.ToolbarWidth(EditorIcon.Layers, "Project") + 2 * Scale;
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var origin = ImGui.GetCursorPosX();
+        var search = MathF.Max(80 * Scale, width - zoomWidth - typeWidth - scopeWidth - 4 * spacing - 24 * Scale);
+
+        ImGui.BeginGroup();
+        ImGui.PushItemWidth(search);
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(Muted, EditorWidgets.Glyph(EditorIcon.Search));
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(search - ImGui.GetCursorPosX() + origin);
+        EditorWidgets.InputTextWithHint("##assetSearch", "Search by name or folder", ref _assetSearch, 128);
+        ImGui.PopItemWidth();
+        ImGui.EndGroup();
+
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(typeWidth);
+        if (EditorWidgets.BeginCombo("##assetType", AssetBrowserView.Label(_assetType)))
+        {
+            foreach (var type in Enum.GetValues<AssetType>())
+                if (EditorWidgets.SelectionRow(AssetBrowserView.Label(type), type == _assetType)) _assetType = type;
+            ImGui.EndCombo();
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip("Show only one kind of file");
+
+        ImGui.SameLine();
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(2 * Scale, ImGui.GetStyle().ItemSpacing.Y));
+        if (ScopeButton(EditorIcon.Folder, "This folder", AssetScope.Folder, "Search the open folder and its subfolders")) _assetScope = AssetScope.Folder;
+        ImGui.SameLine();
+        if (ScopeButton(EditorIcon.Layers, "Project", AssetScope.Project, "Search every folder of Assets/")) _assetScope = AssetScope.Project;
+        ImGui.PopStyleVar();
+
+        // Inside the entries group, SameLine positions count from the group's left edge.
+        ImGui.SameLine(width - zoomWidth);
+        var zoom = _preferences.AssetZoom;
+        ImGui.BeginDisabled(zoom <= AssetBrowserView.ListZoom);
+        if (EditorWidgets.Segment("##zoomOut", EditorIcon.ZoomOut, zoom == AssetBrowserView.ListZoom + 1 ? "Zoom out (list)" : "Zoom out (Ctrl+wheel)"))
+            SetAssetZoom(zoom - 1);
+        ImGui.EndDisabled();
+        EditorWidgets.NextSegment();
+        ImGui.BeginDisabled(zoom >= AssetBrowserView.MaxZoom);
+        if (EditorWidgets.Segment("##zoomIn", EditorIcon.ZoomIn, zoom == AssetBrowserView.ListZoom ? "Zoom in (grid)" : "Zoom in (Ctrl+wheel)"))
+            SetAssetZoom(zoom + 1);
+        ImGui.EndDisabled();
+
+        bool ScopeButton(EditorIcon icon, string label, AssetScope scope, string tooltip)
+        {
+            var clicked = EditorWidgets.Toolbar(icon, label, _assetScope == scope ? EditorTone.Primary : EditorTone.Secondary);
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(tooltip);
+            return clicked;
+        }
+    }
+
     private void DrawAssetEntries()
     {
-        var searching = !string.IsNullOrWhiteSpace(_assetSearch);
+        var view = AssetView;
+        var filtering = view.Filtering;
+        var columns = view.IsList ? 1 : Math.Max(1, (int)((ImGui.GetContentRegionAvail().X + ImGui.GetStyle().ItemSpacing.X)
+            / (view.TileSize * Scale + ImGui.GetStyle().ItemSpacing.X)));
         var shown = 0;
-        if (!searching)
+        if (!filtering)
             foreach (var folder in _assetFolderTree.Where(folder => ParentFolder(folder) == _assetFolder))
             {
-                shown++;
+                Place();
                 ImGui.PushID(folder);
-                if (EditorWidgets.IconSelectionRow(EditorIcon.Folder, DisplayName(Path.GetFileName(folder)),
-                        flags: ImGuiSelectableFlags.AllowDoubleClick, height: 32) && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
-                    OpenAssetFolder(folder, reveal: true);
+                var name = DisplayName(Path.GetFileName(folder));
+                var clicked = view.IsList
+                    ? EditorWidgets.IconSelectionRow(EditorIcon.Folder, name, flags: ImGuiSelectableFlags.AllowDoubleClick, height: 32)
+                    : EditorWidgets.AssetTile(EditorIcon.Folder, name, view.TileSize, flags: ImGuiSelectableFlags.AllowDoubleClick);
+                if (clicked && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) OpenAssetFolder(folder, reveal: true);
+                if (!view.IsList && ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(ProjectFolder(folder));
                 AcceptScriptMove(folder);
                 DrawFolderMenu(folder);
                 ImGui.PopID();
             }
         foreach (var file in _assetFiles)
-            if (Shown(file)) DrawAssetRow(file, Label(file));
+            if (view.Shows(file, _assetFolder)) { Place(); DrawAssetRow(file, Label(file), view); }
         foreach (var script in _scriptFiles)
-            if (Shown(InAssets(script))) DrawScriptRow(script, Label(InAssets(script)));
+            if (view.Shows(InAssets(script), _assetFolder)) { Place(); DrawScriptRow(script, Label(InAssets(script)), view); }
         if (shown > 0) return;
-        if (searching) EditorWidgets.EmptyState("No matches.");
+        if (filtering) EditorWidgets.EmptyState(_assetScope == AssetScope.Folder && _assetFolder.Length > 0
+            ? "No matches in this folder. Search the whole project to look everywhere." : "No matches.");
         else if (_assetFolder.Length > 0) EditorWidgets.EmptyState("This folder is empty. Right-click to create something here.");
         else EditorWidgets.EmptyState("No assets yet. Drop files here, import a path, or use New to create a material or a C# behaviour.");
 
-        bool Shown(string file)
+        void Place()
         {
-            if (searching ? !TextFilter.Matches(file, _assetSearch) : ParentFolder(file) != _assetFolder) return false;
-            shown++;
-            return true;
+            if (shown++ % columns != 0) ImGui.SameLine();
         }
-        string Label(string file) => searching ? ProjectFolder(file) : Path.GetFileName(file);
+        string Label(string file) => filtering && view.IsList ? ProjectFolder(file) : Path.GetFileName(file);
     }
 
-    private void DrawAssetRow(string asset, string label)
+    private void DrawAssetRow(string asset, string label, AssetBrowserView view)
     {
         ImGui.PushID(asset);
-        var visible = ImGui.IsRectVisible(new Vector2(36 * Scale));
+        var visible = ImGui.IsRectVisible(new Vector2((view.IsList ? 36 : view.TileSize + 24) * Scale));
         var preview = visible ? Preview(asset) : null;
-        var clicked = EditorWidgets.IconSelectionRow(AssetIcon(asset), GitBadge(_assets.TextureFile(asset)) + DisplayName(label), asset == _selectedAsset,
-            ImGuiSelectableFlags.AllowDoubleClick, height: 32, thumbnail: true, preview: preview);
+        var name = GitBadge(_assets.TextureFile(asset)) + DisplayName(label);
+        var clicked = view.IsList
+            ? EditorWidgets.IconSelectionRow(AssetIcon(asset), name, asset == _selectedAsset,
+                ImGuiSelectableFlags.AllowDoubleClick, height: 32, thumbnail: true, preview: preview)
+            : EditorWidgets.AssetTile(AssetIcon(asset), name, view.TileSize, asset == _selectedAsset, ImGuiSelectableFlags.AllowDoubleClick, preview);
         DragAssetSource(asset);
         if (ImGui.IsItemHovered() && !ImGui.IsMouseDragging(ImGuiMouseButton.Left)) EditorWidgets.SetTooltip(asset);
         if (clicked)
@@ -230,12 +313,15 @@ internal sealed partial class EditorApp
     /// A C# behaviour file, by its project-relative path: double-click opens it in the IDE, dragging it onto a node in the
     /// hierarchy attaches it, and dragging it onto a folder in the tree moves it.
     /// </summary>
-    private void DrawScriptRow(string file, string label)
+    private void DrawScriptRow(string file, string label, AssetBrowserView view)
     {
         ImGui.PushID("script:" + file);
         var path = Path.Combine(_project.PathOnDisk, file);
-        var clicked = EditorWidgets.IconSelectionRow(EditorIcon.FileCode, GitBadge(path) + DisplayName(label), file == _selectedScript,
-            ImGuiSelectableFlags.AllowDoubleClick, height: 32, thumbnail: true);
+        var name = GitBadge(path) + DisplayName(label);
+        var clicked = view.IsList
+            ? EditorWidgets.IconSelectionRow(EditorIcon.FileCode, name, file == _selectedScript,
+                ImGuiSelectableFlags.AllowDoubleClick, height: 32, thumbnail: true)
+            : EditorWidgets.AssetTile(EditorIcon.FileCode, name, view.TileSize, file == _selectedScript, ImGuiSelectableFlags.AllowDoubleClick);
         if (ImGui.BeginDragDropSource())
         {
             _draggedScript = file;
