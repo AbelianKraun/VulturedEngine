@@ -16,6 +16,8 @@ public sealed record ApplicationOptions
     public int Width { get; init; } = 1280;
     public int Height { get; init; } = 720;
     public bool Borderless { get; init; }
+    /// <summary>Opens the window maximized, with its title bar; <see cref="Width"/> and <see cref="Height"/> become the restored size.</summary>
+    public bool Maximized { get; init; }
 
     /// <summary>Enables the Vulkan validation layers when they are installed.</summary>
     public bool Validation { get; init; }
@@ -164,6 +166,7 @@ public abstract partial class Application : IDisposable
             Title = options.Title,
             Size = new Vector2D<int>(options.Width, options.Height),
             WindowBorder = options.Borderless ? WindowBorder.Hidden : WindowOptions.DefaultVulkan.WindowBorder,
+            WindowState = options.Maximized ? WindowState.Maximized : WindowState.Normal,
         });
         Window.Initialize();
         Input = options.InputScript is { } script

@@ -5,8 +5,20 @@ namespace Vultured.Editor;
 
 internal static partial class EditorWidgets
 {
-    internal static bool BeginCombo(string label, string preview) =>
-        MenuShadow(ImGui.BeginCombo(FieldId(label), preview));
+    /// <summary>A combo box that ends in the same chevron as the accordions, in place of ImGui's arrow button.</summary>
+    internal static bool BeginCombo(string label, string preview)
+    {
+        var id = FieldId(label);
+        var start = ImGui.GetCursorScreenPos();
+        var size = new Vector2(ImGui.CalcItemWidth(), ImGui.GetFrameHeight());
+        var draw = ImGui.GetWindowDrawList();
+        var chevron = Glyph(EditorIcon.ChevronDown);
+        var chevronWidth = ImGui.CalcTextSize(chevron).X;
+        var padding = ImGui.GetStyle().FramePadding;
+        var open = ImGui.BeginCombo(id, FitLabel(preview, size.X - 2 * padding.X - chevronWidth - 6 * Scale), ImGuiComboFlags.NoArrowButton);
+        draw.AddText(start + new Vector2(size.X - padding.X - chevronWidth, padding.Y), ImGui.GetColorU32(EditorPalette.Muted), chevron);
+        return MenuShadow(open);
+    }
 
     internal static bool BeginMenu(string label, bool enabled = true) => MenuShadow(ImGui.BeginMenu(label, enabled));
 

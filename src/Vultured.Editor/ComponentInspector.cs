@@ -11,64 +11,69 @@ namespace Vultured.Editor;
 
 internal sealed partial class EditorApp
 {
-    private ComponentCard? _componentCard;
+    private readonly ComponentAccordions _componentAccordions = new();
+    private readonly List<ComponentCard> _componentCards = [];
     private string _componentSearch = "";
 
+    /// <summary>Each component of <paramref name="node"/> as one accordion, in menu order, then Add component.</summary>
     private void DrawComponents(Node node)
     {
         EditorWidgets.Section(EditorIcon.Layers, "Components");
-        if (_componentCard is { } open && open.Node != node.Id) _componentCard = null;
+        if (_componentCards.Count > 0 && _componentCards[0].Node != node.Id)
+        {
+            _componentCards.Clear();
+            _curveKey = -1;
+            _curveDragRange = null;
+        }
         // A drag or a typed value is one undo step: it ends when no field is active any more.
-        if (!ImGui.IsAnyItemActive()) _componentCard?.EndGesture();
+        if (!ImGui.IsAnyItemActive()) _componentCards.ForEach(card => card.EndGesture());
+        foreach (var type in ComponentEditing.MenuOrder)
+        {
+            if (type.Get(node) is null) continue;
+            ImGui.PushID(type.Name);
+            DrawComponent(node, ComponentCardFor(node, type));
+            ImGui.PopID();
+        }
         if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add component"))
         {
             _componentSearch = "";
             ImGui.OpenPopup("Components");
         }
         DrawAddComponentMenu(node);
-        foreach (var type in ComponentEditing.MenuOrder)
-        {
-            if (type.Get(node) is null) continue;
-            var label = type.Name == "meshRenderer" && ComponentEditing.MeshDriver(node.Components) is { } meshDriver
-                ? $"{type.Label}  (mesh driven by {meshDriver})" : type.Label;
-            ImGui.PushID(type.Name);
-            if (EditorWidgets.IconSelectionRow(ComponentIcon(type), label, _componentCard?.Type == type))
-                OpenComponent(node, type);
-            ImGui.PopID();
-        }
-        if (node.Components?.Body is not null) DrawColliderTools();
-        if (_componentCard is not { } card) return;
-        // Undo, redo or an external edit may have removed the component under the open card.
-        if (card.Read(node) is not { } settings)
-        {
-            _componentCard = null;
-            return;
-        }
+    }
+
+    private ComponentCard ComponentCardFor(Node node, ComponentType type)
+    {
+        if (_componentCards.Find(card => card.Type == type) is { } existing) return existing;
+        var card = new ComponentCard(node.Id, type);
+        _componentCards.Add(card);
+        return card;
+    }
+
+    /// <summary>The accordion of one component: its header with the "⋯" menu, and its fields while it is open.</summary>
+    private void DrawComponent(Node node, ComponentCard card)
+    {
         var current = card.Type;
-
-        ImGui.PushID(current.Name);
-        var visible = ImGui.BeginChild("##component", Vector2.Zero,
-            ImGuiChildFlags.Borders | ImGuiChildFlags.AlwaysUseWindowPadding | ImGuiChildFlags.AutoResizeY);
-        if (!visible)
-        {
-            ImGui.EndChild();
-            ImGui.PopID();
-            return;
-        }
-
-        EditorWidgets.Section(ComponentIcon(current), current.Label, rightPadding: 32);
-        ImGui.SameLine();
-        if (EditorWidgets.IconButton(EditorIcon.Ellipsis, "Component actions")) ImGui.OpenPopup("Component actions");
+        var open = _componentAccordions.IsOpen(current);
+        var title = current.Name == "meshRenderer" && ComponentEditing.MeshDriver(node.Components) is { } meshDriver
+            ? $"{current.Label}  (mesh driven by {meshDriver})" : current.Label;
+        EditorWidgets.Accordion(ComponentIcon(current), title, ref open, "Component actions", out var actions);
+        _componentAccordions.Set(current, open);
+        if (actions) ImGui.OpenPopup("Component actions");
         if (EditorWidgets.BeginPopup("Component actions"))
         {
             if (ImGui.MenuItem("Remove component")) Try(() => MutateNode($"Remove {current.Label} from {node.Name}", node, () =>
             {
                 current.Remove(node);
                 _graphics.Bind(_editScene);
-                _componentCard = null;
+                _componentCards.Remove(card);
             }));
             ImGui.EndPopup();
         }
+        // Remove component may have just taken the component away.
+        if (!open || card.Read(node) is not { } settings) return;
+
+        ImGui.Spacing();
         if (current.DataType == typeof(MirrorPlane))
             ImGui.TextWrapped("Use a Plane mesh facing local +Y. Distortion uses the Surface material's normal map.");
         if (current.DataType == typeof(DecalSettings))
@@ -133,8 +138,8 @@ internal sealed partial class EditorApp
                 if (EditorWidgets.Action("Stop preview")) StopAudioPreview();
             }
         }
-        ImGui.EndChild();
-        ImGui.PopID();
+        if (current.Name == "body") DrawColliderTools();
+        ImGui.Spacing();
     }
 
     /// <summary>Shape and wave model of the common kinds of water, applied by the buttons on the Water card.</summary>
@@ -256,7 +261,7 @@ internal sealed partial class EditorApp
         ImGui.EndPopup();
     }
 
-    /// <summary>Attaches <paramref name="type"/> with its defaults as one undo step and opens its card.</summary>
+    /// <summary>Attaches <paramref name="type"/> with its defaults as one undo step and opens its accordion.</summary>
     private void AddComponent(Node node, ComponentType type) => Try(() =>
     {
         MutateNode($"Add {type.Label} to {node.Name}", node, () =>
@@ -264,19 +269,11 @@ internal sealed partial class EditorApp
             ComponentEditing.AddDefault(node, type, _assets);
             _graphics.Bind(_editScene);
         });
-        OpenComponent(node, type);
+        _componentAccordions.Set(type, true);
         Report($"{type.Label} added");
     });
 
-    private void OpenComponent(Node node, ComponentType type)
-    {
-        ResetAnimationPreview();
-        _curveKey = -1;
-        _curveDragRange = null;
-        _componentCard = new ComponentCard(node.Id, type);
-    }
-
-    /// <summary>Writes one field of the open card to the node, or leaves the node as it is and flags the field.</summary>
+    /// <summary>Writes one field of a component to the node, or leaves the node as it is and flags the field.</summary>
     private void EditComponentField(Node node, ComponentCard card, string field, JsonNode? value)
     {
         var start = Stopwatch.GetTimestamp();

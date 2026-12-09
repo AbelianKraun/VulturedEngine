@@ -131,4 +131,20 @@ public class EditorLiveComponentTests
         Assert.Equal("Max steer (°)", ComponentEditing.FieldLabel(ComponentEditing.Find("vehicle"), "maxSteerDegrees"));
         Assert.Equal("Bend compliance", ComponentEditing.FieldLabel(ComponentEditing.Find("cloth"), "bendCompliance"));
     }
+
+    [Fact]
+    public void Every_accordion_starts_open_and_a_fold_holds_for_its_component_type()
+    {
+        var accordions = new ComponentAccordions();
+        var meshRenderer = ComponentEditing.Find("meshRenderer");
+        var pointLight = ComponentEditing.Find("pointLight");
+        Assert.True(accordions.IsOpen(meshRenderer));
+
+        accordions.Set(meshRenderer, false);
+        Assert.False(accordions.IsOpen(meshRenderer));
+        Assert.True(accordions.IsOpen(pointLight));
+
+        accordions.Set(meshRenderer, true);
+        Assert.True(accordions.IsOpen(meshRenderer));
+    }
 }

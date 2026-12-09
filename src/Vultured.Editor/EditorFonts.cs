@@ -33,7 +33,7 @@ internal static unsafe class EditorFonts
                 LoadFile(name, size, (IntPtr)ranges);
             if (!mergeIcons) return;
             config.MergeMode = true;
-            config.GlyphOffset = new Vector2(0, 1);
+            config.GlyphOffset = new Vector2(0, 3);
             fixed (ushort* ranges = IconRanges)
                 LoadFile("lucide.ttf", 14, (IntPtr)ranges);
         }

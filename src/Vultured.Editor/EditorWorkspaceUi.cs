@@ -99,7 +99,8 @@ internal sealed partial class EditorApp
         ImGui.PushStyleColor(ImGuiCol.TitleBg, strip);
         ImGui.PushStyleColor(ImGuiCol.TitleBgActive, strip);
         ImGui.PushStyleColor(ImGuiCol.TitleBgCollapsed, strip);
-        ImGui.DockSpace(id, Vector2.Zero);
+        // ImGuiDockNodeFlags_NoCloseButton (internal): each panel closes from the X on its own tab, beside its name.
+        ImGui.DockSpace(id, Vector2.Zero, (ImGuiDockNodeFlags)(1 << 15));
         ImGui.PopStyleVar(2);
         ImGui.PopStyleColor(3);
         ImGui.PopFont();

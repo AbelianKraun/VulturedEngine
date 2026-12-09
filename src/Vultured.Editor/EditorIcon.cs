@@ -8,6 +8,8 @@ internal enum EditorIcon : ushort
     Box = 0xe061,
     Camera = 0xe064,
     Car = 0xe1d5,
+    ChevronDown = 0xe06d,
+    ChevronRight = 0xe06f,
     ChevronUp = 0xe070,
     CircleBounce = 0xe86e,
     CircleDashed = 58544,

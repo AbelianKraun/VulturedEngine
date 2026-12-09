@@ -19,7 +19,7 @@ internal sealed partial class EditorApp
 
     private void DrawColliderTools()
     {
-        EditorWidgets.Toggle("Collider gizmo", ref _showColliderHandles);
+        EditorWidgets.CheckProperty("Collider gizmo", ref _showColliderHandles);
         if (_showColliderHandles) EnumCombo("Collider tool", ref _colliderMode);
     }
 

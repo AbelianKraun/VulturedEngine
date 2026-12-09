@@ -78,6 +78,9 @@ internal sealed partial class EditorApp
         ImGui.PopStyleVar(2);
         ImGui.PopStyleColor();
         DrawFileMenu();
+        // The buttons sit on one row, centred in the bar under the menu.
+        var row = ImGui.GetFrameHeight();
+        ImGui.SetCursorPosY(row + (BarHeight - 2 * row) / 2);
 
         var canEdit = Editing && _transformDrag is null;
         if (EditorWidgets.IconButton(EditorIcon.Save, "Save scene", canEdit)) Try(Save);
@@ -399,7 +402,6 @@ internal sealed partial class EditorApp
             var visible = node.Visible;
             if (EditorWidgets.CheckProperty("Visible", ref visible))
                 Try(() => MutateNode($"Change visibility of {node.Name}", node, () => SceneEditing.Update(_editScene, id, visible: visible)));
-            ImGui.Spacing();
             EditorWidgets.Section(EditorIcon.Move, "Transform");
             var position = node.Transform.Position;
             var scale = node.Transform.Scale;
@@ -418,7 +420,6 @@ internal sealed partial class EditorApp
             DrawBakeComponents(node);
             if (node.MeshRenderer?.Material is CustomMaterial custom) DrawCustomMaterial(custom);
             DrawTexturePaintControls(node);
-            ImGui.Spacing();
             DrawBehaviours(node);
             if (node.Parent is not null)
             {
@@ -499,7 +500,7 @@ internal sealed partial class EditorApp
         ImGui.SetNextWindowPos(new(0, size.Y - StatusHeight));
         ImGui.SetNextWindowSize(new(size.X, StatusHeight));
         ImGui.PushStyleColor(ImGuiCol.WindowBg, EditorPalette.Color(Palette.Chrome));
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12, 3) * Scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12 * Scale, (StatusHeight - ImGui.GetFrameHeight()) / 2));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 0);
         ImGui.Begin("##status", Panel | ImGuiWindowFlags.NoScrollbar);
         ImGui.PopStyleVar(2);

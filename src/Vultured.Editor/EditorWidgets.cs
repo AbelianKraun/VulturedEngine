@@ -12,22 +12,28 @@ internal static partial class EditorWidgets
     internal static string Glyph(EditorIcon icon) => ((char)icon).ToString();
     internal static string Label(EditorIcon icon, string label) => $"{Glyph(icon)}  {label}";
 
+    /// <summary>
+    /// Every button on a row is one field high, so buttons, icon buttons, fields and text aligned with
+    /// <see cref="ImGui.AlignTextToFramePadding"/> share their vertical centre.
+    /// </summary>
+    private const float RowHeight = (float)EditorDensity.Compact;
+
     internal static bool Toolbar(EditorIcon icon, string label, EditorTone tone = EditorTone.Secondary, bool enabled = true) =>
-        Button(Label(icon, label), new(0, 28), tone, enabled, 6);
+        Button(Label(icon, label), new(0, RowHeight), tone, enabled, 5);
 
     internal static bool Dialog(string label, EditorTone tone = EditorTone.Secondary, bool enabled = true) =>
         Button(label, new(104, 32), tone, enabled, 5);
 
     internal static bool IconButton(EditorIcon icon, string tooltip, bool enabled = true)
     {
-        var clicked = Button($"{Glyph(icon)}##{tooltip}", new(26, 26), EditorTone.Secondary, enabled, 5, bare: true);
+        var clicked = Button($"{Glyph(icon)}##{tooltip}", new(RowHeight, RowHeight), EditorTone.Secondary, enabled, 4, bare: true);
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled | ImGuiHoveredFlags.DelayShort))
             SetTooltip(tooltip);
         return clicked;
     }
 
     internal static bool Action(string label, EditorTone tone = EditorTone.Secondary, float minimumWidth = 0) =>
-        Button(label, new(minimumWidth, 24), tone, true, 4);
+        Button(label, new(minimumWidth, RowHeight), tone, true, 4);
 
     private static bool Button(string label, Vector2 size, EditorTone tone, bool enabled, float radius, bool bare = false)
     {
@@ -47,7 +53,9 @@ internal static partial class EditorWidgets
         ImGui.PushStyleColor(ImGuiCol.Border, filled || bare ? Vector4.Zero : Color(ImGuiCol.ScrollbarGrab));
         ImGui.PushStyleColor(ImGuiCol.Text, enabled ? filled ? Vector4.One : Color(ImGuiCol.Text) : EditorPalette.Muted);
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, radius * Scale);
-        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(8, 0) * Scale);
+        // The vertical padding centres the label and tells ImGui where its baseline is, so text after it on the line aligns.
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding,
+            new Vector2(bare ? 0 : 8 * Scale, MathF.Max(0, (size.Y * Scale - ImGui.GetFontSize()) / 2)));
         ImGui.PushFont(EditorFonts.Semibold);
         ImGui.BeginDisabled(!enabled);
         var width = bare ? size.X * Scale : MathF.Max(size.X * Scale, ImGui.CalcTextSize(label, true).X + 16 * Scale);
@@ -120,13 +128,14 @@ internal static partial class EditorWidgets
         return clicked;
     }
 
-    private static void DrawIconLabel(Vector2 start, float width, float height, EditorIcon icon, string title)
+    /// <summary>Draws an icon and a title vertically centred in a row <paramref name="height"/> high, the icon <paramref name="indent"/> from the left.</summary>
+    private static void DrawIconLabel(Vector2 start, float width, float height, EditorIcon icon, string title, float indent = 8)
     {
         var draw = ImGui.GetWindowDrawList();
         var color = ImGui.GetColorU32(ImGuiCol.Text);
         var y = (height * Scale - ImGui.GetFontSize()) / 2;
-        draw.AddText(start + new Vector2(8 * Scale, y), color, Glyph(icon));
-        draw.AddText(start + new Vector2(28 * Scale, y), color, FitLabel(title, width - 36 * Scale));
+        draw.AddText(start + new Vector2(indent * Scale, y), color, Glyph(icon));
+        draw.AddText(start + new Vector2((indent + 20) * Scale, y), color, FitLabel(title, width - (indent + 28) * Scale));
     }
 
     /// <summary>A two-line project row; <paramref name="missing"/> greys the name and shows the folder line in red.</summary>
@@ -164,25 +173,66 @@ internal static partial class EditorWidgets
                 ImGui.GetColorU32(ImGuiCol.NavCursor), ImGui.GetStyle().FrameRounding, ImDrawFlags.None, Scale);
     }
 
+    /// <summary>
+    /// A group heading: icon and title over a hairline, flush with the field labels. It names the fields and accordions
+    /// under it and does not fold, so it has no fill or chevron of its own.
+    /// </summary>
     internal static void Section(EditorIcon icon, string title, float rightPadding = 0)
     {
-        var size = new Vector2(MathF.Max(1, ImGui.GetContentRegionAvail().X - rightPadding * Scale), 26 * Scale);
+        // After other content the heading gets air above it, so groups read apart; at the top of a window it starts flush.
+        if (ImGui.GetCursorPosY() > ImGui.GetCursorStartPos().Y) ImGui.Dummy(new Vector2(0, 4 * Scale));
+        var size = new Vector2(MathF.Max(1, ImGui.GetContentRegionAvail().X - rightPadding * Scale), HeaderHeight * Scale);
         var start = ImGui.GetCursorScreenPos();
-        ImGui.GetWindowDrawList().AddRectFilled(start, start + size, ImGui.GetColorU32(ImGuiCol.Header), 4 * Scale);
+        var line = start.Y + size.Y - Scale;
+        ImGui.GetWindowDrawList().AddLine(new(start.X, line), new(start.X + size.X, line), ImGui.GetColorU32(ImGuiCol.Separator), Scale);
         ImGui.PushFont(EditorFonts.Semibold);
-        DrawIconLabel(start, size.X, 26, icon, title);
+        DrawIconLabel(start, size.X, HeaderHeight, icon, title, indent: 0);
         ImGui.PopFont();
         ImGui.Dummy(size);
     }
 
+    private const float HeaderHeight = 26;
+
+    /// <summary>
+    /// A foldable header over the full width: chevron, icon and title, and with <paramref name="actionsTooltip"/> an
+    /// "⋯" button at its right end. A click on the header flips <paramref name="open"/>; <paramref name="actions"/> is
+    /// true on the frame the button is clicked. Returns whether the content under the header shows.
+    /// </summary>
+    internal static bool Accordion(EditorIcon icon, string title, ref bool open, string? actionsTooltip, out bool actions)
+    {
+        var size = new Vector2(MathF.Max(1, ImGui.GetContentRegionAvail().X), HeaderHeight * Scale);
+        var start = ImGui.GetCursorScreenPos();
+        ImGui.SetNextItemAllowOverlap();
+        if (ImGui.InvisibleButton(title, size)) open = !open;
+        var hovered = ImGui.IsItemHovered();
+        var draw = ImGui.GetWindowDrawList();
+        draw.AddRectFilled(start, start + size, ImGui.GetColorU32(hovered ? ImGuiCol.HeaderHovered : ImGuiCol.Header), 4 * Scale);
+        var y = (size.Y - ImGui.GetFontSize()) / 2;
+        draw.AddText(start + new Vector2(6 * Scale, y), ImGui.GetColorU32(EditorPalette.Muted),
+            Glyph(open ? EditorIcon.ChevronDown : EditorIcon.ChevronRight));
+        ImGui.PushFont(EditorFonts.Semibold);
+        DrawIconLabel(start, size.X - (actionsTooltip is null ? 0 : RowHeight * Scale), HeaderHeight, icon, title, indent: 26);
+        ImGui.PopFont();
+        actions = false;
+        if (actionsTooltip is not null)
+        {
+            var after = ImGui.GetCursorScreenPos();
+            var inset = (HeaderHeight - RowHeight) / 2 * Scale;
+            ImGui.SetCursorScreenPos(start + new Vector2(size.X - RowHeight * Scale - inset, inset));
+            actions = IconButton(EditorIcon.Ellipsis, actionsTooltip);
+            ImGui.SetCursorScreenPos(after);
+        }
+        return open;
+    }
+
+    /// <summary>An <see cref="Accordion"/> whose open state ImGui keeps for this window, starting open with <see cref="ImGuiTreeNodeFlags.DefaultOpen"/>.</summary>
     internal static bool SectionCard(EditorIcon icon, string title, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags.None)
     {
-        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(8 * Scale, (26 * Scale - ImGui.GetFontSize()) / 2));
-        ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 0);
-        ImGui.PushFont(EditorFonts.Semibold);
-        var open = ImGui.CollapsingHeader(Label(icon, title), flags);
-        ImGui.PopFont();
-        ImGui.PopStyleVar(2);
+        var storage = ImGui.GetStateStorage();
+        var id = ImGui.GetID(title);
+        var open = storage.GetBool(id, flags.HasFlag(ImGuiTreeNodeFlags.DefaultOpen));
+        Accordion(icon, title, ref open, null, out _);
+        storage.SetBool(id, open);
         return open;
     }
 

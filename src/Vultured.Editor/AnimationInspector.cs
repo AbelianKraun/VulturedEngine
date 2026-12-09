@@ -13,6 +13,7 @@ internal sealed partial class EditorApp
     private float _previewTime;
     private bool _previewPlaying;
     private int _curveKey = -1;
+    private uint _curveId;
     private bool _dopeSheet;
     private Vector2? _curveDragRange;
 
@@ -112,6 +113,10 @@ internal sealed partial class EditorApp
     private void DrawKeyframes(JsonObject settings, string name, string label, Keyframe[] keys)
     {
         if (!EditorWidgets.TreeSection(EditorIcon.Clock, $"{label} ({keys.Length} keys)")) return;
+        // One key is selected in the whole inspector: a curve that does not hold the selection shows none.
+        var curveId = ImGui.GetID("Curve");
+        var selected = _curveId == curveId ? _curveKey : -1;
+        var held = selected;
         var changed = false;
         if (keys.Length > 0)
         {
@@ -145,29 +150,29 @@ internal sealed partial class EditorApp
             var mouse = ImGui.GetIO().MousePos;
             if (ImGui.IsItemClicked())
             {
-                _curveKey = Array.FindIndex(keys, key => Vector2.DistanceSquared(Point(key.Time, key.Value), mouse) < 100);
-                if (_curveKey >= 0) _curveDragRange = new Vector2(low, high);
+                selected = Array.FindIndex(keys, key => Vector2.DistanceSquared(Point(key.Time, key.Value), mouse) < 100);
+                if (selected >= 0) _curveDragRange = new Vector2(low, high);
             }
             if (_curveDragRange is not null && ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left) &&
-                (uint)_curveKey < (uint)keys.Length)
+                (uint)selected < (uint)keys.Length)
             {
                 var relative = (mouse - origin - inset) / span;
                 var time = Math.Clamp(relative.X, 0, 1);
-                var value = _dopeSheet ? keys[_curveKey].Value : maximum - relative.Y * (maximum - minimum);
-                if (!keys.Where((_, index) => index != _curveKey).Any(key => key.Time == time))
+                var value = _dopeSheet ? keys[selected].Value : maximum - relative.Y * (maximum - minimum);
+                if (!keys.Where((_, index) => index != selected).Any(key => key.Time == time))
                 {
-                    keys[_curveKey] = keys[_curveKey] with { Time = time, Value = value };
+                    keys[selected] = keys[selected] with { Time = time, Value = value };
                     changed = true;
                 }
             }
             for (var i = 0; i < keys.Length; i++)
-                draw.AddCircleFilled(Point(keys[i].Time, keys[i].Value), i == _curveKey ? 5 : 4,
-                    i == _curveKey ? 0xff64bfff : 0xffeeeeee);
+                draw.AddCircleFilled(Point(keys[i].Time, keys[i].Value), i == selected ? 5 : 4,
+                    i == selected ? 0xff64bfff : 0xffeeeeee);
             draw.PopClipRect();
 
-            if ((uint)_curveKey < (uint)keys.Length)
+            if ((uint)selected < (uint)keys.Length)
             {
-                var key = keys[_curveKey];
+                var key = keys[selected];
                 ImGui.Text($"{key.Time:0.000}   {key.Value:0.000}");
                 var interpolation = key.Interpolation;
                 var tangents = key.Tangents;
@@ -182,14 +187,14 @@ internal sealed partial class EditorApp
                 }
                 if (edited)
                 {
-                    keys[_curveKey] = key with { Interpolation = interpolation, Tangents = tangents,
+                    keys[selected] = key with { Interpolation = interpolation, Tangents = tangents,
                         InTangent = incoming, OutTangent = outgoing };
                     changed = true;
                 }
                 if (keys.Length > 2 && EditorWidgets.Action("Remove key", EditorTone.Danger))
                 {
-                    keys = [.. keys[.._curveKey], .. keys[(_curveKey + 1)..]];
-                    _curveKey = -1;
+                    keys = [.. keys[..selected], .. keys[(selected + 1)..]];
+                    selected = -1;
                     changed = true;
                 }
             }
@@ -204,7 +209,7 @@ internal sealed partial class EditorApp
                 var gap = boundaries.Zip(boundaries.Skip(1)).MaxBy(pair => pair.Second - pair.First);
                 var time = (gap.First + gap.Second) / 2;
                 keys = [.. keys, new Keyframe(time, curve.Evaluate(time))];
-                _curveKey = keys.Length - 1;
+                selected = keys.Length - 1;
             }
             changed = true;
         }
@@ -214,11 +219,12 @@ internal sealed partial class EditorApp
             if (EditorWidgets.Action("Clear curve", EditorTone.Danger))
             {
                 keys = [];
-                _curveKey = -1;
+                selected = -1;
                 changed = true;
             }
         }
         if (changed) settings[name] = JsonSerializer.SerializeToNode(keys, Workspace.Json);
+        if (selected != held) (_curveId, _curveKey) = (curveId, selected);
         ImGui.TreePop();
     }
 }

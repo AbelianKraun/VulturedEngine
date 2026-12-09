@@ -70,7 +70,7 @@ try
             else
             {
                 using var launcher = new ProjectLauncher(
-                    Options("Vultured Editor — Projects", flags, new ProjectWindow(1100, 680, 1)) with { ConfigureDebugFontAtlas = EditorFonts.Load },
+                    LaunchOptions.Create("Vultured Editor — Projects", flags, new ProjectWindow(1100, 680, 1)) with { ConfigureDebugFontAtlas = EditorFonts.Load },
                     recents, flags.GetValueOrDefault("--update-ready"));
                 var result = launcher.Run();
                 if (launcher.SelectedProject is null || result != 0) return result;
@@ -94,7 +94,7 @@ try
                 var console = new EditorConsole();
                 using var capture = console.Capture();
                 using var editor = new EditorApp(workspace, startup, console,
-                    Options($"{settings.Name} — Vultured Editor", flags, settings.Window) with { ConfigureDebugFontAtlas = EditorFonts.Load },
+                    LaunchOptions.Create($"{settings.Name} — Vultured Editor", flags, settings.Window, maximized: true) with { ConfigureDebugFontAtlas = EditorFonts.Load },
                     AdditiveScenes(flags), playOnStart: flags.ContainsKey("--play-on-start"));
                 var result = editor.Run();
                 if (result != 0 || editor.NextProject is null) return result;
@@ -118,7 +118,7 @@ try
                     ComponentEditing.ValidateScene(loaded, assets);
                     return loaded;
                 }, artifact.Assembly,
-                Options(settings.Name, flags, settings.Window), layers: settings.Layers, additive: AdditiveScenes(flags), input: settings.Input);
+                LaunchOptions.Create(settings.Name, flags, settings.Window), layers: settings.Layers, additive: AdditiveScenes(flags), input: settings.Input);
             return player.Run();
         }
         default:
@@ -179,28 +179,3 @@ static (string? Scene, Dictionary<string, string?> Flags) ReadOptions(string[] a
 
 static string[] AdditiveScenes(Dictionary<string, string?> flags) =>
     flags.GetValueOrDefault("--additive")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
-
-static ApplicationOptions Options(string title, Dictionary<string, string?> flags, ProjectWindow? window)
-{
-    var frames = flags.GetValueOrDefault("--frames");
-    if (frames is not null && (!int.TryParse(frames, out var count) || count <= 0))
-        throw new ArgumentException("--frames requires a positive integer.");
-    window ??= new();
-    if (flags.GetValueOrDefault("--size") is { } size)
-    {
-        if (size.Split('x') is not [var horizontal, var vertical] ||
-            !int.TryParse(horizontal, out var width) || !int.TryParse(vertical, out var height) ||
-            width <= 0 || height <= 0)
-            throw new ArgumentException("--size requires WIDTHxHEIGHT in pixels.");
-        window = window with { Width = width, Height = height };
-    }
-    var script = flags.GetValueOrDefault("--input-script");
-    return new ApplicationOptions
-    {
-        Title = title, Width = window.Width, Height = window.Height, Samples = window.Samples, VSync = window.VSync,
-        Validation = flags.ContainsKey("--validation"),
-        FrameLimit = frames is null ? null : int.Parse(frames),
-        Deterministic = frames is not null, ScreenshotPath = flags.GetValueOrDefault("--screenshot"),
-        InputScript = script is not null && File.Exists(script) ? File.ReadAllText(script) : script,
-    };
-}
