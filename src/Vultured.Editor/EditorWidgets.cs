@@ -83,7 +83,7 @@ internal static partial class EditorWidgets
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, EditorStyle.Padding(EditorDensity.Dense, ImGui.GetFontSize()));
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(ImGui.GetStyle().ItemSpacing.X, 0));
         ImGui.PushStyleColor(ImGuiCol.Header, Color(ImGuiCol.HeaderActive));
-        var expanded = ImGui.TreeNodeEx(Label(icon, label), flags | ImGuiTreeNodeFlags.FramePadding);
+        var expanded = TreeNode(icon, label, flags | ImGuiTreeNodeFlags.FramePadding);
         ImGui.PopStyleColor();
         ImGui.PopStyleVar(2);
         return expanded;
@@ -93,9 +93,37 @@ internal static partial class EditorWidgets
     {
         ImGui.PushFont(EditorFonts.Semibold);
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, EditorStyle.Padding(EditorDensity.Compact, ImGui.GetFontSize()));
-        var expanded = ImGui.TreeNodeEx(Label(icon, label), ImGuiTreeNodeFlags.Framed | ImGuiTreeNodeFlags.SpanAvailWidth);
+        var expanded = TreeNode(icon, label, ImGuiTreeNodeFlags.Framed | ImGuiTreeNodeFlags.SpanAvailWidth);
         ImGui.PopStyleVar();
         ImGui.PopFont();
+        return expanded;
+    }
+
+    /// <summary>
+    /// An ImGui tree node that folds with the accordion chevron instead of ImGui's triangle. ImGui keeps the open state,
+    /// hit box, selection and indent; it draws the row with transparent text, and the chevron, icon and label go on top,
+    /// centred on the row.
+    /// </summary>
+    private static bool TreeNode(EditorIcon icon, string label, ImGuiTreeNodeFlags flags)
+    {
+        var start = ImGui.GetCursorScreenPos();
+        var text = ImGui.GetColorU32(ImGuiCol.Text);
+        ImGui.PushStyleColor(ImGuiCol.Text, Vector4.Zero);
+        var expanded = ImGui.TreeNodeEx(Label(icon, label), flags);
+        ImGui.PopStyleColor();
+        if (!ImGui.IsItemVisible()) return expanded;
+
+        // ImGui puts the arrow one frame padding in from the cursor and the label one font size and two paddings in
+        // (three for a framed node); the chevron and label take the same places.
+        var padding = ImGui.GetStyle().FramePadding.X;
+        var draw = ImGui.GetWindowDrawList();
+        var y = (ImGui.GetItemRectMin().Y + ImGui.GetItemRectMax().Y - ImGui.GetFontSize()) / 2;
+        if (!flags.HasFlag(ImGuiTreeNodeFlags.Leaf))
+            draw.AddText(new(start.X + padding, y), ImGui.GetColorU32(EditorPalette.Muted),
+                Glyph(expanded ? EditorIcon.ChevronDown : EditorIcon.ChevronRight));
+        var x = start.X + ImGui.GetFontSize() + padding * (flags.HasFlag(ImGuiTreeNodeFlags.Framed) ? 3 : 2);
+        var visible = label.IndexOf("##", StringComparison.Ordinal) is var marker && marker >= 0 ? label[..marker] : label;
+        draw.AddText(new(x, y), text, FitLabel(Label(icon, visible), ImGui.GetItemRectMax().X - x - padding));
         return expanded;
     }
 
@@ -307,7 +335,20 @@ internal static partial class EditorWidgets
         ImGui.PopFont();
         ImGui.PopStyleVar();
         if (visible && !ImGui.IsWindowDocked()) DrawShadow(8, 28, .55f, ImGui.GetStyle().WindowRounding);
+        // ImGui clips a window's content at the bottom of its tab bar, so scrolled content would run flush against the
+        // tabs. Clipping where the content starts keeps the top padding as a margin at any scroll position.
+        var draw = ImGui.GetWindowDrawList();
+        var top = ImGui.GetCursorScreenPos().Y + ImGui.GetScrollY();
+        var min = draw.GetClipRectMin();
+        ImGui.PushClipRect(new(min.X, MathF.Max(min.Y, top)), draw.GetClipRectMax(), false);
         return visible;
+    }
+
+    /// <summary>Ends a window opened with <see cref="BeginPanel"/>, whether or not it was visible.</summary>
+    internal static void EndPanel()
+    {
+        ImGui.PopClipRect();
+        ImGui.End();
     }
 
     internal static bool BeginTabBar(string id) => ImGui.BeginTabBar(id);

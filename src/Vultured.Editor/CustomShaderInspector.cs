@@ -40,7 +40,7 @@ internal sealed partial class EditorApp
                 ImGui.PopID();
             }
         }
-        ImGui.End();
+        EditorWidgets.EndPanel();
     }
 
     private void DrawCustomMaterial(CustomMaterial material)

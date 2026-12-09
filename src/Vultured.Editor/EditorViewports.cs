@@ -99,7 +99,7 @@ internal sealed partial class EditorApp
         else if (!ImGui.IsWindowFocused() || ImGui.IsWindowCollapsed()
             || ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
             _playInput?.ReleaseCursor();
-        ImGui.End();
+        EditorWidgets.EndPanel();
         UpdateSceneFlyCamera();
     }
 

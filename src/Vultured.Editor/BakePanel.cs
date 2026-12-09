@@ -36,7 +36,7 @@ internal sealed partial class EditorApp
         if (_inspectorDockId != 0) ImGui.SetNextWindowDockID(_inspectorDockId, ImGuiCond.FirstUseEver);
         if (!EditorWidgets.BeginPanel(EditorDock.Bake, ref _bakeOpen))
         {
-            ImGui.End();
+            EditorWidgets.EndPanel();
             return;
         }
 
@@ -86,7 +86,7 @@ internal sealed partial class EditorApp
             if (EditorWidgets.Action("Cancel")) job.Cancel.Cancel();
         }
         if (_bakeStatus is { } status) ImGui.TextWrapped(status);
-        ImGui.End();
+        EditorWidgets.EndPanel();
 
         void Edit(Func<SceneBakeSettings, SceneBakeSettings> apply, bool merge = true) =>
             Try(() => Mutate("Change bake settings", () => _editScene.Baking = apply(_editScene.Baking), merge));

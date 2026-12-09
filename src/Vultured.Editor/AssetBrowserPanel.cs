@@ -69,7 +69,7 @@ internal sealed partial class EditorApp
             DrawAssetBrowser();
             ImGui.EndDisabled();
         }
-        ImGui.End();
+        EditorWidgets.EndPanel();
     }
 
     /// <summary>A toolbar over the folder tree of Assets/ on the left and the open folder's files, scripts included, on the right.</summary>

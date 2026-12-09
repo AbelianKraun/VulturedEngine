@@ -199,7 +199,7 @@ internal sealed partial class EditorApp
         if (!_hierarchyOpen) return;
         if (!EditorWidgets.BeginPanel(EditorDock.Hierarchy, ref _hierarchyOpen))
         {
-            ImGui.End();
+            EditorWidgets.EndPanel();
             return;
         }
         _hierarchyFocused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
@@ -247,7 +247,7 @@ internal sealed partial class EditorApp
             ImGui.EndTabBar();
         }
         ImGui.EndDisabled();
-        ImGui.End();
+        EditorWidgets.EndPanel();
     }
 
     private void AddObjectItem(string kind, string label)
@@ -347,7 +347,7 @@ internal sealed partial class EditorApp
         _inspectorDockId = ImGui.GetWindowDockID();
         if (!visible)
         {
-            ImGui.End();
+            EditorWidgets.EndPanel();
             return;
         }
         ImGui.BeginDisabled(!Editing || _transformDrag is not null);
@@ -376,7 +376,7 @@ internal sealed partial class EditorApp
             ImGui.EndTabBar();
         }
         ImGui.EndDisabled();
-        ImGui.End();
+        EditorWidgets.EndPanel();
     }
 
     private void DrawObjectInspector()

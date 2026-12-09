@@ -15,7 +15,7 @@ internal sealed partial class EditorApp
         ImGui.SetNextWindowSize(new Vector2(700, 500) * Scale, ImGuiCond.FirstUseEver);
         var visible = EditorWidgets.BeginPanel("GUI layout", ref _guiLayoutOpen);
         try { if (visible) DrawGuiLayoutContent(); }
-        finally { ImGui.End(); }
+        finally { EditorWidgets.EndPanel(); }
     }
 
     private void DrawGuiLayoutContent()

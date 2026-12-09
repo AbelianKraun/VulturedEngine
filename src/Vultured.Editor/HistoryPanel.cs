@@ -31,6 +31,6 @@ internal sealed partial class EditorApp
             ImGui.EndDisabled();
             if (target != position) Try(() => JumpHistory(target));
         }
-        ImGui.End();
+        EditorWidgets.EndPanel();
     }
 }

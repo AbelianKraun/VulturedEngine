@@ -234,7 +234,7 @@ internal sealed partial class EditorApp
             }
             ImGui.PopStyleVar();
         }
-        ImGui.End();
+        EditorWidgets.EndPanel();
     }
 
     private EditHistory CreateHistory(Scene scene) =>
@@ -279,7 +279,7 @@ internal sealed partial class EditorApp
                 ImGui.EndTabBar();
             }
         }
-        ImGui.End();
+        EditorWidgets.EndPanel();
     }
 
     private void DrawTimingTab(string group)

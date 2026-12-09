@@ -172,7 +172,7 @@ internal sealed partial class EditorApp
         if (!_sourceControlOpen) return;
         ImGui.SetNextWindowSize(new(640 * Scale, 360 * Scale), ImGuiCond.FirstUseEver);
         if (EditorWidgets.BeginPanel(EditorDock.SourceControl, ref _sourceControlOpen)) DrawGitRepository();
-        ImGui.End();
+        EditorWidgets.EndPanel();
     }
 
     private void DrawGitRepository()

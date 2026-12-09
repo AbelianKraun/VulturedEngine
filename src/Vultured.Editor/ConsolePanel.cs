@@ -29,7 +29,7 @@ internal sealed partial class EditorApp
         }
         if (!EditorWidgets.BeginPanel("Console", ref _consoleOpen))
         {
-            ImGui.End();
+            EditorWidgets.EndPanel();
             return;
         }
         DrawConsoleToolbar();
@@ -48,7 +48,7 @@ internal sealed partial class EditorApp
         ImGui.PopFont();
         if (_consoleAutoScroll && ImGui.GetScrollY() >= ImGui.GetScrollMaxY()) ImGui.SetScrollHereY(1);
         ImGui.EndChild();
-        ImGui.End();
+        EditorWidgets.EndPanel();
     }
 
     private void DrawConsoleToolbar()
