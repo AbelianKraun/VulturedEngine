@@ -5,3 +5,41 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 ![Vultured Editor with the Night Workshop showcase scene open](docs/images/editor-logo.png)
 
 [Windows x64 Setup](https://github.com/AbelianKraun/VulturedEngine/releases/download/v0.1.5/Vultured-v0.1.5-win-x64-setup.exe) · [Web demos](https://abeliankraun.github.io/VulturedEngine/#showcases) · [C# guide](docs/ENGINE.md) · [Editor guide](docs/EDITOR.md) · [MIT license](LICENSE)
+
+## Features
+
+**Rendering (Vulkan 1.3)**
+- Clustered forward shading with PBR materials: GGX, clear coat, anisotropy, sheen, iridescence and skin subsurface scattering.
+- Cascaded and point-light shadow maps, rectangular area lights (LTC), light cookies, projected decals.
+- Hardware ray tracing: ray-traced shadows and reflections, and DDGI global illumination with irradiance probes.
+- Physical sky and aerial perspective, volumetric clouds, froxel volumetric fog, image-based lighting and baked lightmaps.
+- GTAO ambient occlusion, screen-space reflections and god rays.
+- Spectral ocean (Tessendorf FFT with JONSWAP), Gerstner waves, rivers with flow maps and planar mirrors.
+- Rain, snow, puddles and wet surfaces, with shelter maps; lightning and electric arcs.
+- Chunked terrain with geomipmapping, height-blended splat layers and GPU-generated grass fields.
+- Parallax occlusion mapping, adaptive tessellation, toon shading and custom shaders.
+- Post-processing: ACES tone mapping, bloom, FXAA, depth of field, motion blur, color grading.
+- KTX2 and BC7 compressed textures, with a C# BC7 encoder.
+
+**Simulation and animation**
+- PhysX rigid bodies, colliders, joints, queries and a character controller.
+- Raycast vehicles with Pacejka tyres, suspension, gearbox and limited-slip differential.
+- Active ragdolls that blend between physics and animation.
+- XPBD cloth and soft bodies.
+- glTF skinning and animation, animation curves and easing, splines, trails and ribbons.
+- Navigation mesh baking.
+
+**Content and scripting**
+- C# `Behaviour` scripts that drive every feature through `Scene` and `App`, plus an ECS.
+- Scene serialization, shared assets and materials, runtime meshes.
+- Signed-distance-field text in the world, a 2D GUI with nine-slice panels, OpenAL audio and FFmpeg video.
+
+**Editor**
+- Scene editor with hierarchy, inspectors for every feature, transform and collider gizmos, play mode, and exports for Windows, Linux, macOS and the web.
+- Launcher with recent projects, templates and automatic updates.
+
+**Web**
+- Browser player on .NET WebAssembly and WebGPU, with most of the desktop lighting, weather, water and post-processing.
+- Exported packs are split into verified parts and resume interrupted downloads.
+
+Every technique and its source is listed in [CREDITS.md](CREDITS.md).

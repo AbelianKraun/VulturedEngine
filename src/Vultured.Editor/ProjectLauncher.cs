@@ -295,11 +295,12 @@ internal sealed class ProjectLauncher(ApplicationOptions options, RecentProjects
                 var open = !missing && (clicked || (ImGui.IsItemFocused() && ImGui.IsKeyPressed(ImGuiKey.Enter, false)));
                 if (hovered)
                 {
+                    // The remove button sits over the row's date. Put the cursor back where the row left it, without a
+                    // spacer item: one would add a line of spacing and push the rows below down while the row is hovered.
                     var next = ImGui.GetCursorScreenPos();
                     ImGui.SetCursorScreenPos(start + new Vector2(rowWidth - 32 * scale, (RowHeight - 26) / 2 * scale));
                     if (EditorWidgets.IconButton(EditorIcon.CircleX, "Remove from list")) forget = entry.Folder;
                     ImGui.SetCursorScreenPos(next);
-                    ImGui.Dummy(Vector2.Zero);
                 }
                 ImGui.PopID();
                 if (open && forget is null)

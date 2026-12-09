@@ -4,6 +4,9 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Editor
+- Hovering a recent project in the launcher no longer pushes the rows below it down.
+
 ## v0.1.5 — 2026-12-09
 
 ### Editor
