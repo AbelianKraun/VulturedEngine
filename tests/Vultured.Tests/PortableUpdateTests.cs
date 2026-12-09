@@ -35,7 +35,7 @@ public sealed class PortableUpdateTests : IDisposable
         {
             launched = path;
             Assert.Equal("new editor", File.ReadAllText(path));
-            Assert.Equal("new audio", File.ReadAllText(Path.Combine(Path.GetDirectoryName(path)!, "soft_oal.dll")));
+            Assert.Equal("new audio", File.ReadAllText(Path.Combine(Path.GetDirectoryName(path)!, "runtimes", "win-x64", "native", "soft_oal.dll")));
             return Task.CompletedTask;
         }, cancellation);
         Assert.Equal(Path.Combine(_root.FullName, "Vultured-v1.10.0-win-x64", PortableUpdateInstaller.Editor), launched);
@@ -131,7 +131,7 @@ public sealed class PortableUpdateTests : IDisposable
         {
             Add(PortableUpdateInstaller.Marker, "1.10.0");
             Add(PortableUpdateInstaller.Editor, "new editor");
-            Add("soft_oal.dll", "new audio");
+            Add("runtimes/win-x64/native/soft_oal.dll", "new audio");
             void Add(string name, string content)
             {
                 using var writer = new StreamWriter(zip.CreateEntry(name).Open(), Encoding.UTF8);

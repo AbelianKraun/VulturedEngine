@@ -78,6 +78,12 @@ try {
         if ($item.PSIsContainer -or -not $allowed.Contains($item.Name)) { throw "Unreviewed publish item: $($item.Name)" }
         Copy-Item -LiteralPath $item.FullName -Destination $stage.FullName
     }
+    # Portable editors v0.1.0 to v0.1.3 refuse an update ZIP with soft_oal.dll at its root, so the library ships where
+    # Silk.NET also looks for it: runtimes/win-x64/native beside the editor.
+    $audio = Join-Path $stage.FullName 'soft_oal.dll'
+    if (-not (Test-Path -LiteralPath $audio -PathType Leaf)) { throw 'The publish output has no soft_oal.dll.' }
+    $nativeFolder = New-Item -ItemType Directory -Path (Join-Path $stage.FullName 'runtimes/win-x64/native')
+    Move-Item -LiteralPath $audio -Destination $nativeFolder.FullName
     $fonts = New-Item -ItemType Directory -Path (Join-Path $stage.FullName 'Fonts')
     foreach ($name in 'Inter-Regular.ttf', 'Inter-SemiBold.ttf', 'JetBrainsMono-Regular.ttf', 'lucide.ttf', 'OFL-Inter.txt', 'OFL-JetBrainsMono.txt', 'ISC-Lucide.txt') {
         $font = Get-Item -LiteralPath (Join-Path $publish "Fonts/$name")
@@ -133,7 +139,8 @@ try {
 
 The editor includes the .NET runtime. For building C# project scripts or
 exporting players, install the .NET 11 SDK. The editor executable is unsigned.
-Audio uses the included OpenAL Soft 1.23.1 library, soft_oal.dll, under
+Audio uses the included OpenAL Soft 1.23.1 library,
+runtimes\win-x64\native\soft_oal.dll, under
 LGPL-2.0-or-later. You may replace it with another compatible build. Its
 license and source are listed in licenses/portable-dependencies/.
 PhysX simulation and video playback need their native backends separately.

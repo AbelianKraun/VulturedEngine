@@ -110,7 +110,7 @@ try {
     $blocker.Delete()
     Invoke-Setup $current
     $newEditor = Get-InstalledEditor $current
-    $audio = Join-Path (Split-Path $newEditor -Parent) 'soft_oal.dll'
+    $audio = Join-Path (Split-Path $newEditor -Parent) 'runtimes/win-x64/native/soft_oal.dll'
     $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../licenses/portable/manifest.json') -Raw | ConvertFrom-Json -AsHashtable
     if (!(Test-Path -LiteralPath $audio -PathType Leaf) -or (Get-FileHash -LiteralPath $audio).Hash -ne $manifest.native['soft_oal.dll'].sha256) {
         throw 'The upgrade did not install the reviewed OpenAL Soft library.'

@@ -54,7 +54,8 @@ Install the .NET 11 SDK separately if you build C# project scripts or export pla
 Keep projects in a workspace outside the application folder. Setup and the
 uninstaller leave your projects and editor preferences in place.
 
-Audio uses the included OpenAL Soft 1.23.1 library, soft_oal.dll, under
+Audio uses the included OpenAL Soft 1.23.1 library,
+runtimes\win-x64\native\soft_oal.dll, under
 LGPL-2.0-or-later. You may replace it with another compatible build. Its
 license and source are listed in licenses\portable-dependencies.
 

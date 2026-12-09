@@ -133,9 +133,13 @@ jobs:
           archive="Vultured-${GITHUB_REF_NAME}-win-x64.zip"
           setup="Vultured-${GITHUB_REF_NAME}-win-x64-setup.exe"
           sha256sum --check "$archive.sha256" "$setup.sha256"
+          # LGPL: the OpenAL Soft source travels with the binaries, from the same place.
+          openal="openal-soft-1.23.1.tar.bz2"
+          gh release download 1.23.1 --repo kcat/openal-soft --pattern "$openal"
+          echo "796f4b89134c4e57270b7f0d755f0fa3435b90da437b745160a49bd41c845b21  $openal" | sha256sum --check
           test "$(gh api "repos/$GH_REPO" --jq .private)" = false
           test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$APPROVED_RELEASE_COMMIT"
           gh release create "$GITHUB_REF_NAME" --verify-tag \
             --title "Vultured $GITHUB_REF_NAME" \
-            --notes "Windows x64. Run Setup to install for the current user, or extract the portable ZIP. The binaries are unsigned. SHA-256 files verify the downloads, and GitHub provides a build provenance attestation for Setup. Audio works out of the box with the included OpenAL Soft 1.23.1 (LGPL-2.0-or-later), a separate replaceable soft_oal.dll; its license and source are listed in licenses/portable-dependencies. Portable editors before v0.1.4 cannot update themselves to this ZIP: download it and extract it to a new folder." \
-            "$setup" "$setup.sha256" "$archive" "$archive.sha256"
+            --notes "Windows x64. Run Setup to install for the current user, or extract the portable ZIP. The binaries are unsigned. SHA-256 files verify the downloads, and GitHub provides a build provenance attestation for Setup. Audio works out of the box with the included OpenAL Soft 1.23.1 (LGPL-2.0-or-later), a separate replaceable soft_oal.dll; its license and source are listed in licenses/portable-dependencies. Its complete source is attached as openal-soft-1.23.1.tar.bz2." \
+            "$setup" "$setup.sha256" "$archive" "$archive.sha256" "$openal"

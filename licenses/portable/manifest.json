@@ -71,8 +71,8 @@
       "source": "https://raw.githubusercontent.com/modelcontextprotocol/csharp-sdk/668a3f817e379f3b74353328ea75b9ac476c56eb/LICENSE"
     },
     "openal-soft-source.txt": {
-      "sha256": "91136e8fbc1217ac792f9e5e61c8f092deefe51573140693b898bc72ed0fa9a3",
-      "source": "Vultured source offer for https://github.com/kcat/openal-soft/tree/d3875f333fb6abe2f39d82caca329414871ae53b"
+      "sha256": "302fee74be579d0bef9c1e68e494fe91c5dc937e4c92e2db33818a71b267d3d8",
+      "source": "Vultured source notice for https://github.com/kcat/openal-soft/tree/d3875f333fb6abe2f39d82caca329414871ae53b"
     },
     "openal-soft.txt": {
       "sha256": "d808ce217e5b611854da622b57ec29fe545584c48bc5352fae72a4b6e5074a15",

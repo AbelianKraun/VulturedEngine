@@ -65,7 +65,7 @@ edit `tools/native-notices.md` for native code and assets, then rerun the script
 NuGet metadata names the license of the .NET wrapper, not always of the native library it carries.
 Keep this table in step with the packages above.
 
-The portable Windows editor includes the additional upstream license texts listed in `licenses/portable/manifest.json`. It ships OpenAL Soft 1.23.1 as `soft_oal.dll` beside `Vultured.Editor.exe`, with the LGPL text and source offer under `licenses/portable-dependencies/`. The portable ZIP omits the native PhysX and FFmpeg binaries.
+The portable Windows editor includes the additional upstream license texts listed in `licenses/portable/manifest.json`. It ships OpenAL Soft 1.23.1 as `runtimes/win-x64/native/soft_oal.dll` beside `Vultured.Editor.exe`, with the LGPL text and source notice under `licenses/portable-dependencies/`. The portable ZIP omits the native PhysX and FFmpeg binaries.
 
 The Windows installer uses NSIS 3.13 (zlib/libpng license with the bundled compression notices) and includes its upstream `COPYING` text under `licenses/NSIS.txt`. [NSIS 3.13](https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/). The installer installs the same files as the portable ZIP, OpenAL Soft included.
 
