@@ -25,12 +25,12 @@ foreach ($file in 'logo.webp', 'lighting.webp', 'vesper-lane.webp') {
 
 $titles = @{ Logo = 'Vultured in 3D'; Lighting = 'Light switch' }
 $reviewedAssemblies = @(
-    'Silk.NET.Input.Common.dll', 'StbImageSharp.dll', 'Vultured.Browser.dll', 'Vultured.Web.dll',
+    'Silk.NET.Input.Common.dll', 'StbImageSharp.dll', 'StbTrueTypeSharp.dll', 'Vultured.Browser.dll', 'Vultured.Web.dll',
     'System.Collections.dll', 'System.Console.dll', 'System.IO.Compression.dll',
     'System.IO.Pipelines.dll', 'System.Linq.dll', 'System.Memory.dll',
     'System.Runtime.InteropServices.JavaScript.dll', 'System.Security.Cryptography.dll',
     'System.Text.Encodings.Web.dll', 'System.Text.Json.dll', 'System.Text.RegularExpressions.dll',
-    'System.Private.CoreLib.dll'
+    'System.Threading.Tasks.Parallel.dll', 'System.Private.CoreLib.dll'
 )
 $noticeRoot = Join-Path $root 'licenses/portable'
 $notices = (Get-Content -LiteralPath (Join-Path $noticeRoot 'manifest.json') -Raw | ConvertFrom-Json -AsHashtable).licenses
