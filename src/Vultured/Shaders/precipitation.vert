@@ -10,14 +10,7 @@ layout(location = 2) flat out vec2 effect;
 
 const vec2 corners[6] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
 
-uint hash(uint x) {
-    x ^= x >> 16;
-    x *= 0x7feb352du;
-    x ^= x >> 15;
-    x *= 0x846ca68bu;
-    return x ^ (x >> 16);
-}
-float random01(uint x) { return float(hash(x) >> 8) * (1.0 / 16777216.0); }
+float random01(uint x) { return float(weatherHash(x) >> 8) * (1.0 / 16777216.0); }
 
 void main() {
     uint instance = uint(gl_InstanceIndex);

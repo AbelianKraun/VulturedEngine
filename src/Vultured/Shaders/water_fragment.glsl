@@ -177,7 +177,7 @@ void main() {
                       rippleHeight(p + z) - rippleHeight(p - z)) * (0.5 / cellSize);
 #ifdef WEATHER_DEPTH
     if (water.rippleGrid.w == 1.0 && water.shore.z > 0.0 && frame.weather.x > 0.0)
-        slope += rainRingSlope(p, water.originAndTime.w) * frame.weather.x * weatherSkyExposure(worldPosition, 0.08);
+        slope += rainRingSlope(p, water.originAndTime.w) * frame.weather.x * weatherSkyExposure(worldPosition, vec3(0, 1, 0));
 #endif
     normal = normalize(normal - vec3(slope.x, 0, slope.y) * max(normal.y, 0.0));
 

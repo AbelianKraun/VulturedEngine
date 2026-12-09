@@ -383,23 +383,47 @@ fn weather_depth_at(uv: vec2f) -> f32 {
     return textureLoad(weather_depth, min(vec2u(uv * vec2f(size)), size - 1u), 0);
 }
 
-fn weather_sky_exposure(world: vec3f, tolerance: f32) -> f32 {
-    let uvz = weather_coordinates(world);
+// How much of the sky reaches a surface with this normal, averaged over a 4x4 texel footprint with sliding weights
+// and allowing for the surface's own slope (weatherSkyExposure in common.glsl, with loads in place of gathers).
+fn weather_sky_exposure(world: vec3f, normal: vec3f) -> f32 {
+    let size = vec2i(textureDimensions(weather_depth));
+    let texel_metres = 2.0 / (frame.weather_projection[0][0] * f32(size.x));
+    let uvz = weather_coordinates(world + vec3f(normal.x, 0, normal.z) * (2.0 * texel_metres));
     if any(uvz < vec3f(0)) || any(uvz > vec3f(1)) { return 1.0; }
-    let blocker = weather_depth_at(uvz.xy);
-    return 1.0 - smoothstep(tolerance, tolerance + 0.10, (uvz.z - blocker) * frame.weather_volume.y);
+    let tolerance = 0.08 + 0.18 * (1.0 - abs(normal.y));
+    // Metres the surface falls per texel along the map's u (world +X) and v (world +Z).
+    let fall = normal.xz / max(abs(normal.y), 0.5) * texel_metres;
+    let depth = uvz.z * frame.weather_volume.y;
+    let t = uvz.xy * vec2f(size) - 0.5;
+    let base = floor(t);
+    let f = t - base;
+    var exposed = 0.0;
+    for (var b = 0; b < 4; b++) {
+        let wy = select(select(1.0, f.y, b == 3), 1.0 - f.y, b == 0);
+        for (var a = 0; a < 4; a++) {
+            let wx = select(select(1.0, f.x, a == 3), 1.0 - f.x, a == 0);
+            let offset = vec2f(f32(a), f32(b)) - 1.0 - f;
+            let texel = clamp(vec2i(base) + vec2i(a - 1, b - 1), vec2i(0), size - 1);
+            let blocker = textureLoad(weather_depth, texel, 0) * frame.weather_volume.y;
+            let allowed = tolerance + max(-dot(fall, offset), 0.0);
+            exposed += (1.0 - smoothstep(allowed, allowed + 0.10, depth - blocker)) * wx * wy;
+        }
+    }
+    return exposed / 9.0;
 }
 
-fn weather_noise_hash(p: vec2f) -> f32 {
-    return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453);
+// A value in [0, 1) per integer cell, hashed from the integer coordinates so neighbouring cells agree on their shared
+// corners (weatherNoiseHash in surface_lighting.glsl).
+fn weather_noise_hash(cell: vec2i) -> f32 {
+    return f32(weather_hash(u32(cell.x) ^ weather_hash(u32(cell.y))) >> 8u) * (1.0 / 16777216.0);
 }
 
 fn weather_noise(p: vec2f) -> f32 {
-    let cell = floor(p);
+    let cell = vec2i(floor(p));
     var f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(weather_noise_hash(cell), weather_noise_hash(cell + vec2f(1, 0)), f.x),
-        mix(weather_noise_hash(cell + vec2f(0, 1)), weather_noise_hash(cell + 1.0), f.x), f.y);
+    return mix(mix(weather_noise_hash(cell), weather_noise_hash(cell + vec2i(1, 0)), f.x),
+        mix(weather_noise_hash(cell + vec2i(0, 1)), weather_noise_hash(cell + 1), f.x), f.y);
 }
 
 struct WeatheredSurface {
@@ -413,8 +437,7 @@ struct WeatheredSurface {
 fn weather_surface(position: vec3f, geometric_normal: vec3f, input: WeatheredSurface) -> WeatheredSurface {
     var s = input;
     if frame.weather.z <= 0.0 && frame.weather.w <= 0.0 { return s; }
-    let tolerance = 0.08 + 0.18 * (1.0 - abs(geometric_normal.y));
-    let exposed = weather_sky_exposure(position, tolerance);
+    let exposed = weather_sky_exposure(position, geometric_normal);
     if exposed <= 0.0 { return s; }
     let p = position.xz;
     let grain = weather_noise(p * 1.43) * 0.74 + weather_noise(p * 5.2) * 0.26;
@@ -424,9 +447,9 @@ fn weather_surface(position: vec3f, geometric_normal: vec3f, input: WeatheredSur
     s.roughness = mix(s.roughness, max(0.09, s.roughness * 0.42), wet);
     s.roughness = mix(s.roughness, 0.055, puddle);
     if puddle > 0.0 && frame.weather.x > 0.0 {
-        let tile = floor(p * 2.5);
+        let tile = vec2i(floor(p * 2.5));
         let seed = weather_noise_hash(tile);
-        let local = fract(p * 2.5) - 0.5 - vec2f(seed - 0.5, weather_noise_hash(tile + 2.0) - 0.5) * 0.36;
+        let local = fract(p * 2.5) - 0.5 - vec2f(seed - 0.5, weather_noise_hash(tile + 2) - 0.5) * 0.36;
         let radius = length(local);
         let age = fract(frame.cloud_wind.z * (0.8 + seed) + seed * 13.0);
         let ring = sin((radius - age * 0.57) * 44.0) * (1.0 - smoothstep(0.0, 0.16, abs(radius - age * 0.57)));
@@ -972,7 +995,7 @@ struct PrecipitationVaryings {
 @group(1) @binding(30) var<uniform> weather_draw: WeatherDraw;
 @group(1) @binding(31) var scene_depth: texture_depth_2d;
 
-fn precipitation_hash(value: u32) -> u32 {
+fn weather_hash(value: u32) -> u32 {
     var x = value;
     x ^= x >> 16u;
     x *= 0x7feb352du;
@@ -981,7 +1004,7 @@ fn precipitation_hash(value: u32) -> u32 {
     return x ^ (x >> 16u);
 }
 
-fn random01(x: u32) -> f32 { return f32(precipitation_hash(x) >> 8u) * (1.0 / 16777216.0); }
+fn random01(x: u32) -> f32 { return f32(weather_hash(x) >> 8u) * (1.0 / 16777216.0); }
 
 // GLSL's mod, which floors where WGSL's % truncates.
 fn glsl_mod(x: vec2f, y: f32) -> vec2f { return x - y * floor(x / y); }
@@ -1057,7 +1080,7 @@ fn glsl_mod1(x: f32, y: f32) -> f32 { return x - y * floor(x / y); }
             (1.0 - smoothstep(0.09, 0.26, abs(radius - 0.65))) * 0.58, kind == 2u);
         color = vec3f(0.66, 0.82, 1.0);
     } else {
-        let exposed = weather_sky_exposure(input.world_position, 0.0);
+        let exposed = weather_sky_exposure(input.world_position, vec3f(0, 1, 0));
         if exposed <= 0.0 { discard; }
         if kind == 0u {
             alpha = pow(max(1.0 - abs(input.uv.x), 0.0), 1.4) * max(1.0 - abs(input.uv.y), 0.0) * 0.65;
@@ -1383,7 +1406,7 @@ fn toon_water(position: vec3f, uv: vec2f, depth: f32, normal: vec3f, view: vec3f
     let p = position.xz;
     var slope = vec2f(ripple_height(p + x) - ripple_height(p - x), ripple_height(p + z) - ripple_height(p - z)) * (0.5 / cell_size);
     if water.ripple_grid.w == 1.0 && water.shore.z > 0.0 && frame.weather.x > 0.0 {
-        slope += rain_ring_slope(p, water.origin_time.w) * frame.weather.x * weather_sky_exposure(position, 0.08);
+        slope += rain_ring_slope(p, water.origin_time.w) * frame.weather.x * weather_sky_exposure(position, vec3f(0, 1, 0));
     }
     normal = normalize(normal - vec3f(slope.x, 0, slope.y) * max(normal.y, 0.0));
 

@@ -21,7 +21,7 @@ void main() {
             : (1.0 - smoothstep(0.16, 1.0, radius)) * 0.82;
         color = vec3(0.66, 0.82, 1.0);
     } else {
-        float exposed = weatherSkyExposure(worldPosition, 0.0);
+        float exposed = weatherSkyExposure(worldPosition, vec3(0, 1, 0));
         if (exposed <= 0.0) discard;
         if (settings.kind == 0) {
             alpha = pow(max(1.0 - abs(uv.x), 0.0), 1.4) * max(1.0 - abs(uv.y), 0.0) * 0.65;

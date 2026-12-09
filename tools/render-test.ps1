@@ -90,6 +90,9 @@ try {
             '"wait 0.1;key C down;wait 0.05;key C up;key D down;wait 0.05;key D up"')
         'character'   = @('--scene', 'character', '--frames', '60')
         'weather'     = @('--scene', 'weather', '--frames', '90')
+        # Snow settled (the preset blends over 3 s) under the thin cable: no dotted line of bare squares beneath it.
+        'weather-snow' = @('--scene', 'weather', '--frames', '240',
+            '--input-script', '"wait 0.1;key Number3 down;wait 0.1;key Number3 up"')
         'electric-arcs' = @('--scene', 'electric-arcs', '--frames', '150',
             '--input-script', '"wait 0.1;key K down;wait 0.1;key K up"')
         'authored-components' = @('--scene', 'authored-components', '--frames', '150')

@@ -61,6 +61,15 @@ internal sealed class WeatherScene : DemoScene
             }
         }
 
+        // A cable thinner than a texel of the shelter map runs over open concrete: rain and snow must still reach
+        // the ground beneath it instead of leaving a dotted line of dry squares.
+        var cableStart = new Vector3(-1.5f, 2.85f, 1.6f);
+        var cableEnd = new Vector3(8f, 2.85f, 4.8f);
+        var cableSpan = cableEnd - cableStart;
+        Add("Cable pole", Shared.Cube, timber, new Vector3(cableEnd.X, 1.45f, cableEnd.Z), new Vector3(0.16f, 2.9f, 0.16f));
+        var cable = Add("Cable", Shared.Cube, steel, (cableStart + cableEnd) / 2, new Vector3(cableSpan.Length(), 0.025f, 0.025f));
+        cable.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.Atan2(cableSpan.Z, cableSpan.X));
+
         Add("Shelter lamp", Shared.Cube, lamp, new Vector3(-4.4f, 2.53f, -0.58f), new Vector3(0.47f, 0.10f, 0.18f));
         AddPointLight(new Vector3(-4.4f, 2.32f, -0.58f), new Vector3(10, 5.1f, 2.2f), 5.5f);
 

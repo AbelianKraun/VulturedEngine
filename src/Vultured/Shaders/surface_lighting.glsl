@@ -242,23 +242,24 @@ float pointShadowVisibility(Light light, vec3 position, vec3 normal, vec3 toLigh
 }
 
 #ifdef WEATHER_DEPTH
-float weatherNoiseHash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+// A value in [0, 1) per integer cell. Adjacent cells must agree on their shared corners, so the hash works on the
+// integer coordinates: a float hash can disagree between the two evaluations and cut the noise along cell edges.
+float weatherNoiseHash(ivec2 cell) {
+    return float(weatherHash(uint(cell.x) ^ weatherHash(uint(cell.y))) >> 8) * (1.0 / 16777216.0);
 }
 
 float weatherNoise(vec2 p) {
-    vec2 cell = floor(p);
+    ivec2 cell = ivec2(floor(p));
     vec2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(weatherNoiseHash(cell), weatherNoiseHash(cell + vec2(1, 0)), f.x),
-        mix(weatherNoiseHash(cell + vec2(0, 1)), weatherNoiseHash(cell + 1.0), f.x), f.y);
+    return mix(mix(weatherNoiseHash(cell), weatherNoiseHash(cell + ivec2(1, 0)), f.x),
+        mix(weatherNoiseHash(cell + ivec2(0, 1)), weatherNoiseHash(cell + 1), f.x), f.y);
 }
 
 void weatherSurface(vec3 position, vec3 geometricNormal, inout vec3 N, inout vec3 albedo,
         inout float metallic, inout float roughness) {
     if (frame.weather.z <= 0.0 && frame.weather.w <= 0.0) return;
-    float tolerance = 0.08 + 0.18 * (1.0 - abs(geometricNormal.y));
-    float exposed = weatherSkyExposure(position, tolerance);
+    float exposed = weatherSkyExposure(position, geometricNormal);
     if (exposed <= 0.0) return;
     vec2 p = position.xz;
     float grain = weatherNoise(p * 1.43) * 0.74 + weatherNoise(p * 5.2) * 0.26;
@@ -268,9 +269,9 @@ void weatherSurface(vec3 position, vec3 geometricNormal, inout vec3 N, inout vec
     roughness = mix(roughness, max(0.09, roughness * 0.42), wet);
     roughness = mix(roughness, 0.055, puddle);
     if (puddle > 0.0 && frame.weather.x > 0.0) {
-        vec2 tile = floor(p * 2.5);
+        ivec2 tile = ivec2(floor(p * 2.5));
         float seed = weatherNoiseHash(tile);
-        vec2 local = fract(p * 2.5) - 0.5 - vec2(seed - 0.5, weatherNoiseHash(tile + 2.0) - 0.5) * 0.36;
+        vec2 local = fract(p * 2.5) - 0.5 - vec2(seed - 0.5, weatherNoiseHash(tile + 2) - 0.5) * 0.36;
         float radius = length(local);
         float age = fract(frame.cloudWind.z * (0.8 + seed) + seed * 13.0);
         float ring = sin((radius - age * 0.57) * 44.0) * (1.0 - smoothstep(0.0, 0.16, abs(radius - age * 0.57)));

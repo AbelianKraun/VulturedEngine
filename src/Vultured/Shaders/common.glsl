@@ -139,15 +139,51 @@ vec3 skyRadiance(vec3 direction) {
 #ifdef WEATHER_DEPTH
 layout(set = 0, binding = 22) uniform sampler2D precipitationDepth;
 
+// An integer hash (lowbias32): exact on every GPU, unlike fract(sin(x) * k), whose large arguments round
+// differently from one evaluation to the next.
+uint weatherHash(uint x) {
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    return x ^ (x >> 16);
+}
+
 vec3 weatherCoordinates(vec3 world) {
     vec3 clip = (frame.weatherProjection * vec4(world, 1.0)).xyz;
     return vec3(clip.xy * 0.5 + 0.5, clip.z);
 }
 
-float weatherSkyExposure(vec3 world, float tolerance) {
-    vec3 uvz = weatherCoordinates(world);
+// How much of the sky reaches a surface with this normal: 0 under a roof, 1 in the open. A single map texel is
+// 12.5 cm and an occluder thinner than that (a wire, a pole) fills whole texels or none, so the test averages a 4x4
+// texel footprint whose weights slide with the position: texel edges blend instead of stepping and a wire takes a
+// small bite. Inside the footprint a sloped surface rises above its own point, so each texel allows for that rise,
+// and steep faces look out past themselves so a wall reads the sky in front of it rather than its own roof.
+float weatherSkyExposure(vec3 world, vec3 normal) {
+    vec2 size = vec2(textureSize(precipitationDepth, 0));
+    float texelMetres = 2.0 / (frame.weatherProjection[0][0] * size.x);
+    vec3 uvz = weatherCoordinates(world + vec3(normal.x, 0.0, normal.z) * (2.0 * texelMetres));
     if (any(lessThan(uvz, vec3(0.0))) || any(greaterThan(uvz, vec3(1.0)))) return 1.0;
-    float blocker = textureLod(precipitationDepth, uvz.xy, 0.0).r;
-    return 1.0 - smoothstep(tolerance, tolerance + 0.10, (uvz.z - blocker) * frame.weatherVolume.y);
+    float tolerance = 0.08 + 0.18 * (1.0 - abs(normal.y));
+    // Metres the surface falls per texel along the map's u (world +X) and v (world +Z).
+    vec2 fall = normal.xz / max(abs(normal.y), 0.5) * texelMetres;
+    float depth = uvz.z * frame.weatherVolume.y;
+    vec2 t = uvz.xy * size - 0.5;
+    vec2 base = floor(t);
+    vec2 f = t - base;
+    float wx[4] = float[](1.0 - f.x, 1.0, 1.0, f.x);
+    float wy[4] = float[](1.0 - f.y, 1.0, 1.0, f.y);
+    float exposed = 0.0;
+    for (int b = 0; b < 4; b += 2)
+    for (int a = 0; a < 4; a += 2) {
+        // Gather order: (a, b+1), (a+1, b+1), (a+1, b), (a, b) within the footprint's texels base-1 .. base+2.
+        vec4 blocker = textureGather(precipitationDepth, (base + vec2(a, b)) / size, 0) * frame.weatherVolume.y;
+        vec4 u = vec4(a, a + 1, a + 1, a) - 1.0 - f.x;
+        vec4 v = vec4(b + 1, b + 1, b, b) - 1.0 - f.y;
+        vec4 allowed = tolerance + max(-(fall.x * u + fall.y * v), 0.0);
+        vec4 weight = vec4(wx[a] * wy[b + 1], wx[a + 1] * wy[b + 1], wx[a + 1] * wy[b], wx[a] * wy[b]);
+        exposed += dot(1.0 - smoothstep(allowed, allowed + 0.10, depth - blocker), weight);
+    }
+    return exposed / 9.0;
 }
 #endif
