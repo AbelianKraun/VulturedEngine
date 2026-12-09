@@ -14,6 +14,7 @@ Senza argomenti, Vultured Editor mostra il launcher. L'editor del progetto si ap
 - **Modelli:** **Starter 3D** crea una scena `Main` con un piano e un cubo. **Empty scene** crea una scena `Main` vuota.
 - **Cartella proposta:** è quella accanto all'ultimo progetto aperto, oppure i Documenti.
 - **Primo avvio:** senza progetti recenti il launcher apre subito **New project**.
+- **Aggiornamenti:** nello ZIP portabile e nell'installazione con Setup, il launcher controlla GitHub Releases all'avvio e mostra il risultato nella barra di stato in basso solo se c'è una versione stabile più recente. **Install and open** (o **Download Setup**) scarica il pacchetto con una barra che indica MB, velocità e tempo rimanente; **Cancel** interrompe il download e lascia l'editor attuale com'è. L'icona di aggiornamento ripete il controllo a mano.
 
 La lista dei progetti recenti è salvata nel profilo utente.
 

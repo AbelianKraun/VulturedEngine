@@ -188,10 +188,11 @@ internal sealed class ProjectLauncher(ApplicationOptions options, RecentProjects
         var scale = EditorStyle.Scale;
         var palette = EditorPalette.For(EditorTheme.Charcoal);
         EditorStyle.Apply(palette);
+        // The content fills the window; the update status bar, when there is one, is a strip fixed along the bottom.
+        var statusBar = _updates is null ? 0 : PortableUpdatePanel.Height;
         ImGui.SetNextWindowPos(Vector2.Zero);
-        ImGui.SetNextWindowSize(size);
-        var width = MathF.Min(1040 * scale, size.X - 48 * scale);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(MathF.Max(24 * scale, (size.X - width) / 2), 32 * scale));
+        ImGui.SetNextWindowSize(new Vector2(size.X, size.Y - statusBar));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(24 * scale, 24 * scale));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 0);
         ImGui.PushStyleColor(ImGuiCol.WindowBg, EditorPalette.Color(palette.Chrome));
@@ -199,14 +200,8 @@ internal sealed class ProjectLauncher(ApplicationOptions options, RecentProjects
         ImGui.PopStyleVar(3);
         ImGui.PopStyleColor();
         DrawHeader();
-        if (_updates?.Draw() == true)
-        {
-            ImGui.End();
-            Window.Close();
-            return;
-        }
         ImGui.Dummy(new Vector2(0, 14 * scale));
-        var height = MathF.Max(ImGui.GetContentRegionAvail().Y - 4 * scale, 120 * scale);
+        var height = MathF.Max(ImGui.GetContentRegionAvail().Y, 120 * scale);
         ImGui.BeginDisabled(_updates?.Installing == true);
         var listWidth = _panel == Panel.None ? 0 : ImGui.GetContentRegionAvail().X * .58f;
         if (ImGui.BeginChild("Recent projects", new Vector2(listWidth, height), ImGuiChildFlags.Borders)) DrawRecent();
@@ -219,6 +214,22 @@ internal sealed class ProjectLauncher(ApplicationOptions options, RecentProjects
         }
         ImGui.EndDisabled();
         ImGui.End();
+        if (_updates is null) return;
+
+        ImGui.SetNextWindowPos(new Vector2(0, size.Y - statusBar));
+        ImGui.SetNextWindowSize(new Vector2(size.X, statusBar));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(24 * scale, PortableUpdatePanel.Padding));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 0);
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, EditorPalette.Color(palette.TabStrip));
+        ImGui.Begin("##launcherStatus", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings);
+        ImGui.PopStyleVar(3);
+        ImGui.PopStyleColor();
+        var top = ImGui.GetWindowPos();
+        ImGui.GetWindowDrawList().AddLine(top, top + new Vector2(size.X, 0), ImGui.GetColorU32(ImGuiCol.Border));
+        var ready = _updates.Draw();
+        ImGui.End();
+        if (ready) Window.Close();
     }
 
     private void DrawHeader()

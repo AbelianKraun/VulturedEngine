@@ -31,7 +31,8 @@ internal sealed class PortableUpdateInstaller(string currentDirectory, PortableR
         return marker.Exists && marker.Length < 64 && File.ReadAllText(marker.FullName).Trim() == version.ToString(3);
     }
 
-    internal async Task Install(PortableRelease release, Func<string, Task> launch, CancellationToken cancellationToken)
+    internal async Task Install(PortableRelease release, Func<string, Task> launch, CancellationToken cancellationToken,
+        UpdateProgress? progress = null)
     {
         var current = Path.TrimEndingDirectorySeparator(Path.GetFullPath(currentDirectory));
         var parent = Directory.GetParent(current)
@@ -46,7 +47,8 @@ internal sealed class PortableUpdateInstaller(string currentDirectory, PortableR
         {
             Directory.CreateDirectory(pending);
             var archive = Path.Combine(stage.FullName, "update.zip");
-            await releases.Download(release, archive, cancellationToken);
+            await releases.Download(release, archive, cancellationToken, progress);
+            progress?.Step = UpdateStep.Extracting;
             using (var zip = ZipFile.OpenRead(archive))
             {
                 if (zip.Entries.Count > 8192 || zip.Entries.Sum(entry => entry.Length) > MaximumExpandedSize)
@@ -58,6 +60,7 @@ internal sealed class PortableUpdateInstaller(string currentDirectory, PortableR
             cancellationToken.ThrowIfCancellationRequested();
             Directory.Move(pending, target);
             moved = true;
+            progress?.Step = UpdateStep.Starting;
             await launch(Path.Combine(target, Editor));
             installed = true;
         }

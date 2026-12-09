@@ -7,6 +7,19 @@ namespace Vultured.Editor;
 
 internal sealed record PortableRelease(Version Version, Uri Archive, long Size, string Digest);
 
+internal enum UpdateStep { Downloading, Extracting, Starting }
+
+/// <summary>How far an update has got. The download thread writes it; the editor reads it every frame.</summary>
+internal sealed class UpdateProgress(long total)
+{
+    private long _received;
+    private volatile UpdateStep _step;
+    internal long Total { get; } = total;
+    internal long Received => Interlocked.Read(ref _received);
+    internal UpdateStep Step { get => _step; set => _step = value; }
+    internal void Add(long bytes) => Interlocked.Add(ref _received, bytes);
+}
+
 internal sealed partial class PortableReleases(HttpClient http)
 {
     private const string Repository = "AbelianKraun/VulturedEngine";
@@ -61,7 +74,8 @@ internal sealed partial class PortableReleases(HttpClient http)
         throw new InvalidOperationException($"This release has no Windows x64 {(setup ? "Setup" : "portable")} update.");
     }
 
-    internal async Task Download(PortableRelease release, string destination, CancellationToken cancellationToken)
+    internal async Task Download(PortableRelease release, string destination, CancellationToken cancellationToken,
+        UpdateProgress? progress = null)
     {
         using var first = Request(release.Archive);
         using var response = await http.SendAsync(first, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
@@ -92,6 +106,7 @@ internal sealed partial class PortableReleases(HttpClient http)
                 if (total > release.Size) throw new InvalidDataException("The update archive exceeds its advertised size.");
                 hash.AppendData(buffer.AsSpan(0, length));
                 await output.WriteAsync(buffer.AsMemory(0, length), cancellationToken);
+                progress?.Add(length);
             }
             if (total != release.Size || !hash.GetHashAndReset().AsSpan().SequenceEqual(Convert.FromHexString(release.Digest)))
                 throw new InvalidDataException("The update archive failed SHA-256 verification.");

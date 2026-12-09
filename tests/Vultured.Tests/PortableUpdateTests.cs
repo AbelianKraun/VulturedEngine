@@ -42,6 +42,38 @@ public sealed class PortableUpdateTests : IDisposable
         Assert.Equal("old editor", File.ReadAllText(Path.Combine(current, PortableUpdateInstaller.Editor)));
     }
 
+    [Fact]
+    public async Task ReportsDownloadedBytesAndInstallStepsWhileUpdating()
+    {
+        var cancellation = CancellationToken.None;
+        var current = PrepareCurrent();
+        var package = Package();
+        var source = Source(package);
+        var release = Assert.IsType<PortableRelease>(await source.FindUpdate(new Version(1, 9, 9), cancellation));
+        var progress = new UpdateProgress(release.Size);
+        await new PortableUpdateInstaller(current, source).Install(release, _ =>
+        {
+            Assert.Equal(package.Length, progress.Received);
+            Assert.Equal(UpdateStep.Starting, progress.Step);
+            return Task.CompletedTask;
+        }, cancellation, progress);
+        Assert.Equal(progress.Total, progress.Received);
+    }
+
+    [Fact]
+    public async Task CancellingTheDownloadKeepsTheCurrentEditor()
+    {
+        var current = PrepareCurrent();
+        var source = Source(Package());
+        var release = Assert.IsType<PortableRelease>(await source.FindUpdate(new Version(1, 9, 9), CancellationToken.None));
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new PortableUpdateInstaller(current, source).Install(release, _ => Task.CompletedTask, cancel.Token, new UpdateProgress(release.Size)));
+        Assert.Equal("old editor", File.ReadAllText(Path.Combine(current, PortableUpdateInstaller.Editor)));
+        Assert.False(Directory.Exists(Path.Combine(_root.FullName, "Vultured-v1.10.0-win-x64")));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -8,6 +8,8 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 - The Scene View toolbar has a new segmented design, and F11 puts the running game in fullscreen.
 - The transform gizmo follows the selection while you drag it, instead of jumping at the end.
 - `--capture-dir` saves every frame of a scripted run, for videos and frame-by-frame checks.
+- The launcher checks for updates when it starts and shows them in a status bar fixed along the bottom. Downloading an update shows a progress bar with size, speed and time left, and can be cancelled.
+- The launcher fills its window.
 
 ### Rendering
 - Snow and wet surfaces settle with soft edges, and the snow no longer shows blocky patches on roads.

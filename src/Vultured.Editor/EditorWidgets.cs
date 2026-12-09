@@ -21,6 +21,15 @@ internal static partial class EditorWidgets
     internal static bool Toolbar(EditorIcon icon, string label, EditorTone tone = EditorTone.Secondary, bool enabled = true) =>
         Button(Label(icon, label), new(0, RowHeight), tone, enabled, 5);
 
+    /// <summary>The width <see cref="Toolbar"/> gives a button, to right-align a row of them.</summary>
+    internal static float ToolbarWidth(EditorIcon icon, string label)
+    {
+        ImGui.PushFont(EditorFonts.Semibold);
+        var width = ImGui.CalcTextSize(Label(icon, label), true).X + 16 * Scale;
+        ImGui.PopFont();
+        return width;
+    }
+
     internal static bool Dialog(string label, EditorTone tone = EditorTone.Secondary, bool enabled = true) =>
         Button(label, new(104, 32), tone, enabled, 5);
 
