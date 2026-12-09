@@ -59,9 +59,10 @@ runtimes\win-x64\native\soft_oal.dll, under
 LGPL-2.0-or-later. You may replace it with another compatible build. Its
 license and source are listed in licenses\portable-dependencies.
 
-Use the editor's Check for updates button to download a verified Setup.
-Close any open Vultured windows before running the new Setup. You can also
-download Setup and its SHA-256 file from the project's stable GitHub Releases.
+The launcher checks for updates when it opens. Install downloads and verifies
+the new Setup, closes Vultured and starts it. You can also download Setup and
+its SHA-256 file from the project's stable GitHub Releases; close any open
+Vultured windows before running it.
 The portable ZIP has its own update channel and layout.
 '@ | Set-Content -LiteralPath (Join-Path $payload 'SETUP.txt') -Encoding utf8
 

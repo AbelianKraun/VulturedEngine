@@ -54,8 +54,20 @@ internal sealed class PortableUpdatePanel
         {
             if (_download.IsCompletedSuccessfully)
             {
-                _downloadDirectory = _download.Result;
-                _status = "Setup verified. Close Vultured before running it to install the update.";
+                // Hand over to the verified Setup and close, so it can replace this installation.
+                var setup = _download.Result;
+                try
+                {
+                    var start = new ProcessStartInfo(setup) { WorkingDirectory = Path.GetDirectoryName(setup)! };
+                    start.ArgumentList.Add("/update");
+                    Process.Start(start)?.Dispose();
+                    return true;
+                }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+                {
+                    _downloadDirectory = Path.GetDirectoryName(setup);
+                    _status = "Setup is verified but could not start. Close Vultured and run it from its folder.";
+                }
             }
             else
             {
@@ -87,7 +99,7 @@ internal sealed class PortableUpdatePanel
         var right = start + ImGui.GetContentRegionAvail().X;
         var cancellable = Busy && _progress?.Step != UpdateStep.Starting;
         var install = _candidate is { } offered && !Busy
-            ? _setup ? $"Download Setup {offered.Version}" : $"Install and open {offered.Version}"
+            ? _setup ? $"Install {offered.Version}" : $"Install and open {offered.Version}"
             : null;
         var actions = Busy
             ? cancellable ? EditorWidgets.ToolbarWidth(EditorIcon.CircleX, "Cancel") : 0
@@ -195,7 +207,7 @@ internal sealed class PortableUpdatePanel
             case UpdateStep.Extracting:
                 return (1, _cancelled ? "Cancelling…" : $"Verified. Extracting Vultured {release.Version}…");
             default:
-                return (1, $"Starting Vultured {release.Version}…");
+                return (1, _setup ? $"Starting Setup {release.Version}…" : $"Starting Vultured {release.Version}…");
         }
     }
 
@@ -216,8 +228,10 @@ internal sealed class PortableUpdatePanel
         try
         {
             var name = $"Vultured-v{release.Version}-win-x64-setup.exe";
-            await _releases.Download(release, Path.Combine(directory.FullName, name), cancellationToken, progress);
-            return directory.FullName;
+            var setup = Path.Combine(directory.FullName, name);
+            await _releases.Download(release, setup, cancellationToken, progress);
+            progress.Step = UpdateStep.Starting;
+            return setup;
         }
         catch
         {

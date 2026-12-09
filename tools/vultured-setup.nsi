@@ -7,6 +7,8 @@ CRCCheck force
 !include "MUI2.nsh"
 !include "x64.nsh"
 !include "WordFunc.nsh"
+!include "FileFunc.nsh"
+!include "LogicLib.nsh"
 !include "${PAYLOAD_INCLUDE}"
 !define REG "Software\Microsoft\Windows\CurrentVersion\Uninstall\Vultured"
 !define EDITOR "Vultured.Editor.exe"
@@ -30,6 +32,7 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) Vultured contributors"
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW FinishShow
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -38,6 +41,34 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) Vultured contributors"
 Var oldPath
 Var oldVersion
 Var target
+; 1 when the editor started this Setup to update itself (/update): it waits for that editor to close and offers to reopen it.
+Var updating
+
+; The editor that started an update is still closing: give it a few seconds to release its executable.
+!macro WaitClosed PATH
+  ${If} ${FileExists} "${PATH}\${EDITOR}"
+    StrCpy $1 0
+    ${Do}
+      ClearErrors
+      FileOpen $0 "${PATH}\${EDITOR}" a
+      ${IfNot} ${Errors}
+        FileClose $0
+        ${Break}
+      ${EndIf}
+      IntOp $1 $1 + 1
+      ${If} $1 >= 60
+        ${Break}
+      ${EndIf}
+      Sleep 250
+    ${Loop}
+  ${EndIf}
+!macroend
+
+Function FinishShow
+  ${If} $updating == 1
+    SendMessage $mui.FinishPage.Run ${BM_SETCHECK} ${BST_CHECKED} 0
+  ${EndIf}
+FunctionEnd
 
 !macro RequireClosed PATH
   ${If} ${FileExists} "${PATH}\${EDITOR}"
@@ -68,6 +99,12 @@ Function .onInit
   ${EndIf}
   SetShellVarContext current
   SetRegView 64
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/update" $R1
+  ${IfNot} ${Errors}
+    StrCpy $updating 1
+  ${EndIf}
   ReadRegStr $oldPath HKCU "${REG}" "InstallLocation"
   ReadRegStr $oldVersion HKCU "${REG}" "DisplayVersion"
   ${If} $oldVersion != ""
@@ -81,6 +118,9 @@ Function .onInit
       MessageBox MB_ICONSTOP "This or a newer Vultured version is installed. Use Installed apps to remove it before reinstalling." /SD IDOK
       SetErrorLevel 1
       Abort
+    ${EndIf}
+    ${If} $updating == 1
+      !insertmacro WaitClosed "$oldPath"
     ${EndIf}
     !insertmacro RequireClosed "$oldPath"
   ${EndIf}

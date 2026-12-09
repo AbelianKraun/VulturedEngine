@@ -9,6 +9,7 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 - The transform gizmo follows the selection while you drag it, instead of jumping at the end.
 - `--capture-dir` saves every frame of a scripted run, for videos and frame-by-frame checks.
 - The launcher checks for updates when it starts and shows them in a status bar fixed along the bottom. Downloading an update shows a progress bar with size, speed and time left, and can be cancelled.
+- With the Windows Setup, Install downloads and verifies the new Setup, starts it and closes Vultured; Setup waits for the editor to close and offers to reopen it.
 - The launcher fills its window.
 
 ### Rendering
