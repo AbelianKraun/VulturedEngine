@@ -18,6 +18,8 @@ internal sealed partial class EditorApp
     private string[] _audioClips = [];
     private string _newScene = "";
     private string _behaviourSearch = "";
+    /// <summary>The behaviour types whose accordion is folded; like a component's, the state belongs to the type.</summary>
+    private readonly HashSet<string> _foldedBehaviours = [];
     private string _buildPath = "";
     private string _buildName = "";
     private string _buildCompany = "";
@@ -430,18 +432,17 @@ internal sealed partial class EditorApp
         else EditorWidgets.EmptyState("Select a node in the hierarchy or the Scene View. Scene and environment settings are in the Scene tab.");
     }
 
-    /// <summary>The node's C# behaviours, and one searchable picker of the compiled types, like Add component.</summary>
+    /// <summary>
+    /// The node's C# behaviours, each an accordion like a component, and one searchable picker of the compiled types, like
+    /// Add component.
+    /// </summary>
     private void DrawBehaviours(Node node)
     {
         EditorWidgets.Section(EditorIcon.FileCode, "C# behaviours");
         foreach (var type in node.Behaviours.ToArray())
         {
             ImGui.PushID(type);
-            if (EditorWidgets.IconButton(EditorIcon.Trash2, "Remove behaviour"))
-                Try(() => MutateNode($"Remove {type} from {node.Name}", node, () => SceneEditing.Bind(_editScene, node.Id, type, false)));
-            ImGui.SameLine();
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextUnformatted(type);
+            DrawBehaviour(node, type);
             ImGui.PopID();
         }
         if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add behaviour"))
@@ -472,6 +473,48 @@ internal sealed partial class EditorApp
         ImGui.EndDisabled();
         ImGui.EndPopup();
     }
+
+    /// <summary>
+    /// The accordion of one behaviour: its class name, the "⋯" menu with Edit script and Remove behaviour, and the type
+    /// and script file while it is open. A double-click on the header opens the script, as in Assets.
+    /// </summary>
+    private void DrawBehaviour(Node node, string type)
+    {
+        var file = ScriptSources.SourceFile(type, _scriptFiles);
+        var name = type[(type.LastIndexOf('.') + 1)..];
+        var open = !_foldedBehaviours.Contains(type);
+        EditorWidgets.Accordion(EditorIcon.FileCode, name, ref open, "Behaviour actions", out var actions, out var doubleClicked);
+        if (open) _foldedBehaviours.Remove(type);
+        else _foldedBehaviours.Add(type);
+        if (doubleClicked) EditBehaviourScript(type);
+        if (actions) ImGui.OpenPopup("Behaviour actions");
+        if (EditorWidgets.BeginPopup("Behaviour actions"))
+        {
+            if (ImGui.MenuItem("Edit script", "", false, file is not null)) EditBehaviourScript(type);
+            if (file is null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                EditorWidgets.SetTooltip($"No script under Assets is named {name}.cs.");
+            if (ImGui.MenuItem("Remove behaviour"))
+                Try(() => MutateNode($"Remove {type} from {node.Name}", node, () => SceneEditing.Bind(_editScene, node.Id, type, false)));
+            ImGui.EndPopup();
+        }
+        if (!open) return;
+        ImGui.Spacing();
+        EditorWidgets.PropertyValue("Type");
+        ImGui.TextUnformatted(type);
+        EditorWidgets.PropertyValue("Script");
+        if (file is null) ImGui.TextColored(EditorPalette.Muted, "Not found under Assets");
+        else ImGui.TextUnformatted(file);
+        ImGui.Spacing();
+    }
+
+    /// <summary>Opens the script that defines the behaviour <paramref name="type"/> in the IDE, the way a double-click in Assets does.</summary>
+    private void EditBehaviourScript(string type) => Try(() =>
+    {
+        var file = ScriptSources.SourceFile(type, _scriptFiles)
+            ?? throw new FileNotFoundException($"No script under Assets defines {type}. Name the file like the class.");
+        Report($"Opening {file} in the IDE");
+        ProjectIde.Open(_project, Path.Combine(_project.PathOnDisk, file));
+    });
 
     /// <summary>Makes the last item a drop target for a C# behaviour file dragged from the asset browser.</summary>
     private unsafe void AcceptScriptDrop(Node node)

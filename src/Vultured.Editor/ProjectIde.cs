@@ -90,12 +90,20 @@ internal static class ProjectIde
         var devenv = FindOnPath("devenv.exe") ?? FindVisualStudio();
         var executable = devenv ?? FindCode()
             ?? throw new FileNotFoundException("Install Visual Studio or make the VS Code executable available on PATH.");
+        using var process = Process.Start(Command(project, solution, executable, file))
+            ?? throw new InvalidOperationException("Could not start the IDE.");
+    }
+
+    /// <summary>The command <see cref="Open"/> runs: Visual Studio (devenv) opens the solution or edits <paramref name="file"/>; any other editor opens the project folder and the file.</summary>
+    internal static ProcessStartInfo Command(Workspace project, string solution, string executable, string? file)
+    {
         var start = new ProcessStartInfo(executable) { WorkingDirectory = project.PathOnDisk };
-        if (devenv is null) start.ArgumentList.Add(project.PathOnDisk);
+        var visualStudio = Path.GetFileName(executable).Equals("devenv.exe", StringComparison.OrdinalIgnoreCase);
+        if (!visualStudio) start.ArgumentList.Add(project.PathOnDisk);
         else if (file is null) start.ArgumentList.Add(solution);
         else start.ArgumentList.Add("/Edit");
         if (file is not null) start.ArgumentList.Add(file);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the IDE.");
+        return start;
     }
 
     private static string? FindCode()

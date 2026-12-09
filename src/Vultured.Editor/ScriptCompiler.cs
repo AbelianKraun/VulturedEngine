@@ -101,6 +101,10 @@ internal sealed partial class ScriptSources(Workspace project)
         return types.FirstOrDefault(type => type == name || type.EndsWith("." + name, StringComparison.Ordinal));
     }
 
+    /// <summary>The script among <paramref name="files"/> that defines <paramref name="type"/>, the inverse of <see cref="BehaviourType"/>.</summary>
+    public static string? SourceFile(string type, IEnumerable<string> files) =>
+        files.FirstOrDefault(file => BehaviourType(file, [type]) == type);
+
     /// <summary>Attaches the behaviour <paramref name="file"/> defines to <paramref name="nodes"/> and returns its type.</summary>
     public static string Attach(Scene scene, IReadOnlyList<Node> nodes, string file, IEnumerable<string> types)
     {

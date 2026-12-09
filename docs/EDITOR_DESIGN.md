@@ -36,6 +36,7 @@ I colori fissi sono Muted (`#99a2b2`), Green (`#62cd9b`), Red (`#f06060`), Posit
 | Dense, Compact, Form | 22, 24, 32 pt |
 | Pulsanti della barra, pulsanti icona e azioni | 24 pt, come un campo Compact; il pulsante icona è quadrato |
 | Intestazione di sezione e di accordion | 26 pt |
+| Casella di spunta | 16 pt, raggio 3 pt, centrata in verticale nella riga |
 | Azione di dialogo | 32 pt di altezza, almeno 104 pt di larghezza |
 | Schede del dock e divisori | 28 pt, 4 pt |
 
@@ -51,6 +52,8 @@ Tutti i pulsanti di una riga sono alti quanto un campo, così pulsanti, icone, c
 - Usa `Dialog` per le azioni nei dialoghi. Usa `Search` per i filtri di alberi ed elenchi.
 - Usa `TreeRow` negli alberi (gerarchia, cartelle degli asset) e `TreeSection` per i gruppi annidati che si chiudono. Entrambi si aprono con lo stesso chevron degli accordion, in Muted, al posto del triangolo di ImGui, centrato in verticale con icona e testo della riga; una foglia non ha chevron. `Section` è un'intestazione di gruppo che non si chiude: icona e titolo sopra una linea sottile, a filo con le etichette dei campi e con un po' di spazio sopra quando non apre la finestra. `Accordion` è l'intestazione che si chiude: riempimento Dock, chevron, icona, titolo e, se serve, il pulsante **⋯** delle azioni sulla stessa riga. Il contenuto aperto sta sotto senza rientro, con le etichette nella stessa colonna dei campi fuori dall'accordion. `SectionCard` è un `Accordion` il cui stato aperto resta nella finestra di ImGui.
 - Ogni componente del nodo è un accordion nella scheda **Object**, nell'ordine del menu **Add component**, che sta sotto l'ultimo. Il menu **⋯** offre **Remove component**. Lo stato aperto o chiuso appartiene al tipo di componente (`ComponentAccordions`) e vale per tutti i nodi finché l'editor resta aperto; ogni tipo parte aperto e un componente appena aggiunto si apre. La casella **Enabled** appare per prima se il componente espone quel campo.
+- Le caselle di spunta usano `Toggle` o `CheckProperty` e misurano sempre 16 pt, in qualsiasi riga: la riga resta alta quanto un campo e la casella sta al centro, allineata con l'etichetta a sinistra e con il testo a destra. Non usare `ImGui.Checkbox`, che è alta quanto il campo e cresce con il suo margine interno (32 pt in una riga Form).
+- Ogni comportamento C# del nodo è un accordion come i componenti, sotto **C# behaviours**: il menu **⋯** offre **Edit script** e **Remove behaviour**, e il doppio clic sull'intestazione apre lo script.
 - I menu a tendina (`BeginCombo`) finiscono con lo stesso chevron degli accordion, in Muted, al posto della freccia di ImGui; l'anteprima troppo lunga si accorcia con i puntini.
 - Le proprietà si modificano dal vivo, senza bozza né **Apply**: ogni campo scrive nel modello appena cambia, e un trascinamento o un valore digitato è un solo passo di undo. Per i componenti lo fa un `ComponentCard` per ogni componente del nodo selezionato, che non copia le impostazioni e rilegge il nodo a ogni frame. Un valore rifiutato dal validatore non si scrive: `OutlineInvalid` borda il campo di rosso e `ErrorText` sotto dice il motivo.
 - Usa i controlli in `EditorWidgets.Fields.cs` per le proprietà. Allineano l'etichetta a sinistra e il controllo a destra. I campi numerici usano JetBrains Mono. Passa un ID che inizia con `##` quando hai già disegnato l'etichetta.

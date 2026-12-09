@@ -36,17 +36,54 @@ internal static partial class EditorWidgets
 
     internal static bool CheckProperty(string label, ref bool value) => Toggle(FieldId(label), ref value);
 
+    /// <summary>The side of a checkbox. It stays this size in every row, whatever the row's field height.</summary>
+    private const float CheckboxSize = 16;
+
+    /// <summary>
+    /// A checkbox <see cref="CheckboxSize"/> wide, centred in a row one field high, with the visible part of
+    /// <paramref name="label"/> after it. ImGui's checkbox is as tall as a field, so it would grow with the row's padding.
+    /// </summary>
     internal static bool Toggle(string label, ref bool value)
     {
+        var text = VisibleLabel(label);
+        var box = CheckboxSize * Scale;
+        var height = ImGui.GetFrameHeight();
+        var textWidth = text.Length == 0 ? 0 : ImGui.GetStyle().ItemInnerSpacing.X + ImGui.CalcTextSize(text).X;
+        // Gives the row the baseline of a field, so a label before the box and text after it line up with it.
+        ImGui.AlignTextToFramePadding();
+        var start = ImGui.GetCursorScreenPos();
+        var changed = ImGui.InvisibleButton(label, new Vector2(box + textWidth, height));
+        if (changed) value = !value;
+
+        var draw = ImGui.GetWindowDrawList();
+        var min = start + new Vector2(0, MathF.Round((height - box) / 2));
         var fill = value ? Color(ImGuiCol.SliderGrab) : Color(ImGuiCol.FrameBg);
-        ImGui.PushStyleColor(ImGuiCol.FrameBg, fill);
-        ImGui.PushStyleColor(ImGuiCol.FrameBgHovered, value ? Vector4.Lerp(fill, Vector4.One, .08f) : Color(ImGuiCol.HeaderHovered));
-        ImGui.PushStyleColor(ImGuiCol.FrameBgActive, Color(ImGuiCol.HeaderActive));
-        ImGui.PushStyleColor(ImGuiCol.CheckMark, Vector4.One);
-        ImGui.PushStyleColor(ImGuiCol.Border, Color(ImGuiCol.ScrollbarGrab));
-        var changed = ImGui.Checkbox(label, ref value);
-        ImGui.PopStyleColor(5);
+        if (ImGui.IsItemActive()) fill = Color(ImGuiCol.HeaderActive);
+        else if (ImGui.IsItemHovered()) fill = value ? Vector4.Lerp(fill, Vector4.One, .08f) : Color(ImGuiCol.HeaderHovered);
+        var rounding = 3 * Scale;
+        draw.AddRectFilled(min, min + new Vector2(box), ImGui.GetColorU32(fill), rounding);
+        if (!value) draw.AddRect(min, min + new Vector2(box), ImGui.GetColorU32(ImGuiCol.ScrollbarGrab), rounding, ImDrawFlags.None, Scale);
+        if (value) DrawCheckMark(draw, min, box);
+        if (text.Length > 0)
+            draw.AddText(start + new Vector2(box + ImGui.GetStyle().ItemInnerSpacing.X, (height - ImGui.GetFontSize()) / 2),
+                ImGui.GetColorU32(ImGuiCol.Text), text);
         return changed;
+    }
+
+    /// <summary>ImGui's check mark (RenderCheckMark), which ImGui.NET does not expose.</summary>
+    private static void DrawCheckMark(ImDrawListPtr draw, Vector2 min, float box)
+    {
+        var pad = MathF.Max(1, MathF.Floor(box / 6));
+        var size = box - 2 * pad;
+        var thickness = MathF.Max(size / 5, 1);
+        size -= thickness * .5f;
+        var origin = min + new Vector2(pad + thickness * .25f);
+        var third = size / 3;
+        var bottom = origin + new Vector2(third, size - third * .5f);
+        draw.PathLineTo(bottom - new Vector2(third, third));
+        draw.PathLineTo(bottom);
+        draw.PathLineTo(bottom + new Vector2(third * 2, -third * 2));
+        draw.PathStroke(ImGui.GetColorU32(Vector4.One), ImDrawFlags.None, thickness);
     }
 
     internal static bool InputInt(string label, ref int value)

@@ -122,8 +122,7 @@ internal static partial class EditorWidgets
             draw.AddText(new(start.X + padding, y), ImGui.GetColorU32(EditorPalette.Muted),
                 Glyph(expanded ? EditorIcon.ChevronDown : EditorIcon.ChevronRight));
         var x = start.X + ImGui.GetFontSize() + padding * (flags.HasFlag(ImGuiTreeNodeFlags.Framed) ? 3 : 2);
-        var visible = label.IndexOf("##", StringComparison.Ordinal) is var marker && marker >= 0 ? label[..marker] : label;
-        draw.AddText(new(x, y), text, FitLabel(Label(icon, visible), ImGui.GetItemRectMax().X - x - padding));
+        draw.AddText(new(x, y), text, FitLabel(Label(icon, VisibleLabel(label)), ImGui.GetItemRectMax().X - x - padding));
         return expanded;
     }
 
@@ -224,15 +223,18 @@ internal static partial class EditorWidgets
     /// <summary>
     /// A foldable header over the full width: chevron, icon and title, and with <paramref name="actionsTooltip"/> an
     /// "⋯" button at its right end. A click on the header flips <paramref name="open"/>; <paramref name="actions"/> is
-    /// true on the frame the button is clicked. Returns whether the content under the header shows.
+    /// true on the frame the button is clicked, <paramref name="doubleClicked"/> on the frame the header is double-clicked
+    /// (its two clicks flip <paramref name="open"/> twice, so it stays as it was). Returns whether the content under the header shows.
     /// </summary>
-    internal static bool Accordion(EditorIcon icon, string title, ref bool open, string? actionsTooltip, out bool actions)
+    internal static bool Accordion(EditorIcon icon, string title, ref bool open, string? actionsTooltip, out bool actions,
+        out bool doubleClicked)
     {
         var size = new Vector2(MathF.Max(1, ImGui.GetContentRegionAvail().X), HeaderHeight * Scale);
         var start = ImGui.GetCursorScreenPos();
         ImGui.SetNextItemAllowOverlap();
         if (ImGui.InvisibleButton(title, size)) open = !open;
         var hovered = ImGui.IsItemHovered();
+        doubleClicked = hovered && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left);
         var draw = ImGui.GetWindowDrawList();
         draw.AddRectFilled(start, start + size, ImGui.GetColorU32(hovered ? ImGuiCol.HeaderHovered : ImGuiCol.Header), 4 * Scale);
         var y = (size.Y - ImGui.GetFontSize()) / 2;
@@ -259,7 +261,7 @@ internal static partial class EditorWidgets
         var storage = ImGui.GetStateStorage();
         var id = ImGui.GetID(title);
         var open = storage.GetBool(id, flags.HasFlag(ImGuiTreeNodeFlags.DefaultOpen));
-        Accordion(icon, title, ref open, null, out _);
+        Accordion(icon, title, ref open, null, out _, out _);
         storage.SetBool(id, open);
         return open;
     }
@@ -294,10 +296,13 @@ internal static partial class EditorWidgets
         ImGui.PopStyleColor();
     }
 
+    /// <summary>The part of an ImGui label that shows: everything before "##".</summary>
+    private static string VisibleLabel(string label) =>
+        label.IndexOf("##", StringComparison.Ordinal) is var marker && marker >= 0 ? label[..marker] : label;
+
     internal static void PropertyValue(string label, float labelWidth = 126)
     {
-        if (label.IndexOf("##", StringComparison.Ordinal) is var marker && marker >= 0)
-            label = label[..marker];
+        label = VisibleLabel(label);
         ImGui.AlignTextToFramePadding();
         var start = ImGui.GetCursorPosX();
         // The label column grows with the panel, so a wide inspector shows long labels in full; the tooltip covers the rest.
