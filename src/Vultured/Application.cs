@@ -340,11 +340,17 @@ public abstract partial class Application : IDisposable
             Time.CountFrame();
             if (Time.FrameCount == _options.FrameLimit) Window.Close();
         };
+        // Read the camera before OnUnload: an app may empty the scene there and reset the camera.
+        var camera = "";
         try { Window.Run(); }
-        finally { OnUnload(); }
+        finally
+        {
+            camera = FormattableString.Invariant(
+                $"Camera: {Scene.MainCamera.Position:F2} yaw={Scene.MainCamera.Yaw:F3} pitch={Scene.MainCamera.Pitch:F3}");
+            OnUnload();
+        }
 
-        Log.Info(FormattableString.Invariant(
-            $"Camera: {Scene.MainCamera.Position:F2} yaw={Scene.MainCamera.Yaw:F3} pitch={Scene.MainCamera.Pitch:F3}"));
+        Log.Info(camera);
         Log.Info($"Last frame: {Renderer.Stats}");
         Log.Info($"Median and 95th percentile in ms:{Environment.NewLine}{Renderer.Timings.Summary()}");
         Log.Info($"Frames: {Time.FrameCount}, validation errors: {Device.ValidationErrorCount}");

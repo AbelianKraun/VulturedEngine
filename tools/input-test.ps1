@@ -33,10 +33,12 @@ function Invoke-Sandbox([string[]]$Steps) {
     if ($p.ExitCode -ne 0) { throw "Sandbox exited with $($p.ExitCode)" }
 }
 
-# The Sandbox starts at (3.2, 2.2, 4.2) looking at the origin, which is yaw -0.651.
-$startPosition = 'Camera: <3[.,]20. 2[.,]20. 4[.,]20>'
-$startYaw = 'yaw=-0\.651'
+# Where the first scene leaves the camera when nothing touches the input, as long as the drags last.
 $failed = $false
+$start = Invoke-Sandbox (@('wait 0.2') + (@('wait 0.1') * 15)) | Where-Object { $_ -match 'Camera:' }
+if (-not ($start -match 'Camera: (<[^>]*>) (yaw=\S+)')) { throw "No camera line in the idle run ($start)" }
+$startPosition = [regex]::Escape($Matches[1])
+$startYaw = [regex]::Escape($Matches[2])
 
 '--- Run 1: W and a right-drag over the scene'
 $steps = @('wait 0.2', 'key W down', 'wait 0.5', 'key W up') + (Get-Drag 640 360)
