@@ -9,7 +9,7 @@ internal enum EditorCommand
 {
     Save, Undo, Redo, Duplicate, Copy, Paste, Rename, Focus, Grid, PlayStop, PauseResume, Step, Delete, SelectAll, Parent, ReleaseCursor,
     ViewTool, MoveTool, RotateTool, ScaleTool, RectTool, TransformTool, FollowSelection, TogglePivot, ToggleSpace,
-    NewEmpty, ToggleActive, AlignWithView, MoveToView, SnapToGrid, VertexSnap,
+    NewEmpty, ToggleActive, AlignWithView, MoveToView, SnapToGrid, VertexSnap, GameFullscreen,
 }
 
 /// <summary>Where a command's key works.</summary>
@@ -33,7 +33,7 @@ internal static class EditorCommands
     /// The defaults' version. Preferences saved under an older one keep their own bindings except those that now take
     /// another command's default: the new default wins.
     /// </summary>
-    public const int ShortcutsVersion = 1;
+    public const int ShortcutsVersion = 2;
 
     public static readonly IReadOnlyList<EditorCommandInfo> All =
     [
@@ -44,6 +44,7 @@ internal static class EditorCommands
         new(EditorCommand.PauseResume, "Pause / Resume", new(ImGuiKey.P, Ctrl: true, Shift: true), CommandScope.Global),
         new(EditorCommand.Step, "Step", new(ImGuiKey.P, Ctrl: true, Alt: true), CommandScope.Global),
         new(EditorCommand.ReleaseCursor, "Release cursor", new(ImGuiKey.F1, Shift: true), CommandScope.Global),
+        new(EditorCommand.GameFullscreen, "Game fullscreen", new(ImGuiKey.F11), CommandScope.Global),
         new(EditorCommand.NewEmpty, "New empty node", new(ImGuiKey.N, Ctrl: true, Shift: true), CommandScope.Global),
         new(EditorCommand.ToggleActive, "Toggle active", new(ImGuiKey.A, Shift: true, Alt: true), CommandScope.Global),
         new(EditorCommand.AlignWithView, "Align with view", new(ImGuiKey.F, Ctrl: true, Shift: true), CommandScope.Global),

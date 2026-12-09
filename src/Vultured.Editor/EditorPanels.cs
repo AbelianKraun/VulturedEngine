@@ -105,7 +105,7 @@ internal sealed partial class EditorApp
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(title);
         }
 
-        ImGui.SameLine(MathF.Max(0, width / 2 - 59 * Scale));
+        ImGui.SameLine(MathF.Max(0, width / 2 - 74 * Scale));
         var clock = _playClock;
         if (clock is not null)
         {
@@ -120,6 +120,9 @@ internal sealed partial class EditorApp
             clock?.Paused == true ? "Resume" : "Pause", clock is not null)) clock?.TogglePause();
         ImGui.SameLine();
         if (EditorWidgets.IconButton(EditorIcon.SkipForward, "Step", clock?.Paused == true)) clock?.Step();
+        ImGui.SameLine();
+        if (EditorWidgets.IconButton(EditorIcon.Maximize, $"Fullscreen ({ShortcutLabel(EditorCommand.GameFullscreen)})", clock is not null))
+            _gameFullscreen.Toggle(_play is not null);
 
         ImGui.SameLine(MathF.Max(0, width - 190 * Scale));
         if (EditorWidgets.Toolbar(EditorIcon.Package, "Build settings", enabled: canEdit))
@@ -154,6 +157,8 @@ internal sealed partial class EditorApp
             ImGui.SetWindowFocus(null);
             Report("Cursor released. Click App to give it back to the game.");
         }
+        _gameFullscreen.Sync(_play is not null);
+        if (ShortcutPressed(EditorCommand.GameFullscreen)) _gameFullscreen.Toggle(_play is not null);
         if (_transformDrag is not null || _navigation != NavigationDrag.None || ImGui.IsMouseDown(ImGuiMouseButton.Right)) return;
         if (ShortcutPressed(EditorCommand.PlayStop))
         {

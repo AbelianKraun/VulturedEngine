@@ -127,6 +127,8 @@ internal sealed partial class EditorApp : Application
                     return;
                 }
             }
+            if (_automated && _playInput is { } input)
+                Log.Info($"Game cursor: {(input.Captured ? "captured" : "free")}, fullscreen: {(_gameFullscreen.Active ? "on" : "off")}");
             _playInput?.Dispose();
             _closingCursor = string.Join(", ", Input.Mice.Select(mouse => mouse.Cursor.CursorMode));
         };

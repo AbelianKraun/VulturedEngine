@@ -14,38 +14,85 @@ internal sealed partial class EditorApp
         Try(() => _bookmarks = SceneViewBookmarks.Read(_project, _sceneName));
     }
 
+    private static readonly Dictionary<TransformTool, EditorIcon> ToolIcons = new()
+    {
+        [TransformTool.View] = EditorIcon.Hand, [TransformTool.Move] = EditorIcon.Move,
+        [TransformTool.Rotate] = EditorIcon.Rotate3d, [TransformTool.Scale] = EditorIcon.Scale3d,
+        [TransformTool.Rect] = EditorIcon.VectorSquare, [TransformTool.Transform] = EditorIcon.Move3d,
+    };
+
+    /// <summary>The overlay toolbar's widths in points: the tool group, and the pivot, axes, projection, snap and view groups after it.</summary>
+    private const float ToolGroupWidth = 6 * (float)EditorDensity.Compact + 5 * EditorWidgets.SegmentGap;
+    private const float OptionGroupWidth = 3 * (float)EditorDensity.Compact + 2 * EditorWidgets.SegmentGap
+        + EditorWidgets.SegmentSeparatorWidth + (float)EditorDensity.Compact + EditorWidgets.SegmentChevronWidth
+        + EditorWidgets.SegmentGap + EditorWidgets.SegmentMenuWidth;
+    private const float ControlsPadding = 4;
+
+    /// <summary>Where the overlay toolbar ended last frame, so the view axes move below it when they would overlap.</summary>
+    private Vector2 _viewportControlsMax;
+
+    /// <summary>
+    /// The Scene View's overlay toolbar: a translucent pill with the transform tools as one segmented group, then the
+    /// gizmo pivot, gizmo axes and projection toggles, the snap toggle with its settings, and the View menu. It wraps
+    /// onto two rows when the view is too narrow for one.
+    /// </summary>
     private bool DrawViewportControls(Vector2 min, Vector2 max)
     {
-        var wrap = max.X - min.X < 370 * Scale;
+        var oneRow = ToolGroupWidth + EditorWidgets.SegmentSeparatorWidth + OptionGroupWidth + 2 * ControlsPadding;
+        var wrap = max.X - min.X < (oneRow + 16) * Scale;
         ImGui.SetNextWindowPos(min + new Vector2(8 * Scale));
-        ImGui.SetNextWindowSize(new(MathF.Min(max.X - min.X - 8 * Scale, 360 * Scale), (wrap ? 69 : 39) * Scale));
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(6 * Scale));
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(5 * Scale, 4 * Scale));
-        ImGui.Begin("##sceneControls", Panel | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(ControlsPadding * Scale));
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(EditorWidgets.SegmentGap, 4) * Scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, ((float)EditorDensity.Compact / 2 + ControlsPadding) * Scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.One);
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, EditorPalette.Color(Palette.Card) with { W = 0.86f });
+        ImGui.PushStyleColor(ImGuiCol.Border, EditorPalette.Color(Palette.Border) with { W = 0.7f });
+        ImGui.Begin("##sceneControls", Panel | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoScrollbar
+            | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.AlwaysAutoResize);
+        ImGui.PopStyleColor(2);
+        ImGui.PopStyleVar(4);
         if (ImGui.IsWindowFocused()) _sceneViewFocused = true;
         ImGui.BeginDisabled(!Editing || _transformDrag is not null || _colliderEdit is not null || _marquee is not null);
 
-        ImGui.SetNextItemWidth(86 * Scale);
-        if (EditorWidgets.BeginCombo("##transformTool", _transformTool.ToString()))
+        for (var index = 0; index < ToolCommands.Length; index++)
         {
-            foreach (var (command, tool) in ToolCommands)
-                if (EditorWidgets.SelectionRow($"{tool}  ({ShortcutLabel(command)})", _transformTool == tool)) SelectTool(tool);
-            ImGui.EndCombo();
+            var (command, tool) = ToolCommands[index];
+            if (index > 0) EditorWidgets.NextSegment();
+            if (EditorWidgets.Segment($"##{tool}", ToolIcons[tool], $"{EditorCommands.Info(command).Label} ({ShortcutLabel(command)})",
+                selected: _transformTool == tool)) SelectTool(tool);
         }
-        ImGui.SameLine();
-        if (EditorWidgets.Action(_pivotMode == PivotMode.Pivot ? "Pivot" : "Center")) _pivotMode = _pivotMode == PivotMode.Pivot ? PivotMode.Center : PivotMode.Pivot;
-        Hint($"Gizmo on the active object's pivot or the selection's centre ({ShortcutLabel(EditorCommand.TogglePivot)})");
-        ImGui.SameLine();
-        if (EditorWidgets.Action(_localAxes ? "Local" : "Global")) _localAxes = !_localAxes;
-        Hint($"Gizmo axes ({ShortcutLabel(EditorCommand.ToggleSpace)})");
-        ImGui.SameLine();
-        var snapOpen = DrawSnapSettings();
-        if (!wrap) ImGui.SameLine();
-        if (EditorWidgets.Action(_viewCamera.Projection == ProjectionMode.Orthographic ? "Ortho" : "Persp"))
-            ToggleViewProjection();
+        if (!wrap)
+        {
+            EditorWidgets.NextSegment(0);
+            EditorWidgets.SegmentSeparator();
+            EditorWidgets.NextSegment(0);
+        }
 
-        ImGui.SameLine();
-        if (EditorWidgets.Action("View")) ImGui.OpenPopup("##viewOptions");
+        var pivot = _pivotMode == PivotMode.Pivot;
+        if (EditorWidgets.Segment("##pivot", pivot ? EditorIcon.LocateFixed : EditorIcon.SquareDot, pivot
+            ? $"Pivot: the gizmo sits on the active object's origin. Click for Center ({ShortcutLabel(EditorCommand.TogglePivot)})"
+            : $"Center: the gizmo sits at the centre of the selection. Click for Pivot ({ShortcutLabel(EditorCommand.TogglePivot)})"))
+            _pivotMode = pivot ? PivotMode.Center : PivotMode.Pivot;
+        EditorWidgets.NextSegment();
+        if (EditorWidgets.Segment("##axes", _localAxes ? EditorIcon.Box : EditorIcon.Globe, _localAxes
+            ? $"Local: gizmo axes follow the active object. Click for Global ({ShortcutLabel(EditorCommand.ToggleSpace)})"
+            : $"Global: gizmo axes follow the scene. Click for Local ({ShortcutLabel(EditorCommand.ToggleSpace)})"))
+            _localAxes = !_localAxes;
+        EditorWidgets.NextSegment();
+        var orthographic = _viewCamera.Projection == ProjectionMode.Orthographic;
+        if (EditorWidgets.Segment("##projection", orthographic ? EditorIcon.Square : EditorIcon.Pyramid, orthographic
+            ? "Orthographic view. Click for perspective"
+            : "Perspective view. Click for orthographic"))
+            ToggleViewProjection();
+        EditorWidgets.NextSegment(0);
+        EditorWidgets.SegmentSeparator();
+        EditorWidgets.NextSegment(0);
+        var snapOpen = DrawSnapSettings();
+
+        EditorWidgets.NextSegment();
+        if (EditorWidgets.Segment("##view", EditorIcon.Eye, $"View options: grid ({ShortcutLabel(EditorCommand.Grid)}), overlays, camera bookmarks",
+            menu: true)) ImGui.OpenPopup("##viewOptions");
+        ImGui.SetNextWindowPos(new(ImGui.GetItemRectMin().X, ImGui.GetItemRectMax().Y + 8 * Scale), ImGuiCond.Appearing);
         var popup = EditorWidgets.BeginPopup("##viewOptions");
         if (popup)
         {
@@ -66,25 +113,25 @@ internal sealed partial class EditorApp
 
         ImGui.EndDisabled();
         var hovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
+        _viewportControlsMax = ImGui.GetWindowPos() + ImGui.GetWindowSize();
         ImGui.End();
-        ImGui.PopStyleVar(2);
         return hovered || popup || snapOpen;
     }
 
-    private static void Hint(string text)
-    {
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort | ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip(text);
-    }
-
-    /// <summary>The Snap button and its popup: the increments Ctrl-drag uses, always-on grid snapping and surface alignment.</summary>
+    /// <summary>The snap toggle (always snap) and its popup: the increments Ctrl-drag uses and surface alignment.</summary>
     private bool _snapSettingsChanged;
 
     private bool DrawSnapSettings()
     {
-        if (EditorWidgets.Action(_snapTransforms ? "Snap: on" : "Snap")) ImGui.OpenPopup("##snapSettings");
-        Hint("Snap increments. Hold Ctrl while dragging to snap, V for vertex snap, Ctrl+Shift to snap onto surfaces.");
+        var increments = FormattableString.Invariant(
+            $"Move {_preferences.SnapMove:0.###} m, rotate {_preferences.SnapRotate:0.###}°, scale {_preferences.SnapScale:0.###}");
+        if (EditorWidgets.Segment("##snap", EditorIcon.Magnet, $"Always snap: {(_snapTransforms ? "on" : "off")} ({increments})\n"
+            + "Without it, hold Ctrl while dragging to snap, V for vertex snap, Ctrl+Shift to snap onto surfaces.",
+            selected: _snapTransforms)) _snapTransforms = !_snapTransforms;
+        EditorWidgets.NextSegment(0);
+        if (EditorWidgets.SegmentChevron("##snapIncrements", "Snap increments")) ImGui.OpenPopup("##snapSettings");
+        ImGui.SetNextWindowPos(new(ImGui.GetItemRectMin().X, ImGui.GetItemRectMax().Y + 8 * Scale), ImGuiCond.Appearing);
         if (!EditorWidgets.BeginPopup("##snapSettings")) return false;
-        EditorWidgets.CheckProperty("Always snap", ref _snapTransforms);
         var changed = false;
         var move = _preferences.SnapMove;
         ImGui.SetNextItemWidth(95 * Scale);
@@ -161,8 +208,10 @@ internal sealed partial class EditorApp
 
     private bool DrawViewAxes(ImDrawListPtr draw, Vector2 min, Vector2 max, Vector2 mouse, bool canClick)
     {
-        var offset = max.X - min.X < 430 * Scale ? 124 : 54;
-        var center = new Vector2(max.X - 53 * Scale, min.Y + offset * Scale);
+        var center = new Vector2(max.X - 53 * Scale, min.Y + 54 * Scale);
+        // Below the overlay toolbar when a narrow view puts the two side by side.
+        if (_viewportControlsMax.X + 8 * Scale > center.X - 45 * Scale)
+            center.Y = MathF.Max(center.Y, _viewportControlsMax.Y + 53 * Scale);
         var inside = Vector2.DistanceSquared(mouse, center) <= 45 * Scale * (45 * Scale);
         draw.AddCircleFilled(center, 43 * Scale, Color(new(0.06f, 0.09f, 0.13f, 0.9f)));
         var endpoints = Axes.SelectMany(axis => new[]

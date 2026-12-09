@@ -88,4 +88,48 @@ public class EditorPlayInputTests
         play.Click(onGame: true);
         Assert.Equal(CursorMode.Raw, window.Mice[0].Cursor.CursorMode);
     }
+
+    [Fact]
+    public void Fullscreen_toggles_only_while_playing_and_ends_with_play()
+    {
+        var fullscreen = new GameFullscreen();
+
+        fullscreen.Toggle(playing: false);
+        Assert.False(fullscreen.Active);
+
+        fullscreen.Toggle(playing: true);
+        Assert.True(fullscreen.Active);
+        fullscreen.Sync(playing: true);
+        Assert.True(fullscreen.Active);
+        fullscreen.Toggle(playing: true);
+        Assert.False(fullscreen.Active);
+
+        fullscreen.Toggle(playing: true);
+        fullscreen.Sync(playing: false);
+        Assert.False(fullscreen.Active);
+        // The next Play starts with the normal layout.
+        fullscreen.Sync(playing: true);
+        Assert.False(fullscreen.Active);
+    }
+
+    [Fact]
+    public void F11_toggles_fullscreen_everywhere_and_takes_its_key_back_from_older_custom_bindings()
+    {
+        var preferences = new EditorPreferences();
+        Assert.Equal(new EditorShortcut(ImGuiKey.F11), preferences.Shortcut(EditorCommand.GameFullscreen));
+        Assert.Equal(CommandScope.Global, EditorCommands.Info(EditorCommand.GameFullscreen).Scope);
+
+        var directory = Directory.CreateTempSubdirectory("vultured-fullscreen-").FullName;
+        try
+        {
+            var path = Path.Combine(directory, EditorPreferences.FileName);
+            new EditorPreferences { ShortcutsVersion = 1, Shortcuts = { [EditorCommand.Grid] = new(ImGuiKey.F11) } }.Save(path);
+
+            var read = EditorPreferences.Read(path);
+
+            Assert.Equal(new EditorShortcut(ImGuiKey.F11), read.Shortcut(EditorCommand.GameFullscreen));
+            Assert.Equal(new EditorShortcut(ImGuiKey.G), read.Shortcut(EditorCommand.Grid));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
 }
