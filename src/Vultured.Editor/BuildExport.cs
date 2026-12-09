@@ -158,8 +158,13 @@ internal static class BuildExport
             var payload = rid.StartsWith("osx-", StringComparison.Ordinal)
                 ? Path.Combine(staged, branding.FileName + ".app", "Contents", "MacOS") : staged;
             Directory.CreateDirectory(payload);
-            AssetPack.Write(Path.Combine(payload, PlayerPackage.Pack), entries, token);
-            if (web) WriteManifest();
+            var pack = Path.Combine(payload, PlayerPackage.Pack);
+            AssetPack.Write(pack, entries, token);
+            if (web)
+            {
+                WebPack.Split(pack, token);
+                WriteManifest();
+            }
             else Directory.Delete(snapshot.PathOnDisk, recursive: true);
             await PlayerPublish.Run(payload, buildFiles, rid, options.Configuration, publishProperties, token,
                 web ? ScriptProject.Includes(ScriptProject.Escape(snapshot.PathOnDisk) + "/") : null, webRegistry);
@@ -178,7 +183,7 @@ internal static class BuildExport
             {
                 output = target, scene = startup, scenes = scenes.Select(scene => new { scene.Name, scene.Revision }),
                 revision = scenes.Single(scene => scene.Name == startup).Revision, platform = rid, options.Configuration,
-                player = Path.Combine(target, player), pack = Path.GetRelativePath(staged, Path.Combine(payload, PlayerPackage.Pack)),
+                player = Path.Combine(target, player), pack = web ? WebPack.Manifest : Path.GetRelativePath(staged, pack),
                 entries = entries.Count, cacheHits = cache.Hits, cacheMisses = cache.Misses,
                 cache.CookMilliseconds,
                 scriptDiagnostics = scripts.Diagnostics,

@@ -4,12 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Vultured Web</title>
+  <link rel="icon" href="data:,">
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; background: #101623; color: #e8edf6; font: 1rem system-ui, sans-serif; }
     main { height: 100dvh; display: grid; grid-template-rows: 1fr auto; }
-    canvas { display: block; width: 100%; height: 100%; min-height: 0; }
+    canvas { grid-area: 1 / 1; display: block; width: 100%; height: 100%; min-height: 0; }
     canvas:focus-visible { outline: 2px solid #9edbff; outline-offset: -2px; }
+    #loading { grid-area: 1 / 1; place-self: center; display: grid; gap: .75rem; justify-items: center; width: min(26rem, 80%); text-align: center; }
+    #loading[hidden] { display: none; }
+    #loading p { margin: 0; font-variant-numeric: tabular-nums; }
+    #loading progress { width: 100%; height: .5rem; accent-color: #9edbff; }
+    /* The panel shows the loading text; the status keeps announcing it to screen readers. */
+    main:has(#loading:not([hidden])) [role=status] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     footer { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: .6rem 1rem; }
     button { font: inherit; padding: .3rem .6rem; }
   </style>
@@ -17,6 +24,11 @@
 <body>
   <main>
     <canvas tabindex="0" aria-label="App viewport"></canvas>
+    <div id="loading">
+      <p aria-hidden="true">Loading Vultured Web…</p>
+      <progress aria-label="Download progress"></progress>
+      <button type="button" hidden>Retry</button>
+    </div>
     <footer><span role="status">Loading Vultured Web…</span><button type="button" disabled>Enable audio</button></footer>
   </main>
   <script type="module" src="./vultured.js"></script>

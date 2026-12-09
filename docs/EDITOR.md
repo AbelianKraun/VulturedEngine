@@ -371,7 +371,7 @@ Distribuisci tutta la cartella. Il player richiede .NET 11 e Vulkan 1.3. Il play
 
 Per esportare serve l'apphost del runtime di destinazione nel SDK o nella cache NuGet. Se esporti da Windows per Linux o macOS, usa `chmod +x` sul player dopo averlo trasferito. Per distribuire il bundle macOS tramite Gatekeeper, applica firma e notarizzazione dopo l'export.
 
-`game.pack` contiene scene binarie, script compilati, asset `.easset` e un indice da GUID a percorso. Includi in `extraAssets` i percorsi degli asset caricati solo da script, anche per il caricamento tramite GUID. I video rimangono file multimediali ed entrano nel pack con il proprio formato.
+`game.pack` contiene scene binarie, script compilati, asset `.easset` e un indice da GUID a percorso. Includi in `extraAssets` i percorsi degli asset caricati solo da script, anche per il caricamento tramite GUID. I video rimangono file multimediali ed entrano nel pack con il proprio formato. L'export web divide `game.pack` in parti gzip con un manifest, come descritto in [Pacchetto in parti](WEB.md#pacchetto-in-parti).
 
 Editor ed export usano `Library/Assets/` per la cache. La chiave include versione del formato, ricetta, contenuto sorgente e contenuto delle dipendenze. L'export salva le texture LDR in KTX2 con mip calcolate in anticipo. Usa BC7 per il colore, BC5 per le mappe normali compatibili e RGBA8 per la ricetta senza compressione a blocchi. Ignora `Library/` nel controllo versione. Puoi eliminare la cartella per ricostruire la cache.
 

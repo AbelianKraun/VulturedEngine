@@ -36,13 +36,25 @@ Uno script cattura il mouse impostando `mouse.Cursor.CursorMode = CursorMode.Raw
 
 ### Configura l'hosting statico
 
-Su un server remoto usa HTTPS. Distribuisci i file statici, inclusi `vultured.js` e `vultured-runtime.js`, insieme a `_framework/`, `player.json` e `game.pack`. Includi i file precompressi `.br` e `.gz`. La cartella `_framework/` contiene `Vultured.Web.dll`, `Vultured.Browser.dll` e `vultured.wasm`, il runtime Mono WebAssembly dell'SDK .NET.
+Su un server remoto usa HTTPS. Distribuisci i file statici, inclusi `vultured.js` e `vultured-runtime.js`, insieme a `_framework/`, `player.json`, `game.pack.json` e le parti `game.pack.000`, `game.pack.001` e seguenti. Includi i file precompressi `.br` e `.gz`. La cartella `_framework/` contiene `Vultured.Web.dll`, `Vultured.Browser.dll` e `vultured.wasm`, il runtime Mono WebAssembly dell'SDK .NET.
 
 Per una richiesta al percorso originale, scegli il file precompresso in base a `Accept-Encoding`. A parità di preferenza usa Brotli. Servi il file originale se il client richiede `identity` o se manca una variante accettabile e il client consente `identity`. `tools/serve-web.ps1` applica la stessa negoziazione per `GET` e `HEAD`.
 
 - Imposta `Content-Encoding: br` per `.br` o `Content-Encoding: gzip` per `.gz`. Evita la ricompressione da parte del server o della CDN.
 - Imposta `Vary: Accept-Encoding` anche per le risposte senza compressione. Se invii `Content-Length`, usa la dimensione del file servito.
-- Usa il MIME del percorso originale. Servi `.wasm` come `application/wasm`, i moduli `.js` come `text/javascript` e `.dll` e `game.pack` come `application/octet-stream`.
+- Usa il MIME del percorso originale. Servi `.wasm` come `application/wasm`, i moduli `.js` come `text/javascript` e `.dll` e le parti del pacchetto come `application/octet-stream`. Le parti sono già compresse con gzip e non hanno file precompressi: servile così come sono, senza `Content-Encoding`.
+
+### Pacchetto in parti
+
+L'export web non pubblica `game.pack` intero. `WebPack` lo divide in parti da 16 MiB di pacchetto, `game.pack.000`, `game.pack.001` e seguenti, ciascuna compressa con gzip. Accanto scrive `game.pack.json` con la dimensione del pacchetto e, per ogni parte, il nome, i byte da scaricare, i byte di pacchetto che contiene e lo SHA-256 del file. La pagina scarica quattro parti alla volta (`fetchPack` in `vultured-runtime.js`), le decomprime con `DecompressionStream` e le ricompone in un solo buffer per `BrowserPlayer.Load`.
+
+- Se una connessione cade a metà, la parte riprende con una richiesta `Range` dal primo byte mancante. Se il server ignora il range o codifica il corpo, la parte riparte da zero. Le richieste fallite riprovano dopo 1, 2, 4 e 8 secondi, e ogni byte nuovo azzera il conteggio.
+- Dopo cinque tentativi di fila senza byte nuovi la pagina mostra l'errore e il pulsante **Retry**. Il clic riprende i download dal punto raggiunto. Un errore fuori dai download mostra lo stesso pulsante, che ricarica la pagina.
+- Una parte con uno SHA-256 diverso, per esempio una copia in cache di un export precedente, si riscarica senza cache. Se non corrisponde ancora, la pagina chiede di caricare di nuovo l'export completo.
+- `player.json`, `mesh.wgsl`, il font, `assemblies.txt`, gli assembly .NET e `vultured.wasm` seguono la stessa politica di retry. Gli assembly e `vultured.wasm` passano per `withResourceLoader` del runtime .NET. Il runtime scarica in parallelo al pacchetto.
+- Durante il download la pagina mostra al centro una barra e il testo `Downloading 37 / 71 MB`, poi `Starting…` fino al primo frame.
+
+La compressione gzip delle parti non dipende dal server. Un host che non negozia `Content-Encoding`, come itch.io, trasferisce quindi il pacchetto compresso. Per itch.io carica uno zip con `index.html` nella radice e senza i file `.br` e `.gz`.
 
 ## API e limiti del player
 
@@ -54,7 +66,7 @@ Per una richiesta al percorso originale, scegli il file precompresso in base a `
 - La scena attiva fornisce la camera principale (`Scene.MainCamera`), il sole (`Scene.SunNode`), `Scene.Lighting` e `Scene.Rendering`. Il player disegna le mesh di tutte le scene caricate e illumina con le luci di tutte. `Lighting.ShadowDistance` controlla la copertura della shadow map solare da 1024 px con PCF 3×3. Imposta la distanza a zero per saltare il pass.
 - Usa `Node.Components.Surface` o un materiale condiviso. `App.Materials.Get("Materials/x.material.json")` restituisce il `Material` condiviso dell'asset: le modifiche a colore base, emissione, roughness, metallic e alpha valgono dal frame successivo per tutti i nodi che lo usano. `Register`, `Remove` e `Assign` funzionano come su desktop. Il browser non ha oggetti texture a runtime, quindi `Material` non espone le mappe. Il player supporta albedo, normal map, G/B per roughness/metallic, R per occlusione ed emissive. Le mappe di colore si campionano in sRGB. Durante l'upload il player genera i mip, con media in spazio lineare per le mappe di colore. Il pass HDR usa BRDF GGX e ordina i materiali `AlphaMode.Blend` per profondità del centro della mesh. Esposizione, bloom e gradazione seguono la sezione Post-processing.
 - Un modello glTF in scena è la gerarchia di nodi con Mesh Renderer `glb:` che crea l'editor. `Node.Components.Animator` sul nodo radice nomina il file in `Asset` e sceglie clip, tempo iniziale, velocità, loop e pausa. `App.GetAnimator(node)` espone clip e posizione corrente. Il player campiona le pose in C# e applica le matrici delle ossa ai vertici sulla GPU nei pass di geometria e ombre.
-- Il player scarica `game.pack` una volta. L'indice ZIP consente di aprire le entry di scene e asset al primo uso. `App.OpenAsset` apre una entry raw e `App.Assets.LoadImported` legge gli asset importati per chiave o GUID. Sostituzione e scaricamento liberano buffer, texture video e texture di superficie della scena.
+- Il player scarica `game.pack` una volta, nelle parti descritte in [Pacchetto in parti](#pacchetto-in-parti). L'indice ZIP consente di aprire le entry di scene e asset al primo uso. `App.OpenAsset` apre una entry raw e `App.Assets.LoadImported` legge gli asset importati per chiave o GUID. Sostituzione e scaricamento liberano buffer, texture video e texture di superficie della scena.
 - La proiezione conserva il mondo destrorso, Y verso l'alto, facce frontali antiorarie e profondità 0..1. WGSL legge come colonne le righe delle matrici `System.Numerics`. Il player annulla l'inversione Y della proiezione Vulkan.
 
 - L'export web usa le texture KTX2 già cotte per il desktop, BC7 per il colore e BC5 per le normal map, e scarta i livelli mip oltre 1024 px (`WebAssetSize`). Se l'adapter espone `texture-compression-bc`, il player carica i blocchi così come sono. Altrimenti li decodifica in RGBA8 sulla CPU. Lo shader ricostruisce la Z delle normal map da X e Y.
@@ -163,6 +175,15 @@ node tools/test-web.mjs artifacts/web-ext http://localhost:8080/ --precompressed
 
 Il test esegue Mono WASM e i `Behaviour` per 800 frame. Verifica gli upload, la nebbia, la gradazione, l'occlusione ambientale, la pioggia, la pozzanghera con i riflessi e le nuvole attivate da script, la cottura dell'illuminazione ambiente, il testo nel mondo riscritto da script, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
 
+Per provare il download su una rete lenta e instabile, servi l'export con `tools/serve-web-flaky.mjs` e ripeti il test senza `--precompressed`.
+
+```powershell
+node tools/serve-web-flaky.mjs artifacts/web-ext --port 8090 --rate 500000 --drop 0.5 --lifetime 60
+node tools/test-web.mjs artifacts/web-ext http://localhost:8090/
+```
+
+Il server divide 500.000 byte al secondo tra tutte le connessioni. Taglia a un byte casuale metà delle risposte oltre 1 MB e ogni risposta che dura più di 60 secondi, e accetta i range. Nel log registra ogni taglio e ogni ripresa. Il test Node scarica pacchetto e runtime con i retry della pagina. Per la pagina vera apri lo stesso indirizzo in Chrome.
+
 ### Checklist WebGPU
 
 1. Apri `http://localhost:8080/?debug&profile`. Verifica che il canvas si aggiorni e che la console sia priva di errori WGSL e WebGPU.
@@ -174,7 +195,7 @@ Il test esegue Mono WASM e i `Behaviour` per 800 frame. Verifica gli upload, la 
 
 ## Dimensioni di samples/Web
 
-Il trasferimento include i corpi Brotli delle risorse di avvio e l'intero `game.pack`. Il confronto usa export Release dello stesso progetto prima e dopo l'estensione. Il pack nuovo include `Accent`, il robot e il filmato.
+Il trasferimento include i corpi Brotli delle risorse di avvio e le parti gzip di `game.pack`. Il confronto usa export Release dello stesso progetto prima e dopo l'estensione. Il pack nuovo include `Accent`, il robot e il filmato.
 
 | Misura | Prima | Con l'estensione |
 | --- | ---: | ---: |

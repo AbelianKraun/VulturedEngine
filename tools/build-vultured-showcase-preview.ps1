@@ -35,7 +35,7 @@ $reviewedAssemblies = @(
 $noticeRoot = Join-Path $root 'licenses/portable'
 $notices = (Get-Content -LiteralPath (Join-Path $noticeRoot 'manifest.json') -Raw | ConvertFrom-Json -AsHashtable).licenses
 $playerFiles = @(
-    'index.html', 'game.pack', 'player.json', 'LICENSE', 'THIRD_PARTY_NOTICES.md',
+    'index.html', 'game.pack.json', 'player.json', 'LICENSE', 'THIRD_PARTY_NOTICES.md',
     'vultured.js', 'vultured-runtime.js', 'media.js', 'mesh.wgsl', 'webgpu.js',
     'licenses/dotnet/LICENSE.TXT', 'licenses/dotnet/THIRD-PARTY-NOTICES.TXT',
     '_framework/assemblies.txt', '_framework/dotnet.js', '_framework/dotnet.native.js',
@@ -58,7 +58,8 @@ foreach ($name in 'Logo', 'Lighting') {
     if (!$assemblies.Count -or (Compare-Object $reviewedAssemblies $assemblies -CaseSensitive)) {
         throw "Unexpected runtime assembly manifest for $name."
     }
-    $files = $playerFiles + @($assemblies | ForEach-Object { "_framework/$_" })
+    $parts = @((Get-Content -LiteralPath (Join-Path $export 'game.pack.json') -Raw | ConvertFrom-Json).parts.file)
+    $files = $playerFiles + $parts + @($assemblies | ForEach-Object { "_framework/$_" })
     foreach ($file in $files) {
         $source = Get-Item -LiteralPath (Join-Path $export $file)
         if ($source.PSIsContainer -or ($source.Attributes -band [IO.FileAttributes]::ReparsePoint)) {

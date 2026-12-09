@@ -58,7 +58,7 @@
     <ItemGroup>
       <CompressibleWebFiles Include="@(SiteAssemblies);@(WebRuntimeFiles->'$(WebSiteOutput)/_framework/%(Filename)%(Extension)');@(WebSiteFiles->'$(WebSiteOutput)/%(Filename)%(Extension)');$(WebSiteOutput)/_framework/assemblies.txt" />
       <CompressibleWebFiles Include="$(WebSiteOutput)/_framework/vultured.wasm" />
-      <CompressibleWebFiles Include="$(WebSiteOutput)/game.pack" Condition="Exists('$(WebSiteOutput)/game.pack')" />
+      <CompressibleWebFiles Include="$(WebSiteOutput)/game.pack.json" Condition="Exists('$(WebSiteOutput)/game.pack.json')" />
       <CompressibleWebFiles Include="$(WebSiteOutput)/player.json" Condition="Exists('$(WebSiteOutput)/player.json')" />
     </ItemGroup>
   </Target>

@@ -9,7 +9,8 @@ const site = pathToFileURL(resolve(directory) + "/");
 const base = new URL(url.endsWith("/") ? url : url + "/");
 for (const [file, type] of [
     ["index.html", "text/html"], ["vultured.js", "text/javascript"],
-    ["_framework/vultured.wasm", "application/wasm"], ["game.pack", "application/octet-stream"],
+    ["_framework/vultured.wasm", "application/wasm"], ["game.pack.json", "application/json"],
+    ["game.pack.000", "application/octet-stream"],
 ]) {
     const response = await fetch(new URL(file, base), { method: "HEAD" });
     assert.equal(response.status, 200, file);
@@ -40,7 +41,7 @@ globalThis.fetch = (input, init) => {
     const path = String(input);
     return nativeFetch(path.startsWith(site.href) ? new URL(path.slice(site.href.length), base) : input, init);
 };
-const { fetchFile, loadRuntime } = await import(new URL("vultured-runtime.js", site));
+const { createRuntime, fetchFile, fetchPack, startPlayer } = await import(new URL("vultured-runtime.js", site));
 
 const { nextMip } = await import(new URL("webgpu.js", site));
 const texels = new Uint8Array([0, 0, 0, 10, 255, 255, 255, 210, 0, 0, 0, 80]);
@@ -82,7 +83,7 @@ function floats(bytes) {
 }
 
 const start = performance.now();
-const player = await loadRuntime({
+const player = await startPlayer(await createRuntime(), {
     beginFrame(view, lights, shadow, fog, post, precipitation, clouds, write, sun, environment, screenSpace) {
         assert.equal(view.byteLength, 496);
         // ScreenSpaceHistory.Uniforms while the scene asks for screen-space AO or reflections.
@@ -231,7 +232,13 @@ const player = await loadRuntime({
     removeVideo(id) { assert.ok(videos.delete(id)); },
 });
 
-const pack = new Uint8Array(await (await fetchFile("./game.pack")).arrayBuffer());
+// The pack arrives as the gzip parts game.pack.json lists; the export split it without changing a byte.
+const index = JSON.parse(await readFile(new URL("game.pack.json", site), "utf8"));
+const pack = await fetchPack();
+assert.equal(pack.length, index.size);
+assert.ok(index.parts.every(part => part.length <= 16 << 20), "Parts hold at most 16 MiB of the pack.");
+assert.equal(index.parts.reduce((sum, part) => sum + part.length, 0), index.size);
+assert.deepEqual([...pack.subarray(0, 4)], [0x50, 0x4b, 0x03, 0x04], "The assembled pack is the ZIP the exporter wrote.");
 const manifest = await (await fetchFile("./player.json")).text();
 const font = new Uint8Array(await readFile(new URL("Inter-Regular.ttf", site)));
 assert.equal(player.Load(pack, manifest, font, false), "Vultured Web example");
@@ -467,7 +474,7 @@ assert.equal(voices.size, 0);
 assert.equal(sounds.size, 0);
 
 const assemblies = (await readFile(new URL("_framework/assemblies.txt", site), "utf8")).trim().split(/\r?\n/);
-const startup = ["index.html", "vultured.js", "vultured-runtime.js", "webgpu.js", "media.js", "mesh.wgsl", "game.pack", "player.json",
+const startup = ["index.html", "vultured.js", "vultured-runtime.js", "webgpu.js", "media.js", "mesh.wgsl", "game.pack.json", "player.json",
     "Inter-Regular.ttf",
     ...["assemblies.txt", "dotnet.js", "dotnet.native.js", "dotnet.runtime.js", "vultured.wasm", ...assemblies]
         .map(file => `_framework/${file}`)];
@@ -479,6 +486,8 @@ if (compression === "--precompressed") {
         assert.equal(response.headers.get("content-encoding"), "br", file);
         transfer += Number(response.headers.get("content-length"));
     }
-    console.log(`Vultured Web: ${transfer} bytes at startup over Brotli (${startup.length} requests).`);
+    // The parts are gzip already and travel as they are.
+    transfer += index.parts.reduce((sum, part) => sum + part.size, 0);
+    console.log(`Vultured Web: ${transfer} bytes at startup over Brotli (${startup.length + index.parts.length} requests).`);
 }
 console.log(`Vultured Web: ${frames - 1} WASM frames plus an additive startup. Input, skinned palette, scene lifecycle, media, device reset and HTTP passed. First simulated frame: ${firstFrameMilliseconds.toFixed(1)} ms.`);

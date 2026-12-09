@@ -1,20 +1,58 @@
-import { fetchFile, loadRuntime } from "./vultured-runtime.js";
+import { createRuntime, fetchFile, fetchPack, startPlayer } from "./vultured-runtime.js";
 import { createRenderer } from "./webgpu.js";
 import { createMedia } from "./media.js";
 
 const canvas = document.querySelector("canvas");
 const status = document.querySelector("[role=status]");
-const audioButton = document.querySelector("button");
+const audioButton = document.querySelector("footer button");
+const loading = document.querySelector("#loading");
+const loadingText = loading.querySelector("p");
+const progressBar = loading.querySelector("progress");
+const retryButton = loading.querySelector("button");
 let running = true;
 let player;
 let animation;
+let retrying;
+
+function setStatus(text, state) {
+    status.textContent = loadingText.textContent = text;
+    status.dataset.state = state;
+}
+
+// One Retry button answers every request that is waiting for it.
+function offerRetry() {
+    return retrying ??= new Promise(resolve => {
+        retryButton.hidden = false;
+        retryButton.addEventListener("click", () => {
+            retryButton.hidden = true;
+            retrying = undefined;
+            resolve();
+        }, { once: true });
+    });
+}
 
 function fail(error) {
     running = false;
     cancelAnimationFrame(animation);
-    status.textContent = error instanceof Error ? error.message : String(error);
-    status.dataset.state = "error";
+    setStatus(error instanceof Error ? error.message : String(error), "error");
     console.error(error);
+    loading.hidden = false;
+    progressBar.hidden = true;
+    offerRetry().then(() => location.reload());
+}
+
+// A download that keeps failing waits here; Retry resumes it with the bytes it already has.
+async function retryDownload(error) {
+    setStatus(`${error.message}. Check the connection, then retry.`, "error");
+    await offerRetry();
+    setStatus("Resuming the download…", "loading");
+}
+
+function showProgress(loaded, total) {
+    const megabytes = bytes => (bytes / 1e6).toFixed(total < 1e7 ? 1 : 0);
+    if (status.dataset.state !== "error") setStatus(`Downloading ${megabytes(loaded)} / ${megabytes(total)} MB`, "loading");
+    progressBar.max = total;
+    progressBar.value = loaded;
 }
 
 const locked = () => document.pointerLockElement === canvas;
@@ -77,33 +115,36 @@ async function start() {
     let timings;
     let restoring = false;
     const media = createMedia(audioButton, canvas, id => renderer?.removeVideo(id));
-    const code = fetchFile("./mesh.wgsl").then(response => response.text());
+    const downloads = { retry: retryDownload };
+    const code = fetchFile("./mesh.wgsl", downloads).then(response => response.text());
     const makeRenderer = async () => {
         const instance = await createRenderer(canvas, await code, media.videos,
             error => { if (running) fail(error); }, profile ? data => { timings = data; } : null);
         instance.lost.then(info => restore(instance, info));
         return instance;
     };
-    const [initial, pack, manifest, font] = await Promise.all([
+    const [initial, runtime, pack, manifest, font] = await Promise.all([
         makeRenderer(),
-        fetchFile("./game.pack").then(response => response.arrayBuffer()),
-        fetchFile("./player.json").then(response => response.text()),
-        fetchFile("./Inter-Regular.ttf").then(response => response.arrayBuffer()),
+        createRuntime(downloads),
+        fetchPack({ ...downloads, progress: showProgress }),
+        fetchFile("./player.json", downloads).then(response => response.text()),
+        fetchFile("./Inter-Regular.ttf", downloads).then(response => response.arrayBuffer()),
     ]);
+    setStatus("Starting…", "loading");
+    progressBar.removeAttribute("value");
     renderer = initial;
     // Keep managed imports stable while the device and its resource handles are replaced.
     const imports = Object.fromEntries(Object.keys(renderer.imports).map(name => [
         name, (...args) => renderer.imports[name](...args),
     ]));
-    player = await loadRuntime({
+    player = await startPlayer(runtime, {
         ...imports,
         ...media.imports,
         loadingStatus(name) {
-            status.textContent = name ? `Loading ${name}…` : document.title;
-            status.dataset.state = name ? "loading" : "running";
+            setStatus(name ? `Loading ${name}…` : document.title, name ? "loading" : "running");
         },
     });
-    document.title = player.Load(new Uint8Array(pack), manifest, new Uint8Array(font), renderer.blockCompression);
+    document.title = player.Load(pack, manifest, new Uint8Array(font), renderer.blockCompression);
     bindInput();
     audioButton.disabled = false;
     if (debug || profile) window.vulturedWeb = {
@@ -121,8 +162,8 @@ async function start() {
             if (player.WantsPointerLock()) { if (navigator.userActivation?.isActive) capture(); }
             else if (locked()) document.exitPointerLock();
             if (previous === undefined) {
-                status.textContent = document.title;
-                status.dataset.state = "running";
+                setStatus(document.title, "running");
+                loading.hidden = true;
             }
             previous = now;
             animation = requestAnimationFrame(frame);
@@ -133,8 +174,7 @@ async function start() {
         if (!running || old !== renderer) return;
         restoring = true;
         cancelAnimationFrame(animation);
-        status.textContent = "Restoring graphics device…";
-        status.dataset.state = "recovering";
+        setStatus("Restoring graphics device…", "recovering");
         try {
             old.dispose();
             console.info("Vultured Web device lost", info.reason);
