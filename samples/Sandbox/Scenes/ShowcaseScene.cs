@@ -7,7 +7,7 @@ internal sealed class ShowcaseScene : DemoScene
     private Node _cube = null!;
 
     public override string Name => "showcase";
-    public override string Description => "Panoramica: sfere PBR, un cubo che ruota con la sua luna, sole, cielo e nuvole.";
+    public override string Description => "Overview: PBR spheres, a spinning cube with its moon, sun, sky and clouds.";
 
     protected override void OnLoad()
     {

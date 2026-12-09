@@ -3,6 +3,12 @@ using Vultured;
 using Vultured.Ui;
 using Silk.NET.Input;
 
+/// <summary>
+/// Post-processing and particle effects in one yard: depth of field, motion blur and a blurred GUI backdrop over
+/// spinning rotors and a bending ribbon, with an additive spark fountain, alpha smoke and a campfire whose raymarched
+/// flame drives a flickering point light. With <c>--look-at-sun</c> the camera stands still and aims near the sun past
+/// a row of slats, with depth of field and motion blur off, for god rays and the lens flare.
+/// </summary>
 internal sealed class PostScene : DemoScene
 {
     private readonly List<Node> _spinners = [];
@@ -17,23 +23,36 @@ internal sealed class PostScene : DemoScene
     private AnimationClip _bend = null!;
 
     public override string Name => "post";
-    public override string Description => "Profondità di campo, motion blur e sfondo GUI sfocato.";
+    public override string Description =>
+        "Depth of field, motion blur and a blurred GUI backdrop, with sparks, smoke and a campfire; with --look-at-sun, god rays and lens flare.";
     public override bool FreeCamera => !_cameraToggle.Checked;
     private PostProcessSettings Settings => Scene.Rendering.PostProcessing;
 
     protected override void OnLoad()
     {
-        Settings.DepthOfField = true;
+        var lens = !Options.LookAtSun;
+        Settings.DepthOfField = lens;
         Settings.FocusDistance = 5.2f;
         Settings.FocalLength = 100;
         Settings.Aperture = 1.4f;
         Settings.Autofocus = false;
-        Settings.MotionBlur = true;
+        Settings.MotionBlur = lens;
         Settings.ShutterAngle = 300;
         Settings.MotionBlurMaxRadius = 24;
         Settings.BackgroundBlurRadius = 26;
 
         AddGround(new(0.30f, 0.39f, 0.53f, 1));
+        AddLensTargets();
+        AddParticleEmitters();
+        AddCampfire();
+        if (Options.LookAtSun) AddSlats();
+        AddPanel(lens);
+        if (lens) UpdateCamera();
+    }
+
+    /// <summary>Spinning rotors at three depths, a focus sphere, the bending ribbon and a back row of lit columns.</summary>
+    private void AddLensTargets()
+    {
         var teal = Paint(new(0.10f, 0.70f, 0.59f, 1), 0.25f, 0.28f);
         var gold = Paint(new(0.98f, 0.52f, 0.10f, 1), 0.24f, 0.28f);
         var blue = Paint(new(0.30f, 0.42f, 0.90f, 1), 0.22f, 0.35f);
@@ -63,14 +82,91 @@ internal sealed class PostScene : DemoScene
             Add($"Lamp {i}", Shared.Sphere, i % 2 == 0 ? warmLamp : coolLamp,
                 position with { Y = height + 0.22f }, new(0.16f));
         }
+    }
 
+    private void AddParticleEmitters()
+    {
+        // Additive sparks: HDR colours above 1 make them glow and feed the bloom.
+        Scene.Emitters.Add(new ParticleEmitter(maxParticles: 2000, seed: 1)
+        {
+            Position = new Vector3(-2.0f, 0.05f, -3.0f),
+            Rate = 220,
+            LifetimeMin = 0.8f,
+            LifetimeMax = 1.5f,
+            Direction = Vector3.UnitY,
+            ConeAngle = 0.4f,
+            SpeedMin = 3f,
+            SpeedMax = 5.5f,
+            Gravity = new Vector3(0, -9.8f, 0),
+            StartSize = 0.14f,
+            EndSize = 0.03f,
+            StartColor = new Vector4(14f, 5f, 1f, 1f),
+            EndColor = new Vector4(2f, 0.2f, 0f, 0f),
+            Blend = ParticleBlend.Additive,
+        });
+
+        // Alpha smoke: grey puffs that widen and fade as they rise.
+        Scene.Emitters.Add(new ParticleEmitter(maxParticles: 300, seed: 2)
+        {
+            Position = new Vector3(3.4f, 0.1f, -3.4f),
+            Rate = 14,
+            LifetimeMin = 3f,
+            LifetimeMax = 5f,
+            Direction = Vector3.UnitY,
+            ConeAngle = 0.18f,
+            SpeedMin = 0.8f,
+            SpeedMax = 1.4f,
+            Gravity = new Vector3(0.15f, 0.2f, 0),
+            Drag = 0.3f,
+            SpinMax = 0.6f,
+            StartSize = 0.5f,
+            EndSize = 2.4f,
+            StartColor = new Vector4(0.35f, 0.35f, 0.38f, 0.55f),
+            EndColor = new Vector4(0.7f, 0.7f, 0.72f, 0f),
+            Blend = ParticleBlend.Alpha,
+        });
+    }
+
+    /// <summary>Three logs under a volumetric flame, with a red sphere and a stone beside it to catch its light.</summary>
+    private void AddCampfire()
+    {
+        var campfire = new Vector3(2.4f, 0f, -1.1f);
+        var wood = Paint(new Vector4(0.22f, 0.12f, 0.06f, 1), roughness: 0.9f);
+        var log = Own(Mesh.Create(Device, MeshData.Cylinder()));
+        foreach (var yaw in (ReadOnlySpan<float>)[0.4f, 2.0f, 3.6f])
+        {
+            var node = Add("Log", log, wood, campfire + new Vector3(0, 0.07f, 0), new Vector3(0.12f, 0.7f, 0.12f));
+            node.Transform.Rotation = Quaternion.CreateFromYawPitchRoll(yaw, 0, MathF.PI / 2);
+        }
+        Scene.Flames.Add(new VolumetricFlame { Position = campfire + new Vector3(0, 0.1f, 0), Radius = 0.4f, Height = 1.9f, Seed = 3f });
+
+        var red = Paint(new Vector4(0.9f, 0.15f, 0.1f, 1), roughness: 0.25f);
+        Add("Red sphere", Shared.Sphere, red, campfire + new Vector3(-1.0f, 0.5f, -1.0f));
+        Add("Stone", Shared.Cube, Paint(new Vector4(0.6f, 0.6f, 0.62f, 1), roughness: 0.8f), campfire + new Vector3(1.0f, 0.4f, 0.3f), new Vector3(0.8f));
+    }
+
+    /// <summary>Aims the still camera off to one side of and below the sun, past slats whose gaps let shafts through.</summary>
+    private void AddSlats()
+    {
+        var start = new Vector3(3.2f, 2.2f, 4.2f);
+        var towardSun = Vector3.Normalize(-SunDirection);
+        var sideways = Vector3.Normalize(Vector3.Cross(towardSun, Vector3.UnitY));
+        // The sun sits in the upper right of the picture, not on the flare's axis.
+        PlaceCamera(start, start + towardSun * 100f - sideways * 35f - Vector3.UnitY * 30f);
+        var red = Paint(new Vector4(0.9f, 0.15f, 0.1f, 1), roughness: 0.25f);
+        for (var i = -3; i <= 3; i++)
+            Add("Slat", Shared.Cube, red, start + towardSun * 6f + sideways * (i * 0.7f - 0.4f), new Vector3(0.2f, 12f, 0.2f));
+    }
+
+    private void AddPanel(bool cameraPath)
+    {
         _panel = App.Gui.Root.Add(new Panel
         {
             BackgroundBlur = true, Width = 260, HorizontalAlign = Align.End, VerticalAlign = Align.Center,
             Margin = new Thickness(22),
         });
         var stack = _panel.Add(new Stack { Spacing = 7 });
-        stack.Add(new Label("Obiettivo") { Style = LabelStyle.Title });
+        stack.Add(new Label("Lens") { Style = LabelStyle.Title });
         _focusLabel = stack.Add(new Label(""));
         _focus = stack.Add(new Slider(1, 14, Settings.FocusDistance, step: 0.1f));
         _focus.ValueChanged += value =>
@@ -78,13 +174,12 @@ internal sealed class PostScene : DemoScene
             Settings.Autofocus = false;
             Settings.FocusDistance = value;
         };
-        _dofToggle = stack.Add(new Checkbox("Profondità di campo", true));
+        _dofToggle = stack.Add(new Checkbox("Depth of field", Settings.DepthOfField));
         _dofToggle.ValueChanged += value => Settings.DepthOfField = value;
-        _motionToggle = stack.Add(new Checkbox("Motion blur", true));
+        _motionToggle = stack.Add(new Checkbox("Motion blur", Settings.MotionBlur));
         _motionToggle.ValueChanged += value => Settings.MotionBlur = value;
-        _cameraToggle = stack.Add(new Checkbox("Camera sul percorso", true));
+        _cameraToggle = stack.Add(new Checkbox("Camera on path", cameraPath));
         _cameraToggle.ValueChanged += _ => Renderer.ResetScreenSpaceHistory();
-        UpdateCamera();
     }
 
     private void UpdateCamera()
@@ -111,8 +206,8 @@ internal sealed class PostScene : DemoScene
         _motionToggle.Checked = Settings.MotionBlur;
         _dofToggle.Checked = Settings.DepthOfField;
         _focus.Value = Settings.FocusDistance;
-        _focusLabel.Text = Settings.Autofocus ? "Fuoco al centro" : FormattableString.Invariant($"Fuoco a {Settings.FocusDistance:F1} m");
-        DrawHint("C  Percorso camera    M  Motion blur    D  Profondità di campo    F  Autofocus");
+        _focusLabel.Text = Settings.Autofocus ? "Focus at centre" : FormattableString.Invariant($"Focus at {Settings.FocusDistance:F1} m");
+        DrawHint("C  Camera path    M  Motion blur    D  Depth of field    F  Autofocus");
     }
 
     public override void KeyDown(Key key)

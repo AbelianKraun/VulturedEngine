@@ -8,7 +8,7 @@ param(
     # Prints Markdown tables, for docs/PERFORMANCE.md.
     [switch]$Markdown,
     # Scene names to measure.
-    [string[]]$Scene = @('showcase', 'lights', 'terrain', 'toon', 'weather'),
+    [string[]]$Scene = @('showcase', 'lighting', 'terrain', 'animation', 'weather'),
     [int]$Width = 1280,
     [int]$Height = 720,
     [string[]]$ExtraArgs = @()
@@ -43,8 +43,8 @@ foreach ($sceneName in $Scene) {
 
     "== $sceneName scene, $Configuration, $Frames frames, exit=$($p.ExitCode)"
     $out | Where-Object { $_ -match 'GPU:|Present mode|validation errors|Grass field:' }
-    if ($sceneName -eq 'electric-arcs') { $out | Where-Object { $_ -match 'Electric arc demo:' } }
-    if ($sceneName -in @('decals', 'projectors')) { $out | Where-Object { $_ -match 'Last frame:' } }
+    if ($sceneName -eq 'weather') { $out | Where-Object { $_ -match 'Electric arc demo:' } }
+    if ($sceneName -in @('surfaces', 'lighting')) { $out | Where-Object { $_ -match 'Last frame:' } }
     $rows = foreach ($line in $out | Where-Object { $_ -match '^\[Info\] timing: ' -or $_ -match '^timing: ' }) {
         $f = ($line -replace '^.*timing: ', '') -split ' \| '
         [pscustomobject]@{ Group = $f[0]; Name = $f[1]; Median = [double]$f[2]; P95 = [double]$f[3]; Samples = [int]$f[4] }

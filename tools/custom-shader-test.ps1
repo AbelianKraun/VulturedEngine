@@ -40,7 +40,9 @@ try {
         $stdout = Join-Path $output "$name.log"
         $stderr = Join-Path $output "$name.err.log"
         Remove-Item -LiteralPath $shot -ErrorAction SilentlyContinue
-        $arguments = @('--scene', 'custom-shaders', '--frames', '240', '--deterministic',
+        # The materials scene's shader station, with its CRT filter turned on.
+        $arguments = @('--scene', 'materials', '--frames', '240', '--deterministic',
+            '--input-script', '"wait 0.1;key Number4 down;wait 0.1;key Number4 up;wait 0.1;key C down;wait 0.1;key C up"',
             '--custom-shader-dir', "`"$folder`"", '--screenshot', "`"$shot`"")
         if ($Hdr) { $arguments += '--custom-post-hdr' }
         if ($NoFxaa) { $arguments += '--no-fxaa' }
@@ -48,7 +50,7 @@ try {
             -RedirectStandardOutput $stdout -RedirectStandardError $stderr
         try {
             if ($BreakShaders) {
-                Wait-Log $process $stdout "Scene 'custom-shaders' loaded"
+                Wait-Log $process $stdout "Scene 'materials' loaded"
                 [IO.File]::WriteAllText($material, "`n`n`nnot_valid_glsl`n$materialSource")
                 [IO.File]::WriteAllText($post, "`n`nnot_valid_glsl`n$postSource")
                 Wait-Log $process $stderr 'dissolve\.glsl:4:'

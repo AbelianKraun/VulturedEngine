@@ -1,46 +1,85 @@
 using System.Numerics;
 using Vultured;
 using Vultured.Physics;
+using Vultured.Splines;
 using ImGuiNET;
 using Silk.NET.Input;
 
 /// <summary>
-/// A test track for <see cref="Vehicle"/>: ramp, bumps, a banked turn, grass and ice, two parked cars (one per backend
-/// when PhysX Vehicle2 is built) and boxes to push. The player car has a chase camera, engine sound, skid marks and a HUD.
+/// A test track for <see cref="Vehicle"/> with two stations beside the start. The track has a ramp, bumps, a banked
+/// turn, grass and ice, two parked cars (one per backend when PhysX Vehicle2 is built) and boxes to push; the player
+/// car has a chase camera, engine sound, skid marks and a HUD. The spline station extrudes a road with deformed
+/// guardrails and drives a car along it; the trails station shows ribbons on a sword, two comets, a car and a projectile.
 /// </summary>
-internal sealed class VehiclesScene : DemoScene
+internal sealed partial class VehiclesScene : DemoScene
 {
     private static readonly Vector3 Start = new(0, 0.05f, 34);
+    private static readonly Vector3 SplineOrigin = new(-15, 0, 40);
+    private static readonly Vector3 TrailsOrigin = new(15, 0, 42);
+
+    private static readonly Vector3[] Route =
+    [
+        new(-6.0f, 0.6f, 3.2f), new(-6.5f, 0.9f, -1.6f), new(-3.2f, 1.15f, -4.7f),
+        new(1.0f, 0.75f, -3.1f), new(5.4f, 0.65f, -4.2f), new(6.6f, 0.65f, 0.2f),
+        new(3.2f, 0.80f, 4.0f), new(-0.2f, 0.55f, 2.4f),
+    ];
 
     private readonly VehicleCameraRig _camera = new();
-    private readonly List<(PhysicsBody Body, Node Node)> _boxes = [];
+    private readonly List<(PhysicsBody Body, Node Node)> _bodies = [];
     private readonly List<(Vehicle Car, Node Node, VehicleVisual Visual)> _cars = [];
+    private readonly TrailEmitter _splineTrail = new() { Width = 0.24f, MaxAge = 1.8f, MinDistance = 0.10f, MaxLength = 6f };
     private PhysicsWorld _world = null!;
     private TyreSurfaceTable _surfaces = null!;
     private SkidMarks _skids = null!;
     private VehicleEngineSound _sound = null!;
     private VehicleControlsLatch _latch;
     private Vehicle _player = null!;
+    private PhysicsBody? _roadBody;
+    private Spline _spline = null!;
+    private SplineFollower _splineFollower = null!;
+    private Material _ballMaterial = null!;
+    private Node _road = null!;
+    private Node _leftRail = null!;
+    private Node _rightRail = null!;
+    private float _fieldOfView;
     private int _frame;
+    private bool _chase;
+    private bool _ride;
 
     public override string Name => "vehicles";
-    public override string Description => "Pista con rampa, dossi, curva sopraelevata, erba, ghiaccio, auto parcheggiate e casse.";
-    public override bool FreeCamera => false;
+    public override string Description =>
+        "Vehicle track with ramp, bumps, banked turn, grass, ice, parked cars and crates, an extruded spline road, and trail ribbons.";
+    public override bool FreeCamera => !_chase && !_ride;
 
     protected override void OnLoad()
     {
         _world = Own(new PhysicsWorld());
+        _fieldOfView = Scene.MainCamera.FieldOfView;
         Scene.MainCamera.Far = 400;
+        Overview();
+        BuildTrack();
+        BuildSplineStation();
+        BuildTrailsStation();
+        _world.Advance(0);
+    }
+
+    private void Overview()
+    {
+        Scene.MainCamera.FieldOfView = _fieldOfView;
+        PlaceCamera(new(0, 17, 63), new(0, 0.5f, 38));
+    }
+
+    private void BuildTrack()
+    {
         var grassMaterial = _world.CreateMaterial(0.5f, 0.45f, 0.05f);
         var iceMaterial = _world.CreateMaterial(0.06f, 0.04f, 0.05f);
         _surfaces = new TyreSurfaceTable();
         _surfaces.Set(grassMaterial, TyreSurface.Grass);
         _surfaces.Set(iceMaterial, TyreSurface.Ice);
 
-        var groundData = MeshData.Plane(180, 45);
-        var ground = Add("Asphalt", Own(Mesh.Create(Device, groundData)), Paint(new(0.2f, 0.21f, 0.23f, 1), roughness: 0.85f, albedo: Shared.Checker), Vector3.Zero);
+        Add("Asphalt", Own(Mesh.Create(Device, MeshData.Plane(180, 45))),
+            Paint(new(0.2f, 0.21f, 0.23f, 1), roughness: 0.85f, albedo: Shared.Checker), Vector3.Zero);
         _world.CreateStatic(new ColliderShape.Box(new(180, 2, 180)), new(0, -1, 0));
-        _ = ground;
 
         Patch("Grass", new(-14, 0, 10), new(14, 30), new(0.16f, 0.42f, 0.12f, 1), grassMaterial, 0.95f);
         Patch("Ice", new(30, 0, 0), new(9, 26), new(0.72f, 0.86f, 0.95f, 1), iceMaterial, 0.08f);
@@ -75,14 +114,12 @@ internal sealed class VehiclesScene : DemoScene
         {
             var position = new Vector3(-6 + column * 1.05f + row * 0.52f, 0.5f + row * 1.0f, -2);
             var body = _world.CreateDynamic(new ColliderShape.Box(Vector3.One), position, density: 90);
-            _boxes.Add((body, Add("Crate", Shared.Cube, crate, position)));
+            _bodies.Add((body, Add("Crate", Shared.Cube, crate, position)));
         }
 
         _skids = Own(new SkidMarks(Device));
         Add("Skid marks", _skids.Mesh, Paint(new(0.02f, 0.02f, 0.02f, 1), roughness: 1), Vector3.Zero);
         _sound = Own(new VehicleEngineSound(App.Audio));
-        _world.Advance(0);
-        _camera.Update(Scene.MainCamera, _player, 0);
     }
 
     private Vehicle AddCar(Vector3 position, Quaternion rotation, Vector4 color, VehicleBackend backend)
@@ -153,23 +190,113 @@ internal sealed class VehiclesScene : DemoScene
         }
     }
 
+    private void BuildSplineStation()
+    {
+        // A lawn 1 cm thick over the asphalt marks the station; the road's own collider carries the dropped balls.
+        Add("Spline lawn", Shared.Cube, Paint(new(0.20f, 0.32f, 0.26f, 1), roughness: 0.9f), SplineOrigin + new Vector3(0, 0.005f, 0), new(16, 0.01f, 12));
+        var pavement = Paint(new(0.16f, 0.20f, 0.24f, 1), roughness: 0.93f);
+        var metal = Paint(new(0.72f, 0.77f, 0.82f, 1), metallic: 0.48f);
+        _road = Scene.Root.Add(new Node("Road", null, pavement));
+        _leftRail = Scene.Root.Add(new Node("Left guardrail", null, metal));
+        _rightRail = Scene.Root.Add(new Node("Right guardrail", null, metal));
+
+        _spline = Spline.FromPositions(SplineType.CatmullRom, closed: true, [.. Route.Select(point => SplineOrigin + point)]);
+        _spline.AutoSmoothHandles();
+        var car = Scene.Root.Add(new Node("Spline car"));
+        Part(car, "Chassis", Shared.Cube, Paint(new(0.93f, 0.22f, 0.06f, 1), metallic: 0.25f), new(0, 0.24f, 0), new(0.85f, 0.33f, 1.34f));
+        Part(car, "Cabin", Shared.Cube, Paint(new(0.11f, 0.26f, 0.35f, 1), metallic: 0.35f), new(0, 0.49f, -0.19f), new(0.67f, 0.25f, 0.65f));
+        var tires = Paint(new(0.045f, 0.052f, 0.06f, 1), roughness: 0.9f);
+        foreach (var x in new[] { -0.43f, 0.43f })
+        foreach (var z in new[] { -0.43f, 0.43f })
+            Part(car, "Tire", Shared.Cube, tires, new(x, 0.19f, z), new(0.16f, 0.31f, 0.32f));
+
+        _ballMaterial = Paint(new(0.93f, 0.58f, 0.09f, 1), metallic: 0.25f);
+        _splineFollower = new SplineFollower(_spline) { Target = car, Speed = 3.8f };
+        RebuildRoad();
+    }
+
+    private void RebuildRoad()
+    {
+        var surface = SplineExtruder.Extrude(_spline, ExtrusionProfile.Road(2.4f, 0.12f, 0.24f, 0.32f),
+            new ExtrudeOptions { Spacing = 0.25f });
+        _roadBody?.Destroy();
+        _roadBody = _world.CreateStaticMesh(surface);
+        ReplaceMesh(_road, surface);
+
+        var module = MeshData.Cube();
+        for (var i = 0; i < module.Vertices.Count; i++)
+        {
+            var vertex = module.Vertices[i];
+            module.Vertices[i] = vertex with { Position = vertex.Position * new Vector3(0.46f, 0.12f, 0.10f) };
+        }
+        ReplaceMesh(_leftRail, SplineDeformer.Deform(_spline, module, new DeformOptions { Offset = new(-1.32f, 0.36f) }));
+        ReplaceMesh(_rightRail, SplineDeformer.Deform(_spline, module, new DeformOptions { Offset = new(1.32f, 0.36f) }));
+        _splineTrail.Clear();
+    }
+
+    private void ReplaceMesh(Node node, MeshData data)
+    {
+        var old = node.MeshRenderer!.Mesh;
+        node.MeshRenderer!.Mesh = Mesh.Create(Device, data);
+        old?.Dispose();
+    }
+
+    protected override void OnUnload()
+    {
+        _road.MeshRenderer!.Mesh?.Dispose();
+        _leftRail.MeshRenderer!.Mesh?.Dispose();
+        _rightRail.MeshRenderer!.Mesh?.Dispose();
+    }
+
     public override void KeyDown(Key key)
     {
-        if (key == Key.R)
+        switch (key)
         {
-            _player.Reset(Start, Quaternion.Identity);
-            _camera.Reset();
-            _skids.Clear();
+            case Key.C:
+                _chase = !_chase;
+                _ride = false;
+                _camera.Reset();
+                if (!_chase) Overview();
+                break;
+            case Key.V:
+                _ride = !_ride;
+                _chase = false;
+                if (!_ride) Overview();
+                break;
+            case Key.R:
+                _player.Reset(Start, Quaternion.Identity);
+                _camera.Reset();
+                _skids.Clear();
+                break;
+            case Key.B: SwitchBackend(); break;
+            case Key.M: _player.Description.Gearbox.Automatic = !_player.Description.Gearbox.Automatic; break;
+            case Key.F:
+                var position = _splineFollower.Frame.Position + Vector3.UnitY * 3.8f;
+                var ball = _world.CreateDynamic(new ColliderShape.Sphere(0.25f), position);
+                _bodies.Add((ball, Add("Dropped ball", Shared.Sphere, _ballMaterial, position, new(0.50f))));
+                break;
+            case Key.T:
+                _spline.Type = _spline.Type switch
+                {
+                    SplineType.CatmullRom => SplineType.Bezier,
+                    SplineType.Bezier => SplineType.Linear,
+                    _ => SplineType.CatmullRom,
+                };
+                _splineFollower.Distance %= _spline.Length;
+                RebuildRoad();
+                break;
+            case Key.P: _trailsPaused = !_trailsPaused; break;
+            case Key.U: ToggleTrailUvMode(); break;
         }
-        if (key == Key.B) SwitchBackend();
-        if (key == Key.M) _player.Description.Gearbox.Automatic = !_player.Description.Gearbox.Automatic;
     }
 
     public override void Update(float dt)
     {
         _frame++;
-        var keyboard = Options.Deterministic || App.Ui.WantsKeyboard || App.Gui.WantsKeyboard ? null : App.Input.Keyboards.FirstOrDefault();
-        var gamepad = Options.Deterministic || App.Ui.WantsGamepad ? null : GamepadActions.FirstConnected(App.Input);
+        // The fly camera owns WASD unless C puts the camera behind the car.
+        var drive = _chase && !Options.Deterministic;
+        var keyboard = !drive || App.Ui.WantsKeyboard || App.Gui.WantsKeyboard ? null : App.Input.Keyboards.FirstOrDefault();
+        var gamepad = !drive || App.Ui.WantsGamepad ? null : GamepadActions.FirstConnected(App.Input);
         var controls = VehicleControls.Read(keyboard, gamepad, ref _latch);
         // Reproducible runs (render test) launch the car for one second, so the reference shows it moving.
         if (Options.Deterministic && _frame <= 60) controls = controls with { Drive = 1 };
@@ -184,7 +311,7 @@ internal sealed class VehiclesScene : DemoScene
             node.Transform.Rotation = rotation;
             visual.Update();
         }
-        foreach (var (body, node) in _boxes)
+        foreach (var (body, node) in _bodies)
         {
             body.GetInterpolatedPose(_world.Alpha, out var position, out var rotation);
             node.Transform.Position = position;
@@ -192,9 +319,35 @@ internal sealed class VehiclesScene : DemoScene
         }
         foreach (var (car, _, _) in _cars) _skids.Update(car);
         _sound.Update(_player);
-        _camera.Update(Scene.MainCamera, _player, dt);
+        UpdateSplineStation(dt);
+        UpdateTrails(dt);
+        if (_chase) _camera.Update(Scene.MainCamera, _player, dt);
+
+        DrawWorldLabel("SPLINE ROAD", SplineOrigin + new Vector3(0, 0.25f, 6.3f));
         DrawHud();
-        DrawHint("WASD / frecce  Guida    Spazio / A  Freno a mano    Q E / LB RB  Marce    M  Cambio manuale    B  Backend    R  Riparti");
+        DrawHint($"C  {(_chase ? "free camera" : "drive the car")}    V  {(_ride ? "free camera" : "ride the spline car")}    " +
+            $"F  drop a ball    T  spline: {_spline.Type}    P  {(_trailsPaused ? "resume" : "pause")} trails    U  trail UV: {(_trailTile ? "tile by distance" : "stretch")}\n" +
+            (_chase
+                ? "WASD / arrows  drive    Space / A  handbrake    Q E / LB RB  gears    M  manual gearbox    B  backend    R  restart"
+                : "WASD + mouse  fly    M  manual gearbox    B  backend    R  restart the car"));
+    }
+
+    private void UpdateSplineStation(float dt)
+    {
+        _splineFollower.Update(dt);
+        var frame = _splineFollower.Frame;
+        if (_ride)
+            PlaceCamera(frame.Position + frame.Up * 1.29f - frame.Tangent * 1.9f,
+                _spline.GetPositionAtDistance((_splineFollower.Distance + 3.3f) % _spline.Length) + frame.Up * 0.55f);
+
+        _splineTrail.Update(dt, frame.Position + frame.Up * 0.25f - frame.Tangent * 0.68f);
+        _splineTrail.Build(Scene.MainCamera.Position);
+        for (var i = 2; i < _splineTrail.Vertices.Count; i += 2)
+        {
+            var previous = (_splineTrail.Vertices[i - 2].Position + _splineTrail.Vertices[i - 1].Position) / 2;
+            var current = (_splineTrail.Vertices[i].Position + _splineTrail.Vertices[i + 1].Position) / 2;
+            DebugDraw.Line(previous, current, new(1, 0.58f, 0.16f, 1));
+        }
     }
 
     private void DrawHud()
@@ -211,9 +364,9 @@ internal sealed class VehiclesScene : DemoScene
         canvas.DrawRect(origin + new Vector2(14, 64), new(254, 12), new(0.15f, 0.18f, 0.22f, 1));
         var hot = _player.EngineRpm > engine.RedlineRpm * 0.92f;
         canvas.DrawRect(origin + new Vector2(14, 64), new(254 * fraction, 12), hot ? new(0.95f, 0.25f, 0.15f, 1) : new(0.3f, 0.75f, 0.95f, 1));
-        var surface = _player.WheelStates[^1].Surface?.Name ?? "in aria";
-        canvas.DrawText($"{_player.EngineRpm:F0} rpm  {surface}  {_player.Backend}{(_player.Description.Gearbox.Automatic ? "" : "  manuale")}",
-            origin + new Vector2(14, 78) + new Vector2(0, 0), 13, new(0.7f, 0.78f, 0.86f, 1));
+        var surface = _player.WheelStates[^1].Surface?.Name ?? "airborne";
+        canvas.DrawText($"{_player.EngineRpm:F0} rpm  {surface}  {_player.Backend}{(_player.Description.Gearbox.Automatic ? "" : "  manual")}",
+            origin + new Vector2(14, 78), 13, new(0.7f, 0.78f, 0.86f, 1));
     }
 
     public override void DrawStats()

@@ -4,6 +4,10 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Sandbox
+- The 56 demo scenes are merged into 16 (showcase, materials, surfaces, lighting, reflections, post, atmosphere, weather, water, terrain, physics, actors, vehicles, animation, ui, scripting), each a level with one station per feature, and the render test runs 28 captures instead of 62.
+- Scene descriptions, hints, labels and logs are in English.
+
 ### Editor
 - The Assets panel shows a grid of previews by default. Zoom buttons and Ctrl+wheel resize the tiles, and zooming out past the smallest tile switches to the list.
 - The Assets panel filters by keyword and file type, in the open folder or across the whole project.

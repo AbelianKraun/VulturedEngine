@@ -1,21 +1,69 @@
 using System.Numerics;
 using Vultured;
+using Silk.NET.Input;
 
 /// <summary>
-/// Materials and meshes: a metallic-roughness grid of spheres, a normal-mapped cube, glass, the round primitives,
-/// a squashed sphere for the normal matrix and the glTF pyramid from the asset manager.
+/// The materials gallery. PBR basics stand in the middle: a metallic-roughness grid of spheres, a normal-mapped cube,
+/// glass, the round primitives, a squashed sphere for the normal matrix and the glTF pyramid from the asset manager.
+/// A material shared by three objects and changed by a Behaviour stands on the left, glTF and OBJ imports with PNG,
+/// JPEG, TGA and BMP swatches on the right, GLSL custom shaders behind, and the layered-material studio is the back wall.
 /// </summary>
-internal class MaterialsScene : DemoScene
+internal sealed partial class MaterialsScene : DemoScene
 {
+    internal static readonly Guid ImportedObjId = Guid.Parse("73c46ea7-c819-4226-8785-705958db18c0");
+    internal const string ImportedGltf = "AssetFormats/pyramid.gltf";
+    internal const string ImportedObj = "AssetFormats/pyramid.obj";
+    private static readonly string[] Swatches = ["png", "jpg", "tga", "bmp"];
+
+    private static readonly Vector3 SharedOrigin = new(-6.3f, 0, -2);
+    private static readonly Vector3 AssetsOrigin = new(6.3f, 0, -2.4f);
+    private static readonly Vector3 ShadersOrigin = new(0, 0, -5);
+    private static readonly Vector3 StudioOrigin = new(0, 4.4f, -11);
+
+    /// <summary>Camera views: 0 the overview, then one per station (PBR, shared, imports, shaders, studio).</summary>
+    private static readonly (Vector3 Position, Vector3 Target, float? FieldOfView)[] Views =
+    [
+        (new(0, 4.6f, 8.6f), new(0, 1.9f, -4), null),
+        (new(3.2f, 2.2f, 4.2f), new(0, 0.4f, 0), null),
+        (SharedOrigin + new Vector3(3, 2.6f, 6), SharedOrigin + new Vector3(0, 0.8f, 0), null),
+        (AssetsOrigin + new Vector3(0.9f, 2.85f, 6.7f), AssetsOrigin + new Vector3(0, 0.95f, 0.4f), null),
+        (ShadersOrigin + new Vector3(0, 3.6f, 4.2f), ShadersOrigin + new Vector3(0, 0.9f, 0), null),
+        (StudioOrigin + new Vector3(0, 0, 13), StudioOrigin, 0.64f),
+    ];
+
+    private SceneRuntime _runtime = null!;
+    private float _fieldOfView;
+
     public override string Name => "materials";
     public override string Description =>
-        "Materiali PBR: griglia metallo/rugosità, normal map, vetro, primitive, sfera deformata e piramide glTF.";
+        "PBR grid, glass and primitives, a shared material, glTF/OBJ and image imports, GLSL shaders and layered materials.";
 
     protected override void OnLoad()
     {
-        PlaceCamera(new Vector3(3.2f, 2.2f, 4.2f), new Vector3(0, 0.4f, 0));
+        _fieldOfView = Scene.MainCamera.FieldOfView;
+        Scene.Lighting = Lighting.Default with { CloudCoverage = 0 };
+        SetSun(new Vector3(0.65f, -0.75f, -0.7f), new Vector3(3.2f, 3f, 2.8f));
+        Scene.Rendering.ScreenSpace.AmbientOcclusion = true;
+        Scene.Rendering.ScreenSpace.Reflections = true;
         AddGround();
+        AddBasics();
+        _runtime = Own(new SceneRuntime(App, Scene, assets: CookImports()));
+        AddSharedMaterial();
+        AddImports();
+        AddShaders();
+        AddStudio();
+        ShowView(0);
+    }
 
+    private void ShowView(int index)
+    {
+        var (position, target, fieldOfView) = Views[index];
+        Scene.MainCamera.FieldOfView = fieldOfView ?? _fieldOfView;
+        PlaceCamera(position, target);
+    }
+
+    private void AddBasics()
+    {
         // A row of spheres going from matte to mirror-like, plastic in front and metal behind.
         for (var i = 0; i < 5; i++)
         foreach (var metallic in (ReadOnlySpan<float>)[0f, 1f])
@@ -62,5 +110,160 @@ internal class MaterialsScene : DemoScene
         var tip = Scene.Root.Add(new Node("Resolved tip", assets.ResolveMesh(pyramidPath + "#Tip"), assets.ResolveMaterial(pyramidPath + "#Tip")));
         tip.Transform.Position = new Vector3(-3.2f, 0.2f, 0.6f);
         tip.Transform.Scale = new Vector3(0.35f);
+    }
+
+    private void AddSharedMaterial()
+    {
+        var group = Scene.Root.Add(new Node("Shared material"));
+        group.Transform.Position = SharedOrigin;
+        group.Add(new Node("Sphere", Shared.Sphere, null)).Transform.Position = new(-2.2f, 1, 0);
+        group.Add(new Node("Cube", Shared.Cube, null)).Transform.Position = new(0, 1, 0);
+        group.Add(new Node("Second sphere", Shared.Sphere, null)).Transform.Position = new(2.2f, 1, 0);
+        _runtime.App.AddBehaviour<SharedMaterialScript>(group);
+    }
+
+    /// <summary>Cooks the glTF and OBJ pyramids and the four image swatches to native assets the runtime loads.</summary>
+    private static SceneRuntimeResources CookImports()
+    {
+        var importers = AssetImporterRegistry.CreateDefault();
+        var cooked = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        void Cook(string key)
+        {
+            using var output = new MemoryStream();
+            NativeAssetFile.Write(output, importers.Import(Path.Combine(AppContext.BaseDirectory, "Assets", key)));
+            cooked.Add(key, output.ToArray());
+        }
+        NativeAsset Load(string key)
+        {
+            using var input = new MemoryStream(cooked[key], writable: false);
+            return NativeAssetFile.Read(input);
+        }
+        Cook(ImportedGltf);
+        Cook(ImportedObj);
+        foreach (var extension in Swatches) Cook("AssetFormats/swatch." + extension);
+        return new SceneRuntimeResources
+        {
+            LoadImported = Load,
+            LoadImportedByGuid = guid => guid == ImportedObjId ? Load(ImportedObj) : throw new KeyNotFoundException(guid.ToString()),
+        };
+    }
+
+    private void AddImports()
+    {
+        var group = Scene.Root.Add(new Node("Imported meshes"));
+        group.Transform.Position = AssetsOrigin;
+        group.Add(new Node("glTF")).Transform.Position = new(-1.3f, 0.45f, 0);
+        group.Add(new Node("OBJ")).Transform.Position = new(1.3f, 0.45f, 0);
+        _runtime.App.AddBehaviour<AssetFormatScript>(group);
+
+        for (var i = 0; i < Swatches.Length; i++)
+        {
+            var extension = Swatches[i];
+            var swatch = (TextureAsset)_runtime.App.Assets.LoadImported("AssetFormats/swatch." + extension);
+            using var stream = swatch.Open();
+            var texture = Own(Texture.FromStream(Device, stream, true, null, extension));
+            Add(extension, Shared.Cube, Paint(Vector4.One, roughness: 0.8f, albedo: texture),
+                AssetsOrigin + new Vector3((i - 1.5f) * 1.12f, 0.5f, 2.1f), new(0.82f, 0.9f, 0.16f));
+        }
+    }
+
+    public override void Update(float deltaSeconds)
+    {
+        _runtime.Update(Time);
+        UpdateShaders();
+        DrawWorldLabel("SHARED MATERIAL", SharedOrigin + new Vector3(0, 2.05f, 0));
+        DrawWorldLabel("glTF", AssetsOrigin + new Vector3(-1.3f, 2.15f, 0));
+        DrawWorldLabel("OBJ + MTL", AssetsOrigin + new Vector3(1.3f, 2.15f, 0));
+        for (var i = 0; i < Swatches.Length; i++)
+            DrawWorldLabel(Swatches[i].ToUpperInvariant(), AssetsOrigin + new Vector3((i - 1.5f) * 1.12f, 0.75f, 2.23f));
+        DrawStudioLabels();
+        DrawHint($"0-5 Views   N Shared colour   M Swap meshes   L Layer sliders   K Skin SSS {(_sss ? "ON" : "OFF")}   " +
+            $"C CRT {(_crt.Enabled ? "ON" : "OFF")}   H {(_crt.Stage == CustomPostStage.BeforeToneMapping ? "HDR" : "LDR")}   " +
+            $"P Dissolve {(_animateDissolve ? "ON" : "PAUSED")}");
+        DrawStudioControls();
+    }
+
+    public override void KeyDown(Key key)
+    {
+        if (key is >= Key.Number0 and <= Key.Number5) ShowView(key - Key.Number0);
+        ShaderKeyDown(key);
+        StudioKeyDown(key);
+    }
+}
+
+/// <summary>Registers one material for every child of its node and swaps its colour and roughness on N.</summary>
+internal sealed class SharedMaterialScript : KeyScript
+{
+    private const string Asset = "Showroom";
+    private bool _warm;
+
+    public override void Start()
+    {
+        var material = App.CreateMaterial(new Vector4(0.08f, 0.43f, 0.62f, 1));
+        material.Metallic = 0.25f;
+        material.Roughness = 0.24f;
+        App.Materials.Register(Asset, material);
+        foreach (var child in Node.Children) App.Materials.Assign(child, Asset);
+    }
+
+    public override void Update(Time time)
+    {
+        if (!Pressed(Key.N)) return;
+        _warm = !_warm;
+        var shared = App.Materials.Get(Asset)!;
+        shared.BaseColor = _warm ? new(0.92f, 0.32f, 0.07f, 1) : new(0.08f, 0.43f, 0.62f, 1);
+        shared.Roughness = _warm ? 0.65f : 0.24f;
+    }
+
+    public override void Stop()
+    {
+        foreach (var child in Node.Children) App.Materials.Assign(child, null);
+        App.Materials.Remove(Asset);
+    }
+}
+
+/// <summary>Puts the imported glTF and OBJ meshes on its two children and swaps them on M.</summary>
+internal sealed class AssetFormatScript : KeyScript
+{
+    private Mesh _gltf = null!;
+    private Mesh _obj = null!;
+    private bool _swapped;
+
+    public override void Start()
+    {
+        var gltf = App.Own(App.Assets.AcquireImportedModel(MaterialsScene.ImportedGltf)).Asset;
+        var obj = App.Own(App.Assets.AcquireImportedModel(MaterialsScene.ImportedObjId)).Asset;
+        var left = FirstMesh(gltf.Root);
+        var right = FirstMesh(obj.Root);
+        _gltf = left.MeshRenderer!.Mesh!;
+        _obj = right.MeshRenderer!.Mesh!;
+        Node.Children[0].Transform.Scale = Node.Children[1].Transform.Scale = new(1.65f);
+        Node.Children[0].AddMeshRenderer(_gltf, left.MeshRenderer!.Material);
+        Node.Children[1].AddMeshRenderer(_obj, right.MeshRenderer!.Material);
+    }
+
+    private static Node FirstMesh(Node node) => node.MeshRenderer?.Mesh is not null ? node
+        : node.Children.SelectMany(Descendants).First(child => child.MeshRenderer?.Mesh is not null);
+
+    private static IEnumerable<Node> Descendants(Node node)
+    {
+        yield return node;
+        foreach (var child in node.Children.SelectMany(Descendants)) yield return child;
+    }
+
+    public override void Update(Time time)
+    {
+        if (!Pressed(Key.M)) return;
+        _swapped = !_swapped;
+        var (left, right) = (App.GetMeshRenderer(Node.Children[0])!, App.GetMeshRenderer(Node.Children[1])!);
+        left.Mesh = _swapped ? _obj : _gltf;
+        right.Mesh = _swapped ? _gltf : _obj;
+        if (ReferenceEquals(left.Mesh, _obj) && ReferenceEquals(right.Mesh, _gltf))
+            Log.Info("Asset format demo: mesh swap completed.");
+    }
+
+    public override void Stop()
+    {
+        foreach (var child in Node.Children) child.Components = child.Components! with { MeshRenderer = null };
     }
 }

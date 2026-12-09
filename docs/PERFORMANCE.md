@@ -1,6 +1,6 @@
 # Prestazioni
 
-Dove va il tempo di un frame, misurato con `tools/perf.ps1`. Lo script compila il Sandbox, lo avvia senza vsync e stampa mediana e 95° percentile di ogni passaggio GPU e di ogni fase CPU. I primi 60 frame non contano. Di default esegue `showcase`, `lights`, `terrain`, `toon` e `weather`. Usa `-Scene toon` per misurare solo la scena con i contorni.
+Dove va il tempo di un frame, misurato con `tools/perf.ps1`. Lo script compila il Sandbox, lo avvia senza vsync e stampa mediana e 95° percentile di ogni passaggio GPU e di ogni fase CPU. I primi 60 frame non contano. Di default esegue `showcase`, `lighting`, `terrain`, `animation` e `weather`. Usa `-Scene animation` per misurare solo la scena con i contorni toon. Le misure storiche più sotto usano i nomi delle scene di allora, prima che fossero accorpate.
 
 ```powershell
 tools/perf.ps1                          # Release, 3000 frame per scena

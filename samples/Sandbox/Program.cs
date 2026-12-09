@@ -57,10 +57,10 @@ internal sealed record SandboxOptions
     /// <summary>Overrides the renderer's exposure, e.g. to check that the render test notices a change.</summary>
     public float? Exposure { get; init; }
 
-    /// <summary><c>--look-at-sun</c>: the effects scene aims at the sun to show god rays and the lens flare.</summary>
+    /// <summary><c>--look-at-sun</c>: the post scene aims at the sun to show god rays and the lens flare.</summary>
     public bool LookAtSun { get; init; }
 
-    /// <summary><c>--shadow-shimmer &lt;metres&gt;</c>: the shadows scene nudges its still camera sideways by this much.</summary>
+    /// <summary><c>--shadow-shimmer &lt;metres&gt;</c>: the lighting scene starts in daylight at the sun-shadow view and nudges its still camera sideways by this much.</summary>
     public float? ShimmerOffset { get; init; }
 
     /// <summary><c>--walk-test</c>: the terrain scene scripts a walk and logs the character's ground clearance.</summary>
@@ -107,8 +107,8 @@ internal sealed record SandboxOptions
         {
             { WalkTest: true } => "terrain",
             _ when args.Contains("--terrain") => "terrain",
-            { ShimmerOffset: not null } => "shadows",
-            { LookAtSun: true } => "effects",
+            { ShimmerOffset: not null } => "lighting",
+            { LookAtSun: true } => "post",
             _ => "showcase",
         };
         options = options with { Scene = Value("--scene") ?? implied };

@@ -16,7 +16,7 @@ La griglia del calpestio è condivisa dalle viste. Ogni cella accumula la piega 
 
 ## Misura su RTX 3060
 
-`pwsh tools/perf.ps1 -Scene grass-field -Width 1920 -Height 1080 -Frames 600` ha registrato 538 campioni GPU utili in Release, con VSync disattivato. La scena ha inviato 22.187 fili vicini, 84.508 fili medi e 141.893 card ai draw indiretti, per 248.588 istanze dopo il culling in compute.
+`pwsh tools/perf.ps1 -Scene grass-field -Width 1920 -Height 1080 -Frames 600` (la scena `grass-field` è ora la postazione del prato nella scena `terrain`) ha registrato 538 campioni GPU utili in Release, con VSync disattivato. La scena ha inviato 22.187 fili vicini, 84.508 fili medi e 141.893 card ai draw indiretti, per 248.588 istanze dopo il culling in compute.
 
 | Pass GPU | Mediana (ms) | p95 (ms) |
 | --- | ---: | ---: |
