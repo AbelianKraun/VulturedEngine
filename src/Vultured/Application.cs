@@ -592,8 +592,9 @@ public abstract partial class Application : IDisposable
         _weatherThunder.Dispose();
         Audio.Dispose();
         Device.Dispose();
-        // Destroying the GLFW window releases its native callbacks.
-        if (Input is ScriptedInput) Input.Dispose();
+        // Silk keeps a GLFW input context registered by window handle until it is disposed. A window created later (the
+        // editor after the launcher) can reuse the freed handle and would then fail with "More than one input context".
+        Input.Dispose();
         Window.Dispose();
         GC.SuppressFinalize(this);
     }
