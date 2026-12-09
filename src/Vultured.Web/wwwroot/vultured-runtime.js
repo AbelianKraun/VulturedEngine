@@ -28,9 +28,11 @@ function concat(chunks, length) {
  * Reads a whole file over a connection that may drop. A body cut short resumes with a Range request, or starts over when
  * the server ignores the range or encoded the body; failed requests back off. After five failures in a row without new
  * bytes it awaits `retry(error)`, which resolves when the user asks to try again; without `retry` it throws.
- * `received(bytes)` counts the bytes as they arrive, negative when they are thrown away. `size` is the expected length;
- * `decoded`, if given, is the length the body has when the server sent it with a Content-Encoding the browser undid,
- * and its bytes are reported scaled to `size`. The result says whether that happened.
+ * `received(bytes)` counts the bytes as they arrive, negative when they are thrown away. `size` is the expected length.
+ * `decoded`, if given, is the length of the gzip body once inflated. A host may serve a gzip file with Content-Encoding:
+ * gzip, and then the browser hands over either the inflated body (itch.io) or, when the host compressed it again, the
+ * file as stored (GitHub Pages). Both lengths are accepted, progress is scaled to `size`, and the result's `decoded`
+ * says which one arrived.
  */
 async function download(path, { retry, received, cache, size, decoded } = {}) {
     const url = new URL(path, import.meta.url);
@@ -57,19 +59,21 @@ async function download(path, { retry, received, cache, size, decoded } = {}) {
             }
             encoded = !!response.headers.get("content-encoding");
             resumable = !encoded;
-            // A body the browser decoded arrives at its decoded length; scale it so progress still sums to `size`.
-            const scale = encoded && decoded ? size / decoded : 1;
+            // An encoded body that no longer starts with the gzip magic bytes was inflated by the browser.
+            let inflated;
             const reader = response.body.getReader();
             for (let read; !(read = await reader.read()).done;) {
+                if (inflated === undefined && read.value.length >= 2)
+                    inflated = encoded && decoded !== undefined && !(read.value[0] === 0x1f && read.value[1] === 0x8b);
                 chunks.push(read.value);
                 length += read.value.length;
                 gained += read.value.length;
-                count(read.value.length * scale);
+                count(inflated ? read.value.length * size / decoded : read.value.length);
             }
-            const expected = encoded && decoded ? decoded : size;
+            const expected = inflated ? decoded : size;
             if (expected === undefined || length === expected) {
                 count((expected === undefined ? length : size) - counted);
-                return { bytes: concat(chunks, length), decoded: encoded && decoded !== undefined };
+                return { bytes: concat(chunks, length), decoded: !!inflated };
             }
             if (length > expected) {
                 resumable = false;
@@ -105,8 +109,8 @@ async function fetchPart(part, options) {
     // A cached copy from another export fails the check; the second request skips the cache.
     for (const cache of ["default", "reload"]) {
         const { bytes, decoded } = await download(`./${part.file}`, { ...options, cache, size: part.size, decoded: part.length });
-        // Some hosts (itch.io) see the gzip bytes and send them with Content-Encoding: gzip, so the browser hands over the
-        // inflated part. Its length was checked; the hash covers the compressed bytes, which never arrived.
+        // itch.io sends the part with Content-Encoding: gzip, so the browser hands over the inflated part. Its length was
+        // checked; the hash covers the compressed bytes, which never arrived.
         if (decoded) return bytes;
         if (await sha256(bytes) !== part.sha256) {
             options.received(-part.size);

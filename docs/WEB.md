@@ -54,7 +54,7 @@ L'export web non pubblica `game.pack` intero. `WebPack` lo divide in parti da 16
 - `player.json`, `mesh.wgsl`, il font, `assemblies.txt`, gli assembly .NET e `vultured.wasm` seguono la stessa politica di retry. Gli assembly e `vultured.wasm` passano per `withResourceLoader` del runtime .NET. Il runtime scarica in parallelo al pacchetto.
 - Durante il download la pagina mostra al centro una barra e il testo `Downloading 37 / 71 MB`, poi `Starting…` fino al primo frame.
 
-La compressione gzip delle parti non dipende dal server: il pacchetto viaggia compresso anche su un host che non negozia `Content-Encoding`. Alcune CDN, come quella di itch.io, riconoscono i byte gzip e mandano le parti con `Content-Encoding: gzip`; il browser le consegna allora già decompresse. Il loader accetta anche questa forma: controlla che la parte abbia la lunghezza decompressa del manifest e la usa così com'è. In quel caso il controllo SHA-256, che riguarda i byte compressi, non si può fare. Per itch.io carica uno zip con `index.html` nella radice e senza i file `.br` e `.gz`.
+La compressione gzip delle parti non dipende dal server: il pacchetto viaggia compresso anche su un host che non negozia `Content-Encoding`. Alcuni host mandano le parti con `Content-Encoding: gzip`. La CDN di itch.io riconosce i byte gzip e li manda così come sono: il browser consegna la parte già decompressa. GitHub Pages invece la comprime di nuovo: il browser toglie solo la seconda compressione e consegna la parte come è salvata. Il loader accetta entrambe le forme. Riconosce quale è arrivata dai primi due byte e controlla la lunghezza corrispondente del manifest. Una parte già decompressa non passa per il controllo SHA-256, che riguarda i byte compressi. Per itch.io carica uno zip con `index.html` nella radice e senza i file `.br` e `.gz`.
 
 ## API e limiti del player
 
@@ -175,7 +175,7 @@ node tools/test-web.mjs artifacts/web-ext http://localhost:8080/ --precompressed
 
 Il test esegue Mono WASM e i `Behaviour` per 800 frame. Verifica gli upload, la nebbia, la gradazione, l'occlusione ambientale, la pioggia, la pozzanghera con i riflessi e le nuvole attivate da script, la cottura dell'illuminazione ambiente, il testo nel mondo riscritto da script, il picking, la palette animata, le transizioni di scena, i componenti multimediali, la ricreazione delle risorse e l'avvio additivo. Con `--precompressed` verifica le rappresentazioni HTTP e somma i byte Brotli delle risorse di avvio.
 
-Per provare il download su una rete lenta e instabile, servi l'export con `tools/serve-web-flaky.mjs` e ripeti il test senza `--precompressed`. Con `--gzip-encoding` il server manda le parti come la CDN di itch.io, con `Content-Encoding: gzip` e senza richieste parziali.
+Per provare il download su una rete lenta e instabile, servi l'export con `tools/serve-web-flaky.mjs` e ripeti il test senza `--precompressed`. Con `--gzip-encoding` il server manda le parti come la CDN di itch.io, con `Content-Encoding: gzip` e senza richieste parziali. Con `--gzip-twice` comprime di nuovo ogni file, come GitHub Pages.
 
 ```powershell
 node tools/serve-web-flaky.mjs artifacts/web-ext --port 8090 --rate 500000 --drop 0.5 --lifetime 60

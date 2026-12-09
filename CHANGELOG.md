@@ -14,7 +14,7 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ### Web
 - Web exports download as resumable parts with a progress bar and a Retry button, so large games load on slow or unreliable hosts.
-- Exported games load on itch.io, whose CDN sends the parts already decompressed.
+- Exported games load on itch.io and GitHub Pages, whose servers add their own gzip encoding to the parts.
 
 ### Site
 - Vesper Lane joins the showcases, playable on itch.io.

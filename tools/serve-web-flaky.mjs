@@ -1,14 +1,17 @@
 // Serves a web export the way a slow, unreliable host does: one shared bandwidth cap for all connections, and bodies cut
 // off mid-transfer. Single byte ranges are honoured, so a client can resume. Every cut and range is logged.
 //
-// node tools/serve-web-flaky.mjs <site> [--port 8090] [--rate 500000] [--drop 0.5] [--drop-above 1000000] [--lifetime 60] [--seed 1] [--gzip-encoding]
+// node tools/serve-web-flaky.mjs <site> [--port 8090] [--rate 500000] [--drop 0.5] [--drop-above 1000000] [--lifetime 60] [--seed 1] [--gzip-encoding | --gzip-twice]
 //   --rate        bytes per second shared by every response (0: unlimited)
 //   --drop        chance that a response larger than --drop-above is cut at a random byte
 //   --lifetime    seconds after which any response still streaming is cut (0: never)
 //   --gzip-encoding  send files that start with the gzip magic bytes with Content-Encoding: gzip and no range support,
 //                 as itch.io's CDN does, so the browser hands the page the inflated body
+//   --gzip-twice  compress every file again and send it with Content-Encoding: gzip, as GitHub Pages does, so the
+//                 browser hands the page the file as stored
 import { createServer } from "node:http";
-import { open, stat } from "node:fs/promises";
+import { open, readFile, stat } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 import { extname, resolve, sep } from "node:path";
 
 const args = process.argv.slice(2);
@@ -24,6 +27,7 @@ const dropAbove = option("drop-above", 1_000_000);
 const lifetime = option("lifetime", 60);
 let seed = option("seed", 1);
 const gzipEncoding = args.includes("--gzip-encoding");
+const gzipTwice = args.includes("--gzip-twice");
 // A seeded generator, so a failing run can be repeated.
 const random = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
 
@@ -59,6 +63,12 @@ createServer(async (request, response) => {
     let start = 0;
     let end = size - 1;
     const headers = { "Content-Type": types[extname(file)] ?? "application/octet-stream", "Accept-Ranges": "bytes", "Cache-Control": "no-store" };
+    if (gzipTwice) {
+        const body = gzipSync(await readFile(file));
+        log(`gzip-twice ${path}`);
+        response.writeHead(200, { "Content-Type": headers["Content-Type"], "Content-Encoding": "gzip", "Content-Length": body.length, "Cache-Control": "no-store" });
+        return response.end(request.method === "HEAD" ? undefined : body);
+    }
     let gzip = false;
     if (gzipEncoding && size >= 2) {
         const probe = await open(file);
