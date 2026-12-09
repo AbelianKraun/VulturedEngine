@@ -1,0 +1,64 @@
+# Changelog
+
+Notable changes to Vultured, newest first. Each release on GitHub carries its section of this file as its notes. Add new entries under **Unreleased**; when you tag a version, rename that heading to the version and its date.
+
+## Unreleased
+
+### Editor
+- The Scene View toolbar has a new segmented design, and F11 puts the running game in fullscreen.
+- The transform gizmo follows the selection while you drag it, instead of jumping at the end.
+- `--capture-dir` saves every frame of a scripted run, for videos and frame-by-frame checks.
+
+### Rendering
+- Snow and wet surfaces settle with soft edges, and the snow no longer shows blocky patches on roads.
+
+### Web
+- Web exports download as resumable parts with a progress bar and a Retry button, so large games load on slow or unreliable hosts.
+- Exported games load on itch.io, whose CDN sends the parts already decompressed.
+
+### Site
+- Vesper Lane joins the showcases, playable on itch.io.
+
+## v0.1.4 — 2026-12-09
+
+### Distribution
+- The Windows ZIP and Setup include OpenAL Soft 1.23.1, so audio works out of the box. It ships as a separate, replaceable `soft_oal.dll` with its LGPL notices, and the release attaches its complete source.
+
+### Editor
+- Compact checkboxes, and C# behaviours shown as accordions in the Inspector.
+
+## v0.1.3 — 2026-12-09
+
+### Web player (WebGPU)
+- Ported from the desktop renderer: volumetric fog with the full light set, the post-processing chain, weather state and wetness, rain, snow and splashes, Water, sky and clouds with god rays and lens flare, image-based lighting, screen-space AO and reflections, and world text.
+- Game scripts run in the web player, demonstrated by Vesper Lane.
+- Browser exports are showcased on GitHub Pages.
+
+### Editor
+- Components appear as accordions, trees fold with a chevron, and the editor opens maximized.
+- The project launcher is polished.
+- Asset Browser and Inspector interactions are fixed.
+- The linked glTF model component is replaced by Mesh Renderers and the Animator.
+
+### Fixes
+- The GLFW input context is disposed with its window.
+
+## v0.1.2 — 2026-12-08
+
+### Distribution
+- The Setup compiler is fetched from verified mirrors with a pinned hash.
+
+## v0.1.1 — 2026-12-08
+
+### Distribution
+- Per-user Windows Setup, alongside the portable ZIP.
+
+## v0.1.0 — 2026-12-08
+
+First public release: an unsigned Windows x64 portable editor.
+
+- Vulkan 1.3 desktop renderer with ray-traced lighting and reflections, volumetric fog with fog-clearing volumes, and weather.
+- One Water component for oceans, rivers, pools and puddles, with screen-space reflections on puddles.
+- Unity-style editor: shortcuts, navigation, snapping, asset drag and drop, Rect and Transform tools, and live component editing.
+- Lights, cameras and mesh renderers are node components; meshes can be created and edited from scripts.
+- C# `Behaviour` scripts live anywhere under `Assets/`; command-line play validates scenes like the editor's Play button.

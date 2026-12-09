@@ -117,6 +117,16 @@ jobs:
       contents: write
     concurrency: release-${{ github.ref }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            CHANGELOG.md
+            tools/release-notes.sh
+          sparse-checkout-cone-mode: false
+      - name: Write the release notes from CHANGELOG.md
+        shell: bash
+        run: bash tools/release-notes.sh "$GITHUB_REF_NAME" CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
       - uses: actions/download-artifact@v8
         with:
           name: vultured-win-x64
@@ -141,5 +151,5 @@ jobs:
           test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$APPROVED_RELEASE_COMMIT"
           gh release create "$GITHUB_REF_NAME" --verify-tag \
             --title "Vultured $GITHUB_REF_NAME" \
-            --notes "Windows x64. Run Setup to install for the current user, or extract the portable ZIP. The binaries are unsigned. SHA-256 files verify the downloads, and GitHub provides a build provenance attestation for Setup. Audio works out of the box with the included OpenAL Soft 1.23.1 (LGPL-2.0-or-later), a separate replaceable soft_oal.dll; its license and source are listed in licenses/portable-dependencies. Its complete source is attached as openal-soft-1.23.1.tar.bz2." \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
             "$setup" "$setup.sha256" "$archive" "$archive.sha256" "$openal"
