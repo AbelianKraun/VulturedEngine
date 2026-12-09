@@ -105,13 +105,129 @@
           "z": 1
         },
         "components": {
-          "model": {
-            "asset": "robot.gltf"
-          },
           "animator": {
+            "asset": "robot.gltf",
             "clipIndex": 0
           }
-        }
+        },
+        "children": [
+          {
+            "name": "Base",
+            "id": "9d893ca7-3d63-7db8-b8bd-f760f2de0d13",
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "children": [
+              {
+                "name": "Arm",
+                "id": "5b3ae41e-79f2-cfa7-c28d-85d1246f1082",
+                "position": {
+                  "x": 0.4,
+                  "y": 1.08,
+                  "z": 0
+                },
+                "rotation": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "scale": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                }
+              }
+            ]
+          },
+          {
+            "name": "Robot",
+            "id": "d70ec5b9-38d8-b670-8044-ce2b099982c2",
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "children": [
+              {
+                "name": "Robot part 0",
+                "id": "6dd935ea-7c94-5b11-37b2-197eb6afece8",
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "rotation": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "scale": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "components": {
+                  "meshRenderer": {
+                    "mesh": "glb:robot.gltf#1/0",
+                    "material": "glb:robot.gltf#1/0"
+                  }
+                }
+              },
+              {
+                "name": "Robot part 1",
+                "id": "86e99cce-f93b-36c3-da0d-aac28deddc19",
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "rotation": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "scale": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "components": {
+                  "meshRenderer": {
+                    "mesh": "glb:robot.gltf#1/1",
+                    "material": "glb:robot.gltf#1/1"
+                  }
+                }
+              }
+            ]
+          }
+        ]
       },
       {
         "name": "Sign",

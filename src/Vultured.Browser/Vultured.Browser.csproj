@@ -110,6 +110,7 @@
                       ../Vultured/SceneLoading.cs;
                       ../Vultured/WebPhysics.cs;
                       ../Vultured/WebModelPose.cs;
+                      ../Vultured/ModelHierarchy.cs;
                       ../Vultured/SceneRendering.cs;
                       ../Vultured/SceneSerializer.cs;
                       ../Vultured/ScreenSpaceSettings.cs;
@@ -128,7 +129,6 @@
                       ../Vultured/WebSceneRendering.cs" />
     <Compile Include="../Vultured.Player/AssetPack.cs;
                       ../Vultured.Player/BuildAsset.cs;
-                      ../Vultured.Player/ModelHierarchy.cs;
                       ../Vultured.Player/PackageEntries.cs;
                       ../Vultured.Player/PrimitiveMeshes.cs;
                       ../Vultured.Player/PlayerSettings.cs;

@@ -23,6 +23,7 @@ public sealed partial class SceneRuntime : IDisposable
     private readonly List<(Node Node, Node Path, SplineFollower Follower, PathFollowerSettings Settings, Vector3 OriginalScale)> _followers = [];
     private readonly List<IDisposable> _scriptResources = [];
     private readonly List<(Node Owner, Node Instance)> _ownedModels = [];
+    private readonly Dictionary<string, ImportedModel> _models = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Texture> _resolvedTextures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Texture> _resolvedDecalNormals = new(StringComparer.Ordinal);
     private readonly Func<string, bool, Texture?>? _sceneTextureResolver;
@@ -115,11 +116,8 @@ public sealed partial class SceneRuntime : IDisposable
                 if (node.Components?.Tween is { } tween) AddTween(node, tween);
                 if (node.Components?.Ragdoll is { } ragdoll) AddRagdoll(node, ragdoll);
                 if (node.Components?.Vehicle is { } vehicle) AddVehicle(node, vehicle);
-                if (node.Components?.Model is { Asset: { } modelKey } model)
-                {
-                    var instance = assets.ResolveModel?.Invoke(node) ?? CreateModel(node, modelKey, assets);
-                    _animators[node] = AnimatorSettings.For(node.Components).Create(instance);
-                }
+                if (node.Components?.Animator is { Asset: { } modelKey } animator)
+                    _animators[node] = animator.Create(ModelInstance.Bind(ReadModel(modelKey, assets), node));
             }
             AddMainViewForOffscreenCameras();
             foreach (var node in nodes)
@@ -468,16 +466,13 @@ public sealed partial class SceneRuntime : IDisposable
         return true;
     }
 
-    private ModelInstance CreateModel(Node node, string key, SceneRuntimeResources assets)
+    private ImportedModel ReadModel(string key, SceneRuntimeResources assets)
     {
-        var model = assets.LoadImported is null ? _services.Assets.AcquireModel(assets.AssetPath(key))
-            : _services.Assets.AcquireImportedModel(key);
-        var handle = _services.Own(model);
-        var instance = handle.Asset.CreateInstance();
-        instance.Root.Transient = true;
-        node.Add(instance.Root);
-        _ownedModels.Add((node, instance.Root));
-        return instance;
+        if (_models.TryGetValue(key, out var model)) return model;
+        model = assets.ReadModel is { } read ? read(key)
+            : assets.LoadImported is { } load ? (load(key) as ModelAsset)?.Model ?? throw new InvalidDataException($"'{key}' is not a model.")
+            : GltfImporter.Import(assets.AssetPath(key));
+        return _models[key] = model;
     }
 
     private Texture ResolveTexture(string key, SceneRuntimeResources assets)

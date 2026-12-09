@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Vultured.Player;
 
-internal sealed record AssetImportSettings(string? Source = null, bool Linked = false, bool? Srgb = null, bool Heightmap = false, bool Lossless = false, bool NormalMap = false);
+internal sealed record AssetImportSettings(string? Source = null, bool? Srgb = null, bool Heightmap = false, bool Lossless = false, bool NormalMap = false);
 
 internal sealed partial class ProjectAssets
 {
@@ -159,8 +159,8 @@ internal sealed partial class ProjectAssets
     public void SetImportSettings(string key, AssetImportSettings settings)
     {
         if (!CanImport(key) || !File.Exists(TextureFile(key))) throw new FileNotFoundException($"Imported asset '{key}' was not found.");
-        if (settings.Linked && !IsModel(key) || (settings.Srgb is not null || settings.Lossless || settings.NormalMap) && !IsRasterImage(key))
-            throw new ArgumentException("Linked is a model setting. Color space and encoding are raster settings.");
+        if ((settings.Srgb is not null || settings.Lossless || settings.NormalMap) && !IsRasterImage(key))
+            throw new ArgumentException("Color space and encoding are raster settings.");
         lock (_metadataLock)
         {
             var meta = Metadata(key);
@@ -417,18 +417,19 @@ internal sealed partial class ProjectAssets
         return texture;
     }
 
-    public Node Instantiate(Scene scene, string asset, Guid? parent = null, bool linked = false)
+    /// <summary>
+    /// Adds the model as a node hierarchy with a Mesh Renderer per primitive. A model with skins or clips also gets an
+    /// Animator on its group node, playing the first clip.
+    /// </summary>
+    public Node Instantiate(Scene scene, string asset, Guid? parent = null)
     {
         var data = Read(asset);
-        var group = linked || ImportSettings(asset).Linked || data.Skins.Count != 0 || data.Animations.Count != 0
-            ? new Node(data.Name) { Components = new NodeComponents
-                { Model = new ModelSettings { Asset = asset, ClipIndex = data.Animations.Count == 0 ? -1 : 0 } } }
-            : CreateHierarchy(data, asset);
+        var group = ModelHierarchy.CreateHierarchy(data, asset);
+        if (data.Skins.Count != 0 || data.Animations.Count != 0)
+            group.Components = new NodeComponents
+                { Animator = new AnimatorSettings { Asset = asset, ClipIndex = data.Animations.Count == 0 ? -1 : 0 } };
         return SceneEditing.Find(scene, parent).Add(group);
     }
-
-    public static Node CreateHierarchy(ImportedModel model, string asset, Action<string, MeshData>? primitive = null,
-        Action<string, ImportedPrimitive>? part = null) => ModelHierarchy.CreateHierarchy(model, asset, primitive, part);
 
     public ImportedModel Read(string asset)
     {
@@ -531,7 +532,8 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     private readonly Dictionary<string, Mesh?> _splineMeshes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CubeTexture> _cubes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, EnvironmentMap> _skyboxes = new(StringComparer.Ordinal);
-    private readonly ConditionalWeakTable<Node, ModelBinding> _instances = new();
+    private readonly ConditionalWeakTable<Node, AnimatorBinding> _instances = new();
+    private readonly Dictionary<string, ImportedModel> _imported = new(StringComparer.Ordinal);
     private readonly ConditionalWeakTable<Node, PaintBinding> _paintBindings = new();
     private readonly HashSet<PaintBinding> _paintResources = [];
     private Scene? _terrainOwner;
@@ -539,7 +541,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     private Terrain? _terrain;
     private Texture? _white;
 
-    private sealed record ModelBinding(string Key, ModelInstance Instance);
+    private sealed record AnimatorBinding(string Key, ModelInstance Instance);
     private sealed class PaintBinding(SurfacePaintSettings paint, SurfaceSettings surface, DynamicTexture texture, Material material) : IDisposable
     {
         public SurfacePaintSettings Paint { get; set; } = paint;
@@ -577,7 +579,6 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
                     : settings.Material is { } material ? ResolveMaterial(material)
                     : generatesMesh ? ResolveMaterial("builtin:Default") : null;
             }
-            BindModel(node);
             ApplyTexturePaint(node);
             if (node.Runtime.Light is { TextureKey: { } key } light)
             {
@@ -585,6 +586,8 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
                 else light.Cookie = ResolveTexture(key);
             }
         }
+        // Skinned Mesh Renderers sit below their Animator, so bind once every mesh is resolved.
+        foreach (var node in SceneEditing.Traverse(scene.Root)) BindAnimator(node);
         BindSkybox(scene);
     }
 
@@ -602,40 +605,33 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         LoadImportedByGuid = assets.LoadImported,
         ResolveTexture = key => ResolveTexture(key),
         ResolveLinearTexture = key => ResolveTexture(key, srgb: false),
-        ResolveModel = InstanceFor,
+        ReadModel = ReadImported,
         ResolveMaterialAsset = key => ProjectAssets.IsMaterial(key) && (assets.HasPackedNative(key) || assets.ContainsRaw(key))
             ? ResolveSharedMaterial(key) : null,
     };
 
-    private void BindModel(Node node)
+    /// <summary>
+    /// Poses the skins under an Animator at its start time, so the editor shows the clip it plays. Node transforms stay
+    /// as authored; Play mode moves them.
+    /// </summary>
+    private void BindAnimator(Node node)
     {
-        var settings = node.Components?.Model;
-        var linked = settings?.Asset;
-        if (_instances.TryGetValue(node, out var current) && current.Key != linked)
+        var settings = node.Components?.Animator;
+        var asset = settings?.Asset;
+        if (_instances.TryGetValue(node, out var current) && current.Key != asset)
         {
-            node.Remove(current.Instance.Root);
+            current.Instance.Unbind();
             _instances.Remove(node);
             current = null;
         }
-        if (linked is null || settings is null) return;
-        if (current is null)
-        {
-            var instance = ReadModel(linked).CreateInstance();
-            MarkTransient(instance.Root);
-            node.Add(instance.Root);
-            _instances.Add(node, current = new(linked, instance));
-        }
-        var playback = AnimatorSettings.For(node.Components!);
+        if (asset is null || settings is null) return;
+        if (current is null) _instances.Add(node, current = new(asset, ModelInstance.Bind(ReadImported(asset), node, animateNodes: false)));
         var clips = current.Instance.Clips;
-        var clip = (uint)playback.ClipIndex < (uint)clips.Count ? clips[playback.ClipIndex] : null;
-        current.Instance.Sample(clip, playback.StartTime, playback.Loop);
+        var clip = (uint)settings.ClipIndex < (uint)clips.Count ? clips[settings.ClipIndex] : null;
+        current.Instance.Sample(clip, settings.StartTime, settings.Loop);
     }
 
-    private static void MarkTransient(Node node)
-    {
-        node.Transient = true;
-        foreach (var child in node.Children) MarkTransient(child);
-    }
+    private ImportedModel ReadImported(string key) => _imported.TryGetValue(key, out var model) ? model : _imported[key] = assets.Read(key);
 
     /// <summary>Points the scene's skybox at the image its <see cref="SceneRendering.SkyboxKey"/> names.</summary>
     public void BindSkybox(Scene scene)
@@ -720,15 +716,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         if (!key.StartsWith("glb:", StringComparison.Ordinal)) return null;
         var hash = key.IndexOf('#');
         if (hash < 0) throw new InvalidDataException($"Invalid GLB part key '{key}'.");
-        var asset = key[4..hash];
-        var part = ReadModel(asset).Root;
-        foreach (var segment in key[(hash + 1)..].Split('/'))
-        {
-            if (!int.TryParse(segment, out var index) || index < 0 || index >= part.Children.Count)
-                throw new InvalidDataException($"Invalid GLB part key '{key}'.");
-            part = part.Children[index];
-        }
-        return part;
+        return ReadModel(key[4..hash]).FindPart(key[(hash + 1)..]) ?? throw new InvalidDataException($"Invalid GLB part key '{key}'.");
     }
 
     private Model ReadModel(string key)

@@ -148,7 +148,7 @@ internal sealed partial class ProjectAssets
             writer.Write(Path.GetExtension(path).ToLowerInvariant());
             writer.Write(IsModel(key) ? Path.GetFileNameWithoutExtension(path) : "");
             writer.Write(JsonSerializer.Serialize(recipe));
-            writer.Write(settings.Linked);
+            writer.Write(false); // The removed Linked setting, kept so existing caches stay valid.
             writer.Write(kind == BuildAssetKind.Heightmap);
             writer.Write(settings.Heightmap);
             if (rgba8) writer.Write("web-rgba8");

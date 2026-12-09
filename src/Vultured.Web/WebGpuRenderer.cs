@@ -20,6 +20,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private readonly Dictionary<string, ImportedModel> _models = new(StringComparer.Ordinal);
     private readonly Dictionary<Node, (string Asset, WebModelPose Pose)> _poses = [];
     private readonly HashSet<Node> _usedPoses = [];
+    private readonly Dictionary<Node, (WebModelPose Pose, int Skin)> _skinned = [];
     private readonly LightGather _areaLights = new();
     private readonly Part[] _areaQuads = [new(RectLightQuad.Mesh(twoSided: false), new()), new(RectLightQuad.Mesh(twoSided: true), new())];
 
@@ -193,10 +194,10 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
 
     internal WebModelPose? GetAnimator(Node node)
     {
-        if (node.Components?.Model is not { Asset: { } key }) return null;
+        if (node.Components?.Animator is not { Asset: { } key } settings) return null;
         if (_poses.TryGetValue(node, out var entry) && entry.Asset == key) return entry.Pose;
-        var pose = new WebModelPose(Model(key));
-        pose.Update(AnimatorSettings.For(node.Components), 0);
+        var pose = new WebModelPose(Model(key), node);
+        pose.Update(settings, 0);
         _poses[node] = (key, pose);
         return pose;
     }
@@ -204,11 +205,13 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     internal void UpdateAnimations(Scene scene, float delta)
     {
         _usedPoses.Clear();
+        _skinned.Clear();
         foreach (var node in WebPhysics.Nodes(scene.Root))
         {
             if (GetAnimator(node) is not { } pose) continue;
             _usedPoses.Add(node);
-            pose.Update(AnimatorSettings.For(node.Components!), delta);
+            pose.Update(node.Components!.Animator!, delta);
+            foreach (var (renderer, skin) in pose.Skinned) _skinned[renderer] = (pose, skin);
         }
         foreach (var node in _poses.Keys.Where(node => !_usedPoses.Contains(node)).ToArray()) _poses.Remove(node);
     }
@@ -234,23 +237,10 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
                 var surface = node.Components.Surface ?? (materialKey is null ||
                     materialKey.StartsWith("glb:", StringComparison.Ordinal)
                     ? imported.Material : materials.Resolve(materialKey)?.Surface ?? ResolveMaterial(materialKey));
-                DrawPart(part, imported, surface, world, [], camera, video);
-            }
-            if (node.Components?.Model?.Asset is not { } asset || GetAnimator(node) is not { } pose) continue;
-            var model = Model(asset);
-            for (var index = 0; index < model.Nodes.Count; index++)
-            {
-                if (model.Nodes[index].Mesh < 0 || !InScene(model, index)) continue;
-                var primitives = model.Meshes[model.Nodes[index].Mesh].Primitives;
-                var palette = pose.Palette(index);
-                for (var primitive = 0; primitive < primitives.Count; primitive++)
-                {
-                    var id = $"model:{asset}#{index}/{primitive}";
-                    if (!_meshes.TryGetValue(id, out var part))
-                        _meshes[id] = part = ModelPart(model, primitives[primitive]);
-                    DrawPart(part, part, node.Components.Surface ?? part.Material, pose.World(index) * world,
-                        palette, camera, video);
-                }
+                // A skinned primitive's joints place it in its Animator's space, as on desktop.
+                if (_skinned.TryGetValue(node, out var skin) && part.Data.SkinWeights.Count == part.Data.Vertices.Count)
+                    DrawPart(part, imported, surface, skin.Pose.Root.WorldMatrix, skin.Pose.Palette(skin.Skin), camera, video);
+                else DrawPart(part, imported, surface, world, [], camera, video);
             }
         }
         // Each area light shows as its glowing rectangle, blended so it casts no sun shadow, as on desktop.
@@ -266,12 +256,6 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
                 EmissiveColor = light.Color * light.Intensity, EmissiveMap = light.Image,
             };
             DrawPart(quad, quad, surface, world, [], camera, "");
-        }
-
-        static bool InScene(ImportedModel model, int index)
-        {
-            while (model.Nodes[index].Parent >= 0) index = model.Nodes[index].Parent;
-            return model.Roots.Contains(index);
         }
     }
 

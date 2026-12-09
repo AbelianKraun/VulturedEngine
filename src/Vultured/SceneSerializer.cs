@@ -65,8 +65,11 @@ public static partial class SceneSerializer
     {
         int? version;
         using (var probe = JsonDocument.Parse(json))
+        {
             version = probe.RootElement.ValueKind == JsonValueKind.Object
                 && probe.RootElement.TryGetProperty("version", out var v) && v.TryGetInt32(out var n) ? n : null;
+            if (version == CurrentVersion && probe.RootElement.TryGetProperty("root", out var root)) RejectRemovedComponents(root);
+        }
 
         if (version != CurrentVersion)
             throw new NotSupportedException(
@@ -102,6 +105,19 @@ public static partial class SceneSerializer
                 node.Runtime.Light?.Refresh(resolveTexture is null ? null : (key, _) => resolveTexture(key), resolveCube);
 #endif
         return scene;
+    }
+
+    /// <summary>The linked glTF component (<c>model</c>) is gone: a glTF is nodes with Mesh Renderers plus an Animator.</summary>
+    private static void RejectRemovedComponents(JsonElement node)
+    {
+        if (node.ValueKind != JsonValueKind.Object) return;
+        foreach (var property in node.EnumerateObject())
+            if (property.NameEquals("components") && property.Value.ValueKind == JsonValueKind.Object
+                && property.Value.EnumerateObject().Any(component => component.Name.Equals("model", StringComparison.OrdinalIgnoreCase)))
+                throw new JsonException($"Node '{(node.TryGetProperty("name", out var name) ? name.GetString() : "")}' uses the removed "
+                    + "'model' component. Instantiate the glTF instead: its nodes get Mesh Renderers, and an Animator plays its skins and clips.");
+            else if (property.NameEquals("children") && property.Value.ValueKind == JsonValueKind.Array)
+                foreach (var child in property.Value.EnumerateArray()) RejectRemovedComponents(child);
     }
 
     private static void Apply(NodeDto dto, Node node
@@ -159,6 +175,7 @@ public static partial class SceneSerializer
 
     internal static Node LoadSubtree(JsonObject data)
     {
+        using (var probe = JsonDocument.Parse(data.ToJsonString())) RejectRemovedComponents(probe.RootElement);
         var node = new Node();
         Apply(data.Deserialize<NodeDto>(Options) ?? throw new JsonException("Invalid node."), node, _ => null, _ => null);
         return node;

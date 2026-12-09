@@ -12,7 +12,7 @@ public sealed class BuildPipelineTests
     public void SceneAndAnimatedMeshRoundTrip()
     {
         var scene = SceneEditing.NewScene(demo: true);
-        scene.Root.Children[0].Components = new() { Model = new() { Asset = "ribbon.glb" } };
+        scene.Root.Children[0].Components = new() { Animator = new() { Asset = "ribbon.glb" } };
         scene.Rendering.Exposure = 0.72f;
         using var buffer = new MemoryStream();
         CookedDocument.WriteScene(buffer, scene);
@@ -20,7 +20,7 @@ public sealed class BuildPipelineTests
         buffer.Position = 0;
         var loaded = CookedDocument.ReadScene(buffer);
         Assert.Equal(scene.Root.Children[0].Id, loaded.Root.Children[0].Id);
-        Assert.Equal("ribbon.glb", loaded.Root.Children[0].Components!.Model!.Asset);
+        Assert.Equal("ribbon.glb", loaded.Root.Children[0].Components!.Animator!.Asset);
         Assert.Equal(scene.Rendering.Exposure, loaded.Rendering.Exposure);
 
         var model = SkinnedGltfFixture.Import();

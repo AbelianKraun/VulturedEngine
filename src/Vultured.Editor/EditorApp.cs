@@ -223,7 +223,7 @@ internal sealed partial class EditorApp : Application
                     _assets.WarmImportedAssets();
                     RefreshAssetResources();
                 });
-            if (_previewNode is { } preview && (_componentCard?.Type.Name is not ("model" or "animator")
+            if (_previewNode is { } preview && (_componentCard?.Type.Name != "animator"
                 || _selection.Ids.Count != 1 || preview.Id != _selection.Active))
                 ResetAnimationPreview();
             Try(UpdatePresentationPreview);

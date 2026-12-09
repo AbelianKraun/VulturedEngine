@@ -34,7 +34,7 @@ public class EditorComponentMenuTests
 
         var empty = new Node("Empty");
         Assert.NotNull(ComponentEditing.Unavailable(empty, ComponentEditing.Find("material"), Assets));
-        Assert.NotNull(ComponentEditing.Unavailable(empty, ComponentEditing.Find("animator"), Assets));
+        Assert.Null(ComponentEditing.Unavailable(empty, ComponentEditing.Find("animator"), Assets));
         Assert.NotNull(ComponentEditing.Unavailable(new Node("Car") { Components = new() { Body = new() } }, ComponentEditing.Find("vehicle"), Assets));
     }
 

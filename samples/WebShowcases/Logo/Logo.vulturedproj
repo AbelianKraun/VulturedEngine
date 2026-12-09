@@ -1,11 +1,1 @@
-{
-  "name": "Vultured | Logo",
-  "version": 1,
-  "startupScene": "Main",
-  "build": {
-    "runtime": "browser-wasm",
-    "scenes": [
-      "Main"
-    ]
-  }
-}
+{"name":"Vultured | Logo","startupScene":"Main","version":1,"window":null,"build":{"name":"Vultured | Logo","version":"1.0.0","icon":null,"configuration":"Release","runtime":"browser-wasm","scenes":["Main"],"extraAssets":null,"additive":[],"company":null,"bundleId":null,"copyright":null,"description":null,"splash":null,"textureQuality":"Balanced"},"layers":null,"projectVersion":null,"input":null}

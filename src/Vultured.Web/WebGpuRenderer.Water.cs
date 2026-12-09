@@ -127,19 +127,6 @@ internal sealed partial class WebGpuRenderer
             if (node.Components?.Water is not null) continue;
             var world = node.WorldMatrix;
             if (node.Components?.MeshRenderer is { Mesh: { } key } && Hits(ResolvePart(key), world)) return true;
-            if (node.Components?.Model?.Asset is not { } asset || GetAnimator(node) is not { } pose) continue;
-            var model = Model(asset);
-            for (var index = 0; index < model.Nodes.Count; index++)
-            {
-                if (model.Nodes[index].Mesh < 0) continue;
-                var primitives = model.Meshes[model.Nodes[index].Mesh].Primitives;
-                for (var primitive = 0; primitive < primitives.Count; primitive++)
-                {
-                    var id = $"model:{asset}#{index}/{primitive}";
-                    if (!_meshes.TryGetValue(id, out var part)) _meshes[id] = part = ModelPart(model, primitives[primitive]);
-                    if (Hits(part, pose.World(index) * world)) return true;
-                }
-            }
         }
         return false;
 

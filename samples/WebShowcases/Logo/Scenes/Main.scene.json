@@ -3,58 +3,101 @@
   "root": {
     "name": "Root",
     "id": "0d0e5e5a-fb96-54ee-a7fd-bac06007092c",
+    "visible": true,
+    "position": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    "rotation": {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "w": 1
+    },
+    "scale": {
+      "x": 1,
+      "y": 1,
+      "z": 1
+    },
     "children": [
       {
         "name": "Main Camera",
         "id": "5c17e3e5-c088-58a5-a2ba-8b58bbf468c8",
+        "components": {
+          "camera": {
+            "main": true,
+            "projection": 0,
+            "fieldOfView": 0.58,
+            "orthographicSize": 5,
+            "near": 0.05,
+            "far": 55,
+            "viewport": {
+              "x": 0,
+              "y": 0,
+              "z": 1,
+              "w": 1
+            },
+            "layerMask": 4294967295,
+            "order": 0,
+            "outputWidth": 0,
+            "outputHeight": 0
+          }
+        },
+        "visible": true,
         "position": {
           "x": 0.1,
           "y": 1.27,
           "z": 7.3
         },
         "rotation": {
-          "x": -0.04072460344839585,
-          "y": 0.008325552416859247,
-          "z": 0.00033934813119714414,
-          "w": 0.9991356648092244
+          "x": -0.0407246,
+          "y": 0.008325553,
+          "z": 0.00033934813,
+          "w": 0.9991357
         },
-        "components": {
-          "camera": {
-            "main": true,
-            "fieldOfView": 0.58,
-            "near": 0.05,
-            "far": 55
-          }
-        }
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "children": []
       },
       {
         "name": "Sun",
         "id": "e0161efe-711a-5974-b014-0bd7fe6104b7",
-        "rotation": {
-          "x": -0.24247235169095427,
-          "y": -0.19249318242027594,
-          "z": -0.04915157902114466,
-          "w": 0.9495986813738215
-        },
         "components": {
           "directionalLight": {
             "color": {
-              "x": 2.25,
-              "y": 2.5,
-              "z": 1.9
+              "x": 0.28784835,
+              "y": 0.6434576,
+              "z": 0.94350284
             },
             "intensity": 1
           }
-        }
+        },
+        "visible": true,
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": -0.19257927
+        },
+        "rotation": {
+          "x": -0.24247235,
+          "y": -0.19249319,
+          "z": -0.04915158,
+          "w": 0.94959867
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "children": []
       },
       {
         "name": "Cool rim",
         "id": "0e2a2553-89ad-5ba3-804c-bed187282161",
-        "position": {
-          "x": 2.2,
-          "y": 1.8,
-          "z": 0.12
-        },
         "components": {
           "pointLight": {
             "color": {
@@ -63,47 +106,75 @@
               "z": 9.5
             },
             "intensity": 1,
-            "range": 6.2
+            "range": 6.2,
+            "castShadows": false,
+            "shadowResolution": 0,
+            "shadowBias": 1
           }
-        }
+        },
+        "visible": true,
+        "position": {
+          "x": 2.2,
+          "y": 1.8,
+          "z": 0.12
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0,
+          "w": 1
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "children": []
       },
       {
         "name": "Key light",
         "id": "eb7b6c9b-8558-5a76-bb05-16186e175492",
+        "components": {
+          "pointLight": {
+            "color": {
+              "x": 9,
+              "y": 12.4,
+              "z": 6.1
+            },
+            "intensity": 1,
+            "range": 7.5,
+            "castShadows": false,
+            "shadowResolution": 0,
+            "shadowBias": 1
+          }
+        },
+        "visible": true,
         "position": {
           "x": -1.75,
           "y": 2.1,
           "z": 2.2
         },
-        "components": {
-          "pointLight": {
-            "color": {
-              "x": 9.0,
-              "y": 12.4,
-              "z": 6.1
-            },
-            "intensity": 1,
-            "range": 7.5
-          }
-        }
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0,
+          "w": 1
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "children": []
       },
       {
         "name": "Floor",
         "id": "421162a0-20d6-5da8-b985-cd68711c60ae",
-        "position": {
-          "x": 0,
-          "y": -0.64,
-          "z": 0
-        },
-        "scale": {
-          "x": 24,
-          "y": 1,
-          "z": 24
-        },
         "components": {
           "meshRenderer": {
             "mesh": "builtin:Plane",
-            "material": "builtin:Default"
+            "material": "builtin:Default",
+            "rayMask": 255
           },
           "surface": {
             "baseColor": {
@@ -112,76 +183,349 @@
               "z": 0.063,
               "w": 1
             },
+            "metallic": 0,
             "roughness": 0.72,
-            "metallic": 0
+            "alphaCutoff": 0.5,
+            "alphaMode": 0,
+            "normalStrength": 1,
+            "occlusionStrength": 1,
+            "emissiveColor": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "displacementMode": 0,
+            "heightScale": 0.08,
+            "heightMidLevel": 0.5,
+            "parallaxDepthWrite": false,
+            "maxTessellationFactor": 24,
+            "shadingModel": 0,
+            "toonBands": 3,
+            "toonShadowThreshold": 0.5,
+            "toonSpecularStrength": 0.25,
+            "toonRimStrength": 0.3,
+            "outlineWidth": 0,
+            "outlineColor": {
+              "x": 0.009,
+              "y": 0.006,
+              "z": 0.02
+            }
           }
-        }
+        },
+        "visible": true,
+        "position": {
+          "x": 0,
+          "y": -0.64,
+          "z": 0
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0,
+          "w": 1
+        },
+        "scale": {
+          "x": 24,
+          "y": 1,
+          "z": 24
+        },
+        "children": []
       },
       {
         "name": "Pedestal",
         "id": "6b0c0c6c-4e41-5be4-8cb2-593c3011543e",
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Cylinder",
+            "material": "builtin:Default",
+            "rayMask": 255
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.086630575,
+              "y": 0.48979592,
+              "z": 0.33346647,
+              "w": 1
+            },
+            "metallic": 0.35,
+            "roughness": 0.38,
+            "alphaCutoff": 0.5,
+            "alphaMode": 0,
+            "normalStrength": 1,
+            "occlusionStrength": 1,
+            "emissiveColor": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "displacementMode": 0,
+            "heightScale": 0.08,
+            "heightMidLevel": 0.5,
+            "parallaxDepthWrite": false,
+            "maxTessellationFactor": 24,
+            "shadingModel": 0,
+            "toonBands": 3,
+            "toonShadowThreshold": 0.5,
+            "toonSpecularStrength": 0.25,
+            "toonRimStrength": 0.3,
+            "outlineWidth": 0,
+            "outlineColor": {
+              "x": 0.009,
+              "y": 0.006,
+              "z": 0.02
+            }
+          }
+        },
+        "visible": true,
         "position": {
           "x": 0,
           "y": -0.43,
           "z": 0
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0,
+          "w": 1
         },
         "scale": {
           "x": 3.45,
           "y": 0.42,
           "z": 2.4
         },
-        "components": {
-          "meshRenderer": {
-            "mesh": "builtin:Cylinder",
-            "material": "builtin:Default"
-          },
-          "surface": {
-            "baseColor": {
-              "x": 0.05,
-              "y": 0.075,
-              "z": 0.09,
-              "w": 1
-            },
-            "roughness": 0.38,
-            "metallic": 0.35
-          }
-        }
+        "children": []
       },
       {
         "name": "Vultured logo",
         "id": "9bfa6319-6ab5-530a-9015-eaafecefc8d5",
+        "behaviours": [
+          "Showcases.Logo"
+        ],
+        "components": {},
+        "visible": true,
         "position": {
           "x": 0,
           "y": 0.96,
           "z": 0
         },
-        "behaviours": [
-          "Showcases.Logo"
-        ],
-        "components": {
-          "model": {
-            "asset": "VulturedMark.gltf"
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0,
+          "w": 1
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "children": [
+          {
+            "name": "Node 0",
+            "id": "16ca7bb4-02bd-611b-a3f5-723c14248e93",
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "children": [
+              {
+                "name": "Node 0 part 0",
+                "id": "0d7a96b2-ba63-b6fe-fdf1-68a0cfce7ad9",
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "rotation": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "scale": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "components": {
+                  "meshRenderer": {
+                    "mesh": "glb:VulturedMark.gltf#0/0",
+                    "material": "glb:VulturedMark.gltf#0/0"
+                  }
+                }
+              },
+              {
+                "name": "Node 0 part 1",
+                "id": "d71dcc17-26ce-34b6-ede5-9fa7a7103e1a",
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "rotation": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "scale": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "components": {
+                  "meshRenderer": {
+                    "mesh": "glb:VulturedMark.gltf#0/1",
+                    "material": "glb:VulturedMark.gltf#0/1"
+                  }
+                }
+              },
+              {
+                "name": "Node 0 part 2",
+                "id": "1c32c951-a51c-3c62-0fa2-32bbe2384c97",
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "rotation": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "scale": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "components": {
+                  "meshRenderer": {
+                    "mesh": "glb:VulturedMark.gltf#0/2",
+                    "material": "glb:VulturedMark.gltf#0/2"
+                  }
+                }
+              }
+            ]
           }
-        }
+        ]
       }
     ]
   },
   "lighting": {
-    "skyHorizon": {
-      "x": 0.014,
-      "y": 0.022,
-      "z": 0.035
-    },
     "skyZenith": {
       "x": 0.028,
       "y": 0.048,
       "z": 0.075
+    },
+    "skyHorizon": {
+      "x": 0.014,
+      "y": 0.022,
+      "z": 0.035
     },
     "groundColor": {
       "x": 0.045,
       "y": 0.054,
       "z": 0.062
     },
-    "shadowDistance": 13
+    "shadowDistance": 13,
+    "cloudCoverage": 0.5,
+    "cloudDensity": 1,
+    "cloudAltitude": 1500,
+    "cloudThickness": 1500,
+    "windX": 8,
+    "windZ": 3
+  },
+  "rendering": {
+    "exposure": 0.6,
+    "bloomStrength": 0.06,
+    "godRayStrength": 0.4,
+    "lensFlareStrength": 0.25,
+    "postProcessing": {
+      "backgroundBlurRadius": 24,
+      "depthOfField": false,
+      "focusDistance": 5,
+      "autofocus": false,
+      "aperture": 2.8,
+      "focalLength": 50,
+      "motionBlur": false,
+      "shutterAngle": 180,
+      "motionBlurMaxRadius": 16,
+      "fxaa": true,
+      "contrast": 1,
+      "saturation": 1,
+      "temperature": 0,
+      "vignette": 0,
+      "filmGrain": 0
+    },
+    "pointShadowBudget": 4,
+    "pointShadowDistance": 60,
+    "rayTracing": {
+      "buildGeometry": false,
+      "shadows": false,
+      "sunRadius": 0.015,
+      "localLightRadius": 0.15,
+      "mask": 255,
+      "diffuseGlobalIllumination": false,
+      "debugProbes": false,
+      "reflections": false,
+      "reflectionRoughness": 0.32,
+      "reflectionDistance": 50,
+      "probeHysteresis": 0.94
+    },
+    "fog": {
+      "enabled": false,
+      "density": 0.035,
+      "heightFalloff": 0.18,
+      "baseHeight": 0,
+      "albedo": {
+        "x": 0.9,
+        "y": 0.9,
+        "z": 0.9
+      },
+      "anisotropy": 0.4,
+      "wind": {
+        "x": 0.35,
+        "y": 0,
+        "z": 0.15
+      },
+      "noiseStrength": 0.35
+    },
+    "screenSpace": {
+      "ambientOcclusion": false,
+      "reflections": false,
+      "occlusionRadius": 1.5,
+      "occlusionStrength": 1,
+      "reflectionDistance": 25,
+      "reflectionThickness": 0.18
+    },
+    "outlines": {
+      "invertedHull": false,
+      "screenSpace": false,
+      "thickness": 1,
+      "color": {
+        "x": 0.012,
+        "y": 0.008,
+        "z": 0.025,
+        "w": 1
+      },
+      "depthThreshold": 0.025,
+      "normalThreshold": 0.24
+    },
+    "subsurfaceRadius": 0.035,
+    "subsurfaceStrength": 1,
+    "worldTextFogDensity": 0
   }
 }

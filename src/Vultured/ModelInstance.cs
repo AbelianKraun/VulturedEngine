@@ -2,13 +2,17 @@ using System.Numerics;
 
 namespace Vultured;
 
-/// <summary>Pose and transforms for one instance of a glTF model.</summary>
+/// <summary>
+/// The pose of one glTF hierarchy in a scene, as <see cref="ModelHierarchy"/> lays it out under <see cref="Root"/>:
+/// the nodes the clips move and a skin pose per glTF skin, shared by the skinned Mesh Renderers that draw it.
+/// </summary>
 public sealed class ModelInstance
 {
     private sealed record RestPose(Node Node, Vector3 Position, Quaternion Rotation, Vector3 Scale);
 
     private readonly Dictionary<int, RestPose> _poses;
     private readonly SkinPose[] _skins;
+    private readonly List<MeshRenderer> _skinned = [];
     private AnimationClip? _previous;
 
     internal ModelInstance(Node root, IReadOnlyList<AnimationClip> clips, Dictionary<int, Node> animated, SkinPose[] skins)
@@ -20,8 +24,50 @@ public sealed class ModelInstance
             entry.Value.Transform.Rotation, entry.Value.Transform.Scale));
     }
 
+    /// <summary>
+    /// Binds the clips and skins of <paramref name="data"/> to the hierarchy under <paramref name="root"/>. Its skinned Mesh
+    /// Renderers take this instance's skin poses, measured in <paramref name="root"/>'s space. With
+    /// <paramref name="animateNodes"/> false the clips pose only the skins and leave node transforms as authored.
+    /// </summary>
+    public static ModelInstance Bind(ImportedModel data, Node root, bool animateNodes = true)
+    {
+        var nodes = ModelHierarchy.Match(data, root);
+        var skins = new SkinPose?[data.Skins.Count];
+        var animated = new Dictionary<int, Node>();
+        var skinned = new List<MeshRenderer>();
+        for (var id = 0; id < nodes.Length; id++)
+        {
+            if (nodes[id] is not { } node) continue;
+            if (animateNodes) animated[id] = node;
+            var skin = data.Nodes[id].Skin;
+            if (skin < 0) continue;
+            foreach (var part in ModelHierarchy.Parts(data, id, node))
+                if (part.MeshRenderer is { } renderer)
+                {
+                    renderer.Skin = skins[skin] ??= new SkinPose(new Skeleton(data, skin));
+                    renderer.SkinSpace = root;
+                    skinned.Add(renderer);
+                }
+        }
+        var instance = new ModelInstance(root, data.Animations, animated, [.. skins.OfType<SkinPose>()]);
+        instance._skinned.AddRange(skinned);
+        return instance;
+    }
+
     public Node Root { get; }
     public IReadOnlyList<AnimationClip> Clips { get; }
+
+    /// <summary>Returns the Mesh Renderers this instance skinned to their mesh's bind pose.</summary>
+    public void Unbind()
+    {
+        foreach (var renderer in _skinned)
+            if (_skins.Contains(renderer.Skin))
+            {
+                renderer.Skin = null;
+                renderer.SkinSpace = null;
+            }
+        _skinned.Clear();
+    }
 
     public void Sample(AnimationClip? clip, float seconds, bool loop = true)
     {

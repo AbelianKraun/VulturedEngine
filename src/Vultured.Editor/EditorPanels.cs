@@ -283,7 +283,7 @@ internal sealed partial class EditorApp
         { Path: not null } or { Follower: not null } => EditorIcon.Spline,
         { Widget: not null } => EditorIcon.PanelsTopLeft,
         { WorldText: not null } => EditorIcon.Type,
-        { Model: not null } => EditorIcon.Box,
+        { Animator: not null } => EditorIcon.Box,
         _ when node.Components?.MeshRenderer is not null => EditorIcon.Box,
         _ => EditorIcon.CircleDashed,
     };

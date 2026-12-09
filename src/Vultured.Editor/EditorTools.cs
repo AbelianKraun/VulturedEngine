@@ -216,9 +216,9 @@ internal sealed partial class EditorTools(Workspace project)
                 clips = model.Animations.Select((clip, index) => new { clip.Name, index, clip.Duration }).ToArray(),
             };
         }, [Value("asset", "Model path relative to Assets.")]),
-        Change("asset_instantiate", "Add an imported model to a scene. Animated and skinned models create linked instances.", (scene, a) =>
-            SceneEditing.Describe(Assets.Instantiate(scene, a.Text("asset"), a.IdOrNull("parentId"), a.Flag("linked") ?? false)),
-            [Value("asset", "Model path relative to Assets."), Parent(), Flag("linked", "Link static models as instances too.", false)]),
+        Change("asset_instantiate", "Add an imported model to a scene as nodes with Mesh Renderers. Animated and skinned models also get an Animator.", (scene, a) =>
+            SceneEditing.Describe(Assets.Instantiate(scene, a.Text("asset"), a.IdOrNull("parentId"))),
+            [Value("asset", "Model path relative to Assets."), Parent()]),
         Sync("script_list", "List project C# source files under Assets, relative to the project.", true, _ => new { scripts = Scripts.List() }),
         Sync("script_create", "Generate a C# Behaviour template with a rotating example.", false, a =>
             Scripts.Create(a.Text("name"), a.TextOrNull("folder") ?? ScriptSources.DefaultFolder),

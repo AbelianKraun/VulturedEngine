@@ -30,7 +30,7 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
             return preview with { Details = $"{data.Width} × {data.Height} · {data.Format} · {data.Levels.Length} mips" };
         }
         if (ProjectAssets.IsModel(key))
-            return Geometry(assets, ProjectAssets.CreateHierarchy(assets.Read(key), key), Path.GetExtension(key)[1..].ToUpperInvariant());
+            return Geometry(assets, ModelHierarchy.CreateHierarchy(assets.Read(key), key), Path.GetExtension(key)[1..].ToUpperInvariant());
         if (ProjectAssets.IsPrefab(key))
         {
             var scene = new Scene();
@@ -117,8 +117,6 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
     private static AssetPreview Geometry(ProjectAssets assets, Node root, string kind)
     {
         var nodes = SceneEditing.Traverse(root).ToArray();
-        foreach (var node in nodes)
-            if (node.Components?.Model?.Asset is { } model) node.Add(ProjectAssets.CreateHierarchy(assets.Read(model), model));
         var geometry = new SceneRays(assets);
         var segments = new List<(Vector2, Vector2)>();
         var min = new Vector2(float.PositiveInfinity);

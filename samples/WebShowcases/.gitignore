@@ -4,3 +4,6 @@ Library/
 .editor-layout.ini
 .editor-preferences.json
 .editor-views/
+*/.vscode/
+*/*.slnx
+*/Scripts.csproj

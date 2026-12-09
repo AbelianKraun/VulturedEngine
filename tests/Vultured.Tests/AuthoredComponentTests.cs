@@ -54,6 +54,34 @@ public sealed class AuthoredComponentTests
     }
 
     [Fact]
+    public void BehaviourDrivesTheMeshRenderersAndAnimatorOfAnInstantiatedGltf()
+    {
+        var data = SkinnedGltfFixture.Import();
+        var scene = new Scene();
+        var group = scene.Root.Add(ModelHierarchy.CreateHierarchy(data, "ribbon.glb"));
+        group.Components = new() { Animator = new AnimatorSettings { Asset = "ribbon.glb" } };
+        var nodes = ModelHierarchy.Match(data, group);
+        var skinned = nodes[Enumerable.Range(0, data.Nodes.Count).Single(id => data.Nodes[id].Skin >= 0)]!;
+        var joint = nodes[data.Animations[0].Channels[0].TargetNode]!;
+        var rest = joint.Transform.Rotation;
+        var services = Services(scene);
+        using var scripts = new ScriptSession(scene, null!, services, null);
+        var script = scripts.Add(group, new GltfScript(data, skinned));
+
+        Assert.Same(script.Animator, services.GetAnimator(group));
+        Assert.NotNull(skinned.MeshRenderer!.Skin);
+        Assert.Same(group, skinned.MeshRenderer.SkinSpace);
+        Assert.NotEqual(rest, joint.Transform.Rotation);
+        Assert.Equal("builtin:Default", skinned.Components!.MeshRenderer!.Material);
+        Assert.Equal(0, group.Components.Animator.ClipIndex);
+
+        Assert.True(scripts.Remove(script));
+        Assert.Equal(rest, joint.Transform.Rotation);
+        Assert.Null(skinned.MeshRenderer.Skin);
+        Assert.Null(services.GetAnimator(group));
+    }
+
+    [Fact]
     public void BehaviourCanCheckCaptureModeAndRayMaterialSupportWithoutADesktop()
     {
         var scene = new Scene();
@@ -209,6 +237,30 @@ public sealed class AuthoredComponentTests
         {
             IsDeterministic = App.IsDeterministic;
             Scene.Rendering.RayTracing.Reflections = App.SupportsRayMaterials;
+        }
+    }
+
+    /// <summary>Binds the glTF's Animator from its settings, plays a clip and repaints the skinned part.</summary>
+    private sealed class GltfScript(ImportedModel data, Node part) : Behaviour
+    {
+        public Animator Animator { get; private set; } = null!;
+
+        public override void Start()
+        {
+            var settings = Node.Components!.Animator! with { ClipIndex = 0 };
+            Node.Components = Node.Components with { Animator = settings };
+            Animator = settings.Create(ModelInstance.Bind(data, Node));
+            App.SetAnimator(Node, Animator);
+            Animator.Advance(0.5f);
+            var renderer = App.GetMeshRenderer(part)!;
+            renderer.Settings = renderer.Settings with { Material = "builtin:Default" };
+        }
+
+        public override void Stop()
+        {
+            Animator.Select(-1);
+            Animator.Model.Unbind();
+            App.SetAnimator(Node, null);
         }
     }
 

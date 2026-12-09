@@ -558,11 +558,6 @@ internal sealed partial class EditorApp
         }
         if (_importDraft is not { } settings) return;
         EditorWidgets.Section(EditorIcon.Settings, "Import settings");
-        if (ProjectAssets.IsModel(key))
-        {
-            var linked = settings.Linked;
-            if (EditorWidgets.CheckProperty("Link new instances", ref linked)) _importDraft = _importDraft! with { Linked = linked };
-        }
         if (ProjectAssets.IsRasterImage(key))
         {
             var choice = settings.Srgb switch { null => 0, true => 1, false => 2 };

@@ -5,9 +5,8 @@ namespace Vultured.Editor;
 
 internal sealed class SceneRays(ProjectAssets assets)
 {
-    private readonly Dictionary<string, ImportedModel> _imported = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _imported = new(StringComparer.Ordinal);
     private readonly Dictionary<string, MeshData> _parts = new(StringComparer.Ordinal);
-    private readonly Dictionary<Node, Node> _owners = [];
     private readonly Dictionary<MeshData, SceneQueries.RayGeometry> _bounds = [];
 
     public object Cast(Scene scene, Ray ray, RaycastPrecision precision, float limit, bool backFaces, bool all)
@@ -15,19 +14,12 @@ internal sealed class SceneRays(ProjectAssets assets)
         if (!float.IsFinite(ray.Direction.LengthSquared()) || ray.Direction.LengthSquared() < 1e-12f)
             throw new ArgumentException("The ray needs a nonzero, finite direction.");
         if (!float.IsFinite(limit) || limit <= 0) throw new ArgumentException("maxDistance must be finite and positive.");
-        foreach (var node in SceneEditing.Traverse(scene.Root).ToArray())
-            if (node.Components?.Model?.Asset is { } asset)
-            {
-                var proxy = LoadModel(asset);
-                foreach (var descendant in SceneEditing.Traverse(proxy)) _owners[descendant] = node;
-                node.Add(proxy);
-            }
         var hits = new List<SceneHit>();
         if (all) SceneQueries.RaycastAllWith(scene.Root, Geometry, ray, hits, limit, precision, backFaces);
         else if (SceneQueries.RaycastWith(scene.Root, Geometry, ray, out var hit, limit, precision, backFaces)) hits.Add(hit);
         var result = hits.Select(hit => new
         {
-            nodeId = _owners.GetValueOrDefault(hit.Node, hit.Node).Id, hit.Node.Name, hit.Distance,
+            nodeId = hit.Node.Id, hit.Node.Name, hit.Distance,
             point = SceneEditing.Components(hit.Point), normal = SceneEditing.Components(hit.Normal), hit.Triangle,
             texCoord = new[] { hit.TexCoord.X, hit.TexCoord.Y }, barycentric = SceneEditing.Components(hit.Barycentric), hit.BackFace,
         }).ToArray();
@@ -54,15 +46,10 @@ internal sealed class SceneRays(ProjectAssets assets)
         if (key.StartsWith("builtin:", StringComparison.Ordinal)) return _parts[key] = SceneEditing.PrimitiveMesh(key);
         if (key.StartsWith("glb:", StringComparison.Ordinal) && key.IndexOf('#') is >= 4 and var separator)
         {
-            LoadModel(key[4..separator]);
+            var asset = key[4..separator];
+            if (_imported.Add(asset)) ModelHierarchy.CreateHierarchy(assets.Read(asset), asset, (part, mesh) => _parts[part] = mesh.Data);
             return _parts.GetValueOrDefault(key);
         }
         return null;
-    }
-
-    private Node LoadModel(string asset)
-    {
-        if (!_imported.TryGetValue(asset, out var model)) _imported[asset] = model = assets.Read(asset);
-        return ProjectAssets.CreateHierarchy(model, asset, (key, mesh) => _parts[key] = mesh);
     }
 }

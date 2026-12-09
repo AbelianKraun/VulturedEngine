@@ -88,21 +88,27 @@ public sealed class WebSceneRenderingTests
     }
 
     [Fact]
-    public void SkinPaletteUsesMeshLocalSpaceAndResetsOnClipChange()
+    public void PoseSkinsInTheAnimatorSpaceMovesTheSceneJointsAndResetsOnClipChange()
     {
         var model = SkinnedGltfFixture.Import();
-        var meshNode = Enumerable.Range(0, model.Nodes.Count).Single(index => model.Nodes[index].Skin >= 0);
-        var pose = new WebModelPose(model);
+        var group = ModelHierarchy.CreateHierarchy(model, "fixture");
+        var joint = ModelHierarchy.Match(model, group)[model.Animations[0].Channels[0].TargetNode]!;
+        var authored = joint.Transform.Rotation;
+        var pose = new WebModelPose(model, group);
+        var renderer = Assert.Single(pose.Skinned);
+        Assert.StartsWith("glb:fixture#", renderer.Renderer.Components!.MeshRenderer!.Mesh);
         pose.Update(new() { ClipIndex = 0, Loop = false }, 0);
-        var rest = pose.Palette(meshNode);
+        var rest = pose.Palette(renderer.Skin);
         Assert.All(rest, matrix => Assert.Equal(Matrix4x4.Identity, matrix));
         pose.Update(new() { ClipIndex = 0, Loop = false }, 1);
-        var bent = pose.Palette(meshNode);
+        var bent = pose.Palette(renderer.Skin);
         Assert.NotEqual(rest[1], bent[1]);
+        Assert.NotEqual(authored, joint.Transform.Rotation);
         var pivot = Vector3.Transform(Vector3.UnitY, bent[1]);
         Assert.InRange(Vector3.Distance(Vector3.UnitY, pivot), 0, 1e-5f);
         pose.Update(new() { ClipIndex = -1 }, 0);
-        Assert.Equal(rest, pose.Palette(meshNode));
+        Assert.Equal(rest, pose.Palette(renderer.Skin));
+        Assert.Equal(authored, joint.Transform.Rotation);
     }
 
     private sealed class Move : Behaviour

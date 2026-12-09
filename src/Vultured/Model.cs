@@ -11,7 +11,6 @@ public sealed class Model : IDisposable
 {
     private readonly List<IDisposable> _resources = [];
     private readonly Dictionary<int, SkinPose> _poses = [];
-    private readonly Dictionary<int, Node> _nodes = [];
 
     public Node Root { get; }
 
@@ -58,35 +57,6 @@ public sealed class Model : IDisposable
         foreach (var pose in _poses.Values) pose.Sample(clip, time, loop);
     }
 
-    /// <summary>Creates an independent transform tree and pose. The source model owns the shared GPU resources.</summary>
-    public ModelInstance CreateInstance()
-    {
-        var copies = new Dictionary<Node, Node>();
-        var poses = new Dictionary<SkinPose, SkinPose>();
-        var root = Copy(Root);
-        foreach (var (source, target) in copies)
-            if (source.MeshRenderer?.SkinSpace is { } skinSpace) target.MeshRenderer!.SkinSpace = copies[skinSpace];
-        var animated = _nodes.ToDictionary(entry => entry.Key, entry => copies[entry.Value]);
-        return new ModelInstance(root, Animations, animated, poses.Values.ToArray());
-
-        Node Copy(Node source)
-        {
-            var target = new Node(source.Name) { Visible = source.Visible };
-            if (source.MeshRenderer is { } renderer) target.AddMeshRenderer(renderer.Mesh, renderer.Material);
-            target.Transform.Position = source.Transform.Position;
-            target.Transform.Rotation = source.Transform.Rotation;
-            target.Transform.Scale = source.Transform.Scale;
-            copies.Add(source, target);
-            if (source.MeshRenderer?.Skin is { } skin)
-            {
-                if (!poses.TryGetValue(skin, out var pose)) poses[skin] = pose = new SkinPose(skin.Skeleton);
-                target.MeshRenderer!.Skin = pose;
-            }
-            foreach (var child in source.Children) target.Add(Copy(child));
-            return target;
-        }
-    }
-
     private SkinPose GetPose(int index)
     {
         if (!_poses.TryGetValue(index, out var pose))
@@ -96,6 +66,23 @@ public sealed class Model : IDisposable
 
     /// <summary>A model with no GPU content, for tests of code that only manages models.</summary>
     internal static Model Empty(string name) => new(name, [], []);
+
+    /// <summary>
+    /// The node at a <see cref="ModelHierarchy"/> path such as <c>0/2</c>, the part after <c>#</c> in a <c>glb:</c> key,
+    /// or null when the model has no such node.
+    /// </summary>
+    public Node? FindPart(string path)
+    {
+        var part = Root;
+        foreach (var segment in path.Split('/'))
+        {
+            if (!int.TryParse(segment, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                    out var index) || index >= part.Children.Count)
+                return null;
+            part = part.Children[index];
+        }
+        return part;
+    }
 
     /// <summary>First node in depth-first order with this name, or null.</summary>
     public Node? FindNode(string name) => Find(Root, name);
@@ -126,7 +113,6 @@ public sealed class Model : IDisposable
         {
             var source = data.Nodes[index];
             var node = new Node(source.Name);
-            model._nodes.Add(index, node);
             node.Transform.Scale = source.Scale;
             node.Transform.Rotation = source.Rotation;
             node.Transform.Position = source.Translation;

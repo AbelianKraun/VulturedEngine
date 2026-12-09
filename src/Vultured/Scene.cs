@@ -228,10 +228,14 @@ public sealed class Node
             var simulation = renderer.Simulation;
             var mesh = simulation is null ? renderer.Mesh : simulation.WorldMesh;
             var material = renderer.Material ?? simulation?.Fallback;
+            // A script may swap in a mesh the skin does not fit; that mesh draws unskinned at the node.
+            var skin = simulation is null && renderer.Skin is { } pose && mesh?.Skin is { } geometry
+                && geometry.Bounds.RequiredJoints <= pose.JointMatrices.Length ? pose : null;
             if (mesh is not null && material is not null)
-                items.Add(new RenderItem(mesh, material, simulation is not null ? Matrix4x4.Identity : renderer.SkinSpace?.WorldMatrix ?? WorldMatrix)
+                items.Add(new RenderItem(mesh, material, simulation is not null ? Matrix4x4.Identity
+                    : skin is not null ? renderer.SkinSpace?.WorldMatrix ?? WorldMatrix : WorldMatrix)
                 {
-                    Skin = simulation is null ? renderer.Skin : null, LayerMask = LayerMask, MotionKey = this,
+                    Skin = skin, LayerMask = LayerMask, MotionKey = this,
                     RayMask = renderer.Settings.RayMask, BakeScene = scene,
                 });
         }

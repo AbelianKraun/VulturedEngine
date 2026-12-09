@@ -274,7 +274,7 @@ internal static class BuildExport
                 var asset = key[4..separator];
                 if (!modelKeys.TryGetValue(asset, out var keys))
                 {
-                    var root = ProjectAssets.CreateHierarchy(assets.Read(asset), asset);
+                    var root = ModelHierarchy.CreateHierarchy(assets.Read(asset), asset);
                     modelKeys[asset] = keys = SceneEditing.Traverse(root).Select(part => part.Components?.MeshRenderer?.Mesh)
                         .OfType<string>().ToHashSet(StringComparer.Ordinal);
                 }

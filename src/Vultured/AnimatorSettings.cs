@@ -1,19 +1,18 @@
 namespace Vultured;
 
+/// <summary>
+/// Plays a glTF's clips on the hierarchy that instantiating the asset placed under this node: the clips move its nodes,
+/// and its skins pose the skinned Mesh Renderers there.
+/// </summary>
 public sealed record AnimatorSettings
 {
+    /// <summary>The glTF, GLB or OBJ asset whose clips and skins drive the hierarchy, relative to Assets.</summary>
+    public string? Asset { get; init; }
     public int ClipIndex { get; init; } = -1;
     public float StartTime { get; init; }
     public float Speed { get; init; } = 1;
     public bool Loop { get; init; } = true;
     public bool Play { get; init; } = true;
-
-    public static AnimatorSettings For(NodeComponents components) => components.Animator ?? FromModel(components.Model!);
-
-    public static AnimatorSettings FromModel(ModelSettings value) => new()
-    {
-        ClipIndex = value.ClipIndex, StartTime = value.StartTime, Speed = value.Speed, Loop = value.Loop, Play = value.Play,
-    };
 
 #if !VULTURED_BROWSER
     public Animator Create(ModelInstance model)

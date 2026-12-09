@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 
 namespace Vultured.Tests;
 
@@ -174,7 +175,7 @@ public class SceneSerializerTests
             {
                 Particles = new ParticleSettings { Gravity = new Vector3(1, 2, 3), Blend = ParticleBlend.Additive },
                 Body = new BodySettings { BoxSize = new Vector3(1, 0.5f, 2), Motion = BodyMotion.Kinematic },
-                Model = new ModelSettings { Asset = "Robot.glb", ClipIndex = 2 },
+                Animator = new AnimatorSettings { Asset = "Robot.glb", ClipIndex = 2 },
                 Widget = new UiWidgetSettings { Kind = WidgetKind.Select, Options = ["Yes", "No"] },
                 Surface = new SurfaceSettings
                 {
@@ -191,7 +192,7 @@ public class SceneSerializerTests
         Assert.Equal(scene.Landscape!.Brushes![0], loaded.Landscape!.Brushes![0]);
         Assert.Equal(owner.Components!.Particles, copy.Components!.Particles);
         Assert.Equal(owner.Components.Body, copy.Components.Body);
-        Assert.Equal(owner.Components.Model, copy.Components.Model);
+        Assert.Equal(owner.Components.Animator, copy.Components.Animator);
         Assert.Equal(owner.Components.Surface, copy.Components.Surface);
         Assert.Equal(owner.Components.Widget!.Options, copy.Components.Widget!.Options);
     }
@@ -219,6 +220,16 @@ public class SceneSerializerTests
 
         var ex = Assert.Throws<NotSupportedException>(() => Load(json));
         Assert.Contains("99", ex.Message);
+    }
+
+    [Fact]
+    public void The_removed_linked_model_component_is_rejected()
+    {
+        var error = Assert.Throws<JsonException>(() => Load("""
+            { "version": 4, "root": { "name": "Root", "children": [
+              { "name": "Door", "components": { "model": { "asset": "door.glb" } } } ] } }
+            """));
+        Assert.Contains("Door", error.Message);
     }
 
     [Fact]

@@ -28,7 +28,6 @@ public sealed record NodeComponents
     public VideoSettings? Video { get; init; }
     public BodySettings? Body { get; init; }
     public SurfaceSettings? Surface { get; init; }
-    public ModelSettings? Model { get; init; }
     public AnimatorSettings? Animator { get; init; }
     public JointSettings? Joint { get; init; }
     public CharacterSettings? Character { get; init; }
@@ -264,16 +263,6 @@ public sealed record CharacterSettings
     public float MoveSpeed { get; init; } = 4;
     public bool FollowCamera { get; init; }
     public Vector3 CameraOffset { get; init; } = new(0, 1.65f, 0);
-}
-
-public sealed record ModelSettings
-{
-    public string? Asset { get; init; }
-    public int ClipIndex { get; init; } = -1;
-    public float StartTime { get; init; }
-    public float Speed { get; init; } = 1;
-    public bool Loop { get; init; } = true;
-    public bool Play { get; init; } = true;
 }
 
 public sealed record SurfaceSettings

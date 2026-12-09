@@ -54,20 +54,30 @@ internal sealed class AuthoredComponentsScene : DemoScene
         ball.Tag = "Filtered";
         ball.Components = ball.Components! with { Body = new BodySettings { Motion = BodyMotion.Dynamic, Shape = BodyShape.Sphere, Radius = 0.5f, Layer = 1 } };
 
+        // The fixture as the editor instantiates a glTF: Mesh Renderers with glb: keys under a node whose Animator names the asset.
         var data = SkinnedGltfFixture.Import();
         var model = Own(Model.Create(Device, Renderer, data));
-        var ribbon = CreateNode("Animator", new(-1.3f, 0.02f, 0.1f), new()
-        {
-            Model = new ModelSettings { Asset = "fixture" }, Animator = new AnimatorSettings { ClipIndex = 0 },
-        });
-        var instance = model.CreateInstance();
-        ribbon.Add(instance.Root);
+        var ribbon = Scene.Root.Add(ModelHierarchy.CreateHierarchy(data, "fixture"));
+        ribbon.Name = "Animator";
+        ribbon.Transform.Position = new(-1.3f, 0.02f, 0.1f);
+        ribbon.Components = new() { Animator = new AnimatorSettings { Asset = "fixture", ClipIndex = 0 } };
+        ResolveParts(ribbon, model);
         _runtime = new SceneRuntime(App, Scene, assets: new SceneRuntimeResources
         {
-            ResolveModel = node => node == ribbon ? instance : null,
+            ReadModel = key => key == "fixture" ? data : throw new FileNotFoundException(key),
             ResolveLinearTexture = key => key == "flow" ? flow : Shared.Bumps,
         });
         _runtime.App.AddBehaviour<ComponentControls>(sign);
+    }
+
+    private static void ResolveParts(Node node, Model model)
+    {
+        if (node.Components?.MeshRenderer?.Mesh is { } key && model.FindPart(key[(key.IndexOf('#') + 1)..])?.MeshRenderer is { } part)
+        {
+            node.MeshRenderer!.Mesh = part.Mesh;
+            node.MeshRenderer.Material = part.Material;
+        }
+        foreach (var child in node.Children) ResolveParts(child, model);
     }
 
     private Node CreateNode(string name, Vector3 position, NodeComponents components)

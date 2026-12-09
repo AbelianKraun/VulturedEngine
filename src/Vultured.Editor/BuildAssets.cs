@@ -16,7 +16,7 @@ internal static class BuildDependencies
             var c = node.Components;
             Add(c?.Water?.FlowMap, BuildAssetKind.Linear);
             Add(c?.Water?.NormalMap, BuildAssetKind.Linear);
-            Add(c?.Model?.Asset, BuildAssetKind.Native);
+            Add(c?.Animator?.Asset, BuildAssetKind.Native);
             Add(c?.Path?.Module, BuildAssetKind.Native);
             Add(c?.Audio?.Clip);
             Add(c?.Video?.File);

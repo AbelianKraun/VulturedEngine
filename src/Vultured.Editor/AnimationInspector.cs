@@ -31,14 +31,13 @@ internal sealed partial class EditorApp
     }
 
     private static bool MatchesPreviewModel(Node node, JsonObject settings) =>
-        !settings.ContainsKey("asset") || settings["asset"]?.GetValue<string>() == node.Components?.Model?.Asset;
+        settings["asset"]?.GetValue<string>() is { } asset && asset == node.Components?.Animator?.Asset;
 
     private void ResetAnimationPreview()
     {
-        if (_previewNode is { } node && node.Components?.Model is not null &&
+        if (_previewNode is { } node && node.Components?.Animator is { } playback &&
             _graphics.InstanceFor(node) is { } instance)
         {
-            var playback = AnimatorSettings.For(node.Components);
             var clip = (uint)playback.ClipIndex < (uint)instance.Clips.Count ? instance.Clips[playback.ClipIndex] : null;
             instance.Sample(clip, playback.StartTime, playback.Loop);
         }

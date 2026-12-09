@@ -1,0 +1,80 @@
+namespace Vultured;
+
+/// <summary>
+/// The scene form of an imported glTF: one node per glTF node, and a Mesh Renderer with
+/// <c>glb:&lt;asset&gt;#&lt;path&gt;</c> mesh and material keys for each primitive. A node with several primitives gets one
+/// child per primitive before its glTF children, so a path lists child positions from the asset's group node.
+/// </summary>
+public static class ModelHierarchy
+{
+    /// <summary>Builds the group node for <paramref name="asset"/>. <paramref name="part"/> sees each primitive with its key.</summary>
+    public static Node CreateHierarchy(ImportedModel data, string asset, Action<string, ImportedPrimitive>? part = null)
+    {
+        var group = new Node(data.Name);
+        for (var index = 0; index < data.Roots.Count; index++)
+            group.Add(Convert(data.Roots[index], index.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        return group;
+
+        Node Convert(int id, string path)
+        {
+            var source = data.Nodes[id];
+            var node = new Node(source.Name);
+            node.Transform.Position = source.Translation;
+            node.Transform.Rotation = source.Rotation;
+            node.Transform.Scale = source.Scale;
+            var parts = PartCount(data, id);
+            if (parts == 1) SetKeys(node, path, data.Meshes[source.Mesh].Primitives[0]);
+            else
+                for (var index = 0; index < parts; index++)
+                    SetKeys(node.Add(new Node(PartName(source, index))), $"{path}/{index}", data.Meshes[source.Mesh].Primitives[index]);
+            var firstChild = parts > 1 ? parts : 0;
+            for (var index = 0; index < source.Children.Count; index++)
+                node.Add(Convert(source.Children[index], $"{path}/{firstChild + index}"));
+            return node;
+        }
+
+        void SetKeys(Node node, string path, ImportedPrimitive mesh)
+        {
+            var key = $"glb:{asset}#{path}";
+            node.Components = (node.Components ?? new()) with { MeshRenderer = new() { Mesh = key, Material = key } };
+            part?.Invoke(key, mesh);
+        }
+    }
+
+    /// <summary>
+    /// Finds, under <paramref name="group"/>, the node <see cref="CreateHierarchy"/> made for each glTF node, by child
+    /// position and name. An entry is null where the scene no longer has that node; nodes added after the asset's own
+    /// children do not disturb the match.
+    /// </summary>
+    public static Node?[] Match(ImportedModel data, Node group)
+    {
+        var nodes = new Node?[data.Nodes.Count];
+        for (var index = 0; index < data.Roots.Count; index++) Visit(data.Roots[index], group, index);
+        return nodes;
+
+        void Visit(int id, Node parent, int position)
+        {
+            var source = data.Nodes[id];
+            if (position >= parent.Children.Count || parent.Children[position] is not { } node || node.Name != source.Name) return;
+            nodes[id] = node;
+            var firstChild = PartCount(data, id) is var parts && parts > 1 ? parts : 0;
+            for (var index = 0; index < source.Children.Count; index++) Visit(source.Children[index], node, firstChild + index);
+        }
+    }
+
+    /// <summary>The nodes that draw the primitives of glTF node <paramref name="id"/>, given the scene node matched to it.</summary>
+    public static IEnumerable<Node> Parts(ImportedModel data, int id, Node node)
+    {
+        var source = data.Nodes[id];
+        var parts = PartCount(data, id);
+        if (parts == 1) yield return node;
+        else
+            for (var index = 0; index < Math.Min(parts, node.Children.Count); index++)
+                if (node.Children[index].Name == PartName(source, index)) yield return node.Children[index];
+    }
+
+    private static int PartCount(ImportedModel data, int id) =>
+        data.Nodes[id].Mesh < 0 ? 0 : data.Meshes[data.Nodes[id].Mesh].Primitives.Count;
+
+    private static string PartName(ImportedNode source, int index) => $"{source.Name} part {index}";
+}

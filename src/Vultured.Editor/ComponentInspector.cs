@@ -120,8 +120,7 @@ internal sealed partial class EditorApp
             }
             if (!JsonNode.DeepEquals(before, settings[field.Name])) EditComponentField(node, card, field.Name, settings[field.Name]);
         }
-        if (current.Name == "animator" || current.Name == "model" && node.Components?.Animator is null)
-            DrawAnimationPreview(node, settings);
+        if (current.Name == "animator") DrawAnimationPreview(node, settings);
         if (current.Name == "camera" && settings["outputWidth"]!.GetValue<int>() == 0 && settings["outputHeight"]!.GetValue<int>() == 0)
             ImGui.TextWrapped("This camera draws into a region of the game window.");
         if (current.Name == "audio" && settings["clip"]?.GetValue<string>() is { } clip)
@@ -164,8 +163,6 @@ internal sealed partial class EditorApp
                     || !path && name is "pathNode" or "pathStart" or "pathEnd"
                     || name == "endOffset" && settings["endNode"] is not null
                     || name == "endNodeOffset" && settings["endNode"] is null);
-            case "model":
-                return node.Components?.Animator is null || name == "asset";
             case "water":
                 var waves = settings["waves"]?.GetValue<string>();
                 return !(name == "size" && settings["shape"]?.GetValue<string>() == nameof(WaterShape.Mesh)
@@ -185,7 +182,7 @@ internal sealed partial class EditorApp
 
     private void DrawCardField(Node node, ComponentType type, ComponentField field, JsonObject settings)
     {
-        if (type.Name is "model" or "animator" && field.Name == "clipIndex" && DrawClipChoice(node, settings)) return;
+        if (type.Name == "animator" && field.Name == "clipIndex" && DrawClipChoice(node, settings)) return;
         if (type.Name == "body" && field.Name == "layer")
         {
             var layer = settings["layer"]!.GetValue<int>();
@@ -199,7 +196,6 @@ internal sealed partial class EditorApp
     {
         "meshRenderer" => EditorIcon.Box,
         "material" => EditorIcon.Palette,
-        "model" => EditorIcon.Package,
         "camera" => EditorIcon.Camera,
         "directionalLight" => EditorIcon.Sun,
         "pointLight" => EditorIcon.Lightbulb,

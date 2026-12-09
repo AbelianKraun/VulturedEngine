@@ -179,12 +179,9 @@ internal static class ComponentEditing
         new("mirror", "Planar mirror", typeof(MirrorPlane), config => config.Mirror,
             (config, value) => config with { Mirror = (MirrorPlane?)value },
             (_, value, _) => CheckMirror((MirrorPlane)value)),
-        new("model", "Linked glTF model", typeof(ModelSettings), config => config.Model,
-            (config, value) => config with { Model = (ModelSettings?)value },
-            (_, value, assets) => CheckModel((ModelSettings)value, assets)),
         new("animator", "Animator", typeof(AnimatorSettings), config => config.Animator,
             (config, value) => config with { Animator = (AnimatorSettings?)value },
-            (node, value, assets) => CheckAnimator(node, (AnimatorSettings)value, assets)),
+            (_, value, assets) => CheckAnimator((AnimatorSettings)value, assets)),
         new("joint", "Physics joint", typeof(JointSettings), config => config.Joint,
             (config, value) => config with { Joint = (JointSettings?)value },
             (node, value, _) => CheckJoint(node, (JointSettings)value)),
@@ -549,14 +546,7 @@ internal static class ComponentEditing
         assets.ValidateMaterial(settings);
     }
 
-    private static void CheckAnimator(Node node, AnimatorSettings settings, ProjectAssets assets)
-    {
-        if (node.Components?.Model?.Asset is not { } asset) throw new ArgumentException("An Animator needs a linked glTF model.");
-        CheckModel(new ModelSettings { Asset = asset, ClipIndex = settings.ClipIndex, StartTime = settings.StartTime,
-            Speed = settings.Speed, Loop = settings.Loop, Play = settings.Play }, assets);
-    }
-
-    private static void CheckModel(ModelSettings settings, ProjectAssets assets)
+    private static void CheckAnimator(AnimatorSettings settings, ProjectAssets assets)
     {
         Range(settings.StartTime, "startTime", 0);
         Range(settings.Speed, "speed", 0);
@@ -695,7 +685,7 @@ internal static class ComponentEditing
 
     public static string Category(ComponentType type) => type.Name switch
     {
-        "meshRenderer" or "material" or "model" or "decal" or "projector" or "mirror" or "camera" or "worldText" or "paint" => "Rendering",
+        "meshRenderer" or "material" or "decal" or "projector" or "mirror" or "camera" or "worldText" or "paint" => "Rendering",
         "directionalLight" or "pointLight" or "spotLight" or "areaLight" => "Lighting",
         "particles" or "trail" or "flame" or "electricArc" or "water" or "ripple" => "Effects",
         "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" => "Physics",
@@ -722,7 +712,6 @@ internal static class ComponentEditing
             "directionalLight" or "pointLight" or "spotLight" or "areaLight" when LightKind(components) is { } light =>
                 $"{light} is on this node; a node holds one light.",
             "material" or "paint" when !HasMesh(node) => "Needs a Mesh renderer with a mesh.",
-            "animator" when components.Model?.Asset is null => "Needs a Linked glTF model.",
             "body" when components.Character is not null => "Character controller has its own collider.",
             "character" when components.Body is not null => "Physics body is on this node; use a child node.",
             "vehicle" when components is { Body: not null } or { Character: not null } or { Ragdoll: not null } =>
