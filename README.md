@@ -4,7 +4,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 
 ![Vultured Editor with the Night Workshop showcase scene open](docs/images/editor-logo.png)
 
-[Windows x64 Setup](https://github.com/AbelianKraun/VulturedEngine/releases/download/v0.1.6/Vultured-v0.1.6-win-x64-setup.exe) · [Web demos](https://abeliankraun.github.io/VulturedEngine/#showcases) · [C# guide](docs/ENGINE.md) · [Editor guide](docs/EDITOR.md) · [MIT license](LICENSE)
+[Windows x64 Setup](https://github.com/AbelianKraun/VulturedEngine/releases/download/v0.1.7/Vultured-v0.1.7-win-x64-setup.exe) · [Web demos](https://abeliankraun.github.io/VulturedEngine/#showcases) · [C# guide](docs/ENGINE.md) · [Editor guide](docs/EDITOR.md) · [MIT license](LICENSE)
 
 ## Features
 

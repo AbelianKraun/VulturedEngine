@@ -2,7 +2,7 @@
 
 Notable changes to Vultured, newest first. Each release on GitHub carries its section of this file as its notes. Add new entries under **Unreleased**; when you tag a version, rename that heading to the version and its date.
 
-## Unreleased
+## v0.1.7 — 2026-12-10
 
 ### Editor
 - Choosing a weather preset in the Scene inspector updates the Scene View at once. Before, the change showed only in Play. The transition time still applies to changes made from script.
