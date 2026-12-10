@@ -1,0 +1,65 @@
+using System.Text.Json;
+using Vultured.Editor;
+
+namespace Vultured.Tests;
+
+public sealed class BuildReportTests
+{
+    [Fact]
+    public void WebCheckIdentifiesAffectedNodeAndDoesNotFlagAnUnusedOceanPreset()
+    {
+        var scene = new Scene();
+        var node = scene.Root.Add(new Node("Sea")
+        {
+            Components = new() { Water = new() { Waves = WaterWaves.Still, Preset = WaterPreset.Realistic } },
+        });
+        var file = new SceneFile("Coast", scene, "");
+        Assert.Empty(BuildReport.WebWarnings(file));
+        node.Components = new() { Water = new() { Waves = WaterWaves.Ocean, Preset = WaterPreset.Realistic } };
+        var warning = Assert.Single(BuildReport.WebWarnings(file));
+        Assert.Equal(("Coast", "Sea", node.Id, "Realistic ocean"), (warning.Scene, warning.Node, warning.NodeId, warning.Feature));
+    }
+
+    [Fact]
+    public async Task CliChecksOnlyIncludedSavedScenesWithoutExporting()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var workspace = new Workspace(root.FullName);
+            workspace.Initialize("Build check", demo: false);
+            var coast = workspace.CreateScene("Coast", demo: false);
+            coast.Scene.Rendering.PostProcessing.MotionBlur = true;
+            workspace.Save(coast.Name, coast.Scene, coast.Revision);
+            Assert.Empty(BuildReport.Preflight(workspace, null));
+            var result = await new EditorTools(workspace).Execute("build_web_check",
+                JsonSerializer.SerializeToElement(new { scenes = new[] { "Coast" } }), default);
+            var warnings = JsonSerializer.SerializeToElement(result, Workspace.Json).GetProperty("warnings");
+            Assert.Equal("Motion blur", Assert.Single(warnings.EnumerateArray()).GetProperty("feature").GetString());
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void CookedSizesIncludeEveryRepresentationButOnlyOneRowPerAsset()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            BuildAsset[] assets = [new("A.png", BuildAssetKind.Color), new("B.wav", BuildAssetKind.Native), new("A.png", BuildAssetKind.Native)];
+            var entries = new Dictionary<string, string>();
+            for (var i = 0; i < assets.Length; i++)
+            {
+                var path = Path.Combine(root.FullName, i.ToString());
+                File.WriteAllBytes(path, new byte[i + 1]);
+                entries.Add(assets[i].Entry, path);
+            }
+            var report = new BuildReport("win-x64", [], BuildReport.Measure(assets, entries), 200);
+            Assert.Equal([new BuildAssetSize("A.png", 4, 2), new BuildAssetSize("B.wav", 2, 1)], report.Assets);
+            Assert.Equal(6, report.AssetBytes);
+            var restored = JsonSerializer.Deserialize<BuildReport>(JsonSerializer.Serialize(report, Workspace.Json), Workspace.Json)!;
+            Assert.Equal(report.Assets, restored.Assets);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+}

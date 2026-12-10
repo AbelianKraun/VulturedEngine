@@ -28,13 +28,16 @@ internal sealed partial class TerrainScene : DemoScene
 
     public override string Name => "terrain";
     public override string Description =>
-        "Terrain with painted layers, trees and a GPU grass meadow trampled by a sphere; F throws spheres, C walks in first person (WASD, Shift, Space).";
+        "Eroded hills, snow on gentle slopes, trees and a GPU grass meadow. F throws spheres, C walks in first person (WASD, Shift, Space).";
 
     protected override void OnLoad()
     {
         var normalized = HeightmapGenerator.Fbm(TerrainSamples, seed: 7, frequency: 2f, octaves: 5, gain: 0.45f, flatten: 1.2f);
-        _field = Heightfield.FromNormalized(normalized, TerrainSamples, TerrainSize, TerrainHeight);
-        _terrain = Own(new Terrain(Device, _field));
+        Scene.Landscape = new LandscapeSettings { Samples = TerrainSamples, Size = TerrainSize, Height = TerrainHeight, BaseHeight = 0 };
+        _runtime = Own(new SceneRuntime(App, Scene));
+        var erosion = _runtime.App.AddBehaviour<HillErosion>(Scene.Root.Add(new Node("Eroded hills")));
+        _field = erosion.Shape(Heightfield.FromNormalized(normalized, TerrainSamples, TerrainSize, TerrainHeight));
+        _terrain = Own(new Terrain(Device, _field, Scene.Landscape!.Options));
         Renderer.Terrain = _terrain;
         PaintLayers();
         // Plants grow only where the grass layer is strong, so the meadow is dirt while they scatter and grass again after.
@@ -58,6 +61,11 @@ internal sealed partial class TerrainScene : DemoScene
         App.CameraController.MoveSpeed = 30f;
         App.CameraController.KeyboardBlocked = () => _walking || App.Ui.WantsKeyboard || App.Gui.WantsKeyboard;
         LoadMeadow();
+        var shrubs = _runtime.App.AddBehaviour<ScatterStation>(Scene.Root.Add(new Node("Scatter brush")));
+        var shrubMesh = Own(Mesh.Create(Device, VegetationMeshes.Bush()));
+        var shrubMaterial = Paint(new Vector4(0.13f, 0.35f, 0.08f, 1));
+        foreach (var node in shrubs.Stamp(_field, Meadow + new Vector2(6, -7)))
+            node.AddMeshRenderer(shrubMesh, shrubMaterial);
         LoadPhysics();
         Log.Info(FormattableString.Invariant(
             $"Terrain: {_terrain.ChunkCount} chunks, heights {_field.MinHeight:F1}..{_field.MaxHeight:F1} m, {_terrain.VegetationCount} plants placed"));
@@ -70,12 +78,15 @@ internal sealed partial class TerrainScene : DemoScene
     /// <summary>Layers: 0 grass, 1 dirt, 2 rock, 3 snow. Rules fill the map by height and slope, then a brush adds a dirt path.</summary>
     private void PaintLayers()
     {
-        _terrain.AutoPaint([
+        if (Scene.Landscape!.Options.AlpineMaterials)
+            _terrain.AutoPaint(SplatRule.Alpine(Scene.Landscape.SnowLine!.Value, Scene.Landscape.SnowMaxSlopeDegrees, TerrainHeight));
+        else _terrain.AutoPaint([
             new SplatRule(0, MaxHeight: 38f, MaxSlopeDegrees: 22f, HeightBlend: 8f, SlopeBlend: 8f, Noise: 3f),
             new SplatRule(1, MaxHeight: 6f, HeightBlend: 3f, Weight: 0.6f, Noise: 2f),
             new SplatRule(1, MinSlopeDegrees: 12f, MaxSlopeDegrees: 30f, Weight: 0.5f),
             new SplatRule(2, MinSlopeDegrees: 28f, SlopeBlend: 6f, Weight: 2f),
-            new SplatRule(3, MinHeight: 39f, MaxSlopeDegrees: 38f, HeightBlend: 5f, Weight: 3f, Noise: 3f),
+            new SplatRule(3, MinHeight: Scene.Landscape!.SnowLine!.Value, MaxSlopeDegrees: Scene.Landscape.SnowMaxSlopeDegrees,
+                HeightBlend: 5f, Weight: 3f, Noise: 3f),
         ]);
 
         // A winding dirt path, painted with the brush the way an editor would.
@@ -99,7 +110,6 @@ internal sealed partial class TerrainScene : DemoScene
 
         var sphere = Scene.Root.Add(new Node("Trampling sphere", Shared.Sphere, Paint(new Vector4(0.08f, 0.33f, 0.48f, 1), roughness: 0.36f)));
         sphere.Transform.Scale = new(1.8f);
-        _runtime = Own(new SceneRuntime(App, Scene));
         var grass = _runtime.App.AddBehaviour<MeadowGrass>(sphere);
         grass.Field = _field;
         grass.Center = Meadow;
@@ -152,6 +162,18 @@ internal sealed partial class TerrainScene : DemoScene
         var (near, mid, far) = _grassCounts;
         Log.Info($"Grass field: framebuffer {(int)_extent.X}x{(int)_extent.Y}, {near + mid + far} instances ({near} near, {mid} mid, {far} cards), {_occludedTiles} occluded tiles");
     }
+}
+
+/// <summary>Author a drainage pass and keep exposed, steep rock clear of snow.</summary>
+internal sealed class HillErosion : Behaviour
+{
+    public override void Start() => Scene.Landscape = Scene.Landscape! with
+    {
+        Options = Scene.Landscape.Options with { AlpineMaterials = true, ChunkCells = 64, SplatResolution = 1024 },
+        Erosion = new ErosionSettings(Iterations: 6, Incision: 0.5f), SnowLine = 39, SnowMaxSlopeDegrees = 38,
+    };
+
+    public Heightfield Shape(Heightfield source) => TerrainErosion.Apply(source, Scene.Landscape!.Erosion!);
 }
 
 /// <summary>

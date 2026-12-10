@@ -30,6 +30,18 @@ public sealed class FrameTimings
         /// <summary>Samples kept, warm-up excluded.</summary>
         public int Count => Math.Clamp(_added - _warmupFrames, 0, Capacity);
 
+        /// <summary>Copies the newest samples, oldest first. Warm-up follows this series' percentile policy.</summary>
+        public int CopyRecent(Span<float> destination)
+        {
+            var count = Math.Min(destination.Length, Count);
+            if (count == 0) return 0;
+            var start = (_added - _warmupFrames - count) % Capacity;
+            var first = Math.Min(count, Capacity - start);
+            _samples.AsSpan(start, first).CopyTo(destination);
+            _samples.AsSpan(0, count - first).CopyTo(destination[first..]);
+            return count;
+        }
+
         internal void Add(float ms)
         {
             Last = ms;
@@ -50,6 +62,22 @@ public sealed class FrameTimings
 
     private readonly Dictionary<string, Series> _byName = [];
     private readonly List<Series> _all = [];
+    private readonly List<FrameCapture> _captures = [];
+
+    /// <summary>Record completed GPU frames without waiting for the renderer. Dispose to stop recording.</summary>
+    public FrameCapture Capture(int capacity = 180)
+    {
+        var capture = new FrameCapture(this, capacity);
+        _captures.Add(capture);
+        return capture;
+    }
+
+    internal bool Recording => _captures.Exists(static capture => !capture.Paused);
+    internal void StopCapture(FrameCapture capture) => _captures.Remove(capture);
+    internal void Publish(GpuFrame frame)
+    {
+        foreach (var capture in _captures) capture.Record(frame);
+    }
 
     /// <summary>Series in the order they were first reported.</summary>
     public IReadOnlyList<Series> All => _all;
@@ -98,6 +126,7 @@ internal sealed unsafe class GpuProfiler : IDisposable
     {
         public readonly List<(string Name, bool IncludeInTotal, bool IncludeWarmup)> Scopes = [];
         public bool Pending;
+        public long Number;
     }
 
     private readonly Vk _vk;
@@ -110,6 +139,7 @@ internal sealed unsafe class GpuProfiler : IDisposable
     private readonly ulong[] _results = new ulong[QueriesPerSlot];
     private readonly Dictionary<(string Name, bool IncludeWarmup), double> _passTotals = [];
     private uint _base; // First query of the slot being recorded.
+    private long _submitted;
     private Slot? _recording;
     public bool SuppressPasses { get; set; }
 
@@ -161,18 +191,25 @@ internal sealed unsafe class GpuProfiler : IDisposable
             if (read != Result.Success) return; // Not ready: cannot happen after the fence, but never block on it.
         }
         _timings.Add("GPU", "Frame", Ms(0));
+        var events = _timings.Recording ? new GpuEvent[s.Scopes.Count] : null;
         _passTotals.Clear();
         var sum = 0.0;
         for (var i = 0; i < s.Scopes.Count; i++)
         {
             var ms = Ms(2 + 2 * i);
             var (name, includeInTotal, includeWarmup) = s.Scopes[i];
+            if (events is not null)
+            {
+                var offset = ((_results[2 + 2 * i] - _results[0]) & _validMask) * _msPerTick;
+                events[i] = new(name, (float)offset, (float)ms);
+            }
             if (includeInTotal) sum += ms;
             var pass = (name, includeWarmup);
             _passTotals[pass] = _passTotals.GetValueOrDefault(pass) + ms;
         }
         foreach (var (pass, ms) in _passTotals) _timings.Add("GPU", pass.Name, ms, pass.IncludeWarmup);
         _timings.Add("GPU", "Sum of passes", sum);
+        if (events is not null) _timings.Publish(new(s.Number, (float)Ms(0), Array.AsReadOnly(events)));
     }
 
     private double Ms(int begin) => ((_results[begin + 1] - _results[begin]) & _validMask) * _msPerTick;
@@ -182,6 +219,7 @@ internal sealed unsafe class GpuProfiler : IDisposable
     {
         if (!Enabled) return;
         _recording = _slots[slot];
+        _recording.Number = ++_submitted;
         _recording.Scopes.Clear();
         _recording.Pending = true;
         _base = (uint)slot * QueriesPerSlot;

@@ -37,11 +37,28 @@ public readonly record struct TexelRect(int X, int Y, int Width, int Height)
 /// <param name="HeightBlend">World units over which the height range fades out.</param>
 /// <param name="SlopeBlend">Degrees over which the slope range fades out.</param>
 /// <param name="Weight">Strength of the claim against other rules.</param>
+/// <param name="ShelteredSnow">Retain more snow in hollows and less on convex ridges.</param>
+/// <param name="HeightNoise">Additional variation in the height thresholds, in metres.</param>
 /// <param name="Noise">Random shift of the height (world units) and slope (degrees) limits, so borders wander.</param>
 public readonly record struct SplatRule(
     int Layer, float MinHeight = float.NegativeInfinity, float MaxHeight = float.PositiveInfinity,
     float MinSlopeDegrees = 0f, float MaxSlopeDegrees = 90f,
-    float HeightBlend = 4f, float SlopeBlend = 6f, float Weight = 1f, float Noise = 0f);
+    float HeightBlend = 4f, float SlopeBlend = 6f, float Weight = 1f, float Noise = 0f, bool ShelteredSnow = false, float HeightNoise = 0f)
+{
+    internal static SplatRule[] Alpine(float snowLine, float snowSlope, float heightRange)
+    {
+        var band = Math.Max(1f, heightRange * 0.04f);
+        return
+        [
+            new(0, MaxHeight: snowLine - band * 1.6f, MaxSlopeDegrees: 23, HeightBlend: band * 2, SlopeBlend: 13, Noise: 2),
+            new(1, MinSlopeDegrees: 12, MaxSlopeDegrees: 45, SlopeBlend: 11, Weight: 0.95f, Noise: 3),
+            new(2, MinSlopeDegrees: 22, SlopeBlend: 15, Weight: 1.2f, Noise: 3),
+            new(2, MinHeight: snowLine - band, HeightBlend: band, Weight: 0.75f),
+            new(3, MinHeight: snowLine, MaxSlopeDegrees: snowSlope, HeightBlend: band, SlopeBlend: 5,
+                Weight: 3.4f, ShelteredSnow: true, HeightNoise: band * 0.9f),
+        ];
+    }
+}
 
 /// <summary>
 /// Weights of up to four material layers over the terrain, one RGBA texel per sample, no GPU state.
@@ -179,6 +196,9 @@ public sealed class SplatMap
         ValidateLayer(fallbackLayer);
         var texel = WorldSize / Resolution;
         Span<float> claim = stackalloc float[LayerCount];
+        var shelter = false;
+        foreach (var rule in rules) shelter |= rule.ShelteredSnow;
+        var reach = Math.Max(field.CellSize * 2, field.WorldSize * 0.006f);
         for (var y = 0; y < Resolution; y++)
         for (var x = 0; x < Resolution; x++)
         {
@@ -188,12 +208,22 @@ public sealed class SplatMap
             // Low-frequency noise, shared by all rules so borders wander together.
             var jitter = HeightmapGenerator.GradientNoise(new Vector2(wx, wz) * 0.04f, 91);
 
+            var hollow = 0f;
+            if (shelter)
+            {
+                var surround = (field.GetHeight(wx - reach, wz) + field.GetHeight(wx + reach, wz)
+                    + field.GetHeight(wx, wz - reach) + field.GetHeight(wx, wz + reach)) * 0.25f;
+                hollow = Math.Clamp((surround - height) / reach, -0.75f, 0.75f);
+            }
+
             claim.Clear();
             foreach (var rule in rules)
             {
                 ValidateLayer(rule.Layer);
-                var h = height + jitter * rule.Noise;
+                var h = height + jitter * (rule.Noise + rule.HeightNoise);
+                if (rule.ShelteredSnow) h += hollow * rule.HeightBlend * 3f;
                 var s = slope + jitter * rule.Noise;
+                if (rule.ShelteredSnow) s = Math.Clamp(s - hollow * 22f, 0f, 90f);
                 var heightWindow = Window(h, rule.MinHeight, rule.MaxHeight, rule.HeightBlend);
                 var slopeWindow = Window(s, rule.MinSlopeDegrees, rule.MaxSlopeDegrees, rule.SlopeBlend);
                 claim[rule.Layer] += rule.Weight * heightWindow * slopeWindow;

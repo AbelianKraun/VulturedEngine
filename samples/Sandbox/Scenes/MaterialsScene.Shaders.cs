@@ -50,6 +50,9 @@ internal sealed partial class MaterialsScene
         Add("Water tank", Shared.Cube, trim, At(2.35f, 0.42f), new(1.77f, 0.33f, 1.88f));
         Add("Toon water", Shared.Cube, water, At(2.35f, 0.72f), new(1.65f, 0.31f, 1.78f));
 
+        var graph = Add("Surface graph", Shared.Cube, display, At(0, 0.9f, -1.6f), new(1.3f));
+        Own(new SceneRuntime(App, Scene)).App.AddBehaviour<GraphStation>(graph);
+
         // The CRT filter covers the whole frame, so it starts off and C turns it on.
         _crt = Own(Renderer.CreateCustomPostPass(Shader("crt.glsl"), [new("strength", ShaderParameterType.Float)]));
         _crt.Stage = Options.CustomPostHdr ? CustomPostStage.BeforeToneMapping : CustomPostStage.AfterToneMapping;

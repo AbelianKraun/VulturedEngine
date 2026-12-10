@@ -14,7 +14,7 @@ internal sealed partial class EditorTools
             return new { asset = Assets.ImportHeightmap(a.Text("source"), a.TextOrNull("name")) };
         }, [Value("source", "Local path to a heightmap."), Value("name", "Asset name without extension.", false)]),
         Sync("terrain_defaults", "Read defaults for heightfields, chunk LOD, layers, vegetation and grass.", true, _ =>
-            new { terrain = new LandscapeSettings(), grass = new GrassSettings(), layers = TerrainLayer.Defaults()
+            new { terrain = new LandscapeSettings(), erosion = new ErosionSettings(), grass = new GrassSettings(), layers = TerrainLayer.Defaults()
                 .Select(layer => new LandscapeLayer(null, layer.Tiling, layer.Roughness)).ToArray() }),
         Change("terrain_set", "Create or patch the scene terrain. Use terrain_defaults to discover settings.", (scene, args) =>
         {
@@ -24,7 +24,7 @@ internal sealed partial class EditorTools
             var terrain = state.Deserialize<LandscapeSettings>(Workspace.Json)!;
             new LandscapeEditing(Assets).Validate(terrain);
             return scene.Landscape = terrain;
-        }, [new Parameter("settings", "object", "Partial settings such as heightmap, size, height, collision, grass, options or layers.", false)]),
+        }, [new Parameter("settings", "object", "Partial settings such as heightmap, size, height, erosion, snowLine, snowMaxSlopeDegrees, collision, grass, options or layers.", false)]),
         Change("terrain_paint", "Paint a layer on the terrain splat map at a world XZ position.", (scene, args) =>
         {
             var terrain = scene.Landscape ?? throw new InvalidOperationException("The scene has no terrain.");

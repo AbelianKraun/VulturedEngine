@@ -57,6 +57,7 @@ internal sealed class ScriptSession : IDisposable
     private readonly Scene _scene;
     private readonly IInputContext _input;
     private readonly AppServices _services;
+    private ZoneStreaming? _streaming;
     private readonly List<Behaviour?> _running = [];
     private bool _updating;
     private bool _removed;
@@ -150,6 +151,17 @@ internal sealed class ScriptSession : IDisposable
         try
         {
             for (var index = 0; index < count; index++) _running[index]?.Update(time);
+            _scene.Timeline?.Advance(_scene, time.Delta);
+            if (_streaming is not null || _scene.StreamingZones.Length != 0)
+            {
+#if VULTURED_BROWSER
+                var loader = _services?.Scenes;
+#else
+                var loader = _services?.SceneLoader;
+#endif
+                if (loader is not null)
+                    (_streaming ??= new()).Update(loader, _scene.StreamingZones, _scene.MainCamera.Position);
+            }
         }
         finally
         {

@@ -10,6 +10,7 @@ try
         ?? throw new InvalidDataException("Missing player settings.");
     int? frames = null;
     string? shot = null;
+    string? checkNative = null;
     string? scene = null;
     var validation = settings.Configuration == "Debug";
     for (var i = 0; i < args.Length; i++)
@@ -17,6 +18,7 @@ try
         switch (args[i])
         {
             case "--validation": validation = true; break;
+            case "--check-native" when i + 1 < args.Length: checkNative = args[++i]; break;
             case "--frames" when i + 1 < args.Length && int.TryParse(args[i + 1], out var count) && count > 0:
                 frames = count; i++; break;
             case "--screenshot" when i + 1 < args.Length: shot = args[++i]; break;
@@ -29,6 +31,20 @@ try
         throw new ArgumentException($"Scene '{startup}' is not included in this build.");
 
     using var pack = new AssetPack(Path.Combine(package, PlayerPackage.Pack));
+    if (checkNative is not null)
+    {
+        foreach (var name in settings.Scenes)
+        {
+            using var data = pack.Open(PlayerPackage.SceneEntry(name));
+            _ = CookedDocument.ReadScene(data);
+        }
+        using var physics = new Vultured.Physics.PhysicsWorld();
+        if (physics.Advance(physics.FixedDeltaTime) != 1) throw new InvalidOperationException("PhysX did not step.");
+        using var video = new VideoDecoder(checkNative);
+        using var frame = video.ReadVideo() ?? throw new InvalidDataException("FFmpeg returned no video frame.");
+        Log.Info($"Native check passed for {settings.Scenes.Length} scenes, one PhysX step and a {frame.Width}x{frame.Height} video frame.");
+        return 0;
+    }
     byte[]? assembly = null;
     if (pack.Contains(PlayerPackage.Scripts))
     {

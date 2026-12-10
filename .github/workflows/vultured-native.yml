@@ -1,0 +1,57 @@
+name: Native player smoke
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'src/Vultured.Player/**'
+      - 'src/Vultured/Physics/**'
+      - 'src/Vultured/Video/**'
+      - 'src/Vultured.Editor/Build*.cs'
+      - 'src/Vultured.Editor/PlayerPublish.cs'
+      - 'tools/build-native-unix.sh'
+      - 'tools/physx-patches/**'
+      - '.github/workflows/vultured-native.yml'
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  native-player:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.100'
+      - name: Install x86 assembler
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y nasm
+      - name: Build bundled PhysX and FFmpeg
+        run: bash tools/build-native-unix.sh
+      - name: Export a project and exercise the packaged native backends without a display
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build src/Vultured.Editor -c Release -warnaserror
+          editor=src/Vultured.Editor/bin/Release/net11.0/Vultured.Editor
+          project="$RUNNER_TEMP/NativeSmoke"
+          "$editor" init "$project" NativeSmoke
+          "$editor" call "$project" build_export '{"output":"Export"}'
+          player="$project/Export/NativeSmoke"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            player="$project/Export/NativeSmoke.app/Contents/MacOS/NativeSmoke"
+          fi
+          test -f "$project/Export/build-report.json"
+          test -f "$(dirname "$player")/ffmpeg/ffmpeg-LICENSE.txt"
+          "$player" --check-native "$PWD/samples/Sandbox/Assets/video-signal.avi"

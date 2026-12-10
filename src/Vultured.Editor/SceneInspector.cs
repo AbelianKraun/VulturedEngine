@@ -18,6 +18,7 @@ internal sealed partial class EditorApp
         if (EditorWidgets.SectionCard(EditorIcon.Image, "Image and post-processing")) DrawPresentation();
         if (EditorWidgets.SectionCard(EditorIcon.Sparkles, "Ray tracing")) DrawRayPresentation();
         if (EditorWidgets.SectionCard(EditorIcon.Zap, "Weather and electricity")) DrawWeatherInspector();
+        if (EditorWidgets.SectionCard(EditorIcon.Layers, "Timeline and streaming")) DrawSequenceInspector();
         if (EditorWidgets.SectionCard(EditorIcon.Mountain, "Terrain")) DrawTerrainInspector();
         if (EditorWidgets.SectionCard(EditorIcon.Sticker, "Decals"))
         {
@@ -125,6 +126,10 @@ internal sealed partial class EditorApp
         EditNumber("Cloud density", light.CloudDensity, (l, value) => l with { CloudDensity = value }, 0, 10, 0.025f);
         EditNumber("Cloud altitude (m)", light.CloudAltitude, (l, value) => l with { CloudAltitude = value }, 0, 100000, 1);
         EditNumber("Cloud thickness (m)", light.CloudThickness, (l, value) => l with { CloudThickness = value }, 0.001f, 100000, 1);
+        var cumulus = light.CumulusClouds;
+        if (EditorWidgets.CheckProperty("Cumulus clouds", ref cumulus))
+            Try(() => MutateSettings("Cloud shape", () => ScenePresentationEditing.SetEnvironment(
+                _editScene, _editScene.Lighting with { CumulusClouds = cumulus })));
         var wind = light.WindVelocity;
         DragEdit("Cloud wind", EditorWidgets.DragFloat2("Cloud wind XZ (m/s)", ref wind, 0.1f), () =>
             ScenePresentationEditing.SetEnvironment(_editScene, _editScene.Lighting with { WindVelocity = wind }));
@@ -354,14 +359,6 @@ internal sealed partial class EditorApp
             DragEdit(label, EditorWidgets.DragFloat(label, ref value, speed, min, max), () => set(value));
     }
 
-    private bool AssetCombo(string label, string empty, ref string? value, bool hdr)
-    {
-        if (!EditorWidgets.BeginCombo(label, string.IsNullOrEmpty(value) ? empty : value)) return false;
-        var previous = value;
-        if (EditorWidgets.SelectionRow(empty, value is null)) value = null;
-        foreach (var image in _images)
-            if (ProjectAssets.IsSkybox(image) == hdr && EditorWidgets.SelectionRow(image, image == value)) value = image;
-        ImGui.EndCombo();
-        return previous != value;
-    }
+    private bool AssetCombo(string label, string empty, ref string? value, bool hdr) =>
+        PickAsset(label, empty, ref value, _images.Where(image => ProjectAssets.IsSkybox(image) == hdr));
 }

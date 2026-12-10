@@ -34,6 +34,9 @@ internal sealed partial class EditorApp
     private string _buildRuntime = "";
     private string _buildStartup = "";
     private readonly HashSet<string> _buildScenes = new(StringComparer.Ordinal);
+    private BuildWarning[]? _webWarnings;
+    private BuildReport? _lastBuildReport;
+    private bool _showBuildReport;
     private string _nodeName = "";
     private string _hierarchySearch = "";
     private string? _reloadTarget;
@@ -133,6 +136,7 @@ internal sealed partial class EditorApp
         ImGui.SameLine();
         if (EditorWidgets.IconButton(EditorIcon.Settings, "Preferences")) _preferencesOpen = !_preferencesOpen;
         DrawBuildPopup();
+        DrawBuildReport();
         ImGui.End();
     }
 
@@ -589,6 +593,7 @@ internal sealed partial class EditorApp
 
     private void LoadBuildSettings()
     {
+        _webWarnings = null;
         _scenes = _project.ListScenes();
         var settings = _project.Settings;
         var build = settings.Build ?? new();
@@ -642,6 +647,7 @@ internal sealed partial class EditorApp
             {
                 var included = _buildScenes.Contains(scene);
                 if (!EditorWidgets.Toggle(scene, ref included)) continue;
+                _webWarnings = null;
                 if (included)
                 {
                     _buildScenes.Add(scene);
@@ -661,21 +667,51 @@ internal sealed partial class EditorApp
         ImGui.SetNextItemWidth(430 * Scale);
         EditorWidgets.InputTextWithHint("##buildPath", "New directory (relative to project or absolute)", ref _buildPath, 1024);
         var canSave = _buildScenes.Contains(_buildStartup) && !string.IsNullOrWhiteSpace(_buildName);
+        if (_buildRuntime == PlayerPublish.WebRid)
+        {
+            if (EditorWidgets.Dialog("Check saved scenes", enabled: canSave))
+                Try(() => _webWarnings = BuildReport.Preflight(_project, BuildOptions().Scenes));
+            if (_webWarnings is not null)
+            {
+                ImGui.SameLine();
+                ImGui.TextUnformatted($"{_webWarnings.Length} web warnings");
+                if (_webWarnings.Length > 0)
+                {
+                    if (ImGui.BeginChild("##webWarnings", new(430 * Scale, 124 * Scale)))
+                        DrawBuildWarnings(_webWarnings);
+                    ImGui.EndChild();
+                }
+            }
+        }
         if (EditorWidgets.Dialog("Save settings", enabled: canSave)) Try(() => _project.SaveBuildSettings(BuildOptions()));
         ImGui.SameLine();
-        if (EditorWidgets.Dialog("Export player", EditorTone.Positive, canSave && !string.IsNullOrWhiteSpace(_buildPath)))
+        var warned = _buildRuntime == PlayerPublish.WebRid && _webWarnings is { Length: > 0 };
+        if (EditorWidgets.Dialog(warned ? "Export with warnings" : "Export player", EditorTone.Positive, canSave && !string.IsNullOrWhiteSpace(_buildPath)))
         {
             Try(() =>
             {
                 SaveAllScenes();
                 var target = _buildPath.Trim();
                 var options = BuildOptions();
+                if (options.Runtime == PlayerPublish.WebRid)
+                {
+                    var warnings = BuildReport.Preflight(_project, options.Scenes);
+                    var confirmed = warned && warnings.SequenceEqual(_webWarnings!);
+                    _webWarnings = warnings;
+                    if (warnings.Length > 0 && !confirmed) return;
+                }
                 var additive = AdditiveSceneFiles().Select(file => file.Name)
                     .Where(name => options.Scenes!.Skip(1).Contains(name, StringComparer.Ordinal)).ToArray();
                 options = options with { Additive = additive };
                 _project.SaveBuildSettings(options);
                 BeginJob(() => BuildExport.Build(_project, target, null, _shutdown.Token, options), _ =>
-                    Report($"Player exported to {Path.GetFullPath(target, _project.PathOnDisk)}"), "Exporting player…");
+                {
+                    var directory = Path.GetFullPath(target, _project.PathOnDisk);
+                    Report($"Player exported to {directory}");
+                    _lastBuildReport = System.Text.Json.JsonSerializer.Deserialize<BuildReport>(
+                        File.ReadAllText(Path.Combine(directory, BuildReport.FileName)), Workspace.Json);
+                    _showBuildReport = true;
+                }, "Exporting player…");
                 ImGui.CloseCurrentPopup();
             });
         }
@@ -701,6 +737,46 @@ internal sealed partial class EditorApp
                 if (EditorWidgets.SelectionRow(display?.Invoke(value) ?? value, value == selected)) selected = value;
             ImGui.EndCombo();
         }
+    }
+
+    private static void DrawBuildWarnings(BuildWarning[] warnings)
+    {
+        foreach (var warning in warnings)
+        {
+            var location = warning.Node is null ? warning.Scene : $"{warning.Scene} / {warning.Node}";
+            ImGui.TextWrapped($"{location} · {warning.Feature}");
+            ImGui.TextWrapped(warning.Message);
+            ImGui.Separator();
+        }
+    }
+
+    private void DrawBuildReport()
+    {
+        if (!_showBuildReport || _lastBuildReport is not { } report) return;
+        ImGui.SetNextWindowSize(new(560 * Scale, 440 * Scale), ImGuiCond.FirstUseEver);
+        if (EditorWidgets.BeginPanel("Build report", ref _showBuildReport))
+        {
+            ImGui.TextUnformatted($"{report.Platform} · {report.PackBytes:N0} bytes in game.pack before transport compression");
+            DrawBuildWarnings(report.Warnings);
+            ImGui.TextUnformatted($"{report.Assets.Length} assets · {report.AssetBytes:N0} cooked bytes");
+            if (ImGui.BeginTable("##buildAssets", 2, ImGuiTableFlags.RowBg | ImGuiTableFlags.Resizable))
+            {
+                ImGui.TableSetupColumn("Cooked bytes", ImGuiTableColumnFlags.WidthFixed, 112 * Scale);
+                ImGui.TableSetupColumn("Asset");
+                ImGui.TableHeadersRow();
+                foreach (var asset in report.Assets)
+                {
+                    ImGui.TableNextRow();
+                    ImGui.TableSetColumnIndex(0);
+                    ImGui.TextUnformatted($"{asset.Bytes:N0}");
+                    ImGui.TableSetColumnIndex(1);
+                    ImGui.TextUnformatted(asset.Asset);
+                    if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip(asset.Asset);
+                }
+                ImGui.EndTable();
+            }
+        }
+        EditorWidgets.EndPanel();
     }
 
     private void DrawConfirmations()

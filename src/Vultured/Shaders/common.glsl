@@ -26,7 +26,7 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 lightGrid; // xyz = light cluster tiles x, tiles y, depth slices; w = number of lights
     vec4 lightView; // xy = viewport size in pixels, z = near plane, w = slices / ln(far / near)
     vec4 cloudShape; // x = coverage, y = density, z = slab bottom altitude, w = slab thickness
-    vec4 cloudWind; // xy = wind velocity in m/s on the ground plane, z = seconds
+    vec4 cloudWind; // xy = wind velocity in m/s on the ground plane, z = seconds, w = cumulus mode
     vec4 physicalSun; // xyz = towards the sun, w = aerial perspective range in km (zero disables atmosphere)
     vec4 physicalMoon; // xyz = towards the moon
     vec4 physicalSunColor; // rgb = attenuated solar irradiance, w = observer altitude in km

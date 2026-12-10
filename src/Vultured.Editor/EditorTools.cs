@@ -189,6 +189,7 @@ internal sealed partial class EditorTools(Workspace project)
         Sync("asset_list", "List project assets by type.", true, _ => new
         {
             files = Assets.ListFiles(), models = Assets.ListModels(), images = Assets.ListImages(),
+            videos = Assets.ListFiles().Where(ProjectAssets.IsVideo).ToArray(),
             audio = Assets.ListAudio(), materials = Assets.ListMaterials(), prefabs = Assets.ListPrefabs(),
         }),
         Sync("asset_import", "Import a glTF, GLB or OBJ model into Assets.", false, a =>
@@ -257,7 +258,10 @@ internal sealed partial class EditorTools(Workspace project)
         Change("script_bind", "Attach or detach a compiled Behaviour type on a node.", (scene, a) =>
             SceneEditing.Describe(SceneEditing.Bind(scene, a.Id("nodeId"), a.Text("type"), a.Flag("attached") ?? true)),
             [NodeId(), Value("type", "Fully qualified C# type, e.g. Scripts.Rotate."), Flag("attached", "False detaches the behaviour.", false)]),
-        Async("build_export", "Cook included scenes and export a standalone player.", false, (a, token) =>
+        Sync("build_web_check", "Check saved scenes for WebGPU omissions and fallbacks without publishing.", true,
+            a => new { warnings = BuildReport.Preflight(project, a.Strings("scenes")) },
+            [new("scenes", "Scene names. Defaults to saved build scenes.", "array", false, ElementType: "string")]),
+        Async("build_export", "Cook included scenes, export a standalone player and report asset sizes and compatibility.", false, (a, token) =>
         {
             var settings = project.Settings;
             var saved = settings.Build ?? new(Version: settings.ReleaseVersion);

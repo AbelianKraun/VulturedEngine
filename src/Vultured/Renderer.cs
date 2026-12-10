@@ -854,7 +854,7 @@ public sealed unsafe partial class Renderer : IDisposable
         uniforms.GroundColor = new Vector4(lighting.GroundColor, 1);
         uniforms.CloudShape = new Vector4(lighting.CloudCoverage, lighting.CloudDensity, lighting.CloudAltitude, lighting.CloudThickness);
         // Wrapped so float precision in the shader holds up over long sessions; clouds jump once per wrap.
-        uniforms.CloudWind = new Vector4(lighting.WindVelocity, (float)(Now % 100000), 0);
+        uniforms.CloudWind = new Vector4(lighting.WindVelocity, (float)(Now % 100000), lighting.CumulusClouds ? 1f : 0f);
         if (sharedShadows is { } source)
         {
             uniforms.LightViewProjection = source.LightViewProjection;

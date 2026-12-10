@@ -7,7 +7,8 @@ internal sealed record NodeInfo(Guid Id, Guid? ParentId, string Name, bool Visib
 
 internal static class SceneEditing
 {
-    public static readonly string[] Primitives = ["Empty", "Cube", "Sphere", "Plane", "Cylinder", "Cone", "Capsule"];
+    public static readonly string[] Primitives = ["Empty", "Cube", "Sphere", "Plane", "Cylinder", "Cone", "Capsule",
+        "Conifer", "Broadleaf", "Bush"];
 
     public static MeshData PrimitiveMesh(string key) => PrimitiveMeshes.PrimitiveMesh(key);
 

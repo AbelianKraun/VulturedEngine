@@ -2,10 +2,32 @@
 
 Notable changes to Vultured, newest first. Each release on GitHub carries its section of this file as its notes. Add new entries under **Unreleased**; when you tag a version, rename that heading to the version and its date.
 
-## Unreleased
+## v0.1.6 — 2026-12-10
+
+### Atmosphere
+- Add an optional cumulus profile with rounded cloud towers, flatter bases and deeper self-shadowing.
+
+### Editor
+- Asset dropdowns show previews and let you search by file name or folder. The selected asset keeps its preview when the dropdown is closed.
+
+### Water
+- Flowing and still water under a physical sky use the current light for the deep-water tint, so rivers darken naturally at twilight.
+
+### Terrain
+- Add an alpine material option with sheltered snow, wider talus transitions and distance-scaled rock shading.
+- Add deterministic terrain erosion with runoff, deposition and talus relaxation. Configure snow by elevation and slope, and import heightfields up to 2049 samples per side.
+- Project rock textures onto steep slopes without stretching. Paint and erase foliage and prefab scatter in the viewport.
+
+### Project tools
+- Store scene asset references by GUID. Rename and move assets from the browser, find references and inspect missing assets.
+- List video and shader files in the asset browser, and generate previews through a bounded asynchronous cache.
+- Report WebGPU compatibility and packed asset sizes during export.
+- Capture GPU passes in the frame debugger and browse frame timings in the profiler.
+- Author node-based surface color and roughness graphs for Vulkan materials.
+- Key and sample transform tracks in the scene inspector. Load additive scenes asynchronously inside streaming zones and unload them outside their exit radius.
 
 ### Sandbox
-- The 56 demo scenes are merged into 16 (showcase, materials, surfaces, lighting, reflections, post, atmosphere, weather, water, terrain, physics, actors, vehicles, animation, ui, scripting), each a level with one station per feature, and the render test runs 28 captures instead of 62.
+- The 56 demo scenes are merged into 16 (showcase, materials, surfaces, lighting, reflections, post, atmosphere, weather, water, terrain, physics, actors, vehicles, animation, ui, scripting), each a level with one station per feature, and the render test runs 30 captures instead of 62.
 - Scene descriptions, hints, labels and logs are in English.
 
 ### Documentation

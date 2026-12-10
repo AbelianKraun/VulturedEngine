@@ -8,7 +8,11 @@ namespace Vultured.Editor;
 internal sealed partial class EditorApp
 {
     private const string ScriptPayload = "VULTURED_SCRIPT";
-    private readonly Dictionary<string, AssetPreview> _assetPreviews = new(StringComparer.Ordinal);
+    private readonly AssetPreviewCache _assetPreviews = new();
+    private string? _movingAsset;
+    private string _moveDestination = "";
+    private string[]? _assetUsers;
+    private ProjectAssets.MissingAsset[]? _missingAssets;
     private string[] _assetFiles = [];
     private string[] _scriptFiles = [];
     private string[] _assetFolderTree = [];
@@ -41,6 +45,7 @@ internal sealed partial class EditorApp
         if (_assetFolder.Length != 0 && !_assetFolderTree.Contains(_assetFolder)) _assetFolder = "";
         if (_selectedAsset is { } key && !_assetFiles.Contains(key)) _selectedAsset = null;
         _assetPreviews.Clear();
+        _assetUsers = null;
     }
 
     private void RefreshScriptFiles()
@@ -78,6 +83,19 @@ internal sealed partial class EditorApp
     private void DrawAssetBrowser()
     {
         if (EditorWidgets.IconButton(EditorIcon.RotateCw, "Refresh assets")) Try(RefreshAssetResources);
+        ImGui.SameLine();
+        if (EditorWidgets.IconButton(EditorIcon.Search, "Find missing assets")) Try(() =>
+        {
+            _missingAssets = _assets.MissingReferences();
+            ImGui.OpenPopup("Missing assets");
+        });
+        if (EditorWidgets.BeginPopup("Missing assets"))
+        {
+            if (_missingAssets is { Length: > 0 } missing)
+                foreach (var item in missing) ImGui.TextUnformatted($"{item.Document} → {item.Reference}");
+            else ImGui.TextUnformatted("All saved asset references resolve.");
+            ImGui.EndPopup();
+        }
         ImGui.SameLine();
         if (EditorWidgets.Toolbar(EditorIcon.Plus, "New")) ImGui.OpenPopup("New asset");
         ImGui.SameLine();
@@ -123,6 +141,7 @@ internal sealed partial class EditorApp
         if (openCreate) ImGui.OpenPopup("New asset");
         DrawCreateAsset();
         DrawScriptDialogs();
+        DrawAssetMoveDialog();
     }
 
     private void DrawFolderRoot()
@@ -303,6 +322,16 @@ internal sealed partial class EditorApp
         if (EditorWidgets.BeginPopupContextItem("Asset"))
         {
             DrawRevealAsset(asset);
+            if (ImGui.MenuItem("Move or rename…"))
+            {
+                _movingAsset = asset;
+                _moveDestination = asset;
+            }
+            if (ImGui.MenuItem("Find references")) Try(() =>
+            {
+                SelectAsset(asset);
+                _assetUsers = _assets.ReferencesTo(asset);
+            });
             if (_gitRepository is not null && ImGui.MenuItem("Source control history")) SelectGitFile(_assets.TextureFile(asset));
             ImGui.EndPopup();
         }
@@ -517,12 +546,37 @@ internal sealed partial class EditorApp
         Report($"Created {file}");
     });
 
-    private AssetPreview Preview(string key)
+    private AssetPreview Preview(string key) =>
+        _assetPreviews.Get(key, asset => AssetPreviewCache.Read(_project, _assets, asset));
+
+    private void DrawAssetMoveDialog()
     {
-        if (_assetPreviews.TryGetValue(key, out var preview)) return preview;
-        if (_assetPreviews.Count >= 256) _assetPreviews.Clear();
-        try { return _assetPreviews[key] = AssetPreview.Read(_assets, _project.Prefabs, key); }
-        catch (Exception error) when (error is not OutOfMemoryException) { return _assetPreviews[key] = new(error.Message); }
+        if (_movingAsset is not { } key) return;
+        ImGui.OpenPopup("Move or rename asset");
+        if (!EditorWidgets.BeginPopupModal("Move or rename asset", ImGuiWindowFlags.AlwaysAutoResize)) return;
+        ImGui.TextUnformatted($"From Assets/{key}");
+        ImGui.TextUnformatted("Destination relative to Assets, including the extension");
+        ImGui.SetNextItemWidth(420 * Scale);
+        var enter = EditorWidgets.InputTextWithHint("##destination", "Folder/name.ext", ref _moveDestination, 512, ImGuiInputTextFlags.EnterReturnsTrue);
+        if (HasUnsavedScenes) ImGui.TextUnformatted("Save all open scenes first. Moving reloads their edit history.");
+        var ready = !HasUnsavedScenes && _moveDestination.Trim().Length > 0 && _moveDestination != key;
+        ImGui.BeginDisabled(!ready);
+        if ((EditorWidgets.Dialog("Move", EditorTone.Primary) || enter) && ready) Try(() =>
+        {
+            var destination = _moveDestination.Trim().Replace('\\', '/');
+            using (_project.Lock()) _assets.MoveAsset(key, destination);
+            _movingAsset = null;
+            ImGui.CloseCurrentPopup();
+            foreach (var name in _openScenes.Keys.ToArray()) _openScenes[name] = ReadDocument(name);
+            Load(_sceneName);
+            OpenAssetFolder(ParentFolder(destination), reveal: true);
+            SelectAsset(destination);
+            Report($"Moved {key} to {destination}");
+        });
+        ImGui.EndDisabled();
+        ImGui.SameLine();
+        if (EditorWidgets.Action("Cancel")) { _movingAsset = null; ImGui.CloseCurrentPopup(); }
+        ImGui.EndPopup();
     }
 
     private void SelectScript(string file)
@@ -535,6 +589,7 @@ internal sealed partial class EditorApp
     {
         _selectedScript = null;
         if (key == _selectedAsset) return;
+        _assetUsers = null;
         if (key is null)
         {
             _selectedAsset = null;
@@ -545,7 +600,7 @@ internal sealed partial class EditorApp
         }
         var settings = ProjectAssets.CanImport(key) ? _assets.ImportSettings(key) : null;
         var material = ProjectAssets.IsMaterial(key) ? JsonSerializer.SerializeToNode(_assets.ReadMaterial(key), Workspace.Json)!.AsObject() : null;
-        _selectedAssetGuid = ProjectAssets.HasNativeAsset(key) ? _assets.Metadata(key).Guid : null;
+        _selectedAssetGuid = _assets.Metadata(key).Guid;
         _selectedAsset = key;
         _importDraft = settings;
         _reimportSource = settings?.Source ?? "";
@@ -617,6 +672,12 @@ internal sealed partial class EditorApp
         }
         ImGui.TextWrapped(key);
         if (_selectedAssetGuid is { } guid) ImGui.TextWrapped($"GUID {guid:D}");
+        if (EditorWidgets.Action("Find references")) Try(() => _assetUsers = _assets.ReferencesTo(key));
+        if (_assetUsers is { } users)
+        {
+            if (users.Length == 0) ImGui.TextWrapped("No saved references found.");
+            foreach (var user in users) ImGui.TextWrapped(user);
+        }
         var preview = Preview(key);
         preview.Draw(MathF.Min(ImGui.GetContentRegionAvail().X, 158 * Scale));
         ImGui.TextWrapped(preview.Details);
@@ -635,9 +696,12 @@ internal sealed partial class EditorApp
             EditorWidgets.Section(EditorIcon.Settings, "Surface");
             var surface = ComponentEditing.Find("material");
             foreach (var field in surface.Fields) DrawComponentField(null, surface, field, material);
+            DrawSurfaceGraph(material);
             if (EditorWidgets.Action("Save material")) Try(() =>
             {
-                using (_project.Lock()) _assets.WriteMaterial(key, material.Deserialize<SurfaceSettings>(Workspace.Json)!, overwrite: true);
+                var settings = material.Deserialize<SurfaceSettings>(Workspace.Json)!;
+                _ = settings.Graph?.Compile();
+                using (_project.Lock()) _assets.WriteMaterial(key, settings, overwrite: true);
                 RefreshAssetResources();
                 Report($"Saved {key}");
             });

@@ -382,19 +382,12 @@ internal sealed partial class EditorApp
                 string[] choices = name == "mesh"
                     ? [.. SceneEditing.Primitives.Skip(1).Select(primitive => $"builtin:{primitive}")]
                     : ["builtin:Default", "builtin:Ground", .. _assetFiles.Where(ProjectAssets.IsMaterial).Select(file => MaterialAssets.Prefix + file)];
-                if (!EditorWidgets.BeginCombo(label, Path.GetFileName(ComponentEditing.AssetKeyLabel(value)))) return;
-                if (EditorWidgets.SelectionRow("None", value is null)) settings[name] = null;
-                foreach (var choice in value is null || choices.Contains(value) ? choices : [value, .. choices])
-                    if (EditorWidgets.SelectionRow($"{ComponentEditing.AssetKeyLabel(choice)}##{choice}", value == choice)) settings[name] = choice;
-                ImGui.EndCombo();
+                var candidates = value is null || choices.Contains(value) ? choices : [value, .. choices];
+                if (PickAsset(label, "None", ref value, candidates)) settings[name] = value;
             }
             else if (name is "clip" or "asset" or "module")
             {
-                if (!EditorWidgets.BeginCombo(label, value ?? "None")) return;
-                if (EditorWidgets.SelectionRow("None", value is null)) settings[name] = null;
-                foreach (var asset in name == "clip" ? _audioClips : _models)
-                    if (EditorWidgets.SelectionRow(asset, value == asset)) settings[name] = asset;
-                ImGui.EndCombo();
+                if (PickAsset(label, "None", ref value, name == "clip" ? _audioClips : _models)) settings[name] = value;
             }
             else if (name is "bodyA" or "bodyB")
             {

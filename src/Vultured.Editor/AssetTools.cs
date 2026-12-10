@@ -11,7 +11,7 @@ internal sealed partial class EditorTools
             using var locked = project.Lock();
             return new { folder = Assets.NewFolder(a.TextOrNull("folder") ?? "", a.Text("name")) };
         }, [Value("folder", "Parent folder relative to Assets.", false), Value("name", "Folder name.")]),
-        Sync("asset_import_file", "Import a glTF, GLB, OBJ, image, WAV or RAW into an Assets folder and remember its source.", false, a =>
+        Sync("asset_import_file", "Import a model, image, WAV, video, shader or RAW into an Assets folder and remember its source.", false, a =>
         {
             using var locked = project.Lock();
             return new { asset = Assets.ImportFile(a.Text("source"), a.TextOrNull("folder") ?? "", a.TextOrNull("name")) };
@@ -40,7 +40,11 @@ internal sealed partial class EditorTools
         }, [AssetPath(), Value("colorSpace", "Raster color space: Automatic, sRGB or Linear.", false),
             Flag("lossless", "Store raster textures as RGBA8.", false),
             Flag("normalMap", "Import as a tangent-space normal map.", false)]),
-        Sync("asset_move", "Move an imported asset and preserve its GUID.", false, a =>
+        Sync("asset_references", "List project documents and models that use this asset.", true, a =>
+            new { references = Assets.ReferencesTo(a.Text("asset")) }, [AssetPath()]),
+        Sync("asset_missing", "Find unresolved GUIDs and paths in saved project documents.", true, _ =>
+            new { missing = Assets.MissingReferences() }),
+        Sync("asset_move", "Move an asset, preserve its GUID and update its references.", false, a =>
         {
             using var locked = project.Lock();
             var key = a.Text("asset");

@@ -17,13 +17,20 @@ internal sealed class PrefabAssets(ProjectAssets assets)
         return key;
     }
 
-    public Node Instantiate(Scene scene, string key, Guid? parent = null)
+    public Node Instantiate(Scene scene, string key, Guid? parent = null) =>
+        NodeClipboard.Paste(scene, parent, InstanceFactory(key)());
+
+    /// <summary>Resolve once per stroke. Each placement receives fresh IDs and its own overrides.</summary>
+    public Func<Node> InstanceFactory(string key)
     {
         var source = ReadResolved(key, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-        var ids = new Dictionary<Guid, Guid> { [Id(source)] = Guid.NewGuid() };
-        var snapshot = Map(source, ids);
-        snapshot["prefab"] = SceneSerializer.SavePrefabLink(new(key, source, ids));
-        return NodeClipboard.Paste(scene, parent, SceneSerializer.LoadSubtree(snapshot));
+        return () =>
+        {
+            var ids = new Dictionary<Guid, Guid> { [Id(source)] = Guid.NewGuid() };
+            var snapshot = Map(source, ids);
+            snapshot["prefab"] = SceneSerializer.SavePrefabLink(new(key, source, ids));
+            return SceneSerializer.LoadSubtree(snapshot);
+        };
     }
 
     public Scene Resolve(Scene scene)

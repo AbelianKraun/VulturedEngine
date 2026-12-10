@@ -89,7 +89,8 @@ internal sealed partial class Workspace(string path)
 
     public SceneFile Load(string name)
     {
-        var json = Read(ScenePath(name));
+        var source = Read(ScenePath(name));
+        var json = new ProjectAssets(Assets).ResolveReferences(source);
         using var document = JsonDocument.Parse(json);
         // Until first save, derive legacy IDs from the scene name and hierarchy position.
         if (document.RootElement.ValueKind == JsonValueKind.Object
@@ -105,7 +106,7 @@ internal sealed partial class Workspace(string path)
         {
             Prefabs.Resolve(scene);
             LoadBakes(scene);
-            return new(name, scene, Revision(json));
+            return new(name, scene, Revision(source));
         }
     }
 
@@ -121,7 +122,7 @@ internal sealed partial class Workspace(string path)
     public SceneFile ImportScene(string source, string name)
     {
         using var locked = Lock();
-        var scene = Decode(File.ReadAllText(source));
+        var scene = Decode(new ProjectAssets(Assets).ResolveReferences(File.ReadAllText(source)));
         var sourceDirectory = Path.GetDirectoryName(Path.GetFullPath(source))!;
         foreach (var key in BakeAssets.References(scene.Baking))
         {
@@ -130,7 +131,7 @@ internal sealed partial class Workspace(string path)
                 WriteBakeFile(destination, File.ReadAllBytes(Path.Combine(sourceDirectory, key)));
         }
         LoadBakes(scene);
-        var json = SceneSerializer.Save(scene);
+        var json = new ProjectAssets(Assets).SaveReferences(SceneSerializer.Save(scene));
         Write(ScenePath(name), json, overwrite: false);
         return new(name, scene, Revision(json));
     }
@@ -322,7 +323,7 @@ internal sealed partial class Workspace(string path)
 
     private string SaveCore(string name, Scene scene)
     {
-        var json = SceneSerializer.Save(scene);
+        var json = new ProjectAssets(Assets).SaveReferences(SceneSerializer.Save(scene));
         Write(ScenePath(name), json);
         return Revision(json);
     }

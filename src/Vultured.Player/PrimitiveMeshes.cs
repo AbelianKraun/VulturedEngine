@@ -10,6 +10,9 @@ internal static class PrimitiveMeshes
         "builtin:Cylinder" => MeshData.Cylinder(),
         "builtin:Cone" => MeshData.Cone(),
         "builtin:Capsule" => MeshData.Capsule(),
+        "builtin:Conifer" => VegetationMeshes.Conifer(),
+        "builtin:Broadleaf" => VegetationMeshes.Broadleaf(),
+        "builtin:Bush" => VegetationMeshes.Bush(),
         _ => throw new InvalidDataException($"Unknown primitive mesh '{key}'."),
     };
 }

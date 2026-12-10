@@ -57,6 +57,10 @@
                       ../Vultured/Terrain/TerrainOptions.cs;
                       ../Vultured/ProbeGrid.cs;
                       ../Vultured/Terrain/Heightfield.cs;
+                      ../Vultured/Terrain/TerrainErosion.cs;
+                      ../Vultured/Terrain/TerrainScatter.cs;
+                      ../Vultured/Terrain/Vegetation.cs;
+                      ../Vultured/Terrain/PoissonDisk.cs;
                       ../Vultured/Terrain/SplatMap.cs;
                       ../Vultured/AnimationClip.cs;
                       ../Vultured/AssetManager.cs;
@@ -96,6 +100,7 @@
                       ../Vultured/NativeAssetFile.cs;
                       ../Vultured/NativeDocument.cs;
                       ../Vultured/NodeComponents.cs;
+                      ../Vultured/SurfaceGraph.cs;
                       ../Vultured/NodeRuntime.cs;
                       ../Vultured/PaintBrush.cs;
                       ../Vultured/ParticleEmitter.cs;
@@ -108,6 +113,7 @@
                       ../Vultured/RayTracingSettings.cs;
                       ../Vultured/Scene.cs;
                       ../Vultured/SceneLoading.cs;
+                      ../Vultured/SceneSequence.cs;
                       ../Vultured/WebPhysics.cs;
                       ../Vultured/WebModelPose.cs;
                       ../Vultured/ModelHierarchy.cs;

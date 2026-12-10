@@ -143,6 +143,8 @@ public sealed class Node
     public bool Visible { get; set; } = true;
     public uint LayerMask { get; set; } = 1;
     public string? Tag { get; set; }
+    /// <summary>Identifies roots placed with the terrain brush. Null leaves a hand-placed node untouched by erasing.</summary>
+    public string? ScatterGroup { get; internal set; }
     public Node? Parent { get; private set; }
     public IReadOnlyList<Node> Children => _children;
 
@@ -381,6 +383,8 @@ public sealed partial class Scene
         OcclusionCulled = 0;
         LightUiTheme = false;
         Landscape = null;
+        Timeline = null;
+        StreamingZones = [];
         _proceduralGrass = null;
         OverridesProceduralGrass = false;
         GrassInteractions.Clear();

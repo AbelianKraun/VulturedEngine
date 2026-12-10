@@ -126,13 +126,13 @@ internal sealed unsafe class TerrainRenderer : IDisposable
 
     /// <summary>
     /// Binding 0 is the splat map and bindings 1 to 4 the layer images. The layer settings travel in the
-    /// push constants: A = tiling, B = roughness, C.x = how sharply height separates blended layers.
+    /// push constants: A = tiling, B = roughness, C.x = blend sharpness, with a negative sign selecting the alpine shading.
     /// </summary>
     private void BuildMaterial(Terrain terrain)
     {
         _materialSet = _allocateMaterialSet();
         _writeImage(_materialSet, 0, terrain.SplatTexture.Sampler, terrain.SplatTexture.View);
-        var push = new Push { C = new Vector4(0.6f, 0, 0, 0) };
+        var push = new Push { C = new Vector4(terrain.Options.AlpineMaterials ? -0.32f : 0.6f, 0, 0, 0) };
         for (var i = 0; i < SplatMap.LayerCount; i++)
         {
             _writeImage(_materialSet, (uint)i + 1, terrain.LayerTextures[i].Sampler, terrain.LayerTextures[i].View);

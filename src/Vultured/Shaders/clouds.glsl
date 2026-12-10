@@ -10,8 +10,29 @@ float cloudJitter(vec2 pixel, float frameIndex) {
     return fract(spatial + frameIndex * 0.61803398875);
 }
 
+float cumulusDensity(vec3 p, float height, bool detail) {
+    // A broad horizontal field controls which towers grow. The isotropic volume leaves rounded lobes.
+    vec3 base = vec3(p.x * 0.000043, 0.37, p.z * 0.000043);
+    float footprint = textureLod(cloudShapeNoise, base, 0.0).r;
+    float tower = smoothstep(0.27, 0.81, footprint);
+    float crest = mix(0.60, 1.04, tower);
+    float profile = smoothstep(0.0, 0.065, height) * (1.0 - smoothstep(crest * 0.42, crest, height));
+    vec3 lobeUv = p * 0.000086 + vec3(0.21, 0.57, 0.38);
+    float lobes = textureLod(cloudShapeNoise, lobeUv, 0.0).r;
+    float threshold = mix(0.68, 0.28, frame.cloudShape.x);
+    float shape = mix(footprint, lobes, mix(0.32, 0.57, height)) * profile;
+    float density = shape - threshold;
+    if (detail && density > 0.0) {
+        float fringe = 1.0 - smoothstep(0.03, 0.24, density);
+        float erosion = textureLod(cloudDetailNoise, p * 0.00025, 0.0).r;
+        density -= erosion * fringe * 0.11;
+    }
+    return max(0.0, density) * 9.0 * frame.cloudShape.y;
+}
+
 float cloudDensity(vec3 p, float height, bool detail) {
     p *= max(1.0, frame.weatherDrift.z);
+    if (frame.cloudWind.w > 0.0) return cumulusDensity(p, height, detail);
     float shape = textureLod(cloudShapeNoise, p * (0.00045 / 16.0), 0.0).r;
     float profile = smoothstep(0.0, 0.15, height) * (1.0 - smoothstep(0.55, 1.0, height));
     float d = shape * profile - (1.0 - frame.cloudShape.x) * 0.75;
@@ -85,6 +106,12 @@ vec4 marchClouds(vec3 origin, vec3 direction, float jitter, int steps, out float
         if (hNear > 0.0 && hNear < 1.0) lightDepth += cloudDensity(p + lightNear, hNear, false);
         if (hFar > 0.0 && hFar < 1.0) lightDepth += cloudDensity(p + lightFar, hFar, false);
         lightDepth *= lightStep * 0.0012;
+        if (frame.cloudWind.w > 0.0) {
+            vec3 through = toSun * (lightStep * 2.4);
+            float hThrough = height + through.y / thickness;
+            if (hThrough > 0.0 && hThrough < 1.0)
+                lightDepth += cloudDensity(p + through, hThrough, false) * lightStep * 0.0012;
+        }
         float sunVisibility = exp(-lightDepth) + 0.25 * exp(-lightDepth * 0.2);
         vec3 ambient = mix(frame.skyHorizon.rgb, frame.skyZenith.rgb, height) * mix(0.6, 1.2, height);
         vec3 light = frame.sunColor.rgb * sunVisibility * phase + ambient;

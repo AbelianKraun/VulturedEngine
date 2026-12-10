@@ -45,6 +45,7 @@ internal sealed class AtmosphereScene : DemoScene
         ]);
 
         _runtime = Own(new SceneRuntime(App, Scene));
+        _runtime.App.AddBehaviour<CumulusCloudControls>(Scene.Root.Add(new Node("Cloud profile controls")));
         var clearing = _runtime.App.AddBehaviour<FogClearingScript>(Scene.Root.Add(new Node("Fog clearing")));
         // The hut's inside, slightly larger than the room so the soft edge sits at the walls and the doorway.
         clearing.Center = HutOrigin + new Vector3(-3, 1.5f, 0);
@@ -187,5 +188,19 @@ internal sealed class FogClearingScript : KeyScript
         var fog = Scene.Rendering.Fog;
         var others = fog.Volumes.ToArray().Where(volume => volume.Blend != FogVolumeBlend.Clear || volume.Center != Center);
         fog.SetVolumes(active ? [.. others, FogVolume.ClearBox(Center, HalfExtents, Clearing)] : [.. others]);
+    }
+}
+
+/// <summary>Press U to change clouds without moving the camera or the sun.</summary>
+internal sealed class CumulusCloudControls : KeyScript
+{
+    internal static void Toggle(Scene scene) =>
+        scene.Lighting = scene.Lighting with { CumulusClouds = !scene.Lighting.CumulusClouds };
+
+    public override void Update(Time time)
+    {
+        if (!Pressed(Key.U)) return;
+        Toggle(Scene);
+        Log.Info($"Atmosphere demo: cumulus clouds {(Scene.Lighting.CumulusClouds ? "on" : "off")}");
     }
 }

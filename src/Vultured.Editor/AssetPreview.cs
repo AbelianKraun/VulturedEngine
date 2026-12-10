@@ -9,6 +9,8 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
 {
     public static AssetPreview Read(ProjectAssets assets, PrefabAssets prefabs, string key)
     {
+        if (ProjectAssets.IsVideo(key) || ProjectAssets.IsShader(key))
+            return new($"{Path.GetExtension(key)[1..].ToUpperInvariant()} Â· {new FileInfo(assets.TextureFile(key)).Length:N0} bytes");
         if (ProjectAssets.IsMaterial(key)) return Material(assets.ReadMaterial(key), ReadAlbedo);
         if (ProjectAssets.IsImage(key) || ProjectAssets.IsSkybox(key))
         {
@@ -27,7 +29,7 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
             while (mip + 1 < data.Levels.Length && CookedTexture.Dimension(Math.Max(data.Width, data.Height), mip) > 96)
                 mip++;
             var preview = Raster(CookedTexture.Dimension(data.Width, mip), CookedTexture.Dimension(data.Height, mip), data.DecodeLevel(mip));
-            return preview with { Details = $"{data.Width} × {data.Height} · {data.Format} · {data.Levels.Length} mips" };
+            return preview with { Details = $"{data.Width} Ã— {data.Height} Â· {data.Format} Â· {data.Levels.Length} mips" };
         }
         if (ProjectAssets.IsModel(key))
             return Geometry(assets, ModelHierarchy.CreateHierarchy(assets.Read(key), key), Path.GetExtension(key)[1..].ToUpperInvariant());
@@ -155,7 +157,11 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
         new(MathF.Pow(MathF.Max(0, color.X), 1 / 2.2f), MathF.Pow(MathF.Max(0, color.Y), 1 / 2.2f),
             MathF.Pow(MathF.Max(0, color.Z), 1 / 2.2f));
 
-    private static uint Pack(Vector4 c) => ImGui.ColorConvertFloat4ToU32(Vector4.Clamp(c, Vector4.Zero, Vector4.One));
+    private static uint Pack(Vector4 c)
+    {
+        var rgba = Vector4.Clamp(c, Vector4.Zero, Vector4.One) * 255 + new Vector4(0.5f);
+        return (uint)rgba.X | (uint)rgba.Y << 8 | (uint)rgba.Z << 16 | (uint)rgba.W << 24;
+    }
 
     public void Draw(float size)
     {
@@ -164,21 +170,26 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
         if (ImGui.IsItemVisible()) DrawAt(origin, size);
     }
 
-    internal void DrawAt(Vector2 origin, float size)
+    internal void DrawAt(Vector2 origin, float size) => DrawAt(ImGui.GetWindowDrawList(), origin, size);
+
+    internal void DrawAt(ImDrawListPtr draw, Vector2 origin, float size)
     {
-        var draw = ImGui.GetWindowDrawList();
         draw.AddRectFilled(origin, origin + new Vector2(size), 0xff241a14, 3);
         if (Pixels is { } pixels)
         {
             var step = size / Math.Max(Width, Height);
             var start = origin + (new Vector2(size) - new Vector2(Width, Height) * step) * 0.5f;
-            for (var y = 0; y < Height; y++)
-                for (var x = 0; x < Width; x++)
-                    if (pixels[y * Width + x] is var value && value >> 24 != 0)
-                    {
-                        var point = start + new Vector2(x, y) * step;
-                        draw.AddRectFilled(point, point + new Vector2(step), value);
-                    }
+            var stride = Math.Max(1, (int)MathF.Ceiling(1f / step));
+            for (var y = 0; y < Height; y += stride)
+                for (var x = 0; x < Width; x += stride)
+                {
+                    var w = Math.Min(stride, Width - x);
+                    var h = Math.Min(stride, Height - y);
+                    var value = pixels[(y + h / 2) * Width + x + w / 2];
+                    if (value >> 24 == 0) continue;
+                    var point = start + new Vector2(x, y) * step;
+                    draw.AddRectFilled(point, point + new Vector2(w, h) * step, value);
+                }
         }
         if (Lines is { } lines)
             foreach (var (from, to) in lines)

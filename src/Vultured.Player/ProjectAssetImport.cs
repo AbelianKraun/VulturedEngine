@@ -169,13 +169,39 @@ internal sealed partial class ProjectAssets
         var target = CheckedPath(destination);
         if (!Path.GetExtension(key).Equals(Path.GetExtension(destination), StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Keep the asset extension when moving it.");
-        _ = Metadata(key);
+        if (!IsProjectAsset(key) || IsMaterial(key) != IsMaterial(destination) || IsPrefab(key) != IsPrefab(destination))
+            throw new ArgumentException("Keep the complete asset extension when moving it.");
+        if (File.Exists(target)) throw new IOException("An asset already exists at the destination.");
+        if (ModelUsers(key).FirstOrDefault() is { } model)
+            throw new InvalidOperationException($"'{model}' uses this file by relative URI. Update the model before moving its dependency.");
+        var id = Metadata(key).Guid;
+        if (ReferenceIndex()[id] != key) throw new InvalidOperationException("Use the asset's canonical path.");
         if (File.Exists(target + MetaExtension)) throw new IOException("Asset metadata already exists at the destination.");
-        File.Move(original, target);
-        try { File.Move(original + MetaExtension, target + MetaExtension); }
+        var edits = PlanMove(key, destination, id);
+        var added = IsModel(key) ? CopyDependencies(original, destination) : [];
+        var written = 0;
+        var moved = false;
+        var movedMeta = false;
+        try
+        {
+            File.Move(original, target);
+            moved = true;
+            File.Move(original + MetaExtension, target + MetaExtension);
+            movedMeta = true;
+            foreach (var (file, before, after) in edits)
+            {
+                var document = file == original ? target : file;
+                if (Workspace.Read(document) != before) throw new IOException($"'{document}' changed during the move.");
+                Workspace.Write(document, after);
+                written++;
+            }
+        }
         catch
         {
-            File.Move(target, original);
+            if (movedMeta) File.Move(target + MetaExtension, original + MetaExtension);
+            if (moved) File.Move(target, original);
+            foreach (var (file, before, _) in edits.Take(written)) Workspace.Write(file, before);
+            foreach (var file in added) File.Delete(file);
             throw;
         }
     }

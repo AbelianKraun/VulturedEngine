@@ -229,7 +229,18 @@ void main() {
     }
 
     vec3 transmission = exp(-max(water.absorption.rgb, vec3(0)) * thickness);
-    vec3 refracted = mix(water.deepColor.rgb, texture(opaqueColor, uv).rgb, transmission);
+    vec3 deepRadiance = water.deepColor.rgb;
+#ifndef REALISTIC_OCEAN
+    if (shaped && frame.physicalSun.w > 0.0) {
+        // DeepColor describes the scattered tint. Under a physical sky it must receive light
+        // before it can replace the absorbed scene color. Specular reflections are already lit.
+        vec3 surfaceUp = dot(riverNormal, riverNormal) > 1e-6 ? normalize(riverNormal) : vec3(0, 1, 0);
+        vec3 sky = texture(irradianceMap, surfaceUp).rgb;
+        vec3 direct = frame.sunColor.rgb * (sun * max(dot(surfaceUp, light), 0.0) / PI);
+        deepRadiance *= sky + direct;
+    }
+#endif
+    vec3 refracted = mix(deepRadiance, texture(opaqueColor, uv).rgb, transmission);
     vec3 color = mix(refracted, reflected, fresnel);
     color += frame.sunColor.rgb * sun * waterSpecular(normal, view, light, roughness);
     color += waterPointHighlights(worldPosition, normal, view, roughness, false);

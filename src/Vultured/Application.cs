@@ -596,8 +596,12 @@ public abstract partial class Application : IDisposable
         if (ImGui.SliderFloat("Normal threshold", ref normal, 0.01f, 2f)) settings.NormalThreshold = normal;
     }
 
+    private readonly FrameDebugger _frameDebugger = new();
+
     private void DrawTimings()
     {
+        if (ImGui.CollapsingHeader("Frame debugger")) _frameDebugger.Draw(Renderer.Timings);
+        else _frameDebugger.Dispose();
         if (!ImGui.CollapsingHeader("Timings (ms)")) return;
         foreach (var series in Renderer.Timings.All)
             ImGui.Text(FormattableString.Invariant($"{series.Group} {series.Name,-26}{series.Recent,7:F3}"));

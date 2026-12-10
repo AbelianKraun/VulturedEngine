@@ -6,7 +6,7 @@ namespace Vultured.Editor;
 internal static partial class EditorWidgets
 {
     /// <summary>A combo box that ends in the same chevron as the accordions, in place of ImGui's arrow button.</summary>
-    internal static bool BeginCombo(string label, string preview)
+    internal static bool BeginCombo(string label, string preview, AssetPreview? thumbnail = null)
     {
         var id = FieldId(label);
         var start = ImGui.GetCursorScreenPos();
@@ -15,7 +15,19 @@ internal static partial class EditorWidgets
         var chevron = Glyph(EditorIcon.ChevronDown);
         var chevronWidth = ImGui.CalcTextSize(chevron).X;
         var padding = ImGui.GetStyle().FramePadding;
-        var open = ImGui.BeginCombo(id, FitLabel(preview, size.X - 2 * padding.X - chevronWidth - 6 * Scale), ImGuiComboFlags.NoArrowButton);
+        var textWidth = size.X - 2 * padding.X - chevronWidth - 6 * Scale;
+        var thumbnailSize = size.Y - 4 * Scale;
+        var thumbnailSpace = thumbnailSize + 6 * Scale;
+        var showThumbnail = thumbnail is { Pixels: not null } or { Lines: not null }
+            && thumbnailSize > 0 && textWidth > thumbnailSpace + ImGui.GetFontSize();
+        var caption = FitLabel(preview, showThumbnail ? textWidth - thumbnailSpace : textWidth);
+        var open = ImGui.BeginCombo(id, showThumbnail ? "" : caption, ImGuiComboFlags.NoArrowButton);
+        if (showThumbnail)
+        {
+            // BeginCombo can switch the current window to the popup. Draw to the field's parent list.
+            thumbnail!.DrawAt(draw, start + new Vector2(padding.X, (size.Y - thumbnailSize) * 0.5f), thumbnailSize);
+            draw.AddText(start + new Vector2(padding.X + thumbnailSpace, padding.Y), ImGui.GetColorU32(ImGuiCol.Text), caption);
+        }
         draw.AddText(start + new Vector2(size.X - padding.X - chevronWidth, padding.Y), ImGui.GetColorU32(EditorPalette.Muted), chevron);
         return MenuShadow(open);
     }

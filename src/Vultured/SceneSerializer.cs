@@ -38,6 +38,8 @@ public static partial class SceneSerializer
             DecalBudget = scene.DecalBudget == DecalSettings.DefaultBudget ? null : scene.DecalBudget,
             DecalsEnabled = scene.DecalsEnabled ? null : false,
             Landscape = scene.Landscape,
+            Timeline = scene.Timeline,
+            StreamingZones = scene.StreamingZones.Length == 0 ? null : scene.StreamingZones,
             Weather = scene.Weather is { } weather ? new(weather.Preset, weather.TransitionSeconds, weather.Seed) : null,
         };
 
@@ -96,6 +98,8 @@ public static partial class SceneSerializer
         scene.DecalBudget = document.DecalBudget ?? DecalSettings.DefaultBudget;
         scene.DecalsEnabled = document.DecalsEnabled ?? true;
         scene.Landscape = document.Landscape;
+        scene.Timeline = document.Timeline;
+        scene.StreamingZones = document.StreamingZones ?? [];
         if (document.Weather is { } weather)
             scene.Weather = new WeatherSystem(weather.Preset, weather.Seed) { TransitionSeconds = weather.TransitionSeconds };
         if (document.ElectricArcs is { Count: > 0 } arcs) MigrateElectricArcs(scene, arcs);
@@ -134,6 +138,7 @@ public static partial class SceneSerializer
         node.Visible = dto.Visible;
         node.LayerMask = dto.LayerMask ?? 1;
         node.Tag = dto.Tag;
+        node.ScatterGroup = dto.ScatterGroup;
         node.Transform.Position = Vec(dto.Position);
         node.Transform.Rotation = new Quaternion(dto.Rotation.X, dto.Rotation.Y, dto.Rotation.Z, dto.Rotation.W);
         node.Transform.Scale = Vec(dto.Scale);
@@ -165,6 +170,7 @@ public static partial class SceneSerializer
         Visible = node.Visible,
         LayerMask = node.LayerMask == 1 ? null : node.LayerMask,
         Tag = node.Tag,
+        ScatterGroup = node.ScatterGroup,
         Position = Vec(node.Transform.Position),
         Rotation = new QuatDto(node.Transform.Rotation.X, node.Transform.Rotation.Y, node.Transform.Rotation.Z, node.Transform.Rotation.W),
         Scale = Vec(node.Transform.Scale),
@@ -191,7 +197,7 @@ public static partial class SceneSerializer
     // if Lighting renames one, adapt the matching line in each.
     private static LightingDto ToDto(Lighting l) => new(
         Vec(l.SkyZenith), Vec(l.SkyHorizon), Vec(l.GroundColor), l.ShadowDistance,
-        l.CloudCoverage, l.CloudDensity, l.CloudAltitude, l.CloudThickness, l.WindVelocity.X, l.WindVelocity.Y);
+        l.CloudCoverage, l.CloudDensity, l.CloudAltitude, l.CloudThickness, l.WindVelocity.X, l.WindVelocity.Y, l.CumulusClouds ? true : null);
 
     // Fields added after version 1 are nullable in the DTO, so older files fall back to the Lighting defaults.
     private static Lighting FromDto(LightingDto l)
@@ -204,6 +210,7 @@ public static partial class SceneSerializer
             CloudDensity = l.CloudDensity ?? d.CloudDensity,
             CloudAltitude = l.CloudAltitude ?? d.CloudAltitude,
             CloudThickness = l.CloudThickness ?? d.CloudThickness,
+            CumulusClouds = l.CumulusClouds ?? d.CumulusClouds,
             WindVelocity = new Vector2(l.WindX ?? d.WindVelocity.X, l.WindZ ?? d.WindVelocity.Y),
         };
     }
@@ -272,7 +279,7 @@ public static partial class SceneSerializer
     private readonly record struct QuatDto(float X, float Y, float Z, float W);
     private sealed record LightingDto(
         Vec3Dto SkyZenith, Vec3Dto SkyHorizon, Vec3Dto GroundColor, float? ShadowDistance,
-        float? CloudCoverage, float? CloudDensity, float? CloudAltitude, float? CloudThickness, float? WindX, float? WindZ);
+        float? CloudCoverage, float? CloudDensity, float? CloudAltitude, float? CloudThickness, float? WindX, float? WindZ, bool? CumulusClouds);
     private sealed record WeatherDto(WeatherPreset Preset, float TransitionSeconds, int Seed);
     private static void MigrateElectricArcs(Scene scene, List<ElectricArcDto> arcs)
     {
@@ -356,6 +363,7 @@ public static partial class SceneSerializer
         public bool Visible { get; set; } = true;
         public uint? LayerMask { get; set; }
         public string? Tag { get; set; }
+        public string? ScatterGroup { get; set; }
         public Vec3Dto Position { get; set; }
         public QuatDto Rotation { get; set; } = new(0, 0, 0, 1);
         public Vec3Dto Scale { get; set; } = new(1, 1, 1);
@@ -381,6 +389,8 @@ public static partial class SceneSerializer
         public int? DecalBudget { get; set; }
         public bool? DecalsEnabled { get; set; }
         public LandscapeSettings? Landscape { get; set; }
+        public SceneSequence? Timeline { get; set; }
+        public StreamingZone[]? StreamingZones { get; set; }
         public WeatherDto? Weather { get; set; }
         public List<ElectricArcDto>? ElectricArcs { get; set; }
     }

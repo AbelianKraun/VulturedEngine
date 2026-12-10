@@ -38,5 +38,5 @@ void main() {
     vec4 farPoint = frame.inverseViewProjection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
     vec3 direction = normalize(farPoint.xyz / farPoint.w - frame.cameraPosition.xyz);
     float jitter = cloudJitter(gl_FragCoord.xy, history.windDeltaAndJitter.w);
-    cloud = marchClouds(frame.cameraPosition.xyz, direction, jitter, 24, cloudDistance);
+    cloud = marchClouds(frame.cameraPosition.xyz, direction, jitter, frame.cloudWind.w > 0.0 ? 36 : 24, cloudDistance);
 }

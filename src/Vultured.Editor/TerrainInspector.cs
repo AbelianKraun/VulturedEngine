@@ -12,6 +12,8 @@ internal sealed partial class EditorApp
     private LandscapeSettings? _terrainDraft;
     private bool _terrainPaint;
     private int _paintLayer;
+    private bool _scatterMode;
+    private string _scatterSource = "Bush";
     private float _brushRadius = 3;
     private float _brushStrength = 0.45f;
     private float _brushFalloff = 0.6f;
@@ -32,19 +34,36 @@ internal sealed partial class EditorApp
         }
         var draft = _terrainDraft;
         var heightmap = draft.Heightmap;
-        if (EditorWidgets.BeginCombo("Heightmap", heightmap ?? "Procedural"))
-        {
-            if (EditorWidgets.SelectionRow("Procedural", heightmap is null)) heightmap = null;
-            foreach (var key in _assets.ListHeightmaps())
-                if (EditorWidgets.SelectionRow(key, heightmap == key)) heightmap = key;
-            ImGui.EndCombo();
-        }
+        PickAsset("Heightmap", "Procedural", ref heightmap,
+            _assetFiles.Where(key => key.EndsWith(".raw", StringComparison.OrdinalIgnoreCase) || key.EndsWith(".png", StringComparison.OrdinalIgnoreCase)));
         var (samples, seed, size, height, baseHeight) = (draft.Samples, draft.Seed, draft.Size, draft.Height, draft.BaseHeight);
         if (heightmap is null) EditorWidgets.InputInt("Samples", ref samples);
         EditorWidgets.InputInt("Terrain seed", ref seed);
         EditorWidgets.DragFloat("Terrain size", ref size, 1, 1, 100000);
         EditorWidgets.DragFloat("Terrain height", ref height, 0.1f, 0, 100000);
         EditorWidgets.DragFloat("Base height", ref baseHeight, 0.1f);
+        var erosion = draft.Erosion;
+        var enableErosion = erosion is not null;
+        if (EditorWidgets.CheckProperty("Terrain erosion", ref enableErosion)) erosion = enableErosion ? new() : null;
+        if (erosion is not null && EditorWidgets.TreeSection(EditorIcon.Mountain, "Erosion settings"))
+        {
+            var (iterations, incision, deposition, talus, thermal) = erosion;
+            EditorWidgets.DragInt("Iterations", ref iterations, 1, 1, 128);
+            EditorWidgets.DragFloat("Stream incision", ref incision, 0.01f, 0, 1);
+            EditorWidgets.DragFloat("Sediment deposition", ref deposition, 0.01f, 0, 1);
+            EditorWidgets.DragFloat("Talus angle (°)", ref talus, 0.5f, 0, 90);
+            EditorWidgets.DragFloat("Thermal rate", ref thermal, 0.01f, 0, 1);
+            erosion = new(iterations, incision, deposition, talus, thermal);
+            ImGui.TreePop();
+        }
+        var overrideSnow = draft.SnowLine.HasValue;
+        var snowLine = draft.SnowLine ?? baseHeight + height * 0.75f;
+        var snowSlope = draft.SnowMaxSlopeDegrees;
+        var alpine = draft.Options.AlpineMaterials;
+        EditorWidgets.CheckProperty("Alpine materials", ref alpine);
+        EditorWidgets.CheckProperty("Override snow line", ref overrideSnow);
+        if (overrideSnow) EditorWidgets.DragFloat("Snow altitude (m)", ref snowLine, 0.5f, -100000, 200000);
+        EditorWidgets.DragFloat("Snow max slope (°)", ref snowSlope, 0.5f, 0, 90);
         var (chunk, splat, lod) = (draft.Options.ChunkCells, draft.Options.SplatResolution, draft.Options.LodDistance);
         if (EditorWidgets.TreeSection(EditorIcon.Mountain, "Terrain resolution"))
         {
@@ -96,7 +115,8 @@ internal sealed partial class EditorApp
         _terrainDraft = draft = draft with
         {
             Heightmap = heightmap, Samples = samples, Seed = seed, Size = size, Height = height, BaseHeight = baseHeight,
-            Options = draft.Options with { ChunkCells = chunk, SplatResolution = splat, LodDistance = lod },
+            Erosion = erosion, SnowLine = overrideSnow ? snowLine : null, SnowMaxSlopeDegrees = snowSlope,
+            Options = draft.Options with { ChunkCells = chunk, SplatResolution = splat, LodDistance = lod, AlpineMaterials = alpine },
             Collision = collision, Conifers = conifers, Broadleaves = broadleaves, Bushes = bushes, Grass = grass, Layers = layers,
         };
         if (EditorWidgets.Action("Apply terrain")) Try(() =>
@@ -123,6 +143,30 @@ internal sealed partial class EditorApp
         EditorWidgets.DragFloat("Brush radius", ref _brushRadius, 0.1f, 0.01f, 1000);
         EditorWidgets.DragFloat("Brush strength", ref _brushStrength, 0.01f, 0, 1);
         EditorWidgets.DragFloat("Brush falloff", ref _brushFalloff, 0.01f, 0, 1);
+        EditorWidgets.CheckProperty("Scatter foliage or prefab", ref _scatterMode);
+        if (_scatterMode)
+        {
+            string? source = ProjectAssets.IsPrefab(_scatterSource) ? _scatterSource : $"builtin:{_scatterSource}";
+            if (PickAsset("Scatter source", null, ref source, new[] { "builtin:Bush", "builtin:Conifer", "builtin:Broadleaf" }
+                .Concat(_assetFiles.Where(ProjectAssets.IsPrefab))) && source is not null)
+                _scatterSource = source.StartsWith("builtin:", StringComparison.Ordinal) ? source["builtin:".Length..] : source;
+            var brush = current.Scatter ?? new ScatterBrush();
+            var (scatterSeed, spacing, density, slope, minScale, maxScale, align) = brush;
+            EditorWidgets.InputInt("Scatter seed", ref scatterSeed);
+            EditorWidgets.DragFloat("Plant spacing", ref spacing, 0.1f, 0.1f, 1000);
+            EditorWidgets.DragFloat("Scatter density", ref density, 0.01f, 0, 1);
+            EditorWidgets.DragFloat("Maximum slope", ref slope, 0.5f, 0, 90);
+            EditorWidgets.DragFloat("Minimum scale", ref minScale, 0.01f, 0.01f, 100);
+            EditorWidgets.DragFloat("Maximum scale", ref maxScale, 0.01f, minScale, 100);
+            EditorWidgets.CheckProperty("Align to terrain normal", ref align);
+            var revised = new ScatterBrush(scatterSeed, spacing, density, slope, minScale, Math.Max(minScale, maxScale), align);
+            if (revised != brush) Try(() => MutateSettings("Scatter settings", () =>
+            {
+                revised.Validate();
+                _editScene.Landscape = current with { Scatter = revised };
+            }, mergeUndo: ImGui.IsAnyItemActive()));
+            ImGui.TextWrapped("Paint with left mouse. Hold Ctrl to erase this source.");
+        }
         if (EditorWidgets.Action("Remove terrain", EditorTone.Danger)) Try(() => MutateSettings("Remove terrain", () =>
         {
             _editScene.Landscape = null;
@@ -195,6 +239,23 @@ internal sealed partial class EditorApp
         if (!edge.Behind) draw.AddCircle(origin + mouse, MathF.Max(4, Vector2.Distance(mouse, edge.Position)), Color(Accent), 32);
         if (held && (_lastPaint is not { } previous || Vector2.Distance(previous, point) > MathF.Max(_brushRadius * 0.3f, 0.03f)))
         {
+            if (_scatterMode)
+            {
+                var erase = ImGui.GetIO().KeyCtrl;
+                Try(() => Mutate(erase ? "Erase scatter" : "Paint scatter", () =>
+                {
+                    if (erase) _editScene.EraseScatter(point, _brushRadius, _scatterSource);
+                    else
+                    {
+                        Func<Node> create = ProjectAssets.IsPrefab(_scatterSource) ? _project.Prefabs.InstanceFactory(_scatterSource)
+                            : () => new(_scatterSource) { Components = new() { MeshRenderer = new() { Mesh = "builtin:" + _scatterSource } } };
+                        _editScene.PaintScatter(terrain.Heightfield, point, _brushRadius, _scatterSource, create);
+                    }
+                    _graphics.Bind(_editScene);
+                }, mergeUndo: _lastPaint is not null));
+                _lastPaint = point;
+                return true;
+            }
             var brush = new LandscapeBrush(_paintLayer, point, _brushRadius, _brushStrength, _brushFalloff);
             Try(() => MutateSettings("Paint terrain", () =>
             {

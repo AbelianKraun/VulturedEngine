@@ -1,0 +1,76 @@
+namespace Vultured.Editor;
+
+internal sealed record BuildWarning(string Scene, string Feature, string Message, string? Node = null, Guid? NodeId = null);
+internal sealed record BuildAssetSize(string Asset, long Bytes, int Entries);
+
+/// <summary>Cooked payload sizes before ZIP headers and web transport compression.</summary>
+internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, BuildAssetSize[] Assets, long PackBytes)
+{
+    public const string FileName = "build-report.json";
+    public long AssetBytes => Assets.Sum(asset => asset.Bytes);
+
+    internal static BuildAssetSize[] Measure(IEnumerable<BuildAsset> assets, IReadOnlyDictionary<string, string> entries) =>
+        assets.GroupBy(asset => asset.Key, StringComparer.Ordinal)
+            .Select(group => new BuildAssetSize(group.Key,
+                group.Sum(asset => new FileInfo(entries[asset.Entry]).Length), group.Count()))
+            .OrderByDescending(asset => asset.Bytes).ThenBy(asset => asset.Asset, StringComparer.Ordinal).ToArray();
+
+    internal static BuildWarning[] Preflight(Workspace project, string[]? scenes)
+    {
+        using var locked = project.Lock();
+        var settings = project.Settings;
+        var names = scenes ?? settings.Build?.Scenes ?? [settings.StartupScene, .. settings.Build?.Additive ?? []];
+        if (names.Length == 0) throw new ArgumentException("Include at least one scene.");
+        var assets = new ProjectAssets(project.Assets);
+        return names.Distinct(StringComparer.Ordinal).Select(project.Load).SelectMany(file => WebWarnings(file, assets)).ToArray();
+    }
+
+    internal static bool UsesPhysX(NodeComponents? c) => c is { Body: not null } or { Character: not null }
+        or { Joint: not null } or { Path.Collision: true } or { Ragdoll: not null } or { Vehicle: not null };
+
+    internal static IEnumerable<BuildWarning> WebWarnings(SceneFile file, ProjectAssets? assets = null)
+    {
+        var scene = file.Scene;
+        var rendering = scene.Rendering;
+        if (scene.Landscape is not null)
+            yield return new(file.Name, "Landscape", "The browser does not draw terrain. Bake a mesh for the web scene.");
+        if (scene.Landscape?.Collision == true)
+            yield return new(file.Name, "PhysX", "Terrain collision requires the desktop physics backend.");
+        if (scene.Lighting.CumulusClouds)
+            yield return new(file.Name, "Cumulus clouds", "The browser uses the regular volumetric cloud shape.");
+        if (rendering.SkyboxKey is { Length: > 0 })
+            yield return new(file.Name, "HDR skybox", "The browser uses the procedural sky.");
+        else if (rendering.TimeOfDay is not null)
+            yield return new(file.Name, "Time of day", "The physical sky, moon and stars are unavailable.");
+        if (rendering.PostProcessing.DepthOfField)
+            yield return new(file.Name, "Depth of field", "The browser keeps the entire image in focus.");
+        if (rendering.PostProcessing.MotionBlur)
+            yield return new(file.Name, "Motion blur", "The browser omits velocity-based blur.");
+        if (rendering.RayTracing is { Shadows: true } or { Reflections: true } or { DiffuseGlobalIllumination: true })
+            yield return new(file.Name, "Ray tracing", "The browser uses raster lighting without hardware ray tracing.");
+        if (scene.Weather?.Preset == WeatherPreset.Storm)
+            yield return new(file.Name, "Lightning", "Storm flashes illuminate the sky without a visible bolt.");
+
+        foreach (var node in SceneEditing.Traverse(scene.Root))
+        {
+            if (node.Components is not { } c) continue;
+            BuildWarning Warning(string feature, string message) => new(file.Name, feature, message, node.Name, node.Id);
+            var shared = c.MeshRenderer?.Material;
+            var hasGraph = c.Surface?.Graph is not null ||
+                (c.Surface is null && assets is not null && shared?.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal) == true
+                    && assets.ReadMaterial(shared[MaterialAssets.Prefix.Length..]).Graph is not null);
+            if (hasGraph)
+                yield return Warning("Surface graph", "The browser uses the material's base surface without the custom graph.");
+            if (UsesPhysX(c))
+                yield return Warning("PhysX", "The browser provides geometric queries and a simple character controller, without PhysX simulation.");
+            if (c.Water is { Waves: WaterWaves.Ocean, Preset: WaterPreset.Realistic })
+                yield return Warning("Realistic ocean", "This surface disappears on the web. Choose a non-FFT ocean preset.");
+            if (c.PointLight is { CastShadows: true } && rendering.PointShadowBudget > 0)
+                yield return Warning("Point shadows", "Point lights illuminate objects without casting shadows.");
+            if (c.PointLight?.Cookie is { Length: > 0 })
+                yield return Warning("Point cookie", "Point lights ignore cube cookies.");
+            if (c.ElectricArc is not null)
+                yield return Warning("Electric arc", "The browser omits the arc ribbon.");
+        }
+    }
+}

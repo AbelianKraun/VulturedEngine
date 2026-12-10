@@ -26,7 +26,7 @@ internal sealed partial class ProjectAssets
     public string[] ListPrefabs() => ListFiles().Where(IsPrefab).ToArray();
     public string[] ListFiles() => Directory.EnumerateFiles(directory, "*", Recursive)
         .Select(file => Path.GetRelativePath(directory, file).Replace('\\', '/'))
-        .Where(file => CanImport(file) || IsMaterial(file) || IsPrefab(file))
+        .Where(IsProjectAsset)
         .Order(StringComparer.Ordinal).ToArray();
 
     public string[] ListFolders(string folder)
@@ -51,7 +51,10 @@ internal sealed partial class ProjectAssets
     public static bool IsMaterial(string key) => key.EndsWith(MaterialExtension, StringComparison.OrdinalIgnoreCase);
     public static bool IsPrefab(string key) => key.EndsWith(PrefabAssets.Extension, StringComparison.OrdinalIgnoreCase);
     public static bool IsModel(string key) => Importers.Find(key) is ModelImporter;
-    public static bool CanImport(string key) => IsModel(key) || IsImage(key) || IsSkybox(key)
+    public static bool IsVideo(string key) => Path.GetExtension(key).ToLowerInvariant() is ".mp4" or ".webm" or ".mov" or ".mkv";
+    public static bool IsShader(string key) => Path.GetExtension(key).ToLowerInvariant() is ".glsl" or ".vert" or ".frag" or ".comp" or ".wgsl";
+    private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key);
+    public static bool CanImport(string key) => IsModel(key) || IsImage(key) || IsSkybox(key) || IsVideo(key) || IsShader(key)
         || Path.GetExtension(key).ToLowerInvariant() is ".raw" or ".wav";
 
     public SurfaceSettings ReadMaterial(string key)
@@ -212,10 +215,10 @@ internal sealed partial class ProjectAssets
     {
         var extension = Path.GetExtension(key).ToLowerInvariant();
         if (!CanImport(key) || !extension.Equals(Path.GetExtension(source), StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Use a supported GLB, image, WAV or RAW with the asset's extension.");
+            throw new ArgumentException("Use a supported model, image, WAV, video, shader or RAW with the asset's extension.");
         var bytes = File.ReadAllBytes(source);
         if (heightmap || extension == ".raw") _ = DecodeHeightmap(bytes, extension, out _);
-        else _ = Importers.Import(source, new ImportRecipe(Lossless: true));
+        else if (!IsVideo(key) && !IsShader(key)) _ = Importers.Import(source, new ImportRecipe(Lossless: true));
         return bytes;
     }
 
@@ -649,7 +652,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
             return;
         }
         if (ReferenceEquals(_terrainOwner, scene) && _terrain is { } terrain && _landscape is { } previous && settings is { } next
-            && previous with { Brushes = null, Grass = null } == next with { Brushes = null, Grass = null })
+            && previous with { Brushes = null, Grass = null, Scatter = null } == next with { Brushes = null, Grass = null, Scatter = null })
         {
             var oldBrushes = previous.Brushes ?? [];
             var brushList = next.Brushes ?? [];
@@ -745,7 +748,11 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     {
         _white ??= Texture.SolidColor(device, Vector4.One);
         var albedo = albedoOverride ?? (surface.Albedo is { } key ? ResolveTexture(key) ?? _white : _white);
-        var material = renderer.CreateMaterial(albedo, surface.BaseColor,
+        var material = surface.Graph is { } graph
+            ? renderer.CreateCustomMaterial(graph.SourcePath(), albedo: albedo, baseColor: surface.BaseColor,
+                normalMap: Normal(surface.NormalMap), metallicRoughness: Linear(surface.MetallicRoughnessMap),
+                occlusion: Linear(surface.OcclusionMap), emissive: surface.EmissiveMap is { } map ? ResolveTexture(map) : null)
+            : renderer.CreateMaterial(albedo, surface.BaseColor,
             Normal(surface.NormalMap), Linear(surface.MetallicRoughnessMap), Linear(surface.OcclusionMap),
             surface.EmissiveMap is { } emission ? ResolveTexture(emission) : null,
             surface.ClearCoatNormalMap is { } coat ? new MaterialLayerMaps(ClearCoatNormal: Normal(coat)) : null,

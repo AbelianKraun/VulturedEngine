@@ -13,4 +13,7 @@ public sealed record TerrainOptions
 
     /// <summary>Texels per side of the layer weight map.</summary>
     public int SplatResolution { get; init; } = 1024;
+
+    /// <summary>Blend talus and sheltered snow, with broad triplanar texture detail on exposed rock.</summary>
+    public bool AlpineMaterials { get; init; }
 }

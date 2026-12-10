@@ -34,6 +34,7 @@ public sealed partial class AppServices
         _own = own;
         _scripts = scripts;
         _application = application;
+        Profiler = application?.Renderer.Timings ?? new();
         Materials = new(resolveMaterialAsset);
         _videos = videos;
         _video = video;
@@ -55,7 +56,11 @@ public sealed partial class AppServices
     public Canvas2D Canvas => Desktop.Canvas;
     public Gui Gui => Desktop.Gui;
     public GraphicsDevice Graphics => Desktop.Device;
+    /// <summary>Current ground surface, including any erosion applied to the source heightmap.</summary>
+    public Heightfield? TerrainHeightfield => Desktop.Renderer.Terrain?.Heightfield;
     public Renderer Renderer => Desktop.Renderer;
+    /// <summary>Frame timings and independent GPU pass captures for this application.</summary>
+    public FrameTimings Profiler { get; }
     public bool SupportsTessellation => _application?.Device.SupportsTessellation ?? false;
     /// <summary>Whether the renderer can shade ray-traced reflections and diffuse GI with scene materials.</summary>
     public bool SupportsRayMaterials => _application?.Device.SupportsRayMaterials ?? false;
@@ -173,6 +178,12 @@ public sealed partial class AppServices
 
     public ViewTexture CreateViewTexture(int width, int height, string name = "Camera output") =>
         Own(Renderer.CreateViewTexture(width, height, name));
+
+    /// <summary>Creates a graph material owned by this app session.</summary>
+    public Material CreateGraphMaterial(SurfaceGraph graph, Vector4 color, Texture? albedo = null)
+    {
+        return Own(Desktop.Renderer.CreateCustomMaterial(graph.SourcePath(), albedo: albedo, baseColor: color));
+    }
 
     public Material CreateViewMaterial(ViewTexture texture) => Own(Renderer.CreateViewMaterial(texture));
 

@@ -40,7 +40,7 @@ internal sealed class WaterScene : DemoScene
 
     public override string Name => "water";
     public override string Description =>
-        "One sea with FFT, stylized and Gerstner waves, floating bodies, buoys, a flowing river, and a quay with a pool and puddles rippled by rain, scripts and physics.";
+        "One sea with FFT, stylized and Gerstner waves, floating bodies, buoys, a flowing river, and a quay with a pool and puddles rippled by rain, scripts and physics. J switches to physical twilight.";
 
     protected override void OnLoad()
     {
@@ -394,6 +394,13 @@ internal sealed class RainyQuay : KeyScript
             for (var i = 0; i < WaterScene.Puddles.Length; i++)
                 if (App.GetWater(Scene.Root.Find($"Puddle {i + 1}")!) is { } water)
                     water.Settings = water.Settings with { ScreenReflections = !water.Settings.ScreenReflections };
+        if (Pressed(Key.J))
+        {
+            Scene.Rendering.TimeOfDay = Scene.Rendering.TimeOfDay is null
+                ? new TimeOfDay { Date = new DateOnly(2026, 6, 21), Hour = 19.75, Latitude = 46, Speed = 0 }
+                : null;
+            Log.Info($"Water demo: physical twilight {(Scene.Rendering.TimeOfDay is null ? "off" : "on")}");
+        }
         if (Pressed(Key.R))
             Scene.Weather.SetPreset(Scene.Weather.Preset == WeatherPreset.Rain ? WeatherPreset.Clear : WeatherPreset.Rain);
     }

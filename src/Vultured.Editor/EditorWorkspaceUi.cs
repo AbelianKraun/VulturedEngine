@@ -13,6 +13,8 @@ internal sealed partial class EditorApp
     private bool _historyOpen = true;
     private bool _bakeOpen = true;
     private bool _profilerOpen;
+    private readonly FrameDebugger _gpuDebugger = new();
+    private readonly float[] _timingHistory = new float[180];
     private uint _inspectorDockId;
     private bool _preferencesOpen;
     private bool _resetDock;
@@ -253,7 +255,11 @@ internal sealed partial class EditorApp
         var allocated = GC.GetAllocatedBytesForCurrentThread();
         _managedBytesPerFrame = allocated - _lastManagedBytes;
         _lastManagedBytes = allocated;
-        if (!_profilerOpen) return;
+        if (!_profilerOpen)
+        {
+            _gpuDebugger.Dispose();
+            return;
+        }
 
         if (_inspectorDockId != 0) ImGui.SetNextWindowDockID(_inspectorDockId, ImGuiCond.FirstUseEver);
         ImGui.SetNextWindowSize(new(420 * Scale, 400 * Scale), ImGuiCond.FirstUseEver);
@@ -276,6 +282,11 @@ internal sealed partial class EditorApp
             {
                 DrawTimingTab("CPU");
                 DrawTimingTab("GPU");
+                if (EditorWidgets.Tab("Frame debugger"))
+                {
+                    _gpuDebugger.Draw(Renderer.Timings);
+                    ImGui.EndTabItem();
+                }
                 ImGui.EndTabBar();
             }
         }
@@ -285,10 +296,12 @@ internal sealed partial class EditorApp
     private void DrawTimingTab(string group)
     {
         if (!EditorWidgets.Tab(group)) return;
-        if (ImGui.BeginTable("series", 2, ImGuiTableFlags.RowBg))
+        if (ImGui.BeginTable("series", 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.Resizable))
         {
             ImGui.TableSetupColumn("Phase");
             ImGui.TableSetupColumn("ms", ImGuiTableColumnFlags.WidthFixed, 64 * Scale);
+            ImGui.TableSetupColumn("History");
+            ImGui.TableHeadersRow();
             foreach (var series in Renderer.Timings.All)
             {
                 if (series.Group != group) continue;
@@ -297,6 +310,10 @@ internal sealed partial class EditorApp
                 ImGui.TextUnformatted(series.Name);
                 ImGui.TableSetColumnIndex(1);
                 ImGui.TextUnformatted(FormattableString.Invariant($"{series.Recent:F3}"));
+                ImGui.TableSetColumnIndex(2);
+                var count = series.CopyRecent(_timingHistory);
+                if (count > 0)
+                    ImGui.PlotLines("##" + series.Name, ref _timingHistory[0], count, 0, "", 0, float.MaxValue, new(-1, ImGui.GetTextLineHeight()));
             }
             ImGui.EndTable();
         }

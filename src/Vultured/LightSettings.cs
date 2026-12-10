@@ -34,6 +34,9 @@ public readonly record struct Lighting(Vector3 SkyZenith, Vector3 SkyHorizon, Ve
     /// <summary>Height of the cloud layer above <see cref="CloudAltitude"/>, in metres.</summary>
     public float CloudThickness { get; init; } = 1500f;
 
+    /// <summary>Use rounded cumulus towers with a defined base and detailed self-shadowing.</summary>
+    public bool CumulusClouds { get; init; }
+
     /// <summary>Horizontal wind in metres per second (world X and Z) that the clouds drift with.</summary>
     public Vector2 WindVelocity { get; init; } = new(8f, 3f);
 
@@ -46,12 +49,12 @@ public readonly record struct Lighting(Vector3 SkyZenith, Vector3 SkyHorizon, Ve
 /// <summary>The environment and the sun of one frame, flattened for the renderer's passes.</summary>
 internal readonly record struct FrameLighting(
     Vector3 SunDirection, Vector3 SunColor, Vector3 SkyZenith, Vector3 SkyHorizon, Vector3 GroundColor, float ShadowDistance,
-    float CloudCoverage, float CloudDensity, float CloudAltitude, float CloudThickness, Vector2 WindVelocity)
+    float CloudCoverage, float CloudDensity, float CloudAltitude, float CloudThickness, Vector2 WindVelocity, bool CumulusClouds)
 {
     public static FrameLighting From(in Lighting environment, in DirectionalLight sun) => new(
         sun.Direction, sun.Color, environment.SkyZenith, environment.SkyHorizon, environment.GroundColor, environment.ShadowDistance,
         environment.CloudCoverage, environment.CloudDensity, environment.CloudAltitude, environment.CloudThickness,
-        environment.WindVelocity);
+        environment.WindVelocity, environment.CumulusClouds);
 }
 
 /// <summary>

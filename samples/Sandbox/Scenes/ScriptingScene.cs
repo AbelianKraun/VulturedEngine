@@ -81,6 +81,7 @@ internal sealed class ScriptingScene : DemoScene
             Scenes = _loader,
         });
         var game = _runtime.App;
+        game.AddBehaviour<FrameProfileScript>(Station("Frame debugger", EcsStation));
         game.AddBehaviour<SecondViewScript>(Scene.Root.Add(new Node("Second view")));
         game.AddBehaviour<SkyClockScript>(Scene.Root.Add(new Node("Sky clock")));
         game.AddBehaviour<EffectsScript>(Scene.Root.Add(new Node("Effects")));
@@ -90,6 +91,9 @@ internal sealed class ScriptingScene : DemoScene
         game.AddBehaviour<RuntimeMeshScript>(Station("Runtime meshes", RuntimeMeshStation));
         game.AddBehaviour<ComponentControls>(Station("Component controls", AuthoredStation));
         game.AddBehaviour<SceneKeys>(Station("Scene controls", SceneLoadingStation));
+        var sequence = Station("Timeline", SceneLoadingStation + new Vector3(3, 0.8f, 0));
+        sequence.AddMeshRenderer(_layerBox, _layerMaterials["Accent"]);
+        game.AddBehaviour<SequenceStation>(sequence);
         game.AddBehaviour<BakedOcclusionControls>(Scene.Root.Find("Baked room")!);
         game.AddBehaviour<BakedLightmapControls>(Scene.Root.Find("Baked room")!);
         AddRovers();

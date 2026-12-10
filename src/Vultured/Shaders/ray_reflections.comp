@@ -40,6 +40,12 @@ void main() {
                 vec3 fresnel = mix(f0, vec3(1.0), grazing);
                 radiance += fresnel * skyRadiance(reflect(direction, hit.normal));
                 float confidence = 1.0 - smoothstep(rt.roughnessCutoff * 0.78, rt.roughnessCutoff, surface.x);
+                // Depth reconstruction and interpolated vertex normals are least reliable at a grazing
+                // launch. A very short hit there can come from the surface that emitted the ray.
+                // Keep the environment/SSR contribution through that transition.
+                float departure = dot(normal, direction);
+                float originTolerance = 0.012 / max(departure, 0.04);
+                confidence *= smoothstep(originTolerance, originTolerance * 3.0, hit.distance);
                 result = vec4(min(radiance, vec3(48.0)) * confidence, confidence);
             }
         }

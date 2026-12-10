@@ -61,7 +61,11 @@ try {
         'ui-gallery'  = @('--scene', 'ui', '--frames', '60',
             '--input-script', '"wait 0.1;key G down;wait 0.1;key G up"')
         'atmosphere'  = @('--scene', 'atmosphere', '--frames', '90')
+        'atmosphere-cumulus' = @('--scene', 'atmosphere', '--frames', '300',
+            '--input-script', '"wait 0.1;key U down;wait 0.1;key U up"')
         'water'       = @('--scene', 'water', '--frames', '240')
+        'water-twilight' = @('--scene', 'water', '--frames', '300',
+            '--input-script', '"wait 0.1;key J down;wait 0.1;key J up"')
         'post'        = @('--scene', 'post', '--frames', '90')
         # Still camera, no depth of field: only the spinning objects carry motion blur.
         'post-static' = @('--scene', 'post', '--frames', '90', '--input-script',
@@ -113,6 +117,18 @@ try {
         $validation = if ($output -match 'validation errors: (\d+)') { [int]$Matches[1] } else { -1 }
         if ($p.ExitCode -ne 0 -or $validation -ne 0) {
             Write-Host "FAIL $name : Sandbox exit $($p.ExitCode), validation errors: $validation"
+            $failed += $name
+            continue
+        }
+
+        if ($name -eq 'atmosphere-cumulus' -and $output -notmatch 'Atmosphere demo: cumulus clouds on') {
+            Write-Host "FAIL $name : the Behaviour did not enable the cumulus profile"
+            $failed += $name
+            continue
+        }
+
+        if ($name -eq 'water-twilight' -and $output -notmatch 'Water demo: physical twilight on') {
+            Write-Host "FAIL $name : the Behaviour did not enable the physical sky"
             $failed += $name
             continue
         }

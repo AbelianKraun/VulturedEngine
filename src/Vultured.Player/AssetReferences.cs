@@ -1,0 +1,169 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Vultured.Player;
+
+/// <summary>Project documents store identity independently of the runtime's path and subresource keys.</summary>
+internal sealed partial class ProjectAssets
+{
+    private const string GuidPrefix = "guid:";
+    private static readonly JsonSerializerOptions Formatted = new() { WriteIndented = true };
+
+    internal string SaveReferences(string json)
+    {
+        var ids = new Dictionary<string, string>(StringComparer.Ordinal);
+        return VisitReferences(json, key =>
+        {
+            if (ids.TryGetValue(key, out var id)) return id;
+            if (!IsProjectAsset(key) || !File.Exists(CheckedPath(key))) return key;
+            return ids[key] = GuidPrefix + Metadata(key).Guid.ToString("D");
+        });
+    }
+
+    private Dictionary<Guid, string> ReferenceIndex()
+    {
+        var index = new Dictionary<Guid, string>();
+        foreach (var key in ListFiles())
+        {
+            var path = CheckedPath(key + MetaExtension);
+            if (!File.Exists(path)) continue;
+            var id = ReadMeta(path).Guid;
+            if (!index.TryAdd(id, key))
+                throw new InvalidDataException($"Duplicate asset GUID '{id}' for '{key}' and '{index[id]}'.");
+        }
+        return index;
+    }
+
+    internal string ResolveReferences(string json)
+    {
+        if (!json.Contains(GuidPrefix, StringComparison.Ordinal)) return json;
+        Dictionary<Guid, string>? index = null;
+        return VisitReferences(json, key =>
+        {
+            if (!key.StartsWith(GuidPrefix, StringComparison.Ordinal)) return key;
+            if (!Guid.TryParse(key.AsSpan(GuidPrefix.Length), out var id))
+                throw new InvalidDataException($"Invalid asset reference '{key}'.");
+            return (index ??= ReferenceIndex()).TryGetValue(id, out var path) ? path
+                : throw new FileNotFoundException($"Asset GUID '{id}' is missing. Restore the asset and its .meta file.");
+        });
+    }
+
+    private IEnumerable<string> ReferenceDocuments()
+    {
+        var root = Path.GetDirectoryName(Path.GetFullPath(directory))!;
+        var scenes = Path.Combine(root, "Scenes");
+        if (Directory.Exists(scenes))
+            foreach (var file in Directory.EnumerateFiles(scenes, "*.scene.json")) yield return file;
+        foreach (var file in Directory.EnumerateFiles(root, "*" + Workspace.ProjectExtension)) yield return file;
+        foreach (var key in ListFiles().Where(key => IsMaterial(key) || IsPrefab(key))) yield return CheckedPath(key);
+    }
+
+    internal string[] ReferencesTo(string key)
+    {
+        var path = CheckedPath(key);
+        var id = File.Exists(path + MetaExtension) ? GuidPrefix + ReadMeta(path + MetaExtension).Guid.ToString("D") : null;
+        var root = Path.GetDirectoryName(Path.GetFullPath(directory))!;
+        var result = new List<string>();
+        foreach (var file in ReferenceDocuments())
+        {
+            var found = false;
+            VisitReferences(Workspace.Read(file), value =>
+            {
+                found |= value == key || value == id;
+                return value;
+            });
+            if (found) result.Add(Path.GetRelativePath(root, file).Replace('\\', '/'));
+        }
+        result.AddRange(ModelUsers(key).Select(model => "Assets/" + model));
+        return result.Order(StringComparer.Ordinal).ToArray();
+    }
+
+    private IEnumerable<string> ModelUsers(string key) =>
+        ListModels().Where(model => model != key && ImportDependencies(model).Contains(key, StringComparer.Ordinal));
+
+    internal sealed record MissingAsset(string Document, string Reference);
+
+    internal MissingAsset[] MissingReferences()
+    {
+        var index = ReferenceIndex();
+        var root = Path.GetDirectoryName(Path.GetFullPath(directory))!;
+        var missing = new HashSet<MissingAsset>();
+        foreach (var file in ReferenceDocuments())
+        {
+            var document = Path.GetRelativePath(root, file).Replace('\\', '/');
+            VisitReferences(Workspace.Read(file), key =>
+            {
+                var absent = key.StartsWith(GuidPrefix, StringComparison.Ordinal)
+                    ? !Guid.TryParse(key.AsSpan(GuidPrefix.Length), out var id) || !index.ContainsKey(id)
+                    : key.Length != 0 && !key.StartsWith("builtin:", StringComparison.Ordinal) && !File.Exists(CheckedPath(key));
+                if (absent) missing.Add(new(document, key));
+                return key;
+            });
+        }
+        return missing.OrderBy(item => item.Document, StringComparer.Ordinal).ThenBy(item => item.Reference, StringComparer.Ordinal).ToArray();
+    }
+
+    private List<(string File, string Before, string After)> PlanMove(string key, string destination, Guid id)
+    {
+        var edits = new List<(string, string, string)>();
+        foreach (var file in ReferenceDocuments())
+        {
+            var before = Workspace.Read(file);
+            var replacement = file.EndsWith(".scene.json", StringComparison.OrdinalIgnoreCase)
+                ? GuidPrefix + id.ToString("D") : destination;
+            var after = VisitReferences(before, value => value == key ? replacement : value);
+            if (after != before) edits.Add((file, before, after));
+        }
+        return edits;
+    }
+
+    // Only fields that carry asset keys participate. Names, labels, script arguments and node IDs are opaque.
+    private static string VisitReferences(string json, Func<string, string> visit)
+    {
+        var root = JsonNode.Parse(json) ?? throw new InvalidDataException("Empty asset document.");
+        var changed = false;
+        Walk(root, "");
+        return changed ? root.ToJsonString(Formatted) : json;
+
+        void Walk(JsonNode node, string parent)
+        {
+            if (node is JsonArray list)
+            {
+                for (var i = 0; i < list.Count; i++)
+                {
+                    if (list[i] is JsonObject item) Walk(item, parent);
+                    else if (parent == "extraAssets" && list[i] is JsonValue value && value.TryGetValue<string>(out var key))
+                    {
+                        var updated = visit(key);
+                        if (updated != key) { list[i] = updated; changed = true; }
+                    }
+                }
+                return;
+            }
+            if (node is not JsonObject obj) return;
+            foreach (var (field, child) in obj.ToArray())
+            {
+                if (child is JsonObject or JsonArray) { Walk(child, field); continue; }
+                if (child is not JsonValue value || !value.TryGetValue<string>(out var key) || key.Length == 0) continue;
+                var updated = (parent, field) switch
+                {
+                    ("meshRenderer", "mesh" or "material") when key.StartsWith("glb:", StringComparison.Ordinal)
+                        && key.IndexOf('#') is var end && end > 4 => "glb:" + visit(key[4..end]) + key[end..],
+                    ("meshRenderer", "material") when key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal) =>
+                        MaterialAssets.Prefix + visit(key[MaterialAssets.Prefix.Length..]),
+                    ("surface" or "", "albedo" or "emissiveMap" or "normalMap" or "clearCoatNormalMap" or
+                        "metallicRoughnessMap" or "occlusionMap" or "heightMap" or "toonRamp") or
+                    ("water", "flowMap" or "normalMap") or ("animator" or "prefab", "asset") or
+                    ("path", "module") or ("audio", "clip") or ("video", "file") or
+                    ("particles" or "trail" or "layers", "texture") or ("decal", "albedoTexture" or "normalTexture") or
+                    ("projector" or "areaLight", "image") or ("widget", "image" or "skin") or ("spotLight", "cookie") or
+                    ("paint", "source") or ("rendering", "skybox" or "skyboxKey") or ("landscape", "heightmap") or
+                    ("build", "icon" or "splash") => visit(key),
+                    ("pointLight", "cookie") => string.Join(';', key.Split(';').Select(visit)),
+                    _ => key,
+                };
+                if (updated != key) { obj[field] = updated; changed = true; }
+            }
+        }
+    }
+}

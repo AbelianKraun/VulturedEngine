@@ -6,25 +6,36 @@ internal sealed class LandscapeEditing(ProjectAssets assets)
 {
     public Heightfield Field(LandscapeSettings settings)
     {
+        var (samples, heights) = Source(settings);
+        heights ??= settings.Height == 0 ? new float[samples * samples] : HeightmapGenerator.Fbm(samples, settings.Seed);
+        var field = Heightfield.FromNormalized(heights, samples, settings.Size, settings.Height, settings.BaseHeight);
+        return settings.Erosion is { } erosion ? TerrainErosion.Apply(field, erosion) : field;
+    }
+
+    private (int Samples, float[]? Heights) Source(LandscapeSettings settings)
+    {
         var options = settings.Options ?? throw new ArgumentException("Terrain options are required.");
         InRange(settings.Size, "size", 1, 100000);
         InRange(settings.Height, "height", 0, 100000);
         InRange(settings.BaseHeight, "baseHeight", -100000, 100000);
+        settings.Erosion?.Validate();
+        settings.Scatter?.Validate();
+        if (settings.SnowLine is { } snowLine) InRange(snowLine, "snowLine", -100000, 200000);
+        InRange(settings.SnowMaxSlopeDegrees, "snowMaxSlopeDegrees", 0, 90);
         InRange(options.LodDistance, "lodDistance", 0.1f, 100000);
         InRange(options.SplatResolution, "splatResolution", 8, 2048);
         if (options.ChunkCells is < 8 or > 128 || !System.Numerics.BitOperations.IsPow2(options.ChunkCells))
             throw new ArgumentException("chunkCells must be a power of two from 8 to 128.");
         var samples = settings.Samples;
         var heights = settings.Heightmap is { } key ? assets.ReadHeightmap(key, out samples) : null;
-        if (samples is < 9 or > 1025 || (samples - 1) % options.ChunkCells != 0)
-            throw new ArgumentException("The heightfield side must be a multiple of chunkCells plus one, up to 1025 samples.");
-        heights ??= settings.Height == 0 ? new float[samples * samples] : HeightmapGenerator.Fbm(samples, settings.Seed);
-        return Heightfield.FromNormalized(heights, samples, settings.Size, settings.Height, settings.BaseHeight);
+        if (samples is < 9 or > 2049 || (samples - 1) % options.ChunkCells != 0)
+            throw new ArgumentException("The heightfield side must be a multiple of chunkCells plus one, up to 2049 samples.");
+        return (samples, heights);
     }
 
     public void Validate(LandscapeSettings settings)
     {
-        _ = Field(settings);
+        _ = Source(settings);
         if (settings.Grass is { } grass)
         {
             InRange(grass.Density, "grass density", 0, 128);
@@ -81,13 +92,7 @@ internal sealed class LandscapeEditing(ProjectAssets assets)
         var terrain = new Terrain(device, field, settings.Options, layers);
         try
         {
-            var snowLine = settings.BaseHeight + settings.Height * 0.75f;
-            terrain.AutoPaint([
-                new SplatRule(0, MaxSlopeDegrees: 28, SlopeBlend: 8),
-                new SplatRule(1, MinSlopeDegrees: 12, MaxSlopeDegrees: 34, Weight: 0.35f),
-                new SplatRule(2, MinSlopeDegrees: 25, SlopeBlend: 8, Weight: 1.5f),
-                new SplatRule(3, MinHeight: snowLine, HeightBlend: settings.Height * 0.07f, Weight: settings.Height > 0 ? 2 : 0),
-            ]);
+            terrain.AutoPaint(LayerRules(settings));
             terrain.Grass = settings.Grass;
             foreach (var brush in settings.Brushes ?? []) Paint(terrain, brush);
             var kinds = new List<VegetationKind>();
@@ -102,6 +107,22 @@ internal sealed class LandscapeEditing(ProjectAssets assets)
             terrain.Dispose();
             throw;
         }
+    }
+
+    internal static SplatRule[] LayerRules(LandscapeSettings settings)
+    {
+        if (settings.Options.AlpineMaterials)
+            return SplatRule.Alpine(settings.SnowLine ?? settings.BaseHeight + settings.Height * 0.75f,
+                settings.SnowMaxSlopeDegrees, settings.Height);
+        return
+        [
+            new(0, MaxSlopeDegrees: 28, SlopeBlend: 8),
+            new(1, MinSlopeDegrees: 12, MaxSlopeDegrees: 34, Weight: 0.35f),
+            new(2, MinSlopeDegrees: 25, SlopeBlend: 8, Weight: 1.5f),
+            new(3, MinHeight: settings.SnowLine ?? settings.BaseHeight + settings.Height * 0.75f,
+                MaxSlopeDegrees: settings.SnowMaxSlopeDegrees, HeightBlend: settings.Height * 0.07f,
+                Weight: settings.Height > 0 || settings.SnowLine is not null ? 2 : 0),
+        ];
     }
 
     public static void CheckBrush(LandscapeBrush brush)

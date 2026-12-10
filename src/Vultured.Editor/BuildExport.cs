@@ -88,9 +88,8 @@ internal static class BuildExport
                 ValidateReferences(scene.Scene, assets);
                 ComponentEditing.ValidateScene(scene.Scene, assets);
                 if (scene.Scene.Landscape is { } landscape) new LandscapeEditing(assets).Validate(landscape);
-                usesPhysX |= scene.Scene.Landscape?.Collision == true || SceneEditing.Traverse(scene.Scene.Root).Any(node =>
-                    node.Components is { Body: not null } or { Character: not null } or { Path.Collision: true }
-                    or { Ragdoll: not null } or { Vehicle: not null });
+                usesPhysX |= scene.Scene.Landscape?.Collision == true ||
+                    SceneEditing.Traverse(scene.Scene.Root).Any(node => BuildReport.UsesPhysX(node.Components));
                 usesVideo |= SceneEditing.Traverse(scene.Scene.Root).Any(node => node.Components?.Video?.File is { Length: > 0 });
             }
             if (splash is not null) assets.ValidateImage(splash);
@@ -160,6 +159,9 @@ internal static class BuildExport
             Directory.CreateDirectory(payload);
             var pack = Path.Combine(payload, PlayerPackage.Pack);
             AssetPack.Write(pack, entries, token);
+            var report = new BuildReport(rid, web ? scenes.SelectMany(file => BuildReport.WebWarnings(file, assets)).ToArray() : [],
+                BuildReport.Measure(dependencies, entries), new FileInfo(pack).Length);
+            File.WriteAllText(Path.Combine(staged, BuildReport.FileName), JsonSerializer.Serialize(report, Workspace.Json));
             if (web)
             {
                 WebPack.Split(pack, token);
@@ -187,7 +189,8 @@ internal static class BuildExport
                 entries = entries.Count, cacheHits = cache.Hits, cacheMisses = cache.Misses,
                 cache.CookMilliseconds,
                 scriptDiagnostics = scripts.Diagnostics,
-                webDisabledComponents = web ? (usesPhysX ? new[] { "PhysX" } : []) : null,
+                report = Path.Combine(target, BuildReport.FileName), report.PackBytes, report.AssetBytes,
+                report.Warnings, report.Assets,
             };
 
             void WriteManifest() => File.WriteAllText(Path.Combine(payload, PlayerPackage.Manifest),

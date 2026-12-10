@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace Vultured;
 
 internal readonly record struct CloudView(Matrix4x4 ViewProjection, Vector3 Position, Vector3 Forward,
-    float FieldOfView, Vector4 Shape, Vector2 Drift);
+    float FieldOfView, Vector4 Shape, Vector2 Drift, bool Cumulus = false);
 
 /// <summary>What the temporal cloud pass reprojects with (the push constants of cloud_history.glsl).</summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -34,6 +34,7 @@ internal sealed class CloudHistory
             && Vector3.Dot(previous.Forward, current.Forward) > 0.866f
             && MathF.Abs(previous.FieldOfView - current.FieldOfView) < 0.1f
             && previous.Shape == current.Shape
+            && previous.Cumulus == current.Cumulus
             && Vector2.DistanceSquared(previous.Drift, current.Drift) < 200 * 200;
         _previous = current;
         var frame = _frame++;
@@ -48,7 +49,7 @@ internal sealed class CloudHistory
         Vector4 wind, Vector4 weatherDrift)
     {
         var drift = Drift(wind, weatherDrift);
-        var current = new CloudView(viewProjection, camera.Position, camera.Forward, camera.FieldOfView, shape, drift);
+        var current = new CloudView(viewProjection, camera.Position, camera.Forward, camera.FieldOfView, shape, drift, wind.W > 0);
         var (previous, valid, writeIndex, jitterFrame) = Advance(in current);
         var delta = previous.Drift - drift;
         return (new CloudConstants(previous.ViewProjection, new Vector4(previous.Position, valid ? 1 : 0),

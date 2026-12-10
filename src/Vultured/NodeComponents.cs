@@ -267,6 +267,8 @@ public sealed record CharacterSettings
 
 public sealed record SurfaceSettings
 {
+    public SurfaceGraph? Graph { get; init; }
+
     public Vector4 BaseColor { get; init; } = Vector4.One;
     public float Metallic { get; init; }
     public float Roughness { get; init; } = 0.6f;

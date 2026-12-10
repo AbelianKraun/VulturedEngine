@@ -1,0 +1,118 @@
+using Vultured.Editor;
+
+namespace Vultured.Tests;
+
+public sealed class AssetReferenceTests : IDisposable
+{
+    private readonly Workspace _workspace = new(Directory.CreateTempSubdirectory("vultured-references-").FullName);
+    private readonly ProjectAssets _assets;
+
+    public AssetReferenceTests()
+    {
+        _workspace.Initialize("ReferenceTests", demo: false);
+        _assets = new(_workspace.Assets);
+    }
+
+    [Fact]
+    public void SavedSceneResolvesMovedMediaByIdWithoutRewritingNames()
+    {
+        var source = Path.Combine(_workspace.PathOnDisk, "clip.mp4");
+        File.WriteAllBytes(source, [1, 2, 3]);
+        var key = _assets.ImportFile(source);
+        var id = _assets.Metadata(key).Guid;
+        var file = _workspace.Load("Main");
+        file.Scene.Root.Add(new Node(key) { Components = new() { Video = new() { File = key } } });
+        var revision = _workspace.Save("Main", file.Scene, file.Revision);
+        Assert.Contains($"guid:{id:D}", Workspace.Read(_workspace.ScenePath("Main")));
+        _assets.NewFolder("", "Films");
+        _assets.MoveAsset(key, "Films/intro.mp4");
+        Assert.Equal(["Scenes/Main.scene.json"], _assets.ReferencesTo("Films/intro.mp4"));
+        var reopened = _workspace.Load("Main");
+        Assert.Equal(revision, reopened.Revision);
+        var node = Assert.Single(reopened.Scene.Root.Children, item => item.Components?.Video is not null);
+        Assert.Equal(key, node.Name);
+        Assert.Equal("Films/intro.mp4", node.Components!.Video!.File);
+        Assert.Equal(id, _assets.Metadata("Films/intro.mp4").Guid);
+        Assert.Empty(_assets.MissingReferences());
+        File.Delete(_assets.TextureFile("Films/intro.mp4.meta"));
+        Assert.Equal($"guid:{id:D}", Assert.Single(_assets.MissingReferences()).Reference);
+        Assert.Contains(id.ToString(), Assert.Throws<FileNotFoundException>(() => _workspace.Load("Main")).Message);
+    }
+
+    [Fact]
+    public void MovingAModelPreservesSubresourcesAndRelativeDependencies()
+    {
+        var key = _assets.ImportFile(Fixture("pyramid.obj"));
+        var file = _workspace.Load("Main");
+        var source = file.Scene.Root.Add(new Node("Pyramid")
+        {
+            Components = new() { MeshRenderer = new() { Mesh = "glb:" + key + "#0" } },
+        });
+        _workspace.Prefabs.Create("Model.prefab.json", source);
+        _workspace.Save("Main", file.Scene, file.Revision);
+        _assets.NewFolder("", "Props");
+        _assets.MoveAsset(key, "Props/rock.obj");
+        Assert.True(File.Exists(_assets.TextureFile("Props/pyramid.mtl")));
+        Assert.Equal("glb:Props/rock.obj#0", SceneEditing.Find(_workspace.Load("Main").Scene, source.Id).Components!.MeshRenderer!.Mesh);
+        Assert.Equal("glb:Props/rock.obj#0", _workspace.Prefabs.Instantiate(new Scene(), "Model.prefab.json").Components!.MeshRenderer!.Mesh);
+        Assert.Equal(["Assets/Model.prefab.json", "Scenes/Main.scene.json"], _assets.ReferencesTo("Props/rock.obj"));
+    }
+
+    [Fact]
+    public void MovingATextureUpdatesMaterialAndBuildSettingsAndRejectsCollisions()
+    {
+        var key = _assets.ImportFile(Fixture("swatch.png"));
+        _assets.WriteMaterial("Stone.material.json", new SurfaceSettings { Albedo = key }, false);
+        _workspace.SaveBuildSettings(new(Icon: key, ExtraAssets: [key]));
+        _assets.MoveAsset(key, "new.png");
+        Assert.Equal("new.png", _assets.ReadMaterial("Stone.material.json").Albedo);
+        Assert.Equal("new.png", _workspace.Settings.Build!.Icon);
+        Assert.Equal(["new.png"], _workspace.Settings.Build.ExtraAssets!);
+        File.WriteAllText(_assets.TextureFile("other.png"), "occupied");
+        Assert.Throws<IOException>(() => _assets.MoveAsset("new.png", "other.png"));
+        Assert.Equal("occupied", File.ReadAllText(_assets.TextureFile("other.png")));
+        Assert.Equal("new.png", _assets.ReadMaterial("Stone.material.json").Albedo);
+    }
+
+    [Fact]
+    public void VideoAndShaderFiltersUseTheActualDirectory()
+    {
+        foreach (var key in new[] { "a.mp4", "b.WEBM", "c.mov", "d.mkv", "shader.glsl", "test.png.meta" })
+            File.WriteAllText(_assets.TextureFile(key), "placeholder");
+        var view = new AssetBrowserView(2, "", AssetType.Video, AssetScope.Project);
+        var files = _assets.ListFiles();
+        Assert.Equal(["a.mp4", "b.WEBM", "c.mov", "d.mkv"], files.Where(file => view.Shows(file, "")));
+        Assert.Equal("shader.glsl", Assert.Single(files, file => (view with { Type = AssetType.Code }).Shows(file, "")));
+        Assert.Contains("MP4", AssetPreview.Read(_assets, _workspace.Prefabs, "a.mp4").Details);
+    }
+
+    [Fact]
+    public void ImagePreviewSurvivesCacheRestartAndChangesWithContent()
+    {
+        var key = _assets.ImportFile(Fixture("swatch.png"));
+        var first = AssetPreviewCache.Read(_workspace, _assets, key);
+        var reopened = AssetPreviewCache.Read(_workspace, _assets, key);
+        Assert.Equal(first.Pixels, reopened.Pixels);
+        _assets.Reimport(key, Fixture("checker.png"));
+        Assert.NotEqual(first.Pixels, AssetPreviewCache.Read(_workspace, _assets, key).Pixels);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(_workspace.PathOnDisk, "Library", "Previews")).Length);
+    }
+
+    [Fact]
+    public async Task PreviewCacheEvictsTheLeastRecentlyVisitedEntry()
+    {
+        var cache = new AssetPreviewCache(2);
+        var reads = 0;
+        AssetPreview Read(string key) { Interlocked.Increment(ref reads); return new(key); }
+        async Task Load(string key)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (cache.Get(key, Read) == AssetPreviewCache.Loading) await Task.Delay(2, timeout.Token);
+        }
+        foreach (var key in new[] { "A", "B", "A", "C", "A", "B" }) await Load(key);
+        Assert.Equal(4, reads);
+    }
+
+    private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "Assets", "AssetFormats", name);
+    public void Dispose() => Directory.Delete(_workspace.PathOnDisk, recursive: true);
+}

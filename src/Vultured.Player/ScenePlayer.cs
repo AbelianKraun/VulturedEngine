@@ -99,7 +99,9 @@ internal sealed class ScenePlayer : IDisposable
             if (!additive) graphics.ApplyTerrain(scene);
             runtime = new SceneRuntime(_app, scene, assembly: null,
                 graphics.RuntimeResources with { Scenes = Loading, CollisionMatrix = _layers?.Matrix(), InputBindings = _input },
-                isolatedWidgets: true, sharedScripts: _assembly);
+                isolatedWidgets: true, sharedScripts: _assembly, applyLandscape: additive
+                    ? _ => throw new InvalidOperationException("Only the active scene can supply a landscape.")
+                    : graphics.ApplyTerrain);
         }
         catch
         {

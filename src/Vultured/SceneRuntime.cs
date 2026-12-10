@@ -37,6 +37,9 @@ public sealed partial class SceneRuntime : IDisposable
     private readonly Scene _scene;
     private readonly bool _isolatedWidgets;
     private PhysicsWorld? _physics;
+    private PhysicsBody? _terrainBody;
+    private readonly Action<Scene>? _applyLandscape;
+    private LandscapeSettings? _boundLandscape;
     private readonly ScriptSession? _scripts;
     private bool _disposed;
 
@@ -44,11 +47,13 @@ public sealed partial class SceneRuntime : IDisposable
         : this(application, scene, assembly, assets, isolatedWidgets: false, sharedScripts: null) { }
 
     internal SceneRuntime(Application application, Scene scene, byte[]? assembly, SceneRuntimeResources? assets,
-        bool isolatedWidgets, ScriptAssembly? sharedScripts)
+        bool isolatedWidgets, ScriptAssembly? sharedScripts, Action<Scene>? applyLandscape = null)
     {
         assets ??= new();
         _application = application;
         _scene = scene;
+        _applyLandscape = applyLandscape;
+        _boundLandscape = scene.Landscape;
         _isolatedWidgets = isolatedWidgets;
         _previousWidgets = application.Gui.Root.Children.ToArray();
         _previousTheme = application.Gui.Theme;
@@ -92,7 +97,7 @@ public sealed partial class SceneRuntime : IDisposable
             if (nodes.Any(node => node.Components is { Body: not null } or { Character: not null } or { Path.Collision: true } or { Ragdoll: not null } or { Vehicle: not null })
                 || scene.Landscape?.Collision == true) _physics = CreatePhysics();
             if (scene.Landscape?.Collision == true)
-                _physics!.CreateHeightfield(application.Renderer.Terrain?.Heightfield
+                _terrainBody = _physics!.CreateHeightfield(application.Renderer.Terrain?.Heightfield
                     ?? throw new InvalidOperationException("Bind the landscape to Renderer.Terrain before starting a scene with terrain collision."));
             foreach (var node in nodes)
             {
@@ -146,6 +151,7 @@ public sealed partial class SceneRuntime : IDisposable
             if (!_isolatedWidgets) application.Gui.Theme = scene.LightUiTheme ? Theme.Light() : Theme.Dark();
             _scripts = new ScriptSession(scene, application.ScriptInput, _services, assembly, sharedScripts);
             _scripts.Start();
+            RefreshLandscape();
         }
         catch
         {
@@ -155,6 +161,22 @@ public sealed partial class SceneRuntime : IDisposable
     }
 
     public AppServices App => _services;
+
+    // A script can replace the settings during Start or Update. Keep the collider on the same field as the draw.
+    private void RefreshLandscape()
+    {
+        if (_applyLandscape is null || ReferenceEquals(_boundLandscape, _scene.Landscape)) return;
+        var previous = _application.Renderer.Terrain;
+        _applyLandscape(_scene);
+        var current = _application.Renderer.Terrain;
+        if (!ReferenceEquals(previous, current) || _boundLandscape?.Collision != _scene.Landscape?.Collision)
+        {
+            var body = _scene.Landscape?.Collision == true ? _services.Physics.CreateHeightfield(current!.Heightfield) : null;
+            _terrainBody?.Destroy();
+            _terrainBody = body;
+        }
+        _boundLandscape = _scene.Landscape;
+    }
 
     /// <summary>The player created from a node's authored video component.</summary>
     public VideoPlayer? GetVideo(Node node) =>
@@ -167,6 +189,7 @@ public sealed partial class SceneRuntime : IDisposable
         foreach (var animator in _animators.Values) animator.Advance(animationDelta);
         UpdateFollowers(time);
         _scripts!.Update(time);
+        RefreshLandscape();
         _scene.Navigation.Update(_scene.Root, time.Delta);
         _services.Systems.Update(_services.Entities, time.Delta);
         _services.Tweens.Update(time);
