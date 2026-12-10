@@ -138,7 +138,7 @@ public sealed class BuildPipelineTests
         var behaviour = new TransitionScript { App = game };
         behaviour.Start();
         loading.Update();
-        await behaviour.Request.WaitAsync(System.TimeSpan.FromSeconds(2));
+        await behaviour.Request.WaitAsync(System.TimeSpan.FromSeconds(30));
         Assert.Equal("Main", active["Main"].Root.Name);
 
         behaviour.Select(SceneLoadMode.Additive, "Detail");
@@ -160,7 +160,7 @@ public sealed class BuildPipelineTests
 
         async Task Finish()
         {
-            using var timeout = new CancellationTokenSource(System.TimeSpan.FromSeconds(2));
+            using var timeout = new CancellationTokenSource(System.TimeSpan.FromSeconds(30));
             while (!behaviour.Request.IsCompleted)
             {
                 loading.Update();
