@@ -7,6 +7,7 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 ### Linux and macOS
 - `tools/build-native-unix.sh` builds PhysX again, and the library exports the Vehicle2 functions, so `VehicleBackend.PhysX` is available. The script stops if an export is missing.
 - The engine builds without the Windows FFmpeg files, and on Ubuntu it finds the GLFW, OpenAL and shaderc libraries from their packages.
+- Compiling a custom shader on Linux no longer crashes when the compiling thread exits.
 
 ## v0.1.7 — 2026-12-10
 

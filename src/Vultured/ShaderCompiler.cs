@@ -29,11 +29,15 @@ internal static unsafe class ShaderCompiler
         return CreateModule(gd, CompileSource(ExpandIncludes(ReadResource(resourceName)), kind, resourceName), resourceName);
     }
 
+    // Loaded on first use and never disposed: disposing unloads the library, whose per-thread destructors then crash the
+    // process on Linux when a thread that compiled a shader exits.
+    private static readonly Lazy<Shaderc> s_shaderc = new(Shaderc.GetApi);
+
     internal static byte[] CompileSource(string glsl, ShaderKind kind, string resourceName, string? userPath = null)
     {
         var source = Encoding.UTF8.GetBytes(glsl);
 
-        using var shaderc = Shaderc.GetApi();
+        var shaderc = s_shaderc.Value;
         var compiler = shaderc.CompilerInitialize();
         CompilationResult* result;
         fixed (byte* pSource = source)

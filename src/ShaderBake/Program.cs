@@ -28,7 +28,7 @@ internal static unsafe class Baker
         foreach (var stale in Directory.EnumerateFiles(outputDir, "*.spv"))
             if (!sources.ContainsKey(Path.GetFileNameWithoutExtension(stale))) File.Delete(stale);
 
-        Shaderc? shaderc = null;
+        Shaderc? shaderc = null; // Never disposed, see Vultured.ShaderCompiler.
         var failed = false;
         var compiled = 0;
         foreach (var (name, path) in sources)
@@ -59,7 +59,6 @@ internal static unsafe class Baker
             File.WriteAllBytes(output, bytes);
             compiled++;
         }
-        shaderc?.Dispose();
         Console.WriteLine($"ShaderBake: {compiled} compiled, {sources.Count - compiled} up to date.");
         return failed ? 1 : 0;
     }
