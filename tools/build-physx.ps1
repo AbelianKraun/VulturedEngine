@@ -49,16 +49,22 @@ if ($head -ne $commit) {
 
 # Local fixes for the archived repository, applied once (a patch that reverses cleanly is already in).
 if (Test-Path $patches) {
-    foreach ($patch in Get-ChildItem $patches -Filter *.patch | Sort-Object Name) {
+    # A clone patched by an older version of these files goes back to the tagged sources first.
+    $files = @(Get-ChildItem $patches -Filter *.patch | Sort-Object Name)
+    $applied = @(foreach ($patch in $files) {
         git -C $clone apply --reverse --check --ignore-space-change $patch.FullName 2>$null
-        if ($LASTEXITCODE -eq 0) { "Patch $($patch.Name): already applied"; continue }
+        if ($LASTEXITCODE -eq 0) { $patch.Name }
+    })
+    if ($applied.Count -eq $files.Count) { "Patches already applied: $($applied -join ', ')"; $files = @() }
+    else { Invoke-Native 'git checkout' { git -C $clone checkout --quiet -- . } }
+    foreach ($patch in $files) {
         Invoke-Native "patch $($patch.Name)" { git -C $clone apply --ignore-space-change $patch.FullName }
         "Patch $($patch.Name): applied"
     }
     # The repository gitignores Cargo.lock; ours pins the dependency versions this build was verified with.
     $lock = Join-Path $patches 'Cargo.lock'
     if (Test-Path $lock) { Copy-Item $lock (Join-Path $crate 'Cargo.lock') -Force }
-    # The PhysX Vehicle2 C shim that 0001-vehicle2.patch's build.rs compiles and exports.
+    # The PhysX Vehicle2 C shim that 0001-vehicle2.patch's build.rs compiles, and the Rust module that exports it.
     $vehicle2 = Join-Path $patches 'vehicle2'
     if (Test-Path $vehicle2) {
         $target = Join-Path $crate 'vehicle2'

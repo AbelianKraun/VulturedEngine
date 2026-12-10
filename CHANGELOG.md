@@ -2,6 +2,11 @@
 
 Notable changes to Vultured, newest first. Each release on GitHub carries its section of this file as its notes. Add new entries under **Unreleased**; when you tag a version, rename that heading to the version and its date.
 
+## Unreleased
+
+### Linux and macOS
+- `tools/build-native-unix.sh` builds PhysX again, and the library exports the Vehicle2 functions, so `VehicleBackend.PhysX` is available. The script stops if an export is missing.
+
 ## v0.1.7 — 2026-12-10
 
 ### Editor

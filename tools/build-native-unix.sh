@@ -34,16 +34,30 @@ if [[ "$component" != ffmpeg ]]; then
         exit 1
     fi
     crate="$physx/src/libmagicphysx"
-    for patch in "$root"/tools/physx-patches/*.patch; do
+    # A clone patched by an older version of these files goes back to the tagged sources first.
+    patches=("$root"/tools/physx-patches/*.patch)
+    for patch in "${patches[@]}"; do
         if ! git -C "$physx" apply --reverse --check "$patch" 2>/dev/null; then
-            git -C "$physx" apply "$patch"
+            git -C "$physx" checkout --quiet -- .
+            git -C "$physx" apply "${patches[@]}"
+            break
         fi
     done
     cp "$root/tools/physx-patches/Cargo.lock" "$crate/Cargo.lock"
     mkdir -p "$crate/vehicle2"
     cp "$root"/tools/physx-patches/vehicle2/* "$crate/vehicle2/"
     (cd "$crate" && cargo build --release --locked)
-    cp "$crate/target/release/libmagicphysx.$extension" "$destination/libmagicphysx.$extension"
+    built="$crate/target/release/libmagicphysx.$extension"
+    # The Vehicle2 backend needs all of these; Mach-O names carry a leading underscore.
+    if [[ "$os" == linux ]]; then exports=$(nm -D --defined-only "$built"); else exports=$(nm -gU "$built"); fi
+    for name in abi create destroy set_params set_frictions reset step; do
+        if ! grep -Eq " T _?engine_vehicle_$name$" <<<"$exports"; then
+            echo "$built lacks the PhysX Vehicle2 export engine_vehicle_$name." >&2
+            exit 1
+        fi
+    done
+    echo "PhysX Vehicle2 exports present (7)"
+    cp "$built" "$destination/libmagicphysx.$extension"
 fi
 
 if [[ "$component" != physx ]]; then

@@ -1,6 +1,7 @@
 // C ABI over NVIDIA PhysX Vehicle2 (engine drive) for Vultured's VehicleBackend.PhysX.
-// tools/build-physx.ps1 copies this file into the MagicPhysX clone; build.rs (see 0001-vehicle2.patch) compiles it with
-// the physxvehicle2 sources of physx-sys and exports the engine_vehicle_* functions from libmagicphysx.dll.
+// tools/build-physx.ps1 and tools/build-native-unix.sh copy this file into the MagicPhysX clone; build.rs (see
+// 0001-vehicle2.patch) compiles it with the physxvehicle2 sources of physx-sys, and engine_vehicle2.rs exports each ev_*
+// function below as engine_vehicle_*.
 //
 // One EngineVehicle drives one existing PxRigidDynamic (the chassis the C# side created). The C# side maps its
 // VehicleDescription to EvParams/EvWheelParams (see PhysXVehicleSimulation.cs) and calls engine_vehicle_step before every
@@ -27,8 +28,6 @@
 
 using namespace physx;
 using namespace physx::vehicle2;
-
-#define EV_EXPORT extern "C" __declspec(dllexport)
 
 namespace
 {
@@ -372,7 +371,7 @@ bool isSleeping(const PxRigidDynamic& actor) { return actor.getScene() && actor.
 
 // Returns the ABI version and writes the byte sizes of EvParams, EvWheelParams, EvInput, EvWheelInput, EvWheelOutput,
 // EvOutput into sizes[0..count).
-EV_EXPORT PxU32 engine_vehicle_abi(PxU32* sizes, PxU32 count)
+extern "C" PxU32 ev_abi(PxU32* sizes, PxU32 count)
 {
 	const PxU32 all[] = { sizeof(EvParams), sizeof(EvWheelParams), sizeof(EvInput), sizeof(EvWheelInput),
 		sizeof(EvWheelOutput), sizeof(EvOutput) };
@@ -382,7 +381,7 @@ EV_EXPORT PxU32 engine_vehicle_abi(PxU32* sizes, PxU32 count)
 
 // Wraps an existing dynamic actor. The vehicle integrates gravity itself, so the actor's gravity is turned off until
 // engine_vehicle_destroy. Returns NULL when the actor is not a PxRigidDynamic in a scene or the wheel count is out of range.
-EV_EXPORT EngineVehicle* engine_vehicle_create(PxRigidActor* chassis, PxU32 wheelCount, PxU32 initialGear)
+extern "C" EngineVehicle* ev_create(PxRigidActor* chassis, PxU32 wheelCount, PxU32 initialGear)
 {
 	PxRigidDynamic* actor = chassis ? chassis->is<PxRigidDynamic>() : NULL;
 	if (!actor || !actor->getScene() || wheelCount < 1 || wheelCount > kMaxWheels) return NULL;
@@ -436,7 +435,7 @@ EV_EXPORT EngineVehicle* engine_vehicle_create(PxRigidActor* chassis, PxU32 whee
 }
 
 // releaseNative = 0 when the chassis actor (and maybe PxPhysics) is already gone: only the vehicle's memory is freed.
-EV_EXPORT void engine_vehicle_destroy(EngineVehicle* v, PxU32 releaseNative)
+extern "C" void ev_destroy(EngineVehicle* v, PxU32 releaseNative)
 {
 	if (!v) return;
 	if (releaseNative)
@@ -448,7 +447,7 @@ EV_EXPORT void engine_vehicle_destroy(EngineVehicle* v, PxU32 releaseNative)
 	PxGetFoundation().getAllocatorCallback().deallocate(v);
 }
 
-EV_EXPORT void engine_vehicle_set_params(EngineVehicle* v, const EvParams* p, const EvWheelParams* wheels)
+extern "C" void ev_set_params(EngineVehicle* v, const EvParams* p, const EvWheelParams* wheels)
 {
 	if (!v || !p || !wheels || p->wheelCount != v->nbWheels) return;
 	for (PxU32 i = 0; i < v->nbWheels; i++)
@@ -532,7 +531,7 @@ EV_EXPORT void engine_vehicle_set_params(EngineVehicle* v, const EvParams* p, co
 }
 
 // Tyre friction multiplier per PhysX material (TyreSurface.Grip), and the multiplier for any other material.
-EV_EXPORT void engine_vehicle_set_frictions(EngineVehicle* v, PxMaterial* const* materials, const float* frictions, PxU32 count,
+extern "C" void ev_set_frictions(EngineVehicle* v, PxMaterial* const* materials, const float* frictions, PxU32 count,
 	float defaultFriction)
 {
 	if (!v) return;
@@ -547,13 +546,13 @@ EV_EXPORT void engine_vehicle_set_frictions(EngineVehicle* v, PxMaterial* const*
 }
 
 // Stops wheels and engine and clears every simulation state (after a teleport), leaving the gearbox in gearIndex.
-EV_EXPORT void engine_vehicle_reset(EngineVehicle* v, PxU32 gearIndex)
+extern "C" void ev_reset(EngineVehicle* v, PxU32 gearIndex)
 {
 	if (!v) return;
 	resetStates(*v, v->hasParams ? PxMin(gearIndex, v->gearboxParams.nbRatios - 1) : gearIndex);
 }
 
-EV_EXPORT void engine_vehicle_step(EngineVehicle* v, PxScene* scene, float dt, const EvInput* in, const EvWheelInput* wheelInputs,
+extern "C" void ev_step(EngineVehicle* v, PxScene* scene, float dt, const EvInput* in, const EvWheelInput* wheelInputs,
 	EvWheelOutput* wheelOutputs, EvOutput* out)
 {
 	if (!v || !scene || !in || !wheelInputs || !wheelOutputs || !out || !v->hasParams || !(dt > 0.0f)) return;

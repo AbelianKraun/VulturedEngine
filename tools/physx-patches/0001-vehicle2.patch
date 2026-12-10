@@ -8,7 +8,7 @@ index 2862025..2bda419 100644
  csbindgen = "1.7.3"
 +cc = { version = "1.0", features = ["parallel"] }
 diff --git a/src/libmagicphysx/build.rs b/src/libmagicphysx/build.rs
-index 8a954c0..37377dc 100644
+index 8a954c0..4d04c5a 100644
 --- a/src/libmagicphysx/build.rs
 +++ b/src/libmagicphysx/build.rs
 @@ -1,5 +1,8 @@
@@ -20,7 +20,7 @@ index 8a954c0..37377dc 100644
  };
  
  fn main() -> Result<(), Box<dyn Error>> {
-@@ -20,5 +23,117 @@ fn main() -> Result<(), Box<dyn Error>> {
+@@ -20,5 +23,100 @@ fn main() -> Result<(), Box<dyn Error>> {
              "../MagicPhysX/NativeMethods.g.cs",
          )?;
  
@@ -31,17 +31,7 @@ index 8a954c0..37377dc 100644
 +}
 +
 +// Vultured patch (tools/physx-patches): NVIDIA PhysX Vehicle2 from the physx-sys sources plus Vultured's C shim
-+// (vehicle2/engine_vehicle2.cpp, copied in by tools/build-physx.ps1), exported from this DLL.
-+const VEHICLE2_EXPORTS: &[&str] = &[
-+    "engine_vehicle_abi",
-+    "engine_vehicle_create",
-+    "engine_vehicle_destroy",
-+    "engine_vehicle_set_params",
-+    "engine_vehicle_set_frictions",
-+    "engine_vehicle_reset",
-+    "engine_vehicle_step",
-+];
-+
++// (vehicle2/engine_vehicle2.cpp, copied in by the build scripts in tools), which vehicle2/engine_vehicle2.rs exports.
 +fn build_vehicle2() -> Result<(), Box<dyn Error>> {
 +    let shim = PathBuf::from("vehicle2/engine_vehicle2.cpp");
 +    println!("cargo:rerun-if-changed={}", shim.display());
@@ -94,13 +84,6 @@ index 8a954c0..37377dc 100644
 +    sources.sort();
 +    build.files(&sources).file(&shim);
 +    build.compile("engine_vehicle2");
-+
-+    // Nothing in Rust calls the shim, so ask the linker to keep and export it.
-+    if msvc {
-+        for name in VEHICLE2_EXPORTS {
-+            println!("cargo:rustc-cdylib-link-arg=/EXPORT:{name}");
-+        }
-+    }
 +    Ok(())
 +}
 +
@@ -140,3 +123,17 @@ index 8a954c0..37377dc 100644
 +    }
 +    Err(format!("physx-sys-{version} sources not found under {}", cargo_home.display()).into())
 +}
+diff --git a/src/libmagicphysx/src/lib.rs b/src/libmagicphysx/src/lib.rs
+index c558898..11ec515 100644
+--- a/src/libmagicphysx/src/lib.rs
++++ b/src/libmagicphysx/src/lib.rs
+@@ -12,6 +12,9 @@ use physx_sys;
+ #[allow(improper_ctypes)]
+ mod physx_ffi;
+ 
++#[path = "../vehicle2/engine_vehicle2.rs"]
++mod engine_vehicle2;
++
+ #[cfg(test)]
+ mod tests {
+     use std::{
