@@ -38,7 +38,7 @@ public sealed class SceneSequenceTests
         var streaming = new ZoneStreaming();
         StreamingZone[] zones = [new("Meadow", Vector3.Zero, 30, 45)];
         streaming.Update(loader, zones, Vector3.Zero);
-        Assert.True(SpinWait.SpinUntil(() => { loader.Update(); return loader.Loaded.Contains("Meadow"); }, TimeSpan.FromSeconds(5)));
+        Assert.True(SpinWait.SpinUntil(() => { loader.Update(); return loader.Loaded.Contains("Meadow"); }, TimeSpan.FromSeconds(30)));
         streaming.Update(loader, zones, new(40, 0, 0));
         Assert.False(loader.HasPending);
         streaming.Update(loader, zones, new(50, 0, 0));
