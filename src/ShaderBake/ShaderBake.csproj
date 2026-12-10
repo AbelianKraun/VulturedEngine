@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../Vultured/SilkNativePaths.cs" Link="SilkNativePaths.cs" />
     <PackageReference Include="Silk.NET.Shaderc" Version="2.23.0" />
     <PackageReference Include="Silk.NET.Shaderc.Native" Version="2.23.0" />
   </ItemGroup>

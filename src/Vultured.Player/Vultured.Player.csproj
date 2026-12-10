@@ -19,7 +19,7 @@
           Condition="Exists('../Vultured/native/$(RuntimeIdentifier)')" />
     <Content Include="../Vultured/native/$(RuntimeIdentifier)/libmagicphysx.*"
              Link="runtimes/$(RuntimeIdentifier)/native/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../Vultured/native/$(RuntimeIdentifier)/av*.dll;../Vultured/native/$(RuntimeIdentifier)/sw*.dll;../Vultured/native/$(RuntimeIdentifier)/ffmpeg-LICENSE.txt;../Vultured/native/$(RuntimeIdentifier)/ffmpeg/*"
+    <Content Include="../Vultured/native/$(RuntimeIdentifier)/av*.dll;../Vultured/native/$(RuntimeIdentifier)/sw*.dll;../Vultured/native/$(RuntimeIdentifier)/ffmpeg-LICENSE.*;../Vultured/native/$(RuntimeIdentifier)/ffmpeg/*"
              Link="ffmpeg/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="ExcludeBuildTools" AfterTargets="ComputeFilesToPublish">

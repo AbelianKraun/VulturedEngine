@@ -60,7 +60,7 @@
        tools/fetch-ffmpeg.ps1 and laid out next to the executable under ffmpeg/. Without them the build still
        succeeds and video playback fails with a clear message. -->
   <ItemGroup>
-    <Content Include="native\win-x64\av*.dll;native\win-x64\sw*.dll;native\win-x64\ffmpeg-LICENSE.txt" Link="ffmpeg\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" Pack="false" />
+    <Content Include="native\win-x64\av*.dll;native\win-x64\sw*.dll;native\win-x64\ffmpeg-LICENSE.*" Link="ffmpeg\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" Pack="false" />
   </ItemGroup>
 
   <PropertyGroup Condition="'$(VulturedDistribution)' == 'true'">
