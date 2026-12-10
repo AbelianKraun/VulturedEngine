@@ -58,6 +58,8 @@ Audio uses the included OpenAL Soft 1.23.1 library,
 runtimes\win-x64\native\soft_oal.dll, under
 LGPL-2.0-or-later. You may replace it with another compatible build. Its
 license and source are listed in licenses\portable-dependencies.
+PhysX is included; its licenses are licenses\PhysX-LICENSE.md and
+licenses\MagicPhysX-LICENSE.md. Video playback needs the FFmpeg libraries separately.
 
 The launcher checks for updates when it opens. Install downloads and verifies
 the new Setup, closes Vultured and starts it. You can also download Setup and

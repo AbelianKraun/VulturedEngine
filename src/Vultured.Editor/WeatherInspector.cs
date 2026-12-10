@@ -16,7 +16,8 @@ internal sealed partial class EditorApp
             {
                 foreach (var preset in Enum.GetValues<WeatherPreset>())
                     if (EditorWidgets.SelectionRow(preset.ToString(), preset == weather.Preset))
-                        Try(() => MutateSettings($"Set weather to {preset}", () => weather.SetPreset(preset)));
+                        // Edit mode has no simulation clock, so a timed transition would never advance.
+                        Try(() => MutateSettings($"Set weather to {preset}", () => weather.SetPreset(preset, transitionSeconds: 0)));
                 ImGui.EndCombo();
             }
             var seconds = weather.TransitionSeconds;

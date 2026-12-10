@@ -84,6 +84,13 @@ try {
     if (-not (Test-Path -LiteralPath $audio -PathType Leaf)) { throw 'The publish output has no soft_oal.dll.' }
     $nativeFolder = New-Item -ItemType Directory -Path (Join-Path $stage.FullName 'runtimes/win-x64/native')
     Move-Item -LiteralPath $audio -Destination $nativeFolder.FullName
+    # PhysX is built from source by tools/build-physx.ps1, so no hash can be pinned; loading it proves it is usable.
+    $physx = Join-Path $publish 'runtimes/win-x64/native/libmagicphysx.dll'
+    if (-not (Test-Path -LiteralPath $physx -PathType Leaf)) { throw 'The publish output has no libmagicphysx.dll: run tools/build-physx.ps1.' }
+    Copy-Item -LiteralPath $physx -Destination $nativeFolder.FullName
+    $library = [Runtime.InteropServices.NativeLibrary]::Load((Join-Path $nativeFolder.FullName 'libmagicphysx.dll'))
+    try { [void][Runtime.InteropServices.NativeLibrary]::GetExport($library, 'engine_vehicle_abi') }
+    finally { [Runtime.InteropServices.NativeLibrary]::Free($library) }
     $fonts = New-Item -ItemType Directory -Path (Join-Path $stage.FullName 'Fonts')
     foreach ($name in 'Inter-Regular.ttf', 'Inter-SemiBold.ttf', 'JetBrainsMono-Regular.ttf', 'lucide.ttf', 'OFL-Inter.txt', 'OFL-JetBrainsMono.txt', 'ISC-Lucide.txt') {
         $font = Get-Item -LiteralPath (Join-Path $publish "Fonts/$name")
@@ -96,6 +103,9 @@ try {
 
     $assets = Get-Content -LiteralPath (Join-Path (Split-Path $project) 'obj/project.assets.json') -Raw | ConvertFrom-Json -AsHashtable
     $licenses = New-Item -ItemType Directory -Path (Join-Path $stage.FullName 'licenses')
+    foreach ($name in 'MagicPhysX-LICENSE.md', 'PhysX-LICENSE.md') {
+        Copy-Item -LiteralPath (Join-Path $root "licenses/$name") -Destination $licenses.FullName
+    }
     $config = Get-Content -LiteralPath (Join-Path $publish 'Vultured.Editor.runtimeconfig.json') -Raw | ConvertFrom-Json
     $runtime = $config.runtimeOptions.includedFrameworks | Where-Object name -EQ 'Microsoft.NETCore.App'
     if (-not $runtime.version) { throw 'The portable editor must include the .NET runtime.' }
@@ -143,7 +153,9 @@ Audio uses the included OpenAL Soft 1.23.1 library,
 runtimes\win-x64\native\soft_oal.dll, under
 LGPL-2.0-or-later. You may replace it with another compatible build. Its
 license and source are listed in licenses/portable-dependencies/.
-PhysX simulation and video playback need their native backends separately.
+PhysX is included as runtimes\win-x64\native\libmagicphysx.dll. Its licenses are
+licenses/PhysX-LICENSE.md and licenses/MagicPhysX-LICENSE.md.
+Video playback needs the FFmpeg libraries separately.
 
 In the launcher, select Check for updates. Confirm with Install and open.
 The new version opens from a sibling folder. The previous version stays

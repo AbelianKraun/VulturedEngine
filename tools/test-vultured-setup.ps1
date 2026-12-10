@@ -115,6 +115,8 @@ try {
     if (!(Test-Path -LiteralPath $audio -PathType Leaf) -or (Get-FileHash -LiteralPath $audio).Hash -ne $manifest.native['soft_oal.dll'].sha256) {
         throw 'The upgrade did not install the reviewed OpenAL Soft library.'
     }
+    $physx = Join-Path (Split-Path $audio -Parent) 'libmagicphysx.dll'
+    if (!(Test-Path -LiteralPath $physx -PathType Leaf)) { throw 'The upgrade did not install the PhysX library.' }
     if (Test-Path -LiteralPath $oldEditor) { throw 'The upgrade left the previous app files installed.' }
     Invoke-Setup $previous -Reject
     if ((Get-InstalledEditor $current) -ne $newEditor) { throw 'The rejected downgrade changed the installation.' }
@@ -122,11 +124,11 @@ try {
     Start-Editor $newEditor 'current'
     $hashes = Get-SavedHashes
     Remove-Installation
-    if ((Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $newEditor) -or (Test-Path -LiteralPath $audio)) {
+    if ((Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $newEditor) -or (Test-Path -LiteralPath $audio) -or (Test-Path -LiteralPath $physx)) {
         throw 'Uninstall left the installed program or its registration.'
     }
     if (Compare-Object $hashes (Get-SavedHashes)) { throw 'Uninstall changed the project or profile.' }
-    'Setup install, first start, upgrade, bundled audio, downgrade rejection, Start link, uninstall, and data preservation passed.'
+    'Setup install, first start, upgrade, bundled audio and PhysX, downgrade rejection, Start link, uninstall, and data preservation passed.'
 }
 finally {
     $env:VULTURED_LOCAL_APP_DATA = $priorProfile
