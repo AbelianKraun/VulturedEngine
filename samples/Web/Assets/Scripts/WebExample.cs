@@ -24,6 +24,8 @@ public sealed class WebExample : Behaviour
     private bool _borrowWasDown;
     private bool _cookieWasDown;
     private int _cookieStep;
+    private bool _frostWasDown;
+    private int _frostStep;
     private DynamicTexture? _window;
     private Texture? _checker;
     private CubeTexture? _rays;
@@ -280,6 +282,17 @@ public sealed class WebExample : Behaviour
         }
         _cookieWasDown = cookieDown;
 
+        // U shows a frosted panel over the video board: the scene behind it blurred by the scene's backdrop radius, a light
+        // Gaussian first, then a wide Dual Kawase blur; the third press hides it. Canvas2D.DrawBlurredBackground works the
+        // same on desktop and web.
+        var frostDown = keyboard.IsKeyPressed(Key.U);
+        if (frostDown && !_frostWasDown)
+        {
+            _frostStep = (_frostStep + 1) % 3;
+            if (_frostStep > 0) Scene.Rendering.PostProcessing.BackgroundBlurRadius = _frostStep == 1 ? 6 : 32;
+        }
+        _frostWasDown = frostDown;
+
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
         if (_sceneChange is null || _sceneChange.IsCompleted)
@@ -297,8 +310,17 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     M  material     B  borrow     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     M  material     B  borrow     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
+        if (_frostStep > 0)
+        {
+            var panel = new Vector2(320, 150);
+            var corner = new Vector2(canvas.Size.X * 0.55f, canvas.Size.Y * 0.18f);
+            canvas.DrawBlurredBackground(corner, panel);
+            canvas.DrawRect(corner, panel, new Vector4(0.85f, 0.9f, 1, 0.12f));
+            canvas.DrawText($"Frosted panel, {Scene.Rendering.PostProcessing.BackgroundBlurRadius:0} px blur", corner + new Vector2(16, 16),
+                20, new Vector4(1, 1, 1, 1), maxWidth: panel.X - 32);
+        }
         var size = canvas.MeasureText(help, 16);
         var at = new Vector2(16 + size.Y + 8, canvas.Size.Y - size.Y - 14);
         canvas.DrawRect(new Vector2(8, at.Y - 5), size + new Vector2(size.Y + 24, 10), new Vector4(0.02f, 0.03f, 0.05f, 0.7f));

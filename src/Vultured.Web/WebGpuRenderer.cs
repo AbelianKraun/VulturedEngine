@@ -355,9 +355,10 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
 
     /// <summary>
     /// Uploads the font atlas when it changed and hands the frame's Canvas2D triangles to the overlay pass. Each batch
-    /// names the texture it samples: -1 for the font atlas, or an image's <see cref="TextureId"/>.
+    /// names the texture it samples: -1 for the font atlas, -2 for the blurred backdrop, or an image's <see cref="TextureId"/>.
+    /// The backdrop radius is the active scene's, clamped as the desktop renderer clamps it.
     /// </summary>
-    internal static void DrawCanvas(PackedAssets assets, CanvasGeometry canvas)
+    internal static void DrawCanvas(PackedAssets assets, CanvasGeometry canvas, PostProcessSettings post)
     {
         if (_canvasAtlas != canvas.AtlasVersion)
         {
@@ -370,10 +371,12 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             var batch = canvas.Batches[i];
             var (x, y, width, height) = canvas.Scissor(batch, (int)MathF.Round(canvas.Size.X * canvas.Scale),
                 (int)MathF.Round(canvas.Size.Y * canvas.Scale));
-            var image = batch.Image is { } texture ? TextureId(assets, texture) : -1;
+            var image = batch.Backdrop ? -2 : batch.Image is { } texture ? TextureId(assets, texture) : -1;
             ((ReadOnlySpan<int>)[batch.FirstVertex, batch.VertexCount, x, y, width, height, image]).CopyTo(batches.AsSpan(i * 7));
         }
-        Canvas(MemoryMarshal.AsBytes(canvas.VertexSpan).ToArray(), MemoryMarshal.AsBytes(batches.AsSpan()).ToArray(), canvas.Scale);
+        var backdrop = canvas.WantsBackdrop ? PostProcessMath.Clamp(post.BackgroundBlurRadius, 0, 96, 0) : 0;
+        Canvas(MemoryMarshal.AsBytes(canvas.VertexSpan).ToArray(), MemoryMarshal.AsBytes(batches.AsSpan()).ToArray(), canvas.Scale,
+            backdrop);
     }
 
     internal static void ForgetCanvasAtlas() => _canvasAtlas = 0;
@@ -565,7 +568,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     [JSImport("drawWorldText", "vulturedWeb")]
     private static partial void DrawText(byte[] instances, byte[] batches, byte[] style);
     [JSImport("drawCanvas", "vulturedWeb")]
-    private static partial void Canvas(byte[] vertices, byte[] batches, float scale);
+    private static partial void Canvas(byte[] vertices, byte[] batches, float scale, float backdropRadius);
     [JSImport("endFrame", "vulturedWeb")]
     private static partial void Submit();
 }

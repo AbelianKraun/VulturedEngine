@@ -83,6 +83,7 @@ const sounds = new Map();
 const voices = new Map();
 let canvasVertices = 0;
 let canvasImages = [];
+let canvasBackdrop;
 let canvasAtlas;
 const dynamicWrites = new Map();
 let worldText;
@@ -275,18 +276,27 @@ const player = await startPlayer(await createRuntime(), {
             color: [...values.subarray(index * 10 + 4, index * 10 + 8)] });
         particles = { count, batches: list, axes: [...floats(axes)], instance };
     },
-    drawCanvas(vertices, batches, scale) {
-        // Each batch: first vertex, vertex count, scissor, then -1 for the font atlas or the texture of a DrawImage.
+    drawCanvas(vertices, batches, scale, backdropRadius) {
+        // Each batch: first vertex, vertex count, scissor, then -1 for the font atlas, -2 for the blurred backdrop or the
+        // texture of a DrawImage.
         assert.equal(vertices.byteLength % 120, 0);
         assert.equal(batches.byteLength % 28, 0);
         assert.equal(scale, 1);
         canvasVertices = vertices.byteLength / 20;
         const draws = new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4);
+        const corners = new Float32Array(vertices.buffer, vertices.byteOffset, vertices.byteLength / 4);
         canvasImages = [];
+        canvasBackdrop = undefined;
         for (let i = 6; i < draws.length; i += 7) {
-            assert.ok(draws[i] === -1 || textures.has(draws[i]), "Canvas images sample an uploaded texture.");
-            if (draws[i] !== -1) canvasImages.push(draws[i]);
+            assert.ok(draws[i] >= -2 && (draws[i] < 0 || textures.has(draws[i])), "Canvas images sample an uploaded texture.");
+            if (draws[i] >= 0) canvasImages.push(draws[i]);
+            if (draws[i] !== -2) continue;
+            // A vertex: position (2 floats), uv (2 floats), colour. The quad's first corner and its screen coordinate.
+            const first = draws[i - 6] * 5;
+            canvasBackdrop = { radius: backdropRadius, position: [...corners.subarray(first, first + 2)],
+                uv: [...corners.subarray(first + 2, first + 4)] };
         }
+        if (!canvasBackdrop) assert.equal(backdropRadius, 0, "No blur without a backdrop batch.");
     },
     addVideo(id, key, bytes) {
         assert.equal(key, "video-signal.webm");
@@ -458,6 +468,21 @@ key("K");
 assert.ok(localLights().every(extra => extra[1] < 0 && extra[2] < 0), "Null cookies leave the lights plain.");
 key("L");
 assert.equal(lightCount, 1);
+// The script shows a frosted panel over the video board: one backdrop batch sampling the picture at its own screen
+// position, blurred by the radius the script set (a Gaussian), then a wider one (Dual Kawase), then hidden.
+assert.equal(canvasBackdrop, undefined, "The sample starts without a blurred panel.");
+key("U");
+assert.equal(canvasBackdrop?.radius, 6, "The script's backdrop radius reaches the overlay pass.");
+const [panelX, panelY] = canvasBackdrop.position;
+assert.ok(Math.abs(panelX - 800 * 0.55) < 1e-3 && Math.abs(panelY - 600 * 0.18) < 1e-3);
+assert.ok(Math.abs(canvasBackdrop.uv[0] - panelX / 800) < 1e-6 && Math.abs(canvasBackdrop.uv[1] - panelY / 600) < 1e-6,
+    "The panel samples the backdrop at its screen position.");
+frame();
+key("U");
+assert.equal(canvasBackdrop?.radius, 32);
+frame();
+key("U");
+assert.equal(canvasBackdrop, undefined, "The third press hides the panel.");
 // The script rewrites the sign and turns on the world text fog.
 key("N");
 assert.equal(worldText.glyphs, 9, "HELLO, WEB draws nine glyphs.");

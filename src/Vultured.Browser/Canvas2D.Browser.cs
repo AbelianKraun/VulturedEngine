@@ -41,6 +41,14 @@ public sealed class Canvas2D
     public void DrawImage(Texture texture, Vector2 position, Vector2 size, Vector4? tint = null, Vector4? uv = null) =>
         Geometry.DrawImage(texture, position, size, tint, uv);
 
+    /// <summary>
+    /// Draws the scene behind a rectangle, blurred by <see cref="PostProcessSettings.BackgroundBlurRadius"/> of the active
+    /// scene, as on desktop. The player copies the post-processed picture before the canvas pass and blurs it once per
+    /// frame for every request. A radius of zero draws nothing.
+    /// </summary>
+    public void DrawBlurredBackground(Vector2 position, Vector2 size, float opacity = 1f) =>
+        Geometry.DrawBlurredBackground(position, size, opacity);
+
     /// <summary>Clips what is drawn until the matching <see cref="PopClip"/> to a rectangle, intersected with the current clip.</summary>
     public void PushClip(Vector2 position, Vector2 size) => Geometry.PushClip(position, size);
 

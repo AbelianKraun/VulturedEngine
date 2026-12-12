@@ -184,7 +184,6 @@ The browser assembly compiles the same scene and scripting sources as the deskto
 | The toon, outline, layer and displacement properties of `Material` | The browser draws no toon, layers or displacement | Large: the shading models |
 | `App.CreateViewTexture`, `CreateViewMaterial`, `Canvas2D.DrawImage(ViewTexture)`, `View.Target` | The browser renders one camera | Large |
 | `App.CreateGraphMaterial`, `CreateCustomPostPass`, `SceneRendering.CustomPostProcessing`, `Skybox` | Custom GLSL passes and graph materials have no WGSL path | Large |
-| `Canvas2D.DrawBlurredBackground` | The overlay pass does not capture the scene behind it | Small |
 | `App.Gui`, `GetWidget` | The ImGui-based GUI is desktop only; use `Canvas2D` | Large |
 | `App.Videos`, `GetVideo` | Video plays through the Video component and `HTMLVideoElement`; there is no script player | Medium |
 | `TrailEmitter.Texture` | Trails are not drawn in the browser | Medium |
@@ -212,7 +211,11 @@ The browser assembly compiles the same scene and scripting sources as the deskto
 
 ### Canvas2D
 
-`App.Canvas` has the same shape as on desktop: `Size`, `Scale`, `Font`, `MeasureText`, `DrawText` with alignment and wrapping, `DrawRect`, `DrawImage` with a `Texture`, tint and UV rectangle, `PushClip` and `PopClip`. Layout uses the same code as the desktop (`CanvasGeometry`, `BakedFont`, `TextLayout`). The player draws the triangles in a WebGPU pass after the post-processing chain, on an sRGB view of the swapchain, so blending happens in linear light as on desktop. The font is Inter Regular, served with the page together with its OFL license. On desktop the canvas uses the first system font, so text width can differ slightly. Each image is one batch over its texture. `DrawImage` with a `ViewTexture` and `DrawBlurredBackground` are missing: the browser has no camera views and no background capture.
+`App.Canvas` has the same shape as on desktop: `Size`, `Scale`, `Font`, `MeasureText`, `DrawText` with alignment and wrapping, `DrawRect`, `DrawImage` with a `Texture`, tint and UV rectangle, `PushClip` and `PopClip`. Layout uses the same code as the desktop (`CanvasGeometry`, `BakedFont`, `TextLayout`). The player draws the triangles in a WebGPU pass after the post-processing chain, on an sRGB view of the swapchain, so blending happens in linear light as on desktop. The font is Inter Regular, served with the page together with its OFL license. On desktop the canvas uses the first system font, so text width can differ slightly. Each image is one batch over its texture. `DrawImage` with a `ViewTexture` is missing: the browser renders one camera.
+
+`DrawBlurredBackground(position, size, opacity)` draws the scene behind a rectangle, blurred, as on desktop. When a batch of the frame asks for it, the player copies the finished picture (after tone mapping and FXAA, before Canvas2D) and blurs it once with the desktop's `BlurPass` math: a separable Gaussian up to `Scene.Rendering.PostProcessing.BackgroundBlurRadius` of 8 framebuffer pixels, a Dual Kawase pyramid of up to four half-size levels above, through sRGB views so the blur averages linear light. Every rectangle of the frame samples that one result at its own screen position, with `opacity` as alpha and the clip of `PushClip` as scissor. The radius is clamped to 0..96, and at 0 the backdrop draws nothing, as on desktop. There is no ImGui pass to sit under, and `Panel.BackgroundBlur` waits for the GUI port. The web sample's **U** key shows a frosted panel at a 6 px and then a 32 px radius.
+
+The blur runs only in frames that draw a backdrop. In headless Chrome at 1280 x 720 on an RTX 3060, its passes take 0.56 to 0.60 ms of GPU time at a 6 px radius (two full-size Gaussian passes) and 0.49 to 0.50 ms at 32 px (the Kawase pyramid). These are the medians of four runs from `?profile`, where `vulturedWeb.stats().timings` reports them as `Canvas2D backdrop`. The copy before them is not timed. The frame's CPU time showed no measurable change: 3.1 to 4.2 ms with a panel, against 2.7 to 3.7 ms after hiding it.
 
 ### CPU queries and kinematic controller
 
@@ -257,7 +260,7 @@ The server splits 500,000 bytes per second across all connections. It cuts half 
 3. Click the cube and the sphere, then use **L**. Check the emission change on click and the change in the point light.
 4. Enable audio. Use **A** to load and unload `Accent`, and watch the transparency and the resource counters return. Use **R** with `Accent` loaded and check that the scene restarts from its initial setup.
 5. In the console, run `await vulturedWeb.readPixel()` to read a canvas pixel. Run `vulturedWeb.loseDevice()` and check that the scene resumes without reloading the page. Repeat the readback to check the new device.
-6. Read `vulturedWeb.stats()`. With `timestamp-query` available, `timings` reports the last sample in milliseconds for the shadow map, HDR pass, fog and post-processing.
+6. Read `vulturedWeb.stats()`. With `timestamp-query` available, `timings` reports the last sample in milliseconds for the shadow map, HDR pass, fog, post-processing and the Canvas2D backdrop blur.
 
 ## samples/Web size
 

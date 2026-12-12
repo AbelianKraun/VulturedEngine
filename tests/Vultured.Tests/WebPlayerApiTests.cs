@@ -70,6 +70,38 @@ public sealed class WebPlayerApiTests
         Assert.Equal(0xFF0000FFu, first.Color);
     }
 
+    [Fact]
+    public void CanvasGeometryDrawsTheBlurredBackgroundAtItsScreenPositionLikeTheDesktopCanvas()
+    {
+        var font = File.ReadAllBytes(Path.Combine(RepositoryRoot(), "src", "Vultured.Editor", "Fonts", "Inter-Regular.ttf"));
+        var canvas = new CanvasGeometry(font);
+        canvas.BeginFrame(new Vector2(1600, 900), 2);
+
+        // A script's frosted panel: nothing for an empty rectangle or no opacity, then the backdrop, a tint and its title.
+        canvas.DrawBlurredBackground(new Vector2(10, 10), Vector2.Zero);
+        canvas.DrawBlurredBackground(new Vector2(10, 10), new Vector2(50, 50), 0);
+        Assert.False(canvas.WantsBackdrop);
+        canvas.PushClip(new Vector2(0, 0), new Vector2(500, 100));
+        canvas.DrawBlurredBackground(new Vector2(400, 45), new Vector2(200, 90), 0.5f);
+        canvas.PopClip();
+        canvas.DrawRect(new Vector2(400, 45), new Vector2(200, 90), new Vector4(1, 1, 1, 0.1f));
+
+        Assert.True(canvas.WantsBackdrop);
+        Assert.Equal([true, false], canvas.Batches.Select(batch => batch.Backdrop));
+        var backdrop = canvas.Batches[0];
+        Assert.Equal(6, backdrop.VertexCount);
+        Assert.Null(backdrop.Image);
+        var first = canvas.Vertices[backdrop.FirstVertex];
+        Assert.Equal(new Vector2(400, 45), first.Position);
+        Assert.Equal(new Vector2(0.5f, 0.1f), first.Uv);
+        Assert.Equal(new Vector2(0.75f, 0.3f), canvas.Vertices[backdrop.FirstVertex + 2].Uv);
+        Assert.Equal(0x80FFFFFFu, first.Color);
+        Assert.Equal((0, 0, 1000, 200), canvas.Scissor(backdrop, 1600, 900));
+
+        canvas.BeginFrame(new Vector2(1600, 900), 2);
+        Assert.False(canvas.WantsBackdrop);
+    }
+
     private static string RepositoryRoot()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);

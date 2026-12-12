@@ -90,6 +90,44 @@ struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1
 }
 @fragment fn canvas_fragment(input: Out) -> @location(0) vec4f {
     return input.color * textureSample(atlas, atlas_sampler, input.uv);
+}
+
+// Canvas2D.DrawBlurredBackground: image_blur.frag. Mode 0 is one axis of a Gaussian of radius values.z, 1 the dual Kawase
+// downsample and 2 its upsample, at offset values.z in source texels. Works on the sRGB picture through sRGB views.
+struct Blur { values: vec4f };
+struct BlurOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
+override blur_mode: i32 = 0;
+@group(0) @binding(0) var<uniform> blur: Blur;
+@group(0) @binding(1) var blur_source: texture_2d<f32>;
+@group(0) @binding(2) var blur_sampler: sampler;
+@vertex fn blur_vertex(@builtin(vertex_index) index: u32) -> BlurOut {
+    let corner = vec2f(f32((index << 1u) & 2u), f32(index & 2u));
+    return BlurOut(vec4f(corner * 2 - 1, 0, 1), vec2f(corner.x, 1 - corner.y));
+}
+fn blur_tap(uv: vec2f) -> vec4f { return textureSampleLevel(blur_source, blur_sampler, uv, 0); }
+@fragment fn blur_fragment(input: BlurOut) -> @location(0) vec4f {
+    let uv = input.uv;
+    let texel = 1 / vec2f(textureDimensions(blur_source));
+    let center = blur_tap(uv);
+    let v = blur.values;
+    if (blur_mode == 0) {
+        let sigma = max(0.5, v.z / 3);
+        var total = 1.0;
+        var sum = center;
+        for (var i = 1; i <= i32(ceil(v.z)); i++) {
+            let weight = exp(-0.5 * pow(f32(i) / sigma, 2)) * clamp(v.z + 1 - f32(i), 0, 1);
+            let step = f32(i) * texel * v.xy;
+            sum += weight * (blur_tap(uv - step) + blur_tap(uv + step));
+            total += 2 * weight;
+        }
+        return sum / total;
+    }
+    let d = texel * v.z;
+    let diagonal = blur_tap(uv + d) + blur_tap(uv - d) + blur_tap(uv + vec2f(d.x, -d.y)) + blur_tap(uv + vec2f(-d.x, d.y));
+    if (blur_mode == 1) { return (4 * center + diagonal) / 8; }
+    let axial = blur_tap(uv + vec2f(2 * d.x, 0)) + blur_tap(uv - vec2f(2 * d.x, 0))
+              + blur_tap(uv + vec2f(0, 2 * d.y)) + blur_tap(uv - vec2f(0, 2 * d.y));
+    return (axial + 2 * diagonal) / 12;
 }`;
 
 export async function createRenderer(canvas, code, videos, reportError, profile) {
@@ -276,6 +314,11 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 1, visibility: fragment, texture: {} },
         { binding: 2, visibility: fragment, sampler: {} },
     ]);
+    const blurLayout = makeLayout([
+        { binding: 0, visibility: fragment, buffer: { type: "uniform" } },
+        { binding: 1, visibility: fragment, texture: {} },
+        { binding: 2, visibility: fragment, sampler: {} },
+    ]);
     const additive = { color: { srcFactor: "one", dstFactor: "one" }, alpha: { srcFactor: "one", dstFactor: "one" } };
     const postPipeline = (entryPoint, targetFormat, targetBlend) => pipeline({
         label: `Vultured Web ${entryPoint}`, layout: pipelineLayout(postLayout),
@@ -293,7 +336,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         bloomDown, bloomUp, toneMap, fxaa, sunMask, godRays, lensFlare, overlay, fogInject, fogIntegrate,
         environmentSky, environmentDownsample, prefilter, irradiance, brdf, prepass, waterPrepass,
         gtao, trace, aoFilter, reflectionFilter, aoUpsample, reflectionUpsample, hizBase, hizReduce, hdrCopy, hdrReduce,
-        worldTextDepthTested, worldTextOnTop, particleAlpha, particleAdditive] = await Promise.all([
+        worldTextDepthTested, worldTextOnTop, particleAlpha, particleAdditive, ...backdropBlurs] = await Promise.all([
         // Water writes depth over the opaque scene it refracts, unculled as on desktop.
         pipeline({
             label: "Vultured Web water", layout: pipelineLayout(frameLayout, waterLayout),
@@ -432,6 +475,12 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             },
             primitive: { cullMode: "none" },
             depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "less" },
+        })),
+        // BlurPass: the Gaussian, Dual Kawase downsample and upsample over the sRGB picture behind Canvas2D.
+        ...["gaussian", "downsample", "upsample"].map((name, mode) => pipeline({
+            label: `Vultured Web backdrop ${name}`, layout: pipelineLayout(blurLayout),
+            vertex: { module: canvasShader, entryPoint: "blur_vertex" },
+            fragment: { module: canvasShader, entryPoint: "blur_fragment", constants: { blur_mode: mode }, targets: [{ format: overlayFormat }] },
         })),
     ]);
 
@@ -629,6 +678,84 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     let overlayGroup;
     let overlayAtlas;
     let overlayDraw;
+    // Canvas2D.DrawBlurredBackground: the copy of the finished picture, the Gaussian scratch, the result and the Dual
+    // Kawase pyramid (BlurPass.Levels), made at the first request and remade on resize, with one uniform slot per draw.
+    const backdropLevels = 4;
+    const backdropUniform = buffer("Vultured Web backdrop blur", postSlot * 2 * backdropLevels, GPUBufferUsage.UNIFORM);
+    const backdropSlots = new Float32Array(postSlot * 2 * backdropLevels / 4);
+    let backdrop;
+    function backdropTargets() {
+        if (backdrop?.width === canvas.width && backdrop.height === canvas.height) return backdrop;
+        backdrop?.textures.forEach(texture => texture.destroy());
+        const target = (label, size, usage) => device.createTexture({ label: `Vultured Web backdrop ${label}`, size,
+            format, viewFormats: [overlayFormat], usage: GPUTextureUsage.TEXTURE_BINDING | usage });
+        const full = [canvas.width, canvas.height];
+        const rendered = GPUTextureUsage.RENDER_ATTACHMENT;
+        const textures = [target("snapshot", full, GPUTextureUsage.COPY_DST), target("scratch", full, rendered),
+            target("result", full, rendered), ...Array.from({ length: backdropLevels }, (_, i) =>
+                target(`level ${i}`, [Math.max(1, canvas.width >> (i + 1)), Math.max(1, canvas.height >> (i + 1))], rendered))];
+        const [snapshot, scratch, result, ...pyramid] = textures.map(texture => texture.createView({ format: overlayFormat }));
+        backdrop = {
+            width: canvas.width, height: canvas.height, textures, snapshot, scratch, result, pyramid, groups: new Map(),
+            canvasGroup: group(canvasLayout, [
+                { binding: 0, resource: { buffer: overlayUniform } },
+                { binding: 1, resource: result },
+                { binding: 2, resource: overlaySampler },
+            ]),
+        };
+        return backdrop;
+    }
+    // Renderer.RecordBackdrop and BlurPass.Record: copies the post-processed picture, blurs it with a Gaussian up to a
+    // radius of 8 pixels and with Dual Kawase above, and returns the bind group Canvas2D samples the result through.
+    function recordBackdrop(encoder, source, radius, timing) {
+        const targets = backdropTargets();
+        encoder.copyTextureToTexture({ texture: source }, { texture: targets.textures[0] }, [targets.width, targets.height]);
+        const draws = [];
+        const filter = (mode, input, output, values) => draws.push({ mode, input, output, values });
+        if (radius <= 8) {
+            filter(0, targets.snapshot, targets.scratch, [1, 0, radius, 0]);
+            filter(0, targets.scratch, targets.result, [0, 1, radius, 0]);
+        } else {
+            const levels = Math.min(Math.max(Math.floor(Math.log2(radius)) - 1, 1), backdropLevels);
+            const offset = radius / (3 * (1 << levels));
+            let input = targets.snapshot;
+            for (let i = 0; i < levels; i++) {
+                filter(1, input, targets.pyramid[i], [0, 0, offset, 0]);
+                input = targets.pyramid[i];
+            }
+            for (let i = levels - 2; i >= 0; i--) {
+                filter(2, input, targets.pyramid[i], [0, 0, offset, 0]);
+                input = targets.pyramid[i];
+            }
+            filter(2, input, targets.result, [0, 0, offset, 0]);
+        }
+        draws.forEach(({ values }, slot) => backdropSlots.set(values, slot * postSlot / 4));
+        device.queue.writeBuffer(backdropUniform, 0, backdropSlots);
+        draws.forEach(({ mode, input, output }, slot) => {
+            const key = `${slot} ${[targets.snapshot, targets.scratch, ...targets.pyramid].indexOf(input)}`;
+            const bindGroup = targets.groups.get(key) ?? targets.groups.set(key, group(blurLayout, [
+                { binding: 0, resource: { buffer: backdropUniform, offset: slot * postSlot, size: 16 } },
+                { binding: 1, resource: input },
+                { binding: 2, resource: overlaySampler },
+            ])).get(key);
+            const first = slot === 0;
+            const last = slot === draws.length - 1;
+            const timestampWrites = timing && (first || last) ? {
+                querySet: timing.querySet,
+                ...(first ? { beginningOfPassWriteIndex: timing.beginningOfPassWriteIndex } : {}),
+                ...(last ? { endOfPassWriteIndex: timing.endOfPassWriteIndex } : {}),
+            } : undefined;
+            const pass = encoder.beginRenderPass({
+                label: "Canvas2D backdrop blur", timestampWrites,
+                colorAttachments: [{ view: output, loadOp: "clear", storeOp: "store" }],
+            });
+            pass.setPipeline(backdropBlurs[mode]);
+            pass.setBindGroup(0, bindGroup);
+            pass.draw(3);
+            pass.end();
+        });
+        return targets.canvasGroup;
+    }
     // Canvas2D.DrawImage: one bind group per image texture, dropped with the texture.
     const overlayImageGroups = new Map();
     const overlayImageGroup = id => overlayImageGroups.get(id) ?? overlayImageGroups.set(id, group(canvasLayout, [
@@ -1219,7 +1346,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         const solid = statements.filter(item => !item.blended);
         const alpha = statements.filter(item => item.blended).sort((a, b) => b.distance - a.distance);
         const encoder = device.createCommandEncoder({ label: "Vultured Web frame" });
-        const measure = timer?.begin(castShadow, fogEnabled, weatherActive);
+        const backdropRadius = overlayDraw?.backdropRadius ?? 0;
+        const measure = timer?.begin(castShadow, fogEnabled, weatherActive, backdropRadius > 0);
         bakeEnvironment(encoder);
         if (weatherActive) {
             // Opaque geometry under the sky, seen from above: rain, wetness and snow stop beneath it.
@@ -1370,6 +1498,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         if (withFxaa) postPass("FXAA", output, false, fxaa, postGroups.fxaa, true);
         if (overlayDraw?.batches.length && overlayGroup) {
             const { vertices, batches, scale } = overlayDraw;
+            const backdropGroup = backdropRadius > 0 ? recordBackdrop(encoder, target, backdropRadius, measure?.(5)) : undefined;
             if (!overlayBuffer || overlayBuffer.size < vertices.byteLength) {
                 overlayBuffer?.destroy();
                 overlayBuffer = buffer("Vultured Web Canvas2D vertices", Math.max(65536, vertices.byteLength * 2), GPUBufferUsage.VERTEX);
@@ -1382,12 +1511,13 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             });
             pass.setPipeline(overlay);
             pass.setVertexBuffer(0, overlayBuffer);
-            // Each batch: first vertex, vertex count, scissor (x, y, width, height), and -1 for the font atlas or an image texture.
+            // Each batch: first vertex, vertex count, scissor (x, y, width, height), then -1 for the font atlas, -2 for the
+            // blurred backdrop, which draws nothing at a radius of zero as on desktop, or an image texture.
             let bound;
             for (let i = 0; i < batches.length; i += 7) {
                 const [first, count, x, y, width, height, image] = batches.subarray(i, i + 7);
-                if (!count || width <= 0 || height <= 0) continue;
-                if (image !== bound) pass.setBindGroup(0, image < 0 ? overlayGroup : overlayImageGroup(image));
+                if (!count || width <= 0 || height <= 0 || (image === -2 && !backdropGroup)) continue;
+                if (image !== bound) pass.setBindGroup(0, image === -2 ? backdropGroup : image < 0 ? overlayGroup : overlayImageGroup(image));
                 bound = image;
                 pass.setScissorRect(x, y, Math.min(width, canvas.width - x), Math.min(height, canvas.height - y));
                 pass.draw(count, 1, first);
@@ -1400,7 +1530,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         capture = undefined;
         if (readback) readback.copy(encoder, target);
         device.queue.submit([encoder.finish()]);
-        if (measure) timer.read(castShadow, fogEnabled, weatherActive);
+        if (measure) timer.read(castShadow, fogEnabled, weatherActive, backdropRadius > 0);
         readback?.read();
         frameCount++;
     }
@@ -1564,39 +1694,41 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             drawParticles(instances, batches, axes) {
                 particleDraw = { instances, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), axes };
             },
-            drawCanvas(vertices, batches, scale) {
-                overlayDraw = { vertices, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), scale };
+            drawCanvas(vertices, batches, scale, backdropRadius) {
+                overlayDraw = { vertices, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), scale,
+                    backdropRadius };
             },
             endFrame,
         },
     };
 }
 
-const skipped = (index, shadow, fog, weather) => (index === 0 && !shadow) || (index === 3 && !fog) || (index === 4 && !weather);
+const skipped = (index, shadow, fog, weather, backdrop) =>
+    (index === 0 && !shadow) || (index === 3 && !fog) || (index === 4 && !weather) || (index === 5 && !backdrop);
 
 function createTimer(device, report) {
-    const names = ["Sun shadow", "Sky and geometry", "Post processing", "Volumetric fog", "Weather occlusion"];
+    const names = ["Sun shadow", "Sky and geometry", "Post processing", "Volumetric fog", "Weather occlusion", "Canvas2D backdrop"];
     const size = 8 * names.length * 2;
     const querySet = device.createQuerySet({ type: "timestamp", count: names.length * 2 });
     const result = device.createBuffer({ size, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
     const staging = device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     let pending = false;
     return {
-        begin(shadow, fog, weather) {
+        begin(shadow, fog, weather, backdrop) {
             if (pending) return undefined;
-            return index => skipped(index, shadow, fog, weather) ? undefined :
+            return index => skipped(index, shadow, fog, weather, backdrop) ? undefined :
                 { querySet, beginningOfPassWriteIndex: index * 2, endOfPassWriteIndex: index * 2 + 1 };
         },
         resolve(encoder) {
             encoder.resolveQuerySet(querySet, 0, names.length * 2, result, 0);
             encoder.copyBufferToBuffer(result, 0, staging, 0, size);
         },
-        read(shadow, fog, weather) {
+        read(shadow, fog, weather, backdrop) {
             pending = true;
             staging.mapAsync(GPUMapMode.READ).then(() => {
                 const ns = new BigUint64Array(staging.getMappedRange());
                 const times = Object.fromEntries(names.map((name, i) => [
-                    name, skipped(i, shadow, fog, weather) ? 0 : Number(ns[i * 2 + 1] - ns[i * 2]) * msPerNanosecond,
+                    name, skipped(i, shadow, fog, weather, backdrop) ? 0 : Number(ns[i * 2 + 1] - ns[i * 2]) * msPerNanosecond,
                 ]));
                 staging.unmap();
                 report(times);

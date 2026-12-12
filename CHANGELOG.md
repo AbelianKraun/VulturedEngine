@@ -4,6 +4,10 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Web blurred backgrounds
+- `Canvas2D.DrawBlurredBackground` works in the browser with the desktop's signature and look: the player copies the post-processed picture and blurs it once per frame by `PostProcessSettings.BackgroundBlurRadius`, with the desktop's Gaussian and Dual Kawase passes, and each rectangle samples it at its screen position, with its opacity and clip. Frames without a backdrop pay nothing. A panel costs about 0.5 to 0.6 ms of GPU time at 1280 x 720 on a desktop GPU; [docs/WEB.md](docs/WEB.md#canvas2d) has the measurements.
+- The web sample's **U** key shows a frosted panel at two blur radii, and `?profile` statistics time the blur as `Canvas2D backdrop`.
+
 ### Web particles
 - The web player simulates and draws particle emitters: Particle emitter components and the emitters scripts add to `Scene.Emitters` behave as on desktop, with the same API and no `#if`. Alpha particles are sorted back to front and additive ones glow in HDR. Both fade near opaque surfaces and take the volumetric fog, and they are drawn at the same point of the frame as on desktop. The sprite is `ParticleEmitter.Texture`, as on desktop: a component's texture, a texture a script loads with `App.LoadTexture`, or a `DynamicTexture` the script paints, and a script can change or clear it on a live emitter. Each frame sends all particles to WebGPU in one upload. 10,000 live particles cost about 3.6 ms of CPU per frame in Chrome on a desktop CPU; [docs/WEB.md](docs/WEB.md#particles) has the measurements and limits.
 - The desktop and web particle passes share their packing (`ParticleBatcher`), and SceneRuntime and the web player share the creation of emitters from components (`AuthoredEmitters`).

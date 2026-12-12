@@ -295,7 +295,7 @@ internal sealed partial class BrowserSession : IDisposable
         }
         WebGpuRenderer.DrawParticles(_project, camera, _running.Values.Select(item => item.Scene));
         WebGpuRenderer.DrawWorldText(active, _running.Values.Select(item => item.Scene), Math.Max(1, height));
-        WebGpuRenderer.DrawCanvas(_project, _canvas.Geometry);
+        WebGpuRenderer.DrawCanvas(_project, _canvas.Geometry, active.Rendering.PostProcessing);
         WebGpuRenderer.EndFrame();
         _time.CountFrame();
     }

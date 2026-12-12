@@ -9,9 +9,10 @@ public readonly record struct CanvasVertex(Vector2 Position, Vector2 Uv, uint Co
 
 /// <summary>
 /// A run of vertices drawn with one clip rectangle, in logical units (min X, min Y, max X, max Y), sampling
-/// <paramref name="Image"/>, or the font atlas when it is null.
+/// <paramref name="Image"/>, or the font atlas when it is null, or the blurred scene behind the canvas when
+/// <paramref name="Backdrop"/> is set.
 /// </summary>
-public readonly record struct CanvasBatch(int FirstVertex, int VertexCount, Vector4 Clip, Texture? Image = null);
+public readonly record struct CanvasBatch(int FirstVertex, int VertexCount, Vector4 Clip, Texture? Image = null, bool Backdrop = false);
 
 /// <summary>
 /// The shapes, images and text of one Canvas2D frame as triangles over a baked font atlas or an image, laid out exactly
@@ -117,6 +118,20 @@ public sealed class CanvasGeometry
         AddQuad(position, position + size, new Vector2(rect.X, rect.Y), new Vector2(rect.Z, rect.W), Pack(tint ?? Vector4.One));
     }
 
+    /// <summary>
+    /// Draws the blurred scene behind a rectangle, as <c>Canvas2D.DrawBlurredBackground</c> does on desktop: the quad samples
+    /// the post-processed picture at its own screen position, with <paramref name="opacity"/> as its alpha.
+    /// </summary>
+    public void DrawBlurredBackground(Vector2 position, Vector2 size, float opacity = 1f)
+    {
+        if (Size.X <= 0 || Size.Y <= 0 || size.X <= 0 || size.Y <= 0 || opacity <= 0) return;
+        BeginBatch(backdrop: true);
+        AddQuad(position, position + size, position / Size, (position + size) / Size, Pack(new Vector4(1, 1, 1, opacity)));
+    }
+
+    /// <summary>Whether a batch of this frame samples the blurred backdrop, so the renderer has to blur the scene first.</summary>
+    public bool WantsBackdrop => _batches.Exists(batch => batch.Backdrop);
+
     public void PushClip(Vector2 position, Vector2 size)
     {
         _clips.Push(_clip);
@@ -141,10 +156,11 @@ public sealed class CanvasGeometry
         return (x0, y0, Math.Max(0, x1 - x0), Math.Max(0, y1 - y0));
     }
 
-    private void BeginBatch(Texture? image = null)
+    private void BeginBatch(Texture? image = null, bool backdrop = false)
     {
-        if (_batches.Count > 0 && _batches[^1].Clip == _clip && ReferenceEquals(_batches[^1].Image, image)) return;
-        _batches.Add(new CanvasBatch(_vertices.Count, 0, _clip, image));
+        if (_batches.Count > 0 && _batches[^1].Clip == _clip && ReferenceEquals(_batches[^1].Image, image)
+            && _batches[^1].Backdrop == backdrop) return;
+        _batches.Add(new CanvasBatch(_vertices.Count, 0, _clip, image, backdrop));
     }
 
     private void AddQuad(Vector2 min, Vector2 max, Vector2 uvMin, Vector2 uvMax, uint color)

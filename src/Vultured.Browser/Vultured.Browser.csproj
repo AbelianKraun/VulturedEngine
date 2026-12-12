@@ -118,6 +118,7 @@
                       ../Vultured/AuthoredEmitters.cs;
                       ../Vultured/PointShadowMath.cs;
                       ../Vultured/ProjectorSettings.cs;
+                      ../Vultured/PostProcessMath.cs;
                       ../Vultured/PostProcessSettings.cs;
                       ../Vultured/PostUniforms.cs;
                       ../Vultured/PrefabLink.cs;
