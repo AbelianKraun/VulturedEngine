@@ -163,7 +163,7 @@ internal static class ComponentEditing
             }),
         new("fluid", "Fluid", typeof(FluidSettings), config => config.Fluid,
             (config, value) => config with { Fluid = (FluidSettings?)value },
-            (_, value, _) => ((FluidSettings)value).Validate()),
+            (node, value, _) => CheckFluid(node, (FluidSettings)value)),
         new("flame", "Volumetric flame", typeof(FlameSettings), config => config.Flame,
             (config, value) => config with { Flame = (FlameSettings?)value },
             (_, value, _) => CheckFlame((FlameSettings)value)),
@@ -304,6 +304,15 @@ internal static class ComponentEditing
         if (settings.Shape == WaterShape.Mesh) CheckSurfaceConflict(node, node.Components is { Cloth: not null } or { SoftBody: not null });
         if (settings.FlowMap is { } flow) assets.ValidateImage(flow);
         if (settings.NormalMap is { } normal) assets.ValidateImage(normal);
+    }
+
+    private static void CheckFluid(Node node, FluidSettings settings)
+    {
+        settings.Validate();
+        var scale = Matrix4x4.Decompose(node.WorldMatrix, out var nodeScale, out _, out _) ? Vector3.Abs(nodeScale) : Vector3.One;
+        var cells = settings.Size * scale / (2 * settings.ParticleRadius) + new Vector3(1e-3f);
+        if (settings.Fill == FluidFill.Box && MathF.Floor(cells.X) * MathF.Floor(cells.Y) * MathF.Floor(cells.Z) > settings.MaxParticles)
+            throw new ArgumentException("The Fill box holds more particles than Max particles: shrink Size, raise Particle radius or Max particles.");
     }
 
     private static void CheckWorldText(WorldTextSettings settings)
@@ -775,6 +784,9 @@ internal static class ComponentEditing
             "water.preset" => "Ocean model",
             "water.windDirectionDegrees" => "Wind direction",
             "water.flowRate" => "Flow cycles",
+            "fluid.color" => "Tint",
+            "fluid.bounds" => "Kill box",
+            "fluid.collisionLayers" => "Collides with layers",
             _ => FieldLabel(name),
         };
         return InDegrees(type, name) || DegreeFields.Contains(key) ? $"{label} (°)"
@@ -799,13 +811,14 @@ internal static class ComponentEditing
             + "electricArc.width electricArc.lightRange vehicle.wheelRadius vehicle.wheelbase vehicle.track vehicle.suspensionTravel "
             + "worldText.size ripple.radius water.size water.shoreBlend water.wetShore path.width path.spacing follower.startDistance projector.near projector.far "
             + "projector.orthographicSize camera.near camera.far camera.orthographicSize decal.fadeStart decal.fadeEnd "
-            + "pointLight.range spotLight.range areaLight.range areaLight.size"),
+            + "pointLight.range spotLight.range areaLight.range areaLight.size fluid.size fluid.emissionRadius fluid.particleRadius fluid.bounds"),
         ("s", "particles.lifetimeMin particles.lifetimeMax trail.maxAge tween.duration tween.delay ripple.interval "
-            + "electricArc.refreshSeconds model.startTime animator.startTime"),
+            + "electricArc.refreshSeconds model.startTime animator.startTime fluid.lifetime"),
         ("m/s", "particles.speedMin particles.speedMax character.jumpSpeed character.moveSpeed follower.speed navAgent.speed "
-            + "water.windSpeed ripple.strength"),
+            + "water.windSpeed ripple.strength fluid.emissionSpeed"),
         ("1/s", "water.flowRate"),
-        ("1/m", "water.absorption"),
+        ("1/m", "water.absorption fluid.absorption"),
+        ("particles/s", "fluid.emissionRate"),
         ("kg", "body.mass vehicle.mass"),
         ("K", "flame.temperature"),
         ("N·m", "vehicle.peakTorque vehicle.brakeTorque vehicle.handbrakeTorque"),

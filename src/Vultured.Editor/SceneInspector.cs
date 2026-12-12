@@ -20,6 +20,7 @@ internal sealed partial class EditorApp
         if (EditorWidgets.SectionCard(EditorIcon.Zap, "Weather and electricity")) DrawWeatherInspector();
         if (EditorWidgets.SectionCard(EditorIcon.Layers, "Timeline and streaming")) DrawSequenceInspector();
         if (EditorWidgets.SectionCard(EditorIcon.Mountain, "Terrain")) DrawTerrainInspector();
+        if (EditorWidgets.SectionCard(EditorIcon.GlassWater, "Fluids")) DrawFluidInspector();
         if (EditorWidgets.SectionCard(EditorIcon.Sticker, "Decals"))
         {
             var enabled = _editScene.DecalsEnabled;

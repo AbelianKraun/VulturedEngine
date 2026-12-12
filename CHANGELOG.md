@@ -4,6 +4,10 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Liquid
+- Add the Fluid component: liquid simulated as particles (Position Based Fluids) that fills a box or pours from a tap, flows around colliders, pushes and floats dynamic bodies, and can be created, read, splashed and removed from script (`App.GetFluid`, `FluidVolume.ApplyImpulse`). Scene-wide solver settings live in `Scene.Fluids`.
+- The liquid is drawn as one smooth, refracting surface that darkens with depth, reflects the sky and foams where it is thin and fast. Edit it in the editor's Fluid card and **Scene → Fluids**, and try it at the tank in the Sandbox `water` scene (key T). The web player does not simulate or draw it yet.
+
 ### Linux and macOS
 - `tools/build-native-unix.sh` builds PhysX again, and the library exports the Vehicle2 functions, so `VehicleBackend.PhysX` is available. The script stops if an export is missing.
 - The engine builds without the Windows FFmpeg files, and on Ubuntu it finds the GLFW, OpenAL and shaderc libraries from their packages.

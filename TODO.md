@@ -96,6 +96,7 @@ Work list, in execution order within each section. Checked items are done and ve
 - [x] Ocean with waves (FFT or Gerstner sum), reflections, refraction, foam
 - [x] River with flow map
 - [x] Interactive ripples: an object that falls into the water makes waves (grid simulation) and splashes
+- [x] Liquid simulation: Position Based Fluids on the CPU (Fluid component, taps, buoyancy) drawn with screen-space fluid rendering; tank station in the `water` scene
 
 ## Weather and effects
 - [x] Weather system with ready-to-use presets (clear, rain, snow, thunderstorm) and gradual transitions between presets

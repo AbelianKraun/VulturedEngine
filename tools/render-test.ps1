@@ -66,6 +66,9 @@ try {
         'water'       = @('--scene', 'water', '--frames', '240')
         'water-twilight' = @('--scene', 'water', '--frames', '300',
             '--input-script', '"wait 0.1;key J down;wait 0.1;key J up"')
+        # The liquid tank: the dam break settles, then the Behaviour turns the tap off.
+        'water-fluid' = @('--scene', 'water', '--frames', '150',
+            '--input-script', '"wait 0.05;key T down;wait 0.05;key T up;wait 1;key Y down;wait 0.05;key Y up"')
         'post'        = @('--scene', 'post', '--frames', '90')
         # Still camera, no depth of field: only the spinning objects carry motion blur.
         'post-static' = @('--scene', 'post', '--frames', '90', '--input-script',
@@ -123,6 +126,12 @@ try {
 
         if ($name -eq 'atmosphere-cumulus' -and $output -notmatch 'Atmosphere demo: cumulus clouds on') {
             Write-Host "FAIL $name : the Behaviour did not enable the cumulus profile"
+            $failed += $name
+            continue
+        }
+
+        if ($name -eq 'water-fluid' -and $output -notmatch 'Fluid demo: tap off') {
+            Write-Host "FAIL $name : the Behaviour did not turn the tap off"
             $failed += $name
             continue
         }

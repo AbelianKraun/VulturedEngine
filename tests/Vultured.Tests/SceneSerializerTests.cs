@@ -163,7 +163,7 @@ public class SceneSerializerTests
         var scene = new Scene
         {
             LightUiTheme = true,
-            Fluids = new FluidSceneSettings { Iterations = 6, Gravity = new Vector3(0, -4, 0) },
+            Fluids = new FluidSceneSettings { Iterations = 6, Gravity = new Vector3(0, -4, 0), SmoothingRadius = 4.5f, SmoothingIterations = 3 },
             Landscape = new LandscapeSettings
             {
                 Size = 24,

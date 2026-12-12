@@ -12,6 +12,9 @@ public sealed partial class Scene
     private float _colliderSeconds;
     private FluidCollider[] _fluidColliders = new FluidCollider[16];
     private int _fluidColliderCount;
+    private static readonly FluidSceneSettings DefaultFluids = new();
+    private FluidSceneSettings? _checkedFluids;
+    private bool _fluidsValid;
 
     /// <summary>How the scene steps its Fluid components: on or off, substeps, iterations, gravity and the particle cap.</summary>
     public FluidSceneSettings Fluids { get; set; } = new();
@@ -25,6 +28,9 @@ public sealed partial class Scene
     /// <summary>True when the last <see cref="UpdateFluids"/> found a visible Fluid component.</summary>
     internal bool HasFluids => _fluidVolumes.Count > 0;
 
+    /// <summary>The visible Fluid components the last <see cref="UpdateFluids"/> found, in hierarchy order.</summary>
+    internal IReadOnlyList<FluidVolume> FluidVolumes => _fluidVolumes;
+
     /// <summary>
     /// Advances every visible Fluid component by <paramref name="deltaSeconds"/> in fixed steps of 1/60 s, colliding
     /// with the visible, non-trigger Physics bodies on each volume's collision layers and with <paramref name="terrain"/>
@@ -34,7 +40,7 @@ public sealed partial class Scene
     {
         _fluidVolumes.Clear();
         CollectFluids(Root);
-        var settings = Fluids;
+        var settings = CheckedFluids();
         var budget = settings.MaxParticles;
         foreach (var volume in _fluidVolumes)
         {
@@ -54,6 +60,26 @@ public sealed partial class Scene
         for (var step = 0; step < steps; step++)
             foreach (var volume in _fluidVolumes)
                 volume.Step(_fluidClock.StepSeconds, settings, _fluidColliders, _fluidColliderCount);
+    }
+
+    // Settings loaded from a file or assigned by a script are not validated until here: invalid ones fall back to the defaults.
+    private FluidSceneSettings CheckedFluids()
+    {
+        if (!ReferenceEquals(Fluids, _checkedFluids))
+        {
+            _checkedFluids = Fluids;
+            try
+            {
+                Fluids.Validate();
+                _fluidsValid = true;
+            }
+            catch (ArgumentException error)
+            {
+                _fluidsValid = false;
+                Log.Warning($"Scene fluids use the defaults: {error.Message}");
+            }
+        }
+        return _fluidsValid ? Fluids : DefaultFluids;
     }
 
     private void CollectFluids(Node node)

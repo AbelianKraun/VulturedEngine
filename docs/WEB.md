@@ -133,6 +133,7 @@ The web features match the existing inspectors for Lighting, Exposure, Surface, 
 - Not yet ported, not used by Vesper Lane: the `Realistic` ocean, which on desktop computes the spectrum with FFT in compute shaders. On the web it is not drawn, and the player reports it once in the log. WebGPU allows it.
 - The Ripple component (`RippleSettings`) leaves a ring at each interval on the given water or on the water under the node, as on desktop (`WebRipples`).
 - Splashes from bodies falling into water (`BodySplashes`) follow PhysX dynamic bodies, which the browser does not run.
+- Not yet ported, not used by Vesper Lane: liquid (the Fluid component, `FluidSettings`). The web player neither steps the particles nor draws the screen-space surface (`fluid_*.frag`), so `App.GetFluid(node)` returns a volume that the player neither fills from its Fill box nor steps. The player reports it once in the log. The solver runs on the CPU and the passes need nothing WebGPU lacks, but interpreted WASM cannot step thousands of particles per frame.
 
 ### Post-processing
 

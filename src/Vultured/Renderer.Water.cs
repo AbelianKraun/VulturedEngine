@@ -70,7 +70,7 @@ public sealed unsafe partial class Renderer
         if (body.Owner is not null) throw new InvalidOperationException("The water body belongs to another renderer.");
         if (!_gd.GraphicsQueueSupportsCompute)
             throw new NotSupportedException("Water requires compute support on the graphics/present queue.");
-        _water ??= new WaterRenderer(_gd, _frameLayout, _samples);
+        _water ??= new WaterRenderer(_gd, _frameLayout, OpaqueInputs.Layout, _samples);
         _water.Add(body, _flatNormalMap);
         body.Owner = this;
     }
@@ -82,6 +82,7 @@ public sealed unsafe partial class Renderer
         {
             _water = null;
             _gd.DeferDestroy(water.Dispose);
+            ReleaseUnusedOpaqueInputs();
         }
     }
 

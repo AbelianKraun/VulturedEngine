@@ -118,8 +118,8 @@ public sealed unsafe partial class Renderer
         RenderTarget? snapshot = null;
         if (_needsRefraction)
         {
-            if (!reflection && _water is { Active: true } water)
-                snapshot = water.PrepareOpaque(extent);
+            if (!reflection && UsesOpaqueInputs)
+                snapshot = OpaqueInputs.Prepare(extent);
             else
             {
                 if (fallback is null || !fallback.Extent.Equals(extent))

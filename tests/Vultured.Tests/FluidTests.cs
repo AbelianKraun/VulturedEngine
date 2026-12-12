@@ -233,6 +233,9 @@ public sealed class FluidTests
         Assert.Throws<ArgumentException>(() => new FluidSettings { MaxParticles = 0 }.Validate());
         Assert.Throws<ArgumentException>(() => new FluidSettings { RefractionIndex = 0.5f }.Validate());
         Assert.Throws<ArgumentException>(() => new FluidSceneSettings { Substeps = 0 }.Validate());
+        Assert.Throws<ArgumentException>(() => new FluidSceneSettings { SmoothingRadius = 9 }.Validate());
+        Assert.Throws<ArgumentException>(() => new FluidSceneSettings { SmoothingIterations = 0 }.Validate());
+        new FluidSceneSettings { SmoothingRadius = 0, SmoothingIterations = 4 }.Validate();
         new FluidSettings().Validate();
         new FluidSceneSettings().Validate();
     }

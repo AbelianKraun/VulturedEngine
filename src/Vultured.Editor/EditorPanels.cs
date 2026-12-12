@@ -294,6 +294,7 @@ internal sealed partial class EditorApp
         { Particles: not null } => EditorIcon.Sparkles,
         { Flame: not null } => EditorIcon.Flame,
         { ElectricArc: not null } => EditorIcon.Zap,
+        { Fluid: not null } => EditorIcon.GlassWater,
         { Path: not null } or { Follower: not null } => EditorIcon.Spline,
         { Widget: not null } => EditorIcon.PanelsTopLeft,
         { WorldText: not null } => EditorIcon.Type,

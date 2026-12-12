@@ -21,7 +21,7 @@ internal sealed partial class WebGpuRenderer
     private static readonly uint[] OceanIndexCounts = new uint[OceanGrid.Levels];
     private static int _oceanMesh;
     private static bool _wavesUploaded;
-    private static bool _warnedRealistic;
+    private static bool _warnedRealistic, _warnedFluid;
 
     /// <summary>
     /// Draws the Water component of every visible node in <paramref name="scene"/>, follows edits to the settings and
@@ -78,6 +78,12 @@ internal sealed partial class WebGpuRenderer
         {
             if (!node.Visible) return;
             if (node.Components?.Water is not null && node.Runtime.Water is { } body && body.Refresh()) _sceneWater.Add(body);
+            // The web player neither steps nor draws liquid, so a Fluid component stays an empty node there.
+            if (node.Components?.Fluid is not null && !_warnedFluid)
+            {
+                Log.Warning("Liquid (the Fluid component) is not simulated or drawn on the web: see docs/WEB.md.");
+                _warnedFluid = true;
+            }
             foreach (var child in node.Children) Collect(child);
         }
     }

@@ -29,6 +29,12 @@ internal sealed class WaterScene : DemoScene
     ];
     internal static readonly Vector2 PoolCenter = new(0.6f, -0.9f);
     internal static readonly Vector2 PoolHalf = new(2.6f, 1.25f);
+    /// <summary>Centre of the liquid tank's inner floor, on a plinth behind the quay camera; its open side faces −Z.</summary>
+    internal static readonly Vector3 TankOrigin = new(0, 1.5f, 40);
+    /// <summary>Half-extents of the space inside the tank walls, above <see cref="TankOrigin"/>.</summary>
+    internal static readonly Vector3 TankHalf = new(1.2f, 0.7f, 0.5f);
+    internal static readonly Vector3 DamCenter = TankOrigin + new Vector3(-0.83f, 0.57f, 0);
+    internal static readonly Vector3 DamSize = new(0.68f, 1.1f, 0.94f);
 
     private readonly List<Floater> _floaters = [];
     private PhysicsWorld _world = null!;
@@ -37,10 +43,11 @@ internal sealed class WaterScene : DemoScene
     private Node[] _buoys = [];
     private SceneRuntime _runtime = null!;
     private bool _drop;
+    private bool _tankView;
 
     public override string Name => "water";
     public override string Description =>
-        "One sea with FFT, stylized and Gerstner waves, floating bodies, buoys, a flowing river, and a quay with a pool and puddles rippled by rain, scripts and physics. J switches to physical twilight.";
+        "One sea with FFT, stylized and Gerstner waves, floating bodies, buoys, a flowing river, a quay with a pool and puddles rippled by rain, scripts and physics, and a tank of simulated liquid. J switches to physical twilight, T looks at the tank.";
 
     protected override void OnLoad()
     {
@@ -85,6 +92,7 @@ internal sealed class WaterScene : DemoScene
         LoadRiver();
         LoadCoast();
         LoadQuay();
+        LoadTank();
 
         var stone = Paint(new(0.41f, 0.31f, 0.21f, 1), roughness: 0.94f);
         Add("Pier", Shared.Cube, stone, new(-4.3f, 0.52f, 1.6f), new(1.7f, 0.32f, 5.3f));
@@ -99,7 +107,77 @@ internal sealed class WaterScene : DemoScene
 
         _runtime = Own(new SceneRuntime(App, Scene));
         _runtime.App.AddBehaviour<RainyQuay>(Scene.Root.Add(new Node("Quay script")));
+        _runtime.App.AddBehaviour<FluidTankDemo>(Scene.Root.Add(new Node("Tank script")));
     }
+
+    /// <summary>
+    /// A tank on a plinth, open towards the camera: a column of liquid (a Fluid component's Fill box) collapses as a dam
+    /// break, a tap (a second Fluid component that only pours) fills the far end, and three crates float on the liquid
+    /// through their physics bodies. The walls are static box bodies, which the liquid collides with.
+    /// </summary>
+    private void LoadTank()
+    {
+        var o = TankOrigin;
+        var h = TankHalf;
+        var stone = Paint(new(0.45f, 0.43f, 0.4f, 1), roughness: 0.9f);
+        var tiles = Paint(new(0.85f, 0.86f, 0.82f, 1), roughness: 0.45f, albedo: Shared.Checker);
+        var steel = Paint(new(0.62f, 0.64f, 0.66f, 1), metallic: 1, roughness: 0.35f);
+        Add("Tank plinth", Shared.Cube, stone, new(o.X, o.Y - 2.6f, o.Z), new(6, 5, 4));
+        const float wall = 0.1f;
+        var height = h.Y * 2;
+        Solid("Tank floor", tiles, o + new Vector3(0, -wall / 2, 0), new(h.X * 2 + wall * 2, wall, h.Z * 2 + wall * 2));
+        Solid("Tank back wall", tiles, o + new Vector3(0, h.Y, h.Z + wall / 2), new(h.X * 2 + wall * 2, height, wall));
+        Solid("Tank left wall", tiles, o + new Vector3(-h.X - wall / 2, h.Y, 0), new(wall, height, h.Z * 2));
+        Solid("Tank right wall", tiles, o + new Vector3(h.X + wall / 2, h.Y, 0), new(wall, height, h.Z * 2));
+        // The open side: a body without a mesh holds the liquid in, a steel rail and sill frame it.
+        var glass = Scene.Root.Add(new Node("Tank open side") { Components = new() { Body = new BodySettings { BoxSize = new(h.X * 2, height, wall) } } });
+        glass.Transform.Position = o + new Vector3(0, h.Y, -h.Z - wall / 2);
+        Add("Tank rail", Shared.Cube, steel, o + new Vector3(0, height + 0.02f, -h.Z - wall / 2), new(h.X * 2 + wall * 2, 0.04f, 0.05f));
+        Add("Tank sill", Shared.Cube, steel, o + new Vector3(0, 0.02f, -h.Z - wall / 2), new(h.X * 2 + wall * 2, 0.04f, 0.05f));
+
+        // Each volume's kill box ends just outside the tank, so drops that leave it disappear.
+        var liquid = Scene.Root.Add(new Node("Tank liquid")
+        {
+            Components = new() { Fluid = TankWater with { Fill = FluidFill.Box, Size = DamSize, Bounds = new(2.1f, 1.6f, 0.8f) } },
+        });
+        liquid.Transform.Position = DamCenter;
+        // The tap points its local −Z down, so its kill box's local Y runs along world Z and its Z along world Y.
+        var tap = Scene.Root.Add(new Node("Tank tap")
+        {
+            Components = new()
+            {
+                Fluid = TankWater with { Fill = FluidFill.None, EmissionRate = TapRate, MaxParticles = 2500, Bounds = new(2.2f, 0.8f, 2.1f) },
+            },
+        });
+        tap.Transform.Position = o + new Vector3(0.95f, height + 0.35f, 0.05f);
+        tap.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2);
+        Add("Tap spout", Shared.Cube, steel, tap.Transform.Position + new Vector3(0, 0.08f, 0), new(0.14f, 0.16f, 0.14f));
+        Add("Tap pipe", Shared.Cube, steel, tap.Transform.Position + new Vector3(0, 0.14f, 0.32f), new(0.07f, 0.07f, 0.62f));
+        Add("Tap riser", Shared.Cube, steel, o + new Vector3(0.95f, (height + 0.52f) / 2, h.Z + wall + 0.06f), new(0.07f, height + 0.52f, 0.07f));
+
+        var wood = Paint(new(0.62f, 0.42f, 0.22f, 1), roughness: 0.75f);
+        foreach (var (x, z) in new[] { (-0.1f, -0.18f), (0.25f, 0.2f), (0.55f, -0.15f) })
+        {
+            var crate = Add("Crate", Shared.Cube, wood, o + new Vector3(x, 0.12f, z), new(0.22f));
+            crate.Components = crate.Components! with { Body = new BodySettings { Motion = BodyMotion.Dynamic, Mass = 8 } };
+        }
+
+        void Solid(string name, Material material, Vector3 position, Vector3 size)
+        {
+            var node = Add(name, Shared.Cube, material, position, size);
+            node.Components = node.Components! with { Body = new BodySettings() };
+        }
+    }
+
+    /// <summary>Pours per second from the tank's tap while it runs.</summary>
+    internal const float TapRate = 420;
+
+    /// <summary>Clear water for the tank: both Fluid components share it, so they read as one liquid.</summary>
+    internal static readonly FluidSettings TankWater = new()
+    {
+        ParticleRadius = 0.03f, MaxParticles = 4000, EmissionRadius = 0.06f, EmissionSpeed = 1.5f,
+        Color = new(0.3f, 0.68f, 0.8f), Absorption = 2.2f, Foam = 0.3f,
+    };
 
     /// <summary>An extruded channel climbing away from the sea, drawn as flowing water between stone banks.</summary>
     private void LoadRiver()
@@ -294,6 +372,11 @@ internal sealed class WaterScene : DemoScene
             case Key.Number3: _sea.Settings = _sea.Settings with { Preset = WaterPreset.Gerstner }; break;
             case Key.F: _drop = true; break;
             case Key.G: _sea.Splash(_buoys[0].Transform.Position, 0.8f, 9); break;
+            case Key.T:
+                _tankView = !_tankView;
+                if (_tankView) PlaceCamera(TankOrigin + new Vector3(0.45f, 1.05f, -2.75f), TankOrigin + new Vector3(0, 0.3f, 0));
+                else PlaceCamera(new(0.5f, 6.6f, 27.5f), new(0.2f, 0.3f, -0.5f));
+                break;
         }
     }
 
@@ -340,7 +423,9 @@ internal sealed class WaterScene : DemoScene
             var p = buoy.Transform.Position;
             buoy.Transform.Position = p with { Y = _sea.GetHeight(p.X, p.Z) + 0.11f };
         }
-        DrawHint($"1–3  Sea waves    F  Drop a sphere    G  Splash the buoy    B  Pool dive    P  Drain / fill the puddle    M  Mirror puddles    R  Rain    |    {_sea.Settings.Preset}, {Scene.Weather!.Preset}");
+        DrawHint(_tankView
+            ? $"T  Back to the quay    Y  Tap on / off    U  Splash    I  Water / syrup    O  Reset the tank    |    {FluidTankDemo.Describe(Scene)}"
+            : $"1–3  Sea waves    F  Drop a sphere    G  Splash the buoy    B  Pool dive    P  Drain / fill the puddle    M  Mirror puddles    R  Rain    T  Liquid tank    |    {_sea.Settings.Preset}, {Scene.Weather!.Preset}");
     }
 }
 
@@ -403,5 +488,65 @@ internal sealed class RainyQuay : KeyScript
         }
         if (Pressed(Key.R))
             Scene.Weather.SetPreset(Scene.Weather.Preset == WeatherPreset.Rain ? WeatherPreset.Clear : WeatherPreset.Rain);
+    }
+}
+
+/// <summary>
+/// Drives the liquid tank through <c>App.GetFluid</c>: Y turns the tap on and off, U splashes the liquid up, I swaps clear
+/// water for a thick orange syrup and back, O puts the dam column back. Each action logs one line.
+/// </summary>
+internal sealed class FluidTankDemo : KeyScript
+{
+    private static readonly FluidSettings Syrup = WaterScene.TankWater with
+    {
+        Color = new(0.95f, 0.42f, 0.06f), Absorption = 30, Viscosity = 0.35f, Roughness = 0.12f, Foam = 0,
+    };
+
+    private FluidVolume _liquid = null!, _tap = null!;
+
+    public override void Start()
+    {
+        _liquid = App.GetFluid(Scene.Root.Find("Tank liquid")!)!;
+        _tap = App.GetFluid(Scene.Root.Find("Tank tap")!)!;
+    }
+
+    public override void Update(Time time)
+    {
+        if (Pressed(Key.Y))
+        {
+            var on = _tap.Settings.EmissionRate == 0;
+            _tap.Settings = _tap.Settings with { EmissionRate = on ? WaterScene.TapRate : 0 };
+            Log.Info($"Fluid demo: tap {(on ? "on" : "off")}");
+        }
+        if (Pressed(Key.U))
+        {
+            var floor = WaterScene.TankOrigin;
+            _liquid.ApplyImpulse(floor + new Vector3(-0.4f, 0, 0), 1.1f, new Vector3(1.2f, 4.5f, 0));
+            _tap.ApplyImpulse(floor + new Vector3(-0.4f, 0, 0), 1.1f, new Vector3(1.2f, 4.5f, 0));
+            Log.Info("Fluid demo: splash");
+        }
+        if (Pressed(Key.I))
+        {
+            var syrup = _liquid.Settings.Absorption < Syrup.Absorption;
+            var look = syrup ? Syrup : WaterScene.TankWater;
+            _liquid.Settings = _liquid.Settings with { Color = look.Color, Absorption = look.Absorption, Viscosity = look.Viscosity, Roughness = look.Roughness, Foam = look.Foam };
+            _tap.Settings = _tap.Settings with { Color = look.Color, Absorption = look.Absorption, Viscosity = look.Viscosity, Roughness = look.Roughness, Foam = look.Foam };
+            Log.Info($"Fluid demo: {(syrup ? "syrup" : "clear water")}");
+        }
+        if (Pressed(Key.O))
+        {
+            _liquid.Clear();
+            _tap.Clear();
+            _liquid.AddBox(WaterScene.DamCenter, WaterScene.DamSize);
+            Log.Info("Fluid demo: tank reset");
+        }
+    }
+
+    /// <summary>The hint's status: particles in the tank and what the tap does.</summary>
+    internal static string Describe(Scene scene)
+    {
+        var liquid = scene.Root.Find("Tank liquid")?.Runtime.Fluid;
+        var tap = scene.Root.Find("Tank tap")?.Runtime.Fluid;
+        return $"{(liquid?.Count ?? 0) + (tap?.Count ?? 0)} particles, tap {(tap?.Settings.EmissionRate > 0 ? "on" : "off")}";
     }
 }

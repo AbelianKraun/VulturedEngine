@@ -514,6 +514,8 @@ public sealed unsafe partial class Renderer : IDisposable
         _refractionSnapshot = null;
         _subsurface?.Retire();
         _subsurface = null;
+        _fluidTargets?.Retire();
+        _fluidTargets = null;
         ResetScreenSpaceHistory();
         _post.ReleaseLensEffects();
         ReleaseBackdrop();
@@ -630,6 +632,7 @@ public sealed unsafe partial class Renderer : IDisposable
             _skinning.Prepare(_frameIndex);
         }
 
+        PrepareFluids();
         _vk.ResetFences(_gd.Device, 1, in frame.InFlight);
         _gd.AdvanceFrame(); // The slot's previous frame has finished; free what only it could use.
         PrepareCustomShaders();
@@ -1035,7 +1038,8 @@ public sealed unsafe partial class Renderer : IDisposable
 
     private void RecordScenePass(CommandBuffer cmd, DescriptorSet frameSet, Camera camera,
         RenderTarget hdr, RenderTarget depthTarget, RenderTarget? multisampledColor, RenderTarget? depthResolve, RenderTarget? refraction,
-        bool terrainVisible = true, bool mainView = true, ViewTargets? viewTargets = null, bool reflection = false, bool showDebugLines = true)
+        bool terrainVisible = true, bool mainView = true, ViewTargets? viewTargets = null, bool reflection = false, bool showDebugLines = true,
+        bool drawFluids = true)
     {
         var scope = _profiler.Begin(cmd, (Stats.VisibleProjectors > 0, Stats.VisibleDecals > 0) switch
         {
@@ -1050,6 +1054,8 @@ public sealed unsafe partial class Renderer : IDisposable
         var customDepth = !reflection && CustomPostPassCount > 0;
         var storeDepth = drawEffects || customDepth;
         var water = !reflection && _water is { Active: true } activeWater ? activeWater : null;
+        var fluids = !reflection && drawFluids && _fluids is { Active: true } activeFluids ? activeFluids : null;
+        var opaque = water is not null || fluids is not null ? OpaqueInputs : null;
         var sceneColor = multisampledColor ?? hdr;
         sceneColor.BeginWrite(cmd);
         depthTarget.BeginWrite(cmd);
@@ -1073,7 +1079,7 @@ public sealed unsafe partial class Renderer : IDisposable
             ClearValue = new ClearValue(depthStencil: new ClearDepthStencilValue(1f, 0)),
         };
         // A post pass samples the final depth, including water. Resolve it in the last depth-writing pass.
-        var snapshotOpaque = water is not null || refraction is not null;
+        var snapshotOpaque = opaque is not null || refraction is not null;
         var splitOpaque = drawClouds || snapshotOpaque || drawSubsurface;
         var resolveInitialDepth = customDepth ? !splitOpaque : drawEffects;
         if (resolveInitialDepth) SetSceneDepthResolve(cmd, depthResolve, ref depth);
@@ -1123,8 +1129,8 @@ public sealed unsafe partial class Renderer : IDisposable
             depth.ResolveImageView = default;
             depth.ResolveImageLayout = ImageLayout.Undefined;
             if (customDepth && !snapshotOpaque) SetSceneDepthResolve(cmd, depthResolve, ref depth);
-            if (water is not null)
-                water.BeginOpaque(cmd, hdr.Extent, ref color, ref depth);
+            if (opaque is not null)
+                opaque.BeginOpaque(cmd, hdr.Extent, ref color, ref depth);
             else if (refraction is not null)
             {
                 if (multisampledColor is not null)
@@ -1142,10 +1148,11 @@ public sealed unsafe partial class Renderer : IDisposable
 
         if (snapshotOpaque)
         {
-            scope = _profiler.Begin(cmd, water is not null ? "Water, opaque inputs" : "Opaque refraction snapshot");
+            scope = _profiler.Begin(cmd, water is not null ? "Water, opaque inputs"
+                : opaque is not null ? "Opaque scene inputs" : "Opaque refraction snapshot");
             _vk.CmdEndRendering(cmd);
-            if (water is not null)
-                water.ReadOpaque(cmd, hdr, depthTarget, multisampledColor);
+            if (opaque is not null)
+                opaque.Read(cmd, hdr, depthTarget, multisampledColor);
             else
             {
                 if (multisampledColor is null) hdr.CopyTo(cmd, refraction!);
@@ -1160,8 +1167,18 @@ public sealed unsafe partial class Renderer : IDisposable
             depth.ResolveImageLayout = ImageLayout.Undefined;
             color.LoadOp = depth.LoadOp = AttachmentLoadOp.Load;
             if (customDepth) SetSceneDepthResolve(cmd, depthResolve, ref depth);
+            ref var fluidTargets = ref (viewTargets is null ? ref _fluidTargets : ref viewTargets.Fluid);
+            if (fluids is not null)
+            {
+                _profiler.End(cmd, scope);
+                fluids.PrepareTargets(hdr.Extent, ref fluidTargets);
+                fluids.RecordSurface(cmd, frameSet, opaque!.Set, camera, fluidTargets!, _profiler);
+                scope = _profiler.Begin(cmd, water is not null ? "Water surfaces, liquid composite" : "Liquid composite");
+            }
             _vk.CmdBeginRendering(cmd, in renderingInfo);
-            water?.RecordSurfaces(cmd, frameSet, camera);
+            SetViewport(cmd, hdr.Extent);
+            if (opaque is not null) water?.RecordSurfaces(cmd, frameSet, opaque.Set, camera);
+            if (fluids is not null) fluids.RecordComposite(cmd, frameSet, opaque!.Set, camera, fluidTargets!);
             _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _pipelineLayout, 0, 1, in frameSet, 0, null);
             _profiler.End(cmd, scope);
         }
@@ -1617,6 +1634,9 @@ public sealed unsafe partial class Renderer : IDisposable
         if (_probeDebugPipeline.Handle != 0) _vk.DestroyPipeline(_gd.Device, _probeDebugPipeline, null);
         _fog.Dispose();
         _water?.Dispose();
+        _fluids?.Dispose();
+        _fluidTargets?.Retire();
+        _opaqueInputs?.Dispose();
         _profiler.Dispose();
         DisposeIbl();
         _atmosphere.Dispose();

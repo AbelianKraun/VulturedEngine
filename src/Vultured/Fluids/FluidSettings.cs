@@ -126,6 +126,15 @@ public sealed record FluidSceneSettings
     /// <summary>Most particles across every Fluid component of the scene; volumes earlier in the hierarchy are served first.</summary>
     public int MaxParticles { get; init; } = 65536;
 
+    /// <summary>
+    /// Width in particle radii of the screen-space filter that smooths the drawn liquid surface. 0 shows the particles as
+    /// spheres; higher values melt them into a smoother surface and round off small splashes.
+    /// </summary>
+    public float SmoothingRadius { get; init; } = 3;
+
+    /// <summary>Smoothing passes (each one horizontal and one vertical) over the drawn surface, 1–4. Each pass costs about the same.</summary>
+    public int SmoothingIterations { get; init; } = 2;
+
     public void Validate()
     {
         if (Substeps is < 1 or > 8 || Iterations is < 1 or > 20)
@@ -134,5 +143,7 @@ public sealed record FluidSceneSettings
             throw new ArgumentException("Fluid gravity must be finite and at most 1000 m/s².");
         if (MaxParticles is < 0 or > FluidVolume.ParticleLimit * 4)
             throw new ArgumentException($"The scene fluid cap must be 0–{FluidVolume.ParticleLimit * 4} particles.");
+        if (!float.IsFinite(SmoothingRadius) || SmoothingRadius is < 0 or > 8 || SmoothingIterations is < 1 or > 4)
+            throw new ArgumentException("Fluid smoothing needs a radius of 0–8 particle radii and 1–4 iterations.");
     }
 }

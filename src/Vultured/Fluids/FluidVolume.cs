@@ -29,7 +29,7 @@ public sealed class FluidVolume
         _node = node;
         _random = new Random(StableSeed(node.Name));
         Current = node.Components?.Fluid ?? new();
-        _solver = new FluidSolver(Current.MaxParticles);
+        _solver = new FluidSolver(Math.Clamp(Current.MaxParticles, 1, ParticleLimit));
         Refresh();
     }
 

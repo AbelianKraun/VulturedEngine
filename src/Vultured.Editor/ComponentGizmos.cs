@@ -61,6 +61,12 @@ internal sealed partial class EditorApp
                 Icon(world.Translation, OverlayIcon.Water, WaterColor, node.Id, node.Components.Body is null ? 0 : 18);
                 WaterOutline(water, world, _selection.Ids.Contains(node.Id) ? WaterColor : WaterColor with { W = 0.45f });
             }
+            if (node.Components?.Fluid is { } fluid)
+            {
+                if (node.Components.Water is null)
+                    Icon(world.Translation, OverlayIcon.Water, WaterColor, node.Id, node.Components.Body is null ? 0 : 18);
+                FluidOutline(fluid, world, _selection.Ids.Contains(node.Id));
+            }
             if (node.Components?.Ripple is { } ripple)
                 DebugDraw.Circle(world.Translation, Vector3.UnitY, ripple.Radius, WaterColor with { W = 0.6f });
             if (node.Components?.Joint is { } joint)
@@ -242,6 +248,31 @@ internal sealed partial class EditorApp
         DebugDraw.Line(At(half.X, -half.Y), At(half.X, half.Y), color);
         DebugDraw.Line(At(half.X, half.Y), At(-half.X, half.Y), color);
         DebugDraw.Line(At(-half.X, half.Y), At(-half.X, -half.Y), color);
+    }
+
+    /// <summary>The Fill box, the kill box (Bounds) and the pouring direction of a Fluid, all in the node's frame.</summary>
+    private static void FluidOutline(FluidSettings fluid, Matrix4x4 world, bool selected)
+    {
+        var color = selected ? WaterColor : WaterColor with { W = 0.45f };
+        if (fluid.Fill == FluidFill.Box) LocalBox(world, fluid.Size * 0.5f, color);
+        if (selected) LocalBox(world, fluid.Bounds, WaterColor with { W = 0.3f });
+        if (fluid.EmissionRate <= 0) return;
+        var direction = Vector3.TransformNormal(-Vector3.UnitZ, world);
+        if (direction.LengthSquared() == 0) return;
+        direction = Vector3.Normalize(direction);
+        var length = Math.Clamp(fluid.EmissionSpeed * 0.25f, 0.2f, 2);
+        DebugDraw.Circle(world.Translation, direction, MathF.Max(fluid.EmissionRadius, 0.02f), color);
+        DebugDraw.Line(world.Translation, world.Translation + direction * length, color);
+        Cone(world.Translation + direction * length, -direction, 0.12f, 0.35f, color);
+    }
+
+    private static void LocalBox(Matrix4x4 world, Vector3 half, Vector4 color)
+    {
+        Vector3 Corner(int i) => Vector3.Transform(new Vector3((i & 1) == 0 ? -half.X : half.X, (i & 2) == 0 ? -half.Y : half.Y,
+            (i & 4) == 0 ? -half.Z : half.Z), world);
+        for (var i = 0; i < 8; i++)
+            for (var bit = 1; bit < 8; bit <<= 1)
+                if ((i & bit) == 0) DebugDraw.Line(Corner(i), Corner(i | bit), color);
     }
 
     private static void Cone(Vector3 apex, Vector3 direction, float length, float angle, Vector4 color)

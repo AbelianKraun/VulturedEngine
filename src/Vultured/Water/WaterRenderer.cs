@@ -33,21 +33,18 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
     private readonly PipelineLayout _graphicsLayout, _computeLayout;
     private readonly Pipeline _graphicsPipeline, _computePipeline;
     private Pipeline _prepassPipeline;
-    private readonly Sampler _colorSampler, _depthSampler;
     private readonly GpuBuffer _waves;
     private readonly Dictionary<WaterBody, Surface> _surfaces = [];
     private readonly uint[] _oceanIndexCounts = new uint[OceanGrid.Levels];
     private Mesh? _oceanMesh;
-    private SceneInputs? _inputs;
 
-    public WaterRenderer(GraphicsDevice gd, DescriptorSetLayout frameLayout, SampleCountFlags samples)
+    /// <param name="sceneLayout">Layout of <see cref="OpaqueSceneInputs.Set"/>, bound at set 1 while surfaces draw.</param>
+    public WaterRenderer(GraphicsDevice gd, DescriptorSetLayout frameLayout, DescriptorSetLayout sceneLayout, SampleCountFlags samples)
     {
         _gd = gd;
         _samples = samples;
         _frameLayout = frameLayout;
-        _sceneLayout = CreateSetLayout("Water opaque inputs",
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit));
+        _sceneLayout = sceneLayout;
         _bodyLayout = CreateSetLayout("Water surface resources",
             (DescriptorType.StorageBuffer, SurfaceStages | ShaderStageFlags.ComputeBit),
             (DescriptorType.StorageBuffer, ShaderStageFlags.ComputeBit),
@@ -60,8 +57,6 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
             (uint)sizeof(StepConstants), _bodyLayout);
         _graphicsPipeline = CreateSurfacePipeline(_graphicsLayout, "water");
         _computePipeline = PipelineFactory.CreateCompute(gd, _computeLayout, "water_ripple.comp");
-        _colorSampler = CreateClampSampler(Filter.Linear, "Water opaque colour sampler");
-        _depthSampler = CreateClampSampler(Filter.Nearest, "Water opaque depth sampler");
         _waves = GpuBuffer.CreateWithData<Vector4>(gd, [.. WaterBody.GerstnerWaves, .. ToonWaves.Waves], BufferUsageFlags.UniformBufferBit, "Analytic ocean waves");
     }
 
@@ -122,7 +117,6 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
         if (!_surfaces.TryGetValue(body, out var surface)) return false;
         Release(body, surface);
         body.Owner = null;
-        if (_surfaces.Count == 0) DisposeInputs();
         return true;
     }
 
@@ -219,9 +213,9 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
         }
     }
 
-    public void RecordSurfaces(CommandBuffer cmd, DescriptorSet frame, Camera camera)
+    public void RecordSurfaces(CommandBuffer cmd, DescriptorSet frame, DescriptorSet opaqueScene, Camera camera)
     {
-        var sets = stackalloc DescriptorSet[] { frame, _inputs!.Set };
+        var sets = stackalloc DescriptorSet[] { frame, opaqueScene };
         Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _graphicsLayout, 0, 2, sets, 0, null);
         var (oceanCenter, level) = WaterSurfaceUniforms.OceanPlacement(camera.Position, camera.Far);
         foreach (var (body, surface) in _surfaces)
@@ -353,7 +347,6 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
     public void Dispose()
     {
         foreach (var body in _surfaces.Keys.ToArray()) Remove(body);
-        DisposeInputs();
         _fft?.Dispose();
         _waves.Dispose();
         _oceanMesh?.Dispose();
@@ -364,10 +357,7 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
             Vk.DestroyPipeline(_gd.Device, _computePipeline, null);
             Vk.DestroyPipelineLayout(_gd.Device, _graphicsLayout, null);
             Vk.DestroyPipelineLayout(_gd.Device, _computeLayout, null);
-            Vk.DestroyDescriptorSetLayout(_gd.Device, _sceneLayout, null);
             Vk.DestroyDescriptorSetLayout(_gd.Device, _bodyLayout, null);
-            Vk.DestroySampler(_gd.Device, _colorSampler, null);
-            Vk.DestroySampler(_gd.Device, _depthSampler, null);
         });
     }
 }

@@ -23,6 +23,7 @@ public sealed unsafe partial class Renderer
             ? null : RenderTarget.DepthResolve(gd, extent);
         public RenderTarget? Refraction;
         public SubsurfaceTargets? Subsurface;
+        public FluidRenderer.Targets? Fluid;
         public VolumetricFogPass? Fog { get; set; }
         public ScreenSpacePasses? Screen { get; set; }
         public RenderTarget? Color { get; } = samples == SampleCountFlags.Count1Bit
@@ -35,6 +36,7 @@ public sealed unsafe partial class Renderer
             Fog?.Retire();
             Refraction?.Dispose();
             Subsurface?.Retire();
+            Fluid?.Retire();
             if (Screen is { } screen) gd.DeferDestroy(screen.Dispose);
             Color?.Dispose();
             Post.Dispose();
@@ -278,7 +280,7 @@ public sealed unsafe partial class Renderer
             RecordScreenSpace(cmd, frameSet, area.Extent, in uniforms, terrainVisible);
             RecordScenePass(cmd, frameSet, view.Camera, post.Hdr, depth,
                 targets is null ? _multisampledColor : targets.Color, depthResolve, refraction, terrainVisible,
-                mainView: targets is null, viewTargets: targets, showDebugLines: view.ShowDebugLines);
+                mainView: targets is null, viewTargets: targets, showDebugLines: view.ShowDebugLines, drawFluids: defaultLayer);
             _sampleMirrors = false;
             if (_screenSsr) _screenPasses!.CaptureHdr(cmd, post.Hdr, _profiler);
             RecordScreenOutlines(cmd, post.Hdr);

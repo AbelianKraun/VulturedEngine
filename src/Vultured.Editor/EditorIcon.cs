@@ -27,6 +27,7 @@ internal enum EditorIcon : ushort
     Flame = 0xe0d2,
     Folder = 0xe0d7,
     GitBranch = 0xe0e2,
+    GlassWater = 0xe2d5,
     Globe = 0xe0e8,
     Hand = 0xe1d7,
     Image = 0xe0f6,

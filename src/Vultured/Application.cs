@@ -283,6 +283,7 @@ public abstract partial class Application : IDisposable
             var fluidDelta = SimulationDelta ?? 0;
             Scene.UpdateFluids(fluidDelta, Scene.Landscape is { Collision: true } ? Renderer.Terrain?.Heightfield : null);
             foreach (var scene in AdditiveScenes) scene.UpdateFluids(fluidDelta);
+            Renderer.ApplySceneFluids(_waterScenes);
             if (fluidDelta > 0 && Scene.HasFluids) Renderer.Timings.Lap("Fluid simulation (CPU)", fluidStart);
             if (SimulationDelta is { } sceneDelta)
             {

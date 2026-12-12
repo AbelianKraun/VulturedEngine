@@ -58,6 +58,23 @@ public class EditorComponentMenuTests
     }
 
     [Fact]
+    public void The_fluid_card_names_units_and_rejects_a_fill_box_beyond_its_particle_cap()
+    {
+        var fluid = ComponentEditing.Find("fluid");
+        Assert.Equal("Particle radius (m)", ComponentEditing.FieldLabel(fluid, "particleRadius"));
+        Assert.Equal("Absorption (1/m)", ComponentEditing.FieldLabel(fluid, "absorption"));
+        Assert.Equal("Kill box (m)", ComponentEditing.FieldLabel(fluid, "bounds"));
+        Assert.Equal("Emission rate (particles/s)", ComponentEditing.FieldLabel(fluid, "emissionRate"));
+
+        var node = new Node("Tank");
+        fluid.Set(node, new System.Text.Json.Nodes.JsonObject { ["maxParticles"] = 1000 }, Assets);
+        var tooBig = new System.Text.Json.Nodes.JsonObject { ["size"] = new System.Text.Json.Nodes.JsonObject { ["x"] = 2, ["y"] = 2, ["z"] = 2 } };
+        Assert.Throws<ArgumentException>(() => fluid.Set(node, tooBig, Assets));
+        Assert.Equal(1000, node.Components!.Fluid!.MaxParticles);
+        Assert.Equal(Vector3.One, node.Components.Fluid.Size);
+    }
+
+    [Fact]
     public void Masks_are_summarised_by_name()
     {
         string Name(int bit) => $"L{bit}";

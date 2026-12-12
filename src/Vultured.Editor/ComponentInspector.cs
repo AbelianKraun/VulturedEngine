@@ -110,6 +110,8 @@ internal sealed partial class EditorApp
             ImGui.NewLine();
             settings = card.Read(node) ?? settings;
         }
+        if (current.DataType == typeof(FluidSettings))
+            ImGui.TextWrapped("Box fills Size with liquid at rest around the node; a positive emission rate pours along local −Z. Particles outside Bounds are removed. Play mode runs the simulation.");
         if (current.DataType == typeof(NavAgentSettings))
             ImGui.TextWrapped("Walks to Destination over the baked navmesh in Play mode. Bake the navmesh in the Bake panel.");
         var enabledFirst = current.Fields.OrderBy(field => field.Name == "enabled" && field.Type == typeof(bool) ? 0 : 1);
@@ -175,6 +177,10 @@ internal sealed partial class EditorApp
                     || name is "flowMap" or "flowRate" or "flowDistance" && waves != nameof(WaterWaves.Flow)
                     || name is "normalMap" or "normalTiling" or "rainRipples" or "shoreBlend" or "wetShore" or "screenReflections"
                         or "roughness" && waves == nameof(WaterWaves.Ocean));
+            case "fluid":
+                var emits = settings["emissionRate"]?.GetValue<float>() > 0;
+                return !(name == "size" && settings["fill"]?.GetValue<string>() != nameof(FluidFill.Box)
+                    || name is "emissionRadius" or "emissionSpeed" && !emits);
             case "body":
                 var shape = settings["shape"]?.GetValue<string>();
                 return !(name == "boxSize" && shape != nameof(BodyShape.Box)
@@ -218,6 +224,7 @@ internal sealed partial class EditorApp
         "electricArc" => EditorIcon.Zap,
         "water" => EditorIcon.Waves,
         "ripple" => EditorIcon.Droplets,
+        "fluid" => EditorIcon.GlassWater,
         "body" => EditorIcon.Atom,
         "joint" => EditorIcon.Link,
         "character" => EditorIcon.PersonStanding,
