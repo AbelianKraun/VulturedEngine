@@ -621,6 +621,102 @@
         }
       },
       {
+        "name": "GUI panel",
+        "id": "3c1f6a2e-8d47-4b19-a5e2-6f0d9b7c4e81",
+        "visible": false,
+        "components": {
+          "widget": {
+            "kind": 0,
+            "horizontal": 3,
+            "vertical": 1,
+            "margin": {
+              "x": 0,
+              "y": 16,
+              "z": 16,
+              "w": 0
+            },
+            "width": 300
+          }
+        },
+        "children": [
+          {
+            "name": "GUI stack",
+            "id": "5e8b2d74-1a93-4c6f-b027-9d4e3f1a6c52",
+            "components": {
+              "widget": {
+                "kind": 1,
+                "horizontal": 0,
+                "margin": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 0
+                },
+                "spacing": 8
+              }
+            },
+            "children": [
+              {
+                "name": "GUI title",
+                "id": "a7d43e19-6b25-4f80-8c1d-2e95b7f0a3c6",
+                "components": {
+                  "widget": {
+                    "kind": 4,
+                    "text": "Web GUI",
+                    "labelStyle": 2,
+                    "horizontal": 0,
+                    "margin": {
+                      "x": 0,
+                      "y": 0,
+                      "z": 0,
+                      "w": 0
+                    }
+                  }
+                }
+              },
+              {
+                "name": "GUI slider",
+                "id": "c2f9a061-4d3e-4b7a-9e58-1b6d0c8f2a97",
+                "components": {
+                  "widget": {
+                    "kind": 10,
+                    "horizontal": 0,
+                    "margin": {
+                      "x": 0,
+                      "y": 0,
+                      "z": 0,
+                      "w": 0
+                    },
+                    "min": 0,
+                    "max": 1,
+                    "value": 0.5,
+                    "tooltip": "Drag to change the value"
+                  }
+                }
+              },
+              {
+                "name": "GUI button",
+                "id": "e4b17c58-2f0a-4d69-b3e1-7a8c5d9f0b23",
+                "components": {
+                  "widget": {
+                    "kind": 5,
+                    "text": "Count clicks",
+                    "primary": true,
+                    "horizontal": 0,
+                    "margin": {
+                      "x": 0,
+                      "y": 0,
+                      "z": 0,
+                      "w": 0
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
         "name": "Main Camera",
         "id": "8bb2ab80-008b-408a-a470-6ad263248b0d",
         "components": {

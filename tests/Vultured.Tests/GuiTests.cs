@@ -20,6 +20,9 @@ internal sealed class RecordingCanvas : IGuiCanvas
     public List<string> Texts { get; } = [];
     public int ClipDepth { get; private set; }
     public int Rects { get; private set; }
+    public List<(Vector2 Position, Vector2 Size)> Backdrops { get; } = [];
+
+    public void DrawBlurredBackground(Vector2 position, Vector2 size, float opacity = 1f) => Backdrops.Add((position, size));
 
     public void DrawRect(Vector2 position, Vector2 size, Vector4 color) => Rects++;
 

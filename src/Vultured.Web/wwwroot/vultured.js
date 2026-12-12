@@ -73,6 +73,11 @@ const keyNames = {
 function bindInput() {
     function keyboard(event, down) {
         const code = event.code;
+        // A printed character goes to GUI text fields as well as the key itself, as Silk.NET's KeyChar does on desktop.
+        if (down && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+            event.preventDefault();
+            player.TypeText(event.key);
+        }
         const name = keyNames[code] ??
             (/^Key[A-Z]$/.test(code) ? code.slice(3) : /^Digit[0-9]$/.test(code) ? `Number${code.slice(5)}` : undefined);
         if (!name || event.altKey || event.metaKey || (event.ctrlKey && !code.startsWith("Control"))) return;
@@ -93,6 +98,11 @@ function bindInput() {
     canvas.addEventListener("keydown", event => keyboard(event, true));
     canvas.addEventListener("keyup", event => keyboard(event, false));
     canvas.addEventListener("pointermove", position);
+    // One notch is about 100 pixels or 3 lines; positive scrolls away from the user, as on desktop.
+    canvas.addEventListener("wheel", event => {
+        event.preventDefault();
+        player.MouseWheel(-event.deltaY / (event.deltaMode === 1 ? 3 : event.deltaMode === 2 ? 1 : 100));
+    }, { passive: false });
     canvas.addEventListener("pointerdown", event => {
         canvas.focus();
         position(event);

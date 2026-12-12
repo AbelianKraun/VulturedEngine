@@ -58,8 +58,8 @@
                       ../Vultured/Water/OceanSpectrum.cs;
                       ../Vultured/Water/ToonWaves.cs;
                       ../Vultured/Terrain/GrassSettings.cs;
-                      ../Vultured/Ui2D/Gui/Geometry.cs;
-                      ../Vultured/Ui2D/Gui/LabelStyle.cs" />
+                      ../Vultured/Ui2D/Gui/*.cs;
+                      ../Vultured/SceneWidgets.cs" />
     <Compile Include="../Vultured/NormalMatrix.cs;
                       ../Vultured/DebugDraw.cs;
                       ../Vultured/Terrain/HeightmapGenerator.cs;

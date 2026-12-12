@@ -27,8 +27,8 @@ internal sealed partial class EditorApp
         foreach (var node in SceneEditing.Traverse(_editScene.Root))
             if (node.Components?.Widget is { } settings)
             {
-                var widget = SceneRuntime.CreateWidget(node, settings, key => _graphics.ResolveTexture(key));
-                SceneRuntime.AttachWidget(node, widget, preview.Root, widgets);
+                var widget = SceneWidgets.Create(node, settings, key => _graphics.ResolveTexture(key));
+                SceneWidgets.Attach(node, widget, preview.Root, widgets);
             }
         preview.Update(new GuiInput(), _guiPreviewSize, 0);
         var available = ImGui.GetContentRegionAvail();

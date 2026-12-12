@@ -4,6 +4,11 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Web GUI
+- The web player runs the retained GUI: `App.Gui` and `App.GetWidget<T>` work as on desktop, with the same code and no `#if`. Widget components build their widgets when the scene loads, follow their node's visibility and leave with their scene; the GUI reads the mouse, wheel and typed text before the scripts and draws over their Canvas2D drawing. `Panel.BackgroundBlur` draws the blurred backdrop and `VideoPlayer.BindImage` shows a video on a GUI image in the browser too.
+- Differences from desktop: text fields use a clipboard inside the player and ignore Ctrl shortcuts. The sample's panel costs about 0.5 ms of frame CPU.
+- The web sample's **2** key shows a frosted panel of Widget components with a slider, a button that counts clicks and the video board's picture.
+
 ### Web surface graphs
 - The web player draws surface graphs: the Surface component's and material assets' `Graph` and `App.CreateGraphMaterial` work as on desktop, with the same code and no `#if`. The colour output tints the base colour and the roughness output replaces it, as the desktop's generated shader does; the browser evaluates the graph's nodes from a table instead of compiling them. The build check no longer warns about surface graphs.
 - A 7-node graph on an object covering about 2 % of the frame costs about 0.05 ms of GPU time. Custom post passes (`CreateCustomPostPass`) and the HDR skybox stay desktop only.

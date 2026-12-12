@@ -172,13 +172,80 @@ public sealed class AuthoredComponentTests
             Kind = WidgetKind.Panel, Width = 100, Height = 50, Horizontal = Align.End, Vertical = Align.Center,
             Margin = new Vector4(0, 0, 20, 0), Background = false,
         };
-        var widget = SceneRuntime.CreateWidget(widgetNode, settings, _ => null);
-        SceneRuntime.AttachWidget(widgetNode, widget, gui.Root, new Dictionary<Node, Widget>());
+        var widget = SceneWidgets.Create(widgetNode, settings, _ => null);
+        SceneWidgets.Attach(widgetNode, widget, gui.Root, new Dictionary<Node, Widget>());
         gui.Update(new GuiInput(), new Vector2(640, 480), 0);
         Assert.Equal(new Rect(520, 215, 100, 50), widget.Bounds);
         widget.HorizontalAlign = Align.Start;
         gui.Update(new GuiInput(), new Vector2(640, 480), 0);
         Assert.Equal(new Rect(0, 215, 100, 50), widget.Bounds);
+    }
+
+    /// <summary>
+    /// The web sample's GUI station: Widget components built as both players build them, then changed by a script
+    /// through <c>App.GetWidget</c>. The frosted panel asks for the blurred backdrop, the button counts a pointer click,
+    /// and hiding the node hides its widgets.
+    /// </summary>
+    [Fact]
+    public void ScriptDrivesComponentWidgetsThroughGetWidget()
+    {
+        var scene = new Scene();
+        var panelNode = scene.Root.Add(new Node("GUI panel")
+        {
+            Components = new() { Widget = new() { Kind = WidgetKind.Panel, Width = 300, Horizontal = Align.End, Margin = new(0, 16, 16, 0) } },
+        });
+        var stackNode = panelNode.Add(new Node("GUI stack")
+        {
+            Components = new() { Widget = new() { Kind = WidgetKind.Stack, Horizontal = Align.Stretch, Margin = Vector4.Zero } },
+        });
+        var sliderNode = stackNode.Add(new Node("GUI slider")
+        {
+            Components = new() { Widget = new() { Kind = WidgetKind.Slider, Value = 0.5f, Horizontal = Align.Stretch, Margin = Vector4.Zero } },
+        });
+        var buttonNode = stackNode.Add(new Node("GUI button")
+        {
+            Components = new() { Widget = new() { Kind = WidgetKind.Button, Text = "Count", Horizontal = Align.Stretch, Margin = Vector4.Zero } },
+        });
+        var gui = new Gui(new MonospaceMetrics());
+        var widgets = new Dictionary<Node, Widget>();
+        foreach (var node in Scene.AuthoredNodes(scene.Root))
+            if (node.Components?.Widget is { } settings) SceneWidgets.Attach(node, SceneWidgets.Create(node, settings, _ => null), gui.Root, widgets);
+        var app = new AppServices(null!, scene, null!, () => null!, _ => null, _ => null, _ => null, _ => null,
+            node => widgets.GetValueOrDefault(node), _ => { }, key => key, null!, null!, _ => null);
+        var clicks = 0;
+        using var session = new ScriptSession(scene, null!, app, null);
+        session.Add(scene.Root, new WidgetScript(script =>
+        {
+            script.App.GetWidget<Panel>(panelNode)!.BackgroundBlur = true;
+            script.App.GetWidget<Button>(buttonNode)!.Clicked += () => clicks++;
+            script.App.GetWidget<Slider>(sliderNode)!.Value = 2;
+            Assert.Null(script.App.GetWidget<Slider>(buttonNode));
+        }));
+
+        gui.Update(new GuiInput(), new Vector2(800, 600), 0);
+        var panel = widgets[panelNode];
+        Assert.Equal(new Rect(484, 16, 300, panel.Bounds.Height), panel.Bounds);
+        Assert.Equal(1, ((Slider)widgets[sliderNode]).Value);
+        var button = widgets[buttonNode].Bounds;
+        gui.Update(new GuiInput().Click(button.Position + button.Size / 2), new Vector2(800, 600), 0);
+        Assert.Equal(1, clicks);
+        Assert.True(gui.WantsPointer, "The pointer rests on the panel.");
+        var canvas = new RecordingCanvas();
+        gui.Draw(canvas);
+        Assert.Equal([(panel.Bounds.Position, panel.Bounds.Size)], canvas.Backdrops);
+
+        panelNode.Visible = false;
+        foreach (var (node, widget) in widgets) widget.Visible = node.VisibleInHierarchy;
+        gui.Update(new GuiInput(), new Vector2(800, 600), 0);
+        canvas = new RecordingCanvas();
+        gui.Draw(canvas);
+        Assert.Empty(canvas.Backdrops);
+        Assert.Equal(0, canvas.Rects);
+    }
+
+    private sealed class WidgetScript(Action<Behaviour> start) : Behaviour
+    {
+        public override void Start() => start(this);
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using Vultured.Physics;
 using Vultured.Player;
+using Vultured.Ui;
 
 namespace Vultured;
 
@@ -11,9 +12,10 @@ public sealed partial class AppServices
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node, PhysicsBody> _bodies = new();
 
     internal AppServices(Scene scene, AssetManager assets, Action<IDisposable> own, Func<ScriptSession> scripts,
-        AudioDevice audio, Canvas2D canvas, Func<string, Material?> resolveMaterialAsset, Func<string, Stream> openAsset,
+        AudioDevice audio, Canvas2D canvas, Gui gui, Func<string, Material?> resolveMaterialAsset, Func<string, Stream> openAsset,
         Func<string, BuildAssetKind, Stream?> openTexture)
     {
+        Gui = gui;
         _scene = scene;
         Assets = assets;
         _own = own;
@@ -29,6 +31,13 @@ public sealed partial class AppServices
     public WebPhysics Physics { get; internal init; } = null!;
     public AudioDevice Audio { get; }
     public Canvas2D Canvas { get; }
+    /// <summary>
+    /// The session's retained GUI, as on desktop: add widgets to <c>Gui.Root</c>. It reads the mouse, wheel and keys before
+    /// the scripts update and draws over their Canvas2D drawing.
+    /// </summary>
+    public Gui Gui { get; }
+    /// <summary>The widgets the scene's Widget components created when it loaded, by node.</summary>
+    internal Dictionary<Node, Widget> ComponentWidgets { get; } = [];
     public MaterialAssets Materials { get; }
     /// <summary>The scene's video players, as on desktop: open a video of the game package and play it on meshes and Canvas2D.</summary>
     public VideoService Videos { get; internal init; } = null!;
@@ -96,6 +105,9 @@ public sealed partial class AppServices
     /// <summary>The player created from a node's authored Video component.</summary>
     public VideoPlayer? GetVideo(Node node) =>
         ComponentVideos.TryGetValue(node, out var player) && !player.IsDisposed ? player : null;
+
+    /// <summary>The widget a node's Widget component created, or null when it has none or it is not a <typeparamref name="T"/>.</summary>
+    public T? GetWidget<T>(Node node) where T : Widget => ComponentWidgets.GetValueOrDefault(node) as T;
 
     /// <summary>A paintable texture released with the scene, as on desktop.</summary>
     public DynamicTexture CreateDynamicTexture(int width, int height, ReadOnlySpan<byte> rgba = default, bool srgb = true, string? name = null) =>

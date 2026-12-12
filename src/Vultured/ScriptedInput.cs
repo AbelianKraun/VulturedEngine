@@ -67,6 +67,8 @@ public sealed class ScriptedInput : IInputContext
     internal void SetKey(Key key, bool down) => _keyboard.Set(key, down);
     internal void SetMouseButton(MouseButton button, bool down) => _mouse.Set(button, down);
     internal void MoveMouse(Vector2 position) => _mouse.MoveTo(position);
+    internal void ScrollMouse(float notches) => _mouse.ScrollBy(notches);
+    internal void TypeText(string text) => _keyboard.Type(text);
     internal void ResetPointerAndKeys()
     {
         _keyboard.ReleaseAll();

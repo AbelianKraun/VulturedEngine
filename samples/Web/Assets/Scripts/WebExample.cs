@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Vultured;
 using Vultured.Animation;
 using Vultured.Splines;
+using Vultured.Ui;
 using Silk.NET.Input;
 
 namespace Scripts;
@@ -31,6 +32,9 @@ public sealed class WebExample : Behaviour
     private int _cookieStep;
     private bool _frostWasDown;
     private int _frostStep;
+    private bool _guiWasDown;
+    private int _guiClicks;
+    private Image? _guiImage;
     private bool _crouchWasDown;
     private int _crouchStep;
     private string _crouchNote = "";
@@ -96,7 +100,8 @@ public sealed class WebExample : Behaviour
         var mouseDown = mouse.IsButtonPressed(MouseButton.Left);
         var speed = mouseDown ? 2.4f : 0.75f;
 #if VULTURED_BROWSER
-        if (mouseDown && !_mouseWasDown)
+        // A click on the GUI is the GUI's: App.Gui.WantsPointer says the pointer is over a widget.
+        if (mouseDown && !_mouseWasDown && !App.Gui.WantsPointer)
         {
             var ray = Scene.MainCamera.ScreenPointToRay(mouse.Position, App.ViewportSize);
             if (App.Physics.Raycast(ray) is { } hit && hit.Node.Components?.Surface is { } surface)
@@ -401,6 +406,30 @@ public sealed class WebExample : Behaviour
         }
         _frostWasDown = frostDown;
 
+        // 2 shows the GUI panel, a tree of Widget components the scene keeps hidden. The script frosts the panel with
+        // Panel.BackgroundBlur, counts the button's clicks in the title, reads the slider, and adds an image that shows the
+        // video board's player through VideoPlayer.BindImage. The next press hides it. App.Gui and App.GetWidget work the
+        // same on desktop and web.
+        var guiDown = keyboard.IsKeyPressed(Key.Number2);
+        if (guiDown && !_guiWasDown && Scene.Root.Find("GUI panel") is { } guiNode && App.GetWidget<Panel>(guiNode) is { } guiPanel)
+        {
+            guiNode.Visible = !guiNode.Visible;
+            if (_guiImage is null)
+            {
+                guiPanel.BackgroundBlur = true;
+                if (Scene.Rendering.PostProcessing.BackgroundBlurRadius <= 0) Scene.Rendering.PostProcessing.BackgroundBlurRadius = 12;
+                if (Scene.Root.Find("GUI button") is { } buttonNode && App.GetWidget<Vultured.Ui.Button>(buttonNode) is { } button)
+                    button.Clicked += () => _guiClicks++;
+                _guiImage = new Image { Width = 256, Height = 144, HorizontalAlign = Align.Center };
+                if (Scene.Root.Find("GUI stack") is { } stackNode) App.GetWidget<Stack>(stackNode)?.Add(_guiImage);
+                if (Scene.Root.Find("Video panel") is { } board) App.GetVideo(board)?.BindImage(_guiImage);
+            }
+        }
+        _guiWasDown = guiDown;
+        if (_guiImage is not null && Scene.Root.Find("GUI title") is { } titleNode && App.GetWidget<Label>(titleNode) is { } title
+            && Scene.Root.Find("GUI slider") is { } sliderNode && App.GetWidget<Slider>(sliderNode) is { } slider)
+            title.Text = _guiClicks == 0 ? $"Slider {slider.Value:0.00}" : $"Slider {slider.Value:0.00}, {_guiClicks} clicks";
+
         UpdateWalker(keyboard.IsKeyPressed(Key.H), time.Delta);
         UpdateRobot(keyboard.IsKeyPressed(Key.J));
         var video = UpdateVideo(keyboard.IsKeyPressed(Key.V));
@@ -425,7 +454,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     U  frost     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     2  gui     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         if (_frostStep > 0)
         {

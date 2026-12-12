@@ -1,4 +1,5 @@
 using System.Numerics;
+using Vultured.Ui;
 
 namespace Vultured;
 
@@ -7,7 +8,7 @@ namespace Vultured;
 /// The browser player lays out text with the same baked-font code and draws it in a WebGPU pass after tone mapping.
 /// It uses Inter Regular, shipped with the page, where desktop uses the first system font.
 /// </summary>
-public sealed class Canvas2D
+public sealed class Canvas2D : IGuiCanvas
 {
     internal Canvas2D(CanvasGeometry geometry) => Geometry = geometry;
 

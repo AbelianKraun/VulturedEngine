@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices.JavaScript;
 using System.Text.Json;
 using Vultured.Player;
+using Vultured.Ui;
 using Silk.NET.Input;
 
 [assembly: System.Runtime.Versioning.SupportedOSPlatform("browser")]
@@ -57,6 +58,14 @@ public static partial class BrowserPlayer
         if ((int)mapped >= 0) _session!.Input.SetMouseButton(mapped, down);
     }
 
+    /// <summary>Wheel notches, positive away from the user, as Silk.NET reports them on desktop.</summary>
+    [JSExport]
+    public static void MouseWheel(float notches) => _session!.Input.ScrollMouse(notches);
+
+    /// <summary>Characters a key press typed, for text fields.</summary>
+    [JSExport]
+    public static void TypeText(string text) => _session!.Input.TypeText(text);
+
     [JSExport]
     public static void ResetInput() => _session?.Input.ResetPointerAndKeys();
 
@@ -94,6 +103,10 @@ internal sealed partial class BrowserSession : IDisposable
         public void Dispose()
         {
             Scripts?.Dispose();
+            // As the desktop player isolates a scene's widgets: its components' widgets leave the GUI with it.
+            if (App is not null)
+                foreach (var widget in App.ComponentWidgets.Values)
+                    if (widget.Parent is Container parent) parent.Remove(widget);
             Media.Dispose();
             Videos.Dispose();
             Renderer.Dispose();
@@ -109,6 +122,9 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly Dictionary<(string, BuildAssetKind), Texture?> _images = [];
     private readonly Dictionary<string, CubeTexture?> _cubes = new(StringComparer.Ordinal);
     private readonly Canvas2D _canvas;
+    private readonly Gui _gui;
+    private readonly SilkGuiInput _guiDevices;
+    private readonly GuiInput _guiInput = new();
     private readonly SceneLoading _loading;
     private readonly WebPhysics _physics;
     private readonly InputBindings _bindings;
@@ -128,6 +144,12 @@ internal sealed partial class BrowserSession : IDisposable
         _project = new PackedAssets(_pack);
         _font = font;
         _canvas = new Canvas2D(new CanvasGeometry(font));
+        _guiDevices = new SilkGuiInput(Input);
+        _gui = new Gui(_canvas.Font, Theme.Dark(), _guiDevices)
+        {
+            RoundedMaskTexture = new Texture(GraphicsDevice.Browser, RoundedMask.Size, RoundedMask.Size, RoundedMask.Generate(),
+                srgb: false, name: "GUI rounded mask"),
+        };
         _thunder = new Vultured.Audio.WeatherThunder(_audio);
         MeshRenderer.ResolveMesh = KeyMesh;
         MeshRenderer.ResolveMaterial = KeyMaterial;
@@ -210,7 +232,7 @@ internal sealed partial class BrowserSession : IDisposable
             scene.ResolveSceneTexture = (key, normal) => PackageImage(key, normal ? BuildAssetKind.Normal : BuildAssetKind.Color);
             scene.ResolveSceneCube = PackageCube;
             foreach (var node in WebPhysics.Nodes(scene.Root)) node.Runtime.Light?.Refresh(scene.ResolveSceneTexture, PackageCube);
-            item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas,
+            item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas, _gui,
                 item.Renderer.MaterialAsset, _project.Open, _project.OpenTexture)
             {
                 InputBindings = _bindings, Scenes = _loading, Physics = _physics, Videos = item.Videos,
@@ -219,6 +241,7 @@ internal sealed partial class BrowserSession : IDisposable
             foreach (var node in Scene.AuthoredNodes(scene.Root))
                 if (node.Components?.Animator is { Asset: { } modelKey } animator)
                     item.App.Animators[node] = animator.Create(ModelInstance.Bind(item.Renderer.Model(modelKey), node));
+            AddWidgets(item);
             AddVideos(item);
             AddCameras(item);
             item.Scripts = ScriptSession.FromCompiled(scene, Input, item.App, BehaviourRegistry.Create);
@@ -234,8 +257,22 @@ internal sealed partial class BrowserSession : IDisposable
             _activating = null;
         }
         if (mode == SceneLoadMode.Replace)
+        {
             foreach (var key in _running.Keys.ToArray()) Remove(key);
+            _gui.Theme = scene.LightUiTheme ? Theme.Light() : Theme.Dark();
+        }
         _running.Add(name, item);
+    }
+
+    /// <summary>
+    /// The scene's Widget components, as SceneRuntime creates them: each joins the widget of its nearest container
+    /// ancestor, else the GUI's root.
+    /// </summary>
+    private void AddWidgets(RunningScene item)
+    {
+        foreach (var node in Scene.AuthoredNodes(item.Scene.Root))
+            if (node.Components?.Widget is { } settings)
+                SceneWidgets.Attach(node, SceneWidgets.Create(node, settings, key => PackageImage(key)), _gui.Root, item.App.ComponentWidgets);
     }
 
     /// <summary>The scene's Video components, each a player bound to its node's mesh, as SceneRuntime creates them.</summary>
@@ -254,6 +291,7 @@ internal sealed partial class BrowserSession : IDisposable
             player.Loop = settings.Loop;
             player.Volume = settings.Volume;
             player.BindMaterial(node);
+            if (item.App.ComponentWidgets.GetValueOrDefault(node) is Image image) player.BindImage(image);
             if (settings.Autoplay) player.Play();
             item.App.ComponentVideos[node] = player;
         }
@@ -370,6 +408,7 @@ internal sealed partial class BrowserSession : IDisposable
             LoadingStatus(_loadingName ?? "");
         }
         _time.Advance(Math.Clamp(seconds, 0, 0.1));
+        UpdateGui(scale);
         var active = _running[_loading.Active!].Scene;
         foreach (var item in _running.Values)
         {
@@ -390,7 +429,9 @@ internal sealed partial class BrowserSession : IDisposable
             item.Trails.Follow(_time.Delta);
             foreach (var (node, view) in item.CameraViews) CameraSettings.Follow(view.Camera, node);
             item.Scene.Decals.Update(_time.Delta);
+            foreach (var (node, widget) in item.App.ComponentWidgets) widget.Visible = node.VisibleInHierarchy;
         }
+        _gui.Draw(_canvas);
         var camera = active.MainCamera;
         _audio.SetListener(camera.Position, camera.Forward, camera.Up);
         // The active scene's weather advances on the simulation clock after the scripts, as Application does.
@@ -413,6 +454,25 @@ internal sealed partial class BrowserSession : IDisposable
         WebGpuRenderer.DrawCanvas(_project, _canvas.Geometry, active.Rendering.PostProcessing);
         WebGpuRenderer.EndFrame();
         _time.CountFrame();
+    }
+
+    /// <summary>
+    /// Routes the frame's mouse, wheel and key events to the GUI before the scripts run, as Application does. The page
+    /// reports the pointer in framebuffer pixels and the GUI works in the canvas's logical units. Under a pointer lock
+    /// the cursor is hidden, so the GUI sees no pointer.
+    /// </summary>
+    private void UpdateGui(float scale)
+    {
+        scale = scale > 0 && float.IsFinite(scale) ? scale : 1;
+        _gui.Font = _canvas.Font;
+        _guiDevices.Drain(_guiInput, pointerBlocked: Input.Mice[0].Cursor.CursorMode is CursorMode.Raw or CursorMode.Disabled,
+            keyboardBlocked: false);
+        var events = _guiInput.Events;
+        for (var index = 0; index < events.Count; index++)
+            if (events[index].Kind is GuiEventKind.PointerMove or GuiEventKind.PointerDown or GuiEventKind.PointerUp)
+                events[index] = events[index] with { Position = events[index].Position / scale };
+        _gui.Update(_guiInput, _canvas.Size, _time.Delta);
+        _guiInput.Clear();
     }
 
     private void UpdateCharacters(RunningScene item)
@@ -453,6 +513,7 @@ internal sealed partial class BrowserSession : IDisposable
         MeshRenderer.ResolveMesh = null;
         MeshRenderer.ResolveMaterial = null;
         _thunder.Dispose();
+        _gui.RoundedMaskTexture?.Dispose();
         foreach (var sound in _sounds.Values) sound.Dispose();
         _sounds.Clear();
         _images.Clear();

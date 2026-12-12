@@ -87,6 +87,8 @@ const checkRects = (rects, rgba) => {
 };
 // Each video element: its time, ends reached and the playback the player asked for. The clip lasts clipSeconds.
 const videos = new Map();
+// The VideoTextures the player created, by texture.
+const videoTextures = new Set();
 const clipSeconds = 3;
 const sounds = new Map();
 const voices = new Map();
@@ -414,6 +416,7 @@ const player = await startPlayer(await createRuntime(), {
     addVideoTexture(video) {
         assert.ok(videos.has(video));
         textures.set(nextId, true);
+        videoTextures.add(nextId);
         return nextId++;
     },
     removeVideo(id) { assert.ok(videos.delete(id)); },
@@ -1056,10 +1059,51 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     assert.ok(!submissions.some(item => item.mask === 2));
 }
 
-while (frames < 1300) frame();
+// 2 shows the GUI panel, a tree of Widget components the scene hides: App.GetWidget gives the script the panel, which
+// it frosts with Panel.BackgroundBlur, the button whose clicks it counts and the stack, where it adds an image bound to
+// the video board's player. The mouse and wheel reach the GUI, and a click on the panel does not pick the scene.
+{
+    assert.equal(canvasBackdrop, undefined, "The GUI panel starts hidden.");
+    const vertices = canvasVertices;
+    key("Number2");
+    frame();
+    // The frost station (U) left the scene's backdrop radius set, so the script keeps it.
+    assert.ok(canvasBackdrop?.radius > 0, "Panel.BackgroundBlur reaches the overlay pass.");
+    const [x, y] = canvasBackdrop.position;
+    assert.ok(Math.abs(x - (800 - 16 - 300)) < 1e-3 && Math.abs(y - 16) < 1e-3, `The panel hugs the top right (${x}, ${y}).`);
+    assert.ok(canvasVertices > vertices + 60, "The widgets' boxes and text reach the overlay pass.");
+    const mask = canvasImages.find(id => textureSizes.get(id) === "34x34");
+    assert.equal(textures.get(mask), false, "Rounded boxes sample the linear rounded mask.");
+    assert.ok(canvasImages.some(id => videoTextures.has(id)), "VideoPlayer.BindImage shows the board's video in the GUI image.");
+    // The panel is 300 wide at the right edge; its stack holds the title (Title style), the slider and the button.
+    // A click on the button's row counts in the title and leaves the scene's surfaces as they were.
+    const emissive = submissions.map(draw => draw.emissive);
+    const shown = canvasVertices;
+    let clickedAt;
+    for (let row = 40; row < 300 && clickedAt === undefined; row += 4) {
+        player.MousePosition(800 - 16 - 150, row);
+        player.MouseButton(0, true);
+        frame();
+        player.MouseButton(0, false);
+        frame();
+        if (canvasVertices > shown) clickedAt = row;
+    }
+    assert.ok(clickedAt !== undefined, "A click on the button adds the click count to the title.");
+    assert.deepEqual(submissions.map(draw => draw.emissive), emissive, "Clicks on the GUI do not pick the scene.");
+    player.MouseWheel(-1);
+    player.TypeText("x");
+    frame();
+    key("Number2");
+    frame();
+    assert.equal(canvasBackdrop, undefined, "The next press hides the panel.");
+    assert.ok(!canvasImages.some(id => videoTextures.has(id)), "Hiding the node hides its widgets.");
+    player.ResetInput();
+}
+
+while (frames < 1400) frame();
 player.Unload();
 assert.equal(waters.size, 0, "Unloading releases the water.");
-assert.equal(frames, 1300);
+assert.equal(frames, 1400);
 assert.equal(meshes.size, 0);
 assert.equal(textures.size, 0);
 assert.equal(videos.size, 0);

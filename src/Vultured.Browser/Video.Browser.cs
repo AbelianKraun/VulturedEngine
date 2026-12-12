@@ -95,6 +95,8 @@ public sealed class VideoPlayer : IDisposable
     private readonly IWebVideo _backend;
     private readonly WebVideoClock _clock;
     private Node? _node;
+    private Vultured.Ui.Image? _image;
+    private Texture? _originalImage;
 
     internal VideoPlayer(VideoService service, IWebVideo backend, string id, string path, byte[] bytes)
     {
@@ -174,14 +176,28 @@ public sealed class VideoPlayer : IDisposable
         if (node is not null) _service.Screens[node] = this;
     }
 
+    /// <summary>Shows the video on a GUI image, as on desktop. Pass null to restore its original texture.</summary>
+    public void BindImage(Vultured.Ui.Image? image)
+    {
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
+        if (ReferenceEquals(_image, image)) return;
+        RestoreImage();
+        _image = image;
+        _originalImage = image?.Texture;
+        if (image is not null && Texture is { } texture) image.Texture = texture;
+    }
+
     internal void Update(ReadOnlySpan<double> state)
     {
         if (IsDisposed) return;
         var ended = _clock.Apply(state);
         if (_clock.Width > 0 && (Texture is null || Texture.Width != _clock.Width || Texture.Height != _clock.Height))
         {
-            Texture?.Dispose();
-            Texture = new VideoTexture(Id, _clock.Width, _clock.Height);
+            var current = Texture;
+            var replacement = new VideoTexture(Id, _clock.Width, _clock.Height);
+            if (_image is { } image && (current is null || ReferenceEquals(image.Texture, current))) image.Texture = replacement;
+            current?.Dispose();
+            Texture = replacement;
         }
         if (ended) EndOfStream?.Invoke(this);
     }
@@ -193,11 +209,18 @@ public sealed class VideoPlayer : IDisposable
         _node = null;
     }
 
+    private void RestoreImage()
+    {
+        if (_image is { } image && Texture is { } texture && ReferenceEquals(image.Texture, texture))
+            image.Texture = _originalImage;
+    }
+
     public void Dispose()
     {
         if (IsDisposed) return;
         IsDisposed = true;
         Unbind();
+        RestoreImage();
         Texture?.Dispose();
         Texture = null;
         _backend.Remove(Id);
