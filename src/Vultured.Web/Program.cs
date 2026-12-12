@@ -79,6 +79,7 @@ internal sealed partial class BrowserSession : IDisposable
         internal readonly WebGpuRenderer Renderer = new(project);
         internal readonly WebMedia Media = new(project, audio, sound, id);
         internal readonly WebRipples Ripples = new();
+        internal readonly AuthoredEmitters Particles = new();
         internal readonly List<IDisposable> Owned = [];
         internal AppServices App = null!;
         internal ScriptSession? Scripts;
@@ -164,6 +165,7 @@ internal sealed partial class BrowserSession : IDisposable
             assets.BindImportedAssets(_project.LoadImported, _project.LoadImported);
             item.Owned.Add(assets);
             AddWorldText(scene);
+            AddParticles(item);
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas,
                 item.Renderer.MaterialAsset, _project.Open)
             {
@@ -191,6 +193,14 @@ internal sealed partial class BrowserSession : IDisposable
         foreach (var node in WebPhysics.Nodes(scene.Root))
             if (node.Components?.WorldText is { } text)
                 scene.WorldTexts.Add(text.Create(node, _worldFont ??= new WorldTextFont(_font)));
+    }
+
+    /// <summary>The scene's Particle emitter components, created when the scene loads as SceneRuntime creates them.</summary>
+    private static void AddParticles(RunningScene item)
+    {
+        foreach (var node in Scene.AuthoredNodes(item.Scene.Root))
+            if (node.Components?.Particles is { } settings)
+                item.Particles.Add(item.Scene, node, settings).TextureKey = settings.Texture;
     }
 
     private void Remove(string name)
@@ -227,6 +237,9 @@ internal sealed partial class BrowserSession : IDisposable
             item.App.Tweens.Update(_time);
             item.Renderer.UpdateAnimations(item.Scene, _time.Delta);
             item.Media.Update(item.Scene);
+            // Authored emitters follow their nodes after the scripts, then every emitter steps, as on desktop.
+            item.Particles.Follow();
+            item.Scene.UpdateEmitters(_time.Delta);
         }
         var camera = active.MainCamera;
         _audio.SetListener(camera.Position, camera.Forward, camera.Up);
@@ -242,6 +255,7 @@ internal sealed partial class BrowserSession : IDisposable
             item.Renderer.DrawScene(item.Scene, camera, item.Media, item.App.Materials);
             item.Renderer.DrawWater(item.Scene, camera, _time.Delta, rain, point => shelter.Sheltered(active, point));
         }
+        WebGpuRenderer.DrawParticles(_project, camera, _running.Values.Select(item => item.Scene));
         WebGpuRenderer.DrawWorldText(active, _running.Values.Select(item => item.Scene), Math.Max(1, height));
         WebGpuRenderer.DrawCanvas(_canvas.Geometry);
         WebGpuRenderer.EndFrame();
@@ -279,6 +293,7 @@ internal sealed partial class BrowserSession : IDisposable
     {
         foreach (var key in _running.Keys.ToArray()) Remove(key);
         WebGpuRenderer.ReleaseWorldText();
+        WebGpuRenderer.ReleaseParticleSprites();
         _thunder.Dispose();
         foreach (var sound in _sounds.Values) sound.Dispose();
         _sounds.Clear();

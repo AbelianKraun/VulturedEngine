@@ -114,6 +114,8 @@ async function start() {
     let previous;
     let timings;
     let restoring = false;
+    // Milliseconds spent in player.Frame (scripts, simulation and the frame's WebGPU calls) since stats() last read them.
+    let cpu = { frames: 0, total: 0, max: 0 };
     const media = createMedia(audioButton, canvas, id => renderer?.removeVideo(id));
     const downloads = { retry: retryDownload };
     const code = fetchFile("./mesh.wgsl", downloads).then(response => response.text());
@@ -148,7 +150,11 @@ async function start() {
     bindInput();
     audioButton.disabled = false;
     if (debug || profile) window.vulturedWeb = {
-        stats: () => ({ ...renderer.stats(), timings }),
+        stats: () => {
+            const frameCpu = { frames: cpu.frames, mean: cpu.frames ? cpu.total / cpu.frames : 0, max: cpu.max };
+            cpu = { frames: 0, total: 0, max: 0 };
+            return { ...renderer.stats(), timings, cpu: frameCpu };
+        },
         readPixel: () => renderer.capturePixel(),
         loseDevice: () => renderer.lose(),
     };
@@ -157,7 +163,10 @@ async function start() {
         if (!running || restoring) return;
         try {
             renderer.resize();
+            const begin = performance.now();
             player.Frame(previous === undefined ? 0 : (now - previous) / 1000, canvas.width, canvas.height, devicePixelRatio);
+            const spent = performance.now() - begin;
+            cpu = { frames: cpu.frames + 1, total: cpu.total + spent, max: Math.max(cpu.max, spent) };
             // A script captures the mouse by setting a raw cursor; a recent click still counts as the gesture.
             if (player.WantsPointerLock()) { if (navigator.userActivation?.isActive) capture(); }
             else if (locked()) document.exitPointerLock();

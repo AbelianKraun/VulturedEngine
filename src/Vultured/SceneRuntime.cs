@@ -11,7 +11,7 @@ namespace Vultured;
 public sealed partial class SceneRuntime : IDisposable
 {
     private readonly Dictionary<string, SoundBuffer> _sounds = new(StringComparer.Ordinal);
-    private readonly List<(Node Node, ParticleEmitter Emitter, Vector3 Direction)> _particles = [];
+    private readonly AuthoredEmitters _particles = new();
     private readonly List<(Node Node, TrailEmitter Emitter)> _trails = [];
     private readonly List<(Node Node, VolumetricFlame Flame, float Intensity, float Light)> _flames = [];
     private readonly List<(Node Node, AudioSource Source, AudioSourceSettings Settings)> _audio = [];
@@ -212,13 +212,7 @@ public sealed partial class SceneRuntime : IDisposable
         }
         UpdateCameras();
         UpdateSimulation(time);
-        foreach (var (node, emitter, direction) in _particles)
-        {
-            emitter.Position = node.WorldMatrix.Translation;
-            var transformed = Vector3.TransformNormal(direction, node.WorldMatrix);
-            if (transformed.LengthSquared() > 1e-8f) emitter.Direction = transformed;
-            emitter.Enabled = Visible(node);
-        }
+        _particles.Follow();
         foreach (var (node, flame, intensity, light) in _flames)
         {
             var visible = Visible(node);
@@ -396,21 +390,8 @@ public sealed partial class SceneRuntime : IDisposable
         _scene.Trails.Add(trail);
     }
 
-    private void AddParticles(Scene scene, Node node, ParticleSettings settings, SceneRuntimeResources assets)
-    {
-        var emitter = new ParticleEmitter(settings.Capacity, settings.Seed)
-        {
-            Position = node.WorldMatrix.Translation, Enabled = Visible(node), Rate = settings.Rate,
-            LifetimeMin = settings.LifetimeMin, LifetimeMax = settings.LifetimeMax, Direction = settings.Direction,
-            ConeAngle = settings.ConeAngle, SpeedMin = settings.SpeedMin, SpeedMax = settings.SpeedMax, Gravity = settings.Gravity,
-            Drag = settings.Drag, SpinMax = settings.SpinMax, StartSize = settings.StartSize, EndSize = settings.EndSize,
-            StartColor = settings.StartColor, EndColor = settings.EndColor, Blend = settings.Blend,
-            SoftnessDistance = settings.SoftnessDistance, Texture = settings.Texture is { } texture ? ResolveTexture(texture, assets) : null,
-        };
-        if (emitter.Enabled && settings.Burst > 0) emitter.Burst(settings.Burst);
-        scene.Emitters.Add(emitter);
-        _particles.Add((node, emitter, settings.Direction));
-    }
+    private void AddParticles(Scene scene, Node node, ParticleSettings settings, SceneRuntimeResources assets) =>
+        _particles.Add(scene, node, settings).Texture = settings.Texture is { } texture ? ResolveTexture(texture, assets) : null;
 
     private void AddFlame(Scene scene, Node node, FlameSettings settings)
     {
@@ -485,12 +466,7 @@ public sealed partial class SceneRuntime : IDisposable
         _ragdolls.Add(node, (model, rig, clip));
     }
 
-    private static bool Visible(Node node)
-    {
-        for (Node? current = node; current is not null; current = current.Parent)
-            if (!current.Visible) return false;
-        return true;
-    }
+    private static bool Visible(Node node) => node.VisibleInHierarchy;
 
     private ImportedModel ReadModel(string key, SceneRuntimeResources assets)
     {
@@ -531,7 +507,7 @@ public sealed partial class SceneRuntime : IDisposable
         foreach (var (node, player) in _videos)
             if (node.Runtime.Projector is { } projector && ReferenceEquals(projector.Video, player)) projector.Video = null;
         _application.ReleaseVideos(_services.Videos);
-        foreach (var (_, emitter, _) in _particles) _scene.Emitters.Remove(emitter);
+        _particles.Remove(_scene);
         foreach (var (_, emitter) in _trails) _scene.Trails.Remove(emitter);
         foreach (var view in _cameraViews.Values) _scene.Views.Remove(view);
         if (_implicitCameraView is not null) _scene.Views.Remove(_implicitCameraView);

@@ -10,7 +10,7 @@ dotnet src/Vultured.Editor/bin/Debug/net11.0/Vultured.Editor.dll call samples/We
 pwsh tools/serve-web.ps1 artifacts/web-ext -Port 8080
 ```
 
-Open `http://localhost:8080/` in a browser with WebGPU. You should see the checkered cube, the sphere, the waving robot and the video panel. The controls need focus on the canvas.
+Open `http://localhost:8080/` in a browser with WebGPU. You should see the checkered cube, the sphere, the waving robot, the video panel, a rising mist and a fountain of sparks. The controls need focus on the canvas.
 
 | Control | Effect |
 | --- | --- |
@@ -24,6 +24,7 @@ Open `http://localhost:8080/` in a browser with WebGPU. You should see the check
 | **O** | Turns the scene's screen-space ambient occlusion on or off, with a radius of 0.8 m |
 | **N** | Rewrites the `World Text` sign above the cube and turns on the text fog |
 | **C** | Removes the clouds from the sky through `Scene.Lighting`, then puts them back |
+| **E** | Adds a script-created particle fountain over the sphere with a burst of 120 particles, sways its jet, and removes it on the next press |
 | **A** | Loads or unloads `Accent`, with a transparent panel, a light and a 3D audio source |
 | **R** | Reloads `Main` and unloads the additive scenes |
 | **Enable audio**, then **Space** | Enables game audio and plays a tone |
@@ -123,6 +124,24 @@ The web features match the existing inspectors for Lighting, Exposure, Surface, 
 - `WorldTextBatcher`, shared with `WorldTextRenderer`, prepares the glyphs: per font, first the depth-tested labels and then the foreground ones, each group from back to front. The shader is `world_text.frag`: a distance field with outline and shadow, then exponential fog toward the horizon with `Rendering.WorldTextFogDensity`. As on desktop, text is drawn after rain and snow and skips the volumetric fog.
 - The font is the page's Inter Regular, where the desktop uses the first system font. The distance field atlas is baked once per session, on the first scene with text, in about one second of WASM.
 
+### Particles
+
+- The Particle emitter component (`ParticleSettings`) creates the same `ParticleEmitter` as on desktop when the scene loads (`AuthoredEmitters`, shared with `SceneRuntime`). As on desktop, the player reads the component only at scene start: adding, changing or removing `Node.Components.Particles` later does not create or remove an emitter. Each frame, after the scripts, the emitter follows its node's position, turns the component's direction with the node, and spawns only while the node and its parents are visible. Then every emitter in `Scene.Emitters` of every loaded scene steps.
+- Scripts add, change, burst and remove emitters through `Scene.Emitters`, `new ParticleEmitter(...)` and `Burst`, with the same code as on desktop.
+- `ParticleBatcher`, shared with the desktop `ParticleRenderer`, packs the frame in the engine assembly. Alpha particles of all loaded scenes are merged and sorted back to front, and additive particles follow in emitter order. Consecutive particles with the same sprite and blend mode form one instanced draw of camera-facing quads. One call per frame hands WebGPU every instance, 40 bytes each. The particles are drawn after rain and snow and before the world text, before post-processing, depth-tested against the scene without writing depth. Per-particle colour (HDR for additive emitters), size, rotation, `SoftnessDistance` (the fade near opaque surfaces) and the volumetric fog match `particle.frag`.
+- The sprite is the component's `Texture` from the game package, sampled as sRGB colour with mips. Without one, the emitter uses the same soft round default as the desktop. `ParticleEmitter.Texture` is desktop only: the browser has no `Texture` objects and no `App.LoadTexture`, so an emitter a script creates draws with the soft default. If the texture is missing from the package, the player logs a warning and uses the default.
+- A frame draws at most 32,768 particles, alpha particles first, as on desktop.
+- The simulation (`ParticleEmitter.Update`) and the packing run in the Mono interpreter, so the CPU limits the particle count. The table shows measurements from headless Chrome on an Intel Core i5-13600KF with an RTX 3060, from `?profile` (`vulturedWeb.stats().cpu` and the GPU timestamp of the scene passes). Half of the particles are alpha and half additive. At 10,000 particles, about 1.7 ms goes to the simulation, 1.6 ms to the sort and packing, and 0.25 ms to the upload.
+
+| Live particles | CPU per frame | GPU scene passes | Frame rate (uncapped) |
+| ---: | ---: | ---: | ---: |
+| 0 | 1.45 ms | 0.33 ms | 166 fps |
+| 2,000 | 2.19 ms | 0.37 ms | 163 fps |
+| 10,000 | 5.03 ms | 0.66 ms | 165 fps |
+| 30,000 | 13.8 ms | 0.75 ms | 71 fps |
+
+Each particle costs about 0.4 µs of CPU per frame. At that rate this machine keeps about 25,000 particles at 60 Hz (estimated from the rows above). On a CPU three to four times slower, such as a laptop or phone, plan for 5,000 to 10,000.
+
 ### Water
 
 - The Water component (`WaterSettings`) works as on desktop: rectangles, circles, the mesh of the node's Mesh Renderer, and infinite ocean, with still water, flowing water with a flow map, and analytic waves (`Gerstner` and `Stylized`). `App.GetWater(node)`, `App.WaterAt` and `App.SplashWater` return the same `WaterBody` as the desktop. A script changes the level, settings or shape at runtime and the next frame draws them.
@@ -182,7 +201,7 @@ With the server running, run the Node smoke test again.
 node tools/test-web.mjs artifacts/web-ext http://localhost:8080/ --precompressed
 ```
 
-The test runs Mono WASM and the `Behaviour` scripts for 800 frames. It checks uploads, fog, grading, ambient occlusion, rain, the puddle with reflections and the clouds toggled from script, the ambient lighting bake, the world text rewritten from script, picking, the animated palette, scene transitions, the media components, resource recreation and additive startup. With `--precompressed` it checks the HTTP representations and sums the Brotli bytes of the startup resources.
+The test runs Mono WASM and the `Behaviour` scripts for 800 frames. It checks uploads, fog, grading, ambient occlusion, rain, the authored and script-created particle emitters with their sort and batches, the puddle with reflections and the clouds toggled from script, the ambient lighting bake, the world text rewritten from script, picking, the animated palette, scene transitions, the media components, resource recreation and additive startup. With `--precompressed` it checks the HTTP representations and sums the Brotli bytes of the startup resources.
 
 To test the download on a slow, unstable network, serve the export with `tools/serve-web-flaky.mjs` and run the test again without `--precompressed`. With `--gzip-encoding` the server sends the parts like the itch.io CDN, with `Content-Encoding: gzip` and no partial requests. With `--gzip-twice` it compresses every file again, like GitHub Pages.
 
@@ -196,7 +215,7 @@ The server splits 500,000 bytes per second across all connections. It cuts half 
 ### WebGPU checklist
 
 1. Open `http://localhost:8080/?debug&profile`. Check that the canvas updates and that the console has no WGSL or WebGPU errors.
-2. Check the shadow of the cube and the robot, the animated arm, the relief of the cube texture and the video in the panel.
+2. Check the shadow of the cube and the robot, the animated arm, the relief of the cube texture, the video in the panel, the mist that fades where it meets the ground and the sparks.
 3. Click the cube and the sphere, then use **L**. Check the emission change on click and the change in the point light.
 4. Enable audio. Use **A** to load and unload `Accent`, and watch the transparency and the resource counters return. Use **R** with `Accent` loaded and check that the scene restarts from its initial setup.
 5. In the console, run `await vulturedWeb.readPixel()` to read a canvas pixel. Run `vulturedWeb.loseDevice()` and check that the scene resumes without reloading the page. Repeat the readback to check the new device.

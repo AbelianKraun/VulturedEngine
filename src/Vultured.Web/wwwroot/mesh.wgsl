@@ -1148,6 +1148,55 @@ fn glsl_mod1(x: f32, y: f32) -> f32 { return x - y * floor(x / y); }
     return vec4f(apply_fog(color, input.clip.xy, input.view_depth), alpha * input.effect.x);
 }
 
+// Particles (particle.vert, particle.frag and soft_particles.glsl): one camera-facing quad per ParticleInstance, faded
+// where it nears the opaque scene and fogged as on desktop. The additive pipeline folds coverage into the colour.
+struct ParticleAxes {
+    right: vec4f,
+    up: vec4f,
+};
+struct ParticleVaryings {
+    @builtin(position) clip: vec4f,
+    @location(0) uv: vec2f,
+    @location(1) color: vec4f,
+    @location(2) @interpolate(flat) softness: f32,
+    @location(3) view_depth: f32,
+};
+@group(1) @binding(130) var<uniform> particle_axes: ParticleAxes;
+@group(1) @binding(131) var particle_scene_depth: texture_depth_2d;
+@group(2) @binding(132) var particle_sprite: texture_2d<f32>;
+@group(2) @binding(133) var particle_sampler: sampler;
+override particle_additive: bool = false;
+
+@vertex fn particle_vertex(@builtin(vertex_index) vertex: u32, @location(0) position_size: vec4f, @location(1) color: vec4f,
+    @location(2) rotation_softness: vec2f) -> ParticleVaryings {
+    let corners = array<vec2f, 6>(vec2f(-0.5, -0.5), vec2f(0.5, -0.5), vec2f(0.5, 0.5),
+        vec2f(-0.5, -0.5), vec2f(0.5, 0.5), vec2f(-0.5, 0.5));
+    let corner = corners[vertex];
+    let s = sin(rotation_softness.x);
+    let c = cos(rotation_softness.x);
+    let rotated = vec2f(corner.x * c - corner.y * s, corner.x * s + corner.y * c);
+    let world = position_size.xyz + (particle_axes.right.xyz * rotated.x + particle_axes.up.xyz * rotated.y) * position_size.w;
+    let clip = frame.view_projection * vec4f(world, 1.0);
+    return ParticleVaryings(clip, vec2f(corner.x + 0.5, 0.5 - corner.y), color, rotation_softness.y, clip.w);
+}
+
+@fragment fn particle_fragment(input: ParticleVaryings) -> @location(0) vec4f {
+    var texel = textureSample(particle_sprite, particle_sampler, input.uv) * input.color;
+    if input.softness > 0.0 {
+        let depth = textureLoad(particle_scene_depth, vec2u(input.clip.xy), 0);
+        if depth < 1.0 {
+            // The view depth of the opaque surface behind the pixel: the w its world position projects to.
+            let pixel = input.clip.xy / frame.view.xy;
+            let scene = frame.inverse_view_projection * vec4f(pixel.x * 2.0 - 1.0, 1.0 - pixel.y * 2.0, depth, 1.0);
+            let scene_depth = (frame.view_projection * vec4f(scene.xyz / scene.w, 1.0)).w;
+            texel.a *= clamp((scene_depth - input.view_depth) / input.softness, 0.0, 1.0);
+        }
+    }
+    let fog = sample_fog(input.clip.xy, input.view_depth);
+    if particle_additive { return vec4f(texel.rgb * (texel.a * fog.a), texel.a); }
+    return vec4f(texel.rgb * fog.a + fog.rgb, texel.a);
+}
+
 // Water (water.glsl, water_vertex.glsl, water_fragment.glsl and water_ripple.comp): flowing and still surfaces with the
 // ripple grid, rain rings, refraction through Beer-Lambert absorption, screen-space and sky reflections, sun and local
 // highlights, the shore blend, and the analytic ocean waves inside a shape or out to the horizon.

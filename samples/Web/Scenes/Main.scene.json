@@ -259,6 +259,106 @@
         }
       },
       {
+        "name": "Mist",
+        "id": "14b633ba-5303-4673-a277-4194a16c8375",
+        "position": {
+          "x": -1.6,
+          "y": 0.15,
+          "z": 1.6
+        },
+        "components": {
+          "particles": {
+            "capacity": 256,
+            "seed": 3,
+            "rate": 24,
+            "lifetimeMin": 3,
+            "lifetimeMax": 4.5,
+            "direction": {
+              "x": 0,
+              "y": 1,
+              "z": 0
+            },
+            "coneAngle": 0.6,
+            "speedMin": 0.15,
+            "speedMax": 0.4,
+            "gravity": {
+              "x": 0,
+              "y": 0.05,
+              "z": 0
+            },
+            "drag": 0.3,
+            "spinMax": 0.6,
+            "startSize": 0.45,
+            "endSize": 1.5,
+            "startColor": {
+              "x": 0.78,
+              "y": 0.84,
+              "z": 0.95,
+              "w": 0.3
+            },
+            "endColor": {
+              "x": 0.78,
+              "y": 0.84,
+              "z": 0.95,
+              "w": 0
+            },
+            "blend": 1,
+            "softnessDistance": 0.3
+          }
+        }
+      },
+      {
+        "name": "Sparks",
+        "id": "84bcd349-c39d-4c80-909e-57ae6e0c78af",
+        "position": {
+          "x": 2.6,
+          "y": 0.05,
+          "z": 0.9
+        },
+        "components": {
+          "particles": {
+            "capacity": 512,
+            "seed": 5,
+            "burst": 40,
+            "rate": 140,
+            "lifetimeMin": 0.6,
+            "lifetimeMax": 1.1,
+            "direction": {
+              "x": 0,
+              "y": 1,
+              "z": 0
+            },
+            "coneAngle": 0.35,
+            "speedMin": 2.8,
+            "speedMax": 4.2,
+            "gravity": {
+              "x": 0,
+              "y": -9.81,
+              "z": 0
+            },
+            "drag": 0.2,
+            "spinMax": 4,
+            "startSize": 0.12,
+            "endSize": 0.04,
+            "startColor": {
+              "x": 4,
+              "y": 1.7,
+              "z": 0.45,
+              "w": 1
+            },
+            "endColor": {
+              "x": 1.2,
+              "y": 0.25,
+              "z": 0.05,
+              "w": 0
+            },
+            "blend": 0,
+            "softnessDistance": 0.1,
+            "texture": "spark.png"
+          }
+        }
+      },
+      {
         "name": "Video panel",
         "id": "7f858f87-bc0e-5b52-995c-01ea14af8f63",
         "position": {

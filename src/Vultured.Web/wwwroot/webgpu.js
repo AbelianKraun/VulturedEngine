@@ -192,6 +192,16 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 111, visibility: fragment, texture: {} },
         { binding: 112, visibility: fragment, sampler: {} },
     ]);
+    // Particles: the camera axes their quads face and the depth they fade against, read while the depth is attached
+    // read-only; then one sprite and its sampler.
+    const particleLayout = makeLayout([
+        { binding: 130, visibility: vertex, buffer: { type: "uniform" } },
+        { binding: 131, visibility: fragment, texture: { sampleType: "depth" } },
+    ]);
+    const particleSpriteLayout = makeLayout([
+        { binding: 132, visibility: fragment, texture: {} },
+        { binding: 133, visibility: fragment, sampler: {} },
+    ]);
     // One water surface: its values and ripple grid, flow and normal maps, the opaque snapshot it refracts, the wave tables.
     const waterLayout = makeLayout([
         { binding: 40, visibility: vertex | fragment, buffer: { type: "uniform" } },
@@ -282,7 +292,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         bloomDown, bloomUp, toneMap, fxaa, sunMask, godRays, lensFlare, overlay, fogInject, fogIntegrate,
         environmentSky, environmentDownsample, prefilter, irradiance, brdf, prepass, waterPrepass,
         gtao, trace, aoFilter, reflectionFilter, aoUpsample, reflectionUpsample, hizBase, hizReduce, hdrCopy, hdrReduce,
-        worldTextDepthTested, worldTextOnTop] = await Promise.all([
+        worldTextDepthTested, worldTextOnTop, particleAlpha, particleAdditive] = await Promise.all([
         // Water writes depth over the opaque scene it refracts, unculled as on desktop.
         pipeline({
             label: "Vultured Web water", layout: pipelineLayout(frameLayout, waterLayout),
@@ -401,6 +411,26 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             fragment: { module: shader, entryPoint: "world_text_fragment", targets: [{ format: hdrFormat, blend }] },
             primitive: { cullMode: "none" },
             depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare },
+        })),
+        // Particles: one 40-byte ParticleInstance per quad, tested against depth but never writing it (ParticleRenderer).
+        ...[false, true].map(added => pipeline({
+            label: `Vultured Web particles (${added ? "additive" : "alpha"})`,
+            layout: pipelineLayout(frameLayout, particleLayout, particleSpriteLayout),
+            vertex: {
+                module: shader, entryPoint: "particle_vertex", buffers: [{
+                    arrayStride: 40, stepMode: "instance", attributes: [
+                        { format: "float32x4", offset: 0, shaderLocation: 0 },
+                        { format: "float32x4", offset: 16, shaderLocation: 1 },
+                        { format: "float32x2", offset: 32, shaderLocation: 2 },
+                    ],
+                }],
+            },
+            fragment: {
+                module: shader, entryPoint: "particle_fragment", constants: { particle_additive: added ? 1 : 0 },
+                targets: [{ format: hdrFormat, blend: added ? additive : blend }],
+            },
+            primitive: { cullMode: "none" },
+            depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "less" },
         })),
     ]);
 
@@ -603,6 +633,12 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const worldTextGroups = new Map();
     let worldTextBuffer;
     let worldTextDraw;
+    const particleUniform = buffer("Vultured Web particle axes", 32, GPUBufferUsage.UNIFORM);
+    const particleSampler = device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear" });
+    const particleSpriteGroups = new Map();
+    let particleGroup;
+    let particleBuffer;
+    let particleDraw;
 
     function addTexture(width, height, srgb, rgba, id = nextResource++) {
         const mipLevelCount = Math.floor(Math.log2(Math.max(width, height))) + 1;
@@ -747,6 +783,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         });
         depthView = depth.createView();
         hdrView = hdr.createView();
+        particleGroup = group(particleLayout, [
+            { binding: 130, resource: { buffer: particleUniform } },
+            { binding: 131, resource: depthView },
+        ]);
         precipitationGroups = [0, 1, 2, 3].map(kind => group(precipitationLayout, [
             { binding: 30, resource: { buffer: precipitationKinds, offset: kind * 256, size: 16 } },
             { binding: 31, resource: depthView },
@@ -1097,6 +1137,39 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         });
     }
 
+    // The frame's particles after rain and snow, as Renderer records them: alpha batches back to front, then additive ones.
+    function drawParticles(pass) {
+        if (!particleDraw) return;
+        const { instances, batches, axes } = particleDraw;
+        particleDraw = undefined;
+        if (!particleBuffer || particleBuffer.size < instances.byteLength) {
+            particleBuffer?.destroy();
+            particleBuffer = buffer("Vultured Web particles", Math.max(65536, instances.byteLength * 2), GPUBufferUsage.VERTEX);
+        }
+        device.queue.writeBuffer(particleBuffer, 0, instances);
+        device.queue.writeBuffer(particleUniform, 0, axes);
+        pass.setBindGroup(0, frameGroup);
+        pass.setBindGroup(1, particleGroup);
+        pass.setVertexBuffer(0, particleBuffer);
+        let bound;
+        for (let i = 0; i < batches.length; i += 4) {
+            const [sprite, added, first, count] = batches.subarray(i, i + 4);
+            if (added !== bound) pass.setPipeline(added ? particleAdditive : particleAlpha);
+            bound = added;
+            pass.setBindGroup(2, particleSpriteGroups.get(sprite) ?? particleSpriteGroup(sprite));
+            pass.draw(6, count, 0, first);
+        }
+    }
+
+    function particleSpriteGroup(sprite) {
+        const result = group(particleSpriteLayout, [
+            { binding: 132, resource: textures.get(sprite).view },
+            { binding: 133, resource: particleSampler },
+        ]);
+        particleSpriteGroups.set(sprite, result);
+        return result;
+    }
+
     // The frame's world text after rain and snow, as Renderer records it: depth-tested batches, then those drawn on top.
     function drawWorldText(pass) {
         if (!worldTextDraw) return;
@@ -1219,9 +1292,9 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         skyPass.draw(3);
         skyPass.end();
         drawWater(encoder);
-        // Transparent surfaces, then rain and snow, which fade where they meet the depth the opaque pass left.
+        // Transparent surfaces, then rain, snow and particles, which fade where they meet the depth the opaque pass left.
         const blended = encoder.beginRenderPass({
-            label: "Transparent and precipitation",
+            label: "Transparent, precipitation and particles",
             timestampWrites: sceneTiming && { querySet: sceneTiming.querySet, endOfPassWriteIndex: sceneTiming.endOfPassWriteIndex },
             colorAttachments: [{ view: hdrView, loadOp: "load", storeOp: "store" }],
             depthStencilAttachment: { view: depthView, depthReadOnly: true },
@@ -1237,6 +1310,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 blended.draw(6, count);
             });
         }
+        drawParticles(blended);
         drawWorldText(blended);
         blended.end();
         if (screenValues) {
@@ -1406,6 +1480,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             addTextureLevels,
             releaseTexture(id) {
                 worldTextGroups.delete(id);
+                particleSpriteGroups.delete(id);
                 textures.get(id).texture.destroy();
                 textures.delete(id);
             },
@@ -1473,6 +1548,9 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             },
             drawWorldText(instances, batches, style) {
                 worldTextDraw = { instances, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), style };
+            },
+            drawParticles(instances, batches, axes) {
+                particleDraw = { instances, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), axes };
             },
             drawCanvas(vertices, batches, scale) {
                 overlayDraw = { vertices, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), scale };

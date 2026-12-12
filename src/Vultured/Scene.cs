@@ -141,6 +141,18 @@ public sealed class Node
     internal bool Transient { get; set; }
     internal PrefabLink? Prefab { get; set; }
     public bool Visible { get; set; } = true;
+
+    /// <summary>Whether this node and every ancestor are <see cref="Visible"/>.</summary>
+    internal bool VisibleInHierarchy
+    {
+        get
+        {
+            for (var current = this; current is not null; current = current.Parent)
+                if (!current.Visible) return false;
+            return true;
+        }
+    }
+
     public uint LayerMask { get; set; } = 1;
     public string? Tag { get; set; }
     /// <summary>Identifies roots placed with the terrain brush. Null leaves a hand-placed node untouched by erasing.</summary>

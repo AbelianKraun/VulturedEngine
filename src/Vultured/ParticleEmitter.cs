@@ -81,8 +81,11 @@ public sealed class ParticleEmitter
     /// <summary>View-space distance over which particles fade near opaque surfaces. Zero disables the fade.</summary>
     public float SoftnessDistance { get; set; } = 0.1f;
 
+#if VULTURED_BROWSER
+    /// <summary>The game-package texture drawn on each particle, from the component's Texture. Null uses the soft round default.</summary>
+    internal string? TextureKey { get; set; }
+#else
     /// <summary>Sprite drawn on each particle. Null uses the renderer's soft round default.</summary>
-#if !VULTURED_BROWSER
     public Texture? Texture { get; set; }
 #endif
 

@@ -491,6 +491,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         Screen.Reset();
         TextAtlases.Clear();
         TextBatcher.Clear();
+        ForgetParticleSprites();
     }
 
     [StructLayout(LayoutKind.Sequential)]

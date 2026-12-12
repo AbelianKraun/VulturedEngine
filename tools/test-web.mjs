@@ -81,6 +81,8 @@ const voices = new Map();
 let canvasVertices = 0;
 let canvasAtlas;
 let worldText;
+let particles;
+let particleCalls = 0;
 const statuses = [];
 let uploadedAudio = 0;
 let playedAudio = 0;
@@ -116,6 +118,7 @@ const player = await startPlayer(await createRuntime(), {
         activeShadow = shadow;
         submissions = [];
         waterDraws = [];
+        particles = undefined;
     },
     ltcTable(texels) {
         assert.equal(texels.byteLength, 64 * 64 * 8 * 2);
@@ -233,6 +236,31 @@ const player = await startPlayer(await createRuntime(), {
         worldText = { glyphs: instances.byteLength / 128, batches: [...draws], style: [...floats(style)], frame: frames };
         for (let i = 0; i < draws.length; i += 4) assert.ok(textures.has(draws[i]), "World text samples an uploaded atlas.");
     },
+    drawParticles(instances, batches, axes) {
+        // ParticleBatcher: 40-byte ParticleInstances; each batch is sprite, additive, first instance, instance count.
+        assert.equal(instances.byteLength % 40, 0);
+        assert.equal(batches.byteLength % 16, 0);
+        assert.equal(axes.byteLength, 32);
+        assert.equal(particles, undefined, "One particle upload per frame.");
+        particleCalls++;
+        const draws = [...new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4)];
+        const values = floats(instances);
+        const count = instances.byteLength / 40;
+        let next = 0;
+        const list = [];
+        for (let i = 0; i < draws.length; i += 4) {
+            const [sprite, additive, first, length] = draws.slice(i, i + 4);
+            assert.ok(textures.has(sprite), "Particles sample an uploaded sprite.");
+            assert.equal(first, next, "Batches cover the instances in order.");
+            assert.ok(length > 0);
+            next += length;
+            list.push({ sprite, additive: additive === 1, first, count: length });
+        }
+        assert.equal(next, count);
+        const instance = index => ({ position: [...values.subarray(index * 10, index * 10 + 3)], size: values[index * 10 + 3],
+            color: [...values.subarray(index * 10 + 4, index * 10 + 8)] });
+        particles = { count, batches: list, axes: [...floats(axes)], instance };
+    },
     drawCanvas(vertices, batches, scale) {
         assert.equal(vertices.byteLength % 120, 0);
         assert.equal(batches.byteLength % 24, 0);
@@ -284,6 +312,18 @@ assert.equal(worldText?.glyphs, 8, "The sign's VULTURED reaches the scene pass."
 assert.deepEqual(worldText.batches.slice(1), [0, 8, 0]);
 assert.deepEqual(worldText.style, [0, 8, 0, 0], "No world text fog; distance range of 8 texels.");
 const textAtlas = worldText.batches[0];
+// The Sparks component bursts 40 particles when the scene starts: one additive batch with its sRGB spark.png sprite.
+// The Mist component has not spawned yet.
+assert.equal(particles?.count, 40, "The authored burst reaches the particle pass.");
+assert.deepEqual(particles.batches.map(({ additive, first, count }) => [additive, first, count]), [[true, 0, 40]]);
+const sparkSprite = particles.batches[0].sprite;
+assert.equal(textures.get(sparkSprite), true, "The component's texture is sampled as colour.");
+const [right, up] = [particles.axes.slice(0, 3), particles.axes.slice(4, 7)];
+const dot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
+assert.ok(Math.abs(dot(right, right) - 1) < 1e-5 && Math.abs(dot(up, up) - 1) < 1e-5 && Math.abs(dot(right, up)) < 1e-5,
+    "The quads face the camera along its right and up axes.");
+const firstSpark = particles.instance(0);
+assert.ok(firstSpark.color[0] > 1, "Additive sparks keep their HDR colour.");
 assert.equal(player.WantsPointerLock(), false);
 player.PointerLocked(true);
 assert.equal(player.WantsPointerLock(), true);
@@ -303,12 +343,34 @@ assert.notDeepEqual(submissions.find(draw => draw.joints.length === 32).joints, 
 assert.equal(uploadedAudio, 1);
 assert.equal(playedAudio, 1);
 player.ResetInput();
+for (let i = 0; i < 20; i++) frame();
+// A third of a second later the mist is rising: its alpha particles come first, back to front from the camera, with the soft
+// default sprite; the sparks follow in one additive batch. The emitters step every frame, so the particles move.
+{
+    const [alpha, additive] = particles.batches;
+    assert.ok(particles.batches.length === 2 && !alpha.additive && additive.additive, "One alpha and one additive draw.");
+    assert.equal(textures.get(alpha.sprite), false, "The soft default sprite is linear.");
+    assert.equal(additive.sprite, sparkSprite, "The spark sprite uploads once.");
+    assert.ok(alpha.count >= 5 && additive.count > 60, `Mist ${alpha.count}, sparks ${additive.count}.`);
+    const eye = frameValues.slice(48, 51);
+    const distance = index => particles.instance(index).position.reduce((sum, value, i) => sum + (value - eye[i]) ** 2, 0);
+    for (let i = 1; i < alpha.count; i++) assert.ok(distance(i - 1) >= distance(i) - 1e-4, "Alpha particles are drawn back to front.");
+    assert.notDeepEqual(particles.instance(alpha.count).position, firstSpark.position);
+}
 
 function key(name) {
     player.Keyboard(name, true);
     frame();
     player.Keyboard(name, false);
 }
+// The script adds its own additive emitter with a burst of 120, sways it every frame, then removes it.
+key("E");
+const fountain = particles.batches.at(-1);
+assert.ok(fountain.additive && fountain.count >= 120, "The script's burst reaches the particle pass.");
+assert.notEqual(fountain.sprite, sparkSprite, "The script's emitter draws the soft default.");
+frame();
+key("E");
+assert.ok(particles.batches.every(batch => batch.sprite !== fountain.sprite || !batch.additive), "Removing the emitter stops its draw.");
 // The script rewrites the sign and turns on the world text fog.
 key("N");
 assert.equal(worldText.glyphs, 9, "HELLO, WEB draws nine glyphs.");
@@ -430,7 +492,9 @@ player.ResetGpu();
 frame();
 assert.equal(meshes.size, baseMeshes);
 assert.equal(ltcTexels, 2, "A new device receives the LTC table again.");
-assert.equal(textures.size, 3, "A new device receives the scene's maps and the world text atlas again.");
+const sprites = new Set(particles?.batches.map(batch => batch.sprite)).size;
+assert.ok(sprites > 0, "The particles draw on the new device.");
+assert.equal(textures.size, 3 + sprites, "A new device receives the scene's maps, the world text atlas and the particle sprites in use again.");
 assert.equal(videos.size, 1);
 
 // The script lays a puddle: its level, look, reflections and wet shore reach the water pass (WaterSurfaceUniforms).
@@ -510,4 +574,5 @@ if (compression === "--precompressed") {
     transfer += index.parts.reduce((sum, part) => sum + part.size, 0);
     console.log(`Vultured Web: ${transfer} bytes at startup over Brotli (${startup.length + index.parts.length} requests).`);
 }
+assert.ok(particleCalls > 700, "Particles reach the GPU every frame.");
 console.log(`Vultured Web: ${frames - 1} WASM frames plus an additive startup. Input, skinned palette, scene lifecycle, media, device reset and HTTP passed. First simulated frame: ${firstFrameMilliseconds.toFixed(1)} ms.`);

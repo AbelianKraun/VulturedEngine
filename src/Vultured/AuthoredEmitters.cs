@@ -1,0 +1,52 @@
+using System.Numerics;
+
+namespace Vultured;
+
+/// <summary>
+/// The emitters of a scene's Particle emitter components (<see cref="ParticleSettings"/>), for SceneRuntime and the web
+/// player alike. Each is created when the scene starts and added to <see cref="Scene.Emitters"/>; every frame it follows
+/// its node: position, the component's direction turned with the node, and spawning only while the node is shown.
+/// </summary>
+internal sealed class AuthoredEmitters
+{
+    private readonly List<(Node Node, ParticleEmitter Emitter, Vector3 Direction)> _items = [];
+
+    public int Count => _items.Count;
+
+    /// <summary>Creates the emitter of <paramref name="node"/>'s component, bursts it if the component asks, and adds it to the scene.</summary>
+    public ParticleEmitter Add(Scene scene, Node node, ParticleSettings settings)
+    {
+        var emitter = new ParticleEmitter(settings.Capacity, settings.Seed)
+        {
+            Position = node.WorldMatrix.Translation, Enabled = node.VisibleInHierarchy, Rate = settings.Rate,
+            LifetimeMin = settings.LifetimeMin, LifetimeMax = settings.LifetimeMax, Direction = settings.Direction,
+            ConeAngle = settings.ConeAngle, SpeedMin = settings.SpeedMin, SpeedMax = settings.SpeedMax, Gravity = settings.Gravity,
+            Drag = settings.Drag, SpinMax = settings.SpinMax, StartSize = settings.StartSize, EndSize = settings.EndSize,
+            StartColor = settings.StartColor, EndColor = settings.EndColor, Blend = settings.Blend,
+            SoftnessDistance = settings.SoftnessDistance,
+        };
+        if (emitter.Enabled && settings.Burst > 0) emitter.Burst(settings.Burst);
+        scene.Emitters.Add(emitter);
+        _items.Add((node, emitter, settings.Direction));
+        return emitter;
+    }
+
+    /// <summary>Moves, turns and enables each emitter as its node now stands. Call once a frame, after the scripts.</summary>
+    public void Follow()
+    {
+        foreach (var (node, emitter, direction) in _items)
+        {
+            emitter.Position = node.WorldMatrix.Translation;
+            var transformed = Vector3.TransformNormal(direction, node.WorldMatrix);
+            if (transformed.LengthSquared() > 1e-8f) emitter.Direction = transformed;
+            emitter.Enabled = node.VisibleInHierarchy;
+        }
+    }
+
+    /// <summary>Takes the emitters out of <paramref name="scene"/>.</summary>
+    public void Remove(Scene scene)
+    {
+        foreach (var (_, emitter, _) in _items) scene.Emitters.Remove(emitter);
+        _items.Clear();
+    }
+}

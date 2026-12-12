@@ -19,6 +19,8 @@ public sealed class WebExample : Behaviour
     private bool _textWasDown;
     private bool _additiveWasDown;
     private bool _replaceWasDown;
+    private bool _emitterWasDown;
+    private ParticleEmitter? _fountain;
 #if VULTURED_BROWSER
     private bool _mouseWasDown;
 #endif
@@ -143,6 +145,36 @@ public sealed class WebExample : Behaviour
             Scene.Lighting = Scene.Lighting with { CloudCoverage = Scene.Lighting.CloudCoverage > 0 ? 0 : 0.5f };
         _cloudsWasDown = cloudsDown;
 
+        // Scripts add their own particle emitters to Scene.Emitters: E starts a fountain over the sphere with a burst,
+        // and removes it on the next press. While it runs, the script sways its jet.
+        var emitterDown = keyboard.IsKeyPressed(Key.E);
+        if (emitterDown && !_emitterWasDown)
+        {
+            if (_fountain is null)
+            {
+                _fountain = new ParticleEmitter(600, seed: 11)
+                {
+                    Position = new Vector3(0.95f, 1.2f, -0.2f), Rate = 90, LifetimeMin = 0.8f, LifetimeMax = 1.3f,
+                    ConeAngle = 0.15f, SpeedMin = 3, SpeedMax = 3.6f, StartSize = 0.09f, EndSize = 0.03f,
+                    StartColor = new Vector4(0.4f, 1.6f, 3.2f, 1), EndColor = new Vector4(0.1f, 0.3f, 1, 0),
+                    Blend = ParticleBlend.Additive,
+                };
+                _fountain.Burst(120);
+                Scene.Emitters.Add(_fountain);
+            }
+            else
+            {
+                Scene.Emitters.Remove(_fountain);
+                _fountain = null;
+            }
+        }
+        _emitterWasDown = emitterDown;
+        if (_fountain is not null)
+        {
+            var sway = System.MathF.Sin((float)time.Total * 1.7f) * 0.35f;
+            _fountain.Direction = new Vector3(sway, 1, 0);
+        }
+
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
         if (_sceneChange is null || _sceneChange.IsCompleted)
@@ -160,7 +192,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike.
-        const string help = "Click  pick     L  light     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         var size = canvas.MeasureText(help, 16);
         var at = new Vector2(16, canvas.Size.Y - size.Y - 14);
