@@ -105,6 +105,7 @@ h2 { font-size: clamp(1.6rem, 1rem + 1.75vw, 2.65rem); letter-spacing: -.055em; 
 .entries { display: grid; gap: 2rem; margin-block-start: 1.7rem; }
 .entries article { border-block-start: 1px solid var(--rule); padding-block-start: 1.1rem; }
 h3 { margin-block: .5rem; font-size: 1.25rem; }
+.entries article img { display: block; width: 100%; max-width: 45rem; height: auto; margin-block-end: 1.1rem; }
 .entries article p:not(.label) { color: var(--muted); max-width: 70ch; line-height: 1.65; }
 .footer { color: var(--muted); }
 

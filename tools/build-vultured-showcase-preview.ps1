@@ -19,7 +19,7 @@ foreach ($file in 'index.html', 'styles.css', 'showcases.js', 'vultured.svg') {
 }
 Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $pages.FullName
 $media = New-Item -ItemType Directory -Path (Join-Path $pages.FullName 'media')
-foreach ($file in 'logo.webp', 'lighting.webp', 'vesper-lane.webp') {
+foreach ($file in 'logo.webp', 'lighting.webp', 'vesper-lane.webp', 'liquid.webp') {
     Copy-Item -LiteralPath (Join-Path $site "media/$file") -Destination $media.FullName
 }
 
