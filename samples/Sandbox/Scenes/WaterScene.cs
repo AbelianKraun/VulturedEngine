@@ -112,8 +112,9 @@ internal sealed class WaterScene : DemoScene
 
     /// <summary>
     /// A tank on a plinth, open towards the camera: a column of liquid (a Fluid component's Fill box) collapses as a dam
-    /// break, a tap (a second Fluid component that only pours) fills the far end, and three crates float on the liquid
-    /// through their physics bodies. The walls are static box bodies, which the liquid collides with.
+    /// break, a tap (a second Fluid component that only pours) fills the far end, and three crates held above the tank
+    /// drop in once the liquid has spread and float on it through their physics bodies. The walls are static box bodies,
+    /// which the liquid collides with.
     /// </summary>
     private void LoadTank()
     {
@@ -158,7 +159,7 @@ internal sealed class WaterScene : DemoScene
         var wood = Paint(new(0.62f, 0.42f, 0.22f, 1), roughness: 0.75f);
         foreach (var (x, z) in new[] { (-0.1f, -0.18f), (0.25f, 0.2f), (0.55f, -0.15f) })
         {
-            var crate = Add("Crate", Shared.Cube, wood, o + new Vector3(x, 0.12f, z), new(0.22f));
+            var crate = Add("Crate", Shared.Cube, wood, o + new Vector3(x, CrateDrop, z), new(0.22f));
             crate.Components = crate.Components! with { Body = new BodySettings { Motion = BodyMotion.Dynamic, Mass = 8 } };
         }
 
@@ -168,6 +169,9 @@ internal sealed class WaterScene : DemoScene
             node.Components = node.Components! with { Body = new BodySettings() };
         }
     }
+
+    /// <summary>Height above the tank floor the crates are held at until they drop.</summary>
+    internal const float CrateDrop = 0.9f;
 
     /// <summary>Pours per second from the tank's tap while it runs.</summary>
     internal const float TapRate = 420;
@@ -493,7 +497,9 @@ internal sealed class RainyQuay : KeyScript
 
 /// <summary>
 /// Drives the liquid tank through <c>App.GetFluid</c>: Y turns the tap on and off, U splashes the liquid up, I swaps clear
-/// water for a thick orange syrup and back, O puts the dam column back. Each action logs one line.
+/// water for a thick orange syrup and back, O puts the dam column back. Each action logs one line. The crates hang still
+/// (kinematic) above the tank and drop once the dam break has spread, so liquid is under them when they land: a crate
+/// resting flat on the floor has no liquid beneath it to lift it.
 /// </summary>
 internal sealed class FluidTankDemo : KeyScript
 {
@@ -502,16 +508,39 @@ internal sealed class FluidTankDemo : KeyScript
         Color = new(0.95f, 0.42f, 0.06f), Absorption = 30, Viscosity = 0.35f, Roughness = 0.12f, Foam = 0,
     };
 
+    private const double DropDelay = 1.5;
+
     private FluidVolume _liquid = null!, _tap = null!;
+    private (PhysicsBody Body, Vector3 Position)[] _crates = [];
+    private double _dropAt;
 
     public override void Start()
     {
         _liquid = App.GetFluid(Scene.Root.Find("Tank liquid")!)!;
         _tap = App.GetFluid(Scene.Root.Find("Tank tap")!)!;
+        _crates = Scene.Root.Children.Where(node => node.Name == "Crate" && App.GetBody(node) is not null)
+            .Select(node => (App.GetBody(node)!, node.WorldMatrix.Translation)).ToArray();
+        HoldCrates();
+    }
+
+    private void HoldCrates()
+    {
+        foreach (var (body, position) in _crates)
+        {
+            body.IsKinematic = true;
+            body.SetPose(position, Quaternion.Identity);
+        }
+        _dropAt = double.NaN;
     }
 
     public override void Update(Time time)
     {
+        if (double.IsNaN(_dropAt)) _dropAt = time.Total + DropDelay;
+        if (time.Total >= _dropAt && _crates.Length > 0 && _crates[0].Body.IsKinematic)
+        {
+            foreach (var (body, _) in _crates) body.IsKinematic = false;
+            Log.Info("Fluid demo: crates dropped");
+        }
         if (Pressed(Key.Y))
         {
             var on = _tap.Settings.EmissionRate == 0;
@@ -538,6 +567,7 @@ internal sealed class FluidTankDemo : KeyScript
             _liquid.Clear();
             _tap.Clear();
             _liquid.AddBox(WaterScene.DamCenter, WaterScene.DamSize);
+            HoldCrates();
             Log.Info("Fluid demo: tank reset");
         }
     }

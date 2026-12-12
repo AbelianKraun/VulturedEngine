@@ -10,7 +10,7 @@ namespace Vultured;
 internal sealed class FluidSolver
 {
     private const int MaxNeighbours = 64;
-    private const int ChunkSize = 512;
+    private const int ChunkSize = 128;
     private const float RestDensity = 1000;
     private const float MaxSpeed = 60;
     // Artificial pressure (Macklin and Müller, eq. 13): k, n and Δq as a fraction of the kernel radius.
@@ -40,26 +40,26 @@ internal sealed class FluidSolver
     private readonly float[] _wallTable = new float[WallSamples + 1];
     private const int WallSamples = 64;
 
-    private readonly Action<int> _predict, _findNeighbours, _solveLambda, _solveDelta, _applyDelta, _updateVelocity, _computeVorticity,
-        _confineVorticity, _applyViscosity;
+    private readonly Action<int> _findNeighbours, _solveLambda, _solveDelta, _computeVorticity, _confineVorticity, _applyViscosity;
 
     private float _radius = -1, _h, _h2, _poly6, _spiky, _volume, _epsilon, _correctionScale, _correctionReference;
     private float _dt, _viscosity, _vorticityStrength, _cohesion, _mass, _friction;
     private Vector3 _gravity;
-    private FluidCollider[] _colliders = [];
+    // The colliders as given, and as posed for the current iteration: dynamic bodies moved by what this step does to them.
+    private FluidCollider[] _given = [], _colliders = [];
     // Collider bounds grown by the kernel radius and by the particle radius; empty for colliders on other layers.
     private Aabb[] _reach = [], _touch = [];
+    // Per collider with a body: its centre of mass as given and as posed, and the gravity it falls with.
+    private Vector3[] _givenCenters = [], _centers = [], _bodyGravity = [];
     private int _colliderCount;
+    private uint _collisionLayers;
     private bool _lastIteration;
 
     public FluidSolver(int capacity)
     {
-        _predict = Chunked(Predict);
         _findNeighbours = Chunked(FindNeighbours);
         _solveLambda = SolveLambda;
-        _solveDelta = Chunked(SolveDelta);
-        _applyDelta = ApplyDelta;
-        _updateVelocity = Chunked(UpdateVelocity);
+        _solveDelta = SolveDelta;
         _computeVorticity = Chunked(ComputeVorticity);
         _confineVorticity = Chunked(ConfineVorticity);
         _applyViscosity = Chunked(ApplyViscosity);
@@ -128,9 +128,11 @@ internal sealed class FluidSolver
 
     /// <summary>
     /// Advances the particles by <paramref name="dt"/> seconds. <paramref name="impulses"/> receives, per collider, the
-    /// linear impulse (index 2c) and the angular impulse about its body's centre of mass (2c + 1) the liquid gave it.
+    /// linear impulse (index 2c) and the angular impulse about its body's centre of mass (2c + 1) the liquid gave it;
+    /// <paramref name="earlierImpulses"/> holds, in the same layout, what other liquids gave the bodies in this step.
     /// </summary>
-    public void Step(float dt, in FluidStepParameters parameters, FluidCollider[] colliders, int colliderCount, Span<Vector3> impulses)
+    public void Step(float dt, in FluidStepParameters parameters, FluidCollider[] colliders, int colliderCount, Span<Vector3> impulses,
+        ReadOnlySpan<Vector3> earlierImpulses)
     {
         impulses.Clear();
         for (var i = 0; i < Count; i++) _age[i] += dt;
@@ -141,32 +143,39 @@ internal sealed class FluidSolver
         _viscosity = parameters.Viscosity;
         _vorticityStrength = parameters.Vorticity;
         _cohesion = parameters.SurfaceTension;
-        _colliders = colliders;
+        _given = colliders;
         _colliderCount = colliderCount;
+        _collisionLayers = parameters.CollisionLayers;
         _friction = parameters.Friction;
-        if (_reach.Length < colliderCount) (_reach, _touch) = (new Aabb[colliders.Length], new Aabb[colliders.Length]);
+        if (_reach.Length < colliderCount)
+        {
+            var length = colliders.Length;
+            (_reach, _touch, _colliders) = (new Aabb[length], new Aabb[length], new FluidCollider[length]);
+            (_givenCenters, _centers, _bodyGravity) = (new Vector3[length], new Vector3[length], new Vector3[length]);
+        }
         for (var c = 0; c < colliderCount; c++)
         {
-            var collides = (colliders[c].LayerBit & parameters.CollisionLayers) != 0;
-            _reach[c] = collides ? colliders[c].Bounds.Expand(_h) : Aabb.Empty;
-            _touch[c] = collides ? colliders[c].Bounds.Expand(_radius) : Aabb.Empty;
+            Pose(c, colliders[c]);
+            if (colliders[c].Body is not { } body) continue;
+            _givenCenters[c] = _centers[c] = body.CenterOfMass;
+            _bodyGravity[c] = body.Gravity;
         }
         var chunks = (Count + ChunkSize - 1) / ChunkSize;
         var impulseSlots = chunks * colliderCount * 2;
         if (_impulses.Length < impulseSlots) _impulses = new Vector3[impulseSlots];
         _impulses.AsSpan(0, impulseSlots).Clear();
 
-        Run(_predict);
         BuildGrid();
         Run(_findNeighbours);
         for (var iteration = 0; iteration < parameters.Iterations; iteration++)
         {
             _lastIteration = iteration == parameters.Iterations - 1;
+            PoseBodies(chunks, parameters.Buoyancy, earlierImpulses);
             Run(_solveLambda);
+            PoseBodies(chunks, parameters.Buoyancy, earlierImpulses);
             Run(_solveDelta);
-            Run(_applyDelta);
+            (_predicted, _scratch) = (_scratch, _predicted);
         }
-        Run(_updateVelocity);
         if (_vorticityStrength > 0)
         {
             Run(_computeVorticity);
@@ -183,6 +192,38 @@ internal sealed class FluidSolver
         for (var chunk = 0; chunk < chunks; chunk++)
             for (var slot = 0; slot < colliderCount * 2; slot++)
                 impulses[slot] += _impulses[chunk * colliderCount * 2 + slot];
+    }
+
+    private void Pose(int c, in FluidCollider collider)
+    {
+        _colliders[c] = collider;
+        var collides = (collider.LayerBit & _collisionLayers) != 0;
+        _reach[c] = collides ? collider.Bounds.Expand(_h) : Aabb.Empty;
+        _touch[c] = collides ? collider.Bounds.Expand(_radius) : Aabb.Empty;
+    }
+
+    // A body the liquid pushes moves under that push and its gravity during the step. Colliding with it where it will be,
+    // rather than holding it still and handing it the whole reaction afterwards, shares momentum between a light body and
+    // the particles it meets instead of bouncing it back and forth between them.
+    private void PoseBodies(int chunks, float buoyancy, ReadOnlySpan<Vector3> earlierImpulses)
+    {
+        var stride = _colliderCount * 2;
+        for (var c = 0; c < _colliderCount; c++)
+        {
+            ref readonly var given = ref _given[c];
+            if (given.Body is not { } body) continue;
+            var impulse = Vector3.Zero;
+            var angularImpulse = Vector3.Zero;
+            for (var chunk = 0; chunk < chunks; chunk++)
+            {
+                impulse += _impulses[chunk * stride + 2 * c];
+                angularImpulse += _impulses[chunk * stride + 2 * c + 1];
+            }
+            var (linear, angular) = body.VelocityChange(earlierImpulses[2 * c] + impulse * buoyancy, earlierImpulses[2 * c + 1] + angularImpulse * buoyancy);
+            var offset = (linear + _bodyGravity[c] * _dt) * _dt;
+            _centers[c] = _givenCenters[c] + offset;
+            Pose(c, given.Moved(_givenCenters[c], offset, angular * _dt, _dt));
+        }
     }
 
     private void Configure(float radius)
@@ -256,18 +297,6 @@ internal sealed class FluidSolver
         return offset * (_spiky * d * d / r);
     }
 
-    private void Predict(int start, int end)
-    {
-        for (var i = start; i < end; i++)
-        {
-            var v = _velocities[i] + _gravity * _dt;
-            var speed = v.Length();
-            if (speed > MaxSpeed) v *= MaxSpeed / speed;
-            _velocities[i] = v;
-            _predicted[i] = _positions[i] + v * _dt;
-        }
-    }
-
     private static long Key((int X, int Y, int Z) cell) =>
         ((long)(cell.X & 0x1FFFFF) << 42) | ((long)(cell.Y & 0x1FFFFF) << 21) | (long)(cell.Z & 0x1FFFFF);
 
@@ -277,14 +306,20 @@ internal sealed class FluidSolver
     private int Hash((int X, int Y, int Z) cell) =>
         (int)(((uint)cell.X * 73856093u ^ (uint)cell.Y * 19349663u ^ (uint)cell.Z * 83492791u) & (uint)(_cellStart.Length - 2));
 
-    // Counting sort of particle indices by cell hash; the table has a power-of-two number of buckets plus one end slot.
+    // Predicts each particle under gravity, then counting-sorts the particle indices by cell hash; the table has a
+    // power-of-two number of buckets plus one end slot.
     private void BuildGrid()
     {
         var buckets = _cellStart.Length - 1;
         Array.Clear(_cellStart);
         for (var i = 0; i < Count; i++)
         {
-            var cell = Cell(_predicted[i]);
+            var v = _velocities[i] + _gravity * _dt;
+            var speed = v.Length();
+            if (speed > MaxSpeed) v *= MaxSpeed / speed;
+            _velocities[i] = v;
+            var predicted = _predicted[i] = _positions[i] + v * _dt;
+            var cell = Cell(predicted);
             var hash = Hash(cell);
             _keys[i] = Key(cell);
             _cell[i] = hash;
@@ -307,14 +342,20 @@ internal sealed class FluidSolver
         (values, spare) = (spare, values);
     }
 
+    // The hot loops below work on spans and scalars rather than Vector3 operators: the same arithmetic, without the calls
+    // a Debug build does not inline.
     private void FindNeighbours(int start, int end)
     {
+        ReadOnlySpan<Vector3> predicted = _predicted.AsSpan(0, Count);
+        ReadOnlySpan<long> keys = _keys.AsSpan(0, Count);
+        ReadOnlySpan<int> cellStart = _cellStart;
+        var h2 = _h2;
         for (var i = start; i < end; i++)
         {
-            var p = _predicted[i];
+            var p = predicted[i];
             var (cx, cy, cz) = Cell(p);
             var count = 0;
-            var baseIndex = i * MaxNeighbours;
+            var neighbours = _neighbours.AsSpan(i * MaxNeighbours, MaxNeighbours);
             for (var dz = -1; dz <= 1; dz++)
                 for (var dy = -1; dy <= 1; dy++)
                     for (var dx = -1; dx <= 1; dx++)
@@ -323,8 +364,13 @@ internal sealed class FluidSolver
                         var cell = (cx + dx, cy + dy, cz + dz);
                         var key = Key(cell);
                         var bucket = Hash(cell);
-                        for (var j = _cellStart[bucket]; j < _cellStart[bucket + 1] && count < MaxNeighbours; j++)
-                            if (_keys[j] == key && j != i && Vector3.DistanceSquared(p, _predicted[j]) < _h2) _neighbours[baseIndex + count++] = j;
+                        for (int j = cellStart[bucket], last = cellStart[bucket + 1]; j < last && count < MaxNeighbours; j++)
+                        {
+                            if (keys[j] != key || j == i) continue;
+                            var q = predicted[j];
+                            float x = p.X - q.X, y = p.Y - q.Y, z = p.Z - q.Z;
+                            if (x * x + y * y + z * z < h2) neighbours[count++] = j;
+                        }
                     }
             _neighbourCount[i] = count;
         }
@@ -335,22 +381,31 @@ internal sealed class FluidSolver
         var start = chunk * ChunkSize;
         var end = Math.Min(start + ChunkSize, Count);
         var slots = _impulses.AsSpan(chunk * _colliderCount * 2, _colliderCount * 2);
+        ReadOnlySpan<Vector3> predicted = _predicted.AsSpan(0, Count);
+        float h = _h, h2 = _h2, poly6 = _poly6, spiky = _spiky, volume = _volume;
         for (var i = start; i < end; i++)
         {
-            var p = _predicted[i];
+            var p = predicted[i];
             var density = Poly6(0);
-            var gradientI = Vector3.Zero;
-            var gradientSquares = 0f;
-            var baseIndex = i * MaxNeighbours;
-            for (var n = 0; n < _neighbourCount[i]; n++)
+            float gx = 0, gy = 0, gz = 0, gradientSquares = 0;
+            foreach (var j in _neighbours.AsSpan(i * MaxNeighbours, _neighbourCount[i]))
             {
-                var offset = p - _predicted[_neighbours[baseIndex + n]];
-                var r2 = offset.LengthSquared();
-                density += Poly6(r2);
-                var g = Spiky(offset, MathF.Sqrt(r2)) * _volume;
-                gradientI += g;
-                gradientSquares += g.LengthSquared();
+                var q = predicted[j];
+                float x = p.X - q.X, y = p.Y - q.Y, z = p.Z - q.Z;
+                var r2 = x * x + y * y + z * z;
+                var d = h2 - r2;
+                if (d > 0) density += poly6 * d * d * d;
+                var r = MathF.Sqrt(r2);
+                if (r <= 1e-9f || r >= h) continue;
+                var e = h - r;
+                var scale = spiky * e * e / r;
+                float ux = x * scale * volume, uy = y * scale * volume, uz = z * scale * volume;
+                gx += ux;
+                gy += uy;
+                gz += uz;
+                gradientSquares += ux * ux + uy * uy + uz * uz;
             }
+            var gradientI = new Vector3(gx, gy, gz);
             var wallDensity = 0f;
             var wallGradient = Vector3.Zero;
             for (var c = 0; c < _colliderCount; c++)
@@ -384,43 +439,47 @@ internal sealed class FluidSolver
             if (distance >= _h) continue;
             var impulse = normal * (Wall(distance).Slope * lambda * -_mass / _dt);
             slots[2 * c] += impulse;
-            slots[2 * c + 1] += Vector3.Cross(p - collider.Body.CenterOfMass, impulse);
+            slots[2 * c + 1] += Vector3.Cross(p - _centers[c], impulse);
         }
     }
 
-    private void SolveDelta(int start, int end)
-    {
-        for (var i = start; i < end; i++)
-        {
-            var p = _predicted[i];
-            var lambda = _lambda[i];
-            var delta = Vector3.Zero;
-            var baseIndex = i * MaxNeighbours;
-            for (var n = 0; n < _neighbourCount[i]; n++)
-            {
-                var j = _neighbours[baseIndex + n];
-                var offset = p - _predicted[j];
-                var r2 = offset.LengthSquared();
-                var ratio = Poly6(r2) * _correctionReference;
-                var correction = -_correctionScale * ratio * ratio * ratio * ratio;
-                delta += Spiky(offset, MathF.Sqrt(r2)) * (lambda + _lambda[j] + correction);
-            }
-            _scratch[i] = delta * _volume + _wallGradient[i] * lambda;
-        }
-    }
-
-    private void ApplyDelta(int chunk)
+    // Moves each particle by its density correction and out of the solids into the spare array, so the corrections all
+    // read the positions before any of them moved; on the last iteration also takes the velocity from the motion.
+    private void SolveDelta(int chunk)
     {
         var start = chunk * ChunkSize;
         var end = Math.Min(start + ChunkSize, Count);
         var slots = _impulses.AsSpan(chunk * _colliderCount * 2, _colliderCount * 2);
         var friction = _lastIteration ? _friction : 0;
+        var inverseDt = 1 / _dt;
+        ReadOnlySpan<Vector3> predicted = _predicted.AsSpan(0, Count);
+        ReadOnlySpan<float> lambdas = _lambda.AsSpan(0, Count);
+        float h = _h, h2 = _h2, poly6 = _poly6, spiky = _spiky, reference = _correctionReference, strength = _correctionScale;
         for (var i = start; i < end; i++)
         {
-            var p = Collide(i, _predicted[i] + _scratch[i], friction, slots);
+            var p = predicted[i];
+            var lambda = lambdas[i];
+            float dx = 0, dy = 0, dz = 0;
+            foreach (var j in _neighbours.AsSpan(i * MaxNeighbours, _neighbourCount[i]))
+            {
+                var q = predicted[j];
+                float x = p.X - q.X, y = p.Y - q.Y, z = p.Z - q.Z;
+                var r2 = x * x + y * y + z * z;
+                var r = MathF.Sqrt(r2);
+                if (r <= 1e-9f || r >= h) continue;
+                var d = h2 - r2;
+                var ratio = poly6 * d * d * d * reference;
+                var e = h - r;
+                var scale = spiky * e * e / r * (lambda + lambdas[j] - strength * ratio * ratio * ratio * ratio);
+                dx += x * scale;
+                dy += y * scale;
+                dz += z * scale;
+            }
+            p = Collide(i, p + (new Vector3(dx, dy, dz) * _volume + _wallGradient[i] * lambda), friction, slots);
             // Friction slides a particle along one solid, which can push it into another where two meet.
             if (friction > 0) p = Collide(i, p, 0, slots);
-            _predicted[i] = p;
+            _scratch[i] = p;
+            if (_lastIteration) _velocities[i] = (p - _positions[i]) * inverseDt;
         }
     }
 
@@ -436,27 +495,26 @@ internal sealed class FluidSolver
             // it came in through, measured along that face's normal.
             if (distance < 0 && collider.SignedDistance(_positions[i], out var entryNormal) is var entry and > 0)
                 (distance, normal) = (entry + Vector3.Dot(p - _positions[i], entryNormal), entryNormal);
-            var correction = normal * (_radius - distance);
+            var push = _radius - distance;
+            var correction = normal * push;
             p += correction;
             if (friction > 0)
             {
                 var relative = p - _positions[i] - collider.VelocityAt(p) * _dt;
                 var slip = (relative - normal * Vector3.Dot(relative, normal)) * friction;
+                // Coulomb: friction grows with how hard the particle presses on the solid, so liquid that only touches a
+                // solid still flows along it, into the gap under a box lying on the floor.
+                var length = slip.Length();
+                if (length > push) slip *= push / length;
                 p -= slip;
                 correction -= slip;
             }
             if (collider.Body is null) continue;
             var impulse = correction * (-_mass / _dt);
             slots[2 * c] += impulse;
-            slots[2 * c + 1] += Vector3.Cross(p - collider.Body.CenterOfMass, impulse);
+            slots[2 * c + 1] += Vector3.Cross(p - _centers[c], impulse);
         }
         return p;
-    }
-
-    private void UpdateVelocity(int start, int end)
-    {
-        var inverse = 1 / _dt;
-        for (var i = start; i < end; i++) _velocities[i] = (_predicted[i] - _positions[i]) * inverse;
     }
 
     private void ComputeVorticity(int start, int end)
@@ -534,4 +592,4 @@ internal sealed class FluidSolver
 /// <summary>What a step of <see cref="FluidSolver"/> reads from the component and scene settings.</summary>
 internal readonly record struct FluidStepParameters(
     float Radius, Vector3 Gravity, int Iterations, float Viscosity, float SurfaceTension, float Vorticity, uint CollisionLayers,
-    float Friction);
+    float Friction, float Buoyancy);

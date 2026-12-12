@@ -279,12 +279,16 @@ public abstract partial class Application : IDisposable
             _waterScenes.AddRange(AdditiveScenes);
             Renderer.ApplySceneWater(_waterScenes, SimulationDelta);
             Renderer.ApplySceneGrass(Scene);
-            var fluidStart = System.Diagnostics.Stopwatch.GetTimestamp();
             var fluidDelta = SimulationDelta ?? 0;
             Scene.UpdateFluids(fluidDelta, Scene.Landscape is { Collision: true } ? Renderer.Terrain?.Heightfield : null);
-            foreach (var scene in AdditiveScenes) scene.UpdateFluids(fluidDelta);
+            var fluidMilliseconds = Scene.FluidFrameMilliseconds;
+            foreach (var scene in AdditiveScenes)
+            {
+                scene.UpdateFluids(fluidDelta);
+                fluidMilliseconds += scene.FluidFrameMilliseconds;
+            }
             Renderer.ApplySceneFluids(_waterScenes);
-            if (fluidDelta > 0 && Scene.HasFluids) Renderer.Timings.Lap("Fluid simulation (CPU)", fluidStart);
+            if (fluidDelta > 0 && Scene.HasFluids) Renderer.Timings.Add("CPU", "Fluid simulation (CPU)", fluidMilliseconds);
             if (SimulationDelta is { } sceneDelta)
             {
                 Scene.UpdateEmitters(sceneDelta);

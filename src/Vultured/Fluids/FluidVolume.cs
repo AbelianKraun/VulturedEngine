@@ -23,6 +23,8 @@ public sealed class FluidVolume
     private (FluidFill, Vector3, float, int, Matrix4x4)? _seed;
     private double _emissionDebt;
     private Vector3[] _impulses = [];
+    // The impulses the last step gave bodies, for Hold.
+    private readonly List<(IFluidBody Body, Vector3 Linear, Vector3 Angular)> _held = [];
 
     internal FluidVolume(Node node)
     {
@@ -179,8 +181,11 @@ public sealed class FluidVolume
         return true;
     }
 
-    /// <summary>One fixed step: pour, solve, then age and cull. Impulses on bodies go to the colliders' bodies.</summary>
-    internal void Step(float dt, FluidSceneSettings scene, FluidCollider[] colliders, int colliderCount)
+    /// <summary>
+    /// One fixed step: pour, solve, then age and cull. Impulses on bodies go to the colliders' bodies and are added to
+    /// <paramref name="bodyImpulses"/>, which holds what the volumes stepped before this one gave them in this step.
+    /// </summary>
+    internal void Step(float dt, FluidSceneSettings scene, FluidCollider[] colliders, int colliderCount, Span<Vector3> bodyImpulses)
     {
         Simulated = true;
         var settings = Current;
@@ -190,20 +195,36 @@ public sealed class FluidVolume
         var impulses = _impulses.AsSpan(0, colliderCount * 2);
         var substeps = scene.Substeps;
         var parameters = new FluidStepParameters(settings.ParticleRadius, scene.Gravity * settings.GravityScale, scene.Iterations,
-            settings.Viscosity, settings.SurfaceTension, settings.Vorticity, settings.CollisionLayers, ContactFriction);
+            settings.Viscosity, settings.SurfaceTension, settings.Vorticity, settings.CollisionLayers, ContactFriction, settings.Buoyancy);
+        _held.Clear();
         for (var substep = 0; substep < substeps; substep++)
         {
-            _solver.Step(dt / substeps, parameters, colliders, colliderCount, impulses);
+            _solver.Step(dt / substeps, parameters, colliders, colliderCount, impulses, bodyImpulses);
             if (settings.Buoyancy > 0)
                 for (var c = 0; c < colliderCount; c++)
                     if (colliders[c].Body is { IsDestroyed: false } body && (impulses[2 * c] != Vector3.Zero || impulses[2 * c + 1] != Vector3.Zero))
                     {
-                        body.ApplyImpulse(impulses[2 * c] * settings.Buoyancy);
-                        body.ApplyAngularImpulse(impulses[2 * c + 1] * settings.Buoyancy);
+                        var (linear, angular) = (impulses[2 * c] * settings.Buoyancy, impulses[2 * c + 1] * settings.Buoyancy);
+                        body.ApplyImpulse(linear);
+                        body.ApplyAngularImpulse(angular);
+                        bodyImpulses[2 * c] += linear;
+                        bodyImpulses[2 * c + 1] += angular;
+                        _held.Add((body, linear, angular));
                     }
         }
         Cull(settings);
         Version++;
+    }
+
+    /// <summary>A step the scene dropped to keep its frame rate: the liquid stays put and pushes bodies as it last did.</summary>
+    internal void Hold()
+    {
+        foreach (var (body, linear, angular) in _held)
+            if (!body.IsDestroyed)
+            {
+                body.ApplyImpulse(linear);
+                body.ApplyAngularImpulse(angular);
+            }
     }
 
     private void Pour(FluidSettings settings, float dt)

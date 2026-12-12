@@ -65,6 +65,8 @@ public sealed partial class SceneRuntime : IDisposable
         {
             var world = new PhysicsWorld();
             if (assets.CollisionMatrix is { } matrix) world.SetCollisionMatrix(matrix);
+            world.Stepped += scene.StepFluidsWithPhysics;
+            scene.FluidsFollowPhysics = true;
             return world;
         }
 
@@ -523,6 +525,8 @@ public sealed partial class SceneRuntime : IDisposable
         if (ReferenceEquals(_scene.ResolveSceneTexture, _sceneTextureResolver)) _scene.ResolveSceneTexture = null;
         if (ReferenceEquals(_scene.ResolveLinearSceneTexture, _linearTextureResolver)) _scene.ResolveLinearSceneTexture = null;
         _scene.FluidBodies = null;
+        _scene.FluidsFollowPhysics = false;
+        if (_physics is not null) _physics.Stepped -= _scene.StepFluidsWithPhysics;
         DisposeSimulation();
         foreach (var (node, player) in _videos)
             if (node.Runtime.Projector is { } projector && ReferenceEquals(projector.Video, player)) projector.Video = null;

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using Vultured.Physics;
 
@@ -10,6 +11,12 @@ public sealed partial class Scene
     // Collider poses at the last and at the current collection, for the velocity of bodies moved by their node.
     private Dictionary<Node, (Vector3 Position, Quaternion Rotation)> _colliderPoses = [], _previousColliderPoses = [];
     private float _colliderSeconds;
+    private Heightfield? _fluidTerrain;
+    // Impulses the volumes stepped so far gave each collider's body this step, two slots per collider.
+    private Vector3[] _bodyImpulses = [];
+    // Wall time of the last two fluid steps, and the fluid steps and their wall time since the last UpdateFluids.
+    private double _fluidStepSeconds, _previousFluidStepSeconds, _fluidFrameSeconds;
+    private int _fluidFrameSteps;
     private FluidCollider[] _fluidColliders = new FluidCollider[16];
     private int _fluidColliderCount;
     private static readonly FluidSceneSettings DefaultFluids = new();
@@ -32,6 +39,13 @@ public sealed partial class Scene
     internal IReadOnlyList<FluidVolume> FluidVolumes => _fluidVolumes;
 
     /// <summary>
+    /// Set while a <see cref="SceneRuntime"/> with physics runs: the liquid then steps from
+    /// <see cref="StepFluidsWithPhysics"/> right after each physics step, so every push it gives a body lands on the next
+    /// physics step, and <see cref="UpdateFluids"/> only takes up the volumes and their settings.
+    /// </summary>
+    internal bool FluidsFollowPhysics { get; set; }
+
+    /// <summary>
     /// Advances every visible Fluid component by <paramref name="deltaSeconds"/> in fixed steps of 1/60 s, colliding
     /// with the visible, non-trigger Physics bodies on each volume's collision layers and with <paramref name="terrain"/>
     /// when given. A delta of 0 only takes up changed settings, which keeps the Fill boxes in place in the editor.
@@ -47,19 +61,66 @@ public sealed partial class Scene
             volume.Budget = budget;
             budget = Math.Max(0, budget - Math.Min(volume.Count, volume.Budget));
         }
-        if (_fluidVolumes.Count == 0 || !settings.Enabled || !(deltaSeconds > 0))
-        {
-            if (_fluidVolumes.Count == 0) _colliderPoses.Clear();
-            return;
-        }
+        _fluidTerrain = terrain;
+        if (_fluidVolumes.Count == 0) _colliderPoses.Clear();
+        else if (settings.Enabled && deltaSeconds > 0 && !FluidsFollowPhysics) Advance(deltaSeconds, settings);
+        FluidFrameMilliseconds = _fluidFrameSeconds * 1000;
+        _fluidFrameSeconds = 0;
+        _fluidFrameSteps = 0;
+    }
+
+    private void Advance(float deltaSeconds, FluidSceneSettings settings)
+    {
         _colliderSeconds += deltaSeconds;
         var steps = _fluidClock.Advance(deltaSeconds);
         if (steps == 0) return;
-        CollectFluidColliders(_colliderSeconds, terrain);
+        CollectFluidColliders(_colliderSeconds, _fluidTerrain);
         _colliderSeconds = 0;
         for (var step = 0; step < steps; step++)
-            foreach (var volume in _fluidVolumes)
-                volume.Step(_fluidClock.StepSeconds, settings, _fluidColliders, _fluidColliderCount);
+            if (!StepFluids(settings))
+            {
+                _fluidClock.Reset();
+                return;
+            }
+    }
+
+    /// <summary>One physics step of <paramref name="seconds"/> has run: steps the liquid the fixed steps it covers.</summary>
+    internal void StepFluidsWithPhysics(float seconds)
+    {
+        var settings = CheckedFluids();
+        if (_fluidVolumes.Count == 0 || !settings.Enabled) return;
+        _colliderSeconds += seconds;
+        var steps = _fluidClock.Advance(seconds);
+        if (steps == 0) return;
+        CollectFluidColliders(_colliderSeconds, _fluidTerrain);
+        _colliderSeconds = 0;
+        for (var step = 0; step < steps; step++)
+            if (!StepFluids(settings))
+                foreach (var volume in _fluidVolumes)
+                    volume.Hold();
+    }
+
+    /// <summary>Wall time in milliseconds the fluid steps of the last frame took, set by <see cref="UpdateFluids"/>.</summary>
+    internal double FluidFrameMilliseconds { get; private set; }
+
+    // After the frame's first step, a step that would take the frame's fluid time past half a fixed step is dropped:
+    // when the liquid cannot keep up it runs slower instead of lengthening the frame, which would only ask for more steps.
+    // A step is expected to cost the cheaper of the last two, so a one-off stall such as a garbage collection drops nothing.
+    private bool StepFluids(FluidSceneSettings settings)
+    {
+        var expected = Math.Min(_fluidStepSeconds, _previousFluidStepSeconds);
+        if (_fluidFrameSteps > 0 && _fluidFrameSeconds + expected > _fluidClock.StepSeconds / 2) return false;
+        var start = Stopwatch.GetTimestamp();
+        if (_bodyImpulses.Length < _fluidColliderCount * 2) _bodyImpulses = new Vector3[_fluidColliders.Length * 2];
+        var impulses = _bodyImpulses.AsSpan(0, _fluidColliderCount * 2);
+        impulses.Clear();
+        foreach (var volume in _fluidVolumes)
+            volume.Step(_fluidClock.StepSeconds, settings, _fluidColliders, _fluidColliderCount, impulses);
+        _previousFluidStepSeconds = _fluidStepSeconds;
+        _fluidStepSeconds = Stopwatch.GetElapsedTime(start).TotalSeconds;
+        _fluidFrameSeconds += _fluidStepSeconds;
+        _fluidFrameSteps++;
+        return true;
     }
 
     // Settings loaded from a file or assigned by a script are not validated until here: invalid ones fall back to the defaults.
@@ -109,6 +170,9 @@ public sealed partial class Scene
         if (!node.Visible) return;
         if (node.Components?.Body is { IsTrigger: false } settings && Matrix4x4.Decompose(node.WorldMatrix, out var scale, out var rotation, out var origin))
         {
+            // A dynamic body's node shows a pose interpolated between physics steps; the liquid meets the body where it is.
+            var body = FluidBodies?.Invoke(node) is { IsDynamic: true, IsKinematic: false, IsDestroyed: false } dynamic ? dynamic : null;
+            if (body is not null) (origin, rotation) = (body.Position, body.Rotation);
             var extent = Vector3.Abs(scale);
             var radius = settings.Radius * (settings.Shape == BodyShape.Capsule ? MathF.Max(extent.X, extent.Z) : MathF.Max(extent.X, MathF.Max(extent.Y, extent.Z)));
             var shapeRotation = Quaternion.Normalize(rotation * settings.OffsetRotation);
@@ -120,7 +184,6 @@ public sealed partial class Scene
                 BodyShape.Box => (FluidColliderShape.Box, settings.BoxSize * extent / 2),
                 _ => MeshBox(node, extent, ref center, shapeRotation),
             };
-            var body = FluidBodies?.Invoke(node) is { IsDynamic: true, IsKinematic: false, IsDestroyed: false } dynamic ? dynamic : null;
             var (linear, angular) = body is not null ? (body.LinearVelocity, body.AngularVelocity) : PoseVelocity(node, center, shapeRotation, frameSeconds);
             _colliderPoses[node] = (center, shapeRotation);
             if (size != Vector3.Zero)
@@ -128,7 +191,7 @@ public sealed partial class Scene
                 {
                     Shape = shape, Position = center, Rotation = shapeRotation, Size = size, LinearVelocity = linear, AngularVelocity = angular,
                     LayerBit = PhysicsLayers.Bit(Math.Clamp(settings.Layer, 0, PhysicsLayers.Count - 1)),
-                    Body = body, Bounds = Bounds(shape, center, shapeRotation, size),
+                    Body = body, Bounds = FluidCollider.BoundsOf(shape, center, shapeRotation, size),
                 });
         }
         foreach (var child in node.Children) CollectFluidColliders(child, frameSeconds);
@@ -156,17 +219,6 @@ public sealed partial class Scene
         var angle = 2 * MathF.Atan2(sine, turn.W);
         var angular = sine > 1e-6f ? new Vector3(turn.X, turn.Y, turn.Z) / sine * (angle / seconds) : Vector3.Zero;
         return (linear, angular);
-    }
-
-    private static Aabb Bounds(FluidColliderShape shape, Vector3 center, Quaternion rotation, Vector3 size)
-    {
-        var half = shape switch
-        {
-            FluidColliderShape.Box => size,
-            FluidColliderShape.Sphere => new Vector3(size.X),
-            _ => new Vector3(size.X, size.X + size.Y, size.X),
-        };
-        return new Aabb(-half, half).Transform(Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(center));
     }
 
     private void AddFluidCollider(in FluidCollider collider)

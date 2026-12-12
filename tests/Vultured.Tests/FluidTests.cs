@@ -329,24 +329,52 @@ public sealed class FluidCouplingTests
     }
 
     [PhysXFact]
-    public void A_light_box_on_the_bottom_floats_up_to_the_surface()
+    public void A_box_floating_on_still_liquid_comes_to_rest()
     {
-        float Rise(bool liquid)
+        using var world = new PhysicsWorld();
+        var scene = new Scene();
+        FluidTests.Container(scene, new(1.2f, 1), 1.4f);
+        FluidTests.Liquid(scene, new(0, 0.255f, 0), new() { ParticleRadius = 0.03f, Size = new(1.2f, 0.45f, 1), MaxParticles = 8000 });
+        var crate = FluidTests.Solid(scene, "Crate", new(0.1f, 0.5f, 0), new() { Motion = BodyMotion.Dynamic, BoxSize = new(0.22f), Mass = 8 });
+        var bodies = Bodies(scene, world);
+        Run(scene, world, bodies, 8);
+        var linear = new List<float>();
+        var angular = new List<float>();
+        for (var i = 0; i < 4 * 60; i++)
+        {
+            Run(scene, world, bodies, Step / 2);
+            linear.Add(bodies[crate].LinearVelocity.Length());
+            angular.Add(bodies[crate].AngularVelocity.Length());
+        }
+        angular.Sort();
+
+        // 8 kg in a 0.22 m cube floats in the 0.4 m deep liquid, its centre about 0.38 m up.
+        Assert.InRange(bodies[crate].Position.Y, 0.35f, 0.45f);
+        Assert.InRange(linear.Max(), 0, 0.01f);
+        Assert.InRange(angular[angular.Count / 2], 0, 0.05f);
+        Assert.InRange(angular[angular.Count * 95 / 100], 0, 0.15f);
+    }
+
+    [PhysXFact]
+    public void A_light_box_near_the_bottom_floats_up_to_the_surface()
+    {
+        float Height(bool liquid)
         {
             using var world = new PhysicsWorld();
             var scene = new Scene();
             FluidTests.Container(scene, new(1.2f, 1.2f), 2);
-            var crate = FluidTests.Solid(scene, "Crate", new(0, 0.2f, 0), new() { Motion = BodyMotion.Dynamic, BoxSize = new(0.4f), Mass = 20 });
+            // A particle diameter above the floor, so liquid is under it: a box lying flat on the floor has none to lift it.
+            var crate = FluidTests.Solid(scene, "Crate", new(0, 0.3f, 0), new() { Motion = BodyMotion.Dynamic, BoxSize = new(0.4f), Mass = 20 });
             if (liquid) FluidTests.Liquid(scene, new(0, 0.5f, 0), new() { Size = new(1.2f, 1, 1.2f) });
             var bodies = Bodies(scene, world);
-            Run(scene, world, bodies, 3);
-            return bodies[crate].Position.Y - 0.2f;
+            Run(scene, world, bodies, 10);
+            return bodies[crate].Position.Y;
         }
 
         // 20 kg in 0.064 m³ is a third as dense as water: it floats a third submerged in the metre-deep liquid, its
-        // centre about 1.05 m up.
-        Assert.InRange(Rise(liquid: false), -0.02f, 0.02f);
-        Assert.InRange(Rise(liquid: true), 0.7f, 1);
+        // centre about 1.05 m up. Without liquid it lies on the floor, its centre 0.2 m up.
+        Assert.InRange(Height(liquid: false), 0.18f, 0.22f);
+        Assert.InRange(Height(liquid: true), 0.9f, 1.2f);
     }
 
     [PhysXFact]

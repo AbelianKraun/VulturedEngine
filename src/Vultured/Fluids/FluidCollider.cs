@@ -10,9 +10,16 @@ internal interface IFluidBody
     bool IsDynamic { get; }
     bool IsKinematic { get; }
     bool IsDestroyed { get; }
+    /// <summary>Pose after the latest physics step.</summary>
+    Vector3 Position { get; }
+    Quaternion Rotation { get; }
     Vector3 LinearVelocity { get; }
     Vector3 AngularVelocity { get; }
     Vector3 CenterOfMass { get; }
+    /// <summary>Acceleration in m/sÂ² the body falls with.</summary>
+    Vector3 Gravity { get; }
+    /// <summary>The change in linear and angular velocity an impulse and an angular impulse (world axes) would give the body.</summary>
+    (Vector3 Linear, Vector3 Angular) VelocityChange(Vector3 impulse, Vector3 angularImpulse);
     void ApplyImpulse(Vector3 impulse);
     void ApplyAngularImpulse(Vector3 impulse);
 }
@@ -37,6 +44,35 @@ internal readonly struct FluidCollider
     public Aabb Bounds { get; init; }
 
     public Vector3 VelocityAt(Vector3 point) => LinearVelocity + Vector3.Cross(AngularVelocity, point - Position);
+
+    /// <summary>
+    /// The collider moved by <paramref name="offset"/> and turned by the rotation vector <paramref name="turn"/> about
+    /// <paramref name="pivot"/> over <paramref name="dt"/> seconds, its velocities raised by that motion.
+    /// </summary>
+    public FluidCollider Moved(Vector3 pivot, Vector3 offset, Vector3 turn, float dt)
+    {
+        var angle = turn.Length();
+        var spin = angle > 1e-9f ? Quaternion.CreateFromAxisAngle(turn / angle, angle) : Quaternion.Identity;
+        var position = pivot + offset + Vector3.Transform(Position - pivot, spin);
+        var rotation = Quaternion.Normalize(spin * Rotation);
+        return this with
+        {
+            Position = position, Rotation = rotation, LinearVelocity = LinearVelocity + offset / dt, AngularVelocity = AngularVelocity + turn / dt,
+            Bounds = BoundsOf(Shape, position, rotation, Size),
+        };
+    }
+
+    /// <summary>The world box around an analytic shape.</summary>
+    public static Aabb BoundsOf(FluidColliderShape shape, Vector3 center, Quaternion rotation, Vector3 size)
+    {
+        var half = shape switch
+        {
+            FluidColliderShape.Box => size,
+            FluidColliderShape.Sphere => new Vector3(size.X),
+            _ => new Vector3(size.X, size.X + size.Y, size.X),
+        };
+        return new Aabb(-half, half).Transform(Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(center));
+    }
 
     /// <summary>Distance from <paramref name="point"/> to the surface, negative inside, with the outward normal there.</summary>
     public float SignedDistance(Vector3 point, out Vector3 normal)

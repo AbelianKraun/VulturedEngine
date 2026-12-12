@@ -271,6 +271,18 @@ public sealed unsafe class PhysicsBody : IFluidBody
     public Vector3 CenterOfMass =>
         IsDynamic ? _position + Vector3.Transform(PxRigidBody_getCMassLocalPose((PxRigidBody*)RequireActor()).p, _rotation) : _position;
 
+    Vector3 IFluidBody.Gravity => _world.Gravity;
+
+    (Vector3 Linear, Vector3 Angular) IFluidBody.VelocityChange(Vector3 impulse, Vector3 angularImpulse)
+    {
+        var body = (PxRigidBody*)RequireDynamic();
+        Quaternion axes = PxRigidBody_getCMassLocalPose(body).q;
+        axes = _rotation * axes;
+        Vector3 inertia = PxRigidBody_getMassSpaceInertiaTensor(body);
+        var local = Vector3.Transform(angularImpulse, Quaternion.Conjugate(axes)) / inertia;
+        return (impulse / PxRigidBody_getMass(body), Vector3.Transform(local, axes));
+    }
+
     /// <summary>Moves the body instantly. Both interpolation poses jump, so it does not smear across frames.</summary>
     public void SetPose(Vector3 position, Quaternion rotation)
     {
