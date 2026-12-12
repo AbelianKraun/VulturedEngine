@@ -64,9 +64,20 @@ public sealed class ParticleBatcherTests
         batcher.Prepare(Vector3.Zero, [emitter]);
         Assert.All(batcher.Instances.ToArray(), instance => Assert.Equal(Vector3.Zero, instance.Stretch));
 
-        // 0.02 s of travel: 0.2 m at 10 m/s, and 0.8 m at 40 m/s capped to 0.5 m.
+        // A newborn streak has come no way yet, so it stays round instead of reaching back past the emitter.
         emitter.VelocityStretch = 0.02f;
         emitter.MaxStretch = 0.5f;
+        batcher.Prepare(new Vector3(0, 0, 10), [emitter]);
+        Assert.All(batcher.Instances.ToArray(), instance => Assert.Equal(Vector3.Zero, instance.Stretch));
+        // 0.005 s later each trails the way it came: 0.05 m and 0.2 m.
+        emitter.Update(0.005f);
+        batcher.Prepare(new Vector3(0, 0, 10), [emitter]);
+        var young = batcher.Instances.ToArray().Select(instance => instance.Stretch.X).Order().ToArray();
+        Assert.Equal(0.05f, young[0], 4);
+        Assert.Equal(0.2f, young[1], 4);
+
+        // Once older than 0.02 s: 0.2 m at 10 m/s, and 0.8 m at 40 m/s capped to 0.5 m.
+        emitter.Update(0.02f);
         batcher.Prepare(new Vector3(0, 0, 10), [emitter]);
         var streaks = batcher.Instances.ToArray().Select(instance => instance.Stretch).OrderBy(stretch => stretch.X).ToArray();
         Assert.Equal(0.2f, streaks[0].X, 4);
@@ -109,6 +120,9 @@ public sealed class ParticleBatcherTests
 
         var fan = Frame();
         Assert.Equal(200, fan.Length);
+        Assert.All(fan, instance => Assert.Equal(Vector3.Zero, instance.Stretch)); // Just born.
+        scene.UpdateEmitters(0.02f);
+        fan = batcher.Prepare(new Vector3(0, 5, 0), [.. scene.Emitters]) > 0 ? batcher.Instances.ToArray() : [];
         // 0.2 m streaks along each particle's velocity, all in the fan's flat sheet, spread across X.
         Assert.All(fan, instance => Assert.Equal(0.2f, instance.Stretch.Length(), 4));
         Assert.All(fan, instance => Assert.Equal(0f, instance.Stretch.Y, 5));

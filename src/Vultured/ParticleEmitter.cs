@@ -107,8 +107,9 @@ public sealed class ParticleEmitter
 
     /// <summary>
     /// Seconds of travel each particle is drawn stretched over: a moving particle becomes a streak along its velocity,
-    /// <c>speed × VelocityStretch</c> longer than its size (at most <see cref="MaxStretch"/>), still turned to face the camera
-    /// around that line. The head stays at the particle and the streak trails behind it. 0, the default, draws round quads.
+    /// <c>speed × VelocityStretch</c> longer than its size (at most <see cref="MaxStretch"/>, and never longer than the way it
+    /// has come since it was born), still turned to face the camera around that line. The head stays at the particle and the
+    /// streak trails behind it. 0, the default, draws round quads.
     /// </summary>
     public float VelocityStretch { get; set; }
 

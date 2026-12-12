@@ -161,16 +161,19 @@ internal sealed class ParticleBatcher<TSprite> where TSprite : class
         Color = particle.Color,
         Rotation = particle.Rotation,
         SoftnessDistance = emitter.SoftnessDistance,
-        Stretch = Stretch(particle.Velocity, emitter.VelocityStretch, emitter.MaxStretch),
+        Stretch = Stretch(in particle, emitter.VelocityStretch, emitter.MaxStretch),
     };
 
-    /// <summary>The streak behind a particle moving at <paramref name="velocity"/>: as long as the distance it covers in <paramref name="seconds"/>, at most <paramref name="max"/>.</summary>
-    private static Vector3 Stretch(Vector3 velocity, float seconds, float max)
+    /// <summary>
+    /// The streak behind a particle: as long as the distance it covers in <paramref name="seconds"/> at its speed, at most
+    /// <paramref name="max"/>, and no longer than the way it has come, so a newborn streak does not reach back past its emitter.
+    /// </summary>
+    private static Vector3 Stretch(in Particle particle, float seconds, float max)
     {
         if (seconds <= 0 || max <= 0) return Vector3.Zero;
-        var speed = velocity.Length();
+        var speed = particle.Velocity.Length();
         if (speed < 1e-6f) return Vector3.Zero;
-        return velocity * (MathF.Min(speed * seconds, max) / speed);
+        return particle.Velocity * (MathF.Min(speed * MathF.Min(seconds, particle.Age), max) / speed);
     }
 
     private static void Grow<T>(ref T[] array, int length)
