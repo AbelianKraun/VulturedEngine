@@ -12,7 +12,7 @@ public sealed class ModelInstance
 
     private readonly Dictionary<int, RestPose> _poses;
     private readonly SkinPose[] _skins;
-    private readonly List<MeshRenderer> _skinned = [];
+    private readonly List<Node> _skinned = [];
     private AnimationClip? _previous;
 
     internal ModelInstance(Node root, IReadOnlyList<AnimationClip> clips, Dictionary<int, Node> animated, SkinPose[] skins)
@@ -34,7 +34,7 @@ public sealed class ModelInstance
         var nodes = ModelHierarchy.Match(data, root);
         var skins = new SkinPose?[data.Skins.Count];
         var animated = new Dictionary<int, Node>();
-        var skinned = new List<MeshRenderer>();
+        var skinned = new List<Node>();
         for (var id = 0; id < nodes.Length; id++)
         {
             if (nodes[id] is not { } node) continue;
@@ -42,11 +42,10 @@ public sealed class ModelInstance
             var skin = data.Nodes[id].Skin;
             if (skin < 0) continue;
             foreach (var part in ModelHierarchy.Parts(data, id, node))
-                if (part.MeshRenderer is { } renderer)
+                if (part.Components?.MeshRenderer is not null)
                 {
-                    renderer.Skin = skins[skin] ??= new SkinPose(new Skeleton(data, skin));
-                    renderer.SkinSpace = root;
-                    skinned.Add(renderer);
+                    SetSkin(part, skins[skin] ??= new SkinPose(new Skeleton(data, skin)), root);
+                    skinned.Add(part);
                 }
         }
         var instance = new ModelInstance(root, data.Animations, animated, [.. skins.OfType<SkinPose>()]);
@@ -60,14 +59,26 @@ public sealed class ModelInstance
     /// <summary>Returns the Mesh Renderers this instance skinned to their mesh's bind pose.</summary>
     public void Unbind()
     {
-        foreach (var renderer in _skinned)
-            if (_skins.Contains(renderer.Skin))
-            {
-                renderer.Skin = null;
-                renderer.SkinSpace = null;
-            }
+        foreach (var part in _skinned)
+            if (Skin(part) is { } skin && _skins.Contains(skin)) SetSkin(part, null, null);
         _skinned.Clear();
     }
+
+    // The browser has no MeshRenderer objects yet, so its node runtime holds the skin the renderer draws.
+#if VULTURED_BROWSER
+    private static SkinPose? Skin(Node part) => part.Runtime.Skin;
+
+    private static void SetSkin(Node part, SkinPose? skin, Node? space) => (part.Runtime.Skin, part.Runtime.SkinSpace) = (skin, space);
+#else
+    private static SkinPose? Skin(Node part) => part.MeshRenderer?.Skin;
+
+    private static void SetSkin(Node part, SkinPose? skin, Node? space)
+    {
+        if (part.MeshRenderer is not { } renderer) return;
+        renderer.Skin = skin;
+        renderer.SkinSpace = space;
+    }
+#endif
 
     public void Sample(AnimationClip? clip, float seconds, bool loop = true)
     {

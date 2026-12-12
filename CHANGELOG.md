@@ -4,6 +4,10 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Web animators
+- Scripts create and replace animators in the browser with the desktop's API and no `#if`: `App.GetAnimator` returns the desktop's `Animator` (it used to return the browser-only `WebModelPose`, now removed), and `App.SetAnimator`, `AnimatorSettings.Create` and `ModelInstance.Bind` work as on desktop, with the clip, start time, speed, loop and play settings. Animator components create their animators when the scene loads and the player advances them before the scripts, as on desktop, so editing the component while the scene runs no longer changes the pose. [docs/WEB.md](docs/WEB.md#scenes-rendering-and-assets) has the details.
+- The web sample's **J** key replaces the robot's animator from script.
+
 ### Web crouching
 - The browser's character controller crouches with the desktop's API and no `#if`: `CharacterController.Crouch`, `TryStand`, `IsCrouching`, `Options`, `IsDestroyed` and `Destroy`. Crouching keeps the feet in place at the desktop's default crouching height, `TryStand` fails while something blocks the standing capsule, and `Height` reports the current height. `Options` returns the options read from the Character component; the browser does not use the air control, coyote, jump buffer, fall speed, ground snap and push options. [docs/WEB.md](docs/WEB.md) has the details.
 - The browser's overlap queries test a box collider on a scaled node exactly when its transform has no shear, instead of a bound that could reach metres past a flat slab.

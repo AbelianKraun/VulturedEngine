@@ -33,8 +33,6 @@ public sealed partial class AppServices
     /// <summary>The browser's one device, for desktop code such as <c>new Texture(App.Graphics, ...)</c>.</summary>
     public GraphicsDevice Graphics => GraphicsDevice.Browser;
     public System.Numerics.Vector2 ViewportSize { get; internal set; }
-    internal Func<Node, WebModelPose?> Animator { get; init; } = _ => null;
-    public WebModelPose? GetAnimator(Node node) => Animator(node);
 
     /// <summary>The node's Character component as a walking controller, or null when it has none.</summary>
     public CharacterController? GetCharacter(Node node) => node.Components?.Character is null

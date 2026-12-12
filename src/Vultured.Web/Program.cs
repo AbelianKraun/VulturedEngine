@@ -175,8 +175,12 @@ internal sealed partial class BrowserSession : IDisposable
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas,
                 item.Renderer.MaterialAsset, _project.Open, _project.OpenTexture)
             {
-                InputBindings = _bindings, Scenes = _loading, Physics = _physics, Animator = item.Renderer.GetAnimator,
+                InputBindings = _bindings, Scenes = _loading, Physics = _physics,
             };
+            // Each Animator component poses its model through the desktop's Animator, as SceneRuntime creates it.
+            foreach (var node in Scene.AuthoredNodes(scene.Root))
+                if (node.Components?.Animator is { Asset: { } modelKey } animator)
+                    item.App.Animators[node] = animator.Create(ModelInstance.Bind(item.Renderer.Model(modelKey), node));
             item.Scripts = ScriptSession.FromCompiled(scene, Input, item.App, BehaviourRegistry.Create);
             item.Scripts.Start();
         }
@@ -267,13 +271,14 @@ internal sealed partial class BrowserSession : IDisposable
         foreach (var item in _running.Values)
         {
             item.App.ViewportSize = new(Math.Max(1, width), Math.Max(1, height));
+            // Animators advance before the scripts, as on desktop, so a script reads and overrides this frame's pose.
+            foreach (var animator in item.App.Animators.Values) animator.Advance(_time.Delta);
             item.Scripts!.Update(_time);
             item.Ripples.Update(item.Scene, _time.Total);
             UpdateCharacters(item);
             item.Scene.Navigation.Update(item.Scene.Root, _time.Delta);
             item.App.Systems.Update(item.App.Entities, _time.Delta);
             item.App.Tweens.Update(_time);
-            item.Renderer.UpdateAnimations(item.Scene, _time.Delta);
             item.Media.Update(item.Scene);
             // Authored emitters follow their nodes after the scripts, then every emitter steps, as on desktop.
             item.Particles.Follow();

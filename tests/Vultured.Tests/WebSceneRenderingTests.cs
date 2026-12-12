@@ -88,27 +88,63 @@ public sealed class WebSceneRenderingTests
     }
 
     [Fact]
-    public void PoseSkinsInTheAnimatorSpaceMovesTheSceneJointsAndResetsOnClipChange()
+    public void ScriptReplacesTheAnimatorAndTheSkinPaletteFollowsTheNewClipSettings()
     {
         var model = SkinnedGltfFixture.Import();
-        var group = ModelHierarchy.CreateHierarchy(model, "fixture");
-        var joint = ModelHierarchy.Match(model, group)[model.Animations[0].Channels[0].TargetNode]!;
+        var scene = new Scene();
+        var group = scene.Root.Add(ModelHierarchy.CreateHierarchy(model, "fixture"));
+        var nodes = ModelHierarchy.Match(model, group);
+        var skinned = nodes[Enumerable.Range(0, model.Nodes.Count).Single(id => model.Nodes[id].Skin >= 0)]!;
+        var joint = nodes[model.Animations[0].Channels[0].TargetNode]!;
         var authored = joint.Transform.Rotation;
-        var pose = new WebModelPose(model, group);
-        var renderer = Assert.Single(pose.Skinned);
-        Assert.StartsWith("glb:fixture#", renderer.Renderer.Components!.MeshRenderer!.Mesh);
-        pose.Update(new() { ClipIndex = 0, Loop = false }, 0);
-        var rest = pose.Palette(renderer.Skin);
+        var services = new AppServices(null!, scene, null!, () => null!, _ => null, _ => null, _ => null, _ => null, _ => null,
+            _ => { }, key => key, null!, null!, _ => null);
+        var authoredAnimator = new AnimatorSettings { ClipIndex = -1 }.Create(ModelInstance.Bind(model, group));
+        services.SetAnimator(group, authoredAnimator);
+        var rest = skinned.MeshRenderer!.Skin!.JointMatrices.ToArray();
         Assert.All(rest, matrix => Assert.Equal(Matrix4x4.Identity, matrix));
-        pose.Update(new() { ClipIndex = 0, Loop = false }, 1);
-        var bent = pose.Palette(renderer.Skin);
+
+        using var scripts = new ScriptSession(scene, null!, services, null);
+        var script = scripts.Add(group, new ReplaceAnimator(model));
+        var animator = services.GetAnimator(group)!;
+        Assert.Same(script.Animator, animator);
+        Assert.NotSame(authoredAnimator, animator);
+        Assert.Equal((0, 0.25f, 2f, false), (animator.ClipIndex, animator.Position, animator.Speed, animator.Loop));
+        Assert.Same(group, skinned.MeshRenderer.SkinSpace);
+
+        // Half a second at speed 2 reaches the clip's end, where the tip joint bends about its pivot at Y = 1.
+        animator.Advance(0.5f);
+        Assert.Equal(1, animator.Position);
+        var bent = skinned.MeshRenderer.Skin!.JointMatrices.ToArray();
         Assert.NotEqual(rest[1], bent[1]);
         Assert.NotEqual(authored, joint.Transform.Rotation);
-        var pivot = Vector3.Transform(Vector3.UnitY, bent[1]);
-        Assert.InRange(Vector3.Distance(Vector3.UnitY, pivot), 0, 1e-5f);
-        pose.Update(new() { ClipIndex = -1 }, 0);
-        Assert.Equal(rest, pose.Palette(renderer.Skin));
+        Assert.InRange(Vector3.Distance(Vector3.UnitY, Vector3.Transform(Vector3.UnitY, bent[1])), 0, 1e-5f);
+
+        Assert.True(scripts.Remove(script));
+        Assert.Null(services.GetAnimator(group));
         Assert.Equal(authored, joint.Transform.Rotation);
+        Assert.Null(skinned.MeshRenderer.Skin);
+    }
+
+    /// <summary>Replaces the node's animator with one that starts the first clip a quarter in, at double speed, once.</summary>
+    private sealed class ReplaceAnimator(ImportedModel model) : Behaviour
+    {
+        public Animator Animator { get; private set; } = null!;
+
+        public override void Start()
+        {
+            App.GetAnimator(Node)?.Model.Unbind();
+            Animator = new AnimatorSettings { ClipIndex = 0, StartTime = 0.25f, Speed = 2, Loop = false }
+                .Create(ModelInstance.Bind(model, Node));
+            App.SetAnimator(Node, Animator);
+        }
+
+        public override void Stop()
+        {
+            Animator.Select(-1);
+            Animator.Model.Unbind();
+            App.SetAnimator(Node, null);
+        }
     }
 
     private sealed class Move : Behaviour

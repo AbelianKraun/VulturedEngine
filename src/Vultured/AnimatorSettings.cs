@@ -14,12 +14,11 @@ public sealed record AnimatorSettings
     public bool Loop { get; init; } = true;
     public bool Play { get; init; } = true;
 
-#if !VULTURED_BROWSER
+    /// <summary>An animator over <paramref name="model"/> with these clip, start time, speed, loop and play settings.</summary>
     public Animator Create(ModelInstance model)
     {
         var animator = new Animator(model) { Playing = Play, Loop = Loop, Speed = Speed };
         animator.Select((uint)ClipIndex < (uint)model.Clips.Count ? ClipIndex : -1, StartTime);
         return animator;
     }
-#endif
 }

@@ -21,9 +21,6 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private static int _canvasAtlas;
     private readonly Dictionary<(string, BuildAssetKind), int> _textures = [];
     private readonly Dictionary<string, ImportedModel> _models = new(StringComparer.Ordinal);
-    private readonly Dictionary<Node, (string Asset, WebModelPose Pose)> _poses = [];
-    private readonly HashSet<Node> _usedPoses = [];
-    private readonly Dictionary<Node, (WebModelPose Pose, int Skin)> _skinned = [];
     private readonly LightGather _areaLights = new();
     private readonly Part[] _areaQuads = [new(RectLightQuad.Mesh(twoSided: false), new()), new(RectLightQuad.Mesh(twoSided: true), new())];
 
@@ -225,30 +222,6 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
 
     internal MeshData? FindMesh(string key) => ResolvePart(key).Data;
 
-    internal WebModelPose? GetAnimator(Node node)
-    {
-        if (node.Components?.Animator is not { Asset: { } key } settings) return null;
-        if (_poses.TryGetValue(node, out var entry) && entry.Asset == key) return entry.Pose;
-        var pose = new WebModelPose(Model(key), node);
-        pose.Update(settings, 0);
-        _poses[node] = (key, pose);
-        return pose;
-    }
-
-    internal void UpdateAnimations(Scene scene, float delta)
-    {
-        _usedPoses.Clear();
-        _skinned.Clear();
-        foreach (var node in WebPhysics.Nodes(scene.Root))
-        {
-            if (GetAnimator(node) is not { } pose) continue;
-            _usedPoses.Add(node);
-            pose.Update(node.Components!.Animator!, delta);
-            foreach (var (renderer, skin) in pose.Skinned) _skinned[renderer] = (pose, skin);
-        }
-        foreach (var node in _poses.Keys.Where(node => !_usedPoses.Contains(node)).ToArray()) _poses.Remove(node);
-    }
-
     /// <summary>The shared runtime material of a project .material.json path, which scripts edit through <c>App.Materials</c>.</summary>
     internal Material? MaterialAsset(string path)
     {
@@ -275,8 +248,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
                 var runtime = new RuntimeMaps(shared?.AlbedoTexture, shared?.NormalTexture,
                     node.Components.DynamicLayers is not null ? node.Runtime.DynamicLayers : null);
                 // A skinned primitive's joints place it in its Animator's space, as on desktop.
-                if (_skinned.TryGetValue(node, out var skin) && part.Data.SkinWeights.Count == part.Data.Vertices.Count)
-                    DrawPart(part, imported, surface, skin.Pose.Root.WorldMatrix, skin.Pose.Palette(skin.Skin), camera, video, runtime);
+                if (node.Runtime is { Skin: { } skin, SkinSpace: { } space } && part.Data.SkinWeights.Count == part.Data.Vertices.Count)
+                    DrawPart(part, imported, surface, space.WorldMatrix, skin.JointMatrices, camera, video, runtime);
                 else DrawPart(part, imported, surface, world, [], camera, video, runtime);
             }
         }
@@ -300,7 +273,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     /// <summary>The script textures of the node's shared material, the node's Dynamic layers and an area light's image; any may be null.</summary>
     private readonly record struct RuntimeMaps(Texture? Albedo, Texture? Normal, DynamicLayerSurface? Layers, Texture? Emissive = null);
 
-    private void DrawPart(Part part, Part imported, SurfaceSettings appearance, Matrix4x4 world, Matrix4x4[] palette,
+    private void DrawPart(Part part, Part imported, SurfaceSettings appearance, Matrix4x4 world, ReadOnlySpan<Matrix4x4> palette,
         Camera camera, string video, RuntimeMaps runtime)
     {
         if (part.Mesh == 0) part.Mesh = Upload(part.Data);
@@ -333,7 +306,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         var occludes = WeatherView is { } weather && appearance.AlphaMode != AlphaMode.Blend
             && (skinned || weather.Intersects(part.Bounds.Transform(world)));
         Draw(mesh, albedo, normal, mr, occ, emissive, Bytes(data),
-            skinned ? MemoryMarshal.AsBytes(palette.AsSpan()).ToArray() : [],
+            skinned ? MemoryMarshal.AsBytes(palette).ToArray() : [],
             mirrored, appearance.AlphaMode == AlphaMode.Blend, distance, video, occludes, layers);
 
         int Texture(string? key, BuildAssetKind kind, int image)
@@ -414,7 +387,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         TextBatcher.Clear();
     }
 
-    private ImportedModel Model(string key) =>
+    internal ImportedModel Model(string key) =>
         _models.TryGetValue(key, out var model) ? model : _models[key] = assets.Read(key) with { Name = key };
 
     private Part ResolvePart(string key)

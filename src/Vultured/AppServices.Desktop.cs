@@ -22,7 +22,6 @@ public sealed partial class AppServices
     internal Func<SoftWorld> ResolveSoftWorld { get; init; } = null!;
     internal Action<Node, SoftObject, Vector4> AddDeformable { get; init; } = null!;
     internal Func<Node, bool> RemoveDeformable { get; init; } = null!;
-    internal Dictionary<Node, Animator> Animators { get; init; } = [];
 
     internal AppServices(Application application, Scene scene, AssetManager assets, Func<PhysicsWorld> physics,
         Func<Node, PhysicsBody?> body, Func<Node, CharacterController?> character, Func<Node, Ragdoll?> ragdoll, Func<Node, Vehicle?> vehicle, Func<Node, Widget?> widget,
@@ -120,12 +119,6 @@ public sealed partial class AppServices
     public Decal? GetDecal(Node node) => node.Runtime.Decal;
     /// <summary>The runtime image and video of <paramref name="node"/>'s projector, or null when it has no Projector component.</summary>
     public Projector? GetProjector(Node node) => node.Runtime.Projector;
-    public Animator? GetAnimator(Node node) => Animators.GetValueOrDefault(node);
-    public void SetAnimator(Node node, Animator? animator)
-    {
-        if (animator is null) Animators.Remove(node);
-        else Animators[node] = animator;
-    }
 
     public SoftWorld SoftPhysics => ResolveSoftWorld();
     public SoftObject? GetSoftObject(Node node) => ResolveSoft(node);

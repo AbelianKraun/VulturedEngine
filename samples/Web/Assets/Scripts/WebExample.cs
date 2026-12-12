@@ -29,6 +29,9 @@ public sealed class WebExample : Behaviour
     private bool _crouchWasDown;
     private int _crouchStep;
     private string _crouchNote = "";
+    private bool _waveWasDown;
+    private int _waveStep;
+    private string _waveNote = "";
     private DynamicTexture? _window;
     private Texture? _checker;
     private CubeTexture? _rays;
@@ -297,6 +300,7 @@ public sealed class WebExample : Behaviour
         _frostWasDown = frostDown;
 
         UpdateWalker(keyboard.IsKeyPressed(Key.H), time.Delta);
+        UpdateRobot(keyboard.IsKeyPressed(Key.J));
 
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
@@ -315,7 +319,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     U  frost     H  crouch     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     M  material     B  borrow     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     H  crouch     J  wave     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     M  material     B  borrow     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         if (_frostStep > 0)
         {
@@ -327,11 +331,48 @@ public sealed class WebExample : Behaviour
                 20, new Vector4(1, 1, 1, 1), maxWidth: panel.X - 32);
         }
         if (_crouchNote.Length > 0) canvas.DrawText(_crouchNote, new Vector2(16, 16), 20, new Vector4(1, 0.8f, 0.55f, 1));
+        if (_waveNote.Length > 0) canvas.DrawText(_waveNote, new Vector2(16, 44), 20, new Vector4(0.6f, 0.9f, 1, 1));
         var size = canvas.MeasureText(help, 16);
         var at = new Vector2(16 + size.Y + 8, canvas.Size.Y - size.Y - 14);
         canvas.DrawRect(new Vector2(8, at.Y - 5), size + new Vector2(size.Y + 24, 10), new Vector4(0.02f, 0.03f, 0.05f, 0.7f));
         if (_spark is not null) canvas.DrawImage(_spark, new Vector2(16, at.Y), new Vector2(size.Y, size.Y), new Vector4(0.5f, 0.8f, 1, 1));
         canvas.DrawText(help, at, 16, new Vector4(0.9f, 0.93f, 0.97f, 1));
+    }
+
+    /// <summary>
+    /// J replaces the Robot's animator from script: first one that holds the wave with the arm raised (paused at 0.55 s),
+    /// then one that plays the wave once at triple speed and stops on its last key, then none, which leaves the arm in its
+    /// bind pose, and last a new one from the Animator component's own settings. Same code on desktop and web.
+    /// </summary>
+    private void UpdateRobot(bool down)
+    {
+        var pressed = down && !_waveWasDown;
+        _waveWasDown = down;
+        if (!pressed || Scene.Root.Find("Robot") is not { Components.Animator: { } authored } robot) return;
+        // The old animator returns the nodes it moved and its skin to the bind pose before the new one binds the model.
+        if (App.GetAnimator(robot) is { } current)
+        {
+            current.Select(-1);
+            current.Model.Unbind();
+        }
+        _waveStep = (_waveStep + 1) % 4;
+        var settings = _waveStep switch
+        {
+            1 => authored with { StartTime = 0.55f, Play = false },
+            2 => authored with { Speed = 3, Loop = false },
+            3 => null,
+            _ => authored,
+        };
+        var model = ((ModelAsset)App.Assets.LoadImported("robot.gltf")).Model;
+        App.SetAnimator(robot, settings?.Create(ModelInstance.Bind(model, robot)));
+        _waveNote = _waveStep switch
+        {
+            1 => "Robot: wave held at 0.55 s",
+            2 => "Robot: wave once at triple speed",
+            3 => "Robot: no animator, bind pose",
+            _ => "",
+        };
+        if (_waveNote.Length > 0) Log.Info(_waveNote);
     }
 
     /// <summary>

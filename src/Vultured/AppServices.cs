@@ -54,6 +54,22 @@ public sealed partial class AppServices
     /// </summary>
     public DynamicLayerSurface? GetDynamicLayers(Node node) => node.Runtime.DynamicLayers;
 
+    /// <summary>The animators the scene advances each frame before the scripts, by the node whose model they pose.</summary>
+    internal Dictionary<Node, Animator> Animators { get; init; } = [];
+
+    /// <summary>The animator posing <paramref name="node"/>'s model: the one its Animator component created, or the last <see cref="SetAnimator"/> gave it.</summary>
+    public Animator? GetAnimator(Node node) => Animators.GetValueOrDefault(node);
+
+    /// <summary>
+    /// Makes <paramref name="animator"/> pose <paramref name="node"/>'s model from the next frame, replacing its current
+    /// one, or removes it when null. Build one with <see cref="AnimatorSettings.Create"/> over <see cref="ModelInstance.Bind"/>.
+    /// </summary>
+    public void SetAnimator(Node node, Animator? animator)
+    {
+        if (animator is null) Animators.Remove(node);
+        else Animators[node] = animator;
+    }
+
     /// <summary>The visible water under <paramref name="position"/>: of those covering its XZ, the one whose surface is nearest its Y.</summary>
     public WaterBody? WaterAt(System.Numerics.Vector3 position) => WaterBody.At(_scene.Root, position);
 

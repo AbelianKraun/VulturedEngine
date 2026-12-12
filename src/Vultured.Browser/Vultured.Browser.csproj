@@ -63,6 +63,10 @@
                       ../Vultured/DebugDraw.cs;
                       ../Vultured/Terrain/HeightmapGenerator.cs;
                       ../Vultured/AnimatorSettings.cs;
+                      ../Vultured/Animator.cs;
+                      ../Vultured/ModelInstance.cs;
+                      ../Vultured/Skeleton.cs;
+                      ../Vultured/SkinPose.cs;
                       ../Vultured/Terrain/TerrainOptions.cs;
                       ../Vultured/ProbeGrid.cs;
                       ../Vultured/Terrain/Heightfield.cs;
@@ -129,7 +133,6 @@
                       ../Vultured/SceneLoading.cs;
                       ../Vultured/SceneSequence.cs;
                       ../Vultured/WebPhysics.cs;
-                      ../Vultured/WebModelPose.cs;
                       ../Vultured/ModelHierarchy.cs;
                       ../Vultured/SceneRendering.cs;
                       ../Vultured/SceneSerializer.cs;

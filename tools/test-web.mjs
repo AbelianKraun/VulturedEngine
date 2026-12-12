@@ -680,10 +680,34 @@ key("H");
 frame();
 assert.equal(walker(), undefined, "Destroying the controller hides the walker.");
 
-while (frames < 1200) frame();
+// J replaces the Robot's animator from script: held at 0.55 s, then once at triple speed, then none, then the component's.
+const palette = () => submissions.find(draw => draw.joints.length === 32)?.joints;
+key("J");
+const held = palette();
+for (let i = 0; i < 10; i++) frame();
+assert.deepEqual(palette(), held, "A paused animator holds its pose.");
+key("J");
+const once = palette();
+assert.notDeepEqual(once, held, "The new animator starts the clip again.");
+frame();
+assert.notDeepEqual(palette(), once, "It plays.");
+for (let i = 0; i < 50; i++) frame();
+const last = palette();
+frame();
+assert.deepEqual(palette(), last, "Without looping it stops on the last key, 2.2 s into the clip at triple speed.");
+assert.notDeepEqual(last, held, "The last key bends the arm the other way.");
+key("J");
+assert.equal(palette(), undefined, "Without an animator the robot draws its bind pose, unskinned.");
+frame();
+key("J");
+const restored = palette();
+frame();
+assert.ok(restored && palette() && JSON.stringify(palette()) !== JSON.stringify(restored), "An animator from the component loops the wave again.");
+
+while (frames < 1300) frame();
 player.Unload();
 assert.equal(waters.size, 0, "Unloading releases the water.");
-assert.equal(frames, 1200);
+assert.equal(frames, 1300);
 assert.equal(meshes.size, 0);
 assert.equal(textures.size, 0);
 assert.equal(videos.size, 0);

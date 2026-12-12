@@ -31,11 +31,19 @@ internal sealed class NodeRuntime(Node node)
     public Light? Light => HasLight(node.Components) ? _light ??= new(node) : null;
     public Camera? Camera => node.Components?.Camera is null ? null : _camera ??= new(node);
     public ElectricArcState? ElectricArc => node.Components?.ElectricArc is null ? null : _electricArc ??= new();
+#if VULTURED_BROWSER
+    /// <summary>The skin pose a <see cref="ModelInstance"/> bound to the Mesh Renderer, as <c>MeshRenderer.Skin</c> on desktop.</summary>
+    public SkinPose? Skin { get; set; }
+    /// <summary>The node whose space the skin's joint matrices are measured in, as <c>MeshRenderer.SkinSpace</c> on desktop.</summary>
+    public Node? SkinSpace { get; set; }
+#endif
 
     /// <summary>Drops the halves whose settings are gone, so a component added again starts fresh.</summary>
     public void Prune(NodeComponents? components)
     {
-#if !VULTURED_BROWSER
+#if VULTURED_BROWSER
+        if (components?.MeshRenderer is null) (Skin, SkinSpace) = (null, null);
+#else
         if (components?.MeshRenderer is null) _meshRenderer = null;
         if (components?.Decal is null) _decal = null;
         if (components?.Projector is null) _projector = null;
