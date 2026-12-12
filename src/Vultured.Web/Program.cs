@@ -98,6 +98,7 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly PackedAssets _project;
     private readonly AudioDevice _audio = new(new WebAudio());
     private readonly Dictionary<string, SoundBuffer> _sounds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Texture?> _sprites = new(StringComparer.Ordinal);
     private readonly Canvas2D _canvas;
     private readonly SceneLoading _loading;
     private readonly WebPhysics _physics;
@@ -167,7 +168,7 @@ internal sealed partial class BrowserSession : IDisposable
             AddWorldText(scene);
             AddParticles(item);
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas,
-                item.Renderer.MaterialAsset, _project.Open)
+                item.Renderer.MaterialAsset, _project.Open, _project.OpenTexture)
             {
                 InputBindings = _bindings, Scenes = _loading, Physics = _physics, Animator = item.Renderer.GetAnimator,
             };
@@ -195,12 +196,24 @@ internal sealed partial class BrowserSession : IDisposable
                 scene.WorldTexts.Add(text.Create(node, _worldFont ??= new WorldTextFont(_font)));
     }
 
-    /// <summary>The scene's Particle emitter components, created when the scene loads as SceneRuntime creates them.</summary>
-    private static void AddParticles(RunningScene item)
+    /// <summary>
+    /// The scene's Particle emitter components, created when the scene loads as SceneRuntime creates them. Emitters that
+    /// name the same texture share one <see cref="Texture"/> for the session, so they share its upload and their draws.
+    /// </summary>
+    private void AddParticles(RunningScene item)
     {
         foreach (var node in Scene.AuthoredNodes(item.Scene.Root))
             if (node.Components?.Particles is { } settings)
-                item.Particles.Add(item.Scene, node, settings).TextureKey = settings.Texture;
+                item.Particles.Add(item.Scene, node, settings).Texture = settings.Texture is { } key ? ComponentSprite(key) : null;
+    }
+
+    /// <summary>The sprite a component names, loaded once per session; null, with a warning, when it is not in the package.</summary>
+    private Texture? ComponentSprite(string key)
+    {
+        if (_sprites.TryGetValue(key, out var sprite)) return sprite;
+        using var stream = _project.OpenTexture(key, BuildAssetKind.Color);
+        if (stream is null) Log.Warning($"A particle emitter draws the default sprite: its texture '{key}' is not in the game package.");
+        return _sprites[key] = stream is null ? null : Texture.FromPackage(key, BuildAssetKind.Color, stream);
     }
 
     private void Remove(string name)
@@ -257,7 +270,7 @@ internal sealed partial class BrowserSession : IDisposable
         }
         WebGpuRenderer.DrawParticles(_project, camera, _running.Values.Select(item => item.Scene));
         WebGpuRenderer.DrawWorldText(active, _running.Values.Select(item => item.Scene), Math.Max(1, height));
-        WebGpuRenderer.DrawCanvas(_canvas.Geometry);
+        WebGpuRenderer.DrawCanvas(_project, _canvas.Geometry);
         WebGpuRenderer.EndFrame();
         _time.CountFrame();
     }
@@ -294,9 +307,11 @@ internal sealed partial class BrowserSession : IDisposable
         foreach (var key in _running.Keys.ToArray()) Remove(key);
         WebGpuRenderer.ReleaseWorldText();
         WebGpuRenderer.ReleaseParticleSprites();
+        WebGpuRenderer.ReleaseScriptTextures();
         _thunder.Dispose();
         foreach (var sound in _sounds.Values) sound.Dispose();
         _sounds.Clear();
+        _sprites.Clear();
         _loading.Dispose();
         Input.Dispose();
         _pack.Dispose();

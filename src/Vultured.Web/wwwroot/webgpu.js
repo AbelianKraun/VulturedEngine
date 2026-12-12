@@ -628,6 +628,13 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     let overlayGroup;
     let overlayAtlas;
     let overlayDraw;
+    // Canvas2D.DrawImage: one bind group per image texture, dropped with the texture.
+    const overlayImageGroups = new Map();
+    const overlayImageGroup = id => overlayImageGroups.get(id) ?? overlayImageGroups.set(id, group(canvasLayout, [
+        { binding: 0, resource: { buffer: overlayUniform } },
+        { binding: 1, resource: textures.get(id).view },
+        { binding: 2, resource: particleSampler },
+    ])).get(id);
     const worldTextUniform = buffer("Vultured Web world text", 16, GPUBufferUsage.UNIFORM);
     const worldTextSampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
     const worldTextGroups = new Map();
@@ -1373,11 +1380,14 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 colorAttachments: [{ view: output, loadOp: "load", storeOp: "store" }],
             });
             pass.setPipeline(overlay);
-            pass.setBindGroup(0, overlayGroup);
             pass.setVertexBuffer(0, overlayBuffer);
-            for (let i = 0; i < batches.length; i += 6) {
-                const [first, count, x, y, width, height] = batches.subarray(i, i + 6);
+            // Each batch: first vertex, vertex count, scissor (x, y, width, height), and -1 for the font atlas or an image texture.
+            let bound;
+            for (let i = 0; i < batches.length; i += 7) {
+                const [first, count, x, y, width, height, image] = batches.subarray(i, i + 7);
                 if (!count || width <= 0 || height <= 0) continue;
+                if (image !== bound) pass.setBindGroup(0, image < 0 ? overlayGroup : overlayImageGroup(image));
+                bound = image;
                 pass.setScissorRect(x, y, Math.min(width, canvas.width - x), Math.min(height, canvas.height - y));
                 pass.draw(count, 1, first);
             }
@@ -1481,6 +1491,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             releaseTexture(id) {
                 worldTextGroups.delete(id);
                 particleSpriteGroups.delete(id);
+                overlayImageGroups.delete(id);
                 textures.get(id).texture.destroy();
                 textures.delete(id);
             },

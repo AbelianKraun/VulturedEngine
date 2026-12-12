@@ -1,10 +1,11 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using StbImageSharp;
 
 namespace Vultured.Editor;
 
-internal static class BuildExport
+internal static partial class BuildExport
 {
     public static async Task<object> Build(Workspace project, string output, string? sceneName, CancellationToken token,
         BuildSettings? options = null)
@@ -55,7 +56,7 @@ internal static class BuildExport
                 scenes = names.Select(project.Load).ToArray();
                 var source = new ProjectAssets(project.Assets);
                 var graph = scenes.SelectMany(entry => BuildDependencies.ForScene(entry.Scene, source));
-                var extra = (options.ExtraAssets ?? []).Select(path => path.Replace((char)92, '/'))
+                var extra = (options.ExtraAssets ?? []).Select(path => path.Replace((char)92, '/')).Concat(ScriptAssetKeys(project, source))
                     .Select(key => new BuildAsset(key, ProjectAssets.HasNativeAsset(key) ? BuildAssetKind.Native : BuildAssetKind.Raw));
                 var materialAssets = source.ListMaterials().SelectMany(key => BuildDependencies.ForMaterial(key, source));
                 var brandingAssets = new[] { icon, splash }.OfType<string>().Select(key => new BuildAsset(key, BuildAssetKind.Pixels));
@@ -244,6 +245,27 @@ internal static class BuildExport
     };
 
     /// <summary>Copies every script under Assets/ to the same project-relative path in <paramref name="snapshot"/>.</summary>
+    /// <summary>
+    /// The assets the project's scripts name in a string literal, such as <c>App.LoadTexture("spark.png")</c>: every
+    /// quoted text that is the key of a file under Assets/, other than a script. They ship as <c>build.extraAssets</c> do,
+    /// so a texture or sound a script loads by a literal key needs no list. Keys built at runtime still need the list.
+    /// </summary>
+    internal static IEnumerable<string> ScriptAssetKeys(Workspace project, ProjectAssets assets) => new ScriptSources(project).List()
+        .SelectMany(file => StringLiteral().Matches(File.ReadAllText(Path.Combine(project.PathOnDisk, file))))
+        .Select(match => match.Groups[1].Value)
+        .Where(key => key.Contains('.') && !key.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && IsAssetFile(assets, key))
+        .Distinct(StringComparer.Ordinal);
+
+    private static bool IsAssetFile(ProjectAssets assets, string key)
+    {
+        try { return assets.ContainsRaw(key); }
+        catch (ArgumentException) { return false; }
+    }
+
+    /// <summary>A one-line C# string literal, escapes included; group 1 is its text.</summary>
+    [GeneratedRegex(@"""((?:[^""\\\r\n]|\\.)*)""")]
+    private static partial Regex StringLiteral();
+
     internal static void CopyScripts(Workspace project, Workspace snapshot)
     {
         foreach (var file in new ScriptSources(project).List())

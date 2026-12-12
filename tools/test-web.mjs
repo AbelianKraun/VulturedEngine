@@ -79,7 +79,9 @@ const videos = new Set();
 const sounds = new Map();
 const voices = new Map();
 let canvasVertices = 0;
+let canvasImages = [];
 let canvasAtlas;
+const dynamicWrites = new Map();
 let worldText;
 let particles;
 let particleCalls = 0;
@@ -152,7 +154,11 @@ const player = await startPlayer(await createRuntime(), {
         textures.set(nextId, srgb);
         return nextId++;
     },
-    writeDynamicTexture(id, rects, rgba) { checkRects(rects, rgba); assert.ok(textures.has(id)); },
+    writeDynamicTexture(id, rects, rgba) {
+        checkRects(rects, rgba);
+        assert.ok(textures.has(id));
+        dynamicWrites.set(id, (dynamicWrites.get(id) ?? 0) + 1);
+    },
     addLayerSurface(size, layers, patternSize, data) {
         assert.ok(layers >= 1 && layers <= 5 && data.byteLength >= 176);
         layerSurfaces.set(nextId, layers);
@@ -262,10 +268,17 @@ const player = await startPlayer(await createRuntime(), {
         particles = { count, batches: list, axes: [...floats(axes)], instance };
     },
     drawCanvas(vertices, batches, scale) {
+        // Each batch: first vertex, vertex count, scissor, then -1 for the font atlas or the texture of a DrawImage.
         assert.equal(vertices.byteLength % 120, 0);
-        assert.equal(batches.byteLength % 24, 0);
+        assert.equal(batches.byteLength % 28, 0);
         assert.equal(scale, 1);
         canvasVertices = vertices.byteLength / 20;
+        const draws = new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4);
+        canvasImages = [];
+        for (let i = 6; i < draws.length; i += 7) {
+            assert.ok(draws[i] === -1 || textures.has(draws[i]), "Canvas images sample an uploaded texture.");
+            if (draws[i] !== -1) canvasImages.push(draws[i]);
+        }
     },
     addVideo(id, key, bytes) {
         assert.equal(key, "video-signal.webm");
@@ -307,6 +320,10 @@ assert.equal(textures.get(submissions[1].normal), false);
 assert.equal(videos.size, 1);
 assert.ok(canvasAtlas.width > 0, "The Canvas2D font atlas reaches the GPU.");
 assert.ok(canvasVertices > 6, "The example's HUD text reaches the overlay pass.");
+// The HUD draws spark.png, which the script loaded with App.LoadTexture, as an sRGB Canvas2D image.
+assert.equal(canvasImages.length, 1, "Canvas2D.DrawImage reaches the overlay pass.");
+const scriptSpark = canvasImages[0];
+assert.equal(textures.get(scriptSpark), true, "App.LoadTexture samples a colour image as sRGB.");
 // The sign's World Text component: one depth-tested batch of eight glyphs over Inter's signed distance atlas.
 assert.equal(worldText?.glyphs, 8, "The sign's VULTURED reaches the scene pass.");
 assert.deepEqual(worldText.batches.slice(1), [0, 8, 0]);
@@ -363,14 +380,39 @@ function key(name) {
     frame();
     player.Keyboard(name, false);
 }
-// The script adds its own additive emitter with a burst of 120, sways it every frame, then removes it.
+// The script adds its own additive emitter with a burst of 120 and the spark.png it loaded, sways it every frame, paints
+// it a sprite of its own, gives it back the soft default, then removes it.
 key("E");
 const fountain = particles.batches.at(-1);
 assert.ok(fountain.additive && fountain.count >= 120, "The script's burst reaches the particle pass.");
-assert.notEqual(fountain.sprite, sparkSprite, "The script's emitter draws the soft default.");
+assert.equal(fountain.sprite, scriptSpark, "The script's emitter draws the texture it loaded, uploaded once for the HUD and the particles.");
+assert.notEqual(fountain.sprite, sparkSprite, "A texture the script loads is its own, as on desktop.");
 frame();
 key("E");
-assert.ok(particles.batches.every(batch => batch.sprite !== fountain.sprite || !batch.additive), "Removing the emitter stops its draw.");
+const pulse = particles.batches.at(-1);
+assert.ok(pulse.additive && pulse.count >= 120 && ![scriptSpark, sparkSprite].includes(pulse.sprite), "The live emitter changes sprite.");
+assert.equal(textures.get(pulse.sprite), true, "The painted sprite is an sRGB dynamic texture.");
+const pulseWrites = dynamicWrites.get(pulse.sprite);
+frame();
+frame();
+assert.equal(particles.batches.at(-1).sprite, pulse.sprite, "The dynamic sprite keeps its texture.");
+assert.equal(dynamicWrites.get(pulse.sprite), pulseWrites + 2, "Each frame the script paints it, its pixels reach the GPU.");
+key("E");
+const plain = particles.batches.at(-1);
+assert.equal(textures.get(plain.sprite), false, "Setting the texture to null draws the soft default.");
+frame();
+assert.ok(!textures.has(pulse.sprite), "The dynamic sprite no pass draws is freed.");
+key("E");
+assert.ok(particles.batches.every(batch => batch.sprite !== plain.sprite || !batch.additive), "Removing the emitter stops its draw.");
+// The script dresses the sphere in a material built from two loaded images, an sRGB albedo and a linear normal map, and
+// gives back its own surface on the next press.
+const sphereAlbedo = submissions[2].albedo;
+key("M");
+assert.ok(submissions[2].albedo !== sphereAlbedo && textures.get(submissions[2].albedo) === true, "The loaded albedo reaches the sphere.");
+assert.ok(submissions[2].normal && textures.get(submissions[2].normal) === false, "The loaded normal map is linear.");
+frame();
+key("M");
+assert.equal(submissions[2].albedo, sphereAlbedo, "The sphere gets its own surface back.");
 // The script rewrites the sign and turns on the world text fog.
 key("N");
 assert.equal(worldText.glyphs, 9, "HELLO, WEB draws nine glyphs.");
@@ -494,7 +536,9 @@ assert.equal(meshes.size, baseMeshes);
 assert.equal(ltcTexels, 2, "A new device receives the LTC table again.");
 const sprites = new Set(particles?.batches.map(batch => batch.sprite)).size;
 assert.ok(sprites > 0, "The particles draw on the new device.");
-assert.equal(textures.size, 3 + sprites, "A new device receives the scene's maps, the world text atlas and the particle sprites in use again.");
+assert.equal(canvasImages.length, 1, "The HUD image draws on the new device.");
+assert.equal(textures.size, 3 + sprites + 1,
+    "A new device receives the scene's maps, the world text atlas, the particle sprites and the HUD image in use again.");
 assert.equal(videos.size, 1);
 
 // The script lays a puddle: its level, look, reflections and wet shore reach the water pass (WaterSurfaceUniforms).
@@ -538,10 +582,10 @@ for (let i = 0; i < 200; i++) {
 }
 assert.ok(rainDrops > 5, `Rain lands on the puddle (${rainDrops} drops).`);
 
-while (frames < 800) frame();
+while (frames < 900) frame();
 player.Unload();
 assert.equal(waters.size, 0, "Unloading releases the water.");
-assert.equal(frames, 800);
+assert.equal(frames, 900);
 assert.equal(meshes.size, 0);
 assert.equal(textures.size, 0);
 assert.equal(videos.size, 0);

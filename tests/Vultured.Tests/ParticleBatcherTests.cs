@@ -228,6 +228,65 @@ public sealed class ParticleBatcherTests
         Assert.Equal(0, batcher.Prepare(Vector3.Zero, [.. scene.Emitters]));
     }
 
+    [Fact]
+    public void Emitters_sharing_a_texture_and_blend_share_a_draw_and_a_disposed_texture_draws_the_default()
+    {
+        using var spark = new DynamicTexture(4, 4);
+        using var smoke = new DynamicTexture(4, 4);
+        var first = At(ParticleBlend.Additive, new Vector3(0, 0, -1));
+        var second = At(ParticleBlend.Additive, new Vector3(0, 0, -2));
+        var other = At(ParticleBlend.Additive, new Vector3(0, 0, -3));
+        first.Texture = second.Texture = spark;
+        other.Texture = smoke;
+        // The batcher of both particle passes, keyed by the sprite each emitter draws.
+        var batcher = new ParticleBatcher<Texture>(static emitter => emitter.DrawnTexture);
+
+        Assert.Equal(3, batcher.Prepare(Vector3.Zero, [first, second, other]));
+        Assert.Equal([(spark, 0, 2), (smoke, 2, 1)], batcher.Batches.Select(batch => ((Texture?)batch.Sprite, batch.First, batch.Count)));
+
+        smoke.Dispose();
+        batcher.Prepare(Vector3.Zero, [first, second, other]);
+        Assert.Null(batcher.Batches[1].Sprite);
+        Assert.Same(smoke, other.Texture);
+    }
+
+    [Fact]
+    public void A_script_sets_paints_changes_and_clears_its_emitter_sprite()
+    {
+        var scene = new Scene();
+        ParticleEmitter? jet = null;
+        var painted = new DynamicTexture(8, 8);
+        var loaded = new DynamicTexture(8, 8);
+        using var session = new ScriptSession(scene, null!, null!, null);
+        session.Add(scene.Root, new Script(s =>
+        {
+            jet = new ParticleEmitter(16) { Rate = 0, Blend = ParticleBlend.Additive, Texture = painted };
+            jet.Burst(4);
+            s.Emitters.Add(jet);
+        }, (_, frame) =>
+        {
+            if (frame == 1) painted.SetPixels(new TexelRect(0, 0, 1, 1), [255, 0, 0, 255]);
+            if (frame == 2) jet!.Texture = loaded;
+            if (frame == 3) jet!.Texture = null;
+        }));
+        var time = new Time();
+        var batcher = new ParticleBatcher<Texture>(static emitter => emitter.DrawnTexture);
+        Texture? Sprite()
+        {
+            time.Advance(1.0 / 60);
+            session.Update(time);
+            batcher.Prepare(Vector3.Zero, [.. scene.Emitters]);
+            return Assert.Single(batcher.Batches).Sprite;
+        }
+
+        Assert.Same(painted, Sprite());
+        Assert.Equal([255, 0, 0, 255], painted.Rgba[..4].ToArray());
+        Assert.Same(loaded, Sprite());
+        Assert.Null(Sprite());
+        painted.Dispose();
+        loaded.Dispose();
+    }
+
     private sealed class Script(Action<Scene> start, Action<Scene, int> update) : Behaviour
     {
         private int _frame;

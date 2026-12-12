@@ -97,6 +97,24 @@ public sealed class DynamicLayerSurface : IDisposable
     public float PaintSphere(int layer, Vector3 center, float radius, PaintBrush brush, Vector3? direction = null) =>
         _layers[layer].Texture.PaintSphere(Texels, _node.WorldMatrix, center, radius, brush, direction);
 
+    /// <summary>
+    /// The nearest point where a world-space <paramref name="ray"/> meets the surface's mesh within
+    /// <paramref name="maxDistance"/> (in world units), from the node's current transform. It needs no collider, so a
+    /// script can aim a brush on desktop and in the browser alike; back faces count, so glass and thin panels are hit
+    /// from either side.
+    /// </summary>
+    public bool Raycast(Ray ray, float maxDistance, out Vector3 point)
+    {
+        point = default;
+        if (_mesh is null || !Matrix4x4.Invert(_node.WorldMatrix, out var toLocal)) return false;
+        var origin = Vector3.Transform(ray.Origin, toLocal);
+        var end = Vector3.Transform(ray.Origin + Vector3.Normalize(ray.Direction) * maxDistance, toLocal);
+        var length = Vector3.Distance(origin, end);
+        if (!(length > 0) || !_mesh.Raycast(new Ray(origin, (end - origin) / length), length, false, out var hit)) return false;
+        point = Vector3.Transform(hit.Point, _node.WorldMatrix);
+        return true;
+    }
+
     /// <summary>Puts every layer back to the coverage and tint its settings start with.</summary>
     public void Reset()
     {

@@ -69,13 +69,11 @@ public sealed class WaterBody
         }
     }
 
-#if !VULTURED_BROWSER
     /// <summary>A caller-owned flow texture that overrides <see cref="WaterSettings.FlowMap"/> while set.</summary>
     public Texture? FlowMap { get; set; }
 
     /// <summary>A caller-owned normal map that overrides <see cref="WaterSettings.NormalMap"/> while set.</summary>
     public Texture? NormalMap { get; set; }
-#endif
 
     /// <summary>Optional emitter configured for droplets, registered with the scene. Splashes at least <see cref="SplashThreshold"/> strong burst it.</summary>
     public ParticleEmitter? SplashEmitter { get; set; }

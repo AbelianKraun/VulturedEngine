@@ -34,7 +34,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
     private readonly Func<Texture, Material> _createMaterial;
     private readonly Dictionary<Texture, Material> _materials = [];
     private readonly List<GpuBuffer> _instances = [];
-    private readonly ParticleBatcher<Texture> _batcher = new(static emitter => emitter.Texture);
+    private readonly ParticleBatcher<Texture> _batcher = new(static emitter => emitter.DrawnTexture);
     private readonly List<(Material Material, ParticleBatch<Texture> Batch)> _batches = [];
     private Constants _constants;
     private int _frame;

@@ -7,12 +7,15 @@ namespace Vultured;
 [StructLayout(LayoutKind.Sequential)]
 public readonly record struct CanvasVertex(Vector2 Position, Vector2 Uv, uint Color);
 
-/// <summary>A run of vertices drawn with one clip rectangle, in logical units: min X, min Y, max X, max Y.</summary>
-public readonly record struct CanvasBatch(int FirstVertex, int VertexCount, Vector4 Clip);
+/// <summary>
+/// A run of vertices drawn with one clip rectangle, in logical units (min X, min Y, max X, max Y), sampling
+/// <paramref name="Image"/>, or the font atlas when it is null.
+/// </summary>
+public readonly record struct CanvasBatch(int FirstVertex, int VertexCount, Vector4 Clip, Texture? Image = null);
 
 /// <summary>
-/// The shapes and text of one Canvas2D frame as triangles over a baked font atlas, laid out exactly as the desktop
-/// canvas lays them out. The browser player draws them in a WebGPU overlay pass.
+/// The shapes, images and text of one Canvas2D frame as triangles over a baked font atlas or an image, laid out exactly
+/// as the desktop canvas lays them out. The browser player draws them in a WebGPU overlay pass.
 /// </summary>
 public sealed class CanvasGeometry
 {
@@ -104,6 +107,16 @@ public sealed class CanvasGeometry
         AddQuad(position, position + size, uv, uv, Pack(color));
     }
 
+    /// <summary>Draws a texture stretched over a rectangle, as <c>Canvas2D.DrawImage</c> does on desktop. <paramref name="tint"/> multiplies its colour.</summary>
+    /// <param name="uv">Sub-rectangle of the texture as (left, top, right, bottom) in 0..1. Defaults to the whole image.</param>
+    public void DrawImage(Texture texture, Vector2 position, Vector2 size, Vector4? tint = null, Vector4? uv = null)
+    {
+        ArgumentNullException.ThrowIfNull(texture);
+        var rect = uv ?? new Vector4(0, 0, 1, 1);
+        BeginBatch(texture);
+        AddQuad(position, position + size, new Vector2(rect.X, rect.Y), new Vector2(rect.Z, rect.W), Pack(tint ?? Vector4.One));
+    }
+
     public void PushClip(Vector2 position, Vector2 size)
     {
         _clips.Push(_clip);
@@ -128,10 +141,10 @@ public sealed class CanvasGeometry
         return (x0, y0, Math.Max(0, x1 - x0), Math.Max(0, y1 - y0));
     }
 
-    private void BeginBatch()
+    private void BeginBatch(Texture? image = null)
     {
-        if (_batches.Count > 0 && _batches[^1].Clip == _clip) return;
-        _batches.Add(new CanvasBatch(_vertices.Count, 0, _clip));
+        if (_batches.Count > 0 && _batches[^1].Clip == _clip && ReferenceEquals(_batches[^1].Image, image)) return;
+        _batches.Add(new CanvasBatch(_vertices.Count, 0, _clip, image));
     }
 
     private void AddQuad(Vector2 min, Vector2 max, Vector2 uvMin, Vector2 uvMax, uint color)

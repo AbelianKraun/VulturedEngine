@@ -81,13 +81,14 @@ public sealed class ParticleEmitter
     /// <summary>View-space distance over which particles fade near opaque surfaces. Zero disables the fade.</summary>
     public float SoftnessDistance { get; set; } = 0.1f;
 
-#if VULTURED_BROWSER
-    /// <summary>The game-package texture drawn on each particle, from the component's Texture. Null uses the soft round default.</summary>
-    internal string? TextureKey { get; set; }
-#else
-    /// <summary>Sprite drawn on each particle. Null uses the renderer's soft round default.</summary>
+    /// <summary>
+    /// Sprite drawn on each particle, such as one from <c>App.LoadTexture</c> or a <see cref="DynamicTexture"/>, on desktop
+    /// and in the browser. Null, or a disposed texture, uses the renderer's soft round default.
+    /// </summary>
     public Texture? Texture { get; set; }
-#endif
+
+    /// <summary>The sprite the desktop and web particle passes draw: <see cref="Texture"/>, or null for the default once it is disposed.</summary>
+    internal Texture? DrawnTexture => Texture is { IsDisposed: false } texture ? texture : null;
 
     public int MaxParticles => _particles.Length;
     public int Count => _count;

@@ -258,6 +258,25 @@ public sealed class DynamicLayersTests
     }
 
     [Fact]
+    public void A_world_ray_finds_the_surface_where_the_node_now_stands()
+    {
+        var (node, surface) = Surface(TwoIslands());
+        node.Transform.Position = new Vector3(0, 1, 0);
+        node.Transform.Scale = new Vector3(2);
+        var down = new Ray(new Vector3(0.5f, 3, 0.2f), -Vector3.UnitY);
+
+        Assert.True(surface.Raycast(down, 5, out var point));
+        Assert.True(Vector3.Distance(new Vector3(0.5f, 1, 0.2f), point) < 1e-4f);
+        Assert.False(surface.Raycast(down, 1.5f, out _));
+        Assert.True(surface.Raycast(new Ray(new Vector3(0.5f, -1, 0.2f), Vector3.UnitY), 5, out _));
+        Assert.False(surface.Raycast(new Ray(new Vector3(2.5f, 3, 0.2f), -Vector3.UnitY), 5, out _));
+
+        node.Transform.Position = new Vector3(0, 2, 0);
+        Assert.True(surface.Raycast(down, 5, out point));
+        Assert.Equal(2, point.Y, 4);
+    }
+
+    [Fact]
     public void Overlapping_uvs_are_unwrapped_into_unique_charts()
     {
         var (_, cube) = Surface(MeshData.Cube());

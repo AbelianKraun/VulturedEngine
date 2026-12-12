@@ -5,21 +5,19 @@ using Vultured.Player;
 namespace Vultured.Web;
 
 /// <summary>
-/// Runtime textures in the browser: each <see cref="DynamicTexture"/> used as an albedo gets a WebGPU texture of one mip
-/// level, and each Dynamic layers surface a texture array (one layer per layer texture), an array of its tiled layer
-/// textures and a buffer with its values and UVs. Every frame only the rectangles scripts changed go to WebGPU, in one
-/// call per texture or surface.
+/// Dynamic layers in the browser: each surface gets a texture array (one layer per layer texture), an array of its tiled
+/// layer textures and a buffer with its values and UVs. Every frame only the rectangles scripts changed go to WebGPU, in
+/// one call per surface. A <see cref="DynamicTexture"/> drawn elsewhere goes through <see cref="TextureId"/>.
 /// </summary>
 internal sealed partial class WebGpuRenderer
 {
     /// <summary>Side of the tiled layer textures, resampled so they share one array.</summary>
     private const int PatternSize = 256;
-    private readonly Dictionary<DynamicTexture, int> _dynamicTextures = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<DynamicLayerSurface, GpuLayers> _layerSurfaces = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<object> _usedRuntime = new(ReferenceEqualityComparer.Instance);
-    private readonly List<int> _rects = [];
-    private byte[] _upload = new byte[4096];
-    private int _uploadLength;
+    private readonly HashSet<DynamicLayerSurface> _usedSurfaces = new(ReferenceEqualityComparer.Instance);
+    private static readonly List<int> _rects = [];
+    private static byte[] _upload = new byte[4096];
+    private static int _uploadLength;
 
     private sealed class GpuLayers(int id, int generation, int mesh)
     {
@@ -29,25 +27,10 @@ internal sealed partial class WebGpuRenderer
         public int Mesh { get; } = mesh;
     }
 
-    /// <summary>The WebGPU texture of a runtime albedo, with its changed rectangles sent.</summary>
-    private int DynamicTextureId(DynamicTexture texture)
-    {
-        _usedRuntime.Add(texture);
-        if (!_dynamicTextures.TryGetValue(texture, out var id) || texture.GpuId != id)
-        {
-            _dynamicTextures[texture] = id = AddDynamicTexture(texture.Width, texture.Height, texture.IsSrgb);
-            texture.GpuId = id;
-            texture.Dirty.Clear();
-            texture.Dirty.Add(new TexelRect(0, 0, texture.Width, texture.Height));
-        }
-        if (Pack(texture, 0)) WriteDynamicTexture(id, [.. _rects], _upload.AsSpan(0, _uploadLength).ToArray());
-        return id;
-    }
-
     /// <summary>The WebGPU resources of a Dynamic layers surface, rebuilt when it was, with its changed rectangles sent.</summary>
     private GpuLayers PrepareLayers(DynamicLayerSurface surface)
     {
-        _usedRuntime.Add(surface);
+        _usedSurfaces.Add(surface);
         if (_layerSurfaces.TryGetValue(surface, out var gpu) && gpu.Generation != surface.Generation)
         {
             Release(gpu);
@@ -80,7 +63,7 @@ internal sealed partial class WebGpuRenderer
     }
 
     /// <summary>Appends the changed rectangles of <paramref name="texture"/> as (layer, x, y, width, height) and their rows.</summary>
-    private bool Pack(DynamicTexture texture, int layer, bool append = false)
+    private static bool Pack(DynamicTexture texture, int layer, bool append = false)
     {
         if (!append)
         {
@@ -123,21 +106,15 @@ internal sealed partial class WebGpuRenderer
             CookedTexture.Dimension(data.Height, level), PatternSize);
     }
 
-    /// <summary>Frees what no draw used since the last call: removed surfaces and textures nobody draws with.</summary>
+    /// <summary>Frees the surfaces no draw used since the last call: removed nodes and components.</summary>
     private void ReleaseUnusedRuntime()
     {
-        foreach (var surface in _layerSurfaces.Keys.Where(surface => !_usedRuntime.Contains(surface)).ToArray())
+        foreach (var surface in _layerSurfaces.Keys.Where(surface => !_usedSurfaces.Contains(surface)).ToArray())
         {
             Release(_layerSurfaces[surface]);
             _layerSurfaces.Remove(surface);
         }
-        foreach (var texture in _dynamicTextures.Keys.Where(texture => !_usedRuntime.Contains(texture)).ToArray())
-        {
-            ReleaseTexture(_dynamicTextures[texture]);
-            texture.GpuId = 0;
-            _dynamicTextures.Remove(texture);
-        }
-        _usedRuntime.Clear();
+        _usedSurfaces.Clear();
     }
 
     private static void Release(GpuLayers gpu)
@@ -149,26 +126,11 @@ internal sealed partial class WebGpuRenderer
     private void ReleaseRuntime()
     {
         foreach (var gpu in _layerSurfaces.Values) Release(gpu);
-        foreach (var (texture, id) in _dynamicTextures)
-        {
-            ReleaseTexture(id);
-            texture.GpuId = 0;
-        }
         ForgetRuntime();
     }
 
-    /// <summary>The device was replaced: every runtime texture uploads again whole.</summary>
-    private void ForgetRuntime()
-    {
-        foreach (var texture in _dynamicTextures.Keys) texture.GpuId = 0;
-        _layerSurfaces.Clear();
-        _dynamicTextures.Clear();
-    }
-
-    [JSImport("addDynamicTexture", "vulturedWeb")]
-    private static partial int AddDynamicTexture(int width, int height, bool srgb);
-    [JSImport("writeDynamicTexture", "vulturedWeb")]
-    private static partial void WriteDynamicTexture(int texture, int[] rects, byte[] rgba);
+    /// <summary>The device was replaced: every surface is built again whole.</summary>
+    private void ForgetRuntime() => _layerSurfaces.Clear();
     [JSImport("addLayerSurface", "vulturedWeb")]
     private static partial int AddLayerSurface(int size, int layers, int patternSize, byte[] data);
     [JSImport("layerPattern", "vulturedWeb")]

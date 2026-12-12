@@ -1,21 +1,19 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.JavaScript;
-using Vultured.Player;
 
 namespace Vultured.Web;
 
 /// <summary>
 /// Particles in the browser, as the desktop <c>ParticleRenderer</c> draws them: the emitters of every loaded scene go
 /// through the shared <see cref="ParticleBatcher{TSprite}"/>, and the frame's instances reach WebGPU in one call, drawn
-/// after rain and snow and before the world text. Each sprite (the soft default or a component's texture) uploads once.
+/// after rain and snow and before the world text. Each sprite is the soft default or a <see cref="Texture"/>, uploaded once
+/// through <see cref="TextureId"/>; emitters that share one and a blend mode share a draw, as on desktop.
 /// </summary>
 internal sealed partial class WebGpuRenderer
 {
-    private static readonly ParticleBatcher<string> Particles = new(static emitter => emitter.TextureKey);
+    private static readonly ParticleBatcher<Texture> Particles = new(static emitter => emitter.DrawnTexture);
     private static readonly List<ParticleEmitter> FrameEmitters = [];
-    /// <summary>The WebGPU texture of each particle sprite key; 0 marks a key missing from the package, drawn with the default.</summary>
-    private static readonly Dictionary<string, int> ParticleSprites = new(StringComparer.Ordinal);
     private static int _softSprite;
 
     /// <summary>Packs the particles of every loaded scene seen from <paramref name="camera"/> and hands them to the frame. Returns how many are drawn.</summary>
@@ -39,37 +37,25 @@ internal sealed partial class WebGpuRenderer
         return count;
     }
 
-    /// <summary>The WebGPU texture of a sprite key, uploading it on first use; null and missing keys use the soft default.</summary>
-    private static int Sprite(PackedAssets assets, string? key)
+    /// <summary>The WebGPU texture of a sprite; null, and a texture missing from the package, use the soft default.</summary>
+    private static int Sprite(PackedAssets assets, Texture? texture)
     {
-        var id = 0;
-        if (key is not null && !ParticleSprites.TryGetValue(key, out id))
-        {
-            using var stream = assets.OpenTexture(key, BuildAssetKind.Color);
-            if (stream is null) Log.Warning($"A particle emitter draws the default sprite: its texture '{key}' is not in the game package.");
-            ParticleSprites[key] = id = stream is null ? 0 : UploadCooked(CookedTexture.ReadData(stream), BuildAssetKind.Color);
-        }
+        var id = texture is null ? 0 : TextureId(assets, texture);
         if (id != 0) return id;
         if (_softSprite == 0)
-            _softSprite = AddTexture(ParticleBatcher<string>.SoftSpriteSize, ParticleBatcher<string>.SoftSpriteSize, false,
-                ParticleBatcher<string>.SoftSprite());
+            _softSprite = AddTexture(ParticleBatcher<Texture>.SoftSpriteSize, ParticleBatcher<Texture>.SoftSpriteSize, false,
+                ParticleBatcher<Texture>.SoftSprite());
         return _softSprite;
     }
 
-    /// <summary>The session ends: its particle sprites go with it.</summary>
+    /// <summary>The session ends: the soft default sprite goes with it.</summary>
     internal static void ReleaseParticleSprites()
     {
-        foreach (var id in ParticleSprites.Values)
-            if (id != 0) ReleaseTexture(id);
         if (_softSprite != 0) ReleaseTexture(_softSprite);
         ForgetParticleSprites();
     }
 
-    private static void ForgetParticleSprites()
-    {
-        ParticleSprites.Clear();
-        _softSprite = 0;
-    }
+    private static void ForgetParticleSprites() => _softSprite = 0;
 
     [JSImport("drawParticles", "vulturedWeb")]
     private static partial void DrawParticleInstances(byte[] instances, byte[] batches, byte[] axes);

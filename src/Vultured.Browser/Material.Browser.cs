@@ -4,8 +4,8 @@ namespace Vultured;
 
 /// <summary>
 /// A shared surface material in the browser player. Every node that draws it sees a change on the next frame, as with
-/// the desktop material. The maps keep the keys of the material asset; a <see cref="DynamicTexture"/> set as
-/// <see cref="AlbedoTexture"/> replaces the albedo map.
+/// the desktop material. The maps keep the keys of the material asset; a script <see cref="Texture"/> set as
+/// <see cref="AlbedoTexture"/> or <see cref="NormalTexture"/> replaces that map.
 /// </summary>
 public class Material
 {
@@ -15,7 +15,13 @@ public class Material
     internal SurfaceSettings Surface { get; private set; }
 
     /// <summary>A runtime albedo that replaces the asset's map, set by <c>App.CreateMaterial</c> or <c>App.SetMaterialAlbedo</c>.</summary>
-    internal DynamicTexture? AlbedoTexture { get; set; }
+    internal Texture? AlbedoTexture { get; set; }
+
+    /// <summary>A runtime normal map that replaces the asset's, set by <c>App.CreateMaterial</c>.</summary>
+    internal Texture? NormalTexture { get; init; }
+
+    /// <summary>The height map given to <c>App.CreateMaterial</c>; the browser has no parallax, so nothing draws it.</summary>
+    internal Texture? HeightTexture { get; init; }
 
     public Vector4 BaseColor { get => Surface.BaseColor; set => Surface = Surface with { BaseColor = value }; }
     public float Metallic { get => Surface.Metallic; set => Surface = Surface with { Metallic = Math.Clamp(value, 0, 1) }; }

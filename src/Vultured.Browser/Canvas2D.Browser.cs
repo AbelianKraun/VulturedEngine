@@ -36,6 +36,11 @@ public sealed class Canvas2D
 
     public void DrawRect(Vector2 position, Vector2 size, Vector4 color) => Geometry.DrawRect(position, size, color);
 
+    /// <summary>Draws a texture stretched over a rectangle. <paramref name="tint"/> multiplies its colour. The texture must outlive the frames drawn with it.</summary>
+    /// <param name="uv">Sub-rectangle of the texture as (left, top, right, bottom) in 0..1. Defaults to the whole image.</param>
+    public void DrawImage(Texture texture, Vector2 position, Vector2 size, Vector4? tint = null, Vector4? uv = null) =>
+        Geometry.DrawImage(texture, position, size, tint, uv);
+
     /// <summary>Clips what is drawn until the matching <see cref="PopClip"/> to a rectangle, intersected with the current clip.</summary>
     public void PushClip(Vector2 position, Vector2 size) => Geometry.PushClip(position, size);
 

@@ -234,6 +234,32 @@ public sealed class EditorProjectTests : IDisposable
     }
 
     [Fact]
+    public void Export_ships_the_assets_scripts_name_in_string_literals()
+    {
+        var project = NewProject("Scripted Assets", demo: false);
+        Directory.CreateDirectory(Path.Combine(project.Assets, "Textures"));
+        Directory.CreateDirectory(Path.Combine(project.Assets, "Scripts"));
+        foreach (var file in new[] { "spark.png", "Textures/smoke.png", "beep.wav", "unused.png" })
+            File.WriteAllBytes(Path.Combine(project.Assets, file), [1]);
+        File.WriteAllText(Path.Combine(project.Assets, "Scripts", "Fountain.cs"), """
+            public sealed class Fountain : Vultured.Behaviour
+            {
+                public override void Start()
+                {
+                    var sprite = App.LoadTexture("spark.png");
+                    var smoke = App.LoadTexture("Textures/smoke.png", srgb: false);
+                    App.PlaySoundEffect("beep.wav", 0.5f);
+                    Vultured.Log.Info("missing.png is not an asset, \"spark.png\" is escaped. See Scripts/Fountain.cs");
+                }
+            }
+            """);
+
+        var keys = BuildExport.ScriptAssetKeys(project, new ProjectAssets(project.Assets));
+
+        Assert.Equal(["Textures/smoke.png", "beep.wav", "spark.png"], keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task A_project_with_only_Assets_Scripts_compiles_attaches_and_plays_and_ignores_a_stray_Scripts_folder()
     {
         var project = NewProject("Assets Only");

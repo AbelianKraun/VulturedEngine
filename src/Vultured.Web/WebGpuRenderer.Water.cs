@@ -67,7 +67,8 @@ internal sealed partial class WebGpuRenderer
             var open = body.Surface is null;
             var draw = WaterSurfaceUniforms.For(body, open, open ? oceanCenter : default);
             DrawWaterSurface(surface.Water, surface.Mesh, open ? (int)OceanIndexCounts[level] : surface.IndexCount, Bytes(draw),
-                WaterTexture(body.Current.FlowMap), WaterTexture(body.Current.NormalMap), [.. impulses], steps,
+                body.FlowMap is { } flow ? TextureId(assets, flow) : WaterTexture(body.Current.FlowMap),
+                body.NormalMap is { } normal ? TextureId(assets, normal) : WaterTexture(body.Current.NormalMap), [.. impulses], steps,
                 body.Ripples.CourantSquared, RippleGrid.Damping);
 
             if (WetShores.Count < MaxWetShores && body.WetShoreDecal() is { } wet && WetMask.From(wet.Transform, wet.Settings) is { } mask
@@ -152,6 +153,7 @@ internal sealed partial class WebGpuRenderer
         WetShoreMasks(WetShores.Count, MemoryMarshal.AsBytes(masks.AsSpan()).ToArray());
         WetShores.Clear();
         Submit();
+        ReleaseUnusedTextures();
     }
 
     [JSImport("addWater", "vulturedWeb")]

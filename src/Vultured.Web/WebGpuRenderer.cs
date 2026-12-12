@@ -239,7 +239,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
                 var surface = node.Components.Surface ?? (materialKey is null ||
                     materialKey.StartsWith("glb:", StringComparison.Ordinal)
                     ? imported.Material : shared?.Surface ?? ResolveMaterial(materialKey));
-                var runtime = new RuntimeMaps(shared?.AlbedoTexture,
+                var runtime = new RuntimeMaps(shared?.AlbedoTexture, shared?.NormalTexture,
                     node.Components.DynamicLayers is not null ? node.Runtime.DynamicLayers : null);
                 // A skinned primitive's joints place it in its Animator's space, as on desktop.
                 if (_skinned.TryGetValue(node, out var skin) && part.Data.SkinWeights.Count == part.Data.Vertices.Count)
@@ -264,8 +264,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         ReleaseUnusedRuntime();
     }
 
-    /// <summary>A runtime albedo from the node's shared material and the node's Dynamic layers, either may be null.</summary>
-    private readonly record struct RuntimeMaps(DynamicTexture? Albedo, DynamicLayerSurface? Layers);
+    /// <summary>The script textures of the node's shared material and the node's Dynamic layers; any may be null.</summary>
+    private readonly record struct RuntimeMaps(Texture? Albedo, Texture? Normal, DynamicLayerSurface? Layers);
 
     private void DrawPart(Part part, Part imported, SurfaceSettings appearance, Matrix4x4 world, Matrix4x4[] palette,
         Camera camera, string video, RuntimeMaps runtime)
@@ -281,11 +281,12 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             if (gpu.Mesh != 0) mesh = gpu.Mesh;
         }
         var maps = ReferenceEquals(appearance, imported.Material) ? imported.Maps : null;
-        var normal = Texture(appearance.NormalMap, BuildAssetKind.Normal, maps?.NormalImage ?? -1);
+        var normal = runtime.Normal is { IsDisposed: false } normalTexture ? TextureId(assets, normalTexture)
+            : Texture(appearance.NormalMap, BuildAssetKind.Normal, maps?.NormalImage ?? -1);
         var mr = Texture(appearance.MetallicRoughnessMap, BuildAssetKind.Linear, maps?.MetallicRoughnessImage ?? -1);
         var occ = Texture(appearance.OcclusionMap, BuildAssetKind.Linear, maps?.OcclusionImage ?? -1);
         var emissive = Texture(appearance.EmissiveMap, BuildAssetKind.Color, maps?.EmissiveImage ?? -1);
-        var albedo = runtime.Albedo is { IsDisposed: false } dynamicAlbedo ? DynamicTextureId(dynamicAlbedo)
+        var albedo = runtime.Albedo is { IsDisposed: false } albedoTexture ? TextureId(assets, albedoTexture)
             : Texture(appearance.Albedo, BuildAssetKind.Color, maps?.BaseColorImage ?? -1);
         var cutoff = appearance.AlphaMode == AlphaMode.Mask ? appearance.AlphaCutoff : -1;
         var mirrored = world.GetDeterminant() < 0;
@@ -318,22 +319,25 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         }
     }
 
-    /// <summary>Uploads the font atlas when it changed and hands the frame's Canvas2D triangles to the overlay pass.</summary>
-    internal static void DrawCanvas(CanvasGeometry canvas)
+    /// <summary>
+    /// Uploads the font atlas when it changed and hands the frame's Canvas2D triangles to the overlay pass. Each batch
+    /// names the texture it samples: -1 for the font atlas, or an image's <see cref="TextureId"/>.
+    /// </summary>
+    internal static void DrawCanvas(PackedAssets assets, CanvasGeometry canvas)
     {
         if (_canvasAtlas != canvas.AtlasVersion)
         {
             CanvasAtlas(canvas.Font.Width, canvas.Font.Height, canvas.Font.Pixels);
             _canvasAtlas = canvas.AtlasVersion;
         }
-        var batches = new int[canvas.Batches.Count * 6];
+        var batches = new int[canvas.Batches.Count * 7];
         for (var i = 0; i < canvas.Batches.Count; i++)
         {
             var batch = canvas.Batches[i];
             var (x, y, width, height) = canvas.Scissor(batch, (int)MathF.Round(canvas.Size.X * canvas.Scale),
                 (int)MathF.Round(canvas.Size.Y * canvas.Scale));
-            batch.Deconstruct(out var first, out var count, out _);
-            ((ReadOnlySpan<int>)[first, count, x, y, width, height]).CopyTo(batches.AsSpan(i * 6));
+            var image = batch.Image is { } texture ? TextureId(assets, texture) : -1;
+            ((ReadOnlySpan<int>)[batch.FirstVertex, batch.VertexCount, x, y, width, height, image]).CopyTo(batches.AsSpan(i * 7));
         }
         Canvas(MemoryMarshal.AsBytes(canvas.VertexSpan).ToArray(), MemoryMarshal.AsBytes(batches.AsSpan()).ToArray(), canvas.Scale);
     }
@@ -492,6 +496,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         TextAtlases.Clear();
         TextBatcher.Clear();
         ForgetParticleSprites();
+        ForgetScriptTextures();
     }
 
     [StructLayout(LayoutKind.Sequential)]

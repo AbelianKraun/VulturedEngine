@@ -46,6 +46,30 @@ public sealed class WebPlayerApiTests
         Assert.Equal(version + 1, canvas.AtlasVersion);
     }
 
+    [Fact]
+    public void CanvasGeometryDrawsEachImageInItsOwnBatchAndTextOverTheAtlas()
+    {
+        var font = File.ReadAllBytes(Path.Combine(RepositoryRoot(), "src", "Vultured.Editor", "Fonts", "Inter-Regular.ttf"));
+        var canvas = new CanvasGeometry(font);
+        canvas.BeginFrame(new Vector2(800, 450), 1);
+        using var icon = new DynamicTexture(2, 2);
+        using var other = new DynamicTexture(2, 2);
+
+        canvas.DrawRect(Vector2.Zero, new Vector2(10, 10), Vector4.One);
+        canvas.DrawImage(icon, new Vector2(10, 20), new Vector2(30, 40), new Vector4(1, 0, 0, 1), new Vector4(0, 0, 0.5f, 1));
+        canvas.DrawImage(icon, Vector2.Zero, Vector2.One);
+        canvas.DrawImage(other, Vector2.Zero, Vector2.One);
+        canvas.DrawText("A", Vector2.Zero, 16, Vector4.One);
+
+        Assert.Equal([null, icon, other, null], canvas.Batches.Select(batch => (Texture?)batch.Image));
+        Assert.Equal(12, canvas.Batches[1].VertexCount);
+        var first = canvas.Vertices[canvas.Batches[1].FirstVertex];
+        Assert.Equal(new Vector2(10, 20), first.Position);
+        Assert.Equal(Vector2.Zero, first.Uv);
+        Assert.Equal(new Vector2(0.5f, 1), canvas.Vertices[canvas.Batches[1].FirstVertex + 2].Uv);
+        Assert.Equal(0xFF0000FFu, first.Color);
+    }
+
     private static string RepositoryRoot()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);

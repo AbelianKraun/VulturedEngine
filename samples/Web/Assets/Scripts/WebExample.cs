@@ -20,7 +20,11 @@ public sealed class WebExample : Behaviour
     private bool _additiveWasDown;
     private bool _replaceWasDown;
     private bool _emitterWasDown;
+    private bool _materialWasDown;
     private ParticleEmitter? _fountain;
+    private Texture? _spark;
+    private DynamicTexture? _pulse;
+    private NodeComponents? _sphereLook;
 #if VULTURED_BROWSER
     private bool _mouseWasDown;
 #endif
@@ -29,6 +33,14 @@ public sealed class WebExample : Behaviour
     public override void Start()
     {
         _replaceWasDown = Input.Keyboards[0].IsKeyPressed(Key.R);
+        // The same call loads a project image on desktop and in the browser; the export ships it because it is named here.
+        _spark = App.LoadTexture("spark.png");
+    }
+
+    public override void Stop()
+    {
+        _spark?.Dispose();
+        _pulse?.Dispose();
     }
 
     public override void Update(Vultured.Time time)
@@ -145,8 +157,9 @@ public sealed class WebExample : Behaviour
             Scene.Lighting = Scene.Lighting with { CloudCoverage = Scene.Lighting.CloudCoverage > 0 ? 0 : 0.5f };
         _cloudsWasDown = cloudsDown;
 
-        // Scripts add their own particle emitters to Scene.Emitters: E starts a fountain over the sphere with a burst,
-        // and removes it on the next press. While it runs, the script sways its jet.
+        // Scripts add their own particle emitters to Scene.Emitters: E starts a fountain over the sphere with a burst and
+        // the spark.png sprite. The next presses give it a sprite the script paints every frame, then the soft default,
+        // then remove it. While it runs, the script sways its jet.
         var emitterDown = keyboard.IsKeyPressed(Key.E);
         if (emitterDown && !_emitterWasDown)
         {
@@ -157,11 +170,14 @@ public sealed class WebExample : Behaviour
                     Position = new Vector3(0.95f, 1.2f, -0.2f), Rate = 90, LifetimeMin = 0.8f, LifetimeMax = 1.3f,
                     ConeAngle = 0.15f, SpeedMin = 3, SpeedMax = 3.6f, StartSize = 0.09f, EndSize = 0.03f,
                     StartColor = new Vector4(0.4f, 1.6f, 3.2f, 1), EndColor = new Vector4(0.1f, 0.3f, 1, 0),
-                    Blend = ParticleBlend.Additive,
+                    Blend = ParticleBlend.Additive, Texture = _spark,
                 };
                 _fountain.Burst(120);
                 Scene.Emitters.Add(_fountain);
             }
+            else if (_fountain.Texture == _spark)
+                _fountain.Texture = _pulse ??= App.CreateDynamicTexture(32, 32, name: "Fountain pulse");
+            else if (_fountain.Texture is not null) _fountain.Texture = null;
             else
             {
                 Scene.Emitters.Remove(_fountain);
@@ -173,7 +189,29 @@ public sealed class WebExample : Behaviour
         {
             var sway = System.MathF.Sin((float)time.Total * 1.7f) * 0.35f;
             _fountain.Direction = new Vector3(sway, 1, 0);
+            if (_fountain.Texture == _pulse && _pulse is not null) PaintPulse(_pulse, (float)time.Total);
         }
+
+        // M dresses the sphere in a material the script builds from two project images, and gives back its own on the
+        // next press. App.LoadTexture, App.CreateMaterial and App.Materials work the same on desktop and in the browser.
+        var materialDown = keyboard.IsKeyPressed(Key.M);
+        if (materialDown && !_materialWasDown && Scene.Root.Find("Metal sphere") is { } sphere)
+        {
+            if (_sphereLook is null)
+            {
+                _sphereLook = sphere.Components;
+                if (App.Materials.Get("Script checker") is null)
+                    App.Materials.Register("Script checker", App.CreateMaterial(new Vector4(1, 0.85f, 0.6f, 1),
+                        App.LoadTexture("checker.png"), App.LoadTexture("checker-normal.png", normal: true)));
+                App.Materials.Assign(sphere, "Script checker");
+            }
+            else
+            {
+                sphere.Components = _sphereLook;
+                _sphereLook = null;
+            }
+        }
+        _materialWasDown = materialDown;
 
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
@@ -191,13 +229,34 @@ public sealed class WebExample : Behaviour
         _additiveWasDown = additiveDown;
         _replaceWasDown = replaceDown;
 
-        // Canvas2D draws over the scene on desktop and in the browser alike.
-        const string help = "Click  pick     L  light     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     A  accent     R  reload     Space  beep";
+        // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
+        const string help = "Click  pick     L  light     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     M  material     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         var size = canvas.MeasureText(help, 16);
-        var at = new Vector2(16, canvas.Size.Y - size.Y - 14);
-        canvas.DrawRect(at - new Vector2(8, 5), size + new Vector2(16, 10), new Vector4(0.02f, 0.03f, 0.05f, 0.7f));
+        var at = new Vector2(16 + size.Y + 8, canvas.Size.Y - size.Y - 14);
+        canvas.DrawRect(new Vector2(8, at.Y - 5), size + new Vector2(size.Y + 24, 10), new Vector4(0.02f, 0.03f, 0.05f, 0.7f));
+        if (_spark is not null) canvas.DrawImage(_spark, new Vector2(16, at.Y), new Vector2(size.Y, size.Y), new Vector4(0.5f, 0.8f, 1, 1));
         canvas.DrawText(help, at, 16, new Vector4(0.9f, 0.93f, 0.97f, 1));
+    }
+
+    /// <summary>Paints a soft ring whose radius and colour pulse with time: the fountain's particles change as it does.</summary>
+    private static void PaintPulse(DynamicTexture texture, float seconds)
+    {
+        var size = texture.Width;
+        var radius = (0.55f + 0.3f * System.MathF.Sin(seconds * 6)) * size / 2;
+        var pixels = new byte[size * size * 4];
+        for (var y = 0; y < size; y++)
+        for (var x = 0; x < size; x++)
+        {
+            var distance = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(size / 2f));
+            var alpha = System.Math.Clamp(1 - System.MathF.Abs(distance - radius) / 3, 0, 1);
+            var i = (y * size + x) * 4;
+            pixels[i] = 255;
+            pixels[i + 1] = (byte)(160 + 95 * System.MathF.Sin(seconds * 3));
+            pixels[i + 2] = 80;
+            pixels[i + 3] = (byte)(alpha * 255);
+        }
+        texture.SetPixels(new TexelRect(0, 0, size, size), pixels);
     }
 }
 
