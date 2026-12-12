@@ -260,6 +260,25 @@ public sealed class EditorProjectTests : IDisposable
     }
 
     [Fact]
+    public void Export_cooks_a_material_assets_maps_in_the_colour_spaces_the_browser_getters_read()
+    {
+        // The browser's Material.Albedo, NormalMap and HeightMap open the package image with these kinds.
+        var project = NewProject("Material Maps", demo: false);
+        foreach (var file in new[] { "stone.png", "stone-normal.png", "stone-height.png" })
+            File.WriteAllBytes(Path.Combine(project.Assets, file), Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="));
+        var assets = new ProjectAssets(project.Assets);
+        assets.WriteMaterial("Stone.material.json",
+            new SurfaceSettings { Albedo = "stone.png", NormalMap = "stone-normal.png", HeightMap = "stone-height.png" }, false);
+
+        var cooked = BuildDependencies.ForMaterial("Stone.material.json", assets).ToArray();
+
+        Assert.Contains(new BuildAsset("stone.png", BuildAssetKind.Color), cooked);
+        Assert.Contains(new BuildAsset("stone-normal.png", BuildAssetKind.Normal), cooked);
+        Assert.Contains(new BuildAsset("stone-height.png", BuildAssetKind.Linear), cooked);
+    }
+
+    [Fact]
     public async Task A_project_with_only_Assets_Scripts_compiles_attaches_and_plays_and_ignores_a_stray_Scripts_folder()
     {
         var project = NewProject("Assets Only");

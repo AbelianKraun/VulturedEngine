@@ -1,15 +1,28 @@
 using System.Numerics;
+using Vultured.Player;
 
 namespace Vultured;
 
 /// <summary>
 /// A shared surface material in the browser player. Every node that draws it sees a change on the next frame, as with
 /// the desktop material. The maps keep the keys of the material asset; a script <see cref="Texture"/> set as
-/// <see cref="AlbedoTexture"/> or <see cref="NormalTexture"/> replaces that map.
+/// <see cref="AlbedoTexture"/> or <see cref="NormalTexture"/> replaces that map. <see cref="Albedo"/>,
+/// <see cref="NormalMap"/> and <see cref="HeightMap"/> return the map as a <see cref="Texture"/>, as on desktop.
 /// </summary>
 public class Material
 {
-    internal Material(SurfaceSettings surface) => Surface = surface;
+    private readonly Func<string, BuildAssetKind, Stream?>? _openTexture;
+    private Texture? _albedoMap;
+    private Texture? _normalMap;
+    private Texture? _heightMap;
+    private Texture? _white;
+
+    /// <param name="openTexture">Opens an image of the game package, for the getters of the asset's maps.</param>
+    internal Material(SurfaceSettings surface, Func<string, BuildAssetKind, Stream?>? openTexture = null)
+    {
+        Surface = surface;
+        _openTexture = openTexture;
+    }
 
     /// <summary>The settings the renderer draws, including the map keys of the asset.</summary>
     internal SurfaceSettings Surface { get; private set; }
@@ -23,6 +36,17 @@ public class Material
     /// <summary>The height map given to <c>App.CreateMaterial</c>; the browser has no parallax, so nothing draws it.</summary>
     internal Texture? HeightTexture { get; init; }
 
+    /// <summary>
+    /// The albedo the material draws: the script's texture, else the asset's image, else a white texture, as on desktop.
+    /// The material owns the textures it creates for the asset's images; each getter returns the same object every time.
+    /// </summary>
+    public Texture Albedo => AlbedoTexture ?? Map(Surface.Albedo, BuildAssetKind.Color, ref _albedoMap)
+        ?? (_white ??= Texture.SolidColor(GraphicsDevice.Browser, Vector4.One));
+    /// <summary>The normal map the material draws, from the script or the asset; null without one.</summary>
+    public Texture? NormalMap => NormalTexture ?? Map(Surface.NormalMap, BuildAssetKind.Normal, ref _normalMap);
+    /// <summary>The height map of the script or the asset; null without one. The browser has no parallax, so nothing draws it.</summary>
+    public Texture? HeightMap => HeightTexture ?? Map(Surface.HeightMap, BuildAssetKind.Linear, ref _heightMap);
+
     public Vector4 BaseColor { get => Surface.BaseColor; set => Surface = Surface with { BaseColor = value }; }
     public float Metallic { get => Surface.Metallic; set => Surface = Surface with { Metallic = Math.Clamp(value, 0, 1) }; }
     public float Roughness { get => Surface.Roughness; set => Surface = Surface with { Roughness = Math.Clamp(value, 0, 1) }; }
@@ -31,6 +55,13 @@ public class Material
     public float NormalStrength { get => Surface.NormalStrength; set => Surface = Surface with { NormalStrength = value }; }
     public Vector3 EmissiveColor { get => Surface.EmissiveColor; set => Surface = Surface with { EmissiveColor = value }; }
     public float OcclusionStrength { get => Surface.OcclusionStrength; set => Surface = Surface with { OcclusionStrength = value }; }
+
+    /// <summary>The package image <paramref name="key"/>, read once for its size; null when the key is unset or not in the package.</summary>
+    private Texture? Map(string? key, BuildAssetKind kind, ref Texture? cache)
+    {
+        if (cache is not null || key is null || _openTexture?.Invoke(key, kind) is not { } stream) return cache;
+        using (stream) return cache = Texture.FromPackage(key, kind, stream);
+    }
 }
 
 /// <summary>The project's material assets and the materials scripts register, by name.</summary>

@@ -21,6 +21,7 @@ public sealed class WebExample : Behaviour
     private bool _replaceWasDown;
     private bool _emitterWasDown;
     private bool _materialWasDown;
+    private bool _borrowWasDown;
     private bool _cookieWasDown;
     private int _cookieStep;
     private DynamicTexture? _window;
@@ -227,6 +228,31 @@ public sealed class WebExample : Behaviour
         }
         _materialWasDown = materialDown;
 
+        // B reads the maps of the Checker material asset as textures (Material.Albedo, NormalMap, HeightMap) and builds a
+        // green copy of it for the sphere; the next press gives the sphere its own look back. Same code on desktop and web.
+        var borrowDown = keyboard.IsKeyPressed(Key.B);
+        if (borrowDown && !_borrowWasDown && Scene.Root.Find("Metal sphere") is { } ball
+            && App.Materials.Get("Checker.material.json") is { } checker)
+        {
+            if (_sphereLook is null)
+            {
+                _sphereLook = ball.Components;
+                if (App.Materials.Get("Green checker") is null)
+                {
+                    App.Materials.Register("Green checker", App.CreateMaterial(new Vector4(0.55f, 1, 0.6f, 1),
+                        checker.Albedo, checker.NormalMap, checker.HeightMap));
+                    Log.Info($"Checker material maps: albedo {checker.Albedo.Key} {checker.Albedo.Width}x{checker.Albedo.Height}, normal {checker.NormalMap?.Key}.");
+                }
+                App.Materials.Assign(ball, "Green checker");
+            }
+            else
+            {
+                ball.Components = _sphereLook;
+                _sphereLook = null;
+            }
+        }
+        _borrowWasDown = borrowDown;
+
         // Light cookies are textures a script assigns through App.GetLight. K dims the sun, adds a spot that throws a
         // window the script painted (a DynamicTexture) on the ground and gives the lamp a cube cookie that fans its light
         // into rays. The next press swaps the window for a loaded image; the third removes the spot and the cube cookie.
@@ -271,7 +297,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     M  material     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     M  material     B  borrow     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         var size = canvas.MeasureText(help, 16);
         var at = new Vector2(16 + size.Y + 8, canvas.Size.Y - size.Y - 14);

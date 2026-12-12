@@ -253,7 +253,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     internal Material? MaterialAsset(string path)
     {
         if (_materialAssets.TryGetValue(path, out var material)) return material;
-        return assets.Contains(path) ? _materialAssets[path] = new Material(assets.ReadMaterial(path)) : null;
+        return assets.Contains(path) ? _materialAssets[path] = new Material(assets.ReadMaterial(path), assets.OpenTexture) : null;
     }
 
     internal void DrawScene(Scene scene, Camera camera, WebMedia media, MaterialAssets materials)

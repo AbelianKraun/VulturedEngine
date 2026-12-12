@@ -1,0 +1,11 @@
+{
+  "baseColor": {
+    "x": 1,
+    "y": 1,
+    "z": 1,
+    "w": 1
+  },
+  "roughness": 0.4,
+  "albedo": "checker.png",
+  "normalMap": "checker-normal.png"
+}

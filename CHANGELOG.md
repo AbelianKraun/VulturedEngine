@@ -9,6 +9,10 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 - The desktop and web particle passes share their packing (`ParticleBatcher`), and SceneRuntime and the web player share the creation of emitters from components (`AuthoredEmitters`).
 - The web page's `?profile` statistics include the CPU time of each frame (`vulturedWeb.stats().cpu`).
 
+### Web material maps
+- `Material.Albedo`, `NormalMap` and `HeightMap` return a `Texture` in the browser, as on desktop: the texture a script set, else the image of the material asset, else white for the albedo and null for the others. Code such as `App.CreateMaterial(tint, asset.Albedo, asset.NormalMap)` now runs unchanged on the web. [docs/WEB.md](docs/WEB.md#textures-from-scripts) has the differences.
+- The web sample's **B** key builds a material from the maps of `Checker.material.json`.
+
 ### Web light cookies
 - Scripts change light cookies in the browser with the desktop's API and no `#if`: `Light.Cookie` takes any `Texture` (a loaded image, a script's pixels or a `DynamicTexture`) for a spot cookie or an area light image, and `Light.CubeCookie` a `CubeTexture` for a point light. The web player now draws point light cube cookies, from the component's six images or a script, on surfaces and in the volumetric fog, and the build report no longer warns that the browser ignores them. As on desktop, a light copies the texture once, when it first uses it. [docs/WEB.md](docs/WEB.md#local-lights-and-volumetric-fog) has the limits and the cost.
 - The web sample's **K** key shows a painted window cookie, a loaded image and a cube cookie assigned from script.

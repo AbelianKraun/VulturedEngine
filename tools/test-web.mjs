@@ -71,6 +71,7 @@ const lightImageLayers = [];
 let nextId = 1;
 const meshes = new Map();
 const textures = new Map();
+const textureSizes = new Map();
 const layerSurfaces = new Map();
 const checkRects = (rects, rgba) => {
     let bytes = 0;
@@ -145,6 +146,7 @@ const player = await startPlayer(await createRuntime(), {
     addTexture(width, height, srgb, rgba) {
         assert.equal(width * height * 4, rgba.byteLength);
         textures.set(nextId, srgb);
+        textureSizes.set(nextId, `${width}x${height}`);
         return nextId++;
     },
     addTextureLevels(format, width, height, bytes, lengths) {
@@ -152,6 +154,7 @@ const player = await startPlayer(await createRuntime(), {
         assert.equal(lengths[0], width * height * 4);
         assert.equal(lengths.reduce((sum, length) => sum + length, 0), bytes.byteLength);
         textures.set(nextId, format.endsWith("-srgb"));
+        textureSizes.set(nextId, `${width}x${height}`);
         return nextId++;
     },
     releaseTexture(id) { assert.ok(textures.delete(id)); },
@@ -417,6 +420,17 @@ assert.ok(submissions[2].albedo !== sphereAlbedo && textures.get(submissions[2].
 assert.ok(submissions[2].normal && textures.get(submissions[2].normal) === false, "The loaded normal map is linear.");
 frame();
 key("M");
+assert.equal(submissions[2].albedo, sphereAlbedo, "The sphere gets its own surface back.");
+// The script reads the Checker material asset's maps as textures (Material.Albedo, NormalMap) and builds a copy for the
+// sphere: the package's checker image and normal map reach it, as sRGB and linear, at the size of the cube's checker.
+frame();
+key("B");
+const borrowed = submissions[2];
+assert.ok(borrowed.albedo !== sphereAlbedo && textures.get(borrowed.albedo) === true, "The asset's albedo getter reaches the sphere.");
+assert.equal(textureSizes.get(borrowed.albedo), textureSizes.get(submissions[1].albedo), "It is the asset's checker image.");
+assert.ok(borrowed.normal && textures.get(borrowed.normal) === false, "The asset's normal map getter is linear.");
+frame();
+key("B");
 assert.equal(submissions[2].albedo, sphereAlbedo, "The sphere gets its own surface back.");
 // The script throws a window it painted (a DynamicTexture) through the spot and gives the lamp a cube cookie: the window
 // fills one light image layer and the cube six, once. The next press swaps the window for a loaded image, the third
