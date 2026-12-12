@@ -149,6 +149,7 @@ public sealed partial class SceneRuntime : IDisposable
                 }
             }
             if (!_isolatedWidgets) application.Gui.Theme = scene.LightUiTheme ? Theme.Light() : Theme.Dark();
+            scene.FluidBodies = _services.GetBody;
             _scripts = new ScriptSession(scene, application.ScriptInput, _services, assembly, sharedScripts);
             _scripts.Start();
             RefreshLandscape();
@@ -521,6 +522,7 @@ public sealed partial class SceneRuntime : IDisposable
         _scripts?.Dispose();
         if (ReferenceEquals(_scene.ResolveSceneTexture, _sceneTextureResolver)) _scene.ResolveSceneTexture = null;
         if (ReferenceEquals(_scene.ResolveLinearSceneTexture, _linearTextureResolver)) _scene.ResolveLinearSceneTexture = null;
+        _scene.FluidBodies = null;
         DisposeSimulation();
         foreach (var (node, player) in _videos)
             if (node.Runtime.Projector is { } projector && ReferenceEquals(projector.Video, player)) projector.Video = null;

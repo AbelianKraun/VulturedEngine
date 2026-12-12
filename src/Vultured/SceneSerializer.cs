@@ -41,6 +41,7 @@ public static partial class SceneSerializer
             Timeline = scene.Timeline,
             StreamingZones = scene.StreamingZones.Length == 0 ? null : scene.StreamingZones,
             Weather = scene.Weather is { } weather ? new(weather.Preset, weather.TransitionSeconds, weather.Seed) : null,
+            Fluids = scene.Fluids == new FluidSceneSettings() ? null : scene.Fluids,
         };
 
     internal static JsonElement SaveSettings(Scene scene) => JsonSerializer.SerializeToElement(Describe(scene, null), CompactOptions);
@@ -102,6 +103,7 @@ public static partial class SceneSerializer
         scene.StreamingZones = document.StreamingZones ?? [];
         if (document.Weather is { } weather)
             scene.Weather = new WeatherSystem(weather.Preset, weather.Seed) { TransitionSeconds = weather.TransitionSeconds };
+        scene.Fluids = document.Fluids ?? new();
         if (document.ElectricArcs is { Count: > 0 } arcs) MigrateElectricArcs(scene, arcs);
 #if !VULTURED_BROWSER
         if (resolveTexture is not null || resolveCube is not null)
@@ -392,6 +394,7 @@ public static partial class SceneSerializer
         public SceneSequence? Timeline { get; set; }
         public StreamingZone[]? StreamingZones { get; set; }
         public WeatherDto? Weather { get; set; }
+        public FluidSceneSettings? Fluids { get; set; }
         public List<ElectricArcDto>? ElectricArcs { get; set; }
     }
 }

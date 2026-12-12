@@ -40,6 +40,12 @@ public sealed partial class AppServices
     /// </summary>
     public WaterBody? GetWater(Node node) => node.Runtime.Water;
 
+    /// <summary>
+    /// The Fluid component of <paramref name="node"/> at runtime, or null when it has none: its particles, and calls to
+    /// pour, splash and drain them. Add, change or remove the component through <see cref="Node.Components"/>.
+    /// </summary>
+    public FluidVolume? GetFluid(Node node) => node.Runtime.Fluid;
+
     /// <summary>The visible water under <paramref name="position"/>: of those covering its XZ, the one whose surface is nearest its Y.</summary>
     public WaterBody? WaterAt(System.Numerics.Vector3 position) => WaterBody.At(_scene.Root, position);
 

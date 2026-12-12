@@ -161,6 +161,9 @@ internal static class ComponentEditing
                 CheckSurfaceConflict(node, node.Components is { Water.Shape: WaterShape.Mesh } or { Cloth: not null });
                 ((SoftBodySettings)value).Validate();
             }),
+        new("fluid", "Fluid", typeof(FluidSettings), config => config.Fluid,
+            (config, value) => config with { Fluid = (FluidSettings?)value },
+            (_, value, _) => ((FluidSettings)value).Validate()),
         new("flame", "Volumetric flame", typeof(FlameSettings), config => config.Flame,
             (config, value) => config with { Flame = (FlameSettings?)value },
             (_, value, _) => CheckFlame((FlameSettings)value)),
@@ -688,7 +691,7 @@ internal static class ComponentEditing
         "meshRenderer" or "material" or "decal" or "projector" or "mirror" or "camera" or "worldText" or "paint" => "Rendering",
         "directionalLight" or "pointLight" or "spotLight" or "areaLight" => "Lighting",
         "particles" or "trail" or "flame" or "electricArc" or "water" or "ripple" => "Effects",
-        "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" => "Physics",
+        "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" => "Physics",
         "animator" or "tween" or "path" or "follower" => "Animation",
         "navAgent" => "Navigation",
         "audio" or "video" => "Audio and video",

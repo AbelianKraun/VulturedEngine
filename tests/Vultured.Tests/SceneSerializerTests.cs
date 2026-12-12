@@ -163,6 +163,7 @@ public class SceneSerializerTests
         var scene = new Scene
         {
             LightUiTheme = true,
+            Fluids = new FluidSceneSettings { Iterations = 6, Gravity = new Vector3(0, -4, 0) },
             Landscape = new LandscapeSettings
             {
                 Size = 24,
@@ -175,6 +176,7 @@ public class SceneSerializerTests
             {
                 Particles = new ParticleSettings { Gravity = new Vector3(1, 2, 3), Blend = ParticleBlend.Additive },
                 Body = new BodySettings { BoxSize = new Vector3(1, 0.5f, 2), Motion = BodyMotion.Kinematic },
+                Fluid = new FluidSettings { Fill = FluidFill.None, EmissionRate = 40, Bounds = new Vector3(3, 4, 5) },
                 Animator = new AnimatorSettings { Asset = "Robot.glb", ClipIndex = 2 },
                 Widget = new UiWidgetSettings { Kind = WidgetKind.Select, Options = ["Yes", "No"] },
                 Surface = new SurfaceSettings
@@ -192,6 +194,8 @@ public class SceneSerializerTests
         Assert.Equal(scene.Landscape!.Brushes![0], loaded.Landscape!.Brushes![0]);
         Assert.Equal(owner.Components!.Particles, copy.Components!.Particles);
         Assert.Equal(owner.Components.Body, copy.Components.Body);
+        Assert.Equal(owner.Components.Fluid, copy.Components.Fluid);
+        Assert.Equal(scene.Fluids, loaded.Fluids);
         Assert.Equal(owner.Components.Animator, copy.Components.Animator);
         Assert.Equal(owner.Components.Surface, copy.Components.Surface);
         Assert.Equal(owner.Components.Widget!.Options, copy.Components.Widget!.Options);

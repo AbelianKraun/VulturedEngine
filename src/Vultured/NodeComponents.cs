@@ -55,6 +55,8 @@ public sealed record NodeComponents
     public RippleSettings? Ripple { get; init; }
     public ClothSettings? Cloth { get; init; }
     public SoftBodySettings? SoftBody { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FluidSettings? Fluid { get; init; }
 }
 
 /// <summary>Settings for a trail that follows a node in Play mode.</summary>

@@ -3,7 +3,7 @@ namespace Vultured;
 /// <summary>
 /// The runtime halves of a node's components: objects that exist while the matching settings do and hold what settings
 /// cannot, such as GPU resources, textures resolved from keys and simulation state. Scripts reach each one through
-/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>).
+/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>, <c>GetFluid</c>).
 /// </summary>
 internal sealed class NodeRuntime(Node node)
 {
@@ -13,6 +13,7 @@ internal sealed class NodeRuntime(Node node)
     private Projector? _projector;
 #endif
     private WaterBody? _water;
+    private FluidVolume? _fluid;
     private Light? _light;
     private Camera? _camera;
     private ElectricArcState? _electricArc;
@@ -23,6 +24,7 @@ internal sealed class NodeRuntime(Node node)
     public Projector? Projector => node.Components?.Projector is null ? null : _projector ??= new();
 #endif
     public WaterBody? Water => node.Components?.Water is null ? null : _water ??= new(node);
+    public FluidVolume? Fluid => node.Components?.Fluid is null ? null : _fluid ??= new(node);
     public Light? Light => HasLight(node.Components) ? _light ??= new(node) : null;
     public Camera? Camera => node.Components?.Camera is null ? null : _camera ??= new(node);
     public ElectricArcState? ElectricArc => node.Components?.ElectricArc is null ? null : _electricArc ??= new();
@@ -36,6 +38,7 @@ internal sealed class NodeRuntime(Node node)
         if (components?.Projector is null) _projector = null;
 #endif
         if (components?.Water is null) _water = null;
+        if (components?.Fluid is null) _fluid = null;
         if (!HasLight(components)) _light = null;
         if (components?.Camera is null) _camera = null;
         if (components?.ElectricArc is null) _electricArc = null;
