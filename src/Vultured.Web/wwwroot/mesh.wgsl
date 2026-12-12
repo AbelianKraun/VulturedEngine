@@ -36,6 +36,11 @@ struct DrawData {
     surface: vec4f,
     emissive_occlusion: vec4f,
     layers: vec4f, // x = Dynamic layers count, y = the decal receiver mask's bits
+    toon: vec4f,    // ramp selector (-1 lit, 0 ramp texture, else bands), sun threshold, specular, rim (ShadingConstants.Toon)
+    outline: vec4f, // inverted hull colour and width in pixels
+    coat: vec4f,    // clear coat amount and roughness, dielectric F0, 1 on the layered path (ShadingConstants.Coat)
+    sheen: vec4f,   // sheen colour and roughness
+    relief: vec4f,  // parallax height scale, mid level, unused, 1 when on (ShadingConstants.Relief)
 };
 struct VertexData {
     @location(0) position: vec3f,
@@ -97,6 +102,8 @@ struct Fog {
 @group(1) @binding(5) var emissive_map: texture_2d<f32>;
 @group(1) @binding(6) var surface_sampler: sampler;
 @group(1) @binding(7) var<storage, read> palette: array<mat4x4f>;
+@group(1) @binding(8) var height_map: texture_2d<f32>;
+@group(1) @binding(9) var toon_ramp: texture_2d<f32>;
 // Dynamic layers (dynamic_layers.glsl): per layer (linear colour, opacity) and (roughness, metallic, tiling, has texture)
 // after the count, then the layer UV of each vertex; the layer textures (coverage in alpha, tint in RGB) and the tiled
 // textures, one array layer per layer.
@@ -180,6 +187,39 @@ fn apply_layers(base: LayeredSurface, uv: vec2f) -> LayeredSurface {
 @fragment fn shadow_fragment(input: ShadowVaryings) {
     let alpha = textureSample(albedo_map, surface_sampler, input.uv).a * instance.base_color.a;
     if alpha < instance.surface.z { discard; }
+}
+
+// Inverted hull outlines (outline_hull.vert and .frag): each vertex moves along its normal by the material's width in
+// framebuffer pixels, solving the perspective divide for the distance, and the back faces draw the outline colour.
+struct HullVaryings {
+    @builtin(position) clip: vec4f,
+    @location(0) position: vec3f,
+    @location(1) uv: vec2f,
+};
+
+@vertex fn hull_vertex(input: VertexData) -> HullVaryings {
+    let skin = skinning(input);
+    let world = instance.world * skin * vec4f(input.position, 1);
+    let basis = mat3x3f(skin[0].xyz, skin[1].xyz, skin[2].xyz);
+    let cofactors = mat3x3f(cross(basis[1], basis[2]), cross(basis[2], basis[0]), cross(basis[0], basis[1]));
+    let orientation = select(-1.0, 1.0, determinant(basis) >= 0);
+    let normal = (instance.normals * vec4f(cofactors * input.normal * orientation, 0)).xyz;
+    var clip = frame.view_projection * world;
+    let toward = frame.view_projection * vec4f(normal, 0);
+    let projected = (toward.xy * clip.w - clip.xy * toward.w) * (0.5 * frame.view.xy);
+    let width = instance.outline.w;
+    let denominator = length(projected) - width * clip.w * toward.w;
+    var distance = 0.0;
+    if denominator > 1e-6 && clip.w > 0.0 { distance = width * clip.w * clip.w / denominator; }
+    clip += distance * toward;
+    return HullVaryings(clip, world.xyz + distance * normal, input.uv);
+}
+
+@fragment fn hull_fragment(input: HullVaryings) -> @location(0) vec4f {
+    let alpha = textureSample(albedo_map, surface_sampler, input.uv).a * instance.base_color.a;
+    if alpha < instance.surface.z { discard; }
+    let view_depth = (frame.view_projection * vec4f(input.position, 1)).w;
+    return vec4f(apply_fog(instance.outline.rgb, input.clip.xy, view_depth), 1);
 }
 
 fn direction(value: vec3f) -> vec3f {
@@ -345,7 +385,7 @@ fn ltc_image(layer: f32, quad: array<vec3f, 4>, mean_direction: vec3f) -> vec3f 
         i32(layer), lod).rgb;
 }
 
-fn rect_light(light: Light, p: vec3f, n: vec3f, v: vec3f, albedo: vec3f, metallic: f32, roughness: f32) -> vec3f {
+fn rect_light(light: Light, p: vec3f, n: vec3f, v: vec3f, albedo: vec3f, metallic: f32, roughness: f32, toon: vec4f) -> vec3f {
     let center = light.position_range.xyz;
     let right = light.axis_a.xyz;
     let up = light.axis_b.xyz;
@@ -388,6 +428,14 @@ fn rect_light(light: Light, p: vec3f, n: vec3f, v: vec3f, albedo: vec3f, metalli
     if light.extra.y >= 0.0 {
         if specular_form.form > 0.0 { specular_tint = ltc_image(light.extra.y, lobe, specular_form.mean_direction); }
         if diffuse_form.form > 0.0 { diffuse_tint = ltc_image(light.extra.y, local, diffuse_form.mean_direction); }
+    }
+    if toon.x >= 0.0 {
+        // Keep the LTC footprint and image tint, including lights straddling the horizon.
+        let to_center = center - p;
+        let cosine = dot(n, to_center) * inverseSqrt(max(dot(to_center, to_center), 1e-8));
+        let diffuse = albedo * mix(vec3f(0.45), vec3f(1.35), toon_diffuse(cosine, toon.x)) * diffuse_form.form * diffuse_tint;
+        let highlight = mix(vec3f(1), albedo, metallic) * step(0.15, specular_form.form) * toon.z * specular_tint;
+        return light.color_offset.rgb * window * (diffuse + highlight);
     }
     let f0 = mix(vec3f(0.04), albedo, metallic);
     let specular = (f0 * magnitude.x + (1.0 - f0) * magnitude.y) * specular_form.form * specular_tint;
@@ -853,8 +901,17 @@ fn importance_sample_ggx(xi: vec2f, n: vec3f, a: f32) -> vec3f {
     let samples = 256u;
     var scale = 0.0;
     var bias = 0.0;
+    var sheen = 0.0;
     for (var i = 0u; i < samples; i++) {
-        let h = importance_sample_ggx(hammersley(i, samples), vec3f(0, 0, 1), a);
+        let xi = hammersley(i, samples);
+        // The sheen's directional albedo: importance sample D_Charlie(H) * (N.H), then integrate the Neubelt visibility.
+        let sin_theta = pow(xi.x, 1.0 / (2.0 + 1.0 / max(a, 0.0049)));
+        let cos_theta = sqrt(max(1.0 - sin_theta * sin_theta, 0.0));
+        let sheen_h = vec3f(sin_theta * vec2f(cos(2.0 * PI * xi.y), sin(2.0 * PI * xi.y)), cos_theta);
+        let sheen_vh = dot(v, sheen_h);
+        let sheen_nl = 2.0 * sheen_vh * cos_theta - nv;
+        if sheen_nl > 0.0 { sheen += (sheen_vh * sheen_nl) / max(cos_theta * (nv + sheen_nl - nv * sheen_nl), 1e-5); }
+        let h = importance_sample_ggx(xi, vec3f(0, 0, 1), a);
         let l = normalize(2.0 * dot(v, h) * h - v);
         if l.z <= 0.0 { continue; }
         let vh = max(dot(v, h), 0.0);
@@ -864,14 +921,25 @@ fn importance_sample_ggx(xi: vec2f, n: vec3f, a: f32) -> vec3f {
         scale += (1.0 - fresnel) * visibility;
         bias += fresnel * visibility;
     }
-    return vec4f(vec2f(scale, bias) / f32(samples), 0, 0);
+    return vec4f(vec2f(scale, bias) / f32(samples), clamp(sheen / f32(samples), 0.0, 1.0), 0);
 }
 
 // The split-sum ambient of environment() in surface_lighting.glsl: irradiance for the diffuse lobe, the prefiltered
 // cube for the specular one, with the screen-space AO and reflections on opaque surfaces.
 fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f, pixel: vec2f) -> vec3f {
+    let ambient = ambient_light(albedo, metallic, roughness, n, v, pixel, 0.04);
+    return ambient.diffuse + ambient.specular;
+}
+
+struct Ambient {
+    diffuse: vec3f,
+    specular: vec3f,
+};
+
+// environment() with its diffuse and specular lobes apart, for a dielectric reflectance of the material's index of refraction.
+fn ambient_light(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f, pixel: vec2f, dielectric: f32) -> Ambient {
     let nv = max(dot(n, v), 1e-4);
-    let f0 = mix(vec3f(0.04), albedo, metallic);
+    let f0 = mix(vec3f(dielectric), albedo, metallic);
     let f = f0 + (max(vec3f(1.0 - roughness), f0) - f0) * pow(1.0 - nv, 5.0);
     let diffuse = (1.0 - f) * (1.0 - metallic) * albedo * textureSampleLevel(irradiance_map, light_sampler, n, 0.0).rgb;
     let max_mip = f32(textureNumLevels(prefiltered_map) - 1);
@@ -888,20 +956,213 @@ fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f,
     let bounced = max(vec3f(ao), ((2.0404 * albedo - 0.3324) * ao + (-4.7951 * albedo + 0.6417)) * ao * ao
         + (2.7552 * albedo + 0.6903) * ao);
     let specular_occlusion = clamp(pow(nv + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
-    return diffuse * min(bounced, vec3f(1)) + (prefiltered * (1.0 - ssr.a) + ssr.rgb) * (f * brdf.x + brdf.y) * specular_occlusion;
+    return Ambient(diffuse * min(bounced, vec3f(1)), (prefiltered * (1.0 - ssr.a) + ssr.rgb) * (f * brdf.x + brdf.y) * specular_occlusion);
+}
+
+// Toon shading (toonDiffuse, shadeToon and the ambient of lightSurface in surface_lighting.glsl). A ramp strip stores one
+// RGB multiplier per band; level zero is fetched so that filtering cannot soften the steps.
+fn toon_diffuse(cosine: f32, bands: f32) -> vec3f {
+    let x = clamp(cosine, 0.0, 1.0);
+    if bands == 0.0 {
+        let width = i32(textureDimensions(toon_ramp, 0).x);
+        return textureLoad(toon_ramp, vec2i(min(i32(x * f32(width)), width - 1), 0), 0).rgb;
+    }
+    return vec3f(min(floor(x * bands), bands - 1.0) / (bands - 1.0));
+}
+
+fn shade_toon(n: vec3f, v: vec3f, l: vec3f, albedo: vec3f, roughness: f32, metallic: f32) -> vec3f {
+    let cosine = dot(n, l);
+    if cosine <= 0.0 { return vec3f(0); }
+    let highlight = step(mix(0.995, 0.70, roughness), dot(n, direction(v + l)));
+    let specular = mix(vec3f(1), albedo, metallic) * highlight * instance.toon.z;
+    return albedo * toon_diffuse(cosine, instance.toon.x) / PI + specular;
+}
+
+fn toon_ambient(albedo: vec3f, n: vec3f, v: vec3f, pixel: vec2f, occlusion: f32) -> vec3f {
+    var ao = 1.0;
+    if opaque_pass && frame.screen_space.x > 0.0 { ao = mix(1.0, textureLoad(screen_ao, vec2i(pixel), 0).r, frame.screen_space.x); }
+    let sky = textureSampleLevel(irradiance_map, light_sampler, vec3f(0, 1, 0), 0.0).rgb;
+    let rim = smoothstep(0.68, 0.74, 1.0 - max(dot(n, v), 0.0));
+    return albedo * sky * (ao * occlusion) + mix(vec3f(1), albedo, 0.35) * (rim * instance.toon.w);
+}
+
+// The clear coat and sheen lobes of layeredDirect and layeredEnvironment (surface_lighting.glsl). The browser draws the
+// layers' factors without their maps; anisotropy, transmission and iridescence are not drawn.
+fn max_channel(value: vec3f) -> f32 { return max(value.r, max(value.g, value.b)); }
+
+fn ggx_distribution(nh: f32, alpha: f32) -> f32 {
+    let a2 = alpha * alpha;
+    let denominator = (1.0 - nh * nh) + nh * nh * a2;
+    return a2 / (PI * denominator * denominator);
+}
+
+fn sheen_roughness() -> f32 { return clamp(instance.sheen.a, 0.07, 1.0); }
+fn coat_roughness() -> f32 { return clamp(instance.coat.y, 0.045, 1.0); }
+
+// The sheen's directional albedo toward the viewer, from the BRDF table's blue channel.
+fn sheen_energy(n: vec3f, v: vec3f) -> f32 {
+    if max_channel(instance.sheen.rgb) <= 0.0 { return 0.0; }
+    return textureSampleLevel(brdf_lut, light_sampler, vec2f(max(dot(n, v), 0.0), sheen_roughness()), 0.0).b;
+}
+
+fn environment_lobe(reflected: vec3f, roughness: f32) -> vec3f {
+    let max_mip = f32(textureNumLevels(prefiltered_map) - 1);
+    return textureSampleLevel(prefiltered_map, light_sampler, reflected, roughness * max_mip).rgb;
+}
+
+fn layered_direct(n: vec3f, coat_n: vec3f, v: vec3f, l: vec3f, albedo: vec3f, roughness: f32, metallic: f32, view_sheen: f32) -> vec3f {
+    let nl = max(dot(n, l), 0.0);
+    let nv = max(dot(n, v), 1e-4);
+    let h = direction(v + l);
+    let vh = max(dot(v, h), 0.0);
+    var diffuse = vec3f(0);
+    var specular = vec3f(0);
+    if nl > 0.0 {
+        let nh = max(dot(n, h), 0.0);
+        let f0 = mix(vec3f(instance.coat.z), albedo, metallic);
+        let f = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
+        let k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
+        let brdf = ggx_distribution(nh, roughness * roughness) * (nv / mix(nv, 1.0, k)) * (nl / mix(nl, 1.0, k)) / (4.0 * nv * nl + 1e-4);
+        diffuse = (1.0 - f) * (1.0 - metallic) * albedo * nl / PI;
+        specular = f * brdf * nl;
+        let sheen = instance.sheen.rgb;
+        if max_channel(sheen) > 0.0 {
+            let alpha = sheen_roughness() * sheen_roughness();
+            let charlie = (2.0 + 1.0 / alpha) * pow(max(1.0 - nh * nh, 0.0), 0.5 / alpha) / (2.0 * PI);
+            let visibility = 1.0 / max(4.0 * (nv + nl - nv * nl), 1e-4);
+            let energy = textureSampleLevel(brdf_lut, light_sampler, vec2f(nl, sheen_roughness()), 0.0).b;
+            let base_scale = 1.0 - max_channel(sheen) * max(energy, view_sheen);
+            diffuse *= base_scale;
+            specular = specular * base_scale + sheen * (charlie * visibility * nl);
+        }
+    }
+    let coat = instance.coat.x;
+    if coat > 0.0 {
+        let cl = max(dot(coat_n, l), 0.0);
+        let ch = max(dot(coat_n, h), 0.0);
+        let fc = coat * mix(0.04, 1.0, pow(1.0 - vh, 5.0));
+        diffuse *= 1.0 - fc;
+        specular *= (1.0 - fc) * (1.0 - fc);
+        // Filament's Kelemen visibility for the isotropic top lobe.
+        specular += fc * ggx_distribution(ch, coat_roughness() * coat_roughness()) * cl / max(4.0 * vh * vh, 1e-4);
+    }
+    return diffuse + specular;
+}
+
+fn layered_ambient(base: Ambient, n: vec3f, coat_n: vec3f, v: vec3f, view_sheen: f32) -> vec3f {
+    var ambient = base;
+    let sheen = instance.sheen.rgb;
+    if max_channel(sheen) > 0.0 {
+        let energy = 1.0 - max_channel(sheen) * view_sheen;
+        ambient.diffuse *= energy;
+        ambient.specular = ambient.specular * energy
+            + environment_lobe(reflect(-v, n), mix(0.55, 1.0, sheen_roughness())) * sheen * view_sheen;
+    }
+    let coat = instance.coat.x;
+    if coat > 0.0 {
+        let dfg = textureSampleLevel(brdf_lut, light_sampler, vec2f(max(dot(coat_n, v), 0.0), coat_roughness()), 0.0).rg;
+        let coat_energy = coat * (dfg.x * 0.04 + dfg.y);
+        ambient.diffuse *= 1.0 - coat_energy;
+        ambient.specular = ambient.specular * (1.0 - coat_energy) * (1.0 - coat_energy)
+            + environment_lobe(reflect(-v, coat_n), coat_roughness()) * coat_energy;
+    }
+    return ambient.diffuse + ambient.specular;
+}
+
+// Light arriving from direction l, per unit of radiance: toon, layered or plain, as the material's constants choose.
+fn surface_light(n: vec3f, coat_n: vec3f, v: vec3f, l: vec3f, albedo: vec3f, roughness: f32, metallic: f32, view_sheen: f32) -> vec3f {
+    if instance.toon.x >= 0.0 { return shade_toon(n, v, l, albedo, roughness, metallic); }
+    if instance.coat.w > 0.0 { return layered_direct(n, coat_n, v, l, albedo, roughness, metallic, view_sheen); }
+    return shade(n, v, l, albedo, roughness, metallic);
+}
+
+// Parallax relief (displacement_fragment.glsl without tessellation or depth writes): the UV the view ray meets the height
+// field at, and the relief's self-shadow on the sun.
+struct Relief {
+    uv: vec2f,
+    sun: f32,
+};
+
+fn height_at(uv: vec2f, dx: vec2f, dy: vec2f) -> f32 {
+    return textureSampleGrad(height_map, surface_sampler, uv, dx, dy).r;
+}
+
+fn parallax(position: vec3f, normal: vec3f, uv: vec2f, dx: vec2f, dy: vec2f, dpdx_world: vec3f, dpdy_world: vec3f) -> Relief {
+    var result = Relief(uv, 1.0);
+    let settings = instance.relief;
+    if settings.w == 0.0 { return result; }
+    let n = direction(normal);
+    // Convert world displacement to UV using the local UV Jacobian, which accounts for tiling, mirrored UVs and
+    // non-uniform scale.
+    let dual_x = cross(dpdy_world, n);
+    let dual_y = cross(n, dpdx_world);
+    let jacobian = dot(dpdx_world, dual_x);
+    if abs(jacobian) < 1e-12 || abs(dx.x * dy.y - dx.y * dy.x) < 1e-12 { return result; }
+    let grad_u = (dual_x * dx.x + dual_y * dy.x) / jacobian;
+    let grad_v = (dual_x * dx.y + dual_y * dy.y) / jacobian;
+    let view_delta = frame.eye_count.xyz - position;
+    let distance_to_view = length(view_delta);
+    var strength = 1.0 - smoothstep(25.0, 40.0, distance_to_view);
+    if strength <= 0.0 { return result; }
+    let view_ray = view_delta / distance_to_view;
+    let cosine = dot(n, view_ray);
+    // Fade unreliable tangent rays out instead of displacing them an unbounded distance.
+    strength *= smoothstep(0.025, 0.12, cosine);
+    let scale = settings.x * strength;
+    if scale <= 0.0 { return result; }
+    let view_slope = vec2f(dot(grad_u, view_ray), dot(grad_v, view_ray)) / cosine * scale;
+    let top = 1.0 - settings.y;
+    let simple_depth = 1.0 - height_at(uv, dx, dy);
+    let pom_weight = 1.0 - smoothstep(12.0, 25.0, distance_to_view);
+    var hit = simple_depth;
+    if pom_weight > 0.0 {
+        let steps = i32(ceil(mix(32.0, 8.0, clamp(cosine, 0.0, 1.0))));
+        let step_size = 1.0 / f32(steps);
+        let start = uv + view_slope * top;
+        var before = 1.0 - height_at(start, dx, dy);
+        var depth = 0.0;
+        for (var i = 1; i <= steps && before > 0.0; i++) {
+            depth = f32(i) * step_size;
+            let after = 1.0 - height_at(start - view_slope * depth, dx, dy) - depth;
+            if after <= 0.0 || i == steps {
+                depth -= step_size * (1.0 - clamp(before / max(before - after, 1e-6), 0.0, 1.0));
+                break;
+            }
+            before = after;
+        }
+        hit = mix(simple_depth, depth, pom_weight);
+        let sun = direction(-frame.sun_direction.xyz);
+        let light_cosine = dot(n, sun);
+        if light_cosine > 0.02 && depth > 0.02 {
+            let sun_slope = vec2f(dot(grad_u, sun), dot(grad_v, sun)) * scale / light_cosine;
+            let hit_uv = start - view_slope * depth;
+            var blocker = 0.0;
+            for (var i = 1; i <= 12; i++) {
+                let rise = depth * f32(i) / 12.0;
+                blocker = max(blocker, depth - rise - (1.0 - height_at(hit_uv + sun_slope * rise, dx, dy)) - 0.025);
+            }
+            result.sun = 1.0 - smoothstep(0.0, 0.12, blocker) * pom_weight * strength;
+        }
+    }
+    result.uv = uv + view_slope * (top - hit);
+    return result;
 }
 
 @fragment fn fragment_main(input: Varyings) -> @location(0) vec4f {
-    let albedo = textureSample(albedo_map, surface_sampler, input.uv) * instance.base_color;
-    let mr = textureSample(metallic_roughness_map, surface_sampler, input.uv).gb;
-    let ao = textureSample(occlusion_map, surface_sampler, input.uv).r;
-    let emissive = textureSample(emissive_map, surface_sampler, input.uv).rgb * instance.emissive_occlusion.rgb;
-    // Z comes from X and Y, so two-channel BC5 maps and RGB maps read alike, as on desktop.
-    let mapped_xy = textureSample(normal_map, surface_sampler, input.uv).xy * 2.0 - 1.0;
-    let mapped_normal = vec3f(mapped_xy, sqrt(max(0.0, 1.0 - dot(mapped_xy, mapped_xy))));
     // Cookies pick their mip from these; derivatives need uniform control flow, so they come before the light loop.
     let dpdx_world = dpdx(input.position);
     let dpdy_world = dpdy(input.position);
+    let uv_dx = dpdx(input.uv);
+    let uv_dy = dpdy(input.uv);
+    let relief = parallax(input.position, input.normal, input.uv, uv_dx, uv_dy, dpdx_world, dpdy_world);
+    let uv = relief.uv;
+    let albedo = textureSampleGrad(albedo_map, surface_sampler, uv, uv_dx, uv_dy) * instance.base_color;
+    let mr = textureSampleGrad(metallic_roughness_map, surface_sampler, uv, uv_dx, uv_dy).gb;
+    let ao = textureSampleGrad(occlusion_map, surface_sampler, uv, uv_dx, uv_dy).r;
+    let emissive = textureSampleGrad(emissive_map, surface_sampler, uv, uv_dx, uv_dy).rgb * instance.emissive_occlusion.rgb;
+    // Z comes from X and Y, so two-channel BC5 maps and RGB maps read alike, as on desktop.
+    let mapped_xy = textureSampleGrad(normal_map, surface_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0;
+    let mapped_normal = vec3f(mapped_xy, sqrt(max(0.0, 1.0 - dot(mapped_xy, mapped_xy))));
     // Layer textures sample with derivatives too.
     let layered = apply_layers(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
         clamp(instance.surface.y * mr.x, 0.045, 1.0)), input.layer_uv);
@@ -924,21 +1185,56 @@ fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f,
     let roughness = weathered.roughness;
     let metallic = weathered.metallic;
     let sun = direction(-frame.sun_direction.xyz);
+    let toon = instance.toon;
+    let coated = toon.x < 0.0 && instance.coat.w > 0.0;
+    // Without a clear coat normal map the coat follows the geometry, as on desktop.
+    let coat_n = geometric_normal;
+    let view_sheen = sheen_energy(n, v);
     // Occlusion is baked ambient shadowing, so it dims the environment only, as on desktop.
-    var result = environment(color, metallic, roughness, n, v, input.clip.xy) * mix(1.0, ao, instance.emissive_occlusion.w);
-    result += frame.sun_color.rgb * shadow(input.position, geometric_normal, sun) *
-        shade(n, v, sun, color, roughness, metallic);
+    let occlusion = mix(1.0, ao, instance.emissive_occlusion.w);
+    var result: vec3f;
+    if toon.x >= 0.0 {
+        result = toon_ambient(color, n, v, input.clip.xy, occlusion);
+    } else {
+        let ambient = ambient_light(color, metallic, roughness, n, v, input.clip.xy, select(0.04, instance.coat.z, coated));
+        result = select(ambient.diffuse + ambient.specular, layered_ambient(ambient, n, coat_n, v, view_sheen), coated) * occlusion;
+    }
+    let sun_visibility = shadow(input.position, geometric_normal, sun) * relief.sun;
+    // A toon surface takes the sun only where its shadow is lighter than the threshold.
+    let sun_light = select(sun_visibility, step(toon.y, sun_visibility), toon.x >= 0.0);
+    result += frame.sun_color.rgb * sun_light * surface_light(n, coat_n, v, sun, color, roughness, metallic, view_sheen);
     for (var i = 0u; i < u32(frame.eye_count.w); i++) {
         let light = frame.lights[i];
         if light.extra.x > 0.5 {
-            result += rect_light(light, input.position, n, v, color, metallic, roughness);
+            if !coated {
+                result += rect_light(light, input.position, n, v, color, metallic, roughness, toon);
+                continue;
+            }
+            // Quadrature across the emitter so that every layer sees the same directions (lightLayeredSurface).
+            let area = 4.0 * length(cross(light.axis_a.xyz, light.axis_b.xyz));
+            for (var corner = 0; corner < 4; corner++) {
+                let offset = vec2f(select(-1.0, 1.0, (corner & 1) != 0), select(-1.0, 1.0, (corner & 2) != 0)) * 0.57735;
+                let delta = light.position_range.xyz + light.axis_a.xyz * offset.x + light.axis_b.xyz * offset.y - input.position;
+                let d2 = max(dot(delta, delta), 1e-4);
+                let l = delta * inverseSqrt(d2);
+                var emitting = dot(-l, light.direction_scale.xyz);
+                emitting = select(max(emitting, 0.0), abs(emitting), light.extra.w > 0.5);
+                let ratio = d2 / (light.position_range.w * light.position_range.w);
+                let window = max(1.0 - ratio * ratio, 0.0);
+                var tint = vec3f(1);
+                if light.extra.y >= 0.0 {
+                    tint = textureSampleLevel(light_images, light_sampler, vec2f(offset.x, -offset.y) * 0.5 + 0.5, i32(light.extra.y), 0.0).rgb;
+                }
+                result += tint * light.color_offset.rgb * (emitting * window * window * area / (4.0 * d2))
+                    * layered_direct(n, coat_n, v, l, color, roughness, metallic, view_sheen);
+            }
             continue;
         }
         var l: vec3f;
         let attenuation = light_attenuation(light, input.position, &l);
         if attenuation <= 0.0 { continue; }
         result += light.color_offset.rgb * attenuation * light_cookie(light, input.position, dpdx_world, dpdy_world) *
-            shade(n, v, l, color, roughness, metallic);
+            surface_light(n, coat_n, v, l, color, roughness, metallic, view_sheen);
     }
     let view_depth = (frame.view_projection * vec4f(input.position, 1)).w;
     return vec4f(apply_fog(result + emissive, input.clip.xy, view_depth), albedo.a);
@@ -947,11 +1243,14 @@ fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f,
 // The screen prepass (mesh_prepass.frag): the weathered roughness and the mapped normal of each opaque surface, which
 // the reflection trace reads, over a depth of its own.
 @fragment fn prepass_fragment(input: Varyings) -> @location(0) vec4f {
-    let albedo = textureSample(albedo_map, surface_sampler, input.uv) * instance.base_color;
     let dpdx_world = dpdx(input.position);
     let dpdy_world = dpdy(input.position);
-    let mr = textureSample(metallic_roughness_map, surface_sampler, input.uv).gb;
-    let mapped_xy = textureSample(normal_map, surface_sampler, input.uv).xy * 2.0 - 1.0;
+    let uv_dx = dpdx(input.uv);
+    let uv_dy = dpdy(input.uv);
+    let uv = parallax(input.position, input.normal, input.uv, uv_dx, uv_dy, dpdx_world, dpdy_world).uv;
+    let albedo = textureSampleGrad(albedo_map, surface_sampler, uv, uv_dx, uv_dy) * instance.base_color;
+    let mr = textureSampleGrad(metallic_roughness_map, surface_sampler, uv, uv_dx, uv_dy).gb;
+    let mapped_xy = textureSampleGrad(normal_map, surface_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0;
     let mapped_normal = vec3f(mapped_xy, sqrt(max(0.0, 1.0 - dot(mapped_xy, mapped_xy))));
     let layered = apply_layers(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
         clamp(instance.surface.y * mr.x, 0.045, 1.0)), input.layer_uv);

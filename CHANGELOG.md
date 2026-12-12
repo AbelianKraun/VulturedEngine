@@ -4,6 +4,11 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Web toon shading, material layers and relief
+- The web player draws toon shading, inverted hull outlines, the clear coat and sheen layers and parallax relief, and the browser `Material` has the desktop's `ShadingModel`, `ToonBands`, `ToonRamp`, `ToonShadowThreshold`, `ToonSpecularStrength`, `ToonRimStrength`, `OutlineColor`, `OutlineWidth`, `Layers`, `LayerMaps` and `Displacement`, so scripts set them with the same code on desktop and web. The Surface component and material assets draw the same fields, and `App.CreateMaterial`'s height map now draws as parallax.
+- Differences from desktop: layer maps, anisotropy, transmission, iridescence, subsurface, double-sided layers, the screen-space outline pass and parallax depth writes are not drawn in the browser, and tessellation draws as parallax. The web player now needs 22 sampled textures per shader stage.
+- The web sample's **Q** key steps the sphere through a toon material with an outline, a coated and sheened one and one with relief.
+
 ### Web decals
 - The web player draws decals: Decal components, the temporary decals scripts spawn through `App.Decals` and `Scene.Decals`, and `App.GetDecal` runtime textures behave as on desktop, with the same API and no `#if`. Albedo, normal maps, tint, blend, roughness, metallic, sort order, receive masks and the grazing and distance fades all apply, and `Scene.DecalsEnabled` turns them off. Desktop and web share the decal culling, packing and screen-tile binning (`DecalBatcher`).
 - The ground that water soaks with `WetShore` is now one of these decals on the web too, without the former limit of 32 per frame.

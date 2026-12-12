@@ -118,8 +118,8 @@ public sealed partial class AppServices
 
     /// <summary>
     /// A plain PBR material of <paramref name="color"/>, or of <paramref name="albedo"/> tinted by it, with an optional
-    /// normal map, as on desktop. The browser has no parallax or displacement, so <paramref name="heightMap"/> is kept
-    /// but not drawn. Register it with <see cref="MaterialAssets.Register"/> and assign it to nodes to draw it.
+    /// normal map and a height map that <see cref="Material.Displacement"/> draws as parallax, as on desktop. Register it
+    /// with <see cref="MaterialAssets.Register"/> and assign it to nodes to draw it.
     /// </summary>
     public Material CreateMaterial(System.Numerics.Vector4 color, Texture? albedo = null, Texture? normalMap = null, Texture? heightMap = null) =>
         new(new SurfaceSettings { BaseColor = color }) { AlbedoTexture = albedo, NormalTexture = normalMap, HeightTexture = heightMap };

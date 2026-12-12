@@ -192,19 +192,23 @@ const player = await startPlayer(await createRuntime(), {
     layerPattern(id, layer, rgba) { assert.ok(layer < layerSurfaces.get(id)); assert.equal(rgba.byteLength, 256 * 256 * 4); },
     writeLayers(id, rects, rgba) { checkRects(rects, rgba); assert.ok(layerSurfaces.has(id)); },
     releaseLayerSurface(id) { assert.ok(layerSurfaces.delete(id)); },
-    drawMesh(mesh, albedo, normal, mr, ao, emission, uniforms, skin, mirrored, blended, depth, video, occludes, layers) {
+    drawMesh(mesh, albedo, normal, mr, ao, emission, height, ramp, uniforms, skin, mirrored, blended, depth, video, occludes, layers) {
         assert.equal(typeof occludes, "boolean");
-        assert.equal(uniforms.byteLength, 192);
+        // DrawData: the 192 bytes of the lit surface, then toon, outline, coat, sheen and relief (ShadingConstants).
+        assert.equal(uniforms.byteLength, 272);
         assert.ok(layers === 0 || layerSurfaces.has(layers));
         assert.equal(skin.byteLength % 64, 0);
         assert.ok(meshes.has(mesh));
-        for (const id of [albedo, normal, mr, ao, emission]) assert.ok(id === 0 || textures.has(id));
+        for (const id of [albedo, normal, mr, ao, emission, height, ramp]) assert.ok(id === 0 || textures.has(id));
         if (video) assert.ok(videos.has(video));
         assert.ok(Number.isFinite(depth));
+        const values = floats(uniforms);
         submissions.push({
-            mesh, albedo, normal, rotation: floats(uniforms)[2], emissive: floats(uniforms)[40],
+            mesh, albedo, normal, height, rotation: values[2], emissive: values[40],
             joints: [...floats(skin)], blended, video, occludes,
-            world: [...floats(uniforms).subarray(0, 16)], color: [...floats(uniforms).subarray(32, 36)],
+            world: [...values.subarray(0, 16)], color: [...values.subarray(32, 36)],
+            toon: [...values.subarray(48, 52)], outline: [...values.subarray(52, 56)], coat: [...values.subarray(56, 60)],
+            sheen: [...values.subarray(60, 64)], relief: [...values.subarray(64, 68)],
         });
     },
     endFrame() { frames++; },
@@ -544,6 +548,29 @@ assert.ok(borrowed.normal && textures.get(borrowed.normal) === false, "The asset
 frame();
 key("B");
 assert.equal(submissions[2].albedo, sphereAlbedo, "The sphere gets its own surface back.");
+// Q steps the sphere through the script-set shading models: toon bands with an inverted hull of 3 px (the script turns
+// the scene's hulls on), a clear coat over a sheen, then parallax relief from a linear height map; the fourth press gives
+// the sphere its own surface back. DrawData carries ShadingConstants after the lit surface.
+assert.deepEqual(submissions[2].toon.map(v => +v.toFixed(3)), [-1, 0.5, 0.25, 0.3], "A lit surface draws no toon.");
+assert.deepEqual([submissions[2].outline[3], submissions[2].coat[3], submissions[2].relief[3]], [0, 0, 0], "Nor hulls, layers or relief.");
+frame();
+key("Q");
+assert.deepEqual(submissions[2].toon.map(v => +v.toFixed(3)), [3, 0.5, 0.25, 0.5], "The toon material draws three bands and its rim.");
+assert.equal(submissions[2].outline[3], 3, "Its hull is 3 px wide while the scene draws hulls.");
+assert.equal(submissions[2].coat[3], 0, "A toon surface takes no layers, as on desktop.");
+frame();
+key("Q");
+assert.deepEqual(submissions[2].coat.map(v => +v.toFixed(3)), [1, 0.05, 0.04, 1], "The clear coat reaches the sphere.");
+assert.deepEqual(submissions[2].sheen.map(v => +v.toFixed(3)), [1, 0.7, 0.9, 0.5], "So does the sheen.");
+assert.equal(submissions[2].outline[3], 0, "The script turned the hulls off.");
+frame();
+key("Q");
+assert.deepEqual(submissions[2].relief.map(v => +v.toFixed(3)), [0.1, 0.5, 0, 1], "Parallax relief reaches the sphere.");
+assert.ok(submissions[2].height && textures.get(submissions[2].height) === false, "Its height map is linear.");
+frame();
+key("Q");
+assert.equal(submissions[2].albedo, sphereAlbedo, "The sphere gets its own surface back.");
+assert.equal(submissions[2].relief[3], 0, "Without relief.");
 // The script throws a window it painted (a DynamicTexture) through the spot and gives the lamp a cube cookie: the window
 // fills one light image layer and the cube six, once. The next press swaps the window for a loaded image, the third
 // takes both cookies away. GpuLight.Extra: x = kind, y = image layer, z = first cube layer.

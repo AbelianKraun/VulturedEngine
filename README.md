@@ -41,7 +41,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Launcher with recent projects, templates and automatic updates.
 
 **Web**
-- Browser player on .NET WebAssembly and WebGPU, with most of the desktop lighting, weather, water, decals, particles, trails and post-processing.
+- Browser player on .NET WebAssembly and WebGPU, with most of the desktop lighting, toon and layered materials, parallax relief, weather, water, decals, particles, trails and post-processing.
 - Exported packs are split into verified parts and resume interrupted downloads.
 
 Every technique and its source is listed in [CREDITS.md](CREDITS.md).

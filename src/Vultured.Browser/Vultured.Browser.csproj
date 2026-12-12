@@ -88,6 +88,7 @@
                       ../Vultured/DecalBatcher.cs;
                       ../Vultured/Bc7*.cs;
                       ../Vultured/DisplacementSettings.cs;
+                      ../Vultured/ShadingConstants.cs;
                       ../Vultured/ElectricArc.cs;
                       ../Vultured/FogMath.cs;
                       ../Vultured/FogUniforms.cs;

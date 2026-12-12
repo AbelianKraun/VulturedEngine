@@ -41,7 +41,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         Vector4 WeatherDrift, Vector4 Lightning, Vector4 CloudShape, Vector4 CloudWind, Vector4 ScreenSpace);
 
     [StructLayout(LayoutKind.Sequential)]
-    private record struct DrawData(Matrix4x4 World, Matrix4x4 Normals, Vector4 BaseColor, Vector4 Surface, Vector4 Emissive, Vector4 Layers);
+    private record struct DrawData(Matrix4x4 World, Matrix4x4 Normals, Vector4 BaseColor, Vector4 Surface, Vector4 Emissive, Vector4 Layers,
+        Vector4 Toon, Vector4 Outline, Vector4 Coat, Vector4 Sheen, Vector4 Relief);
 
     private static readonly LightGather Gathered = new();
     private static readonly List<WebLight> Selected = [];
@@ -58,6 +59,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     /// <summary>The lighting the environment maps were last baked for, and the time that bake started.</summary>
     private static FrameLighting? _environmentFor;
     private static double _environmentAt;
+    /// <summary>Whether the active scene draws inverted hull outlines (<c>Rendering.Outlines.InvertedHull</c>) this frame.</summary>
+    private static bool _invertedHulls;
 
     /// <summary>
     /// Sends the frame's view, sun, weather, the local lights nearest the view, the volumetric fog and the post chain's
@@ -67,6 +70,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     internal static void BeginFrame(PackedAssets assets, Scene active, IEnumerable<Scene> scenes, int width, int height, double time)
     {
         var camera = active.MainCamera;
+        _invertedHulls = active.Rendering.Outlines.InvertedHull;
         var aspect = (float)width / height;
         var projection = WebSceneRendering.ViewProjection(camera, aspect);
         Matrix4x4.Invert(projection, out var inverse);
@@ -255,7 +259,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
                 : material is null ? part : null;
             var surface = authored ?? material?.Surface ?? part?.Material ?? ResolveMaterial("builtin:Default");
             var runtime = new RuntimeMaps(authored is null ? material?.AlbedoTexture : null, authored is null ? material?.NormalTexture : null,
-                node.Components.DynamicLayers is not null ? node.Runtime.DynamicLayers : null);
+                node.Components.DynamicLayers is not null ? node.Runtime.DynamicLayers : null,
+                Height: authored is null ? material?.HeightTexture : null);
             var video = videos.ScreenId(node);
             if (part is null)
             {
@@ -288,7 +293,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     }
 
     /// <summary>The script textures of the node's shared material, the node's Dynamic layers and an area light's image; any may be null.</summary>
-    private readonly record struct RuntimeMaps(Texture? Albedo, Texture? Normal, DynamicLayerSurface? Layers, Texture? Emissive = null);
+    private readonly record struct RuntimeMaps(Texture? Albedo, Texture? Normal, DynamicLayerSurface? Layers, Texture? Emissive = null,
+        Texture? Height = null);
 
     /// <param name="imported">The glTF part whose images fill the maps the appearance has no key for; null for none.</param>
     /// <param name="receiver">The layers whose decals the surface receives (the node's layer mask); blended surfaces receive none, as on desktop.</param>
@@ -312,17 +318,25 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             : Texture(appearance.EmissiveMap, BuildAssetKind.Color, maps?.EmissiveImage ?? -1);
         var albedo = runtime.Albedo is { IsDisposed: false } albedoTexture ? TextureId(assets, albedoTexture)
             : Texture(appearance.Albedo, BuildAssetKind.Color, maps?.BaseColorImage ?? -1);
+        var height = runtime.Height is { IsDisposed: false } heightTexture ? TextureId(assets, heightTexture)
+            : Texture(appearance.HeightMap, BuildAssetKind.Linear, -1);
+        var ramp = appearance.ShadingModel == ShadingModel.Toon ? Texture(appearance.ToonRamp, BuildAssetKind.Linear, -1) : 0;
         var cutoff = appearance.AlphaMode == AlphaMode.Mask ? appearance.AlphaCutoff : -1;
         var mirrored = world.GetDeterminant() < 0;
+        var blended = appearance.AlphaMode == AlphaMode.Blend;
         var data = new DrawData(world, NormalMatrix.Compute(world), appearance.BaseColor,
             new(appearance.Metallic, appearance.Roughness, cutoff, normal == 0 ? 0 : appearance.NormalStrength),
             new(appearance.EmissiveColor, appearance.OcclusionStrength),
-            new(layerCount, BitConverter.UInt32BitsToSingle(appearance.AlphaMode == AlphaMode.Blend ? 0 : receiver), 0, 0));
+            new(layerCount, BitConverter.UInt32BitsToSingle(blended ? 0 : receiver), 0, 0),
+            ShadingConstants.Toon(appearance, ramp != 0),
+            new(appearance.OutlineColor, _invertedHulls && !blended ? ToonMath.Width(appearance.OutlineWidth) : 0),
+            ShadingConstants.Coat(appearance), ShadingConstants.Sheen(appearance),
+            ShadingConstants.Relief(appearance, height != 0));
         var distance = -Vector3.Transform(Vector3.Transform(bounds.Center, world), camera.ViewMatrix).Z;
         // Opaque surfaces inside the occlusion map's view keep rain and wetness off what lies beneath them, as on desktop.
         var occludes = WeatherView is { } weather && appearance.AlphaMode != AlphaMode.Blend
             && (skinned || weather.Intersects(bounds.Transform(world)));
-        Draw(mesh, albedo, normal, mr, occ, emissive, Bytes(data),
+        Draw(mesh, albedo, normal, mr, occ, emissive, height, ramp, Bytes(data),
             skinned ? MemoryMarshal.AsBytes(palette).ToArray() : [],
             mirrored, appearance.AlphaMode == AlphaMode.Blend, distance, video, occludes, layers);
 
@@ -540,7 +554,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     [JSImport("addTexture", "vulturedWeb")]
     private static partial int AddTexture(int width, int height, bool srgb, byte[] rgba);
     [JSImport("drawMesh", "vulturedWeb")]
-    private static partial void Draw(int mesh, int albedo, int normal, int mr, int occlusion, int emission,
+    private static partial void Draw(int mesh, int albedo, int normal, int mr, int occlusion, int emission, int height, int ramp,
         byte[] uniforms, byte[] palette, bool mirrored, bool blend, float distance, string video, bool occludes, int layers);
     [JSImport("releaseMesh", "vulturedWeb")]
     private static partial void ReleaseMesh(int mesh);

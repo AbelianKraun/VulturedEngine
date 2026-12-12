@@ -143,10 +143,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const timed = profile && adapter.features.has("timestamp-query");
     // The desktop build's BC7 and BC5 textures upload as they are wherever the adapter samples BC formats.
     const blockCompression = adapter.features.has("texture-compression-bc");
-    // Opaque surfaces sample 20 textures: 13 frame-wide (shadows, light images, fog, LTC, weather, cloud noise, image-based
-    // lighting, screen-space AO and reflections, decal images), 5 material maps and the 2 arrays of Dynamic layers, four
-    // above WebGPU's default per-stage limit.
-    const sampledTextures = 20;
+    // Opaque surfaces sample 22 textures: 13 frame-wide (shadows, light images, fog, LTC, weather, cloud noise, image-based
+    // lighting, screen-space AO and reflections, decal images), 5 material maps, the height map and toon ramp, and the
+    // 2 arrays of Dynamic layers, six above WebGPU's default per-stage limit.
+    const sampledTextures = 22;
     if (adapter.limits.maxSampledTexturesPerShaderStage < sampledTextures)
         throw new Error(`WebGPU allows ${adapter.limits.maxSampledTexturesPerShaderStage} sampled textures per shader stage; the player needs ${sampledTextures}.`);
     const device = await adapter.requestDevice({
@@ -222,6 +222,9 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         uniform,
         ...[1, 2, 3, 4, 5].map(binding => ({ binding, visibility: fragment, texture: {} })),
         { binding: 6, visibility: fragment, sampler: {} },
+        // The height map of parallax relief and the toon ramp.
+        { binding: 8, visibility: fragment, texture: {} },
+        { binding: 9, visibility: fragment, texture: {} },
         { binding: 7, visibility: vertex, buffer: { type: "read-only-storage" } },
         // Dynamic layers: values and per-vertex UVs, the layer textures and the tiled textures, each as an array.
         { binding: 120, visibility: vertex | fragment, buffer: { type: "read-only-storage" } },
@@ -340,7 +343,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         primitive: { frontFace, cullMode: "back" },
         depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less", depthBias: 1, depthBiasSlopeScale: 1 },
     })));
-    const [water, waterRipple, opaque, transparent, shadows, weatherShadows, precipitation, sky, cloudMarch, cloudTemporal, bakeNoise,
+    const [water, waterRipple, opaque, transparent, hulls, shadows, weatherShadows, precipitation, sky, cloudMarch, cloudTemporal, bakeNoise,
         bloomDown, bloomUp, toneMap, fxaa, sunMask, godRays, lensFlare, overlay, fogInject, fogIntegrate,
         environmentSky, environmentDownsample, prefilter, irradiance, brdf, prepass, waterPrepass,
         gtao, trace, aoFilter, reflectionFilter, aoUpsample, reflectionUpsample, hizBase, hizReduce, hdrCopy, hdrReduce,
@@ -366,6 +369,13 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             primitive: { frontFace, cullMode: "back" },
             depthStencil: { format: depthFormat, depthWriteEnabled: !blended, depthCompare: "less" },
         })))),
+        Promise.all(["ccw", "cw"].map(frontFace => pipeline({
+            label: "Vultured Web inverted hull outlines", layout: geometryLayout,
+            vertex: { module: shader, entryPoint: "hull_vertex", buffers },
+            fragment: { module: shader, entryPoint: "hull_fragment", targets: [{ format: hdrFormat }] },
+            primitive: { frontFace, cullMode: "front" },
+            depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less" },
+        }))),
         depthPipelines("Vultured Web sun shadow", "shadow_vertex"),
         depthPipelines("Vultured Web precipitation occlusion", "weather_vertex"),
         pipeline({
@@ -1138,6 +1148,11 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
 
     const timer = timed ? createTimer(device, profile) : null;
 
+    // Albedo, normal, metallic-roughness, occlusion, emission, height and toon ramp, in drawMesh order.
+    const mapBindings = [1, 2, 3, 4, 5, 8, 9];
+    // The float index of DrawData.outline.w, the inverted hull's width in pixels (0 draws no hull).
+    const outlineWidthFloat = 55;
+
     function prepareDraw(index, item) {
         const { maps, data, palette, video } = item;
         const layers = (item.layers && layerSurfaces.get(item.layers)) || noLayers;
@@ -1162,7 +1177,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             slot.layers = layers;
             slot.group = group(drawLayout, [
                 { binding: 0, resource: { buffer: slot.uniform } },
-                ...views.map((resource, i) => ({ binding: i + 1, resource })),
+                ...views.map((resource, i) => ({ binding: mapBindings[i], resource })),
                 { binding: 6, resource: sampler },
                 { binding: 7, resource: { buffer: slot.palette ?? identityBuffer } },
                 { binding: 120, resource: { buffer: layers.buffer } },
@@ -1521,6 +1536,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         });
         scene.setBindGroup(0, frameGroup);
         draw(scene, solid, opaque);
+        // Inverted hull outlines (Renderer.RecordOutlineHulls): the back faces pushed out by the material's width in pixels.
+        draw(scene, solid.filter(item => item.hull), hulls);
         scene.end();
         const clouds = cloudGroups[cloudValues ? cloudWrite : 0];
         if (cloudValues) {
@@ -1782,8 +1799,9 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 textures.set(id, { texture: movie.texture, view: movie.view, video });
                 return id;
             },
-            drawMesh(mesh, albedo, normal, mr, occlusion, emission, data, palette, mirrored, blended, distance, video, occludes, layers) {
-                statements.push({ mesh, maps: [albedo, normal, mr, occlusion, emission], data, palette, mirrored, blended, distance, video, occludes, layers });
+            drawMesh(mesh, albedo, normal, mr, occlusion, emission, height, ramp, data, palette, mirrored, blended, distance, video, occludes, layers) {
+                const hull = new DataView(data.buffer, data.byteOffset).getFloat32(outlineWidthFloat * 4, true) > 0;
+                statements.push({ mesh, maps: [albedo, normal, mr, occlusion, emission, height, ramp], data, palette, mirrored, blended, distance, video, occludes, layers, hull });
             },
             addDynamicTexture,
             writeDynamicTexture(id, rects, rgba) {

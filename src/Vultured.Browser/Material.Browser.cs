@@ -15,6 +15,7 @@ public class Material
     private Texture? _albedoMap;
     private Texture? _normalMap;
     private Texture? _heightMap;
+    private Texture? _toonRamp;
     private Texture? _white;
 
     /// <param name="openTexture">Opens an image of the game package, for the getters of the asset's maps.</param>
@@ -39,7 +40,7 @@ public class Material
     /// <summary>A runtime normal map that replaces the asset's, set by <c>App.CreateMaterial</c>.</summary>
     internal Texture? NormalTexture { get; init; }
 
-    /// <summary>The height map given to <c>App.CreateMaterial</c>; the browser has no parallax, so nothing draws it.</summary>
+    /// <summary>The height map given to <c>App.CreateMaterial</c>, which <see cref="Displacement"/> draws as parallax.</summary>
     internal Texture? HeightTexture { get; init; }
 
     /// <summary>
@@ -50,7 +51,7 @@ public class Material
         ?? (_white ??= Texture.SolidColor(GraphicsDevice.Browser, Vector4.One));
     /// <summary>The normal map the material draws, from the script or the asset; null without one.</summary>
     public Texture? NormalMap => NormalTexture ?? Map(Surface.NormalMap, BuildAssetKind.Normal, ref _normalMap);
-    /// <summary>The height map of the script or the asset; null without one. The browser has no parallax, so nothing draws it.</summary>
+    /// <summary>The height map of the script or the asset; null without one.</summary>
     public Texture? HeightMap => HeightTexture ?? Map(Surface.HeightMap, BuildAssetKind.Linear, ref _heightMap);
 
     public Vector4 BaseColor { get => Surface.BaseColor; set => Surface = Surface with { BaseColor = value }; }
@@ -61,6 +62,44 @@ public class Material
     public float NormalStrength { get => Surface.NormalStrength; set => Surface = Surface with { NormalStrength = value }; }
     public Vector3 EmissiveColor { get => Surface.EmissiveColor; set => Surface = Surface with { EmissiveColor = value }; }
     public float OcclusionStrength { get => Surface.OcclusionStrength; set => Surface = Surface with { OcclusionStrength = value }; }
+
+    /// <summary>
+    /// Relief from <see cref="HeightMap"/>, as on desktop. The browser has no tessellation, so
+    /// <see cref="DisplacementMode.Tessellation"/> draws as parallax, as on a desktop GPU without tessellation;
+    /// <see cref="DisplacementSettings.ParallaxDepthWrite"/> and <see cref="DisplacementSettings.MaxTessellationFactor"/> change nothing.
+    /// </summary>
+    public DisplacementSettings Displacement
+    {
+        get => new()
+        {
+            Mode = Surface.DisplacementMode, HeightScale = Surface.HeightScale, MidLevel = Surface.HeightMidLevel,
+            ParallaxDepthWrite = Surface.ParallaxDepthWrite, MaxTessellationFactor = Surface.MaxTessellationFactor,
+        };
+        set => Surface = Surface with
+        {
+            DisplacementMode = value.Mode, HeightScale = value.HeightScale, HeightMidLevel = value.MidLevel,
+            ParallaxDepthWrite = value.ParallaxDepthWrite, MaxTessellationFactor = value.MaxTessellationFactor,
+        };
+    }
+
+    /// <summary>
+    /// The PBR layers. The browser draws the clear coat, the sheen and the index of refraction; anisotropy, transmission,
+    /// iridescence, subsurface and double-sided lighting are kept but not drawn.
+    /// </summary>
+    public MaterialLayers Layers { get => Surface.Layers ?? MaterialLayers.Default; set => Surface = Surface with { Layers = value }; }
+    /// <summary>The layer maps of a glTF material on desktop; always null in the browser, which draws the layers' factors only.</summary>
+    public MaterialLayerMaps? LayerMaps { get; internal init; }
+    public ShadingModel ShadingModel { get => Surface.ShadingModel; set => Surface = Surface with { ShadingModel = value }; }
+    public int ToonBands { get => Surface.ToonBands; set => Surface = Surface with { ToonBands = value }; }
+    /// <summary>The asset's toon ramp, a strip of one colour per band; null without one.</summary>
+    public Texture? ToonRamp => Map(Surface.ToonRamp, BuildAssetKind.Linear, ref _toonRamp);
+    public float ToonShadowThreshold { get => Surface.ToonShadowThreshold; set => Surface = Surface with { ToonShadowThreshold = value }; }
+    public float ToonSpecularStrength { get => Surface.ToonSpecularStrength; set => Surface = Surface with { ToonSpecularStrength = value }; }
+    public float ToonRimStrength { get => Surface.ToonRimStrength; set => Surface = Surface with { ToonRimStrength = value }; }
+    /// <summary>The inverted hull's colour, drawn while the scene's <c>Rendering.Outlines.InvertedHull</c> is on.</summary>
+    public Vector3 OutlineColor { get => Surface.OutlineColor; set => Surface = Surface with { OutlineColor = value }; }
+    /// <summary>The inverted hull's width in pixels, up to 12; zero draws no hull.</summary>
+    public float OutlineWidth { get => Surface.OutlineWidth; set => Surface = Surface with { OutlineWidth = value }; }
 
     /// <summary>The package image <paramref name="key"/>, read once for its size; null when the key is unset or not in the package.</summary>
     private Texture? Map(string? key, BuildAssetKind kind, ref Texture? cache)

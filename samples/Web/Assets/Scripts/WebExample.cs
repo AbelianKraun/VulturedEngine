@@ -24,6 +24,8 @@ public sealed class WebExample : Behaviour
     private bool _emitterWasDown;
     private bool _materialWasDown;
     private bool _borrowWasDown;
+    private bool _shadingWasDown;
+    private int _shadingStep;
     private bool _cookieWasDown;
     private int _cookieStep;
     private bool _frostWasDown;
@@ -313,6 +315,14 @@ public sealed class WebExample : Behaviour
             }
         }
         _borrowWasDown = borrowDown;
+
+        // Q steps the sphere through the shading models a script can set on a Material: toon bands with an inverted hull
+        // outline, then a clear coat over a sheen, then parallax relief from a height map; the fourth press gives the
+        // sphere its own surface back. Same code on desktop and web.
+        var shadingDown = keyboard.IsKeyPressed(Key.Q);
+        if (shadingDown && !_shadingWasDown && Scene.Root.Find("Metal sphere") is { } orb)
+            UpdateShading(orb);
+        _shadingWasDown = shadingDown;
 
         // Light cookies are textures a script assigns through App.GetLight. K dims the sun, adds a spot that throws a
         // window the script painted (a DynamicTexture) on the ground and gives the lamp a cube cookie that fans its light
@@ -652,6 +662,51 @@ public sealed class WebExample : Behaviour
     // image through App.GetDecal; the next press turns the mark blue, larger and half transparent by editing its Decal
     // component; the third hides every decal with Scene.DecalsEnabled; the fourth clears the impacts and restores the
     // mark. The same calls work on desktop and in the browser.
+    private void UpdateShading(Node sphere)
+    {
+        _shadingStep = (_shadingStep + 1) % 4;
+        if (_shadingStep == 1) _sphereLook ??= sphere.Components;
+        var name = _shadingStep switch { 1 => "Toon sphere", 2 => "Coated sphere", 3 => "Relief sphere", _ => null };
+        Scene.Rendering.Outlines.InvertedHull = _shadingStep == 1;
+        if (name is null)
+        {
+            sphere.Components = _sphereLook;
+            _sphereLook = null;
+            Log.Info("Shading: the sphere's own surface.");
+            return;
+        }
+        if (App.Materials.Get(name) is null)
+        {
+            var material = _shadingStep switch
+            {
+                1 => App.CreateMaterial(new Vector4(0.95f, 0.45f, 0.2f, 1)),
+                2 => App.CreateMaterial(new Vector4(0.5f, 0.05f, 0.1f, 1)),
+                _ => App.CreateMaterial(Vector4.One, App.LoadTexture("checker.png"), App.LoadTexture("checker-normal.png", normal: true),
+                    App.LoadTexture("checker.png", srgb: false)),
+            };
+            if (_shadingStep == 1)
+            {
+                material.ShadingModel = ShadingModel.Toon;
+                material.ToonBands = 3;
+                material.ToonRimStrength = 0.5f;
+                material.OutlineWidth = 3;
+                material.OutlineColor = new Vector3(0.02f, 0.01f, 0.04f);
+            }
+            else if (_shadingStep == 2)
+            {
+                material.Roughness = 0.7f;
+                material.Layers = new MaterialLayers
+                {
+                    ClearCoat = 1, ClearCoatRoughness = 0.05f, SheenColor = new Vector3(1, 0.7f, 0.9f), SheenRoughness = 0.5f,
+                };
+            }
+            else material.Displacement = new DisplacementSettings { Mode = DisplacementMode.Parallax, HeightScale = 0.1f };
+            App.Materials.Register(name, material);
+        }
+        App.Materials.Assign(sphere, name);
+        Log.Info($"Shading: {name}.");
+    }
+
     private void UpdateDecals(bool down)
     {
         if (!down || _decalWasDown || Scene.Root.Find("Paint mark") is not { Components.Decal: { } look } paint)

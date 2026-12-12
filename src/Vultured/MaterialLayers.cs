@@ -46,7 +46,6 @@ public sealed record MaterialLayers
         | ((uint)BitConverter.HalfToUInt16Bits((Half)MathF.Log2(Math.Max(distance, float.Epsilon))) << 16);
 }
 
-#if !VULTURED_BROWSER
 /// <summary>Maps in glTF channel order. Load only sheen colour in sRGB; all other maps are linear.</summary>
 public sealed record MaterialLayerMaps(
     Texture? ClearCoat = null, Texture? ClearCoatRoughness = null, Texture? ClearCoatNormal = null,
@@ -56,4 +55,3 @@ public sealed record MaterialLayerMaps(
 {
     internal const int Count = 10;
 }
-#endif
