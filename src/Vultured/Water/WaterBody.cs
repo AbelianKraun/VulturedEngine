@@ -87,9 +87,6 @@ public sealed class WaterBody
     /// <summary>The flow and normal textures the renderer binds: the script overrides or the resolved setting keys.</summary>
     internal Texture? FlowTexture => FlowMap ?? _flow.Texture;
     internal Texture? NormalTexture => NormalMap ?? _normal.Texture;
-#else
-    /// <summary>The web player's source data of a node's Mesh Renderer mesh, which shapes <see cref="WaterShape.Mesh"/> water.</summary>
-    internal static Func<Node, MeshData?>? MeshSource { get; set; }
 #endif
     /// <summary>The surface in world space with the level taken out, or null for an infinite ocean.</summary>
     internal MeshData? Surface { get; private set; }
@@ -165,13 +162,8 @@ public sealed class WaterBody
     /// <summary>The node's mesh that shapes <see cref="WaterShape.Mesh"/> water, with what changes when it is edited.</summary>
     private (object? Identity, MeshData? Source, long Vertices, long Topology, Aabb? Box) ShapeMesh()
     {
-#if VULTURED_BROWSER
-        var data = MeshSource?.Invoke(_node);
-        return (data, data, 0, 0, data is null ? null : Aabb.FromVertices(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(data.Vertices)));
-#else
         var mesh = _node.MeshRenderer?.Mesh;
         return (mesh, mesh?.Source, mesh?.VertexVersion ?? 0, mesh?.TopologyVersion ?? 0, mesh?.LocalBox);
-#endif
     }
 
 #if !VULTURED_BROWSER

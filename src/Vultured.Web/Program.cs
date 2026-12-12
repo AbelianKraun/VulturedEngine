@@ -82,6 +82,9 @@ internal sealed partial class BrowserSession : IDisposable
         internal readonly WebRipples Ripples = new();
         internal readonly AuthoredEmitters Particles = new();
         internal readonly List<IDisposable> Owned = [];
+        /// <summary>The shared read-only meshes and built-in or glTF materials of the Mesh Renderer keys, one per key.</summary>
+        internal readonly Dictionary<string, Mesh> KeyMeshes = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, Material> KeyMaterials = new(StringComparer.Ordinal);
         internal AppServices App = null!;
         internal ScriptSession? Scripts;
 
@@ -112,6 +115,8 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly byte[] _font;
     private WorldTextFont? _worldFont;
     private string? _loadingName;
+    /// <summary>The scene being loaded, which its scripts' Start already sees before it joins the running scenes.</summary>
+    private RunningScene? _activating;
     internal ScriptedInput Input { get; } = new();
 
     internal BrowserSession(byte[] pack, PlayerSettings settings, byte[] font)
@@ -121,10 +126,10 @@ internal sealed partial class BrowserSession : IDisposable
         _font = font;
         _canvas = new Canvas2D(new CanvasGeometry(font));
         _thunder = new Vultured.Audio.WeatherThunder(_audio);
-        WaterBody.MeshSource = node => node.Components?.MeshRenderer?.Mesh is { } key ? FindMesh(key) : null;
-        DynamicLayerSurface.MeshSource = node => node.Components?.MeshRenderer?.Mesh is { } key ? FindMesh(key) : null;
+        MeshRenderer.ResolveMesh = KeyMesh;
+        MeshRenderer.ResolveMaterial = KeyMaterial;
         _loading = new SceneLoading(settings.Scenes, Read, Activate, Remove);
-        _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene), FindMesh);
+        _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene));
         _bindings = new InputBindings(Input.Keyboards[0].IsKeyPressed);
         // Light images and fog history keyed by the previous session's assets must not leak into this one.
         WebGpuRenderer.ResetSharedGpu();
@@ -153,15 +158,42 @@ internal sealed partial class BrowserSession : IDisposable
         return SceneDocument.ReadCooked(entry);
     }
 
-    private MeshData? FindMesh(string key)
+    /// <summary>The running scene <paramref name="node"/> belongs to; the active one for a node outside every scene.</summary>
+    private RunningScene SceneOf(Node node)
     {
-        var scene = _running.Values.FirstOrDefault();
-        return scene?.Renderer.FindMesh(key);
+        var root = node;
+        while (root.Parent is { } parent) root = parent;
+        if (_activating?.Scene.Root == root) return _activating;
+        foreach (var item in _running.Values)
+            if (item.Scene.Root == root) return item;
+        return _activating ?? _running[_loading.Active!];
+    }
+
+    /// <summary>The shared read-only mesh of a Mesh Renderer key in the node's scene, as the desktop's asset manager shares it.</summary>
+    private Mesh KeyMesh(Node node, string key)
+    {
+        var item = SceneOf(node);
+        if (!item.KeyMeshes.TryGetValue(key, out var mesh)) item.KeyMeshes[key] = mesh = Mesh.FromKey(key, item.Renderer.FindMesh(key));
+        return mesh;
+    }
+
+    /// <summary>
+    /// The material of a Mesh Renderer key in the node's scene: a material asset or a registered material, as
+    /// <c>App.Materials</c> returns it, or one shared material per built-in or glTF material key.
+    /// </summary>
+    private Material KeyMaterial(Node node, string key)
+    {
+        var item = SceneOf(node);
+        if (item.App?.Materials.Resolve(key) is { } shared) return shared;
+        if (!item.KeyMaterials.TryGetValue(key, out var material))
+            item.KeyMaterials[key] = material = new Material(item.Renderer.KeySurface(key)) { Key = key };
+        return material;
     }
 
     private void Activate(string name, Scene scene, SceneLoadMode mode)
     {
         var item = new RunningScene(scene, _project, _audio, Sound);
+        _activating = item;
         try
         {
             var assets = new AssetManager();
@@ -190,6 +222,10 @@ internal sealed partial class BrowserSession : IDisposable
         {
             item.Dispose();
             throw;
+        }
+        finally
+        {
+            _activating = null;
         }
         if (mode == SceneLoadMode.Replace)
             foreach (var key in _running.Keys.ToArray()) Remove(key);
@@ -319,7 +355,7 @@ internal sealed partial class BrowserSession : IDisposable
         var rain = active.Weather?.Current.Rain ?? 0;
         foreach (var item in _running.Values)
         {
-            item.Renderer.DrawScene(item.Scene, camera, item.Videos, item.App.Materials);
+            item.Renderer.DrawScene(item.Scene, camera, item.Videos);
             item.Renderer.DrawWater(item.Scene, camera, _time.Delta, rain, point => shelter.Sheltered(active, point));
         }
         WebGpuRenderer.DrawParticles(_project, camera, _running.Values.Select(item => item.Scene));
@@ -362,6 +398,9 @@ internal sealed partial class BrowserSession : IDisposable
         WebGpuRenderer.ReleaseWorldText();
         WebGpuRenderer.ReleaseParticleSprites();
         WebGpuRenderer.ReleaseScriptTextures();
+        WebGpuRenderer.ReleaseScriptMeshes();
+        MeshRenderer.ResolveMesh = null;
+        MeshRenderer.ResolveMaterial = null;
         _thunder.Dispose();
         foreach (var sound in _sounds.Values) sound.Dispose();
         _sounds.Clear();

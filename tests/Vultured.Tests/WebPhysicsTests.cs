@@ -41,6 +41,54 @@ public sealed class WebPhysicsTests
         Assert.Null(physics.Raycast(ray, includeTriggers: true));
     }
 
+    private sealed class MeshScript(Action<Behaviour> start, Action<Behaviour> update) : Behaviour
+    {
+        public override void Start() => start(this);
+        public override void Update(Time time) => update(this);
+    }
+
+    [Fact]
+    public void ScriptMeshColliderKeepsItsTrianglesUntilRebuilt()
+    {
+        var scene = new Scene();
+        var owned = new List<IDisposable>();
+        var physics = new WebPhysics(() => [scene]);
+        Mesh floor = null!;
+        var script = new MeshScript(start: s =>
+        {
+            floor = s.App.CreateMesh(MeshData.Plane(1), MeshUsage.Dynamic);
+            s.Node.AddMeshRenderer(floor, null);
+            s.Node.Components = s.Node.Components! with { Body = new BodySettings { Shape = BodyShape.TriangleMesh } };
+        }, update: _ => floor.SetGeometry([.. MeshData.Plane(10).Vertices], [.. MeshData.Plane(10).Indices]))
+        {
+            App = RuntimeMeshTests.Services(scene, owned), Scene = scene, Node = scene.Root.Add(new Node("Floor")),
+        };
+        script.Start();
+        var down = new Ray(new(3, 5, 0), -Vector3.UnitY);
+
+        // The collider takes the triangles the node draws: a 1 m plane, which the ray beside it misses.
+        Assert.Null(physics.Raycast(down));
+        Assert.NotNull(physics.Raycast(new Ray(new(0.2f, 5, 0), -Vector3.UnitY)));
+        script.Update(new Time());
+        Assert.Equal(10, floor.LocalBox.Size.X, 4);
+        Assert.Null(physics.Raycast(down)); // the collider waits for the rebuild, as on desktop
+
+        Assert.True(physics.RebuildMeshCollider(script.Node));
+        var hit = Assert.IsType<WebRaycastHit>(physics.Raycast(down));
+        Assert.Same(script.Node, hit.Node);
+        Assert.Equal(5, hit.Distance, 4);
+        var character = scene.Root.Add(new Node { Components = new() { Character = new() } });
+        character.Transform.Position = new(3, 1, 0);
+        var controller = new WebCharacter(character, physics);
+        for (var frame = 0; frame < 60; frame++) controller.Move(Vector3.Zero, 1f / 60);
+        Assert.True(controller.Grounded, "The character stands on the rebuilt triangles.");
+        Assert.Equal(0, character.Transform.Position.Y, 3);
+
+        script.Node.MeshRenderer!.Mesh = null;
+        Assert.False(physics.RebuildMeshCollider(script.Node));
+        Assert.Null(physics.Raycast(down));
+    }
+
     [Fact]
     public void CharacterLandsAndStopsAtWallWithoutPhysX()
     {

@@ -64,12 +64,6 @@ public sealed class ModelInstance
         _skinned.Clear();
     }
 
-    // The browser has no MeshRenderer objects yet, so its node runtime holds the skin the renderer draws.
-#if VULTURED_BROWSER
-    private static SkinPose? Skin(Node part) => part.Runtime.Skin;
-
-    private static void SetSkin(Node part, SkinPose? skin, Node? space) => (part.Runtime.Skin, part.Runtime.SkinSpace) = (skin, space);
-#else
     private static SkinPose? Skin(Node part) => part.MeshRenderer?.Skin;
 
     private static void SetSkin(Node part, SkinPose? skin, Node? space)
@@ -78,7 +72,6 @@ public sealed class ModelInstance
         renderer.Skin = skin;
         renderer.SkinSpace = space;
     }
-#endif
 
     public void Sample(AnimationClip? clip, float seconds, bool loop = true)
     {

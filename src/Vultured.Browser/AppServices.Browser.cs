@@ -45,6 +45,44 @@ public sealed partial class AppServices
     /// <summary>The node's Body component, or null when it has none.</summary>
     public PhysicsBody? GetBody(Node node) => node.Components?.Body is null ? null : _bodies.GetValue(node, target => new(target));
 
+    /// <summary>The mesh and material <paramref name="node"/> draws, or null when it has no Mesh Renderer component.</summary>
+    public MeshRenderer? GetMeshRenderer(Node node) => node.MeshRenderer;
+
+    /// <summary>
+    /// A mesh this script can change at any time (<see cref="Mesh.SetGeometry"/>, <see cref="Mesh.Edit"/>,
+    /// <see cref="Mesh.RecalculateNormals"/>), starting from a copy of <paramref name="data"/>, released with the scene,
+    /// as on desktop. Draw it with <c>node.AddMeshRenderer(mesh, material)</c> or <c>GetMeshRenderer(node).Mesh = mesh</c>.
+    /// The browser uploads it when a frame first draws it and again in each frame that draws it after an edit, whatever
+    /// its <paramref name="usage"/>.
+    /// </summary>
+    public Mesh CreateMesh(MeshData data, MeshUsage usage = MeshUsage.Static) => Own(new Mesh(GraphicsDevice.Browser, data, usage));
+
+    /// <inheritdoc cref="CreateMesh(MeshData, MeshUsage)"/>
+    public Mesh CreateMesh(ReadOnlySpan<Vertex> vertices, ReadOnlySpan<uint> indices, MeshUsage usage = MeshUsage.Static) =>
+        CreateMesh(Mesh.ToData(vertices, indices), usage);
+
+    /// <summary>
+    /// Takes the triangles <paramref name="node"/> draws now as the Convex mesh or Triangle mesh collider of its Body
+    /// component, as on desktop: until then the queries of <see cref="Physics"/> and the character controllers keep the
+    /// triangles the collider had. The browser tests the source triangles of convex colliders too.
+    /// </summary>
+    public void RebuildMeshCollider(Node node)
+    {
+        var settings = node.Components?.Body ?? throw new ArgumentException($"Node '{node.Name}' has no Body component.", nameof(node));
+        if (settings.Shape is not (BodyShape.ConvexMesh or BodyShape.TriangleMesh))
+            throw new ArgumentException($"The body of '{node.Name}' is a {settings.Shape}, not a mesh collider.", nameof(node));
+        if (!Physics.RebuildMeshCollider(node))
+            throw new InvalidOperationException($"Node '{node.Name}' has no CPU mesh for its collider.");
+    }
+
+    /// <summary>
+    /// The browser has no project folder to write a glTF into, so this always throws <see cref="NotSupportedException"/>.
+    /// Save meshes from the desktop player or the editor.
+    /// </summary>
+    /// <exception cref="NotSupportedException">Always, in the browser.</exception>
+    public string SaveMeshAsset(Mesh mesh, string assetPath) =>
+        throw new NotSupportedException($"The browser has no file system: '{assetPath}' cannot be saved. Save meshes from the desktop player.");
+
     /// <summary>The browser player runs on the display's clock; fixed-step captures are desktop only.</summary>
     public bool IsDeterministic => false;
     public bool SupportsTessellation => false;

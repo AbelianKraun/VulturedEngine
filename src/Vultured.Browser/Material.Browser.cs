@@ -24,6 +24,12 @@ public class Material
         _openTexture = openTexture;
     }
 
+    /// <summary>
+    /// The built-in or glTF material key this shared material was resolved from, whose glTF images the player draws with
+    /// it; null for a material asset or a material a script made.
+    /// </summary>
+    internal string? Key { get; init; }
+
     /// <summary>The settings the renderer draws, including the map keys of the asset.</summary>
     internal SurfaceSettings Surface { get; private set; }
 

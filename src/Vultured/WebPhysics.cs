@@ -5,9 +5,41 @@ namespace Vultured;
 /// <summary>Hit on a scene-authored collider in the browser's CPU query backend.</summary>
 public readonly record struct WebRaycastHit(Node Node, Vector3 Point, Vector3 Normal, float Distance, Vector2? UV);
 
-/// <summary>Geometry queries over authored bodies, independent of the rigid body simulation.</summary>
-public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, MeshData?> mesh)
+/// <summary>
+/// Geometry queries over authored bodies, independent of the rigid body simulation. A Convex mesh or Triangle mesh body
+/// takes the triangles its node draws when a query first meets it and keeps them, as the desktop cooks a collider once,
+/// until <see cref="RebuildMeshCollider"/> takes them again.
+/// </summary>
+/// <param name="mesh">The mesh data of a Mesh Renderer key, for nodes that have no runtime mesh.</param>
+public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, MeshData?>? mesh = null)
 {
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node, MeshData> _colliders = new();
+
+    /// <summary>Takes the triangles <paramref name="node"/> draws now as its mesh collider; false when it draws no CPU mesh.</summary>
+    internal bool RebuildMeshCollider(Node node)
+    {
+        _colliders.Remove(node);
+        return ColliderMesh(node) is not null;
+    }
+
+    /// <summary>The triangles of a node's mesh collider: a copy of an editable mesh, so later edits wait for a rebuild.</summary>
+    private MeshData? ColliderMesh(Node node)
+    {
+        if (_colliders.TryGetValue(node, out var cooked)) return cooked;
+        var drawn = node.MeshRenderer?.Mesh;
+        var source = drawn?.Source ?? (node.Components?.MeshRenderer?.Mesh is { } key ? mesh?.Invoke(key) : null);
+        if (source is null) return null;
+        if (drawn is { IsEditable: true })
+        {
+            var copy = new MeshData();
+            copy.Vertices.AddRange(source.Vertices);
+            copy.Indices.AddRange(source.Indices);
+            source = copy;
+        }
+        _colliders.AddOrUpdate(node, source);
+        return source;
+    }
+
     public WebRaycastHit? Raycast(Ray ray, float maxDistance = float.PositiveInfinity,
         uint layers = uint.MaxValue, bool includeTriggers = false, Node? ignore = null)
     {
@@ -23,8 +55,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
             Vector2? uv = null;
             if (body.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh)
             {
-                if (node.Components?.MeshRenderer?.Mesh is not { } key || mesh(key) is not { } data ||
-                    !HitMesh(local, data, maxDistance, out distance, out normal, out uv)) continue;
+                if (ColliderMesh(node) is not { } data || !HitMesh(local, data, maxDistance, out distance, out normal, out uv)) continue;
             }
             else if (!HitPrimitive(local, body, out distance, out normal)) continue;
             if (distance > maxDistance) continue;
@@ -48,7 +79,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
         {
             if (body.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh)
             {
-                if (node.Components?.MeshRenderer?.Mesh is { } key && mesh(key) is { } data && OverlapsMesh(data, world, center, radius))
+                if (ColliderMesh(node) is { } data && OverlapsMesh(data, world, center, radius))
                     hits.Add(node);
                 continue;
             }

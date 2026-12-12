@@ -359,6 +359,25 @@
         }
       },
       {
+        "name": "Ribbon",
+        "id": "b7d2c0e4-5a61-4f8e-9c3b-2e7f14a9d630",
+        "position": {
+          "x": 2.4,
+          "y": 0.9,
+          "z": 2.4
+        },
+        "visible": false,
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Plane",
+            "material": "material:Checker.material.json"
+          },
+          "body": {
+            "shape": 4
+          }
+        }
+      },
+      {
         "name": "Crouch beam",
         "id": "3c5e8a52-6f0e-4d4b-9a51-0c1d7e2b9f41",
         "position": {

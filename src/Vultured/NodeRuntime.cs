@@ -7,8 +7,8 @@ namespace Vultured;
 /// </summary>
 internal sealed class NodeRuntime(Node node)
 {
-#if !VULTURED_BROWSER
     private MeshRenderer? _meshRenderer;
+#if !VULTURED_BROWSER
     private Decal? _decal;
     private Projector? _projector;
 #endif
@@ -19,8 +19,8 @@ internal sealed class NodeRuntime(Node node)
     private Camera? _camera;
     private ElectricArcState? _electricArc;
 
-#if !VULTURED_BROWSER
     public MeshRenderer? MeshRenderer => node.Components?.MeshRenderer is null ? null : _meshRenderer ??= new(node);
+#if !VULTURED_BROWSER
     public Decal? Decal => node.Components?.Decal is null ? null : _decal ??= new();
     public Projector? Projector => node.Components?.Projector is null ? null : _projector ??= new();
 #endif
@@ -31,20 +31,12 @@ internal sealed class NodeRuntime(Node node)
     public Light? Light => HasLight(node.Components) ? _light ??= new(node) : null;
     public Camera? Camera => node.Components?.Camera is null ? null : _camera ??= new(node);
     public ElectricArcState? ElectricArc => node.Components?.ElectricArc is null ? null : _electricArc ??= new();
-#if VULTURED_BROWSER
-    /// <summary>The skin pose a <see cref="ModelInstance"/> bound to the Mesh Renderer, as <c>MeshRenderer.Skin</c> on desktop.</summary>
-    public SkinPose? Skin { get; set; }
-    /// <summary>The node whose space the skin's joint matrices are measured in, as <c>MeshRenderer.SkinSpace</c> on desktop.</summary>
-    public Node? SkinSpace { get; set; }
-#endif
 
     /// <summary>Drops the halves whose settings are gone, so a component added again starts fresh.</summary>
     public void Prune(NodeComponents? components)
     {
-#if VULTURED_BROWSER
-        if (components?.MeshRenderer is null) (Skin, SkinSpace) = (null, null);
-#else
         if (components?.MeshRenderer is null) _meshRenderer = null;
+#if !VULTURED_BROWSER
         if (components?.Decal is null) _decal = null;
         if (components?.Projector is null) _projector = null;
 #endif

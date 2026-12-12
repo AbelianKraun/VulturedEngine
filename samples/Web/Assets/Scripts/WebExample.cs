@@ -35,6 +35,11 @@ public sealed class WebExample : Behaviour
     private bool _videoWasDown;
     private int _videoStep;
     private VideoPlayer? _sphereVideo;
+    private bool _meshWasDown;
+    private int _meshStep;
+    private Mesh? _ribbon;
+    private Mesh? _tower;
+    private Vertex[] _ribbonVertices = [];
     private DynamicTexture? _window;
     private Texture? _checker;
     private CubeTexture? _rays;
@@ -305,6 +310,7 @@ public sealed class WebExample : Behaviour
         UpdateWalker(keyboard.IsKeyPressed(Key.H), time.Delta);
         UpdateRobot(keyboard.IsKeyPressed(Key.J));
         var video = UpdateVideo(keyboard.IsKeyPressed(Key.V));
+        UpdateMeshes(keyboard.IsKeyPressed(Key.X), (float)time.Total);
 
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
@@ -323,7 +329,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     U  frost     H  crouch     J  wave     V  video     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     M  material     B  borrow     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     M  material     B  borrow     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         if (_frostStep > 0)
         {
@@ -424,6 +430,96 @@ public sealed class WebExample : Behaviour
         }
         Log.Info($"Video step {_videoStep}");
         return player;
+    }
+
+    private const int RibbonColumns = 24, RibbonRows = 8;
+    private const float RibbonLength = 2.4f, RibbonWidth = 0.8f;
+
+    /// <summary>
+    /// Script-made geometry, the same code on desktop and web. X shows the hidden Ribbon node with a mesh made by
+    /// App.CreateMesh, which the script waves every frame, and adds a tapered tower built from an editable copy of the
+    /// textured cube's mesh, drawn with the cube's own material. The next press takes the ribbon's current shape as its
+    /// Triangle mesh collider; the third hides the ribbon and removes the tower.
+    /// </summary>
+    private void UpdateMeshes(bool down, float seconds)
+    {
+        if (Scene.Root.Find("Ribbon") is not { } shown || App.GetMeshRenderer(shown) is not { } ribbonRenderer) return;
+        var pressed = down && !_meshWasDown;
+        _meshWasDown = down;
+        if (pressed) _meshStep = (_meshStep + 1) % 3;
+        if (pressed && _meshStep == 1)
+        {
+            _ribbon ??= App.CreateMesh(RibbonGrid(), MeshUsage.Dynamic);
+            ribbonRenderer.Mesh = _ribbon;
+            shown.Visible = true;
+            if (Scene.Root.Find("Textured cube") is { } cube && App.GetMeshRenderer(cube) is { Mesh.Source: { } source } renderer)
+            {
+                // Narrow the copy's top: the cube's own mesh is shared and read-only, its copy is the script's.
+                _tower ??= App.CreateMesh(source);
+                _tower.SetVertices(source.Vertices.Select(v => v with
+                {
+                    Position = v.Position.Y > 0 ? new Vector3(v.Position.X * 0.35f, 1.2f, v.Position.Z * 0.35f) : v.Position,
+                }).ToArray());
+                _tower.RecalculateNormals();
+                var tower = new Node("Tower", _tower, renderer.Material);
+                tower.Transform.Position = new Vector3(-1.9f, 0.5f, 2.2f);
+                Scene.Root.Add(tower);
+            }
+            Log.Info($"Ribbon of {_ribbon.VertexCount} vertices and a tower of {_tower?.VertexCount ?? 0}");
+        }
+        if (!shown.Visible || _ribbon is null) return;
+        if (pressed && _meshStep == 2)
+        {
+            App.RebuildMeshCollider(shown);
+            Log.Info("Ribbon collider rebuilt");
+#if VULTURED_BROWSER
+            // The browser's query physics has its own ray API (see the mouse pick above).
+            var middle = shown.WorldMatrix.Translation;
+            var hit = App.Physics.Raycast(new Ray(middle + new Vector3(0, 2, 0), -Vector3.UnitY), 4);
+            Log.Info(hit is { } found && found.Node == shown
+                ? $"Ribbon collider hit at y {found.Point.Y:0.00}" : "Ribbon collider missed");
+#endif
+        }
+        if (pressed && _meshStep == 0)
+        {
+            shown.Visible = false;
+            if (Scene.Root.Find("Tower") is { } tower) Scene.Root.Remove(tower);
+            Log.Info("Ribbon hidden and tower removed");
+            return;
+        }
+        // The wave: the engine recomputes the normals, then the renderer uploads the mesh once this frame.
+        for (var row = 0; row <= RibbonRows; row++)
+        for (var column = 0; column <= RibbonColumns; column++)
+        {
+            var i = row * (RibbonColumns + 1) + column;
+            var x = _ribbonVertices[i].Position.X;
+            var lift = 0.18f * System.MathF.Sin(x * 3.2f - seconds * 3) * (0.4f + x / RibbonLength + 0.5f);
+            _ribbonVertices[i] = _ribbonVertices[i] with { Position = new Vector3(x, lift, _ribbonVertices[i].Position.Z) };
+        }
+        _ribbon.SetVertices(_ribbonVertices);
+        _ribbon.RecalculateNormals();
+    }
+
+    /// <summary>A flat grid of <see cref="RibbonColumns"/> by <see cref="RibbonRows"/> quads, centred on the origin and facing up.</summary>
+    private MeshData RibbonGrid()
+    {
+        var data = new MeshData();
+        for (var row = 0; row <= RibbonRows; row++)
+        for (var column = 0; column <= RibbonColumns; column++)
+        {
+            var uv = new Vector2((float)column / RibbonColumns, (float)row / RibbonRows);
+            var position = new Vector3((uv.X - 0.5f) * RibbonLength, 0, (uv.Y - 0.5f) * RibbonWidth);
+            data.Vertices.Add(new Vertex(position, Vector3.UnitY, uv * new Vector2(3, 1), new Vector4(1, 0, 0, 1)));
+        }
+        for (var row = 0; row < RibbonRows; row++)
+        for (var column = 0; column < RibbonColumns; column++)
+        {
+            var a = (uint)(row * (RibbonColumns + 1) + column);
+            var b = a + RibbonColumns + 1;
+            data.Indices.AddRange([a, b, a + 1, a + 1, b, b + 1]);
+        }
+        _ribbonVertices = data.Vertices.ToArray();
+        return data;
     }
 
     /// <summary>

@@ -103,6 +103,7 @@
                       ../Vultured/Ltc.cs;
                       ../Vultured/Log.cs;
                       ../Vultured/MaterialLayers.cs;
+                      ../Vultured/Mesh.cs;
                       ../Vultured/MeshRenderer.cs;
                       ../Vultured/MeshData.cs;
                       ../Vultured/SkinWeights.cs;

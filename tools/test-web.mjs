@@ -70,6 +70,8 @@ let lightValues;
 const lightImageLayers = [];
 let nextId = 1;
 const meshes = new Map();
+// Uploads of edited script meshes, by mesh.
+const meshUpdates = new Map();
 const textures = new Map();
 const textureSizes = new Map();
 const layerSurfaces = new Map();
@@ -146,6 +148,13 @@ const player = await startPlayer(await createRuntime(), {
         return nextId++;
     },
     releaseMesh(id) { assert.ok(meshes.delete(id)); },
+    updateMesh(id, vertices, indices) {
+        assert.ok(meshes.has(id));
+        assert.equal(vertices.byteLength % 72, 0);
+        assert.equal(indices.byteLength % 12, 0);
+        meshes.set(id, vertices.byteLength);
+        meshUpdates.set(id, (meshUpdates.get(id) ?? 0) + 1);
+    },
     addTexture(width, height, srgb, rgba) {
         assert.equal(width * height * 4, rgba.byteLength);
         textures.set(nextId, srgb);
@@ -754,6 +763,39 @@ frame();
 assert.equal(videos.size, 1, "App.Videos.Remove closes the element.");
 assert.equal(submissions.filter(draw => draw.video).length, 1, "The sphere draws its own material again.");
 assert.equal(clip.rate, 1);
+
+// X shows the hidden Ribbon with a mesh App.CreateMesh made, which the script waves every frame, and a tower built from
+// an editable copy of the cube's mesh with the cube's material; the next press rebuilds the ribbon's collider, the third
+// hides the ribbon and removes the tower, and a fourth shows both again from the same meshes.
+const meshesBefore = new Set(meshes.keys());
+key("X");
+const scriptMeshes = [...meshes.keys()].filter(id => !meshesBefore.has(id));
+assert.equal(scriptMeshes.length, 2, "The ribbon and the tower each upload once.");
+const ribbonMesh = scriptMeshes.find(id => meshes.get(id) === 25 * 9 * 72);
+const towerMesh = scriptMeshes.find(id => meshes.get(id) === 24 * 72);
+assert.ok(ribbonMesh && towerMesh, "The uploads hold the 25 x 9 ribbon grid and the copy of the 24-vertex cube.");
+const ribbonDraw = () => submissions.find(draw => draw.mesh === ribbonMesh);
+const towerDraw = () => submissions.find(draw => draw.mesh === towerMesh);
+assert.ok(ribbonDraw()?.albedo && textures.get(ribbonDraw().albedo) === true, "The ribbon keeps the Checker material of its key.");
+assert.deepEqual(towerDraw()?.color.map(value => value.toFixed(2)), ["0.16", "0.60", "0.77", "1.00"],
+    "The tower draws with the cube's Mesh Renderer material, the built-in default.");
+assert.equal(meshUpdates.get(towerMesh), undefined, "The tower's edits before its first draw need no second upload.");
+for (let i = 0; i < 3; i++) frame();
+assert.equal(meshUpdates.get(ribbonMesh), 3, "The waving ribbon uploads once a frame.");
+assert.equal(meshUpdates.get(towerMesh), undefined);
+const ribbonWorld = ribbonDraw().world;
+assert.deepEqual(ribbonWorld.slice(12, 15).map(value => value.toFixed(2)), ["2.40", "0.90", "2.40"]);
+key("X");
+assert.ok(ribbonDraw(), "Rebuilding the collider keeps the ribbon drawn.");
+frame();
+key("X");
+assert.ok(!ribbonDraw() && !towerDraw(), "The ribbon hides and the tower goes.");
+const updatesWhileHidden = meshUpdates.get(ribbonMesh);
+frame();
+assert.equal(meshUpdates.get(ribbonMesh), updatesWhileHidden, "A hidden mesh the script leaves alone uploads nothing.");
+key("X");
+assert.ok(ribbonDraw() && towerDraw(), "Both come back from the same meshes.");
+assert.equal(meshes.size, meshesBefore.size + 2);
 
 while (frames < 1300) frame();
 player.Unload();

@@ -72,10 +72,8 @@ public sealed class Node
         Transform = new Transform(this);
     }
 
-#if !VULTURED_BROWSER
     /// <summary>A node with a Mesh Renderer that draws <paramref name="mesh"/> with <paramref name="material"/>.</summary>
     public Node(string name, Mesh? mesh, Material? material) : this(name) => AddMeshRenderer(mesh, material);
-#endif
 
     public string Name { get; set; }
     public Guid Id { get; internal set; } = Guid.NewGuid();
@@ -94,7 +92,6 @@ public sealed class Node
 
     /// <summary>The runtime halves of this node's components, created as they are first needed.</summary>
     internal NodeRuntime Runtime => _runtime ??= new(this);
-#if !VULTURED_BROWSER
 
     /// <summary>The Mesh Renderer component's mesh and material, present while <see cref="NodeComponents.MeshRenderer"/> is.</summary>
     public MeshRenderer? MeshRenderer => Runtime.MeshRenderer;
@@ -108,7 +105,6 @@ public sealed class Node
         renderer.Material = material;
         return renderer;
     }
-#endif
     public ElectricArcSettings? ElectricArc
     {
         get => Components?.ElectricArc;

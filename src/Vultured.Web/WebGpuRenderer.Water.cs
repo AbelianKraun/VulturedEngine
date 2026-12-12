@@ -132,16 +132,15 @@ internal sealed partial class WebGpuRenderer
         foreach (var node in WebSceneRendering.VisibleNodes(scene.Root))
         {
             if (node.Components?.Water is not null) continue;
-            var world = node.WorldMatrix;
-            if (node.Components?.MeshRenderer is { Mesh: { } key } && Hits(ResolvePart(key), world)) return true;
+            if (node.MeshRenderer?.Mesh is { IsDisposed: false } mesh && Hits(mesh, node.WorldMatrix)) return true;
         }
         return false;
 
-        bool Hits(Part part, Matrix4x4 world)
+        bool Hits(Mesh mesh, Matrix4x4 world)
         {
-            if (!ray.Intersects(part.Bounds.Transform(world), out var entry) || entry > Reach) return false;
+            if (!ray.Intersects(mesh.LocalBox.Transform(world), out var entry) || entry > Reach) return false;
             // The direction is not renormalised in local space, so distances stay in world units.
-            return Matrix4x4.Invert(world, out var inverse) && part.Data.Raycast(ray.Transform(inverse), Reach, cullBackFaces: false, out _);
+            return Matrix4x4.Invert(world, out var inverse) && mesh.Geometry.Raycast(ray.Transform(inverse), Reach, cullBackFaces: false, out _);
         }
     }
 
@@ -154,6 +153,7 @@ internal sealed partial class WebGpuRenderer
         WetShores.Clear();
         Submit();
         ReleaseUnusedTextures();
+        ReleaseDisposedMeshes();
     }
 
     [JSImport("addWater", "vulturedWeb")]

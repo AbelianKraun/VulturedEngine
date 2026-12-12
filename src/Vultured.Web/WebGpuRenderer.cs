@@ -32,7 +32,6 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         public ImportedMaterial? Maps { get; } = maps;
         public int Mesh { get; set; }
         public Aabb Bounds { get; } = Aabb.FromVertices(CollectionsMarshal.AsSpan(data.Vertices));
-        public Vector3 Center => Bounds.Center;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -220,7 +219,15 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         return pixels;
     }
 
-    internal MeshData? FindMesh(string key) => ResolvePart(key).Data;
+    /// <summary>The geometry of a Mesh Renderer key, which the player wraps in the shared read-only <see cref="Mesh"/> of that key.</summary>
+    internal MeshData FindMesh(string key) => ResolvePart(key).Data;
+
+    /// <summary>
+    /// The appearance a built-in or glTF material key names, for the shared <see cref="Material"/> of that key: a glTF
+    /// material's own maps come from its part as it draws.
+    /// </summary>
+    internal SurfaceSettings KeySurface(string key) =>
+        key.StartsWith("glb:", StringComparison.Ordinal) ? ResolvePart(key).Material : ResolveMaterial(key);
 
     /// <summary>The shared runtime material of a project .material.json path, which scripts edit through <c>App.Materials</c>.</summary>
     internal Material? MaterialAsset(string path)
@@ -229,29 +236,38 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         return assets.Contains(path) ? _materialAssets[path] = new Material(assets.ReadMaterial(path), assets.OpenTexture) : null;
     }
 
-    internal void DrawScene(Scene scene, Camera camera, VideoService videos, MaterialAssets materials)
+    /// <summary>
+    /// Draws every visible node's <see cref="MeshRenderer"/>: the mesh of its key, or a mesh a script assigned, with its
+    /// material. A node's Surface component overrides the material. Without a material the mesh draws with its own (the
+    /// glTF primitive's, or the default), where the desktop draws nothing.
+    /// </summary>
+    internal void DrawScene(Scene scene, Camera camera, VideoService videos)
     {
         foreach (var node in WebSceneRendering.VisibleNodes(scene.Root))
         {
-            var world = node.WorldMatrix;
+            if (node.MeshRenderer is not { Mesh: { IsDisposed: false, IndexCount: > 0 } mesh } renderer) continue;
+            var material = renderer.Material;
+            var part = mesh.AssetKey is { } key ? ResolvePart(key) : null;
+            var authored = node.Components!.Surface;
+            // A glTF material draws its part's images; with no material the mesh's own part does.
+            var imported = authored is not null ? null
+                : material?.Key is { } materialKey && materialKey.StartsWith("glb:", StringComparison.Ordinal) ? ResolvePart(materialKey)
+                : material is null ? part : null;
+            var surface = authored ?? material?.Surface ?? part?.Material ?? ResolveMaterial("builtin:Default");
+            var runtime = new RuntimeMaps(authored is null ? material?.AlbedoTexture : null, authored is null ? material?.NormalTexture : null,
+                node.Components.DynamicLayers is not null ? node.Runtime.DynamicLayers : null);
             var video = videos.ScreenId(node);
-            if (node.Components?.MeshRenderer is { Mesh: { } key, Material: var materialKey })
+            if (part is null)
             {
-                var part = ResolvePart(key);
-                var imported = materialKey?.StartsWith("glb:", StringComparison.Ordinal) == true
-                    ? ResolvePart(materialKey) : part;
-                var shared = node.Components.Surface is null && materialKey is not null
-                    && !materialKey.StartsWith("glb:", StringComparison.Ordinal) ? materials.Resolve(materialKey) : null;
-                var surface = node.Components.Surface ?? (materialKey is null ||
-                    materialKey.StartsWith("glb:", StringComparison.Ordinal)
-                    ? imported.Material : shared?.Surface ?? ResolveMaterial(materialKey));
-                var runtime = new RuntimeMaps(shared?.AlbedoTexture, shared?.NormalTexture,
-                    node.Components.DynamicLayers is not null ? node.Runtime.DynamicLayers : null);
-                // A skinned primitive's joints place it in its Animator's space, as on desktop.
-                if (node.Runtime is { Skin: { } skin, SkinSpace: { } space } && part.Data.SkinWeights.Count == part.Data.Vertices.Count)
-                    DrawPart(part, imported, surface, space.WorldMatrix, skin.JointMatrices, camera, video, runtime);
-                else DrawPart(part, imported, surface, world, [], camera, video, runtime);
+                DrawPart(ScriptMesh(mesh), mesh.LocalBox, false, imported, surface, node.WorldMatrix, [], camera, video, runtime);
+                continue;
             }
+            if (part.Mesh == 0) part.Mesh = Upload(part.Data);
+            var skinned = part.Data.SkinWeights.Count == part.Data.Vertices.Count;
+            // A skinned primitive's joints place it in its Animator's space, as on desktop.
+            if (renderer is { Skin: { } skin, SkinSpace: { } space } && skinned)
+                DrawPart(part.Mesh, part.Bounds, true, imported, surface, space.WorldMatrix, skin.JointMatrices, camera, video, runtime);
+            else DrawPart(part.Mesh, part.Bounds, skinned, imported, surface, node.WorldMatrix, [], camera, video, runtime);
         }
         // Each area light shows as its glowing rectangle, blended so it casts no sun shadow, as on desktop.
         _areaLights.Clear();
@@ -265,7 +281,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
                 BaseColor = new(0, 0, 0, 1), Metallic = 0, Roughness = 1, AlphaMode = AlphaMode.Blend,
                 EmissiveColor = light.Color * light.Intensity,
             };
-            DrawPart(quad, quad, surface, world, [], camera, "", new RuntimeMaps(null, null, null, light.Image));
+            if (quad.Mesh == 0) quad.Mesh = Upload(quad.Data);
+            DrawPart(quad.Mesh, quad.Bounds, false, null, surface, world, [], camera, "", new RuntimeMaps(null, null, null, light.Image));
         }
         ReleaseUnusedRuntime();
     }
@@ -273,11 +290,10 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     /// <summary>The script textures of the node's shared material, the node's Dynamic layers and an area light's image; any may be null.</summary>
     private readonly record struct RuntimeMaps(Texture? Albedo, Texture? Normal, DynamicLayerSurface? Layers, Texture? Emissive = null);
 
-    private void DrawPart(Part part, Part imported, SurfaceSettings appearance, Matrix4x4 world, ReadOnlySpan<Matrix4x4> palette,
-        Camera camera, string video, RuntimeMaps runtime)
+    /// <param name="imported">The glTF part whose images fill the maps the appearance has no key for; null for none.</param>
+    private void DrawPart(int mesh, Aabb bounds, bool skinned, Part? imported, SurfaceSettings appearance, Matrix4x4 world,
+        ReadOnlySpan<Matrix4x4> palette, Camera camera, string video, RuntimeMaps runtime)
     {
-        if (part.Mesh == 0) part.Mesh = Upload(part.Data);
-        var mesh = part.Mesh;
         var layers = 0;
         var layerCount = 0;
         if (runtime.Layers is { } surface)
@@ -286,7 +302,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             (layers, layerCount) = (gpu.Id, surface.Layers.Count);
             if (gpu.Mesh != 0) mesh = gpu.Mesh;
         }
-        var maps = ReferenceEquals(appearance, imported.Material) ? imported.Maps : null;
+        var maps = imported?.Maps;
         var normal = runtime.Normal is { IsDisposed: false } normalTexture ? TextureId(assets, normalTexture)
             : Texture(appearance.NormalMap, BuildAssetKind.Normal, maps?.NormalImage ?? -1);
         var mr = Texture(appearance.MetallicRoughnessMap, BuildAssetKind.Linear, maps?.MetallicRoughnessImage ?? -1);
@@ -300,11 +316,10 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         var data = new DrawData(world, NormalMatrix.Compute(world), appearance.BaseColor,
             new(appearance.Metallic, appearance.Roughness, cutoff, normal == 0 ? 0 : appearance.NormalStrength),
             new(appearance.EmissiveColor, appearance.OcclusionStrength), new(layerCount, 0, 0, 0));
-        var distance = -Vector3.Transform(Vector3.Transform(part.Center, world), camera.ViewMatrix).Z;
-        var skinned = part.Data.SkinWeights.Count == part.Data.Vertices.Count;
+        var distance = -Vector3.Transform(Vector3.Transform(bounds.Center, world), camera.ViewMatrix).Z;
         // Opaque surfaces inside the occlusion map's view keep rain and wetness off what lies beneath them, as on desktop.
         var occludes = WeatherView is { } weather && appearance.AlphaMode != AlphaMode.Blend
-            && (skinned || weather.Intersects(part.Bounds.Transform(world)));
+            && (skinned || weather.Intersects(bounds.Transform(world)));
         Draw(mesh, albedo, normal, mr, occ, emissive, Bytes(data),
             skinned ? MemoryMarshal.AsBytes(palette).ToArray() : [],
             mirrored, appearance.AlphaMode == AlphaMode.Blend, distance, video, occludes, layers);
@@ -312,7 +327,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         int Texture(string? key, BuildAssetKind kind, int image)
         {
             if (key is not null) return LoadTexture(key, kind);
-            if (image < 0 || imported.Model is not { } model) return 0;
+            if (image < 0 || imported?.Model is not { } model) return 0;
             var index = ($"embedded:{model.Name}:{image}", kind);
             if (_textures.TryGetValue(index, out var id)) return id;
             var content = model.Images[image].Content;
@@ -463,16 +478,6 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             levels.Select(level => level.Length).ToArray());
     }
 
-    private static int Upload(MeshData mesh)
-    {
-        // The glTF ushort joint indices and float32 weights occupy the last 24 bytes of each vertex.
-        var vertices = new SkinVertex[mesh.Vertices.Count];
-        for (var i = 0; i < vertices.Length; i++)
-            vertices[i] = new(mesh.Vertices[i], mesh.SkinWeights.Count == vertices.Length ? mesh.SkinWeights[i] : default);
-        return AddMesh(MemoryMarshal.AsBytes(vertices.AsSpan()).ToArray(),
-            MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(mesh.Indices)).ToArray());
-    }
-
     public void Dispose()
     {
         foreach (var part in _meshes.Values)
@@ -508,6 +513,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         TextBatcher.Clear();
         ForgetParticleSprites();
         ForgetScriptTextures();
+        ScriptMeshes.Clear();
     }
 
     [StructLayout(LayoutKind.Sequential)]

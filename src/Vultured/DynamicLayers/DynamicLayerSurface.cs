@@ -49,11 +49,6 @@ public sealed class DynamicLayerSurface : IDisposable
 
     internal DynamicLayerSurface(Node node) => _node = node;
 
-#if VULTURED_BROWSER
-    /// <summary>The browser player's mesh data for a node's renderer key.</summary>
-    internal static Func<Node, MeshData?>? MeshSource { get; set; }
-#endif
-
     public Node Node => _node;
     /// <summary>The settings the surface was last built from.</summary>
     public DynamicLayersSettings Settings => _settings ?? new();
@@ -172,20 +167,12 @@ public sealed class DynamicLayerSurface : IDisposable
 
     private MeshData? CurrentMesh()
     {
-#if VULTURED_BROWSER
-        return MeshSource?.Invoke(_node);
-#else
         return _node.MeshRenderer?.Mesh?.Source;
-#endif
     }
 
     private long MeshVersion()
     {
-#if VULTURED_BROWSER
-        return 0;
-#else
         return _node.MeshRenderer?.Mesh is { } mesh ? mesh.VertexVersion ^ (mesh.TopologyVersion << 32) : 0;
-#endif
     }
 
     /// <summary>Writes every layer's initial alpha (coverage and pattern) with a white tint, gutters included.</summary>

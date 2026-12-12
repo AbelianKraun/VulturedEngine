@@ -1625,6 +1625,20 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 });
                 return id;
             },
+            // A script edited the mesh: write the new geometry in place, or into buffers twice as large when it outgrew them.
+            updateMesh(id, vertices, indices) {
+                const mesh = meshes.get(id);
+                const write = (key, bytes, usage, label) => {
+                    if (bytes.byteLength > mesh[key].size) {
+                        mesh[key].destroy();
+                        mesh[key] = buffer(label, Math.max(bytes.byteLength, 2 * mesh[key].size), usage);
+                    }
+                    if (bytes.byteLength) device.queue.writeBuffer(mesh[key], 0, bytes);
+                };
+                write("vertex", vertices, GPUBufferUsage.VERTEX, "Vultured Web vertices");
+                write("index", indices, GPUBufferUsage.INDEX, "Vultured Web indices");
+                mesh.indexCount = indices.byteLength / 4;
+            },
             releaseMesh(id) {
                 const mesh = meshes.get(id);
                 mesh.vertex.destroy();
