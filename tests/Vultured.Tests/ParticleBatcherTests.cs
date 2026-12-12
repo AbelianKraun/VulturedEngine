@@ -29,13 +29,14 @@ public sealed class ParticleBatcherTests
         new(emitter => sprites?.GetValueOrDefault(emitter));
 
     [Fact]
-    public void Instances_have_the_40_byte_layout_both_particle_passes_read()
+    public void Instances_have_the_52_byte_layout_both_particle_passes_read()
     {
-        Assert.Equal(40, Marshal.SizeOf<ParticleInstance>());
+        Assert.Equal(52, Marshal.SizeOf<ParticleInstance>());
         Assert.Equal(0, (int)Marshal.OffsetOf<ParticleInstance>(nameof(ParticleInstance.PositionSize)));
         Assert.Equal(16, (int)Marshal.OffsetOf<ParticleInstance>(nameof(ParticleInstance.Color)));
         Assert.Equal(32, (int)Marshal.OffsetOf<ParticleInstance>(nameof(ParticleInstance.Rotation)));
         Assert.Equal(36, (int)Marshal.OffsetOf<ParticleInstance>(nameof(ParticleInstance.SoftnessDistance)));
+        Assert.Equal(40, (int)Marshal.OffsetOf<ParticleInstance>(nameof(ParticleInstance.Stretch)));
 
         var emitter = At(ParticleBlend.Alpha, new Vector3(1, 2, 3));
         emitter.SoftnessDistance = 0.25f;
@@ -47,6 +48,73 @@ public sealed class ParticleBatcherTests
         Assert.Equal(particle.Color, instance.Color);
         Assert.Equal(particle.Rotation, instance.Rotation);
         Assert.Equal(0.25f, instance.SoftnessDistance);
+        Assert.Equal(Vector3.Zero, instance.Stretch);
+    }
+
+    [Fact]
+    public void A_stretched_emitter_draws_each_particle_as_a_streak_along_its_velocity_up_to_the_cap()
+    {
+        var emitter = new ParticleEmitter(8) { Rate = 0, Gravity = Vector3.Zero, ConeAngle = 0, Direction = Vector3.UnitX };
+        emitter.SpeedMin = emitter.SpeedMax = 10;
+        emitter.Burst(1);
+        emitter.SpeedMin = emitter.SpeedMax = 40;
+        emitter.Burst(1);
+        var batcher = Batcher();
+
+        batcher.Prepare(Vector3.Zero, [emitter]);
+        Assert.All(batcher.Instances.ToArray(), instance => Assert.Equal(Vector3.Zero, instance.Stretch));
+
+        // 0.02 s of travel: 0.2 m at 10 m/s, and 0.8 m at 40 m/s capped to 0.5 m.
+        emitter.VelocityStretch = 0.02f;
+        emitter.MaxStretch = 0.5f;
+        batcher.Prepare(new Vector3(0, 0, 10), [emitter]);
+        var streaks = batcher.Instances.ToArray().Select(instance => instance.Stretch).OrderBy(stretch => stretch.X).ToArray();
+        Assert.Equal(0.2f, streaks[0].X, 4);
+        Assert.Equal(0.5f, streaks[1].X, 4);
+        Assert.All(streaks, stretch => Assert.Equal(0f, stretch.Y + stretch.Z, 5));
+    }
+
+    [Fact]
+    public void A_script_turns_an_emitter_into_a_stretched_fan_and_back()
+    {
+        var scene = new Scene();
+        ParticleEmitter? jet = null;
+        using var session = new ScriptSession(scene, null!, null!, null);
+        session.Add(scene.Root, new Script(s =>
+        {
+            jet = new ParticleEmitter(400) { Rate = 0, Gravity = Vector3.Zero, Direction = -Vector3.UnitZ, SpeedMin = 20, SpeedMax = 20 };
+            s.Emitters.Add(jet);
+        }, (_, frame) =>
+        {
+            if (frame == 1)
+            {
+                jet!.Shape = EmitterShape.Fan;
+                jet.FanAngle = 0.5f;
+                jet.FanThickness = 0;
+                jet.FanAxis = Vector3.UnitX;
+                jet.VelocityStretch = 0.01f;
+                jet.Burst(200);
+            }
+            if (frame == 2) jet!.VelocityStretch = 0;
+        }));
+        var time = new Time();
+        var batcher = Batcher();
+        ParticleInstance[] Frame()
+        {
+            time.Advance(1.0 / 60);
+            session.Update(time);
+            batcher.Prepare(new Vector3(0, 5, 0), [.. scene.Emitters]);
+            return batcher.Instances.ToArray();
+        }
+
+        var fan = Frame();
+        Assert.Equal(200, fan.Length);
+        // 0.2 m streaks along each particle's velocity, all in the fan's flat sheet, spread across X.
+        Assert.All(fan, instance => Assert.Equal(0.2f, instance.Stretch.Length(), 4));
+        Assert.All(fan, instance => Assert.Equal(0f, instance.Stretch.Y, 5));
+        Assert.Contains(fan, instance => instance.Stretch.X > 0.08f);
+        Assert.Contains(fan, instance => instance.Stretch.X < -0.08f);
+        Assert.All(Frame(), instance => Assert.Equal(Vector3.Zero, instance.Stretch));
     }
 
     [Fact]
@@ -138,6 +206,7 @@ public sealed class ParticleBatcherTests
         {
             Capacity = 64, Seed = 4, Burst = 10, Rate = 20, Blend = ParticleBlend.Additive, StartSize = 0.3f, EndSize = 0.6f,
             StartColor = new Vector4(2, 1, 0, 1), SoftnessDistance = 0.4f, Gravity = Vector3.Zero, Direction = Vector3.UnitX,
+            Shape = EmitterShape.Fan, FanAngle = 0.7f, FanThickness = 0.05f, FanAxis = Vector3.UnitZ, VelocityStretch = 0.03f, MaxStretch = 0.6f,
         };
         var authored = new AuthoredEmitters();
 
@@ -150,6 +219,8 @@ public sealed class ParticleBatcherTests
         Assert.Equal((ParticleBlend.Additive, 20f, 0.3f, 0.6f, 0.4f), (emitter.Blend, emitter.Rate, emitter.StartSize, emitter.EndSize, emitter.SoftnessDistance));
         Assert.Equal(new Vector4(2, 1, 0, 1), emitter.StartColor);
         Assert.True(emitter.Enabled);
+        Assert.Equal((EmitterShape.Fan, 0.7f, 0.05f, Vector3.UnitZ), (emitter.Shape, emitter.FanAngle, emitter.FanThickness, emitter.FanAxis));
+        Assert.Equal((0.03f, 0.6f), (emitter.VelocityStretch, emitter.MaxStretch));
     }
 
     [Fact]
@@ -188,6 +259,7 @@ public sealed class ParticleBatcherTests
 
         Assert.Equal(new Vector3(4, 0, -2), emitter.Position);
         Assert.True(Vector3.Distance(-Vector3.UnitX, Vector3.Normalize(emitter.Direction)) < 1e-5f);
+        Assert.True(Vector3.Distance(Vector3.UnitY, Vector3.Normalize(emitter.FanAxis)) < 1e-5f);
         authored.Remove(scene);
         Assert.Same(scripted, Assert.Single(scene.Emitters));
         Assert.Equal(0, authored.Count);

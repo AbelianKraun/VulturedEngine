@@ -124,6 +124,48 @@ public class ParticleEmitterTests
     }
 
     [Fact]
+    public void A_fan_spreads_directions_across_its_axis_and_stays_thin_out_of_its_plane()
+    {
+        var emitter = Still();
+        emitter.Direction = -Vector3.UnitZ;
+        emitter.Shape = EmitterShape.Fan;
+        emitter.FanAngle = 0.4f;
+        emitter.FanThickness = 0.02f;
+        emitter.FanAxis = new Vector3(2, 0, 0.5f); // Only its part square to Direction counts.
+        emitter.SpeedMin = emitter.SpeedMax = 3;
+        emitter.Burst(1000);
+
+        var across = new List<float>();
+        foreach (var particle in emitter.Particles)
+        {
+            Assert.Equal(3f, particle.Velocity.Length(), 3);
+            var direction = Vector3.Normalize(particle.Velocity);
+            across.Add(MathF.Atan2(direction.X, -direction.Z));
+            Assert.InRange(MathF.Abs(MathF.Asin(direction.Y)), 0f, 0.02f + 1e-4f);
+        }
+        // Uniform over ±FanAngle: both edges are reached and each half holds about half the particles.
+        Assert.InRange(across.Min(), -0.4f - 1e-3f, -0.38f);
+        Assert.InRange(across.Max(), 0.38f, 0.4f + 1e-3f);
+        Assert.InRange(across.Count(angle => angle > 0), 430, 570);
+        Assert.InRange(across.Count(angle => MathF.Abs(angle) > 0.3f), 180, 320);
+    }
+
+    [Fact]
+    public void A_fan_turns_with_its_axis_and_the_cone_stays_the_default()
+    {
+        Assert.Equal(EmitterShape.Cone, new ParticleEmitter(1).Shape);
+        var emitter = Still();
+        emitter.Direction = Vector3.UnitY;
+        emitter.Shape = EmitterShape.Fan;
+        emitter.FanAngle = 1;
+        emitter.FanThickness = 0;
+        emitter.FanAxis = Vector3.UnitZ;
+        emitter.Burst(200);
+        // The sheet lies in the YZ plane, so nothing moves along X.
+        foreach (var particle in emitter.Particles) Assert.Equal(0f, particle.Velocity.X, 4);
+    }
+
+    [Fact]
     public void Size_and_colour_interpolate_over_the_lifetime()
     {
         var emitter = Still();

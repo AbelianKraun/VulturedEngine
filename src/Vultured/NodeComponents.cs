@@ -314,6 +314,11 @@ public sealed record ParticleSettings
     public float LifetimeMax { get; init; } = 2;
     public Vector3 Direction { get; init; } = Vector3.UnitY;
     public float ConeAngle { get; init; } = 0.3f;
+    public EmitterShape Shape { get; init; } = EmitterShape.Cone;
+    public float FanAngle { get; init; } = 0.5f;
+    public float FanThickness { get; init; } = 0.02f;
+    /// <summary>The fan's spread direction in the node's space, turned with the node as <see cref="Direction"/> is.</summary>
+    public Vector3 FanAxis { get; init; } = Vector3.UnitX;
     public float SpeedMin { get; init; } = 1;
     public float SpeedMax { get; init; } = 2;
     public Vector3 Gravity { get; init; } = new(0, -9.81f, 0);
@@ -324,6 +329,8 @@ public sealed record ParticleSettings
     public Vector4 StartColor { get; init; } = Vector4.One;
     public Vector4 EndColor { get; init; } = new(1, 1, 1, 0);
     public ParticleBlend Blend { get; init; } = ParticleBlend.Alpha;
+    public float VelocityStretch { get; init; }
+    public float MaxStretch { get; init; } = 1;
     public float SoftnessDistance { get; init; } = 0.1f;
     public string? Texture { get; init; }
 }

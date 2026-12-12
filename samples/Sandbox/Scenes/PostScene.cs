@@ -5,11 +5,11 @@ using Silk.NET.Input;
 
 /// <summary>
 /// Post-processing and particle effects in one yard: depth of field, motion blur and a blurred GUI backdrop over
-/// spinning rotors and a bending ribbon, with an additive spark fountain, alpha smoke and a campfire whose raymarched
-/// flame drives a flickering point light. With <c>--look-at-sun</c> the camera stands still and aims near the sun past
+/// spinning rotors and a bending ribbon, with an additive spark fountain, alpha smoke, a campfire whose raymarched
+/// flame drives a flickering point light, and a pressure washer spraying a flat fan of streaks (P shows it). With <c>--look-at-sun</c> the camera stands still and aims near the sun past
 /// a row of slats, with depth of field and motion blur off, for god rays and the lens flare.
 /// </summary>
-internal sealed class PostScene : DemoScene
+internal sealed partial class PostScene : DemoScene
 {
     private readonly List<Node> _spinners = [];
     private Panel _panel = null!;
@@ -21,10 +21,11 @@ internal sealed class PostScene : DemoScene
     private float _pathTime;
     private Model _ribbon = null!;
     private AnimationClip _bend = null!;
+    private SceneRuntime _runtime = null!;
 
     public override string Name => "post";
     public override string Description =>
-        "Depth of field, motion blur and a blurred GUI backdrop, with sparks, smoke and a campfire; with --look-at-sun, god rays and lens flare.";
+        "Depth of field, motion blur and a blurred GUI backdrop, with sparks, smoke, a campfire and a pressure washer's streaking fan; with --look-at-sun, god rays and lens flare.";
     public override bool FreeCamera => !_cameraToggle.Checked;
     private PostProcessSettings Settings => Scene.Rendering.PostProcessing;
 
@@ -42,9 +43,11 @@ internal sealed class PostScene : DemoScene
         Settings.BackgroundBlurRadius = 26;
 
         AddGround(new(0.30f, 0.39f, 0.53f, 1));
+        _runtime = Own(new SceneRuntime(App, Scene));
         AddLensTargets();
         AddParticleEmitters();
         AddCampfire();
+        AddPressureWasher();
         if (Options.LookAtSun) AddSlats();
         AddPanel(lens);
         if (lens) UpdateCamera();
@@ -191,6 +194,7 @@ internal sealed class PostScene : DemoScene
 
     public override void Update(float deltaSeconds)
     {
+        _runtime.Update(Time);
         if (_cameraToggle.Checked)
         {
             _pathTime += deltaSeconds;
@@ -207,7 +211,7 @@ internal sealed class PostScene : DemoScene
         _dofToggle.Checked = Settings.DepthOfField;
         _focus.Value = Settings.FocusDistance;
         _focusLabel.Text = Settings.Autofocus ? "Focus at centre" : FormattableString.Invariant($"Focus at {Settings.FocusDistance:F1} m");
-        DrawHint("C  Camera path    M  Motion blur    D  Depth of field    F  Autofocus");
+        DrawHint("C  Camera path    M  Motion blur    D  Depth of field    F  Autofocus    P  Pressure washer    N  Fan width    V  Streaks");
     }
 
     public override void KeyDown(Key key)
@@ -218,6 +222,7 @@ internal sealed class PostScene : DemoScene
             case Key.M: _motionToggle.Toggle(); break;
             case Key.D: _dofToggle.Toggle(); break;
             case Key.F: Settings.Autofocus = !Settings.Autofocus; break;
+            case Key.P: ShowPressureWasher(); break;
         }
     }
 

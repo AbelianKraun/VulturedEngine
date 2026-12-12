@@ -438,6 +438,10 @@ internal static class ComponentEditing
         if (settings.Direction.LengthSquared() < 1e-8f || !float.IsFinite(settings.Direction.LengthSquared()))
             throw new ArgumentException("direction must have a nonzero, finite length.");
         Range(settings.ConeAngle, "coneAngle", 0, MathF.PI);
+        if (!Enum.IsDefined(settings.Shape)) throw new ArgumentException("Unknown emitter shape.");
+        Range(settings.FanAngle, "fanAngle", 0, MathF.PI);
+        Range(settings.FanThickness, "fanThickness", 0, MathF.PI / 2);
+        Vector(settings.FanAxis, "fanAxis");
         Range(settings.SpeedMin, "speedMin", 0);
         Range(settings.SpeedMax, "speedMax", settings.SpeedMin);
         Vector(settings.Gravity, "gravity");
@@ -447,6 +451,8 @@ internal static class ComponentEditing
         Range(settings.EndSize, "endSize", 0);
         Color(settings.StartColor, "startColor");
         Color(settings.EndColor, "endColor");
+        Range(settings.VelocityStretch, "velocityStretch", 0);
+        Range(settings.MaxStretch, "maxStretch", 0);
         Range(settings.SoftnessDistance, "softnessDistance", 0);
         if (!Enum.IsDefined(settings.Blend)) throw new ArgumentException("Unknown particle blend.");
         if (settings.Texture is { } texture) assets.ValidateImage(texture);
@@ -815,7 +821,7 @@ internal static class ComponentEditing
     public static bool InDegrees(ComponentType type, string name) => RadianFields.Contains($"{type.Name}.{name}");
 
     private static readonly HashSet<string> RadianFields =
-        ["particles.coneAngle", "trail.cornerAngle", "camera.fieldOfView", "spotLight.innerAngle", "spotLight.outerAngle", "joint.swingY", "joint.swingZ"];
+        ["particles.coneAngle", "particles.fanAngle", "particles.fanThickness", "trail.cornerAngle", "camera.fieldOfView", "spotLight.innerAngle", "spotLight.outerAngle", "joint.swingY", "joint.swingZ"];
 
     private static readonly HashSet<string> DegreeFields =
         ["decal.angleStart", "decal.angleEnd", "projector.fieldOfView", "character.slopeLimit", "vehicle.maxSteerDegrees", "water.windDirectionDegrees"];
@@ -825,12 +831,12 @@ internal static class ComponentEditing
     {
         ("m", "cloth.width cloth.length flame.radius flame.height flame.lightRange flame.softnessDistance audio.referenceDistance "
             + "audio.maxDistance body.radius body.height character.radius character.height character.stepOffset trail.minDistance "
-            + "trail.maxLength trail.width trail.softnessDistance particles.softnessDistance particles.startSize particles.endSize "
+            + "trail.maxLength trail.width trail.softnessDistance particles.softnessDistance particles.startSize particles.endSize particles.maxStretch "
             + "electricArc.width electricArc.lightRange vehicle.wheelRadius vehicle.wheelbase vehicle.track vehicle.suspensionTravel "
             + "worldText.size ripple.radius water.size water.shoreBlend water.wetShore path.width path.spacing follower.startDistance projector.near projector.far "
             + "projector.orthographicSize camera.near camera.far camera.orthographicSize decal.fadeStart decal.fadeEnd "
             + "pointLight.range spotLight.range areaLight.range areaLight.size fluid.size fluid.emissionRadius fluid.particleRadius fluid.bounds"),
-        ("s", "particles.lifetimeMin particles.lifetimeMax trail.maxAge tween.duration tween.delay ripple.interval "
+        ("s", "particles.lifetimeMin particles.lifetimeMax particles.velocityStretch trail.maxAge tween.duration tween.delay ripple.interval "
             + "electricArc.refreshSeconds model.startTime animator.startTime fluid.lifetime"),
         ("m/s", "particles.speedMin particles.speedMax character.jumpSpeed character.moveSpeed follower.speed navAgent.speed "
             + "water.windSpeed ripple.strength fluid.emissionSpeed"),

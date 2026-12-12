@@ -10,6 +10,7 @@ layout(push_constant) uniform Particles {
     vec4 right;
     vec4 up;
     vec4 params; // x = additive, y/z = camera near/far
+    vec4 eye;
 } particles;
 
 layout(set = 1, binding = 0) uniform sampler2D sprite;

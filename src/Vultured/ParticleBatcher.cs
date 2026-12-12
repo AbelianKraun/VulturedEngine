@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Vultured;
 
-/// <summary>One particle as the GPU reads it: 40 bytes, the instance layout of particle.vert and of the web particle pass.</summary>
+/// <summary>One particle as the GPU reads it: 52 bytes, the instance layout of particle.vert and of the web particle pass.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ParticleInstance
 {
@@ -11,6 +11,8 @@ internal struct ParticleInstance
     public Vector4 Color;
     public float Rotation;
     public float SoftnessDistance;
+    /// <summary>From the tail of a velocity-stretched streak to its head, the particle, along the velocity; zero for a round quad.</summary>
+    public Vector3 Stretch;
 }
 
 /// <summary>Consecutive instances drawn with one sprite and one blend mode. A null sprite is the soft round default.</summary>
@@ -72,11 +74,10 @@ internal sealed class ParticleBatcher<TSprite> where TSprite : class
             Grow(ref _alphaSlot, end);
             Grow(ref _keys, end);
             Grow(ref _order, end);
-            var softness = emitter.SoftnessDistance;
             for (var i = 0; i < particles.Length; i++, alphaCount++)
             {
                 ref readonly var particle = ref particles[i];
-                _alpha[alphaCount] = ToInstance(in particle, softness);
+                _alpha[alphaCount] = ToInstance(in particle, emitter);
                 _alphaSlot[alphaCount] = slot;
                 _keys[alphaCount] = -Vector3.DistanceSquared(eye, particle.Position); // Farthest first.
                 _order[alphaCount] = alphaCount;
@@ -107,8 +108,7 @@ internal sealed class ParticleBatcher<TSprite> where TSprite : class
             if (emitter.Blend != ParticleBlend.Additive || particles.IsEmpty) continue;
             var start = _count;
             var length = Math.Min(particles.Length, MaxInstances - start);
-            var softness = emitter.SoftnessDistance;
-            for (var i = 0; i < length; i++) _instances[start + i] = ToInstance(in particles[i], softness);
+            for (var i = 0; i < length; i++) _instances[start + i] = ToInstance(in particles[i], emitter);
             _count += length;
             AddBatch(_emitterSlot[e], additive: true, start, _count);
         }
@@ -155,13 +155,23 @@ internal sealed class ParticleBatcher<TSprite> where TSprite : class
         else _batches.Add(new ParticleBatch<TSprite>(sprite, additive, start, end - start));
     }
 
-    private static ParticleInstance ToInstance(in Particle particle, float softnessDistance) => new()
+    private static ParticleInstance ToInstance(in Particle particle, ParticleEmitter emitter) => new()
     {
         PositionSize = new Vector4(particle.Position, particle.Size),
         Color = particle.Color,
         Rotation = particle.Rotation,
-        SoftnessDistance = softnessDistance,
+        SoftnessDistance = emitter.SoftnessDistance,
+        Stretch = Stretch(particle.Velocity, emitter.VelocityStretch, emitter.MaxStretch),
     };
+
+    /// <summary>The streak behind a particle moving at <paramref name="velocity"/>: as long as the distance it covers in <paramref name="seconds"/>, at most <paramref name="max"/>.</summary>
+    private static Vector3 Stretch(Vector3 velocity, float seconds, float max)
+    {
+        if (seconds <= 0 || max <= 0) return Vector3.Zero;
+        var speed = velocity.Length();
+        if (speed < 1e-6f) return Vector3.Zero;
+        return velocity * (MathF.Min(speed * seconds, max) / speed);
+    }
 
     private static void Grow<T>(ref T[] array, int length)
     {

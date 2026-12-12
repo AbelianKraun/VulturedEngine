@@ -79,6 +79,9 @@ try {
             '"wait 0.1;key C down;wait 0.05;key C up;key D down;wait 0.05;key D up"')
         # Aimed near the sun past the slats, for god rays and the lens flare.
         'post-sun'    = @('--scene', 'post', '--look-at-sun', '--frames', '60')
+        # P looks at the pressure washer; N has its Behaviour widen the fan of velocity-stretched streaks.
+        'post-washer' = @('--scene', 'post', '--frames', '90',
+            '--input-script', '"wait 0.1;key P down;wait 0.05;key P up;key N down;wait 0.05;key N up"')
         'actors'      = @('--scene', 'actors', '--frames', '180')
         # C puts the camera behind the course's character.
         'actors-play' = @('--scene', 'actors', '--frames', '90',
@@ -173,6 +176,11 @@ try {
         }
         if ($name -eq 'atmosphere' -and $output -notmatch 'Fog clearing demo: Behaviour added a Clear box clearing 0\.95 of the fog\.') {
             Write-Host "FAIL $name : expected the Behaviour to add the clearing volume"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'post-washer' -and $output -notmatch 'Pressure washer demo: Behaviour set the fan half-angle to 0\.38 rad\.') {
+            Write-Host "FAIL $name : expected the Behaviour to widen the washer's fan"
             $failed += $name
             continue
         }

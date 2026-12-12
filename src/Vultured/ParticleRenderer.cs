@@ -5,7 +5,7 @@ using Silk.NET.Vulkan;
 namespace Vultured;
 
 /// <summary>
-/// Draws <see cref="ParticleEmitter"/>s as instanced camera-facing quads inside the scene pass.
+/// Draws <see cref="ParticleEmitter"/>s as instanced camera-facing quads, or streaks along each particle's velocity, inside the scene pass.
 /// Each frame in flight owns an instance buffer, rewritten while the other frame is still on the GPU.
 /// </summary>
 internal sealed unsafe class ParticleRenderer : IDisposable
@@ -23,6 +23,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         public Vector4 Right;
         public Vector4 Up;
         public Vector4 Params; // x = additive, y/z = camera near/far
+        public Vector4 Eye;
     }
 
     private readonly GraphicsDevice _gd;
@@ -78,6 +79,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
             Right = new Vector4(right, 0),
             Up = new Vector4(Vector3.Cross(right, camera.Forward), 0),
             Params = new Vector4(0, camera.Near, camera.Far, 0),
+            Eye = new Vector4(camera.Position, 1),
         };
 
         var written = _batcher.Prepare(camera.Position, emitters);

@@ -31,7 +31,7 @@ internal enum VertexInput
     PositionUv,
     /// <summary>Dear ImGui's vertex: 2D position, texture coordinate, packed colour.</summary>
     ImGui,
-    /// <summary>Per-instance particle data (centre and size, colour, rotation) at binding 0.</summary>
+    /// <summary>Per-instance particle data (centre and size, colour, rotation, softness, stretch) at binding 0.</summary>
     ParticleInstance,
     Trail,
     ElectricInstance,
@@ -194,7 +194,7 @@ internal static unsafe class PipelineFactory
                 new(1, 0, Format.R32G32Sfloat, 8),
                 new(2, 0, Format.R8G8B8A8Unorm, 16),
             };
-            var particleBinding = new VertexInputBindingDescription(0, 40, VertexInputRate.Instance);
+            var particleBinding = new VertexInputBindingDescription(0, (uint)sizeof(ParticleInstance), VertexInputRate.Instance);
             var trailBinding = new VertexInputBindingDescription(0, (uint)sizeof(Splines.TrailVertex), VertexInputRate.Vertex);
             var trailAttributes = stackalloc VertexInputAttributeDescription[]
             {
@@ -207,6 +207,7 @@ internal static unsafe class PipelineFactory
                 new(0, 0, Format.R32G32B32A32Sfloat, 0),
                 new(1, 0, Format.R32G32B32A32Sfloat, 16),
                 new(2, 0, Format.R32G32Sfloat, 32),
+                new(3, 0, Format.R32G32B32Sfloat, 40),
             };
             var lineBinding = new VertexInputBindingDescription(0, 16, VertexInputRate.Vertex);
             var lineAttributes = stackalloc VertexInputAttributeDescription[]
@@ -329,7 +330,7 @@ internal static unsafe class PipelineFactory
             {
                 vertexInput.VertexBindingDescriptionCount = 1;
                 vertexInput.PVertexBindingDescriptions = &particleBinding;
-                vertexInput.VertexAttributeDescriptionCount = 3;
+                vertexInput.VertexAttributeDescriptionCount = 4;
                 vertexInput.PVertexAttributeDescriptions = particleAttributes;
             }
             else if (options.VertexInput == VertexInput.ImGui)

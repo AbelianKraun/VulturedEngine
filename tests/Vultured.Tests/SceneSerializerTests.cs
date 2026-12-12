@@ -174,7 +174,11 @@ public class SceneSerializerTests
         {
             Components = new NodeComponents
             {
-                Particles = new ParticleSettings { Gravity = new Vector3(1, 2, 3), Blend = ParticleBlend.Additive },
+                Particles = new ParticleSettings
+                {
+                    Gravity = new Vector3(1, 2, 3), Blend = ParticleBlend.Additive, Shape = EmitterShape.Fan, FanAngle = 0.6f,
+                    FanThickness = 0.04f, FanAxis = new Vector3(0, 1, 0), VelocityStretch = 0.02f, MaxStretch = 0.4f,
+                },
                 Body = new BodySettings { BoxSize = new Vector3(1, 0.5f, 2), Motion = BodyMotion.Kinematic },
                 Fluid = new FluidSettings { Fill = FluidFill.None, EmissionRate = 40, Bounds = new Vector3(3, 4, 5) },
                 Animator = new AnimatorSettings { Asset = "Robot.glb", ClipIndex = 2 },

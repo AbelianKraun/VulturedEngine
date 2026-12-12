@@ -10,6 +10,18 @@ public enum ParticleBlend
     Alpha,
 }
 
+/// <summary>How an emitter spreads the directions of its new particles around <see cref="ParticleEmitter.Direction"/>.</summary>
+public enum EmitterShape
+{
+    /// <summary>A round cone of half-angle <see cref="ParticleEmitter.ConeAngle"/>.</summary>
+    Cone,
+    /// <summary>
+    /// A flat fan, like the jet of a pressure-washer nozzle: <see cref="ParticleEmitter.FanAngle"/> to either side across
+    /// <see cref="ParticleEmitter.FanAxis"/> and <see cref="ParticleEmitter.FanThickness"/> out of that plane.
+    /// </summary>
+    Fan,
+}
+
 /// <summary>One live particle. Size and colour are already interpolated for the current age.</summary>
 public struct Particle
 {
@@ -59,6 +71,21 @@ public sealed class ParticleEmitter
     /// <summary>Half-angle of the velocity cone in radians. 0 shoots straight along <see cref="Direction"/>.</summary>
     public float ConeAngle { get; set; } = 0.3f;
 
+    /// <summary>The shape new directions fill: the round cone (the default) or a flat fan.</summary>
+    public EmitterShape Shape { get; set; } = EmitterShape.Cone;
+
+    /// <summary>Half-angle of the fan across <see cref="FanAxis"/> in radians, for <see cref="EmitterShape.Fan"/>.</summary>
+    public float FanAngle { get; set; } = 0.5f;
+
+    /// <summary>Half-angle of the fan out of its plane in radians, for <see cref="EmitterShape.Fan"/>. 0 is a perfectly flat sheet.</summary>
+    public float FanThickness { get; set; } = 0.02f;
+
+    /// <summary>
+    /// The direction the fan spreads towards, across <see cref="Direction"/>; only its part square to Direction counts,
+    /// and it need not be normalised. When it lies along Direction the fan spreads as a cone's first tangent would.
+    /// </summary>
+    public Vector3 FanAxis { get; set; } = Vector3.UnitX;
+
     public float SpeedMin { get; set; } = 1;
     public float SpeedMax { get; set; } = 2;
 
@@ -77,6 +104,16 @@ public sealed class ParticleEmitter
     public Vector4 EndColor { get; set; } = new(1, 1, 1, 0);
 
     public ParticleBlend Blend { get; set; } = ParticleBlend.Alpha;
+
+    /// <summary>
+    /// Seconds of travel each particle is drawn stretched over: a moving particle becomes a streak along its velocity,
+    /// <c>speed × VelocityStretch</c> longer than its size (at most <see cref="MaxStretch"/>), still turned to face the camera
+    /// around that line. The head stays at the particle and the streak trails behind it. 0, the default, draws round quads.
+    /// </summary>
+    public float VelocityStretch { get; set; }
+
+    /// <summary>Longest a streak grows beyond the particle's size, in world units.</summary>
+    public float MaxStretch { get; set; } = 1;
 
     /// <summary>View-space distance over which particles fade near opaque surfaces. Zero disables the fade.</summary>
     public float SoftnessDistance { get; set; } = 0.1f;
@@ -165,15 +202,24 @@ public sealed class ParticleEmitter
         particle.Color = Vector4.Lerp(StartColor, EndColor, t);
     }
 
-    /// <summary>A direction spread uniformly over the cone's cap.</summary>
+    /// <summary>A direction spread uniformly over the cone's cap, or over the fan's angles.</summary>
     private Vector3 RandomDirection()
     {
         var axis = Direction.LengthSquared() > 1e-8f ? Vector3.Normalize(Direction) : Vector3.UnitY;
+        var tangent = Vector3.Normalize(Vector3.Cross(axis, MathF.Abs(axis.Y) < 0.99f ? Vector3.UnitY : Vector3.UnitX));
+        if (Shape == EmitterShape.Fan)
+        {
+            var across = FanAxis - axis * Vector3.Dot(FanAxis, axis);
+            across = across.LengthSquared() > 1e-8f ? Vector3.Normalize(across) : tangent;
+            var spread = Lerp(-1, 1, _random.NextSingle()) * Math.Clamp(FanAngle, 0, MathF.PI);
+            var lift = Lerp(-1, 1, _random.NextSingle()) * Math.Clamp(FanThickness, 0, MathF.PI / 2);
+            return (axis * MathF.Cos(spread) + across * MathF.Sin(spread)) * MathF.Cos(lift)
+                + Vector3.Cross(axis, across) * MathF.Sin(lift);
+        }
         var cosTheta = Lerp(MathF.Cos(Math.Clamp(ConeAngle, 0, MathF.PI)), 1, _random.NextSingle());
         var sinTheta = MathF.Sqrt(MathF.Max(0, 1 - cosTheta * cosTheta));
         var phi = _random.NextSingle() * MathF.Tau;
 
-        var tangent = Vector3.Normalize(Vector3.Cross(axis, MathF.Abs(axis.Y) < 0.99f ? Vector3.UnitY : Vector3.UnitX));
         var bitangent = Vector3.Cross(axis, tangent);
         return axis * cosTheta + (tangent * MathF.Cos(phi) + bitangent * MathF.Sin(phi)) * sinTheta;
     }
