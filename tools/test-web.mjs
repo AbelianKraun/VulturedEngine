@@ -93,6 +93,8 @@ const dynamicWrites = new Map();
 let worldText;
 let particles;
 let particleCalls = 0;
+let trails;
+let trailCalls = 0;
 const statuses = [];
 let uploadedAudio = 0;
 let playedAudio = 0;
@@ -130,6 +132,7 @@ const player = await startPlayer(await createRuntime(), {
         submissions = [];
         waterDraws = [];
         particles = undefined;
+        trails = undefined;
     },
     ltcTable(texels) {
         assert.equal(texels.byteLength, 64 * 64 * 8 * 2);
@@ -288,6 +291,31 @@ const player = await startPlayer(await createRuntime(), {
             color: [...values.subarray(index * 10 + 4, index * 10 + 8)] });
         particles = { count, batches: list, axes: [...floats(axes)], instance };
     },
+    drawTrails(vertices, batches) {
+        // TrailBatcher: 36-byte TrailVertex (position, colour, UV); each batch is texture, additive, first vertex, vertex
+        // count and the softness as float bits, one triangle strip per trail.
+        assert.equal(vertices.byteLength % 36, 0);
+        assert.equal(batches.byteLength % 20, 0);
+        assert.equal(trails, undefined, "One trail upload per frame.");
+        trailCalls++;
+        const draws = new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4);
+        const softness = new Float32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4);
+        const values = floats(vertices);
+        const list = [];
+        let next = 0;
+        for (let i = 0; i < draws.length; i += 5) {
+            const [texture, additive, first, count] = draws.subarray(i, i + 4);
+            assert.ok(textures.has(texture), "Trails sample an uploaded texture.");
+            assert.ok(count >= 4 && count % 2 === 0, "Each strip pairs a left and a right vertex per section.");
+            assert.ok(first >= 0 && first + count <= vertices.byteLength / 36);
+            next += count;
+            list.push({ texture, additive: additive === 1, first, count, softness: softness[i + 4] });
+        }
+        assert.equal(next, vertices.byteLength / 36, "The strips cover every vertex once.");
+        const vertex = index => ({ position: [...values.subarray(index * 9, index * 9 + 3)],
+            color: [...values.subarray(index * 9 + 3, index * 9 + 7)], uv: [...values.subarray(index * 9 + 7, index * 9 + 9)] });
+        trails = { batches: list, vertex };
+    },
     drawCanvas(vertices, batches, scale, backdropRadius) {
         // Each batch: first vertex, vertex count, scissor, then -1 for the font atlas, -2 for the blurred backdrop or the
         // texture of a DrawImage.
@@ -424,6 +452,20 @@ for (let i = 0; i < 20; i++) frame();
     const distance = index => particles.instance(index).position.reduce((sum, value, i) => sum + (value - eye[i]) ** 2, 0);
     for (let i = 1; i < alpha.count; i++) assert.ok(distance(i - 1) >= distance(i) - 1e-4, "Alpha particles are drawn back to front.");
     assert.notDeepEqual(particles.instance(alpha.count).position, firstSpark.position);
+}
+
+// The Comet under the spinning cube carries a Trail component: one additive strip with the spark.png the Sparks component
+// also names, so both share one upload, its HDR start colour at the newest end and the authored width.
+{
+    const comet = trails?.batches[0];
+    assert.ok(trails?.batches.length === 1 && comet.additive, "The authored trail reaches the scene pass.");
+    assert.equal(comet.texture, sparkSprite, "The component's image is the package image the particles use.");
+    assert.equal(comet.softness, 0);
+    const newest = trails.vertex(comet.first + comet.count - 1);
+    assert.ok(newest.color[0] > 2.5, "Additive trails keep their HDR colour.");
+    assert.deepEqual(newest.uv.map(value => value.toFixed(2)), ["1.00", "0.00"], "U spans the width; V starts at the newest end.");
+    const width = Math.hypot(...newest.position.map((value, i) => value - trails.vertex(comet.first + comet.count - 2).position[i]));
+    assert.ok(Math.abs(width - 0.3) < 1e-3, `The newest section is the authored 0.3 m wide (${width}).`);
 }
 
 function key(name) {
@@ -797,6 +839,41 @@ key("X");
 assert.ok(ribbonDraw() && towerDraw(), "Both come back from the same meshes.");
 assert.equal(meshes.size, meshesBefore.size + 2);
 
+// I adds a trail from script that it feeds a figure eight every frame: an alpha strip drawn white, then wider and longer
+// with checker.png repeating every half meter, then removed.
+key("I");
+assert.equal(trails.batches.length, 1, "One frame in, the script's trail has a single sample.");
+frame();
+frame();
+const streak = () => trails.batches.find(batch => !batch.additive);
+assert.ok(streak(), "The script's trail reaches the scene pass as an alpha strip before the additive comet.");
+assert.equal(trails.batches.at(-1).additive, true);
+assert.equal(textures.get(streak().texture), false, "Without a texture the ribbon samples linear white.");
+const thinWidth = () => Math.hypot(...trails.vertex(streak().first + streak().count - 1).position
+    .map((value, i) => value - trails.vertex(streak().first + streak().count - 2).position[i]));
+assert.ok(Math.abs(thinWidth() - 0.18) < 1e-3, "The newest section is the script's width.");
+for (let i = 0; i < 10; i++) frame();
+const streakVertices = streak().count;
+frame();
+assert.ok(streak().count >= streakVertices, "The trail grows as the script moves its point.");
+key("I");
+assert.equal(textures.get(streak().texture), true, "The script's checker.png is sampled as sRGB colour.");
+assert.ok(Math.abs(thinWidth() - 0.45) < 1e-3, "Width changes reach the ribbon at once.");
+for (let i = 0; i < 60; i++) frame();
+{
+    // V counts meters back from the newest end at two repeats per meter, so the image repeats along the trail.
+    let length = 0;
+    for (let i = streak().first + 2; i < streak().first + streak().count; i += 2) {
+        const [a, b] = [trails.vertex(i - 2).position, trails.vertex(i).position];
+        const [c, d] = [trails.vertex(i - 1).position, trails.vertex(i + 1).position];
+        length += Math.hypot(...a.map((value, k) => (value + c[k] - b[k] - d[k]) / 2));
+    }
+    const oldest = trails.vertex(streak().first).uv[1];
+    assert.ok(length > 1 && Math.abs(oldest - length / 0.5) < 0.05 * oldest, `V ${oldest} over ${length} m.`);
+}
+key("I");
+assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails stops drawing it.");
+
 while (frames < 1300) frame();
 player.Unload();
 assert.equal(waters.size, 0, "Unloading releases the water.");
@@ -834,4 +911,5 @@ if (compression === "--precompressed") {
     console.log(`Vultured Web: ${transfer} bytes at startup over Brotli (${startup.length + index.parts.length} requests).`);
 }
 assert.ok(particleCalls > 700, "Particles reach the GPU every frame.");
+assert.ok(trailCalls > 700, "Trails reach the GPU every frame.");
 console.log(`Vultured Web: ${frames - 1} WASM frames plus an additive startup. Input, skinned palette, scene lifecycle, media, device reset and HTTP passed. First simulated frame: ${firstFrameMilliseconds.toFixed(1)} ms.`);

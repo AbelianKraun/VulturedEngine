@@ -4,6 +4,10 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Web trails
+- The web player draws trails: Trail components and the `TrailEmitter`s scripts add to `Scene.Trails` behave as on desktop, with the same API and no `#if`, and `TrailEmitter.Texture` now exists in the browser. Desktop and web share the ribbon building and sorting (`TrailBatcher`) and the creation of trails from components (`AuthoredTrails`). Alpha ribbons are sorted back to front, additive ones glow in HDR, both fade near opaque surfaces and take the volumetric fog, and the texture repeats along the trail. Each frame sends all ribbons to WebGPU in one upload. [docs/WEB.md](docs/WEB.md#trails) has the details.
+- The web sample's cube carries a comet trail, and its **I** key adds a trail from script, then restyles and removes it.
+
 ### Web runtime meshes
 - Scripts make and draw geometry in the browser with the desktop's API and no `#if`: `Mesh` and `MeshRenderer` are the desktop's types, and `App.CreateMesh`, `App.GetMeshRenderer`, `Node.AddMeshRenderer`, `new Node(name, mesh, material)` and the mesh edits (`SetGeometry`, `SetVertices`, `SetIndices`, `Edit`, `RecalculateNormals`, `RecalculateTangents`) work as on desktop. A renderer's `Mesh` and `Material` start as the shared read-only mesh and material of its keys. The player uploads an edited mesh once per frame into buffers that grow as needed. `App.RebuildMeshCollider` feeds a node's current triangles to the browser's raycasts, overlaps and character controllers, which keep a mesh collider's triangles until then, as on desktop. `App.SaveMeshAsset` throws `NotSupportedException` in the browser. Water and Dynamic layers in the browser follow the mesh a node draws, script meshes included. [docs/WEB.md](docs/WEB.md#scenes-rendering-and-assets) has the details.
 - The web sample's **X** key shows a ribbon the script waves every frame and a tower built from a copy of the cube's mesh, then rebuilds the ribbon's collider.

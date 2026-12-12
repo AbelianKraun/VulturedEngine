@@ -1214,20 +1214,48 @@ override particle_additive: bool = false;
 }
 
 @fragment fn particle_fragment(input: ParticleVaryings) -> @location(0) vec4f {
-    var texel = textureSample(particle_sprite, particle_sampler, input.uv) * input.color;
-    if input.softness > 0.0 {
-        let depth = textureLoad(particle_scene_depth, vec2u(input.clip.xy), 0);
+    let texel = textureSample(particle_sprite, particle_sampler, input.uv) * input.color;
+    return soft_blended(texel, input.clip.xy, input.view_depth, input.softness);
+}
+
+// Fades a particle or trail texel where it nears the opaque scene and fogs it; the additive pipeline folds coverage into the colour.
+fn soft_blended(color: vec4f, pixel_position: vec2f, view_depth: f32, softness: f32) -> vec4f {
+    var texel = color;
+    if softness > 0.0 {
+        let depth = textureLoad(particle_scene_depth, vec2u(pixel_position), 0);
         if depth < 1.0 {
             // The view depth of the opaque surface behind the pixel: the w its world position projects to.
-            let pixel = input.clip.xy / frame.view.xy;
+            let pixel = pixel_position / frame.view.xy;
             let scene = frame.inverse_view_projection * vec4f(pixel.x * 2.0 - 1.0, 1.0 - pixel.y * 2.0, depth, 1.0);
             let scene_depth = (frame.view_projection * vec4f(scene.xyz / scene.w, 1.0)).w;
-            texel.a *= clamp((scene_depth - input.view_depth) / input.softness, 0.0, 1.0);
+            texel.a *= clamp((scene_depth - view_depth) / softness, 0.0, 1.0);
         }
     }
-    let fog = sample_fog(input.clip.xy, input.view_depth);
+    let fog = sample_fog(pixel_position, view_depth);
     if particle_additive { return vec4f(texel.rgb * (texel.a * fog.a), texel.a); }
     return vec4f(texel.rgb * fog.a + fog.rgb, texel.a);
+}
+
+// Trail ribbons (trail.vert and trail.frag): one triangle strip of TrailVertex per trail, built on the CPU by TrailBatcher,
+// textured with U across and V along, faded near the opaque scene and fogged like particles. The trail's softness arrives as
+// its one instance.
+struct TrailVaryings {
+    @builtin(position) clip: vec4f,
+    @location(0) uv: vec2f,
+    @location(1) color: vec4f,
+    @location(2) @interpolate(flat) softness: f32,
+    @location(3) view_depth: f32,
+};
+
+@vertex fn trail_vertex(@location(0) position: vec3f, @location(1) color: vec4f, @location(2) uv: vec2f,
+    @location(3) softness: f32) -> TrailVaryings {
+    let clip = frame.view_projection * vec4f(position, 1.0);
+    return TrailVaryings(clip, uv, color, softness, clip.w);
+}
+
+@fragment fn trail_fragment(input: TrailVaryings) -> @location(0) vec4f {
+    let texel = textureSample(particle_sprite, particle_sampler, input.uv) * input.color;
+    return soft_blended(texel, input.clip.xy, input.view_depth, input.softness);
 }
 
 // Water (water.glsl, water_vertex.glsl, water_fragment.glsl and water_ripple.comp): flowing and still surfaces with the

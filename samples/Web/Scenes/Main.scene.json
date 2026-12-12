@@ -56,7 +56,40 @@
           "body": {
             "shape": 0
           }
-        }
+        },
+        "children": [
+          {
+            "name": "Comet",
+            "id": "b50b495f-01fb-4ec9-a1e7-730574d5073e",
+            "position": {
+              "x": 1.3,
+              "y": 0.55,
+              "z": 0
+            },
+            "components": {
+              "trail": {
+                "minDistance": 0.04,
+                "maxAge": 2,
+                "width": 0.3,
+                "startColor": {
+                  "x": 3.2,
+                  "y": 1.3,
+                  "z": 0.35,
+                  "w": 1
+                },
+                "endColor": {
+                  "x": 1.2,
+                  "y": 0.2,
+                  "z": 0.05,
+                  "w": 0
+                },
+                "blend": 0,
+                "texture": "spark.png",
+                "metersPerV": 0.3
+              }
+            }
+          }
+        ]
       },
       {
         "name": "Metal sphere",

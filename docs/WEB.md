@@ -10,7 +10,7 @@ dotnet src/Vultured.Editor/bin/Debug/net11.0/Vultured.Editor.dll call samples/We
 pwsh tools/serve-web.ps1 artifacts/web-ext -Port 8080
 ```
 
-Open `http://localhost:8080/` in a browser with WebGPU. You should see the checkered cube, the sphere, the waving robot, the video panel, a rising mist and a fountain of sparks. The controls need focus on the canvas.
+Open `http://localhost:8080/` in a browser with WebGPU. You should see the checkered cube with a comet trail circling it, the sphere, the waving robot, the video panel, a rising mist and a fountain of sparks. The controls need focus on the canvas.
 
 | Control | Effect |
 | --- | --- |
@@ -25,6 +25,7 @@ Open `http://localhost:8080/` in a browser with WebGPU. You should see the check
 | **N** | Rewrites the `World Text` sign above the cube and turns on the text fog |
 | **C** | Removes the clouds from the sky through `Scene.Lighting`, then puts them back |
 | **E** | Adds a script-created particle fountain over the sphere with a burst of 120 particles and the `spark.png` sprite the script loaded with `App.LoadTexture`, and sways its jet. The next presses give it a sprite the script paints every frame (a `DynamicTexture`), then the soft default, then remove it |
+| **I** | Adds a trail from script (`new TrailEmitter`, `Scene.Trails`) that weaves a figure eight in front of the scene, fed one point a frame with `Update`. The next press makes it wider and longer and gives it `checker.png`, repeating every half meter; the third removes it |
 | **K** | Dims the sun and adds a spot that throws a window the script painted (a `DynamicTexture`) on the ground, and gives the lamp a cube cookie of soft rays. The next press swaps the window for `checker.png`; the third removes the spot and the cube cookie and brings back the sun |
 | **M** | Dresses the sphere in a material the script builds with `App.CreateMaterial` from two loaded images, a colour map and a normal map, and gives back its own surface on the next press |
 | **B** | Reads the maps of the `Checker.material.json` asset as textures (`Material.Albedo`, `NormalMap`, `HeightMap`), dresses the sphere in a green copy built from them, and gives back its own surface on the next press |
@@ -152,6 +153,13 @@ The web features match the existing inspectors for Lighting, Exposure, Surface, 
 
 Each particle costs about 0.4 µs of CPU per frame. At that rate this machine keeps about 25,000 particles at 60 Hz (estimated from the rows above). On a CPU three to four times slower, such as a laptop or phone, plan for 5,000 to 10,000.
 
+### Trails
+
+- The Trail component (`TrailSettings`) creates the same `TrailEmitter` as on desktop when the scene loads (`AuthoredTrails`, shared with `SceneRuntime`), with its texture from the game package. As on desktop, the player reads the component only at scene start. Each frame, after the scripts, the trail ages its samples and follows its node's position while the node and its parents are visible, and forgets its samples while hidden.
+- Scripts add, feed, change and remove trails through `Scene.Trails`, `new TrailEmitter` and `Update`, with the same code as on desktop. Width, `WidthCurve`, `Color`, `MaxAge`, `MaxLength`, `MinDistance`, orientation, `MetersPerV`, corner subdivisions, blend, `SoftnessDistance` and `Texture` all take effect on the next frame. `TrailEmitter.Texture` takes any `Texture`: a component's image, one from `App.LoadTexture` or a `DynamicTexture`; without one, or once it is disposed, the ribbon is plain white tinted by its colour, as on desktop.
+- `TrailBatcher`, shared with the desktop `TrailRenderer`, builds every ribbon of all loaded scenes in the engine assembly (`TrailEmitter.Build`, camera-facing or flat) into one vertex list, 36 bytes a vertex. Alpha trails are drawn back to front by the depth of their middle and additive ones follow, one triangle strip per trail. One call per frame hands WebGPU every vertex. Trails are drawn after rain and snow and before the particles, as on desktop, depth-tested without writing depth and unculled. The texture repeats along the trail, the soft fade near opaque surfaces and the volumetric fog match `trail.frag`, and additive trails keep their HDR colour.
+- Cost: with the sample's comet and the **I** trail (about 300 vertices together, rebuilt every frame), the median frame CPU time in headless Chrome on a desktop CPU was 3.92 ms with the comet alone, 3.90 ms with the script's white trail added and 3.99 ms once it was 0.45 m wide and textured, the medians of three alternating rounds of 40 samples each. The difference is under the noise of about 0.3 ms between rounds. The GPU work is one strip per trail in the transparent pass.
+
 ### Water
 
 - The Water component (`WaterSettings`) works as on desktop: rectangles, circles, the mesh of the node's Mesh Renderer, and infinite ocean, with still water, flowing water with a flow map, and analytic waves (`Gerstner` and `Stylized`). `App.GetWater(node)`, `App.WaterAt` and `App.SplashWater` return the same `WaterBody` as the desktop. A script changes the level, settings or shape at runtime and the next frame draws them.
@@ -166,7 +174,7 @@ Each particle costs about 0.4 µs of CPU per frame. At that rate this machine ke
 
 ### Textures from scripts
 
-- `Texture` and `App.LoadTexture(key, srgb, normal)` have the desktop's signatures, so the same script loads a project image and uses it in the browser: as a material map (`App.CreateMaterial(color, albedo, normalMap, heightMap)`, `App.SetMaterialAlbedo`), a particle sprite (`ParticleEmitter.Texture`), a water map (`WaterBody.FlowMap`, `WaterBody.NormalMap`) or a Canvas2D image (`Canvas2D.DrawImage`). `srgb` samples the image as colour; `normal` as a normal map, whose Z the shader rebuilds.
+- `Texture` and `App.LoadTexture(key, srgb, normal)` have the desktop's signatures, so the same script loads a project image and uses it in the browser: as a material map (`App.CreateMaterial(color, albedo, normalMap, heightMap)`, `App.SetMaterialAlbedo`), a particle sprite (`ParticleEmitter.Texture`), a trail image (`TrailEmitter.Texture`), a water map (`WaterBody.FlowMap`, `WaterBody.NormalMap`) or a Canvas2D image (`Canvas2D.DrawImage`). `srgb` samples the image as colour; `normal` as a normal map, whose Z the shader rebuilds.
 - Loading is synchronous. The game package is in memory before the first frame, so `App.LoadTexture` returns a texture with its `Width`, `Height` and `MipLevels` set, and throws `FileNotFoundException` if the image is not in the package. The player uploads the texture when a pass first draws it, once for every scene and pass that uses it.
 - The export packages every asset a script names in a string literal, such as `App.LoadTexture("spark.png")`, together with what the scenes reference and `build.extraAssets`. This applies to desktop exports too. A key built at runtime, such as `$"Textures/{name}.png"`, is not found by the export: list those images in `build.extraAssets`.
 - The texture constructors and factories have the desktop's signatures: `new Texture(App.Graphics, width, height, rgba, srgb)`, `Texture.FromMemory`, `Texture.FromStream` (PNG, JPEG or KTX2) and `Texture.SolidColor`, and `new DynamicTexture(App.Graphics, ...)`. In the browser `App.Graphics` is a placeholder for the one WebGPU device. The player keeps the pixels on the CPU so that a new device receives them again, and generates the mips when it uploads them. `Texture.FromFile` throws `PlatformNotSupportedException`: the browser has no file system, so use `App.LoadTexture` or `App.OpenAsset` with `Texture.FromStream`.
@@ -187,7 +195,6 @@ The browser assembly compiles the same scene and scripting sources as the deskto
 | `App.CreateViewTexture`, `CreateViewMaterial`, `Canvas2D.DrawImage(ViewTexture)`, `View.Target` | The browser renders one camera | Large |
 | `App.CreateGraphMaterial`, `CreateCustomPostPass`, `SceneRendering.CustomPostProcessing`, `Skybox` | Custom GLSL passes and graph materials have no WGSL path | Large |
 | `App.Gui`, `GetWidget` | The ImGui-based GUI is desktop only; use `Canvas2D` | Large |
-| `TrailEmitter.Texture` | Trails are not drawn in the browser | Medium |
 | `App.Graphics` members, `App.Renderer`, `Profiler`, `TerrainHeightfield`, `SupportsRayMaterials` | Vulkan renderer objects; terrain is not ported | Not planned |
 | `SoundBuffer.Load(audio, path)`, `SceneQueries.Raycast` | No file system; scene raycasts use `App.Physics.Raycast` in the browser | Small |
 
@@ -246,7 +253,7 @@ With the server running, run the Node smoke test again.
 node tools/test-web.mjs artifacts/web-ext http://localhost:8080/ --precompressed
 ```
 
-The test runs Mono WASM and the `Behaviour` scripts for 900 frames. It checks uploads, fog, grading, ambient occlusion, rain, the authored and script-created particle emitters with their sort, batches and sprites (a loaded texture, a painted dynamic texture and the default), the material built from loaded textures, the material built from a material asset's map getters, the light cookies a script assigns (a painted window, a loaded image and a cube cookie), the Canvas2D image, the puddle with reflections and the clouds toggled from script, the ambient lighting bake, the world text rewritten from script, the meshes a script makes, edits once a frame and draws, picking, the animated palette, scene transitions, the media components, resource recreation and additive startup. With `--precompressed` it checks the HTTP representations and sums the Brotli bytes of the startup resources.
+The test runs Mono WASM and the `Behaviour` scripts for 900 frames. It checks uploads, fog, grading, ambient occlusion, rain, the authored and script-created particle emitters with their sort, batches and sprites (a loaded texture, a painted dynamic texture and the default), the authored and script-created trails with their width, colour, blend and texture, the material built from loaded textures, the material built from a material asset's map getters, the light cookies a script assigns (a painted window, a loaded image and a cube cookie), the Canvas2D image, the puddle with reflections and the clouds toggled from script, the ambient lighting bake, the world text rewritten from script, the meshes a script makes, edits once a frame and draws, picking, the animated palette, scene transitions, the media components, resource recreation and additive startup. With `--precompressed` it checks the HTTP representations and sums the Brotli bytes of the startup resources.
 
 To test the download on a slow, unstable network, serve the export with `tools/serve-web-flaky.mjs` and run the test again without `--precompressed`. With `--gzip-encoding` the server sends the parts like the itch.io CDN, with `Content-Encoding: gzip` and no partial requests. With `--gzip-twice` it compresses every file again, like GitHub Pages.
 

@@ -12,7 +12,7 @@ public sealed partial class SceneRuntime : IDisposable
 {
     private readonly Dictionary<string, SoundBuffer> _sounds = new(StringComparer.Ordinal);
     private readonly AuthoredEmitters _particles = new();
-    private readonly List<(Node Node, TrailEmitter Emitter)> _trails = [];
+    private readonly AuthoredTrails _trails = new();
     private readonly List<(Node Node, VolumetricFlame Flame, float Intensity, float Light)> _flames = [];
     private readonly List<(Node Node, AudioSource Source, AudioSourceSettings Settings)> _audio = [];
     private readonly List<(Node Node, PhysicsBody Body, BodyMotion Motion)> _bodies = [];
@@ -112,7 +112,8 @@ public sealed partial class SceneRuntime : IDisposable
                 }
                 AddPresentation(node);
                 if (node.Components?.Particles is { } particles) AddParticles(scene, node, particles, assets);
-                if (node.Components?.Trail is { } trail) AddTrail(node, trail, assets);
+                if (node.Components?.Trail is { } trail)
+                    _trails.Add(scene, node, trail, trail.Texture is { } trailTexture ? ResolveTexture(trailTexture, assets) : null);
                 if (node.Components?.Flame is { } flame) AddFlame(scene, node, flame);
                 if (node.Components?.Audio is { Clip: { } audioKey } audio) AddAudio(node, audioKey, audio, assets, application.Audio);
                 if (node.Components?.Body is { } body) AddBody(node, body);
@@ -205,11 +206,7 @@ public sealed partial class SceneRuntime : IDisposable
             StepPhysics(time);
             FollowVehicles(time);
         }
-        foreach (var (node, trail) in _trails)
-        {
-            if (Visible(node)) trail.Update(time.Delta, node.WorldMatrix.Translation);
-            else if (trail.SampleCount > 0) trail.Clear();
-        }
+        _trails.Follow(time.Delta);
         UpdateCameras();
         UpdateSimulation(time);
         _particles.Follow();
@@ -363,24 +360,6 @@ public sealed partial class SceneRuntime : IDisposable
         }
     }
 
-    private void AddTrail(Node node, TrailSettings settings, SceneRuntimeResources assets)
-    {
-        var trail = new TrailEmitter
-        {
-            MinDistance = settings.MinDistance, MaxAge = settings.MaxAge, MaxPoints = settings.MaxPoints,
-            MaxLength = settings.MaxLength, Width = settings.Width,
-            WidthCurve = settings.WidthKeys is { Length: > 0 } keys ? new AnimationCurve(keys) : null,
-            Color = new ColorGradient(settings.StartColor, settings.EndColor),
-            Orientation = settings.Orientation, Up = settings.Up, MetersPerV = settings.MetersPerV,
-            CornerSubdivisions = settings.CornerSubdivisions, CornerAngle = settings.CornerAngle,
-            Blend = settings.Blend, SoftnessDistance = settings.SoftnessDistance,
-            Texture = settings.Texture is { } texture ? ResolveTexture(texture, assets) : null,
-        };
-        if (Visible(node)) trail.Update(0, node.WorldMatrix.Translation);
-        _trails.Add((node, trail));
-        _scene.Trails.Add(trail);
-    }
-
     private void AddParticles(Scene scene, Node node, ParticleSettings settings, SceneRuntimeResources assets) =>
         _particles.Add(scene, node, settings).Texture = settings.Texture is { } texture ? ResolveTexture(texture, assets) : null;
 
@@ -499,7 +478,7 @@ public sealed partial class SceneRuntime : IDisposable
             if (node.Runtime.Projector is { } projector && ReferenceEquals(projector.Video, player)) projector.Video = null;
         _application.ReleaseVideos(_services.Videos);
         _particles.Remove(_scene);
-        foreach (var (_, emitter) in _trails) _scene.Trails.Remove(emitter);
+        _trails.Remove(_scene);
         foreach (var view in _cameraViews.Values) _scene.Views.Remove(view);
         if (_implicitCameraView is not null) _scene.Views.Remove(_implicitCameraView);
         foreach (var (node, material) in _monitorMaterials)

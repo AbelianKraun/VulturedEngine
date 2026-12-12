@@ -81,6 +81,7 @@ internal sealed partial class BrowserSession : IDisposable
         internal readonly VideoService Videos = new(new WebVideo(), key => project.Contains(key) ? project.Open(key) : null);
         internal readonly WebRipples Ripples = new();
         internal readonly AuthoredEmitters Particles = new();
+        internal readonly AuthoredTrails Trails = new();
         internal readonly List<IDisposable> Owned = [];
         /// <summary>The shared read-only meshes and built-in or glTF materials of the Mesh Renderer keys, one per key.</summary>
         internal readonly Dictionary<string, Mesh> KeyMeshes = new(StringComparer.Ordinal);
@@ -201,6 +202,7 @@ internal sealed partial class BrowserSession : IDisposable
             item.Owned.Add(assets);
             AddWorldText(scene);
             AddParticles(item);
+            AddTrails(item);
             // Light components resolve their cookie and image keys through these, so a script reads them from Light.
             scene.ResolveSceneTexture = (key, _) => PackageImage(key);
             scene.ResolveSceneCube = PackageCube;
@@ -275,9 +277,17 @@ internal sealed partial class BrowserSession : IDisposable
                 item.Particles.Add(item.Scene, node, settings).Texture = settings.Texture is { } key ? PackageImage(key) : null;
     }
 
+    /// <summary>The scene's Trail components, created when the scene loads as SceneRuntime creates them.</summary>
+    private void AddTrails(RunningScene item)
+    {
+        foreach (var node in Scene.AuthoredNodes(item.Scene.Root))
+            if (node.Components?.Trail is { } settings)
+                item.Trails.Add(item.Scene, node, settings, settings.Texture is { } key ? PackageImage(key) : null);
+    }
+
     /// <summary>
-    /// The colour image a component names (a particle sprite, a light cookie or image), loaded once per session so its
-    /// users share one upload; null, with a warning, when it is not in the package.
+    /// The colour image a component names (a particle sprite, a trail image, a light cookie or image), loaded once per
+    /// session so its users share one upload; null, with a warning, when it is not in the package.
     /// </summary>
     private Texture? PackageImage(string key)
     {
@@ -340,9 +350,10 @@ internal sealed partial class BrowserSession : IDisposable
             item.App.Tweens.Update(_time);
             item.Media.Update(item.Scene);
             item.Videos.Update();
-            // Authored emitters follow their nodes after the scripts, then every emitter steps, as on desktop.
+            // Authored emitters and trails follow their nodes after the scripts, and every emitter steps, as on desktop.
             item.Particles.Follow();
             item.Scene.UpdateEmitters(_time.Delta);
+            item.Trails.Follow(_time.Delta);
         }
         var camera = active.MainCamera;
         _audio.SetListener(camera.Position, camera.Forward, camera.Up);
@@ -358,6 +369,7 @@ internal sealed partial class BrowserSession : IDisposable
             item.Renderer.DrawScene(item.Scene, camera, item.Videos);
             item.Renderer.DrawWater(item.Scene, camera, _time.Delta, rain, point => shelter.Sheltered(active, point));
         }
+        WebGpuRenderer.DrawTrails(_project, camera, _running.Values.Select(item => item.Scene));
         WebGpuRenderer.DrawParticles(_project, camera, _running.Values.Select(item => item.Scene));
         WebGpuRenderer.DrawWorldText(active, _running.Values.Select(item => item.Scene), Math.Max(1, height));
         WebGpuRenderer.DrawCanvas(_project, _canvas.Geometry, active.Rendering.PostProcessing);
@@ -397,6 +409,7 @@ internal sealed partial class BrowserSession : IDisposable
         foreach (var key in _running.Keys.ToArray()) Remove(key);
         WebGpuRenderer.ReleaseWorldText();
         WebGpuRenderer.ReleaseParticleSprites();
+        WebGpuRenderer.ReleaseTrailTextures();
         WebGpuRenderer.ReleaseScriptTextures();
         WebGpuRenderer.ReleaseScriptMeshes();
         MeshRenderer.ResolveMesh = null;

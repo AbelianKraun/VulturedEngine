@@ -123,6 +123,8 @@
                       ../Vultured/ParticleEmitter.cs;
                       ../Vultured/ParticleBatcher.cs;
                       ../Vultured/AuthoredEmitters.cs;
+                      ../Vultured/TrailBatcher.cs;
+                      ../Vultured/AuthoredTrails.cs;
                       ../Vultured/PointShadowMath.cs;
                       ../Vultured/ProjectorSettings.cs;
                       ../Vultured/PostProcessMath.cs;

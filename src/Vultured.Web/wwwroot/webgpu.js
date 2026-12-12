@@ -336,7 +336,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         bloomDown, bloomUp, toneMap, fxaa, sunMask, godRays, lensFlare, overlay, fogInject, fogIntegrate,
         environmentSky, environmentDownsample, prefilter, irradiance, brdf, prepass, waterPrepass,
         gtao, trace, aoFilter, reflectionFilter, aoUpsample, reflectionUpsample, hizBase, hizReduce, hdrCopy, hdrReduce,
-        worldTextDepthTested, worldTextOnTop, particleAlpha, particleAdditive, ...backdropBlurs] = await Promise.all([
+        worldTextDepthTested, worldTextOnTop, particleAlpha, particleAdditive, trailAlpha, trailAdditive, ...backdropBlurs] = await Promise.all([
         // Water writes depth over the opaque scene it refracts, unculled as on desktop.
         pipeline({
             label: "Vultured Web water", layout: pipelineLayout(frameLayout, waterLayout),
@@ -474,6 +474,27 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 targets: [{ format: hdrFormat, blend: added ? additive : blend }],
             },
             primitive: { cullMode: "none" },
+            depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "less" },
+        })),
+        // Trail ribbons: one triangle strip of 36-byte TrailVertex per trail, whose softness is its one instance, tested
+        // against depth but never writing it, unculled (TrailRenderer).
+        ...[false, true].map(added => pipeline({
+            label: `Vultured Web trails (${added ? "additive" : "alpha"})`,
+            layout: pipelineLayout(frameLayout, particleLayout, particleSpriteLayout),
+            vertex: {
+                module: shader, entryPoint: "trail_vertex", buffers: [{
+                    arrayStride: 36, attributes: [
+                        { format: "float32x3", offset: 0, shaderLocation: 0 },
+                        { format: "float32x4", offset: 12, shaderLocation: 1 },
+                        { format: "float32x2", offset: 28, shaderLocation: 2 },
+                    ],
+                }, { arrayStride: 4, stepMode: "instance", attributes: [{ format: "float32", offset: 0, shaderLocation: 3 }] }],
+            },
+            fragment: {
+                module: shader, entryPoint: "trail_fragment", constants: { particle_additive: added ? 1 : 0 },
+                targets: [{ format: hdrFormat, blend: added ? additive : blend }],
+            },
+            primitive: { topology: "triangle-strip", cullMode: "none" },
             depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "less" },
         })),
         // BlurPass: the Gaussian, Dual Kawase downsample and upsample over the sRGB picture behind Canvas2D.
@@ -774,6 +795,14 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     let particleGroup;
     let particleBuffer;
     let particleDraw;
+    // Trails repeat their image along V (MetersPerV), as the desktop's texture samplers do.
+    const trailSampler = device.createSampler({
+        addressModeU: "repeat", addressModeV: "repeat", magFilter: "linear", minFilter: "linear", mipmapFilter: "linear",
+    });
+    const trailTextureGroups = new Map();
+    let trailBuffer;
+    let trailSoftness;
+    let trailDraw;
 
     function addTexture(width, height, srgb, rgba, id = nextResource++) {
         const mipLevelCount = Math.floor(Math.log2(Math.max(width, height))) + 1;
@@ -1309,6 +1338,48 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         }
     }
 
+    // The frame's trail ribbons after rain and snow and before the particles, as Renderer records them: alpha strips back
+    // to front, then additive ones.
+    function drawTrails(pass) {
+        if (!trailDraw) return;
+        const { vertices, batches } = trailDraw;
+        trailDraw = undefined;
+        if (!trailBuffer || trailBuffer.size < vertices.byteLength) {
+            trailBuffer?.destroy();
+            trailBuffer = buffer("Vultured Web trail vertices", Math.max(65536, vertices.byteLength * 2), GPUBufferUsage.VERTEX);
+        }
+        const softness = new Float32Array(batches.length / 5);
+        const bits = new Float32Array(batches.buffer, batches.byteOffset, batches.length);
+        for (let i = 0; i < softness.length; i++) softness[i] = bits[i * 5 + 4];
+        if (!trailSoftness || trailSoftness.size < softness.byteLength) {
+            trailSoftness?.destroy();
+            trailSoftness = buffer("Vultured Web trail softness", Math.max(256, softness.byteLength * 2), GPUBufferUsage.VERTEX);
+        }
+        device.queue.writeBuffer(trailBuffer, 0, vertices);
+        device.queue.writeBuffer(trailSoftness, 0, softness);
+        pass.setBindGroup(0, frameGroup);
+        pass.setBindGroup(1, particleGroup);
+        pass.setVertexBuffer(0, trailBuffer);
+        pass.setVertexBuffer(1, trailSoftness);
+        let bound;
+        for (let i = 0; i < softness.length; i++) {
+            const [texture, added, first, count] = batches.subarray(i * 5, i * 5 + 4);
+            if (added !== bound) pass.setPipeline(added ? trailAdditive : trailAlpha);
+            bound = added;
+            pass.setBindGroup(2, trailTextureGroups.get(texture) ?? trailTextureGroup(texture));
+            pass.draw(count, 1, first, i);
+        }
+    }
+
+    function trailTextureGroup(texture) {
+        const result = group(particleSpriteLayout, [
+            { binding: 132, resource: textures.get(texture).view },
+            { binding: 133, resource: trailSampler },
+        ]);
+        trailTextureGroups.set(texture, result);
+        return result;
+    }
+
     function particleSpriteGroup(sprite) {
         const result = group(particleSpriteLayout, [
             { binding: 132, resource: textures.get(sprite).view },
@@ -1460,6 +1531,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 blended.draw(6, count);
             });
         }
+        drawTrails(blended);
         drawParticles(blended);
         drawWorldText(blended);
         blended.end();
@@ -1650,6 +1722,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             releaseTexture(id) {
                 worldTextGroups.delete(id);
                 particleSpriteGroups.delete(id);
+                trailTextureGroups.delete(id);
                 overlayImageGroups.delete(id);
                 // A VideoTexture shares its element's frame texture, which removeVideo destroys.
                 const entry = textures.get(id);
@@ -1730,6 +1803,9 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             },
             drawParticles(instances, batches, axes) {
                 particleDraw = { instances, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), axes };
+            },
+            drawTrails(vertices, batches) {
+                trailDraw = { vertices, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4) };
             },
             drawCanvas(vertices, batches, scale, backdropRadius) {
                 overlayDraw = { vertices, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), scale,

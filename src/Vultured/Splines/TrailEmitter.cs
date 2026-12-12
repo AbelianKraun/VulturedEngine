@@ -67,9 +67,16 @@ public sealed class TrailEmitter
     public float CornerAngle { get; set; } = MathF.PI / 6;
 
     public ParticleBlend Blend { get; set; } = ParticleBlend.Alpha;
-#if !VULTURED_BROWSER
+
+    /// <summary>
+    /// Image drawn along the ribbon (U across, V along), such as one from <c>App.LoadTexture</c> or a <see cref="DynamicTexture"/>,
+    /// on desktop and in the browser. Null, or a disposed texture, draws plain white tinted by <see cref="Color"/>.
+    /// </summary>
     public Texture? Texture { get; set; }
-#endif
+
+    /// <summary>The image the desktop and web trail passes draw: <see cref="Texture"/>, or null for white once it is disposed.</summary>
+    internal Texture? DrawnTexture => Texture is { IsDisposed: false } texture ? texture : null;
+
     /// <summary>Depth fade distance in world units. Zero disables soft intersection with opaque geometry.</summary>
     public float SoftnessDistance { get; set; }
 

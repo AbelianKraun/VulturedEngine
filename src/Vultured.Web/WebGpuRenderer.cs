@@ -512,6 +512,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         TextAtlases.Clear();
         TextBatcher.Clear();
         ForgetParticleSprites();
+        ForgetTrailTextures();
         ForgetScriptTextures();
         ScriptMeshes.Clear();
     }

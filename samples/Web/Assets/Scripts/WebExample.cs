@@ -2,6 +2,8 @@ using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
 using Vultured;
+using Vultured.Animation;
+using Vultured.Splines;
 using Silk.NET.Input;
 
 namespace Scripts;
@@ -45,6 +47,8 @@ public sealed class WebExample : Behaviour
     private CubeTexture? _rays;
     private Node? _cookieSpot;
     private ParticleEmitter? _fountain;
+    private TrailEmitter? _streak;
+    private bool _streakWasDown;
     private Texture? _spark;
     private DynamicTexture? _pulse;
     private NodeComponents? _sphereLook;
@@ -223,6 +227,43 @@ public sealed class WebExample : Behaviour
             if (_fountain.Texture == _pulse && _pulse is not null) PaintPulse(_pulse, (float)time.Total);
         }
 
+        // Scripts add their own trails to Scene.Trails and feed them a point every frame: I starts a white streak that weaves a
+        // figure eight in front of the scene, the next press makes it wider and longer with the checker image repeating every
+        // half meter, and the third removes it. The ribbon is built in the engine; the script only calls Update.
+        var streakDown = keyboard.IsKeyPressed(Key.I);
+        if (streakDown && !_streakWasDown)
+        {
+            if (_streak is null)
+            {
+                _streak = new TrailEmitter
+                {
+                    Width = 0.18f, MaxAge = 1.2f, MinDistance = 0.05f, CornerSubdivisions = 3,
+                    WidthCurve = new AnimationCurve([new Keyframe(0, 1), new Keyframe(1, 0.2f)]),
+                    Color = new ColorGradient(new Vector4(1, 1, 1, 1), new Vector4(0.3f, 0.7f, 1, 0)),
+                };
+                Scene.Trails.Add(_streak);
+            }
+            else if (_streak.Texture is null)
+            {
+                _streak.Width = 0.45f;
+                _streak.MaxAge = 2.5f;
+                _streak.MetersPerV = 0.5f;
+                _streak.Color = new ColorGradient(new Vector4(1, 0.75f, 0.4f, 1), new Vector4(1, 0.3f, 0.1f, 0.2f));
+                _streak.Texture = _checker ??= App.LoadTexture("checker.png");
+            }
+            else
+            {
+                Scene.Trails.Remove(_streak);
+                _streak = null;
+            }
+        }
+        _streakWasDown = streakDown;
+        if (_streak is not null)
+        {
+            var t = (float)time.Total * 1.6f;
+            _streak.Update(time.Delta, new Vector3(0.4f + 1.5f * System.MathF.Sin(t), 1.5f + 0.45f * System.MathF.Sin(2 * t), 2.2f));
+        }
+
         // M dresses the sphere in a material the script builds from two project images, and gives back its own on the
         // next press. App.LoadTexture, App.CreateMaterial and App.Materials work the same on desktop and in the browser.
         var materialDown = keyboard.IsKeyPressed(Key.M);
@@ -329,7 +370,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     U  frost     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     M  material     B  borrow     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     M  material     B  borrow     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         if (_frostStep > 0)
         {
