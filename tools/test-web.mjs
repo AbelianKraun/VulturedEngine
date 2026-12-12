@@ -78,7 +78,9 @@ const checkRects = (rects, rgba) => {
     for (let i = 0; i < rects.length; i += 5) bytes += rects[i + 3] * rects[i + 4] * 4;
     assert.equal(bytes, rgba.byteLength);
 };
-const videos = new Set();
+// Each video element: its time, ends reached and the playback the player asked for. The clip lasts clipSeconds.
+const videos = new Map();
+const clipSeconds = 3;
 const sounds = new Map();
 const voices = new Map();
 let canvasVertices = 0;
@@ -302,12 +304,32 @@ const player = await startPlayer(await createRuntime(), {
     addVideo(id, key, bytes) {
         assert.equal(key, "video-signal.webm");
         assert.equal(Buffer.from(bytes.subarray(0, 4)).toString("hex"), "1a45dfa3");
-        videos.add(id);
+        videos.set(id, { time: 0, endings: 0, playing: false, loop: false, volume: 1, rate: 1 });
     },
-    setVideo(id, playing, loop) {
-        assert.ok(videos.has(id));
-        assert.equal(playing, true);
-        assert.equal(loop, true);
+    setVideo(id, playing, loop, volume, rate) {
+        assert.ok(volume >= 0 && volume <= 1 && rate >= 0.25 && rate <= 4);
+        Object.assign(videos.get(id), { playing, loop, volume, rate });
+    },
+    seekVideo(id, seconds) { videos.get(id).time = seconds; },
+    // One read a frame for every player of a scene: the elements advance a frame of their own clock, as a browser does.
+    readVideos(ids) {
+        const states = [];
+        for (const id of ids.split("\n")) {
+            const video = videos.get(id);
+            if (video.playing) video.time += video.rate / 60;
+            if (video.time >= clipSeconds) {
+                video.endings++;
+                video.time = video.loop ? 0 : clipSeconds;
+                video.playing &&= video.loop;
+            }
+            states.push(4, video.time, clipSeconds, video.endings, 64, 36, 0, 0, 0, video.time, video.time);
+        }
+        return states;
+    },
+    addVideoTexture(video) {
+        assert.ok(videos.has(video));
+        textures.set(nextId, true);
+        return nextId++;
     },
     removeVideo(id) { assert.ok(videos.delete(id)); },
 });
@@ -703,6 +725,35 @@ key("J");
 const restored = palette();
 frame();
 assert.ok(restored && palette() && JSON.stringify(palette()) !== JSON.stringify(restored), "An animator from the component loops the wave again.");
+
+// V drives the Video panel's player from script: pause and seek, double speed with its texture on the HUD, a second
+// player opened from script on the sphere, then that player removed.
+const screen = submissions.find(draw => draw.video)?.video;
+assert.ok(screen, "The Video component plays on the panel.");
+const clip = videos.get(screen);
+assert.deepEqual([clip.playing, clip.loop, clip.volume], [true, true, 0], "The component's settings reach the element.");
+key("V");
+assert.deepEqual([clip.playing, clip.time], [false, 1.5], "App.GetVideo's player pauses and seeks.");
+frame();
+frame();
+assert.equal(clip.time, 1.5, "A paused player holds its frame.");
+key("V");
+assert.deepEqual([clip.playing, clip.rate], [true, 2]);
+frame();
+assert.ok(clip.time > 1.5, "It plays at double speed.");
+const hudFrame = canvasImages.find(id => id !== scriptSpark);
+assert.equal(textures.get(hudFrame), true, "Canvas2D draws the player's sRGB VideoTexture.");
+key("V");
+frame();
+assert.equal(videos.size, 2, "App.Videos.Open adds an element.");
+const sphereVideo = submissions.find(draw => draw.video && draw.video !== screen)?.video;
+assert.ok(sphereVideo, "BindMaterial plays the script's player on the sphere.");
+assert.deepEqual([videos.get(sphereVideo).playing, videos.get(sphereVideo).loop], [true, true]);
+key("V");
+frame();
+assert.equal(videos.size, 1, "App.Videos.Remove closes the element.");
+assert.equal(submissions.filter(draw => draw.video).length, 1, "The sphere draws its own material again.");
+assert.equal(clip.rate, 1);
 
 while (frames < 1300) frame();
 player.Unload();

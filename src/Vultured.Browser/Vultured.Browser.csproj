@@ -44,6 +44,7 @@
                       ../Vultured/Fluids/*.cs;
                       ../Vultured/DynamicLayers/*.cs;
                       ../Vultured/DynamicTexture.cs;
+                      ../Vultured/Video/WebVideoClock.cs;
                       ../Vultured/DirtyRegion.cs;
                       ../Vultured/SurfaceTexels.cs;
                       ../Vultured/SurfaceStamp.cs;

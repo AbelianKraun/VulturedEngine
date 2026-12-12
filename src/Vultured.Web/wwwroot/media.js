@@ -95,6 +95,7 @@ export function createMedia(button, canvas, removeVideoTexture) {
         const video = videos.get(id);
         if (!video) return;
         const url = video.src;
+        if (video.frameCallback !== undefined) video.cancelVideoFrameCallback(video.frameCallback);
         video.pause();
         video.removeAttribute("src");
         video.load();
@@ -183,17 +184,55 @@ export function createMedia(button, canvas, removeVideoTexture) {
                 const video = document.createElement("video");
                 video.playsInline = true;
                 video.preload = "auto";
+                video.muted = !enabled;
+                video.preservesPitch = false;
+                video.endings = 0;
+                // Each picture the browser presents, where it reports them; until then a new time stands for a new picture.
+                video.presented = 0;
+                video.mediaTime = 0;
+                video.frameKey = () => video.presented > 0 ? -video.presented : video.currentTime;
+                const onFrame = (now, metadata) => {
+                    video.presented++;
+                    video.mediaTime = metadata.mediaTime;
+                    video.frameCallback = video.requestVideoFrameCallback(onFrame);
+                };
+                video.frameCallback = video.requestVideoFrameCallback?.(onFrame);
+                // The element never loops by itself, so every end counts once for VideoPlayer.EndOfStream.
+                video.addEventListener("ended", () => {
+                    video.endings++;
+                    if (video.wantsLoop) {
+                        video.currentTime = 0;
+                        updateVideo(video);
+                    } else video.wantsPlayback = false;
+                });
                 const extension = file.split(".").pop().toLowerCase();
                 const type = { webm: "video/webm", mp4: "video/mp4", ogv: "video/ogg" }[extension] ?? "";
                 video.src = URL.createObjectURL(new Blob([bytes], { type }));
                 videos.set(id, video);
             },
-            setVideo(id, playing, loop, volume) {
+            setVideo(id, playing, loop, volume, rate) {
                 const video = videos.get(id);
                 video.wantsPlayback = playing;
-                video.loop = loop;
+                video.wantsLoop = loop;
                 video.volume = Math.min(1, Math.max(0, volume));
+                video.playbackRate = rate;
                 updateVideo(video);
+            },
+            seekVideo(id, seconds) {
+                videos.get(id).currentTime = seconds;
+            },
+            // Per id: ready state, time, duration, ends, width, height, error code, seeking, dropped frames, the presented
+            // picture's key and its media time.
+            readVideos(ids) {
+                const states = [];
+                for (const id of ids.split("\n")) {
+                    const video = videos.get(id);
+                    states.push(video.readyState, video.currentTime, Number.isFinite(video.duration) ? video.duration : 0,
+                        video.endings, video.videoWidth, video.videoHeight, video.error?.code ?? 0, video.seeking ? 1 : 0,
+                        video.getVideoPlaybackQuality?.().droppedVideoFrames ?? 0, video.frameKey(),
+                        video.presented > 0 ? video.mediaTime : video.currentTime);
+                }
+                return states;
             },
             removeVideo,
         },

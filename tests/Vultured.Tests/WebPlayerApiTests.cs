@@ -102,6 +102,64 @@ public sealed class WebPlayerApiTests
         Assert.False(canvas.WantsBackdrop);
     }
 
+    [Fact]
+    public void WebVideoClockSendsCommandsAndFollowsTheElementLikeTheDesktopPlayer()
+    {
+        var page = new FakeVideoPage();
+        var clock = new WebVideoClock(page, "video/1", "clip.webm");
+        var prepared = clock.PrepareAsync(CancellationToken.None);
+        clock.Loop = true;
+        clock.Volume = 3;
+        clock.PlaybackRate = 0.1f;
+        clock.Play();
+        Assert.Equal((true, true, 1f, 0.25f), page.LastControl);
+
+        // Metadata without a picture yet: nothing presented, no size, the duration known.
+        Assert.False(clock.Apply([1, 0, 4, 0, 320, 180, 0, 0, 0, 0, 0]));
+        Assert.Equal((0L, 0, 4.0), (clock.PresentedFrames, clock.Width, clock.Duration));
+        Assert.False(prepared.IsCompleted);
+        Assert.False(clock.Apply([4, 0.5, 4, 0, 320, 180, 0, 0, 2, 0.5, 0.5]));
+        Assert.True(prepared.IsCompletedSuccessfully);
+        Assert.Equal((0.5, 0.5, 1L, 2L, 320, 180), (clock.Position, clock.PresentedTimestamp!.Value, clock.PresentedFrames,
+            clock.DroppedFrames, clock.Width, clock.Height));
+        // The clock moves between pictures: the position follows it, the presented frame stays.
+        Assert.False(clock.Apply([4, 0.52, 4, 0, 320, 180, 0, 0, 2, 0.5, 0.5]));
+        Assert.Equal((0.52, 1L, 0.5), (clock.Position, clock.PresentedFrames, clock.PresentedTimestamp!.Value));
+
+        // A seek is clamped to the duration and holds the position until the element has the new picture.
+        clock.Seek(9);
+        Assert.Equal((4.0, 4.0), (clock.Position, page.Seeked));
+        Assert.False(clock.PrepareAsync(CancellationToken.None).IsCompleted);
+        Assert.False(clock.Apply([4, 4, 4, 0, 320, 180, 0, 1, 2, 4, 4]));
+        Assert.Equal(1, clock.PresentedFrames);
+
+        // A looping element restarts itself: the end is reported once and playback goes on.
+        Assert.True(clock.Apply([4, 0.1, 4, 1, 320, 180, 0, 0, 2, 0.1, 0.1]));
+        Assert.True(clock.IsPlaying);
+        Assert.False(clock.Apply([4, 0.2, 4, 1, 320, 180, 0, 0, 2, 0.2, 0.2]));
+        clock.Loop = false;
+        Assert.True(clock.Apply([4, 4, 4, 2, 320, 180, 0, 0, 2, 4, 4]));
+        Assert.False(clock.IsPlaying);
+
+        // A decoding error stops the player and Play is then ignored, as on desktop.
+        clock.Apply([0, 0, 4, 2, 0, 0, 4, 0, 2, 0, 0]);
+        Assert.Contains("format", clock.Error);
+        clock.Play();
+        Assert.False(clock.IsPlaying);
+        Assert.Throws<ArgumentOutOfRangeException>(() => clock.Seek(double.NaN));
+    }
+
+    private sealed class FakeVideoPage : IWebVideo
+    {
+        public (bool Playing, bool Loop, float Volume, float Rate) LastControl { get; private set; }
+        public double Seeked { get; private set; } = double.NaN;
+        public void Add(string id, string file, byte[] bytes) { }
+        public void Remove(string id) { }
+        public void Control(string id, bool playing, bool loop, float volume, float rate) => LastControl = (playing, loop, volume, rate);
+        public void Seek(string id, double seconds) => Seeked = seconds;
+        public double[] Read(string ids) => [];
+    }
+
     private static string RepositoryRoot()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);

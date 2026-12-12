@@ -5,7 +5,7 @@ namespace Vultured.Web;
 
 /// <summary>
 /// Script textures in the browser. Every <see cref="Texture"/> a pass draws (an image of the game package from
-/// <c>App.LoadTexture</c>, pixels a script supplied, or a <see cref="DynamicTexture"/>) gets one WebGPU texture, shared
+/// <c>App.LoadTexture</c>, pixels a script supplied, a <see cref="DynamicTexture"/> or a video's <see cref="VideoTexture"/>) gets one WebGPU texture, shared
 /// by every scene, material, particle batch, water surface and Canvas2D image. It uploads at its first draw, and a
 /// dynamic texture then sends only the rectangles that changed. At the end of each frame the player frees disposed
 /// textures and the dynamic textures no pass drew; a dynamic texture drawn again uploads again whole.
@@ -27,6 +27,7 @@ internal sealed partial class WebGpuRenderer
             ScriptTextures[texture] = id = texture switch
             {
                 DynamicTexture => AddDynamicTexture(texture.Width, texture.Height, texture.Srgb),
+                VideoTexture video => AddVideoTexture(video.VideoId),
                 { AssetKey: { } key } => UploadAsset(assets, key, texture.Kind),
                 _ => AddTexture(texture.Width, texture.Height, texture.Srgb, texture.Pixels!),
             };
@@ -78,6 +79,9 @@ internal sealed partial class WebGpuRenderer
         DrawnTextures.Clear();
     }
 
+    /// <summary>A texture that is the video element's frame copy, which the renderer refreshes once per frame.</summary>
+    [JSImport("addVideoTexture", "vulturedWeb")]
+    private static partial int AddVideoTexture(string video);
     [JSImport("addDynamicTexture", "vulturedWeb")]
     private static partial int AddDynamicTexture(int width, int height, bool srgb);
     [JSImport("writeDynamicTexture", "vulturedWeb")]

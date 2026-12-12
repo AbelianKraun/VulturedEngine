@@ -229,12 +229,12 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         return assets.Contains(path) ? _materialAssets[path] = new Material(assets.ReadMaterial(path), assets.OpenTexture) : null;
     }
 
-    internal void DrawScene(Scene scene, Camera camera, WebMedia media, MaterialAssets materials)
+    internal void DrawScene(Scene scene, Camera camera, VideoService videos, MaterialAssets materials)
     {
         foreach (var node in WebSceneRendering.VisibleNodes(scene.Root))
         {
             var world = node.WorldMatrix;
-            var video = media.VideoId(node);
+            var video = videos.ScreenId(node);
             if (node.Components?.MeshRenderer is { Mesh: { } key, Material: var materialKey })
             {
                 var part = ResolvePart(key);

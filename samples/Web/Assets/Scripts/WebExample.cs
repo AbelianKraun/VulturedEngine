@@ -32,6 +32,9 @@ public sealed class WebExample : Behaviour
     private bool _waveWasDown;
     private int _waveStep;
     private string _waveNote = "";
+    private bool _videoWasDown;
+    private int _videoStep;
+    private VideoPlayer? _sphereVideo;
     private DynamicTexture? _window;
     private Texture? _checker;
     private CubeTexture? _rays;
@@ -301,6 +304,7 @@ public sealed class WebExample : Behaviour
 
         UpdateWalker(keyboard.IsKeyPressed(Key.H), time.Delta);
         UpdateRobot(keyboard.IsKeyPressed(Key.J));
+        var video = UpdateVideo(keyboard.IsKeyPressed(Key.V));
 
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
@@ -319,7 +323,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     U  frost     H  crouch     J  wave     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     M  material     B  borrow     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     H  crouch     J  wave     V  video     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     M  material     B  borrow     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         if (_frostStep > 0)
         {
@@ -332,6 +336,14 @@ public sealed class WebExample : Behaviour
         }
         if (_crouchNote.Length > 0) canvas.DrawText(_crouchNote, new Vector2(16, 16), 20, new Vector4(1, 0.8f, 0.55f, 1));
         if (_waveNote.Length > 0) canvas.DrawText(_waveNote, new Vector2(16, 44), 20, new Vector4(0.6f, 0.9f, 1, 1));
+        if (_videoStep > 0 && video is not null)
+        {
+            canvas.DrawText($"Video {video.Position:0.00} / {video.Duration:0.00} s at {video.PlaybackRate:0.#}x, {(video.IsPlaying ? "playing" : "paused")}, {video.PresentedFrames} frames",
+                new Vector2(16, 72), 20, new Vector4(0.75f, 1, 0.7f, 1));
+            // The player's texture is a plain Texture: Canvas2D draws the current frame like any image.
+            if (_videoStep >= 2 && video.Texture is { } frame)
+                canvas.DrawImage(frame, new Vector2(canvas.Size.X - 272, 16), new Vector2(256, 256f * frame.Height / frame.Width));
+        }
         var size = canvas.MeasureText(help, 16);
         var at = new Vector2(16 + size.Y + 8, canvas.Size.Y - size.Y - 14);
         canvas.DrawRect(new Vector2(8, at.Y - 5), size + new Vector2(size.Y + 24, 10), new Vector4(0.02f, 0.03f, 0.05f, 0.7f));
@@ -373,6 +385,45 @@ public sealed class WebExample : Behaviour
             _ => "",
         };
         if (_waveNote.Length > 0) Log.Info(_waveNote);
+    }
+
+    /// <summary>
+    /// V drives the Video panel's player from script: it pauses on the frame at 1.5 s, then plays at double speed with its
+    /// picture also drawn on the HUD, then a second player of the same clip, opened from script, loops on the metal
+    /// sphere; the fourth press removes that player and returns the panel to normal speed. Same code on desktop and web.
+    /// </summary>
+    private VideoPlayer? UpdateVideo(bool down)
+    {
+        var pressed = down && !_videoWasDown;
+        _videoWasDown = down;
+        if (Scene.Root.Find("Video panel") is not { } panel || App.GetVideo(panel) is not { } player) return null;
+        if (!pressed) return player;
+        _videoStep = (_videoStep + 1) % 4;
+        switch (_videoStep)
+        {
+            case 1:
+                player.Pause();
+                player.Seek(1.5);
+                break;
+            case 2:
+                player.PlaybackRate = 2;
+                player.Play();
+                break;
+            case 3:
+                _sphereVideo = App.Videos.Open(App.AssetPath("video-signal.webm"));
+                _sphereVideo.Loop = true;
+                _sphereVideo.Volume = 0;
+                _sphereVideo.BindMaterial(Scene.Root.Find("Metal sphere"));
+                _sphereVideo.Play();
+                break;
+            default:
+                if (_sphereVideo is not null) App.Videos.Remove(_sphereVideo);
+                _sphereVideo = null;
+                player.PlaybackRate = 1;
+                break;
+        }
+        Log.Info($"Video step {_videoStep}");
+        return player;
     }
 
     /// <summary>

@@ -73,11 +73,12 @@ public static partial class BrowserPlayer
 
 internal sealed partial class BrowserSession : IDisposable
 {
-    private sealed class RunningScene(Scene scene, PackedAssets project, AudioDevice audio, Func<string, SoundBuffer> sound, int id) : IDisposable
+    private sealed class RunningScene(Scene scene, PackedAssets project, AudioDevice audio, Func<string, SoundBuffer> sound) : IDisposable
     {
         internal readonly Scene Scene = scene;
         internal readonly WebGpuRenderer Renderer = new(project);
-        internal readonly WebMedia Media = new(project, audio, sound, id);
+        internal readonly WebMedia Media = new(audio, sound);
+        internal readonly VideoService Videos = new(new WebVideo(), key => project.Contains(key) ? project.Open(key) : null);
         internal readonly WebRipples Ripples = new();
         internal readonly AuthoredEmitters Particles = new();
         internal readonly List<IDisposable> Owned = [];
@@ -88,6 +89,7 @@ internal sealed partial class BrowserSession : IDisposable
         {
             Scripts?.Dispose();
             Media.Dispose();
+            Videos.Dispose();
             Renderer.Dispose();
             for (var index = Owned.Count - 1; index >= 0; index--) Owned[index].Dispose();
             Scene.Clear();
@@ -109,7 +111,6 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly Vultured.Audio.WeatherThunder _thunder;
     private readonly byte[] _font;
     private WorldTextFont? _worldFont;
-    private int _sceneId;
     private string? _loadingName;
     internal ScriptedInput Input { get; } = new();
 
@@ -160,7 +161,7 @@ internal sealed partial class BrowserSession : IDisposable
 
     private void Activate(string name, Scene scene, SceneLoadMode mode)
     {
-        var item = new RunningScene(scene, _project, _audio, Sound, ++_sceneId);
+        var item = new RunningScene(scene, _project, _audio, Sound);
         try
         {
             var assets = new AssetManager();
@@ -175,12 +176,13 @@ internal sealed partial class BrowserSession : IDisposable
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas,
                 item.Renderer.MaterialAsset, _project.Open, _project.OpenTexture)
             {
-                InputBindings = _bindings, Scenes = _loading, Physics = _physics,
+                InputBindings = _bindings, Scenes = _loading, Physics = _physics, Videos = item.Videos,
             };
             // Each Animator component poses its model through the desktop's Animator, as SceneRuntime creates it.
             foreach (var node in Scene.AuthoredNodes(scene.Root))
                 if (node.Components?.Animator is { Asset: { } modelKey } animator)
                     item.App.Animators[node] = animator.Create(ModelInstance.Bind(item.Renderer.Model(modelKey), node));
+            AddVideos(item);
             item.Scripts = ScriptSession.FromCompiled(scene, Input, item.App, BehaviourRegistry.Create);
             item.Scripts.Start();
         }
@@ -192,6 +194,27 @@ internal sealed partial class BrowserSession : IDisposable
         if (mode == SceneLoadMode.Replace)
             foreach (var key in _running.Keys.ToArray()) Remove(key);
         _running.Add(name, item);
+    }
+
+    /// <summary>The scene's Video components, each a player bound to its node's mesh, as SceneRuntime creates them.</summary>
+    private static void AddVideos(RunningScene item)
+    {
+        foreach (var node in Scene.AuthoredNodes(item.Scene.Root))
+        {
+            if (node.Components?.Video is not { File: { Length: > 0 } file } settings) continue;
+            VideoPlayer player;
+            try { player = item.Videos.Open(file); }
+            catch (FileNotFoundException)
+            {
+                Log.Warning($"Video on '{node.Name}': file '{file}' is not in the game package.");
+                continue;
+            }
+            player.Loop = settings.Loop;
+            player.Volume = settings.Volume;
+            player.BindMaterial(node);
+            if (settings.Autoplay) player.Play();
+            item.App.ComponentVideos[node] = player;
+        }
     }
 
     /// <summary>
@@ -280,6 +303,7 @@ internal sealed partial class BrowserSession : IDisposable
             item.App.Systems.Update(item.App.Entities, _time.Delta);
             item.App.Tweens.Update(_time);
             item.Media.Update(item.Scene);
+            item.Videos.Update();
             // Authored emitters follow their nodes after the scripts, then every emitter steps, as on desktop.
             item.Particles.Follow();
             item.Scene.UpdateEmitters(_time.Delta);
@@ -295,7 +319,7 @@ internal sealed partial class BrowserSession : IDisposable
         var rain = active.Weather?.Current.Rain ?? 0;
         foreach (var item in _running.Values)
         {
-            item.Renderer.DrawScene(item.Scene, camera, item.Media, item.App.Materials);
+            item.Renderer.DrawScene(item.Scene, camera, item.Videos, item.App.Materials);
             item.Renderer.DrawWater(item.Scene, camera, _time.Delta, rain, point => shelter.Sheltered(active, point));
         }
         WebGpuRenderer.DrawParticles(_project, camera, _running.Values.Select(item => item.Scene));

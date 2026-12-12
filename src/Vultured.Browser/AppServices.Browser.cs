@@ -30,6 +30,10 @@ public sealed partial class AppServices
     public AudioDevice Audio { get; }
     public Canvas2D Canvas { get; }
     public MaterialAssets Materials { get; }
+    /// <summary>The scene's video players, as on desktop: open a video of the game package and play it on meshes and Canvas2D.</summary>
+    public VideoService Videos { get; internal init; } = null!;
+    /// <summary>The players the scene's Video components created when it loaded, by node.</summary>
+    internal Dictionary<Node, VideoPlayer> ComponentVideos { get; } = [];
     /// <summary>The browser's one device, for desktop code such as <c>new Texture(App.Graphics, ...)</c>.</summary>
     public GraphicsDevice Graphics => GraphicsDevice.Browser;
     public System.Numerics.Vector2 ViewportSize { get; internal set; }
@@ -45,7 +49,15 @@ public sealed partial class AppServices
     public bool IsDeterministic => false;
     public bool SupportsTessellation => false;
     public Stream OpenAsset(string relativePath) => _openAsset(relativePath);
-    public string AssetPath(string relativePath) => throw new PlatformNotSupportedException("Browser assets are stored in the game package.");
+    /// <summary>
+    /// The game-package key of a project asset. The browser has no file system: the key opens the asset with
+    /// <see cref="OpenAsset"/> or <c>Videos.Open</c>, so <c>App.Videos.Open(App.AssetPath(key))</c> works on desktop and web.
+    /// </summary>
+    public string AssetPath(string relativePath) => relativePath.Replace('\\', '/');
+
+    /// <summary>The player created from a node's authored Video component.</summary>
+    public VideoPlayer? GetVideo(Node node) =>
+        ComponentVideos.TryGetValue(node, out var player) && !player.IsDisposed ? player : null;
 
     /// <summary>A paintable texture released with the scene, as on desktop.</summary>
     public DynamicTexture CreateDynamicTexture(int width, int height, ReadOnlySpan<byte> rgba = default, bool srgb = true, string? name = null) =>

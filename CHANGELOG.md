@@ -4,6 +4,10 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Web videos
+- Scripts play videos in the browser with the desktop's API and no `#if`: `App.Videos` opens, removes and controls `VideoPlayer`s (play, pause, stop, seek, loop, volume, playback rate, position, duration, frame counters, errors, `EndOfStream`, `PrepareAsync`), `BindMaterial` shows one on a mesh, and the player's `VideoTexture` draws on materials and Canvas2D. `App.GetVideo` returns the player of a Video component, which the browser now creates when the scene loads, as on desktop. Each player is an `HTMLVideoElement`; the renderer copies a new picture into its texture only when the browser presents one. `App.AssetPath` returns the package key in the browser, so `App.Videos.Open(App.AssetPath(key))` runs on both. `BindImage` waits for the GUI port. [docs/WEB.md](docs/WEB.md#audio-and-video) has the details.
+- The web sample's **V** key pauses, seeks and speeds up the panel's video, draws its texture on the HUD and plays a second player on the sphere.
+
 ### Web animators
 - Scripts create and replace animators in the browser with the desktop's API and no `#if`: `App.GetAnimator` returns the desktop's `Animator` (it used to return the browser-only `WebModelPose`, now removed), and `App.SetAnimator`, `AnimatorSettings.Create` and `ModelInstance.Bind` work as on desktop, with the clip, start time, speed, loop and play settings. Animator components create their animators when the scene loads and the player advances them before the scripts, as on desktop, so editing the component while the scene runs no longer changes the pose. [docs/WEB.md](docs/WEB.md#scenes-rendering-and-assets) has the details.
 - The web sample's **J** key replaces the robot's animator from script.

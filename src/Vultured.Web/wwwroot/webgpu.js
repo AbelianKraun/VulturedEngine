@@ -862,9 +862,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         return id;
     }
 
-    function videoView(id) {
+    // One texture per video element at its size, shared by the meshes it plays on and the scripts' VideoTextures.
+    function movieFor(id) {
         const video = videos.get(id);
-        if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight ||
+        if (!video || !video.videoWidth || !video.videoHeight ||
             Math.max(video.videoWidth, video.videoHeight) > device.limits.maxTextureDimension2D) return null;
         const { videoWidth: width, videoHeight: height } = video;
         let movie = movies.get(id);
@@ -877,12 +878,24 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             movie = { texture, view: texture.createView(), width, height };
             movies.set(id, movie);
         }
-        if (movie.time !== video.currentTime || movie.source !== video) {
-            device.queue.copyExternalImageToTexture({ source: video }, { texture: movie.texture }, [width, height]);
-            movie.time = video.currentTime;
+        return movie;
+    }
+
+    function videoView(id) {
+        return videos.get(id)?.readyState >= 2 ? movieFor(id)?.view ?? null : null;
+    }
+
+    // Once per frame: each video's new picture, and only a new one, reaches its texture before any pass samples it.
+    function refreshMovies() {
+        for (const [id, movie] of movies) {
+            const video = videos.get(id);
+            if (!video || video.readyState < 2 || video.videoWidth !== movie.width || video.videoHeight !== movie.height) continue;
+            const frame = video.frameKey();
+            if (movie.frame === frame && movie.source === video) continue;
+            device.queue.copyExternalImageToTexture({ source: video }, { texture: movie.texture }, [movie.width, movie.height]);
+            movie.frame = frame;
             movie.source = video;
         }
-        return movie.view;
     }
 
     function resize() {
@@ -1338,6 +1351,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
 
     function endFrame() {
         statements.forEach((item, index) => prepareDraw(index, item));
+        refreshMovies();
         for (let i = statements.length; i < slots.length; i++) {
             slots[i].uniform.destroy();
             slots[i].palette?.destroy();
@@ -1623,8 +1637,17 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 worldTextGroups.delete(id);
                 particleSpriteGroups.delete(id);
                 overlayImageGroups.delete(id);
-                textures.get(id).texture.destroy();
+                // A VideoTexture shares its element's frame texture, which removeVideo destroys.
+                const entry = textures.get(id);
+                if (!entry.video) entry.texture.destroy();
                 textures.delete(id);
+            },
+            addVideoTexture(video) {
+                const movie = movieFor(video);
+                if (!movie) return 0;
+                const id = nextResource++;
+                textures.set(id, { texture: movie.texture, view: movie.view, video });
+                return id;
             },
             drawMesh(mesh, albedo, normal, mr, occlusion, emission, data, palette, mirrored, blended, distance, video, occludes, layers) {
                 statements.push({ mesh, maps: [albedo, normal, mr, occlusion, emission], data, palette, mirrored, blended, distance, video, occludes, layers });
