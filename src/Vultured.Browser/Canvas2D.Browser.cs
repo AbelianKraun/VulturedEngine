@@ -41,6 +41,13 @@ public sealed class Canvas2D
     public void DrawImage(Texture texture, Vector2 position, Vector2 size, Vector4? tint = null, Vector4? uv = null) =>
         Geometry.DrawImage(texture, position, size, tint, uv);
 
+    /// <summary>Draws the current output of a view, including changes made by a resize.</summary>
+    public void DrawImage(ViewTexture texture, Vector2 position, Vector2 size, Vector4? tint = null, Vector4? uv = null)
+    {
+        ArgumentNullException.ThrowIfNull(texture);
+        Geometry.DrawImage(texture.Image, position, size, tint, uv);
+    }
+
     /// <summary>
     /// Draws the scene behind a rectangle, blurred by <see cref="PostProcessSettings.BackgroundBlurRadius"/> of the active
     /// scene, as on desktop. The player copies the post-processed picture before the canvas pass and blurs it once per

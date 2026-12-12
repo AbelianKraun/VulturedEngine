@@ -69,6 +69,8 @@ internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, Bui
                 yield return Warning("Point shadows", "Point lights illuminate objects without casting shadows.");
             if (c.ElectricArc is not null)
                 yield return Warning("Electric arc", "The browser omits the arc ribbon.");
+            if (c.Camera is { Main: false, OutputWidth: 0 })
+                yield return Warning("Screen view", "The browser window shows only the main camera. Give this camera an output size to render it into a texture.");
         }
     }
 }

@@ -4,6 +4,11 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Web view textures
+- The web player renders cameras into textures: `App.CreateViewTexture`, `App.CreateViewMaterial`, `Canvas2D.DrawImage(ViewTexture)`, `View.Target` and `ViewTexture.Resize` work as on desktop, with the same code and no `#if`. Each target view in `Scene.Views` renders before the main view at its own resolution, with its viewport, layer mask, exposure and grade, so a security-camera monitor or a minimap shows the same frame. Camera components that are not the main camera, with an output size and a monitor node, work as on desktop.
+- Differences from desktop: the browser draws only views with a target, and a view has no bloom, sun effects, FXAA, volumetric fog, screen-space AO or reflections, decals, water, precipitation, particles, trails or world text; its sun shadows and local lights follow the main camera. One 320 × 180 view costs about 0.05 to 0.09 ms of GPU time.
+- The web sample's **Z** key adds a panning security camera shown on a monitor and the HUD, then shrinks it, raises its exposure and hides the metal sphere from it with a layer mask.
+
 ### Web toon shading, material layers and relief
 - The web player draws toon shading, inverted hull outlines, the clear coat and sheen layers and parallax relief, and the browser `Material` has the desktop's `ShadingModel`, `ToonBands`, `ToonRamp`, `ToonShadowThreshold`, `ToonSpecularStrength`, `ToonRimStrength`, `OutlineColor`, `OutlineWidth`, `Layers`, `LayerMaps` and `Displacement`, so scripts set them with the same code on desktop and web. The Surface component and material assets draw the same fields, and `App.CreateMaterial`'s height map now draws as parallax.
 - Differences from desktop: layer maps, anisotropy, transmission, iridescence, subsurface, double-sided layers, the screen-space outline pass and parallax depth writes are not drawn in the browser, and tessellation draws as parallax. The web player now needs 22 sampled textures per shader stage.

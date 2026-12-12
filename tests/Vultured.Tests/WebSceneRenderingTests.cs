@@ -147,6 +147,73 @@ public sealed class WebSceneRenderingTests
         }
     }
 
+    [Fact]
+    public void ScriptAddsTargetViewsThatTheWebPlayerDrawsInDesktopOrder()
+    {
+        var scene = new Scene();
+        scene.CreateCamera("Main Camera", Vector3.Zero, -Vector3.UnitZ, new CameraSettings { Main = true });
+        var holder = scene.Root.Add(new Node());
+        holder.Behaviours.Add(nameof(SecurityCameras));
+        // A view texture needs a device on desktop; the web player's order only reads whether a view has one.
+        var outputs = new[] { Output(), Output() };
+        var script = new SecurityCameras(outputs);
+        using var scripts = ScriptSession.FromCompiled(scene, null!, null!, name =>
+            name == nameof(SecurityCameras) ? script : throw new InvalidOperationException(name));
+        scripts.Start();
+        scripts.Update(new Time());
+
+        var ordered = new List<View>();
+        WebSceneRendering.TargetViews(scene.Views, ordered);
+        Assert.Equal([script.Minimap!, script.Monitor!], ordered);
+        Assert.Same(outputs[1], ordered[0].Target);
+        Assert.Equal(new Vector3(-5.5f, 4.2f, 4.5f), script.Monitor!.Camera.Position);
+
+        // A view drawn into half its target: whole pixels, edges rounded as the desktop resolves them.
+        script.Monitor.Viewport = new ViewportRect(0.5f, 0, 0.5f, 1);
+        Assert.Equal((48, 0, 48, 54), script.Monitor.Viewport.PixelArea(96, 54));
+        Assert.Equal((33, 18, 34, 18), new ViewportRect(1f / 3, 1f / 3, 1f / 3, 1f / 3).PixelArea(100, 54));
+
+        scene.Views.Remove(script.Minimap!);
+        WebSceneRendering.TargetViews(scene.Views, ordered);
+        Assert.Equal([script.Monitor!], ordered);
+
+        static ViewTexture Output() => (ViewTexture)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(ViewTexture));
+    }
+
+    [Theory]
+    [InlineData(0, 0, 1, 1, 1280, 720)]
+    [InlineData(0.5f, 0, 0.5f, 1, 333, 101)]
+    [InlineData(0.1f, 0.25f, 0.3f, 0.5f, 97, 55)]
+    public void ViewportPixelAreaMatchesTheDesktopResolve(float x, float y, float width, float height, int targetWidth, int targetHeight)
+    {
+        var viewport = new ViewportRect(x, y, width, height);
+        var desktop = viewport.Resolve(new Silk.NET.Vulkan.Extent2D((uint)targetWidth, (uint)targetHeight));
+        Assert.Equal(((int)desktop.Offset.X, (int)desktop.Offset.Y, (int)desktop.Extent.Width, (int)desktop.Extent.Height),
+            viewport.PixelArea(targetWidth, targetHeight));
+    }
+
+    /// <summary>Adds a monitor view, a minimap view drawn first and a window view, then pans the monitor's camera.</summary>
+    private sealed class SecurityCameras(ViewTexture[] outputs) : Behaviour
+    {
+        public View? Monitor { get; private set; }
+        public View? Minimap { get; private set; }
+
+        public override void Start()
+        {
+            Monitor = new View(new Camera()) { Target = outputs[0], Order = 2, LayerMask = 1 };
+            Scene.Views.Add(Monitor);
+            Scene.Views.Add(new View(new Camera()) { Order = -5 });
+            Minimap = new View(new Camera { Projection = ProjectionMode.Orthographic }) { Target = outputs[1], Order = -1 };
+            Scene.Views.Add(Minimap);
+        }
+
+        public override void Update(Time time)
+        {
+            Monitor!.Camera.Position = new(-5.5f, 4.2f, 4.5f);
+            Monitor.Camera.LookAt(Vector3.Zero);
+        }
+    }
+
     private sealed class Move : Behaviour
     {
         public override void Update(Time time)

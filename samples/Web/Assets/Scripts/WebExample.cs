@@ -58,6 +58,10 @@ public sealed class WebExample : Behaviour
     private Texture? _spark;
     private DynamicTexture? _pulse;
     private NodeComponents? _sphereLook;
+    private bool _securityWasDown;
+    private int _securityStep;
+    private ViewTexture? _securityOutput;
+    private View? _securityView;
 #if VULTURED_BROWSER
     private bool _mouseWasDown;
 #endif
@@ -367,6 +371,7 @@ public sealed class WebExample : Behaviour
         var video = UpdateVideo(keyboard.IsKeyPressed(Key.V));
         UpdateMeshes(keyboard.IsKeyPressed(Key.X), (float)time.Total);
         UpdateDecals(keyboard.IsKeyPressed(Key.Y));
+        UpdateSecurityCamera(keyboard.IsKeyPressed(Key.Z), (float)time.Total);
 
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
@@ -385,7 +390,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     U  frost     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     M  material     B  borrow     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         if (_frostStep > 0)
         {
@@ -405,6 +410,13 @@ public sealed class WebExample : Behaviour
             // The player's texture is a plain Texture: Canvas2D draws the current frame like any image.
             if (_videoStep >= 2 && video.Texture is { } frame)
                 canvas.DrawImage(frame, new Vector2(canvas.Size.X - 272, 16), new Vector2(256, 256f * frame.Height / frame.Width));
+        }
+        if (_securityOutput is not null)
+        {
+            // A view texture is drawn on the HUD like an image, with this frame's picture.
+            var corner = new Vector2(16, 104);
+            canvas.DrawImage(_securityOutput, corner, new Vector2(256, 144));
+            canvas.DrawText($"Camera {_securityOutput.Width} x {_securityOutput.Height}", corner + new Vector2(8, 6), 16, new Vector4(1, 0.35f, 0.3f, 1));
         }
         var size = canvas.MeasureText(help, 16);
         var at = new Vector2(16 + size.Y + 8, canvas.Size.Y - size.Y - 14);
@@ -486,6 +498,59 @@ public sealed class WebExample : Behaviour
         }
         Log.Info($"Video step {_videoStep}");
         return player;
+    }
+
+    /// <summary>
+    /// A security camera, the same code on desktop and web. Z adds a second camera that renders into a 320 x 180
+    /// ViewTexture, shown on a monitor at the back left (App.CreateViewMaterial) and on the HUD (Canvas2D.DrawImage),
+    /// and pans across the scene. The second press shrinks its output to 96 x 54, raises its exposure and leaves the metal
+    /// sphere out of its layer mask; the third removes the view, the monitor and the texture.
+    /// </summary>
+    private void UpdateSecurityCamera(bool down, float seconds)
+    {
+        var pressed = down && !_securityWasDown;
+        _securityWasDown = down;
+        if (pressed)
+        {
+            _securityStep = (_securityStep + 1) % 3;
+            var sphere = Scene.Root.Find("Metal sphere");
+            switch (_securityStep)
+            {
+                case 1:
+                    _securityOutput = App.CreateViewTexture(320, 180, "Security camera");
+                    _securityView = new View(new Camera { FieldOfView = 1.1f, Near = 0.1f, Far = 60 }) { Target = _securityOutput };
+                    Scene.Views.Add(_securityView);
+                    if (Scene.Root.Find("Textured cube") is { } cube && App.GetMeshRenderer(cube) is { Mesh: { } box })
+                    {
+                        var monitor = new Node("Security monitor", box, App.CreateViewMaterial(_securityOutput));
+                        monitor.Transform.Position = new Vector3(-2.6f, 2.2f, -2.0f);
+                        monitor.Transform.Scale = new Vector3(1.6f, 0.9f, 0.04f);
+                        Scene.Root.Add(monitor);
+                    }
+                    Log.Info("Security camera on");
+                    break;
+                case 2:
+                    _securityOutput!.Resize(96, 54);
+                    _securityView!.Exposure = 3;
+                    _securityView.LayerMask = 1;
+                    if (sphere is not null) sphere.LayerMask = 2;
+                    Log.Info("Security camera at 96 x 54, exposure 3, without layer 2");
+                    break;
+                default:
+                    Scene.Views.Remove(_securityView!);
+                    if (Scene.Root.Find("Security monitor") is { } shown) Scene.Root.Remove(shown);
+                    if (sphere is not null) sphere.LayerMask = 1;
+                    _securityOutput!.Dispose();
+                    (_securityOutput, _securityView) = (null, null);
+                    Log.Info("Security camera off");
+                    break;
+            }
+        }
+        if (_securityView is null) return;
+        // The camera pans slowly to and fro over the stations, from high on the left.
+        var camera = _securityView.Camera;
+        camera.Position = new Vector3(-3.6f, 2.6f, 3.2f);
+        camera.LookAt(new Vector3(0.8f + 1.4f * System.MathF.Sin(seconds * 0.5f), 0.7f, -0.6f));
     }
 
     private const int RibbonColumns = 24, RibbonRows = 8;

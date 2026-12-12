@@ -33,15 +33,20 @@ public readonly record struct ViewportRect
     public void Deconstruct(out float x, out float y, out float width, out float height) =>
         (x, y, width, height) = (X, Y, Width, Height);
 
+    /// <summary>The rectangle in whole pixels of a target of the given size, each edge rounded to the nearest pixel.</summary>
+    internal (int Left, int Top, int Width, int Height) PixelArea(int targetWidth, int targetHeight)
+    {
+        static int Edge(float value, int size) => (int)Math.Round(value * (double)size);
+        var left = Edge(X, targetWidth);
+        var top = Edge(Y, targetHeight);
+        return (left, top, Edge(X + Width, targetWidth) - left, Edge(Y + Height, targetHeight) - top);
+    }
+
 #if !VULTURED_BROWSER
     internal Rect2D Resolve(Extent2D extent)
     {
-        static int Edge(float value, uint size) => (int)Math.Round(value * (double)size);
-        var left = Edge(X, extent.Width);
-        var top = Edge(Y, extent.Height);
-        var right = Edge(X + Width, extent.Width);
-        var bottom = Edge(Y + Height, extent.Height);
-        return new Rect2D(new Offset2D(left, top), new Extent2D((uint)(right - left), (uint)(bottom - top)));
+        var (left, top, width, height) = PixelArea((int)extent.Width, (int)extent.Height);
+        return new Rect2D(new Offset2D(left, top), new Extent2D((uint)width, (uint)height));
     }
 #endif
 }
@@ -72,9 +77,8 @@ public sealed class View(Camera camera)
     }
 #endif
     public ViewportRect Viewport { get; set; } = ViewportRect.Full;
-#if !VULTURED_BROWSER
+    /// <summary>The texture the view renders into; null draws into the window. The browser player draws only target views besides its main camera.</summary>
     public ViewTexture? Target { get; set; }
-#endif
     public PostProcessSettings? PostProcessing { get; set; }
     public float? Exposure { get; set; }
     public float? BloomStrength { get; set; }

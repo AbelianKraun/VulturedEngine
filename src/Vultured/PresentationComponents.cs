@@ -22,7 +22,6 @@ public sealed record CameraSettings
     public int OutputHeight { get; init; }
     public string? MonitorNode { get; init; }
 
-#if !VULTURED_BROWSER
     /// <summary>Validates authored settings and creates the view. Provide a texture for offscreen rendering.</summary>
     public View CreateView(ViewTexture? target = null)
     {
@@ -42,7 +41,6 @@ public sealed record CameraSettings
         }) { Viewport = viewport, Target = target, Order = Order, LayerMask = LayerMask };
     }
 
-#endif
     /// <summary>Updates the camera from the node's world pose, including roll.</summary>
     public static void Follow(Camera camera, Node node)
     {

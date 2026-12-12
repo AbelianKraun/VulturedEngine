@@ -88,6 +88,8 @@ const clipSeconds = 3;
 const sounds = new Map();
 const voices = new Map();
 let canvasVertices = 0;
+let viewDraws = [];
+const viewTextures = new Map();
 let canvasImages = [];
 let canvasBackdrop;
 let canvasAtlas;
@@ -132,6 +134,7 @@ const player = await startPlayer(await createRuntime(), {
         fogUniforms = fog.byteLength ? [...floats(fog)] : undefined;
         activeShadow = shadow;
         submissions = [];
+        viewDraws = [];
         waterDraws = [];
         particles = undefined;
         trails = undefined;
@@ -174,7 +177,7 @@ const player = await startPlayer(await createRuntime(), {
         textureSizes.set(nextId, `${width}x${height}`);
         return nextId++;
     },
-    releaseTexture(id) { assert.ok(textures.delete(id)); },
+    releaseTexture(id) { assert.ok(textures.delete(id)); viewTextures.delete(id); },
     addDynamicTexture(width, height, srgb) {
         textures.set(nextId, srgb);
         return nextId++;
@@ -192,8 +195,9 @@ const player = await startPlayer(await createRuntime(), {
     layerPattern(id, layer, rgba) { assert.ok(layer < layerSurfaces.get(id)); assert.equal(rgba.byteLength, 256 * 256 * 4); },
     writeLayers(id, rects, rgba) { checkRects(rects, rgba); assert.ok(layerSurfaces.has(id)); },
     releaseLayerSurface(id) { assert.ok(layerSurfaces.delete(id)); },
-    drawMesh(mesh, albedo, normal, mr, ao, emission, height, ramp, uniforms, skin, mirrored, blended, depth, video, occludes, layers) {
+    drawMesh(mesh, albedo, normal, mr, ao, emission, height, ramp, uniforms, skin, mirrored, blended, depth, video, occludes, layers, mask) {
         assert.equal(typeof occludes, "boolean");
+        assert.ok(Number.isInteger(mask) && mask !== 0, "Every draw names the layers views see it on.");
         // DrawData: the 192 bytes of the lit surface, then toon, outline, coat, sheen and relief (ShadingConstants).
         assert.equal(uniforms.byteLength, 272);
         assert.ok(layers === 0 || layerSurfaces.has(layers));
@@ -204,7 +208,7 @@ const player = await startPlayer(await createRuntime(), {
         assert.ok(Number.isFinite(depth));
         const values = floats(uniforms);
         submissions.push({
-            mesh, albedo, normal, height, rotation: values[2], emissive: values[40],
+            mesh, albedo, normal, emission, height, mask, rotation: values[2], emissive: values[40],
             joints: [...floats(skin)], blended, video, occludes,
             world: [...values.subarray(0, 16)], color: [...values.subarray(32, 36)],
             toon: [...values.subarray(48, 52)], outline: [...values.subarray(52, 56)], coat: [...values.subarray(56, 60)],
@@ -212,6 +216,19 @@ const player = await startPlayer(await createRuntime(), {
         });
     },
     endFrame() { frames++; },
+    addViewTexture(width, height) {
+        textures.set(nextId, true);
+        viewTextures.set(nextId, `${width}x${height}`);
+        return nextId++;
+    },
+    drawView(texture, left, top, width, height, view, post, mask) {
+        assert.ok(viewTextures.has(texture) && textures.has(texture), "A view renders into a live view texture.");
+        assert.equal(view.byteLength, 496);
+        assert.equal(post.byteLength, 48);
+        const [outputWidth, outputHeight] = viewTextures.get(texture).split("x").map(Number);
+        assert.ok(left >= 0 && top >= 0 && width > 0 && height > 0 && left + width <= outputWidth && top + height <= outputHeight);
+        viewDraws.push({ texture, area: [left, top, width, height], frame: [...floats(view)], post: [...floats(post)], mask });
+    },
     addWater() {
         waters.add(nextId);
         return nextId++;
@@ -953,6 +970,44 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     key("Y");
     assert.equal(paints().length, 1, "Clearing the pool leaves the restored mark.");
     assert.deepEqual(paints()[0].maps.slice(0, 2), [0, 32]);
+}
+
+// Z adds a security camera: a view into a 320 x 180 ViewTexture, shown by a monitor material and on the HUD; then shrinks
+// its output, raises its exposure and leaves the metal sphere's layer out; then removes it.
+{
+    assert.equal(viewDraws.length, 0, "Without target views only the main camera renders.");
+    key("Z");
+    const [view] = viewDraws;
+    assert.equal(viewDraws.length, 1, "The script's view reaches the renderer.");
+    assert.equal(viewTextures.get(view.texture), "320x180");
+    assert.deepEqual(view.area, [0, 0, 320, 180]);
+    assert.equal(view.mask, -1);
+    // Its own eye and pixel size, no froxel fog, and the flag that marches the clouds in its sky.
+    assert.deepEqual(view.frame.slice(48, 51).map(value => value.toFixed(2)), ["-3.60", "2.60", "3.20"]);
+    assert.deepEqual(view.frame.slice(72, 75).map(value => value.toFixed(2)), ["320.00", "180.00", "0.10"]);
+    assert.equal(view.frame[76], 0);
+    assert.equal(view.frame[123], 1);
+    assert.notDeepEqual(view.frame.slice(0, 16), frameValues.slice(0, 16), "The view has its own projection.");
+    const monitor = submissions.find(item => item.emission === view.texture);
+    assert.ok(monitor, "App.CreateViewMaterial draws the view as the monitor's emission.");
+    assert.deepEqual(monitor.color, [0, 0, 0, 1]);
+    assert.ok(canvasImages.includes(view.texture), "Canvas2D.DrawImage draws the view texture.");
+    frame();
+    assert.equal(viewDraws.length, 1, "The view renders every frame.");
+    key("Z");
+    const [small] = viewDraws;
+    assert.equal(viewTextures.get(small.texture), "96x54", "A resize gives the view a texture of the new size.");
+    assert.ok(!textures.has(view.texture), "The old size is released.");
+    assert.equal(small.mask, 1);
+    assert.equal(small.post[3], 3, "The view's exposure reaches its tone mapping.");
+    assert.ok(submissions.some(item => item.mask === 2), "The metal sphere moves to layer 2.");
+    assert.ok(submissions.some(item => item.emission === small.texture), "The monitor follows the resize.");
+    frame();
+    key("Z");
+    assert.equal(viewDraws.length, 0, "Removing the view from Scene.Views stops it.");
+    frame();
+    assert.ok(!textures.has(small.texture), "Disposing the view texture releases it.");
+    assert.ok(!submissions.some(item => item.mask === 2));
 }
 
 while (frames < 1300) frame();

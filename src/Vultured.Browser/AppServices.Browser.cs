@@ -124,6 +124,27 @@ public sealed partial class AppServices
     public Material CreateMaterial(System.Numerics.Vector4 color, Texture? albedo = null, Texture? normalMap = null, Texture? heightMap = null) =>
         new(new SurfaceSettings { BaseColor = color }) { AlbedoTexture = albedo, NormalTexture = normalMap, HeightTexture = heightMap };
 
+    /// <summary>
+    /// A sampled colour output of <paramref name="width"/> by <paramref name="height"/> pixels, released with the scene, as
+    /// on desktop. Set it as a <see cref="View.Target"/> of a view in <see cref="Scene.Views"/> to render that camera into
+    /// it each frame, and show it with <see cref="CreateViewMaterial"/> or <c>Canvas2D.DrawImage</c>.
+    /// </summary>
+    /// <param name="name">Debug name; the browser does not use it.</param>
+    public ViewTexture CreateViewTexture(int width, int height, string name = "Camera output") => Own(new ViewTexture(width, height, name));
+
+    /// <summary>
+    /// An emissive monitor material that shows <paramref name="texture"/>, following its resizes, as on desktop: black
+    /// base colour, roughness 1 and the view's picture as emission.
+    /// </summary>
+    public Material CreateViewMaterial(ViewTexture texture)
+    {
+        ArgumentNullException.ThrowIfNull(texture);
+        return new(new SurfaceSettings { BaseColor = new(0, 0, 0, 1), EmissiveColor = System.Numerics.Vector3.One, Roughness = 1 })
+        {
+            ViewOutput = texture,
+        };
+    }
+
     /// <summary>Changes the albedo of a material for every node that uses it.</summary>
     public void SetMaterialAlbedo(Material material, Texture texture)
     {

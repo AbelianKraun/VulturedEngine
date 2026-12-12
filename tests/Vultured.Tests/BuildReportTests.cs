@@ -21,6 +21,20 @@ public sealed class BuildReportTests
     }
 
     [Fact]
+    public void WebCheckFlagsOnlyCamerasThatDrawIntoTheWindowBesideTheMainOne()
+    {
+        var scene = new Scene();
+        scene.CreateCamera("Main Camera", System.Numerics.Vector3.Zero, -System.Numerics.Vector3.UnitZ, new CameraSettings { Main = true });
+        var security = scene.CreateCamera("Security", System.Numerics.Vector3.One, System.Numerics.Vector3.Zero,
+            new CameraSettings { OutputWidth = 320, OutputHeight = 180 });
+        var file = new SceneFile("Lobby", scene, "");
+        Assert.Empty(BuildReport.WebWarnings(file));
+        security.Components = security.Components! with { Camera = new CameraSettings { Viewport = new(0, 0, 0.5f, 1) } };
+        var warning = Assert.Single(BuildReport.WebWarnings(file));
+        Assert.Equal(("Security", "Screen view"), (warning.Node, warning.Feature));
+    }
+
+    [Fact]
     public async Task CliChecksOnlyIncludedSavedScenesWithoutExporting()
     {
         var root = Directory.CreateTempSubdirectory();

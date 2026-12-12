@@ -43,6 +43,9 @@ public class Material
     /// <summary>The height map given to <c>App.CreateMaterial</c>, which <see cref="Displacement"/> draws as parallax.</summary>
     internal Texture? HeightTexture { get; init; }
 
+    /// <summary>The view output a monitor material from <c>App.CreateViewMaterial</c> draws as its emission; null otherwise.</summary>
+    internal ViewTexture? ViewOutput { get; init; }
+
     /// <summary>
     /// The albedo the material draws: the script's texture, else the asset's image, else a white texture, as on desktop.
     /// The material owns the textures it creates for the asset's images; each getter returns the same object every time.

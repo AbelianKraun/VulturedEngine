@@ -26,7 +26,7 @@ struct Frame {
     lightning: vec4f,       // strike position, flash intensity
     cloud_shape: vec4f,     // coverage, density, slab bottom altitude, slab thickness
     cloud_wind: vec4f,      // xy = wind velocity in m/s, z = seconds
-    screen_space: vec4f,    // x = AO strength (0 off), y = reflections on, z = their roughness cutoff
+    screen_space: vec4f,    // x = AO strength (0 off), y = reflections on, z = their roughness cutoff, w = 1 in a target view
     lights: array<Light, 16>,
 };
 struct DrawData {
@@ -1381,7 +1381,9 @@ fn upsample_cloud(uv: vec2f) -> vec4f {
     let near = frame.inverse_view_projection * vec4f(input.ndc, 0, 1);
     let far = frame.inverse_view_projection * vec4f(input.ndc, 1, 1);
     let view_direction = direction(far.xyz / far.w - near.xyz / near.w);
-    let clouds = upsample_cloud(input.clip.xy / frame.view.xy);
+    // A target view has no cloud history of its own (screen_space.w): it marches the clouds at every pixel.
+    var clouds = upsample_cloud(input.clip.xy / frame.view.xy);
+    if frame.screen_space.w > 0.0 { clouds = march_clouds(frame.eye_count.xyz, view_direction, cloud_jitter(input.clip.xy, 0.0), 16).color; }
     var color = sky_radiance(view_direction);
     let toward_sun = max(dot(view_direction, normalize(-frame.sun_direction.xyz)), 0.0);
     color += frame.sun_color.rgb * (pow(toward_sun, 3000.0) * 20.0 + pow(toward_sun, 60.0) * 0.08);

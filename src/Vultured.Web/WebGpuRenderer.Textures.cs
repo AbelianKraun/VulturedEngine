@@ -28,6 +28,7 @@ internal sealed partial class WebGpuRenderer
             {
                 DynamicTexture => AddDynamicTexture(texture.Width, texture.Height, texture.Srgb),
                 VideoTexture video => AddVideoTexture(video.VideoId),
+                ViewImage => AddViewTexture(texture.Width, texture.Height),
                 { AssetKey: { } key } => UploadAsset(assets, key, texture.Kind),
                 _ => AddTexture(texture.Width, texture.Height, texture.Srgb, texture.Pixels!),
             };
@@ -82,6 +83,9 @@ internal sealed partial class WebGpuRenderer
     /// <summary>A texture that is the video element's frame copy, which the renderer refreshes once per frame.</summary>
     [JSImport("addVideoTexture", "vulturedWeb")]
     private static partial int AddVideoTexture(string video);
+    /// <summary>A texture a view renders into: black until its first frame, sampled as sRGB.</summary>
+    [JSImport("addViewTexture", "vulturedWeb")]
+    private static partial int AddViewTexture(int width, int height);
     [JSImport("addDynamicTexture", "vulturedWeb")]
     private static partial int AddDynamicTexture(int width, int height, bool srgb);
     [JSImport("writeDynamicTexture", "vulturedWeb")]

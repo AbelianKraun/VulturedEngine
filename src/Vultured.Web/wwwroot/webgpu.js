@@ -1065,6 +1065,130 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         ]);
     }
 
+    // Target views (Renderer.Views.cs): each renders its camera into a ViewTexture before the main view. A view shares the
+    // main view's draws, sun shadow map, lights and environment; it has no decal tiles, froxel fog, screen-space passes,
+    // water or effects, and the sky marches its clouds per pixel. Its picture is tone mapped into a scratch copy of the
+    // output, which is copied over the output afterwards, so a monitor seen by its own camera shows the previous frame.
+    let viewDraws = [];
+    let lastLights;
+    const viewTargets = new Map();
+    const viewSlots = [];
+    const noDecalTiles = buffer("Vultured Web view decal tiles", decalTileHeaderBytes, GPUBufferUsage.STORAGE);
+    const noScreen = device.createTexture({
+        label: "Vultured Web view screen space", size: [1, 1], format: hdrFormat, usage: GPUTextureUsage.TEXTURE_BINDING,
+    }).createView();
+    const viewColorUsage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
+    // Frame float of the eye position, after the three matrices.
+    const eyeFloat = 48;
+    function addViewTexture(width, height) {
+        const texture = device.createTexture({
+            label: "Vultured Web view texture", size: [width, height], format: overlayFormat,
+            usage: viewColorUsage | GPUTextureUsage.COPY_DST,
+        });
+        const encoder = device.createCommandEncoder({ label: "Vultured Web view texture clear" });
+        encoder.beginRenderPass({
+            label: "View texture clear", colorAttachments: [{ view: texture.createView(), clearValue: [0, 0, 0, 1], loadOp: "clear", storeOp: "store" }],
+        }).end();
+        device.queue.submit([encoder.finish()]);
+        const id = nextResource++;
+        textures.set(id, { texture, view: texture.createView() });
+        return id;
+    }
+    // The HDR colour and depth of one view size, kept while a frame draws a view of that size.
+    function viewTarget(width, height) {
+        const key = `${width}x${height}`;
+        let target = viewTargets.get(key);
+        if (!target) {
+            const hdr = device.createTexture({ label: "Vultured Web view HDR", size: [width, height], format: hdrFormat, usage: viewColorUsage });
+            const depthTexture = device.createTexture({
+                label: "Vultured Web view depth", size: [width, height], format: depthFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT,
+            });
+            target = { hdr, depth: depthTexture, hdrView: hdr.createView(), depthView: depthTexture.createView() };
+            viewTargets.set(key, target);
+        }
+        target.frame = frameCount;
+        return target;
+    }
+    function recordViews(encoder, solid, alpha, timing) {
+        const written = new Set();
+        viewDraws.forEach((view, index) => {
+            const output = textures.get(view.texture);
+            if (!output) return;
+            const { left, top, width, height, frame, post, mask } = view;
+            const target = viewTarget(width, height);
+            const slot = viewSlots[index] ??= {
+                frame: buffer("Vultured Web target view and lights", frameBytes, GPUBufferUsage.UNIFORM),
+                tone: buffer("Vultured Web target view tone mapping", 32, GPUBufferUsage.UNIFORM),
+            };
+            device.queue.writeBuffer(slot.frame, 0, frame);
+            if (lastLights) device.queue.writeBuffer(slot.frame, frame.byteLength, lastLights);
+            device.queue.writeBuffer(slot.tone, 0, post, 0, 32);
+            const frameGroupOfView = group(frameLayout, [
+                ...frameResources.map(entry => entry === frameEntry ? { binding: 0, resource: { buffer: slot.frame } }
+                    : entry === decalTileEntry ? { binding: decalTileEntry.binding, resource: { buffer: noDecalTiles } } : entry),
+                { binding: 26, resource: noScreen },
+                { binding: 27, resource: noScreen },
+            ]);
+            const first = index === 0;
+            const last = index === viewDraws.length - 1;
+            const inView = item => (item.mask & mask) !== 0;
+            const scene = encoder.beginRenderPass({
+                label: "Target view geometry",
+                timestampWrites: timing && first ? { querySet: timing.querySet, beginningOfPassWriteIndex: timing.beginningOfPassWriteIndex } : undefined,
+                colorAttachments: [{ view: target.hdrView, clearValue: [0, 0, 0, 1], loadOp: "clear", storeOp: "store" }],
+                depthStencilAttachment: { view: target.depthView, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" },
+            });
+            scene.setBindGroup(0, frameGroupOfView);
+            const opaqueItems = solid.filter(inView);
+            draw(scene, opaqueItems, opaque);
+            draw(scene, opaqueItems.filter(item => item.hull), hulls);
+            scene.setPipeline(sky);
+            scene.setBindGroup(0, frameGroupOfView);
+            scene.setBindGroup(1, cloudGroups[0].sky);
+            scene.draw(3);
+            // Blended surfaces back to front from this view's eye.
+            const eye = new Float32Array(frame.buffer, frame.byteOffset + eyeFloat * 4, 3);
+            const away = item => {
+                const world = new Float32Array(item.data.buffer, item.data.byteOffset + 48, 3);
+                return (world[0] - eye[0]) ** 2 + (world[1] - eye[1]) ** 2 + (world[2] - eye[2]) ** 2;
+            };
+            const blendedItems = alpha.filter(inView).map(item => [away(item), item]).sort((a, b) => b[0] - a[0]).map(([, item]) => item);
+            scene.setBindGroup(0, frameGroupOfView);
+            draw(scene, blendedItems, transparent);
+            scene.end();
+            output.scratch ??= device.createTexture({
+                label: "Vultured Web view texture scratch", size: [output.texture.width, output.texture.height], format: overlayFormat,
+                usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+            });
+            const tone = encoder.beginRenderPass({
+                label: "Target view tone mapping",
+                timestampWrites: timing && last ? { querySet: timing.querySet, endOfPassWriteIndex: timing.endOfPassWriteIndex } : undefined,
+                colorAttachments: [{
+                    view: output.scratch.createView(), clearValue: [0, 0, 0, 1], loadOp: written.has(output) ? "load" : "clear", storeOp: "store",
+                }],
+            });
+            written.add(output);
+            tone.setViewport(left, top, width, height, 0, 1);
+            tone.setPipeline(toneMap);
+            tone.setBindGroup(0, group(postLayout, [
+                { binding: 20, resource: { buffer: slot.tone } },
+                { binding: 21, resource: target.hdrView },
+                { binding: 22, resource: postSampler },
+            ]));
+            tone.draw(3);
+            tone.end();
+            encoder.copyTextureToTexture({ texture: output.scratch }, { texture: output.texture }, [output.texture.width, output.texture.height]);
+        });
+        viewDraws = [];
+        // Sizes no view drew this frame go.
+        for (const [key, target] of viewTargets)
+            if (target.frame !== frameCount) {
+                target.hdr.destroy();
+                target.depth.destroy();
+                viewTargets.delete(key);
+            }
+    }
+
     // Writes one layer of a mipmapped sRGB array and its mips, averaged in linear light.
     const writeLayer = (texture, size, layer, rgba) => {
         let level = { width: size, height: size, rgba };
@@ -1487,7 +1611,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         const alpha = statements.filter(item => item.blended).sort((a, b) => b.distance - a.distance);
         const encoder = device.createCommandEncoder({ label: "Vultured Web frame" });
         const backdropRadius = overlayDraw?.backdropRadius ?? 0;
-        const measure = timer?.begin(castShadow, fogEnabled, weatherActive, backdropRadius > 0);
+        const viewCount = viewDraws.length;
+        const measure = timer?.begin(castShadow, fogEnabled, weatherActive, backdropRadius > 0, viewCount > 0);
         bakeEnvironment(encoder);
         if (weatherActive) {
             // Opaque geometry under the sky, seen from above: rain, wetness and snow stop beneath it.
@@ -1521,6 +1646,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             pass.end();
             fogSlot = 1 - fogSlot;
         }
+        recordViews(encoder, solid, alpha, viewCount ? measure?.(6) : undefined);
         simulateWater(encoder);
         prepareWater();
         // Frame floats screen_space: the AO strength and whether reflections are on.
@@ -1673,7 +1799,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         capture = undefined;
         if (readback) readback.copy(encoder, target);
         device.queue.submit([encoder.finish()]);
-        if (measure) timer.read(castShadow, fogEnabled, weatherActive, backdropRadius > 0);
+        if (measure) timer.read(castShadow, fogEnabled, weatherActive, backdropRadius > 0, viewCount > 0);
         readback?.read();
         frameCount++;
     }
@@ -1727,6 +1853,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 weatherActive = new Float32Array(frame.slice().buffer)[weatherRangeFloat] > 0;
                 device.queue.writeBuffer(frameBuffer, 0, frame);
                 device.queue.writeBuffer(frameBuffer, frame.byteLength, lights);
+                lastLights = lights.slice();
                 fogEnabled = fog.byteLength > 0;
                 if (fogEnabled) device.queue.writeBuffer(fogUniform, 0, fog);
                 statements = [];
@@ -1790,6 +1917,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 // A VideoTexture shares its element's frame texture, which removeVideo destroys.
                 const entry = textures.get(id);
                 if (!entry.video) entry.texture.destroy();
+                entry.scratch?.destroy();
                 textures.delete(id);
             },
             addVideoTexture(video) {
@@ -1799,9 +1927,14 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 textures.set(id, { texture: movie.texture, view: movie.view, video });
                 return id;
             },
-            drawMesh(mesh, albedo, normal, mr, occlusion, emission, height, ramp, data, palette, mirrored, blended, distance, video, occludes, layers) {
+            drawMesh(mesh, albedo, normal, mr, occlusion, emission, height, ramp, data, palette, mirrored, blended, distance, video, occludes, layers, mask) {
                 const hull = new DataView(data.buffer, data.byteOffset).getFloat32(outlineWidthFloat * 4, true) > 0;
-                statements.push({ mesh, maps: [albedo, normal, mr, occlusion, emission, height, ramp], data, palette, mirrored, blended, distance, video, occludes, layers, hull });
+                statements.push({ mesh, maps: [albedo, normal, mr, occlusion, emission, height, ramp], data, palette, mirrored, blended, distance, video, occludes, layers, hull, mask });
+            },
+            addViewTexture,
+            // A target view this frame: its texture, its area in pixels, its frame and post values and its layer mask.
+            drawView(texture, left, top, width, height, frame, post, mask) {
+                viewDraws.push({ texture, left, top, width, height, frame: frame.slice(), post: post.slice(), mask });
             },
             addDynamicTexture,
             writeDynamicTexture(id, rects, rgba) {
@@ -1876,32 +2009,32 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     };
 }
 
-const skipped = (index, shadow, fog, weather, backdrop) =>
-    (index === 0 && !shadow) || (index === 3 && !fog) || (index === 4 && !weather) || (index === 5 && !backdrop);
+const skipped = (index, shadow, fog, weather, backdrop, views) =>
+    (index === 0 && !shadow) || (index === 3 && !fog) || (index === 4 && !weather) || (index === 5 && !backdrop) || (index === 6 && !views);
 
 function createTimer(device, report) {
-    const names = ["Sun shadow", "Sky and geometry", "Post processing", "Volumetric fog", "Weather occlusion", "Canvas2D backdrop"];
+    const names = ["Sun shadow", "Sky and geometry", "Post processing", "Volumetric fog", "Weather occlusion", "Canvas2D backdrop", "Target views"];
     const size = 8 * names.length * 2;
     const querySet = device.createQuerySet({ type: "timestamp", count: names.length * 2 });
     const result = device.createBuffer({ size, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
     const staging = device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     let pending = false;
     return {
-        begin(shadow, fog, weather, backdrop) {
+        begin(shadow, fog, weather, backdrop, views) {
             if (pending) return undefined;
-            return index => skipped(index, shadow, fog, weather, backdrop) ? undefined :
+            return index => skipped(index, shadow, fog, weather, backdrop, views) ? undefined :
                 { querySet, beginningOfPassWriteIndex: index * 2, endOfPassWriteIndex: index * 2 + 1 };
         },
         resolve(encoder) {
             encoder.resolveQuerySet(querySet, 0, names.length * 2, result, 0);
             encoder.copyBufferToBuffer(result, 0, staging, 0, size);
         },
-        read(shadow, fog, weather, backdrop) {
+        read(shadow, fog, weather, backdrop, views) {
             pending = true;
             staging.mapAsync(GPUMapMode.READ).then(() => {
                 const ns = new BigUint64Array(staging.getMappedRange());
                 const times = Object.fromEntries(names.map((name, i) => [
-                    name, skipped(i, shadow, fog, weather, backdrop) ? 0 : Number(ns[i * 2 + 1] - ns[i * 2]) * msPerNanosecond,
+                    name, skipped(i, shadow, fog, weather, backdrop, views) ? 0 : Number(ns[i * 2 + 1] - ns[i * 2]) * msPerNanosecond,
                 ]));
                 staging.unmap();
                 report(times);

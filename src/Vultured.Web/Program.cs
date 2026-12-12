@@ -82,6 +82,8 @@ internal sealed partial class BrowserSession : IDisposable
         internal readonly WebRipples Ripples = new();
         internal readonly AuthoredEmitters Particles = new();
         internal readonly AuthoredTrails Trails = new();
+        /// <summary>The view of each Camera component that is not the main camera, which follows its node.</summary>
+        internal readonly Dictionary<Node, View> CameraViews = [];
         internal readonly List<IDisposable> Owned = [];
         /// <summary>The shared read-only meshes and built-in or glTF materials of the Mesh Renderer keys, one per key.</summary>
         internal readonly Dictionary<string, Mesh> KeyMeshes = new(StringComparer.Ordinal);
@@ -218,6 +220,7 @@ internal sealed partial class BrowserSession : IDisposable
                 if (node.Components?.Animator is { Asset: { } modelKey } animator)
                     item.App.Animators[node] = animator.Create(ModelInstance.Bind(item.Renderer.Model(modelKey), node));
             AddVideos(item);
+            AddCameras(item);
             item.Scripts = ScriptSession.FromCompiled(scene, Input, item.App, BehaviourRegistry.Create);
             item.Scripts.Start();
         }
@@ -253,6 +256,36 @@ internal sealed partial class BrowserSession : IDisposable
             player.BindMaterial(node);
             if (settings.Autoplay) player.Play();
             item.App.ComponentVideos[node] = player;
+        }
+    }
+
+    /// <summary>
+    /// The scene's Camera components that are not the main camera, as SceneRuntime creates them: each draws into a view
+    /// of its own, rendered into a texture of its output size, and a monitor node shows that texture. The browser draws
+    /// only views with a texture, so a camera without an output size draws nothing.
+    /// </summary>
+    private static void AddCameras(RunningScene item)
+    {
+        var nodes = Scene.AuthoredNodes(item.Scene.Root).ToArray();
+        foreach (var node in nodes)
+        {
+            if (node.Components?.Camera is not { Main: false } camera) continue;
+            var view = camera.CreateView();
+            view.Owner = node;
+            if (camera.OutputWidth > 0) view.Target = item.App.CreateViewTexture(camera.OutputWidth, camera.OutputHeight, node.Name);
+            else Log.Warning($"Camera '{node.Name}' draws into the window, which the browser leaves to the main camera: give it an output size.");
+            item.CameraViews.Add(node, view);
+            CameraSettings.Follow(view.Camera, node);
+            item.Scene.Views.Add(view);
+        }
+        foreach (var node in nodes)
+        {
+            if (node.Components?.Camera?.MonitorNode is not { } target || !item.CameraViews.TryGetValue(node, out var view)
+                || view.Target is not { } texture) continue;
+            var id = Guid.Parse(target);
+            var monitor = nodes.FirstOrDefault(candidate => candidate.Id == id && candidate.MeshRenderer?.Mesh is not null)
+                ?? throw new ArgumentException($"Camera '{node.Name}' needs a monitor node with a mesh.");
+            monitor.MeshRenderer!.Material = item.App.CreateViewMaterial(texture);
         }
     }
 
@@ -355,6 +388,7 @@ internal sealed partial class BrowserSession : IDisposable
             item.Particles.Follow();
             item.Scene.UpdateEmitters(_time.Delta);
             item.Trails.Follow(_time.Delta);
+            foreach (var (node, view) in item.CameraViews) CameraSettings.Follow(view.Camera, node);
             item.Scene.Decals.Update(_time.Delta);
         }
         var camera = active.MainCamera;
@@ -375,6 +409,7 @@ internal sealed partial class BrowserSession : IDisposable
         WebGpuRenderer.DrawTrails(_project, camera, _running.Values.Select(item => item.Scene));
         WebGpuRenderer.DrawParticles(_project, camera, _running.Values.Select(item => item.Scene));
         WebGpuRenderer.DrawWorldText(active, _running.Values.Select(item => item.Scene), Math.Max(1, height));
+        WebGpuRenderer.DrawViews(_project, active);
         WebGpuRenderer.DrawCanvas(_project, _canvas.Geometry, active.Rendering.PostProcessing);
         WebGpuRenderer.EndFrame();
         _time.CountFrame();

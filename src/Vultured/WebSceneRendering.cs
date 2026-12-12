@@ -141,6 +141,17 @@ internal static class WebSceneRendering
         }
     }
 
+    /// <summary>
+    /// The views of <paramref name="views"/> that render into a texture, in the order the desktop renderer draws them:
+    /// lower <see cref="View.Order"/> first, ties in registration order.
+    /// </summary>
+    internal static void TargetViews(IEnumerable<View> views, List<View> ordered)
+    {
+        ordered.Clear();
+        // OrderBy is stable, so views of equal order keep their registration order.
+        ordered.AddRange(views.Where(view => view.Target is not null).OrderBy(view => view.Order));
+    }
+
     internal static IEnumerable<Node> VisibleNodes(Node node)
     {
         if (!node.Visible) yield break;

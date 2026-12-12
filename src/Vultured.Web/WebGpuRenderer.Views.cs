@@ -1,0 +1,45 @@
+using System.Runtime.InteropServices.JavaScript;
+using Vultured.Player;
+
+namespace Vultured.Web;
+
+/// <summary>
+/// Views that render into a <see cref="ViewTexture"/> (Renderer.Views.cs on desktop): each view of the active scene with a
+/// <see cref="View.Target"/> draws its camera into the target's <see cref="View.Viewport"/>, before the main view, so a
+/// monitor material or a Canvas2D image shows this frame's picture. A view reuses the main view's draws, sun shadow map,
+/// lights and environment, and keeps the draws whose node shares a layer with its <see cref="View.LayerMask"/>.
+/// </summary>
+internal sealed partial class WebGpuRenderer
+{
+    private static readonly List<View> TargetViews = [];
+
+    /// <summary>Queues every target view of <paramref name="active"/>, in <see cref="View.Order"/> and then registration order.</summary>
+    internal static void DrawViews(PackedAssets assets, Scene active)
+    {
+        WebSceneRendering.TargetViews(active.Views, TargetViews);
+        var rendering = active.Rendering;
+        foreach (var view in TargetViews)
+        {
+            var target = view.Target!;
+            if (target.IsDisposed) continue;
+            var (left, top, width, height) = view.Viewport.PixelArea(target.Width, target.Height);
+            if (width == 0 || height == 0) continue;
+            var camera = view.Camera;
+            var projection = WebSceneRendering.ViewProjection(camera, (float)width / height);
+            System.Numerics.Matrix4x4.Invert(projection, out var inverse);
+            // No froxel fog or screen-space passes of its own; the w flag marches the clouds per pixel in the sky pass.
+            var frame = _frame with
+            {
+                ViewProjection = projection, InverseViewProjection = inverse, Eye = new(camera.Position, _frame.Eye.W),
+                View = new(width, height, camera.Near, 0), FogGrid = default, ScreenSpace = new(0, 0, 0, 1),
+            };
+            var post = PostUniforms.Create(view.PostProcessing ?? rendering.PostProcessing, view.Exposure ?? rendering.Exposure,
+                view.BloomStrength ?? rendering.BloomStrength, (ulong)_frameNumber);
+            DrawView(TextureId(assets, target.Image), left, top, width, height, Bytes(frame), Bytes(post), (int)view.LayerMask);
+        }
+    }
+
+    /// <summary>Renders a view into its texture this frame: its area in pixels, frame and post values, and layer mask.</summary>
+    [JSImport("drawView", "vulturedWeb")]
+    private static partial void DrawView(int texture, int left, int top, int width, int height, byte[] frame, byte[] post, int layerMask);
+}
