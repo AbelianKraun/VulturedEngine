@@ -8,8 +8,8 @@ namespace Vultured;
 internal sealed class NodeRuntime(Node node)
 {
     private MeshRenderer? _meshRenderer;
-#if !VULTURED_BROWSER
     private Decal? _decal;
+#if !VULTURED_BROWSER
     private Projector? _projector;
 #endif
     private WaterBody? _water;
@@ -20,8 +20,8 @@ internal sealed class NodeRuntime(Node node)
     private ElectricArcState? _electricArc;
 
     public MeshRenderer? MeshRenderer => node.Components?.MeshRenderer is null ? null : _meshRenderer ??= new(node);
-#if !VULTURED_BROWSER
     public Decal? Decal => node.Components?.Decal is null ? null : _decal ??= new();
+#if !VULTURED_BROWSER
     public Projector? Projector => node.Components?.Projector is null ? null : _projector ??= new();
 #endif
     public WaterBody? Water => node.Components?.Water is null ? null : _water ??= new(node);
@@ -36,8 +36,8 @@ internal sealed class NodeRuntime(Node node)
     public void Prune(NodeComponents? components)
     {
         if (components?.MeshRenderer is null) _meshRenderer = null;
-#if !VULTURED_BROWSER
         if (components?.Decal is null) _decal = null;
+#if !VULTURED_BROWSER
         if (components?.Projector is null) _projector = null;
 #endif
         if (components?.Water is null) _water = null;
@@ -56,7 +56,6 @@ internal sealed class NodeRuntime(Node node)
         components is { PointLight: not null } or { SpotLight: not null } or { AreaLight: not null } or { DirectionalLight: not null };
 }
 
-#if !VULTURED_BROWSER
 /// <summary>The runtime half of the Decal component: textures a script assigns in place of the authored texture keys.</summary>
 public sealed class Decal
 {
@@ -65,6 +64,8 @@ public sealed class Decal
     /// <summary>Runtime textures for this decal; they override the settings' texture keys while set.</summary>
     public DecalMaterial? Material { get; set; }
 }
+
+#if !VULTURED_BROWSER
 
 /// <summary>The runtime half of the Projector component: a caller-owned image or a playing video in place of the image key.</summary>
 public sealed class Projector

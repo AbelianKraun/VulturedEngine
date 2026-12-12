@@ -85,6 +85,7 @@
                       ../Vultured/CubeTexture.cs;
                       ../Vultured/LayerCache.cs;
                       ../Vultured/Decals.cs;
+                      ../Vultured/DecalBatcher.cs;
                       ../Vultured/Bc7*.cs;
                       ../Vultured/DisplacementSettings.cs;
                       ../Vultured/ElectricArc.cs;

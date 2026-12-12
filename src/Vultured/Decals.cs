@@ -35,7 +35,6 @@ public sealed record DecalSettings
 /// </summary>
 internal enum DecalMask { Paint, WetRectangle, WetEllipse }
 
-#if !VULTURED_BROWSER
 public readonly record struct DecalMaterial(Texture? Albedo = null, Texture? Normal = null);
 public readonly record struct DecalHandle(long Id);
 public readonly record struct DecalInstance(Matrix4x4 Transform, DecalMaterial Material, DecalSettings Settings);
@@ -131,7 +130,6 @@ public sealed class DecalPool
         return -1;
     }
 }
-#endif
 
 internal static class DecalProjection
 {
@@ -149,9 +147,7 @@ internal static class DecalProjection
             position.X, position.Y, position.Z, 1);
     }
 
-#if !VULTURED_BROWSER
     public static Matrix4x4 Box(in DecalInstance decal) => Matrix4x4.CreateScale(decal.Settings.Size) * decal.Transform;
-#endif
 
     public static bool TryUv(Vector3 position, Matrix4x4 worldToBox, out Vector2 uv)
     {

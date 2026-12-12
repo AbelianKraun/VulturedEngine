@@ -115,8 +115,6 @@ public sealed partial class AppServices
         File.WriteAllBytes(file, MeshGlb.Write(data, Path.GetFileNameWithoutExtension(key)));
         return $"glb:{key}#0";
     }
-    /// <summary>The runtime textures of <paramref name="node"/>'s decal, or null when it has no Decal component.</summary>
-    public Decal? GetDecal(Node node) => node.Runtime.Decal;
     /// <summary>The runtime image and video of <paramref name="node"/>'s projector, or null when it has no Projector component.</summary>
     public Projector? GetProjector(Node node) => node.Runtime.Projector;
 

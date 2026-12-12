@@ -354,6 +354,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _decalAlbedo = CreateDecalArray(Format.R8G8B8A8Srgb, "Decal albedo array");
         _decalNormals = CreateDecalArray(Format.R8G8B8A8Unorm, "Decal normal array");
         _emptyDecalBuffer = CreateDecalBuffer(16, "Empty decal buffer");
+        _decalLayer = DecalLayer;
         _lights = new ClusteredLights(gd, FramesInFlight, _lightImages);
         for (var i = 0; i < FramesInFlight; i++) _frames[i] = CreateFrame(i);
         WriteSceneDepthDescriptors();

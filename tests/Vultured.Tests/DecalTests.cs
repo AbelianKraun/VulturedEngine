@@ -79,4 +79,140 @@ public sealed class DecalTests
         Assert.False(copy.DecalsEnabled);
         Assert.Equal(0, copy.Decals.Count);
     }
+
+    private static readonly Vector3 Eye = new(0, 4, 6);
+    private static readonly Matrix4x4 View = Matrix4x4.CreateLookAt(Eye, Vector3.Zero, Vector3.UnitY)
+        * Matrix4x4.CreatePerspectiveFieldOfView(1, 16f / 9, 0.1f, 200);
+
+    private static DecalInstance Ground(Vector3 position, DecalSettings? settings = null, DecalMaterial material = default) =>
+        new(DecalProjection.AtSurface(position, Vector3.UnitY), material, settings ?? new() { Size = new(1, 1, 0.5f) });
+
+    private static DecalBatcher Batch(out int count, bool yUp, Func<Texture?, bool, int>? layer, params DecalInstance[] decals)
+    {
+        var batcher = new DecalBatcher();
+        batcher.Begin(decals);
+        count = batcher.Prepare(View, Eye, uint.MaxValue, yUp, layer ?? ((_, _) => -1));
+        return batcher;
+    }
+
+    // The tiles, counted from the top-left, whose list holds the decal at index 0.
+    private static List<(int X, int Y)> TilesOfFirst(DecalBatcher batcher)
+    {
+        var words = batcher.TileWords;
+        var tiles = new List<(int, int)>();
+        for (var y = 0; y < DecalBatcher.TilesY; y++)
+        for (var x = 0; x < DecalBatcher.TilesX; x++)
+        {
+            var header = 2 * (y * DecalBatcher.TilesX + x);
+            for (var i = words[header]; i < words[header + 1]; i++)
+                if (words[(int)i] == 0) tiles.Add((x, y));
+        }
+        return tiles;
+    }
+
+    [Fact]
+    public void BatcherPacksDecalsInSortOrderAndListsThemPerScreenTile()
+    {
+        var settings = new DecalSettings
+        {
+            Size = new(2, 2, 0.5f), Tint = new(1, 0.5f, 0.25f, 0.8f), Blend = 0.7f, AlbedoWeight = 0.6f, Roughness = 0.3f,
+            Metallic = 0.2f, NormalStrength = 1.5f, ReceiveMask = 6, AngleStart = 30, AngleEnd = 60, FadeStart = 10, FadeEnd = 50,
+        };
+        using var albedo = new DynamicTexture(4, 4);
+        using var normal = new DynamicTexture(4, 4, srgb: false);
+        var late = Ground(new(1, 0, 0), settings with { SortOrder = 1 });
+        var first = Ground(Vector3.Zero, settings, new DecalMaterial(albedo, normal));
+        var second = Ground(new(-1, 0, 0), settings);
+        var batcher = Batch(out var count, true, (texture, isNormal) => texture is null ? -1 : isNormal ? 37 : 5, late, first, second);
+
+        Assert.Equal(3, count);
+        var packed = batcher.Visible[0];
+        Assert.Equal(new Vector4(5, 37, 1.5f, (float)DecalMask.Paint), packed.Maps);
+        Assert.Equal(settings.Tint, packed.Tint);
+        Assert.Equal(new Vector4(0.7f, 0.6f, 0.3f, 0.2f), packed.Surface);
+        Assert.Equal(6u, packed.ReceiveMask);
+        Assert.Equal(DecalProjection.AngleCosines(30, 60), new Vector2(packed.Fade.X, packed.Fade.Y));
+        Assert.Equal(new Vector2(10, 50), new Vector2(packed.Fade.Z, packed.Fade.W));
+        // On the ground the box's U runs along -X (DecalProjection.AtSurface).
+        Assert.Equal(new Vector3(-0.5f, 0, 0), Vector3.Transform(new Vector3(1, 0, 0), packed.WorldToBox));
+        Assert.Equal(-1, batcher.Visible[1].Maps.X);
+        Assert.Equal(new Vector3(0.5f, 0, 0), Vector3.Transform(Vector3.Zero, batcher.Visible[2].WorldToBox));
+        // The screen centre sees all three, in draw order.
+        var words = batcher.TileWords;
+        var centre = 2 * (9 * DecalBatcher.TilesX + 16);
+        Assert.Equal([0u, 1u, 2u], words[(int)words[centre]..(int)words[centre + 1]].ToArray());
+    }
+
+    [Fact]
+    public void TilesCountRowsFromTheTopInEitherClipConvention()
+    {
+        // Far along the ground, the decal lies above the screen centre.
+        var far = Ground(new(0, 0, -8));
+        var up = TilesOfFirst(Batch(out _, yUp: true, null, far));
+        var down = TilesOfFirst(Batch(out _, yUp: false, null, far));
+        Assert.NotEmpty(up);
+        Assert.All(up, tile => Assert.True(tile.Y < DecalBatcher.TilesY / 2));
+        // A projection without the Y flip puts the same decal in the mirrored rows.
+        Assert.All(down, tile => Assert.True(tile.Y >= DecalBatcher.TilesY / 2));
+    }
+
+    [Fact]
+    public void BatcherSkipsDecalsTheViewCannotShow()
+    {
+        var plain = new DecalSettings { Size = new(1, 1, 0.5f) };
+        DecalInstance[] hidden =
+        [
+            Ground(Vector3.Zero, plain with { Enabled = false }),
+            Ground(Vector3.Zero, plain with { Blend = 0 }),
+            Ground(Vector3.Zero, plain with { Tint = new(1, 1, 1, 0) }),
+            Ground(Vector3.Zero, plain with { ReceiveMask = 0 }),
+            Ground(new(0, 0, 20)),
+            Ground(Vector3.Zero, plain with { FadeEnd = 3 }),
+        ];
+        Batch(out var count, true, null, hidden);
+        Assert.Equal(0, count);
+        // A texture the array has no room for skips its decal, as on desktop.
+        using var image = new DynamicTexture(2, 2);
+        var batcher = Batch(out count, true, (texture, _) => texture is null ? -1 : -2, Ground(Vector3.Zero, plain, new(image)), Ground(Vector3.Zero));
+        Assert.Equal(1, count);
+        Assert.Equal(-1, batcher.Visible[0].Maps.X);
+    }
+
+    [Fact]
+    public void ScriptSpawnsAnImpactAndRepaintsAnAuthoredDecal()
+    {
+        var scene = new Scene();
+        scene.Root.Add(new Node("Paint") { Components = new NodeComponents { Decal = new() { Size = new(1, 1, 0.5f) } } });
+        var app = new AppServices(null!, scene, null!, () => null!, _ => null, _ => null, _ => null, _ => null, _ => null,
+            _ => { }, key => key, null!, null!, _ => null);
+        using var paint = new DynamicTexture(2, 2);
+        DecalHandle impact = default;
+        using var session = new ScriptSession(scene, null!, app, null);
+        session.Add(scene.Root, new DecalScript(script =>
+        {
+            impact = script.App.Decals.Spawn(new DecalMaterial(paint), new(1, 0, 0), Vector3.UnitY, new(0.5f, 0.5f, 0.2f), 1);
+            script.App.GetDecal(script.Scene.Root.Find("Paint")!)!.Material = new DecalMaterial(paint);
+        }));
+        int Visible(out DecalBatcher batcher)
+        {
+            var decals = new List<DecalInstance>();
+            scene.CollectDecals(decals);
+            batcher = Batch(out var count, true, (texture, _) => ReferenceEquals(texture, paint) ? 3 : -1, [.. decals]);
+            return count;
+        }
+        Assert.Equal(2, Visible(out var batcher));
+        Assert.Equal(3, batcher.Visible[0].Maps.X);
+        Assert.Equal(3, batcher.Visible[1].Maps.X);
+        Assert.True(scene.Decals.TryGet(impact, out _));
+        // The impact expires on the simulation clock; turning decals off hides the authored one too.
+        scene.Decals.Update(1);
+        Assert.Equal(1, Visible(out _));
+        scene.DecalsEnabled = false;
+        Assert.Equal(0, Visible(out _));
+    }
+
+    private sealed class DecalScript(Action<Behaviour> start) : Behaviour
+    {
+        public override void Start() => start(this);
+    }
 }

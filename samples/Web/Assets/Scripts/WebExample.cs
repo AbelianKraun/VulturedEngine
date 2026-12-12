@@ -49,6 +49,10 @@ public sealed class WebExample : Behaviour
     private ParticleEmitter? _fountain;
     private TrailEmitter? _streak;
     private bool _streakWasDown;
+    private bool _decalWasDown;
+    private int _decalStep;
+    private DecalSettings? _paintLook;
+    private Texture? _checkerNormal;
     private Texture? _spark;
     private DynamicTexture? _pulse;
     private NodeComponents? _sphereLook;
@@ -352,6 +356,7 @@ public sealed class WebExample : Behaviour
         UpdateRobot(keyboard.IsKeyPressed(Key.J));
         var video = UpdateVideo(keyboard.IsKeyPressed(Key.V));
         UpdateMeshes(keyboard.IsKeyPressed(Key.X), (float)time.Total);
+        UpdateDecals(keyboard.IsKeyPressed(Key.Y));
 
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
@@ -370,7 +375,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     U  frost     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     M  material     B  borrow     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     M  material     B  borrow     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         if (_frostStep > 0)
         {
@@ -642,5 +647,48 @@ public sealed class WebExample : Behaviour
         }
         texture.SetPixels(new TexelRect(0, 0, size, size), pixels);
     }
-}
 
+    // Y scatters six glowing impacts on the ground through App.Decals and repaints the authored Paint mark with the spark
+    // image through App.GetDecal; the next press turns the mark blue, larger and half transparent by editing its Decal
+    // component; the third hides every decal with Scene.DecalsEnabled; the fourth clears the impacts and restores the
+    // mark. The same calls work on desktop and in the browser.
+    private void UpdateDecals(bool down)
+    {
+        if (!down || _decalWasDown || Scene.Root.Find("Paint mark") is not { Components.Decal: { } look } paint)
+        {
+            _decalWasDown = down;
+            return;
+        }
+        _decalWasDown = true;
+        _decalStep = (_decalStep + 1) % 4;
+        if (_decalStep == 1)
+        {
+            _spark ??= App.LoadTexture("spark.png");
+            var impact = new DecalSettings { Tint = new Vector4(1, 0.8f, 0.3f, 1), Roughness = 0.2f, SortOrder = 1 };
+            for (var i = 0; i < 6; i++)
+            {
+                var angle = i * System.MathF.Tau / 6;
+                App.Decals.Spawn(new DecalMaterial(_spark), new Vector3(-0.4f + 1.1f * System.MathF.Cos(angle), 0, 3.1f + 0.8f * System.MathF.Sin(angle)),
+                    Vector3.UnitY, new Vector3(0.7f, 0.7f, 0.3f), 30, impact);
+            }
+            App.GetDecal(paint)!.Material = new DecalMaterial(_spark, _checkerNormal ??= App.LoadTexture("checker-normal.png", srgb: false, normal: true));
+        }
+        else if (_decalStep == 2)
+        {
+            _paintLook = look;
+            paint.Components = paint.Components with
+            {
+                Decal = look with { Tint = new Vector4(0.25f, 0.55f, 1, 1), Size = new Vector3(2.4f, 2.4f, 0.5f), Blend = 0.6f },
+            };
+        }
+        else if (_decalStep == 3) Scene.DecalsEnabled = false;
+        else
+        {
+            Scene.DecalsEnabled = true;
+            App.Decals.Clear();
+            App.GetDecal(paint)!.Material = null;
+            if (_paintLook is not null) paint.Components = paint.Components with { Decal = _paintLook };
+        }
+        Log.Info($"Decal step {_decalStep}: {App.Decals.Count} impacts");
+    }
+}

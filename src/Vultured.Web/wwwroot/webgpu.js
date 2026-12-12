@@ -13,6 +13,13 @@ const fogUniformBytes = 1168;
 // then the point cookie cubes six layers each.
 const lightImageSize = 256;
 const lightImageLayers = 8 + 4 * 6;
+// WebGpuRenderer.DecalImageSize and DecalImageLayers: the albedo layers, then as many normal map layers.
+const decalImageSize = 128;
+const decalImageLayers = 2 * 32;
+// DecalBatcher.TileCount: each tile's first and one-past-last index, before the decal indices.
+const decalTileHeaderBytes = 32 * 18 * 2 * 4;
+// DecalBatcher.GpuDecal.
+const decalBytes = 144;
 const ltcSize = 64;
 const hdrFormat = "rgba16float";
 // PostUniforms.BloomLevels: the bloom chain halves the HDR image this many times.
@@ -23,11 +30,10 @@ const postSlot = 256;
 const postPasses = 2 * bloomLevels + 5;
 const sunPostSlot = 2 * bloomLevels + 2;
 const depthFormat = "depth32float";
-// WaterDraw in WebGpuRenderer.Water.cs, the 128 x 128 ripple grid of water_ripple.comp, the wet-shore masks.
+// WaterDraw in WebGpuRenderer.Water.cs, the 128 x 128 ripple grid of water_ripple.comp.
 const waterUniformBytes = 96;
 const rippleBytes = 128 * 128 * 8;
 const rippleGroups = 128 / 8;
-const wetShoreBytes = 16 + 32 * 128;
 // CloudNoise.ShapeSize and DetailSize with their Worley cells, and CloudConstants (cloud_history.glsl).
 const cloudNoise = [{ size: 128, cells: 16, shape: 1 }, { size: 32, cells: 8, shape: 0 }];
 const cloudUniformBytes = 96;
@@ -137,10 +143,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const timed = profile && adapter.features.has("timestamp-query");
     // The desktop build's BC7 and BC5 textures upload as they are wherever the adapter samples BC formats.
     const blockCompression = adapter.features.has("texture-compression-bc");
-    // Opaque surfaces sample 19 textures: 12 frame-wide (shadows, light images, fog, LTC, weather, cloud noise, image-based
-    // lighting, screen-space AO and reflections), 5 material maps and the 2 arrays of Dynamic layers, three above WebGPU's
-    // default per-stage limit.
-    const sampledTextures = 19;
+    // Opaque surfaces sample 20 textures: 13 frame-wide (shadows, light images, fog, LTC, weather, cloud noise, image-based
+    // lighting, screen-space AO and reflections, decal images), 5 material maps and the 2 arrays of Dynamic layers, four
+    // above WebGPU's default per-stage limit.
+    const sampledTextures = 20;
     if (adapter.limits.maxSampledTexturesPerShaderStage < sampledTextures)
         throw new Error(`WebGPU allows ${adapter.limits.maxSampledTexturesPerShaderStage} sampled textures per shader stage; the player needs ${sampledTextures}.`);
     const device = await adapter.requestDevice({
@@ -183,7 +189,9 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 8, visibility: fragment, texture: { viewDimension: "2d-array" } },
         { binding: 9, visibility: fragment, sampler: {} },
         { binding: 16, visibility: vertex | fragment, texture: { sampleType: "depth" } },
-        { binding: 17, visibility: fragment, buffer: { type: "uniform" } },
+        { binding: 17, visibility: fragment, buffer: { type: "read-only-storage" } },
+        { binding: 28, visibility: fragment, buffer: { type: "read-only-storage" } },
+        { binding: 29, visibility: fragment, texture: { viewDimension: "2d-array" } },
         { binding: 3, visibility: fragment, sampler: {} },
         { binding: 18, visibility: fragment, texture: { viewDimension: "3d" } },
         { binding: 19, visibility: fragment, texture: { viewDimension: "3d" } },
@@ -531,7 +539,16 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const precipitationKinds = buffer("Vultured Web precipitation kinds", 4 * 256, GPUBufferUsage.UNIFORM);
     [0, 1, 2, 3].forEach(kind => device.queue.writeBuffer(precipitationKinds, kind * 256, new Uint32Array([kind, 0, 0, 0])));
     let precipitationGroups;
-    const wetShoreBuffer = buffer("Vultured Web wet shores", wetShoreBytes, GPUBufferUsage.UNIFORM);
+    // The visible decals and their screen tiles, which grow with the decals in view, and the decal images.
+    const decalEntry = { binding: 17, resource: { buffer: buffer("Vultured Web decals", decalBytes, GPUBufferUsage.STORAGE) } };
+    const decalTileEntry = {
+        binding: 28, resource: { buffer: buffer("Vultured Web decal tiles", decalTileHeaderBytes, GPUBufferUsage.STORAGE) },
+    };
+    const decalImages = device.createTexture({
+        label: "Vultured Web decal images", size: [decalImageSize, decalImageSize, decalImageLayers],
+        mipLevelCount: Math.log2(decalImageSize) + 1, format: "rgba8unorm-srgb",
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
     // Water surfaces by id, the frame's water draws, the snapshot of the opaque scene they refract, the wave tables.
     const waters = new Map();
     let waterDraws = [];
@@ -625,7 +642,9 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 8, resource: ltc.createView({ dimension: "2d-array" }) },
         { binding: 9, resource: fogSampler },
         { binding: 16, resource: weatherView },
-        { binding: 17, resource: { buffer: wetShoreBuffer } },
+        decalEntry,
+        decalTileEntry,
+        { binding: 29, resource: decalImages.createView({ dimension: "2d-array" }) },
         { binding: 3, resource: device.createSampler({ ...clamped, addressModeU: "repeat", addressModeV: "repeat", addressModeW: "repeat" }) },
         { binding: 18, resource: noiseVolumes[0].view },
         { binding: 19, resource: noiseVolumes[1].view },
@@ -1026,11 +1045,32 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             targets: levels, ldrView, sunMaskView,
         };
         screen = createScreenTargets(width, height, color);
+        buildFrameGroup();
+    }
+
+    function buildFrameGroup() {
         frameGroup = group(frameLayout, [...frameResources,
             { binding: 26, resource: screen.ao },
             { binding: 27, resource: screen.reflection },
         ]);
     }
+
+    // Writes one layer of a mipmapped sRGB array and its mips, averaged in linear light.
+    const writeLayer = (texture, size, layer, rgba) => {
+        let level = { width: size, height: size, rgba };
+        for (let mipLevel = 0; level.width >= 1; mipLevel++) {
+            device.queue.writeTexture({ texture, mipLevel, origin: [0, 0, layer] }, level.rgba,
+                { bytesPerRow: level.width * 4 }, [level.width, level.height]);
+            if (level.width === 1) break;
+            level = nextMip(level.rgba, level.width, level.height, true);
+        }
+    };
+    // Replaces a frame storage buffer too small for this frame's data; the old one stays alive for commands already recorded.
+    const fitStorage = (entry, bytes, label) => {
+        if (entry.resource.buffer.size >= bytes) return false;
+        entry.resource.buffer = buffer(label, 2 ** Math.ceil(Math.log2(bytes)), GPUBufferUsage.STORAGE);
+        return true;
+    };
 
     // ScreenSpacePasses' targets: two prepass depths that alternate as current and previous, the surface image, AO and
     // reflections at half resolution with two histories each, their full-resolution results, the Hi-Z depth bounds
@@ -1676,13 +1716,19 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 castShadow = shadow;
             },
             lightImage(layer, rgba) {
-                let level = { width: lightImageSize, height: lightImageSize, rgba };
-                for (let mipLevel = 0; level.width >= 1; mipLevel++) {
-                    device.queue.writeTexture({ texture: lightImages, mipLevel, origin: [0, 0, layer] }, level.rgba,
-                        { bytesPerRow: level.width * 4 }, [level.width, level.height]);
-                    if (level.width === 1) break;
-                    level = nextMip(level.rgba, level.width, level.height, true);
-                }
+                writeLayer(lightImages, lightImageSize, layer, rgba);
+            },
+            decalImage(layer, rgba) {
+                writeLayer(decalImages, decalImageSize, layer, rgba);
+            },
+            // The frame's visible decals and screen tiles from DecalBatcher; no decals clears the tile header.
+            decals(count, decals, tiles) {
+                const tileBytes = count ? tiles : new Uint8Array(decalTileHeaderBytes);
+                const grown = fitStorage(decalEntry, Math.max(decals.byteLength, decalBytes), "Vultured Web decals")
+                    | fitStorage(decalTileEntry, tileBytes.byteLength, "Vultured Web decal tiles");
+                if (grown) buildFrameGroup();
+                if (count) device.queue.writeBuffer(decalEntry.resource.buffer, 0, decals);
+                device.queue.writeBuffer(decalTileEntry.resource.buffer, 0, tileBytes);
             },
             ltcTable(texels) {
                 device.queue.writeTexture({ texture: ltc }, texels, { bytesPerRow: ltcSize * 8, rowsPerImage: ltcSize },
@@ -1780,10 +1826,6 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             drawWater(id, mesh, indexCount, uniforms, flow, normal, impulses, steps, courant, damping) {
                 waterDraws.push({ surface: waters.get(id), mesh, indexCount, uniforms, flow, normal,
                     impulses: Float32Array.from(impulses), steps, courant, damping });
-            },
-            wetShores(count, masks) {
-                device.queue.writeBuffer(wetShoreBuffer, 0, new Uint32Array([count, 0, 0, 0]));
-                device.queue.writeBuffer(wetShoreBuffer, 16, masks);
             },
             canvasAtlas(width, height, rgba) {
                 overlayAtlas?.destroy();

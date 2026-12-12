@@ -6,18 +6,15 @@ using Vultured.Player;
 namespace Vultured.Web;
 
 // Water components on WebGPU, as Renderer.Water.cs and WaterRenderer.cs draw them on desktop: each surface keeps its
-// ripple grids on the GPU, rain drops rings where nothing shelters the water, and WetShore soaks the ground around it.
+// ripple grids on the GPU, and rain drops rings where nothing shelters the water. WetShore soaks the ground around it
+// through the decals (WebGpuRenderer.Decals.cs).
 internal sealed partial class WebGpuRenderer
 {
-    /// <summary>The most wet-shore masks a frame applies; webgpu.js sizes its uniform for this many.</summary>
-    internal const int MaxWetShores = 32;
-
     private sealed record WaterSurface(int Water, int Mesh, int Version, int IndexCount, bool Owned);
 
     private readonly Dictionary<WaterBody, WaterSurface> _water = [];
     private readonly HashSet<WaterBody> _sceneWater = [];
     private readonly List<WaterBody> _staleWater = [];
-    private static readonly List<WetMask> WetShores = [];
     private static readonly uint[] OceanIndexCounts = new uint[OceanGrid.Levels];
     private static int _oceanMesh;
     private static bool _wavesUploaded;
@@ -70,9 +67,6 @@ internal sealed partial class WebGpuRenderer
                 body.FlowMap is { } flow ? TextureId(assets, flow) : WaterTexture(body.Current.FlowMap),
                 body.NormalMap is { } normal ? TextureId(assets, normal) : WaterTexture(body.Current.NormalMap), [.. impulses], steps,
                 body.Ripples.CourantSquared, RippleGrid.Damping);
-
-            if (WetShores.Count < MaxWetShores && body.WetShoreDecal() is { } wet && WetMask.From(wet.Transform, wet.Settings) is { } mask
-                && mask.Visible(ViewFrustum, camera.Position)) WetShores.Add(mask);
         }
 
         void Collect(Node node)
@@ -144,13 +138,9 @@ internal sealed partial class WebGpuRenderer
         }
     }
 
-    /// <summary>Hands the frame's wet-shore masks to the mesh shader and submits the frame.</summary>
+    /// <summary>Submits the frame, then frees what no pass draws any more.</summary>
     internal static void EndFrame()
     {
-        var masks = new WetMask[MaxWetShores];
-        WetShores.CopyTo(masks);
-        WetShoreMasks(WetShores.Count, MemoryMarshal.AsBytes(masks.AsSpan()).ToArray());
-        WetShores.Clear();
         Submit();
         ReleaseUnusedTextures();
         ReleaseDisposedMeshes();
@@ -165,6 +155,4 @@ internal sealed partial class WebGpuRenderer
         float[] impulses, int steps, float courantSquared, float damping);
     [JSImport("waterWaves", "vulturedWeb")]
     private static partial void WaterWaves(byte[] waves);
-    [JSImport("wetShores", "vulturedWeb")]
-    private static partial void WetShoreMasks(int count, byte[] masks);
 }

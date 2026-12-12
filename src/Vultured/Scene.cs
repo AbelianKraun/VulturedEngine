@@ -353,12 +353,9 @@ public sealed partial class Scene
     /// <summary>World-space ribbons drawn in the effects pass. Call Update on each emitter to track its source.</summary>
     public List<Splines.TrailEmitter> Trails { get; } = [];
 
-#if VULTURED_BROWSER
-    internal int DecalBudget { get; set; } = DecalSettings.DefaultBudget;
-#else
+    /// <summary>Temporary decals, such as impacts, drawn with the Decal components while <see cref="DecalsEnabled"/>.</summary>
     public DecalPool Decals { get; } = new();
     internal int DecalBudget { get => Decals.Budget; set => Decals.Budget = value; }
-#endif
     public bool DecalsEnabled { get; set; } = true;
 
     /// <summary>Raymarched flames, drawn before the particles. Application advances and draws them each frame.</summary>
@@ -374,9 +371,7 @@ public sealed partial class Scene
         for (var i = Root.Children.Count - 1; i >= 0; i--) Root.Remove(Root.Children[i]);
         Emitters.Clear();
         Trails.Clear();
-#if !VULTURED_BROWSER
         Decals.Clear();
-#endif
         DecalBudget = DecalSettings.DefaultBudget;
         DecalsEnabled = true;
         Flames.Clear();
@@ -479,6 +474,22 @@ public sealed partial class Scene
         foreach (var child in node.Children) CollectProjectors(child, destination);
     }
 
+    /// <summary>Fills <paramref name="items"/> with the visible drawable nodes, sorted to minimise state changes.</summary>
+    public void CollectRenderItems(List<RenderItem> items) => CollectRenderItems(items, []);
+
+    internal void CollectRenderItems(List<RenderItem> items, IReadOnlyList<Scene> additive)
+    {
+        items.Clear();
+        Root.Collect(items, this);
+        foreach (var scene in additive) scene.Root.Collect(items, scene);
+        items.Sort(static (a, b) =>
+        {
+            var byMaterial = a.Material.SortKey.CompareTo(b.Material.SortKey);
+            return byMaterial != 0 ? byMaterial : a.Mesh.SortKey.CompareTo(b.Mesh.SortKey);
+        });
+    }
+#endif
+
     internal void CollectDecals(List<DecalInstance> destination)
     {
         if (!DecalsEnabled) return;
@@ -502,21 +513,4 @@ public sealed partial class Scene
             destination.Add(new DecalInstance(wet.Transform, default, wet.Settings));
         foreach (var child in node.Children) CollectNodeDecals(child, destination);
     }
-
-    /// <summary>Fills <paramref name="items"/> with the visible drawable nodes, sorted to minimise state changes.</summary>
-    public void CollectRenderItems(List<RenderItem> items) => CollectRenderItems(items, []);
-
-    internal void CollectRenderItems(List<RenderItem> items, IReadOnlyList<Scene> additive)
-    {
-        items.Clear();
-        Root.Collect(items, this);
-        foreach (var scene in additive) scene.Root.Collect(items, scene);
-        items.Sort(static (a, b) =>
-        {
-            var byMaterial = a.Material.SortKey.CompareTo(b.Material.SortKey);
-            return byMaterial != 0 ? byMaterial : a.Mesh.SortKey.CompareTo(b.Mesh.SortKey);
-        });
-    }
-#endif
-
 }

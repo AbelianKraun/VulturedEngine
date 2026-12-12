@@ -263,6 +263,40 @@
         ]
       },
       {
+        "name": "Paint mark",
+        "id": "d3a7c5e1-8b2f-4e6a-9c1d-5f0b7a2e4c86",
+        "position": {
+          "x": 1.6,
+          "y": 0,
+          "z": 2.4
+        },
+        "rotation": {
+          "x": -0.70710677,
+          "y": 0,
+          "z": 0,
+          "w": 0.70710677
+        },
+        "components": {
+          "decal": {
+            "size": {
+              "x": 1.6,
+              "y": 1.6,
+              "z": 0.5
+            },
+            "albedoTexture": "checker.png",
+            "normalTexture": "checker-normal.png",
+            "tint": {
+              "x": 1,
+              "y": 0.55,
+              "z": 0.25,
+              "w": 1
+            },
+            "albedoWeight": 0.85,
+            "roughness": 0.3
+          }
+        }
+      },
+      {
         "name": "Sign",
         "id": "5b0f7c1e-3c8a-4d52-9a57-2f1e6b8c4d10",
         "position": {

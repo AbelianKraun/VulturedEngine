@@ -62,7 +62,9 @@ let sunScreen;
 let environmentBakes = 0;
 let screenConstants;
 let waterDraws = [];
-let wetShoreCount = 0;
+// The visible decals the last decals() call sent (DecalBatcher.GpuDecal, 36 floats each) and the decal image layers filled.
+let decalList = [];
+const decalImageLayers = [];
 let rainDrops = 0;
 const waters = new Set();
 let ltcTexels = 0;
@@ -219,9 +221,25 @@ const player = await startPlayer(await createRuntime(), {
         assert.ok(indexCount > 0 && indexCount % 3 === 0 && steps >= 0 && courant > 0 && damping > 0);
         waterDraws.push({ id, values: [...floats(uniforms)], flow, normal, impulses: [...impulses], steps });
     },
-    wetShores(count, masks) {
-        assert.equal(masks.byteLength, 32 * 128);
-        wetShoreCount = count;
+    decals(count, decals, tiles) {
+        assert.equal(decals.byteLength, count * 144);
+        const words = new Uint32Array(tiles.slice().buffer);
+        // Each of the 32 x 18 tiles names a range of the indices after the header, which point at sent decals.
+        assert.equal(words.length > 0, count > 0);
+        if (count) {
+            assert.equal(words[0], 32 * 18 * 2);
+            for (let i = 32 * 18 * 2; i < words.length; i++) assert.ok(words[i] < count);
+        }
+        const values = floats(decals);
+        decalList = Array.from({ length: count }, (_, i) => ({
+            tint: [...values.slice(i * 36 + 16, i * 36 + 20)], maps: [...values.slice(i * 36 + 28, i * 36 + 32)],
+        }));
+    },
+    decalImage(layer, rgba) {
+        // Thirty-two albedo layers, then thirty-two normal map layers, 128 px square.
+        assert.ok(layer >= 0 && layer < 64);
+        assert.equal(rgba.byteLength, 128 * 128 * 4);
+        decalImageLayers.push(layer);
     },
     loadingStatus(name) { statuses.push(name); },
     addSound(id, channels, rate, pcm) {
@@ -452,6 +470,15 @@ for (let i = 0; i < 20; i++) frame();
     const distance = index => particles.instance(index).position.reduce((sum, value, i) => sum + (value - eye[i]) ** 2, 0);
     for (let i = 1; i < alpha.count; i++) assert.ok(distance(i - 1) >= distance(i) - 1e-4, "Alpha particles are drawn back to front.");
     assert.notDeepEqual(particles.instance(alpha.count).position, firstSpark.position);
+}
+
+// The Paint mark's Decal component projects checker.png with checker-normal.png, each into the first layer of its kind.
+{
+    const [paint] = decalList;
+    assert.equal(decalList.length, 1, "The authored decal reaches the mesh shader.");
+    assert.deepEqual(paint.maps.slice(0, 3), [0, 32, 1]);
+    assert.deepEqual(paint.tint.map(value => value.toFixed(2)), ["1.00", "0.55", "0.25", "1.00"]);
+    assert.deepEqual(decalImageLayers, [0, 32], "Decal images upload once.");
 }
 
 // The Comet under the spinning cube carries a Trail component: one additive strip with the spark.png the Sparks component
@@ -702,7 +729,7 @@ assert.ok(screenConstants, "The reflection trace runs over the screen prepass.")
 assert.equal(screenConstants[53], 0, "The first traced frame has no reflection history.");
 assert.ok(Math.abs(screenConstants[49] - 25) < 1e-6 && Math.abs(screenConstants[50] - 0.18) < 1e-6,
     "ReflectionDistance and ReflectionThickness reach the trace.");
-assert.equal(wetShoreCount, 1, "The wet shore soaks the ground around the puddle.");
+assert.equal(decalList.filter(decal => decal.maps[3] === 1).length, 1, "The wet shore soaks the ground around the puddle.");
 assert.ok(waterDraws[0].flow === 0 && waterDraws[0].normal === 0);
 assert.equal(waterDraws[0].impulses.length, 4, "The puddle's Ripple component drops its first ring.");
 let rings = 0;
@@ -873,6 +900,33 @@ for (let i = 0; i < 60; i++) frame();
 }
 key("I");
 assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails stops drawing it.");
+
+// Y spawns six impacts through App.Decals and repaints the Paint mark through App.GetDecal, then recolours the mark's
+// component, then hides every decal with Scene.DecalsEnabled, then restores the mark.
+{
+    const paints = () => decalList.filter(decal => decal.maps[3] === 0);
+    const imageLayers = decalImageLayers.length;
+    key("Y");
+    assert.equal(paints().length, 7, "Six impacts join the authored decal.");
+    const impacts = paints().filter(decal => decal.tint[1].toFixed(2) === "0.80");
+    assert.equal(impacts.length, 6);
+    assert.ok(impacts.every(decal => decal.maps[0] === impacts[0].maps[0] && decal.maps[1] === -1), "The impacts share the spark image.");
+    const mark = paints().find(decal => decal.tint[1].toFixed(2) === "0.55");
+    assert.ok(mark.maps[0] === impacts[0].maps[0] && mark.maps[1] >= 32, "The script's textures replace the mark's maps.");
+    assert.equal(decalImageLayers.length, imageLayers + 2, "The spark and the loaded normal map each upload once.");
+    assert.ok(decalList.indexOf(mark) < decalList.indexOf(impacts[0]), "Impacts, with the higher sort order, apply last.");
+    frame();
+    key("Y");
+    assert.ok(paints().some(decal => decal.tint[2] === 1 && decal.tint[1].toFixed(2) === "0.55" && decal.maps[0] >= 0 && decal.tint[0] === 0.25),
+        "A component edit reaches the decal the next frame.");
+    frame();
+    key("Y");
+    assert.equal(decalList.length, 0, "Scene.DecalsEnabled hides them all.");
+    frame();
+    key("Y");
+    assert.equal(paints().length, 1, "Clearing the pool leaves the restored mark.");
+    assert.deepEqual(paints()[0].maps.slice(0, 2), [0, 32]);
+}
 
 while (frames < 1300) frame();
 player.Unload();

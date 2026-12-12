@@ -48,33 +48,3 @@ internal readonly record struct WaterSurfaceUniforms(
     }
 }
 
-/// <summary>
-/// A wet-mask decal (<see cref="WaterBody.WetShoreDecal"/>) as the web mesh shader reads it: the layout and values of
-/// the desktop projected decal for a <see cref="DecalMask"/> other than paint.
-/// </summary>
-[StructLayout(LayoutKind.Sequential)]
-internal readonly record struct WetMask(Matrix4x4 WorldToBox, Vector4 Tint, Vector4 Surface, Vector4 Fade, Vector4 Maps)
-{
-    internal static WetMask? From(Matrix4x4 transform, DecalSettings settings)
-    {
-        var inverse = default(Matrix4x4);
-        if (!DecalProjection.ValidSize(settings.Size) || !Matrix4x4.Invert(Matrix4x4.CreateScale(settings.Size) * transform, out inverse))
-            return null;
-        var angle = DecalProjection.AngleCosines(settings.AngleStart, settings.AngleEnd);
-        return new WetMask(inverse, settings.Tint,
-            new Vector4(settings.Blend, settings.AlbedoWeight, settings.Roughness, settings.Metallic),
-            new Vector4(angle.X, angle.Y, Math.Clamp(settings.FadeStart, 0, Math.Max(0, settings.FadeEnd - 0.001f)), settings.FadeEnd),
-            new Vector4(-1, -1, settings.NormalStrength, (float)settings.Mask));
-    }
-
-    /// <summary>The world box the mask soaks.</summary>
-    internal Aabb Bounds => Matrix4x4.Invert(WorldToBox, out var box)
-        ? new Aabb(new Vector3(-0.5f), new Vector3(0.5f)).Transform(box) : default;
-
-    /// <summary>In view and nearer than its fade end, as the desktop culls decals.</summary>
-    internal bool Visible(Frustum view, Vector3 camera)
-    {
-        var bounds = Bounds;
-        return view.Intersects(bounds) && (Fade.W <= 0 || bounds.DistanceSquared(camera) < Fade.W * Fade.W);
-    }
-}

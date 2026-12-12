@@ -4,6 +4,11 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Web decals
+- The web player draws decals: Decal components, the temporary decals scripts spawn through `App.Decals` and `Scene.Decals`, and `App.GetDecal` runtime textures behave as on desktop, with the same API and no `#if`. Albedo, normal maps, tint, blend, roughness, metallic, sort order, receive masks and the grazing and distance fades all apply, and `Scene.DecalsEnabled` turns them off. Desktop and web share the decal culling, packing and screen-tile binning (`DecalBatcher`).
+- The ground that water soaks with `WetShore` is now one of these decals on the web too, without the former limit of 32 per frame.
+- The web sample has a decal on the ground, and its **Y** key spawns impacts and repaints, recolours, hides and restores the decal from script.
+
 ### Web trails
 - The web player draws trails: Trail components and the `TrailEmitter`s scripts add to `Scene.Trails` behave as on desktop, with the same API and no `#if`, and `TrailEmitter.Texture` now exists in the browser. Desktop and web share the ribbon building and sorting (`TrailBatcher`) and the creation of trails from components (`AuthoredTrails`). Alpha ribbons are sorted back to front, additive ones glow in HDR, both fade near opaque surfaces and take the volumetric fog, and the texture repeats along the trail. Each frame sends all ribbons to WebGPU in one upload. [docs/WEB.md](docs/WEB.md#trails) has the details.
 - The web sample's cube carries a comet trail, and its **I** key adds a trail from script, then restyles and removes it.

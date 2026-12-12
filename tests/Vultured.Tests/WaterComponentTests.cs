@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Numerics;
 using Vultured.Editor;
 
@@ -189,23 +190,29 @@ public sealed class WaterComponentTests
         Assert.True(water.Refresh());
         Assert.Equal(0, WaterSurfaceUniforms.For(water, open: false, default).Shore.Y);
 
-        var wet = water.WetShoreDecal()!.Value;
-        var mask = WetMask.From(wet.Transform, wet.Settings)!.Value;
+        // The wet shore joins the scene's decals, which desktop and web pack alike (DecalBatcher).
+        var decals = new List<DecalInstance>();
+        scene.CollectDecals(decals);
+        var batcher = new DecalBatcher();
+        batcher.Begin(CollectionsMarshal.AsSpan(decals));
+        var lens = Matrix4x4.CreatePerspectiveFieldOfView(1, 1, 0.1f, 500);
+        int Visible(Vector3 eye, Vector3 target) => batcher.Prepare(Matrix4x4.CreateLookAt(eye, target, Vector3.UnitY) * lens, eye,
+            uint.MaxValue, yUp: true, (_, _) => -1);
+        var eye = new Vector3(1, 2, 2);
+        Assert.Equal(1, Visible(eye, new(1, 0, -4)));
+        var mask = batcher.Visible[0];
         Assert.Equal((float)DecalMask.WetRectangle, mask.Maps.W);
+        Assert.Equal(new Vector2(-1, -1), new Vector2(mask.Maps.X, mask.Maps.Y));
         // The puddle's centre at the level lies inside the box, at the height where the soaked band starts to dry.
         var local = Vector3.Transform(new Vector3(1, 0.03f, -4), mask.WorldToBox);
         Assert.Equal(0, local.X, 4);
         Assert.Equal(0, local.Y, 4);
         Assert.Equal(mask.Surface.Y, local.Z, 4);
-        // Culled like a desktop decal: outside the view, or past its fade distance, it is skipped.
-        var lens = Matrix4x4.CreatePerspectiveFieldOfView(1, 1, 0.1f, 500);
-        var eye = new Vector3(1, 2, 2);
-        Assert.True(mask.Visible(new Frustum(Matrix4x4.CreateLookAt(eye, new(1, 0, -4), Vector3.UnitY) * lens), eye));
-        Assert.False(mask.Visible(new Frustum(Matrix4x4.CreateLookAt(eye, new(1, 0, 8), Vector3.UnitY) * lens), eye));
-        var far = new Vector3(1, 2, 200);
-        Assert.False(mask.Visible(new Frustum(Matrix4x4.CreateLookAt(far, new(1, 0, -4), Vector3.UnitY) * lens), far));
         Assert.Equal(MathF.Cos(80 * MathF.PI / 180), mask.Fade.X, 5);
         Assert.Equal(MathF.Cos(35 * MathF.PI / 180), mask.Fade.Y, 5);
+        // Culled like any decal: outside the view, or past its fade distance, it is skipped.
+        Assert.Equal(0, Visible(eye, new(1, 0, 8)));
+        Assert.Equal(0, Visible(new(1, 2, 200), new(1, 0, -4)));
     }
 
     [Fact]

@@ -104,7 +104,7 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly PackedAssets _project;
     private readonly AudioDevice _audio = new(new WebAudio());
     private readonly Dictionary<string, SoundBuffer> _sounds = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Texture?> _images = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string, BuildAssetKind), Texture?> _images = [];
     private readonly Dictionary<string, CubeTexture?> _cubes = new(StringComparer.Ordinal);
     private readonly Canvas2D _canvas;
     private readonly SceneLoading _loading;
@@ -203,8 +203,9 @@ internal sealed partial class BrowserSession : IDisposable
             AddWorldText(scene);
             AddParticles(item);
             AddTrails(item);
-            // Light components resolve their cookie and image keys through these, so a script reads them from Light.
-            scene.ResolveSceneTexture = (key, _) => PackageImage(key);
+            // Light components resolve their cookie and image keys through these, so a script reads them from Light, and
+            // Decal components their albedo and normal maps.
+            scene.ResolveSceneTexture = (key, normal) => PackageImage(key, normal ? BuildAssetKind.Normal : BuildAssetKind.Color);
             scene.ResolveSceneCube = PackageCube;
             foreach (var node in WebPhysics.Nodes(scene.Root)) node.Runtime.Light?.Refresh(scene.ResolveSceneTexture, PackageCube);
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas,
@@ -286,15 +287,15 @@ internal sealed partial class BrowserSession : IDisposable
     }
 
     /// <summary>
-    /// The colour image a component names (a particle sprite, a trail image, a light cookie or image), loaded once per
-    /// session so its users share one upload; null, with a warning, when it is not in the package.
+    /// The image a component names (a particle sprite, a trail image, a light cookie or image, a decal's maps), loaded
+    /// once per session so its users share one upload; null, with a warning, when it is not in the package.
     /// </summary>
-    private Texture? PackageImage(string key)
+    private Texture? PackageImage(string key, BuildAssetKind kind = BuildAssetKind.Color)
     {
-        if (_images.TryGetValue(key, out var image)) return image;
-        using var stream = _project.OpenTexture(key, BuildAssetKind.Color);
+        if (_images.TryGetValue((key, kind), out var image)) return image;
+        using var stream = _project.OpenTexture(key, kind);
         if (stream is null) Log.Warning($"The image '{key}' is not in the game package: its component draws without it.");
-        return _images[key] = stream is null ? null : Texture.FromPackage(key, BuildAssetKind.Color, stream);
+        return _images[(key, kind)] = stream is null ? null : Texture.FromPackage(key, kind, stream);
     }
 
     /// <summary>A point light's cube cookie from its six face images, loaded once per session; null, with a warning, when one is missing.</summary>
@@ -354,6 +355,7 @@ internal sealed partial class BrowserSession : IDisposable
             item.Particles.Follow();
             item.Scene.UpdateEmitters(_time.Delta);
             item.Trails.Follow(_time.Delta);
+            item.Scene.Decals.Update(_time.Delta);
         }
         var camera = active.MainCamera;
         _audio.SetListener(camera.Position, camera.Forward, camera.Up);
@@ -369,6 +371,7 @@ internal sealed partial class BrowserSession : IDisposable
             item.Renderer.DrawScene(item.Scene, camera, item.Videos);
             item.Renderer.DrawWater(item.Scene, camera, _time.Delta, rain, point => shelter.Sheltered(active, point));
         }
+        WebGpuRenderer.DrawDecals(_project, camera, _running.Values.Select(item => item.Scene), Math.Max(1, width), Math.Max(1, height));
         WebGpuRenderer.DrawTrails(_project, camera, _running.Values.Select(item => item.Scene));
         WebGpuRenderer.DrawParticles(_project, camera, _running.Values.Select(item => item.Scene));
         WebGpuRenderer.DrawWorldText(active, _running.Values.Select(item => item.Scene), Math.Max(1, height));

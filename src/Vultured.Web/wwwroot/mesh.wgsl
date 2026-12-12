@@ -35,7 +35,7 @@ struct DrawData {
     base_color: vec4f,
     surface: vec4f,
     emissive_occlusion: vec4f,
-    layers: vec4f, // x = Dynamic layers count
+    layers: vec4f, // x = Dynamic layers count, y = the decal receiver mask's bits
 };
 struct VertexData {
     @location(0) position: vec3f,
@@ -538,41 +538,79 @@ fn weather_surface(position: vec3f, geometric_normal: vec3f, input: WeatheredSur
     return s;
 }
 
-// The wet masks around water (WaterSettings.WetShore): the DecalMask branch of applyDecals in decal_surface.glsl.
-struct WetMask {
+// Decals (decal_surface.glsl): the shared DecalBatcher sorts the visible decals and bins them into 32 x 18 screen tiles,
+// and each surface sample applies the decals of its tile in draw order, before lighting.
+struct ProjectedDecal {
     world_to_box: mat4x4f,
     tint: vec4f,
-    surface: vec4f, // blend, height below which the ground is soaked (-0.5 bottom to 0.5 top), roughness, metallic
+    surface: vec4f, // blend, albedo weight (a wet mask's soaked height, -0.5 bottom to 0.5 top), roughness, metallic
     fade: vec4f,    // grazing cosines, distance fade range
-    maps: vec4f,    // w = 1 rectangle, 2 ellipse
+    maps: vec4f,    // albedo and normal layers of decal_images (-1 none), normal strength, DecalMask (1 and 2 wet)
+    layers: vec4u,  // x = receive mask
 };
-struct WetShores {
-    count: vec4u,
-    masks: array<WetMask, 32>,
-};
-@group(0) @binding(17) var<uniform> wet_shores: WetShores;
+@group(0) @binding(17) var<storage, read> projected_decals: array<ProjectedDecal>;
+@group(0) @binding(28) var<storage, read> decal_tiles: array<u32>;
+@group(0) @binding(29) var decal_images: texture_2d_array<f32>;
 
-fn wet_shore(position: vec3f, geometric: vec3f, input: WeatheredSurface) -> WeatheredSurface {
+fn apply_decals(position: vec3f, geometric: vec3f, receiver: u32, pixel: vec2f, dpdx_world: vec3f, dpdy_world: vec3f,
+                input: WeatheredSurface) -> WeatheredSurface {
     var s = input;
-    for (var i = 0u; i < wet_shores.count.x; i++) {
-        let mask = wet_shores.masks[i];
-        let box = mask.world_to_box;
+    if receiver == 0u { return s; }
+    let grid = vec2i(32, 18);
+    let tile = clamp(vec2i(pixel * vec2f(grid) / frame.view.xy), vec2i(0), grid - 1);
+    let header = u32(2 * (tile.y * grid.x + tile.x));
+    let end = decal_tiles[header + 1u];
+    for (var i = decal_tiles[header]; i < end; i++) {
+        let decal = projected_decals[decal_tiles[i]];
+        if (receiver & decal.layers.x) == 0u { continue; }
+        let box = decal.world_to_box;
         let local = (box * vec4f(position, 1.0)).xyz;
         if any(abs(local) > vec3f(0.5)) { continue; }
         let axis = normalize(vec3f(box[0].z, box[1].z, box[2].z));
-        var weight = smoothstep(mask.fade.x, mask.fade.y, dot(geometric, axis));
-        if mask.fade.w > 0.0 {
-            weight *= 1.0 - smoothstep(mask.fade.z, mask.fade.w, distance(position, frame.eye_count.xyz));
+        var weight = smoothstep(decal.fade.x, decal.fade.y, dot(geometric, axis));
+        if decal.fade.w > 0.0 {
+            weight *= 1.0 - smoothstep(decal.fade.z, decal.fade.w, distance(position, frame.eye_count.xyz));
         }
         if weight <= 0.0 { continue; }
-        // Soaked below the box height surface.y, drying out towards the top and the outline.
-        let across = abs(local.xy) * 2.0;
-        let outline = select(max(across.x, across.y), length(across), mask.maps.w > 1.5);
-        let soak = weight * clamp(mask.surface.x, 0.0, 1.0) * (1.0 - smoothstep(mask.surface.y, 0.5, local.z))
-            * (1.0 - smoothstep(0.7, 1.0, outline));
-        s.albedo *= mix(vec3f(1.0), mask.tint.rgb, soak);
-        if mask.surface.z >= 0.0 { s.roughness = mix(s.roughness, clamp(mask.surface.z, 0.045, 1.0), soak); }
-        s.n = normalize(mix(s.n, geometric, 0.6 * soak));
+
+        if decal.maps.w > 0.0 {
+            // Wet mask (DecalMask): soaked below the box height surface.y, drying out towards the top and the outline.
+            let across = abs(local.xy) * 2.0;
+            let outline = select(max(across.x, across.y), length(across), decal.maps.w > 1.5);
+            let soak = weight * clamp(decal.surface.x, 0.0, 1.0) * (1.0 - smoothstep(decal.surface.y, 0.5, local.z))
+                * (1.0 - smoothstep(0.7, 1.0, outline));
+            s.albedo *= mix(vec3f(1.0), decal.tint.rgb, soak);
+            if decal.surface.z >= 0.0 { s.roughness = mix(s.roughness, clamp(decal.surface.z, 0.045, 1.0), soak); }
+            s.n = normalize(mix(s.n, geometric, 0.6 * soak));
+            continue;
+        }
+        let u = vec3f(box[0].x, box[1].x, box[2].x);
+        let v = -vec3f(box[0].y, box[1].y, box[2].y);
+        let uv = vec2f(0.5 + local.x, 0.5 - local.y);
+        let dx = vec2f(dot(u, dpdx_world), dot(v, dpdx_world));
+        let dy = vec2f(dot(u, dpdy_world), dot(v, dpdy_world));
+        var color = decal.tint;
+        if decal.maps.x >= 0.0 {
+            color *= textureSampleGrad(decal_images, light_sampler, uv, i32(decal.maps.x), dx, dy);
+        }
+        weight *= clamp(color.a * decal.surface.x, 0.0, 1.0);
+        s.albedo = mix(s.albedo, color.rgb, weight * clamp(decal.surface.y, 0.0, 1.0));
+        if decal.surface.z >= 0.0 { s.roughness = mix(s.roughness, clamp(decal.surface.z, 0.045, 1.0), weight); }
+        if decal.surface.w >= 0.0 { s.metallic = mix(s.metallic, min(decal.surface.w, 1.0), weight); }
+        if decal.maps.y >= 0.0 && decal.maps.z > 0.0 && weight > 0.0 {
+            // Reconstruct the U/V tangent frame on the receiver, retaining the underlying normal map.
+            var tangent = cross(v, geometric);
+            tangent *= select(1.0, -1.0, dot(tangent, u) < 0.0);
+            tangent -= s.n * dot(tangent, s.n);
+            if dot(tangent, tangent) > 1e-10 {
+                tangent = normalize(tangent);
+                var bitangent = cross(s.n, tangent);
+                bitangent *= select(1.0, -1.0, dot(bitangent, v) < 0.0);
+                var mapped = textureSampleGrad(decal_images, light_sampler, uv, i32(decal.maps.y), dx, dy).xyz * 2.0 - 1.0;
+                mapped = vec3f(mapped.xy * decal.maps.z * weight, mapped.z);
+                s.n = normalize(tangent * mapped.x + bitangent * mapped.y + s.n * max(mapped.z, 0.01));
+            }
+        }
     }
     return s;
 }
@@ -878,8 +916,8 @@ fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f,
         n = direction(t * mapped_normal.x * instance.surface.w + b * mapped_normal.y * instance.surface.w + n * mapped_normal.z);
     }
     let v = direction(frame.eye_count.xyz - input.position);
-    let soaked = wet_shore(input.position, geometric_normal, WeatheredSurface(n,
-        layered.albedo, layered.metallic, max(layered.roughness, 0.045)));
+    let soaked = apply_decals(input.position, geometric_normal, bitcast<u32>(instance.layers.y), input.clip.xy,
+        dpdx_world, dpdy_world, WeatheredSurface(n, layered.albedo, layered.metallic, max(layered.roughness, 0.045)));
     let weathered = weather_surface(input.position, geometric_normal, soaked);
     n = weathered.n;
     let color = weathered.albedo;
@@ -910,6 +948,8 @@ fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f,
 // the reflection trace reads, over a depth of its own.
 @fragment fn prepass_fragment(input: Varyings) -> @location(0) vec4f {
     let albedo = textureSample(albedo_map, surface_sampler, input.uv) * instance.base_color;
+    let dpdx_world = dpdx(input.position);
+    let dpdy_world = dpdy(input.position);
     let mr = textureSample(metallic_roughness_map, surface_sampler, input.uv).gb;
     let mapped_xy = textureSample(normal_map, surface_sampler, input.uv).xy * 2.0 - 1.0;
     let mapped_normal = vec3f(mapped_xy, sqrt(max(0.0, 1.0 - dot(mapped_xy, mapped_xy))));
@@ -923,8 +963,8 @@ fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f,
         let b = cross(n, t) * input.tangent.w;
         n = direction(t * mapped_normal.x * instance.surface.w + b * mapped_normal.y * instance.surface.w + n * mapped_normal.z);
     }
-    let soaked = wet_shore(input.position, geometric_normal, WeatheredSurface(n,
-        layered.albedo, layered.metallic, max(layered.roughness, 0.045)));
+    let soaked = apply_decals(input.position, geometric_normal, bitcast<u32>(instance.layers.y), input.clip.xy,
+        dpdx_world, dpdy_world, WeatheredSurface(n, layered.albedo, layered.metallic, max(layered.roughness, 0.045)));
     let weathered = weather_surface(input.position, geometric_normal, soaked);
     return vec4f(weathered.roughness, n * 0.5 + 0.5);
 }

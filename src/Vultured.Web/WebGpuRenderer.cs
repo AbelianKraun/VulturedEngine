@@ -110,7 +110,6 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         var top = 0f;
         var weatherProjection = reaches ? WeatherRendering.Projection(camera.Position, vulkan: false, out top) : default;
         WeatherView = reaches ? new Frustum(weatherProjection) : null;
-        ViewFrustum = new Frustum(projection);
         var drift = weather is null ? default : WeatherRendering.Drift(weather, lighting.CloudThickness);
         var cloudShape = new Vector4(lighting.CloudCoverage, lighting.CloudDensity, lighting.CloudAltitude, lighting.CloudThickness);
         var cloudWind = new Vector4(lighting.WindVelocity, seconds, 0);
@@ -157,9 +156,6 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     /// <summary>The precipitation occlusion map's view this frame, or null while the weather leaves surfaces dry.</summary>
     private static Frustum? WeatherView { get; set; }
 
-    /// <summary>The camera's view this frame, which culls the wet-shore masks.</summary>
-    private static Frustum ViewFrustum { get; set; }
-
     /// <summary>
     /// The light image layer holding a cookie or area-light image, which the texture fills at <see cref="LightImageSize"/>
     /// squared when it gets the layer, as on desktop: later changes to a <see cref="DynamicTexture"/> do not reach it. With
@@ -169,7 +165,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     {
         if (texture is null or { IsDisposed: true }) return -1;
         var layer = _lightImages.Acquire(texture, out var assigned);
-        if (assigned) LightImage(layer, LightImagePixels(assets, texture));
+        if (assigned) LightImage(layer, ImagePixels(assets, texture, LightImageSize));
         return layer;
     }
 
@@ -186,32 +182,36 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         return first;
     }
 
-    /// <summary>A texture's pixels resampled to one sRGB light image layer: a package image, a script's pixels or a dynamic texture.</summary>
-    private static byte[] LightImagePixels(PackedAssets assets, Texture texture)
+    /// <summary>
+    /// A texture's pixels resampled to a <paramref name="size"/> squared sRGB layer of the light or decal images: a package
+    /// image, a script's pixels or a dynamic texture. A linear texture, such as a normal map, is sRGB-encoded so that
+    /// sampling the layer returns its values.
+    /// </summary>
+    private static byte[] ImagePixels(PackedAssets assets, Texture texture, int size)
     {
         byte[] pixels;
         if (texture is DynamicTexture dynamic)
-            pixels = WebSceneRendering.ResizeRgba(dynamic.Rgba, texture.Width, texture.Height, LightImageSize);
+            pixels = WebSceneRendering.ResizeRgba(dynamic.Rgba, texture.Width, texture.Height, size);
         else if (texture.Pixels is { } rgba)
-            pixels = WebSceneRendering.ResizeRgba(rgba, texture.Width, texture.Height, LightImageSize);
+            pixels = WebSceneRendering.ResizeRgba(rgba, texture.Width, texture.Height, size);
         else
         {
             using var stream = assets.OpenTexture(texture.AssetKey!, texture.Kind)
-                ?? throw new FileNotFoundException($"Missing light image '{texture.AssetKey}'.");
+                ?? throw new FileNotFoundException($"Missing image '{texture.AssetKey}'.");
             long position = stream.CanSeek ? stream.Position : 0;
             if (CookedTexture.ReadData(stream, out var prefix) is { } data)
             {
                 // The smallest mip level that still covers a layer, so the resampling never skips texels.
                 var level = 0;
-                while (level + 1 < data.Levels.Length && CookedTexture.Dimension(data.Width, level + 1) >= LightImageSize
-                    && CookedTexture.Dimension(data.Height, level + 1) >= LightImageSize) level++;
+                while (level + 1 < data.Levels.Length && CookedTexture.Dimension(data.Width, level + 1) >= size
+                    && CookedTexture.Dimension(data.Height, level + 1) >= size) level++;
                 pixels = WebSceneRendering.ResizeRgba(data.DecodeLevel(level), CookedTexture.Dimension(data.Width, level),
-                    CookedTexture.Dimension(data.Height, level), LightImageSize);
+                    CookedTexture.Dimension(data.Height, level), size);
             }
             else
             {
                 var image = CookedTexture.ReadRaster(stream, position, prefix);
-                pixels = WebSceneRendering.ResizeRgba(image.Data, image.Width, image.Height, LightImageSize);
+                pixels = WebSceneRendering.ResizeRgba(image.Data, image.Width, image.Height, size);
             }
         }
         // The layers are sRGB, as on desktop, where the blit encodes a linear texture's values.
@@ -259,15 +259,15 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             var video = videos.ScreenId(node);
             if (part is null)
             {
-                DrawPart(ScriptMesh(mesh), mesh.LocalBox, false, imported, surface, node.WorldMatrix, [], camera, video, runtime);
+                DrawPart(ScriptMesh(mesh), mesh.LocalBox, false, imported, surface, node.WorldMatrix, [], camera, video, runtime, node.LayerMask);
                 continue;
             }
             if (part.Mesh == 0) part.Mesh = Upload(part.Data);
             var skinned = part.Data.SkinWeights.Count == part.Data.Vertices.Count;
             // A skinned primitive's joints place it in its Animator's space, as on desktop.
             if (renderer is { Skin: { } skin, SkinSpace: { } space } && skinned)
-                DrawPart(part.Mesh, part.Bounds, true, imported, surface, space.WorldMatrix, skin.JointMatrices, camera, video, runtime);
-            else DrawPart(part.Mesh, part.Bounds, skinned, imported, surface, node.WorldMatrix, [], camera, video, runtime);
+                DrawPart(part.Mesh, part.Bounds, true, imported, surface, space.WorldMatrix, skin.JointMatrices, camera, video, runtime, node.LayerMask);
+            else DrawPart(part.Mesh, part.Bounds, skinned, imported, surface, node.WorldMatrix, [], camera, video, runtime, node.LayerMask);
         }
         // Each area light shows as its glowing rectangle, blended so it casts no sun shadow, as on desktop.
         _areaLights.Clear();
@@ -282,7 +282,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
                 EmissiveColor = light.Color * light.Intensity,
             };
             if (quad.Mesh == 0) quad.Mesh = Upload(quad.Data);
-            DrawPart(quad.Mesh, quad.Bounds, false, null, surface, world, [], camera, "", new RuntimeMaps(null, null, null, light.Image));
+            DrawPart(quad.Mesh, quad.Bounds, false, null, surface, world, [], camera, "", new RuntimeMaps(null, null, null, light.Image), 0);
         }
         ReleaseUnusedRuntime();
     }
@@ -291,8 +291,9 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private readonly record struct RuntimeMaps(Texture? Albedo, Texture? Normal, DynamicLayerSurface? Layers, Texture? Emissive = null);
 
     /// <param name="imported">The glTF part whose images fill the maps the appearance has no key for; null for none.</param>
+    /// <param name="receiver">The layers whose decals the surface receives (the node's layer mask); blended surfaces receive none, as on desktop.</param>
     private void DrawPart(int mesh, Aabb bounds, bool skinned, Part? imported, SurfaceSettings appearance, Matrix4x4 world,
-        ReadOnlySpan<Matrix4x4> palette, Camera camera, string video, RuntimeMaps runtime)
+        ReadOnlySpan<Matrix4x4> palette, Camera camera, string video, RuntimeMaps runtime, uint receiver)
     {
         var layers = 0;
         var layerCount = 0;
@@ -315,7 +316,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         var mirrored = world.GetDeterminant() < 0;
         var data = new DrawData(world, NormalMatrix.Compute(world), appearance.BaseColor,
             new(appearance.Metallic, appearance.Roughness, cutoff, normal == 0 ? 0 : appearance.NormalStrength),
-            new(appearance.EmissiveColor, appearance.OcclusionStrength), new(layerCount, 0, 0, 0));
+            new(appearance.EmissiveColor, appearance.OcclusionStrength),
+            new(layerCount, BitConverter.UInt32BitsToSingle(appearance.AlphaMode == AlphaMode.Blend ? 0 : receiver), 0, 0));
         var distance = -Vector3.Transform(Vector3.Transform(bounds.Center, world), camera.ViewMatrix).Z;
         // Opaque surfaces inside the occlusion map's view keep rain and wetness off what lies beneath them, as on desktop.
         var occludes = WeatherView is { } weather && appearance.AlphaMode != AlphaMode.Blend
@@ -513,6 +515,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         TextBatcher.Clear();
         ForgetParticleSprites();
         ForgetTrailTextures();
+        ForgetDecals();
         ForgetScriptTextures();
         ScriptMeshes.Clear();
     }

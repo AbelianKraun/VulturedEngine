@@ -12,9 +12,10 @@ public sealed partial class AppServices
     private readonly Dictionary<string, AudioSource> _effects = new(StringComparer.Ordinal);
 
     public NavigationService Navigation => _scene.Navigation;
-#if !VULTURED_BROWSER
+    /// <summary>The active scene's pool of temporary decals, such as impacts; <see cref="Scene.Decals"/>.</summary>
     public DecalPool Decals => _scene.Decals;
-#endif
+    /// <summary>The runtime textures of <paramref name="node"/>'s decal, or null when it has no Decal component.</summary>
+    public Decal? GetDecal(Node node) => node.Runtime.Decal;
     public World Entities { get; } = new();
     public SystemRunner Systems { get; } = new();
     public TweenManager Tweens { get; } = new();
