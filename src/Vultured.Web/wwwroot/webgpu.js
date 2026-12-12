@@ -474,16 +474,17 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             primitive: { cullMode: "none" },
             depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare },
         })),
-        // Particles: one 40-byte ParticleInstance per quad, tested against depth but never writing it (ParticleRenderer).
+        // Particles: one 52-byte ParticleInstance per quad, tested against depth but never writing it (ParticleRenderer).
         ...[false, true].map(added => pipeline({
             label: `Vultured Web particles (${added ? "additive" : "alpha"})`,
             layout: pipelineLayout(frameLayout, particleLayout, particleSpriteLayout),
             vertex: {
                 module: shader, entryPoint: "particle_vertex", buffers: [{
-                    arrayStride: 40, stepMode: "instance", attributes: [
+                    arrayStride: 52, stepMode: "instance", attributes: [
                         { format: "float32x4", offset: 0, shaderLocation: 0 },
                         { format: "float32x4", offset: 16, shaderLocation: 1 },
                         { format: "float32x2", offset: 32, shaderLocation: 2 },
+                        { format: "float32x3", offset: 40, shaderLocation: 3 },
                     ],
                 }],
             },

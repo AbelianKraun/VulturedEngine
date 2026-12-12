@@ -202,8 +202,8 @@ public sealed class WebExample : Behaviour
             Scene.Lighting = Scene.Lighting with { CloudCoverage = Scene.Lighting.CloudCoverage > 0 ? 0 : 0.5f };
         _cloudsWasDown = cloudsDown;
 
-        // Scripts add their own particle emitters to Scene.Emitters: E starts a fountain over the sphere with a burst and
-        // the spark.png sprite. The next presses give it a sprite the script paints every frame, then the soft default,
+        // Scripts add their own particle emitters to Scene.Emitters: E starts a fountain over the sphere, a flat fan of
+        // velocity-stretched streaks, with a burst and the spark.png sprite. The next presses give it a sprite the script paints every frame, then the soft default,
         // then remove it. While it runs, the script sways its jet.
         var emitterDown = keyboard.IsKeyPressed(Key.E);
         if (emitterDown && !_emitterWasDown)
@@ -214,6 +214,7 @@ public sealed class WebExample : Behaviour
                 {
                     Position = new Vector3(0.95f, 1.2f, -0.2f), Rate = 90, LifetimeMin = 0.8f, LifetimeMax = 1.3f,
                     ConeAngle = 0.15f, SpeedMin = 3, SpeedMax = 3.6f, StartSize = 0.09f, EndSize = 0.03f,
+                    Shape = EmitterShape.Fan, FanAngle = 0.45f, FanAxis = Vector3.UnitX, VelocityStretch = 0.05f, MaxStretch = 0.25f,
                     StartColor = new Vector4(0.4f, 1.6f, 3.2f, 1), EndColor = new Vector4(0.1f, 0.3f, 1, 0),
                     Blend = ParticleBlend.Additive, Texture = _spark,
                 };

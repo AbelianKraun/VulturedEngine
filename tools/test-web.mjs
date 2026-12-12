@@ -306,15 +306,15 @@ const player = await startPlayer(await createRuntime(), {
         for (let i = 0; i < draws.length; i += 4) assert.ok(textures.has(draws[i]), "World text samples an uploaded atlas.");
     },
     drawParticles(instances, batches, axes) {
-        // ParticleBatcher: 40-byte ParticleInstances; each batch is sprite, additive, first instance, instance count.
-        assert.equal(instances.byteLength % 40, 0);
+        // ParticleBatcher: 52-byte ParticleInstances; each batch is sprite, additive, first instance, instance count.
+        assert.equal(instances.byteLength % 52, 0);
         assert.equal(batches.byteLength % 16, 0);
         assert.equal(axes.byteLength, 32);
         assert.equal(particles, undefined, "One particle upload per frame.");
         particleCalls++;
         const draws = [...new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4)];
         const values = floats(instances);
-        const count = instances.byteLength / 40;
+        const count = instances.byteLength / 52;
         let next = 0;
         const list = [];
         for (let i = 0; i < draws.length; i += 4) {
@@ -326,8 +326,8 @@ const player = await startPlayer(await createRuntime(), {
             list.push({ sprite, additive: additive === 1, first, count: length });
         }
         assert.equal(next, count);
-        const instance = index => ({ position: [...values.subarray(index * 10, index * 10 + 3)], size: values[index * 10 + 3],
-            color: [...values.subarray(index * 10 + 4, index * 10 + 8)] });
+        const instance = index => ({ position: [...values.subarray(index * 13, index * 13 + 3)], size: values[index * 13 + 3],
+            color: [...values.subarray(index * 13 + 4, index * 13 + 8)], stretch: [...values.subarray(index * 13 + 10, index * 13 + 13)] });
         particles = { count, batches: list, axes: [...floats(axes)], instance };
     },
     drawTrails(vertices, batches) {
@@ -529,6 +529,21 @@ assert.ok(fountain.additive && fountain.count >= 120, "The script's burst reache
 assert.equal(fountain.sprite, scriptSpark, "The script's emitter draws the texture it loaded, uploaded once for the HUD and the particles.");
 assert.notEqual(fountain.sprite, sparkSprite, "A texture the script loads is its own, as on desktop.");
 frame();
+{
+    // The fountain is a flat fan across X of streaks along each particle's velocity, at most 0.25 m long and no longer
+    // than the way each has come since its burst a frame ago.
+    const fountain = particles.batches.at(-1);
+    const streaks = Array.from({ length: fountain.count }, (_, i) => particles.instance(fountain.first + i).stretch);
+    const lengths = streaks.map(stretch => Math.hypot(...stretch));
+    assert.ok(lengths.every(length => length <= 0.25 + 1e-5), "Streaks stop at MaxStretch.");
+    assert.ok(lengths.filter(length => length > 0.03).length >= 120, "The burst draws velocity-stretched streaks.");
+    assert.ok(streaks.every(([, , z], i) => Math.abs(z) <= 0.03 * lengths[i] + 1e-6), "The streaks lie in the fan's plane.");
+    const across = streaks.filter((_, i) => lengths[i] > 0.03).map(([x], i, all) => x / Math.hypot(...all[i]));
+    assert.ok(Math.max(...across) - Math.min(...across) > 0.5, "The fan spreads its streaks across X.");
+    assert.ok(particles.batches.slice(0, -1).every(batch => Array.from({ length: batch.count },
+        (_, i) => particles.instance(batch.first + i).stretch).every(stretch => stretch.every(value => value === 0))),
+        "Emitters without a stretch draw round quads.");
+}
 key("E");
 const pulse = particles.batches.at(-1);
 assert.ok(pulse.additive && pulse.count >= 120 && ![scriptSpark, sparkSprite].includes(pulse.sprite), "The live emitter changes sprite.");

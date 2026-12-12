@@ -14,6 +14,12 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 - Differences from desktop: layer maps, anisotropy, transmission, iridescence, subsurface, double-sided layers, the screen-space outline pass and parallax depth writes are not drawn in the browser, and tessellation draws as parallax. The web player now needs 22 sampled textures per shader stage.
 - The web sample's **Q** key steps the sphere through a toon material with an outline, a coated and sheened one and one with relief.
 
+### Particle streaks and fans
+- `ParticleEmitter.VelocityStretch` draws each particle as a streak along its velocity, as long as the distance it covers in that many seconds (at most `MaxStretch`, and never longer than the way it has come since it was born) beyond its size, with the head at the particle and the quad turned to face the camera around the streak. A streak that points at the camera shortens to a round quad. The default of 0 draws round quads as before. Desktop and the web player draw it the same way; each particle instance grows from 40 to 52 bytes.
+- `ParticleEmitter.Shape = EmitterShape.Fan` spreads new particles over a flat fan instead of the round cone: `FanAngle` to either side across `FanAxis` and `FanThickness` out of that plane, like the jet of a pressure-washer nozzle. The cone stays the default.
+- The Particle emitter component stores and the editor shows the new settings (`shape`, `fanAngle`, `fanThickness`, `fanAxis`, `velocityStretch`, `maxStretch`; angles in degrees), and an authored fan axis turns with its node as the direction does.
+- The Sandbox post scene has a pressure-washer bay (**P**) whose `PressureWasherDemo` Behaviour sprays a stretched fan with spray and mist; **N** widens the fan and **V** turns the streaks off and on.
+
 ### Web decals
 - The web player draws decals: Decal components, the temporary decals scripts spawn through `App.Decals` and `Scene.Decals`, and `App.GetDecal` runtime textures behave as on desktop, with the same API and no `#if`. Albedo, normal maps, tint, blend, roughness, metallic, sort order, receive masks and the grazing and distance fades all apply, and `Scene.DecalsEnabled` turns them off. Desktop and web share the decal culling, packing and screen-tile binning (`DecalBatcher`).
 - The ground that water soaks with `WetShore` is now one of these decals on the web too, without the former limit of 32 per frame.

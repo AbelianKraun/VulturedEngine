@@ -28,6 +28,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Active ragdolls that blend between physics and animation.
 - XPBD cloth and soft bodies.
 - Position Based Fluids liquid that pours, splashes and floats bodies, drawn as a smooth refracting surface (screen-space fluid rendering).
+- CPU particle emitters with cone or flat-fan emission, velocity-stretched streaks, sprites and soft fades near surfaces.
 - glTF skinning and animation, animation curves and easing, splines, trails and ribbons.
 - Navigation mesh baking.
 

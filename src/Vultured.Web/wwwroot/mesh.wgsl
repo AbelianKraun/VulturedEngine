@@ -1542,14 +1542,26 @@ struct ParticleVaryings {
 override particle_additive: bool = false;
 
 @vertex fn particle_vertex(@builtin(vertex_index) vertex: u32, @location(0) position_size: vec4f, @location(1) color: vec4f,
-    @location(2) rotation_softness: vec2f) -> ParticleVaryings {
+    @location(2) rotation_softness: vec2f, @location(3) stretch: vec3f) -> ParticleVaryings {
     let corners = array<vec2f, 6>(vec2f(-0.5, -0.5), vec2f(0.5, -0.5), vec2f(0.5, 0.5),
         vec2f(-0.5, -0.5), vec2f(0.5, 0.5), vec2f(-0.5, 0.5));
     let corner = corners[vertex];
-    let s = sin(rotation_softness.x);
-    let c = cos(rotation_softness.x);
-    let rotated = vec2f(corner.x * c - corner.y * s, corner.x * s + corner.y * c);
-    let world = position_size.xyz + (particle_axes.right.xyz * rotated.x + particle_axes.up.xyz * rotated.y) * position_size.w;
+    let size = position_size.w;
+    // A velocity-stretched streak as particle.vert draws it: its part square to the view, head at the particle.
+    let to_eye = normalize(frame.eye_count.xyz - position_size.xyz);
+    let streak = stretch - to_eye * dot(stretch, to_eye);
+    let len = length(streak);
+    var world: vec3f;
+    if len > 1e-6 {
+        let along = streak / len;
+        let side = cross(along, to_eye);
+        world = position_size.xyz - along * (0.5 * len) + side * (corner.x * size) + along * (corner.y * (size + len));
+    } else {
+        let s = sin(rotation_softness.x);
+        let c = cos(rotation_softness.x);
+        let rotated = vec2f(corner.x * c - corner.y * s, corner.x * s + corner.y * c);
+        world = position_size.xyz + (particle_axes.right.xyz * rotated.x + particle_axes.up.xyz * rotated.y) * size;
+    }
     let clip = frame.view_projection * vec4f(world, 1.0);
     return ParticleVaryings(clip, vec2f(corner.x + 0.5, 0.5 - corner.y), color, rotation_softness.y, clip.w);
 }
