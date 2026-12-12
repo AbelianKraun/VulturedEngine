@@ -306,7 +306,7 @@ internal sealed partial class BrowserSession : IDisposable
         foreach (var node in WebPhysics.Nodes(item.Scene.Root))
         {
             if (node.Components?.Character is not { Keyboard: true } config ||
-                item.App.GetCharacter(node) is not { } character) continue;
+                item.App.GetCharacter(node) is not { IsDestroyed: false } character) continue;
             var forward = item.Scene.MainCamera.Forward;
             forward.Y = 0;
             forward = forward.LengthSquared() < 1e-6f ? -System.Numerics.Vector3.UnitZ : System.Numerics.Vector3.Normalize(forward);

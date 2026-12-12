@@ -26,6 +26,9 @@ public sealed class WebExample : Behaviour
     private int _cookieStep;
     private bool _frostWasDown;
     private int _frostStep;
+    private bool _crouchWasDown;
+    private int _crouchStep;
+    private string _crouchNote = "";
     private DynamicTexture? _window;
     private Texture? _checker;
     private CubeTexture? _rays;
@@ -293,6 +296,8 @@ public sealed class WebExample : Behaviour
         }
         _frostWasDown = frostDown;
 
+        UpdateWalker(keyboard.IsKeyPressed(Key.H), time.Delta);
+
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
         if (_sceneChange is null || _sceneChange.IsCompleted)
@@ -310,7 +315,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     U  frost     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     M  material     B  borrow     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     H  crouch     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     M  material     B  borrow     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         if (_frostStep > 0)
         {
@@ -321,11 +326,52 @@ public sealed class WebExample : Behaviour
             canvas.DrawText($"Frosted panel, {Scene.Rendering.PostProcessing.BackgroundBlurRadius:0} px blur", corner + new Vector2(16, 16),
                 20, new Vector4(1, 1, 1, 1), maxWidth: panel.X - 32);
         }
+        if (_crouchNote.Length > 0) canvas.DrawText(_crouchNote, new Vector2(16, 16), 20, new Vector4(1, 0.8f, 0.55f, 1));
         var size = canvas.MeasureText(help, 16);
         var at = new Vector2(16 + size.Y + 8, canvas.Size.Y - size.Y - 14);
         canvas.DrawRect(new Vector2(8, at.Y - 5), size + new Vector2(size.Y + 24, 10), new Vector4(0.02f, 0.03f, 0.05f, 0.7f));
         if (_spark is not null) canvas.DrawImage(_spark, new Vector2(16, at.Y), new Vector2(size.Y, size.Y), new Vector4(0.5f, 0.8f, 1, 1));
         canvas.DrawText(help, at, 16, new Vector4(0.9f, 0.93f, 0.97f, 1));
+    }
+
+    /// <summary>
+    /// The Walker is a node with a Character component that the script moves (its Keyboard is off). H sends it crouching
+    /// under the low beam, where TryStand fails; the next press walks it out, trying to stand every frame until the beam
+    /// no longer blocks it; the third destroys its controller and hides it. Same code on desktop and web.
+    /// </summary>
+    private void UpdateWalker(bool down, float seconds)
+    {
+        if (Scene.Root.Find("Walker") is not { } walker || App.GetCharacter(walker) is not { IsDestroyed: false } character) return;
+        var pressed = down && !_crouchWasDown;
+        _crouchWasDown = down;
+        if (pressed && ++_crouchStep == 1) character.Crouch();
+        if (_crouchStep == 3)
+        {
+            character.Destroy();
+            walker.Visible = false;
+            _crouchNote = "";
+            return;
+        }
+
+        const float underBeam = 3.0f, beside = 4.3f, speed = 1.2f;
+        var target = _crouchStep == 1 ? underBeam : beside;
+        var gap = target - character.FootPosition.X;
+        var velocity = seconds > 0 ? System.Math.Clamp(gap / seconds, -speed, speed) : 0;
+        character.Move(new Vector3(velocity, 0, 0), seconds);
+        var note = _crouchNote;
+        var arrived = System.MathF.Abs(target - character.FootPosition.X) < 0.01f;
+        if (_crouchStep == 1 && arrived && !_crouchNote.Contains("TryStand"))
+            _crouchNote = $"Under the beam: TryStand {(character.TryStand() ? "stood up" : "is blocked")}";
+        if (_crouchStep == 2 && character.IsCrouching && character.TryStand())
+            _crouchNote = $"Clear of the beam at x {character.FootPosition.X:0.00}: TryStand stood up";
+        if (_crouchStep > 0 && _crouchNote.Length == 0) _crouchNote = "Crouching";
+        if (_crouchNote != note) Log.Info(_crouchNote);
+        if (walker.Find("Walker body") is { } body)
+        {
+            // The capsule mesh is 2 m tall: the body follows the controller's height, with the feet kept on the ground.
+            body.Transform.Scale = new Vector3(0.6f, character.Height / 2, 0.6f);
+            body.Transform.Position = new Vector3(0, character.Height / 2, 0);
+        }
     }
 
     /// <summary>Paints a four-pane window: warm glass between dark bars, which the spot projects onto the ground.</summary>

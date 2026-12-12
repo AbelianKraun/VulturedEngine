@@ -67,7 +67,13 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
             if (body.Shape == BodyShape.Box)
             {
                 var half = Vector3.Abs(body.BoxSize) * 0.5f;
-                if (Vector3.DistanceSquared(p, Vector3.Clamp(p, -half, half)) <= localRadius * localRadius) hits.Add(node);
+                var closest = Vector3.Clamp(p, -half, half);
+                // Without shear the box stays a box in the world, and its closest point is the clamped local one. A flat
+                // scaled slab, such as a low ceiling, then blocks only what touches it.
+                if (xy + xz + yz < 1e-4f * maxSquared
+                        ? Vector3.DistanceSquared(Vector3.Transform(closest, world), center) <= radius * radius
+                        : Vector3.DistanceSquared(p, closest) <= localRadius * localRadius)
+                    hits.Add(node);
             }
             else
             {
@@ -183,7 +189,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
     }
 }
 
-/// <summary>Query-based controller with stepped movement, axis sliding and a ground probe.</summary>
+/// <summary>Query-based controller with stepped movement, axis sliding, a ground probe and a crouch height.</summary>
 public sealed class WebCharacter(Node node, WebPhysics physics)
 {
     private float _verticalSpeed;
@@ -193,6 +199,11 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
     /// <summary>Upward speed in m/s, negative while falling. Zero on the ground.</summary>
     public float VerticalSpeed => _verticalSpeed;
 
+    public bool Crouching { get; private set; }
+
+    /// <summary>The capsule's current total height: the component's, or its crouching height while crouched.</summary>
+    public float Height => node.Components?.Character is { } settings ? HeightOf(settings) : 0;
+
     /// <summary>Drops the vertical speed, for a teleport.</summary>
     public void Halt()
     {
@@ -201,6 +212,23 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
         Grounded = false;
     }
 
+    /// <summary>Shrinks the capsule to the crouching height; the feet stay where they are.</summary>
+    public void Crouch() => Crouching = true;
+
+    /// <summary>Restores the standing height if the space it adds above the crouched capsule is clear.</summary>
+    public bool TryStand()
+    {
+        if (!Crouching) return true;
+        if (node.Components?.Character is { Radius: > 0 } settings &&
+            Overlaps(node.WorldMatrix.Translation, settings.Radius, HeightOf(settings) - settings.Radius, settings.Height - settings.Radius))
+            return false;
+        Crouching = false;
+        return true;
+    }
+
+    private float HeightOf(CharacterSettings settings) =>
+        Crouching ? MathF.Min(settings.Height, Vultured.Physics.CharacterOptions.From(settings).ResolvedCrouchingHeight) : settings.Height;
+
     /// <summary>Moves the node with world-space horizontal velocity. The node origin is at the feet.</summary>
     public void Move(Vector3 velocity, float seconds, bool jump = false)
     {
@@ -208,11 +236,16 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
         var world = node.WorldMatrix.Translation;
         var parent = node.Parent?.WorldMatrix ?? Matrix4x4.Identity;
         if (!Matrix4x4.Invert(parent, out var inverse)) return;
+        var height = HeightOf(settings);
+        var radius = settings.Radius;
+        var top = MathF.Max(radius, height - radius);
+        // As on desktop, a crouched capsule never steps higher than it is tall.
+        var stepOffset = MathF.Min(settings.StepOffset, height);
         var delta = Math.Min(seconds, 0.1f);
         if (Grounded && jump) _verticalSpeed = settings.JumpSpeed;
         _verticalSpeed -= 9.81f * delta;
         var motion = new Vector3(velocity.X, _verticalSpeed, velocity.Z) * delta;
-        var steps = (int)Math.Clamp(MathF.Ceiling(motion.Length() / (settings.Radius * 0.4f)), 1, 128);
+        var steps = (int)Math.Clamp(MathF.Ceiling(motion.Length() / (radius * 0.4f)), 1, 128);
         var step = motion / steps;
         Grounded = false;
         for (var i = 0; i < steps; i++)
@@ -239,18 +272,18 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
         }
         node.Transform.Position = Vector3.Transform(world, inverse);
 
-        // Climbs a ledge up to StepOffset high, such as a curb: rises, moves, then settles until the capsule rests on it.
+        // Climbs a ledge up to the step offset, such as a curb: rises, moves, then settles until the capsule rests on it.
         bool StepUp(Vector3 horizontal)
         {
-            var rise = Vector3.UnitY * settings.StepOffset;
-            if (settings.StepOffset <= 0 || horizontal == Vector3.Zero || Blocked(world + rise) || Blocked(world + rise + horizontal))
+            var rise = Vector3.UnitY * stepOffset;
+            if (stepOffset <= 0 || horizontal == Vector3.Zero || Blocked(world + rise) || Blocked(world + rise + horizontal))
                 return false;
             const float probe = 0.01f;
             var lifted = world + rise + horizontal;
             var drop = 0f;
-            while (drop < settings.StepOffset && !Blocked(lifted - Vector3.UnitY * (drop + probe))) drop += probe;
+            while (drop < stepOffset && !Blocked(lifted - Vector3.UnitY * (drop + probe))) drop += probe;
             // Resting on an edge part way up counts towards the same step, measured from the last floor stood on.
-            if (lifted.Y - drop - (_floor ?? world.Y) > settings.StepOffset + 0.001f) return false;
+            if (lifted.Y - drop - (_floor ?? world.Y) > stepOffset + 0.001f) return false;
             world = lifted - Vector3.UnitY * drop;
             Grounded = true;
             _verticalSpeed = 0;
@@ -264,17 +297,19 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
             return true;
         }
 
-        bool Blocked(Vector3 feet)
+        bool Blocked(Vector3 feet) => Overlaps(feet, radius, radius, top);
+    }
+
+    /// <summary>Tests spheres of <paramref name="radius"/> whose centres run from <paramref name="bottom"/> to
+    /// <paramref name="top"/> above the feet, at most a radius apart.</summary>
+    private bool Overlaps(Vector3 feet, float radius, float bottom, float top)
+    {
+        var count = Math.Clamp((int)MathF.Ceiling((top - bottom) / radius), 1, 64);
+        for (var sample = 0; sample <= count; sample++)
         {
-            var radius = settings.Radius;
-            var top = MathF.Max(radius, settings.Height - radius);
-            var count = Math.Clamp((int)MathF.Ceiling((top - radius) / radius), 1, 64);
-            for (var sample = 0; sample <= count; sample++)
-            {
-                var height = float.Lerp(radius, top, (float)sample / count) + 0.015f;
-                if (physics.OverlapSphere(feet + Vector3.UnitY * height, radius, ignore: node).Count > 0) return true;
-            }
-            return false;
+            var height = float.Lerp(bottom, top, (float)sample / count) + 0.015f;
+            if (physics.OverlapSphere(feet + Vector3.UnitY * height, radius, ignore: node).Count > 0) return true;
         }
+        return false;
     }
 }

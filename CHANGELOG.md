@@ -4,6 +4,12 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Web crouching
+- The browser's character controller crouches with the desktop's API and no `#if`: `CharacterController.Crouch`, `TryStand`, `IsCrouching`, `Options`, `IsDestroyed` and `Destroy`. Crouching keeps the feet in place at the desktop's default crouching height, `TryStand` fails while something blocks the standing capsule, and `Height` reports the current height. `Options` returns the options read from the Character component; the browser does not use the air control, coyote, jump buffer, fall speed, ground snap and push options. [docs/WEB.md](docs/WEB.md) has the details.
+- The browser's overlap queries test a box collider on a scaled node exactly when its transform has no shear, instead of a bound that could reach metres past a flat slab.
+- `CharacterOptions` lives in its own file, shared with the browser, and `CharacterOptions.From` builds it from a Character component on both platforms.
+- The web sample's **H** key sends a walker crouching under a low beam and back out.
+
 ### Web blurred backgrounds
 - `Canvas2D.DrawBlurredBackground` works in the browser with the desktop's signature and look: the player copies the post-processed picture and blurs it once per frame by `PostProcessSettings.BackgroundBlurRadius`, with the desktop's Gaussian and Dual Kawase passes, and each rectangle samples it at its screen position, with its opacity and clip. Frames without a backdrop pay nothing. A panel costs about 0.5 to 0.6 ms of GPU time at 1280 x 720 on a desktop GPU; [docs/WEB.md](docs/WEB.md#canvas2d) has the measurements.
 - The web sample's **U** key shows a frosted panel at two blur radii, and `?profile` statistics time the blur as `Canvas2D backdrop`.

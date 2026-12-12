@@ -273,16 +273,7 @@ public sealed partial class SceneRuntime : IDisposable
 
     private void AddCharacter(Node node, CharacterSettings settings)
     {
-        var options = new CharacterOptions
-        {
-            Radius = settings.Radius,
-            Height = settings.Height,
-            SlopeLimitDegrees = settings.SlopeLimit,
-            StepOffset = settings.StepOffset,
-            JumpSpeed = settings.JumpSpeed,
-            SlideOnSteepSlopes = settings.Slide,
-        };
-        var controller = _physics!.CreateCharacter(options, node.WorldMatrix.Translation);
+        var controller = _physics!.CreateCharacter(CharacterOptions.From(settings), node.WorldMatrix.Translation);
         _characters.Add((node, controller, settings));
     }
 

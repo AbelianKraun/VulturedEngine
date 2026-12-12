@@ -188,6 +188,7 @@ const player = await startPlayer(await createRuntime(), {
         submissions.push({
             mesh, albedo, normal, rotation: floats(uniforms)[2], emissive: floats(uniforms)[40],
             joints: [...floats(skin)], blended, video, occludes,
+            world: [...floats(uniforms).subarray(0, 16)], color: [...floats(uniforms).subarray(32, 36)],
         });
     },
     endFrame() { frames++; },
@@ -329,8 +330,9 @@ assert.equal(activeShadow, true);
 assert.equal(ltcTexels, 1, "The area-light LTC table reaches the GPU once.");
 assert.equal(environmentBakes, 1, "The first frame bakes the environment maps.");
 assert.equal(fogUniforms, undefined, "The example starts without fog.");
-assert.equal(submissions.length, 6);
-assert.equal(meshes.size, 5);
+// Ground, cube, sphere, two robot parts, video panel and the crouch station: beam, two posts and the walker's body.
+assert.equal(submissions.length, 10);
+assert.equal(meshes.size, 6);
 assert.ok(submissions[1].albedo);
 assert.ok(submissions[1].normal);
 assert.equal(textures.get(submissions[1].albedo), true);
@@ -652,10 +654,36 @@ for (let i = 0; i < 200; i++) {
 }
 assert.ok(rainDrops > 5, `Rain lands on the puddle (${rainDrops} drops).`);
 
-while (frames < 900) frame();
+// H sends the script's Walker crouching under the low beam, where TryStand fails; the next press walks it out and it
+// stands once clear; the third destroys its controller and hides it. Its orange body follows the controller's height.
+const walker = () => {
+    const draws = submissions.filter(draw => Math.abs(draw.color[0] - 1) < 1e-3 && Math.abs(draw.color[1] - 0.45) < 1e-3 && Math.abs(draw.color[2] - 0.1) < 1e-3);
+    assert.ok(draws.length <= 1);
+    return draws[0] && { x: draws[0].world[12], height: draws[0].world[5] * 2, bottom: draws[0].world[13] - draws[0].world[5] };
+};
+frame();
+const standing = walker();
+assert.ok(standing && Math.abs(standing.height - 1.7) < 1e-3 && Math.abs(standing.x - 4.3) < 0.02, `The walker stands beside the beam (${JSON.stringify(standing)}).`);
+key("H");
+for (let i = 0; i < 120; i++) frame();
+const crouched = walker();
+// Default crouching height of a 0.3 by 1.7 m capsule: 0.6 + 1.1 x 0.4 = 1.04 m, under the beam's 1.375 m underside.
+assert.ok(Math.abs(crouched.height - 1.04) < 1e-3 && Math.abs(crouched.x - 3) < 0.02, `The walker crouches under the beam (${JSON.stringify(crouched)}).`);
+assert.ok(Math.abs(crouched.bottom) < 1e-3, "Crouching keeps the feet on the ground.");
+key("H");
+for (let i = 0; i < 20; i++) frame();
+assert.ok(Math.abs(walker().height - 1.04) < 1e-3 && walker().x < 3.8, "Still under the beam, TryStand fails every frame.");
+for (let i = 0; i < 120; i++) frame();
+const stood = walker();
+assert.ok(Math.abs(stood.height - 1.7) < 1e-3 && Math.abs(stood.x - 4.3) < 0.02, `Clear of the beam, the walker stands (${JSON.stringify(stood)}).`);
+key("H");
+frame();
+assert.equal(walker(), undefined, "Destroying the controller hides the walker.");
+
+while (frames < 1200) frame();
 player.Unload();
 assert.equal(waters.size, 0, "Unloading releases the water.");
-assert.equal(frames, 900);
+assert.equal(frames, 1200);
 assert.equal(meshes.size, 0);
 assert.equal(textures.size, 0);
 assert.equal(videos.size, 0);

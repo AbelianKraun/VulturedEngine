@@ -359,6 +359,149 @@
         }
       },
       {
+        "name": "Crouch beam",
+        "id": "3c5e8a52-6f0e-4d4b-9a51-0c1d7e2b9f41",
+        "position": {
+          "x": 3.0,
+          "y": 1.45,
+          "z": -1.0
+        },
+        "scale": {
+          "x": 1.2,
+          "y": 0.15,
+          "z": 1.3
+        },
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Cube",
+            "material": "builtin:Default"
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.42,
+              "y": 0.45,
+              "z": 0.5,
+              "w": 1
+            },
+            "roughness": 0.7
+          },
+          "body": {
+            "shape": 0
+          }
+        }
+      },
+      {
+        "name": "Beam post 1",
+        "id": "8f2d4b1a-2c7e-4e0f-b3a6-5d9e1f7c2a63",
+        "position": {
+          "x": 3.0,
+          "y": 0.69,
+          "z": -1.6
+        },
+        "scale": {
+          "x": 0.12,
+          "y": 1.38,
+          "z": 0.12
+        },
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Cube",
+            "material": "builtin:Default"
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.42,
+              "y": 0.45,
+              "z": 0.5,
+              "w": 1
+            },
+            "roughness": 0.7
+          },
+          "body": {
+            "shape": 0
+          }
+        }
+      },
+      {
+        "name": "Beam post 2",
+        "id": "b7a1e9c4-5d3f-4a8b-8e2c-6f0a3d9b1e75",
+        "position": {
+          "x": 3.0,
+          "y": 0.69,
+          "z": -0.4
+        },
+        "scale": {
+          "x": 0.12,
+          "y": 1.38,
+          "z": 0.12
+        },
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Cube",
+            "material": "builtin:Default"
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.42,
+              "y": 0.45,
+              "z": 0.5,
+              "w": 1
+            },
+            "roughness": 0.7
+          },
+          "body": {
+            "shape": 0
+          }
+        }
+      },
+      {
+        "name": "Walker",
+        "id": "e4c9f2a7-1b6d-4c3e-9f8a-2d7b5e0c4a19",
+        "position": {
+          "x": 4.3,
+          "y": 0,
+          "z": -1.0
+        },
+        "components": {
+          "character": {
+            "radius": 0.3,
+            "height": 1.7,
+            "keyboard": false
+          }
+        },
+        "children": [
+          {
+            "name": "Walker body",
+            "id": "5a8e3c1f-9d2b-4f6a-a7c4-1e0b8d5f3c27",
+            "position": {
+              "x": 0,
+              "y": 0.85,
+              "z": 0
+            },
+            "scale": {
+              "x": 0.6,
+              "y": 0.85,
+              "z": 0.6
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Capsule",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 1,
+                  "y": 0.45,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.5
+              }
+            }
+          }
+        ]
+      },
+      {
         "name": "Video panel",
         "id": "7f858f87-bc0e-5b52-995c-01ea14af8f63",
         "position": {

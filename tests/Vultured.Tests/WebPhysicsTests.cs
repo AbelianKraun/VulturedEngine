@@ -88,4 +88,41 @@ public sealed class WebPhysicsTests
         Assert.InRange(player.Transform.Position.X, 0.6f, 0.9f);
         Assert.InRange(player.Transform.Position.Y, 0, 0.1f);
     }
+
+    [Fact]
+    public void CrouchedCharacterCannotStandUnderALowCeilingUntilItWalksOut()
+    {
+        var scene = new Scene();
+        scene.Root.Add(new Node { Components = new() { Body = new() { BoxSize = new(20, 1, 20), Offset = new(0, -0.5f, 0) } } });
+        // The underside is at 1.3 m: above the default crouch of a 1.8 m capsule (1.14 m), below its standing height.
+        var ceiling = scene.Root.Add(new Node { Components = new() { Body = new() } });
+        ceiling.Transform.Position = new(0, 1.4f, 0);
+        ceiling.Transform.Scale = new(2, 0.2f, 2);
+        var player = scene.Root.Add(new Node { Components = new() { Character = new() } });
+        var controller = new WebCharacter(player, new(() => [scene], _ => null));
+        controller.Move(Vector3.Zero, 1f / 60);
+        var foot = player.Transform.Position;
+
+        controller.Crouch();
+        Assert.True(controller.Crouching);
+        Assert.Equal(1.14f, controller.Height, 4);
+        Assert.False(controller.TryStand());
+        Assert.True(controller.Crouching);
+        Assert.Equal(foot, player.Transform.Position);
+
+        for (var frame = 0; frame < 60; frame++) controller.Move(Vector3.UnitX * 3, 1f / 60);
+        Assert.True(controller.Grounded);
+        Assert.True(player.Transform.Position.X > 1.35f, $"The crouched capsule walks out from under the ceiling ({player.Transform.Position.X}).");
+        Assert.True(controller.TryStand());
+        Assert.False(controller.Crouching);
+        Assert.Equal(1.8f, controller.Height);
+        Assert.Equal(0, player.Transform.Position.Y, 4);
+
+        // Standing, the same capsule cannot walk back under the ceiling; crouched, it can.
+        for (var frame = 0; frame < 60; frame++) controller.Move(-Vector3.UnitX * 3, 1f / 60);
+        Assert.True(player.Transform.Position.X > 1.3f, $"The standing capsule stops at the ceiling ({player.Transform.Position.X}).");
+        controller.Crouch();
+        for (var frame = 0; frame < 30; frame++) controller.Move(-Vector3.UnitX * 3, 1f / 60);
+        Assert.True(player.Transform.Position.X < 0.5f);
+    }
 }

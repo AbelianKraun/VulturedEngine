@@ -34,6 +34,7 @@
                       ../Vultured/Baking/OcclusionBake.cs;
                       ../Vultured/Baking/LightmapBaker.cs" />
     <Compile Include="../Vultured/Physics/PhysicsLayers.cs;
+                      ../Vultured/Physics/CharacterOptions.cs;
                       ../Vultured/Physics/Vehicles/VehicleMath.cs;
                       ../Vultured/Physics/CollisionMatrix.cs;
                       ../Vultured/Physics/PhysicsJointSettings.cs;
