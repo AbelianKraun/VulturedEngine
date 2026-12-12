@@ -191,6 +191,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 16, visibility: vertex | fragment, texture: { sampleType: "depth" } },
         { binding: 17, visibility: fragment, buffer: { type: "read-only-storage" } },
         { binding: 28, visibility: fragment, buffer: { type: "read-only-storage" } },
+        // The surface graphs' node table (SurfaceGraph.Pack).
+        { binding: 32, visibility: fragment, buffer: { type: "read-only-storage" } },
         { binding: 29, visibility: fragment, texture: { viewDimension: "2d-array" } },
         { binding: 3, visibility: fragment, sampler: {} },
         { binding: 18, visibility: fragment, texture: { viewDimension: "3d" } },
@@ -555,6 +557,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const decalTileEntry = {
         binding: 28, resource: { buffer: buffer("Vultured Web decal tiles", decalTileHeaderBytes, GPUBufferUsage.STORAGE) },
     };
+    // The node table of the frame's surface graphs: two rows of an empty header, then each graph's rows.
+    const graphEntry = { binding: 32, resource: { buffer: buffer("Vultured Web surface graphs", 32, GPUBufferUsage.STORAGE) } };
     const decalImages = device.createTexture({
         label: "Vultured Web decal images", size: [decalImageSize, decalImageSize, decalImageLayers],
         mipLevelCount: Math.log2(decalImageSize) + 1, format: "rgba8unorm-srgb",
@@ -655,6 +659,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 16, resource: weatherView },
         decalEntry,
         decalTileEntry,
+        graphEntry,
         { binding: 29, resource: decalImages.createView({ dimension: "2d-array" }) },
         { binding: 3, resource: device.createSampler({ ...clamped, addressModeU: "repeat", addressModeV: "repeat", addressModeW: "repeat" }) },
         { binding: 18, resource: noiseVolumes[0].view },
@@ -1874,6 +1879,11 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 if (grown) buildFrameGroup();
                 if (count) device.queue.writeBuffer(decalEntry.resource.buffer, 0, decals);
                 device.queue.writeBuffer(decalTileEntry.resource.buffer, 0, tileBytes);
+            },
+            // The surface graphs' node table, sent only when it changes.
+            surfaceGraphs(rows) {
+                if (fitStorage(graphEntry, rows.byteLength, "Vultured Web surface graphs")) buildFrameGroup();
+                device.queue.writeBuffer(graphEntry.resource.buffer, 0, rows);
             },
             ltcTable(texels) {
                 device.queue.writeTexture({ texture: ltc }, texels, { bytesPerRow: ltcSize * 8, rowsPerImage: ltcSize },

@@ -25,6 +25,7 @@ public sealed class WebExample : Behaviour
     private bool _materialWasDown;
     private bool _borrowWasDown;
     private bool _shadingWasDown;
+    private bool _graphWasDown;
     private int _shadingStep;
     private bool _cookieWasDown;
     private int _cookieStep;
@@ -329,6 +330,39 @@ public sealed class WebExample : Behaviour
             UpdateShading(orb);
         _shadingWasDown = shadingDown;
 
+        // 1 dresses the sphere in a surface graph: a checker of matte orange squares and polished dark ones, the same
+        // checker driving the colour and the roughness; the next press gives the sphere its own look back.
+        // App.CreateGraphMaterial works the same on desktop and in the browser.
+        var graphDown = keyboard.IsKeyPressed(Key.Number1);
+        if (graphDown && !_graphWasDown && Scene.Root.Find("Metal sphere") is { } globe)
+        {
+            if (_sphereLook is null)
+            {
+                _sphereLook = globe.Components;
+                if (App.Materials.Get("Graph checker") is null)
+                {
+                    var graph = new SurfaceGraph(
+                    [
+                        new(SurfaceOperator.Texture, Vector3.Zero),
+                        new(SurfaceOperator.Constant, new Vector3(1, 0.35f, 0.08f)),
+                        new(SurfaceOperator.Checker, Vector3.Zero, Factor: 8),
+                        new(SurfaceOperator.Multiply, Vector3.Zero, 1, 2),
+                        new(SurfaceOperator.Blend, Vector3.Zero, 0, 3, 0.8f),
+                        new(SurfaceOperator.Constant, new Vector3(0.05f)),
+                        new(SurfaceOperator.Blend, Vector3.Zero, 2, 5, 0.1f),
+                    ], Color: 4, Roughness: 6);
+                    App.Materials.Register("Graph checker", App.CreateGraphMaterial(graph, Vector4.One));
+                }
+                App.Materials.Assign(globe, "Graph checker");
+            }
+            else
+            {
+                globe.Components = _sphereLook;
+                _sphereLook = null;
+            }
+        }
+        _graphWasDown = graphDown;
+
         // Light cookies are textures a script assigns through App.GetLight. K dims the sun, adds a spot that throws a
         // window the script painted (a DynamicTexture) on the ground and gives the lamp a cube cookie that fans its light
         // into rays. The next press swaps the window for a loaded image; the third removes the spot and the cube cookie.
@@ -391,7 +425,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     U  frost     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         if (_frostStep > 0)
         {

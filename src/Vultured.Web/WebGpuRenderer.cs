@@ -338,7 +338,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         var data = new DrawData(world, NormalMatrix.Compute(world), appearance.BaseColor,
             new(appearance.Metallic, appearance.Roughness, cutoff, normal == 0 ? 0 : appearance.NormalStrength),
             new(appearance.EmissiveColor, appearance.OcclusionStrength),
-            new(layerCount, BitConverter.UInt32BitsToSingle(blended ? 0 : layerMask), 0, 0),
+            new(layerCount, BitConverter.UInt32BitsToSingle(blended ? 0 : layerMask), GraphRow(appearance.Graph), 0),
             ShadingConstants.Toon(appearance, ramp != 0),
             new(appearance.OutlineColor, _invertedHulls && !blended ? ToonMath.Width(appearance.OutlineWidth) : 0),
             ShadingConstants.Coat(appearance), ShadingConstants.Sheen(appearance),
@@ -541,6 +541,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         ForgetParticleSprites();
         ForgetTrailTextures();
         ForgetDecals();
+        ForgetGraphs();
         ForgetScriptTextures();
         ScriptMeshes.Clear();
     }

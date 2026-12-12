@@ -64,6 +64,9 @@ let screenConstants;
 let waterDraws = [];
 // The visible decals the last decals() call sent (DecalBatcher.GpuDecal, 36 floats each) and the decal image layers filled.
 let decalList = [];
+// The surface graphs' node table the last surfaceGraphs() call sent (SurfaceGraph.Pack, rows of two vec4s).
+let graphRows;
+let graphUploads = 0;
 const decalImageLayers = [];
 let rainDrops = 0;
 const waters = new Set();
@@ -139,6 +142,12 @@ const player = await startPlayer(await createRuntime(), {
         particles = undefined;
         trails = undefined;
     },
+    surfaceGraphs(rows) {
+        assert.ok(rows.byteLength >= 32 && rows.byteLength % 32 === 0);
+        graphRows = [...floats(rows)];
+        assert.deepEqual(graphRows.slice(0, 8), [0, 0, 0, 0, 0, 0, 0, 0], "Row 0 is the empty header of draws without a graph.");
+        graphUploads++;
+    },
     ltcTable(texels) {
         assert.equal(texels.byteLength, 64 * 64 * 8 * 2);
         ltcTexels++;
@@ -209,7 +218,7 @@ const player = await startPlayer(await createRuntime(), {
         const values = floats(uniforms);
         submissions.push({
             mesh, albedo, normal, emission, height, mask, rotation: values[2], emissive: values[40],
-            joints: [...floats(skin)], blended, video, occludes,
+            joints: [...floats(skin)], blended, video, occludes, graph: values[46],
             world: [...values.subarray(0, 16)], color: [...values.subarray(32, 36)],
             toon: [...values.subarray(48, 52)], outline: [...values.subarray(52, 56)], coat: [...values.subarray(56, 60)],
             sheen: [...values.subarray(60, 64)], relief: [...values.subarray(64, 68)],
@@ -603,6 +612,28 @@ frame();
 key("Q");
 assert.equal(submissions[2].albedo, sphereAlbedo, "The sphere gets its own surface back.");
 assert.equal(submissions[2].relief[3], 0, "Without relief.");
+// 1 dresses the sphere in the script's surface graph: its seven nodes reach the node table once, and the sphere's draw
+// names their header row; the next press gives the sphere its own surface back.
+assert.ok(submissions.every(draw => draw.graph === 0), "No authored surface draws a graph.");
+frame();
+const uploadsBeforeGraph = graphUploads;
+key("Number1");
+{
+    const row = submissions[2].graph;
+    assert.ok(row > 0, "The sphere's draw names its graph.");
+    const header = graphRows.slice(row * 8, row * 8 + 4);
+    assert.deepEqual(header, [7, 4, 6, 0], "Seven nodes, colour from node 4, roughness from node 6.");
+    const node = i => ({ value: graphRows.slice((row + 1 + i) * 8, (row + 1 + i) * 8 + 4).map(v => +v.toFixed(3)),
+        code: graphRows.slice((row + 1 + i) * 8 + 4, (row + 1 + i) * 8 + 8) });
+    assert.deepEqual(node(2), { value: [0, 0, 0, 8], code: [2, 0, 0, 0] }, "The checker keeps its frequency.");
+    assert.deepEqual(node(4), { value: [0, 0, 0, 0.8], code: [4, 0, 3, 0] }, "The blend reads nodes 0 and 3.");
+    assert.equal(graphUploads, uploadsBeforeGraph + 1);
+}
+frame();
+assert.equal(graphUploads, uploadsBeforeGraph + 1, "An unchanged node table is not sent again.");
+key("Number1");
+assert.equal(submissions[2].graph, 0, "The sphere gets its own surface back.");
+assert.equal(submissions[2].albedo, sphereAlbedo);
 // The script throws a window it painted (a DynamicTexture) through the spot and gives the lamp a cube cookie: the window
 // fills one light image layer and the cube six, once. The next press swaps the window for a loaded image, the third
 // takes both cookies away. GpuLight.Extra: x = kind, y = image layer, z = first cube layer.

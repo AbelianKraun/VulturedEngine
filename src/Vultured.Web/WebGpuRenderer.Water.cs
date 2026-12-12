@@ -141,6 +141,7 @@ internal sealed partial class WebGpuRenderer
     /// <summary>Submits the frame, then frees what no pass draws any more.</summary>
     internal static void EndFrame()
     {
+        SubmitGraphs();
         Submit();
         ReleaseUnusedTextures();
         ReleaseDisposedMeshes();

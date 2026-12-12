@@ -21,14 +21,13 @@ internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, Bui
         var settings = project.Settings;
         var names = scenes ?? settings.Build?.Scenes ?? [settings.StartupScene, .. settings.Build?.Additive ?? []];
         if (names.Length == 0) throw new ArgumentException("Include at least one scene.");
-        var assets = new ProjectAssets(project.Assets);
-        return names.Distinct(StringComparer.Ordinal).Select(project.Load).SelectMany(file => WebWarnings(file, assets)).ToArray();
+        return names.Distinct(StringComparer.Ordinal).Select(project.Load).SelectMany(WebWarnings).ToArray();
     }
 
     internal static bool UsesPhysX(NodeComponents? c) => c is { Body: not null } or { Character: not null }
         or { Joint: not null } or { Path.Collision: true } or { Ragdoll: not null } or { Vehicle: not null };
 
-    internal static IEnumerable<BuildWarning> WebWarnings(SceneFile file, ProjectAssets? assets = null)
+    internal static IEnumerable<BuildWarning> WebWarnings(SceneFile file)
     {
         var scene = file.Scene;
         var rendering = scene.Rendering;
@@ -55,12 +54,6 @@ internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, Bui
         {
             if (node.Components is not { } c) continue;
             BuildWarning Warning(string feature, string message) => new(file.Name, feature, message, node.Name, node.Id);
-            var shared = c.MeshRenderer?.Material;
-            var hasGraph = c.Surface?.Graph is not null ||
-                (c.Surface is null && assets is not null && shared?.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal) == true
-                    && assets.ReadMaterial(shared[MaterialAssets.Prefix.Length..]).Graph is not null);
-            if (hasGraph)
-                yield return Warning("Surface graph", "The browser uses the material's base surface without the custom graph.");
             if (UsesPhysX(c))
                 yield return Warning("PhysX", "The browser provides geometric queries and a simple character controller, without PhysX simulation.");
             if (c.Water is { Waves: WaterWaves.Ocean, Preset: WaterPreset.Realistic })

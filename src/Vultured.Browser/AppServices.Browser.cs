@@ -125,6 +125,20 @@ public sealed partial class AppServices
         new(new SurfaceSettings { BaseColor = color }) { AlbedoTexture = albedo, NormalTexture = normalMap, HeightTexture = heightMap };
 
     /// <summary>
+    /// A material whose colour and roughness come from <paramref name="graph"/>, over a base of <paramref name="color"/>
+    /// and <paramref name="albedo"/>, as on desktop. The graph is checked here, with the desktop's exceptions; the web mesh
+    /// shader evaluates its nodes instead of compiling them.
+    /// </summary>
+    /// <exception cref="ArgumentException">The graph has more than 64 nodes, a node reads a later one, an output names no
+    /// node, or a value is not finite.</exception>
+    public Material CreateGraphMaterial(SurfaceGraph graph, System.Numerics.Vector4 color, Texture? albedo = null)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        _ = graph.Pack();
+        return new(new SurfaceSettings { Graph = graph, BaseColor = color }) { AlbedoTexture = albedo };
+    }
+
+    /// <summary>
     /// A sampled colour output of <paramref name="width"/> by <paramref name="height"/> pixels, released with the scene, as
     /// on desktop. Set it as a <see cref="View.Target"/> of a view in <see cref="Scene.Views"/> to render that camera into
     /// it each frame, and show it with <see cref="CreateViewMaterial"/> or <c>Canvas2D.DrawImage</c>.

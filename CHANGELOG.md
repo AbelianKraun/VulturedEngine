@@ -4,6 +4,11 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Web surface graphs
+- The web player draws surface graphs: the Surface component's and material assets' `Graph` and `App.CreateGraphMaterial` work as on desktop, with the same code and no `#if`. The colour output tints the base colour and the roughness output replaces it, as the desktop's generated shader does; the browser evaluates the graph's nodes from a table instead of compiling them. The build check no longer warns about surface graphs.
+- A 7-node graph on an object covering about 2 % of the frame costs about 0.05 ms of GPU time. Custom post passes (`CreateCustomPostPass`) and the HDR skybox stay desktop only.
+- The web sample's **1** key dresses the sphere in a checker graph of matte orange and polished dark squares.
+
 ### Web view textures
 - The web player renders cameras into textures: `App.CreateViewTexture`, `App.CreateViewMaterial`, `Canvas2D.DrawImage(ViewTexture)`, `View.Target` and `ViewTexture.Resize` work as on desktop, with the same code and no `#if`. Each target view in `Scene.Views` renders before the main view at its own resolution, with its viewport, layer mask, exposure and grade, so a security-camera monitor or a minimap shows the same frame. Camera components that are not the main camera, with an output size and a monitor node, work as on desktop.
 - Differences from desktop: the browser draws only views with a target, and a view has no bloom, sun effects, FXAA, volumetric fog, screen-space AO or reflections, decals, water, precipitation, particles, trails or world text; its sun shadows and local lights follow the main camera. One 320 × 180 view costs about 0.05 to 0.09 ms of GPU time.

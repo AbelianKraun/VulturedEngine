@@ -35,7 +35,7 @@ struct DrawData {
     base_color: vec4f,
     surface: vec4f,
     emissive_occlusion: vec4f,
-    layers: vec4f, // x = Dynamic layers count, y = the decal receiver mask's bits
+    layers: vec4f, // x = Dynamic layers count, y = the decal receiver mask's bits, z = the surface graph's row (0 none)
     toon: vec4f,    // ramp selector (-1 lit, 0 ramp texture, else bands), sun threshold, specular, rim (ShadingConstants.Toon)
     outline: vec4f, // inverted hull colour and width in pixels
     coat: vec4f,    // clear coat amount and roughness, dielectric F0, 1 on the layered path (ShadingConstants.Coat)
@@ -170,6 +170,43 @@ fn apply_layers(base: LayeredSurface, uv: vec2f) -> LayeredSurface {
         s.roughness = mix(s.roughness, surface.x, weight);
         s.metallic = mix(s.metallic, surface.y, weight);
     }
+    return s;
+}
+
+// Surface graphs (SurfaceGraph.Pack): a header row (node count, colour output, roughness output, -1 for none), then two
+// rows per node: its value and factor, then its operator and inputs. Evaluated as the desktop's generated surface function.
+struct GraphRow {
+    value: vec4f,
+    code: vec4f,
+};
+@group(0) @binding(32) var<storage, read> surface_graphs: array<GraphRow>;
+
+fn surface_graph(base: LayeredSurface, uv: vec2f, uv_dx: vec2f, uv_dy: vec2f) -> LayeredSurface {
+    let start = u32(instance.layers.z);
+    if start == 0u { return base; }
+    let header = surface_graphs[start].value;
+    let count = min(u32(header.x), 64u);
+    let texel = textureSampleGrad(albedo_map, surface_sampler, uv, uv_dx, uv_dy).rgb;
+    var n: array<vec3f, 64>;
+    for (var i = 0u; i < count; i++) {
+        let row = surface_graphs[start + 1u + i];
+        let a = n[u32(row.code.y)];
+        let b = n[u32(row.code.z)];
+        switch u32(row.code.x) {
+            case 0u: { n[i] = row.value.xyz; }
+            case 1u: { n[i] = texel; }
+            case 2u: {
+                // GLSL mod, which stays positive for negative coordinates.
+                let cell = dot(floor(uv * row.value.w), vec2f(1));
+                n[i] = vec3f(cell - 2.0 * floor(cell * 0.5));
+            }
+            case 3u: { n[i] = a * b; }
+            default: { n[i] = mix(a, b, row.value.w); }
+        }
+    }
+    var s = base;
+    if header.y >= 0.0 { s.albedo = n[u32(header.y)] * instance.base_color.rgb; }
+    if header.z >= 0.0 { s.roughness = clamp(n[u32(header.z)].r, 0.045, 1.0); }
     return s;
 }
 
@@ -1164,8 +1201,8 @@ fn parallax(position: vec3f, normal: vec3f, uv: vec2f, dx: vec2f, dy: vec2f, dpd
     let mapped_xy = textureSampleGrad(normal_map, surface_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0;
     let mapped_normal = vec3f(mapped_xy, sqrt(max(0.0, 1.0 - dot(mapped_xy, mapped_xy))));
     // Layer textures sample with derivatives too.
-    let layered = apply_layers(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
-        clamp(instance.surface.y * mr.x, 0.045, 1.0)), input.layer_uv);
+    let layered = apply_layers(surface_graph(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
+        clamp(instance.surface.y * mr.x, 0.045, 1.0)), uv, uv_dx, uv_dy), input.layer_uv);
     if instance.surface.z == -2.0 { return albedo; }
     if albedo.a < instance.surface.z { discard; }
 
@@ -1252,8 +1289,8 @@ fn parallax(position: vec3f, normal: vec3f, uv: vec2f, dx: vec2f, dy: vec2f, dpd
     let mr = textureSampleGrad(metallic_roughness_map, surface_sampler, uv, uv_dx, uv_dy).gb;
     let mapped_xy = textureSampleGrad(normal_map, surface_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0;
     let mapped_normal = vec3f(mapped_xy, sqrt(max(0.0, 1.0 - dot(mapped_xy, mapped_xy))));
-    let layered = apply_layers(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
-        clamp(instance.surface.y * mr.x, 0.045, 1.0)), input.layer_uv);
+    let layered = apply_layers(surface_graph(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
+        clamp(instance.surface.y * mr.x, 0.045, 1.0)), uv, uv_dx, uv_dy), input.layer_uv);
     if albedo.a < instance.surface.z { discard; }
     let geometric_normal = direction(input.normal);
     var n = geometric_normal;

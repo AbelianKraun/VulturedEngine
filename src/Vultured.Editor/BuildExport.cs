@@ -160,7 +160,7 @@ internal static partial class BuildExport
             Directory.CreateDirectory(payload);
             var pack = Path.Combine(payload, PlayerPackage.Pack);
             AssetPack.Write(pack, entries, token);
-            var report = new BuildReport(rid, web ? scenes.SelectMany(file => BuildReport.WebWarnings(file, assets)).ToArray() : [],
+            var report = new BuildReport(rid, web ? scenes.SelectMany(file => BuildReport.WebWarnings(file)).ToArray() : [],
                 BuildReport.Measure(dependencies, entries), new FileInfo(pack).Length);
             File.WriteAllText(Path.Combine(staged, BuildReport.FileName), JsonSerializer.Serialize(report, Workspace.Json));
             if (web)
