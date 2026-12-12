@@ -42,4 +42,22 @@ public sealed partial class AppServices
     public bool SupportsTessellation => false;
     public Stream OpenAsset(string relativePath) => _openAsset(relativePath);
     public string AssetPath(string relativePath) => throw new PlatformNotSupportedException("Browser assets are stored in the game package.");
+
+    /// <summary>A paintable texture released with the scene, as on desktop.</summary>
+    public DynamicTexture CreateDynamicTexture(int width, int height, ReadOnlySpan<byte> rgba = default, bool srgb = true, string? name = null) =>
+        Own(new DynamicTexture(width, height, rgba, srgb, name));
+
+    /// <summary>
+    /// A plain PBR material of <paramref name="color"/>, or of <paramref name="albedo"/> tinted by it, as on desktop.
+    /// Register it with <see cref="MaterialAssets.Register"/> and assign it to nodes to draw it.
+    /// </summary>
+    public Material CreateMaterial(System.Numerics.Vector4 color, DynamicTexture? albedo = null) =>
+        new(new SurfaceSettings { BaseColor = color }) { AlbedoTexture = albedo };
+
+    /// <summary>Changes the albedo of a material for every node that uses it.</summary>
+    public void SetMaterialAlbedo(Material material, DynamicTexture texture)
+    {
+        ArgumentNullException.ThrowIfNull(material);
+        material.AlbedoTexture = texture ?? throw new ArgumentNullException(nameof(texture));
+    }
 }

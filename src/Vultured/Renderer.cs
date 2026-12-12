@@ -291,6 +291,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _flatNormalMap = Texture.SolidColor(gd, new Vector4(0.5f, 0.5f, 1f, 1f));
         _whiteTexture = Texture.SolidColor(gd, Vector4.One);
         _emptyLightmapUvs = GpuBuffer.CreateWithData<Vector2>(gd, [Vector2.Zero], BufferUsageFlags.StorageBufferBit, "Unused lightmap UV1");
+        _emptyLayerData = GpuBuffer.CreateWithData(gd, new Vector4[LayerParameterCount + 1], BufferUsageFlags.StorageBufferBit, "Unused dynamic layers");
 
         var tessellationStages = gd.SupportsTessellation
             ? ShaderStageFlags.TessellationControlBit | ShaderStageFlags.TessellationEvaluationBit
@@ -337,12 +338,13 @@ public sealed unsafe partial class Renderer : IDisposable
             (DescriptorType.CombinedImageSampler, FogLightStages),
             (DescriptorType.CombinedImageSampler, FogLightStages),
             (DescriptorType.CombinedImageSampler, FogLightStages));
-        var materialBindings = new (DescriptorType, ShaderStageFlags)[LightmapUvsBindingSlot + 1];
+        var materialBindings = new (DescriptorType, ShaderStageFlags)[LayerDataBinding + 1];
         Array.Fill(materialBindings, (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit));
         for (var binding = 0; binding < 5; binding++)
             materialBindings[binding].Item2 = AllStages;
         materialBindings[HeightMapBinding].Item2 |= tessellationStages & ShaderStageFlags.TessellationEvaluationBit;
         materialBindings[LightmapUvsBindingSlot] = (DescriptorType.StorageBuffer, ShaderStageFlags.VertexBit);
+        materialBindings[LayerDataBinding] = (DescriptorType.StorageBuffer, AllStages);
         _materialLayout = CreateSetLayout(materialBindings);
         _customParametersLayout = CreateCustomParametersLayout();
         CreateCustomPostLayout();
@@ -807,6 +809,7 @@ public sealed unsafe partial class Renderer : IDisposable
                 ? model : item.Transform;
             var instance = ObjectData.From(item.Transform, previous);
             instance.NormalRow0.W = item.Lightmap is null ? 0 : 1;
+            instance.NormalRow1.W = item.Layers is null ? 0 : 1;
             instance.Displacement = EffectiveDisplacement(item.Material);
             instance.PreviousDisplacement = item.MotionKey is { } motionKey
                 && _previousDisplacement.TryGetValue(motionKey, out var relief) && ReferenceEquals(relief.Map, item.Material.HeightMap)
@@ -1296,10 +1299,11 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         var item = batch.Representative;
         var material = item.Material;
-        if (bindMaterial && (item.Lightmap is not null || !ReferenceEquals(material, boundMaterial)))
+        var overrideSet = item.Layers?.Set ?? item.Lightmap?.Set;
+        if (bindMaterial && (overrideSet is not null || !ReferenceEquals(material, boundMaterial)))
         {
-            boundMaterial = item.Lightmap is null ? material : null;
-            var materialSet = item.Lightmap?.Set ?? (material.ViewImage is { } view ? ViewMaterialSet(view) : material.DescriptorSet);
+            boundMaterial = overrideSet is null ? material : null;
+            var materialSet = overrideSet ?? (material.ViewImage is { } view ? ViewMaterialSet(view) : material.DescriptorSet);
             _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _pipelineLayout, 1, 1, in materialSet, 0, null);
             if (material is CustomMaterial custom)
             {
@@ -1517,8 +1521,8 @@ public sealed unsafe partial class Renderer : IDisposable
         var sizes = stackalloc DescriptorPoolSize[]
         {
             new(DescriptorType.UniformBuffer, FramesInFlight),
-            new(DescriptorType.StorageBuffer, FramesInFlight * 6 + MaxMaterials + 2), // Frame storage and lightmap coordinates.
-            new(DescriptorType.CombinedImageSampler, FramesInFlight * (28 + MaxVisibleProjectors) + (MaxMaterials + 2) * MaterialSamplerCount),
+            new(DescriptorType.StorageBuffer, FramesInFlight * 6 + (MaxMaterials + 2) * 2), // Frame storage, lightmap coordinates and dynamic layer data.
+            new(DescriptorType.CombinedImageSampler, FramesInFlight * (28 + MaxVisibleProjectors) + (MaxMaterials + 2) * (MaterialSamplerCount + LayerSamplerCount)),
         };
         var info = new DescriptorPoolCreateInfo
         {
@@ -1542,7 +1546,11 @@ public sealed unsafe partial class Renderer : IDisposable
             PSetLayouts = &layout,
         };
         _vk.AllocateDescriptorSets(_gd.Device, in info, out var set).ThrowOnError("vkAllocateDescriptorSets");
-        if (layout.Handle == _materialLayout.Handle) WriteLightmapDescriptors(set, _whiteTexture, _emptyLightmapUvs);
+        if (layout.Handle == _materialLayout.Handle)
+        {
+            WriteLightmapDescriptors(set, _whiteTexture, _emptyLightmapUvs);
+            WriteLayerDescriptors(set, null);
+        }
         return set;
     }
 
@@ -1666,6 +1674,8 @@ public sealed unsafe partial class Renderer : IDisposable
         _flatNormalMap.Dispose();
         ReleaseLightmaps();
         _emptyLightmapUvs.Dispose();
+        ReleaseLayerSurfaces();
+        _emptyLayerData.Dispose();
         _whiteTexture.Dispose();
         _lights.Dispose();
         _decalAlbedo.Dispose();

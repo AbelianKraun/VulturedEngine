@@ -9,7 +9,8 @@ using StbImageSharp;
 /// <summary>
 /// Surface detail in one yard. Masonry bays on the left compare parallax occlusion, hardware tessellation and plain
 /// normal mapping; a concrete quay on the right carries projected decals and Behaviour-spawned impacts; a billboard
-/// behind shows one texture as RGBA8, BC1 and BC7. T switches to a flat, evenly lit view of the billboard.
+/// behind shows one texture as RGBA8, BC1 and BC7. T switches to a flat, evenly lit view of the billboard. P flies to the
+/// Dynamic layers bay behind the camera, where a script washes, soaps and repaints meshes.
 /// </summary>
 internal sealed partial class SurfacesScene : DemoScene
 {
@@ -33,7 +34,7 @@ internal sealed partial class SurfacesScene : DemoScene
 
     public override string Name => "surfaces";
     public override string Description =>
-        "Parallax occlusion and tessellation, projected decals with scripted impacts, and RGBA8, BC1 and BC7 textures side by side.";
+        "Parallax occlusion and tessellation, projected decals with scripted impacts, RGBA8, BC1 and BC7 textures side by side, and dynamic layers washed and repainted by a script.";
     public override bool FreeCamera => _beforeComparison is null;
 
     protected override void OnLoad()
@@ -43,13 +44,18 @@ internal sealed partial class SurfacesScene : DemoScene
         Scene.Rendering.ScreenSpace.Reflections = true;
         Scene.Rendering.PostProcessing.MotionBlur = true;
         AddGround(new(0.24f, 0.26f, 0.27f, 1), checkered: false);
-        _runtime = Own(new SceneRuntime(App, Scene, assets: new() { OpenTextureAsset = CookTextures() }));
+        // The grime layer of the Dynamic layers panel tiles the shared checker.
+        _runtime = Own(new SceneRuntime(App, Scene, assets: new()
+        {
+            OpenTextureAsset = CookTextures(), ResolveTexture = key => key == "Assets/checker.png" ? Shared.Checker : null,
+        }));
 
         var bays = Scene.Root.Add(new Node("Displacement bays"));
         bays.Transform.Position = DisplacementOrigin;
         _displacement = _runtime.App.AddBehaviour<DisplacementDemo>(bays);
         AddDecals();
         AddPanels();
+        AddLayersBay();
     }
 
     private void PlaceOverviewCamera()
@@ -109,6 +115,7 @@ internal sealed partial class SurfacesScene : DemoScene
     private void SetComparisonView(bool on)
     {
         if (on == (_beforeComparison is not null)) return;
+        if (on) SetLayersView(false);
         var rendering = Scene.Rendering;
         if (on)
         {
@@ -135,8 +142,15 @@ internal sealed partial class SurfacesScene : DemoScene
 
     public override void Update(float deltaSeconds)
     {
-        _impacts.PointerRay = TryPointerRay(out var ray) ? ray : null;
+        var pointer = TryPointerRay(out var ray) ? ray : (Ray?)null;
+        _impacts.PointerRay = _layersView ? null : pointer;
+        _layers.PointerRay = _layersView ? pointer : null;
         _runtime.Update(Time);
+        if (_layersView)
+        {
+            DrawHint(_layers.Hint);
+            return;
+        }
         // The yard view sees the billboard from afar, so its labels shrink there.
         var flat = _beforeComparison is not null;
         for (var i = 0; i < 3; i++)
@@ -150,11 +164,13 @@ internal sealed partial class SurfacesScene : DemoScene
         }
         var error = _panels[0].ShowError ? "Textures (error: blue low, yellow high)" : "Error map";
         DrawHint(FormattableString.Invariant(
-            $"T {(flat ? "Yard view" : "Texture view")}   H {error}   1 Compare  2 None  3 POM  4 Tess  -/+ Height ({_displacement.Height:F2} m)   F/Click Impact   C Clear"));
+            $"T {(flat ? "Yard view" : "Texture view")}   P Dynamic layers   H {error}   1 Compare  2 None  3 POM  4 Tess  -/+ Height ({_displacement.Height:F2} m)   F/Click Impact   C Clear"));
     }
 
     public override void KeyDown(Key key)
     {
+        if (key == Key.P) SetLayersView(!_layersView);
+        if (_layersView) return;
         switch (key)
         {
             case Key.T: SetComparisonView(_beforeComparison is null); break;

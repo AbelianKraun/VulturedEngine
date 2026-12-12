@@ -3,7 +3,7 @@ namespace Vultured;
 /// <summary>
 /// The runtime halves of a node's components: objects that exist while the matching settings do and hold what settings
 /// cannot, such as GPU resources, textures resolved from keys and simulation state. Scripts reach each one through
-/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>, <c>GetFluid</c>).
+/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>, <c>GetFluid</c>, <c>GetDynamicLayers</c>).
 /// </summary>
 internal sealed class NodeRuntime(Node node)
 {
@@ -14,6 +14,7 @@ internal sealed class NodeRuntime(Node node)
 #endif
     private WaterBody? _water;
     private FluidVolume? _fluid;
+    private DynamicLayerSurface? _layers;
     private Light? _light;
     private Camera? _camera;
     private ElectricArcState? _electricArc;
@@ -25,6 +26,8 @@ internal sealed class NodeRuntime(Node node)
 #endif
     public WaterBody? Water => node.Components?.Water is null ? null : _water ??= new(node);
     public FluidVolume? Fluid => node.Components?.Fluid is null ? null : _fluid ??= new(node);
+    /// <summary>The layers over the node's mesh; null without the component or a mesh. Rebuilt when either changes.</summary>
+    public DynamicLayerSurface? DynamicLayers => node.Components?.DynamicLayers is not null && (_layers ??= new(node)).Refresh() ? _layers : null;
     public Light? Light => HasLight(node.Components) ? _light ??= new(node) : null;
     public Camera? Camera => node.Components?.Camera is null ? null : _camera ??= new(node);
     public ElectricArcState? ElectricArc => node.Components?.ElectricArc is null ? null : _electricArc ??= new();
@@ -39,6 +42,11 @@ internal sealed class NodeRuntime(Node node)
 #endif
         if (components?.Water is null) _water = null;
         if (components?.Fluid is null) _fluid = null;
+        if (components?.DynamicLayers is null)
+        {
+            _layers?.Dispose();
+            _layers = null;
+        }
         if (!HasLight(components)) _light = null;
         if (components?.Camera is null) _camera = null;
         if (components?.ElectricArc is null) _electricArc = null;

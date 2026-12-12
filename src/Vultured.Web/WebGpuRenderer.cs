@@ -42,7 +42,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         Vector4 WeatherDrift, Vector4 Lightning, Vector4 CloudShape, Vector4 CloudWind, Vector4 ScreenSpace);
 
     [StructLayout(LayoutKind.Sequential)]
-    private record struct DrawData(Matrix4x4 World, Matrix4x4 Normals, Vector4 BaseColor, Vector4 Surface, Vector4 Emissive);
+    private record struct DrawData(Matrix4x4 World, Matrix4x4 Normals, Vector4 BaseColor, Vector4 Surface, Vector4 Emissive, Vector4 Layers);
 
     private static readonly LightGather Gathered = new();
     private static readonly List<WebLight> Selected = [];
@@ -234,13 +234,17 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
                 var part = ResolvePart(key);
                 var imported = materialKey?.StartsWith("glb:", StringComparison.Ordinal) == true
                     ? ResolvePart(materialKey) : part;
+                var shared = node.Components.Surface is null && materialKey is not null
+                    && !materialKey.StartsWith("glb:", StringComparison.Ordinal) ? materials.Resolve(materialKey) : null;
                 var surface = node.Components.Surface ?? (materialKey is null ||
                     materialKey.StartsWith("glb:", StringComparison.Ordinal)
-                    ? imported.Material : materials.Resolve(materialKey)?.Surface ?? ResolveMaterial(materialKey));
+                    ? imported.Material : shared?.Surface ?? ResolveMaterial(materialKey));
+                var runtime = new RuntimeMaps(shared?.AlbedoTexture,
+                    node.Components.DynamicLayers is not null ? node.Runtime.DynamicLayers : null);
                 // A skinned primitive's joints place it in its Animator's space, as on desktop.
                 if (_skinned.TryGetValue(node, out var skin) && part.Data.SkinWeights.Count == part.Data.Vertices.Count)
-                    DrawPart(part, imported, surface, skin.Pose.Root.WorldMatrix, skin.Pose.Palette(skin.Skin), camera, video);
-                else DrawPart(part, imported, surface, world, [], camera, video);
+                    DrawPart(part, imported, surface, skin.Pose.Root.WorldMatrix, skin.Pose.Palette(skin.Skin), camera, video, runtime);
+                else DrawPart(part, imported, surface, world, [], camera, video, runtime);
             }
         }
         // Each area light shows as its glowing rectangle, blended so it casts no sun shadow, as on desktop.
@@ -255,33 +259,47 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
                 BaseColor = new(0, 0, 0, 1), Metallic = 0, Roughness = 1, AlphaMode = AlphaMode.Blend,
                 EmissiveColor = light.Color * light.Intensity, EmissiveMap = light.Image,
             };
-            DrawPart(quad, quad, surface, world, [], camera, "");
+            DrawPart(quad, quad, surface, world, [], camera, "", default);
         }
+        ReleaseUnusedRuntime();
     }
 
+    /// <summary>A runtime albedo from the node's shared material and the node's Dynamic layers, either may be null.</summary>
+    private readonly record struct RuntimeMaps(DynamicTexture? Albedo, DynamicLayerSurface? Layers);
+
     private void DrawPart(Part part, Part imported, SurfaceSettings appearance, Matrix4x4 world, Matrix4x4[] palette,
-        Camera camera, string video)
+        Camera camera, string video, RuntimeMaps runtime)
     {
         if (part.Mesh == 0) part.Mesh = Upload(part.Data);
+        var mesh = part.Mesh;
+        var layers = 0;
+        var layerCount = 0;
+        if (runtime.Layers is { } surface)
+        {
+            var gpu = PrepareLayers(surface);
+            (layers, layerCount) = (gpu.Id, surface.Layers.Count);
+            if (gpu.Mesh != 0) mesh = gpu.Mesh;
+        }
         var maps = ReferenceEquals(appearance, imported.Material) ? imported.Maps : null;
         var normal = Texture(appearance.NormalMap, BuildAssetKind.Normal, maps?.NormalImage ?? -1);
         var mr = Texture(appearance.MetallicRoughnessMap, BuildAssetKind.Linear, maps?.MetallicRoughnessImage ?? -1);
         var occ = Texture(appearance.OcclusionMap, BuildAssetKind.Linear, maps?.OcclusionImage ?? -1);
         var emissive = Texture(appearance.EmissiveMap, BuildAssetKind.Color, maps?.EmissiveImage ?? -1);
-        var albedo = Texture(appearance.Albedo, BuildAssetKind.Color, maps?.BaseColorImage ?? -1);
+        var albedo = runtime.Albedo is { IsDisposed: false } dynamicAlbedo ? DynamicTextureId(dynamicAlbedo)
+            : Texture(appearance.Albedo, BuildAssetKind.Color, maps?.BaseColorImage ?? -1);
         var cutoff = appearance.AlphaMode == AlphaMode.Mask ? appearance.AlphaCutoff : -1;
         var mirrored = world.GetDeterminant() < 0;
         var data = new DrawData(world, NormalMatrix.Compute(world), appearance.BaseColor,
             new(appearance.Metallic, appearance.Roughness, cutoff, normal == 0 ? 0 : appearance.NormalStrength),
-            new(appearance.EmissiveColor, appearance.OcclusionStrength));
+            new(appearance.EmissiveColor, appearance.OcclusionStrength), new(layerCount, 0, 0, 0));
         var distance = -Vector3.Transform(Vector3.Transform(part.Center, world), camera.ViewMatrix).Z;
         var skinned = part.Data.SkinWeights.Count == part.Data.Vertices.Count;
         // Opaque surfaces inside the occlusion map's view keep rain and wetness off what lies beneath them, as on desktop.
         var occludes = WeatherView is { } weather && appearance.AlphaMode != AlphaMode.Blend
             && (skinned || weather.Intersects(part.Bounds.Transform(world)));
-        Draw(part.Mesh, albedo, normal, mr, occ, emissive, Bytes(data),
+        Draw(mesh, albedo, normal, mr, occ, emissive, Bytes(data),
             skinned ? MemoryMarshal.AsBytes(palette.AsSpan()).ToArray() : [],
-            mirrored, appearance.AlphaMode == AlphaMode.Blend, distance, video, occludes);
+            mirrored, appearance.AlphaMode == AlphaMode.Blend, distance, video, occludes, layers);
 
         int Texture(string? key, BuildAssetKind kind, int image)
         {
@@ -448,6 +466,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         foreach (var texture in _textures.Values)
             if (texture != 0) ReleaseTexture(texture);
         foreach (var body in _water.Keys.ToArray()) ReleaseWater(body);
+        ReleaseRuntime();
         ResetGpu();
     }
 
@@ -455,6 +474,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     {
         foreach (var part in _meshes.Values) part.Mesh = 0;
         _textures.Clear();
+        ForgetRuntime();
         _water.Clear();
     }
 
@@ -494,7 +514,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private static partial int AddTexture(int width, int height, bool srgb, byte[] rgba);
     [JSImport("drawMesh", "vulturedWeb")]
     private static partial void Draw(int mesh, int albedo, int normal, int mr, int occlusion, int emission,
-        byte[] uniforms, byte[] palette, bool mirrored, bool blend, float distance, string video, bool occludes);
+        byte[] uniforms, byte[] palette, bool mirrored, bool blend, float distance, string video, bool occludes, int layers);
     [JSImport("releaseMesh", "vulturedWeb")]
     private static partial void ReleaseMesh(int mesh);
     [JSImport("releaseTexture", "vulturedWeb")]

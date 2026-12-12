@@ -118,6 +118,7 @@ internal sealed partial class BrowserSession : IDisposable
         _canvas = new Canvas2D(new CanvasGeometry(font));
         _thunder = new Vultured.Audio.WeatherThunder(_audio);
         WaterBody.MeshSource = node => node.Components?.MeshRenderer?.Mesh is { } key ? FindMesh(key) : null;
+        DynamicLayerSurface.MeshSource = node => node.Components?.MeshRenderer?.Mesh is { } key ? FindMesh(key) : null;
         _loading = new SceneLoading(settings.Scenes, Read, Activate, Remove);
         _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene), FindMesh);
         _bindings = new InputBindings(Input.Keyboards[0].IsKeyPressed);

@@ -69,6 +69,12 @@ let ltcTexels = 0;
 let nextId = 1;
 const meshes = new Map();
 const textures = new Map();
+const layerSurfaces = new Map();
+const checkRects = (rects, rgba) => {
+    let bytes = 0;
+    for (let i = 0; i < rects.length; i += 5) bytes += rects[i + 3] * rects[i + 4] * 4;
+    assert.equal(bytes, rgba.byteLength);
+};
 const videos = new Set();
 const sounds = new Map();
 const voices = new Map();
@@ -139,9 +145,23 @@ const player = await startPlayer(await createRuntime(), {
         return nextId++;
     },
     releaseTexture(id) { assert.ok(textures.delete(id)); },
-    drawMesh(mesh, albedo, normal, mr, ao, emission, uniforms, skin, mirrored, blended, depth, video, occludes) {
+    addDynamicTexture(width, height, srgb) {
+        textures.set(nextId, srgb);
+        return nextId++;
+    },
+    writeDynamicTexture(id, rects, rgba) { checkRects(rects, rgba); assert.ok(textures.has(id)); },
+    addLayerSurface(size, layers, patternSize, data) {
+        assert.ok(layers >= 1 && layers <= 5 && data.byteLength >= 176);
+        layerSurfaces.set(nextId, layers);
+        return nextId++;
+    },
+    layerPattern(id, layer, rgba) { assert.ok(layer < layerSurfaces.get(id)); assert.equal(rgba.byteLength, 256 * 256 * 4); },
+    writeLayers(id, rects, rgba) { checkRects(rects, rgba); assert.ok(layerSurfaces.has(id)); },
+    releaseLayerSurface(id) { assert.ok(layerSurfaces.delete(id)); },
+    drawMesh(mesh, albedo, normal, mr, ao, emission, uniforms, skin, mirrored, blended, depth, video, occludes, layers) {
         assert.equal(typeof occludes, "boolean");
-        assert.equal(uniforms.byteLength, 176);
+        assert.equal(uniforms.byteLength, 192);
+        assert.ok(layers === 0 || layerSurfaces.has(layers));
         assert.equal(skin.byteLength % 64, 0);
         assert.ok(meshes.has(mesh));
         for (const id of [albedo, normal, mr, ao, emission]) assert.ok(id === 0 || textures.has(id));

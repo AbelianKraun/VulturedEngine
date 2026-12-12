@@ -27,6 +27,9 @@ layout(location = 5) flat out int instanceIndex;
 #ifdef MESH_LIGHTMAP
 layout(std430, set = 1, binding = 18) readonly buffer LightmapUvs { vec2 uv1[]; };
 layout(location = 6) out vec2 lightmapUv;
+// Dynamic layers: their UV set per vertex follows the parameters in the same buffer (dynamic_layers.glsl).
+layout(std430, set = 1, binding = 29) readonly buffer DynamicLayerData { vec4 layerParameters[11]; vec2 layerUvs[]; };
+layout(location = 7) out vec3 layerUv;
 #endif
 
 // CUSTOM_VERTEX_SOURCE
@@ -38,6 +41,7 @@ void main() {
     ObjectData instance = objects.data[gl_InstanceIndex];
 #ifdef MESH_LIGHTMAP
     lightmapUv = instance.normalRows[0].w > 0.0 ? uv1[gl_VertexIndex] : vec2(0.0);
+    layerUv = instance.normalRows[1].w > 0.0 ? vec3(layerUvs[gl_VertexIndex], 1.0) : vec3(0.0);
 #endif
     vec3 position = inPosition;
     vec3 previousPosition = inPreviousPosition;

@@ -46,6 +46,10 @@ try {
             '--input-script', '"wait 0.1;key F down;wait 0.1;key F up"')
         'surfaces-heatmap' = @('--scene', 'surfaces', '--frames', '60',
             '--input-script', '"wait 0.1;key T down;wait 0.1;key T up;wait 0.1;key H down;wait 0.1;key H up"')
+        # P flies to the Dynamic layers bay; 3 and K pick blue paint, a held click paints the car under the pointer (the
+        # window centre in deterministic mode), then 1 and A sweep a wash across the car (checked in the log below).
+        'surfaces-layers' = @('--scene', 'surfaces', '--frames', '150',
+            '--input-script', '"wait 0.1;key P down;wait 0.05;key P up;key Number3 down;wait 0.05;key Number3 up;key K down;wait 0.05;key K up;button Left down;wait 0.5;button Left up;key Number1 down;wait 0.05;key Number1 up;key A down;wait 0.05;key A up"')
         # F widens the cinema projector from its Behaviour (checked in the log below).
         'lighting'    = @('--scene', 'lighting', '--frames', '90',
             '--input-script', '"wait 0.1;key F down;wait 0.1;key F up"')
@@ -150,6 +154,13 @@ try {
         if ($name -eq 'surfaces' -and ($output -notmatch 'Decal demo: Behaviour spawned an impact' -or
                 $output -notmatch 'Last frame: .*VisibleDecals = 5\b')) {
             Write-Host "FAIL $name : expected four authored decals and one impact from the Behaviour"
+            $failed += $name
+            continue
+        }
+
+        if ($name -eq 'surfaces-layers' -and ($output -notmatch 'Dynamic layers demo: colour blue' -or
+                $output -notmatch 'Dynamic layers demo: sweep done, dirt \d+')) {
+            Write-Host "FAIL $name : expected the Behaviour to paint blue and finish its wash sweep"
             $failed += $name
             continue
         }

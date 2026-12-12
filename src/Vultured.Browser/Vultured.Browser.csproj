@@ -41,6 +41,12 @@
                       ../Vultured/Physics/Vehicles/VehicleDescription.cs;
                       ../Vultured/Physics/FixedTimestep.cs;
                       ../Vultured/Fluids/*.cs;
+                      ../Vultured/DynamicLayers/*.cs;
+                      ../Vultured/DynamicTexture.cs;
+                      ../Vultured/DirtyRegion.cs;
+                      ../Vultured/SurfaceTexels.cs;
+                      ../Vultured/SurfaceStamp.cs;
+                      ../Vultured/TexturePaint.cs;
                       ../Vultured/Water/WaterSettings.cs;
                       ../Vultured/Water/WaterBody.cs;
                       ../Vultured/Water/WaterSurfaceUniforms.cs;

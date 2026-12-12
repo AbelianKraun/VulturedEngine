@@ -112,6 +112,8 @@ internal sealed partial class EditorApp
         }
         if (current.DataType == typeof(FluidSettings))
             ImGui.TextWrapped("Box fills Size with liquid at rest around the node; a positive emission rate pours along local −Z. Particles outside Bounds are removed. Play mode runs the simulation.");
+        if (current.DataType == typeof(DynamicLayersSettings))
+            ImGui.TextWrapped("Layers blend over the mesh's material in list order, the last on top. Coverage and Pattern set where each layer starts; scripts change it in Play through App.GetDynamicLayers.");
         if (current.DataType == typeof(NavAgentSettings))
             ImGui.TextWrapped("Walks to Destination over the baked navmesh in Play mode. Bake the navmesh in the Bake panel.");
         var enabledFirst = current.Fields.OrderBy(field => field.Name == "enabled" && field.Type == typeof(bool) ? 0 : 1);
@@ -217,6 +219,7 @@ internal sealed partial class EditorApp
         "mirror" => EditorIcon.MirrorRectangular,
         "worldText" => EditorIcon.Type,
         "paint" => EditorIcon.Paintbrush,
+        "dynamicLayers" => EditorIcon.Layers,
         "audio" => EditorIcon.Volume2,
         "video" => EditorIcon.Film,
         "particles" or "trail" => EditorIcon.Sparkles,
@@ -369,6 +372,7 @@ internal sealed partial class EditorApp
         else if (type == typeof(Keyframe[]))
             DrawKeyframes(settings, name, name == "curve" ? "Easing curve" : label,
                 current!.Deserialize<Keyframe[]>(Workspace.Json)!);
+        else if (type == typeof(DynamicLayer[])) DrawDynamicLayers(settings, name, current!.Deserialize<DynamicLayer[]>(Workspace.Json)!);
         else if (type == typeof(string[]))
         {
             var text = string.Join('\n', current!.Deserialize<string[]>(Workspace.Json)!);

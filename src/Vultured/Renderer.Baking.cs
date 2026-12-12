@@ -45,7 +45,7 @@ public sealed unsafe partial class Renderer
             if (item.BakeScene is not { ActiveLightmaps: { } bake }
                 || item.MotionKey is not Node node || !BakeGeometry.IsStatic(node) || item.Mesh is not { Source: { } source, IsDynamic: false, Skin: null }
                 || item.Material is not { AlphaMode: AlphaMode.Opaque, ShadingModel: ShadingModel.Lit, ViewImage: null }
-                || item.Material is CustomMaterial || item.Material.Layers.Refracts || item.MirrorNode is not null
+                || item.Material is CustomMaterial || item.Material.Layers.Refracts || item.MirrorNode is not null || item.LayerSurface is not null
                 || EffectiveDisplacement(item.Material).W != 0)
                 continue;
             var id = BakeGeometry.NodeId(node);

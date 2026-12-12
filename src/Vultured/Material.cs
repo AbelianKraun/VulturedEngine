@@ -113,6 +113,9 @@ public readonly record struct RenderItem(Mesh Mesh, Material Material, Matrix4x4
 {
     internal Scene? BakeScene { get; init; }
     internal BakedLightmapDraw? Lightmap { get; init; }
+    /// <summary>The node's Dynamic layers, which the renderer turns into <see cref="Layers"/>.</summary>
+    internal DynamicLayerSurface? LayerSurface { get; init; }
+    internal DynamicLayersDraw? Layers { get; init; }
     internal Node? MirrorNode => MotionKey is Node { Mirror.Enabled: true } node ? node : null;
     /// <summary>A stable, unique reference used to track motion across frames. Scene nodes set it automatically.</summary>
     public object? MotionKey { get; init; }

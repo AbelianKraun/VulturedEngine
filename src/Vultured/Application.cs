@@ -333,6 +333,7 @@ public abstract partial class Application : IDisposable
             foreach (var scene in AdditiveScenes) scene.CollectProjectors(_renderProjectors);
             lap = Renderer.Timings.Lap("Collect render items", lap);
             Renderer.PrepareBakes(Scene, AdditiveScenes, _renderItems);
+            Renderer.PrepareDynamicLayers(_renderItems);
             if (Scene.ActiveLightmaps is not null) Renderer.Timings.Lap("Baked lightmaps (CPU)", lap);
             Renderer.FrameDeltaSeconds = SimulationDelta ?? 0;
             _lights.Clear();

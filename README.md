@@ -18,6 +18,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Rain, snow, puddles and wet surfaces, with shelter maps; lightning and electric arcs.
 - Chunked terrain with geomipmapping, height-blended splat layers and GPU-generated grass fields.
 - Parallax occlusion mapping, adaptive tessellation, toon shading and custom shaders.
+- Dynamic layers: up to five mask-blended layers over any mesh, painted at runtime with world-space brushes that cross UV seams, on desktop and in the browser.
 - Post-processing: ACES tone mapping, bloom, FXAA, depth of field, motion blur, color grading.
 - KTX2 and BC7 compressed textures, with a C# BC7 encoder.
 

@@ -166,6 +166,10 @@ public sealed partial class AppServices
         return Texture.FromStream(Graphics, stream, srgb && !normal, key, key);
     }
 
+    /// <summary>A paintable texture released on exit; the same call works in the browser player.</summary>
+    public DynamicTexture CreateDynamicTexture(int width, int height, ReadOnlySpan<byte> rgba = default, bool srgb = true, string? name = null) =>
+        Own(new DynamicTexture(Graphics, width, height, rgba, srgb, name));
+
     /// <summary>Changes the albedo of an existing surface material for every node that uses it.</summary>
     public void SetMaterialAlbedo(Material material, Texture texture) => material.SetAlbedo(texture);
 

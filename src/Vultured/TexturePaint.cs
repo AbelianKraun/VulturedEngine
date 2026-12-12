@@ -17,7 +17,7 @@ internal static class TexturePaint
         Math.Max(1, (int)MathF.Ceiling(Vector2.Distance(from, to) / (radius * 0.5f)));
 
     internal static TexelRect Stroke(Span<byte> rgba, int width, int height, bool srgb,
-        Vector2 from, Vector2 to, PaintBrush brush)
+        Vector2 from, Vector2 to, PaintBrush brush, DynamicTexture? owner = null)
     {
         if (from == to) return default;
         var steps = StrokeSteps(from, to, brush.Radius);
@@ -25,12 +25,13 @@ internal static class TexturePaint
         for (var step = 1; step <= steps; step++)
         {
             var center = Vector2.Lerp(from, to, (float)step / steps);
-            dirty = dirty.Union(Stamp(rgba, width, height, srgb, center, brush));
+            dirty = dirty.Union(Stamp(rgba, width, height, srgb, center, brush, owner));
         }
         return dirty;
     }
 
-    internal static TexelRect Stamp(Span<byte> rgba, int width, int height, bool srgb, Vector2 center, PaintBrush brush)
+    internal static TexelRect Stamp(Span<byte> rgba, int width, int height, bool srgb, Vector2 center, PaintBrush brush,
+        DynamicTexture? owner = null)
     {
         var strength = brush.Opacity * brush.Color.W;
         if (strength == 0) return default;
@@ -47,7 +48,9 @@ internal static class TexturePaint
             if (amount == 0) continue;
             var pixel = rgba.Slice((y * width + x) * 4, 4);
             var result = Blend(Decode(pixel, srgb), brush.Color, amount, brush.BlendMode);
+            var alpha = pixel[3];
             if (!EncodeIfChanged(pixel, result, srgb)) continue;
+            if (pixel[3] != alpha) owner?.AlphaChanged(y * width + x, pixel[3] - alpha);
             minX = Math.Min(minX, x);
             minY = Math.Min(minY, y);
             maxX = Math.Max(maxX, x);
@@ -81,8 +84,9 @@ internal static class TexturePaint
 
     private static Vector4 Decode(ReadOnlySpan<byte> pixel, bool srgb)
     {
-        var rgba = new Vector4(pixel[0], pixel[1], pixel[2], pixel[3]) / 255f;
-        return srgb ? new Vector4(ToLinear(rgba.X), ToLinear(rgba.Y), ToLinear(rgba.Z), rgba.W) : rgba;
+        if (!srgb) return new Vector4(pixel[0], pixel[1], pixel[2], pixel[3]) / 255f;
+        var linear = SrgbToLinear;
+        return new Vector4(linear[pixel[0]], linear[pixel[1]], linear[pixel[2]], pixel[3] / 255f);
     }
 
     private static bool EncodeIfChanged(Span<byte> pixel, Vector4 value, bool srgb)
@@ -96,11 +100,14 @@ internal static class TexturePaint
         return true;
     }
 
+    /// <summary>Linear value of each sRGB byte.</summary>
+    internal static readonly float[] SrgbToLinear = [.. Enumerable.Range(0, 256).Select(v => ToLinear(v / 255f))];
+
     private static byte Quantize(float value) => (byte)MathF.Round(Math.Clamp(value, 0, 1) * 255f);
 
     private static float ToLinear(float value) =>
         value <= 0.04045f ? value / 12.92f : MathF.Pow((value + 0.055f) / 1.055f, 2.4f);
 
-    private static float ToSrgb(float value) =>
+    internal static float ToSrgb(float value) =>
         value <= 0.0031308f ? value * 12.92f : 1.055f * MathF.Pow(value, 1 / 2.4f) - 0.055f;
 }

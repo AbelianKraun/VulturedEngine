@@ -1260,7 +1260,16 @@ void main() {
     vec4 base = SAMPLE_SURFACE(albedoTexture) * object.baseColor;
     if (base.a < object.surface.w) discard;
     vec3 mr = SAMPLE_SURFACE(metallicRoughnessTexture).rgb;
-    LayeredSurface s = readLayers(base.rgb, object.surface.x * mr.b, max(object.surface.y * mr.g, 0.045));
+    vec3 surfaceAlbedo = base.rgb;
+    float surfaceMetallic = object.surface.x * mr.b;
+    float surfaceRoughness = max(object.surface.y * mr.g, 0.045);
+#if defined(MESH_DYNAMIC_LAYERS) && !defined(DISPLACEMENT_FRAGMENT)
+    float layerCover = applyDynamicLayers(surfaceAlbedo, surfaceMetallic, surfaceRoughness);
+#endif
+    LayeredSurface s = readLayers(surfaceAlbedo, surfaceMetallic, surfaceRoughness);
+#if defined(MESH_DYNAMIC_LAYERS) && !defined(DISPLACEMENT_FRAGMENT)
+    s.coat *= 1.0 - layerCover; // Dynamic layers lie on top of the clear coat.
+#endif
     float occlusion = mix(1.0, SAMPLE_SURFACE(occlusionTexture).r, object.emissive.a);
     SurfaceLight light;
     if (surfacePass == 3 && object.features == 0u && s.ior == 1.5) {

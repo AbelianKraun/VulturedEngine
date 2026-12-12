@@ -21,6 +21,7 @@ internal sealed record ComponentField(string Name, Type Type)
             : Type == typeof(Vultured.Animation.Keyframe[]) ? "keyframes"
             : Type == typeof(string[]) ? "strings"
             : Type == typeof(TextureStroke[]) ? "textureStrokes"
+            : Type == typeof(DynamicLayer[]) ? "dynamicLayers"
             : Type.IsEnum ? "enum"
             : Type == typeof(bool) ? "boolean"
             : Type == typeof(int) || Type == typeof(uint) || Type == typeof(byte) ? "integer"
@@ -227,6 +228,9 @@ internal static class ComponentEditing
         new("paint", "Paintable surface", typeof(SurfacePaintSettings), config => config.Paint,
             (config, value) => config with { Paint = (SurfacePaintSettings?)value },
             (node, value, assets) => CheckPaint(node, (SurfacePaintSettings)value, assets)),
+        new("dynamicLayers", "Dynamic layers", typeof(DynamicLayersSettings), config => config.DynamicLayers,
+            (config, value) => config with { DynamicLayers = (DynamicLayersSettings?)value },
+            (node, value, assets) => CheckDynamicLayers(node, (DynamicLayersSettings)value, assets)),
         new("navAgent", "Nav agent", typeof(NavAgentSettings), config => config.NavAgent,
             (config, value) => config with { NavAgent = (NavAgentSettings?)value },
             (_, value, _) =>
@@ -641,6 +645,19 @@ internal static class ComponentEditing
         foreach (var stroke in settings.Strokes ?? []) TexturePainting.Brush(stroke);
     }
 
+    private static void CheckDynamicLayers(Node node, DynamicLayersSettings settings, ProjectAssets assets)
+    {
+        if (!HasMesh(node)) throw new ArgumentException("Dynamic layers need a node with a mesh.");
+        settings.Validate();
+        foreach (var layer in settings.Layers)
+        {
+            if (layer.Texture is not { } texture) continue;
+            if (!File.Exists(assets.TextureFile(texture)))
+                throw new ArgumentException($"The texture '{texture}' of layer '{layer.Name}' is not in Assets.");
+            assets.ValidateImage(texture);
+        }
+    }
+
     private static void Color(Vector4 color, string name)
     {
         Range(color.X, name, 0);
@@ -697,7 +714,7 @@ internal static class ComponentEditing
 
     public static string Category(ComponentType type) => type.Name switch
     {
-        "meshRenderer" or "material" or "decal" or "projector" or "mirror" or "camera" or "worldText" or "paint" => "Rendering",
+        "meshRenderer" or "material" or "decal" or "projector" or "mirror" or "camera" or "worldText" or "paint" or "dynamicLayers" => "Rendering",
         "directionalLight" or "pointLight" or "spotLight" or "areaLight" => "Lighting",
         "particles" or "trail" or "flame" or "electricArc" or "water" or "ripple" => "Effects",
         "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" => "Physics",
@@ -723,7 +740,7 @@ internal static class ComponentEditing
         {
             "directionalLight" or "pointLight" or "spotLight" or "areaLight" when LightKind(components) is { } light =>
                 $"{light} is on this node; a node holds one light.",
-            "material" or "paint" when !HasMesh(node) => "Needs a Mesh renderer with a mesh.",
+            "material" or "paint" or "dynamicLayers" when !HasMesh(node) => "Needs a Mesh renderer with a mesh.",
             "body" when components.Character is not null => "Character controller has its own collider.",
             "character" when components.Body is not null => "Physics body is on this node; use a child node.",
             "vehicle" when components is { Body: not null } or { Character: not null } or { Ragdoll: not null } =>
@@ -787,6 +804,7 @@ internal static class ComponentEditing
             "fluid.color" => "Tint",
             "fluid.bounds" => "Kill box",
             "fluid.collisionLayers" => "Collides with layers",
+            "dynamicLayers.uv" => "UV set",
             _ => FieldLabel(name),
         };
         return InDegrees(type, name) || DegreeFields.Contains(key) ? $"{label} (°)"
@@ -824,6 +842,7 @@ internal static class ComponentEditing
         ("N·m", "vehicle.peakTorque vehicle.brakeTorque vehicle.handbrakeTorque"),
         ("rpm", "vehicle.peakTorqueRpm vehicle.redlineRpm"),
         ("px", "camera.outputWidth camera.outputHeight"),
+        ("texels", "dynamicLayers.resolution"),
     }.SelectMany(group => group.Item2.Split(' ').Select(key => (key, unit: group.Item1))).ToDictionary(pair => pair.key, pair => pair.unit);
 
     public static string FieldLabel(string name)

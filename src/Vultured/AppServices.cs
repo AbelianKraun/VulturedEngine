@@ -46,6 +46,14 @@ public sealed partial class AppServices
     /// </summary>
     public FluidVolume? GetFluid(Node node) => node.Runtime.Fluid;
 
+    /// <summary>
+    /// The Dynamic layers component of <paramref name="node"/> at runtime, or null when it has none or the node has no
+    /// mesh: one <see cref="DynamicTexture"/> per layer to draw on, and the texel map of the mesh for 3D brushes. Add,
+    /// change or remove the component through <see cref="Node.Components"/>; <see cref="Scene.DynamicLayerSurfaces"/>
+    /// lists the surfaces near a point.
+    /// </summary>
+    public DynamicLayerSurface? GetDynamicLayers(Node node) => node.Runtime.DynamicLayers;
+
     /// <summary>The visible water under <paramref name="position"/>: of those covering its XZ, the one whose surface is nearest its Y.</summary>
     public WaterBody? WaterAt(System.Numerics.Vector3 position) => WaterBody.At(_scene.Root, position);
 

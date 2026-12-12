@@ -98,9 +98,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const timed = profile && adapter.features.has("timestamp-query");
     // The desktop build's BC7 and BC5 textures upload as they are wherever the adapter samples BC formats.
     const blockCompression = adapter.features.has("texture-compression-bc");
-    // Opaque surfaces sample 17 textures: 12 frame-wide (shadows, light images, fog, LTC, weather, cloud noise, image-based
-    // lighting, screen-space AO and reflections) and 5 material maps, one above WebGPU's default per-stage limit.
-    const sampledTextures = 17;
+    // Opaque surfaces sample 19 textures: 12 frame-wide (shadows, light images, fog, LTC, weather, cloud noise, image-based
+    // lighting, screen-space AO and reflections), 5 material maps and the 2 arrays of Dynamic layers, three above WebGPU's
+    // default per-stage limit.
+    const sampledTextures = 19;
     if (adapter.limits.maxSampledTexturesPerShaderStage < sampledTextures)
         throw new Error(`WebGPU allows ${adapter.limits.maxSampledTexturesPerShaderStage} sampled textures per shader stage; the player needs ${sampledTextures}.`);
     const device = await adapter.requestDevice({
@@ -175,6 +176,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         ...[1, 2, 3, 4, 5].map(binding => ({ binding, visibility: fragment, texture: {} })),
         { binding: 6, visibility: fragment, sampler: {} },
         { binding: 7, visibility: vertex, buffer: { type: "read-only-storage" } },
+        // Dynamic layers: values and per-vertex UVs, the layer textures and the tiled textures, each as an array.
+        { binding: 120, visibility: vertex | fragment, buffer: { type: "read-only-storage" } },
+        { binding: 121, visibility: fragment, texture: { viewDimension: "2d-array" } },
+        { binding: 122, visibility: fragment, texture: { viewDimension: "2d-array" } },
     ]);
     // Which precipitation a draw is and the view depth it fades against, read while the depth is attached read-only.
     const precipitationLayout = makeLayout([
@@ -614,6 +619,51 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         return id;
     }
     addTexture(1, 1, false, new Uint8Array([255, 255, 255, 255]), 0);
+
+    // Runtime textures (DynamicTexture): one mip level, updated a rectangle at a time.
+    function addDynamicTexture(width, height, srgb) {
+        const texture = device.createTexture({
+            label: "Vultured Web dynamic texture", size: [width, height], format: srgb ? "rgba8unorm-srgb" : "rgba8unorm",
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+        });
+        const id = nextResource++;
+        textures.set(id, { texture, view: texture.createView() });
+        return id;
+    }
+    // rects holds (layer, x, y, width, height) per rectangle; rgba their rows, tightly packed, one after another.
+    function writeRects(texture, rects, rgba) {
+        let offset = 0;
+        for (let i = 0; i < rects.length; i += 5) {
+            const [layer, x, y, width, height] = rects.slice(i, i + 5);
+            device.queue.writeTexture({ texture, origin: [x, y, layer] }, rgba.subarray(offset, offset + width * height * 4),
+                { bytesPerRow: width * 4 }, [width, height]);
+            offset += width * height * 4;
+        }
+    }
+    // A Dynamic layers surface: its layer textures and tiled textures as arrays, and its values and UVs.
+    const layerSurfaces = new Map();
+    const arrayTexture = (label, size, layers) => device.createTexture({
+        label, size: [size, size, layers], format: "rgba8unorm-srgb", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    function addLayerSurface(size, layers, patternSize, data) {
+        const maps = arrayTexture("Vultured Web dynamic layers", size, layers);
+        const patterns = arrayTexture("Vultured Web dynamic layer textures", patternSize, layers);
+        const white = new Uint8Array(patternSize * patternSize * 4).fill(255);
+        for (let layer = 0; layer < layers; layer++)
+            device.queue.writeTexture({ texture: patterns, origin: [0, 0, layer] }, white, { bytesPerRow: patternSize * 4 }, [patternSize, patternSize]);
+        const id = nextResource++;
+        layerSurfaces.set(id, {
+            maps, patterns, patternSize, buffer: upload(data, GPUBufferUsage.STORAGE, "Vultured Web dynamic layer values"),
+            mapsView: maps.createView({ dimension: "2d-array" }), patternsView: patterns.createView({ dimension: "2d-array" }),
+        });
+        return id;
+    }
+    const noLayers = (() => {
+        const empty = arrayTexture("Vultured Web no dynamic layers", 1, 1);
+        device.queue.writeTexture({ texture: empty }, new Uint8Array([255, 255, 255, 0]), { bytesPerRow: 4 }, [1, 1]);
+        const view = empty.createView({ dimension: "2d-array" });
+        return { buffer: upload(new Float32Array(48), GPUBufferUsage.STORAGE, "Vultured Web no dynamic layer values"), mapsView: view, patternsView: view };
+    })();
     // Still flow and a flat normal: the water maps when the settings name none.
     addTexture(1, 1, false, new Uint8Array([128, 128, 255, 255]), -1);
 
@@ -833,6 +883,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
 
     function prepareDraw(index, item) {
         const { maps, data, palette, video } = item;
+        const layers = (item.layers && layerSurfaces.get(item.layers)) || noLayers;
         const slot = slots[index] ??= { uniform: buffer("Vultured Web object", data.byteLength, GPUBufferUsage.UNIFORM) };
         if (palette.byteLength !== slot.paletteBytes) {
             slot.palette?.destroy();
@@ -849,13 +900,17 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             new DataView(data.buffer, data.byteOffset).setFloat32(152, -2, true);
         }
         device.queue.writeBuffer(slot.uniform, 0, data);
-        if (!slot.views || views.some((view, i) => slot.views[i] !== view)) {
+        if (!slot.views || slot.layers !== layers || views.some((view, i) => slot.views[i] !== view)) {
             slot.views = views;
+            slot.layers = layers;
             slot.group = group(drawLayout, [
                 { binding: 0, resource: { buffer: slot.uniform } },
                 ...views.map((resource, i) => ({ binding: i + 1, resource })),
                 { binding: 6, resource: sampler },
                 { binding: 7, resource: { buffer: slot.palette ?? identityBuffer } },
+                { binding: 120, resource: { buffer: layers.buffer } },
+                { binding: 121, resource: layers.mapsView },
+                { binding: 122, resource: layers.patternsView },
             ]);
         }
         item.group = slot.group;
@@ -1354,8 +1409,28 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 textures.get(id).texture.destroy();
                 textures.delete(id);
             },
-            drawMesh(mesh, albedo, normal, mr, occlusion, emission, data, palette, mirrored, blended, distance, video, occludes) {
-                statements.push({ mesh, maps: [albedo, normal, mr, occlusion, emission], data, palette, mirrored, blended, distance, video, occludes });
+            drawMesh(mesh, albedo, normal, mr, occlusion, emission, data, palette, mirrored, blended, distance, video, occludes, layers) {
+                statements.push({ mesh, maps: [albedo, normal, mr, occlusion, emission], data, palette, mirrored, blended, distance, video, occludes, layers });
+            },
+            addDynamicTexture,
+            writeDynamicTexture(id, rects, rgba) {
+                writeRects(textures.get(id).texture, rects, rgba);
+            },
+            addLayerSurface,
+            layerPattern(id, layer, rgba) {
+                const surface = layerSurfaces.get(id);
+                device.queue.writeTexture({ texture: surface.patterns, origin: [0, 0, layer] }, rgba,
+                    { bytesPerRow: surface.patternSize * 4 }, [surface.patternSize, surface.patternSize]);
+            },
+            writeLayers(id, rects, rgba) {
+                writeRects(layerSurfaces.get(id).maps, rects, rgba);
+            },
+            releaseLayerSurface(id) {
+                const surface = layerSurfaces.get(id);
+                surface.maps.destroy();
+                surface.patterns.destroy();
+                surface.buffer.destroy();
+                layerSurfaces.delete(id);
             },
             addWater() {
                 const id = nextResource++;

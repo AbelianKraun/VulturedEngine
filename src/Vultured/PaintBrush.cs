@@ -44,9 +44,11 @@ public sealed class PaintBrush
             throw new ArgumentOutOfRangeException(name);
     }
 
-    internal float Coverage(float distance)
+    internal float Coverage(float distance) => CoverageAt(distance / Radius);
+
+    /// <summary>Strength at <paramref name="normalized"/> distance from the centre, where 1 is the edge.</summary>
+    internal float CoverageAt(float normalized)
     {
-        var normalized = distance / Radius;
         if (normalized > 1) return 0;
         if (normalized <= Hardness) return 1;
         var t = (normalized - Hardness) / (1 - Hardness);

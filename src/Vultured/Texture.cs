@@ -6,12 +6,15 @@ namespace Vultured;
 /// <summary>Sampled 2D image with its own sampler. Textures loaded from pixels have a full mip chain.</summary>
 public unsafe partial class Texture : IDisposable
 {
-    private protected readonly GraphicsDevice _gd;
-    private readonly Image _image;
-    private readonly GpuAllocation _allocation;
+    private protected GraphicsDevice _gd;
+    private Image _image;
+    private GpuAllocation _allocation;
+    /// <summary>What a texture created without a device needs to create its image when a renderer first binds it.</summary>
+    private (ImageUsageFlags Usage, bool Mipmapped, SamplerAddressMode Address, string Name)? _deferred;
+    private (ImageUsageFlags Usage, bool Mipmapped, SamplerAddressMode Address, string Name) _creation;
 
-    public ImageView View { get; }
-    public Sampler Sampler { get; }
+    public ImageView View { get; private set; }
+    public Sampler Sampler { get; private set; }
     /// <summary>Asset key <see cref="SceneSerializer"/> saves for lights that use this texture; <see cref="FromFile"/> sets the path.</summary>
     public string? Key { get; set; }
 
@@ -23,7 +26,42 @@ public unsafe partial class Texture : IDisposable
     /// <summary>Device-local bytes allocated for the image, including Vulkan padding.</summary>
     public ulong GpuBytes => _allocation.Size;
     internal bool IsDisposed { get; private set; }
-    internal bool CanBind(GraphicsDevice device) => !IsDisposed && ReferenceEquals(_gd, device);
+    internal bool CanBind(GraphicsDevice device)
+    {
+        if (!IsDisposed && _deferred is not null) Attach(device);
+        return !IsDisposed && ReferenceEquals(_gd, device);
+    }
+
+    /// <summary>False for a texture created without a device whose image does not exist yet.</summary>
+    private protected bool HasImage => _deferred is null;
+
+    /// <summary>Creates the image of a texture made without a device on <paramref name="device"/>; nothing once it has one.</summary>
+    private protected void Attach(GraphicsDevice device)
+    {
+        if (_deferred is not { } deferred || IsDisposed) return;
+        _gd = device;
+        CreateImage(device, deferred.Usage, deferred.Mipmapped, deferred.Address, deferred.Name);
+        _deferred = null;
+        OnAttached();
+    }
+
+    /// <summary>Called once the image of a texture made without a device exists.</summary>
+    private protected virtual void OnAttached() { }
+
+    /// <summary>
+    /// Frees the image of a texture made without a device once the GPU is done with it; the next bind creates it again.
+    /// Nothing for other textures.
+    /// </summary>
+    private protected void ReleaseImage()
+    {
+        if (IsDisposed || _deferred is not null || !_detachable) return;
+        DestroyImage();
+        View = default;
+        Sampler = default;
+        _deferred = _creation;
+    }
+
+    private bool _detachable;
 
     /// <param name="srgb">True for colour images, false for data such as normal maps.</param>
     /// <param name="name">Debug name; defaults to the size.</param>
@@ -76,7 +114,8 @@ public unsafe partial class Texture : IDisposable
 
     private protected static Format RgbaFormat(bool srgb) => srgb ? Format.R8G8B8A8Srgb : Format.R8G8B8A8Unorm;
 
-    private protected Texture(GraphicsDevice gd, int width, int height, Format format, ImageUsageFlags usage,
+    /// <param name="gd">Null defers the image until a renderer binds the texture (see <see cref="Attach"/>).</param>
+    private protected Texture(GraphicsDevice? gd, int width, int height, Format format, ImageUsageFlags usage,
         bool mipmapped, SamplerAddressMode addressMode, string? name, int? rgbaLength = null, uint? storedMipLevels = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
@@ -84,18 +123,33 @@ public unsafe partial class Texture : IDisposable
         if (rgbaLength is int length && (ulong)length != (ulong)width * (ulong)height * 4)
             throw new ArgumentException($"Expected {(ulong)width * (ulong)height * 4} bytes of RGBA data, got {length}.");
 
-        _gd = gd;
         Width = width;
         Height = height;
         MipLevels = storedMipLevels ?? (mipmapped ? (uint)BitOperations.Log2((uint)Math.Max(width, height)) + 1 : 1);
         PixelFormat = format;
+        name ??= $"Texture {width}x{height}";
+        if (gd is null)
+        {
+            _gd = null!;
+            _deferred = (usage, mipmapped, addressMode, name);
+            _detachable = true;
+            return;
+        }
+        _gd = gd;
+        CreateImage(gd, usage, mipmapped, addressMode, name);
+    }
+
+    private void CreateImage(GraphicsDevice gd, ImageUsageFlags usage, bool mipmapped, SamplerAddressMode addressMode, string name)
+    {
+        _creation = (usage, mipmapped, addressMode, name);
+        var format = PixelFormat;
         var vk = gd.Vk;
         var imageInfo = new ImageCreateInfo
         {
             SType = StructureType.ImageCreateInfo,
             ImageType = ImageType.Type2D,
             Format = format,
-            Extent = new Extent3D((uint)width, (uint)height, 1),
+            Extent = new Extent3D((uint)Width, (uint)Height, 1),
             MipLevels = MipLevels,
             ArrayLayers = 1,
             Samples = SampleCountFlags.Count1Bit,
@@ -105,7 +159,6 @@ public unsafe partial class Texture : IDisposable
             InitialLayout = ImageLayout.Undefined,
         };
         vk.CreateImage(gd.Device, in imageInfo, null, out _image).ThrowOnError("vkCreateImage");
-        name ??= $"Texture {width}x{height}";
         var allocated = false;
         try
         {
@@ -257,6 +310,12 @@ public unsafe partial class Texture : IDisposable
     {
         if (IsDisposed) return;
         IsDisposed = true;
+        if (_deferred is not null) return;
+        DestroyImage();
+    }
+
+    private void DestroyImage()
+    {
         var (gd, sampler, view, image, allocation) = (_gd, Sampler, View, _image, _allocation);
         _blitData = null;
         bool ktx2 = _ktx2;

@@ -56,6 +56,7 @@ Work list, in execution order within each section. Checked items are done and ve
 - [x] Volumetric clouds
 - [x] Clouds: GPU cost measured (1.1 ms in the default scene, 3.2 ms in the terrain: `docs/PERFORMANCE.md`)
 - [x] Dynamic textures: paint on a texture at runtime (brush on the surface through raycast and UV, render target, partial update)
+- [x] Dynamic layers: up to five mask-blended material layers per mesh, painted at runtime with world-space brushes, on desktop and web
 - [x] Clouds: high cost (1.1 ms out of 2.25 in the base scene, 3.2 out of 5 in the terrain): a quarter of the pixels with temporal reconstruction
 - [x] Screen-space ambient occlusion (GTAO)
 - [x] Screen-space reflections (SSR) with IBL fallback

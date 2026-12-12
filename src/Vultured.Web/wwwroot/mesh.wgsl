@@ -35,6 +35,7 @@ struct DrawData {
     base_color: vec4f,
     surface: vec4f,
     emissive_occlusion: vec4f,
+    layers: vec4f, // x = Dynamic layers count
 };
 struct VertexData {
     @location(0) position: vec3f,
@@ -50,6 +51,7 @@ struct Varyings {
     @location(1) normal: vec3f,
     @location(2) uv: vec2f,
     @location(3) tangent: vec4f,
+    @location(4) layer_uv: vec2f,
 };
 struct ShadowVaryings {
     @builtin(position) clip: vec4f,
@@ -95,6 +97,16 @@ struct Fog {
 @group(1) @binding(5) var emissive_map: texture_2d<f32>;
 @group(1) @binding(6) var surface_sampler: sampler;
 @group(1) @binding(7) var<storage, read> palette: array<mat4x4f>;
+// Dynamic layers (dynamic_layers.glsl): per layer (linear colour, opacity) and (roughness, metallic, tiling, has texture)
+// after the count, then the layer UV of each vertex; the layer textures (coverage in alpha, tint in RGB) and the tiled
+// textures, one array layer per layer.
+struct LayerData {
+    parameters: array<vec4f, 11>,
+    uvs: array<vec2f>,
+};
+@group(1) @binding(120) var<storage, read> layer_data: LayerData;
+@group(1) @binding(121) var layer_maps: texture_2d_array<f32>;
+@group(1) @binding(122) var layer_patterns: texture_2d_array<f32>;
 @group(1) @binding(10) var scattering_out: texture_storage_3d<rgba16float, write>;
 @group(1) @binding(11) var scattering_history: texture_3d<f32>;
 @group(1) @binding(12) var<uniform> fog: Fog;
@@ -115,7 +127,7 @@ fn skinning(input: VertexData) -> mat4x4f {
     return skin * (1.0 / total);
 }
 
-@vertex fn vertex_main(input: VertexData) -> Varyings {
+@vertex fn vertex_main(input: VertexData, @builtin(vertex_index) vertex: u32) -> Varyings {
     let skin = skinning(input);
     let world = instance.world * skin * vec4f(input.position, 1);
     let basis = mat3x3f(skin[0].xyz, skin[1].xyz, skin[2].xyz);
@@ -124,7 +136,34 @@ fn skinning(input: VertexData) -> mat4x4f {
     let n = (instance.normals * vec4f(cofactors * input.normal * orientation, 0)).xyz;
     let t = (instance.world * skin * vec4f(input.tangent.xyz, 0)).xyz;
     let sign = select(-1.0, 1.0, determinant(instance.world) >= 0);
-    return Varyings(frame.view_projection * world, world.xyz, n, input.uv, vec4f(t, input.tangent.w * sign * orientation));
+    var layer_uv = vec2f(0);
+    if instance.layers.x > 0.0 { layer_uv = layer_data.uvs[min(vertex, arrayLength(&layer_data.uvs) - 1u)]; }
+    return Varyings(frame.view_projection * world, world.xyz, n, input.uv, vec4f(t, input.tangent.w * sign * orientation), layer_uv);
+}
+
+struct LayeredSurface {
+    albedo: vec3f,
+    metallic: f32,
+    roughness: f32,
+};
+
+// Blends each Dynamic layer over the surface by its coverage times its opacity, in order (applyDynamicLayers).
+fn apply_layers(base: LayeredSurface, uv: vec2f) -> LayeredSurface {
+    var s = base;
+    let count = u32(instance.layers.x);
+    for (var i = 0u; i < count; i++) {
+        let tint = layer_data.parameters[1u + 2u * i];
+        let surface = layer_data.parameters[2u + 2u * i];
+        let texel = textureSample(layer_maps, surface_sampler, uv, i);
+        var color = tint.rgb * texel.rgb;
+        let pattern = textureSample(layer_patterns, surface_sampler, uv * surface.z, i).rgb;
+        if surface.w > 0.5 { color *= pattern; }
+        let weight = clamp(texel.a * tint.a, 0.0, 1.0);
+        s.albedo = mix(s.albedo, color, weight);
+        s.roughness = mix(s.roughness, surface.x, weight);
+        s.metallic = mix(s.metallic, surface.y, weight);
+    }
+    return s;
 }
 
 @vertex fn shadow_vertex(input: VertexData) -> ShadowVaryings {
@@ -792,6 +831,9 @@ fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f,
     // Cookies pick their mip from these; derivatives need uniform control flow, so they come before the light loop.
     let dpdx_world = dpdx(input.position);
     let dpdy_world = dpdy(input.position);
+    // Layer textures sample with derivatives too.
+    let layered = apply_layers(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
+        clamp(instance.surface.y * mr.x, 0.045, 1.0)), input.layer_uv);
     if instance.surface.z == -2.0 { return albedo; }
     if albedo.a < instance.surface.z { discard; }
 
@@ -804,7 +846,7 @@ fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f,
     }
     let v = direction(frame.eye_count.xyz - input.position);
     let soaked = wet_shore(input.position, geometric_normal, WeatheredSurface(n,
-        albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0), clamp(instance.surface.y * mr.x, 0.045, 1.0)));
+        layered.albedo, layered.metallic, max(layered.roughness, 0.045)));
     let weathered = weather_surface(input.position, geometric_normal, soaked);
     n = weathered.n;
     let color = weathered.albedo;
@@ -838,6 +880,8 @@ fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f,
     let mr = textureSample(metallic_roughness_map, surface_sampler, input.uv).gb;
     let mapped_xy = textureSample(normal_map, surface_sampler, input.uv).xy * 2.0 - 1.0;
     let mapped_normal = vec3f(mapped_xy, sqrt(max(0.0, 1.0 - dot(mapped_xy, mapped_xy))));
+    let layered = apply_layers(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
+        clamp(instance.surface.y * mr.x, 0.045, 1.0)), input.layer_uv);
     if albedo.a < instance.surface.z { discard; }
     let geometric_normal = direction(input.normal);
     var n = geometric_normal;
@@ -847,7 +891,7 @@ fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f,
         n = direction(t * mapped_normal.x * instance.surface.w + b * mapped_normal.y * instance.surface.w + n * mapped_normal.z);
     }
     let soaked = wet_shore(input.position, geometric_normal, WeatheredSurface(n,
-        albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0), clamp(instance.surface.y * mr.x, 0.045, 1.0)));
+        layered.albedo, layered.metallic, max(layered.roughness, 0.045)));
     let weathered = weather_surface(input.position, geometric_normal, soaked);
     return vec4f(weathered.roughness, n * 0.5 + 0.5);
 }

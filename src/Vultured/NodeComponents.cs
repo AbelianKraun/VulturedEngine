@@ -57,6 +57,8 @@ public sealed record NodeComponents
     public SoftBodySettings? SoftBody { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FluidSettings? Fluid { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DynamicLayersSettings? DynamicLayers { get; init; }
 }
 
 /// <summary>Settings for a trail that follows a node in Play mode.</summary>

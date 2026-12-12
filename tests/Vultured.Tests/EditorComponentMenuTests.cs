@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Vultured.Editor;
 
 namespace Vultured.Tests;
@@ -72,6 +74,71 @@ public class EditorComponentMenuTests
         Assert.Throws<ArgumentException>(() => fluid.Set(node, tooBig, Assets));
         Assert.Equal(1000, node.Components!.Fluid!.MaxParticles);
         Assert.Equal(Vector3.One, node.Components.Fluid.Size);
+    }
+
+    [Fact]
+    public void Dynamic_layers_appear_under_rendering_with_neutral_labels_and_need_a_mesh()
+    {
+        var layers = ComponentEditing.Find("dynamicLayers");
+        Assert.Equal("Dynamic layers", layers.Label);
+        Assert.Equal("Rendering", ComponentEditing.Category(layers));
+        Assert.Equal("Resolution (texels)", ComponentEditing.FieldLabel(layers, "resolution"));
+        Assert.Equal("UV set", ComponentEditing.FieldLabel(layers, "uv"));
+        Assert.Equal("Layers", ComponentEditing.FieldLabel(layers, "layers"));
+        Assert.Equal("Needs a Mesh renderer with a mesh.", ComponentEditing.Unavailable(new Node("Empty"), layers, Assets));
+
+        var cube = new Node("Crate") { Components = new() { MeshRenderer = new() { Mesh = "builtin:Cube" } } };
+        Assert.Null(ComponentEditing.Unavailable(cube, layers, Assets));
+        ComponentEditing.AddDefault(cube, layers, Assets);
+        Assert.Equal(512, cube.Components!.DynamicLayers!.Resolution);
+        Assert.Empty(cube.Components.DynamicLayers.Layers);
+    }
+
+    [Fact]
+    public void Dynamic_layers_validation_rejects_bad_settings_and_keeps_the_node_unchanged()
+    {
+        var folder = Directory.CreateTempSubdirectory("vultured-dynamic-layers-");
+        try
+        {
+            var assets = new ProjectAssets(folder.FullName);
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "Assets", "AssetFormats", "swatch.png"), assets.TextureFile("rust.png"));
+            var type = ComponentEditing.Find("dynamicLayers");
+            var node = new Node("Crate") { Components = new() { MeshRenderer = new() { Mesh = "builtin:Cube" } } };
+            DynamicLayer Layer(string name) => new() { Name = name, Coverage = 0.5f, Pattern = LayerPattern.Splotches };
+            JsonObject Patch(object value) => new() { ["layers"] = JsonSerializer.SerializeToNode(value, Workspace.Json) };
+
+            var good = (DynamicLayersSettings)type.Set(node, new JsonObject
+            {
+                ["resolution"] = 256, ["uv"] = nameof(SurfaceUvSet.Uv0),
+                ["layers"] = JsonSerializer.SerializeToNode(new[] { Layer("Rust") with { Texture = "rust.png", Tiling = 8 }, Layer("Moss") }, Workspace.Json),
+            }, assets);
+            Assert.Equal(256, good.Resolution);
+            Assert.Equal(["Rust", "Moss"], good.Layers.Select(layer => layer.Name));
+            Assert.Same(good, node.Components!.DynamicLayers);
+            ComponentEditing.ValidateScene(SceneWith(node), assets);
+
+            Assert.Throws<ArgumentException>(() => type.Set(node, new JsonObject { ["resolution"] = 32 }, assets));
+            Assert.Throws<ArgumentException>(() => type.Set(node, Patch(Enumerable.Range(0, 6).Select(i => Layer($"L{i}")).ToArray()), assets));
+            var missing = Assert.Throws<ArgumentException>(() => type.Set(node, Patch(new[] { Layer("Lost") with { Texture = "missing.png" } }), assets));
+            Assert.Contains("missing.png", missing.Message);
+            Assert.Same(good, node.Components.DynamicLayers);
+
+            // JSON cannot carry NaN, so a script or a hand-edited scene is the way it arrives: scene validation catches it.
+            node.Components = node.Components with { DynamicLayers = good with { Layers = [Layer("Bad") with { Color = new Vector4(float.NaN, 0, 0, 1) }] } };
+            var nan = Assert.Throws<ArgumentException>(() => type.Validate(node, assets));
+            Assert.Contains("Bad", nan.Message);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+
+        static Scene SceneWith(Node node)
+        {
+            var scene = new Scene();
+            scene.Root.Add(node);
+            return scene;
+        }
     }
 
     [Fact]

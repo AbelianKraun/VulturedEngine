@@ -59,5 +59,6 @@ internal static class DrawBatching
 
     public static bool SameMeshAndMaterial(RenderItem a, RenderItem b) =>
         ReferenceEquals(a.Mesh, b.Mesh) && ReferenceEquals(a.Material, b.Material) && ReferenceEquals(a.Skin, b.Skin)
-        && a.LayerMask == b.LayerMask && ReferenceEquals(a.MirrorNode, b.MirrorNode) && ReferenceEquals(a.Lightmap, b.Lightmap);
+        && a.LayerMask == b.LayerMask && ReferenceEquals(a.MirrorNode, b.MirrorNode) && ReferenceEquals(a.Lightmap, b.Lightmap)
+        && ReferenceEquals(a.Layers, b.Layers);
 }

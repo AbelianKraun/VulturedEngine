@@ -239,6 +239,7 @@ public sealed class Node
                 {
                     Skin = skin, LayerMask = LayerMask, MotionKey = this,
                     RayMask = renderer.Settings.RayMask, BakeScene = scene,
+                    LayerSurface = simulation is null && Components?.DynamicLayers is not null ? Runtime.DynamicLayers : null,
                 });
         }
         foreach (var child in _children) child.Collect(items, scene);

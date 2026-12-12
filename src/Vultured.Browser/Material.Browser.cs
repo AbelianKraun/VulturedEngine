@@ -4,7 +4,8 @@ namespace Vultured;
 
 /// <summary>
 /// A shared surface material in the browser player. Every node that draws it sees a change on the next frame, as with
-/// the desktop material. The maps keep the keys of the material asset: the browser has no runtime texture objects.
+/// the desktop material. The maps keep the keys of the material asset; a <see cref="DynamicTexture"/> set as
+/// <see cref="AlbedoTexture"/> replaces the albedo map.
 /// </summary>
 public class Material
 {
@@ -12,6 +13,9 @@ public class Material
 
     /// <summary>The settings the renderer draws, including the map keys of the asset.</summary>
     internal SurfaceSettings Surface { get; private set; }
+
+    /// <summary>A runtime albedo that replaces the asset's map, set by <c>App.CreateMaterial</c> or <c>App.SetMaterialAlbedo</c>.</summary>
+    internal DynamicTexture? AlbedoTexture { get; set; }
 
     public Vector4 BaseColor { get => Surface.BaseColor; set => Surface = Surface with { BaseColor = value }; }
     public float Metallic { get => Surface.Metallic; set => Surface = Surface with { Metallic = Math.Clamp(value, 0, 1) }; }

@@ -87,6 +87,9 @@ void main() {
     vec3 mr = SAMPLE_SURFACE(metallicRoughnessTexture).rgb;
     float metallic = object.surface.x * mr.b;
     float roughness = max(object.surface.y * mr.g, 0.045); // Zero roughness makes the highlight vanish.
+#if defined(MESH_DYNAMIC_LAYERS) && !defined(DISPLACEMENT_FRAGMENT)
+    applyDynamicLayers(albedo, metallic, roughness);
+#endif
 
     vec3 geometric = normalize(surfaceGeometricNormal);
     vec3 N = surfacePass == 1 ? geometric : surfaceNormal();
