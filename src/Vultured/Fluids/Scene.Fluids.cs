@@ -103,13 +103,19 @@ public sealed partial class Scene
     /// <summary>Wall time in milliseconds the fluid steps of the last frame took, set by <see cref="UpdateFluids"/>.</summary>
     internal double FluidFrameMilliseconds { get; private set; }
 
-    // After the frame's first step, a step that would take the frame's fluid time past half a fixed step is dropped:
-    // when the liquid cannot keep up it runs slower instead of lengthening the frame, which would only ask for more steps.
+    /// <summary>
+    /// Set by an <see cref="Application"/> that runs in real time: after the frame's first step, a step that would take
+    /// the frame's fluid wall time past half a fixed step is dropped, so liquid that cannot keep up runs slower instead of
+    /// lengthening the frame, which would only ask for more steps. Off by default, and in deterministic runs, so a given
+    /// delta always advances the liquid by the same steps however long they take.
+    /// </summary>
+    internal bool FluidsHoldFrameRate { get; set; }
+
     // A step is expected to cost the cheaper of the last two, so a one-off stall such as a garbage collection drops nothing.
     private bool StepFluids(FluidSceneSettings settings)
     {
         var expected = Math.Min(_fluidStepSeconds, _previousFluidStepSeconds);
-        if (_fluidFrameSteps > 0 && _fluidFrameSeconds + expected > _fluidClock.StepSeconds / 2) return false;
+        if (FluidsHoldFrameRate && _fluidFrameSteps > 0 && _fluidFrameSeconds + expected > _fluidClock.StepSeconds / 2) return false;
         var start = Stopwatch.GetTimestamp();
         if (_bodyImpulses.Length < _fluidColliderCount * 2) _bodyImpulses = new Vector3[_fluidColliders.Length * 2];
         var impulses = _bodyImpulses.AsSpan(0, _fluidColliderCount * 2);

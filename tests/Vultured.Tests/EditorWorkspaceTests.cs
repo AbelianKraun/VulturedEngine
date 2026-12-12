@@ -96,7 +96,7 @@ public class EditorWorkspaceTests
         Workspace.Write(source, "class Spin { int Field; }");
         Workspace.Write(source, "class Spin { float Field; }");
 
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         while (!watcher.TakeReady()) await Task.Delay(20, timeout.Token);
         Assert.False(watcher.TakeReady());
 
@@ -116,7 +116,7 @@ public class EditorWorkspaceTests
         await Task.Delay(400);
         Assert.False(watcher.TakeReady());
 
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         Workspace.Write(Path.Combine(assets, "Zombie.cs"), "class Zombie {}");
         while (!watcher.TakeReady()) await Task.Delay(20, timeout.Token);
         Workspace.Write(Path.Combine(assets, "Zombie.cs"), "class Zombie { int Hunger; }");

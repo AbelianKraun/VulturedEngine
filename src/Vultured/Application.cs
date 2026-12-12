@@ -280,10 +280,12 @@ public abstract partial class Application : IDisposable
             Renderer.ApplySceneWater(_waterScenes, SimulationDelta);
             Renderer.ApplySceneGrass(Scene);
             var fluidDelta = SimulationDelta ?? 0;
+            Scene.FluidsHoldFrameRate = !_options.Deterministic;
             Scene.UpdateFluids(fluidDelta, Scene.Landscape is { Collision: true } ? Renderer.Terrain?.Heightfield : null);
             var fluidMilliseconds = Scene.FluidFrameMilliseconds;
             foreach (var scene in AdditiveScenes)
             {
+                scene.FluidsHoldFrameRate = !_options.Deterministic;
                 scene.UpdateFluids(fluidDelta);
                 fluidMilliseconds += scene.FluidFrameMilliseconds;
             }

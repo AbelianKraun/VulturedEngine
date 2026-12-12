@@ -232,6 +232,34 @@ public class PhysicsTests
     }
 
     [PhysXFact]
+    public void Worlds_can_coexist_and_dispose_in_any_order()
+    {
+        var first = new PhysicsWorld();
+        var second = new PhysicsWorld();
+        first.CreateStatic(new ColliderShape.Sphere(1f), Vector3.Zero);
+        first.Dispose();
+        second.CreateDynamic(new ColliderShape.Sphere(1f), Vector3.Zero);
+        second.Advance(0.1f);
+        second.Dispose();
+        second.Dispose();
+        Assert.Equal(0, PhysicsWorld.LiveNativeObjects);
+    }
+}
+
+/// <summary>
+/// Tests that measure the private memory of the whole process run alone: a non-parallel collection starts only after every
+/// other collection has finished, and memory other tests allocate meanwhile cannot count as growth.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class ProcessMemoryCollection
+{
+    public const string Name = "Process memory";
+}
+
+[Collection(ProcessMemoryCollection.Name)]
+public class ProcessMemoryTests
+{
+    [PhysXFact]
     public void Disposing_releases_everything_across_100_worlds()
     {
         static void CreateAndDispose()
@@ -257,19 +285,5 @@ public class PhysicsTests
         Assert.True(process.PrivateMemorySize64 - memoryBefore < 16 * 1024 * 1024,
             $"Private memory grew by {(process.PrivateMemorySize64 - memoryBefore) / 1024} KB over 100 worlds.");
         Assert.True(process.Threads.Count - threadsBefore <= 2, "Worker threads were not released.");
-    }
-
-    [PhysXFact]
-    public void Worlds_can_coexist_and_dispose_in_any_order()
-    {
-        var first = new PhysicsWorld();
-        var second = new PhysicsWorld();
-        first.CreateStatic(new ColliderShape.Sphere(1f), Vector3.Zero);
-        first.Dispose();
-        second.CreateDynamic(new ColliderShape.Sphere(1f), Vector3.Zero);
-        second.Advance(0.1f);
-        second.Dispose();
-        second.Dispose();
-        Assert.Equal(0, PhysicsWorld.LiveNativeObjects);
     }
 }

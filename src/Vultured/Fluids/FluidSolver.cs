@@ -27,6 +27,8 @@ internal sealed class FluidSolver
     private Vector3[] _wallGradient = [];
     private float[] _lambda = [];
     private float[] _age = [];
+    // Neighbour lists, MaxNeighbours slots per particle, grown with the particle count rather than the capacity: they
+    // take more memory than all the other arrays together, and a volume rarely holds as many particles as it may.
     private int[] _neighbours = [];
     private int[] _neighbourCount = [];
     private int[] _cell = [];
@@ -96,7 +98,7 @@ internal sealed class FluidSolver
         Array.Resize(ref _spareKeys, capacity);
         Array.Resize(ref _sorted, capacity);
         Array.Resize(ref _neighbourCount, capacity);
-        Array.Resize(ref _neighbours, capacity * MaxNeighbours);
+        if (_neighbours.Length > capacity * MaxNeighbours) _neighbours = [];
         var buckets = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(capacity, 1) * 2);
         _cellStart = new int[buckets + 1];
         _cursor = new int[buckets];
@@ -166,6 +168,8 @@ internal sealed class FluidSolver
         _impulses.AsSpan(0, impulseSlots).Clear();
 
         BuildGrid();
+        if (_neighbours.Length < Count * MaxNeighbours)
+            _neighbours = new int[Math.Min((int)BitOperations.RoundUpToPowerOf2((uint)Count), Capacity) * MaxNeighbours];
         Run(_findNeighbours);
         for (var iteration = 0; iteration < parameters.Iterations; iteration++)
         {

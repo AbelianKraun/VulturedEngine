@@ -6,6 +6,8 @@ using ImGuiNET;
 
 namespace Vultured.Tests;
 
+// ImGui keeps one current context per process: tests that create one must not run in parallel.
+[Collection("ImGui context")]
 public class EditorDesignTests
 {
     [Fact]
