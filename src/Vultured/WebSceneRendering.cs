@@ -83,29 +83,62 @@ internal static class WebSceneRendering
     }
 
     /// <summary>RGBA8 pixels resampled bilinearly to <paramref name="size"/> squared, the shape of a web light image layer.</summary>
+    /// <remarks>
+    /// Weights are 8-bit fixed point and the column taps are worked out once, because the browser interprets this loop:
+    /// a cube cookie fills six layers in the frame a script assigns it.
+    /// </remarks>
     internal static byte[] ResizeRgba(ReadOnlySpan<byte> rgba, int width, int height, int size)
     {
         if (width == size && height == size) return rgba.ToArray();
         var result = new byte[size * size * 4];
+        var left = new int[size];
+        var right = new int[size];
+        var weight = new int[size];
+        for (var x = 0; x < size; x++)
+            (left[x], right[x], weight[x]) = Tap((x + 0.5f) * width / size - 0.5f, width);
         for (var y = 0; y < size; y++)
         {
-            var sy = Math.Clamp((y + 0.5f) * height / size - 0.5f, 0, height - 1);
-            int y0 = (int)sy, y1 = Math.Min(y0 + 1, height - 1);
-            var fy = sy - y0;
+            var (y0, y1, fy) = Tap((y + 0.5f) * height / size - 0.5f, height);
+            var top = rgba.Slice(y0 * width * 4, width * 4);
+            var bottom = rgba.Slice(y1 * width * 4, width * 4);
+            var output = result.AsSpan(y * size * 4, size * 4);
             for (var x = 0; x < size; x++)
             {
-                var sx = Math.Clamp((x + 0.5f) * width / size - 0.5f, 0, width - 1);
-                int x0 = (int)sx, x1 = Math.Min(x0 + 1, width - 1);
-                var fx = sx - x0;
+                int a = left[x] * 4, b = right[x] * 4, fx = weight[x], o = x * 4;
                 for (var c = 0; c < 4; c++)
                 {
-                    var top = float.Lerp(rgba[(y0 * width + x0) * 4 + c], rgba[(y0 * width + x1) * 4 + c], fx);
-                    var bottom = float.Lerp(rgba[(y1 * width + x0) * 4 + c], rgba[(y1 * width + x1) * 4 + c], fx);
-                    result[(y * size + x) * 4 + c] = (byte)MathF.Round(float.Lerp(top, bottom, fy));
+                    var upper = top[a + c] * (256 - fx) + top[b + c] * fx;
+                    var lower = bottom[a + c] * (256 - fx) + bottom[b + c] * fx;
+                    output[o + c] = (byte)((upper * (256 - fy) + lower * fy + 32768) >> 16);
                 }
             }
         }
         return result;
+
+        static (int Near, int Far, int Weight) Tap(float source, int length)
+        {
+            var clamped = Math.Clamp(source, 0, length - 1);
+            var near = (int)clamped;
+            return (near, Math.Min(near + 1, length - 1), (int)MathF.Round((clamped - near) * 256));
+        }
+    }
+
+    /// <summary>Rewrites linear RGBA8 colour in place as sRGB-encoded bytes, alpha unchanged, for an sRGB light image layer.</summary>
+    internal static void EncodeSrgb(Span<byte> rgba)
+    {
+        Span<byte> table = stackalloc byte[256];
+        for (var i = 0; i < 256; i++)
+        {
+            var linear = i / 255f;
+            var encoded = linear <= 0.0031308f ? linear * 12.92f : 1.055f * MathF.Pow(linear, 1 / 2.4f) - 0.055f;
+            table[i] = (byte)MathF.Round(encoded * 255f);
+        }
+        for (var i = 0; i + 3 < rgba.Length; i += 4)
+        {
+            rgba[i] = table[rgba[i]];
+            rgba[i + 1] = table[rgba[i + 1]];
+            rgba[i + 2] = table[rgba[i + 2]];
+        }
     }
 
     internal static IEnumerable<Node> VisibleNodes(Node node)

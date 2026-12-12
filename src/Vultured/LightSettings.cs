@@ -74,11 +74,7 @@ public readonly record struct DirectionalLight(Vector3 Direction, Vector3 Color)
 /// </summary>
 /// <param name="Color">Linear RGB colour multiplied by intensity.</param>
 /// <param name="Cookie">Optional cube map that tints the light by the direction it leaves in, e.g. a gobo; multiplies <paramref name="Color"/>.</param>
-public readonly record struct PointLight(Vector3 Position, Vector3 Color, float Range = 10f
-#if !VULTURED_BROWSER
-    , CubeTexture? Cookie = null
-#endif
-    )
+public readonly record struct PointLight(Vector3 Position, Vector3 Color, float Range = 10f, CubeTexture? Cookie = null)
 {
     public bool CastShadows { get; init; }
     public PointShadowResolution ShadowResolution { get; init; } = PointShadowResolution.Medium;
@@ -101,13 +97,8 @@ public readonly record struct PointLight(Vector3 Position, Vector3 Color, float 
 /// is twice the outer angle; its colour multiplies <paramref name="Color"/>. Load it with <c>srgb: true</c>.
 /// </param>
 public readonly record struct SpotLight(
-    Vector3 Position, Vector3 Direction, Vector3 Color, float Range = 10f, float InnerAngle = 0.35f, float OuterAngle = 0.6f
-#if !VULTURED_BROWSER
-    , Texture? Cookie = null
-#else
-    , string? Cookie = null
-#endif
-    );
+    Vector3 Position, Vector3 Direction, Vector3 Color, float Range = 10f, float InnerAngle = 0.35f, float OuterAngle = 0.6f,
+    Texture? Cookie = null);
 
 /// <summary>
 /// An area light as the renderer draws it in one frame; scenes author it as a node with <see cref="AreaLightSettings"/>.
@@ -126,13 +117,7 @@ public readonly record struct SpotLight(
 /// </param>
 public readonly record struct RectLight(
     Vector3 Position, Vector3 Right, Vector3 Up, Vector3 Color, float Intensity = 1f, float Range = 10f,
-    bool TwoSided = false
-#if !VULTURED_BROWSER
-    , Texture? Image = null
-#else
-    , string? Image = null
-#endif
-    );
+    bool TwoSided = false, Texture? Image = null);
 
 /// <summary>A light that shines from the node's position in every direction. Colour and range are here; the position is the node's.</summary>
 public sealed record PointLightSettings
@@ -253,7 +238,6 @@ public sealed class Light
     /// <summary>Unit direction the light travels: the node's forward axis (local -Z) in world space.</summary>
     public Vector3 Direction => LightGather.Forward(Node.WorldMatrix);
 
-#if !VULTURED_BROWSER
     private Texture? _cookie;
     private CubeTexture? _cubeCookie;
 
@@ -301,7 +285,6 @@ public sealed class Light
         _cubeCookie = key is null || !point ? null : resolveCube!(key);
         ResolvedKey = key;
     }
-#endif
 
     private void Update(Func<DirectionalLightSettings, DirectionalLightSettings> sun, Func<PointLightSettings, PointLightSettings> point,
         Func<SpotLightSettings, SpotLightSettings> spot, Func<AreaLightSettings, AreaLightSettings> area)
@@ -351,40 +334,23 @@ internal sealed class LightGather
         if (node.Components is { } components)
         {
             var world = node.WorldMatrix;
-#if !VULTURED_BROWSER
             var runtime = node.Runtime.Light;
             runtime?.Refresh(scene.ResolveSceneTexture, scene.ResolveSceneCube);
-#endif
             if (components.DirectionalLight is { } directional && sun && Sun is null)
                 Sun = new DirectionalLight(Forward(world), directional.Color * directional.Intensity);
             if (components.PointLight is { } point)
-                Points.Add(new PointLight(world.Translation, point.Color * point.Intensity, point.Range
-#if !VULTURED_BROWSER
-                    , runtime!.CubeCookie
-#endif
-                    )
+                Points.Add(new PointLight(world.Translation, point.Color * point.Intensity, point.Range, runtime!.CubeCookie)
                 {
                     CastShadows = point.CastShadows, ShadowResolution = point.ShadowResolution, ShadowBias = point.ShadowBias,
                 });
             if (components.SpotLight is { } spot)
                 Spots.Add(new SpotLight(world.Translation, Forward(world), spot.Color * spot.Intensity, spot.Range,
-                    spot.InnerAngle, spot.OuterAngle
-#if !VULTURED_BROWSER
-                    , runtime!.Cookie
-#else
-                    , spot.Cookie
-#endif
-                    ));
+                    spot.InnerAngle, spot.OuterAngle, runtime!.Cookie));
             if (components.AreaLight is { } area)
             {
                 var (right, up) = AreaAxes(world, area.Size);
-                Rects.Add(new RectLight(world.Translation, right, up, area.Color, area.Intensity, area.Range, area.TwoSided
-#if !VULTURED_BROWSER
-                    , runtime!.Cookie
-#else
-                    , area.Image
-#endif
-                    ));
+                Rects.Add(new RectLight(world.Translation, right, up, area.Color, area.Intensity, area.Range, area.TwoSided,
+                    runtime!.Cookie));
             }
         }
         foreach (var child in node.Children) Add(scene, child, sun);

@@ -453,11 +453,13 @@ public sealed partial class Scene
     public Node CreateProjector(string name, ProjectorSettings settings) =>
         Root.Add(new Node(name) { Projector = settings });
 
-#if !VULTURED_BROWSER
+    /// <summary>Loads a texture by key for a light's cookie or image; the second argument asks for a normal map.</summary>
     internal Func<string, bool, Texture?>? ResolveSceneTexture { get; set; }
+    /// <summary>Loads a point light's cube cookie by its six image keys joined by ';'.</summary>
+    internal Func<string, CubeTexture?>? ResolveSceneCube { get; set; }
+#if !VULTURED_BROWSER
     /// <summary>Loads a linear (not sRGB) texture by key, such as a water flow or normal map.</summary>
     internal Func<string, Texture?>? ResolveLinearSceneTexture { get; set; }
-    internal Func<string, CubeTexture?>? ResolveSceneCube { get; set; }
 
     internal Texture? ResolveProjectorImage(Node node) =>
         Live(node.Runtime.Projector?.Video?.Texture) ?? Live(node.Runtime.Projector?.Image)

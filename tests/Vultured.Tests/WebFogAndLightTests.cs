@@ -130,4 +130,72 @@ public sealed class WebFogAndLightTests
         Assert.Equal(checker[12..], resized[^4..]);
         Assert.Equal(checker, WebSceneRendering.ResizeRgba(checker, 2, 2, 2));
     }
+
+    [Fact]
+    public void LinearLightImagesAreEncodedForTheSrgbLayers()
+    {
+        byte[] pixels = [0, 255, 188, 77];
+        WebSceneRendering.EncodeSrgb(pixels);
+        // Black and white stay, mid linear grey brightens, alpha is untouched.
+        Assert.Equal([0, 255, 223, 77], pixels);
+    }
+
+    [Fact]
+    public void A_behaviour_assigns_and_removes_script_cookies_that_the_frame_gathers()
+    {
+        var scene = new Scene();
+        var spot = scene.CreateSpotLight("Window", new Vector3(0, 4, 0), -Vector3.UnitY, new SpotLightSettings { Range = 9 });
+        var lamp = scene.CreatePointLight("Lamp", new Vector3(2, 2, 0), new PointLightSettings { Range = 6 });
+        var panel = scene.CreateAreaLight("Panel", new Vector3(0, 2, -3), Quaternion.Identity, new AreaLightSettings());
+        // A scene's key resolves through the player; the script's own textures replace it.
+        var authored = new DynamicTexture(4, 4);
+        scene.ResolveSceneTexture = (_, _) => authored;
+        spot.Components = spot.Components! with { SpotLight = spot.Components.SpotLight! with { Cookie = "gobo.png" } };
+        var services = FluidTests.Services(scene);
+        using var scripts = new ScriptSession(scene, null!, services, null);
+        var script = scripts.Add(spot, new CookieScript(lamp, panel));
+
+        var lights = new LightGather();
+        lights.Add(scene, sun: false);
+        Assert.Same(script.Window, Assert.Single(lights.Spots).Cookie);
+        Assert.Same(script.Stars, Assert.Single(lights.Points).Cookie);
+        Assert.Same(script.Window, Assert.Single(lights.Rects).Image);
+        Assert.Equal(8, LightPacking.Point(lights.Points[0], 8).Extra.Z);
+
+        scripts.Update(new Time());
+        lights.Clear();
+        lights.Add(scene, sun: false);
+        Assert.Null(lights.Spots[0].Cookie);
+        Assert.Null(lights.Points[0].Cookie);
+        Assert.Null(lights.Rects[0].Image);
+
+        // A new key in the settings resolves again, over what the script assigned.
+        spot.Components = spot.Components! with { SpotLight = spot.Components.SpotLight! with { Cookie = "other.png" } };
+        lights.Clear();
+        lights.Add(scene, sun: false);
+        Assert.Same(authored, lights.Spots[0].Cookie);
+        Assert.Same(authored, services.GetLight(spot)!.Cookie);
+    }
+
+    /// <summary>Example script: gives the spot and the area light a painted window and the lamp a cube cookie, then removes them.</summary>
+    private sealed class CookieScript(Node lamp, Node panel) : Behaviour
+    {
+        public DynamicTexture Window { get; } = new(8, 8);
+        public CubeTexture Stars { get; } = CubeTexture.Generate(2, direction => direction.Y > 0 ? Vector3.UnitZ : Vector3.UnitX);
+
+        public override void Start()
+        {
+            Window.SetPixels(new TexelRect(0, 0, 4, 4), new byte[4 * 4 * 4]);
+            App.GetLight(Node)!.Cookie = Window;
+            App.GetLight(lamp)!.CubeCookie = Stars;
+            App.GetLight(panel)!.Cookie = Window;
+        }
+
+        public override void Update(Time time)
+        {
+            App.GetLight(Node)!.Cookie = null;
+            App.GetLight(lamp)!.CubeCookie = null;
+            App.GetLight(panel)!.Cookie = null;
+        }
+    }
 }

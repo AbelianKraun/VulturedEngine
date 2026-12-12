@@ -67,8 +67,6 @@ internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, Bui
                 yield return Warning("Realistic ocean", "This surface disappears on the web. Choose a non-FFT ocean preset.");
             if (c.PointLight is { CastShadows: true } && rendering.PointShadowBudget > 0)
                 yield return Warning("Point shadows", "Point lights illuminate objects without casting shadows.");
-            if (c.PointLight?.Cookie is { Length: > 0 })
-                yield return Warning("Point cookie", "Point lights ignore cube cookies.");
             if (c.ElectricArc is not null)
                 yield return Warning("Electric arc", "The browser omits the arc ribbon.");
         }

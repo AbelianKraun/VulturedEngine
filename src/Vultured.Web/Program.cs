@@ -98,7 +98,8 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly PackedAssets _project;
     private readonly AudioDevice _audio = new(new WebAudio());
     private readonly Dictionary<string, SoundBuffer> _sounds = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Texture?> _sprites = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Texture?> _images = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CubeTexture?> _cubes = new(StringComparer.Ordinal);
     private readonly Canvas2D _canvas;
     private readonly SceneLoading _loading;
     private readonly WebPhysics _physics;
@@ -167,6 +168,10 @@ internal sealed partial class BrowserSession : IDisposable
             item.Owned.Add(assets);
             AddWorldText(scene);
             AddParticles(item);
+            // Light components resolve their cookie and image keys through these, so a script reads them from Light.
+            scene.ResolveSceneTexture = (key, _) => PackageImage(key);
+            scene.ResolveSceneCube = PackageCube;
+            foreach (var node in WebPhysics.Nodes(scene.Root)) node.Runtime.Light?.Refresh(scene.ResolveSceneTexture, PackageCube);
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas,
                 item.Renderer.MaterialAsset, _project.Open, _project.OpenTexture)
             {
@@ -204,16 +209,36 @@ internal sealed partial class BrowserSession : IDisposable
     {
         foreach (var node in Scene.AuthoredNodes(item.Scene.Root))
             if (node.Components?.Particles is { } settings)
-                item.Particles.Add(item.Scene, node, settings).Texture = settings.Texture is { } key ? ComponentSprite(key) : null;
+                item.Particles.Add(item.Scene, node, settings).Texture = settings.Texture is { } key ? PackageImage(key) : null;
     }
 
-    /// <summary>The sprite a component names, loaded once per session; null, with a warning, when it is not in the package.</summary>
-    private Texture? ComponentSprite(string key)
+    /// <summary>
+    /// The colour image a component names (a particle sprite, a light cookie or image), loaded once per session so its
+    /// users share one upload; null, with a warning, when it is not in the package.
+    /// </summary>
+    private Texture? PackageImage(string key)
     {
-        if (_sprites.TryGetValue(key, out var sprite)) return sprite;
+        if (_images.TryGetValue(key, out var image)) return image;
         using var stream = _project.OpenTexture(key, BuildAssetKind.Color);
-        if (stream is null) Log.Warning($"A particle emitter draws the default sprite: its texture '{key}' is not in the game package.");
-        return _sprites[key] = stream is null ? null : Texture.FromPackage(key, BuildAssetKind.Color, stream);
+        if (stream is null) Log.Warning($"The image '{key}' is not in the game package: its component draws without it.");
+        return _images[key] = stream is null ? null : Texture.FromPackage(key, BuildAssetKind.Color, stream);
+    }
+
+    /// <summary>A point light's cube cookie from its six face images, loaded once per session; null, with a warning, when one is missing.</summary>
+    private CubeTexture? PackageCube(string key)
+    {
+        if (_cubes.TryGetValue(key, out var cube)) return cube;
+        try
+        {
+            cube = CubeTexture.FromImages(key.Split(';'), face => _project.OpenTexture(face, BuildAssetKind.Pixels)
+                ?? throw new FileNotFoundException($"The cube face '{face}' is not in the game package."));
+            cube.Key = key;
+        }
+        catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException)
+        {
+            Log.Warning($"A point light shines without its cookie: {error.Message}");
+        }
+        return _cubes[key] = cube;
     }
 
     private void Remove(string name)
@@ -311,7 +336,8 @@ internal sealed partial class BrowserSession : IDisposable
         _thunder.Dispose();
         foreach (var sound in _sounds.Values) sound.Dispose();
         _sounds.Clear();
-        _sprites.Clear();
+        _images.Clear();
+        _cubes.Clear();
         _loading.Dispose();
         Input.Dispose();
         _pack.Dispose();

@@ -10,8 +10,11 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
 {
     internal const int ShadowSize = 1024;
     private const int MaxLights = 16;
-    /// <summary>The side and count of the light image layers in webgpu.js.</summary>
-    internal const int LightImageSize = 256, LightImageLayers = 8;
+    /// <summary>
+    /// The side of the light image layers in webgpu.js, the layers for spot cookies and area-light images, and the point
+    /// cookie cubes after them, six layers each.
+    /// </summary>
+    internal const int LightImageSize = 256, LightImageLayers = 8, LightCubeSlots = 4;
     private readonly Dictionary<string, Part> _meshes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SurfaceSettings> _materials = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Material> _materialAssets = new(StringComparer.Ordinal);
@@ -52,7 +55,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private static readonly WorldTextBatcher TextBatcher = new();
     private static readonly Dictionary<WorldTextFont, int> TextAtlases = [];
     private static readonly List<WorldText> WorldTexts = [];
-    private static readonly Dictionary<string, (int Layer, long Used)> LightImages = new(StringComparer.Ordinal);
+    private static LayerCache<Texture> _lightImages = new(LightImageLayers);
+    private static LayerCache<CubeTexture> _lightCubes = new(LightCubeSlots);
     private static long _frameNumber;
     private static bool _ltcUploaded;
     /// <summary>The lighting the environment maps were last baked for, and the time that bake started.</summary>
@@ -87,6 +91,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         }
 
         _frameNumber++;
+        _lightImages.BeginFrame();
+        _lightCubes.BeginFrame();
         WebSceneRendering.SelectLights(Gathered, projection, camera.Position, MaxLights, Selected);
         var lights = new GpuLight[MaxLights];
         for (var i = 0; i < Selected.Count; i++)
@@ -94,7 +100,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             var (type, index) = Selected[i];
             lights[i] = type switch
             {
-                LightType.Point => LightPacking.Point(Gathered.Points[index], -1),
+                LightType.Point => LightPacking.Point(Gathered.Points[index], CubeLayer(Gathered.Points[index].Cookie)),
                 LightType.Spot => LightPacking.Spot(Gathered.Spots[index], ImageLayer(assets, Gathered.Spots[index].Cookie)),
                 _ => LightPacking.Rect(Gathered.Rects[index], ImageLayer(assets, Gathered.Rects[index].Image)),
             };
@@ -159,35 +165,62 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private static Frustum ViewFrustum { get; set; }
 
     /// <summary>
-    /// The light image layer holding a cookie or area-light image, uploading it at <see cref="LightImageSize"/> squared
-    /// the first time; with every layer taken, the image unused for longest gives up its layer. -1 without an image.
+    /// The light image layer holding a cookie or area-light image, which the texture fills at <see cref="LightImageSize"/>
+    /// squared when it gets the layer, as on desktop: later changes to a <see cref="DynamicTexture"/> do not reach it. With
+    /// every layer taken, the image unused for longest gives up its layer. -1 without an image or a free layer.
     /// </summary>
-    private static int ImageLayer(PackedAssets assets, string? key)
+    private static int ImageLayer(PackedAssets assets, Texture? texture)
     {
-        if (key is null) return -1;
-        if (LightImages.TryGetValue(key, out var entry))
-        {
-            LightImages[key] = entry with { Used = _frameNumber };
-            return entry.Layer;
-        }
-        var layer = LightImages.Count;
-        if (layer == LightImageLayers)
-        {
-            var oldest = LightImages.MinBy(item => item.Value.Used);
-            if (oldest.Value.Used == _frameNumber) return -1; // Every layer serves this frame.
-            LightImages.Remove(oldest.Key);
-            layer = oldest.Value.Layer;
-        }
-        using var stream = assets.OpenTexture(key, BuildAssetKind.Color) ?? throw new FileNotFoundException($"Missing light image '{key}'.");
-        var data = CookedTexture.ReadData(stream);
-        // The smallest mip level that still covers a layer, so the resampling never skips texels.
-        var level = 0;
-        while (level + 1 < data.Levels.Length && CookedTexture.Dimension(data.Width, level + 1) >= LightImageSize
-            && CookedTexture.Dimension(data.Height, level + 1) >= LightImageSize) level++;
-        LightImage(layer, WebSceneRendering.ResizeRgba(data.DecodeLevel(level), CookedTexture.Dimension(data.Width, level),
-            CookedTexture.Dimension(data.Height, level), LightImageSize));
-        LightImages[key] = (layer, _frameNumber);
+        if (texture is null or { IsDisposed: true }) return -1;
+        var layer = _lightImages.Acquire(texture, out var assigned);
+        if (assigned) LightImage(layer, LightImagePixels(assets, texture));
         return layer;
+    }
+
+    /// <summary>The first of the six layers (+X, -X, +Y, -Y, +Z, -Z) holding a point light's cube cookie; -1 without one.</summary>
+    private static int CubeLayer(CubeTexture? cube)
+    {
+        if (cube is null) return -1;
+        var slot = _lightCubes.Acquire(cube, out var assigned);
+        if (slot < 0) return -1;
+        var first = LightImageLayers + slot * CubeTexture.FaceCount;
+        if (assigned)
+            for (var face = 0; face < CubeTexture.FaceCount; face++)
+                LightImage(first + face, WebSceneRendering.ResizeRgba(cube.Face(face), cube.Size, cube.Size, LightImageSize));
+        return first;
+    }
+
+    /// <summary>A texture's pixels resampled to one sRGB light image layer: a package image, a script's pixels or a dynamic texture.</summary>
+    private static byte[] LightImagePixels(PackedAssets assets, Texture texture)
+    {
+        byte[] pixels;
+        if (texture is DynamicTexture dynamic)
+            pixels = WebSceneRendering.ResizeRgba(dynamic.Rgba, texture.Width, texture.Height, LightImageSize);
+        else if (texture.Pixels is { } rgba)
+            pixels = WebSceneRendering.ResizeRgba(rgba, texture.Width, texture.Height, LightImageSize);
+        else
+        {
+            using var stream = assets.OpenTexture(texture.AssetKey!, texture.Kind)
+                ?? throw new FileNotFoundException($"Missing light image '{texture.AssetKey}'.");
+            long position = stream.CanSeek ? stream.Position : 0;
+            if (CookedTexture.ReadData(stream, out var prefix) is { } data)
+            {
+                // The smallest mip level that still covers a layer, so the resampling never skips texels.
+                var level = 0;
+                while (level + 1 < data.Levels.Length && CookedTexture.Dimension(data.Width, level + 1) >= LightImageSize
+                    && CookedTexture.Dimension(data.Height, level + 1) >= LightImageSize) level++;
+                pixels = WebSceneRendering.ResizeRgba(data.DecodeLevel(level), CookedTexture.Dimension(data.Width, level),
+                    CookedTexture.Dimension(data.Height, level), LightImageSize);
+            }
+            else
+            {
+                var image = CookedTexture.ReadRaster(stream, position, prefix);
+                pixels = WebSceneRendering.ResizeRgba(image.Data, image.Width, image.Height, LightImageSize);
+            }
+        }
+        // The layers are sRGB, as on desktop, where the blit encodes a linear texture's values.
+        if (!texture.Srgb) WebSceneRendering.EncodeSrgb(pixels);
+        return pixels;
     }
 
     internal MeshData? FindMesh(string key) => ResolvePart(key).Data;
@@ -257,15 +290,15 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             var surface = new SurfaceSettings
             {
                 BaseColor = new(0, 0, 0, 1), Metallic = 0, Roughness = 1, AlphaMode = AlphaMode.Blend,
-                EmissiveColor = light.Color * light.Intensity, EmissiveMap = light.Image,
+                EmissiveColor = light.Color * light.Intensity,
             };
-            DrawPart(quad, quad, surface, world, [], camera, "", default);
+            DrawPart(quad, quad, surface, world, [], camera, "", new RuntimeMaps(null, null, null, light.Image));
         }
         ReleaseUnusedRuntime();
     }
 
-    /// <summary>The script textures of the node's shared material and the node's Dynamic layers; any may be null.</summary>
-    private readonly record struct RuntimeMaps(Texture? Albedo, Texture? Normal, DynamicLayerSurface? Layers);
+    /// <summary>The script textures of the node's shared material, the node's Dynamic layers and an area light's image; any may be null.</summary>
+    private readonly record struct RuntimeMaps(Texture? Albedo, Texture? Normal, DynamicLayerSurface? Layers, Texture? Emissive = null);
 
     private void DrawPart(Part part, Part imported, SurfaceSettings appearance, Matrix4x4 world, Matrix4x4[] palette,
         Camera camera, string video, RuntimeMaps runtime)
@@ -285,7 +318,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             : Texture(appearance.NormalMap, BuildAssetKind.Normal, maps?.NormalImage ?? -1);
         var mr = Texture(appearance.MetallicRoughnessMap, BuildAssetKind.Linear, maps?.MetallicRoughnessImage ?? -1);
         var occ = Texture(appearance.OcclusionMap, BuildAssetKind.Linear, maps?.OcclusionImage ?? -1);
-        var emissive = Texture(appearance.EmissiveMap, BuildAssetKind.Color, maps?.EmissiveImage ?? -1);
+        var emissive = runtime.Emissive is { IsDisposed: false } emissiveTexture ? TextureId(assets, emissiveTexture)
+            : Texture(appearance.EmissiveMap, BuildAssetKind.Color, maps?.EmissiveImage ?? -1);
         var albedo = runtime.Albedo is { IsDisposed: false } albedoTexture ? TextureId(assets, albedoTexture)
             : Texture(appearance.Albedo, BuildAssetKind.Color, maps?.BaseColorImage ?? -1);
         var cutoff = appearance.AlphaMode == AlphaMode.Mask ? appearance.AlphaCutoff : -1;
@@ -485,7 +519,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     /// <summary>The device was replaced: the shared light images, LTC table and fog history are gone with it.</summary>
     internal static void ResetSharedGpu()
     {
-        LightImages.Clear();
+        _lightImages = new(LightImageLayers);
+        _lightCubes = new(LightCubeSlots);
         _ltcUploaded = false;
         _environmentFor = null;
         _oceanMesh = 0;

@@ -76,6 +76,8 @@
                       ../Vultured/Camera.cs;
                       ../Vultured/CloudHistory.cs;
                       ../Vultured/CookedTexture.cs;
+                      ../Vultured/CubeTexture.cs;
+                      ../Vultured/LayerCache.cs;
                       ../Vultured/Decals.cs;
                       ../Vultured/Bc7*.cs;
                       ../Vultured/DisplacementSettings.cs;

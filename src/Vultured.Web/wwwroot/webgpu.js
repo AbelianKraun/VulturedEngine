@@ -9,9 +9,10 @@ const shadowSize = 1024;
 // FogMath.Width, Height and Slices: the froxel grid, with one more slice for the integrated near plane.
 const fogSize = [160, 90, 48];
 const fogUniformBytes = 1168;
-// WebGpuRenderer.LightImageSize and LightImageLayers: spot cookies and area-light images, one layer each.
+// WebGpuRenderer.LightImageSize, LightImageLayers and LightCubeSlots: spot cookies and area-light images one layer each,
+// then the point cookie cubes six layers each.
 const lightImageSize = 256;
-const lightImageLayers = 8;
+const lightImageLayers = 8 + 4 * 6;
 const ltcSize = 64;
 const hdrFormat = "rgba16float";
 // PostUniforms.BloomLevels: the bloom chain halves the HDR image this many times.

@@ -227,13 +227,46 @@ fn spot_cookie_uv(light: Light, position: vec3f) -> vec2f {
     return vec2f(0.5 + 0.5 * p.x, 0.5 - 0.5 * p.y);
 }
 
+// A point cookie keeps its six faces in consecutive light image layers (+X, -X, +Y, -Y, +Z, -Z), so the face a
+// direction from the light leaves through is picked here, as a cube sampler would.
+fn cube_face(d: vec3f) -> i32 {
+    let a = abs(d);
+    if a.x >= a.y && a.x >= a.z { return select(1, 0, d.x >= 0.0); }
+    if a.y >= a.z { return select(3, 2, d.y >= 0.0); }
+    return select(5, 4, d.z >= 0.0);
+}
+
+// Coordinates on a face, row 0 at the top, inverting the Vulkan cube map table of CubeTexture.Direction.
+fn cube_face_uv(d: vec3f, face: i32) -> vec2f {
+    var st: vec2f;
+    switch face {
+        case 0: { st = vec2f(-d.z, -d.y) / max(abs(d.x), 1e-6); }
+        case 1: { st = vec2f(d.z, -d.y) / max(abs(d.x), 1e-6); }
+        case 2: { st = vec2f(d.x, d.z) / max(abs(d.y), 1e-6); }
+        case 3: { st = vec2f(d.x, -d.z) / max(abs(d.y), 1e-6); }
+        case 4: { st = vec2f(d.x, -d.y) / max(abs(d.z), 1e-6); }
+        default: { st = vec2f(-d.x, -d.y) / max(abs(d.z), 1e-6); }
+    }
+    return clamp(st * 0.5 + 0.5, vec2f(0), vec2f(1));
+}
+
 // The cookie's colour at a surface point. The derivatives of the world position pick the mip.
 fn light_cookie(light: Light, position: vec3f, dpdx_world: vec3f, dpdy_world: vec3f) -> vec3f {
-    if light.extra.y < 0.0 { return vec3f(1); }
-    let uv = spot_cookie_uv(light, position);
-    let ddx = spot_cookie_uv(light, position + dpdx_world) - uv;
-    let ddy = spot_cookie_uv(light, position + dpdy_world) - uv;
-    return textureSampleGrad(light_images, light_sampler, uv, i32(light.extra.y), ddx, ddy).rgb;
+    if light.extra.y >= 0.0 {
+        let uv = spot_cookie_uv(light, position);
+        let ddx = spot_cookie_uv(light, position + dpdx_world) - uv;
+        let ddy = spot_cookie_uv(light, position + dpdy_world) - uv;
+        return textureSampleGrad(light_images, light_sampler, uv, i32(light.extra.y), ddx, ddy).rgb;
+    }
+    if light.extra.z >= 0.0 {
+        let d = position - light.position_range.xyz;
+        let face = cube_face(d);
+        let uv = cube_face_uv(d, face);
+        let ddx = cube_face_uv(d + dpdx_world, face) - uv;
+        let ddy = cube_face_uv(d + dpdy_world, face) - uv;
+        return textureSampleGrad(light_images, light_sampler, uv, i32(light.extra.z) + face, ddx, ddy).rgb;
+    }
+    return vec3f(1);
 }
 
 // Rectangular area lights shaded with linearly transformed cosines (Heitz, Dupuy, Hill, Neubelt 2016), as rectLight in
@@ -1804,8 +1837,15 @@ fn phase(cosine: f32) -> f32 {
 }
 
 fn fog_cookie(light: Light, position: vec3f) -> vec3f {
-    if light.extra.y < 0.0 { return vec3f(1); }
-    return textureSampleLevel(light_images, light_sampler, spot_cookie_uv(light, position), i32(light.extra.y), 0.0).rgb;
+    if light.extra.y >= 0.0 {
+        return textureSampleLevel(light_images, light_sampler, spot_cookie_uv(light, position), i32(light.extra.y), 0.0).rgb;
+    }
+    if light.extra.z >= 0.0 {
+        let d = position - light.position_range.xyz;
+        let face = cube_face(d);
+        return textureSampleLevel(light_images, light_sampler, cube_face_uv(d, face), i32(light.extra.z) + face, 0.0).rgb;
+    }
+    return vec3f(1);
 }
 
 fn local_light(light: Light, p: vec3f, ray_direction: vec3f) -> vec3f {

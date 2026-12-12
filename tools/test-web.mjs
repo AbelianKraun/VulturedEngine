@@ -66,6 +66,8 @@ let wetShoreCount = 0;
 let rainDrops = 0;
 const waters = new Set();
 let ltcTexels = 0;
+let lightValues;
+const lightImageLayers = [];
 let nextId = 1;
 const meshes = new Map();
 const textures = new Map();
@@ -114,6 +116,7 @@ const player = await startPlayer(await createRuntime(), {
         assert.equal(lights.byteLength, 16 * 96);
         assert.ok(fog.byteLength === 0 || fog.byteLength === 1168);
         lightCount = floats(view)[51];
+        lightValues = [...floats(lights)];
         // The fog grid (slices, log depth range) is zero exactly when no fog uniforms are sent.
         assert.equal(floats(view)[76] === 0, fog.byteLength === 0);
         fogUniforms = fog.byteLength ? [...floats(fog)] : undefined;
@@ -127,8 +130,10 @@ const player = await startPlayer(await createRuntime(), {
         ltcTexels++;
     },
     lightImage(layer, rgba) {
-        assert.ok(layer >= 0 && layer < 8);
+        // Eight layers for spot cookies and area-light images, then four point cookie cubes of six layers.
+        assert.ok(layer >= 0 && layer < 8 + 4 * 6);
         assert.equal(rgba.byteLength, 256 * 256 * 4);
+        lightImageLayers.push(layer);
     },
     addMesh(vertices, indices) {
         assert.equal(vertices.byteLength % 72, 0);
@@ -413,6 +418,32 @@ assert.ok(submissions[2].normal && textures.get(submissions[2].normal) === false
 frame();
 key("M");
 assert.equal(submissions[2].albedo, sphereAlbedo, "The sphere gets its own surface back.");
+// The script throws a window it painted (a DynamicTexture) through the spot and gives the lamp a cube cookie: the window
+// fills one light image layer and the cube six, once. The next press swaps the window for a loaded image, the third
+// takes both cookies away. GpuLight.Extra: x = kind, y = image layer, z = first cube layer.
+const localLights = () => Array.from({ length: lightCount }, (_, i) => lightValues.slice(i * 24 + 12, i * 24 + 16))
+    .filter(extra => extra[0] === 0);
+key("L");
+assert.equal(lightCount, 2, "L switches the lamp back on.");
+assert.ok(localLights().every(extra => extra[1] < 0 && extra[2] < 0), "The sample's lamp and spot start without cookies.");
+lightImageLayers.length = 0;
+key("K");
+assert.deepEqual(lightImageLayers.filter(layer => layer >= 8), [8, 9, 10, 11, 12, 13], "The cube cookie fills the six layers after the images.");
+const [windowLayer, ...otherImages] = lightImageLayers.filter(layer => layer < 8);
+assert.equal(otherImages.length, 0, "The painted window fills one image layer.");
+assert.ok(localLights().some(extra => extra[1] === windowLayer && extra[2] < 0), "The spot projects the window.");
+assert.ok(localLights().some(extra => extra[1] < 0 && extra[2] === 8), "The lamp samples its cube.");
+frame();
+assert.equal(lightImageLayers.length, 7, "Cookies upload once, as on desktop.");
+key("K");
+assert.equal(lightImageLayers.length, 8, "The loaded image takes a layer of its own.");
+assert.ok(localLights().some(extra => extra[1] === lightImageLayers[7]), "The spot projects the loaded image.");
+assert.ok(localLights().some(extra => extra[2] === 8), "The lamp keeps its cube.");
+frame();
+key("K");
+assert.ok(localLights().every(extra => extra[1] < 0 && extra[2] < 0), "Null cookies leave the lights plain.");
+key("L");
+assert.equal(lightCount, 1);
 // The script rewrites the sign and turns on the world text fog.
 key("N");
 assert.equal(worldText.glyphs, 9, "HELLO, WEB draws nine glyphs.");

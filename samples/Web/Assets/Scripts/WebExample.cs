@@ -21,6 +21,12 @@ public sealed class WebExample : Behaviour
     private bool _replaceWasDown;
     private bool _emitterWasDown;
     private bool _materialWasDown;
+    private bool _cookieWasDown;
+    private int _cookieStep;
+    private DynamicTexture? _window;
+    private Texture? _checker;
+    private CubeTexture? _rays;
+    private Node? _cookieSpot;
     private ParticleEmitter? _fountain;
     private Texture? _spark;
     private DynamicTexture? _pulse;
@@ -35,12 +41,20 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = Input.Keyboards[0].IsKeyPressed(Key.R);
         // The same call loads a project image on desktop and in the browser; the export ships it because it is named here.
         _spark = App.LoadTexture("spark.png");
+        // The lamp's cube cookie: twelve soft rays around the vertical, built once here rather than on the key press.
+        _rays = CubeTexture.Generate(32, direction =>
+        {
+            var ray = 0.5f + 0.5f * System.MathF.Sin(System.MathF.Atan2(direction.X, direction.Z) * 6);
+            return new Vector3(1, 0.8f, 0.5f) * (0.03f + ray * ray * ray);
+        });
     }
 
     public override void Stop()
     {
         _spark?.Dispose();
         _pulse?.Dispose();
+        _window?.Dispose();
+        _checker?.Dispose();
     }
 
     public override void Update(Vultured.Time time)
@@ -213,6 +227,33 @@ public sealed class WebExample : Behaviour
         }
         _materialWasDown = materialDown;
 
+        // Light cookies are textures a script assigns through App.GetLight. K dims the sun, adds a spot that throws a
+        // window the script painted (a DynamicTexture) on the ground and gives the lamp a cube cookie that fans its light
+        // into rays. The next press swaps the window for a loaded image; the third removes the spot and the cube cookie.
+        var cookieDown = keyboard.IsKeyPressed(Key.K);
+        if (cookieDown && !_cookieWasDown && Scene.Root.Find("Point light 1") is { } lampNode
+            && App.GetLight(lampNode) is { } lampLight && Scene.Root.Find("Sun") is { } sunNode && App.GetLight(sunNode) is { } sun)
+        {
+            _cookieStep = (_cookieStep + 1) % 3;
+            sun.Intensity = _cookieStep == 0 ? 1 : 0.1f;
+            if (_cookieStep == 1)
+            {
+                _cookieSpot = Scene.CreateSpotLight("Cookie spot", new Vector3(-1.9f, 3.4f, 2.4f), new Vector3(0.1f, -1, 0.05f),
+                    new SpotLightSettings { Color = new Vector3(1, 0.85f, 0.6f), Intensity = 30, Range = 8, InnerAngle = 0.4f, OuterAngle = 0.5f });
+                App.GetLight(_cookieSpot)!.Cookie = _window ??= PaintWindow(App.CreateDynamicTexture(64, 64, name: "Window cookie"));
+                lampLight.CubeCookie = _rays;
+            }
+            else if (_cookieStep == 2 && _cookieSpot is not null)
+                App.GetLight(_cookieSpot)!.Cookie = _checker ??= App.LoadTexture("checker.png");
+            else
+            {
+                if (_cookieSpot is not null) Scene.Root.Remove(_cookieSpot);
+                _cookieSpot = null;
+                lampLight.CubeCookie = null;
+            }
+        }
+        _cookieWasDown = cookieDown;
+
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
         if (_sceneChange is null || _sceneChange.IsCompleted)
@@ -230,13 +271,33 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     M  material     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     M  material     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         var size = canvas.MeasureText(help, 16);
         var at = new Vector2(16 + size.Y + 8, canvas.Size.Y - size.Y - 14);
         canvas.DrawRect(new Vector2(8, at.Y - 5), size + new Vector2(size.Y + 24, 10), new Vector4(0.02f, 0.03f, 0.05f, 0.7f));
         if (_spark is not null) canvas.DrawImage(_spark, new Vector2(16, at.Y), new Vector2(size.Y, size.Y), new Vector4(0.5f, 0.8f, 1, 1));
         canvas.DrawText(help, at, 16, new Vector4(0.9f, 0.93f, 0.97f, 1));
+    }
+
+    /// <summary>Paints a four-pane window: warm glass between dark bars, which the spot projects onto the ground.</summary>
+    private static DynamicTexture PaintWindow(DynamicTexture texture)
+    {
+        var size = texture.Width;
+        var pixels = new byte[size * size * 4];
+        for (var y = 0; y < size; y++)
+        for (var x = 0; x < size; x++)
+        {
+            var bar = System.Math.Abs(x - size / 2) < 3 || System.Math.Abs(y - size / 2) < 3 || x < 4 || y < 4
+                || x >= size - 4 || y >= size - 4;
+            var i = (y * size + x) * 4;
+            pixels[i] = (byte)(bar ? 10 : 255);
+            pixels[i + 1] = (byte)(bar ? 10 : 230);
+            pixels[i + 2] = (byte)(bar ? 10 : 170);
+            pixels[i + 3] = 255;
+        }
+        texture.SetPixels(new TexelRect(0, 0, size, size), pixels);
+        return texture;
     }
 
     /// <summary>Paints a soft ring whose radius and colour pulse with time: the fountain's particles change as it does.</summary>

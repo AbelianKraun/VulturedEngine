@@ -25,6 +25,7 @@ Open `http://localhost:8080/` in a browser with WebGPU. You should see the check
 | **N** | Rewrites the `World Text` sign above the cube and turns on the text fog |
 | **C** | Removes the clouds from the sky through `Scene.Lighting`, then puts them back |
 | **E** | Adds a script-created particle fountain over the sphere with a burst of 120 particles and the `spark.png` sprite the script loaded with `App.LoadTexture`, and sways its jet. The next presses give it a sprite the script paints every frame (a `DynamicTexture`), then the soft default, then remove it |
+| **K** | Dims the sun and adds a spot that throws a window the script painted (a `DynamicTexture`) on the ground, and gives the lamp a cube cookie of soft rays. The next press swaps the window for `checker.png`; the third removes the spot and the cube cookie and brings back the sun |
 | **M** | Dresses the sphere in a material the script builds with `App.CreateMaterial` from two loaded images, a colour map and a normal map, and gives back its own surface on the next press |
 | **A** | Loads or unloads `Accent`, with a transparent panel, a light and a 3D audio source |
 | **R** | Reloads `Main` and unloads the additive scenes |
@@ -80,10 +81,13 @@ The web features match the existing inspectors for Lighting, Exposure, Surface, 
 - Each frame the player picks up to 16 local lights among the point, spot and area lights of all loaded scenes (`WebSceneRendering.SelectLights`). It drops lights that are off and those whose range does not reach the frustum. It sorts the rest by how far the camera is outside their range, then by distance from the source. A torch carried by the camera therefore always stays on. The color is `Color * Intensity`, as on desktop (`LightGather`).
 - The lights use the desktop's `GpuLight` layout (`LightPacking`) and the same attenuation, cone and BRDF as `surface_lighting.glsl`. The web has no clusters: every fragment and every froxel tests all the lights of the frame.
 - Area lights use linearly transformed cosines with the desktop's `ltc_ggx.bin` table, loaded once as a texture. Each area light is also drawn as an emissive, transparent rectangle. `AreaLightSettings.Image` colors both the rectangle and the light.
-- `SpotLightSettings.Cookie` projects the image into the cone as on desktop, in the fog too. Cookies and area light images share 8 layers of 256 px with mips. When the layers run out, the image unused for the longest gives up its layer.
+- `SpotLightSettings.Cookie` projects the image into the cone as on desktop, in the fog too. `PointLightSettings.Cookie` tints a point light by direction with its six face images, on surfaces and in the fog. Spot cookies and area light images share 8 layers of 256 px with mips, and point cookies 4 slots of six such layers in the same array. When the layers run out, the image unused for the longest gives up its layer.
+- A script reads and replaces the cookies through `App.GetLight(node)`, as on desktop: `Light.Cookie` is the spot cookie or area light image and `Light.CubeCookie` the point cookie. Loading resolves them from the settings keys; a script assigns any `Texture` (a package image from `App.LoadTexture`, its own pixels or a `DynamicTexture`) or a `CubeTexture` (`new CubeTexture(size, rgba)`, `CubeTexture.Generate`), or null to remove it. A new key in the settings resolves again. As on desktop, a light copies the texture into its layer when it first uses it: later changes to a `DynamicTexture`'s pixels do not reach the cookie while it keeps its layer. `CubeTexture.FromFiles` reads files, so it fails in the browser.
+- The browser samples a point cookie face by face from the 2D array, with the Vulkan cube orientation of `CubeTexture.Direction`; the desktop uses a cube array with 128 px faces. Filtering does not blend across face edges, so a sharp cookie can show a faint seam where faces meet.
+- Cost: a cookie adds no CPU work per frame once it has its layer. Filling layers is CPU work in the frame where a light first uses the texture, because the player resamples it to 256 px in C#: about 11 ms per layer in headless Chrome on a desktop CPU, so a cube cookie (six layers) and a spot cookie together took 77 ms in that frame. Load and assign cookies when a hitch does not matter, such as at scene start. On the GPU, each cookie adds one texture sample per lit pixel and froxel.
 - `Scene.Rendering.Fog` (`VolumetricFogSettings`) drives the volumetric fog with the same compute steps as the desktop: a grid of 160 × 90 × 48 `rgba16float` froxels, injection with height fog, `Add` and `Clear` volumes, wind-driven noise, the sun with its shadow map and local lights with Henyey-Greenstein phase, temporal reprojection and integration. The fog covers opaque surfaces, transparent surfaces and the sky. The density is the maximum of the scene's and `WeatherState.FogDensity`, and the weather's wind moves the noise (`FogHistory`, shared with `VolumetricFogPass`). A script can change every setting, or the volumes with `Scene.Rendering.Fog.SetVolumes`, at runtime.
 - The fog uses the web's single-cascade sun shadow map, like the desktop without ray tracing. `Rendering.RayTracing.Shadows` has no effect on the web: WebGPU exposes neither ray queries nor acceleration structures.
-- Not yet ported, not used by Vesper Lane: cube cookies for point lights (`PointLightSettings.Cookie`) and point light shadows (`PointShadowBudget`). WebGPU allows both.
+- Not yet ported, not used by Vesper Lane: point light shadows (`PointShadowBudget`). WebGPU allows them.
 
 ### Weather
 
@@ -166,7 +170,7 @@ Each particle costs about 0.4 µs of CPU per frame. At that rate this machine ke
 
 ### Desktop APIs missing in the browser
 
-The browser assembly compiles the same scene and scripting sources as the desktop, so most script code runs unchanged. These members of `AppServices` and the types scripts use have no browser version yet. A script that uses them compiles only for desktop, inside `#if !VULTURED_BROWSER`.
+The browser assembly compiles the same scene and scripting sources as the desktop, so most script code runs unchanged. These members of `AppServices` and the types scripts use have no browser version yet. A script that uses them compiles only for desktop, inside `#if !VULTURED_BROWSER`. [WEB_PARITY.md](WEB_PARITY.md) tracks the port of each one.
 
 | Member | Why it is missing | Cost to port |
 | --- | --- | --- |
@@ -175,7 +179,6 @@ The browser assembly compiles the same scene and scripting sources as the deskto
 | `App.SoftPhysics`, `AddCloth`, `AddSoftBody`, `GetSoftObject` | Cloth and soft bodies are not ported | Large |
 | `App.CreateMesh`, `GetMeshRenderer`, `Node.AddMeshRenderer`, `RebuildMeshCollider`, `SaveMeshAsset`, `Mesh`, `MeshRenderer` | The browser draws Mesh Renderer components from keys; it has no runtime `Mesh` objects | Medium: upload `MeshData` like the player's own meshes |
 | `App.Decals`, `Scene.Decals`, `App.GetDecal`, `App.GetProjector` | Decals and projectors are not drawn in the browser | Medium to large |
-| `Light.Cookie`, `CubeCookie`, and the `Texture` cookies of `SpotLight`, `RectLight`, `PointLight` | The player resamples light images by key into one array; a script `Texture` has no path there yet | Small |
 | `Material.Albedo`, `NormalMap`, `HeightMap` and the toon, outline, layer and displacement properties | The browser material keeps the asset's map keys; it draws no toon, layers or displacement | Small for the map getters, large for the shading models |
 | `App.CreateViewTexture`, `CreateViewMaterial`, `Canvas2D.DrawImage(ViewTexture)`, `View.Target` | The browser renders one camera | Large |
 | `App.CreateGraphMaterial`, `CreateCustomPostPass`, `SceneRendering.CustomPostProcessing`, `Skybox` | Custom GLSL passes and graph materials have no WGSL path | Large |
@@ -234,7 +237,7 @@ With the server running, run the Node smoke test again.
 node tools/test-web.mjs artifacts/web-ext http://localhost:8080/ --precompressed
 ```
 
-The test runs Mono WASM and the `Behaviour` scripts for 900 frames. It checks uploads, fog, grading, ambient occlusion, rain, the authored and script-created particle emitters with their sort, batches and sprites (a loaded texture, a painted dynamic texture and the default), the material built from loaded textures, the Canvas2D image, the puddle with reflections and the clouds toggled from script, the ambient lighting bake, the world text rewritten from script, picking, the animated palette, scene transitions, the media components, resource recreation and additive startup. With `--precompressed` it checks the HTTP representations and sums the Brotli bytes of the startup resources.
+The test runs Mono WASM and the `Behaviour` scripts for 900 frames. It checks uploads, fog, grading, ambient occlusion, rain, the authored and script-created particle emitters with their sort, batches and sprites (a loaded texture, a painted dynamic texture and the default), the material built from loaded textures, the light cookies a script assigns (a painted window, a loaded image and a cube cookie), the Canvas2D image, the puddle with reflections and the clouds toggled from script, the ambient lighting bake, the world text rewritten from script, picking, the animated palette, scene transitions, the media components, resource recreation and additive startup. With `--precompressed` it checks the HTTP representations and sums the Brotli bytes of the startup resources.
 
 To test the download on a slow, unstable network, serve the export with `tools/serve-web-flaky.mjs` and run the test again without `--precompressed`. With `--gzip-encoding` the server sends the parts like the itch.io CDN, with `Content-Encoding: gzip` and no partial requests. With `--gzip-twice` it compresses every file again, like GitHub Pages.
 
