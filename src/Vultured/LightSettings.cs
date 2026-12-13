@@ -103,7 +103,7 @@ public readonly record struct SpotLight(
 /// <summary>
 /// An area light as the renderer draws it in one frame; scenes author it as a node with <see cref="AreaLightSettings"/>.
 /// Rectangular area light, shaded with linearly transformed cosines so it gives soft highlights and wide diffuse
-/// light. It faces along <c>cross(Right, Up)</c> and is also drawn as a glowing quad.
+/// light. It faces along <c>cross(Right, Up)</c> and can also draw a glowing quad.
 /// </summary>
 /// <param name="Position">Centre of the rectangle.</param>
 /// <param name="Right">Half-extent along the rectangle's width, as a vector.</param>
@@ -117,7 +117,11 @@ public readonly record struct SpotLight(
 /// </param>
 public readonly record struct RectLight(
     Vector3 Position, Vector3 Right, Vector3 Up, Vector3 Color, float Intensity = 1f, float Range = 10f,
-    bool TwoSided = false, Texture? Image = null);
+    bool TwoSided = false, Texture? Image = null)
+{
+    /// <summary>Draw the emitting plane in addition to lighting the scene.</summary>
+    public bool ShowPlane { get; init; } = true;
+}
 
 /// <summary>A light that shines from the node's position in every direction. Colour and range are here; the position is the node's.</summary>
 public sealed record PointLightSettings
@@ -162,6 +166,8 @@ public sealed record AreaLightSettings
     public Vector2 Size { get; init; } = Vector2.One;
     /// <summary>Emits from both faces instead of only the front one.</summary>
     public bool TwoSided { get; init; }
+    /// <summary>Draw the glowing rectangle. Hiding it preserves the light, highlights and image projection.</summary>
+    public bool ShowPlane { get; init; } = true;
     /// <summary>Optional image key the rectangle shows and emits.</summary>
     public string? Image { get; init; }
 }
@@ -230,6 +236,17 @@ public sealed class Light
         };
         set => Update(sun => sun with { Intensity = value }, point => point with { Intensity = value },
             spot => spot with { Intensity = value }, area => area with { Intensity = value });
+    }
+
+    /// <summary>Whether the area light draws its emitting plane. Other light types have no plane and ignore writes.</summary>
+    public bool ShowPlane
+    {
+        get => Node.Components?.AreaLight?.ShowPlane == true;
+        set
+        {
+            if (Node.Components is { AreaLight: { } area } components && area.ShowPlane != value)
+                Node.Components = components with { AreaLight = area with { ShowPlane = value } };
+        }
     }
 
     /// <summary>World position of the light: the node's.</summary>
@@ -350,7 +367,7 @@ internal sealed class LightGather
             {
                 var (right, up) = AreaAxes(world, area.Size);
                 Rects.Add(new RectLight(world.Translation, right, up, area.Color, area.Intensity, area.Range, area.TwoSided,
-                    runtime!.Cookie));
+                    runtime!.Cookie) { ShowPlane = area.ShowPlane });
             }
         }
         foreach (var child in node.Children) Add(scene, child, sun);

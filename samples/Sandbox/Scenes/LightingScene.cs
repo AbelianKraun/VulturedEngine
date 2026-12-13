@@ -194,10 +194,11 @@ internal sealed partial class LightingScene : DemoScene
 
         var lights = string.Join("  ", AreaLightNames.Select((name, i) => $"{i + 1} {name} {(_areaLightOn[i] ? "on" : "off")}"));
         var roughness = _areaFloor.Roughness.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+        var plane = Views[_view].Name == "Area lights" ? $"    G  Soft box plane {(_softBox.PlaneVisible ? "on" : "off")}" : "";
         DrawHint($"V  View: {Views[_view].Name}    N  {(_day ? "Day" : "Night")}    {lights}    R  Floor roughness {roughness}    " +
             $"T  {(_stripPaused ? "Resume" : "Stop")} strip    C  Cookies {(_cookies ? "on" : "off")}\n" +
             "I  Image / Video    P  Play / Pause    J / K  Seek    S  Projector shadows    B  Beam    F  Optics    " +
-            $"H  Point shadows {(_pointShadows ? "on" : "off")}    L  Point lights {_pointLightCount}");
+            $"H  Point shadows {(_pointShadows ? "on" : "off")}    L  Point lights {_pointLightCount}{plane}");
     }
 
     protected override void OnUnload()

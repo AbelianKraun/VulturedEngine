@@ -291,7 +291,7 @@ public class SceneSerializerTests
         scene.CreatePointLight("Plain", Vector3.Zero, new PointLightSettings());
         scene.CreateSpotLight("Window", Vector3.UnitY, -Vector3.UnitY, new SpotLightSettings { Cookie = gobo.Key });
         scene.CreateAreaLight("TV", new Vector3(1, 2, 3), Quaternion.Identity,
-            new AreaLightSettings { Size = new(3, 1.6f), Intensity = 12, Range = 15, TwoSided = true, Image = screen.Key });
+            new AreaLightSettings { Size = new(3, 1.6f), Intensity = 12, Range = 15, TwoSided = true, Image = screen.Key, ShowPlane = false });
 
         var json = SceneSerializer.Save(scene);
         var textures = new Dictionary<string, Texture> { [gobo.Key!] = gobo, [screen.Key!] = screen };
@@ -304,6 +304,17 @@ public class SceneSerializerTests
         Assert.Null(loaded.Root.Find("Plain")!.Runtime.Light!.CubeCookie);
         Assert.Same(gobo, loaded.Root.Find("Window")!.Runtime.Light!.Cookie);
         Assert.Same(screen, loaded.Root.Find("TV")!.Runtime.Light!.Cookie);
+        Assert.False(loaded.Root.Find("TV")!.Runtime.Light!.ShowPlane);
+    }
+
+    [Fact]
+    public void Older_area_lights_still_draw_their_emitting_plane()
+    {
+        var scene = new Scene();
+        scene.CreateAreaLight("Panel", Vector3.Zero, Quaternion.Identity, new AreaLightSettings());
+        var json = System.Text.Json.Nodes.JsonNode.Parse(SceneSerializer.Save(scene))!;
+        json["root"]!["children"]![0]!["components"]!["areaLight"]!.AsObject().Remove("showPlane");
+        Assert.True(Load(json.ToJsonString()).Root.Find("Panel")!.Runtime.Light!.ShowPlane);
     }
 
     [Fact]

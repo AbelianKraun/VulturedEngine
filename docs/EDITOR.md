@@ -264,7 +264,7 @@ The console keeps the last 1000 messages.
 | Sky and volumetric clouds | **Scene → Sky and clouds** | `environment_set` |
 | Physical sky with time of day | **Scene → Sky and clouds** | Not available |
 | Sun: direction from the node's rotation, color and intensity | **Add object → Light → Directional** | `node_add` with `primitive` `Directional light`, `component_set` with `directionalLight` |
-| Point, spot and area lights with textures | **Add object → Light** (Point, Spot, Area), **Object → Add component → Lighting** | `node_add` with `primitive` `Point light`, `Spot light` or `Area light`, `component_set` with `pointLight`, `spotLight` or `areaLight`, `asset_import_image` |
+| Point, spot and area lights with textures | **Add object → Light** (Point, Spot, Area), **Object → Add component → Lighting**. Clear **Show plane** on an Area light to keep the illumination and hide the glowing rectangle. | `node_add` with `primitive` `Point light`, `Spot light` or `Area light`, `component_set` with `pointLight`, `spotLight` or `areaLight` (including `showPlane`, default `true`), `asset_import_image` |
 | Main camera and secondary cameras | **Add object → Camera**, **Camera** component (`Main`) | `node_add` with `primitive` `Camera`, `component_set` with `camera`, `camera_set` |
 | HDR skybox, exposure, bloom, god rays, lens flare, post-processing, volumetric fog, GTAO and SSR | **Scene → Image and post-processing** | `presentation_set` |
 | Outlines, subsurface scattering and 3D text fog | **Scene → Image and post-processing** | Not available, `scene_inspect` shows them in `rendering` |

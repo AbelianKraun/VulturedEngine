@@ -10,6 +10,22 @@ public class EditorComponentMenuTests
     private static readonly ProjectAssets Assets = new(".");
 
     [Fact]
+    public void The_area_light_inspector_can_hide_the_plane_without_changing_the_light()
+    {
+        var area = ComponentEditing.Find("areaLight");
+        var panel = new Node("Panel");
+        ComponentEditing.AddDefault(panel, area, Assets);
+        Assert.Contains(new ComponentField("showPlane", typeof(bool)), area.Fields);
+        var initial = Assert.IsType<AreaLightSettings>(area.Get(panel));
+        Assert.True(initial.ShowPlane);
+
+        area.Set(panel, new JsonObject { ["showPlane"] = false }, Assets);
+        Assert.Equal(initial with { ShowPlane = false }, panel.Components!.AreaLight);
+        area.Set(panel, new JsonObject { ["showPlane"] = true }, Assets);
+        Assert.Equal(initial, panel.Components.AreaLight);
+    }
+
+    [Fact]
     public void Add_component_attaches_the_defaults_at_once_and_the_mesh_renderer_reports_its_driver()
     {
         var cube = new Node("Cube") { Components = new() { MeshRenderer = new() { Mesh = "builtin:Cube" } } };

@@ -53,6 +53,9 @@ try {
         # F widens the cinema projector from its Behaviour (checked in the log below).
         'lighting'    = @('--scene', 'lighting', '--frames', '90',
             '--input-script', '"wait 0.1;key F down;wait 0.1;key F up"')
+        # G hides just the soft box, the first light in the batch. The three following planes must still draw.
+        'lighting-plane' = @('--scene', 'lighting', '--frames', '300', '--input-script',
+            '"wait 0.1;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key G down;wait 0.1;key G up"')
         # N switches to daylight, five V presses reach the sun-shadow yard.
         'lighting-day' = @('--scene', 'lighting', '--frames', '60', '--input-script',
             '"wait 0.1;key N down;wait 0.05;key N up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up"')
@@ -171,6 +174,11 @@ try {
         if ($name -eq 'lighting' -and ($output -notmatch 'Projector demo: Behaviour set FoV 30 and intensity 520' -or
                 $output -notmatch 'Last frame: .*VisibleProjectors = 2, ProjectorShadowMaps = 2\b')) {
             Write-Host "FAIL $name : expected the Behaviour optics change and two rendered projector shadow maps"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'lighting-plane' -and $output -notmatch 'Area light demo: soft box plane hidden, intensity 14\.') {
+            Write-Host "FAIL $name : expected the Behaviour to hide the soft box plane and keep its intensity"
             $failed += $name
             continue
         }

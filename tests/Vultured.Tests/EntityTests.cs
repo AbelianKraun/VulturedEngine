@@ -123,6 +123,41 @@ public sealed class EntityTests
         AssertNear(-Vector3.UnitZ, Vector3.Normalize(Vector3.Cross(rect.Right, rect.Up)));
     }
 
+    [Fact]
+    public void Behaviour_hides_and_restores_the_area_plane_without_changing_the_light()
+    {
+        var scene = new Scene();
+        using var session = new ScriptSession(scene, null!, Services(scene), null);
+        session.Add(scene.Root, new AreaPlaneScript());
+        var before = Assert.Single(Gather(scene).Rects);
+        Assert.True(before.ShowPlane);
+        Assert.NotNull(RectLightQuad.World(before));
+
+        session.Update(new Time());
+        var hidden = Assert.Single(Gather(scene).Rects);
+        Assert.Null(RectLightQuad.World(hidden));
+        Assert.Equal(before with { ShowPlane = false }, hidden);
+        Assert.Equal(LightPacking.Rect(before, 2), LightPacking.Rect(hidden, 2));
+        Assert.True(scene.Root.Find("Soft box")!.Visible);
+
+        session.Update(new Time());
+        Assert.Equal(before, Assert.Single(Gather(scene).Rects));
+    }
+
+    private sealed class AreaPlaneScript : Behaviour
+    {
+        private Light _light = null!;
+
+        public override void Start()
+        {
+            var node = Scene.CreateAreaLight("Soft box", Vector3.UnitY, Quaternion.Identity,
+                new AreaLightSettings { Size = new(2, 1), Intensity = 6, TwoSided = true });
+            _light = App.GetLight(node)!;
+        }
+
+        public override void Update(Time time) => _light.ShowPlane = !_light.ShowPlane;
+    }
+
     private static void AssertNear(Vector3 expected, Vector3 actual) =>
         Assert.True(Vector3.Distance(expected, actual) < 1e-4f, $"Expected {expected}, got {actual}.");
 

@@ -279,7 +279,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
                 DrawPart(part.Mesh, part.Bounds, true, imported, surface, space.WorldMatrix, skin.JointMatrices, camera, video, runtime, node.LayerMask);
             else DrawPart(part.Mesh, part.Bounds, skinned, imported, surface, node.WorldMatrix, [], camera, video, runtime, node.LayerMask);
         }
-        // Each area light shows as its glowing rectangle, blended so it casts no sun shadow, as on desktop.
+        // Visible area light planes blend over the scene and cast no sun shadow, as on desktop.
         _areaLights.Clear();
         _areaLights.Add(scene, sun: false);
         foreach (var light in _areaLights.Rects)

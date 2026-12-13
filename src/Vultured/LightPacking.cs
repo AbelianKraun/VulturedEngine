@@ -92,9 +92,10 @@ internal static class RectLightQuad
         return data;
     }
 
-    /// <summary>Places the unit quad on the light's rectangle, or null when the rectangle has no area.</summary>
+    /// <summary>Places the unit quad on the light's rectangle, or null for a hidden or degenerate plane.</summary>
     public static Matrix4x4? World(in RectLight light)
     {
+        if (!light.ShowPlane) return null;
         var normal = Vector3.Cross(light.Right, light.Up);
         if (normal.LengthSquared() < 1e-12f) return null;
         var unit = Vector3.Normalize(normal);

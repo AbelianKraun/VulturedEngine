@@ -13,6 +13,7 @@ internal sealed partial class LightingScene
     private static readonly string[] AreaLightNames = ["Soft box", "TV", "Panel", "Strip"];
 
     private readonly Node[] _areaLights = new Node[4];
+    private SoftBoxDemo _softBox = null!;
     private readonly bool[] _areaLightOn = [true, true, true, true];
     private Material _areaFloor = null!;
     private Node _goboSpot = null!;
@@ -41,6 +42,7 @@ internal sealed partial class LightingScene
         // A large warm soft box above the left, aimed down and towards the camera so its reflection lands on the floor.
         _areaLights[0] = FacingRect(o + new Vector3(-2.2f, 2.5f, -1.1f), o + new Vector3(-0.6f, 0f, 1.6f), 1.2f, 0.6f,
             new Vector3(1f, 0.82f, 0.62f), intensity: 14f, range: 14f);
+        _softBox = _runtime.App.AddBehaviour<SoftBoxDemo>(_areaLights[0]);
         // A "TV" on the back wall showing coloured bars: it lights the room with the picture's colours.
         var screen = Own(CreateTestCard(256, 144));
         _areaLights[1] = FacingRect(o + new Vector3(2.3f, 1.45f, -3.98f), o + new Vector3(2.3f, 1.45f, 0f), 1.0f, 0.56f,
@@ -97,6 +99,20 @@ internal sealed partial class LightingScene
                 break;
             case Key.T: _stripPaused = !_stripPaused; break;
             case Key.C: _cookies = !_cookies; break;
+            case Key.G: _softBox.TogglePlane(); break;
+        }
+    }
+
+    /// <summary>G hides only the soft box plane. Key 1 switches the entire light on and off.</summary>
+    internal sealed class SoftBoxDemo : Behaviour
+    {
+        public bool PlaneVisible => App.GetLight(Node)!.ShowPlane;
+
+        public void TogglePlane()
+        {
+            var light = App.GetLight(Node)!;
+            light.ShowPlane = !light.ShowPlane;
+            Log.Info($"Area light demo: soft box plane {(light.ShowPlane ? "visible" : "hidden")}, intensity {light.Intensity}.");
         }
     }
 

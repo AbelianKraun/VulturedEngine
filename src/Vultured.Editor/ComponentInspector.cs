@@ -94,8 +94,10 @@ internal sealed partial class EditorApp
             ImGui.TextWrapped(_editScene.SunNode is { } sun && sun != node
                 ? $"'{sun.Name}' comes first in the hierarchy and drives the sun; this light is ignored."
                 : "Shines along local −Z from infinitely far away; the node's position does not matter.");
-        if (current.DataType == typeof(SpotLightSettings) || current.DataType == typeof(AreaLightSettings))
+        if (current.DataType == typeof(SpotLightSettings))
             ImGui.TextWrapped("Shines along local −Z.");
+        if (current.DataType == typeof(AreaLightSettings))
+            ImGui.TextWrapped("Shines along local −Z. Turn off Show plane to hide the rectangle while keeping its light and highlights.");
         if (current.Name == "camera" && settings["main"]?.GetValue<bool>() == true && _editScene.MainCameraNode is { } main && main != node)
             ImGui.TextWrapped($"'{main.Name}' comes first in the hierarchy and is the main camera; this one is not used as the game view.");
         if (current.DataType == typeof(WaterSettings))
