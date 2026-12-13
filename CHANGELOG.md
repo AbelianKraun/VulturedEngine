@@ -2,7 +2,7 @@
 
 Notable changes to Vultured, newest first. Each release on GitHub carries its section of this file as its notes. Add new entries under **Unreleased**; when you tag a version, rename that heading to the version and its date.
 
-## Unreleased
+## v0.1.8 — 2026-12-13
 
 ### Editor
 - New projects and the launcher use the Vultured theme with larger type, graphite panels and lime highlights. Existing theme choices and saved layouts still work. Small windows share dock tabs, compact the toolbar and keep build actions visible while scrolling.
