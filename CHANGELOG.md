@@ -4,6 +4,14 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Editor
+- New projects and the launcher use the Vultured theme with larger type, graphite panels and lime highlights. Existing theme choices and saved layouts still work. Small windows share dock tabs, compact the toolbar and keep build actions visible while scrolling.
+- Press **Ctrl+K** to find commands by name or shortcut. Use **Preferences → Shortcuts** to search and rebind them. The status bar opens filtered errors and warnings in the console.
+- Press **Ctrl+F** to filter the hierarchy by name, component or script (`t:mesh`), or tag (`tag:enemy`). **Ctrl+L** searches files and **Ctrl+I** brings the Inspector to the front. **Enter** selects a single result and **Ctrl+A** selects matching objects. **Ctrl+Shift+G** groups siblings without moving them in the scene. Switch scenes above the tree and toggle visibility on individual rows.
+- Renaming a node in the inspector now commits when the field loses focus, supports **Esc** to cancel and takes one undo step. Search the Scene inspector by section and edit terrain without an extra Apply step. Invalid values leave the scene unchanged.
+- Navigate folders, filter assets and switch between grid and list in the Assets toolbar. File selection opens a larger preview. Import and creation forms explain invalid input. The launcher accepts project files and folders and stays open when a project cannot load.
+- Play reuses the current script build while file names and contents match. Fixed a gizmo crash when selecting an object before moving the mouse. Fixed a native crash when closing a window and preserved the original error when rendering fails.
+
 ### Area lights
 - Turn off **Show plane** on an Area light to hide its glowing rectangle while keeping the light, highlights and projected image on desktop and web. Existing scenes keep their visible planes. Scripts can set `AreaLightSettings.ShowPlane` or change `App.GetLight(node)!.ShowPlane` during play. Press **G** at the Sandbox lighting scene's area light station to try it.
 

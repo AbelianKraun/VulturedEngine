@@ -11,17 +11,19 @@ internal sealed partial class EditorApp
     private string _projectVersion = "";
     private string _projectStartup = "";
     private string _projectInput = "";
+    private string _sceneSearch = "";
 
     private void DrawSceneInspector()
     {
-        if (EditorWidgets.SectionCard(EditorIcon.Lightbulb, "Sky and clouds", ImGuiTreeNodeFlags.DefaultOpen)) DrawEnvironment();
-        if (EditorWidgets.SectionCard(EditorIcon.Image, "Image and post-processing")) DrawPresentation();
-        if (EditorWidgets.SectionCard(EditorIcon.Sparkles, "Ray tracing")) DrawRayPresentation();
-        if (EditorWidgets.SectionCard(EditorIcon.Zap, "Weather and electricity")) DrawWeatherInspector();
-        if (EditorWidgets.SectionCard(EditorIcon.Layers, "Timeline and streaming")) DrawSequenceInspector();
-        if (EditorWidgets.SectionCard(EditorIcon.Mountain, "Terrain")) DrawTerrainInspector();
-        if (EditorWidgets.SectionCard(EditorIcon.GlassWater, "Fluids")) DrawFluidInspector();
-        if (EditorWidgets.SectionCard(EditorIcon.Sticker, "Decals"))
+        var any = false;
+        if (Section(EditorIcon.Lightbulb, "Sky and clouds", open: true)) DrawEnvironment();
+        if (Section(EditorIcon.Image, "Image and post-processing")) DrawPresentation();
+        if (Section(EditorIcon.Sparkles, "Ray tracing")) DrawRayPresentation();
+        if (Section(EditorIcon.Zap, "Weather and electricity")) DrawWeatherInspector();
+        if (Section(EditorIcon.Layers, "Timeline and streaming")) DrawSequenceInspector();
+        if (Section(EditorIcon.Mountain, "Terrain")) DrawTerrainInspector();
+        if (Section(EditorIcon.GlassWater, "Fluids")) DrawFluidInspector();
+        if (Section(EditorIcon.Sticker, "Decals"))
         {
             var enabled = _editScene.DecalsEnabled;
             if (EditorWidgets.CheckProperty("Enable decals", ref enabled))
@@ -30,13 +32,22 @@ internal sealed partial class EditorApp
             DragEdit("dynamic decal budget", EditorWidgets.DragInt("Dynamic decal budget", ref budget, 1, 0, DecalPool.MaxBudget),
                 () => _editScene.Decals.Budget = Math.Clamp(budget, 0, DecalPool.MaxBudget));
         }
-        if (EditorWidgets.SectionCard(EditorIcon.MirrorRectangular, "Planar reflections"))
+        if (Section(EditorIcon.MirrorRectangular, "Planar reflections"))
         {
             var budget = _editScene.MirrorBudget;
             DragEdit("mirror budget", EditorWidgets.DragInt("Mirrors per frame", ref budget, 1, 0, int.MaxValue),
                 () => _editScene.MirrorBudget = Math.Max(0, budget));
         }
-        if (EditorWidgets.SectionCard(EditorIcon.Atom, "PhysX queries")) DrawPhysicsQuery();
+        if (Section(EditorIcon.Atom, "PhysX queries")) DrawPhysicsQuery();
+        if (!any) EditorWidgets.EmptyState("No matching sections. Try sky, weather or terrain.");
+
+        bool Section(EditorIcon icon, string label, bool open = false)
+        {
+            if (!TextFilter.Matches(label, _sceneSearch)) return false;
+            any = true;
+            return EditorWidgets.SectionCard(icon, label, open || !string.IsNullOrWhiteSpace(_sceneSearch)
+                ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None);
+        }
     }
 
     private void DrawProjectInspector()
@@ -69,7 +80,7 @@ internal sealed partial class EditorApp
         }
         if (EditorWidgets.Action("Save project settings")) Try(() =>
         {
-            _project.UpdateProject(_projectName.Trim(), _projectVersion.Trim(), _projectStartup, _windowDraft, ParseBindings(_projectInput));
+            _projectHeader = _project.UpdateProject(_projectName.Trim(), _projectVersion.Trim(), _projectStartup, _windowDraft, ParseBindings(_projectInput));
             Report("Saved project settings");
         });
         ImGui.SameLine();

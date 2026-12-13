@@ -107,10 +107,18 @@ h2 { font-size: clamp(1.6rem, 1rem + 1.75vw, 2.65rem); letter-spacing: -.055em; 
 h3 { margin-block: .5rem; font-size: 1.25rem; }
 .entries article img { display: block; width: 100%; max-width: 45rem; height: auto; margin-block-end: 1.1rem; }
 .entries article p:not(.label) { color: var(--muted); max-width: 70ch; line-height: 1.65; }
+.editor-update { display: grid; align-items: center; gap: 1rem; scroll-margin-block-start: 1rem; }
+.editor-update h3 { font-size: clamp(1.5rem, 1rem + 1.6vw, 2.2rem); letter-spacing: -.04em; }
+.editor-update p + p { margin-block-start: 1rem; }
+.editor-update kbd { color: var(--foreground); white-space: nowrap; font-size: .96em; }
+.editor-preview { display: block; border: 1px solid var(--rule); cursor: zoom-in; }
+.editor-preview:hover { border-color: var(--accent); }
+.entries .editor-preview img { margin: 0; max-width: none; }
 .footer { color: var(--muted); }
 
 @media (min-width: 50rem) {
   .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 3.5rem; }
   .entries { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem 3.5rem; }
   .wide { grid-column: 1 / -1; }
+  .editor-update { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: clamp(1.5rem, 4vw, 3.5rem); }
 }

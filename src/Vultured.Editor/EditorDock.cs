@@ -71,15 +71,30 @@ internal static class EditorDock
 
     public static bool Exists(uint id) => GetNode(id) != 0;
 
-    /// <summary>
-    /// The asset browser spans the bottom, as in Unity's Project window, with Source control as a tab beside it.
-    /// Above it sit the hierarchy, the viewport and the inspector, which keeps the full height of its column with
-    /// Bake and History as tabs.
-    /// </summary>
-    public static DockArea DefaultLayout(bool sourceControlOpen) =>
-        new DockSplit(ImGuiDir.Down, .32f, new DockTabs(sourceControlOpen ? [Assets, SourceControl] : [Assets]),
-            new DockSplit(ImGuiDir.Left, .18f, new DockTabs(Hierarchy),
-                new DockSplit(ImGuiDir.Right, .30f, new DockTabs(Inspector, Bake, History), new DockTabs(Viewport))));
+    public static DockArea DefaultLayout(bool sourceControlOpen, Vector2 size)
+    {
+        var width = MathF.Max(1, size.X);
+        var assets = new DockTabs(sourceControlOpen ? [Assets, SourceControl] : [Assets]);
+        var shared = size.Y < 350;
+        var view = shared ? new DockTabs([Viewport, .. assets.Windows]) : new DockTabs(Viewport);
+        DockArea workspace;
+        if (width < 760)
+        {
+            var sidebar = shared ? new DockTabs(Hierarchy, Inspector, Bake, History) : new DockTabs(Hierarchy, Inspector);
+            workspace = new DockSplit(ImGuiDir.Left, MathF.Min(.47f, 252 / width), sidebar, view);
+            if (!shared) assets = new DockTabs([.. assets.Windows, Bake, History]);
+        }
+        else
+        {
+            var tree = Math.Clamp(width * .18f, 192, 340);
+            var inspector = Math.Clamp(width * .265f, 244, 480);
+            workspace = new DockSplit(ImGuiDir.Left, tree / width, new DockTabs(Hierarchy),
+                new DockSplit(ImGuiDir.Right, inspector / (width - tree), new DockTabs(Inspector, Bake, History), view));
+        }
+        if (shared) return workspace;
+        var bottom = MathF.Min(.45f, Math.Clamp(size.Y * .28f, 160, 260) / size.Y);
+        return new DockSplit(ImGuiDir.Down, bottom, assets, workspace);
+    }
 
     /// <summary>Whether a saved layout must give way to <see cref="DefaultLayout"/>: it is missing, has no docking data, or predates the current default.</summary>
     public static bool NeedsReset(string? savedLayout, int savedVersion) =>

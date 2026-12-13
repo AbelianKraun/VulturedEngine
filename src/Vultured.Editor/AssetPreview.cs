@@ -94,8 +94,9 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
             for (var x = 0; x < size; x++)
             {
                 var p = new Vector2((x + 0.5f) / size * 2 - 1, 1 - (y + 0.5f) / size * 2) * 1.08f;
-                if (p.LengthSquared() >= 1) continue;
-                var normal = new Vector3(p, MathF.Sqrt(1 - p.LengthSquared()));
+                var coverage = Math.Clamp((1 - p.Length()) * (size / 2.16f) + .5f, 0, 1);
+                if (coverage == 0) continue;
+                var normal = new Vector3(p, MathF.Sqrt(MathF.Max(0, 1 - p.LengthSquared())));
                 var diffuse = MathF.Max(0, Vector3.Dot(normal, light));
                 var highlight = MathF.Pow(MathF.Max(0, Vector3.Dot(normal, half)), 6 + 100 * (1 - settings.Roughness));
                 var color = tint;
@@ -111,7 +112,7 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
                 }
                 color = color * (0.18f + diffuse * (0.85f - 0.62f * settings.Metallic))
                     + Vector3.Lerp(new Vector3(0.16f), color, settings.Metallic) * highlight + settings.EmissiveColor;
-                pixels[y * size + x] = Pack(new(ToSrgb(color), alpha));
+                pixels[y * size + x] = Pack(new(ToSrgb(color), alpha * coverage));
             }
         return new($"{settings.ShadingModel} · metal {settings.Metallic:0.00} · roughness {settings.Roughness:0.00}", size, size, pixels);
     }
@@ -174,11 +175,16 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
 
     internal void DrawAt(ImDrawListPtr draw, Vector2 origin, float size)
     {
-        draw.AddRectFilled(origin, origin + new Vector2(size), 0xff241a14, 3);
+        draw.AddRectFilled(origin, origin + new Vector2(size), ImGui.GetColorU32(ImGuiCol.FrameBg), 4 * EditorStyle.Scale);
         if (Pixels is { } pixels)
         {
             var step = size / Math.Max(Width, Height);
             var start = origin + (new Vector2(size) - new Vector2(Width, Height) * step) * 0.5f;
+            if (step > 1 && Width > 1 && Height > 1)
+            {
+                DrawGrid(draw, pixels, start, step);
+                return;
+            }
             var stride = Math.Max(1, (int)MathF.Ceiling(1f / step));
             for (var y = 0; y < Height; y += stride)
                 for (var x = 0; x < Width; x += stride)
@@ -194,5 +200,37 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
         if (Lines is { } lines)
             foreach (var (from, to) in lines)
                 draw.AddLine(origin + from * size, origin + to * size, 0xbff5cb57);
+    }
+
+    // PrimReserve can start a new 16-bit index range, so read the base vertex after reserving.
+    private unsafe void DrawGrid(ImDrawListPtr draw, uint[] pixels, Vector2 start, float step)
+    {
+        var cell = new Vector2(Width, Height) * step / new Vector2(Width - 1, Height - 1);
+        var white = ImGui.GetFontTexUvWhitePixel();
+        var vertexCount = Width * Height;
+        var indexCount = (Width - 1) * (Height - 1) * 6;
+        draw.PrimReserve(indexCount, vertexCount);
+        var list = draw.NativePtr;
+        var vertices = new Span<ImDrawVert>(list->_VtxWritePtr, vertexCount);
+        var indices = new Span<ushort>(list->_IdxWritePtr, indexCount);
+        var next = 0;
+        for (var y = 0; y < Height; y++)
+        for (var x = 0; x < Width; x++)
+        {
+            var i = y * Width + x;
+            vertices[i] = new() { pos = start + new Vector2(x, y) * cell, uv = white, col = pixels[i] };
+            if (x == Width - 1 || y == Height - 1) continue;
+            var top = (int)list->_VtxCurrentIdx + i;
+            var bottom = top + Width;
+            indices[next++] = (ushort)top;
+            indices[next++] = (ushort)(top + 1);
+            indices[next++] = (ushort)(bottom + 1);
+            indices[next++] = (ushort)top;
+            indices[next++] = (ushort)(bottom + 1);
+            indices[next++] = (ushort)bottom;
+        }
+        list->_VtxWritePtr += vertexCount;
+        list->_IdxWritePtr += indexCount;
+        list->_VtxCurrentIdx += (uint)vertexCount;
     }
 }

@@ -259,9 +259,12 @@ internal sealed partial class Workspace(string path)
 
     public static Scene Decode(string json) => SceneDocument.Decode(json);
 
+    public static bool IsValidName(string name) =>
+        name is not null && ValidName().IsMatch(name) && !ReservedName().IsMatch(name);
+
     public static void CheckName(string name)
     {
-        if (name is null || !ValidName().IsMatch(name) || ReservedName().IsMatch(name))
+        if (!IsValidName(name))
             throw new ArgumentException("Use 1–64 letters, digits, underscores or hyphens, beginning with a letter or digit.");
     }
 

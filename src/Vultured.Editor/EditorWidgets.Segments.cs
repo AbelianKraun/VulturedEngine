@@ -55,14 +55,14 @@ internal static partial class EditorWidgets
     {
         min = ImGui.GetCursorScreenPos();
         var size = new Vector2(width, RowHeight) * Scale;
-        var clicked = ImGui.InvisibleButton(id, size);
+        var clicked = ImGui.InvisibleButton(id, size, ImGuiButtonFlags.EnableNav);
         var hovered = ImGui.IsItemHovered();
         var fill = selected ? Color(ImGuiCol.SliderGrab)
             : ImGui.IsItemActive() ? Color(ImGuiCol.ButtonActive)
             : hovered ? Color(ImGuiCol.ButtonHovered) : Vector4.Zero;
         // GetColorU32 applies the disabled alpha, so a disabled group fades like the other buttons.
         if (fill.W > 0) ImGui.GetWindowDrawList().AddRectFilled(min, min + size, ImGui.GetColorU32(fill), 4 * Scale);
-        glyph = ImGui.GetColorU32(selected ? Vector4.One : Color(ImGuiCol.Text));
+        glyph = ImGui.GetColorU32(selected ? EditorPalette.PrimaryText(fill) : Color(ImGuiCol.Text));
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled | ImGuiHoveredFlags.DelayShort)) SetTooltip(tooltip);
         return clicked;
     }
@@ -75,6 +75,6 @@ internal static partial class EditorWidgets
         var extent = font.CalcTextSizeA(size, float.MaxValue, 0, chevron);
         var box = new Vector2(SegmentChevronWidth, RowHeight) * Scale;
         draw.AddText(font, size, min + (box - extent) * 0.5f,
-            ImGui.GetColorU32(selected ? Vector4.One : EditorPalette.Muted), chevron);
+            ImGui.GetColorU32(selected ? EditorPalette.PrimaryText(Color(ImGuiCol.SliderGrab)) : EditorPalette.Muted), chevron);
     }
 }

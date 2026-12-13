@@ -56,8 +56,15 @@ internal sealed partial class EditorApp
             UpdateSceneFlyCamera();
             return;
         }
+        if (_focusViewport)
+        {
+            ImGui.SetNextWindowFocus();
+            _focusViewport = false;
+        }
         ImGui.PushStyleColor(ImGuiCol.WindowBg, EditorPalette.Color(Palette.Canvas));
+        if (_play is null) ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
         var visible = EditorWidgets.BeginPanel(EditorDock.Viewport, ref _viewportOpen, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse, minimumWidth: 320);
+        if (_play is null) ImGui.PopStyleVar();
         ImGui.PopStyleColor();
         if (visible)
         {

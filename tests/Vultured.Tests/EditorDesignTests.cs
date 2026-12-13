@@ -30,6 +30,45 @@ public class EditorDesignTests
     }
 
     [Fact]
+    public void Large_thumbnail_grids_share_samples_and_keep_indices_inside_each_draw_command()
+    {
+        var previous = ImGui.GetCurrentContext();
+        var context = ImGui.CreateContext();
+        ImGui.SetCurrentContext(context);
+        try
+        {
+            var io = ImGui.GetIO();
+            io.BackendFlags |= ImGuiBackendFlags.RendererHasVtxOffset;
+            io.DisplaySize = new(800, 600);
+            io.Fonts.GetTexDataAsRGBA32(out IntPtr _, out _, out _);
+            ImGui.NewFrame();
+            var draw = ImGui.GetForegroundDrawList();
+            var pixels = Enumerable.Repeat(0xff8090a0u, 48 * 48).ToArray();
+            var preview = new AssetPreview("Test", 48, 48, pixels);
+            for (var index = 0; index < 40; index++)
+                preview.DrawAt(draw, new Vector2(index % 8, index / 8) * 90, 80);
+            ImGui.EndFrame();
+
+            Assert.InRange(draw.VtxBuffer.Size, pixels.Length * 40, (pixels.Length + 100) * 40);
+            Assert.True(draw.CmdBuffer.Size > 1);
+            for (var row = 0; row < draw.CmdBuffer.Size; row++)
+            {
+                var command = draw.CmdBuffer[row];
+                var end = row + 1 == draw.CmdBuffer.Size ? draw.VtxBuffer.Size : (int)draw.CmdBuffer[row + 1].VtxOffset;
+                var maximum = 0;
+                for (var i = 0; i < command.ElemCount; i++)
+                    maximum = Math.Max(maximum, (int)draw.IdxBuffer[(int)command.IdxOffset + i]);
+                Assert.Equal(end - 1, (int)command.VtxOffset + maximum);
+            }
+        }
+        finally
+        {
+            ImGui.DestroyContext(context);
+            ImGui.SetCurrentContext(previous);
+        }
+    }
+
+    [Fact]
     public void EditorStyleScalesFromLogicalSizes()
     {
         var previous = ImGui.GetCurrentContext();
@@ -76,6 +115,10 @@ public class EditorDesignTests
             foreach (var background in backgrounds)
                 Assert.True(Contrast(text, EditorPalette.Color(background)) >= 7, $"{theme}: #{background:x6}");
             Assert.True(Contrast(EditorPalette.Muted, EditorPalette.Color(palette.Card)) >= 4.5, theme.ToString());
+            var fill = EditorPalette.Color(palette.AccentStrong);
+            var ink = EditorPalette.PrimaryText(fill);
+            Assert.True(Contrast(ink, fill) >= 4.5, $"{theme} primary action");
+            Assert.True(Contrast(ink, Vector4.Lerp(fill, Vector4.One, .08f)) >= 4.5, $"{theme} hovered primary action");
         }
     }
 

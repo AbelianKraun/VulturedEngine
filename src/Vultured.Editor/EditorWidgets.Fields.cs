@@ -5,10 +5,10 @@ namespace Vultured.Editor;
 
 internal static partial class EditorWidgets
 {
-    private static string FieldId(string label)
+    private static string FieldId(string label, float minimumValueWidth = 0)
     {
         if (label.StartsWith("##", StringComparison.Ordinal)) return label;
-        PropertyValue(label);
+        PropertyValue(label, minimumValueWidth: minimumValueWidth);
         return "##" + label;
     }
 
@@ -25,6 +25,16 @@ internal static partial class EditorWidgets
         var changed = ImGui.InputTextWithHint(id, hint, ref value, capacity, flags);
         OutlineActiveField();
         return changed;
+    }
+
+    internal static unsafe bool CommandInput(ref string query)
+    {
+        // Claim Up and Down for the result list without letting ImGui move focus out of the query.
+        ImGui.SetNextItemWidth(-1);
+        var enter = ImGui.InputTextWithHint("##query", "Find a command or shortcut", ref query, 128,
+            ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.CallbackHistory, static _ => 0);
+        OutlineActiveField();
+        return enter;
     }
 
     internal static bool InputTextMultiline(string label, ref string value, uint capacity, Vector2 size)
@@ -52,7 +62,7 @@ internal static partial class EditorWidgets
         // Gives the row the baseline of a field, so a label before the box and text after it line up with it.
         ImGui.AlignTextToFramePadding();
         var start = ImGui.GetCursorScreenPos();
-        var changed = ImGui.InvisibleButton(label, new Vector2(box + textWidth, height));
+        var changed = ImGui.InvisibleButton(label, new Vector2(box + textWidth, height), ImGuiButtonFlags.EnableNav);
         if (changed) value = !value;
 
         var draw = ImGui.GetWindowDrawList();
@@ -63,7 +73,7 @@ internal static partial class EditorWidgets
         var rounding = 3 * Scale;
         draw.AddRectFilled(min, min + new Vector2(box), ImGui.GetColorU32(fill), rounding);
         if (!value) draw.AddRect(min, min + new Vector2(box), ImGui.GetColorU32(ImGuiCol.ScrollbarGrab), rounding, ImDrawFlags.None, Scale);
-        if (value) DrawCheckMark(draw, min, box);
+        if (value) DrawCheckMark(draw, min, box, EditorPalette.PrimaryText(fill));
         if (text.Length > 0)
             draw.AddText(start + new Vector2(box + ImGui.GetStyle().ItemInnerSpacing.X, (height - ImGui.GetFontSize()) / 2),
                 ImGui.GetColorU32(ImGuiCol.Text), text);
@@ -71,7 +81,7 @@ internal static partial class EditorWidgets
     }
 
     /// <summary>ImGui's check mark (RenderCheckMark), which ImGui.NET does not expose.</summary>
-    private static void DrawCheckMark(ImDrawListPtr draw, Vector2 min, float box)
+    private static void DrawCheckMark(ImDrawListPtr draw, Vector2 min, float box, Vector4 ink)
     {
         var pad = MathF.Max(1, MathF.Floor(box / 6));
         var size = box - 2 * pad;
@@ -83,7 +93,7 @@ internal static partial class EditorWidgets
         draw.PathLineTo(bottom - new Vector2(third, third));
         draw.PathLineTo(bottom);
         draw.PathLineTo(bottom + new Vector2(third * 2, -third * 2));
-        draw.PathStroke(ImGui.GetColorU32(Vector4.One), ImDrawFlags.None, thickness);
+        draw.PathStroke(ImGui.GetColorU32(ink), ImDrawFlags.None, thickness);
     }
 
     internal static bool InputInt(string label, ref int value)
@@ -130,7 +140,7 @@ internal static partial class EditorWidgets
 
     internal static bool DragFloat3(string label, ref Vector3 value, float speed, float min = 0, float max = 0)
     {
-        var id = FieldId(label);
+        var id = FieldId(label, Vector3Width);
         ImGui.PushFont(EditorFonts.Mono);
         var changed = ImGui.DragFloat3(id, ref value, speed, min, max);
         ImGui.PopFont();
@@ -140,7 +150,7 @@ internal static partial class EditorWidgets
 
     internal static bool DragFloat4(string label, ref Vector4 value, float speed, float min = 0, float max = 0)
     {
-        var id = FieldId(label);
+        var id = FieldId(label, 224);
         ImGui.PushFont(EditorFonts.Mono);
         var changed = ImGui.DragFloat4(id, ref value, speed, min, max);
         ImGui.PopFont();

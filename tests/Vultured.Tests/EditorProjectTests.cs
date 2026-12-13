@@ -35,6 +35,49 @@ public sealed class EditorProjectTests : IDisposable
     }
 
     [Fact]
+    public void LauncherCanRecoverFromARejectedManifestWithoutTouchingIt()
+    {
+        var project = NewProject("Unsupported");
+        var file = project.ProjectFile;
+        var unsupported = JsonSerializer.Serialize(project.Settings with { Version = 999 }, Workspace.Json);
+        File.WriteAllText(file, unsupported);
+        Assert.Null(ProjectForm.Submit(project.PathOnDisk, out var error));
+        Assert.Contains("unsupported project manifest", error);
+        Assert.Equal(unsupported, File.ReadAllText(file));
+        var other = NewProject("Good");
+        Assert.Equal(other.PathOnDisk, ProjectForm.Submit($"\"{other.ProjectFile}\"", out error)?.PathOnDisk);
+        Assert.Empty(error);
+    }
+
+    [Fact]
+    public void LauncherRejectsInvalidFoldersAndKeepsExistingContent()
+    {
+        var path = Path.Combine(_root.FullName, "Existing");
+        Directory.CreateDirectory(path);
+        var marker = Path.Combine(path, "notes.txt");
+        File.WriteAllText(marker, "keep");
+        Assert.Null(ProjectForm.Submit(_root.FullName, out var error, "Existing"));
+        Assert.Contains("empty project folder", error);
+        Assert.Equal("keep", File.ReadAllText(marker));
+        Assert.Single(Directory.EnumerateFileSystemEntries(path));
+        Assert.Null(ProjectForm.Submit(" ", out error));
+        Assert.NotEmpty(error);
+        Assert.Null(ProjectForm.Submit(path, out error));
+        Assert.Contains(".vulturedproj", error);
+    }
+
+    [Fact]
+    public void LauncherCreatesTheChosenTemplateInThePreviewedFolder()
+    {
+        var result = ProjectForm.Submit(_root.FullName, out var error, "Demo 1", demo: false);
+        Assert.Empty(error);
+        Assert.NotNull(result);
+        Assert.Equal(Path.Combine(_root.FullName, "Demo-1"), result.PathOnDisk);
+        Assert.Equal(["Main Camera", "Sun"], result.Load("Main").Scene.Root.Children.Select(node => node.Name));
+        Assert.Equal(["Assets/Scripts/Rotate.cs"], new ScriptSources(result).List());
+    }
+
+    [Fact]
     public void RecentsDeduplicateAndUseMostRecentName()
     {
         var first = NewProject("First");
@@ -88,6 +131,36 @@ public sealed class EditorProjectTests : IDisposable
         Assert.True(bindings.Remove("Jump"));
         Assert.False(bindings.IsDown("Jump"));
         Assert.Throws<ArgumentException>(() => bindings.Set("Jump", Key.Unknown));
+    }
+
+    [Fact]
+    public async Task PlaySharesTheEditorBuildOnlyWhileTheScriptSnapshotMatches()
+    {
+        var project = NewProject("Play");
+        var sources = new ScriptSources(project);
+        const string file = "Assets/Spinner.cs";
+        const string source = "public class Spinner : Vultured.Behaviour { }";
+        sources.Write(file, source, overwrite: false);
+        using var session = new CancellationTokenSource(System.TimeSpan.FromMinutes(2));
+        var startup = sources.CompileForEditor(session.Token);
+        var play = sources.CompileForEditor(session.Token);
+        var artifact = await startup;
+        Assert.Same(artifact, await play);
+        Assert.Same(artifact, await sources.CompileForEditor(session.Token));
+
+        var path = Path.Combine(project.PathOnDisk, file);
+        var modified = File.GetLastWriteTimeUtc(path);
+        sources.Write(file, source.Replace("Spinner", "Rotator"), overwrite: true);
+        File.SetLastWriteTimeUtc(path, modified);
+        var updated = await sources.CompileForEditor(session.Token);
+        var assembly = new ScriptAssembly(updated.Assembly);
+        try { Assert.Equal(["Rotator"], assembly.Types); }
+        finally { assembly.Unload(); }
+
+        sources.Move(file, "Assets/Test/Spinner.cs");
+        Assert.NotSame(updated, await sources.CompileForEditor(session.Token));
+        sources.Delete("Assets/Test/Spinner.cs");
+        Assert.Null((await sources.CompileForEditor(session.Token)).Assembly);
     }
 
     [Fact]

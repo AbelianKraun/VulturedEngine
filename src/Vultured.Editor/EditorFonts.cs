@@ -11,6 +11,8 @@ internal static unsafe class EditorFonts
     internal static ImFontPtr Semibold => ImGui.GetIO().Fonts.Fonts[1];
     internal static ImFontPtr Mono => ImGui.GetIO().Fonts.Fonts[2];
     internal static ImFontPtr Heading => ImGui.GetIO().Fonts.Fonts[3];
+    internal static ImFontPtr LargeIcon => ImGui.GetIO().Fonts.Fonts[4];
+    internal const float BodySize = 14;
 
     internal static void Load(ImFontAtlasPtr atlas, float scale)
     {
@@ -18,10 +20,12 @@ internal static unsafe class EditorFonts
         try
         {
             config.RasterizerDensity = scale;
-            Add("Inter-Regular.ttf", 13, mergeIcons: true);
-            Add("Inter-SemiBold.ttf", 13, mergeIcons: true);
+            Add("Inter-Regular.ttf", BodySize, mergeIcons: true);
+            Add("Inter-SemiBold.ttf", BodySize, mergeIcons: true);
             Add("JetBrainsMono-Regular.ttf", 13);
             Add("Inter-SemiBold.ttf", 24);
+            fixed (ushort* ranges = IconRanges)
+                LoadFile("lucide.ttf", 42, (IntPtr)ranges);
         }
         finally { ImGuiNative.ImFontConfig_destroy(config.NativePtr); }
 
@@ -35,7 +39,7 @@ internal static unsafe class EditorFonts
             config.MergeMode = true;
             config.GlyphOffset = new Vector2(0, 3);
             fixed (ushort* ranges = IconRanges)
-                LoadFile("lucide.ttf", 14, (IntPtr)ranges);
+                LoadFile("lucide.ttf", 15, (IntPtr)ranges);
         }
 
         void LoadFile(string name, float size, IntPtr ranges)

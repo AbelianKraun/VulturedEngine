@@ -20,6 +20,7 @@ internal sealed partial class EditorApp
     private string _behaviourSearch = "";
     /// <summary>The behaviour types whose accordion is folded; like a component's, the state belongs to the type.</summary>
     private readonly HashSet<string> _foldedBehaviours = [];
+    private bool _showBuild;
     private string _buildPath = "";
     private string _buildName = "";
     private string _buildCompany = "";
@@ -37,17 +38,22 @@ internal sealed partial class EditorApp
     private BuildWarning[]? _webWarnings;
     private BuildReport? _lastBuildReport;
     private bool _showBuildReport;
-    private string _nodeName = "";
     private string _hierarchySearch = "";
+    private bool _hierarchyVisible;
+    private (EditorSelection? Source, long Revision) _presentedSelection;
+    private Guid? _revealNode;
+    private readonly HashSet<Guid> _revealParents = [];
+    private enum InspectorPage { Object, Scene, Project, Asset }
+    private InspectorPage? _inspectorRequest;
+    private InspectorPage? _visibleInspector;
     private string? _reloadTarget;
-    private Guid? _inspected;
     private string? _activeField;
     private Guid? _draggedNode;
     private Guid[]? _pendingDelete;
     private bool _allowClose;
     private bool _confirmClose;
 
-    private float BarHeight => 46 * Scale + ImGui.GetFrameHeight();
+    private float BarHeight => 40 * Scale + ImGui.GetFrameHeight();
     private float StatusHeight => 32 * Scale;
     private float Scale => ImGui.GetIO().FontGlobalScale;
 
@@ -71,70 +77,107 @@ internal sealed partial class EditorApp
         _styledScale = Scale;
     }
 
+    private void DrawDocumentTitle()
+    {
+        var width = ImGui.GetIO().DisplaySize.X;
+        var start = ImGui.GetCursorPosX() + 16 * Scale;
+        var available = width - start - 12 * Scale;
+        if (available < 66 * Scale) return;
+        var state = _changedOnDisk ? "Changed on disk" : _dirty ? "Unsaved" : "";
+        var title = _projectHeader.Name + "   /   " + _sceneName;
+        var label = available < 250 * Scale ? _sceneName : title;
+        ImGui.PushFont(EditorFonts.Semibold);
+        var statusWidth = state.Length == 0 ? 0 : ImGui.CalcTextSize(state).X + 14 * Scale;
+        var visible = EditorWidgets.FitLabel(label, available - statusWidth);
+        var extent = ImGui.CalcTextSize(visible).X + statusWidth;
+        ImGui.SetCursorPosX(MathF.Max(start, (width - extent) * .5f));
+        ImGui.TextUnformatted(visible);
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(title);
+        if (state.Length > 0) ImGui.TextColored(_changedOnDisk ? Error : Warning, state);
+        ImGui.PopFont();
+    }
+
     private void DrawToolbar()
     {
         var width = ImGui.GetIO().DisplaySize.X;
         ImGui.SetNextWindowPos(Vector2.Zero);
         ImGui.SetNextWindowSize(new(width, BarHeight));
-        ImGui.PushStyleColor(ImGuiCol.WindowBg, EditorPalette.Color(Palette.Chrome));
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12, 8) * Scale);
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, EditorPalette.Color(Palette.TabStrip));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(10, 6) * Scale);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 0);
         ImGui.Begin("##toolbar", Panel | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.MenuBar);
         ImGui.PopStyleVar(2);
         ImGui.PopStyleColor();
         DrawFileMenu();
-        // The buttons sit on one row, centred in the bar under the menu.
-        var row = ImGui.GetFrameHeight();
-        ImGui.SetCursorPosY(row + (BarHeight - 2 * row) / 2);
-
+        ImGui.SetCursorPosY(BarHeight / 2);
         var canEdit = Editing && _transformDrag is null;
-        if (EditorWidgets.IconButton(EditorIcon.Save, "Save scene", canEdit)) Try(Save);
-        ImGui.SameLine();
-        if (EditorWidgets.IconButton(EditorIcon.RotateCw, "Reload scene", canEdit)) OpenScene(_sceneName);
-        ImGui.SameLine();
-        if (EditorWidgets.IconButton(EditorIcon.Undo2, "Undo", canEdit && _history.CanUndo)) Try(() => Undo(redo: false));
-        ImGui.SameLine();
-        if (EditorWidgets.IconButton(EditorIcon.Redo2, "Redo", canEdit && _history.CanRedo)) Try(() => Undo(redo: true));
+        var clock = _playClock;
+        var play = clock is null;
+        var compact = width < 540 * Scale;
+        var button = EditorWidgets.RowHeight * Scale;
+        var gap = ImGui.GetStyle().ItemSpacing.X;
+        var starting = _job is Task<ScriptArtifact>;
+        var playLabel = starting ? "Starting…" : play ? "Play" : "Stop";
+        var playIcon = starting ? EditorIcon.Clock : play ? EditorIcon.Play : EditorIcon.Square;
+        var playWidth = EditorWidgets.ToolbarWidth(playIcon, playLabel);
+        var group = playWidth + (compact ? 2 : 3) * (button + gap);
 
-        if (width >= 820 * Scale)
+        if (!compact)
+        {
+            if (EditorWidgets.IconButton(EditorIcon.Save, $"Save scene ({ShortcutLabel(EditorCommand.Save)})", canEdit)) Try(Save);
+            ImGui.SameLine();
+            if (EditorWidgets.IconButton(EditorIcon.RotateCw, "Reload scene from disk", canEdit)) OpenScene(_sceneName);
+            ImGui.SameLine();
+            EditorWidgets.SegmentSeparator();
+            ImGui.SameLine();
+        }
+        var undo = _history.CanUndo ? $"Undo {_history.Steps[_history.Position - 1].Name}" : "Undo";
+        var redo = _history.CanRedo ? $"Redo {_history.Steps[_history.Position].Name}" : "Redo";
+        if (EditorWidgets.IconButton(EditorIcon.Undo2, $"{undo} ({ShortcutLabel(EditorCommand.Undo)})", canEdit && _history.CanUndo))
+            RunCommand(EditorCommand.Undo);
+        ImGui.SameLine();
+        if (EditorWidgets.IconButton(EditorIcon.Redo2, $"{redo} ({ShortcutLabel(EditorCommand.Redo)})", canEdit && _history.CanRedo))
+            RunCommand(EditorCommand.Redo);
+
+        var center = MathF.Max(ImGui.GetItemRectMax().X + gap, (width - group) / 2);
+        ImGui.SameLine(center);
+        if (EditorWidgets.Toolbar(playIcon, playLabel,
+            play ? EditorTone.Primary : EditorTone.Danger, !play || canEdit)) RunCommand(EditorCommand.PlayStop);
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled | ImGuiHoveredFlags.DelayShort))
+            EditorWidgets.SetTooltip(starting ? "Preparing scripts for Play…" : $"{playLabel} ({ShortcutLabel(EditorCommand.PlayStop)})\n"
+                + $"{ShortcutLabel(EditorCommand.ReleaseCursor)} releases the cursor during Play.");
+        ImGui.SameLine();
+        var paused = clock?.Paused == true;
+        if (EditorWidgets.IconButton(paused ? EditorIcon.Play : EditorIcon.Pause,
+            $"{(paused ? "Resume" : "Pause")} ({ShortcutLabel(EditorCommand.PauseResume)})", !play)) clock?.TogglePause();
+        ImGui.SameLine();
+        if (EditorWidgets.IconButton(EditorIcon.SkipForward, $"Step ({ShortcutLabel(EditorCommand.Step)})", paused)) clock?.Step();
+        if (!compact)
         {
             ImGui.SameLine();
-            ImGui.AlignTextToFramePadding();
-            var title = _project.Settings.Name + " / " + _sceneName + (_dirty ? " *" : "");
-            ImGui.PushFont(EditorFonts.Semibold);
-            var maxTitleWidth = width / 2 - 118 * Scale - ImGui.GetCursorPosX();
-            ImGui.TextUnformatted(EditorWidgets.FitLabel(DisplayName(title), maxTitleWidth));
-            ImGui.PopFont();
-            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(title);
+            if (EditorWidgets.IconButton(EditorIcon.Maximize, $"Fullscreen ({ShortcutLabel(EditorCommand.GameFullscreen)})", !play))
+                RunCommand(EditorCommand.GameFullscreen);
         }
 
-        ImGui.SameLine(MathF.Max(0, width / 2 - 74 * Scale));
-        var clock = _playClock;
-        if (clock is not null)
-        {
-            if (EditorWidgets.Toolbar(EditorIcon.Square, "Stop", EditorTone.Danger)) StopPlay();
-        }
-        else if (EditorWidgets.Toolbar(EditorIcon.Play, "Play", EditorTone.Primary, canEdit)) Try(StartPlay);
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled | ImGuiHoveredFlags.DelayShort))
-            EditorWidgets.SetTooltip($"{(clock is null ? "Play" : "Stop")} ({ShortcutLabel(EditorCommand.PlayStop)})\n"
-                + $"While playing, {ShortcutLabel(EditorCommand.ReleaseCursor)} releases the cursor without stopping.");
+        var buildWidth = EditorWidgets.ToolbarWidth(EditorIcon.Package, "Build settings");
+        var shortcut = ShortcutLabel(EditorCommand.FindCommands);
+        var commandLabel = $"Commands    {shortcut}";
+        var commandWidth = EditorWidgets.ToolbarWidth(EditorIcon.Search, commandLabel);
+        var room = width - center - group - 10 * Scale - 3 * gap - button;
+        var fullBuild = room >= button + buildWidth;
+        var fullSearch = room >= commandWidth + buildWidth;
+        var right = width - 10 * Scale - (fullSearch ? commandWidth : button) - (fullBuild ? buildWidth : button) - button - 2 * gap;
+        ImGui.SameLine(MathF.Max(center + group + gap, right));
+        if (fullSearch ? EditorWidgets.Toolbar(EditorIcon.Search, commandLabel)
+            : EditorWidgets.IconButton(EditorIcon.Search, $"Find commands ({shortcut})")) RunCommand(EditorCommand.FindCommands);
         ImGui.SameLine();
-        if (EditorWidgets.IconButton(clock?.Paused == true ? EditorIcon.Play : EditorIcon.Pause,
-            clock?.Paused == true ? "Resume" : "Pause", clock is not null)) clock?.TogglePause();
+        if (fullBuild ? EditorWidgets.Toolbar(EditorIcon.Package, "Build settings", enabled: canEdit)
+            : EditorWidgets.IconButton(EditorIcon.Package, $"Build settings ({ShortcutLabel(EditorCommand.BuildSettings)})", canEdit))
+            RunCommand(EditorCommand.BuildSettings);
         ImGui.SameLine();
-        if (EditorWidgets.IconButton(EditorIcon.SkipForward, "Step", clock?.Paused == true)) clock?.Step();
-        ImGui.SameLine();
-        if (EditorWidgets.IconButton(EditorIcon.Maximize, $"Fullscreen ({ShortcutLabel(EditorCommand.GameFullscreen)})", clock is not null))
-            _gameFullscreen.Toggle(_play is not null);
-
-        ImGui.SameLine(MathF.Max(0, width - 190 * Scale));
-        if (EditorWidgets.Toolbar(EditorIcon.Package, "Build settings", enabled: canEdit))
-        {
-            LoadBuildSettings();
-            ImGui.OpenPopup("Build settings");
-        }
-        ImGui.SameLine();
-        if (EditorWidgets.IconButton(EditorIcon.Settings, "Preferences")) _preferencesOpen = !_preferencesOpen;
+        if (EditorWidgets.IconButton(EditorIcon.Settings, $"Preferences ({ShortcutLabel(EditorCommand.Preferences)})"))
+            _preferencesOpen = !_preferencesOpen;
+        DrawCommandPalette();
         DrawBuildPopup();
         DrawBuildReport();
         ImGui.End();
@@ -155,7 +198,6 @@ internal sealed partial class EditorApp
 
     private void HandleShortcuts()
     {
-        // Checked first and without the usual guards: whatever a playing game does, this key gets the cursor back.
         if (_captureShortcut is null && _playInput?.ReleaseOnHotkey(_preferences.Shortcut(EditorCommand.ReleaseCursor)) == true)
         {
             ImGui.SetWindowFocus(null);
@@ -164,58 +206,66 @@ internal sealed partial class EditorApp
         _gameFullscreen.Sync(_play is not null);
         if (ShortcutPressed(EditorCommand.GameFullscreen)) _gameFullscreen.Toggle(_play is not null);
         if (_transformDrag is not null || _navigation != NavigationDrag.None || ImGui.IsMouseDown(ImGuiMouseButton.Right)) return;
-        if (ShortcutPressed(EditorCommand.PlayStop))
+        foreach (var item in EditorCommands.All)
         {
-            if (_play is not null) StopPlay();
-            else if (Editing) Try(StartPlay);
+            var command = item.Command;
+            if (command is EditorCommand.GameFullscreen or EditorCommand.ReleaseCursor or EditorCommand.VertexSnap) continue;
+            if (!ShortcutPressed(command)) continue;
+            if (CommandUnavailable(command) is null) RunCommand(command);
+            break;
         }
-        if (_playClock is { } clock)
-        {
-            if (ShortcutPressed(EditorCommand.PauseResume)) clock.TogglePause();
-            if (ShortcutPressed(EditorCommand.Step)) clock.Step();
-        }
-        if (ShortcutPressed(EditorCommand.Grid)) _grid = !_grid;
-        if (ShortcutPressed(EditorCommand.Focus))
-        {
-            _followed = null;
-            FrameNodes(SelectedInView());
-        }
-        if (ShortcutPressed(EditorCommand.FollowSelection)) StartFollowing();
-        foreach (var (command, tool) in ToolCommands)
-            if (ShortcutPressed(command)) SelectTool(tool);
-        if (ShortcutPressed(EditorCommand.TogglePivot))
-            _pivotMode = _pivotMode == PivotMode.Pivot ? PivotMode.Center : PivotMode.Pivot;
-        if (ShortcutPressed(EditorCommand.ToggleSpace)) _localAxes = !_localAxes;
-        if (!Editing) return;
-        if (ShortcutPressed(EditorCommand.NewEmpty)) CreateEmptyNode();
-        if (ShortcutPressed(EditorCommand.ToggleActive)) ToggleSelectionActive();
-        if (ShortcutPressed(EditorCommand.AlignWithView)) AlignWithView();
-        if (ShortcutPressed(EditorCommand.MoveToView)) MoveToView();
-        if (ShortcutPressed(EditorCommand.SnapToGrid)) SnapSelectionToGrid();
-        if (ShortcutPressed(EditorCommand.Save)) Try(Save);
-        if (ShortcutPressed(EditorCommand.Undo)) Try(() => Undo(redo: false));
-        if (ShortcutPressed(EditorCommand.Redo)) Try(() => Undo(redo: true));
-        if (ShortcutPressed(EditorCommand.Duplicate)) DuplicateSelection();
-        if (ShortcutPressed(EditorCommand.Copy)) CopySelection();
-        if (ShortcutPressed(EditorCommand.Paste)) Paste();
-        if (ShortcutPressed(EditorCommand.Rename) && _selection.Active is { } id) BeginRename(id);
-        if (ShortcutPressed(EditorCommand.Delete)) RequestGroupDelete();
-        if (ShortcutPressed(EditorCommand.SelectAll)) SelectAll();
-        if (ShortcutPressed(EditorCommand.Parent)) ParentSelectionToActive();
+    }
+
+    private void PresentSelection()
+    {
+        if (_presentedSelection == (_selection, _selection.Revision)) return;
+        _presentedSelection = (_selection, _selection.Revision);
+        _revealNode = _selection.Active;
+        _revealParents.Clear();
+        _activeField = null;
+        if (_selection.Active is not { } id) return;
+        _inspectorRequest = InspectorPage.Object;
+        for (var parent = SceneEditing.Find(_editScene, id).Parent; parent is not null; parent = parent.Parent)
+            _revealParents.Add(parent.Id);
     }
 
     private void DrawHierarchy()
     {
-        _hierarchyFocused = false;
+        PresentSelection();
+        _hierarchyFocused = _hierarchyVisible = false;
         if (!_hierarchyOpen) return;
+        if (_renameFocus || _focusSearch == EditorCommand.FindHierarchy) ImGui.SetNextWindowFocus();
         if (!EditorWidgets.BeginPanel(EditorDock.Hierarchy, ref _hierarchyOpen))
         {
             EditorWidgets.EndPanel();
             return;
         }
+        _hierarchyVisible = true;
         _hierarchyFocused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
         ImGui.BeginDisabled(!Editing || _transformDrag is not null);
-        if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add object")) ImGui.OpenPopup("Add object");
+        var compact = ImGui.GetContentRegionAvail().X < 200 * Scale;
+        var addWidth = compact ? EditorWidgets.RowHeight * Scale : EditorWidgets.ToolbarWidth(EditorIcon.Plus, "Add");
+        ImGui.SetNextItemWidth(-addWidth - ImGui.GetStyle().ItemSpacing.X);
+        ImGui.SetNextWindowSizeConstraints(new(228 * Scale, 0), new(float.MaxValue, 350 * Scale));
+        if (EditorWidgets.BeginCombo("##scene", EditorWidgets.Label(EditorIcon.Layers, _sceneName + (_dirty ? " *" : ""))))
+        {
+            DrawOpenScenes();
+            ImGui.Separator();
+            CommandMenuItem(EditorCommand.NewScene, "New scene…");
+            if (ImGui.MenuItem("Set current as startup", "", false, _sceneName != _projectHeader.StartupScene))
+                Try(() =>
+                {
+                    _projectHeader = _project.SetStartup(_sceneName);
+                    _projectStartup = _projectHeader.StartupScene;
+                    Report($"{_sceneName} is the startup scene");
+                });
+            ImGui.EndCombo();
+        }
+        else if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
+            EditorWidgets.SetTooltip($"Switch scene · {_sceneName}\nRight-click a scene for more actions.");
+        ImGui.SameLine();
+        if (compact ? EditorWidgets.IconButton(EditorIcon.Plus, "Add object") : EditorWidgets.Toolbar(EditorIcon.Plus, "Add"))
+            ImGui.OpenPopup("Add object");
         if (EditorWidgets.BeginPopup("Add object"))
         {
             foreach (var primitive in SceneEditing.Primitives) AddObjectItem(primitive, primitive);
@@ -229,34 +279,24 @@ internal sealed partial class EditorApp
             AddObjectItem("Camera", EditorWidgets.Label(EditorIcon.Camera, "Camera"));
             ImGui.EndPopup();
         }
-        ImGui.SetNextItemWidth(-1);
-        EditorWidgets.Search("##hierarchySearch", "Search nodes", ref _hierarchySearch, 128);
-        var height = ImGui.GetContentRegionAvail().Y;
-        ImGui.BeginChild("##tree", new Vector2(0, MathF.Max(100 * Scale, height * 0.42f)));
+        FocusSearch(EditorCommand.FindHierarchy);
+        var changed = EditorWidgets.Search("##hierarchySearch", "Find name, t:type, tag:tag", ref _hierarchySearch, 128, out var enter);
+        if (_hierarchySearch.Length == 0 && ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
+            EditorWidgets.SetTooltip("Search names, components or scripts (t:light), or tags (tag:player).");
         var filter = HierarchyFilter.Create(_editScene.Root, _hierarchySearch);
-        var showNodes = filter is null || filter.Shown.Count > 0;
-        if (showNodes) DrawNode(_editScene.Root, filter);
-        if (!showNodes) EditorWidgets.EmptyState("No matches.");
+        if (enter && filter?.Matches.Count == 1) _selection.Replace(filter.Matches.Single());
+        if (changed) ImGui.SetNextWindowScroll(new(0, 0));
+        if (ImGui.BeginChild(filter is null ? "##tree" : "##filteredTree", Vector2.Zero))
+        {
+            if (filter is null || filter.Shown.Count > 0) DrawNode(_editScene.Root, filter);
+            else EditorWidgets.EmptyState("No matching objects.");
+            if (ImGui.IsWindowHovered() && !ImGui.IsAnyItemHovered() && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+                _selection.Replace();
+            _revealNode = null;
+            _revealParents.Clear();
+        }
         ImGui.EndChild();
         if (_draggedNode is not null && ImGui.IsMouseReleased(ImGuiMouseButton.Left)) _draggedNode = null;
-        ImGui.Separator();
-
-        if (ImGui.BeginTabBar("##workspace"))
-        {
-            if (EditorWidgets.Tab("Scenes"))
-            {
-                DrawOpenScenes();
-                ImGui.Spacing();
-                ImGui.SetNextItemWidth(-1);
-                if (EditorWidgets.InputTextWithHint("##newScene", "New scene name", ref _newScene, 64, ImGuiInputTextFlags.EnterReturnsTrue))
-                    CreateScene();
-                if (EditorWidgets.Action("Create scene")) CreateScene();
-                if (EditorWidgets.Action("Set current as startup"))
-                    Try(() => { _project.SetStartup(_sceneName); Report($"{_sceneName} is the startup scene"); });
-                ImGui.EndTabItem();
-            }
-            ImGui.EndTabBar();
-        }
         ImGui.EndDisabled();
         EditorWidgets.EndPanel();
     }
@@ -312,15 +352,22 @@ internal sealed partial class EditorApp
             | (_selection.Ids.Contains(node.Id) ? ImGuiTreeNodeFlags.Selected : ImGuiTreeNodeFlags.None)
             | (children.Length == 0 ? ImGuiTreeNodeFlags.Leaf : ImGuiTreeNodeFlags.None);
         if (node.Parent is null) flags |= ImGuiTreeNodeFlags.DefaultOpen;
-        if (filter is not null && children.Length > 0) ImGui.SetNextItemOpen(true);
-        var ancestorOfMatch = filter is not null && !filter.Matches.Contains(node.Id);
-        if (ancestorOfMatch) ImGui.PushStyleColor(ImGuiCol.Text, Muted);
-        var expanded = EditorWidgets.TreeRow(NodeIcon(node), renaming ? $"##{node.Id}" : $"{DisplayName(node.Name)}##{node.Id}", flags);
-        if (ancestorOfMatch) ImGui.PopStyleColor();
+        if (children.Length > 0 && (filter is not null || _revealParents.Contains(node.Id))) ImGui.SetNextItemOpen(true);
+        var muted = !node.Visible || filter is not null && !filter.Matches.Contains(node.Id);
+        if (muted) ImGui.PushStyleColor(ImGuiCol.Text, Muted);
+        var label = renaming ? "" : DisplayName(node.Name);
+        var canHide = !renaming && node.Parent is not null;
+        var expanded = EditorWidgets.TreeRow(NodeIcon(node), $"{label}###{node.Id}", flags, canHide ? EditorWidgets.RowHeight : 0);
+        if (muted) ImGui.PopStyleColor();
+        if (_revealNode == node.Id && !ImGui.IsItemVisible()) ImGui.SetScrollHereY(.5f);
+        var overEye = canHide && EditorWidgets.DrawVisibilityAndCheckHover(node.Visible);
         if (ImGui.IsItemClicked() && !ImGui.IsItemToggledOpen())
-            _selection.Apply([node.Id], MouseSelectionMode());
+        {
+            if (overEye) ToggleVisibility(node);
+            else _selection.Apply([node.Id], MouseSelectionMode());
+        }
         // Double-click frames the node in the Scene View, as in Unity; F2 renames.
-        if (MouseSelectionMode() == SelectionMode.Replace && node.Parent is not null && ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+        if (!overEye && MouseSelectionMode() == SelectionMode.Replace && node.Parent is not null && ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
         {
             _followed = null;
             FrameNodes([node]);
@@ -352,10 +399,30 @@ internal sealed partial class EditorApp
         ImGui.TreePop();
     }
 
+    private void ToggleVisibility(Node node) => Try(() =>
+        MutateNode($"{(node.Visible ? "Hide" : "Show")} {node.Name}", node,
+            () => SceneEditing.Update(_editScene, node.Id, visible: !node.Visible)));
+
+    private static readonly (InspectorPage Page, string Name, EditorIcon Icon)[] InspectorTabs =
+    [
+        (InspectorPage.Object, "Object", EditorIcon.Box),
+        (InspectorPage.Scene, "Scene", EditorIcon.Layers),
+        (InspectorPage.Project, "Project", EditorIcon.Settings),
+        (InspectorPage.Asset, "Asset", EditorIcon.File),
+    ];
+
     private void DrawInspector()
     {
+        var revealAsset = _inspectorRequest == InspectorPage.Asset && _visibleInspector is null;
+        _visibleInspector = null;
         if (!_inspectorOpen) { _inspectorDockId = 0; return; }
-        var visible = EditorWidgets.BeginPanel(EditorDock.Inspector, ref _inspectorOpen);
+        if (revealAsset || _focusInspector)
+        {
+            ImGui.SetNextWindowFocus();
+            _focusInspector = false;
+        }
+        var visible = EditorWidgets.BeginPanel(EditorDock.Inspector, ref _inspectorOpen,
+            ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
         _inspectorDockId = ImGui.GetWindowDockID();
         if (!visible)
         {
@@ -363,32 +430,62 @@ internal sealed partial class EditorApp
             return;
         }
         ImGui.BeginDisabled(!Editing || _transformDrag is not null);
+        var compact = ImGui.GetContentRegionAvail().X < 250 * Scale;
         if (ImGui.BeginTabBar("##inspectorTabs"))
         {
-            if (EditorWidgets.Tab("Object"))
+            foreach (var (page, name, icon) in InspectorTabs)
             {
-                DrawObjectInspector();
-                ImGui.EndTabItem();
-            }
-            if (EditorWidgets.Tab("Scene"))
-            {
-                DrawSceneInspector();
-                ImGui.EndTabItem();
-            }
-            if (EditorWidgets.Tab("Project"))
-            {
-                DrawProjectInspector();
-                ImGui.EndTabItem();
-            }
-            if (EditorWidgets.Tab("Asset"))
-            {
-                DrawAssetInspector();
+                var requested = _inspectorRequest == page;
+                var label = compact ? $"{EditorWidgets.Glyph(icon)}###{name}" : $"{name}###{name}";
+                var selected = EditorWidgets.Tab(label, requested ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None);
+                if (compact && ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(name);
+                if (!selected) continue;
+                _visibleInspector = page;
+                if (requested) _inspectorRequest = null;
+                var scenePage = page == InspectorPage.Scene;
+                var searching = scenePage && EditorWidgets.Search("##sceneSearch", "Find a scene section", ref _sceneSearch, 128);
+                var filtered = scenePage && !string.IsNullOrWhiteSpace(_sceneSearch);
+                if (requested || searching && filtered) ImGui.SetNextWindowScroll(Vector2.Zero);
+                if (ImGui.BeginChild(filtered ? "##filtered" : "##contents", Vector2.Zero))
+                {
+                    switch (page)
+                    {
+                        case InspectorPage.Object: DrawObjectInspector(); break;
+                        case InspectorPage.Scene: DrawSceneInspector(); break;
+                        case InspectorPage.Project: DrawProjectInspector(); break;
+                        case InspectorPage.Asset: DrawAssetInspector(); break;
+                    }
+                }
+                ImGui.EndChild();
                 ImGui.EndTabItem();
             }
             ImGui.EndTabBar();
         }
         ImGui.EndDisabled();
         EditorWidgets.EndPanel();
+    }
+
+    private void DrawEmptyInspector()
+    {
+        EditorWidgets.Section(EditorIcon.MousePointerClick, "No object selected");
+        EditorWidgets.EmptyState("Select an object in the Hierarchy or Scene View to edit its transform and components.");
+        EditorWidgets.Section(EditorIcon.Keyboard, "Quick actions");
+        QuickAction(EditorCommand.NewEmpty);
+        QuickAction(EditorCommand.FindCommands);
+        Settings(InspectorPage.Scene, EditorIcon.Layers, "Scene settings");
+        Settings(InspectorPage.Project, EditorIcon.Settings, "Project settings");
+
+        void Settings(InspectorPage page, EditorIcon icon, string label)
+        {
+            ImGui.PushID(label);
+            if (EditorWidgets.IconSelectionRow(icon, label, height: 30)) _inspectorRequest = page;
+            ImGui.PopID();
+        }
+
+        void QuickAction(EditorCommand command)
+        {
+            if (EditorWidgets.CommandRow(EditorCommands.Info(command).Label, ShortcutLabel(command), false)) RunCommand(command);
+        }
     }
 
     private void DrawObjectInspector()
@@ -403,21 +500,32 @@ internal sealed partial class EditorApp
         if (_selection.Active is { } id)
         {
             var node = SceneEditing.Find(_editScene, id);
-            if (_inspected != id)
-            {
-                _inspected = id;
-                _nodeName = node.Name;
-            }
-            ImGui.SetNextItemWidth(-1);
-            if (EditorWidgets.InputText("##nodeName", ref _nodeName, 121, ImGuiInputTextFlags.EnterReturnsTrue))
-                Try(() => MutateNode($"Rename {node.Name}", node, () => SceneEditing.Update(_editScene, id, name: _nodeName)));
-            var visible = node.Visible;
-            if (EditorWidgets.CheckProperty("Visible", ref visible))
-                Try(() => MutateNode($"Change visibility of {node.Name}", node, () => SceneEditing.Update(_editScene, id, visible: visible)));
-            EditorWidgets.Section(EditorIcon.Move, "Transform");
+            ImGui.PushID(id.ToString());
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(Accent, EditorWidgets.Glyph(NodeIcon(node)));
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(-EditorWidgets.RowHeight * Scale - ImGui.GetStyle().ItemSpacing.X);
+            var name = node.Name;
+            var changed = EditorWidgets.InputText("##nodeName", ref name, 481);
+            var invalid = !SceneEditing.IsValidName(name);
+            if (invalid) EditorWidgets.OutlineInvalid();
+            DragEdit("name", changed && !invalid && name.Trim() != node.Name,
+                () => SceneEditing.Update(_editScene, id, name: name), [node], "Rename object");
+            ImGui.SameLine();
+            if (EditorWidgets.IconButton(node.Visible ? EditorIcon.Eye : EditorIcon.EyeOff, node.Visible ? "Hide object" : "Show object"))
+                ToggleVisibility(node);
+            if (invalid) EditorWidgets.ErrorText("Use 1–120 printable characters.");
+
             var position = node.Transform.Position;
             var scale = node.Transform.Scale;
             var rotation = node.Transform.Rotation;
+            EditorWidgets.Section(EditorIcon.Move, "Transform", 30);
+            ImGui.SameLine();
+            var reset = position != Vector3.Zero || scale != Vector3.One || rotation != Quaternion.Identity;
+            if (EditorWidgets.IconButton(EditorIcon.RotateCcw, "Reset local transform", reset))
+                Try(() => MutateNode($"Reset transform of {node.Name}", node, () => SceneEditing.Update(_editScene, id,
+                    position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1])));
+            EditorWidgets.TransformAxes();
             DragEdit("position", EditorWidgets.DragFloat3("Position", ref position, 0.025f),
                 () => SceneEditing.Update(_editScene, id, position: SceneEditing.Components(position)), [node], $"Move {node.Name}");
             DragEdit("rotation", EditorWidgets.RotationField("Rotation (°)", ref rotation),
@@ -438,8 +546,9 @@ internal sealed partial class EditorApp
                 ImGui.Spacing();
                 if (EditorWidgets.Toolbar(EditorIcon.Trash2, "Delete node", EditorTone.Danger)) _pendingDelete = [id];
             }
+            ImGui.PopID();
         }
-        else EditorWidgets.EmptyState("Select a node in the hierarchy or the Scene View. Scene and environment settings are in the Scene tab.");
+        else DrawEmptyInspector();
     }
 
     /// <summary>
@@ -479,7 +588,7 @@ internal sealed partial class EditorApp
         else if (matches.Length == 0) ImGui.TextColored(EditorPalette.Muted, "No behaviours match.");
         ImGui.Separator();
         ImGui.BeginDisabled(_scriptJob is not null);
-        if (EditorWidgets.Action("Compile")) StartScriptCompile();
+        if (EditorWidgets.Action("Compile")) StartScriptCompile(force: true);
         ImGui.EndDisabled();
         ImGui.EndPopup();
     }
@@ -559,35 +668,56 @@ internal sealed partial class EditorApp
         ImGui.PopStyleVar(2);
         ImGui.PopStyleColor();
         var counts = _console.Counts;
-        if (EditorWidgets.IconButton(EditorIcon.Terminal, "Console")) _consoleOpen = !_consoleOpen;
+        if (EditorWidgets.IconButton(EditorIcon.Terminal, $"Console ({ShortcutLabel(EditorCommand.ShowConsole)})"))
+        {
+            if (_consoleVisible) _consoleOpen = false;
+            else ShowConsole();
+        }
         ImGui.SameLine();
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(counts.Errors > 0 ? Error : Muted, EditorWidgets.Label(EditorIcon.CircleX, counts.Errors.ToString()));
+        if (EditorWidgets.TextButton(EditorWidgets.Label(EditorIcon.CircleX, counts.Errors.ToString()) + "###errors",
+            counts.Errors > 0 ? Error : Muted, "Show errors in Console")) ShowConsole(LogLevel.Error);
+        ImGui.SameLine(0, 0);
+        if (EditorWidgets.TextButton(EditorWidgets.Label(EditorIcon.TriangleAlert, counts.Warnings.ToString()) + "###warnings",
+            counts.Warnings > 0 ? Warning : Muted, "Show warnings in Console")) ShowConsole(LogLevel.Warning);
         ImGui.SameLine();
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(counts.Warnings > 0 ? Warning : Muted, EditorWidgets.Label(EditorIcon.TriangleAlert, counts.Warnings.ToString()));
-        ImGui.SameLine(140 * Scale);
+        EditorWidgets.SegmentSeparator();
+        ImGui.SameLine();
         var line = _playInput?.Captured == true ? $"{ShortcutLabel(EditorCommand.ReleaseCursor)} releases the cursor"
             : _status.Split('\n')[0].TrimEnd('\r');
         var state = _playClock is null ? line : (_playClock.Paused ? "Paused" : "Playing") + "  ·  " + line;
         var branch = _gitStatus is { } git ? EditorWidgets.Label(EditorIcon.GitBranch, DisplayName(git.Branch)) : "";
-        var branchWidth = MathF.Min(size.X * .26f, ImGui.CalcTextSize(branch).X);
+        var right = size.X - 12 * Scale;
+        var branchWidth = size.X < 420 * Scale ? 0 : MathF.Min(size.X * .24f, ImGui.CalcTextSize(branch).X);
+        var mode = _playClock is null ? (_selection.Ids.Count > 0 ? $"{_selection.Ids.Count} selected" : "") : "";
+        var selectionWidth = size.X >= 720 * Scale && mode.Length > 0 ? ImGui.CalcTextSize(mode).X + 24 * Scale : 0;
+        var room = right - branchWidth - selectionWidth - ImGui.GetCursorPosX() - 12 * Scale;
+        var visible = EditorWidgets.FitLabel(state, room);
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(_statusError ? Error : EditorPalette.Green, EditorWidgets.FitLabel(state, size.X - branchWidth - 180 * Scale));
-        if (ImGui.IsItemClicked()) _consoleOpen = true;
-        if (ImGui.IsItemHovered() && _status.Length > line.Length)
+        ImGui.PushStyleColor(ImGuiCol.Text, _statusError ? Error : _playClock is not null ? Accent : Muted);
+        ImGui.TextUnformatted(visible);
+        ImGui.PopStyleColor();
+        if (ImGui.IsItemClicked()) ShowConsole();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
         {
             EditorWidgets.BeginTooltip();
-            ImGui.PushTextWrapPos(640 * Scale);
-            ImGui.TextUnformatted(_status);
+            ImGui.PushTextWrapPos(MathF.Min(size.X * .8f, 640 * Scale));
+            ImGui.TextUnformatted(visible != state || _status.Length > line.Length ? _status : "Open Console");
             ImGui.PopTextWrapPos();
             ImGui.EndTooltip();
         }
-        if (branch.Length > 0)
+        if (selectionWidth > 0)
         {
-            ImGui.SameLine(size.X - branchWidth - 16 * Scale);
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextColored(Muted, EditorWidgets.FitLabel(branch, branchWidth));
+            ImGui.SameLine(right - branchWidth - selectionWidth);
+            ImGui.TextColored(Muted, mode);
+        }
+        if (branchWidth > 0)
+        {
+            ImGui.SameLine(right - branchWidth - 8 * Scale);
+            if (EditorWidgets.TextButton(EditorWidgets.FitLabel(branch, branchWidth) + "###branch", Muted, "Open source control"))
+            {
+                _sourceControlOpen = true;
+                ImGui.SetWindowFocus(EditorDock.SourceControl);
+            }
         }
         ImGui.End();
     }
@@ -616,75 +746,34 @@ internal sealed partial class EditorApp
 
     private void DrawBuildPopup()
     {
+        if (_showBuild)
+        {
+            _showBuild = false;
+            Try(() =>
+            {
+                LoadBuildSettings();
+                ImGui.OpenPopup("Build settings");
+            });
+        }
         if (!ImGui.IsPopupOpen("Build settings")) return;
-        ImGui.SetNextWindowSizeConstraints(new Vector2(490 * Scale, 0),
-            new Vector2(float.MaxValue, MathF.Max(120 * Scale, ImGui.GetIO().DisplaySize.Y - 36 * Scale)));
-        if (!EditorWidgets.BeginPopupModal("Build settings", ImGuiWindowFlags.AlwaysAutoResize)) return;
+        var display = ImGui.GetIO().DisplaySize;
+        ImGui.SetNextWindowSize(Vector2.Min(new Vector2(510, 818) * Scale, display - new Vector2(24 * Scale)));
+        ImGui.SetNextWindowPos(display / 2, ImGuiCond.Appearing, new(.5f));
+        if (!EditorWidgets.BeginPopupModal("Build settings", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoSavedSettings)) return;
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, EditorStyle.Padding(EditorDensity.Form, ImGui.GetFontSize()));
-        EditorWidgets.TextProperty("Product name", ref _buildName, 256, width: 156);
-        EditorWidgets.TextProperty("Company", ref _buildCompany, 256, width: 156);
-        EditorWidgets.TextProperty("Version", ref _buildVersion, 64, width: 156);
-        EditorWidgets.TextProperty("Bundle identifier", ref _buildBundleId, 256, width: 156);
-        EditorWidgets.TextProperty("Copyright", ref _buildCopyright, 256, width: 156);
-        EditorWidgets.TextProperty("Description", ref _buildDescription, 256, width: 156);
-        EditorWidgets.PropertyValue("Configuration", 156);
-        Choice("##Configuration", ref _buildConfiguration, ["Debug", "Release"]);
-        EditorWidgets.PropertyValue("Target platform", 156);
-        Choice("##Target platform", ref _buildRuntime, PlayerPublish.Rids, value => value == PlayerPublish.WebRid ? "Web" : value);
-        if (_buildRuntime == PlayerPublish.WebRid)
-            ImGui.TextUnformatted("WebGPU with RGBA8 textures and additive scenes");
-        else
+        var footer = 2 * ImGui.GetFrameHeightWithSpacing();
+        if (ImGui.BeginChild("##buildForm", new(0, -footer))) DrawBuildForm();
+        ImGui.EndChild();
+
+        ImGui.SetNextItemWidth(-1);
+        EditorWidgets.InputTextWithHint("##buildPath", "Export to a new directory (relative to project or absolute)", ref _buildPath, 1024);
+        var canSave = CanSaveBuild;
+        if (EditorWidgets.Dialog("Save settings", enabled: canSave)) Try(() =>
         {
-            EditorWidgets.TextProperty("Application icon (Assets/)", ref _buildIcon, 512, width: 156);
-            EditorWidgets.TextProperty("Startup splash (Assets/)", ref _buildSplash, 512, width: 156);
-            EditorWidgets.PropertyValue("BC7 quality", 156);
-            Choice("##BC7 quality", ref _buildTextureQuality, Enum.GetNames<Bc7Quality>());
-        }
-        EditorWidgets.Section(EditorIcon.Layers, "Included scenes");
-        if (ImGui.BeginListBox("##buildScenes", new(430 * Scale, 112 * Scale)))
-        {
-            ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(6, 2) * Scale);
-            foreach (var scene in _scenes)
-            {
-                var included = _buildScenes.Contains(scene);
-                if (!EditorWidgets.Toggle(scene, ref included)) continue;
-                _webWarnings = null;
-                if (included)
-                {
-                    _buildScenes.Add(scene);
-                    if (_buildScenes.Count == 1) _buildStartup = scene;
-                }
-                else
-                {
-                    _buildScenes.Remove(scene);
-                    if (_buildStartup == scene) _buildStartup = _scenes.FirstOrDefault(_buildScenes.Contains) ?? "";
-                }
-            }
-            ImGui.PopStyleVar();
-            ImGui.EndListBox();
-        }
-        EditorWidgets.PropertyValue("Startup scene", 156);
-        Choice("##Startup scene", ref _buildStartup, _scenes.Where(_buildScenes.Contains));
-        ImGui.SetNextItemWidth(430 * Scale);
-        EditorWidgets.InputTextWithHint("##buildPath", "New directory (relative to project or absolute)", ref _buildPath, 1024);
-        var canSave = _buildScenes.Contains(_buildStartup) && !string.IsNullOrWhiteSpace(_buildName);
-        if (_buildRuntime == PlayerPublish.WebRid)
-        {
-            if (EditorWidgets.Dialog("Check saved scenes", enabled: canSave))
-                Try(() => _webWarnings = BuildReport.Preflight(_project, BuildOptions().Scenes));
-            if (_webWarnings is not null)
-            {
-                ImGui.SameLine();
-                ImGui.TextUnformatted($"{_webWarnings.Length} web warnings");
-                if (_webWarnings.Length > 0)
-                {
-                    if (ImGui.BeginChild("##webWarnings", new(430 * Scale, 124 * Scale)))
-                        DrawBuildWarnings(_webWarnings);
-                    ImGui.EndChild();
-                }
-            }
-        }
-        if (EditorWidgets.Dialog("Save settings", enabled: canSave)) Try(() => _project.SaveBuildSettings(BuildOptions()));
+            _project.SaveBuildSettings(BuildOptions());
+            Report("Build settings saved");
+            ImGui.CloseCurrentPopup();
+        });
         ImGui.SameLine();
         var warned = _buildRuntime == PlayerPublish.WebRid && _webWarnings is { Length: > 0 };
         if (EditorWidgets.Dialog(warned ? "Export with warnings" : "Export player", EditorTone.Positive, canSave && !string.IsNullOrWhiteSpace(_buildPath)))
@@ -717,11 +806,14 @@ internal sealed partial class EditorApp
             });
         }
         ImGui.SameLine();
-        if (EditorWidgets.Dialog("Cancel")) ImGui.CloseCurrentPopup();
+        if (EditorWidgets.CancelDialog()) ImGui.CloseCurrentPopup();
         ImGui.PopStyleVar();
         ImGui.EndPopup();
+    }
 
-        BuildSettings BuildOptions() => new(_buildName.Trim(), _buildVersion.Trim(),
+    private BuildSettings BuildOptions()
+    {
+        return new(_buildName.Trim(), _buildVersion.Trim(),
             string.IsNullOrWhiteSpace(_buildIcon) ? null : _buildIcon.Trim(), _buildConfiguration, _buildRuntime,
             [_buildStartup, .. _scenes.Where(scene => scene != _buildStartup && _buildScenes.Contains(scene))],
             _project.Settings.Build?.ExtraAssets,
@@ -730,7 +822,74 @@ internal sealed partial class EditorApp
             TextureQuality: Enum.Parse<Bc7Quality>(_buildTextureQuality));
 
         static string? Optional(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
 
+    private bool CanSaveBuild => _buildScenes.Contains(_buildStartup) && !string.IsNullOrWhiteSpace(_buildName);
+
+    private void DrawBuildForm()
+    {
+        EditorWidgets.Section(EditorIcon.Package, "Player");
+        EditorWidgets.TextProperty("Product name", ref _buildName, 256, width: 156);
+        EditorWidgets.TextProperty("Company", ref _buildCompany, 256, width: 156);
+        EditorWidgets.TextProperty("Version", ref _buildVersion, 64, width: 156);
+        EditorWidgets.TextProperty("Bundle identifier", ref _buildBundleId, 256, width: 156);
+        EditorWidgets.TextProperty("Copyright", ref _buildCopyright, 256, width: 156);
+        EditorWidgets.TextProperty("Description", ref _buildDescription, 256, width: 156);
+        EditorWidgets.Section(EditorIcon.Settings, "Platform");
+        EditorWidgets.PropertyValue("Configuration", 156);
+        Choice("##Configuration", ref _buildConfiguration, ["Debug", "Release"]);
+        EditorWidgets.PropertyValue("Target platform", 156);
+        Choice("##Target platform", ref _buildRuntime, PlayerPublish.Rids, value => value == PlayerPublish.WebRid ? "Web" : value);
+        if (_buildRuntime == PlayerPublish.WebRid)
+            ImGui.TextWrapped("WebGPU with RGBA8 textures and additive scenes");
+        else
+        {
+            EditorWidgets.TextProperty("Application icon (Assets/)", ref _buildIcon, 512, width: 156);
+            EditorWidgets.TextProperty("Startup splash (Assets/)", ref _buildSplash, 512, width: 156);
+            EditorWidgets.PropertyValue("BC7 quality", 156);
+            Choice("##BC7 quality", ref _buildTextureQuality, Enum.GetNames<Bc7Quality>());
+        }
+        EditorWidgets.Section(EditorIcon.Layers, "Included scenes");
+        if (ImGui.BeginListBox("##buildScenes", new(-1, 112 * Scale)))
+        {
+            ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(6, 2) * Scale);
+            foreach (var scene in _scenes)
+            {
+                var included = _buildScenes.Contains(scene);
+                if (!EditorWidgets.Toggle(DisplayName(scene), ref included)) continue;
+                _webWarnings = null;
+                if (included)
+                {
+                    _buildScenes.Add(scene);
+                    if (_buildScenes.Count == 1) _buildStartup = scene;
+                }
+                else
+                {
+                    _buildScenes.Remove(scene);
+                    if (_buildStartup == scene) _buildStartup = _scenes.FirstOrDefault(_buildScenes.Contains) ?? "";
+                }
+            }
+            ImGui.PopStyleVar();
+            ImGui.EndListBox();
+        }
+        EditorWidgets.PropertyValue("Startup scene", 156);
+        Choice("##Startup scene", ref _buildStartup, _scenes.Where(_buildScenes.Contains));
+        if (_buildRuntime == PlayerPublish.WebRid)
+        {
+            if (EditorWidgets.Dialog("Check saved scenes", enabled: CanSaveBuild))
+                Try(() => _webWarnings = BuildReport.Preflight(_project, BuildOptions().Scenes));
+            if (_webWarnings is not null)
+            {
+                ImGui.SameLine();
+                ImGui.TextUnformatted($"{_webWarnings.Length} web warnings");
+                if (_webWarnings.Length > 0)
+                {
+                    if (ImGui.BeginChild("##webWarnings", new(-1, 124 * Scale)))
+                        DrawBuildWarnings(_webWarnings);
+                    ImGui.EndChild();
+                }
+            }
+        }
         static void Choice(string label, ref string selected, IEnumerable<string> values, Func<string, string>? display = null)
         {
             if (!EditorWidgets.BeginCombo(label, display?.Invoke(selected) ?? selected)) return;
@@ -783,9 +942,9 @@ internal sealed partial class EditorApp
     private void DrawConfirmations()
     {
         if (_reloadTarget is not null) ImGui.OpenPopup("Unsaved scene");
-        if (EditorWidgets.BeginPopupModal("Unsaved scene", ImGuiWindowFlags.AlwaysAutoResize))
+        if (EditorWidgets.BeginDialog("Unsaved scene", 368))
         {
-            ImGui.TextUnformatted($"Discard local changes to {_sceneName}?");
+            ImGui.TextWrapped($"Discard local changes to {_sceneName}?");
             if (EditorWidgets.Dialog("Discard and open", EditorTone.Danger) && _reloadTarget is { } target)
             {
                 Try(() => Load(target));
@@ -793,13 +952,16 @@ internal sealed partial class EditorApp
                 ImGui.CloseCurrentPopup();
             }
             ImGui.SameLine();
-            if (EditorWidgets.Action("Cancel")) { _reloadTarget = null; ImGui.CloseCurrentPopup(); }
+            if (EditorWidgets.CancelDialog()) { _reloadTarget = null; ImGui.CloseCurrentPopup(); }
             ImGui.EndPopup();
         }
-        if (_pendingDelete is not null) ImGui.OpenPopup("Delete node?");
-        if (EditorWidgets.BeginPopupModal("Delete node?", ImGuiWindowFlags.AlwaysAutoResize))
+        if (_pendingDelete is not null) ImGui.OpenPopup("Delete objects");
+        if (EditorWidgets.BeginDialog("Delete objects", 368))
         {
-            ImGui.TextUnformatted($"Delete {_pendingDelete?.Length ?? 0} selected objects and their children?");
+            var target = _pendingDelete is [var id] ? SceneEditing.Traverse(_editScene.Root).FirstOrDefault(n => n.Id == id) : null;
+            ImGui.TextWrapped(target is not null
+                ? $"Delete “{target.Name}”{(target.Children.Count > 0 ? " and its children" : "")}?"
+                : $"Delete {_pendingDelete?.Length ?? 0} objects and their children?");
             if (EditorWidgets.Dialog("Delete", EditorTone.Danger) && _pendingDelete is { } ids)
             {
                 Try(() => Mutate(ids.Length == 1 ? $"Delete {SceneEditing.Find(_editScene, ids[0]).Name}" : $"Delete {ids.Length} objects", () =>
@@ -811,18 +973,18 @@ internal sealed partial class EditorApp
                 ImGui.CloseCurrentPopup();
             }
             ImGui.SameLine();
-            if (EditorWidgets.Action("Cancel")) { _pendingDelete = null; ImGui.CloseCurrentPopup(); }
+            if (EditorWidgets.CancelDialog()) { _pendingDelete = null; ImGui.CloseCurrentPopup(); }
             ImGui.EndPopup();
         }
         if (_confirmClose) ImGui.OpenPopup("Close editor?");
-        if (EditorWidgets.BeginPopupModal("Close editor?", ImGuiWindowFlags.AlwaysAutoResize))
+        if (EditorWidgets.BeginDialog("Close editor?", 410))
         {
-            ImGui.TextUnformatted("Open scenes have unsaved changes.");
+            ImGui.TextWrapped("Open scenes have unsaved changes.");
             if (EditorWidgets.Dialog("Save and close", EditorTone.Primary)) Try(() => { SaveAllScenes(); Close(); });
             ImGui.SameLine();
             if (EditorWidgets.Dialog("Discard and close", EditorTone.Danger)) Close();
             ImGui.SameLine();
-            if (EditorWidgets.Action("Cancel")) { NextProject = null; _confirmClose = false; ImGui.CloseCurrentPopup(); }
+            if (EditorWidgets.CancelDialog()) { NextProject = null; _confirmClose = false; ImGui.CloseCurrentPopup(); }
             ImGui.EndPopup();
         }
     }

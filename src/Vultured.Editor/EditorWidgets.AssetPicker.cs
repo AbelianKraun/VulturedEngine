@@ -22,8 +22,7 @@ internal static partial class EditorWidgets
             search = "";
             ImGui.SetKeyboardFocusHere();
         }
-        ImGui.SetNextItemWidth(-1);
-        var searchChanged = InputTextWithHint("##assetSearch", "Search by name or folder", ref search, 256);
+        var searchChanged = Search("##assetSearch", "Search by name or folder", ref search, 256);
         var previous = value;
         var selected = false;
         if (empty is not null && SelectionRow(empty, value is null))

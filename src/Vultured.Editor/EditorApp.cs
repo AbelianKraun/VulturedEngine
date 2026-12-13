@@ -7,6 +7,7 @@ namespace Vultured.Editor;
 internal sealed partial class EditorApp : Application
 {
     private readonly Workspace _project;
+    private ProjectSettings _projectHeader;
     private readonly ProjectAssets _assets;
     private readonly GraphicsOwner _graphicsOwner;
     private SceneGraphics _graphics => _graphicsOwner.Current;
@@ -29,7 +30,6 @@ internal sealed partial class EditorApp : Application
     private Action? _finishJob;
     private ScenePlayer? _play;
     private PlayInput? _playInput;
-    private string _closingCursor = "";
     private PlayClock? _playClock;
     private bool _advancePlay;
     private readonly bool _playOnStart;
@@ -52,6 +52,7 @@ internal sealed partial class EditorApp : Application
         _console = console;
         _playOnStart = playOnStart;
         _project = project;
+        _projectHeader = project.Settings;
         _automated = options.FrameLimit is not null;
         _startupAdditive = additive ?? [];
         _assets = new ProjectAssets(project.Assets);
@@ -113,8 +114,6 @@ internal sealed partial class EditorApp : Application
                 GamepadBlocked = () => Ui.WantsGamepad || _play is not null,
             };
         }
-        // The window is gone by OnUnload (Window.Run has returned), and GLFW then rejects cursor calls:
-        // hand the cursor back and read its final state here, while the window still exists.
         Window.Closing += () =>
         {
             if (!_automated && !_allowClose)
@@ -124,13 +123,8 @@ internal sealed partial class EditorApp : Application
                 {
                     Window.IsClosing = false;
                     _confirmClose = true;
-                    return;
                 }
             }
-            if (_automated && _playInput is { } input)
-                Log.Info($"Game cursor: {(input.Captured ? "captured" : "free")}, fullscreen: {(_gameFullscreen.Active ? "on" : "off")}");
-            _playInput?.Dispose();
-            _closingCursor = string.Join(", ", Input.Mice.Select(mouse => mouse.Cursor.CursorMode));
         };
         RefreshLists();
         if (_playOnStart) StartPlayOnLoad();
@@ -160,23 +154,24 @@ internal sealed partial class EditorApp : Application
         // Floating dock groups are laid out during NewFrame, before the editor draws its panels.
         ImGui.GetStyle().FramePadding = EditorDock.TabPadding;
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, EditorStyle.Padding(EditorDensity.Compact, ImGui.GetFontSize()));
+        FinishTerrainEdit(ImGui.IsAnyItemActive());
         HandleShortcuts();
         DrawDock();
         DrawToolbar();
         DrawHierarchy();
         DrawInspector();
-        DrawBakePanel();
+        var viewportStart = Stopwatch.GetTimestamp();
+        DrawViewport();
+        Renderer.Timings.Lap("Editor viewport", viewportStart);
         DrawAssetsPanel();
+        DrawBakePanel();
         DrawHistory();
         if (Editing) Try(DrawGuiLayout);
-        var viewportStart = System.Diagnostics.Stopwatch.GetTimestamp();
-        DrawViewport();
         if (ImGui.IsMouseReleased(ImGuiMouseButton.Left))
         {
             _draggedAsset = null;
             _draggedScript = null;
         }
-        Renderer.Timings.Lap("Editor viewport", viewportStart);
         if (_play is not null) DrawPlayShaders();
         var sourceControlStart = Stopwatch.GetTimestamp();
         DrawSourceControl();
@@ -199,7 +194,7 @@ internal sealed partial class EditorApp : Application
     internal override void OnDebugUiRendered() => EditorDock.DrawTabUnderlines(Scale);
 
     private void StartPlayOnLoad() =>
-        EnterPlay(_sources.Compile(_shutdown.Token).GetAwaiter().GetResult(), CapturePlayScenes());
+        EnterPlay(_sources.CompileForEditor(_shutdown.Token).GetAwaiter().GetResult(), CapturePlayScenes());
 
     protected override void OnUpdate()
     {
@@ -235,6 +230,9 @@ internal sealed partial class EditorApp : Application
 
     protected override void OnUnload()
     {
+        if (_automated && _playInput is { } input)
+            Log.Info($"Game cursor: {(input.Captured ? "captured" : "free")}, fullscreen: {(_gameFullscreen.Active ? "on" : "off")}");
+        _playInput?.Dispose();
         SaveEditorSettings();
         _bakeJob?.Cancel.Cancel();
         SaveDock();
@@ -258,17 +256,21 @@ internal sealed partial class EditorApp : Application
         _play?.Dispose();
         if (_automated)
         {
-            Log.Info($"Cursor: {_closingCursor}");
+            Log.Info($"Cursor: {string.Join(", ", Input.Mice.Select(mouse => mouse.Cursor.CursorMode))}");
             // Scripted UI runs (--input-script) check navigation and tools against these lines.
             Log.Info(FormattableString.Invariant(
                 $"Scene view: camera {_viewCamera.Position:F2}, pivot {_viewPivot:F2}, tool {_transformTool}, {_pivotMode}, {(_localAxes ? "Local" : "Global")}"));
             foreach (var node in SelectedInView())
                 Log.Info(FormattableString.Invariant($"Selected: {node.Name} at {node.WorldMatrix.Translation:F2}, children {node.Children.Count}"));
             Log.Info($"Nodes: {SceneEditing.Traverse(_editScene.Root).Count()}, undo steps: {_history.Position}");
+            if (_visibleInspector is { } page) Log.Info($"Inspector: {page}");
+            if (_selectedScript is not null) Log.Info($"Asset: {_selectedScript}");
+            else if (_selectedAsset is not null) Log.Info($"Asset: {ProjectFolder(_selectedAsset)}");
         }
     }
 
-    private void StartScriptCompile() => _scriptJob = Task.Run(() => _sources.Compile(_shutdown.Token), _shutdown.Token);
+    private void StartScriptCompile(bool force = false) =>
+        _scriptJob = Task.Run(() => _sources.CompileForEditor(_shutdown.Token, force), _shutdown.Token);
 
     private void UpdateScriptCompile()
     {
@@ -361,8 +363,8 @@ internal sealed partial class EditorApp : Application
         _editScene = Scene = restored;
         RefreshOverlays();
         PruneSelection();
-        _inspected = null;
         _renaming = null;
+        _renameFocus = false;
         _activeField = null;
         _lastPaint = null;
         _textureSample = null;
@@ -406,8 +408,8 @@ internal sealed partial class EditorApp : Application
             LoadViewBookmarks();
         }
         else PruneSelection();
-        _inspected = null;
         _renaming = null;
+        _renameFocus = false;
         _activeField = null;
         _transformDrag = null;
         _dropPreview = null;
@@ -423,6 +425,7 @@ internal sealed partial class EditorApp : Application
     {
         if (!Editing || _transformDrag is not null || Time.Total < _nextCheck) return;
         _nextCheck = Time.Total + 1;
+        Try(() => _projectHeader = _project.Settings);
         Try(() =>
         {
             if (!File.Exists(_project.ScenePath(_sceneName)))
@@ -450,7 +453,7 @@ internal sealed partial class EditorApp : Application
         ResetAnimationPreview();
         StopAudioPreview();
         var snapshots = CapturePlayScenes();
-        BeginJob(() => _sources.Compile(_shutdown.Token), artifact => EnterPlay(artifact, snapshots), "Compiling C# for Play…");
+        BeginJob(() => _sources.CompileForEditor(_shutdown.Token), artifact => EnterPlay(artifact, snapshots), "Preparing scripts for Play…");
     }
 
     private Dictionary<string, string> CapturePlayScenes()
@@ -489,6 +492,7 @@ internal sealed partial class EditorApp : Application
 
         _play = session;
         _playClock = new PlayClock(Time.FixedStep);
+        _viewportOpen = _focusViewport = true;
         _transformDrag = null;
         _colliderEdit = null;
         Report("Scene edits are locked until Stop");

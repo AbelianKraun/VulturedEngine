@@ -13,26 +13,26 @@ internal sealed partial class EditorApp
 
     private void DrawEditMenu()
     {
-        if (!EditorWidgets.BeginMenu("Edit", Editing)) return;
-        if (ImGui.MenuItem("Undo", ShortcutLabel(EditorCommand.Undo))) Try(() => Undo(redo: false));
-        if (ImGui.MenuItem("Redo", ShortcutLabel(EditorCommand.Redo))) Try(() => Undo(redo: true));
+        if (!EditorWidgets.BeginMenu("Edit")) return;
+        CommandMenuItem(EditorCommand.FindCommands, "Find commands…");
+        CommandMenuItem(EditorCommand.FindHierarchy);
+        CommandMenuItem(EditorCommand.FindAssets);
         ImGui.Separator();
-        var selected = _selection.Ids.Count > 0;
-        var rename = _selection.Active is { } id && SceneEditing.Find(_editScene, id).Parent is not null ? id : (Guid?)null;
-        DrawNodeCommands(selected, rename);
+        CommandMenuItem(EditorCommand.Undo);
+        CommandMenuItem(EditorCommand.Redo);
         ImGui.Separator();
-        if (ImGui.MenuItem("Select all", ShortcutLabel(EditorCommand.SelectAll))) SelectAll();
-        if (ImGui.MenuItem("Parent to active", ShortcutLabel(EditorCommand.Parent), false, _selection.Ids.Count > 1)) ParentSelectionToActive();
-        if (_selection.Ids.Count <= 1 && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            EditorWidgets.SetTooltip("Select the children, then the new parent last.");
-        if (ImGui.MenuItem("Frame selection", ShortcutLabel(EditorCommand.Focus), false, selected)) FrameNodes(SelectedInView());
-        if (ImGui.MenuItem("Follow selection", ShortcutLabel(EditorCommand.FollowSelection), false, selected)) StartFollowing();
+        DrawNodeCommands();
         ImGui.Separator();
-        if (ImGui.MenuItem("New empty node", ShortcutLabel(EditorCommand.NewEmpty))) CreateEmptyNode();
-        if (ImGui.MenuItem("Toggle active", ShortcutLabel(EditorCommand.ToggleActive), false, selected)) ToggleSelectionActive();
-        if (ImGui.MenuItem("Align with view", ShortcutLabel(EditorCommand.AlignWithView), false, selected)) AlignWithView();
-        if (ImGui.MenuItem("Move to view", ShortcutLabel(EditorCommand.MoveToView), false, selected)) MoveToView();
-        if (ImGui.MenuItem("Snap selection to grid", ShortcutLabel(EditorCommand.SnapToGrid), false, selected)) SnapSelectionToGrid();
+        CommandMenuItem(EditorCommand.SelectAll);
+        CommandMenuItem(EditorCommand.Parent);
+        CommandMenuItem(EditorCommand.Focus);
+        CommandMenuItem(EditorCommand.FollowSelection);
+        ImGui.Separator();
+        CommandMenuItem(EditorCommand.NewEmpty);
+        CommandMenuItem(EditorCommand.ToggleActive);
+        CommandMenuItem(EditorCommand.AlignWithView);
+        CommandMenuItem(EditorCommand.MoveToView);
+        CommandMenuItem(EditorCommand.SnapToGrid);
         ImGui.EndMenu();
     }
 
@@ -40,12 +40,21 @@ internal sealed partial class EditorApp
     {
         if (ImGui.BeginMenuBar())
         {
+            ImGui.SetCursorPosY((ImGui.GetFrameHeight() - 19 * Scale) / 2);
+            EditorWidgets.BrandMark(19);
+            if (ImGui.GetIO().DisplaySize.X > 500 * Scale)
+            {
+                ImGui.PushFont(EditorFonts.Semibold);
+                ImGui.TextUnformatted("Vultured");
+                ImGui.PopFont();
+            }
+            ImGui.Separator();
             if (EditorWidgets.BeginMenu("File"))
             {
                 if (ImGui.MenuItem("New project...", "", false, Editing)) ShowProjectForm(create: true);
                 if (ImGui.MenuItem("Open project...", "", false, Editing)) ShowProjectForm(create: false);
                 ImGui.Separator();
-                if (ImGui.MenuItem("New scene...", "", false, Editing)) _showNewScene = true;
+                CommandMenuItem(EditorCommand.NewScene, "New scene…");
                 if (EditorWidgets.BeginMenu("Open scene", Editing))
                 {
                     foreach (var scene in _project.ListScenes())
@@ -53,14 +62,16 @@ internal sealed partial class EditorApp
                             Try(() => SwitchScene(scene, additive: false));
                     ImGui.EndMenu();
                 }
-                if (ImGui.MenuItem("Save", ShortcutLabel(EditorCommand.Save), false, Editing)) Try(Save);
-                if (ImGui.MenuItem("Save all scenes", "", false, Editing)) Try(SaveAllScenes);
+                CommandMenuItem(EditorCommand.Save);
+                CommandMenuItem(EditorCommand.SaveAll);
+                CommandMenuItem(EditorCommand.BuildSettings, "Build settings…");
                 ImGui.Separator();
                 if (ImGui.MenuItem("Open in IDE")) Try(() => ProjectIde.Open(_project));
                 ImGui.EndMenu();
             }
             DrawEditMenu();
             DrawViewMenu();
+            DrawDocumentTitle();
             ImGui.EndMenuBar();
         }
 
@@ -69,9 +80,7 @@ internal sealed partial class EditorApp
             ImGui.OpenPopup(_projectFormTitle);
             _showProjectForm = false;
         }
-        if (_projectForm is not null && ImGui.IsPopupOpen(_projectFormTitle))
-            ImGui.SetNextWindowSize(new Vector2(620 * Scale, 0), ImGuiCond.Appearing);
-        if (_projectForm is not null && EditorWidgets.BeginPopupModal(_projectFormTitle, ImGuiWindowFlags.AlwaysAutoResize))
+        if (_projectForm is not null && EditorWidgets.BeginDialog(_projectFormTitle, 540))
         {
             if (_projectForm.Draw() is { } project)
             {
@@ -86,7 +95,7 @@ internal sealed partial class EditorApp
                 }
             }
             ImGui.SameLine();
-            if (EditorWidgets.Dialog("Cancel")) ImGui.CloseCurrentPopup();
+            if (EditorWidgets.CancelDialog()) ImGui.CloseCurrentPopup();
             ImGui.EndPopup();
         }
         if (_showNewScene)
@@ -94,16 +103,32 @@ internal sealed partial class EditorApp
             ImGui.OpenPopup("New scene");
             _showNewScene = false;
         }
-        if (EditorWidgets.BeginPopupModal("New scene", ImGuiWindowFlags.AlwaysAutoResize))
+        if (EditorWidgets.BeginDialog("New scene", 400))
         {
-            EditorWidgets.InputText("Scene name", ref _newScene, 64);
-            if (EditorWidgets.Action("Create"))
+            ImGui.TextUnformatted("Scene name");
+            if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
+            ImGui.SetNextItemWidth(-1);
+            var enter = EditorWidgets.InputTextWithHint("##sceneName", "Name of the new scene", ref _newScene, 65,
+                ImGuiInputTextFlags.EnterReturnsTrue);
+            var name = _newScene.Trim();
+            var issue = !Workspace.IsValidName(name) ? "Use letters, digits, hyphens or underscores. Start with a letter or digit and avoid reserved names."
+                : _scenes.Contains(name, StringComparer.OrdinalIgnoreCase) ? "A scene with this name already exists." : null;
+            if (issue is not null && name.Length > 0)
+            {
+                EditorWidgets.OutlineInvalid();
+                EditorWidgets.ErrorText(issue);
+            }
+            if (EditorWidgets.Dialog("Create scene", EditorTone.Primary, issue is null) || enter && issue is null)
             {
                 CreateScene();
                 if (_newScene.Length == 0) ImGui.CloseCurrentPopup();
             }
             ImGui.SameLine();
-            if (EditorWidgets.Dialog("Cancel")) ImGui.CloseCurrentPopup();
+            if (EditorWidgets.CancelDialog())
+            {
+                _newScene = "";
+                ImGui.CloseCurrentPopup();
+            }
             ImGui.EndPopup();
         }
     }

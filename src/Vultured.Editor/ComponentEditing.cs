@@ -853,6 +853,7 @@ internal static class ComponentEditing
 
     public static string FieldLabel(string name)
     {
+        if (name == "CatmullRom") return "Catmull-Rom";
         var words = System.Text.RegularExpressions.Regex.Split(name, "(?<=[a-z0-9])(?=[A-Z])");
         return string.Join(' ', words.Select((word, index) => index == 0 ? char.ToUpperInvariant(word[0]) + word[1..]
             : word.Length > 1 && word.All(char.IsUpper) ? word : word.ToLowerInvariant()));

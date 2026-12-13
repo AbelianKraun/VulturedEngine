@@ -88,7 +88,7 @@ internal sealed partial class EditorApp
 
         void Offer(GizmoPick candidate, float distance)
         {
-            if (!picking || distance >= closest) return;
+            if (!picking || !float.IsFinite(distance) || distance >= closest) return;
             closest = distance;
             picked = candidate;
         }
@@ -172,7 +172,8 @@ internal sealed partial class EditorApp
                     Color(color with { W = held ? 0.75f : 0.3f }));
                 draw.AddQuad(viewportOrigin + corners[0], viewportOrigin + corners[1], viewportOrigin + corners[2], viewportOrigin + corners[3],
                     Color(held ? Vector4.One : color), 1.5f * Scale);
-                if (InsideQuad(mouse, corners)) Offer(new(GizmoHandle.Plane, TransformTool.Move, normal, Vector2.Zero), 1);
+                if (picking && TransformGesture.InsideQuad(mouse, corners))
+                    Offer(new(GizmoHandle.Plane, TransformTool.Move, normal, Vector2.Zero), 1);
             }
         }
 
@@ -198,7 +199,8 @@ internal sealed partial class EditorApp
             }
             var outline = Color(new Vector4(1, 1, 1, 0.9f));
             draw.AddQuad(viewportOrigin + corners[0], viewportOrigin + corners[1], viewportOrigin + corners[2], viewportOrigin + corners[3], outline, 1.5f * Scale);
-            if (InsideQuad(mouse, corners)) Offer(new(GizmoHandle.Rect, TransformTool.Rect, fitted.Normal, Vector2.Zero), 7.9f * Scale);
+            if (picking && TransformGesture.InsideQuad(mouse, corners))
+                Offer(new(GizmoHandle.Rect, TransformTool.Rect, fitted.Normal, Vector2.Zero), 7.9f * Scale);
             for (var a = -1; a <= 1; a++)
             for (var b = -1; b <= 1; b++)
             {
@@ -212,20 +214,6 @@ internal sealed partial class EditorApp
             }
             return fitted;
         }
-    }
-
-    private static bool InsideQuad(Vector2 point, ReadOnlySpan<Vector2> corners)
-    {
-        var sign = 0f;
-        for (var index = 0; index < 4; index++)
-        {
-            var edge = corners[(index + 1) % 4] - corners[index];
-            var cross = edge.X * (point.Y - corners[index].Y) - edge.Y * (point.X - corners[index].X);
-            if (cross == 0) continue;
-            if (sign != 0 && MathF.Sign(cross) != MathF.Sign(sign)) return false;
-            sign = cross;
-        }
-        return sign != 0;
     }
 
     /// <summary>The corners of the selection's mesh boxes, in world space, or the nodes' positions when none has a mesh.</summary>

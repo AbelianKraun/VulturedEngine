@@ -182,6 +182,22 @@ internal sealed class TransformGesture
     public static float SignedAngle(Vector3 from, Vector3 to, Vector3 axis) =>
         MathF.Atan2(Vector3.Dot(axis, Vector3.Cross(from, to)), Vector3.Dot(from, to));
 
+    public static bool InsideQuad(Vector2 point, ReadOnlySpan<Vector2> corners)
+    {
+        var sign = 0f;
+        for (var index = 0; index < 4; index++)
+        {
+            var edge = corners[(index + 1) % 4] - corners[index];
+            var cross = edge.X * (point.Y - corners[index].Y) - edge.Y * (point.X - corners[index].X);
+            // Before the first pointer event, ImGui reports -FLT_MAX on both axes.
+            if (!float.IsFinite(cross)) return false;
+            if (cross == 0) continue;
+            if (sign != 0 && (cross > 0) != (sign > 0)) return false;
+            sign = cross;
+        }
+        return sign != 0;
+    }
+
     public static float DistanceToSegment(Vector2 point, Vector2 start, Vector2 end)
     {
         var segment = end - start;

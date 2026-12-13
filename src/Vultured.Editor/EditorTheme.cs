@@ -3,28 +3,31 @@ using ImGuiNET;
 
 namespace Vultured.Editor;
 
-internal enum EditorTheme { Dark = 0, Charcoal = 3, Ocean, Forest, Amethyst, Midnight }
+internal enum EditorTheme { Dark = 0, Charcoal = 3, Ocean, Forest, Amethyst, Midnight, Vultured }
 
 internal readonly record struct EditorPalette(
     uint Chrome, uint Canvas, uint Dock, uint Card, uint Field, uint Border, uint InputBorder,
     uint TabStrip, uint Hover, uint Selected, uint Accent, uint AccentStrong, uint Text)
 {
-    internal static readonly Vector4 Muted = Color(0x99a2b2);
+    internal static readonly Vector4 Muted = Color(0xa6afc0);
     internal static readonly Vector4 Green = Color(0x62cd9b);
-    internal static readonly Vector4 Red = Color(0xf06060);
+    internal static readonly Vector4 Red = Color(0xff8084);
     internal static readonly Vector4 PositiveFill = Color(0x207851);
     internal static readonly Vector4 DangerFill = Color(0xb02c35);
     internal static readonly Vector4 Warning = Color(0xe5bf74);
+    internal static Vector4 PrimaryText(Vector4 fill) => fill.Y > .65f ? Color(0x18200d) : Vector4.One;
 
     internal static Vector4 Color(uint rgb) =>
         new((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, 1);
 
     internal static EditorPalette For(EditorTheme theme) => theme switch
     {
+        EditorTheme.Vultured => new(0x101215, 0x181b1e, 0x2b2f34, 0x202328, 0x15181c, 0x32373d, 0x40464e,
+            0x17191e, 0x343b42, 0x34422d, 0xd3fa71, 0xc2ec65, 0xebeef1),
         EditorTheme.Charcoal => new(0x1b1f27, 0x1e222a, 0x21262f, 0x272c36, 0x1a1e26, 0x323946, 0x3a414e,
-            0x1e222a, 0x353c49, 0x4a3236, 0xf06a52, 0xe8573f, 0xe4e9f1),
+            0x1e222a, 0x353c49, 0x4a3236, 0xf06a52, 0xc23e25, 0xe4e9f1),
         EditorTheme.Dark => new(0x0b0d12, 0x101217, 0x13161c, 0x181b22, 0x0f1116, 0x232832, 0x2c323e,
-            0x0f1116, 0x262b35, 0x3a2a2c, 0xf06a52, 0xe8573f, 0xdfe4ec),
+            0x0f1116, 0x262b35, 0x3a2a2c, 0xff8461, 0xc23e25, 0xdfe4ec),
         EditorTheme.Ocean => new(0x101d2b, 0x132333, 0x192c3e, 0x1d3246, 0x102131, 0x30485e, 0x3c586e,
             0x132333, 0x29475f, 0x234a62, 0x66c8ef, 0x156f9e, 0xe1eff8),
         EditorTheme.Forest => new(0x111f1b, 0x152720, 0x1c3028, 0x22392f, 0x13241d, 0x344f41, 0x41634f,
@@ -81,7 +84,7 @@ internal static class EditorStyle
         for (var color = ImGuiCol.Text; color < ImGuiCol.COUNT; color++)
             style.Colors[(int)color] = palette.ImGuiColor(color);
 
-        style.WindowPadding = new Vector2(12) * scale;
+        style.WindowPadding = new Vector2(10) * scale;
         style.WindowMinSize = new Vector2(32) * scale;
         ImGui.GetIO().ConfigFlags |= ImGuiConfigFlags.NavEnableKeyboard;
         style.WindowRounding = 10 * scale;
@@ -91,17 +94,17 @@ internal static class EditorStyle
         style.PopupBorderSize = scale;
         style.ChildRounding = 8 * scale;
         style.ChildBorderSize = scale;
-        style.FramePadding = Padding(EditorDensity.Compact, 13 * scale);
-        style.FrameRounding = 4 * scale;
+        style.FramePadding = Padding(EditorDensity.Compact, EditorFonts.BodySize * scale);
+        style.FrameRounding = 5 * scale;
         style.FrameBorderSize = scale;
         style.ItemSpacing = new Vector2(6, 5) * scale;
         style.ItemInnerSpacing = new Vector2(6, 5) * scale;
         style.CellPadding = new Vector2(8, 4) * scale;
-        style.IndentSpacing = 16 * scale;
+        style.IndentSpacing = 14 * scale;
         style.GrabRounding = 4 * scale;
         style.ScrollbarSize = 10 * scale;
         style.ScrollbarRounding = 5 * scale;
-        style.TabRounding = 5 * scale;
+        style.TabRounding = 3 * scale;
         style.TabBarBorderSize = 0;
         style.TabBarOverlineSize = EditorDock.UnderlineHeight * scale;
         style.TabMinWidthForCloseButton = 0;

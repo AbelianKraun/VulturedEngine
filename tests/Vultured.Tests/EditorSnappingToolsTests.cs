@@ -9,6 +9,19 @@ public sealed class EditorSnappingToolsTests
     private static readonly Vector2 ViewSize = new(800, 600);
 
     [Fact]
+    public void Gizmo_hit_testing_ignores_an_unavailable_pointer_and_accepts_both_windings()
+    {
+        Vector2[] corners = [new(10, 0), new(20, 10), new(10, 20), new(0, 10)];
+        Assert.False(TransformGesture.InsideQuad(new(float.MinValue), corners));
+        Assert.False(TransformGesture.InsideQuad(new(float.NaN, 0), corners));
+        Assert.False(TransformGesture.InsideQuad(Vector2.Zero, corners));
+        Assert.True(TransformGesture.InsideQuad(new(10, 10), corners));
+        Array.Reverse(corners);
+        Assert.True(TransformGesture.InsideQuad(new(5, 5), corners));
+        Assert.True(TransformGesture.InsideQuad(new(10, 10), corners));
+    }
+
+    [Fact]
     public void Increments_round_to_the_nearest_step_and_the_grid_rounds_every_axis()
     {
         Assert.Equal(1.25f, TransformSnapping.Increment(1.37f, 0.25f), 5);

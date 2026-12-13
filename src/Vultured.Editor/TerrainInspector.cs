@@ -3,13 +3,54 @@ using ImGuiNET;
 
 namespace Vultured.Editor;
 
+internal sealed class TerrainEdit(Scene scene)
+{
+    private LandscapeSettings? _pending;
+    public Scene Owner { get; } = scene;
+    public LandscapeSettings Value => _pending ?? Owner.Landscape!;
+    public string? Error { get; private set; }
+    public bool Changed { get; private set; }
+
+    public void Update(LandscapeSettings value)
+    {
+        if (value == Value) return;
+        _pending = value;
+        Error = null;
+        Changed = true;
+    }
+
+    public void Revert()
+    {
+        _pending = null;
+        Changed = false;
+        Error = null;
+    }
+
+    public void Commit(ProjectAssets assets, Action<LandscapeSettings> apply)
+    {
+        if (!Changed || _pending is null || Owner.Landscape is not { } current) return;
+        Changed = false;
+        var settings = _pending with { Brushes = current.Brushes, Scatter = current.Scatter };
+        if (settings != current)
+        {
+            try { new LandscapeEditing(assets).Validate(settings); }
+            catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                Error = error.Message;
+                return;
+            }
+            apply(settings);
+        }
+        Revert();
+    }
+}
+
 internal sealed partial class EditorApp
 {
     private static readonly string[] LayerNames = ["Grass", "Dirt", "Rock", "Snow"];
     private static readonly LandscapeLayer[] DefaultLayers = [new(null, 0.25f, 0.95f), new(null, 0.3f, 0.9f),
         new(null, 0.12f, 0.75f), new(null, 0.2f, 0.6f)];
-    private Scene? _draftTerrainScene;
-    private LandscapeSettings? _terrainDraft;
+    private TerrainEdit? _terrainEdit;
     private bool _terrainPaint;
     private int _paintLayer;
     private bool _scatterMode;
@@ -19,29 +60,51 @@ internal sealed partial class EditorApp
     private float _brushFalloff = 0.6f;
     private Vector2? _lastPaint;
 
-    private void DrawTerrainInspector()
+    private void FinishTerrainEdit(bool active)
     {
-        if (!ReferenceEquals(_draftTerrainScene, _editScene))
+        if (_terrainEdit is not { } edit) return;
+        if (edit.Owner != _editScene || _editScene.Landscape is null)
         {
-            _draftTerrainScene = _editScene;
-            _terrainDraft = _editScene.Landscape;
+            _terrainEdit = null;
             _terrainPaint = false;
-        }
-        if (_terrainDraft is null)
-        {
-            if (EditorWidgets.Action("Configure terrain")) _terrainDraft = new();
+            _lastPaint = null;
             return;
         }
-        var draft = _terrainDraft;
+        if (edit.Changed && !active && Editing)
+            Try(() => edit.Commit(_assets, settings => SetTerrain("Edit terrain", settings)));
+    }
+
+    private void SetTerrain(string action, LandscapeSettings? settings) => MutateSettings(action, () =>
+    {
+        _editScene.Landscape = settings;
+        _graphics.ApplyTerrain(_editScene);
+    });
+
+    private void DrawTerrainInspector()
+    {
+        FinishTerrainEdit(ImGui.IsAnyItemActive());
+        if (_editScene.Landscape is null)
+        {
+            if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add terrain")) Try(() => SetTerrain("Add terrain", new()));
+            return;
+        }
+        var edit = _terrainEdit ??= new(_editScene);
+        if (edit.Error is { } issue)
+        {
+            EditorWidgets.ErrorText(issue);
+            if (EditorWidgets.Action("Revert invalid values")) edit.Revert();
+        }
+        ImGui.BeginGroup();
+        var draft = edit.Value;
         var heightmap = draft.Heightmap;
         PickAsset("Heightmap", "Procedural", ref heightmap,
             _assetFiles.Where(key => key.EndsWith(".raw", StringComparison.OrdinalIgnoreCase) || key.EndsWith(".png", StringComparison.OrdinalIgnoreCase)));
         var (samples, seed, size, height, baseHeight) = (draft.Samples, draft.Seed, draft.Size, draft.Height, draft.BaseHeight);
         if (heightmap is null) EditorWidgets.InputInt("Samples", ref samples);
         EditorWidgets.InputInt("Terrain seed", ref seed);
-        EditorWidgets.DragFloat("Terrain size", ref size, 1, 1, 100000);
-        EditorWidgets.DragFloat("Terrain height", ref height, 0.1f, 0, 100000);
-        EditorWidgets.DragFloat("Base height", ref baseHeight, 0.1f);
+        EditorWidgets.DragFloat("Terrain size (m)", ref size, 1, 1, 100000);
+        EditorWidgets.DragFloat("Terrain height (m)", ref height, 0.1f, 0, 100000);
+        EditorWidgets.DragFloat("Base height (m)", ref baseHeight, 0.1f);
         var erosion = draft.Erosion;
         var enableErosion = erosion is not null;
         if (EditorWidgets.CheckProperty("Terrain erosion", ref enableErosion)) erosion = enableErosion ? new() : null;
@@ -69,15 +132,16 @@ internal sealed partial class EditorApp
         {
             EditorWidgets.InputInt("Cells per chunk", ref chunk);
             EditorWidgets.InputInt("Splat resolution", ref splat);
-            EditorWidgets.DragFloat("LOD distance", ref lod, 1, 0.1f, 100000);
+            EditorWidgets.DragFloat("LOD distance (m)", ref lod, 1, 0.1f, 100000);
             ImGui.TreePop();
         }
         var (collision, conifers, broadleaves, bushes) = (draft.Collision, draft.Conifers, draft.Broadleaves, draft.Bushes);
         EditorWidgets.CheckProperty("Heightfield collision", ref collision);
+        var wide = ImGui.GetContentRegionAvail().X >= 265 * Scale;
         EditorWidgets.Toggle("Conifers", ref conifers);
-        ImGui.SameLine();
+        if (wide) ImGui.SameLine();
         EditorWidgets.Toggle("Broadleaves", ref broadleaves);
-        ImGui.SameLine();
+        if (wide) ImGui.SameLine();
         EditorWidgets.Toggle("Bushes", ref bushes);
         var grass = draft.Grass;
         var enableGrass = grass is not null;
@@ -87,7 +151,7 @@ internal sealed partial class EditorApp
         {
             var (density, distance, layer) = (grass.Density, grass.MaxDistance, grass.Layer);
             EditorWidgets.DragFloat("Grass density", ref density, 0.2f, 0, 128);
-            EditorWidgets.DragFloat("Grass distance", ref distance, 1, 25, 1000);
+            EditorWidgets.DragFloat("Grass distance (m)", ref distance, 1, 25, 1000);
             ImGui.Combo("Grass layer", ref layer, LayerNames, LayerNames.Length);
             grass = grass with { Density = density, MaxDistance = distance, Layer = layer };
             if (EditorWidgets.TreeSection(EditorIcon.Mountain, "Grass field settings"))
@@ -99,39 +163,35 @@ internal sealed partial class EditorApp
         var layers = draft.Layers;
         if (EditorWidgets.TreeSection(EditorIcon.Mountain, "Layer textures"))
         {
-            layers = [.. layers ?? DefaultLayers];
-            for (var index = 0; index < layers.Length; index++)
+            var sourceLayers = layers ?? DefaultLayers;
+            for (var index = 0; index < sourceLayers.Length; index++)
             {
                 ImGui.PushID(index);
-                var (texture, tiling, roughness) = layers[index];
+                var (texture, tiling, roughness) = sourceLayers[index];
                 AssetCombo(LayerNames[index], "Procedural", ref texture, hdr: false);
                 EditorWidgets.DragFloat("Tiling per metre", ref tiling, 0.01f, 0.001f, 100);
                 EditorWidgets.DragFloat("Roughness", ref roughness, 0.01f, 0, 1);
-                layers[index] = new(texture, tiling, roughness);
+                var updated = new LandscapeLayer(texture, tiling, roughness);
+                if (updated != sourceLayers[index])
+                {
+                    if (layers == draft.Layers) layers = [.. sourceLayers];
+                    layers![index] = updated;
+                }
                 ImGui.PopID();
             }
             ImGui.TreePop();
         }
-        _terrainDraft = draft = draft with
+        edit.Update(draft with
         {
             Heightmap = heightmap, Samples = samples, Seed = seed, Size = size, Height = height, BaseHeight = baseHeight,
             Erosion = erosion, SnowLine = overrideSnow ? snowLine : null, SnowMaxSlopeDegrees = snowSlope,
             Options = draft.Options with { ChunkCells = chunk, SplatResolution = splat, LodDistance = lod, AlpineMaterials = alpine },
             Collision = collision, Conifers = conifers, Broadleaves = broadleaves, Bushes = bushes, Grass = grass, Layers = layers,
-        };
-        if (EditorWidgets.Action("Apply terrain")) Try(() =>
-        {
-            var settings = draft with { Brushes = _editScene.Landscape?.Brushes };
-            new LandscapeEditing(_assets).Validate(settings);
-            MutateSettings("Apply terrain", () =>
-            {
-                _editScene.Landscape = settings;
-                _graphics.ApplyTerrain(_editScene);
-            });
         });
+        ImGui.EndGroup();
+        FinishTerrainEdit(ImGui.IsItemActive());
         if (_editScene.Landscape is not { } current) return;
-        ImGui.SameLine();
-        if (EditorWidgets.Action("Frame terrain"))
+        if (EditorWidgets.Toolbar(EditorIcon.LocateFixed, "Frame terrain"))
         {
             var offset = current.Size * 0.52f;
             _viewCamera.Position = new(offset, current.BaseHeight + current.Height + offset * 0.55f, offset);
@@ -140,7 +200,7 @@ internal sealed partial class EditorApp
         EditorWidgets.Section(EditorIcon.Image, "Paint layer");
         if (EditorWidgets.CheckProperty("Paint with left mouse", ref _terrainPaint) && _terrainPaint) _texturePaintEnabled = false;
         ImGui.Combo("Paint layer", ref _paintLayer, LayerNames, LayerNames.Length);
-        EditorWidgets.DragFloat("Brush radius", ref _brushRadius, 0.1f, 0.01f, 1000);
+        EditorWidgets.DragFloat("Brush radius (m)", ref _brushRadius, 0.1f, 0.01f, 1000);
         EditorWidgets.DragFloat("Brush strength", ref _brushStrength, 0.01f, 0, 1);
         EditorWidgets.DragFloat("Brush falloff", ref _brushFalloff, 0.01f, 0, 1);
         EditorWidgets.CheckProperty("Scatter foliage or prefab", ref _scatterMode);
@@ -167,13 +227,21 @@ internal sealed partial class EditorApp
             }, mergeUndo: ImGui.IsAnyItemActive()));
             ImGui.TextWrapped("Paint with left mouse. Hold Ctrl to erase this source.");
         }
-        if (EditorWidgets.Action("Remove terrain", EditorTone.Danger)) Try(() => MutateSettings("Remove terrain", () =>
+        if (EditorWidgets.Toolbar(EditorIcon.Trash2, "Remove terrain", EditorTone.Danger))
+            ImGui.OpenPopup("Remove terrain?");
+        if (EditorWidgets.BeginDialog("Remove terrain?", 380))
         {
-            _editScene.Landscape = null;
-            _graphics.ApplyTerrain(_editScene);
-            _terrainDraft = null;
-            _terrainPaint = false;
-        }));
+            ImGui.TextWrapped("Remove terrain and painted layers from this scene?");
+            if (EditorWidgets.Dialog("Remove", EditorTone.Danger)) Try(() =>
+            {
+                SetTerrain("Remove terrain", null);
+                FinishTerrainEdit(false);
+                ImGui.CloseCurrentPopup();
+            });
+            ImGui.SameLine();
+            if (EditorWidgets.CancelDialog()) ImGui.CloseCurrentPopup();
+            ImGui.EndPopup();
+        }
     }
 
     private static GrassSettings DrawGrassFieldSettings(GrassSettings grass)
@@ -229,7 +297,8 @@ internal sealed partial class EditorApp
     {
         var held = ImGui.IsMouseDown(ImGuiMouseButton.Left);
         if (!held) _lastPaint = null;
-        if (!Editing || !_terrainPaint || !overView || _editScene.Landscape is not { } settings || Renderer.Terrain is not { } terrain)
+        if (!Editing || !_terrainPaint || !overView || _terrainEdit?.Owner != _editScene ||
+            _editScene.Landscape is not { } settings || Renderer.Terrain is not { } terrain)
             return false;
         var ray = _viewCamera.ScreenPointToRay(mouse, screenSize);
         if (!terrain.Raycast(ray.Origin, ray.Direction, _viewCamera.Far, out var distance)) return true;

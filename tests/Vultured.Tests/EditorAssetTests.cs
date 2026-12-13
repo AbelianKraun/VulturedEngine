@@ -9,6 +9,56 @@ public sealed class EditorAssetTests : IDisposable
     private readonly string _directory = Directory.CreateTempSubdirectory("vultured-assets-").FullName;
 
     [Fact]
+    public void TerrainGestureCommitsOnceAndPreservesCurrentPaintingAndScatter()
+    {
+        var assets = new ProjectAssets(Project().Assets);
+        var scene = new Scene { Landscape = new() };
+        var edit = new TerrainEdit(scene);
+        edit.Update(edit.Value with { Height = 12 });
+        edit.Update(edit.Value with { Height = 14 });
+        LandscapeBrush[] strokes = [new(0, new(1, 2), 3, .7f, .5f)];
+        var scatter = new ScatterBrush(Seed: 93);
+        scene.Landscape = scene.Landscape with { Brushes = strokes, Scatter = scatter };
+        var commits = 0;
+        edit.Commit(assets, Apply);
+        edit.Commit(assets, Apply);
+        Assert.Equal(1, commits);
+        Assert.Null(edit.Error);
+        Assert.False(edit.Changed);
+        Assert.Equal(14, scene.Landscape.Height);
+        Assert.Same(strokes, scene.Landscape.Brushes);
+        Assert.Same(scatter, scene.Landscape.Scatter);
+
+        void Apply(LandscapeSettings settings)
+        {
+            commits++;
+            scene.Landscape = settings;
+        }
+    }
+
+    [Fact]
+    public void InvalidTerrainStaysEditableWithoutReplacingTheSavedHeightfield()
+    {
+        var assets = new ProjectAssets(Project().Assets);
+        var scene = new Scene { Landscape = new() };
+        var edit = new TerrainEdit(scene);
+        var before = SceneSerializer.Save(scene);
+        edit.Update(edit.Value with { Samples = 128 });
+        edit.Commit(assets, _ => Assert.Fail("Invalid dimensions should not reach the renderer."));
+        Assert.Contains("heightfield", edit.Error);
+        Assert.Equal(before, SceneSerializer.Save(scene));
+        Assert.Equal(128, edit.Value.Samples);
+        edit.Update(edit.Value with { Samples = 257 });
+        edit.Commit(assets, settings => scene.Landscape = settings);
+        Assert.Equal(257, scene.Landscape.Samples);
+        Assert.Null(edit.Error);
+        edit.Update(edit.Value with { Size = -1 });
+        edit.Revert();
+        Assert.Same(scene.Landscape, edit.Value);
+        Assert.False(edit.Changed);
+    }
+
+    [Fact]
     public void Prefab_overrides_survive_asset_updates_moves_and_copy()
     {
         var workspace = Project();

@@ -15,10 +15,18 @@ internal sealed partial class EditorApp
     private readonly List<ComponentCard> _componentCards = [];
     private string _componentSearch = "";
 
-    /// <summary>Each component of <paramref name="node"/> as one accordion, in menu order, then Add component.</summary>
     private void DrawComponents(Node node)
     {
-        EditorWidgets.Section(EditorIcon.Layers, "Components");
+        var compact = ImGui.GetContentRegionAvail().X < 200 * Scale;
+        var width = compact ? EditorWidgets.RowHeight : EditorWidgets.ToolbarWidth(EditorIcon.Plus, "Add") / Scale;
+        EditorWidgets.Section(EditorIcon.Layers, "Components", width + ImGui.GetStyle().ItemSpacing.X / Scale);
+        ImGui.SameLine();
+        if (compact ? EditorWidgets.IconButton(EditorIcon.Plus, "Add component") : EditorWidgets.Toolbar(EditorIcon.Plus, "Add"))
+        {
+            _componentSearch = "";
+            ImGui.OpenPopup("Components");
+        }
+        DrawAddComponentMenu(node);
         if (_componentCards.Count > 0 && _componentCards[0].Node != node.Id)
         {
             _componentCards.Clear();
@@ -34,12 +42,6 @@ internal sealed partial class EditorApp
             DrawComponent(node, ComponentCardFor(node, type));
             ImGui.PopID();
         }
-        if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add component"))
-        {
-            _componentSearch = "";
-            ImGui.OpenPopup("Components");
-        }
-        DrawAddComponentMenu(node);
     }
 
     private ComponentCard ComponentCardFor(Node node, ComponentType type)

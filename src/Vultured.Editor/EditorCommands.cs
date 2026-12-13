@@ -9,7 +9,8 @@ internal enum EditorCommand
 {
     Save, Undo, Redo, Duplicate, Copy, Paste, Rename, Focus, Grid, PlayStop, PauseResume, Step, Delete, SelectAll, Parent, ReleaseCursor,
     ViewTool, MoveTool, RotateTool, ScaleTool, RectTool, TransformTool, FollowSelection, TogglePivot, ToggleSpace,
-    NewEmpty, ToggleActive, AlignWithView, MoveToView, SnapToGrid, VertexSnap, GameFullscreen,
+    NewEmpty, ToggleActive, AlignWithView, MoveToView, SnapToGrid, VertexSnap, GameFullscreen, FindCommands, Group,
+    NewScene, SaveAll, FindHierarchy, FindAssets, ShowInspector, ShowConsole, Preferences, BuildSettings,
 }
 
 /// <summary>Where a command's key works.</summary>
@@ -29,14 +30,11 @@ internal sealed record EditorCommandInfo(EditorCommand Command, string Label, Ed
 /// </summary>
 internal static class EditorCommands
 {
-    /// <summary>
-    /// The defaults' version. Preferences saved under an older one keep their own bindings except those that now take
-    /// another command's default: the new default wins.
-    /// </summary>
-    public const int ShortcutsVersion = 2;
+    public const int ShortcutsVersion = 3;
 
     public static readonly IReadOnlyList<EditorCommandInfo> All =
     [
+        new(EditorCommand.FindCommands, "Find commands", new(ImGuiKey.K, Ctrl: true), CommandScope.Global),
         new(EditorCommand.Save, "Save", new(ImGuiKey.S, Ctrl: true), CommandScope.Global),
         new(EditorCommand.Undo, "Undo", new(ImGuiKey.Z, Ctrl: true), CommandScope.Global),
         new(EditorCommand.Redo, "Redo", new(ImGuiKey.Y, Ctrl: true), CommandScope.Global),
@@ -51,6 +49,7 @@ internal static class EditorCommands
         new(EditorCommand.MoveToView, "Move to view", new(ImGuiKey.F, Ctrl: true, Alt: true), CommandScope.Global),
         new(EditorCommand.SnapToGrid, "Snap selection to grid", new(ImGuiKey.Backslash, Ctrl: true), CommandScope.Global),
         new(EditorCommand.Parent, "Parent to active", new(ImGuiKey.G, Ctrl: true), CommandScope.Scene),
+        new(EditorCommand.Group, "Group selection", new(ImGuiKey.G, Ctrl: true, Shift: true), CommandScope.Scene),
         new(EditorCommand.Duplicate, "Duplicate", new(ImGuiKey.D, Ctrl: true), CommandScope.Scene),
         new(EditorCommand.Copy, "Copy", new(ImGuiKey.C, Ctrl: true), CommandScope.Scene),
         new(EditorCommand.Paste, "Paste", new(ImGuiKey.V, Ctrl: true), CommandScope.Scene),
@@ -69,11 +68,30 @@ internal static class EditorCommands
         new(EditorCommand.ToggleSpace, "Local / Global", new(ImGuiKey.X), CommandScope.Scene),
         new(EditorCommand.VertexSnap, "Vertex snap (hold)", new(ImGuiKey.V), CommandScope.Scene),
         new(EditorCommand.Grid, "Toggle grid", new(ImGuiKey.G), CommandScope.Scene),
+        new(EditorCommand.FindHierarchy, "Find in hierarchy", new(ImGuiKey.F, Ctrl: true), CommandScope.Global),
+        new(EditorCommand.FindAssets, "Find assets", new(ImGuiKey.L, Ctrl: true), CommandScope.Global),
+        new(EditorCommand.ShowInspector, "Show inspector", new(ImGuiKey.I, Ctrl: true), CommandScope.Global),
+        new(EditorCommand.NewScene, "New scene", new(ImGuiKey.N, Ctrl: true), CommandScope.Global),
+        new(EditorCommand.SaveAll, "Save all scenes", new(ImGuiKey.S, Ctrl: true, Shift: true), CommandScope.Global),
+        new(EditorCommand.ShowConsole, "Show console", new(ImGuiKey.C, Ctrl: true, Shift: true), CommandScope.Global),
+        new(EditorCommand.Preferences, "Preferences", new(ImGuiKey.Comma, Ctrl: true), CommandScope.Global),
+        new(EditorCommand.BuildSettings, "Build settings", new(ImGuiKey.B, Ctrl: true, Shift: true), CommandScope.Global),
     ];
 
     private static readonly Dictionary<EditorCommand, EditorCommandInfo> ByCommand = All.ToDictionary(info => info.Command);
 
     public static EditorCommandInfo Info(EditorCommand command) => ByCommand[command];
+
+    public static IEnumerable<EditorCommandInfo> Search(string query, EditorPreferences preferences)
+    {
+        var terms = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var item in All)
+        {
+            if (item.Command is EditorCommand.FindCommands or EditorCommand.VertexSnap or EditorCommand.ReleaseCursor) continue;
+            var shortcut = preferences.Shortcut(item.Command).ToString();
+            if (terms.All(term => TextFilter.Matches(item.Label, term) || TextFilter.Matches(shortcut, term))) yield return item;
+        }
+    }
 
     /// <summary>
     /// Drops saved bindings that collide with the binding another command uses, keeping that command's default: the

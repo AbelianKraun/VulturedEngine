@@ -14,20 +14,21 @@ internal sealed partial class EditorApp
     {
         if (!EditorWidgets.BeginPopupContextItem()) return;
         if (!_selection.Ids.Contains(node.Id)) _selection.Replace(node.Id);
-        var child = node.Parent is not null;
-        DrawNodeCommands(child, child ? node.Id : null);
+        DrawNodeCommands(node);
         ImGui.EndPopup();
     }
 
     /// <summary>The node commands shared by the hierarchy menu and Edit, labelled with the user's current shortcuts.</summary>
-    private void DrawNodeCommands(bool enabled, Guid? renameTarget)
+    private void DrawNodeCommands(Node? target = null)
     {
-        if (ImGui.MenuItem("Rename", ShortcutLabel(EditorCommand.Rename), false, renameTarget is not null)) BeginRename(renameTarget!.Value);
-        if (ImGui.MenuItem("Duplicate", ShortcutLabel(EditorCommand.Duplicate), false, enabled)) DuplicateSelection();
-        if (ImGui.MenuItem("Copy", ShortcutLabel(EditorCommand.Copy), false, enabled)) CopySelection();
-        if (ImGui.MenuItem("Paste as child", ShortcutLabel(EditorCommand.Paste))) Paste();
+        if (target is null) CommandMenuItem(EditorCommand.Rename);
+        else if (ImGui.MenuItem("Rename", ShortcutLabel(EditorCommand.Rename), false, target.Parent is not null)) BeginRename(target.Id);
+        CommandMenuItem(EditorCommand.Duplicate);
+        CommandMenuItem(EditorCommand.Copy);
+        CommandMenuItem(EditorCommand.Paste, "Paste as child");
+        CommandMenuItem(EditorCommand.Group);
         ImGui.Separator();
-        if (ImGui.MenuItem("Delete", ShortcutLabel(EditorCommand.Delete), false, enabled)) RequestGroupDelete();
+        CommandMenuItem(EditorCommand.Delete);
     }
 
     private string ShortcutLabel(EditorCommand command) => _preferences.Shortcut(command).ToString();
@@ -36,6 +37,8 @@ internal sealed partial class EditorApp
     {
         var node = SceneEditing.Find(_editScene, id);
         if (node.Parent is null) return;
+        _hierarchyOpen = true;
+        _hierarchySearch = "";
         _selection.Replace(id);
         _renaming = id;
         _renameText = node.Name;
@@ -50,7 +53,7 @@ internal sealed partial class EditorApp
             ImGui.SetKeyboardFocusHere();
             _renameFocus = false;
         }
-        var entered = EditorWidgets.InputText("##rename", ref _renameText, 121,
+        var entered = EditorWidgets.InputText("##rename", ref _renameText, 481,
             ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll);
         if (ImGui.IsKeyPressed(ImGuiKey.Escape)) _renaming = null;
         else if (entered || ImGui.IsItemDeactivated())
@@ -58,7 +61,6 @@ internal sealed partial class EditorApp
             _renaming = null;
             if (_renameText.Trim() == node.Name) return;
             Try(() => MutateNode($"Rename {node.Name}", node, () => SceneEditing.Update(_editScene, node.Id, name: _renameText)));
-            _inspected = null;
         }
     }
 
@@ -93,8 +95,19 @@ internal sealed partial class EditorApp
         return EditorSelection.Roots(nodes, nodes.Select(node => node.Id).ToHashSet()).ToArray();
     }
 
-    private void SelectAll() =>
-        _selection.Replace([.. SceneEditing.Traverse(_editScene.Root).Where(node => node.Parent is not null && !node.Transient).Select(node => node.Id)]);
+    private void SelectAll() => _selection.Replace(HierarchyFilter.Selectable(_editScene.Root,
+        _hierarchyVisible ? _hierarchySearch : ""));
+
+    private void GroupSelection()
+    {
+        var roots = SelectedSubtrees();
+        Try(() => Mutate($"Group {roots.Length} objects", () =>
+        {
+            var group = EditorSelection.GroupSiblings(roots);
+            _hierarchySearch = "";
+            _selection.Replace(group.Id);
+        }));
+    }
 
     /// <summary>Moves the other selected nodes under the active one, the node selected last, like dropping them on it in the hierarchy.</summary>
     private void ParentSelectionToActive()

@@ -55,6 +55,64 @@ public sealed class EditorUnityControlsTests : IDisposable
     }
 
     [Fact]
+    public void Workspace_actions_are_searchable_by_name_and_shortcut()
+    {
+        var preferences = new EditorPreferences();
+        foreach (var (name, shortcut) in new[]
+        {
+            ("Find in hierarchy", "Ctrl+F"), ("Find assets", "Ctrl+L"), ("Show inspector", "Ctrl+I"),
+            ("New scene", "Ctrl+N"), ("Save all scenes", "Ctrl+Shift+S"),
+            ("Preferences", "Ctrl+,"), ("Show console", "Ctrl+Shift+C"), ("Build settings", "Ctrl+Shift+B"),
+        })
+        {
+            var command = Assert.Single(EditorCommands.Search(name, preferences));
+            Assert.Equal(CommandScope.Global, command.Scope);
+            Assert.Contains(command, EditorCommands.Search(shortcut, preferences));
+            Assert.True(EditorShortcut.IsSupported(command.Default.Key));
+        }
+    }
+
+    [Fact]
+    public void Search_uses_the_project_shortcuts_and_matches_words_in_any_order()
+    {
+        var preferences = new EditorPreferences();
+        Assert.Equal("Ctrl+K", preferences.Shortcut(EditorCommand.FindCommands).ToString());
+        Assert.True(preferences.Bind(EditorCommand.MoveToView, new(ImGuiKey.F8)));
+        Assert.Equal(EditorCommand.MoveToView, Assert.Single(EditorCommands.Search("VIEW   mov", preferences)).Command);
+        Assert.Equal(EditorCommand.MoveToView, Assert.Single(EditorCommands.Search("f8", preferences)).Command);
+        Assert.Empty(EditorCommands.Search("Ctrl+Alt+F", preferences));
+        Assert.DoesNotContain(EditorCommands.Search("", preferences),
+            item => item.Command is EditorCommand.FindCommands or EditorCommand.VertexSnap or EditorCommand.ReleaseCursor);
+    }
+
+    [Fact]
+    public void Command_search_keeps_an_existing_Ctrl_K_binding()
+    {
+        var path = Path.Combine(_directory, EditorPreferences.FileName);
+        var old = new EditorPreferences { ShortcutsVersion = 2 };
+        old.Shortcuts[EditorCommand.Save] = new(ImGuiKey.K, Ctrl: true);
+        old.Shortcuts[EditorCommand.Copy] = new(ImGuiKey.G, Ctrl: true, Shift: true);
+        old.Shortcuts[EditorCommand.Duplicate] = new(ImGuiKey.F, Ctrl: true);
+        old.Shortcuts[EditorCommand.Rename] = new(ImGuiKey.I, Ctrl: true);
+        old.Shortcuts[EditorCommand.Paste] = new(ImGuiKey.S, Ctrl: true, Shift: true);
+        old.Save(path);
+
+        var loaded = EditorPreferences.Read(path);
+        Assert.Equal("Ctrl+K", loaded.Shortcut(EditorCommand.Save).ToString());
+        Assert.Equal("Ctrl+Shift+K", loaded.Shortcut(EditorCommand.FindCommands).ToString());
+        Assert.Equal("Ctrl+Shift+G", loaded.Shortcut(EditorCommand.Copy).ToString());
+        Assert.Equal("Ctrl+F", loaded.Shortcut(EditorCommand.Duplicate).ToString());
+        Assert.Equal("Ctrl+I", loaded.Shortcut(EditorCommand.Rename).ToString());
+        Assert.Equal("Ctrl+Shift+I", loaded.Shortcut(EditorCommand.ShowInspector).ToString());
+        Assert.Equal("Ctrl+Shift+S", loaded.Shortcut(EditorCommand.Paste).ToString());
+        Assert.Equal("Ctrl+Alt+G", loaded.Shortcut(EditorCommand.Group).ToString());
+        loaded.Save(path);
+        var restored = EditorPreferences.Read(path);
+        var bindings = EditorCommands.All.Select(item => restored.Shortcut(item.Command)).ToArray();
+        Assert.Equal(bindings.Length, bindings.Distinct().Count());
+    }
+
+    [Fact]
     public void Preferences_saved_before_shortcut_versions_give_unitys_keys_back_and_keep_other_custom_bindings()
     {
         var path = Path.Combine(_directory, EditorPreferences.FileName);

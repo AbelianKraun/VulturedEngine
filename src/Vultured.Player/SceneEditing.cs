@@ -141,10 +141,13 @@ internal static class SceneEditing
             throw new ArgumentException($"{name} requires {count} finite numbers.");
     }
 
+    public static bool IsValidName(string name) =>
+        !string.IsNullOrWhiteSpace(name) && name.Length <= 120 && !name.Any(char.IsControl);
+
     private static string Name(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (name.Length > 120 || name.Any(char.IsControl))
+        if (!IsValidName(name))
             throw new ArgumentException("Node names may have up to 120 printable characters.");
         return name.Trim();
     }

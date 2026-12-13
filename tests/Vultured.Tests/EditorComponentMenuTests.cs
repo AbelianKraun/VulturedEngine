@@ -69,6 +69,7 @@ public class EditorComponentMenuTests
     public void Inspector_labels_read_as_sentences_and_asset_keys_as_names()
     {
         Assert.Equal("Ray mask", ComponentEditing.FieldLabel("rayMask"));
+        Assert.Equal("Catmull-Rom", ComponentEditing.FieldLabel("CatmullRom"));
         Assert.Equal("End node offset", ComponentEditing.FieldLabel("endNodeOffset"));
         Assert.Equal("Cube (built-in)", ComponentEditing.AssetKeyLabel("builtin:Cube"));
         Assert.Equal("Materials/brass", ComponentEditing.AssetKeyLabel("material:Materials/brass.material.json"));

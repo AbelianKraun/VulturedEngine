@@ -9,7 +9,7 @@ internal readonly record struct EditorShortcut(ImGuiKey Key, bool Ctrl = false, 
     public static bool IsSupported(ImGuiKey key) =>
         key is >= ImGuiKey.A and <= ImGuiKey.Z or >= ImGuiKey._0 and <= ImGuiKey._9
             or >= ImGuiKey.F1 and <= ImGuiKey.F24 or ImGuiKey.Space or ImGuiKey.Insert or ImGuiKey.Delete
-            or ImGuiKey.Home or ImGuiKey.End or ImGuiKey.PageUp or ImGuiKey.PageDown or ImGuiKey.Backslash;
+            or ImGuiKey.Home or ImGuiKey.End or ImGuiKey.PageUp or ImGuiKey.PageDown or ImGuiKey.Backslash or ImGuiKey.Comma;
 
     public bool Matches(bool ctrl, bool shift, bool alt, bool super) =>
         Ctrl == ctrl && Shift == shift && Alt == alt && Super == super;
@@ -30,13 +30,13 @@ internal readonly record struct EditorShortcut(ImGuiKey Key, bool Ctrl = false, 
 
     public override string ToString() =>
         (Ctrl ? "Ctrl+" : "") + (Shift ? "Shift+" : "") + (Alt ? "Alt+" : "") + (Super ? "Super+" : "")
-        + (Key == ImGuiKey.Backslash ? "\\" : Key.ToString().TrimStart('_'));
+        + (Key switch { ImGuiKey.Backslash => "\\", ImGuiKey.Comma => ",", _ => Key.ToString().TrimStart('_') });
 }
 
 internal sealed class EditorPreferences
 {
     internal const string FileName = ".editor-preferences.json";
-    public EditorTheme Theme { get; set; } = EditorTheme.Charcoal;
+    public EditorTheme Theme { get; set; } = EditorTheme.Vultured;
     public bool AutoCompile { get; set; } = true;
     public bool HierarchyOpen { get; set; } = true;
     public bool InspectorOpen { get; set; } = true;
@@ -83,7 +83,6 @@ internal sealed class EditorPreferences
     {
         if (!File.Exists(path)) return new();
         var json = JsonNode.Parse(Workspace.Read(path), new JsonNodeOptions { PropertyNameCaseInsensitive = true });
-        // The previous Light and Classic styles both migrate to the new default.
         if (json is JsonObject obj && obj["theme"] is JsonValue value &&
             value.TryGetValue<string>(out var theme) &&
             (theme.Equals("Light", StringComparison.OrdinalIgnoreCase) || theme.Equals("Classic", StringComparison.OrdinalIgnoreCase)))
@@ -93,9 +92,20 @@ internal sealed class EditorPreferences
         if (!Enum.IsDefined(preferences.Theme)) preferences.Theme = EditorTheme.Charcoal;
         preferences.Shortcuts ??= [];
         if (json is JsonObject saved && !saved.ContainsKey("shortcutsVersion")) preferences.ShortcutsVersion = 0;
-        // Bindings saved under older defaults keep working unless they now take a default's key: the default wins.
         if (preferences.ShortcutsVersion < EditorCommands.ShortcutsVersion)
         {
+            EditorCommand[] commandsAddedInV3 = [EditorCommand.FindCommands, EditorCommand.Group, EditorCommand.FindHierarchy,
+                EditorCommand.FindAssets, EditorCommand.NewScene, EditorCommand.SaveAll, EditorCommand.ShowConsole,
+                EditorCommand.ShowInspector, EditorCommand.Preferences, EditorCommand.BuildSettings];
+            foreach (var command in commandsAddedInV3)
+            {
+                var shortcut = EditorCommands.Info(command).Default;
+                if (preferences.Shortcuts.ContainsKey(command) || !preferences.Shortcuts.ContainsValue(shortcut)) continue;
+                var fallback = shortcut with { Shift = !shortcut.Shift, Alt = shortcut.Shift };
+                if (preferences.Bind(command, fallback)) continue;
+                foreach (var key in Enum.GetValues<ImGuiKey>())
+                    if (preferences.Bind(command, fallback with { Key = key })) break;
+            }
             EditorCommands.ResolveConflicts(preferences.Shortcuts);
             preferences.ShortcutsVersion = EditorCommands.ShortcutsVersion;
         }

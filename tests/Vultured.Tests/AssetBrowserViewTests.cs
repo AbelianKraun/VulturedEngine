@@ -46,6 +46,45 @@ public sealed class AssetBrowserViewTests
     }
 
     [Fact]
+    public void ShortDocksFitTheCaptionWithoutChangingThePreferredZoom()
+    {
+        var view = new AssetBrowserView(AssetBrowserView.DefaultZoom, "R", AssetType.Code, AssetScope.Project);
+        Assert.Equal(64, view.ForHeight(86).TileSize);
+        Assert.True((view with { Zoom = 1 }).ForHeight(86).TileSize < view.ForHeight(86).TileSize);
+        Assert.Equal(view, view.ForHeight(120));
+        Assert.True(view.ForHeight(86).Shows("Scripts/Rotate.cs", "Elsewhere"));
+        Assert.Equal(AssetBrowserView.DefaultZoom, view.Zoom);
+        Assert.Equal(3, (view with { Zoom = 3 }).ForHeight(86).Zoom);
+    }
+
+    [Theory]
+    [InlineData(180, false, false, false, false)]
+    [InlineData(340, false, false, false, false)]
+    [InlineData(580, true, true, false, false)]
+    [InlineData(920, true, true, true, false)]
+    [InlineData(1420, true, true, true, true)]
+    public void NarrowBrowserPrioritizesSearchOverTheTreeAndInlineControls(float width,
+        bool tree, bool zoom, bool filters, bool scopeLabels)
+    {
+        var layout = new AssetBrowserLayout(width);
+        Assert.Equal(tree, layout.TreeWidth(220) > 0);
+        Assert.True(layout.TreeWidth(600) <= width * .42f);
+        Assert.Equal(zoom, layout.InlineZoom);
+        Assert.Equal(filters, layout.InlineFilters);
+        Assert.Equal(scopeLabels, layout.ScopeLabels);
+    }
+
+    [Fact]
+    public void GridShowsTheAuthoredNameAndFilteredListKeepsTheWholePath()
+    {
+        var view = new AssetBrowserView(2, "bos", AssetType.All, AssetScope.Project);
+        Assert.Equal("boss", view.LabelFor("Enemies/boss.material.json"));
+        Assert.Equal("boss.2", view.LabelFor("Enemies/boss.2.prefab.json"));
+        Assert.Equal("boss.cs", view.LabelFor("Enemies/boss.cs"));
+        Assert.Equal("Assets/Enemies/boss.material.json", (view with { Zoom = 0 }).LabelFor("Enemies/boss.material.json"));
+    }
+
+    [Fact]
     public void ZoomingOutPastTheSmallestTileShowsTheList()
     {
         Assert.False(new AssetBrowserView(AssetBrowserView.DefaultZoom, "", AssetType.All, AssetScope.Folder).IsList);

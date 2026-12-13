@@ -10,6 +10,9 @@ internal sealed partial class EditorApp
     private bool _inspectorOpen = true;
     private bool _assetsOpen = true;
     private bool _viewportOpen = true;
+    private bool _focusViewport;
+    private bool _focusInspector;
+    private bool _focusPreferences;
     private bool _historyOpen = true;
     private bool _bakeOpen = true;
     private bool _profilerOpen;
@@ -21,6 +24,8 @@ internal sealed partial class EditorApp
     private int _historyStepLimit;
     private int _historyMemoryMiB;
     private EditorCommand? _captureShortcut;
+    private string _shortcutQuery = "";
+    private string? _shortcutConflict;
     private long _lastManagedBytes = GC.GetAllocatedBytesForCurrentThread();
     private long _managedBytesPerFrame;
 
@@ -90,7 +95,7 @@ internal sealed partial class EditorApp
         var id = ImGui.GetID("Workspace");
         if (_resetDock || !EditorDock.Exists(id))
         {
-            EditorDock.Build(id, available, EditorDock.DefaultLayout(_sourceControlOpen));
+            EditorDock.Build(id, available, EditorDock.DefaultLayout(_sourceControlOpen, available / Scale));
             _preferences.LayoutVersion = EditorDock.LayoutVersion;
             _resetDock = false;
         }
@@ -118,6 +123,8 @@ internal sealed partial class EditorApp
     private void ResetLayout()
     {
         _hierarchyOpen = _inspectorOpen = _assetsOpen = _viewportOpen = _historyOpen = _bakeOpen = _sourceControlOpen = true;
+        _profilerOpen = _consoleOpen = false;
+        _assetTreeWidth = 220;
         _resetDock = true;
     }
 
@@ -126,17 +133,17 @@ internal sealed partial class EditorApp
         if (!EditorWidgets.BeginMenu("View")) return;
         ImGui.MenuItem(EditorDock.Viewport, "", ref _viewportOpen);
         ImGui.MenuItem(EditorDock.Hierarchy, "", ref _hierarchyOpen);
-        ImGui.MenuItem(EditorDock.Inspector, "", ref _inspectorOpen);
+        ImGui.MenuItem(EditorDock.Inspector, ShortcutLabel(EditorCommand.ShowInspector), ref _inspectorOpen);
         ImGui.MenuItem(EditorDock.Assets, "", ref _assetsOpen);
         ImGui.MenuItem(EditorDock.History, "", ref _historyOpen);
         ImGui.MenuItem(EditorDock.Bake, "", ref _bakeOpen);
-        ImGui.MenuItem("Console", "", ref _consoleOpen);
+        ImGui.MenuItem("Console", ShortcutLabel(EditorCommand.ShowConsole), ref _consoleOpen);
         ImGui.MenuItem(EditorDock.SourceControl, "", ref _sourceControlOpen);
         ImGui.MenuItem("Profiler", "", ref _profilerOpen);
         ImGui.MenuItem("GUI layout", "", ref _guiLayoutOpen, Editing);
         if (_play is not null) ImGui.MenuItem("Custom shaders", "", ref _shaderPanelOpen);
         ImGui.Separator();
-        ImGui.MenuItem("Preferences", "", ref _preferencesOpen);
+        ImGui.MenuItem("Preferences", ShortcutLabel(EditorCommand.Preferences), ref _preferencesOpen);
         if (ImGui.MenuItem("Reset layout")) ResetLayout();
         ImGui.EndMenu();
     }
@@ -165,78 +172,120 @@ internal sealed partial class EditorApp
             _captureShortcut = null;
             return;
         }
-        ImGui.SetNextWindowSize(new(430 * Scale, 550 * Scale), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSize(Vector2.Min(new Vector2(446, 486) * Scale, ImGui.GetIO().DisplaySize - new Vector2(24 * Scale)),
+            ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowPos(ImGui.GetIO().DisplaySize * .5f, ImGuiCond.FirstUseEver, new(.5f, .5f));
+        if (_focusPreferences)
+        {
+            ImGui.SetNextWindowFocus();
+            _focusPreferences = false;
+        }
         if (EditorWidgets.BeginPanel("Preferences", ref _preferencesOpen))
         {
-            EditorWidgets.Section(EditorIcon.Settings, "Appearance");
-            ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, EditorStyle.Padding(EditorDensity.Form, ImGui.GetFontSize()));
-            var theme = _preferences.Theme;
-            EditorWidgets.PropertyValue("Theme", 150);
-            if (EnumCombo("##Theme", ref theme))
+            if (ImGui.BeginTabBar("##preferences"))
             {
-                _preferences.Theme = theme;
-                SaveEditorSettings();
+                if (EditorWidgets.Tab("General"))
+                {
+                    _captureShortcut = null;
+                    DrawGeneralPreferences();
+                    ImGui.EndTabItem();
+                }
+                if (EditorWidgets.Tab("Shortcuts"))
+                {
+                    DrawShortcutPreferences();
+                    ImGui.EndTabItem();
+                }
+                ImGui.EndTabBar();
             }
-            var auto = _preferences.AutoCompile;
-            if (EditorWidgets.CheckProperty("Compile C# on save", ref auto))
-            {
-                _preferences.AutoCompile = auto;
-                SaveEditorSettings();
-            }
-            if (EditorWidgets.Toolbar(EditorIcon.RotateCw, "Reset layout")) ResetLayout();
-            EditorWidgets.Section(EditorIcon.Clock, "History");
-            EditorWidgets.PropertyValue("Step limit", 150);
-            EditorWidgets.InputInt("##stepLimit", ref _historyStepLimit);
-            EditorWidgets.PropertyValue("Memory per scene (MiB)", 150);
-            EditorWidgets.InputInt("##memoryLimit", ref _historyMemoryMiB);
-            ImGui.BeginDisabled(!Editing || _historyStepLimit < 1 || _historyMemoryMiB < 1
-                || (_historyStepLimit == _preferences.HistoryStepLimit && _historyMemoryMiB == _preferences.HistoryMemoryMiB));
-            if (EditorWidgets.Action("Apply history limits"))
-            {
-                _preferences.HistoryStepLimit = _historyStepLimit;
-                _preferences.HistoryMemoryMiB = _historyMemoryMiB;
-                ApplyHistoryLimits();
-                SaveEditorSettings();
-            }
-            ImGui.EndDisabled();
-            EditorWidgets.Section(EditorIcon.Settings, "Shortcuts");
+        }
+        if (!ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows)) _captureShortcut = null;
+        EditorWidgets.EndPanel();
+    }
+
+    private void DrawGeneralPreferences()
+    {
+        EditorWidgets.Section(EditorIcon.Palette, "Workspace");
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, EditorStyle.Padding(EditorDensity.Form, ImGui.GetFontSize()));
+        var theme = _preferences.Theme;
+        if (EnumCombo("Theme", ref theme))
+        {
+            _preferences.Theme = theme;
+            SaveEditorSettings();
+        }
+        var auto = _preferences.AutoCompile;
+        if (EditorWidgets.CheckProperty("Compile C# on save", ref auto))
+        {
+            _preferences.AutoCompile = auto;
+            SaveEditorSettings();
+        }
+        if (EditorWidgets.Toolbar(EditorIcon.RotateCw, "Reset layout")) ResetLayout();
+        EditorWidgets.Section(EditorIcon.Clock, "History");
+        EditorWidgets.InputInt("Step limit", ref _historyStepLimit);
+        EditorWidgets.InputInt("Memory per scene (MiB)", ref _historyMemoryMiB);
+        var valid = _historyStepLimit > 0 && _historyMemoryMiB > 0;
+        if (!valid) EditorWidgets.ErrorText("Both limits must be at least 1.");
+        var changed = _historyStepLimit != _preferences.HistoryStepLimit || _historyMemoryMiB != _preferences.HistoryMemoryMiB;
+        if (EditorWidgets.Toolbar(EditorIcon.Check, "Apply history limits", enabled: Editing && valid && changed))
+        {
+            _preferences.HistoryStepLimit = _historyStepLimit;
+            _preferences.HistoryMemoryMiB = _historyMemoryMiB;
+            ApplyHistoryLimits();
+            SaveEditorSettings();
+        }
+        ImGui.PopStyleVar();
+    }
+
+    private void DrawShortcutPreferences()
+    {
+        if (ImGui.IsMouseClicked(ImGuiMouseButton.Left) || ImGui.IsKeyPressed(ImGuiKey.Escape, false))
+        {
+            _captureShortcut = null;
+            _shortcutConflict = null;
+        }
+        EditorWidgets.Search("##shortcuts", "Search commands or keys", ref _shortcutQuery, 128);
+        if (_shortcutConflict is not null) EditorWidgets.ErrorText(_shortcutConflict);
+        else EditorWidgets.EmptyState(_captureShortcut is null ? "Choose a shortcut to change it." : "Press the new shortcut. Esc cancels.");
+
+        var remaining = ImGui.GetContentRegionAvail().Y - EditorWidgets.RowHeight * Scale - ImGui.GetStyle().ItemSpacing.Y;
+        if (ImGui.BeginChild("##bindings", new Vector2(0, MathF.Max(70 * Scale, remaining))))
+        {
+            var any = false;
             foreach (var (command, label, _, scope) in EditorCommands.All)
             {
+                var shortcut = ShortcutLabel(command);
+                if (!TextFilter.Matches(shortcut, _shortcutQuery) && !TextFilter.Matches(label, _shortcutQuery)) continue;
+                any = true;
                 ImGui.PushID((int)command);
-                var binding = _captureShortcut == command ? "Press a key…" : _preferences.Shortcut(command).ToString();
-                if (EditorWidgets.Action($"{binding}###binding", minimumWidth: 125)) _captureShortcut = command;
-                ImGui.SameLine();
-                ImGui.TextUnformatted(label);
-                if (scope == CommandScope.Scene && ImGui.IsItemHovered())
+                var capturing = _captureShortcut == command;
+                if (EditorWidgets.CommandRow(label, capturing ? "Press a key…" : shortcut, capturing)) _captureShortcut = command;
+                if (scope == CommandScope.Scene && ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
                     EditorWidgets.SetTooltip("Works while the Scene View or the hierarchy has focus.");
                 ImGui.PopID();
             }
-            if (EditorWidgets.Action("Restore default shortcuts"))
-            {
-                _captureShortcut = null;
-                _preferences.Shortcuts.Clear();
-                SaveEditorSettings();
-            }
-            if (_captureShortcut is { } capturing && ImGui.IsWindowFocused())
-            {
-                var io = ImGui.GetIO();
-                if (ImGui.IsKeyPressed(ImGuiKey.Escape, repeat: false)) _captureShortcut = null;
-                else
-                {
-                    for (var key = ImGuiKey.Tab; key <= ImGuiKey.Backslash; key++)
-                    {
-                        if (!EditorShortcut.IsSupported(key) || !ImGui.IsKeyPressed(key, repeat: false)) continue;
-                        if (_preferences.Bind(capturing, new(key, io.KeyCtrl, io.KeyShift, io.KeyAlt, io.KeySuper)))
-                            SaveEditorSettings();
-                        else Report("That shortcut is already assigned.", error: true);
-                        _captureShortcut = null;
-                        break;
-                    }
-                }
-            }
-            ImGui.PopStyleVar();
+            if (!any) EditorWidgets.EmptyState("No shortcuts match this search.");
         }
-        EditorWidgets.EndPanel();
+        ImGui.EndChild();
+        if (EditorWidgets.Toolbar(EditorIcon.RotateCcw, "Restore default shortcuts", enabled: _preferences.Shortcuts.Count > 0))
+        {
+            _captureShortcut = null;
+            _preferences.Shortcuts.Clear();
+            SaveEditorSettings();
+        }
+        if (_captureShortcut is not { } target || !ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows)) return;
+        var io = ImGui.GetIO();
+        for (var key = ImGuiKey.Tab; key <= ImGuiKey.Backslash; key++)
+        {
+            if (!EditorShortcut.IsSupported(key) || !ImGui.IsKeyPressed(key, repeat: false)) continue;
+            var binding = new EditorShortcut(key, io.KeyCtrl, io.KeyShift, io.KeyAlt, io.KeySuper);
+            if (_preferences.Bind(target, binding)) SaveEditorSettings();
+            else
+            {
+                var owner = EditorCommands.All.First(item => _preferences.Shortcut(item.Command) == binding);
+                _shortcutConflict = $"{binding} already runs {owner.Label}.";
+            }
+            _captureShortcut = null;
+            break;
+        }
     }
 
     private EditHistory CreateHistory(Scene scene) =>

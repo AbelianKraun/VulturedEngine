@@ -208,10 +208,12 @@ internal sealed partial class EditorApp
 
     private bool DrawViewAxes(ImDrawListPtr draw, Vector2 min, Vector2 max, Vector2 mouse, bool canClick)
     {
+        if (max.X - min.X < 190 * Scale || max.Y - min.Y < 170 * Scale) return false;
         var center = new Vector2(max.X - 53 * Scale, min.Y + 54 * Scale);
         // Below the overlay toolbar when a narrow view puts the two side by side.
         if (_viewportControlsMax.X + 8 * Scale > center.X - 45 * Scale)
             center.Y = MathF.Max(center.Y, _viewportControlsMax.Y + 53 * Scale);
+        if (center.X - 45 * Scale < min.X || center.Y + 45 * Scale > max.Y) return false;
         var inside = Vector2.DistanceSquared(mouse, center) <= 45 * Scale * (45 * Scale);
         draw.AddCircleFilled(center, 43 * Scale, Color(new(0.06f, 0.09f, 0.13f, 0.9f)));
         var endpoints = Axes.SelectMany(axis => new[]

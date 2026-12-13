@@ -45,15 +45,15 @@ Screenshots in `artifacts/editor-live/before` and `artifacts/editor-live/after`,
 4. **Done: truncated labels.** The label column is about 42% of the panel instead of a fixed 104–126 pt, and every field of a card uses the same width, so the controls line up. The tooltip shows the full text; "Build acceleration structures" became "Acceleration structures".
 5. **Done: consistent units.** Component quantities write their unit in the form `Label (unit)`: `Width (m)`, `Lifetime min (s)`, `Speed (m/s)`, `Mass (kg)`. Angles are all in degrees with `(°)`: Cone angle, Corner angle, the camera's Field of view, the joint's Swing, the spline points' Roll and Sun radius stay saved in radians but are edited in degrees; `(deg)` and `(degrees)` became `(°)`.
 6. **Done: "Light game UI theme"** is now **Light theme** in the new **Game UI** section of the Scene tab (inside Image and post-processing), together with **Backdrop blur (px)** (`after/09b-scene-tab-game-ui.png`).
-7. **Done: Edit menu with Select all (Ctrl+A) and Parent to active (Ctrl+P)**, rebindable in Preferences. Parent to active moves the selected nodes under the one selected last (`after/10-edit-menu.png`).
+7. **Done: Edit menu with Select all (Ctrl+A) and Parent to active (Ctrl+G)**, rebindable in Preferences. Parent to active moves the selected nodes under the one selected last (`after/10-edit-menu.png`).
 8. **Done: status bar in Play.** It now says "Playing · Scene edits are locked until Stop".
 9. **Done: colors.** The colors of the Scene tab (sun, sky, horizon, ground) and of the lights were three numbers: now they use the shared swatch with HDR. Component `tint` and `background` also use the swatch. The first round's `after/08-cloth-added.png` screenshot still showed Title Case and four numbers for Color because it was taken with a binary that predated those fixes; `editor-live/before/01-cloth-card.png` shows the real starting state.
 10. **Done: sentence case in values too.** Enumerations read `First column`, not `FirstColumn`; the component is called **Mesh renderer**.
 
-## What remains, in order of priority
+## Follow-up review
 
-1. **Fixed component order.** The list follows the menu groups and cannot be reordered: components are fields of `NodeComponents`, not a list.
-2. **Terrain with a draft.** The Scene tab's terrain still uses a draft you have to confirm, and it needs to move to live editing with the same pattern as `ComponentCard`. Lights became components (the "Unity-style entities" TODO item) and are already edited live. Project settings (window, layers, tags) stay a form you save, because they write files shared by every scene.
-3. **Edit menu without Group**, and the Assets menu does not have "New → Material" disabled with a reason when "Prefab from selection" has no selection.
-4. **"Scene View"** stays in Title Case: it is the window ID in the saved layout, and renaming it would detach the view from its dock in existing projects.
-5. **Proper names in enumerations**: the sentence case conversion writes `Catmull rom` for `CatmullRom`.
+1. Components still follow menu order because `NodeComponents` stores one field per type.
+2. Terrain edits are now validated at the end of a field gesture. Each valid gesture adds one undo step and preserves the painted layers. Project settings still require an explicit save.
+3. **Group selection** is available from the Edit menu, the hierarchy context menu and command search. **Prefab from selection** explains when it needs a selected node. **Material** can be created without selecting an object.
+4. **Scene View** retains its original window ID so existing projects keep their dock positions.
+5. The enumeration label for `CatmullRom` is now **Catmull-Rom**.

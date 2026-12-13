@@ -14,11 +14,22 @@ internal sealed partial class EditorApp
     private long _consoleViewVersion = -1;
     private long? _consoleExpanded;
     private bool _consoleOpen;
+    private bool _focusConsole;
+    private bool _consoleVisible;
     private uint _assetsDockId;
     private bool _consoleAutoScroll = true;
 
+    private void ShowConsole(LogLevel? level = null)
+    {
+        _consoleOpen = _focusConsole = true;
+        if (level is not null)
+            _consoleFilter = new(Info: false, Warnings: level == LogLevel.Warning, Errors: level == LogLevel.Error,
+                Collapse: _consoleFilter.Collapse);
+    }
+
     private void DrawConsole()
     {
+        _consoleVisible = false;
         if (!_consoleOpen) return;
         if (_assetsDockId != 0) ImGui.SetNextWindowDockID(_assetsDockId, ImGuiCond.FirstUseEver);
         else
@@ -27,7 +38,13 @@ internal sealed partial class EditorApp
             ImGui.SetNextWindowPos(new(size.X * .2f, size.Y * .62f), ImGuiCond.FirstUseEver);
             ImGui.SetNextWindowSize(new(size.X * .60f, size.Y * .29f), ImGuiCond.FirstUseEver);
         }
-        if (!EditorWidgets.BeginPanel("Console", ref _consoleOpen))
+        if (_focusConsole)
+        {
+            ImGui.SetNextWindowFocus();
+            _focusConsole = false;
+        }
+        _consoleVisible = EditorWidgets.BeginPanel("Console", ref _consoleOpen);
+        if (!_consoleVisible)
         {
             EditorWidgets.EndPanel();
             return;
@@ -43,10 +60,22 @@ internal sealed partial class EditorApp
             _consoleViewFilter = _consoleFilter;
         }
         ImGui.BeginChild("##consoleLines");
-        ImGui.PushFont(EditorFonts.Mono);
-        foreach (var row in _consoleRows) DrawConsoleRow(row);
-        ImGui.PopFont();
-        if (_consoleAutoScroll && ImGui.GetScrollY() >= ImGui.GetScrollMaxY()) ImGui.SetScrollHereY(1);
+        if (_consoleRows.Length == 0)
+        {
+            if (_console.Counts == default) EditorWidgets.EmptyState("No messages yet.");
+            else
+            {
+                EditorWidgets.EmptyState("No messages match these filters.");
+                if (EditorWidgets.Action("Show all messages")) _consoleFilter = new(Collapse: _consoleFilter.Collapse);
+            }
+        }
+        else
+        {
+            ImGui.PushFont(EditorFonts.Mono);
+            foreach (var row in _consoleRows) DrawConsoleRow(row);
+            ImGui.PopFont();
+            if (_consoleAutoScroll && ImGui.GetScrollY() >= ImGui.GetScrollMaxY()) ImGui.SetScrollHereY(1);
+        }
         ImGui.EndChild();
         EditorWidgets.EndPanel();
     }
@@ -57,18 +86,25 @@ internal sealed partial class EditorApp
         var filter = _consoleFilter;
         bool info = filter.Info, warnings = filter.Warnings, errors = filter.Errors, collapse = filter.Collapse;
         var search = filter.Search;
-        var inline = ImGui.GetContentRegionAvail().X >= 300 * Scale;
-        EditorWidgets.Toggle($"Info {counts.Info}##consoleInfo", ref info);
+        var width = ImGui.GetContentRegionAvail().X;
+        var inline = width >= 340 * Scale;
+        var wide = width >= 790 * Scale;
+        EditorWidgets.Toggle($"Info {counts.Info}###consoleInfo", ref info);
         if (inline) ImGui.SameLine();
-        EditorWidgets.Toggle($"Warnings {counts.Warnings}##consoleWarnings", ref warnings);
+        EditorWidgets.Toggle($"Warnings {counts.Warnings}###consoleWarnings", ref warnings);
         if (inline) ImGui.SameLine();
-        EditorWidgets.Toggle($"Errors {counts.Errors}##consoleErrors", ref errors);
+        EditorWidgets.Toggle($"Errors {counts.Errors}###consoleErrors", ref errors);
+        if (wide) ImGui.SameLine(0, 20 * Scale);
         EditorWidgets.Toggle("Collapse", ref collapse);
         if (inline) ImGui.SameLine();
         EditorWidgets.Toggle("Auto-scroll", ref _consoleAutoScroll);
         if (inline) ImGui.SameLine();
-        if (EditorWidgets.Toolbar(EditorIcon.Trash2, "Clear")) _console.Clear();
-        ImGui.SetNextItemWidth(-1);
+        if (EditorWidgets.Toolbar(EditorIcon.Trash2, "Clear"))
+        {
+            _console.Clear();
+            _consoleExpanded = null;
+        }
+        if (wide) ImGui.SameLine(0, 20 * Scale);
         EditorWidgets.Search("##consoleSearch", "Search messages", ref search, 256);
         _consoleFilter = new(info, warnings, errors, search, collapse);
     }

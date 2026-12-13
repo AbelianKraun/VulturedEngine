@@ -9,8 +9,8 @@ dotnet run --project src/Vultured.Editor
 ```
 
 With no arguments, Vultured Editor shows the launcher. The project editor always opens maximized, with its title bar; the width and height of the project window become its size when you restore it down. An automated run with `--frames` or `--size` uses the requested size instead, so captures stay the same on every monitor.
-- **Recent projects:** clicking a recent project opens it, and so does pressing **Enter** on the selected row. With more than four projects, a field appears to filter them by name or folder. A project whose folder no longer exists appears in red; the **X** on its row removes it from the list without touching its files.
-- **Top buttons:** **Open folder** opens an existing project and **New project** creates one. Both show a panel on the right; with **New project** you enter the name, the template and the folder.
+- Press **Ctrl+F** to search recent projects by name or folder. Click a row to open it, or press **Enter** when the search has one result. A missing folder is marked in red. The **X** removes the entry from the list and leaves its files on disk.
+- **Open folder** accepts a project directory or a `.vulturedproj` path, including a quoted path copied from a file manager. If the file cannot be opened, the launcher shows the error and keeps the form available. **New project** asks for a name, template and destination.
 - **Templates:** **Starter 3D** creates a `Main` scene with a plane and a cube. **Empty scene** creates an empty `Main` scene.
 - **Suggested folder:** the one next to the last opened project, or Documents.
 - **First run:** with no recent projects, the launcher opens **New project** right away.
@@ -34,9 +34,13 @@ Scenes use format version 4: a node's mesh, material and ray tracing mask live i
 
 Use **File → New project** or **File → Open project** to switch projects. If an open scene has changes, the editor asks whether to save or discard them. Use **File → Open scene** and **File → New scene** to work on the scenes of the current project.
 
+Use **Commands** or press **Ctrl+K** to find an action by name or current shortcut. Type `rotate` to find the rotation tool. Move through the results with **↑** and **↓**, press **Enter** to run the highlighted command or **Esc** to close the list. A hint explains why a command is unavailable.
+
 In the **Project** tab of the inspector you can set the name, version, startup scene, window, layers, tags and input bindings. **Build settings** contains the ordered list of scenes to export and the player settings. The JSON field `version` identifies the manifest format. `projectVersion` is the game version, used as the initial value for export.
 
 ## Terrain and scene authoring
+
+In **Inspector → Scene**, search for `terrain`, then choose **Add terrain**. Change a field and press **Enter**, move focus or release the drag to rebuild the terrain. Each gesture adds one undo step. Invalid values stay in the form with an explanation and leave the scene unchanged. **Remove terrain** asks for confirmation before removing the terrain and painted layers.
 
 In the Scene inspector, enable erosion to route runoff and move loose sediment down the terrain. Use the snow line and maximum slope to control accumulation. Import heightfields with up to 2049 samples per side. For large production scenes, apply erosion in the bake tool and import the baked result. The public CPU entry point is `TerrainErosion.Apply(Heightfield, ErosionSettings)`. Enable **Alpine materials** in the Terrain section to favor snow in hollows, widen the transition through scree and retain broad rock detail at a distance. From a behaviour, set `Scene.Landscape.Options.AlpineMaterials` by replacing the options record.
 
@@ -84,14 +88,15 @@ Attach `JumpIndicator` to a node to make it visible while you hold the key down.
 
 - Click an object's geometry or icon in the 3D view. You can also select it from the hierarchy. Press **F** to frame the selection and **G** to show or hide the grid. To move the camera, see [Navigate the 3D view](#navigate-the-3d-view).
 - Add an object with **+ Add**. Drag it in the hierarchy to change its parent. Reparenting keeps the local transform.
+- Select two or more siblings and press **Ctrl+Shift+G** or choose **Edit → Group selection**. The editor places a new parent at the average of their positions. The children keep their order and world transforms. **Ctrl+Z** undoes the group in one step.
 - Lights and cameras are hierarchy objects, with their own icon. **+ Add → Light** creates a Point, Spot, Area or Directional light, and **+ Add → Camera** creates a camera (the first one in a scene with no main camera becomes **Main**). Move and rotate the node with the gizmos to move and aim the light: it shines along the local −Z axis. You edit color, intensity, range, angles, shadows and cookie live in the component's tab. The sun is the first visible Directional light; the tab of the others says so. The camera marked **Main** is the game view and the Play view.
 - Press **Ctrl+D** to duplicate the selected objects with all their children. The copy appears right after the original with the name `Name (1)`, new IDs and the same components, behaviours, meshes and materials. References between nodes of the copy, such as the bodies of a joint or the spline a follower follows, point to the copied nodes. References to outside nodes stay unchanged.
 - **Ctrl+C** copies the selection and its children to the system clipboard as scene JSON. **Ctrl+V** pastes them as children of the active object, or of the root if nothing is selected, with new IDs on every paste. You can also paste into another scene or another editor instance.
-- Press **F2** to rename the selected node in the hierarchy. **Enter** confirms and **Esc** cancels. A click elsewhere also confirms. **Ctrl+Z** undoes the rename. Double-clicking a node in the hierarchy frames it in the view, as in Unity.
+- Selecting a node reveals it in the hierarchy and selects **Object** in the Inspector. Press **Ctrl+I** to bring the Inspector to the front, even when it shares a dock with the hierarchy. Rename it in the name field or press **F2** to rename it in the tree. **Enter** or clicking away confirms the edit, **Esc** cancels it and **Ctrl+Z** undoes it. The eye on each row toggles visibility. Double-click a node to frame it.
 - Right-clicking a node opens the menu with **Rename**, **Duplicate**, **Copy**, **Paste as child** and **Delete**. The same commands, with **Undo**, **Redo**, **Select all** (Ctrl+A), **Parent to active** (Ctrl+G), **Frame selection**, **Follow selection**, **New empty node**, **Toggle active**, **Align with view**, **Move to view** and **Snap selection to grid**, are in the **Edit** menu. **Parent to active** moves the selected nodes under the last one selected, like dragging them onto it in the hierarchy. The menus show the shortcuts set in **Preferences**. **Delete** deletes the selection after confirmation.
-- The **Search nodes** field above the hierarchy shows the nodes whose name contains the search text, case-insensitive. The ancestors of the results stay visible in gray and expand on their own. The search field of the **Assets** panel filters assets and scripts the same way, in the open folder or across the whole project.
+- Press **Ctrl+F** to filter the hierarchy by name, component or script (`t:mesh`, `t:Rotate`), or tag (`tag:enemy`). Matches ignore case. Press **Enter** to select a single result. The tree expands the paths to results and dims ancestors that do not match. With the filtered tree focused, **Ctrl+A** selects the matching objects. Clear the query to restore the previous expansion state.
 - Edit position, rotation, scale and visibility in the inspector. You enter rotation in degrees (X pitch, Y yaw, Z roll) and the scene saves it as a quaternion. **Render layers** lists the project layers by name.
-- Use **Inspector → Scene → Main camera** to change the camera's projection, clipping and framing.
+- Select the **Main Camera** node and open **Inspector → Object → Camera** to change the projection and clipping planes. Use the node transform for framing.
 - Import a glTF, GLB or OBJ model from the **Assets** panel. Double-click the asset to add it to the scene. The editor creates a node for every node in the file and a **Mesh Renderer** for every primitive, with mesh and material `glb:<file>#<path>`. For animated or skinned models it adds an **Animator** that names the file to the root node: the clips move the nodes and the skins deform the Mesh Renderers under it. You edit, move and delete these nodes like any other.
 - Save with **Ctrl+S**. Use **Ctrl+Z** and **Ctrl+Y** to undo and redo a change.
 
@@ -99,11 +104,13 @@ CLI and MCP changes are saved right away. The window reloads a scene changed on 
 
 ## Arrange the panels and configure the editor
 
-Use **View** to close or reopen a panel; the **X** on a panel's tab closes it. In the initial layout, the **Assets** panel fills the bottom of the window across its full width, like Unity's Project window, with **Source control** as a tab next to it. Above it are the hierarchy on the left, the view in the center and the inspector on the right, with **Bake** and **History** as tabs next to it. Drag the top edge of **Assets** to change its height. A project with a layout saved before this arrangement switches once to the new initial layout when it opens; from then on the editor keeps the changes you make. In the view, every light shows its icon; the radius or cone appears only for the selected light. In **Preferences**, choose the project theme. [Editor visual system](EDITOR_DESIGN.md).
+Use **View** to reopen a panel and the **X** on its tab to close it. The initial layout puts **Hierarchy** on the left, **Scene View** in the center and **Inspector**, **Bake** and **History** on the right. **Assets** shares the lower dock with **Source control**. Below 760 logical pixels, the initial layout combines **Hierarchy** and **Inspector** in one tab group and moves **Bake** and **History** into the lower dock. When the dock has less than 350 logical pixels of height, **Assets** shares the center with **Scene View** so files and scene objects stay reachable. Resizing keeps a customized layout in place. See the [editor visual system](EDITOR_DESIGN.md).
 
 Drag the border between two panels to resize them. Drag a tab out of the dock to make it float inside the editor window. To dock it, drag it onto one of the docking indicators. The layout is saved in `.editor-layout.ini` in the project folder. Use **View → Reset layout** to restore the initial arrangement.
 
-Open **Preferences** with the gear icon in the top bar or from **View**. Choose the **Charcoal** (default), **Dark**, **Ocean**, **Forest**, **Amethyst** or **Midnight** theme. To change a shortcut, click the current combination and press the new key with any modifiers. **Esc** cancels the assignment. Preferences are saved in `.editor-preferences.json` in the project folder, with the `ShortcutsVersion` field. When you open preferences saved with an earlier shortcuts version, the editor keeps your assignments except those that now take the default key of another command: in that case the default wins, and it follows Unity.
+Open **Preferences** with the gear in the toolbar or from **View**. **General** offers the default **Vultured** theme alongside Charcoal, Dark, Ocean, Forest, Amethyst and Midnight. Existing projects keep their saved theme.
+
+In **Shortcuts**, search by command or key combination. Click an assignment and press the new chord, or press **Esc** to cancel. A conflict names the command that already uses the shortcut. Bindings live in `.editor-preferences.json` in the project folder. If an existing custom binding uses a new command's default shortcut, check **Shortcuts** for the alternate key assigned to the new command.
 
 ### Shortcuts
 
@@ -122,6 +129,7 @@ Open **Preferences** with the gear icon in the top bar or from **View**. Choose 
 | **Ctrl+C** / **Ctrl+V** | Copy and paste nodes | Scene |
 | **Ctrl+A** | Select all | Scene |
 | **Ctrl+G** | Move the selection under the active object | Scene |
+| **Ctrl+Shift+G** | Group selected siblings | Scene |
 | **F2** | Rename | Scene |
 | **Delete** | Delete the selection, after confirmation | Scene |
 | **Ctrl+Shift+N** | New empty node | Global |
@@ -129,6 +137,13 @@ Open **Preferences** with the gear icon in the top bar or from **View**. Choose 
 | **Ctrl+Shift+F** | Move the selection to the scene camera's position and orientation | Global |
 | **Ctrl+Alt+F** | Move the selection to the view pivot, without rotating it | Global |
 | **Ctrl+\\** | Snap the selection to the snap grid | Global |
+| **Ctrl+K** | Find commands | Global |
+| **Ctrl+F** / **Ctrl+L** | Find in hierarchy or Assets | Global |
+| **Ctrl+I** | Open the Inspector and bring its tab to the front | Global |
+| **Ctrl+N** / **Ctrl+Shift+S** | Create a scene or save all scenes | Global |
+| **Ctrl+,** | Open Preferences | Global |
+| **Ctrl+Shift+C** | Show the console | Global |
+| **Ctrl+Shift+B** | Open Build settings | Global |
 | **Ctrl+P** | Play / Stop | Global |
 | **Ctrl+Shift+P** | Pause / Resume | Global |
 | **Ctrl+Alt+P** | Step one frame while paused | Global |
@@ -173,7 +188,11 @@ Navigation follows Unity and does not require you to hold the right button. Gest
 Asset selectors in inspectors show a preview beside each file. Open the selector and type a file name or folder to narrow the results. Hover a row to see its complete asset key.
 
 
-The **Assets** panel shows the tree of the project's `Assets/` folder on the left and the contents of the open folder on the right. The contents start as a grid of tiles with the preview and the name, like Unreal's Content Browser. The zoom buttons at the top right, or **Ctrl** + wheel over the contents, enlarge or shrink the tiles; below the smallest tile size the grid becomes a list. The zoom is saved in the project preferences. Above the contents, the search field filters by name or folder, the **All types** menu shows a single file type (models, materials, prefabs, textures, audio, video, code or other), and **This folder** / **Project** chooses whether to search the open folder and its subfolders or all of `Assets/`. With a filter active, the results appear all together, without subfolders. Drag the divider to widen the tree. Click a folder to open it, or double-click a subfolder on the right. Create a folder with **New → Folder** or by right-clicking an empty area on the right. Right-clicking a folder in the tree offers **Show in file explorer**. Drag a file onto the window to import it into the current folder, or paste its path into the field next to **Import file**. Imported assets always go under `Assets/`. The `.cs` files under `Assets/` are scripts: they appear in the folder with the other files, are neither imported nor baked, and get no `.meta` file. For glTF and OBJ, keep the dependencies in the source folder or in one of its subfolders. The editor also copies buffers, MTL libraries and referenced images.
+The **Assets** panel shows the folder tree beside a grid of files. Click a tree entry, double-click a folder tile or use the folder menu to move to a parent or child. Drag the divider to resize the tree. The zoom buttons or **Ctrl** + wheel change the tile size. Zoom out all the way to switch to a list. A short dock shrinks the tiles temporarily and preserves your preferred zoom.
+
+Press **Ctrl+L** to search assets by name or folder. Press **Enter** to inspect a single result. Use **All types** to narrow the results. **This folder** searches the current folder and its descendants. **Project** searches all of `Assets/`. With filters active, matching files appear together. The **…** menu switches between list and grid and clears filters. On a narrow panel, it also holds actions that no longer fit in the toolbar.
+
+Create a folder with **New → Folder** or right-click empty space in the grid. Drag files onto the window or choose **Import** and paste a path to copy them into the current folder. Keep glTF and OBJ dependencies beside the source or in a subfolder so the editor can copy buffers, MTL libraries and images. C# sources under `Assets/` appear with the other files. The editor compiles them directly and skips import metadata and baking.
 
 Drag an asset from the **Assets** panel into the 3D view or the hierarchy, as in Unity. A single **Ctrl+Z** undoes each drop.
 
@@ -194,7 +213,7 @@ Drag an asset from the **Assets** panel into the 3D view or the hierarchy, as in
 
 OBJ supports simple polygonal faces, relative indices, UV coordinates, normals and smoothing groups. The MTL parser reads `Kd`, `d`, `Tr`, `Ns` and `map_Kd` with a relative path. FBX and EXR are future importers. They will need a native FBX reader and an OpenEXR library respectively.
 
-Select an asset and open **Inspector → Asset** to see its GUID, preview and settings. Apply changes with **Save import settings**. The editor reprocesses the changed assets in `Assets/` when you return to edit mode. Use **Reimport** to copy a new version from the source path.
+Select a file to open **Inspector → Asset** with its preview, GUID and settings. Apply changes with **Save import settings**. The editor reprocesses the changed assets in `Assets/` when you return to edit mode. Use **Reimport** to copy a new version from the source path.
 
 The project saves a JSON file `<source>.meta` next to every imported asset. The migration creates the missing files and reads the settings of the old `.import.json` files. Existing scenes keep using their own paths. Keep the `.meta` files in version control. Move an asset together with its `.meta`, or use `asset_move` from the CLI or MCP. The GUID stays stable. If a scene uses the old path, update it after the move. Move the relative dependencies together with the models too.
 
@@ -208,7 +227,7 @@ Edit the instance's nodes from the hierarchy and the inspector. Local changes ta
 
 ## Open multiple scenes
 
-Click a scene in the **Scenes** tab to make it active. The other open scenes keep their selection, history and local changes. To see several scenes together, use **Open additively** from the context menu or **Show alongside active scene** on a scene that is already open. Edit and save the active scene with **Ctrl+S**. Use **Save all scenes** to save all changes.
+Open the scene menu above the hierarchy. Choose a scene to make it active, **New scene** to create one or **Set current as startup** to change the project default. Other open scenes keep their selection, history and local changes. Right-click a scene and choose **Open additively**, or choose **Show alongside active scene** for an open scene. **Ctrl+S** saves the active scene. **Save all scenes** saves changes across all open scenes.
 
 The viewport shows the nodes of the additive scenes, lights included. Play and the exported player also load their components and behaviours. The active scene provides the camera, the terrain and the global settings. The scene files stay separate in the project. To start the same group from the CLI, pass `--additive Props,Lighting` to `edit` or `play`.
 
@@ -247,7 +266,7 @@ The direct command is `Vultured.Editor merge-scene <base> <ours> <theirs> <out>`
 
 ## Read logs in the console
 
-Click **Console** in the status bar, or the status message, to open the **Console** panel. The button shows the number of errors and warnings. The console collects `Log` messages since startup, including script compilation errors, behaviour exceptions in Play with their stack trace, and status bar messages. Logs still go to stderr as well.
+Click **Console** in the status bar, or the status message, to open the **Console** panel. Click the error or warning count to show just that level. The console collects `Log` messages since startup, including script compilation errors, behaviour exceptions in Play with their stack trace, and status bar messages. Logs still go to stderr as well.
 
 - The **Info**, **Warnings** and **Errors** checkboxes show or hide a level and show how many messages of it the console holds.
 - **Search** filters messages by text, case-insensitive.
@@ -263,9 +282,9 @@ The console keeps the last 1000 messages.
 | --- | --- | --- |
 | Sky and volumetric clouds | **Scene → Sky and clouds** | `environment_set` |
 | Physical sky with time of day | **Scene → Sky and clouds** | Not available |
-| Sun: direction from the node's rotation, color and intensity | **Add object → Light → Directional** | `node_add` with `primitive` `Directional light`, `component_set` with `directionalLight` |
-| Point, spot and area lights with textures | **Add object → Light** (Point, Spot, Area), **Object → Add component → Lighting**. Clear **Show plane** on an Area light to keep the illumination and hide the glowing rectangle. | `node_add` with `primitive` `Point light`, `Spot light` or `Area light`, `component_set` with `pointLight`, `spotLight` or `areaLight` (including `showPlane`, default `true`), `asset_import_image` |
-| Main camera and secondary cameras | **Add object → Camera**, **Camera** component (`Main`) | `node_add` with `primitive` `Camera`, `component_set` with `camera`, `camera_set` |
+| Sun direction from the node's rotation, color and intensity | **+ Add → Light → Directional** | `node_add` with `primitive` `Directional light`, `component_set` with `directionalLight` |
+| Point, spot and area lights with textures | **+ Add → Light** (Point, Spot, Area), **Object → Add component → Lighting**. Clear **Show plane** on an Area light to keep the illumination and hide the glowing rectangle. | `node_add` with `primitive` `Point light`, `Spot light` or `Area light`, `component_set` with `pointLight`, `spotLight` or `areaLight` (including `showPlane`, default `true`), `asset_import_image` |
+| Main camera and secondary cameras | **+ Add → Camera**, **Camera** component (`Main`) | `node_add` with `primitive` `Camera`, `component_set` with `camera`, `camera_set` |
 | HDR skybox, exposure, bloom, god rays, lens flare, post-processing, volumetric fog, GTAO and SSR | **Scene → Image and post-processing** | `presentation_set` |
 | Outlines, subsurface scattering and 3D text fog | **Scene → Image and post-processing** | Not available, `scene_inspect` shows them in `rendering` |
 | Resolution, MSAA and VSync | **Project** | `project_configure` |
@@ -295,7 +314,7 @@ The console keeps the last 1000 messages.
 
 The tab edits the component live, like the Transform: every field writes to the node as soon as it changes, with no **Apply**. A drag or a typed value is a single undo step, closed when you release the field. An invalid value is not written: the field keeps a red border with the typed value and the reason appears below it, until you fix it or the component changes some other way. The tab reads the node every frame, so it shows undo, redo, `component_set` changes from the CLI or MCP and script changes right away. Angles are in degrees and quantities with a unit show it in parentheses, for example `Width (m)`, `Lifetime min (s)`, `Cone angle (°)`; enum values are in sentence case (`First column`). Each component is an accordion: click its header, with icon and name, to collapse or expand it. The editor remembers per type which accordions you collapsed, so a collapsed Mesh renderer stays collapsed on every node as long as the editor stays open. **Remove component**, in the **⋯** menu on the right of the header, removes the component. Accordions follow the group order and **Add component** sits below the last one. The CLI and MCP expose types, fields and default values through `component_types`. `component_set` accepts partial changes and `component_remove` removes a component. Look up node IDs and light indices in `scene_inspect`.
 
-For a point light cookie, assign six square images of the same size in the order **+X, −X, +Y, −Y, +Z, −Z**. For spatial audio, use a 16-bit mono PCM WAV. Create a procedural terrain with **Configure terrain** or import a grayscale PNG or 16-bit RAW heightmap. Physics in Play and in the player uses the native DLL produced by `tools/build-physx.ps1`.
+For a point light cookie, assign six square images of the same size in the order **+X, −X, +Y, −Y, +Z, −Z**. For spatial audio, use a 16-bit mono PCM WAV. Create a procedural terrain with **Add terrain** or import a grayscale PNG or 16-bit RAW heightmap. Physics in Play and in the player uses the native DLL produced by `tools/build-physx.ps1`.
 
 ### Work with components and previews
 
@@ -370,7 +389,7 @@ Use the absolute paths of your checkout and of the project. The stdio server wor
 
 ## Export and run the player
 
-Open **Build settings** and choose the startup scene among the included ones. Set the configuration and the target runtime. **Save settings** saves the selection in the `.vulturedproj` file. **Export player** saves the settings and exports to a new folder.
+Open **Build settings** and choose the startup scene among the included ones. Set the configuration and the target runtime. **Save settings** saves the selection in the `.vulturedproj` file. **Export player** saves the settings and exports to a new folder. The export path and action buttons stay visible while you scroll the settings. Press **Esc** to cancel.
 
 The product name sets the executable name and the window title. **Application icon** and **Startup splash** accept paths relative to `Assets/`. The splash is optional and keeps the image's aspect ratio during the initial load. If you leave **Bundle identifier** empty, the editor generates it from the name. For distributed versions, set a stable identifier such as `com.example.mygame`.
 
@@ -399,11 +418,15 @@ To record a video, use `--capture-dir FOLDER` instead of `--screenshot`. The fla
 
 In `build_export` you can pass `"additive":["Props","Lighting"]` to load these scenes next to the main scene at startup. Each scene stays available separately through `App.Scenes`. The cooker resolves prefabs, variants and overrides before saving the binary scenes. Shared materials keep the keys used by `App.Materials`, and their textures are cooked. The player manifest keeps layer names, tags and the collision matrix.
 
+The editor shares a script build between startup and Play while the script paths and contents match. Press **Compile** to request a fresh build. The toolbar shows **Starting…** until Play is ready.
+
 In the editor, `--play-on-start` starts Play before the first frame. With `--input-script PATH` you can drive shortcuts with in-process input. The file uses the same format as `tools/input-test.ps1`. The lines `key ControlLeft down`, `key ShiftLeft down`, `key P down`, `wait 0` and then the releases (`key P up`, `key ShiftLeft up`, `key ControlLeft up`) pause; `mouse X Y`, `mouseby DX DY` and `button Middle down` drive navigation and the gizmos. `type Crate` types text into the active field and `scroll -3` moves the wheel, so a script can search for a component or scroll the inspector.
 
 ```powershell
 & $editor edit $project Main --frames 300 --validation --input-script gestures.txt --screenshot viewport.png
 ```
+
+To exercise the editor itself on Windows, build `Vultured.slnx` in Debug and run `pwsh -File tools/editor-input-test.ps1` on a Vulkan desktop at 100% scaling. The script creates an isolated project and captures input, logs and screenshots under `artifacts/editor-input-test/`. It checks selection, undo, shortcuts, Play, the launcher, build settings, asset creation and saved scene data.
 
 ### Prepare the target's native libraries
 

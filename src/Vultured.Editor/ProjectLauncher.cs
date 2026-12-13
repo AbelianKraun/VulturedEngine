@@ -54,14 +54,20 @@ internal sealed class ProjectForm(bool create, string location)
     private string _folder = location;
     private string[]? _directories;
 
+    private bool _focus = true;
+
     public Workspace? Draw()
     {
         var scale = EditorStyle.Scale;
+        var enter = false;
         if (create)
         {
-            FieldLabel("Name");
+            FieldLabel("Project name");
+            if (_focus) ImGui.SetKeyboardFocusHere();
             ImGui.SetNextItemWidth(-1);
-            EditorWidgets.InputText("##name", ref _name, 128);
+            enter = EditorWidgets.InputText("##name", ref _name, 128,
+                ImGuiInputTextFlags.AutoSelectAll | ImGuiInputTextFlags.EnterReturnsTrue);
+            if (ImGui.IsItemEdited()) _error = "";
             FieldLabel("Template");
             ImGui.SetNextItemWidth(-1);
             if (EditorWidgets.BeginCombo("##template", _demo ? "Starter 3D" : "Empty scene"))
@@ -70,56 +76,76 @@ internal sealed class ProjectForm(bool create, string location)
                 if (EditorWidgets.SelectionRow("Empty scene", !_demo)) _demo = false;
                 ImGui.EndCombo();
             }
+            EditorWidgets.EmptyState(_demo ? "Camera, sun, ground and a cube." : "Camera and sun only.");
         }
-        FieldLabel(create ? "Location" : "Project folder");
-        ImGui.SetNextItemWidth(-(26 * scale + ImGui.GetStyle().ItemSpacing.X));
-        if (EditorWidgets.InputText("##folder", ref _folder, 2048)) _directories = null;
+        FieldLabel(create ? "Location" : "Project folder or .vulturedproj file");
+        if (!create && _focus) ImGui.SetKeyboardFocusHere();
+        ImGui.SetNextItemWidth(-(EditorWidgets.RowHeight * scale + ImGui.GetStyle().ItemSpacing.X));
+        enter |= EditorWidgets.InputText("##folder", ref _folder, 2048,
+            ImGuiInputTextFlags.AutoSelectAll | ImGuiInputTextFlags.EnterReturnsTrue);
+        if (ImGui.IsItemEdited())
+        {
+            _error = "";
+            _directories = null;
+        }
         ImGui.SameLine();
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (ImGui.GetFrameHeight() - 26 * scale) / 2);
-        if (EditorWidgets.IconButton(EditorIcon.Folder, _directories is null ? "Browse folders" : "Hide folders"))
+        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (ImGui.GetFrameHeight() - EditorWidgets.RowHeight * scale) / 2);
+        if (EditorWidgets.IconButton(EditorIcon.FolderOpen, _directories is null ? "Browse folders" : "Hide folders"))
         {
             if (_directories is null) Browse(_folder);
             else _directories = null;
         }
-        if (_directories is { } directories && ImGui.BeginListBox("##folders", new(-1, ImGui.GetTextLineHeightWithSpacing() * 7)))
+        if (_directories is { } directories && ImGui.BeginListBox("##folders", new(-1, ImGui.GetTextLineHeightWithSpacing() * 6)))
         {
-            if (EditorWidgets.SelectionRow(EditorWidgets.Label(EditorIcon.ChevronUp, "..")) &&
-                Directory.GetParent(_folder) is { } parent) Browse(parent.FullName);
+            if (Directory.GetParent(_folder) is { } parent &&
+                EditorWidgets.SelectionRow(EditorWidgets.Label(EditorIcon.ArrowUp, "Parent folder"))) Browse(parent.FullName);
             foreach (var directory in directories)
                 if (EditorWidgets.SelectionRow(EditorWidgets.Label(EditorIcon.Folder, Path.GetFileName(directory)))) Browse(directory);
             ImGui.EndListBox();
         }
-        if (create && _name.Trim().Length > 0)
-            ImGui.TextColored(EditorPalette.Muted, EditorWidgets.FitLabel(
-                $"Creates {Path.Combine(_folder.Trim(), Workspace.ProjectStem(_name))}", ImGui.GetContentRegionAvail().X));
-        ImGui.Dummy(new Vector2(0, 4 * scale));
-        if (EditorWidgets.Dialog(create ? "Create project" : "Open project", EditorTone.Primary))
+        var ready = !string.IsNullOrWhiteSpace(_folder) && (!create || !string.IsNullOrWhiteSpace(_name));
+        if (create && ready)
         {
-            try
+            var destination = Path.Combine(CleanPath(_folder), Workspace.ProjectStem(_name));
+            EditorWidgets.EmptyState($"Creates {destination}");
+        }
+        if (_error.Length > 0) EditorWidgets.ErrorText(_error);
+        ImGui.Dummy(new Vector2(0, 4 * scale));
+        var submit = EditorWidgets.Dialog(create ? "Create project" : "Open project", EditorTone.Primary, ready);
+        submit |= enter && !_focus && ready;
+        _focus = false;
+        return submit ? Submit(_folder, out _error, create ? _name : null, _demo) : null;
+    }
+
+    private static string CleanPath(string path) => path.Trim().Trim('"');
+
+    internal static Workspace? Submit(string path, out string error, string? newProjectName = null, bool demo = true)
+    {
+        error = "";
+        try
+        {
+            var folder = Path.GetFullPath(CleanPath(path));
+            if (newProjectName is not null)
             {
-                var folder = Path.GetFullPath(_folder.Trim());
-                if (!create) return Open(folder);
-                var name = _name.Trim();
+                var name = newProjectName.Trim();
                 ArgumentException.ThrowIfNullOrWhiteSpace(name);
                 var project = new Workspace(Path.Combine(folder, Workspace.ProjectStem(name)));
                 if (Directory.Exists(project.PathOnDisk) && Directory.EnumerateFileSystemEntries(project.PathOnDisk).Any())
                     throw new IOException("Choose a name and location that give a new or empty project folder.");
-                project.Initialize(name, _demo);
+                project.Initialize(name, demo);
                 new ScriptSources(project).Create("Rotate");
                 return Open(project.PathOnDisk);
             }
-            catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException or JsonException)
-            {
-                _error = error.Message;
-            }
+            if (folder.EndsWith(Workspace.ProjectExtension, StringComparison.OrdinalIgnoreCase) && File.Exists(folder))
+                folder = Path.GetDirectoryName(folder)!;
+            return Open(folder);
         }
-        if (_error.Length > 0)
+        catch (Exception failure) when (failure is IOException or InvalidDataException or ArgumentException or
+            UnauthorizedAccessException or JsonException or NotSupportedException)
         {
-            ImGui.PushStyleColor(ImGuiCol.Text, EditorPalette.Red);
-            ImGui.TextWrapped(_error);
-            ImGui.PopStyleColor();
+            error = failure.Message;
+            return null;
         }
-        return null;
     }
 
     private static void FieldLabel(string label)
@@ -132,7 +158,8 @@ internal sealed class ProjectForm(bool create, string location)
     {
         try
         {
-            var full = Path.GetFullPath(folder.Trim());
+            var full = Path.GetFullPath(CleanPath(folder));
+            if (File.Exists(full)) full = Path.GetDirectoryName(full)!;
             _directories = Directory.GetDirectories(full).Order(StringComparer.OrdinalIgnoreCase).ToArray();
             _folder = full;
             _error = "";
@@ -143,7 +170,7 @@ internal sealed class ProjectForm(bool create, string location)
         }
     }
 
-    public static Workspace Open(string folder)
+    private static Workspace Open(string folder)
     {
         var project = new Workspace(folder);
         var settings = project.Settings;
@@ -157,8 +184,7 @@ internal sealed class ProjectLauncher(ApplicationOptions options, RecentProjects
 {
     private enum Panel { None, Open, Create }
 
-    private const float RowHeight = 48;
-    private RecentProject[] _recent = store.Read();
+    private RecentProject[] _recent = [];
     private bool[] _missing = [];
     private Panel _panel;
     private ProjectForm? _form;
@@ -186,32 +212,39 @@ internal sealed class ProjectLauncher(ApplicationOptions options, RecentProjects
         }
         var size = ImGui.GetIO().DisplaySize;
         var scale = EditorStyle.Scale;
-        var palette = EditorPalette.For(EditorTheme.Charcoal);
+        var palette = EditorPalette.For(EditorTheme.Vultured);
         EditorStyle.Apply(palette);
         // The content fills the window; the update status bar, when there is one, is a strip fixed along the bottom.
         var statusBar = _updates is null ? 0 : PortableUpdatePanel.Height;
         ImGui.SetNextWindowPos(Vector2.Zero);
         ImGui.SetNextWindowSize(new Vector2(size.X, size.Y - statusBar));
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(24 * scale, 24 * scale));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(size.X < 720 * scale ? 14 : 26) * scale);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 0);
         ImGui.PushStyleColor(ImGuiCol.WindowBg, EditorPalette.Color(palette.Chrome));
         ImGui.Begin("##projectLauncher", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings);
         ImGui.PopStyleVar(3);
         ImGui.PopStyleColor();
-        DrawHeader();
-        ImGui.Dummy(new Vector2(0, 14 * scale));
-        var height = MathF.Max(ImGui.GetContentRegionAvail().Y, 120 * scale);
         ImGui.BeginDisabled(_updates?.Installing == true);
-        var listWidth = _panel == Panel.None ? 0 : ImGui.GetContentRegionAvail().X * .58f;
-        if (ImGui.BeginChild("Recent projects", new Vector2(listWidth, height), ImGuiChildFlags.Borders)) DrawRecent();
-        ImGui.EndChild();
-        if (_panel != Panel.None)
+        DrawHeader();
+        ImGui.Dummy(new Vector2(0, 10 * scale));
+        var available = ImGui.GetContentRegionAvail();
+        var setup = _panel != Panel.None;
+        var split = setup && available.X >= 720 * scale;
+        var listWidth = split ? available.X - Math.Clamp(available.X * .4f, 340 * scale, 468 * scale) - 16 * scale : 0;
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(16) * scale);
+        if (!setup || split)
         {
-            ImGui.SameLine();
-            if (ImGui.BeginChild("Project setup", new Vector2(0, height), ImGuiChildFlags.Borders)) DrawPanel();
+            if (ImGui.BeginChild("Recent projects", new Vector2(listWidth, 0), ImGuiChildFlags.Borders)) DrawRecent();
             ImGui.EndChild();
         }
+        if (setup)
+        {
+            if (split) ImGui.SameLine(0, 16 * scale);
+            if (ImGui.BeginChild("Project setup", Vector2.Zero, ImGuiChildFlags.Borders)) DrawPanel();
+            ImGui.EndChild();
+        }
+        ImGui.PopStyleVar();
         ImGui.EndDisabled();
         ImGui.End();
         if (_updates is null) return;
@@ -235,98 +268,120 @@ internal sealed class ProjectLauncher(ApplicationOptions options, RecentProjects
     private void DrawHeader()
     {
         var scale = EditorStyle.Scale;
+        var width = ImGui.GetContentRegionAvail().X;
+        var left = ImGui.GetCursorPosX();
         var top = ImGui.GetCursorPosY();
-        var right = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X;
+        EditorWidgets.BrandMark(42);
+        ImGui.SameLine(0, 12 * scale);
+        ImGui.SetCursorPosY(top + 9 * scale);
         ImGui.PushFont(EditorFonts.Heading);
         ImGui.TextUnformatted("Vultured Editor");
         ImGui.PopFont();
-        ImGui.TextColored(EditorPalette.Muted, "Open a recent project, or start a new one.");
 
-        // Right-aligned actions on the title row.
-        string create = EditorWidgets.Label(EditorIcon.Plus, "New project"), open = EditorWidgets.Label(EditorIcon.Folder, "Open folder");
+        var open = EditorWidgets.Label(EditorIcon.FolderOpen, "Open folder");
+        var create = EditorWidgets.Label(EditorIcon.Plus, "New project");
         ImGui.PushFont(EditorFonts.Semibold);
-        var buttons = ImGui.CalcTextSize(create).X + ImGui.CalcTextSize(open).X + 32 * scale + ImGui.GetStyle().ItemSpacing.X;
+        var buttons = MathF.Max(104 * scale, ImGui.CalcTextSize(open).X + 16 * scale) +
+            MathF.Max(104 * scale, ImGui.CalcTextSize(create).X + 16 * scale) + 8 * scale;
         ImGui.PopFont();
-        var after = ImGui.GetCursorPos();
-        ImGui.SetCursorPos(new Vector2(right - buttons, top + 6 * scale));
-        if (EditorWidgets.Toolbar(EditorIcon.Folder, "Open folder")) Show(_panel == Panel.Open ? Panel.None : Panel.Open);
-        ImGui.SameLine();
-        if (EditorWidgets.Toolbar(EditorIcon.Plus, "New project", EditorTone.Primary)) Show(_panel == Panel.Create ? Panel.None : Panel.Create);
-        ImGui.SetCursorPos(after);
+        var inline = width > buttons + 260 * scale;
+        if (inline)
+        {
+            ImGui.SameLine(left + width - buttons);
+            ImGui.SetCursorPosY(top + 5 * scale);
+        }
+        else ImGui.Spacing();
+        if (EditorWidgets.Dialog(open)) Show(_panel == Panel.Open ? Panel.None : Panel.Open);
+        if (width >= buttons)
+        {
+            ImGui.SameLine(0, 8 * scale);
+            if (inline) ImGui.SetCursorPosY(top + 5 * scale);
+        }
+        if (EditorWidgets.Dialog(create, EditorTone.Primary)) Show(_panel == Panel.Create ? Panel.None : Panel.Create);
     }
 
     private void DrawRecent()
     {
         var scale = EditorStyle.Scale;
-        EditorWidgets.Section(EditorIcon.Clock, "Recent projects");
+        var width = ImGui.GetContentRegionAvail().X;
+        var start = ImGui.GetCursorPosX();
+        ImGui.AlignTextToFramePadding();
+        ImGui.PushFont(EditorFonts.Semibold);
+        ImGui.TextUnformatted(EditorWidgets.Label(EditorIcon.Clock, "Recent projects"));
+        ImGui.PopFont();
         if (_recent.Length == 0)
         {
-            ImGui.Dummy(new Vector2(0, 8 * scale));
-            ImGui.TextColored(EditorPalette.Muted, "No projects yet. Create one, or open a folder that holds a Vultured project.");
+            EditorWidgets.EmptyState("No recent projects. Create a project or open a folder with a .vulturedproj file.");
             return;
         }
-        if (_recent.Length > 4) EditorWidgets.Search("##filterRecent", "Filter by name or folder", ref _filter, 256);
-        if (_error.Length > 0)
-        {
-            ImGui.PushStyleColor(ImGuiCol.Text, EditorPalette.Red);
-            ImGui.TextWrapped(_error);
-            ImGui.PopStyleColor();
-        }
-
+        ImGui.SameLine();
+        ImGui.TextColored(EditorPalette.Muted, _recent.Length.ToString());
+        if (width >= 420 * scale) ImGui.SameLine(start + width - MathF.Min(360 * scale, width * .54f));
+        if (ImGui.GetIO().KeyCtrl && ImGui.IsKeyPressed(ImGuiKey.F, false)) ImGui.SetKeyboardFocusHere();
+        if (EditorWidgets.Search("##filterRecent", "Find a project or folder", ref _filter, 256, out var enter))
+            _error = "";
+        if (_error.Length > 0) EditorWidgets.ErrorText(_error);
+        ImGui.Spacing();
+        ImGui.Separator();
+        var matches = _recent.Count(MatchesFilter);
+        var single = enter && matches == 1;
         string? forget = null;
         if (ImGui.BeginChild("##recents", Vector2.Zero))
         {
-            var shown = 0;
             for (var index = 0; index < _recent.Length; index++)
             {
                 var entry = _recent[index];
-                if (_filter.Length > 0 && !entry.Name.Contains(_filter, StringComparison.OrdinalIgnoreCase) &&
-                    !entry.Folder.Contains(_filter, StringComparison.OrdinalIgnoreCase)) continue;
-                shown++;
+                if (!MatchesFilter(entry)) continue;
                 ImGui.PushID(index);
-                var start = ImGui.GetCursorScreenPos();
-                var rowWidth = ImGui.GetContentRegionAvail().X;
-                var hovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) && ImGui.IsMouseHoveringRect(start, start + new Vector2(rowWidth, RowHeight * scale));
                 var missing = _missing[index];
-                var clicked = EditorWidgets.RecentRow(entry.Name, missing ? $"Folder not found: {entry.Folder}" : entry.Folder,
-                    hovered ? "" : When(entry.LastOpened), selected: false, missing);
-                if (missing && ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
-                    EditorWidgets.SetTooltip("The folder was moved or deleted. Remove it from the list, or open it from its new place.");
-                var open = !missing && (clicked || (ImGui.IsItemFocused() && ImGui.IsKeyPressed(ImGuiKey.Enter, false)));
-                if (hovered)
-                {
-                    // The remove button sits over the row's date. Put the cursor back where the row left it, without a
-                    // spacer item: one would add a line of spacing and push the rows below down while the row is hovered.
-                    var next = ImGui.GetCursorScreenPos();
-                    ImGui.SetCursorScreenPos(start + new Vector2(rowWidth - 32 * scale, (RowHeight - 26) / 2 * scale));
-                    if (EditorWidgets.IconButton(EditorIcon.CircleX, "Remove from list")) forget = entry.Folder;
-                    ImGui.SetCursorScreenPos(next);
-                }
+                var clicked = EditorWidgets.RecentRow(entry.Name, entry.Folder, When(entry.LastOpened), missing, out var remove);
                 ImGui.PopID();
-                if (open && forget is null)
+                if (remove) forget = entry.Folder;
+                else if (clicked || single && !missing)
                 {
                     OpenRecent(entry);
                     break;
                 }
             }
-            if (shown == 0) ImGui.TextColored(EditorPalette.Muted, "No recent project matches the filter.");
+            if (matches == 0)
+            {
+                ImGui.Spacing();
+                EditorWidgets.EmptyState("No recent projects match your search.");
+                if (EditorWidgets.Action("Clear search")) _filter = "";
+            }
         }
         ImGui.EndChild();
         if (forget is not null)
         {
-            store.Forget(forget);
-            Refresh();
+            try
+            {
+                store.Forget(forget);
+                _error = "";
+                Refresh();
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                _error = $"Could not update recent projects. {error.Message}";
+            }
         }
+
+        bool MatchesFilter(RecentProject entry) =>
+            TextFilter.Matches(entry.Name, _filter) || TextFilter.Matches(entry.Folder, _filter);
     }
 
     private void DrawPanel()
     {
         var scale = EditorStyle.Scale;
         var create = _panel == Panel.Create;
-        EditorWidgets.Section(create ? EditorIcon.Plus : EditorIcon.Folder, create ? "New project" : "Open a project folder", rightPadding: 34);
+        EditorWidgets.Section(create ? EditorIcon.Plus : EditorIcon.FolderOpen, create ? "New project" : "Open project", rightPadding: 30);
         ImGui.SameLine();
-        if (EditorWidgets.IconButton(EditorIcon.CircleX, "Close")) Show(Panel.None);
-        if (!create) ImGui.TextColored(EditorPalette.Muted, "Pick the folder that holds the .vulturedproj file.");
+        if (EditorWidgets.IconButton(EditorIcon.X, "Back to recent projects") ||
+            ImGui.IsKeyPressed(ImGuiKey.Escape, false) && !ImGui.GetIO().WantTextInput &&
+            !ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
+        {
+            Show(Panel.None);
+            return;
+        }
         ImGui.Dummy(new Vector2(0, 2 * scale));
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, EditorStyle.Padding(EditorDensity.Form, ImGui.GetFontSize()));
         if (_form?.Draw() is { } project) Select(project);
@@ -374,11 +429,8 @@ internal sealed class ProjectLauncher(ApplicationOptions options, RecentProjects
 
     private void OpenRecent(RecentProject entry)
     {
-        try { Select(ProjectForm.Open(entry.Folder)); }
-        catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException or JsonException)
-        {
-            _error = $"{entry.Name}: {error.Message}";
-        }
+        if (ProjectForm.Submit(entry.Folder, out var error) is { } project) Select(project);
+        else _error = $"{entry.Name} — {error}";
     }
 
     private void Select(Workspace project)

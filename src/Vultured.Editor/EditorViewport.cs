@@ -21,7 +21,9 @@ internal sealed partial class EditorApp
         var active = selected.FirstOrDefault(node => node.Id == _selection.Active);
         var single = selected is [var node] ? node : null;
         var draw = ImGui.GetWindowDrawList();
-        var overControls = size.X >= 90 * Scale && DrawViewportControls(min, max);
+        _viewportControlsMax = min;
+        var overControls = size.X >= (OptionGroupWidth + 2 * ControlsPadding + 16) * Scale
+            && size.Y >= 80 * Scale && DrawViewportControls(min, max);
         draw.PushClipRect(min, max, true);
         overView &= !overControls;
         var overAxes = DrawViewAxes(draw, min, max, mouse, overView && _marquee is null && _transformDrag is null);

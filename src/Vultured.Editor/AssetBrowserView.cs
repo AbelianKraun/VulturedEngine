@@ -6,6 +6,15 @@ internal enum AssetType { All, Models, Materials, Prefabs, Textures, Audio, Vide
 /// <summary>Where a filter looks: the open folder and its subfolders, or all of Assets/.</summary>
 internal enum AssetScope { Folder, Project }
 
+internal readonly record struct AssetBrowserLayout(float Width)
+{
+    public bool InlineZoom => Width >= 520;
+    public bool InlineFilters => Width >= 780;
+    public bool ScopeLabels => Width >= 1020;
+    public float LocationWidth => Width switch { < 320 => 0, < 520 => 100, < 780 => 128, < 1020 => 150, _ => 204 };
+    public float TreeWidth(float preferred) => Width < 420 ? 0 : Math.Clamp(preferred, 120, Width * .42f);
+}
+
 /// <summary>
 /// How the asset browser lays out and filters its entries. Zoom 0 is the list; zooms 1 to <see cref="MaxZoom"/> are grids
 /// of ever larger tiles. With no keyword and every type, the browser shows the open folder; otherwise it shows the
@@ -20,11 +29,23 @@ internal readonly record struct AssetBrowserView(int Zoom, string Keyword, Asset
     public bool IsList => Zoom <= ListZoom;
 
     /// <summary>Tile side in points at this zoom; the list has none.</summary>
-    public float TileSize => Zoom switch { 1 => 64, 2 => 88, 3 => 120, _ => 160 };
+    public float TileSize => Zoom switch { 1 => Compact ? 50 : 64, 2 => Compact ? 64 : 88, 3 => 120, _ => 160 };
+    private bool Compact { get; init; }
 
     public bool Filtering => !string.IsNullOrWhiteSpace(Keyword) || Type != AssetType.All;
 
     public static int ClampZoom(int zoom) => Math.Clamp(zoom, ListZoom, MaxZoom);
+
+    public AssetBrowserView ForHeight(float height) => this with { Compact = height < 108 };
+
+    public string LabelFor(string path)
+    {
+        var name = Path.GetFileName(path);
+        if (IsList) return Filtering ? $"{ScriptSources.Root}/{path}" : name;
+        if (ProjectAssets.IsMaterial(name)) return name[..^ProjectAssets.MaterialExtension.Length];
+        if (ProjectAssets.IsPrefab(name)) return name[..^PrefabAssets.Extension.Length];
+        return name;
+    }
 
     /// <summary>Whether the file <paramref name="key"/>, relative to Assets/, belongs in the view of <paramref name="folder"/>.</summary>
     public bool Shows(string key, string folder)

@@ -13,6 +13,8 @@ internal sealed partial class ScriptSources(Workspace project)
     /// <summary>Where new projects and the CLI put behaviours unless told otherwise.</summary>
     public const string DefaultFolder = Root + "/Scripts";
 
+    internal static bool IsValidName(string name) => ClassName().IsMatch(name) && !ReservedTypes.Contains(name);
+
     /// <summary>Every C# file under Assets/, relative to the project, with '/' separators, e.g. <c>Assets/Enemies/Zombie.cs</c>.</summary>
     public string[] List() => !Directory.Exists(project.Assets) ? []
         : Directory.EnumerateFiles(project.Assets, "*.cs", Recursive)
@@ -25,7 +27,7 @@ internal sealed partial class ScriptSources(Workspace project)
     /// </summary>
     public object Create(string name, string folder = DefaultFolder)
     {
-        if (!ClassName().IsMatch(name) || ReservedTypes.Contains(name))
+        if (!IsValidName(name))
             throw new ArgumentException("Use a PascalCase C# type name such as Rotate or PlayerMovement.");
         var file = ProjectAssets.InFolder(folder.Trim('/'), name + ".cs");
         CheckUniqueName(file);
@@ -63,7 +65,7 @@ internal sealed partial class ScriptSources(Workspace project)
         var newName = Path.GetFileNameWithoutExtension(target);
         if (oldName != newName)
         {
-            if (!ClassName().IsMatch(newName) || ReservedTypes.Contains(newName))
+            if (!IsValidName(newName))
                 throw new ArgumentException("Use a PascalCase C# type name such as Rotate or PlayerMovement.");
             CheckUniqueName(destination, except: Normalize(file));
         }
@@ -128,12 +130,43 @@ internal sealed partial class ScriptSources(Workspace project)
         return Workspace.Revision(source);
     }
 
-    public async Task<ScriptArtifact> Compile(CancellationToken cancellationToken, string configuration = ScriptProject.DefaultConfiguration,
-        string? originalProject = null)
+    private sealed record EditorBuild(Dictionary<string, byte[]> Files, CancellationToken Session, Task<ScriptArtifact> Task);
+    private readonly Lock _buildLock = new();
+    private EditorBuild? _editorBuild;
+
+    // Read the files again: watcher events can lag behind a save in the user's IDE.
+    public Task<ScriptArtifact> CompileForEditor(CancellationToken session, bool force = false)
+    {
+        lock (_buildLock)
+        {
+            session.ThrowIfCancellationRequested();
+            var files = Snapshot();
+            if (!force && _editorBuild is { Task.IsFaulted: false, Task.IsCanceled: false } build &&
+                build.Session == session && build.Files.Count == files.Count &&
+                files.All(file => build.Files.TryGetValue(file.Key, out var source) && file.Value.AsSpan().SequenceEqual(source)))
+                return build.Task;
+
+            var task = CompileSnapshot(files, session, ScriptProject.DefaultConfiguration, null);
+            _editorBuild = new(files, session, task);
+            return task;
+        }
+    }
+
+    private Dictionary<string, byte[]> Snapshot()
     {
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         using (project.Lock())
             foreach (var file in List()) files.Add(file, File.ReadAllBytes(Path.Combine(project.PathOnDisk, file)));
+        return files;
+    }
+
+    public async Task<ScriptArtifact> Compile(CancellationToken cancellationToken, string configuration = ScriptProject.DefaultConfiguration,
+        string? originalProject = null) =>
+        await CompileSnapshot(Snapshot(), cancellationToken, configuration, originalProject);
+
+    private async Task<ScriptArtifact> CompileSnapshot(Dictionary<string, byte[]> files, CancellationToken cancellationToken,
+        string configuration, string? originalProject)
+    {
         if (files.Count == 0) return new(null, "No C# sources.");
 
         var directory = Directory.CreateTempSubdirectory("vultured-scripts-").FullName;

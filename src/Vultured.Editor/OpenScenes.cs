@@ -44,11 +44,12 @@ internal sealed partial class EditorApp
         LoadViewBookmarks();
         PruneSelection();
         _changedOnDisk = false;
-        _inspected = null;
+        _hierarchySearch = "";
         _activeField = null;
         _lastPaint = null;
         _textureSample = null;
         _renaming = null;
+        _renameFocus = false;
         _transformDrag = null;
         _marquee = null;
         _draggedNode = null;
@@ -135,6 +136,7 @@ internal sealed partial class EditorApp
             var opened = _openScenes.TryGetValue(scene, out var document);
             var modified = active ? _dirty : document?.Dirty == true;
             var suffix = _additiveScenes.Contains(scene) ? " +" : opened ? " (open)" : "";
+            if (scene == _projectHeader.StartupScene) suffix += " (startup)";
             ImGui.PushID(scene);
             if (EditorWidgets.SelectionRow(GitBadge(_project.ScenePath(scene)) + scene + suffix + (modified ? " *" : ""), active) && !active)
                 Try(() => SwitchScene(scene, additive: false));

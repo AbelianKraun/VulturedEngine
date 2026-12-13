@@ -68,13 +68,14 @@ public class EditorWorkspaceTests
     [InlineData("Forest", "Forest")]
     [InlineData("Amethyst", "Amethyst")]
     [InlineData("Midnight", "Midnight")]
+    [InlineData("Vultured", "Vultured")]
     [InlineData("Light", "Charcoal")]
     [InlineData("Classic", "Charcoal")]
     public void ThemePreferencesLoadAndRoundTrip(string saved, string expected)
     {
         using var sandbox = new EditorTestDirectory();
         var path = Path.Combine(sandbox.Path, EditorPreferences.FileName);
-        Assert.Equal(EditorTheme.Charcoal, EditorPreferences.Read(path).Theme);
+        Assert.Equal(EditorTheme.Vultured, EditorPreferences.Read(path).Theme);
         Workspace.Write(path, $$"""{"theme":"{{saved}}","hierarchyOpen":false}""");
         var preferences = EditorPreferences.Read(path);
         Assert.Equal(expected, preferences.Theme.ToString());

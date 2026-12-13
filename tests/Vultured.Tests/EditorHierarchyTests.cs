@@ -116,6 +116,46 @@ public class EditorHierarchyTests
     }
 
     [Fact]
+    public void Grouping_siblings_preserves_pose_order_names_and_undo()
+    {
+        var (scene, rig, _, rider, anchor) = Rig();
+        scene.Root.Transform.Scale = new(3, 0, -2);
+        var prior = scene.Root.Insert(0, new Node("Group"));
+        var other = scene.Root.Insert(2, new Node("Other"));
+        var original = SceneSerializer.Save(scene);
+        var history = new EditHistory(scene);
+        var before = SceneEditState.Capture(scene);
+        var pose = rider.WorldMatrix;
+        var anchorPose = anchor.WorldMatrix;
+
+        var group = EditorSelection.GroupSiblings([anchor, rig]);
+
+        Assert.Equal("Group (1)", group.Name);
+        Assert.Equal([prior, group, other], scene.Root.Children);
+        Assert.Equal([rig, anchor], group.Children);
+        Assert.Equal(new Vector3(.5f, 1, 1.5f), group.Transform.Position);
+        Assert.Equal(pose, rider.WorldMatrix);
+        Assert.Equal(anchorPose, anchor.WorldMatrix);
+        Assert.True(history.Record("Group", before, SceneEditState.Capture(scene)));
+        var grouped = SceneSerializer.Save(scene);
+        history.Jump(0, scene, json => scene = Workspace.Decode(json));
+        Assert.Equal(original, SceneSerializer.Save(scene));
+        history.Jump(1, scene, json => scene = Workspace.Decode(json));
+        Assert.Equal(grouped, SceneSerializer.Save(scene));
+    }
+
+    [Fact]
+    public void Grouping_mixed_parents_is_rejected_before_any_node_moves()
+    {
+        var (scene, rig, _, rider, anchor) = Rig();
+        var original = SceneSerializer.Save(scene);
+        Assert.Throws<InvalidOperationException>(() => EditorSelection.GroupSiblings([rider, anchor]));
+        Assert.Throws<InvalidOperationException>(() => EditorSelection.GroupSiblings([scene.Root, rig]));
+        Assert.Throws<InvalidOperationException>(() => EditorSelection.GroupSiblings([rig]));
+        Assert.Equal(original, SceneSerializer.Save(scene));
+    }
+
+    [Fact]
     public void Rename_is_one_undo_step_and_redo_reapplies_it()
     {
         var (scene, rig, _, _, _) = Rig();
@@ -161,6 +201,30 @@ public class EditorHierarchyTests
         Assert.Equal(new HashSet<Guid> { level.Id, player.Id, gun.Id, light.Id }, HierarchyFilter.Create(scene.Root, "L")!.Matches);
         Assert.Empty(HierarchyFilter.Create(scene.Root, "missing")!.Shown);
         Assert.Null(HierarchyFilter.Create(scene.Root, "  "));
+    }
+
+    [Fact]
+    public void Search_by_component_script_or_tag_keeps_context_but_selects_only_matches()
+    {
+        var (scene, rig, joint, rider, _) = Rig();
+        rider.Tag = "Player One";
+        joint.Add(new Node("Player") { Tag = "Player", Transient = true });
+        Assert.Equal([rig.Id], HierarchyFilter.Create(scene.Root, " t:MeSH Renderer ")!.Matches);
+        Assert.Equal([rig.Id], HierarchyFilter.Create(scene.Root, "T:spin")!.Matches);
+        var filter = HierarchyFilter.Create(scene.Root, "tag: player")!;
+        Assert.Equal(new HashSet<Guid> { scene.Root.Id, rig.Id, joint.Id, rider.Id }, filter.Shown);
+        Assert.Equal([rider.Id], filter.Matches);
+        Assert.Empty(HierarchyFilter.Create(scene.Root, "player")!.Matches);
+        Assert.Empty(HierarchyFilter.Create(scene.Root, "t:")!.Matches);
+    }
+
+    [Fact]
+    public void Select_all_in_a_filtered_tree_skips_ancestors_root_and_hidden_objects()
+    {
+        var (scene, rig, joint, rider, anchor) = Rig();
+        Assert.Equal([rider.Id], HierarchyFilter.Selectable(scene.Root, "rider"));
+        Assert.Empty(HierarchyFilter.Selectable(scene.Root, "root"));
+        Assert.Equal([rig.Id, joint.Id, rider.Id, anchor.Id], HierarchyFilter.Selectable(scene.Root, ""));
     }
 
     [Fact]

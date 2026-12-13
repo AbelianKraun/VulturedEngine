@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using Vultured.Ui;
 #if !VULTURED_DISTRIBUTION
@@ -242,7 +243,15 @@ public abstract partial class Application : IDisposable
         OnLoad();
         var previousFrame = 0L;
         var previousSimulationTime = Time.Total;
-        Window.Render += deltaSeconds =>
+        // Silk clears its render-loop guard only after this callback returns. Propagating an
+        // exception through the callback would make Dispose throw and hide the original error.
+        ExceptionDispatchInfo? renderFailure = null;
+        Window.Render += delta =>
+        {
+            try { RenderFrame(delta); }
+            catch (Exception error) { renderFailure = ExceptionDispatchInfo.Capture(error); }
+        };
+        void RenderFrame(double deltaSeconds)
         {
             var lap = System.Diagnostics.Stopwatch.GetTimestamp();
             if (previousFrame != 0) Renderer.Timings.Lap("Frame (wall)", previousFrame);
@@ -352,10 +361,22 @@ public abstract partial class Application : IDisposable
             }
             Time.CountFrame();
             if (Time.FrameCount == _options.FrameLimit) Window.Close();
-        };
+        }
         // Read the camera before OnUnload: an app may empty the scene there and reset the camera.
         var camera = "";
-        try { Window.Run(); }
+        try
+        {
+            // The parameterless Silk loop resets the native window on return. GLFW still needs that
+            // handle to detach input callbacks in Dispose, including when a launcher opens an editor.
+            Window.Run(() =>
+            {
+                Window.DoEvents();
+                if (!Window.IsClosing) Window.DoUpdate();
+                if (!Window.IsClosing) Window.DoRender();
+                renderFailure?.Throw();
+            });
+            Window.DoEvents();
+        }
         finally
         {
             camera = FormattableString.Invariant(

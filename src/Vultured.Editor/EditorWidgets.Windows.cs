@@ -48,6 +48,17 @@ internal static partial class EditorWidgets
         return open;
     }
 
+    internal static bool BeginDialog(string name, float width)
+    {
+        var display = ImGui.GetIO().DisplaySize;
+        ImGui.SetNextWindowSize(new(MathF.Min(width * Scale, display.X - 24 * Scale), 0));
+        ImGui.SetNextWindowPos(display / 2, ImGuiCond.Appearing, new(.5f));
+        return BeginPopupModal(name, ImGuiWindowFlags.AlwaysAutoResize);
+    }
+
+    internal static bool CancelDialog() => Dialog("Cancel") ||
+        ImGui.IsWindowFocused(ImGuiFocusedFlags.ChildWindows) && ImGui.IsKeyPressed(ImGuiKey.Escape, false);
+
     internal static void BeginTooltip()
     {
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, ImGui.GetStyle().PopupRounding);

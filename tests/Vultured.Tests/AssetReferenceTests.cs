@@ -87,6 +87,18 @@ public sealed class AssetReferenceTests : IDisposable
     }
 
     [Fact]
+    public void MaterialPreviewKeepsAnOpaqueCenterAndSoftSilhouette()
+    {
+        const string key = "Amber.material.json";
+        _assets.WriteMaterial(key, new SurfaceSettings(), overwrite: false);
+        var preview = AssetPreview.Read(_assets, _workspace.Prefabs, key);
+        var pixels = Assert.IsType<uint[]>(preview.Pixels);
+        Assert.Equal(0u, pixels[0] >> 24);
+        Assert.Equal(255u, pixels[preview.Height / 2 * preview.Width + preview.Width / 2] >> 24);
+        Assert.Contains(pixels, pixel => (pixel >> 24) is > 0 and < 255);
+    }
+
+    [Fact]
     public void ImagePreviewSurvivesCacheRestartAndChangesWithContent()
     {
         var key = _assets.ImportFile(Fixture("swatch.png"));
