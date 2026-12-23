@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.Text.Json;
+using Vultured.Editor;
 
 namespace Vultured.Tests;
 
@@ -125,6 +127,21 @@ public class LocalShadowPlannerTests
         var area = planner.Slots[planner.SlotNumber(ShadowLightKind.Area, 0) - 1].Views[0];
         Assert.InRange(Project(new(0, 5, -3), area).Z, 0, 1);
         Assert.False(new Frustum(area).Contains(new Vector3(0, 5, 3)));
+    }
+
+    /// <summary>The editor accepts a bias up to 16, so the shadow has to follow it that far.</summary>
+    [Fact]
+    public void The_largest_bias_the_editor_accepts_reaches_the_shadow()
+    {
+        var settings = new SpotLightSettings { CastShadows = true, ShadowBias = 16, ShadowNormalBias = 16 };
+        var node = new Node("Spot");
+        ComponentEditing.Find("spotLight").Set(node, JsonSerializer.SerializeToNode(settings, Workspace.Json)!.AsObject(), new ProjectAssets("Assets"));
+        Assert.Equal(settings, node.Components!.SpotLight);
+
+        var planner = new LocalShadowPlanner();
+        planner.Plan([], [Spot(new(0, 3, 0), new(true, Bias: 16, NormalBias: 16))], [], Vector3.Zero, new SceneRendering());
+        var filter = planner.Slots[planner.SlotNumber(ShadowLightKind.Spot, 0) - 1].Gpu.Filter;
+        Assert.Equal((16, 256), (filter.Y, filter.Z));
     }
 
     /// <summary>What a script changes through App.GetLight reaches the light's GPU record and the number of maps in use.</summary>

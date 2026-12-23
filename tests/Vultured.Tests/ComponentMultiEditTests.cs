@@ -122,6 +122,36 @@ public sealed class ComponentMultiEditTests : IDisposable
         Assert.Equal(new Vector3(9, 2, 3), second.Components!.Body!.BoxSize);
     }
 
+    /// <summary>The fields that the shadow and touch control features added are ordinary fields here.</summary>
+    [Fact]
+    public void Shadow_and_touch_control_fields_are_edited_together_and_kept_by_presets()
+    {
+        var scene = SceneEditing.NewScene(demo: false);
+        Node[] spots = [Spot(0.1f), Spot(0.4f)];
+        Node[] sticks = [Stick("Move"), Stick("Look")];
+        var history = new EditHistory(scene);
+        var spot = new ComponentCard([.. spots.Select(node => node.Id)], ComponentEditing.Find("spotLight"));
+        var stick = new ComponentCard([.. sticks.Select(node => node.Id)], ComponentEditing.Find("widget"));
+
+        Assert.Contains("shadowSoftness", spot.Mixed(spots));
+        Assert.Contains("control", stick.Mixed(sticks));
+        Assert.True(spot.Edit(spots, "shadowSoftness", 0.2f, _assets, history));
+        Assert.True(spot.Edit(spots, "castShadows", true, _assets, history));
+        Assert.True(stick.Edit(sticks, "control", "Steer", _assets, history));
+        Assert.False(spot.Edit(spots, "shadowBias", 17f, _assets, history));
+        Assert.All(spots, node => Assert.Equal((true, 0.2f, 1f),
+            (node.Components!.SpotLight!.CastShadows, node.Components.SpotLight.ShadowSoftness, node.Components.SpotLight.ShadowBias)));
+        Assert.All(sticks, node => Assert.Equal("Steer", node.Components!.Widget!.Control));
+
+        ComponentPresets.Save(_assets, "Stage", spot.Type, spots[0].Components!.SpotLight!, overwrite: false);
+        var node = new Node("New");
+        spot.Type.Set(node, ComponentPresets.Find(_assets, "Stage").Values, _assets);
+        Assert.Equal(spots[0].Components!.SpotLight, node.Components!.SpotLight);
+
+        Node Spot(float softness) => scene.Root.Add(new Node("Spot") { Components = new() { SpotLight = new() { ShadowSoftness = softness } } });
+        Node Stick(string control) => scene.Root.Add(new Node("Stick") { Components = new() { Widget = new() { Kind = WidgetKind.TouchStick, Control = control } } });
+    }
+
     [Fact]
     public void Transform_drags_are_relative_and_typed_numbers_are_absolute()
     {

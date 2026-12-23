@@ -222,7 +222,7 @@ internal sealed class LocalShadowPlanner
             SourceX = new Vector4(0, 0, 0, shadowDistance),
         };
 
-        static float Factor(float value) => float.IsFinite(value) ? Math.Clamp(value, 0f, 10f) : 1f;
+        static float Factor(float value) => float.IsFinite(value) ? Math.Clamp(value, 0f, 16f) : 1f;
     }
 
     private static float Softness(float value) => float.IsFinite(value) ? Math.Clamp(value, 0, 10) : 0;
