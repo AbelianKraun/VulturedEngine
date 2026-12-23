@@ -136,6 +136,33 @@ public sealed class SpriteImportTests : IDisposable
     }
 
     [Fact]
+    public void A_moved_atlas_still_packs_its_folder_and_an_image_lists_its_atlas()
+    {
+        Png("Art/hero/head.png", Cells(1, 1, 8));
+        _assets.WriteAtlas("Art/hero.atlas", new() { Folder = "hero", Padding = 3 }, overwrite: false);
+        _assets.WriteAtlas("Art/hero/own.atlas", new(), overwrite: false);
+        _assets.NewFolder("", "Other");
+        Assert.Equal(["Assets/Art/hero.atlas", "Assets/Art/hero/own.atlas"], _assets.ReferencesTo("Art/hero/head.png"));
+
+        _assets.MoveAsset("Art/hero.atlas", "units.atlas");
+        Assert.Equal(("Art/hero", 3), (_assets.ReadAtlas("units.atlas").Folder, _assets.ReadAtlas("units.atlas").Padding));
+        Assert.NotNull(_assets.ReadSprites("units.atlas")!.Find("head"));
+        _assets.MoveAsset("Art/hero/own.atlas", "Art/own.atlas");
+        Assert.Equal("hero", _assets.ReadAtlas("Art/own.atlas").Folder);
+        _assets.MoveAsset("Art/own.atlas", "Art/hero/own.atlas");
+        Assert.Equal("", _assets.ReadAtlas("Art/hero/own.atlas").Folder);
+
+        // An atlas cannot read a folder beside or above its own.
+        Assert.Contains("Art/hero", Assert.Throws<InvalidOperationException>(() => _assets.MoveAsset("units.atlas", "Other/units.atlas")).Message);
+        Assert.NotNull(_assets.ReadSprites("units.atlas")!.Find("head"));
+
+        // An atlas whose folder is gone does not stop other moves.
+        File.WriteAllText(_assets.TextureFile("broken.atlas"), "{ \"folder\": \"nowhere\" }");
+        _assets.MoveAsset("Art/hero/head.png", "Art/hero/face.png");
+        Assert.NotNull(_assets.ReadSprites("units.atlas")!.Find("face"));
+    }
+
+    [Fact]
     public void A_smaller_web_texture_keeps_the_regions_in_imported_pixels()
     {
         using var stream = new MemoryStream();

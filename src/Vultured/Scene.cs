@@ -398,7 +398,6 @@ public sealed partial class Scene
         GrassInteractions.Clear();
         Weather = null;
         Fluids = new();
-        SortingLayers = new();
     }
     /// <summary>Text anchored to nodes, drawn after the other HDR scene content.</summary>
     public List<WorldText> WorldTexts { get; } = [];

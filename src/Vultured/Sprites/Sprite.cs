@@ -19,6 +19,7 @@ public sealed class Sprite
     private SpriteSheet? _sheet;
     private SpriteQuad[] _quads = [];
     private int _quadCount;
+    private bool _unreadable;
     private string? _warned;
     private SortingLayers? _layers;
     private int _layersVersion, _layerIndex;
@@ -65,9 +66,9 @@ public sealed class Sprite
         var previous = _settings;
         var rebind = !ReferenceEquals(resolve, _resolver);
         if (rebind || settings.Texture != previous?.Texture || _assetTexture is { IsDisposed: true })
-            _assetTexture = settings.Texture is { Length: > 0 } key ? resolve?.Invoke(key, false) : null;
+            (_assetTexture, _unreadable) = Resolve(resolve, settings.Texture, normal: false);
         if (rebind || settings.NormalMap != previous?.NormalMap || _assetNormal is { IsDisposed: true })
-            _assetNormal = settings.NormalMap is { Length: > 0 } key ? resolve?.Invoke(key, true) : null;
+            _assetNormal = Resolve(resolve, settings.NormalMap, normal: true).Texture;
         _resolver = resolve;
 
         var texture = Texture is { IsDisposed: false } assigned ? assigned : _assetTexture;
@@ -78,11 +79,23 @@ public sealed class Sprite
         if (texture is null && settings.Texture is { Length: > 0 } missing)
         {
             _quadCount = 0;
-            Warn($"The sprite '{_node.Name}' has no image '{missing}'.");
+            if (!_unreadable) Warn($"The sprite '{_node.Name}' has no image '{missing}'.");
             return false;
         }
         Build(settings, texture);
         return _quadCount > 0;
+    }
+
+    /// <summary>Loads an image once. One that does not import leaves the sprite without it instead of stopping the game.</summary>
+    private (Texture? Texture, bool Failed) Resolve(Func<string, bool, Texture?>? resolve, string? key, bool normal)
+    {
+        if (resolve is null || key is not { Length: > 0 }) return (null, false);
+        try { return (resolve(key, normal), false); }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Warn($"The sprite '{_node.Name}' cannot load '{key}': {error.Message}");
+            return (null, true);
+        }
     }
 
     internal int LayerIndex(SortingLayers layers)
@@ -160,7 +173,7 @@ public sealed class Sprite
     {
         if (_warned == message) return;
         _warned = message;
-        Log.Warning(message);
+        Log.Write(LogLevel.Warning, message, new(LogTopic.Game, _node));
     }
 }
 

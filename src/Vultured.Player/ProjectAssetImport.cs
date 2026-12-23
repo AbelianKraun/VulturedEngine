@@ -183,6 +183,7 @@ internal sealed partial class ProjectAssets
         if (ReferenceIndex()[id] != key) throw new InvalidOperationException("Use the asset's canonical path.");
         if (File.Exists(target + MetaExtension)) throw new IOException("Asset metadata already exists at the destination.");
         var edits = PlanMove(key, destination, id);
+        if (IsAtlas(key) && MovedAtlas(key, destination) is { } rewritten) edits.Add((original, Workspace.Read(original), rewritten));
         var added = IsModel(key) ? CopyDependencies(original, destination) : [];
         var written = 0;
         var moved = false;
@@ -209,6 +210,21 @@ internal sealed partial class ProjectAssets
             foreach (var file in added) File.Delete(file);
             throw;
         }
+        foreach (var atlas in AtlasUsers(key).Union(AtlasUsers(destination)))
+            Log.Warning($"'{atlas}' names its regions by file, so '{key}' moving to '{destination}' changes them. Update the sprites that show the old region.");
+    }
+
+    /// <summary>The atlas file as it must read at <paramref name="destination"/> to pack the same folder, or null when it stays as it is.</summary>
+    private string? MovedAtlas(string key, string destination)
+    {
+        var atlas = ReadAtlas(key);
+        var images = atlas.FolderOf(CheckedPath(key));
+        var folder = Path.GetRelativePath(Path.GetDirectoryName(CheckedPath(destination))!, images).Replace('\\', '/');
+        if (folder == ".") folder = "";
+        if (folder == atlas.Folder.Trim('/', '\\').Replace('\\', '/')) return null;
+        if (folder.StartsWith("..", StringComparison.Ordinal))
+            throw new InvalidOperationException($"'{key}' packs the images of '{Path.GetRelativePath(directory, images).Replace('\\', '/')}', and an atlas reads only its own folder or one inside it. Move it to that folder or above.");
+        return JsonSerializer.Serialize(atlas with { Folder = folder }, SpriteAtlas.Json);
     }
 
     /// <summary>Cooks the assets that changed and returns the ones that do not import.</summary>

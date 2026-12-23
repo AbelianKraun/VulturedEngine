@@ -54,6 +54,44 @@ public sealed class SpriteTests : IDisposable
         return node;
     }
 
+    [Fact]
+    public void An_image_that_does_not_import_leaves_the_sprite_empty_and_the_game_running()
+    {
+        var scene = new Scene();
+        var tries = new List<string>();
+        Func<string, bool, Texture?> resolve = (key, normal) =>
+        {
+            tries.Add(key);
+            return key.StartsWith("broken") ? throw new InvalidDataException("The folder has no images.") : normal ? _other : _atlas;
+        };
+        var node = scene.CreateSprite("Hero", default, new() { Texture = "broken.atlas", NormalMap = "broken-normal.png", Lit = true });
+        var sprite = node.Runtime.Sprite!;
+        var warnings = new List<string>();
+        void Listen(LogLevel level, string message, LogContext context) { if (context.Node == node) warnings.Add(message); }
+        Log.Traced += Listen;
+        try
+        {
+            for (var frame = 0; frame < 3; frame++) Assert.False(sprite.Refresh(resolve));
+        }
+        finally { Log.Traced -= Listen; }
+        Assert.Equal(["broken.atlas", "broken-normal.png"], tries);
+        Assert.Contains(warnings, message => message.Contains("The folder has no images."));
+        Assert.Equal(2, warnings.Count);
+
+        sprite.Settings = sprite.Settings with { Texture = "good.png", NormalMap = "good-normal.png" };
+        Assert.True(sprite.Refresh(resolve));
+        Assert.Equal((_atlas, _other), (sprite.DrawnTexture, sprite.DrawnNormal));
+    }
+
+    [Fact]
+    public void Clearing_a_scene_keeps_the_projects_sorting_layers()
+    {
+        var layers = new SortingLayers(["Back", "Default"]);
+        var scene = new Scene { SortingLayers = layers };
+        scene.Clear();
+        Assert.Same(layers, scene.SortingLayers);
+    }
+
     /// <summary>The red tint each sprite was given, in draw order.</summary>
     private static float[] Order(Scene scene, Camera? camera = null) => [.. Pack(scene, out _, camera: camera).Instances.ToArray().Select(item => item.Color.X)];
 

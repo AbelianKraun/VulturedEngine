@@ -74,12 +74,24 @@ internal sealed partial class ProjectAssets
             });
             if (found) result.Add(Path.GetRelativePath(root, file).Replace('\\', '/'));
         }
-        result.AddRange(ModelUsers(key).Select(model => "Assets/" + model));
+        result.AddRange(ModelUsers(key).Concat(AtlasUsers(key)).Select(user => "Assets/" + user));
         return result.Order(StringComparer.Ordinal).ToArray();
     }
 
     private IEnumerable<string> ModelUsers(string key) =>
         ListModels().Where(model => model != key && ImportDependencies(model).Contains(key, StringComparer.Ordinal));
+
+    /// <summary>The atlases that pack the image <paramref name="key"/>. One whose folder is gone packs nothing.</summary>
+    private IEnumerable<string> AtlasUsers(string key)
+    {
+        if (!IsRasterImage(key)) return [];
+        var path = CheckedPath(key);
+        return ListFiles().Where(IsAtlas).Where(atlas =>
+        {
+            try { return path.StartsWith(ReadAtlas(atlas).FolderOf(CheckedPath(atlas)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase); }
+            catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException) { return false; }
+        }).ToArray();
+    }
 
     internal sealed record MissingAsset(string Document, string Reference);
 
