@@ -95,6 +95,7 @@ internal sealed class NodeCopy
         Animator = components.Animator is { Constraints: { } constraints } animator
             ? animator with { Constraints = [.. constraints.Select(constraint => constraint.MapNodes(Reference))] } : components.Animator,
         Joint = components.Joint is { } joint ? joint with { BodyA = Reference(joint.BodyA), BodyB = Reference(joint.BodyB) } : null,
+        Joint2D = components.Joint2D is { } flatJoint ? flatJoint with { BodyA = Reference(flatJoint.BodyA), BodyB = Reference(flatJoint.BodyB) } : null,
         Follower = components.Follower is { } follower ? follower with { PathNode = Reference(follower.PathNode) } : null,
         Camera = components.Camera is { } camera ? camera with { MonitorNode = Reference(camera.MonitorNode) } : null,
         Camera2D = components.Camera2D is { } flat ? flat with { TargetNode = Reference(flat.TargetNode) } : null,

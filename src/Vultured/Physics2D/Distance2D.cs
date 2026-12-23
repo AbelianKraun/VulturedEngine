@@ -42,6 +42,8 @@ internal static class Distance2D
             // From A to B, so against the way the simplex has to grow to reach the origin.
             normal = -toward / length;
             var next = Make(hullA, hullB, b, hullA.Support(normal), hullB.Support(b.Q.Unapply(-normal)));
+            // A tie or rounding brings nothing nearer, and three points in a row would pass for an overlap.
+            if (Math2D.Dot(simplex[0].W - next.W, normal) <= 2e-7f * (1 + MathF.Abs(next.A.X) + MathF.Abs(next.A.Y))) break;
             var known = false;
             for (var index = 0; index < count; index++) known |= simplex[index].IndexA == next.IndexA && simplex[index].IndexB == next.IndexB;
             if (known) break;

@@ -341,7 +341,7 @@ public sealed partial class PhysicsWorld2D
         for (var index = 0; index < count; index++)
         {
             var body = _awake[index];
-            if (body.Motion == BodyMotion.Kinematic ? !Moves(body) : _awake[Find(index)].SleepTime >= SleepSeconds) _resting.Add(body);
+            if (body.Motion == BodyMotion.Kinematic ? body.SleepTime >= SleepSeconds && !Moves(body) : _awake[Find(index)].SleepTime >= SleepSeconds) _resting.Add(body);
         }
         foreach (var body in _resting)
         {

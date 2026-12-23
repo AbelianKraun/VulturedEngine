@@ -176,6 +176,7 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly SaveGames _saves;
     /// <summary>One list for every scene of the session, as on desktop.</summary>
     private readonly SortingLayers _sorting;
+    private readonly CollisionMatrix _collisions;
     private readonly WebPhysics _physics;
     private readonly Dictionary<string, Tileset> _tilesets = new(StringComparer.Ordinal);
     private readonly InputBindings _bindings;
@@ -214,6 +215,7 @@ internal sealed partial class BrowserSession : IDisposable
         MeshRenderer.ResolveMaterial = KeyMaterial;
         _loading = new SceneLoading(settings.Scenes, Read, Activate, Remove);
         _sorting = (settings.Layers ?? ProjectLayers.Default).Sorting();
+        _collisions = (settings.Layers ?? ProjectLayers.Default).Matrix();
         _saves = new SaveGames(new WebSaveStorage(settings.Company, settings.Name), _loading);
         _ = _saves.Settings; // Read now, so damaged settings are reported at startup.
         _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene));
@@ -313,6 +315,7 @@ internal sealed partial class BrowserSession : IDisposable
                 Window = Window,
                 InputBindings = _bindings, Input = _actions, Problems = _problems, Scenes = _loading, Physics = _physics, Ground = _physics.ProbeGround, Clearance = _physics.CameraRoom, Shakes = _shakes, Videos = item.Videos, Nodes = new(nodes => AddNodes(item, nodes), nodes => RemoveNodes(item, nodes), ReadPrefab), Time = _time, SaveStore = _saves,
                 SceneAudio = item.Sounds, OpenStream = OpenAudioStream,
+                CollisionMatrix2D = _collisions,
             };
             AddNodes(item, Scene.AuthoredNodes(scene.Root).ToArray());
             item.Scripts = ScriptSession.FromCompiled(scene, Input, item.App, BehaviourRegistry.Create);
@@ -524,11 +527,14 @@ internal sealed partial class BrowserSession : IDisposable
             item.Scene.Navigation.Update(item.Scene.Root, _time.Delta);
             item.App.Systems.Update(item.App.Entities, _time.Delta);
             item.App.Tweens.Update(_time);
+            item.App.Scene2D.ReadKeys(_gui.WantsKeyboard ? null : Input.Keyboards[0]);
             for (var steps = item.Steps.Advance(_time.Delta); steps > 0; steps--)
             {
                 item.Scripts!.FixedUpdate(item.Steps.StepSeconds);
+                item.App.Scene2D.Step(item.Steps.StepSeconds, item.Scripts);
                 item.Contacts.Step(Characters(item), item.Scripts);
             }
+            item.App.Scene2D.Present(item.Steps.Alpha);
         }
         // LateUpdate runs once every scene has updated; whatever follows a node then reads its final pose.
         foreach (var item in _running.Values)

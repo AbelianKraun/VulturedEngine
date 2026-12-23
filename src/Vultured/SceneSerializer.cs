@@ -38,6 +38,7 @@ public static partial class SceneSerializer
             DecalBudget = scene.DecalBudget == DecalSettings.DefaultBudget ? null : scene.DecalBudget,
             DecalsEnabled = scene.DecalsEnabled ? null : false,
             Landscape = scene.Landscape,
+            Gravity2D = scene.Gravity2D == Scene.DefaultGravity2D ? null : scene.Gravity2D,
             Timeline = scene.Timeline,
             StreamingZones = scene.StreamingZones.Length == 0 ? null : scene.StreamingZones,
             Cameras = scene.Cameras.Settings == new CameraDirectorSettings() ? null : scene.Cameras.Settings,
@@ -100,6 +101,7 @@ public static partial class SceneSerializer
         scene.DecalBudget = document.DecalBudget ?? DecalSettings.DefaultBudget;
         scene.DecalsEnabled = document.DecalsEnabled ?? true;
         scene.Landscape = document.Landscape;
+        scene.Gravity2D = document.Gravity2D ?? Scene.DefaultGravity2D;
         scene.Timeline = document.Timeline;
         scene.StreamingZones = document.StreamingZones ?? [];
         if (document.Cameras is { } cameras) scene.Cameras.Settings = cameras;
@@ -403,6 +405,7 @@ public static partial class SceneSerializer
         public int? DecalBudget { get; set; }
         public bool? DecalsEnabled { get; set; }
         public LandscapeSettings? Landscape { get; set; }
+        public Vector2? Gravity2D { get; set; }
         public SceneSequence? Timeline { get; set; }
         public StreamingZone[]? StreamingZones { get; set; }
         public CameraDirectorSettings? Cameras { get; set; }

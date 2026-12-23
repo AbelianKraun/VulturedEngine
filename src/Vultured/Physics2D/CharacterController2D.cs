@@ -243,7 +243,7 @@ public sealed class CharacterController2D
         _feet += rise * (Sweep(rise, out var ceiling) ? ceiling.Fraction : 1);
         var lifted = _feet.Y - start.Y;
         // Far enough over the edge to stand on it.
-        var on = new Vector2(MathF.CopySign(MathF.Max(MathF.Abs(distance), 0.15f * Settings.Radius), distance), 0);
+        var on = new Vector2(MathF.CopySign(MathF.Max(MathF.Abs(distance), 0.15f * (Settings.Radius + 2 * Skin)), distance), 0);
         _feet += on * (Sweep(on, out var next) ? next.Fraction : 1);
         var fall = new Vector2(0, -lifted);
         if (lifted > 1e-4f && Sweep(fall, out var floor) && Carries(floor, out _) && floor.Point.Y - start.Y <= Settings.StepOffset + Skin

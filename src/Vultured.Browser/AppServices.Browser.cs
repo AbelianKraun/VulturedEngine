@@ -58,6 +58,7 @@ public sealed partial class AppServices
         _characters.Remove(node);
         _bodies.Remove(node);
         Physics.Forget(node);
+        Scene2D.Remove([node]);
     }
 
     /// <summary>The node's Body component, or null when it has none.</summary>
@@ -82,11 +83,12 @@ public sealed partial class AppServices
     }
 
     /// <summary>Null: the browser simulates no bodies, so none has a velocity to save.</summary>
-    internal SavedMotion? ReadMotion(Node node) => null;
+    internal SavedMotion? ReadMotion(Node node) => ReadMotion2D(node);
 
     /// <summary>Drops the fall of a character that was <paramref name="moved"/>. A velocity saved on desktop has no effect here.</summary>
     internal void RestoreMotion(Node node, bool moved, SavedMotion? motion)
     {
+        RestoreMotion2D(node, moved, motion);
         if (moved && GetCharacter(node) is { IsDestroyed: false } character) character.FootPosition = node.WorldMatrix.Translation;
     }
 

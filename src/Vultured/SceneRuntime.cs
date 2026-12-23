@@ -122,6 +122,7 @@ public sealed partial class SceneRuntime : IDisposable
             Clearance = CameraRoom,
             Shakes = assets.Shakes ?? new(),
             Nodes = new(AddNodes, RemoveNodes, assets.ReadPrefab),
+            CollisionMatrix2D = assets.CollisionMatrix,
         };
 
         try
@@ -203,6 +204,8 @@ public sealed partial class SceneRuntime : IDisposable
             UpdateCharacter(node, controller, settings, time);
         foreach (var (node, widget) in _widgets) widget.Visible = Visible(node);
         SyncTilemaps();
+        _services.Scene2D.ReadKeys(_application is null || _application.Gui.WantsKeyboard || _application.DebugUiWantsKeyboard ? null
+            : _application.ScriptInput.Keyboards.FirstOrDefault());
         if (_physics is not null)
         {
             DriveVehicles();
@@ -211,8 +214,13 @@ public sealed partial class SceneRuntime : IDisposable
         }
         else
         {
-            for (var steps = _fixedStep.Advance(time.Delta); steps > 0; steps--) _scripts.FixedUpdate(_fixedStep.StepSeconds);
+            for (var steps = _fixedStep.Advance(time.Delta); steps > 0; steps--)
+            {
+                _scripts.FixedUpdate(_fixedStep.StepSeconds);
+                _services.Scene2D.Step(_fixedStep.StepSeconds, _scripts);
+            }
         }
+        _services.Scene2D.Present(_physics?.Alpha ?? _fixedStep.Alpha);
     }
 
     /// <summary>The scripts' LateUpdate, then what follows the nodes to where they ended up this frame.</summary>
@@ -436,6 +444,7 @@ public sealed partial class SceneRuntime : IDisposable
     {
         if (_scripts is null || _disposed) return;
         _scripts.FixedUpdate(seconds);
+        _services.Scene2D.Step(seconds, _scripts);
         SyncTilemaps();
         DriveKinematicBodies(onlyMoved: true);
         _scene.ForceZones.Refresh(_scene.Root);

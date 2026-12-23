@@ -38,6 +38,12 @@ public sealed record NodeComponents
     public VideoSettings? Video { get; init; }
     public BodySettings? Body { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RigidBody2DSettings? RigidBody2D { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Joint2DSettings? Joint2D { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Character2DSettings? Character2D { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ForceZoneSettings? ForceZone { get; init; }
     public SurfaceSettings? Surface { get; init; }
     public AnimatorSettings? Animator { get; init; }

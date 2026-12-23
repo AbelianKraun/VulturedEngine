@@ -16,7 +16,17 @@ public sealed partial class PhysicsWorld2D
     internal void Report(ScriptSession scripts)
     {
         if (!scripts.HasContactScripts && _touches.Count == 0 && _endedTouches.Count == 0) return;
-        foreach (var body in _bodies) body.Listens = body.Tag is Node node && scripts.ListensToContacts(node);
+        foreach (var body in _bodies)
+        {
+            var listens = body.Tag is Node node && scripts.ListensToContacts(node);
+            if (listens && !body.Listens)
+            {
+                // A script that arrives later still hears of what already rests there.
+                body.WakeUp();
+                foreach (var contact in body.Contacts) contact.Other(body).WakeUp();
+            }
+            body.Listens = listens;
+        }
         foreach (var contact in _active)
         {
             if (!contact.Touching)

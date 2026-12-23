@@ -127,6 +127,7 @@ public sealed partial class SceneRuntime
             _characterJumpHeld.Remove(item.Controller);
             item.Controller.Destroy();
         }));
+        _services.Scene2D.Remove(list);
         RemovePresentation(nodes);
         _ownedModels.RemoveAll(item => Release(item.Owner, () => item.Owner.Remove(item.Instance)));
         foreach (var node in list)
@@ -168,5 +169,6 @@ public sealed partial class SceneRuntime
     internal int TrackedNodes => _particles.Count + _trails.Count + _flames.Count + _audio.Count + _bodies.Count + _characters.Count
         + _animators.Count + _ragdolls.Count + _followers.Count + _ownedModels.Count + _videos.Count + _vehicles.Count + _widgets.Count
         + _cameraViews.Count + _authoredTexts.Count + _monitorMaterials.Count + _deformables.Count + _nextRipple.Count + _splashes.Tracked
-        + _characterJumpHeld.Count + _nodeResources.Count + _authoredTweens.Count + _joints.Count + _pathBodies.Count + _tilemaps.Count + _kinematicPoses.Count;
+        + _characterJumpHeld.Count + _nodeResources.Count + _authoredTweens.Count + _joints.Count + _pathBodies.Count + _tilemaps.Count + _kinematicPoses.Count
+        + _services.Scene2D.Tracked;
 }

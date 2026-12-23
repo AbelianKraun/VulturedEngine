@@ -323,6 +323,9 @@ public sealed partial class Scene
     /// <summary>Starts the scene's game UI with <see cref="Ui.Theme.Light"/> instead of the dark theme.</summary>
     public bool LightUiTheme { get; set; }
     public LandscapeSettings? Landscape { get; set; }
+    internal static readonly Vector2 DefaultGravity2D = new(0, -9.81f);
+    /// <summary>Acceleration of the scene's 2D bodies in m/s². A change takes effect in the next step. Zero suits games seen from above.</summary>
+    public Vector2 Gravity2D { get; set; } = DefaultGravity2D;
     private GrassSettings? _proceduralGrass;
     internal bool OverridesProceduralGrass { get; private set; }
 
@@ -399,6 +402,7 @@ public sealed partial class Scene
         OcclusionCulled = 0;
         LightUiTheme = false;
         Landscape = null;
+        Gravity2D = DefaultGravity2D;
         Timeline = null;
         StreamingZones = [];
         _proceduralGrass = null;
@@ -488,6 +492,16 @@ public sealed partial class Scene
     /// </summary>
     public Node CreateTilemap(string name, Vector3 position, TilemapSettings settings) =>
         Root.Add(Placed(name, position, Quaternion.Identity, new() { Tilemap = settings }));
+
+    /// <summary>
+    /// Adds a node with a Rigid body 2D under <see cref="Root"/>, turned by <paramref name="angle"/> radians, and with a
+    /// sprite when <paramref name="sprite"/> is given. It takes part from the next physics step, also in a running scene.
+    /// </summary>
+    public Node CreateBody2D(string name, Vector3 position, RigidBody2DSettings settings, SpriteSettings? sprite = null, float angle = 0)
+    {
+        if (settings.Problem is { } problem) throw new ArgumentException(problem, nameof(settings));
+        return Root.Add(Placed(name, position, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle), new() { RigidBody2D = settings, Sprite = sprite }));
+    }
 
     private static Node Placed(string name, Vector3 position, Quaternion rotation, NodeComponents components)
     {

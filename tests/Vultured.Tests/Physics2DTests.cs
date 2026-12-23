@@ -495,4 +495,48 @@ public sealed class Physics2DTests
         Assert.Throws<ArgumentException>(() => body.AddCollider(new Shape2D.Capsule(1, 1)));
         Assert.Empty(body.Colliders);
     }
+
+    /// <summary>Sides that face each other tie in every direction the distance search looks, on tiles most of all.</summary>
+    [Fact]
+    public void The_distance_between_hulls_matches_a_search_over_every_side()
+    {
+        var box = new Hull2D([new(0, 0), new(1, 0), new(1, 0.5f), new(0, 0.5f)]);
+        var segment = new Hull2D([new(0, 0.3f), new(0, 0.7f)]);
+        var triangle = new Hull2D([new(0, 0), new(1, 0), new(1, 1)]);
+        foreach (var other in new[] { box, segment, triangle })
+            for (var x = -3f; x <= 3; x += 0.1f)
+                for (var y = -2f; y <= 2; y += 0.1f)
+                    foreach (var angle in new[] { 0, 0.4f, MathF.PI / 2 })
+                    {
+                        var pose = new Pose2(new(x, y), Rot2.From(angle));
+                        var points = other.Points.Select(point => pose.Apply(point)).ToArray();
+                        var expected = Between(box.Points, points);
+                        var distance = Distance2D.Closest(box, other, pose, out var a, out var b, out var normal);
+                        Assert.Equal(expected, distance, 1e-4f);
+                        if (distance > 1e-3f) Assert.Equal(distance, Vector2.Dot(b - a, normal), 1e-4f);
+                    }
+
+        static float Between(Vector2[] a, Vector2[] b)
+        {
+            // The shortest way ends at a corner of one of them, unless two sides cross or one holds the other.
+            if (Inside(a, b[0]) || b.Length > 2 && Inside(b, a[0])) return 0;
+            var least = float.PositiveInfinity;
+            for (var i = 0; i < a.Length; i++)
+                for (var j = 0; j < b.Length; j++)
+                {
+                    var (p, q, r, s) = (a[i], a[(i + 1) % a.Length], b[j], b[(j + 1) % b.Length]);
+                    if (Side(p, q, r) * Side(p, q, s) < 0 && Side(r, s, p) * Side(r, s, q) < 0) return 0;
+                    least = MathF.Min(least, MathF.Min(MathF.Min(To(p, r, s), To(q, r, s)), MathF.Min(To(r, p, q), To(s, p, q))));
+                }
+            return least;
+        }
+
+        static float Side(Vector2 a, Vector2 b, Vector2 point) => (b.X - a.X) * (point.Y - a.Y) - (b.Y - a.Y) * (point.X - a.X);
+        static bool Inside(Vector2[] hull, Vector2 point) => Enumerable.Range(0, hull.Length).All(i => Side(hull[i], hull[(i + 1) % hull.Length], point) >= 0);
+        static float To(Vector2 point, Vector2 a, Vector2 b)
+        {
+            var along = Math.Clamp(Vector2.Dot(point - a, b - a) / (b - a).LengthSquared(), 0, 1);
+            return Vector2.Distance(point, a + (b - a) * along);
+        }
+    }
 }

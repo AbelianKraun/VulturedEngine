@@ -237,6 +237,7 @@ public sealed partial class PhysicsWorld2D
                 // Something put over a resting body wakes it, or neither would notice.
                 if (!contact.BodyA.IsAwake && !contact.BodyB.IsAwake)
                 {
+                    if (contact.BodyA.SleepsOn || contact.BodyB.SleepsOn) continue;
                     contact.BodyA.WakeUp();
                     contact.BodyB.WakeUp();
                 }
@@ -379,7 +380,7 @@ public sealed partial class PhysicsWorld2D
         while (_waking.TryPop(out var next))
         {
             if (next.IsAwake || next.IsDestroyed) continue;
-            next.SleepTime = 0;
+            (next.SleepTime, next.SleepsOn) = (0, false);
             next.AwakeIndex = _awake.Count;
             _awake.Add(next);
             foreach (var contact in next.Contacts)

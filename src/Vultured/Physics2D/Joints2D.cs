@@ -148,8 +148,9 @@ public sealed class DistanceJoint2D : Joint2D
     private Vector2 _axis;
 
     internal DistanceJoint2D(PhysicsWorld2D world, PhysicsBody2D? a, PhysicsBody2D? b, Vector2 anchorA, Vector2 anchorB)
-        : base(world, a, b, anchorA, anchorB) => Length = MinLength = MaxLength = MathF.Max(Math2D.Slop, Vector2.Distance(anchorA, anchorB));
+        : base(world, a, b, anchorA, anchorB) => InitialLength = Length = MinLength = MaxLength = MathF.Max(Math2D.Slop, Vector2.Distance(anchorA, anchorB));
 
+    internal float InitialLength { get; }
     /// <summary>The length at rest, in metres.</summary>
     public float Length { get; private set; }
     public float MinLength { get; private set; }

@@ -278,6 +278,8 @@ internal sealed class PrefabAssets(ProjectAssets assets)
             if (node["components"] is not JsonObject components) continue;
             Rewrite(components["joint"], "bodyA");
             Rewrite(components["joint"], "bodyB");
+            Rewrite(components["joint2D"], "bodyA");
+            Rewrite(components["joint2D"], "bodyB");
             Rewrite(components["follower"], "pathNode");
             Rewrite(components["camera"], "monitorNode");
             Rewrite(components["camera2D"], "targetNode");

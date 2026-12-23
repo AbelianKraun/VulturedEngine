@@ -153,11 +153,12 @@ public sealed partial class AppServices
     private PhysicsBody? DrivenBody(Node node) => (GetBody(node) ?? GetVehicle(node)?.Body) is { IsDestroyed: false } body ? body : null;
 
     internal SavedMotion? ReadMotion(Node node) => DrivenBody(node) is { IsDynamic: true, IsKinematic: false } body
-        ? new(body.LinearVelocity, body.AngularVelocity) : null;
+        ? new(body.LinearVelocity, body.AngularVelocity) : ReadMotion2D(node);
 
     /// <summary>Moves the node's body, vehicle or character to where the node is now when it <paramref name="moved"/>, and sets its velocity.</summary>
     internal void RestoreMotion(Node node, bool moved, SavedMotion? motion)
     {
+        RestoreMotion2D(node, moved, motion);
         var body = DrivenBody(node);
         if (moved && System.Numerics.Matrix4x4.Decompose(node.WorldMatrix, out _, out var rotation, out var position))
         {

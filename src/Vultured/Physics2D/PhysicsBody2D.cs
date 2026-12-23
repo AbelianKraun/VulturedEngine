@@ -38,6 +38,8 @@ public sealed class PhysicsBody2D
     internal Vector2 Force;
     internal float Torque;
     internal float SleepTime;
+    /// <summary>It was told to rest, so finding itself on the ground does not wake it.</summary>
+    internal bool SleepsOn;
     internal int AwakeIndex = -1, SolverIndex;
     internal List<Contact2D> Contacts { get; } = [];
     internal List<Joint2D> Joints { get; } = [];
@@ -47,6 +49,7 @@ public sealed class PhysicsBody2D
     internal bool Listens { get; set; }
     /// <summary>Its velocity came from a target that has been reached.</summary>
     internal bool Reached { get; private set; }
+    internal bool FollowsTarget => _target is not null || Reached;
 
     public bool IsDestroyed { get; internal set; }
 
@@ -204,11 +207,12 @@ public sealed class PhysicsBody2D
     }
 
     /// <summary>Adds one-sided edges that only touch, such as the outline of a tilemap.</summary>
-    internal void AddOutline(IEnumerable<(Hull2D Hull, ChainLink Link)> edges, PhysicsMaterial2D material)
+    internal Collider2D AddOutline(IEnumerable<(Hull2D Hull, ChainLink Link)> edges, PhysicsMaterial2D material)
     {
         var collider = new Collider2D(this, new Shape2D.Edge([]), default, 0, material) { Use = ColliderUse.Contacts };
         foreach (var (hull, link) in edges) collider.Fixtures.Add(new(collider, hull, link));
         Attach(collider);
+        return collider;
     }
 
     private void Attach(Collider2D collider)
@@ -244,6 +248,11 @@ public sealed class PhysicsBody2D
 
     private void UpdateMass()
     {
+        if (_motion == BodyMotion.Static)
+        {
+            (LocalCenter, Center, InverseMass, InverseInertia, Extent) = (Vector2.Zero, Pose.P, 0, 0, 0);
+            return;
+        }
         float area = 0, moment = 0;
         var center = Vector2.Zero;
         foreach (var collider in _colliders)
@@ -331,7 +340,11 @@ public sealed class PhysicsBody2D
         RequireAlive();
         RequireFinite(target.P);
         if (_motion != BodyMotion.Kinematic) throw new InvalidOperationException("Only a kinematic body follows a target.");
-        if (target == Pose && _velocity == Vector2.Zero && _spin == 0) return;
+        if (target == Pose && _velocity == Vector2.Zero && _spin == 0)
+        {
+            _target = null;
+            return;
+        }
         _target = target;
         WakeUp();
     }
@@ -405,6 +418,7 @@ public sealed class PhysicsBody2D
         if (_motion == BodyMotion.Static) return;
         (_velocity, _spin, _target, Force, Torque) = (Vector2.Zero, 0, null, Vector2.Zero, 0);
         World.Settle(this);
+        SleepsOn = true;
     }
 
     public void Destroy() => World.Destroy(this);
