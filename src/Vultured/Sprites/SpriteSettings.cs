@@ -55,6 +55,12 @@ public sealed record SpriteSettings
     public Vector2 Size { get; init; }
     /// <summary>Nine-slice borders in pixels: left, top, right, bottom. Null uses the region's.</summary>
     public Vector4? Borders { get; init; }
+    /// <summary>
+    /// How far the sprite moves on the screen when the camera moves, on each axis: 1 with the world, 0 stays with the camera
+    /// like a distant sky, and more than 1 passes by faster, like something close. The sprite is where its node is while
+    /// the camera is over the world's origin.
+    /// </summary>
+    public Vector2 Parallax { get; init; } = Vector2.One;
 
     internal void Validate()
     {
@@ -67,6 +73,7 @@ public sealed record SpriteSettings
         if (!float.IsFinite(NormalStrength) || NormalStrength < 0) throw new ArgumentException("Normal strength cannot be negative.");
         if (!(Tint.X >= 0 && Tint.Y >= 0 && Tint.Z >= 0 && Tint.W is >= 0 and <= 1) || !float.IsFinite(Tint.X + Tint.Y + Tint.Z))
             throw new ArgumentException("The sprite tint cannot be negative, and its alpha is at most 1.");
+        if (!float.IsFinite(Parallax.X) || !float.IsFinite(Parallax.Y)) throw new ArgumentException("The sprite's parallax must be finite.");
         if (string.IsNullOrWhiteSpace(SortingLayer)) throw new ArgumentException("Name a sorting layer.");
     }
 }

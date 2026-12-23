@@ -136,7 +136,7 @@ internal sealed class RasterImporter : IAssetImporter
         using var output = new MemoryStream();
         var image = ImageResult.FromStream(input, ColorComponents.RedGreenBlueAlpha);
         SpriteSheet? sheet = null;
-        if (settings.Sprites is { } sprites) (image, sheet) = sprites.Apply(image);
+        if (settings.Sprites is { } sprites) (image, sheet) = sprites.Apply(image, path);
         CookedTexture.Write(output, image, settings.Srgb, settings.NormalMap, settings.Lossless, settings.Quality, settings.Sampling, sheet);
         return new TextureAsset(output.ToArray());
     }

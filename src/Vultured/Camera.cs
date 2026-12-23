@@ -61,6 +61,24 @@ public sealed class Camera
     /// <summary>The node whose Camera component this camera belongs to, or null for a free camera.</summary>
     public Node? Node => _node;
 
+    private Camera2D? _flat;
+
+    /// <summary>The Camera 2D that frames this camera's picture: its node's, or the one a view's camera follows.</summary>
+    internal Camera2D? Flat
+    {
+        get => _node is null ? _flat : _node.Runtime.Camera2D;
+        set => _flat = value;
+    }
+
+    /// <summary>The point the picture is taken from: <see cref="Position"/>, plus the pixel snap and the shake of a <see cref="Camera2D"/>.</summary>
+    internal Vector3 Eye => Flat is { } flat ? Position + flat.ViewOffset : Position;
+
+    /// <summary>Pixels per world unit of the grid that sprites stay on, or 0 without one.</summary>
+    internal float PixelGrid { get => Flat?.Layout?.PixelsPerUnit ?? field; set; }
+
+    /// <summary>Shows sprites with parallax where their nodes are, for a camera that edits the scene.</summary>
+    internal bool IgnoresParallax { get; set; }
+
     public Vector3 Position
     {
         get => _node?.WorldMatrix.Translation ?? _position;
@@ -133,10 +151,10 @@ public sealed class Camera
         }
     }
 
-    /// <summary>Half the height of the view volume in world units when <see cref="Projection"/> is orthographic; the width follows the aspect ratio.</summary>
+    /// <summary>Half the height of the view volume in world units when <see cref="Projection"/> is orthographic; the width follows the aspect ratio. A pixel-perfect <see cref="Camera2D"/> chooses it while it is on.</summary>
     public float OrthographicSize
     {
-        get => _node is null ? _orthographicSize : Lens.OrthographicSize;
+        get => Flat?.Layout?.OrthographicSize ?? (_node is null ? _orthographicSize : Lens.OrthographicSize);
         set
         {
             if (_node is null) _orthographicSize = value;
@@ -233,8 +251,8 @@ public sealed class Camera
             ? (pose.Yaw, pose.Pitch) : null;
 
     public Matrix4x4 ViewMatrix => ViewBasis is { } basis
-        ? Matrix4x4.CreateLookTo(Position, basis.Forward, basis.Up)
-        : Matrix4x4.CreateLookAt(Position, Position + Forward, Vector3.UnitY);
+        ? Matrix4x4.CreateLookTo(Eye, basis.Forward, basis.Up)
+        : Matrix4x4.CreateLookAt(Eye, Eye + Forward, Vector3.UnitY);
 
     public Matrix4x4 ProjectionMatrix(float aspectRatio)
     {
@@ -303,10 +321,10 @@ public sealed class Camera
     {
         var (offset, forward) = ViewOffset(viewportPoint, screenSize);
         if (Projection == ProjectionMode.Orthographic)
-            return new Ray(Position + offset + forward * Near, forward);
+            return new Ray(Eye + offset + forward * Near, forward);
 
         var direction = Vector3.Normalize(forward + offset);
-        return new Ray(Position + direction * (Near / Vector3.Dot(direction, forward)), direction);
+        return new Ray(Eye + direction * (Near / Vector3.Dot(direction, forward)), direction);
     }
 
     /// <summary>
@@ -320,8 +338,8 @@ public sealed class Camera
     {
         var (offset, forward) = ViewOffset(viewportPoint, screenSize);
         return Projection == ProjectionMode.Orthographic
-            ? Position + forward * distance + offset
-            : Position + (forward + offset) * distance;
+            ? Eye + forward * distance + offset
+            : Eye + (forward + offset) * distance;
     }
 
     /// <summary>Where the ray under a framebuffer pixel meets a plane; false when it is parallel to it or the plane lies behind.</summary>

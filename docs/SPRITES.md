@@ -30,6 +30,7 @@ Scene.Root.Remove(hero);
 | `SortingLayer`, `OrderInLayer` | See [Sorting](#sorting) |
 | `Lit` | Takes the scene's lights and their shadows. An unlit sprite shows its own colours |
 | `NormalMap`, `NormalStrength` | Relief for a lit sprite. The map has the same layout as the texture |
+| `Parallax` | Share of the camera's movement the sprite takes part in, on each axis. See [Parallax](#parallax) |
 | `Mode`, `Size`, `Borders` | `Simple` draws the region at its own size. `Sliced` stretches the edges and the centre to `Size` and keeps the corners. `Tiled` repeats them. `Borders` are pixels: left, top, right, bottom |
 
 For pixel art import the image with the settings in [Pixel art and web size](EDITOR.md#pixel-art-and-web-size). Unlit colours still go through exposure and tone mapping: set exposure 1, bloom 0 and **Neutral** tone mapping to show them as authored.
@@ -45,6 +46,14 @@ Select the image and turn on slicing under **Inspector → Asset**. Choose a gri
 **Extrude** repeats each region's edge pixels around it and **Padding** leaves clear pixels between regions. Use them when a sheet has no space between cells and is drawn with linear filtering or mipmaps. The importer then lays the regions out again in a new texture.
 
 In a script, `App.LoadTexture("Units.atlas").Sprites` is the `SpriteSheet` with its `Regions` and `Find(name)`. `new SpriteSheet(...)` and `SpriteSheet.Grid(...)` cut a texture the script made; assign the result to `Texture.Sprites`.
+
+### Aseprite sheets
+
+Export the sheet from Aseprite with **JSON Data**, as a hash or an array, and put the image and the `.json` in the same folder. Set slicing to **Aseprite** and name the file. Each frame becomes a region and each tag a [clip](#animate-a-sprite), with the frame durations, the tag's direction and its repeat count. A sheet without tags gives one clip, `Default`, of all its frames.
+
+- `Pivot` is the pivot of the canvas, so trimmed frames stay in place. The user data of a cel becomes the event of its frame.
+- Exporting again imports again, and moving the image with `asset_move` or the **Assets** panel takes the `.json` along.
+- Turn off **Allow Rotation** in tools that repack the sheet: a rotated frame is refused.
 
 ## Pack a folder into an atlas
 
@@ -66,6 +75,94 @@ Sprites that are still equal draw in the order of the scene tree. With scenes lo
 
 Meshes in front of a sprite hide it, because sprites test the depth buffer. They do not write it, cast no shadows, and do not appear in ambient occlusion or screen-space reflections.
 
+## Animate a sprite
+
+A **Sprite animator** on the node of a Sprite plays flipbook clips: regions of the sprite's texture shown one after another, each for its own time. From a script:
+
+```csharp
+hero.Components = hero.Components! with
+{
+    SpriteAnimator = new()
+    {
+        Clips =
+        [
+            SpriteClip.FromStrip("Run", "hero/run_", first: 0, count: 6, framesPerSecond: 12),
+            new()
+            {
+                Name = "Strike", Loop = SpriteLoop.Once,
+                Frames = [new() { Region = "hero/strike_0", Duration = 0.15f }, new() { Region = "hero/strike_1", Duration = 0.25f, Event = "hit" }],
+            },
+        ],
+    },
+};
+
+public override void Update(Time time)
+{
+    var animator = App.GetSpriteAnimator(Node)!;
+    if (animator is { Clip: "Strike", Finished: false }) return;
+    animator.Play(_speed != 0 ? "Run" : "Idle");     // calling it every frame does not restart the clip
+    animator.FlipX = _speed < 0;
+}
+
+public override void OnAnimationEvent(AnimationEvent marker)
+{
+    if (marker.Name == "hit") Strike();
+}
+```
+
+| Member | Effect |
+| --- | --- |
+| `Play(name, restart)` | Switches to the first frame of a clip at once. Sprites do not blend. An unknown name logs a warning and changes nothing |
+| `Stop()`, `Resume()` | Hold the frame shown and go on from it |
+| `Speed`, `FlipX`, `FlipY` | Playback rate, and mirroring of the sprite about its pivot |
+| `Frame` | Reads or shows one frame. Setting it raises no event |
+| `Clip`, `Playing`, `Finished` | What plays. `Finished` is true once a `Once` clip has shown its last frame to the end |
+| `Settings` | The component: `Clips`, the start `Clip`, `Play` on start and `Speed` |
+
+`SpriteLoop.Loop` starts again, `Once` holds the last frame and `PingPong` plays back and forth. The clip runs on game time, so a pause and `Time.Scale` apply. Behaviours on the node receive the events in `OnAnimationEvent`, like those of a [model's clips](ANIMATION.md), before their `Update`.
+
+Clips live in two places. Those of the component belong to one node. Those of an image, in its import settings or from an Aseprite sheet, are there for every animator that shows the image; `Texture.Sprites.Clips` lists them. A clip of the component wins over one of the same name.
+
+In the editor, the component's **Clips** section adds a clip frame by frame or **from a strip** of numbered regions, and sets the order, durations and events. **Preview** plays the clip in the inspector without changing the scene. The image's **Clips** section, under its slicing, edits the clips every node shares.
+
+Skeletal 2D animation is out of scope: there are no 2D bones, mesh deformation or Spine import. Build a character from several sprite nodes and move them from a script or with Tween, or use flipbooks.
+
+## 2D camera
+
+Add a **Camera 2D** to the node of an orthographic Camera that looks along -Z. It moves the node after every script's `LateUpdate`.
+
+```csharp
+var camera = App.GetCamera2D(cameraNode)!;
+camera.Target = hero;                       // moves over smoothly; Cut() jumps
+camera.Settings = camera.Settings with { Confine = true, BoundsMin = new(0, 0), BoundsMax = new(120, 20) };
+camera.Shake(amplitude: 0.3f, seconds: 0.4f);
+```
+
+| Setting | Effect |
+| --- | --- |
+| `TargetNode`, `Offset` | The node to follow, and the point beside it that stays in the centre. Without a target a script moves the camera's node, and the rest still applies |
+| `DeadZone` | Width and height of the box in which the target moves without the camera |
+| `LookAhead`, `LookAheadLimit`, `LookAheadSmoothing` | Seconds of the target's motion to look ahead, the farthest distance, and how slowly it swings round |
+| `Smoothing` | About the seconds the camera takes to arrive. Zero follows at once. The frame rate does not change it |
+| `Confine`, `BoundsMin`, `BoundsMax` | Keep the view inside the level. A view larger than the level is centred on it. The Scene View draws the bounds and the dead zone of the selected camera |
+| `PixelPerfect`, `ReferenceWidth`, `ReferenceHeight`, `PixelsPerUnit`, `Upscale` | See below |
+
+`Shake` fades out, and a new one replaces a shake that has less left. For another motion, set `ShakeOffset` every frame. Neither moves the node, so following and confinement do not notice, and a shake can show past the bounds. `App.Shake` shakes any camera, and also turns the picture, which breaks up pixel art.
+
+### Pixel-perfect view
+
+With `PixelPerfect` every pixel of the art covers the same whole number of screen pixels: the largest number at which the reference resolution fits. The camera then sets its own orthographic size. A window that is not a multiple of the reference shows more of the world, without bars. `Camera2D.PixelScale` is the number in use.
+
+The view and every upright sprite snap to the grid of art pixels, so neighbours never shimmer against each other. Give the camera the `PixelsPerUnit` of the sprites, and import the images with the **Point** filter.
+
+`Upscale` draws the scene at one pixel per art pixel and enlarges the result. Rotated and scaled sprites, particles and lights then keep the size of the art's pixels. Without it their edges show at the screen's resolution. The game UI is always drawn at the screen's resolution. With `Upscale` there is no FXAA, and volumetric clouds are not drawn on desktop.
+
+### Parallax
+
+`Sprite.Parallax` moves a sprite by a share of the camera's movement: 1, the default, is the world, 0 stays on the screen like a sky, 0.5 is a background at half the speed, and 2 passes by faster, in front. The two axes are separate. The node keeps its place; only the drawing shifts.
+
+A sprite is drawn where its node stands while the camera is at the origin. To have a layer cover the point `p` when the camera is at `p`, put its node at `p * parallax`. The Scene View shows the nodes' own places. Tilemap layers have no parallax of their own.
+
 ## Batching and cost
 
 Consecutive sprites that share the texture, the normal map and `Lit` draw in one instanced call. `RenderStats.Sprites` and `RenderStats.SpriteDraws` report the sprites and the calls, and `DrawCalls` includes them. Images that alternate in the sorting order break the batches: pack them into one atlas.
@@ -76,16 +173,19 @@ Consecutive sprites that share the texture, the normal map and `Lit` draw in one
 
 The component, the regions, the layers and the script API are the same, and `SpriteBatcher` builds the same batches. A [view with a target](WEB.md) does not draw sprites in the browser, as with particles.
 
+The Sprite animator and the Camera 2D run the same code there, including `Upscale`. Aseprite sheets are read when the project imports them, so the export carries only regions and clips.
+
 ## Tools
 
 | CLI and MCP | Use |
 | --- | --- |
-| `component_set` with `sprite` | Add or change the component |
-| `asset_import_configure` with `sprites` | Cut an image into regions |
-| `sprite_atlas_set`, `sprite_regions` | Create or change an atlas, list the regions of an image or atlas |
+| `component_set` with `sprite`, `spriteAnimator`, `camera2D` | Add or change a component |
+| `sprite_clip_strip` | Give a node's Sprite animator a clip of numbered regions |
+| `asset_import_configure` with `sprites` | Cut an image into regions, name its Aseprite sheet and set its clips |
+| `sprite_atlas_set`, `sprite_regions` | Create or change an atlas, list the regions and clips of an image or atlas |
 | `project_layers_set` with `sortingLayers` | Set the sorting layers. Left out, they stay as they are |
 | `presentation_set` with `spriteSort` | `Depth` or `Y` |
 
 In the scene view a click selects the sprite drawn on top under the mouse, by its rectangle: transparent pixels count.
 
-The Sandbox `2d` scene (`samples/Sandbox/Scenes/SpritesScene.cs`) uses all of this. **O** changes the sort, **L** the lighting, **X** flips, **P** resizes the panel and **B** adds 10,000 sprites.
+The Sandbox `2d` scene (`samples/Sandbox/Scenes/SpritesScene.cs`) uses all of this. **O** changes the sort, **L** the lighting, **X** flips, **P** resizes the panel and **B** adds 10,000 sprites. **W** opens a side-scrolling level (`SpritesScene.Level.cs`) with an animated knight, a 2D camera that follows it and three parallax layers: **U** switches `Upscale`, **C** the confinement, **H** strikes and **Q** shakes.

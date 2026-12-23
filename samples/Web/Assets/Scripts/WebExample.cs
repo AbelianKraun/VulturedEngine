@@ -449,6 +449,7 @@ public sealed class WebExample : Behaviour
         UpdateSecurityCamera(keyboard.IsKeyPressed(Key.Z), (float)time.Total);
         if (App.Input.Action("Pixel art").Pressed) TogglePixelArt();
         UpdateSprites(keyboard.IsKeyPressed(Key.Number4));
+        UpdateRunner(keyboard.IsKeyPressed(Key.Number5), time.Delta);
 
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
@@ -911,6 +912,94 @@ public sealed class WebExample : Behaviour
             (rendering.Exposure, rendering.BloomStrength, rendering.PostProcessing.Fxaa) = (_beforePixels.Exposure, _beforePixels.Bloom, _beforePixels.Fxaa);
             rendering.PostProcessing.ToneMapping = ToneMapping.Aces;
         }
+    }
+
+    private Node? _level;
+    private Texture? _runnerSheet;
+    private float _runnerDirection = 1;
+    private bool _runnerWasDown;
+
+    // 5 opens a 2D level above the scene: a sprite animator runs a strip of frames, and a pixel-perfect Camera 2D follows
+    // the runner between the level's walls, over a parallax row of pillars. It draws at art resolution; the next press draws at
+    // the canvas's, and the third removes the level.
+    private void UpdateRunner(bool down, float seconds)
+    {
+        var pressed = down && !_runnerWasDown;
+        _runnerWasDown = down;
+        if (_level is not null)
+        {
+            var runner = _level.Find("Runner")!;
+            var x = runner.Transform.Position.X + _runnerDirection * 4 * seconds;
+            if (System.MathF.Abs(x) > 11) _runnerDirection = -System.MathF.Sign(x);
+            runner.Transform.Position = new(System.Math.Clamp(x, -11, 11), 90, 0);
+            App.GetSpriteAnimator(runner)!.FlipX = _runnerDirection < 0;
+        }
+        if (!pressed) return;
+        if (_level is null)
+        {
+            if (_runnerSheet is null)
+            {
+                // Four 8x8 frames of a runner with moving legs, then a solid cell.
+                var pixels = new byte[40 * 8 * 4];
+                for (var i = 0; i < 320; i++)
+                {
+                    var (x, y, cell) = (i % 8, i / 40, i % 40 / 8);
+                    var on = cell == 4 || (y < 3 ? x is > 2 and < 6 : y < 6 ? x is > 1 and < 6 : cell % 2 == 0 ? x is 2 or 5 : cell == 1 ? x == 3 : x == 4);
+                    byte[] color = !on ? [0, 0, 0, 0] : cell == 4 ? [255, 255, 255, 255] : y < 3 ? [246, 200, 160, 255] : [228, 59, 68, 255];
+                    color.CopyTo(pixels, i * 4);
+                }
+                _runnerSheet = new Texture(App.Graphics, 40, 8, pixels, sampling: TextureSampling.PixelArt) { Sprites = SpriteSheet.Grid(40, 8, 8, 8, "run/") };
+            }
+            _level = Scene.Root.Add(new Node("2D level"));
+            Add("Backdrop", new(0, 0, -3), new() { Parallax = Vector2.Zero, Tint = new(0.15f, 0.2f, 0.4f, 1), Mode = SpriteDrawMode.Sliced, Size = new(40, 30) });
+            for (var pillar = -4; pillar <= 4; pillar++)
+                Add($"Pillar {pillar}", new(pillar * 2, 90, -2), new() { Parallax = new(0.5f, 1), Tint = new(0.3f, 0.4f, 0.7f, 1), Mode = SpriteDrawMode.Sliced, Size = new(0.5f, 6), OrderInLayer = 1 });
+            Add("Floor", new(0, 88.25f, -1), new() { Tint = new(0.3f, 0.7f, 0.35f, 1), Mode = SpriteDrawMode.Sliced, Size = new(24, 3), OrderInLayer = 2 });
+            var runner = Add("Runner", new(0, 90, 0), new() { Region = "run/0", OrderInLayer = 3 });
+            runner.Components = runner.Components! with { SpriteAnimator = new() { Clips = [SpriteClip.FromStrip("Run", "run/", 0, 4, framesPerSecond: 12)] } };
+            LookAtLevel(true);
+            var camera = _level.Add(new Node("Level camera")
+            {
+                Components = new()
+                {
+                    Camera = new() { Main = true, Projection = ProjectionMode.Orthographic },
+                    Camera2D = new()
+                    {
+                        PixelPerfect = true, ReferenceWidth = 160, ReferenceHeight = 120, PixelsPerUnit = 16, Upscale = true, TargetNode = runner.Id.ToString(),
+                        LookAhead = new(0.3f, 0), Confine = true, BoundsMin = new(-12, 86), BoundsMax = new(12, 96),
+                    },
+                },
+            });
+            camera.Transform.Position = new(0, 90, 10);
+        }
+        else if (App.GetCamera2D(_level.Find("Level camera")!)! is { Settings.Upscale: true } camera)
+        {
+            camera.Settings = camera.Settings with { Upscale = false };
+            camera.Shake(0.3f, 0.4f);
+        }
+        else
+        {
+            Scene.Root.Remove(_level);
+            _level = null;
+            LookAtLevel(false);
+        }
+
+        Node Add(string name, Vector3 position, SpriteSettings settings)
+        {
+            var node = _level!.Add(new Node(name) { Components = new() { Sprite = settings with { PixelsPerUnit = 16, Region = settings.Region ?? "run/4" } } });
+            node.Transform.Position = position;
+            App.GetSprite(node)!.Texture = _runnerSheet;
+            return node;
+        }
+    }
+
+    private Node? _sceneCamera;
+
+    /// <summary>The scene shows its main camera, so the level's takes over by being the only one.</summary>
+    private void LookAtLevel(bool level)
+    {
+        if (level) _sceneCamera = Scene.MainCameraNode;
+        if (_sceneCamera?.Components is { Camera: { } camera } components) _sceneCamera.Components = components with { Camera = camera with { Main = !level } };
     }
 
     // 4 adds three sprites from one sheet the script cuts into regions, two plain and one nine-sliced, above the cube. The

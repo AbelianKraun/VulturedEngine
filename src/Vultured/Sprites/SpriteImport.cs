@@ -6,7 +6,8 @@ using StbImageSharp;
 namespace Vultured;
 
 /// <summary>
-/// Import setting that cuts an image into named regions: a grid of equal cells, or <see cref="Regions"/>. With
+/// Import setting that cuts an image into named regions: a grid of equal cells, <see cref="Regions"/>, or the frames and
+/// tags of an <see cref="Aseprite"/> sheet. With
 /// <see cref="Extrude"/> or <see cref="Padding"/> the regions are packed again into a new image with room around each.
 /// </summary>
 public sealed record SpriteImport
@@ -31,6 +32,15 @@ public sealed record SpriteImport
     /// <summary>Explicit regions in pixels of the source image, instead of a grid.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SpriteRegion[]? Regions { get; init; }
+    /// <summary>
+    /// The JSON file Aseprite exported with this image, relative to the image's folder. It gives the regions and the clips
+    /// (<see cref="AsepriteSheet"/>), with <see cref="Pivot"/> as the pivot of the canvas, and exporting again imports again.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Aseprite { get; init; }
+    /// <summary>Clips of the regions, for every Sprite animator that shows this image.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SpriteClip[]? Clips { get; init; }
     /// <summary>Copies of each region's edge pixels around it, so filtering and mipmaps blend with its own colours.</summary>
     public int Extrude { get; init; }
     /// <summary>Transparent pixels between regions.</summary>
@@ -42,21 +52,31 @@ public sealed record SpriteImport
     {
         if (Extrude is < 0 or > MaxMargin || Padding is < 0 or > MaxMargin)
             throw new ArgumentException($"Sprite extrusion and padding go from 0 to {MaxMargin} pixels.");
-        if (Regions is null && (CellWidth < 1 || CellHeight < 1)) throw new ArgumentException("A sprite grid needs a cell size.");
+        if (Aseprite is not null && (Regions is not null || !Aseprite.EndsWith(".json", StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException("An Aseprite sheet is a .json file beside the image, and gives the regions itself.");
+        SpriteClip.Validate(Clips ?? []);
+        if (Aseprite is null && Regions is null && (CellWidth < 1 || CellHeight < 1)) throw new ArgumentException("A sprite grid needs a cell size.");
         foreach (var region in Regions ?? []) SpriteSheet.Validate(region);
     }
 
     /// <summary>The regions of <paramref name="image"/>, and the image to store: the same one, or a packed one.</summary>
-    internal (ImageResult Image, SpriteSheet Sheet) Apply(ImageResult image)
+    /// <param name="path">The image file, which <see cref="Aseprite"/> is relative to.</param>
+    internal (ImageResult Image, SpriteSheet Sheet) Apply(ImageResult image, string path = "")
     {
         Validate();
-        var regions = Regions ?? SpriteSheet.Grid(image.Width, image.Height, CellWidth, CellHeight, Prefix, OffsetX, OffsetY, SpacingX, SpacingY)
+        var aseprite = Aseprite is null ? null : AsepriteSheet.Parse(File.ReadAllText(SourceFile.Relative(path, Aseprite)), Pivot);
+        if (aseprite is not null && (aseprite.Width, aseprite.Height) != (image.Width, image.Height))
+            throw new ArgumentException($"'{Aseprite}' describes a {aseprite.Width}x{aseprite.Height} image, and this one is {image.Width}x{image.Height}. Export both together.");
+        var regions = aseprite?.Regions.ToArray() ?? Regions ?? SpriteSheet.Grid(image.Width, image.Height, CellWidth, CellHeight, Prefix, OffsetX, OffsetY, SpacingX, SpacingY)
             .Regions.Where(region => !SkipEmpty || !IsEmpty(image, region))
             .Select(region => region with { Pivot = Pivot, Borders = Borders }).ToArray();
-        if (Regions is null && regions.Length == 0) throw new ArgumentException($"The sprite grid finds no cell in the {image.Width}x{image.Height} image.");
-        var sheet = new SpriteSheet(image.Width, image.Height, regions);
-        return Extrude == 0 && Padding == 0 || regions.Length == 0 ? (image, sheet)
-            : SpritePacker.Pack([.. regions.Select(region => (region, image))], Extrude, Padding, SpritePacker.MaxSize);
+        if (regions.Length == 0 && Regions is null) throw new ArgumentException($"The sprite grid finds no cell in the {image.Width}x{image.Height} image.");
+        // A clip written here replaces the sheet's of the same name.
+        var clips = (Clips ?? []).Concat(aseprite?.Clips.Where(clip => Clips?.Any(own => own.Name == clip.Name) != true) ?? []).ToArray();
+        var sheet = new SpriteSheet(image.Width, image.Height, regions, clips);
+        if (Extrude == 0 && Padding == 0 || regions.Length == 0) return (image, sheet);
+        var (packed, moved) = SpritePacker.Pack([.. regions.Select(region => (region, image))], Extrude, Padding, SpritePacker.MaxSize);
+        return (packed, new(moved.Width, moved.Height, moved.Regions, clips));
     }
 
     private static bool IsEmpty(ImageResult image, SpriteRegion region)

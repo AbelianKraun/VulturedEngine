@@ -106,6 +106,7 @@ let particles;
 let particleCalls = 0;
 let trails;
 let spriteDraws;
+let picture;
 let trailCalls = 0;
 const statuses = [];
 // What App.Window asked the page for.
@@ -152,6 +153,9 @@ const player = await startPlayer(await createRuntime(), {
         particles = undefined;
         trails = undefined;
         spriteDraws = undefined;
+    },
+    pixelPicture(...values) {
+        picture = values;
     },
     surfaceGraphs(rows) {
         assert.ok(rows.byteLength >= 32 && rows.byteLength % 32 === 0);
@@ -1189,10 +1193,44 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     assert.equal(spriteDraws, undefined, "Removing the nodes stops drawing their sprites.");
 }
 
-while (frames < 1400) frame();
+// 5 opens a 2D level: a sprite animator, a pixel-perfect camera that follows it and parallax, drawn at art resolution.
+{
+    const size = () => frameValues.slice(72, 74);
+    const eye = () => frameValues[48];
+    assert.deepEqual(picture, [0, 0, 0, 0, 0], "Without a 2D camera the scene draws at the canvas's size.");
+    key("Number5");
+    frame();
+    assert.deepEqual(picture, [160, 120, 0, 0, 5], "The picture is drawn small and enlarged five times.");
+    assert.deepEqual(size(), [160, 120]);
+    // Backdrop, nine pillars less those off the screen, floor and runner share the sheet.
+    assert.equal(spriteDraws.batches.length, 1);
+    const last = () => spriteDraws.instance(spriteDraws.batches.reduce((sum, batch) => sum + batch.count, 0) - 1);
+    const seen = new Set();
+    const eyes = [];
+    for (let step = 0; step < 60; step++) {
+        frame();
+        seen.add(last().uv[0].toFixed(3));
+        eyes.push(eye());
+    }
+    assert.deepEqual([...seen].sort(), ["0.000", "0.200", "0.400", "0.600"], "The animator shows the four frames of the strip.");
+    assert.ok(eyes.at(-1) > eyes[0] + 1, "The camera follows the runner.");
+    assert.ok(eyes.every(x => Math.abs(x * 16 - Math.round(x * 16)) < 1e-3), "The view moves in steps of one art pixel.");
+    for (let step = 0; step < 150; step++) frame();
+    // Half the view is 5 units, in a level that ends at 12.
+    assert.ok(eye() <= 7 + 1 / 16, "The view stays in the level.");
+    key("Number5");
+    frame();
+    assert.deepEqual(picture, [0, 0, 0, 0, 0], "Without Upscale the scene draws at the canvas's size.");
+    assert.deepEqual(size(), [800, 600]);
+    key("Number5");
+    frame();
+    assert.equal(spriteDraws, undefined, "Removing the level stops drawing it.");
+}
+
+while (frames < 1700) frame();
 player.Unload();
 assert.equal(waters.size, 0, "Unloading releases the water.");
-assert.equal(frames, 1400);
+assert.equal(frames, 1700);
 assert.equal(meshes.size, 0);
 assert.equal(textures.size, 0);
 assert.equal(videos.size, 0);

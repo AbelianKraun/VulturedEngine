@@ -68,9 +68,9 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     /// values to WebGPU. The sun, the weather, the fog and the post settings come from the active scene, the lights from
     /// every loaded scene.
     /// </summary>
-    internal static void BeginFrame(PackedAssets assets, Scene active, IEnumerable<Scene> scenes, int width, int height, double time)
+    /// <param name="camera">The main camera, or the one <see cref="FitPicture"/> gives in its place.</param>
+    internal static void BeginFrame(PackedAssets assets, Scene active, IEnumerable<Scene> scenes, Camera camera, int width, int height, double time)
     {
-        var camera = active.MainCamera;
         _seconds = time;
         _invertedHulls = active.Rendering.Outlines.InvertedHull;
         var aspect = (float)width / height;
@@ -159,6 +159,27 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         Begin(Bytes(frame), MemoryMarshal.AsBytes(lights.AsSpan()).ToArray(), enabled, fogGrid == default ? [] : Bytes(fog), Bytes(post),
             WeatherRendering.PrecipitationCounts(state), clouds, cloudWrite, Bytes(sunScreen), bakeEnvironment, screen);
     }
+
+    /// <summary>
+    /// The camera and size in pixels of the frame's picture on a canvas of <paramref name="width"/> by <paramref name="height"/>.
+    /// A 2D camera that upscales draws one pixel per art pixel, and the end of the post chain enlarges that, as
+    /// Renderer.RecordViews does on desktop.
+    /// </summary>
+    internal static (Camera Camera, int Width, int Height) FitPicture(Camera camera, int width, int height)
+    {
+        if (camera.Flat is not { Layout: { } layout } flat || flat.Small(camera) is not { } small)
+        {
+            PixelPicture(0, 0, 0, 0, 0);
+            return (camera, width, height);
+        }
+        var (left, top) = layout.Origin(width, height);
+        PixelPicture(layout.Width, layout.Height, left, top, layout.Scale);
+        return (small, layout.Width, layout.Height);
+    }
+
+    /// <summary>Sizes the scene's targets: a small picture, where it starts on the canvas and its scale, or zeros for the canvas itself.</summary>
+    [JSImport("pixelPicture", "vulturedWeb")]
+    private static partial void PixelPicture(int width, int height, int left, int top, int scale);
 
     /// <summary>The main view's frame values, which the target views copy (<see cref="DrawViews"/>).</summary>
     private static Frame _frame;
@@ -402,12 +423,12 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     /// Hands the world text of every loaded scene to the blended pass, batched as <c>WorldTextRenderer</c> batches it,
     /// with the active scene's <see cref="SceneRendering.WorldTextFogDensity"/>. Each font's atlas uploads on first use.
     /// </summary>
-    internal static void DrawWorldText(Scene active, IEnumerable<Scene> scenes, int height)
+    internal static void DrawWorldText(Scene active, IEnumerable<Scene> scenes, Camera camera, int height)
     {
         WorldTexts.Clear();
         foreach (var scene in scenes) WorldTexts.AddRange(scene.WorldTexts);
         if (WorldTexts.Count == 0) return;
-        TextBatcher.Prepare(active.MainCamera, (uint)height, CollectionsMarshal.AsSpan(WorldTexts));
+        TextBatcher.Prepare(camera, (uint)height, CollectionsMarshal.AsSpan(WorldTexts));
         WorldTexts.Clear();
         if (TextBatcher.Batches.Count == 0) return;
         var batches = new int[TextBatcher.Batches.Count * 4];

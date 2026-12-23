@@ -357,7 +357,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less", depthBias: 1, depthBiasSlopeScale: 1 },
     })));
     const [water, waterRipple, opaque, transparent, hulls, shadows, weatherShadows, precipitation, sky, cloudMarch, cloudTemporal, bakeNoise,
-        bloomDown, bloomUp, toneMap, fxaa, sunMask, godRays, lensFlare, overlay, fogInject, fogIntegrate,
+        bloomDown, bloomUp, toneMap, fxaa, pixelUpscale, sunMask, godRays, lensFlare, overlay, fogInject, fogIntegrate,
         environmentSky, environmentDownsample, prefilter, irradiance, brdf, prepass, waterPrepass,
         gtao, trace, aoFilter, reflectionFilter, aoUpsample, reflectionUpsample, hizBase, hizReduce, hdrCopy, hdrReduce,
         worldTextDepthTested, worldTextOnTop, particleAlpha, particleAdditive, trailAlpha, trailAdditive,
@@ -421,6 +421,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         // The tone-mapped picture is written through sRGB views, as desktop writes its sRGB swapchain.
         postPipeline("tone_map", overlayFormat),
         postPipeline("fxaa", overlayFormat),
+        postPipeline("pixel_upscale", overlayFormat),
         postPipeline("sun_mask", hdrFormat),
         postPipeline("god_rays", hdrFormat, additive),
         postPipeline("lens_flare", hdrFormat, additive),
@@ -1003,13 +1004,23 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         }
     }
 
+    // The small picture of a pixel-perfect 2D camera: its size, where it starts on the canvas and its scale. Without one the
+    // scene draws at the size of the canvas.
+    let picture;
     function resize() {
         const limit = device.limits.maxTextureDimension2D;
         const width = Math.max(1, Math.min(limit, Math.round(canvas.clientWidth * devicePixelRatio)));
         const height = Math.max(1, Math.min(limit, Math.round(canvas.clientHeight * devicePixelRatio)));
-        if (depth && canvas.width === width && canvas.height === height) return;
-        canvas.width = width;
-        canvas.height = height;
+        if (canvas.width !== width || canvas.height !== height) {
+            canvas.width = width;
+            canvas.height = height;
+        }
+        fitTargets();
+    }
+
+    function fitTargets() {
+        const { width, height } = picture ?? canvas;
+        if (depth && depth.width === width && depth.height === height) return;
         depth?.destroy();
         hdr?.destroy();
         opaqueColor?.destroy();
@@ -1817,6 +1828,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         postTexels.forEach(([x, y], slot) => postSlots.set([x, y, slot === 2 * bloomLevels - 1 ? effects[0] : 1, 0], slot * postSlot / 4));
         postSlots.set(grade, 2 * bloomLevels * postSlot / 4);
         postSlots.set(finish, 2 * bloomLevels * postSlot / 4 + 4);
+        // The upscale reads the tone-mapped picture through FXAA's group, with values of its own after the texel size.
+        if (picture) postSlots.set([picture.left, picture.top, picture.scale, 0], (2 * bloomLevels + 1) * postSlot / 4 + 4);
         // PostProcess.RecordSunEffects: the sun mask, then shafts and flare added to the HDR image before bloom.
         const [sunU, sunV, aspect, rays, flare] = sunValues;
         [0, rays, flare].forEach((strength, i) =>
@@ -1849,8 +1862,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         // Walk back up, adding each blurred level onto the sharper one above it, and finally onto the HDR image.
         postGroups.up.forEach((bindGroup, i) => postPass("Bloom up", levels[bloomLevels - 2 - i], true, bloomUp, bindGroup));
         postPass("Bloom", hdrView, true, bloomUp, postGroups.add);
-        postPass("Tone mapping", withFxaa ? postGroups.ldrView : output, false, toneMap, postGroups.tone, !withFxaa);
-        if (withFxaa) postPass("FXAA", output, false, fxaa, postGroups.fxaa, true);
+        const direct = !withFxaa && !picture;
+        postPass("Tone mapping", direct ? output : postGroups.ldrView, false, toneMap, postGroups.tone, direct);
+        if (picture) postPass("Pixel upscale", output, false, pixelUpscale, postGroups.fxaa, true);
+        else if (withFxaa) postPass("FXAA", output, false, fxaa, postGroups.fxaa, true);
         if (overlayDraw?.batches.length && overlayGroup) {
             const { vertices, batches, scale } = overlayDraw;
             const backdropGroup = backdropRadius > 0 ? recordBackdrop(encoder, target, backdropRadius, measure?.(5)) : undefined;
@@ -1926,6 +1941,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             device.destroy();
         },
         imports: {
+            pixelPicture(width, height, left, top, scale) {
+                picture = width > 0 ? { width, height, left, top, scale } : undefined;
+                fitTargets();
+            },
             beginFrame(frame, lights, shadow, fog, post, precipitation, clouds, write, sun, environment, screenSpace) {
                 screenValues = screenSpace.byteLength ? screenSpace.slice() : undefined;
                 frameScreenSpace = new Float32Array(frame.slice().buffer, frameScreenSpaceFloat * 4, 2);

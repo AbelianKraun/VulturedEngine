@@ -46,6 +46,7 @@ public sealed record CameraSettings
     {
         var world = node.WorldMatrix;
         camera.Position = world.Translation;
+        camera.Flat = node.Runtime.Camera2D;
         if (!Matrix4x4.Decompose(world, out _, out var rotation, out _)) return;
         camera.ViewBasis = (Vector3.Transform(-Vector3.UnitZ, rotation), Vector3.Transform(Vector3.UnitY, rotation));
     }

@@ -2437,6 +2437,13 @@ fn fxaa_luma(uv: vec2f) -> f32 {
     return vec4f(post_texel(final_uv), 1);
 }
 
+// pixel_upscale.frag: every texel of a pixel-perfect 2D camera's picture covers a square of canvas pixels. extra.xy is the
+// canvas pixel where the picture starts and extra.z its scale.
+@fragment fn pixel_upscale(input: PostVaryings) -> @location(0) vec4f {
+    let texel = (vec2i(input.clip.xy) - vec2i(post.extra.xy)) / i32(post.extra.z);
+    return vec4f(textureLoad(post_source, clamp(texel, vec2i(0), vec2i(textureDimensions(post_source)) - 1), 0).rgb, 1);
+}
+
 // Volumetric fog (fog_inject.comp and fog_integrate.comp): scattering and extinction per froxel, then the light
 // scattered towards the eye and the transmittance accumulated from the near plane through every slice.
 

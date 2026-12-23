@@ -23,6 +23,7 @@ internal sealed unsafe partial class PostProcess : IDisposable
     private readonly Pipeline _upsample;
     private readonly Pipeline _toneMap;
     private readonly Pipeline _fxaa;
+    private readonly Pipeline _pixelUpscale;
     private readonly Format _outputFormat;
     private readonly bool _ownsPipelines;
     private readonly DescriptorSet _ldrSet;
@@ -113,6 +114,8 @@ internal sealed unsafe partial class PostProcess : IDisposable
             "fullscreen.vert", "tonemap.frag", VertexInput.None, outputFormat));
         _fxaa = PipelineFactory.Create(gd, _pipelineLayout, new PipelineOptions(
             "fullscreen.vert", "fxaa.frag", VertexInput.None, outputFormat));
+        _pixelUpscale = PipelineFactory.Create(gd, _pipelineLayout, new PipelineOptions(
+            "fullscreen.vert", "pixel_upscale.frag", VertexInput.None, outputFormat));
         _sunMask = PipelineFactory.Create(gd, _pipelineLayout, new PipelineOptions(
             "fullscreen.vert", "sun_mask.frag", VertexInput.None, RenderTarget.HdrFormat));
         _godRays = PipelineFactory.Create(gd, _pipelineLayout, new PipelineOptions(
@@ -139,6 +142,7 @@ internal sealed unsafe partial class PostProcess : IDisposable
         _upsample = shared._upsample;
         _toneMap = shared._toneMap;
         _fxaa = shared._fxaa;
+        _pixelUpscale = shared._pixelUpscale;
         _sunMask = shared._sunMask;
         _godRays = shared._godRays;
         _lensFlare = shared._lensFlare;
@@ -183,12 +187,13 @@ internal sealed unsafe partial class PostProcess : IDisposable
 
     /// <summary>
     /// Records bloom, tone mapping with grading, and FXAA. Expects <see cref="Hdr"/> to have just been drawn into
-    /// and the output image to be ready for drawing.
+    /// and the output image to be ready for drawing. With <paramref name="pixels"/> the picture is smaller than
+    /// <paramref name="outputArea"/>, and enlarging it to whole pixels takes the place of FXAA.
     /// </summary>
     public void Record(
         CommandBuffer cmd, ImageView output, Extent2D outputExtent, float exposure, float bloomStrength,
         PostProcessSettings settings, in SunScreen sun, Rect2D? outputArea = null, Image outputImage = default,
-        CustomPostFrame? custom = null)
+        CustomPostFrame? custom = null, PixelLayout? pixels = null)
     {
         var post = PostUniforms.Create(settings, exposure, bloomStrength, _frame++);
         Hdr.BeginRead(cmd);
@@ -240,7 +245,8 @@ internal sealed unsafe partial class PostProcess : IDisposable
         _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _toneMap);
         var (grade, finish, _) = post;
         var customLdr = custom is { After.Count: > 0 };
-        if (!settings.Fxaa && !customLdr)
+        var second = settings.Fxaa || pixels is not null;
+        if (!second && !customLdr)
         {
             DrawOutput(cmd, output, outputExtent, outputArea, outputImage, toneInput, grade, finish);
             _profiler.End(cmd, toneMapScope);
@@ -254,7 +260,7 @@ internal sealed unsafe partial class PostProcess : IDisposable
         if (customLdr)
         {
             var effectsLdr = custom!.Value;
-            if (!settings.Fxaa)
+            if (!second)
             {
                 RecordCustomChain(cmd, effectsLdr, hdr: false, output, outputExtent, outputArea, outputImage);
                 return;
@@ -262,6 +268,15 @@ internal sealed unsafe partial class PostProcess : IDisposable
             var previous = RecordCustomChain(cmd, effectsLdr, hdr: false);
             fxaaInput = _custom!.FxaaInput(effectsLdr.Frame);
             WriteSet(fxaaInput, previous.View);
+        }
+        if (pixels is { } layout && outputArea is { } area)
+        {
+            var upscaleScope = _profiler.Begin(cmd, "Pixel upscale");
+            _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _pixelUpscale);
+            var (left, top) = layout.Origin((int)area.Extent.Width, (int)area.Extent.Height);
+            DrawOutput(cmd, output, outputExtent, outputArea, outputImage, fxaaInput, new(area.Offset.X + left, area.Offset.Y + top, layout.Scale, 0));
+            _profiler.End(cmd, upscaleScope);
+            return;
         }
         var fxaaScope = _profiler.Begin(cmd, "FXAA");
         _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _fxaa);
@@ -421,6 +436,7 @@ internal sealed unsafe partial class PostProcess : IDisposable
         _vk.DestroyPipeline(_gd.Device, _upsample, null);
         _vk.DestroyPipeline(_gd.Device, _toneMap, null);
         _vk.DestroyPipeline(_gd.Device, _fxaa, null);
+        _vk.DestroyPipeline(_gd.Device, _pixelUpscale, null);
         _vk.DestroyPipeline(_gd.Device, _sunMask, null);
         _vk.DestroyPipeline(_gd.Device, _godRays, null);
         _vk.DestroyPipeline(_gd.Device, _lensFlare, null);

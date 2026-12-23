@@ -12,7 +12,7 @@ internal sealed class SpritesScene : DemoScene
 
     public override string Name => "2d";
     public override string Description =>
-        "Sprites from one atlas: sorting layers and sort by Y, tiled ground, a nine-slice panel, lit bricks with a normal map, and 10,000 sprites in one draw.";
+        "Sprites from one atlas: sorting layers and sort by Y, tiled ground, a nine-slice panel, lit bricks with a normal map, and 10,000 sprites in one draw. W opens a level with an animated knight, a pixel-perfect 2D camera and parallax.";
     public override bool FreeCamera => false;
 
     protected override void OnLoad()
@@ -30,6 +30,7 @@ internal sealed class SpritesScene : DemoScene
 
         _runtime = new SceneRuntime(App, Scene);
         _runtime.App.AddBehaviour<SpriteStation>(Scene.Root.Add(new Node("Sprite station")));
+        _runtime.App.AddBehaviour<SpriteLevel>(Scene.Root.Add(new Node("Sprite level")));
     }
 
     public override void Update(float deltaSeconds) => _runtime!.Update(Time);
@@ -218,7 +219,7 @@ internal sealed class SpriteStation : KeyScript
         static byte Byte(float value) => (byte)MathF.Round((value * 0.5f + 0.5f) * 255);
     }
 
-    private static (byte, byte, byte, byte) Color(char letter) => letter switch
+    internal static (byte, byte, byte, byte) Color(char letter) => letter switch
     {
         'k' => (24, 20, 37, 255), 'g' => (99, 199, 77, 255), 'G' => (62, 137, 72, 255), 'w' => (255, 255, 255, 255),
         'p' => (246, 117, 122, 255), 'm' => (58, 68, 102, 255), 'b' => (139, 155, 180, 255), 'n' => (116, 63, 57, 255),

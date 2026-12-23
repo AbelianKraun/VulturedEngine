@@ -15,7 +15,7 @@ public sealed record SpriteRegion(string Name, int X, int Y, int Width, int Heig
 }
 
 /// <summary>
-/// The named regions of a texture. An import setting or an atlas writes it (<see cref="Texture.Sprites"/>), and a script can
+/// The named regions of a texture and the clips made of them. An import setting or an atlas writes it (<see cref="Texture.Sprites"/>), and a script can
 /// slice a texture of its own by assigning one.
 /// </summary>
 public sealed class SpriteSheet
@@ -27,8 +27,9 @@ public sealed class SpriteSheet
     private readonly SpriteRegion[] _regions;
 
     /// <param name="width">Width of the texture the regions are measured in.</param>
-    /// <exception cref="ArgumentException">A region leaves the texture, repeats a name or has an invalid pivot or border.</exception>
-    public SpriteSheet(int width, int height, IEnumerable<SpriteRegion> regions)
+    /// <param name="clips">Animations a <see cref="SpriteAnimator"/> plays by name.</param>
+    /// <exception cref="ArgumentException">A region leaves the texture, repeats a name or has an invalid pivot or border, or a clip is not valid.</exception>
+    public SpriteSheet(int width, int height, IEnumerable<SpriteRegion> regions, IEnumerable<SpriteClip>? clips = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
@@ -43,12 +44,16 @@ public sealed class SpriteSheet
                 throw new ArgumentException($"Sprite region '{region.Name}' leaves the {width}x{height} texture.");
             if (!_byName.TryAdd(region.Name, region)) throw new ArgumentException($"Two sprite regions are named '{region.Name}'.");
         }
+        Clips = [.. clips ?? []];
+        SpriteClip.Validate(Clips);
     }
 
     /// <summary>Size in pixels of the texture as it was imported. A web export may store the texture smaller; regions keep these units.</summary>
     public int Width { get; }
     public int Height { get; }
     public IReadOnlyList<SpriteRegion> Regions => _regions;
+    /// <summary>The animations that came with the image, such as the tags of an Aseprite sheet.</summary>
+    public IReadOnlyList<SpriteClip> Clips { get; }
 
     /// <summary>The region called <paramref name="name"/>, or null.</summary>
     public SpriteRegion? Find(string name) => _byName.GetValueOrDefault(name);
@@ -84,7 +89,7 @@ public sealed class SpriteSheet
             throw new ArgumentException($"The borders of sprite region '{region.Name}' do not fit in it.");
     }
 
-    /// <summary>One line for the size, then one per region, as cooked textures store it.</summary>
+    /// <summary>One line for the size, then one per region and one per clip, as cooked textures store it. A clip's line starts with a tab.</summary>
     internal byte[] Write()
     {
         var text = new StringBuilder();
@@ -92,6 +97,11 @@ public sealed class SpriteSheet
         foreach (var region in _regions)
             text.Append(CultureInfo.InvariantCulture,
                 $"\n{region.Name}\t{region.X}\t{region.Y}\t{region.Width}\t{region.Height}\t{region.Pivot.X:R}\t{region.Pivot.Y:R}\t{region.Borders.X:R}\t{region.Borders.Y:R}\t{region.Borders.Z:R}\t{region.Borders.W:R}");
+        foreach (var clip in Clips)
+        {
+            text.Append(CultureInfo.InvariantCulture, $"\n\t{clip.Name}\t{(int)clip.Loop}");
+            foreach (var frame in clip.Frames) text.Append(CultureInfo.InvariantCulture, $"\t{frame.Region}\t{frame.Duration:R}\t{frame.Event}");
+        }
         return Encoding.UTF8.GetBytes(text.ToString());
     }
 
@@ -101,13 +111,21 @@ public sealed class SpriteSheet
         {
             var lines = Encoding.UTF8.GetString(bytes).Split('\n');
             var size = lines[0].Split('\t');
-            return new(Integer(size[0]), Integer(size[1]), lines.Skip(1).Select(line =>
+            return new(Integer(size[0]), Integer(size[1]), lines.Skip(1).Where(line => line[0] != '\t').Select(line =>
             {
                 var part = line.Split('\t');
                 return new SpriteRegion(part[0], Integer(part[1]), Integer(part[2]), Integer(part[3]), Integer(part[4]))
                 {
                     Pivot = new(Number(part[5]), Number(part[6])),
                     Borders = new(Number(part[7]), Number(part[8]), Number(part[9]), Number(part[10])),
+                };
+            }), lines.Skip(1).Where(line => line[0] == '\t').Select(line =>
+            {
+                var part = line.Split('\t');
+                return new SpriteClip
+                {
+                    Name = part[1], Loop = (SpriteLoop)Integer(part[2]),
+                    Frames = [.. part.Skip(3).Chunk(3).Select(frame => new SpriteFrame { Region = frame[0], Duration = Number(frame[1]), Event = frame[2] is { Length: > 0 } name ? name : null })],
                 };
             }));
         }

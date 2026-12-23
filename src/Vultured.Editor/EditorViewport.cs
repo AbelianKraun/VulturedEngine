@@ -60,6 +60,7 @@ internal sealed partial class EditorApp
                     DebugDraw.Frustum(projection.ViewProjection, new Vector4(1, 0.75f, 0.25f, 1));
             }
             if (target.Runtime.Sprite is { } sprite) DrawSpriteOutline(target, sprite);
+            if (target.Components?.Camera2D is { } flat) DrawCamera2D(target, flat);
             if (target.MeshRenderer?.Mesh is { } mesh)
                 DebugDraw.Box(mesh.LocalBox.Transform(target.WorldMatrix), new Vector4(0.37f, 0.82f, 1, 0.95f));
         }

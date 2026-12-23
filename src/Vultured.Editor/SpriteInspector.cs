@@ -119,13 +119,13 @@ internal sealed partial class EditorApp
         if (!names.SequenceEqual(_layerDraft.SortingLayers ?? [SortingLayers.Default])) _layerDraft = _layerDraft with { SortingLayers = [.. names] };
     }
 
-    private enum SpriteSlicing { None, Grid, Regions }
+    private enum SpriteSlicing { None, Grid, Regions, Aseprite }
 
     /// <summary>The part of an image's import settings that cuts it into named regions.</summary>
     private void DrawSpriteImport(string key)
     {
         var sprites = _importDraft!.Sprites;
-        var slicing = sprites is null ? SpriteSlicing.None : sprites.Regions is null ? SpriteSlicing.Grid : SpriteSlicing.Regions;
+        var slicing = sprites is null ? SpriteSlicing.None : sprites.Aseprite is not null ? SpriteSlicing.Aseprite : sprites.Regions is null ? SpriteSlicing.Grid : SpriteSlicing.Regions;
         EditorWidgets.Section(EditorIcon.Image, "Sprites");
         if (EnumCombo("Slice into", ref slicing))
         {
@@ -133,12 +133,20 @@ internal sealed partial class EditorApp
             sprites = slicing switch
             {
                 SpriteSlicing.None => null,
-                SpriteSlicing.Grid => (sprites ?? new()) with { Regions = null, CellWidth = Math.Max(1, sprites?.CellWidth is > 0 and var width ? width : 16),
+                SpriteSlicing.Grid => (sprites ?? new()) with { Regions = null, Aseprite = null, CellWidth = Math.Max(1, sprites?.CellWidth is > 0 and var width ? width : 16),
                     CellHeight = Math.Max(1, sprites?.CellHeight is > 0 and var height ? height : 16) },
-                _ => (sprites ?? new()) with { Regions = [.. _assets.ReadSprites(key)?.Regions ?? []] },
+                SpriteSlicing.Aseprite => (sprites ?? new()) with { Regions = null, Aseprite = Path.GetFileNameWithoutExtension(key) + ".json" },
+                _ => (sprites ?? new()) with { Aseprite = null, Regions = [.. _assets.ReadSprites(key)?.Regions ?? []] },
             };
         }
-        if (sprites is { Regions: null })
+        if (sprites?.Aseprite is { } sheet)
+        {
+            if (EditorWidgets.InputText("Aseprite JSON", ref sheet, 512)) sprites = sprites with { Aseprite = sheet };
+            ImGui.SetItemTooltip("The JSON data file exported with this sheet, relative to the image's folder. Its tags become clips.");
+            var canvas = sprites.Pivot;
+            if (EditorWidgets.DragFloat2("Pivot", ref canvas, 0.01f)) sprites = sprites with { Pivot = canvas };
+        }
+        else if (sprites is { Regions: null })
         {
             sprites = sprites with
             {
@@ -168,6 +176,10 @@ internal sealed partial class EditorApp
         }
         if (sprites is not null)
         {
+            // The frames to choose from are those of the last save.
+            var clips = sprites.Clips ?? [];
+            var edited = DrawSpriteClips("Clips", clips, _assets.ReadSprites(key));
+            if (edited != clips) sprites = sprites with { Clips = edited.Length == 0 ? null : edited };
             sprites = sprites with
             {
                 Extrude = Whole("Extrude (px)", sprites.Extrude, 0, SpriteImport.MaxMargin),
