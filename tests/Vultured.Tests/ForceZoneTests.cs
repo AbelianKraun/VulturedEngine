@@ -10,12 +10,17 @@ internal sealed class ForceStage : IDisposable
     public const float Frame = 1f / 60;
     private readonly ScriptAssembly _scripts = new(Type.EmptyTypes);
     private readonly Time _time = new();
+    private readonly SaveGames _games;
+    /// <summary>A folder of its own, so no test starts with the settings of another. It exists once something is saved.</summary>
+    private readonly string _saves = Path.Combine(Path.GetTempPath(), $"vultured-stage-{Guid.NewGuid():N}");
     private SceneRuntime? _runtime;
+
+    public ForceStage() => _games = new(new FileSaveStorage(_saves));
 
     public Scene Scene { get; } = new();
     public AppServices App => Runtime.App;
     private SceneRuntime Runtime => _runtime ??= new SceneRuntime(null!, Scene, null,
-        new() { Saves = new(new SaveGames(new FileSaveStorage(Path.Combine(Path.GetTempPath(), "vultured-force-tests")))) },
+        new() { Saves = new(_games) },
         isolatedWidgets: true, sharedScripts: _scripts);
 
     public Node Add(string name, NodeComponents components, Vector3 position = default)
@@ -50,6 +55,8 @@ internal sealed class ForceStage : IDisposable
     {
         _runtime?.Dispose();
         _scripts.Unload();
+        _games.Close();
+        if (Directory.Exists(_saves)) Directory.Delete(_saves, recursive: true);
     }
 }
 
