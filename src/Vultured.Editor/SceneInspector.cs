@@ -17,6 +17,11 @@ internal sealed partial class EditorApp
 
     private void DrawSceneInspector()
     {
+        if (EditingPrefab)
+        {
+            EditorWidgets.EmptyState("Light, sky and post-processing belong to a scene. A prefab is shown under a neutral light that is not saved.");
+            return;
+        }
         var any = false;
         if (Section(EditorIcon.Lightbulb, "Sky and clouds", open: true)) DrawEnvironment();
         if (Section(EditorIcon.Image, "Image and post-processing")) DrawPresentation();

@@ -70,10 +70,12 @@ internal sealed partial class EditorApp
         if (field.Tooltip is { } tooltip && ImGui.IsWindowHovered() && !ImGui.IsAnyItemActive()
             && ImGui.IsMouseHoveringRect(start, new Vector2(ImGui.GetItemRectMin().X, end.Y)))
             EditorWidgets.SetTooltip(tooltip);
+        MarkOverride(start, nodes, $"behaviourFields/{type}/{field.Name}");
         if (!BeginFieldMenu(start, width)) return;
         DrawFieldClipboard(ValueClip.FieldKind(type, field), shown, label.ToLowerInvariant(), copied => Once(copied));
         if (mixed.Count > 0 && ImGui.MenuItem($"Use the value of {nodes[0].Name}")) Once(shown);
         if (ImGui.MenuItem("Reset to script default", "", false, saved)) Once(null);
+        DrawOverrideMenu(nodes, $"behaviourFields/{type}/{field.Name}");
         ImGui.EndPopup();
 
         void Once(JsonNode? next)

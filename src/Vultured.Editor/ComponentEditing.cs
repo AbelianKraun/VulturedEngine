@@ -83,7 +83,7 @@ internal sealed class ComponentType
     public ComponentField[] Fields { get; }
 
     /// <summary>The property of <see cref="NodeComponents"/> that holds this component in a scene file.</summary>
-    public string Section => JsonNamingPolicy.CamelCase.ConvertName(
+    public string Section => field ??= JsonNamingPolicy.CamelCase.ConvertName(
         typeof(NodeComponents).GetProperties().Single(property => property.PropertyType == DataType).Name);
 
     public object Default => Activator.CreateInstance(DataType)!;

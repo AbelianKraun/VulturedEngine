@@ -298,6 +298,7 @@ internal sealed partial class EditorApp
     private void SelectProblemNode(Problem problem)
     {
         var id = problem.NodeId!.Value;
+        if (problem is { Scene: null, Asset: { } asset } && ProjectAssets.IsPrefab(asset) && _play is null) OpenPrefab(asset);
         if (FindNode() is null && _play is null && problem.Scene is { } scene) SwitchScene(scene, additive: false);
         if (FindNode() is not { } node)
         {

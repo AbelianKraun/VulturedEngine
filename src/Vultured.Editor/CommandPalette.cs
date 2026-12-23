@@ -19,6 +19,7 @@ internal sealed partial class EditorApp
         {
             EditorCommand.FindCommands or EditorCommand.Preferences or EditorCommand.ShowConsole => null,
             EditorCommand.PlayStop when _play is not null => null,
+            EditorCommand.PlayStop when EditingPrefab => "Close the prefab to play the scene.",
             EditorCommand.PauseResume or EditorCommand.GameFullscreen => _play is null ? "Start Play first." : null,
             EditorCommand.Step => _playClock?.Paused == true ? null : "Pause the game to step one frame.",
             EditorCommand.Grid or EditorCommand.TogglePivot or EditorCommand.ToggleSpace => null,

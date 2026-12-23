@@ -98,6 +98,7 @@ internal sealed partial class Workspace(string path)
     public string[] ListScenes() => Directory.EnumerateFiles(Scenes, "*.scene.json")
         .Select(file => Path.GetFileName(file)[..^".scene.json".Length]).Order(StringComparer.Ordinal).ToArray();
 
+    /// <param name="name">A scene, or the Assets path of a prefab to open as a <see cref="PrefabDocument"/>.</param>
     public SceneFile Load(string name)
     {
         var source = Read(ScenePath(name));
@@ -109,6 +110,7 @@ internal sealed partial class Workspace(string path)
     {
         var json = new ProjectAssets(Assets).ResolveReferences(source);
         using var document = JsonDocument.Parse(json);
+        if (ProjectAssets.IsPrefab(name) && !document.RootElement.TryGetProperty("root", out _)) return Prefabs.Resolve(PrefabDocument.Read(json));
         // Until first save, derive legacy IDs from the scene name and hierarchy position.
         if (document.RootElement.ValueKind == JsonValueKind.Object
             && document.RootElement.TryGetProperty("root", out var root) && Legacy(root))
@@ -129,6 +131,7 @@ internal sealed partial class Workspace(string path)
 
     public SceneFile CreateScene(string name, bool demo)
     {
+        CheckName(name);
         using var locked = Lock();
         var scene = SceneEditing.NewScene(demo);
         var json = SceneSerializer.Save(scene);
@@ -138,6 +141,7 @@ internal sealed partial class Workspace(string path)
 
     public SceneFile ImportScene(string source, string name)
     {
+        CheckName(name);
         using var locked = Lock();
         var scene = Decode(new ProjectAssets(Assets).ResolveReferences(File.ReadAllText(source)));
         var sourceDirectory = Path.GetDirectoryName(Path.GetFullPath(source))!;
@@ -155,6 +159,7 @@ internal sealed partial class Workspace(string path)
 
     public ProjectSettings SetStartup(string name)
     {
+        CheckName(name);
         using var locked = Lock();
         Load(name);
         var settings = Settings with { StartupScene = name };
@@ -351,19 +356,21 @@ internal sealed partial class Workspace(string path)
 
     internal string ScenePath(string name)
     {
+        if (ProjectAssets.IsPrefab(name)) return new ProjectAssets(Assets).TextureFile(name);
         CheckName(name);
         return Path.Combine(Scenes, name + ".scene.json");
     }
 
     private string SaveCore(string name, Scene scene)
     {
+        if (ProjectAssets.IsPrefab(name)) return Revision(Prefabs.Save(name, scene));
         var json = new ProjectAssets(Assets).SaveReferences(SceneSerializer.Save(scene));
         Write(ScenePath(name), json, durable: true);
         return Revision(json);
     }
 
     private static void Conflict(string name) =>
-        throw new InvalidOperationException($"Scene '{name}' changed on disk. Reload it before applying this edit.");
+        throw new InvalidOperationException($"{(ProjectAssets.IsPrefab(name) ? "Prefab" : "Scene")} '{name}' changed on disk. Reload it before applying this edit.");
 
     public static string Revision(string contents) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(contents)));
 

@@ -140,6 +140,32 @@ public sealed class Node
     public Transform Transform { get; }
     internal bool Transient { get; set; }
     internal PrefabLink? Prefab { get; set; }
+    private string? _prefabSource;
+
+    /// <summary>
+    /// The prefab this node is the root of an instance of, as its path under <c>Assets/</c> or the name it was registered
+    /// with. Null for any other node, the ones inside an instance included: see <see cref="PrefabRoot"/>.
+    /// </summary>
+    public string? PrefabSource
+    {
+        get => Prefab?.Asset ?? _prefabSource;
+        internal set => _prefabSource = value;
+    }
+
+    /// <summary>Whether this node is the root of a prefab instance, placed in the editor or spawned by a script.</summary>
+    public bool IsPrefabInstance => PrefabSource is not null;
+
+    /// <summary>The root of the innermost prefab instance this node is in, itself included, or null.</summary>
+    public Node? PrefabRoot
+    {
+        get
+        {
+            var node = this;
+            while (node is { IsPrefabInstance: false }) node = node.Parent;
+            return node;
+        }
+    }
+
     public bool Visible { get; set; } = true;
 
     /// <summary>Whether this node and every ancestor are <see cref="Visible"/>.</summary>

@@ -84,8 +84,9 @@ internal sealed partial class EditorApp
         var available = width - start - 12 * Scale;
         if (available < 66 * Scale) return;
         var state = _changedOnDisk ? "Changed on disk" : _dirty ? "Unsaved" : "";
-        var title = _projectHeader.Name + "   /   " + _sceneName;
-        var label = available < 250 * Scale ? _sceneName : title;
+        var trail = EditingPrefab ? [.. _prefabTrail, _sceneName] : new[] { _sceneName };
+        var title = string.Join("   /   ", trail.Select(DocumentTitle).Prepend(_projectHeader.Name));
+        var label = available < 250 * Scale ? DocumentTitle(_sceneName) : title;
         ImGui.PushFont(EditorFonts.Semibold);
         var statusWidth = state.Length == 0 ? 0 : ImGui.CalcTextSize(state).X + 14 * Scale;
         var visible = EditorWidgets.FitLabel(label, available - statusWidth);
@@ -142,9 +143,10 @@ internal sealed partial class EditorApp
         var center = MathF.Max(ImGui.GetItemRectMax().X + gap, (width - group) / 2);
         ImGui.SameLine(center);
         if (EditorWidgets.Toolbar(playIcon, playLabel,
-            play ? EditorTone.Primary : EditorTone.Danger, !play || canEdit)) RunCommand(EditorCommand.PlayStop);
+            play ? EditorTone.Primary : EditorTone.Danger, !play || canEdit && !EditingPrefab)) RunCommand(EditorCommand.PlayStop);
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled | ImGuiHoveredFlags.DelayShort))
-            EditorWidgets.SetTooltip(starting ? "Preparing scripts for Play…" : $"{playLabel} ({ShortcutLabel(EditorCommand.PlayStop)})\n"
+            EditorWidgets.SetTooltip(starting ? "Preparing scripts for Play…"
+                : EditingPrefab ? "Close the prefab to play the scene." : $"{playLabel} ({ShortcutLabel(EditorCommand.PlayStop)})\n"
                 + $"{ShortcutLabel(EditorCommand.ReleaseCursor)} releases the cursor during Play.");
         ImGui.SameLine();
         var paused = clock?.Paused == true;
@@ -231,6 +233,7 @@ internal sealed partial class EditorApp
 
     private void DrawHierarchy()
     {
+        RunPrefabAction();
         PresentSelection();
         _hierarchyFocused = _hierarchyVisible = false;
         if (!_hierarchyOpen) return;
@@ -247,12 +250,12 @@ internal sealed partial class EditorApp
         var addWidth = compact ? EditorWidgets.RowHeight * Scale : EditorWidgets.ToolbarWidth(EditorIcon.Plus, "Add");
         ImGui.SetNextItemWidth(-addWidth - ImGui.GetStyle().ItemSpacing.X);
         ImGui.SetNextWindowSizeConstraints(new(228 * Scale, 0), new(float.MaxValue, 350 * Scale));
-        if (EditorWidgets.BeginCombo("##scene", EditorWidgets.Label(EditorIcon.Layers, _sceneName + (_dirty ? " *" : ""))))
+        if (EditorWidgets.BeginCombo("##scene", EditorWidgets.Label(EditingPrefab ? EditorIcon.Package : EditorIcon.Layers, DocumentTitle(_sceneName) + (_dirty ? " *" : ""))))
         {
             DrawOpenScenes();
             ImGui.Separator();
             CommandMenuItem(EditorCommand.NewScene, "New scene…");
-            if (ImGui.MenuItem("Set current as startup", "", false, _sceneName != _projectHeader.StartupScene))
+            if (ImGui.MenuItem("Set current as startup", "", false, !EditingPrefab && _sceneName != _projectHeader.StartupScene))
                 Try(() =>
                 {
                     _projectHeader = _project.SetStartup(_sceneName);
@@ -348,8 +351,11 @@ internal sealed partial class EditorApp
         _ => EditorIcon.CircleDashed,
     };
 
-    private unsafe void DrawNode(Node node, HierarchyFilter? filter)
+    /// <param name="instance">The nodes that the prefab instance around this one has from its prefab; null outside of one.</param>
+    private unsafe void DrawNode(Node node, HierarchyFilter? filter, HashSet<Guid>? instance = null)
     {
+        var added = instance?.Contains(node.Id) == false;
+        if ((instance is null || added) && node.Prefab is { } link) instance = MembersOf(link);
         var children = node.Children.Where(child => !child.Transient && (filter?.Shown.Contains(child.Id) ?? true)).ToArray();
         var renaming = _renaming == node.Id;
         var flags = ImGuiTreeNodeFlags.OpenOnArrow
@@ -360,10 +366,11 @@ internal sealed partial class EditorApp
         if (children.Length > 0 && (filter is not null || _revealParents.Contains(node.Id))) ImGui.SetNextItemOpen(true);
         var muted = !node.Visible || filter is not null && !filter.Matches.Contains(node.Id);
         if (muted) ImGui.PushStyleColor(ImGuiCol.Text, Muted);
-        var label = renaming ? "" : DisplayName(node.Name);
+        var label = renaming ? "" : added ? EditorWidgets.Label(EditorIcon.Plus, DisplayName(node.Name)) : DisplayName(node.Name);
         var canHide = !renaming && node.Parent is not null;
         var expanded = EditorWidgets.TreeRow(NodeIcon(node), $"{label}###{node.Id}", flags, canHide ? EditorWidgets.RowHeight : 0);
         if (muted) ImGui.PopStyleColor();
+        if (added && ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip("Added to this instance. The prefab does not have it.");
         if (_revealNode == node.Id && !ImGui.IsItemVisible()) ImGui.SetScrollHereY(.5f);
         var overEye = canHide && EditorWidgets.DrawVisibilityAndCheckHover(node.Visible);
         if (ImGui.IsItemClicked() && !ImGui.IsItemToggledOpen())
@@ -400,7 +407,7 @@ internal sealed partial class EditorApp
             DrawRenameField(node);
         }
         if (!expanded) return;
-        foreach (var child in children) DrawNode(child, filter);
+        foreach (var child in children) DrawNode(child, filter, instance);
         ImGui.TreePop();
     }
 
@@ -544,6 +551,8 @@ internal sealed partial class EditorApp
 
     private void DrawNodeName(Node node)
     {
+        var start = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
         ImGui.AlignTextToFramePadding();
         ImGui.TextColored(Accent, EditorWidgets.Glyph(NodeIcon(node)));
         ImGui.SameLine();
@@ -557,6 +566,13 @@ internal sealed partial class EditorApp
         ImGui.SameLine();
         if (EditorWidgets.IconButton(node.Visible ? EditorIcon.Eye : EditorIcon.EyeOff, node.Visible ? "Hide object" : "Show object"))
             ToggleVisibility(node);
+        MarkOverride(start, [node], "name");
+        MarkOverride(start, [node], "visible");
+        if (OverridesAt([node], "name").Concat(OverridesAt([node], "visible")).ToArray() is { Length: > 0 } items && BeginFieldMenu(start, width))
+        {
+            DrawOverrideItems(items);
+            ImGui.EndPopup();
+        }
         if (invalid) EditorWidgets.ErrorText("Use 1–120 printable characters.");
     }
 
@@ -633,7 +649,9 @@ internal sealed partial class EditorApp
         var file = ScriptSources.SourceFile(type, _scriptFiles);
         var name = type[(type.LastIndexOf('.') + 1)..];
         var open = !_foldedBehaviours.Contains(type);
+        var start = ImGui.GetCursorScreenPos();
         EditorWidgets.Accordion(EditorIcon.FileCode, name, ref open, "Behaviour actions", out var actions, out var doubleClicked);
+        MarkOverride(start, nodes, $"behaviours/{type}");
         if (open) _foldedBehaviours.Remove(type);
         else _foldedBehaviours.Add(type);
         if (doubleClicked) EditBehaviourScript(type);
@@ -644,6 +662,7 @@ internal sealed partial class EditorApp
             if (file is null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                 EditorWidgets.SetTooltip($"No script under Assets is named {name}.cs.");
             DrawBehaviourClipboard(nodes, type);
+            DrawOverrideMenu(nodes, $"behaviours/{type}");
             if (ImGui.MenuItem("Reset fields to script defaults", "", false, nodes.Any(node => node.BehaviourFields?.ContainsKey(type) == true)))
                 Try(() => Mutate($"Reset fields of {type} on {MixedValues.Subject(nodes)}", () =>
                 {
@@ -1007,6 +1026,7 @@ internal sealed partial class EditorApp
             if (EditorWidgets.CancelDialog()) { _reloadTarget = null; ImGui.CloseCurrentPopup(); }
             ImGui.EndPopup();
         }
+        DrawLeavePrefab();
         if (_pendingDelete is not null) ImGui.OpenPopup("Delete objects");
         if (EditorWidgets.BeginDialog("Delete objects", 368))
         {
@@ -1031,7 +1051,7 @@ internal sealed partial class EditorApp
         if (_confirmClose) ImGui.OpenPopup("Close editor?");
         if (EditorWidgets.BeginDialog("Close editor?", 410))
         {
-            ImGui.TextWrapped("Open scenes have unsaved changes.");
+            ImGui.TextWrapped("Open scenes or prefabs have unsaved changes.");
             if (EditorWidgets.Dialog("Save and close", EditorTone.Primary)) Try(() => { SaveAllScenes(); Close(); });
             ImGui.SameLine();
             if (EditorWidgets.Dialog("Discard and close", EditorTone.Danger)) Close();

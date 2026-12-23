@@ -75,6 +75,7 @@ internal sealed partial class EditorApp
         if (visible)
         {
             _sceneViewFocused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
+            if (EditingPrefab) DrawPrefabBar();
             var available = ImGui.GetContentRegionAvail();
             if (!_showGame)
             {
@@ -198,6 +199,7 @@ internal sealed partial class EditorApp
         ImGui.Image(_sceneImage, size);
         _sceneHovered = ImGui.IsItemHovered();
         _sceneViewSize = size;
+        FramePrefab();
         // Any button focuses the Scene View, so its keys (tools, F, arrows) work after a right-click or middle-click too.
         if (_sceneHovered && (ImGui.IsMouseClicked(ImGuiMouseButton.Left) || ImGui.IsMouseClicked(ImGuiMouseButton.Right)
             || ImGui.IsMouseClicked(ImGuiMouseButton.Middle))) ImGui.SetWindowFocus();

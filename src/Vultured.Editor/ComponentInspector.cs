@@ -74,13 +74,16 @@ internal sealed partial class EditorApp
         var open = _componentAccordions.IsOpen(current);
         var title = current.Name == "meshRenderer" && ComponentEditing.MeshDriver(node.Components) is { } meshDriver
             ? $"{current.Label}  (mesh driven by {meshDriver})" : current.Label;
+        var top = ImGui.GetCursorScreenPos();
         EditorWidgets.Accordion(ComponentIcon(current), title, ref open, "Component actions", out var actions, out _);
+        MarkOverride(top, nodes, $"components/{current.Section}");
         _componentAccordions.Set(current, open);
         if (actions) ImGui.OpenPopup("Component actions");
         if (EditorWidgets.BeginPopup("Component actions"))
         {
             DrawComponentClipboard(nodes, current);
             DrawPresetMenu(nodes, current);
+            DrawOverrideMenu(nodes, $"components/{current.Section}");
             ImGui.Separator();
             if (ImGui.MenuItem("Remove component")) Try(() => Mutate($"Remove {current.Label} from {MixedValues.Subject(nodes)}", () =>
             {
@@ -181,6 +184,7 @@ internal sealed partial class EditorApp
                 MarkMixedField(field.Name, field);
                 useActive = !field.PerMember && (EditorWidgets.RowPicked || EnteredValue());
             }
+            MarkOverride(start, nodes, $"components/{current.Section}/{field.Name}");
             DrawComponentFieldMenu(start, width, nodes, card, field, before, mixed);
             ImGui.PopID();
             if (card.Rejected is { } rejected && rejected.Field == field.Name)

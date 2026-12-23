@@ -113,7 +113,7 @@ public sealed class EditorAssetTests : IDisposable
 
         variant.Transform.Position = Vector3.UnitZ;
         variant.Add(new Node("New child"));
-        prefabs.Apply(variant);
+        prefabs.Apply(variant, _ => true);
         var snapshot = Workspace.Decode(SceneSerializer.Save(scene));
         prefabs.Resolve(snapshot);
         var updated = Assert.Single(SceneEditing.Find(snapshot, group.Id).Children);

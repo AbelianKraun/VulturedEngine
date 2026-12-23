@@ -99,21 +99,13 @@ internal sealed partial class EditorTools
         Change("prefab_instantiate", "Add a linked prefab instance with fresh node IDs.", (scene, a) =>
             SceneEditing.Describe(project.Prefabs.Instantiate(scene, a.Text("asset"), a.IdOrNull("parentId"))),
             [AssetPath(), Parent()]),
-        Change("prefab_apply", "Write instance overrides back to its prefab asset.", (scene, a) =>
-        {
-            var node = project.Prefabs.Apply(SceneEditing.Find(scene, a.Id("nodeId")));
-            var id = node.Id;
-            project.Prefabs.Resolve(scene);
-            return SceneEditing.Describe(SceneEditing.Find(scene, id));
-        }, [NodeId()], destructive: true),
-        Change("prefab_revert", "Reset an instance to its current prefab asset while keeping node IDs.", (scene, a) =>
-            SceneEditing.Describe(project.Prefabs.Revert(SceneEditing.Find(scene, a.Id("nodeId")))), [NodeId()], destructive: true),
         Change("prefab_unpack", "Remove the outer prefab link and keep the current subtree.", (scene, a) =>
         {
             var node = SceneEditing.Find(scene, a.Id("nodeId"));
             node.Prefab = null;
             return SceneEditing.Describe(node);
         }, [NodeId()]),
+        .. PrefabTools(),
     ];
 
     private static Parameter AssetPath() => Value("asset", "Path relative to Assets, including the extension.");

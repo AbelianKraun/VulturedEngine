@@ -17,10 +17,16 @@ public sealed class PrefabService
 {
     internal const string Extension = ".prefab.json";
 
-    private sealed class Pool(string key, Node template)
+    private sealed class Pool
     {
-        public string Key { get; } = key;
-        public Node Template { get; } = template;
+        public Pool(string key, Node template)
+        {
+            (Key, Template) = (key, template);
+            template.PrefabSource = key;
+        }
+
+        public string Key { get; }
+        public Node Template { get; }
         public Stack<NodeCopy> Idle { get; } = [];
     }
 

@@ -277,6 +277,7 @@ internal sealed partial class EditorApp
             });
         if (EditorWidgets.BeginPopupContextItem("Asset"))
         {
+            if (ProjectAssets.IsPrefab(asset) && ImGui.MenuItem("Open prefab")) Try(() => OpenPrefab(asset));
             DrawRevealAsset(asset);
             if (ImGui.MenuItem("Move or rename…"))
             {
@@ -563,7 +564,9 @@ internal sealed partial class EditorApp
         ImGui.SetNextItemWidth(-1);
         var enter = EditorWidgets.InputTextWithHint("##destination", "Folder/name.ext", ref _moveDestination, 512, ImGuiInputTextFlags.EnterReturnsTrue);
         if (HasUnsavedScenes) EditorWidgets.ErrorText("Save all open scenes first. Moving reloads their edit history.");
-        var ready = !HasUnsavedScenes && _moveDestination.Trim().Length > 0 && _moveDestination != key;
+        var editing = key.Equals(_sceneName, StringComparison.OrdinalIgnoreCase) || _openScenes.ContainsKey(key);
+        if (editing) EditorWidgets.ErrorText("Close this prefab first.");
+        var ready = !HasUnsavedScenes && !editing && _moveDestination.Trim().Length > 0 && _moveDestination != key;
         ImGui.BeginDisabled(!ready);
         if ((EditorWidgets.Dialog("Move", EditorTone.Primary) || enter) && ready) Try(() =>
         {
@@ -708,6 +711,7 @@ internal sealed partial class EditorApp
         }
         ImGui.BeginGroup();
         ImGui.TextWrapped(preview.Details);
+        if (ProjectAssets.IsPrefab(key) && EditorWidgets.Action("Open prefab", EditorTone.Primary)) Try(() => OpenPrefab(key));
         if (EditorWidgets.Action("Find references")) Try(() => _assetUsers = _assets.ReferencesTo(key));
         if (_assetUsers is { } users)
         {
@@ -834,29 +838,6 @@ internal sealed partial class EditorApp
         ImGui.BeginDisabled(_scriptJob is not null);
         if (EditorWidgets.Action("Compile")) StartScriptCompile(force: true);
         ImGui.EndDisabled();
-    }
-
-    private void DrawAssetLinks(Node node)
-    {
-        if (node.Prefab is not { } prefab) return;
-        ImGui.TextWrapped($"Prefab  {prefab.Asset}");
-        if (EditorWidgets.Action("Apply overrides")) Try(() =>
-        {
-            Mutate($"Apply prefab overrides to {node.Name}", () =>
-            {
-                using (_project.Lock()) _project.Prefabs.Apply(node);
-                RebindAssets();
-            });
-            Report($"Updated {prefab.Asset}");
-        });
-        ImGui.SameLine();
-        if (EditorWidgets.Action("Revert")) Try(() => Mutate($"Revert prefab {node.Name}", () =>
-        {
-            _project.Prefabs.Revert(node);
-            _graphics.Bind(_editScene);
-        }));
-        ImGui.SameLine();
-        if (EditorWidgets.Action("Unpack", EditorTone.Danger)) Try(() => MutateNode($"Unpack prefab {node.Name}", node, () => node.Prefab = null));
     }
 
     private void RefreshAssetResources()

@@ -326,7 +326,45 @@ material.TriplanarScale = 2;
 
 Select a node with its children and use **Assets → New → Prefab from selection**. Double-click the `.prefab.json` file to add an instance. A prefab can itself contain linked instances. If you create an asset from the root of an instance, **Variant from selection** saves the changes as a variant of the source prefab.
 
-Edit the instance's nodes from the hierarchy and the inspector. Local changes take precedence over the same fields of the prefab. **Apply overrides** updates the linked asset, **Revert** restores the asset's current values and **Unpack** breaks the external link. **Refresh** in the browser rereads assets changed outside the editor. References between the prefab's nodes are remapped on every new instance.
+**Refresh** in the browser rereads assets changed outside the editor. References between the prefab's nodes are remapped on every new instance.
+
+### Edit a prefab on its own
+
+Choose **Open prefab** in the inspector of an instance, in the menu of the asset or in the **Asset** tab. The scene view then shows only the prefab, and the hierarchy lists its nodes. The bar over the view leads back: click the scene or an outer prefab in it, or **Done** for the previous one.
+
+- A prefab without a directional light is lit by a neutral one. It is a preview and is not saved. Scene settings, baking and Play belong to a scene, so they are off here.
+- **Ctrl+S** saves the prefab, and every instance follows. If you leave with unsaved changes, the editor asks whether to save them.
+- Each prefab has its own undo history. Recovery copies work as for a scene, and a problem in a prefab opens the prefab at the node.
+- A prefab has one root node. What you add beside it moves below it and stays where it stood in the world.
+
+### Override properties on an instance
+
+Edit an instance in the scene like any other nodes. The instance keeps what you change, and everything else follows the prefab. An override can be:
+
+- a property of a node, a component or a script. A vector or a list counts as one value.
+- a component or behaviour that the instance adds or removes.
+- a node that the instance adds, removes or moves to another parent, and the order of the nodes.
+
+The inspector marks overridden rows with a bar on the left, and the hierarchy marks added nodes with a plus. Right-click a marked row, or open the menu of a component, to choose **Revert to prefab** or **Apply to** the prefab. The root of the instance also lists all its overrides, with **Apply all** and **Revert all**.
+
+- Apply writes the value to the asset. Instances that override the same property keep their own value.
+- The name, position and rotation of the instance's root place it in the scene. **Apply all** and **Revert all** leave them alone. Apply or revert them from their own menu.
+- For a variant or a nested prefab, the menu offers each prefab the node comes from. If a prefab in between overrides the same property, its value still wins.
+- Undo after an apply restores the scene and not the asset file. Use source control to get the earlier asset back.
+- **Unpack** turns the instance into plain nodes.
+
+From the command line, a prefab's path works wherever an operation takes a `scene`. An open editor follows `prefab_open` and `prefab_close`:
+
+```powershell
+& $editor call $project prefab_open '{"asset":"Props/Crate.prefab.json"}'
+& $editor call $project node_add '{"scene":"Props/Crate.prefab.json","primitive":"Sphere","name":"Knob"}'
+& $editor call $project prefab_close '{"save":true}'
+& $editor call $project prefab_overrides '{"scene":"Main","nodeId":"<instance-id>"}'
+& $editor call $project prefab_apply '{"scene":"Main","nodeId":"<node-id>","path":"components/pointLight/intensity"}'
+& $editor call $project prefab_revert '{"scene":"Main","nodeId":"<instance-id>"}'
+```
+
+`prefab_overrides` gives the node, the `path` and the prefabs to apply to (`applyTo`) for each override. Pass one of them as `asset` to `prefab_apply` to choose it. Without a `path`, `prefab_apply` and `prefab_revert` take every override of the instance except its placement, or those at and below another node. Without `save`, `prefab_close` lets the editor ask about unsaved changes.
 
 ### Spawn nodes at runtime
 
@@ -352,6 +390,7 @@ public sealed class EnemySpawner : Behaviour
 - `App.Instantiate(node, position, rotation, parent)` copies a node of the scene with its children, components and script fields. Behaviours added with `App.AddBehaviour` are not copied.
 - `App.Spawn(node, parent)` makes a node built in code live. `App.Prefabs.Register(name, node)` lets `Spawn` copy such a node by name.
 - Spawning and destroying is safe inside any callback, collision and animation events included. A despawned instance gets new node IDs. To keep spawned instances in a save, see [Save games](SAVES.md#prefabs-spawned-at-runtime).
+- `node.PrefabSource` is the prefab a node is an instance of, as its path under `Assets/`, or null. `node.IsPrefabInstance` tells the two apart, and `node.PrefabRoot` finds the instance around any of its nodes, such as the one a ray hit. They work for instances placed in the editor, spawned ones and copies, in exported games too. Variants and instances spawn with their overrides.
 - Adding a node with `Node.Add` alone draws its mesh and lights, but creates no body, particles or behaviours. Use `App.Spawn` for those.
 - What a script creates with `App.CreateMesh`, `App.CreateMaterial` and similar calls lives until the scene ends, so share it between instances instead of creating it in each `Start`. Stop the tweens a behaviour started in its `Stop`.
 
@@ -432,11 +471,11 @@ The status bar shows how many problems the project has, and **Play blocked** whe
 | **Reported by scripts** | What scripts pass to `App.Problems` | The script clears it, you save the script, or you start Play again |
 | **Missing references** | Assets and behaviour types that a scene, prefab or material names but the project does not have | You restore the asset or remove the reference |
 | **Scenes** | Scenes that do not load and components with invalid settings | You save the corrected scene |
-| **Assets** | Files that do not import, and tilesets, sounds and colour tables that cannot be read | The file imports or can be read |
+| **Assets** | Files that do not import, tilesets, sounds and colour tables that cannot be read, and prefabs that do not load or have components with invalid settings | The file imports or can be read, or you save the corrected prefab |
 | **Shaders** | Shader errors by line, and surface graphs that do not compile | The shader or the graph compiles |
 | **Renderer** | Vulkan validation messages, with `--validation` | You clear it |
 
-Click an entry to go to its cause. An entry with a file opens it at the line in your code editor. Otherwise the editor selects the node, opening its scene if needed, or the asset. A problem reported by a script selects its node, or opens the script if that node is not in the open scene. The selected entry shows its stack trace, and each frame opens its own line. Right-click for the other choices.
+Click an entry to go to its cause. An entry with a file opens it at the line in your code editor. Otherwise the editor selects the node, opening its scene or prefab if needed, or the asset. A problem reported by a script selects its node, or opens the script if that node is not in the open scene. The selected entry shows its stack trace, and each frame opens its own line. Right-click for the other choices.
 
 The editor checks the saved files when it opens and when a script, a scene or an asset changes on disk, but not during Play. Unsaved edits are checked when you save. **Check again** repeats everything. **Clear** empties the list; a problem that is still there returns with the next check. The list is kept in `Library/problems.json`, where a standalone `play` run replaces the entries of its scripts and of the last run.
 

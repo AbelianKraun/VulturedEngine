@@ -125,6 +125,7 @@ internal sealed partial class EditorApp
 
     private void StartBake(BakeKind kind)
     {
+        if (EditingPrefab) throw new InvalidOperationException("Close the prefab first: baked data belongs to a scene.");
         var scene = _editScene;
         var settings = scene.Baking;
         var geometry = BakeGeometry.Capture(scene);

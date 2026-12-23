@@ -203,7 +203,8 @@ internal sealed class SceneRecovery(Workspace project, string folder) : IDisposa
         Directory.Delete(SessionFolder, recursive: true);
     }
 
-    private string SessionPath(string scene) => Path.Combine(SessionFolder, scene + Extension);
+    // A prefab's name is a path, so the file name escapes its folders. Scene names have no character to escape.
+    private string SessionPath(string scene) => Path.Combine(SessionFolder, Uri.EscapeDataString(scene) + Extension);
 
     private string CopyPath(RecoveryCopy copy) => Path.Combine(folder, copy.Id + Extension);
 
@@ -240,13 +241,14 @@ internal sealed class SceneRecovery(Workspace project, string folder) : IDisposa
 
     private RecoveryCopy Describe(string path, bool live)
     {
-        var scene = Path.GetFileName(path)[..^Extension.Length];
-        var id = $"{Path.GetFileName(Path.GetDirectoryName(path))}/{scene}";
+        var file = Path.GetFileName(path)[..^Extension.Length];
+        var id = $"{Path.GetFileName(Path.GetDirectoryName(path))}/{file}";
+        var scene = Uri.UnescapeDataString(file);
         DateTime? fileSavedAt = null;
         try
         {
-            var file = project.ScenePath(scene);
-            if (File.Exists(file)) fileSavedAt = File.GetLastWriteTimeUtc(file);
+            var source = project.ScenePath(scene);
+            if (File.Exists(source)) fileSavedAt = File.GetLastWriteTimeUtc(source);
             var document = Read(path);
             Workspace.Decode(document.Content.GetRawText());
             return new(id, scene, document.SavedAt, document.BaseRevision, live)

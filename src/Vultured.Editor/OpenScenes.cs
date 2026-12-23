@@ -43,6 +43,8 @@ internal sealed partial class EditorApp
         ResetView();
         LoadViewBookmarks();
         PruneSelection();
+        if (EditingPrefab) _framePrefab = true;
+        else _prefabTrail.Clear();
         _changedOnDisk = false;
         _hierarchySearch = "";
         _activeField = null;
@@ -57,6 +59,13 @@ internal sealed partial class EditorApp
         _colliderMeshes.Clear();
         RefreshOverlays();
         Report($"Opened {name}");
+    }
+
+    /// <summary>Opens a scene the user chose, after asking about an unsaved prefab.</summary>
+    private void GoToScene(string name)
+    {
+        if (EditingPrefab) LeavePrefab(name);
+        else SwitchScene(name, additive: false);
     }
 
     private OpenDocument ReadDocument(string name)
@@ -82,6 +91,12 @@ internal sealed partial class EditorApp
 
     private void RefreshOverlays()
     {
+        if (EditingPrefab)
+        {
+            ClearOverlays();
+            AddPreviewLight();
+            return;
+        }
         var overlays = new List<(Node Root, Scene Source)>();
         foreach (var file in AdditiveSceneFiles())
         {
@@ -116,12 +131,14 @@ internal sealed partial class EditorApp
         if (refresh) RefreshOverlays();
     }
 
-    private void SaveAllScenes()
+    private void SaveAllScenes() => SaveDocuments([.. _openScenes.Keys, _sceneName]);
+
+    private void SaveDocuments(IReadOnlyCollection<string> names)
     {
-        Save();
-        foreach (var (name, document) in _openScenes.ToArray())
+        if (names.Contains(_sceneName)) Save();
+        foreach (var name in names)
         {
-            if (!document.Dirty) continue;
+            if (!_openScenes.TryGetValue(name, out var document) || !document.Dirty) continue;
             var revision = _project.Save(name, document.Scene, document.Revision);
             document.History.MarkSaved(document.Scene);
             _openScenes[name] = document with { Revision = revision };
@@ -139,12 +156,12 @@ internal sealed partial class EditorApp
             if (scene == _projectHeader.StartupScene) suffix += " (startup)";
             ImGui.PushID(scene);
             if (EditorWidgets.SelectionRow(GitBadge(_project.ScenePath(scene)) + scene + suffix + (modified ? " *" : ""), active) && !active)
-                Try(() => SwitchScene(scene, additive: false));
+                Try(() => GoToScene(scene));
             if (EditorWidgets.BeginPopupContextItem("Scene actions"))
             {
                 if (_gitRepository is not null && ImGui.MenuItem("Source control history"))
                     SelectGitFile(_project.ScenePath(scene));
-                if (ImGui.MenuItem("Open additively", "", false, !active || !_additiveScenes.Contains(scene)))
+                if (ImGui.MenuItem("Open additively", "", false, !EditingPrefab && (!active || !_additiveScenes.Contains(scene))))
                     Try(() =>
                     {
                         if (active) { _additiveScenes.Add(scene); RefreshOverlays(); }

@@ -142,6 +142,7 @@ public static partial class SceneSerializer
         node.BehaviourFields = dto.BehaviourFields;
         node.Components = dto.Components;
         node.Prefab = dto.Prefab;
+        node.PrefabSource = dto.PrefabSource;
         node.Visible = dto.Visible;
         node.LayerMask = dto.LayerMask ?? 1;
         node.Tag = dto.Tag;
@@ -175,6 +176,7 @@ public static partial class SceneSerializer
         BehaviourFields = node.BehaviourFields,
         Components = node.Components,
         Prefab = node.Prefab,
+        PrefabSource = node.Prefab is null ? node.PrefabSource : null,
         Visible = node.Visible,
         LayerMask = node.LayerMask == 1 ? null : node.LayerMask,
         Tag = node.Tag,
@@ -376,6 +378,8 @@ public static partial class SceneSerializer
         public Dictionary<string, JsonObject>? BehaviourFields { get; set; }
         public NodeComponents? Components { get; set; }
         public PrefabLink? Prefab { get; set; }
+        /// <summary>What <see cref="Prefab"/> comes down to in a game package, where nothing merges with the asset any more.</summary>
+        public string? PrefabSource { get; set; }
         public bool Visible { get; set; } = true;
         public uint? LayerMask { get; set; }
         public string? Tag { get; set; }

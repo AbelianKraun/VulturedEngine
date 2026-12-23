@@ -103,6 +103,12 @@ internal sealed partial class EditorApp : Application
             if (!name.Equals(_sceneName, StringComparison.OrdinalIgnoreCase) && _additiveScenes.Add(name))
                 _openScenes.Add(name, ReadDocument(name));
         if (_additiveScenes.Count > 0) _additiveScenes.Add(_sceneName);
+        if (EditingPrefab)
+        {
+            _framePrefab = true;
+            _prefabTrail.Add(_projectHeader.StartupScene);
+        }
+        _prefabModeStamp = PrefabModeState.Stamp(_project);
         RefreshOverlays();
         Window.FileDrop += ImportDroppedFiles;
         ResetView();
@@ -220,8 +226,11 @@ internal sealed partial class EditorApp : Application
 
     internal override void OnDebugUiRendered() => EditorDock.DrawTabUnderlines(Scale);
 
-    private void StartPlayOnLoad() =>
+    private void StartPlayOnLoad()
+    {
+        if (EditingPrefab) throw new InvalidOperationException("A prefab cannot be played. Open a scene that uses it.");
         EnterPlay(CompileScripts().GetAwaiter().GetResult(), CapturePlayScenes());
+    }
 
     protected override void OnUpdate()
     {
@@ -262,6 +271,7 @@ internal sealed partial class EditorApp : Application
             Try(UpdatePresentationPreview);
         }
         SyncSceneViewState();
+        SyncPrefabMode();
         PrepareViews();
     }
 
@@ -344,11 +354,18 @@ internal sealed partial class EditorApp : Application
     private void Mutate(string name, Action action, bool mergeUndo = false,
         IReadOnlyList<Node>? nodes = null, bool settingsOnly = false)
     {
+        if (settingsOnly && EditingPrefab) throw new InvalidOperationException("Close the prefab to change the settings of a scene.");
         var start = Stopwatch.GetTimestamp();
         var before = SceneEditState.Capture(_editScene, nodes, settingsOnly);
+        var prefab = EditingPrefab ? _editScene.Root.Children.First(node => !node.Transient).Id : (Guid?)null;
         try
         {
             action();
+            if (prefab is { } root)
+            {
+                PrefabDocument.Adopt(_editScene, root);
+                AddPreviewLight();
+            }
             var after = SceneEditState.Capture(_editScene, nodes, settingsOnly);
             if (!mergeUndo) _history.EndGesture();
             _history.Record(name, before, after, name);
@@ -474,13 +491,13 @@ internal sealed partial class EditorApp : Application
         {
             if (!File.Exists(_project.ScenePath(_sceneName)))
             {
-                if (!_changedOnDisk) Report("The current scene was removed from disk.", error: true);
+                if (!_changedOnDisk) Report($"{_sceneName} was removed from disk.", error: true);
                 _changedOnDisk = true;
                 return;
             }
             var changed = _project.GetRevision(_sceneName) != _revision;
             if (changed && !_dirty) Load(_sceneName);
-            else if (changed && !_changedOnDisk) Report("Scene changed on disk. Reload to use the external version.", error: true);
+            else if (changed && !_changedOnDisk) Report($"{_sceneName} changed on disk. Reload to use the external version.", error: true);
             _changedOnDisk = changed;
             CheckInactiveScenes();
         });

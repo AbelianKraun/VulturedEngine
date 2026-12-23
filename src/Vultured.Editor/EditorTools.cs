@@ -452,7 +452,7 @@ internal sealed partial class EditorTools(Workspace project)
     private static Parameter Flag(string name, string description, bool required) => new(name, "boolean", description, required);
     private static Parameter Vector(string name, string description, bool required = true, int length = 3) =>
         new(name, "array", description, required, length, "number");
-    private static Parameter Scene(bool required = true) => Value("scene", "Scene name without .scene.json.", required);
+    private static Parameter Scene(bool required = true) => Value("scene", "Scene name without .scene.json, or the Assets path of a prefab.", required);
     private static Parameter NodeId() => Value("nodeId", "Node UUID from scene_inspect.");
     private static Parameter Parent() => Value("parentId", "Parent UUID. Omit for the scene root.", false);
     private static Parameter Additive() => new("additive", "array", "Scene names to load beside the primary scene.", false, ElementType: "string");

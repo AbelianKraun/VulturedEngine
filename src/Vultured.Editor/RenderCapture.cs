@@ -16,6 +16,8 @@ internal static class RenderCapture
         if (File.Exists(target) || Directory.Exists(target)) throw new IOException("Capture output already exists.");
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         scene ??= workspace.Settings.StartupScene;
+        // Only the editor can show a prefab on its own.
+        editor |= ProjectAssets.IsPrefab(scene);
         var candidate = target + "." + Guid.NewGuid().ToString("N") + ".png";
         try
         {

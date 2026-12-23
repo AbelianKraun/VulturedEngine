@@ -46,8 +46,8 @@ internal static class SceneViewBookmarks
 
     private static string PathFor(Workspace workspace, string scene)
     {
-        Workspace.CheckName(scene);
-        return Path.Combine(workspace.PathOnDisk, ".editor-views", scene + ".json");
+        if (!ProjectAssets.IsPrefab(scene)) Workspace.CheckName(scene);
+        return Path.Combine(workspace.PathOnDisk, ".editor-views", Uri.EscapeDataString(scene) + ".json");
     }
 
     public static SceneViewBookmark?[] Read(Workspace workspace, string scene)

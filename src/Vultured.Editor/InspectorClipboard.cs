@@ -80,6 +80,7 @@ internal sealed partial class EditorApp
         if (!BeginFieldMenu(start, width)) return;
         DrawFieldClipboard(ValueClip.FieldKind(card.Type, field), value, ComponentEditing.FieldLabel(field.Name).ToLowerInvariant(), Write);
         if (mixed && ImGui.MenuItem($"Use the value of {nodes[0].Name}")) Write(value);
+        DrawOverrideMenu(nodes, $"components/{card.Type.Section}/{field.Name}");
         ImGui.EndPopup();
 
         void Write(JsonNode? next)
@@ -119,12 +120,14 @@ internal sealed partial class EditorApp
         EditorWidgets.MarkMixed(mixed, 3);
         DragEdit(part.ToString(), changed, () => TransformEditing.Change(nodes, part, value, typed: ImGui.GetIO().WantTextInput), nodes,
             $"{verb} {MixedValues.Subject(nodes)}");
+        MarkOverride(start, nodes, part.ToString().ToLowerInvariant());
         if (BeginFieldMenu(start, width))
         {
             var name = part.ToString().ToLowerInvariant();
             var active = TransformEditing.Copy(nodes[0])[name]!;
             DrawFieldClipboard(part == TransformPart.Rotation ? "rotation" : "vector3", active, name, copied => Write($"Paste {name} to", copied));
             if (mixed != 0 && ImGui.MenuItem($"Use the value of {nodes[0].Name}")) Write($"Match {name} of", active);
+            DrawOverrideMenu(nodes, name);
             ImGui.EndPopup();
 
             void Write(string action, JsonNode copied) => Try(() => Mutate($"{action} {MixedValues.Subject(nodes)}", () =>

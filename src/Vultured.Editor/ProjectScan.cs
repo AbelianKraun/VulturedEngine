@@ -33,9 +33,10 @@ internal static class ProjectScan
                 var asset = document.StartsWith("Assets/", StringComparison.Ordinal) ? document["Assets/".Length..] : null;
                 foreach (var reference in references)
                     if (asset is not null && prefabs.TryGetValue(asset, out var prefab) && Users(prefab, reference) is { Length: > 0 } nodes)
-                        problems.AddRange(nodes.Select(node => Missing(reference) with { Asset = asset, Node = (string?)node["name"] }));
+                        problems.AddRange(nodes.Select(node => Missing(reference) with { Asset = asset, NodeId = (Guid?)node["id"], Node = (string?)node["name"] }));
                     else problems.Add(Missing(reference) with { Asset = asset, File = asset is null ? document : null });
             }
+        foreach (var key in prefabs.Keys) CheckPrefab(project, assets, key, missing.GetValueOrDefault("Assets/" + key) ?? [], problems);
         foreach (var name in project.ListScenes())
             CheckScene(project, assets, name, missing.GetValueOrDefault($"Scenes/{name}{SceneExtension}") ?? [], broken, scriptTypes, problems);
         return [.. problems];
@@ -87,13 +88,42 @@ internal static class ProjectScan
                 if (scriptTypes is null) continue;
                 foreach (var node in Nodes(root))
                     foreach (var type in (node["behaviours"] as JsonArray ?? []).Select(type => (string)type!).Where(type => !scriptTypes.Contains(type)))
-                        problems.Add(MissingScript(type) with { Asset = key, Node = (string?)node["name"] });
+                        problems.Add(MissingScript(type) with { Asset = key, NodeId = (Guid?)node["id"], Node = (string?)node["name"] });
             }
             catch (Exception error) when (error is IOException or JsonException or InvalidOperationException or NullReferenceException)
             {
                 problems.Add(new(ProblemOrigin.Scan, ProblemSource.Assets, LogLevel.Error, $"Cannot read the prefab: {error.Message}") { Asset = key });
             }
         return prefabs;
+    }
+
+    /// <summary>Checks what a prefab sets itself. What it takes from a nested or base prefab is listed with that one.</summary>
+    private static void CheckPrefab(Workspace project, ProjectAssets assets, string key, string[] missing, List<Problem> problems)
+    {
+        Scene scene;
+        try { scene = project.Load(key).Scene; }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            problems.Add(new(ProblemOrigin.Scan, ProblemSource.Assets, LogLevel.Error, $"The prefab does not load: {error.GetBaseException().Message}") { Asset = key });
+            return;
+        }
+        var root = scene.Root.Children[0];
+        var overrides = SceneEditing.Traverse(root).Where(node => PrefabAssets.InstanceOf(node) == node).SelectMany(PrefabAssets.Overrides).ToArray();
+        foreach (var node in SceneEditing.Traverse(root))
+        {
+            var linked = PrefabAssets.InstanceOf(node)?.Prefab!.Ids.ContainsValue(node.Id) == true;
+            foreach (var type in ComponentEditing.Types)
+            {
+                if (linked && !overrides.Any(item => item.Node == node.Id && item.At($"components/{type.Section}"))) continue;
+                try { type.Validate(node, assets); }
+                // The reference it lacks has its own entry.
+                catch (Exception error) when (error is not OutOfMemoryException && missing.Any(error.Message.Contains)) { }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                {
+                    problems.Add(new(ProblemOrigin.Scan, ProblemSource.Assets, LogLevel.Error, $"{type.Label}: {error.Message}") { Asset = key, NodeId = node.Id, Node = node.Name });
+                }
+            }
+        }
     }
 
     private static Problem MissingScript(string type) =>

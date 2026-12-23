@@ -71,6 +71,8 @@ internal sealed partial class EditorApp
     {
         var active = nodes[0];
         var subject = MixedValues.Subject(nodes);
+        var start = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
         if (EditorWidgets.BeginCombo("Tag", active.Tag ?? "Untagged"))
         {
             if (EditorWidgets.SelectionRow("Untagged##none", active.Tag is null))
@@ -81,11 +83,26 @@ internal sealed partial class EditorApp
             ImGui.EndCombo();
         }
         if (nodes.Any(node => node.Tag != active.Tag)) EditorWidgets.MarkMixed();
+        Overridden("tag");
+        start = ImGui.GetCursorScreenPos();
         var mask = active.LayerMask;
         var mixed = nodes.Any(node => node.LayerMask != active.LayerMask);
         if (EditorWidgets.MaskCombo("Render layers", ref mask, PhysicsLayers.Count, Layers.NameOf))
             Change($"Change render layers of {subject}", node => node.LayerMask = mask);
         if (mixed) EditorWidgets.MarkMixed();
+        Overridden("layerMask");
+
+        void Overridden(string path)
+        {
+            MarkOverride(start, nodes, path);
+            ImGui.PushID(path);
+            if (OverridesAt(nodes, path) is { Length: > 0 } items && BeginFieldMenu(start, width))
+            {
+                DrawOverrideItems(items);
+                ImGui.EndPopup();
+            }
+            ImGui.PopID();
+        }
 
         void Change(string name, Action<Node> change) => Try(() => Mutate(name, () =>
         {

@@ -60,7 +60,7 @@ internal sealed partial class EditorApp
                 {
                     foreach (var scene in _project.ListScenes())
                         if (ImGui.MenuItem(scene, "", scene == _sceneName))
-                            Try(() => SwitchScene(scene, additive: false));
+                            Try(() => GoToScene(scene));
                     ImGui.EndMenu();
                 }
                 CommandMenuItem(EditorCommand.Save);

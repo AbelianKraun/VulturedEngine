@@ -54,6 +54,7 @@ internal sealed class NodeCopy
         copy.Name = source.Name;
         copy.Tag = source.Tag;
         copy.Visible = source.Visible;
+        copy.PrefabSource = source.PrefabSource;
         copy.LayerMask = source.LayerMask;
         copy.Transform.Position = source.Transform.Position;
         copy.Transform.Rotation = source.Transform.Rotation;
