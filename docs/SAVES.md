@@ -83,15 +83,11 @@ public sealed class Options : Behaviour
 
     public override void Start()
     {
-        App.Audio.MasterGain = App.Settings.Get("volume", 0.8f);
         _jump = App.Settings.Section("keys").Get("jump", Key.Space);
     }
 
-    public void SetVolume(float volume)
-    {
-        App.Audio.MasterGain = volume;
-        App.Settings.Set("volume", volume);
-    }
+    // The mixer keeps the player's volumes in the settings and restores them: see AUDIO.md.
+    public void SetVolume(float volume) => App.Mixer.Master.UserVolume = volume;
 
     public void SetJump(Key key)
     {
@@ -125,7 +121,7 @@ A failed `Save` or `Load` logs an error and fails its task. The game goes on.
 - A damaged slot appears in `List()` with its `Error`. It does not load and stays on disk.
 - A write goes to a temporary file that then replaces the slot. If the write fails, the slot keeps its previous save.
 - Damaged settings are reported and the game starts with the defaults.
-- The section `vultured.input` of `App.Settings` belongs to [input actions](INPUT.md), which keep the player's own bindings there, and `vultured.window` to the [window](WINDOW.md#what-is-remembered).
+- The section `vultured.input` of `App.Settings` belongs to [input actions](INPUT.md), which keep the player's own bindings there, `vultured.window` to the [window](WINDOW.md#what-is-remembered) and `vultured.camera` to the [camera shake](CAMERAS.md#let-players-turn-it-down).
 
 ## Where the files are
 

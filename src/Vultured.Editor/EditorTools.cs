@@ -45,7 +45,9 @@ internal sealed partial class EditorTools(Workspace project)
             return project.UpdateLayers(a.GetProperty("settings").TryGetProperty("sortingLayers", out _) ? layers
                 : layers with { SortingLayers = project.Settings.Layers?.SortingLayers });
         }, [new Parameter("settings", "object", "Layer names, tags, and optionally 32 unsigned collisionMasks and the sortingLayers of sprites, from back to front.")]),
+        .. MixerTools(),
         .. SpriteTools(),
+        .. TilemapTools(),
         Change("node_labels_set", "Set the render layer mask or tag. Use an empty string to clear a tag.", (scene, a) =>
         {
             var node = SceneEditing.Find(scene, a.Id("nodeId"));
@@ -73,7 +75,7 @@ internal sealed partial class EditorTools(Workspace project)
             a => project.SetStartup(a.Text("scene")), [Scene()]),
         Change("node_add", "Add an empty object or a primitive beneath a parent.", (scene, a) =>
             SceneEditing.Describe(SceneEditing.Add(scene, a.IdOrNull("parentId"), a.TextOrNull("primitive") ?? "Empty", a.TextOrNull("name"))),
-            [Value("primitive", "Empty, Cube, Sphere, Plane, Cylinder, Cone, Capsule, Point light, Spot light, Area light, Directional light, Camera or Sprite.", false),
+            [Value("primitive", "Empty, Cube, Sphere, Plane, Cylinder, Cone, Capsule, Point light, Spot light, Area light, Directional light, Camera, Sprite or Tilemap.", false),
              Parent(), Value("name", "Display name.", false)]),
         Change("node_update", "Change any combination of name, visibility and local transform.", (scene, a) =>
             SceneEditing.Describe(SceneEditing.Update(scene, a.Id("nodeId"), a.TextOrNull("name"), a.Flag("visible"),
@@ -118,6 +120,29 @@ internal sealed partial class EditorTools(Workspace project)
             var scene = project.Load(a.Text("scene")).Name;
             return new { scene, slots = SceneViewBookmarks.Read(project, scene) };
         }, [Scene()]),
+        Sync("scene_view", "Read or set what the editor's scene view shows: a debug view, the App view while editing, and the camera preview. An open editor follows within a quarter of a second.", false, a =>
+        {
+            var file = new SceneViewFile(project);
+            var saved = file.Read();
+            var state = saved with
+            {
+                DebugView = a.TextOrNull("debugView") is { } debugView ? DebugViews.Parse(debugView) : saved.DebugView,
+                AppView = a.Flag("appView") ?? saved.AppView,
+                CameraPreview = a.Flag("cameraPreview") ?? saved.CameraPreview,
+                PinnedCamera = a.TextOrNull("pinnedCamera") is not { } pinned ? saved.PinnedCamera
+                    : pinned.Length == 0 ? null
+                    : Guid.TryParse(pinned, out var id) ? id : throw new ArgumentException("pinnedCamera needs a node UUID, or an empty string to unpin."),
+                PreviewWidth = a.Number("previewWidth") is not { } width ? saved.PreviewWidth
+                    : width is >= SceneViewState.MinimumPreviewWidth and <= SceneViewState.MaximumPreviewWidth ? width
+                    : throw new ArgumentException($"previewWidth goes from {SceneViewState.MinimumPreviewWidth} to {SceneViewState.MaximumPreviewWidth}."),
+            };
+            if (state != saved) file.Write(state);
+            return new { sceneView = state, debugViews = Enum.GetNames<DebugView>() };
+        }, [Value("debugView", $"One of {DebugViews.Names}.", false),
+            Flag("appView", "Show the App view, with the main camera's picture, beside the scene view while editing.", false),
+            Flag("cameraPreview", "Show the selected camera's picture in the corner of the scene view.", false),
+            Value("pinnedCamera", "UUID of the camera node whose preview stays when the selection changes. Empty unpins it.", false),
+            new Parameter("previewWidth", "number", "Width of the camera preview in points.", false)]),
         Change("node_reparent", "Move a node in the hierarchy while preserving its local transform.", (scene, a) =>
             SceneEditing.Describe(SceneEditing.Reparent(scene, a.Id("nodeId"), a.IdOrNull("parentId"))),
             [NodeId(), Parent()]),
@@ -134,6 +159,7 @@ internal sealed partial class EditorTools(Workspace project)
         .. RecoveryTools(),
         .. SaveTools(),
         .. PresentationTools(),
+        .. CameraTools(),
         .. ComponentTools(),
         .. TerrainTools(),
         Sync("physics_query_defaults", "Read defaults for a PhysX ray, sweep, overlap or closest-point query.", true, _ =>
@@ -312,9 +338,11 @@ internal sealed partial class EditorTools(Workspace project)
             Value("textureQuality", "BC7 quality: Fast, Balanced or High.", false)]),
         Async("render_capture", "Capture a PNG from the game or the editor at a deterministic frame. Requires a Vulkan display.", false,
             (a, token) => RenderCapture.Run(project, a.TextOrNull("scene"), a.Text("output"), a.Index("frames") ?? 12,
-                a.Flag("editor") ?? false, a.Flag("validation") ?? false, token, a.Strings("additive")),
+                a.Flag("editor") ?? false, a.Flag("validation") ?? false, token, a.Strings("additive"),
+                a.TextOrNull("debugView") is { } debugView ? DebugViews.Parse(debugView) : DebugView.Lit),
             [Value("output", "New .png path, absolute or relative to this project."), Scene(required: false), Additive(),
                 new Parameter("frames", "integer", "Deterministic capture frame from 1 to 600.", false),
+                Value("debugView", $"What to show in place of the lit picture: {DebugViews.Names}. With editor, only the scene view shows it.", false),
                 Flag("editor", "Include the editor UI.", false), Flag("validation", "Enable Vulkan validation layers when available.", false),
                 Flag("includeImage", "Attach the PNG to the MCP reply when it is at most 8 MiB.", false)]),
     ];
@@ -436,6 +464,7 @@ internal sealed partial class EditorTools(Workspace project)
         nodes = SceneEditing.Traverse(file.Scene.Root).Select(SceneEditing.Describe).ToArray(),
         environment = EnvironmentInfo(file.Scene.Lighting),
         rendering = RenderingInfo(file.Scene),
+        cameras = file.Scene.Cameras.Settings,
         terrain = file.Scene.Landscape,
     };
 }

@@ -5,7 +5,7 @@ namespace Vultured.Editor;
 
 internal sealed partial class EditorApp
 {
-    private enum OverlayIcon { Light, Camera, Audio, Collider, Joint, Water, Force }
+    private enum OverlayIcon { Light, Camera, Audio, Collider, Joint, Water, Force, Shake, Post }
 
     private static readonly Vector4 LightColor = new(1, 0.83f, 0.36f, 0.85f);
     private static readonly Vector4 CameraColor = new(0.39f, 0.76f, 1, 0.85f);
@@ -14,6 +14,9 @@ internal sealed partial class EditorApp
     private static readonly Vector4 JointColor = new(0.49f, 0.92f, 0.62f, 0.85f);
     private static readonly Vector4 WaterColor = new(0.36f, 0.78f, 1, 0.85f);
     private static readonly Vector4 ForceColor = new(0.72f, 0.95f, 0.4f, 0.85f);
+    private static readonly Vector4 ShotColor = new(0.45f, 0.95f, 0.85f, 0.85f);
+    private static readonly Vector4 ShakeColor = new(1, 0.5f, 0.4f, 0.85f);
+    private static readonly Vector4 PostColor = new(1, 0.55f, 0.72f, 0.85f);
     private bool _showComponentGizmos = true;
 
     private Guid? DrawComponentGizmos(ImDrawListPtr draw, Vector2 origin, Vector2 size, Vector2 mouse, Node? colliderWithHandles)
@@ -42,6 +45,18 @@ internal sealed partial class EditorApp
                 CameraGizmo(camera, settings.OutputWidth > 0 ? new Vector2(settings.OutputWidth, settings.OutputHeight)
                     : size * new Vector2(settings.Viewport.Z, settings.Viewport.W), node.Id);
             }
+            if (node.Components?.VirtualCamera is not null)
+                Icon(CameraEditing.Draw(node, _editScene.MainCamera.AspectRatio(size), _selection.Ids.Contains(node.Id)) ?? world.Translation,
+                    OverlayIcon.Camera, ShotColor, node.Id);
+            if (node.Components?.CameraShakeSource is { } shake)
+            {
+                Icon(world.Translation, OverlayIcon.Shake, ShakeColor, node.Id, node.Components.Body is null ? 0 : 18);
+                if (_selection.Ids.Contains(node.Id))
+                {
+                    DebugDraw.Sphere(world.Translation, shake.InnerRadius, ShakeColor);
+                    DebugDraw.Sphere(world.Translation, shake.Radius, ShakeColor with { W = 0.35f });
+                }
+            }
             if (node.Components?.Audio is { } audio)
             {
                 Icon(world.Translation, OverlayIcon.Audio, AudioColor, node.Id);
@@ -51,6 +66,11 @@ internal sealed partial class EditorApp
                     if (audio.MaxDistance > audio.ReferenceDistance)
                         DebugDraw.Sphere(world.Translation, audio.MaxDistance, AudioColor with { W = 0.35f });
                 }
+            }
+            if (node.Components?.AcousticZone is { } acoustic)
+            {
+                Icon(world.Translation, OverlayIcon.Audio, AudioColor, node.Id, node.Components.Audio is null ? 0 : 18);
+                AcousticZoneOutline(acoustic, world, _selection.Ids.Contains(node.Id));
             }
             if (node.Components?.Body is { } body)
             {
@@ -66,6 +86,11 @@ internal sealed partial class EditorApp
             {
                 Icon(world.Translation, OverlayIcon.Force, ForceColor, node.Id, node.Components.Body is null ? 0 : 18);
                 ForceZoneOutline(zone, world, _selection.Ids.Contains(node.Id) ? ForceColor : ForceColor with { W = 0.45f });
+            }
+            if (node.Components?.PostVolume is { } post)
+            {
+                Icon(world.Translation, OverlayIcon.Post, PostColor, node.Id, node.Components.Body is null ? 0 : 18);
+                PostVolumeOutline(post, world, _selection.Ids.Contains(node.Id) ? PostColor : PostColor with { W = 0.45f });
             }
             if (node.Components?.Fluid is { } fluid)
             {
@@ -223,6 +248,19 @@ internal sealed partial class EditorApp
                     draw.PathStroke(ink, ImDrawFlags.None, scale);
                 }
                 break;
+            case OverlayIcon.Shake:
+                for (var step = 0; step < 5; step++)
+                {
+                    var side = step % 2 == 0 ? 1 : -1;
+                    Line(-5 + step * 2, side * 3.5f, -3 + step * 2, -side * 3.5f);
+                }
+                break;
+            case OverlayIcon.Post:
+                // A dial half dark and half light.
+                draw.AddCircle(At(0, 0), 4.5f * scale, ink, 16, scale);
+                draw.PathArcTo(At(0, 0), 4.5f * scale, -MathF.PI / 2, MathF.PI / 2, 10);
+                draw.PathFillConvex(ink);
+                break;
             case OverlayIcon.Force:
                 for (var row = -1; row <= 1; row++)
                 {
@@ -263,6 +301,57 @@ internal sealed partial class EditorApp
         DebugDraw.Line(At(half.X, -half.Y), At(half.X, half.Y), color);
         DebugDraw.Line(At(half.X, half.Y), At(-half.X, half.Y), color);
         DebugDraw.Line(At(-half.X, half.Y), At(-half.X, -half.Y), color);
+    }
+
+    /// <summary>The border of an Acoustic zone and, when it is selected, where the listener hears all of it.</summary>
+    private static void AcousticZoneOutline(AcousticZoneSettings zone, Matrix4x4 world, bool selected)
+    {
+        var color = selected ? AudioColor : AudioColor with { W = 0.45f };
+        Outline(0, color);
+        if (selected && zone.Blend > 0) Outline(zone.Blend, AudioColor with { W = 0.35f });
+
+        // The blend is in metres and the zone in node units.
+        void Outline(float inset, Vector4 color)
+        {
+            var scale = new Vector3(Vector3.TransformNormal(Vector3.UnitX, world).Length(), Vector3.TransformNormal(Vector3.UnitY, world).Length(),
+                Vector3.TransformNormal(Vector3.UnitZ, world).Length());
+            if (zone.Shape == AcousticZoneShape.Box)
+            {
+                var half = zone.Size * 0.5f - new Vector3(inset) / scale;
+                if (half.X > 0 && half.Y > 0 && half.Z > 0) LocalBox(world, half, color);
+                return;
+            }
+            var radius = zone.Radius - inset / MathF.Min(scale.X, MathF.Min(scale.Y, scale.Z));
+            if (radius <= 0) return;
+            const int sides = 48;
+            foreach (var (u, v) in new[] { (Vector3.UnitX, Vector3.UnitZ), (Vector3.UnitX, Vector3.UnitY), (Vector3.UnitZ, Vector3.UnitY) })
+                for (var side = 0; side < sides; side++) DebugDraw.Line(At(u, v, side), At(u, v, side + 1), color);
+
+            Vector3 At(Vector3 u, Vector3 v, int side)
+            {
+                var (sin, cos) = MathF.SinCos(side * MathF.Tau / sides);
+                return Vector3.Transform((u * cos + v * sin) * radius, world);
+            }
+        }
+    }
+
+    /// <summary>The box or sphere of a Post volume and, fainter, where its blend distance ends. A global one has no outline.</summary>
+    private static void PostVolumeOutline(PostVolumeSettings volume, Matrix4x4 world, Vector4 color)
+    {
+        var scale = new Vector3(new Vector3(world.M11, world.M12, world.M13).Length(), new Vector3(world.M21, world.M22, world.M23).Length(),
+            new Vector3(world.M31, world.M32, world.M33).Length());
+        if (volume.Shape == PostVolumeShape.Global || MathF.Min(scale.X, MathF.Min(scale.Y, scale.Z)) < 1e-6f) return;
+        var outer = color with { W = color.W * 0.4f };
+        if (volume.Shape == PostVolumeShape.Box)
+        {
+            LocalBox(world, volume.Size * 0.5f, color);
+            // The distance is in metres whatever the node's scale.
+            if (volume.BlendDistance > 0) LocalBox(world, volume.Size * 0.5f + new Vector3(volume.BlendDistance) / scale, outer);
+            return;
+        }
+        var radius = volume.Radius * MathF.Max(scale.X, MathF.Max(scale.Y, scale.Z));
+        DebugDraw.Sphere(world.Translation, radius, color);
+        if (volume.BlendDistance > 0) DebugDraw.Sphere(world.Translation, radius + volume.BlendDistance, outer);
     }
 
     /// <summary>

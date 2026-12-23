@@ -3,37 +3,51 @@ namespace Vultured;
 /// <summary>
 /// The runtime halves of a node's components: objects that exist while the matching settings do and hold what settings
 /// cannot, such as GPU resources, textures resolved from keys and simulation state. Scripts reach each one through
-/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetSprite</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>, <c>GetForceZone</c>, <c>GetFluid</c>, <c>GetDynamicLayers</c>).
+/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetSprite</c>, <c>GetTilemap</c>, <c>GetSpriteAnimator</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetVirtualCamera</c>, <c>GetShakeSource</c>, <c>GetCamera2D</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>, <c>GetForceZone</c>, <c>GetPostVolume</c>, <c>GetAcousticZone</c>, <c>GetFluid</c>, <c>GetDynamicLayers</c>).
 /// </summary>
 internal sealed class NodeRuntime(Node node)
 {
     private MeshRenderer? _meshRenderer;
     private Sprite? _sprite;
+    private SpriteAnimator? _spriteAnimator;
+    private Tilemap? _tilemap;
     private Decal? _decal;
 #if !VULTURED_BROWSER
     private Projector? _projector;
 #endif
     private WaterBody? _water;
     private ForceZone? _forceZone;
+    private AcousticZone? _acousticZone;
+    private PostVolume? _postVolume;
     private FluidVolume? _fluid;
     private DynamicLayerSurface? _layers;
     private Light? _light;
     private Camera? _camera;
+    private VirtualCamera? _virtualCamera;
+    private CameraShakeSource? _shakeSource;
+    private Camera2D? _camera2D;
     private ElectricArcState? _electricArc;
 
     public MeshRenderer? MeshRenderer => node.Components?.MeshRenderer is null ? null : _meshRenderer ??= new(node);
     public Sprite? Sprite => node.Components?.Sprite is null ? null : _sprite ??= new(node);
+    public SpriteAnimator? SpriteAnimator => node.Components?.SpriteAnimator is null ? null : _spriteAnimator ??= new(node);
+    public Tilemap? Tilemap => node.Components?.Tilemap is null ? null : _tilemap ??= new(node);
     public Decal? Decal => node.Components?.Decal is null ? null : _decal ??= new();
 #if !VULTURED_BROWSER
     public Projector? Projector => node.Components?.Projector is null ? null : _projector ??= new();
 #endif
     public WaterBody? Water => node.Components?.Water is null ? null : _water ??= new(node);
+    public VirtualCamera? VirtualCamera => node.Components?.VirtualCamera is null ? null : _virtualCamera ??= new(node);
+    public CameraShakeSource? CameraShakeSource => node.Components?.CameraShakeSource is null ? null : _shakeSource ??= new(node);
     public ForceZone? ForceZone => node.Components?.ForceZone is null ? null : _forceZone ??= new(node);
+    public AcousticZone? AcousticZone => node.Components?.AcousticZone is null ? null : _acousticZone ??= new(node);
+    public PostVolume? PostVolume => node.Components?.PostVolume is null ? null : _postVolume ??= new(node);
     public FluidVolume? Fluid => node.Components?.Fluid is null ? null : _fluid ??= new(node);
     /// <summary>The layers over the node's mesh; null without the component or a mesh. Rebuilt when either changes.</summary>
     public DynamicLayerSurface? DynamicLayers => node.Components?.DynamicLayers is not null && (_layers ??= new(node)).Refresh() ? _layers : null;
     public Light? Light => HasLight(node.Components) ? _light ??= new(node) : null;
     public Camera? Camera => node.Components?.Camera is null ? null : _camera ??= new(node);
+    public Camera2D? Camera2D => node.Components?.Camera2D is null ? null : _camera2D ??= new(node);
     public ElectricArcState? ElectricArc => node.Components?.ElectricArc is null ? null : _electricArc ??= new();
 
     /// <summary>Drops the halves whose settings are gone, so a component added again starts fresh.</summary>
@@ -41,12 +55,16 @@ internal sealed class NodeRuntime(Node node)
     {
         if (components?.MeshRenderer is null) _meshRenderer = null;
         if (components?.Sprite is null) _sprite = null;
+        if (components?.SpriteAnimator is null) _spriteAnimator = null;
+        if (components?.Tilemap is null) _tilemap = null;
         if (components?.Decal is null) _decal = null;
 #if !VULTURED_BROWSER
         if (components?.Projector is null) _projector = null;
 #endif
         if (components?.Water is null) _water = null;
         if (components?.ForceZone is null) _forceZone = null;
+        if (components?.AcousticZone is null) _acousticZone = null;
+        if (components?.PostVolume is null) _postVolume = null;
         if (components?.Fluid is null) _fluid = null;
         if (components?.DynamicLayers is null)
         {
@@ -55,6 +73,9 @@ internal sealed class NodeRuntime(Node node)
         }
         if (!HasLight(components)) _light = null;
         if (components?.Camera is null) _camera = null;
+        if (components?.VirtualCamera is null) _virtualCamera = null;
+        if (components?.CameraShakeSource is null) _shakeSource = null;
+        if (components?.Camera2D is null) _camera2D = null;
         if (components?.ElectricArc is null) _electricArc = null;
     }
 

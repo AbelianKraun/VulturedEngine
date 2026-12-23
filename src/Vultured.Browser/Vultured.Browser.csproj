@@ -19,10 +19,20 @@
     <EmbeddedResource Include="../Vultured/Resources/ltc_ggx.bin" LogicalName="ltc_ggx.bin" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../Vultured/Animation/*.cs;../Vultured/Ecs/*.cs;../Vultured/Geometry/*.cs;../Vultured/InputActions/*.cs;../Vultured/Saves/*.cs;../Vultured/Splines/*.cs;
+    <Compile Include="../Vultured/Animation/*.cs;../Vultured/Ecs/*.cs;../Vultured/Geometry/*.cs;../Vultured/InputActions/*.cs;../Vultured/Cameras/*.cs;../Vultured/Saves/*.cs;../Vultured/Splines/*.cs;
                       ../Vultured/Sprites/SpriteSheet.cs;../Vultured/Sprites/SortingLayers.cs;../Vultured/Sprites/SpriteSettings.cs;
-                      ../Vultured/Sprites/Sprite.cs;../Vultured/Sprites/SpriteBatcher.cs"
+                      ../Vultured/Sprites/Sprite.cs;../Vultured/Sprites/SpriteBatcher.cs;../Vultured/Sprites/SpriteClip.cs;
+                      ../Vultured/Sprites/SpriteAnimator.cs;../Vultured/Sprites/AsepriteSheet.cs"
  />
+    <Compile Include="../Vultured/Audio/AudioMixerSettings.cs;
+                      ../Vultured/Audio/AudioMixer.cs;
+                      ../Vultured/Audio/AudioSource.cs;
+                      ../Vultured/Audio/AudioDevice.Scene.cs;
+                      ../Vultured/Audio/AcousticZone.cs;
+                      ../Vultured/Audio/MusicPlayer.cs;
+                      ../Vultured/Audio/SceneAudio.cs;
+                      ../Vultured/Audio/AppServices.Audio.cs" />
+    <Compile Include="../Vultured/Tilemaps/*.cs" />
     <Compile Include="../Vultured/Audio/WavFile.cs;
                       ../Vultured/Audio/AudioAttenuation.cs;
                       ../Vultured/Audio/WeatherThunder.cs;
@@ -141,6 +151,10 @@
                       ../Vultured/PostProcessMath.cs;
                       ../Vultured/PostProcessSettings.cs;
                       ../Vultured/PostUniforms.cs;
+                      ../Vultured/PostVolumeSettings.cs;
+                      ../Vultured/PostVolumes.cs;
+                      ../Vultured/ExposureMeter.cs;
+                      ../Vultured/ColorLut.cs;
                       ../Vultured/PrefabLink.cs;
                       ../Vultured/PresentationComponents.cs;
                       ../Vultured/RayTracingSettings.cs;
@@ -162,6 +176,7 @@
                       ../Vultured/Time.cs;
                       ../Vultured/TimeOfDay.cs;
                       ../Vultured/ToonSettings.cs;
+                      ../Vultured/DebugView.cs;
                       ../Vultured/View.cs;
                       ../Vultured/VolumetricFlame.cs;
                       ../Vultured/VolumetricFogSettings.cs;

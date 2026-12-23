@@ -61,6 +61,12 @@ public sealed record ApplicationOptions
     public bool DebugOverlay { get; init; } = true;
     /// <summary>Replaces the real keyboard and mouse with this <see cref="ScriptedInput"/> script. Used by automated runs.</summary>
     public string? InputScript { get; init; }
+
+    /// <summary>
+    /// Shows this debug view in every view of the run, over <see cref="SceneRendering.DebugView"/> and
+    /// <see cref="View.DebugView"/>. For captures; null leaves the choice to the scene and its scripts.
+    /// </summary>
+    public DebugView? DebugView { get; init; }
 }
 
 /// <summary>
@@ -126,6 +132,18 @@ public abstract partial class Application : IDisposable
     internal bool DebugUiWantsKeyboard => _debugUi?.WantsKeyboard == true;
     protected virtual IReadOnlyList<Scene> AdditiveScenes => Array.Empty<Scene>();
     private readonly List<Scene> _waterScenes = [];
+    private Scene[] _loadedScenes = [];
+
+    /// <summary>Hands the renderer the Post volumes of the loaded scenes and the main camera's exposure meter.</summary>
+    private void RefreshPostVolumes(float seconds)
+    {
+        if (!_loadedScenes.AsSpan().SequenceEqual(CollectionsMarshal.AsSpan(_waterScenes))) _loadedScenes = [.. _waterScenes];
+        foreach (var scene in _loadedScenes) scene.LoadedWith = _loadedScenes;
+        Renderer.PostVolumes.Refresh(_loadedScenes);
+        (Renderer.MainMeter, Renderer.MeterCamera) = (Scene.ExposureMeter, Scene.MainCamera);
+        // The editor's views adapt in real time while the scene stands still.
+        Renderer.AdaptationSeconds = SimulationDelta ?? MathF.Min(seconds, 0.1f);
+    }
 
     /// <summary>Audio output. Runs silent when the machine has no audio device.</summary>
     public AudioDevice Audio { get; }
@@ -193,7 +211,7 @@ public abstract partial class Application : IDisposable
             ? new ScriptedInput(script, Window) { FixedStep = options.Deterministic ? Time.FixedStep : null }
             : Window.CreateInput();
         Device = new GraphicsDevice(Window, options.Validation, enableRayQuery: options.EnableRayQuery);
-        Renderer = new Renderer(Device, Window, options.Samples, options.VSync);
+        Renderer = new Renderer(Device, Window, options.Samples, options.VSync) { ForcedDebugView = options.DebugView };
         _desktopWindow = new DesktopWindow(Window, Renderer, options);
 #if !VULTURED_DISTRIBUTION
         if (options.DebugOverlay)
@@ -202,7 +220,8 @@ public abstract partial class Application : IDisposable
             Renderer.Overlay = _debugUi;
         }
 #endif
-        Audio = new AudioDevice();
+        // A deterministic run mixes exactly the frames it simulates, for no one to hear, so its meters repeat.
+        Audio = new AudioDevice(output: !options.Deterministic);
         _weatherThunder = new Vultured.Audio.WeatherThunder(Audio);
         Canvas = new Canvas2D(Device, Window, Renderer.OutputFormat, Renderer.FramesInFlight, options.FontPath);
         Renderer.Canvas = Canvas;
@@ -298,6 +317,12 @@ public abstract partial class Application : IDisposable
             _waterScenes.Clear();
             _waterScenes.Add(Scene);
             _waterScenes.AddRange(AdditiveScenes);
+            // Music fades keep their pace while Time.Scale slows or pauses the game.
+            if (simulationDelta is not null)
+            {
+                Audio.Update(_waterScenes, GameTime.UnscaledDelta);
+                if (Audio.IsOffline) Audio.Render(GameTime.UnscaledDelta);
+            }
             Renderer.ApplySceneWater(_waterScenes, SimulationDelta);
             Renderer.ApplySceneGrass(Scene);
             var fluidDelta = SimulationDelta ?? 0;
@@ -352,6 +377,9 @@ public abstract partial class Application : IDisposable
             Renderer.Sprites.Clear();
             Scene.CollectSprites(Renderer.Sprites);
             foreach (var scene in AdditiveScenes) scene.CollectSprites(Renderer.Sprites);
+            Renderer.Tilemaps.Clear();
+            Scene.CollectTilemaps(Renderer.Tilemaps);
+            foreach (var scene in AdditiveScenes) scene.CollectTilemaps(Renderer.Tilemaps);
             _renderProjectors.Clear();
             Scene.CollectProjectors(_renderProjectors);
             foreach (var scene in AdditiveScenes) scene.CollectProjectors(_renderProjectors);
@@ -360,6 +388,7 @@ public abstract partial class Application : IDisposable
             Renderer.PrepareDynamicLayers(_renderItems);
             if (Scene.ActiveLightmaps is not null) Renderer.Timings.Lap("Baked lightmaps (CPU)", lap);
             Renderer.FrameDeltaSeconds = SimulationDelta ?? 0;
+            RefreshPostVolumes((float)deltaSeconds);
             _lights.Clear();
             GatherLights(_lights);
             if (!Renderer.DrawFrame(camera, Scene.Lighting, _lights.Sun ?? DirectionalLight.None, Scene.Rendering,
@@ -374,6 +403,7 @@ public abstract partial class Application : IDisposable
                 Thread.Sleep(16); // Nothing to present (minimized): don't spin the CPU.
                 return;
             }
+            Scene.Cameras.Restore();
             Time.CountFrame();
             if (Time.FrameCount == _options.FrameLimit) Window.Close();
         }
@@ -438,7 +468,7 @@ public abstract partial class Application : IDisposable
             var particleCounts = stats.ParticlesPerEmitter;
             ImGui.Text(particleCounts.IsEmpty ? $"Particles: {stats.LiveParticles}"
                 : $"Particles: {stats.LiveParticles} ({string.Join(", ", particleCounts.ToArray())})");
-            if (stats.Sprites > 0) ImGui.Text($"Sprites: {stats.Sprites:N0} in {stats.SpriteDraws} draws");
+            if (stats.Sprites + stats.TileChunks > 0) ImGui.Text($"Sprites: {stats.Sprites:N0} and {stats.TileChunks:N0} tilemap chunks in {stats.SpriteDraws} draws");
             if (Scene.Trails.Count > 0 && ImGui.CollapsingHeader("Trails"))
                 ImGui.Text($"{Scene.Trails.Count} emitters, {stats.TrailVertices} vertices, {stats.TrailDraws} draws");
             if (stats.VisibleProjectors > 0 && ImGui.CollapsingHeader("Projectors"))
@@ -563,6 +593,8 @@ public abstract partial class Application : IDisposable
         if (ImGui.Checkbox("Neutral tone mapping", ref neutral)) post.ToneMapping = neutral ? ToneMapping.Neutral : ToneMapping.Aces;
         var fxaa = post.Fxaa;
         if (ImGui.Checkbox("FXAA", ref fxaa)) post.Fxaa = fxaa;
+        var automatic = post.AutoExposure;
+        if (ImGui.Checkbox("Automatic exposure", ref automatic)) post.AutoExposure = automatic;
         var contrast = post.Contrast;
         if (ImGui.SliderFloat("Contrast", ref contrast, 0.5f, 1.5f)) post.Contrast = contrast;
         var saturation = post.Saturation;

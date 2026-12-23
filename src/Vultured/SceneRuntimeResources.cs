@@ -14,6 +14,8 @@ public sealed record SceneRuntimeResources
     /// <summary>The problems the session's scripts report. Without it the runtime keeps its own list.</summary>
     public ProblemReports? Problems { get; init; }
     public Func<string, PcmData>? ReadPcm { get; init; }
+    /// <summary>Opens a sound file to play it while it is decoded. Without it the runtime streams the file at <see cref="AssetPath"/>.</summary>
+    internal Func<string, AudioStream>? OpenAudioStream { get; init; }
     public Func<string, Stream>? OpenAsset { get; init; }
     public Func<string, bool, bool, Stream>? OpenTextureAsset { get; init; }
     public Func<string, string> AssetPath { get; init; } = Path.GetFullPath;
@@ -28,6 +30,8 @@ public sealed record SceneRuntimeResources
     public Action<IReadOnlyList<Node>>? BindNodes { get; init; }
     /// <summary>Releases what <see cref="BindNodes"/> made for these nodes alone.</summary>
     public Action<IReadOnlyList<Node>>? ReleaseNodes { get; init; }
+    /// <summary>The camera shakes of the session. Without it the runtime keeps its own.</summary>
+    internal CameraShakes? Shakes { get; init; }
     public Physics.CollisionMatrix? CollisionMatrix { get; init; }
     /// <summary>The session's saves. Without it the runtime keeps its own, in the user's data folder under the window title.</summary>
     internal SaveHost? Saves { get; init; }

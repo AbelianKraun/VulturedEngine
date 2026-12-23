@@ -229,6 +229,20 @@ Navigation follows Unity and does not require you to hold the right button. Gest
 - **Right button** held: looks around. Meanwhile **WASD** moves, **E** and **Q** go up and down, **Shift** speeds up and the wheel changes the flight speed.
 - **F** frames the selection and moves the pivot there; **Shift+F** follows it until you move the camera.
 
+### Choose what the scene view shows
+
+The palette button of the scene view's toolbar lists the [debug views](DEBUG_VIEWS.md): unlit, wireframe, normals, overdraw, light complexity and so on. A line at the bottom left names the current one and says what its colours mean. Only the scene view changes, also in Play; the App view keeps what the game sets.
+
+Select a camera to see its live picture in the bottom right corner of the scene view. Drag the picture's top left corner to resize it. The pin keeps that camera on screen when you select something else; with a pinned camera the preview does not follow the selection. The **View** menu (the eye) turns the preview off, and its **App view while editing** opens the main camera's picture beside the scene view, as in Play. While editing, the App view draws the main camera only, without the game's own views or its UI.
+
+These choices are saved in `Library/SceneView.json`, for each checkout. `scene_view` reads and changes them from the command line, and an open editor follows:
+
+```powershell
+& $editor call $project scene_view '{"debugView":"Overdraw","appView":true}'
+& $editor call $project scene_view '{"pinnedCamera":"<camera node id>","previewWidth":480}'
+& $editor call $project scene_view '{"debugView":"Lit","pinnedCamera":""}'
+```
+
 ### Use snapping
 
 - Hold **Ctrl** while you drag the gizmo to move in increments: movement in meters, rotation in degrees, scale as a factor. The magnet in the view bar is **Always snap**: when on, it applies the increments without **Ctrl**. The arrow next to it opens the step menu; the magnet's tooltip shows the current steps. With **Global** axes, moving aligns the pivot to the grid; with **Local** axes it moves in increments from the drag origin.
@@ -255,16 +269,17 @@ Drag an asset from the **Assets** panel into the 3D view or the hierarchy, as in
 - **Material**: it is assigned to the **Mesh Renderer** of the object under the cursor, which is highlighted during the drag.
 - **Texture**: it creates `Materials/<name>.material.json` once, with the texture as albedo, and assigns it to the object under the cursor. Later drops of the same texture reuse that material.
 - **Script**: it is added as a behaviour to the object under the cursor, in the view or in the hierarchy.
-- **WAV clip**: it adds an **Audio Source** to the object under the cursor, or creates a node with the Audio Source at the point you drop it.
+- **Sound file**: it adds an **Audio Source** to the object under the cursor, or creates a node with the Audio Source at the point you drop it.
 
 | Type | Sources and settings |
 | --- | --- |
 | Model | glTF, GLB, OBJ and MTL. |
 | LDR texture | PNG, JPEG, TGA and BMP. **Color space** sets sRGB or linear. **Normal map** uses BC5 when the samples allow it. **Store RGBA8** keeps the channels without block compression. **Filter**, **Wrap**, **Mipmaps** and **Web size**: see [Pixel art and web size](#pixel-art-and-web-size). Slicing cuts the image into named regions: see [Sprites](SPRITES.md#cut-an-image-into-regions). |
 | Sprite atlas | An `.atlas` file that packs a folder of images into one texture: see [Sprites](SPRITES.md#pack-a-folder-into-an-atlas). |
+| Tileset | A `.tileset` file with the tiles that tilemaps paint with: see [Tilemaps](TILEMAPS.md#make-a-tileset). |
 | Processed texture | KTX2 with formats the engine supports. Keeps mips, format and color space. |
 | Environment | Radiance HDR with linear floating-point components. |
-| Audio and terrain | 16-bit PCM WAV, mono or stereo. 16-bit PNG or RAW heightmap. |
+| Audio and terrain | 16-bit PCM WAV, mono or stereo, or OGG, MP3, FLAC, Opus and M4A, which stream: see [Audio](AUDIO.md). 16-bit PNG or RAW heightmap. |
 
 OBJ supports simple polygonal faces, relative indices, UV coordinates, normals and smoothing groups. The MTL parser reads `Kd`, `d`, `Tr`, `Ns` and `map_Kd` with a relative path. FBX and EXR are future importers. They will need a native FBX reader and an OpenEXR library respectively.
 
@@ -337,7 +352,7 @@ public sealed class EnemySpawner : Behaviour
 - `App.Instantiate(node, position, rotation, parent)` copies a node of the scene with its children, components and script fields. Behaviours added with `App.AddBehaviour` are not copied.
 - `App.Spawn(node, parent)` makes a node built in code live. `App.Prefabs.Register(name, node)` lets `Spawn` copy such a node by name.
 - Spawning and destroying is safe inside any callback, collision and animation events included. A despawned instance gets new node IDs. To keep spawned instances in a save, see [Save games](SAVES.md#prefabs-spawned-at-runtime).
-- Adding a node with `Node.Add` alone draws its mesh and lights, but creates no body, sound, particles or behaviours. Use `App.Spawn` for those.
+- Adding a node with `Node.Add` alone draws its mesh and lights, but creates no body, particles or behaviours. Use `App.Spawn` for those.
 - What a script creates with `App.CreateMesh`, `App.CreateMaterial` and similar calls lives until the scene ends, so share it between instances instead of creating it in each `Start`. Stop the tweens a behaviour started in its `Stop`.
 
 An export ships the prefabs that scripts name in a string literal, that an `[Asset(AssetKind.Prefab)]` field holds, or that `build.extraAssets` lists, with every asset they use. A name built at runtime is not found: add that prefab to `build.extraAssets`.
@@ -475,16 +490,21 @@ The console keeps the last 1000 messages.
 | Main camera and secondary cameras | **+ Add → Camera**, **Camera** component (`Main`) | `node_add` with `primitive` `Camera`, `component_set` with `camera`, `camera_set` |
 | HDR skybox, exposure, bloom, god rays, lens flare, post-processing, volumetric fog, GTAO and SSR | **Scene → Image and post-processing** | `presentation_set` |
 | Tone mapping: **ACES** compresses bright light, **Neutral** shows colours from 0 to 1 as authored and clips brighter ones. For unchanged colours set exposure to 1 and bloom to 0 too. From script, `Scene.Rendering.PostProcessing.ToneMapping` | **Scene → Image and post-processing → Tone mapping** | `presentation_set` with `toneMapping` |
+| Automatic exposure and colour grading: contrast, saturation, temperature and tint, lift, gamma and gain, colour table (LUT) | **Scene → Image and post-processing** | `presentation_set` with `autoExposure`, `metering`, `minEv`, `maxEv`, `lift`, `gamma`, `gain`, `lut` and the others |
 | Outlines, subsurface scattering and 3D text fog | **Scene → Image and post-processing** | Not available, `scene_inspect` shows them in `rendering` |
 | Resolution, MSAA and VSync | **Project** | `project_configure` |
+| Sprite clips and the 2D camera, see [Sprites](SPRITES.md#animate-a-sprite) | **Sprite animator** and **Camera 2D** components, **Clips** in an image's import settings | `component_set` with `spriteAnimator` or `camera2D`, `sprite_clip_strip`, `asset_import_configure` with `sprites` |
 | Sprites, sprite atlases and sorting layers, see [Sprites](SPRITES.md) | **+ Add → Sprite**, **Sprite** component, **Scene → Sprites**, **Project → Layers, tags, collision matrix and sprite sorting** | `component_set` with `sprite`, `sprite_atlas_set`, `sprite_regions`, `project_layers_set` with `sortingLayers`, `presentation_set` with `spriteSort` |
+| Tilemaps, tilesets with auto-tiling and tile collision, see [Tilemaps](TILEMAPS.md) | **+ Add → Tilemap**, **Tilemap** component, **View → Tile palette**, **New asset → Tileset** | `component_set` with `tilemap`, `tileset_read`, `tileset_set`, `tileset_tile_set`, `tilemap_read`, `tilemap_set`, `tilemap_fill`, `tilemap_clear` |
 | A node's mesh and material | **Object → Add component → Mesh renderer** | `component_set` with `meshRenderer` |
 | Lit and Toon materials, textures and inverted hull outline | **Object → Add component → Surface material** | `component_set` with `material` |
 | Texture painting through UVs | **Paintable surface** and **Texture paint** | `component_set` with `paint`, `surface_paint`, `scene_raycast` |
 | Material layers over a mesh that scripts change at runtime | **Dynamic layers** | `component_set` with `dynamicLayers` |
 | Particles and volumetric flames | **Particle emitter**, **Volumetric flame** | `component_set` with `particles` or `flame` |
 | Ribbon trails that follow a node in Play | **Trail emitter** | `component_set` with `trail` |
-| Mono 3D audio, WAV and preview | **Audio source**, **Assets** | `asset_import_audio`, `component_set` with `audio` |
+| Sounds, streaming, mixer bus, occlusion and preview, see [Audio](AUDIO.md) | **Audio source**, **Assets** | `asset_import_audio`, `component_set` with `audio` |
+| Mixer buses, effects, ducking and snapshots | **View → Mixer** | `project_audio`, `project_audio_set` |
+| Reverb and treble inside a volume | **Acoustic zone** | `component_set` with `acousticZone` |
 | glTF skinning and animations | **Mesh Renderer**, **Animator** | `asset_model_inspect`, `asset_instantiate`, `asset_animation_events`, `component_set` with `meshRenderer` or `animator` |
 | Cameras, viewports, monitors | **Camera** | `component_set` with `camera` |
 | 3D text | **3D text** | `component_set` with `worldText` |
@@ -494,11 +514,13 @@ The console keeps the last 1000 messages.
 | Layer names, tags and collision matrix | **Project** and the node inspector | `project_layers_set`, `node_labels_set` |
 | PhysX bodies, colliders, joints and controllers | **Physics body**, **Physics joint**, **Character controller** | `component_set` with `body`, `joint`, `character` |
 | Wind, explosions, gravity, conveyors and drag in a volume | **Object → Add component → Force zone** | `component_set` with `forceZone` |
+| A different look in one part of the scene | **Object → Add component → Post volume** | `component_set` with `postVolume` |
 | Bodies that float on water | **Water → Buoyancy**, **Physics body → Buoyancy density** | `component_set` with `water` or `body` |
 | Four-wheeled vehicles with suspension, tires, transmission and keyboard or gamepad driving | **Vehicle** | `component_set` with `vehicle` |
 | PhysX raycast, sweep, overlap and closest point | **Scene → PhysX queries** | `physics_query_defaults`, `physics_query` |
 | Heightmap, layered terrain, LOD, grass and vegetation | **Scene → Terrain** | `terrain_set`, `terrain_paint`, `terrain_sample`, `asset_import_heightmap` |
 | Splines, extrusion, deformation and paths for nodes or cameras | **Spline path**, **Spline follower** | `component_set` with `path` or `follower`, `spline_sample` |
+| Virtual cameras, blends and camera shake, see [Virtual cameras](CAMERAS.md) | **Virtual camera**, **Camera shake source**, **Scene → Cameras** | `component_set` with `virtualCamera` or `cameraShakeSource`, `cameras_set` |
 | Transform tweens, repeats, easing and curves | **Transform tween** | `component_set` with `tween` |
 | In-game 2D GUI and hierarchical layouts | **UI widget**, **GUI layout** | `component_set` with `widget` |
 
@@ -506,7 +528,7 @@ The console keeps the last 1000 messages.
 
 The tab edits the component live, like the Transform: every field writes to the node as soon as it changes, with no **Apply**. A drag or a typed value is a single undo step, closed when you release the field. An invalid value is not written: the field keeps a red border with the typed value and the reason appears below it, until you fix it or the component changes some other way. The tab reads the node every frame, so it shows undo, redo, `component_set` changes from the CLI or MCP and script changes right away. Angles are in degrees and quantities with a unit show it in parentheses, for example `Width (m)`, `Lifetime min (s)`, `Cone angle (°)`; enum values are in sentence case (`First column`). Each component is an accordion: click its header, with icon and name, to collapse or expand it. The editor remembers per type which accordions you collapsed, so a collapsed Mesh renderer stays collapsed on every node as long as the editor stays open. **Remove component**, in the **⋯** menu on the right of the header, removes the component. Accordions follow the group order and **Add component** sits below the last one. The CLI and MCP expose types, fields and default values through `component_types`. `component_set` accepts partial changes and `component_remove` removes a component; both take one `nodeId` or a list of `nodeIds`. Look up node IDs and light indices in `scene_inspect`.
 
-For a point light cookie, assign six square images of the same size in the order **+X, −X, +Y, −Y, +Z, −Z**. For spatial audio, use a 16-bit mono PCM WAV. Create a procedural terrain with **Add terrain** or import a grayscale PNG or 16-bit RAW heightmap. Physics in Play and in the player uses the native DLL produced by `tools/build-physx.ps1`.
+For a point light cookie, assign six square images of the same size in the order **+X, −X, +Y, −Y, +Z, −Z**. For spatial audio, use a 16-bit mono PCM WAV or a compressed file. Create a procedural terrain with **Add terrain** or import a grayscale PNG or 16-bit RAW heightmap. Physics in Play and in the player uses the native DLL produced by `tools/build-physx.ps1`.
 
 ### Edit several objects at once
 
@@ -556,11 +578,15 @@ Applying a preset copies its values: a later change to the preset does not reach
 - Add **Dynamic layers** (Rendering group) to a node with a mesh to stack up to five material layers over the material it already draws, each with its own texture that scripts change in Play through `App.GetDynamicLayers(node)`. **Resolution (texels)** sets the side of every layer texture (64–2048) and **UV set** chooses the texture coordinates they follow (**Auto** picks UV0 when it is a unique unwrap, otherwise the lightmap set). Open **Layers** to edit the list: each layer is a folding section with **Name**, **Color**, an optional **Texture** from Assets (**Tiling** appears once a texture is set), **Roughness**, **Metallic**, **Opacity** and **Coverage**, the share of the surface the layer covers at start. **Pattern** spreads that coverage evenly (**Uniform**) or in seeded patches (**Splotches**, which shows **Seed** and **Pattern scale**). **Move up** and **Move down** change the blend order (the last layer is on top), **Remove layer** deletes one and **Add layer** appends one. The view shows the starting coverage outside Play. The card refuses a resolution out of range, more than five layers, a colour that is not finite and nonnegative, and a texture that is not an image in Assets. What scripts change is not saved with the scene.
 - Add **Fluid** (Physics group) to a node for liquid simulated as particles. With **Fill** set to Box the liquid starts as a block of **Size (m)** around the node: the editor shows it at rest outside Play, and in Play it falls, flows around the colliders of Physics bodies and pushes dynamic bodies, which float with **Buoyancy**. A positive **Emission rate (particles/s)** pours a stream along the node's local −Z, like a tap; **Emission radius** and **Emission speed** appear only then. **Particle radius (m)** sets the detail and the cost: halving it multiplies the particle count of a box by eight, and the card refuses a box that holds more than **Max particles**. Particles that leave the **Kill box (m)**, a half-size around the node, or live longer than **Lifetime (s)** are removed. **Tint**, **Absorption (1/m)**, **Refraction index**, **Roughness** and **Foam** set the look: the liquid darkens towards the tint as it gets deeper and foams where it is thin and fast. In the view, the Fill box and the pouring direction are outlined, and the selected node also shows its kill box. **Scene → Fluids** sets the simulation for the whole scene (**Simulate liquid**, **Substeps**, **Iterations**, **Gravity**, the scene-wide **Max particles**) and the drawn surface: **Surface smoothing (radii)** melts the particles into one surface (0 shows them as spheres) and **Smoothing passes** repeats the filter. Liquid is drawn in the scene view, the game view and camera views, not in mirrors or planar reflections, and not on the web.
 - **Physics body** shows its motion settings when **Motion** is Dynamic or Kinematic. Set **Collision detection** to Continuous for bullets and thrown props that pass through thin walls; Speculative costs less and also works on kinematic bodies, but a body can react to a surface it only passes close to. **Lock position** and **Lock rotation** stop motion along or about the world's X, Y and Z axes: lock Z position and X and Y rotation to keep a body in a plane. **Gravity scale** 0 turns gravity off. **Max speed** and **Max spin** at 0 mean no limit. **Start asleep** leaves the body still until something touches it, and **Sleep threshold** at 0 keeps it from ever falling asleep. Turn on **Override centre of mass** or **Override inertia** to replace the values derived from the shape. `component_set` takes several locks in one string, such as `"lockedAxes": "PositionZ, RotationX"`. Scripts change the same settings on `App.GetBody(node)`.
+- Add **Virtual camera** (Rendering group) to an empty node for a shot the main camera takes in Play. **Body** chooses where it stands: at its node, following a node, orbiting it, in its head or on a dolly. **Look at** and the two zones aim it. The enabled one with the highest **Priority** is live, and **Scene → Cameras** sets the blends and the size of shakes. Select the node to see the lens, the rig and the zones in the scene view. Add **Camera shake source** where an explosion or a landing should shake the picture.
 - Add **Force zone** (Physics group) to a node for a volume that pushes what is inside it. **Shape** is a box, a sphere or a capsule along the node's Y axis; the viewport draws it with arrows for its direction. **Mode** picks the push: Wind along **Direction** and Radial away from the centre (towards it with a negative **Strength**) accelerate in m/s², up to **Max speed** when it is not 0; Gravity and Gravity well replace the scene's gravity; Drag slows movement and spin; Conveyor makes the static and kinematic bodies inside the zone carry what rests on them at **Strength** in m/s, so the zone has to enclose the belt's surface. **Falloff** scales the strength from the centre (0) to the edge (1). Untick bodies, characters or particles to leave them alone, and choose which bodies with **Body layers**. Zones that overlap add up.
+- Add **Post volume** (Rendering group) to a node to change the scene's image settings while the camera is in or near it. **Shape** is Global (everywhere), a box or a sphere; a box follows the node's position, rotation and scale. The viewport draws the shape and, around it, the edge of the **Blend distance**, over which the look fades in. Tick a setting to override it: it starts from the scene's value, and the settings you leave unticked keep coming from the scene. Volumes apply from the lowest **Priority** to the highest, each one over the result of those before it, and **Weight** scales how much a volume counts. Numbers and colours blend; switches and choices such as tone mapping change at half weight. The Scene View shows the volumes around its own camera.
+- **Automatic exposure** measures the picture and brings its brightness to middle grey, as an eye or a camera does. **Metering** counts the centre more or the whole picture alike. **Min EV** and **Max EV** limit the brightness it adapts to, where 0 is middle grey at exposure 1 and each step doubles the light; a higher Min EV keeps dark rooms dark. **Exposure compensation** adds stops on top, and the two speeds set how fast it follows a brighter or a darker picture. **Exposure** still multiplies the result.
+- A **colour table** (LUT) is a PNG strip of N tiles of N × N pixels, up to 64: red grows to the right in a tile, green downwards and blue from tile to tile. Grade a neutral strip in an image editor together with a screenshot, then assign it. Import it with **Lossless**, because block compression changes its colours.
 - Dynamic bodies float on **Water** while its **Buoyancy** is on, which is the default. A body sinks as deep as its mass over its volume compared to **Water density** says. An authored body weighs 1 kg unless you set **Mass**, so set **Buoyancy density (kg/m³)** on the Physics body to choose the waterline without changing the mass: 500 floats half under, above 1000 sinks. **Linear drag** and **Angular drag** calm the bobbing, and **Current speed** with **Current direction** carries what floats.
 - Add **Cloth** or **Soft body** to an empty node. The node's world pose sets the initial state. Cloth starts on the local XZ plane. For a flag, rotate it and fix the edge with **Pin**. When PhysX bodies are present, the deformable world uses their shapes. In Play the simulated surface replaces the mesh of the node's **Mesh renderer** and uses its material; the node stays the same in the hierarchy. If the node has no Mesh renderer, Play adds an empty one and uses the component's color. The Mesh renderer inspector shows which component drives the mesh.
 - Open **GUI layout** from the inspector of a node with **UI widget**, or from **View**. Change the test resolution and click a rectangle to select the widget. Edit sizes, margins and anchors. For the full look of the widgets, open the scene in **Play**.
-- Select a WAV in **Assets** or use **Preview audio** on the component. The component's preview uses the tab's volume and pitch and plays the sound without spatial attenuation.
+- Select a sound in **Assets** or use **Preview audio** on the component. The component's preview uses the tab's volume and pitch and plays the sound without spatial attenuation.
 - Open **Project → Layers, tags and collision matrix**. Name every slot you use, write one tag per line and configure the pairs in **Allowed pairs**. Save. Assign the tag and the rendering layers on the node, and the physics layer in **Physics body**. The saved matrix applies to the next **Play** and to the exported player.
 
 ## Add a C# behaviour
@@ -587,6 +613,22 @@ Each frame runs in this order:
 A node cannot be disabled, only hidden with `Visible`, and the scripts of a hidden node keep running. There is therefore no `OnEnable` or `OnDisable`.
 
 **Collisions.** `OnCollisionEnter`, `OnCollisionStay` and `OnCollisionExit` receive a `Collision` with the `Other` node, the `Contacts`, and their total `Point`, `Normal` (towards this node) and `Impulse`. `OnTriggerEnter` and `OnTriggerExit` receive the other node; tick **Trigger** on the Physics body of the zone. The scripts of both nodes get the callbacks, at most once per pair and step, and every enter gets one exit, also when the other body is destroyed.
+
+**Post volumes and exposure.** `Scene.CreatePostVolume(name, position, settings)` adds a node with a volume, and `App.GetPostVolume(node)` returns it: assign its `Settings` to change the overrides or the weight, or `LutTexture` to use a colour table made at runtime with `ColorLut.Create`. A `null` setting is not overridden. `App.GetBlendedPost()` returns the settings the main camera sees after the blend, and `App.GetBlendedPost(position)` those of another place. `Scene.ExposureMeter` reads the measured `Ev` and the `Stops` applied; call its `Reset()` on a camera cut to skip the adaptation. The scene's own values are in `Scene.Rendering`.
+
+```csharp
+public override void Start()
+{
+    var cave = Scene.CreatePostVolume("Cave", new(0, 2, -20), new()
+    {
+        Shape = PostVolumeShape.Box, Size = new(12, 6, 12), BlendDistance = 3,
+        AutoExposure = true, Saturation = 0.7f, Gain = new(0.9f, 1, 1.1f),
+    });
+    _volume = App.GetPostVolume(cave);
+}
+
+public void Flood() => _volume!.Settings = _volume.Settings with { FogDensity = 0.08f };
+```
 
 **Forces.** `App.GetForceZone(node)` returns the node's zone: assign its `Settings` to change it, or `Node.Components` to add and remove it. `App.Explode(position, radius, impulse)` pushes the dynamic bodies and characters around a point once, less towards the edge, and returns how many it reached. The impulse is in N·s, so light bodies fly further; pass `layerMask` to choose the bodies and `lineOfSight: true` to spare those behind a static or kinematic body. `CharacterController.Push(velocityChange)` throws one character. `App.GetWater(node)` changes the water's `Density`, drags and `CurrentSpeed`, and `PhysicsBody.BuoyancyDensity` how deep one body floats:
 
@@ -673,6 +715,10 @@ From a script, `App.AddBehaviour<Pinwheel>(node, wheel => wheel.Speed = 200)` se
 
 `App.Window` changes the game's window: fullscreen, size, monitor, VSync, frame-rate cap and title, and quits the game. The **Project** tab of the inspector sets the defaults. See [Window and display](WINDOW.md).
 
+### Virtual cameras and camera shake
+
+`App.Cameras` blends between the scene's virtual cameras, `App.GetVirtualCamera(node)` changes one, `App.Shake` shakes the picture and `App.ShakeScale` lets the player turn that down. See [Virtual cameras and camera shake](CAMERAS.md).
+
 ### Save games and player settings
 
 `App.Saves` and `App.Settings` keep slots and options. Add **Saveable** (Gameplay group) to the nodes whose state a save must keep. See [Save games and player settings](SAVES.md).
@@ -728,7 +774,7 @@ Start the server with `Vultured.Editor.exe mcp <project-folder>`. Sample configu
 
 Use the absolute paths of your checkout and of the project. The stdio server works with the window closed and offers the same operations as `call`, including `script_read`, `script_write`, `script_compile`, `script_bind` and `build_export`.
 
-`render_capture` starts a Vulkan window for the requested number of frames and returns the path of the PNG. Pass `"editor":true` to include the editor panels. In MCP, `"includeImage":true` attaches the PNG to the response if it is at most 8 MiB. Scene edits, geometry queries and PhysX queries work without a window.
+`render_capture` starts a Vulkan window for the requested number of frames and returns the path of the PNG. Pass `"editor":true` to include the editor panels, and `"debugView":"Normals"` for one of the [debug views](DEBUG_VIEWS.md). With both, only the scene view shows the debug view. In MCP, `"includeImage":true` attaches the PNG to the response if it is at most 8 MiB. Scene edits, geometry queries and PhysX queries work without a window.
 
 ## Export and run the player
 

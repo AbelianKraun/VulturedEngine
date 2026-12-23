@@ -50,7 +50,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
         for (var travelled = 0f; travelled < length - 1e-3f;)
         {
             if (Raycast(new(ray.GetPoint(travelled), ray.Direction), length - 1e-3f - travelled) is not { } hit) return false;
-            if (hit.Node.Components!.Body!.Motion != BodyMotion.Dynamic) return true;
+            if (hit.Node.Components?.Body?.Motion != BodyMotion.Dynamic) return true;
             travelled += hit.Distance + 0.01f;
         }
         return false;
@@ -81,6 +81,10 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
         uint layers = uint.MaxValue, bool includeTriggers = false, Node? ignore = null) =>
         Raycast(ray, maxDistance, layers, includeTriggers, ignore, within: null);
 
+    /// <summary>The floor under a character's feet, where a one-way platform counts only from above.</summary>
+    internal WebRaycastHit? ProbeFloor(Vector3 origin, float distance, Node self) =>
+        Raycast(new Ray(origin, -Vector3.UnitY), distance, uint.MaxValue, includeTriggers: false, ignore: self, within: null, feet: true);
+
     /// <summary>The ground under a foot, for <see cref="FootPlacement"/>: authored colliders only, since there is no terrain here.</summary>
     internal bool ProbeGround(Vector3 origin, float distance, uint layers, Node self, out Vector3 point, out Vector3 normal)
     {
@@ -89,8 +93,36 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
         return hit is not null;
     }
 
+    /// <summary>
+    /// How far a third-person camera can back away from its pivot, as the desktop's sphere sweep tells: here five rays, one
+    /// through the middle and four along the sides of the sphere. Colliders under <paramref name="target"/> do not count,
+    /// and neither do those a ray starts in.
+    /// </summary>
+    internal float CameraRoom(Vector3 origin, Vector3 direction, float distance, float radius, uint layers, Node? target)
+    {
+        var side = Vector3.Normalize(Vector3.Cross(direction, MathF.Abs(direction.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX)) * radius;
+        var up = Vector3.Cross(side, direction);
+        var room = distance;
+        if (Hit(Vector3.Zero, distance + radius) is { } middle) room = MathF.Min(room, MathF.Max(0, middle - radius));
+        foreach (var edge in new[] { side, -side, up, -up })
+            if (Hit(edge, room) is { } graze) room = MathF.Min(room, graze);
+        return room;
+
+        float? Hit(Vector3 offset, float reach) =>
+            Raycast(new Ray(origin + offset, direction), reach, layers, includeTriggers: false, ignore: null, within: target ?? _nothing)?.Distance;
+    }
+
+    private static readonly Node _nothing = new();
+
+    /// <summary>Whether a collider stands between the listener and a sound, other than the sound's own and those around the listener.</summary>
+    internal bool BlocksSound(Vector3 listener, Vector3 source, uint layers, Node? owner)
+    {
+        var way = source - listener;
+        return Raycast(new(listener, way), way.Length(), layers, includeTriggers: false, ignore: null, within: owner ?? _nothing) is not null;
+    }
+
     /// <param name="within">Set for a ground probe: colliders under this node are ignored too, and so are the ones the ray starts in.</param>
-    private WebRaycastHit? Raycast(Ray ray, float maxDistance, uint layers, bool includeTriggers, Node? ignore, Node? within)
+    private WebRaycastHit? Raycast(Ray ray, float maxDistance, uint layers, bool includeTriggers, Node? ignore, Node? within, bool feet = false)
     {
         if (!float.IsFinite(ray.Direction.LengthSquared()) || ray.Direction.LengthSquared() <= 0 ||
             !float.IsFinite(ray.Origin.LengthSquared()) || !(maxDistance >= 0)) return null;
@@ -116,12 +148,24 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
             maxDistance = distance;
             best = new(node, ray.GetPoint(distance), normal, distance, uv);
         }
+        foreach (var (node, tiles, _, inverse) in Tilemaps(layers, ignore))
+        {
+            if (within is not null && ConstrainedPose.IsWithin(node, within)) continue;
+            if (!tiles.Raycast(ray.Transform(inverse), maxDistance, feet, out var distance, out var normal) || within is not null && distance <= 0) continue;
+            normal = Vector3.TransformNormal(normal, Matrix4x4.Transpose(inverse));
+            normal = normal.LengthSquared() > 0 ? Vector3.Normalize(normal) : -ray.Direction;
+            maxDistance = distance;
+            best = new(node, ray.GetPoint(distance), normal, distance, null);
+        }
         return best;
     }
 
     /// <summary>Tests a world-space sphere against the collider surfaces and solid primitives.</summary>
     public IReadOnlyList<Node> OverlapSphere(Vector3 center, float radius, uint layers = uint.MaxValue,
-        bool includeTriggers = false, Node? ignore = null)
+        bool includeTriggers = false, Node? ignore = null) => OverlapSphere(center, radius, layers, includeTriggers, ignore, oneWay: true);
+
+    /// <param name="oneWay">Whether one-way platforms of tilemaps count. They do not stop characters.</param>
+    internal IReadOnlyList<Node> OverlapSphere(Vector3 center, float radius, uint layers, bool includeTriggers, Node? ignore, bool oneWay)
     {
         if (!float.IsFinite(radius) || radius < 0) return [];
         var hits = new List<Node>();
@@ -164,12 +208,40 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
                 if (Vector3.DistanceSquared(p, closest) <= sum * sum) hits.Add(node);
             }
         }
+        foreach (var (node, tiles, world, inverse) in Tilemaps(layers, ignore))
+            if (ClosestTile(tiles, world, inverse, center, radius, oneWay) is { } point && Vector3.DistanceSquared(point, center) <= radius * radius)
+                hits.Add(node);
         return hits;
     }
 
-    /// <summary>The point of <paramref name="node"/>'s collider nearest to <paramref name="point"/>, or <paramref name="point"/> itself inside it.</summary>
-    internal Vector3 ClosestPoint(Node node, Vector3 point)
+    private static Vector3? ClosestTile(TilemapQueries tiles, in Matrix4x4 world, in Matrix4x4 inverse, Vector3 center, float radius, bool oneWay)
     {
+        // The sphere's half-width along the map's axes.
+        var reach = new Vector2(new Vector3(inverse.M11, inverse.M21, inverse.M31).Length(), new Vector3(inverse.M12, inverse.M22, inverse.M32).Length()) * radius;
+        return tiles.Closest(Vector3.Transform(center, inverse), reach, oneWay) is { } local ? Vector3.Transform(local, world) : null;
+    }
+
+    private IEnumerable<(Node, TilemapQueries, Matrix4x4, Matrix4x4)> Tilemaps(uint layers, Node? ignore)
+    {
+        foreach (var scene in scenes())
+        foreach (var node in Nodes(scene.Root))
+        {
+            if (node == ignore || node.Components?.Tilemap is not { Enabled: true } settings || (layers & (1u << settings.CollisionLayer)) == 0) continue;
+            var tiles = node.Runtime.Tilemap!.Queries;
+            var world = node.WorldMatrix;
+            if (tiles.Update(scene) && Matrix4x4.Invert(world, out var inverse)) yield return (node, tiles, world, inverse);
+        }
+    }
+
+    /// <summary>The point of <paramref name="node"/>'s collider nearest to <paramref name="point"/>, or <paramref name="point"/> itself inside it.</summary>
+    /// <param name="reach">How far to look for the tiles of a map.</param>
+    internal Vector3 ClosestPoint(Node node, Vector3 point, float reach)
+    {
+        if (node.Components is { Body: null, Tilemap: not null })
+        {
+            var map = node.WorldMatrix;
+            return Matrix4x4.Invert(map, out var toMap) && ClosestTile(node.Runtime.Tilemap!.Queries, map, toMap, point, reach, oneWay: true) is { } tile ? tile : point;
+        }
         if (node.Components?.Body is not { } body) return point;
         var world = Matrix4x4.CreateFromQuaternion(body.OffsetRotation) * Matrix4x4.CreateTranslation(body.Offset) * node.WorldMatrix;
         if (body.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh)
@@ -324,7 +396,7 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
         _hitsReported = true;
         if (node.Transform.Position != _moved) _hits.Clear();
         foreach (var other in _hits.Keys)
-            if (other.Components?.Body is not { IsTrigger: false } || !physics.Holds(other)) _hits.Remove(other);
+            if (other.Components is not ({ Body.IsTrigger: false } or { Tilemap.Enabled: true }) || !physics.Holds(other)) _hits.Remove(other);
         return _hits;
     }
 
@@ -427,8 +499,7 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
                 }
             }
             if (step.Y == 0) continue;
-            if (step.Y < 0 && physics.Raycast(new(world + Vector3.UnitY * 0.02f, -Vector3.UnitY),
-                0.02f - step.Y, ignore: node) is { } floor &&
+            if (step.Y < 0 && physics.ProbeFloor(world + Vector3.UnitY * 0.02f, 0.02f - step.Y, node) is { } floor &&
                 floor.Normal.Y >= MathF.Cos(settings.SlopeLimit * MathF.PI / 180))
             {
                 _hits[floor.Node] = new(floor.Point, floor.Normal, 0, Vector3.Zero);
@@ -476,17 +547,21 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
     private void RecordHits(Vector3 feet, float radius, float top)
     {
         foreach (var center in Spheres(feet, radius, radius, top))
-            foreach (var other in physics.OverlapSphere(center, radius, ignore: node))
+            foreach (var other in Solids(center, radius))
             {
                 if (_hits.ContainsKey(other)) continue;
-                var point = physics.ClosestPoint(other, center);
+                var point = physics.ClosestPoint(other, center, radius);
                 var away = center - point;
                 _hits.Add(other, new(point, away.LengthSquared() > 1e-10f ? Vector3.Normalize(away) : Vector3.UnitY, 0, Vector3.Zero));
             }
     }
 
     private bool Overlaps(Vector3 feet, float radius, float bottom, float top) =>
-        Spheres(feet, radius, bottom, top).Any(center => physics.OverlapSphere(center, radius, ignore: node).Count > 0);
+        Spheres(feet, radius, bottom, top).Any(center => Solids(center, radius).Count > 0);
+
+    /// <summary>What stops the character: a one-way platform never does, it only carries.</summary>
+    private IReadOnlyList<Node> Solids(Vector3 center, float radius) =>
+        physics.OverlapSphere(center, radius, uint.MaxValue, includeTriggers: false, node, oneWay: false);
 
     /// <summary>Centres of the spheres of <paramref name="radius"/> that fill the capsule from <paramref name="bottom"/> to
     /// <paramref name="top"/> above the feet, at most a radius apart.</summary>

@@ -28,6 +28,9 @@ internal sealed record ComponentField(string Name, Type Type)
     /// <summary>Whether the value is a list or a row of locks, whose editor cannot show several values at once.</summary>
     public bool IsList => Type.IsArray || Type == typeof(BodyAxes);
 
+    /// <summary>The type without the nullable wrapper of an optional setting.</summary>
+    public Type Value => Nullable.GetUnderlyingType(Type) ?? Type;
+
     public object Describe() => new
     {
         name = Name,
@@ -39,16 +42,18 @@ internal sealed record ComponentField(string Name, Type Type)
             : Type == typeof(string[]) ? "strings"
             : Type == typeof(TextureStroke[]) ? "textureStrokes"
             : Type == typeof(DynamicLayer[]) ? "dynamicLayers"
+            : Type == typeof(TilemapLayer[]) ? "tilemapLayers"
             : Type == typeof(AnimatorParameter[]) ? "animatorParameters"
             : Type == typeof(BlendSpaceSettings[]) ? "blendSpaces"
             : Type == typeof(AnimatorLayerSettings[]) ? "animatorLayers"
             : Type == typeof(AnimatorConstraintSettings[]) ? "animatorConstraints"
-            : Type.IsDefined(typeof(FlagsAttribute)) ? "flags"
-            : Type.IsEnum ? "enum"
-            : Type == typeof(bool) ? "boolean"
+            : Type == typeof(SpriteClip[]) ? "spriteClips"
+            : Value.IsDefined(typeof(FlagsAttribute)) ? "flags"
+            : Value.IsEnum ? "enum"
+            : Value == typeof(bool) ? "boolean"
             : Type == typeof(int) || Type == typeof(uint) || Type == typeof(byte) || Type == typeof(short) ? "integer"
-            : Type == typeof(float) ? "number" : Type == typeof(MaterialLayers) ? "object" : "string",
-        values = Type.IsEnum ? Enum.GetNames(Type) : null,
+            : Value == typeof(float) ? "number" : Type == typeof(MaterialLayers) ? "object" : "string",
+        values = Value.IsEnum ? Enum.GetNames(Value) : null,
     };
 }
 
@@ -153,6 +158,12 @@ internal static class ComponentEditing
         new("sprite", "Sprite", typeof(SpriteSettings), config => config.Sprite,
             (config, value) => config with { Sprite = (SpriteSettings?)value },
             (_, value, assets) => SpriteEditing.Check((SpriteSettings)value, assets)),
+        new("spriteAnimator", "Sprite animator", typeof(SpriteAnimatorSettings), config => config.SpriteAnimator,
+            (config, value) => config with { SpriteAnimator = (SpriteAnimatorSettings?)value },
+            (_, value, _) => ((SpriteAnimatorSettings)value).Validate()),
+        new("tilemap", "Tilemap", typeof(TilemapSettings), config => config.Tilemap,
+            (config, value) => config with { Tilemap = (TilemapSettings?)value },
+            (_, value, assets) => TilemapEditing.Check((TilemapSettings)value, assets)),
         new("particles", "Particle emitter", typeof(ParticleSettings), config => config.Particles,
             (config, value) => config with { Particles = (ParticleSettings?)value },
             (_, value, assets) => CheckParticles((ParticleSettings)value, assets)),
@@ -168,6 +179,15 @@ internal static class ComponentEditing
         new("camera", "Camera", typeof(CameraSettings), config => config.Camera,
             (config, value) => config with { Camera = (CameraSettings?)value },
             (node, value, _) => CheckCamera(node, (CameraSettings)value)),
+        new("camera2D", "Camera 2D", typeof(Camera2DSettings), config => config.Camera2D,
+            (config, value) => config with { Camera2D = (Camera2DSettings?)value },
+            (_, value, _) => ((Camera2DSettings)value).Validate()),
+        new("virtualCamera", "Virtual camera", typeof(VirtualCameraSettings), config => config.VirtualCamera,
+            (config, value) => config with { VirtualCamera = (VirtualCameraSettings?)value },
+            (node, value, _) => CameraEditing.Check(node, (VirtualCameraSettings)value)),
+        new("cameraShakeSource", "Camera shake source", typeof(CameraShakeSourceSettings), config => config.CameraShakeSource,
+            (config, value) => config with { CameraShakeSource = (CameraShakeSourceSettings?)value },
+            (_, value, _) => ((CameraShakeSourceSettings)value).Validate()),
         new("directionalLight", "Directional light", typeof(DirectionalLightSettings), config => config.DirectionalLight,
             (config, value) => config with { DirectionalLight = (DirectionalLightSettings?)value },
             (_, value, _) => CheckLight(((DirectionalLightSettings)value).Color, ((DirectionalLightSettings)value).Intensity)),
@@ -186,6 +206,9 @@ internal static class ComponentEditing
         new("forceZone", "Force zone", typeof(ForceZoneSettings), config => config.ForceZone,
             (config, value) => config with { ForceZone = (ForceZoneSettings?)value },
             (_, value, _) => ((ForceZoneSettings)value).Validate()),
+        new("postVolume", "Post volume", typeof(PostVolumeSettings), config => config.PostVolume,
+            (config, value) => config with { PostVolume = (PostVolumeSettings?)value },
+            (_, value, assets) => CheckPostVolume((PostVolumeSettings)value, assets)),
         new("water", "Water", typeof(WaterSettings), config => config.Water,
             (config, value) => config with { Water = (WaterSettings?)value },
             (node, value, assets) => CheckWater(node, (WaterSettings)value, assets)),
@@ -215,6 +238,9 @@ internal static class ComponentEditing
         new("audio", "Audio source", typeof(AudioSourceSettings), config => config.Audio,
             (config, value) => config with { Audio = (AudioSourceSettings?)value },
             (_, value, assets) => CheckAudio((AudioSourceSettings)value, assets)),
+        new("acousticZone", "Acoustic zone", typeof(AcousticZoneSettings), config => config.AcousticZone,
+            (config, value) => config with { AcousticZone = (AcousticZoneSettings?)value },
+            (_, value, _) => ((AcousticZoneSettings)value).Validate()),
         new("video", "Video player", typeof(VideoSettings), config => config.Video,
             (config, value) => config with { Video = (VideoSettings?)value },
             (_, value, assets) => CheckVideo((VideoSettings)value, assets)),
@@ -339,6 +365,12 @@ internal static class ComponentEditing
         if (settings.Image is { Length: > 0 } image) assets.ValidateImage(image);
     }
 
+    private static void CheckPostVolume(PostVolumeSettings settings, ProjectAssets assets)
+    {
+        settings.Validate();
+        if (settings.Lut is { Length: > 0 } lut) assets.ValidateImage(lut);
+    }
+
     private static void CheckRipple(Node node, RippleSettings settings)
     {
         settings.Validate();
@@ -346,7 +378,7 @@ internal static class ComponentEditing
             throw new ArgumentException("Choose a node with Water, or none for the water under this node.");
     }
 
-    private static Node? FindReference(Node node, string id)
+    internal static Node? FindReference(Node node, string id)
     {
         if (!Guid.TryParse(id, out var guid)) return null;
         while (node.Parent is { } parent) node = parent;
@@ -534,8 +566,23 @@ internal static class ComponentEditing
         Range(settings.ReferenceDistance, "referenceDistance", 0.001f);
         Range(settings.MaxDistance, "maxDistance", settings.ReferenceDistance);
         Range(settings.Rolloff, "rolloff", 0);
-        if (settings.Clip is { } key && assets.ReadAudio(key).Channels != 1 && settings.Spatial)
-            throw new ArgumentException("Spatial audio requires a mono WAV.");
+        ArgumentNullException.ThrowIfNull(settings.Bus);
+        CheckCutoff(settings.LowPass, "lowPass");
+        CheckCutoff(settings.OcclusionLowPass, "occlusionLowPass");
+        Range(settings.OcclusionVolume, "occlusionVolume", 0, 1);
+        if (settings.Clip is not { } key) return;
+        if (settings.Streams)
+        {
+            if (!ProjectAssets.IsAudio(key)) throw new ArgumentException($"'{key}' is not a sound file. Use WAV, OGG, MP3, FLAC, Opus or M4A.");
+            if (!File.Exists(assets.TextureFile(key))) throw new FileNotFoundException($"The sound '{key}' was not found.");
+        }
+        else if (assets.ReadAudio(key).Channels != 1 && settings.Spatial)
+            throw new ArgumentException("Spatial audio requires a mono WAV. Turn on Stream to mix this one down.");
+    }
+
+    private static void CheckCutoff(float value, string name)
+    {
+        if (value != 0) Range(value, name, AudioBusSettings.MinCutoff, AudioBusSettings.MaxCutoff);
     }
 
     private static void CheckBody(Node node, BodySettings settings)
@@ -896,13 +943,13 @@ internal static class ComponentEditing
 
     public static string Category(ComponentType type) => type.Name switch
     {
-        "meshRenderer" or "sprite" or "material" or "decal" or "projector" or "mirror" or "camera" or "worldText" or "paint" or "dynamicLayers" => "Rendering",
+        "meshRenderer" or "sprite" or "tilemap" or "material" or "decal" or "projector" or "mirror" or "camera" or "camera2D" or "virtualCamera" or "cameraShakeSource" or "worldText" or "paint" or "dynamicLayers" or "postVolume" => "Rendering",
         "directionalLight" or "pointLight" or "spotLight" or "areaLight" => "Lighting",
         "particles" or "trail" or "flame" or "electricArc" or "water" or "ripple" => "Effects",
         "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" or "forceZone" => "Physics",
-        "animator" or "tween" or "path" or "follower" => "Animation",
+        "animator" or "spriteAnimator" or "tween" or "path" or "follower" => "Animation",
         "navAgent" => "Navigation",
-        "audio" or "video" => "Audio and video",
+        "audio" or "acousticZone" or "video" => "Audio and video",
         "widget" => "UI",
         "saveable" => "Gameplay",
         _ => throw new ArgumentException($"Component '{type.Name}' has no Add component group."),
@@ -956,7 +1003,11 @@ internal static class ComponentEditing
             "vehicle" when components is { Body: not null } or { Character: not null } or { Ragdoll: not null } =>
                 "A vehicle builds its own body: remove Physics body, Character controller or Humanoid ragdoll.",
             "body" or "character" or "ragdoll" when components.Vehicle is not null => "The Vehicle builds its own body.",
+            "spriteAnimator" when components.Sprite is null => "Needs a Sprite on this node.",
+            "camera2D" when components.Camera is null => "Needs a Camera on this node.",
             "joint" when components.Body is not { Motion: not BodyMotion.Static } => "Needs a dynamic or kinematic Physics body on this node.",
+            "virtualCamera" when components.Camera is not null => "Put it on its own node: it drives the main camera.",
+            "camera" when components.VirtualCamera is not null => "Put it on its own node: the Virtual camera drives the main camera.",
             "ripple" when !Scene.AuthoredNodes(Root(node)).Any(other => other.Components?.Water is not null) => "Needs Water on this or another node.",
             "follower" when !InitialPatch(node, type).ContainsKey("pathNode") => "Needs a Spline path on another node.",
             _ => null,
@@ -994,6 +1045,12 @@ internal static class ComponentEditing
         {
             "vehicle.maxSteerDegrees" => "Max steer",
             "animator.play" => "Play on start",
+            "spriteAnimator.play" => "Play on start",
+            "spriteAnimator.clip" => "Start clip",
+            "camera2D.targetNode" => "Follow",
+            "camera2D.pixelPerfect" => "Pixel perfect",
+            "camera2D.upscale" => "Draw at art resolution",
+            "camera2D.confine" => "Keep inside bounds",
             "animator.rootMotionVertical" => "Root motion up and down",
             "vehicle.peakTorqueRpm" => "Peak torque at",
             "vehicle.redlineRpm" => "Redline",
@@ -1005,7 +1062,32 @@ internal static class ComponentEditing
             "water.flowRate" => "Flow cycles",
             "water.density" => "Water density",
             "water.currentDirectionDegrees" => "Current direction",
+            "virtualCamera.lookAtNode" => "Look at",
+            "virtualCamera.followNode" => "Follow",
+            "virtualCamera.space" => "Offset turns with",
+            "virtualCamera.dollyToTarget" => "Ride beside the target",
+            "virtualCamera.screenPosition" => "Target on screen (0–1)",
+            "virtualCamera.deadZone" => "Dead zone (0–1)",
+            "virtualCamera.softZone" => "Soft zone (0–1)",
+            "virtualCamera.dollyPosition" => "Dolly position (0–1)",
+            "cameraShakeSource.onAppear" => "Shake when it appears",
             "forceZone.layerMask" => "Body layers",
+            "audio.clip" => "Sound",
+            "audio.bus" or "video.bus" => "Mixer bus",
+            "audio.lowPass" or "acousticZone.lowPass" => "Low-pass",
+            "audio.occlusionLowPass" => "Occluded low-pass",
+            "audio.occlusionVolume" => "Occluded volume",
+            "postVolume.autoExposure" => "Automatic exposure",
+            "postVolume.lut" => "Color table",
+            "postVolume.lutStrength" => "Color table strength",
+            "postVolume.minEv" => "Min EV",
+            "postVolume.maxEv" => "Max EV",
+            "postVolume.fxaa" => "FXAA",
+            "postVolume.autofocus" => "Centre autofocus",
+            "postVolume.bloomStrength" => "Bloom",
+            "postVolume.godRayStrength" => "God rays",
+            "postVolume.lensFlareStrength" => "Lens flare",
+            "postVolume.motionBlurMaxRadius" => "Motion blur radius",
             "fluid.color" => "Tint",
             "body.centerOfMassOffset" => "Centre of mass",
             "body.inertiaTensor" => "Inertia",
@@ -1039,11 +1121,12 @@ internal static class ComponentEditing
     public static bool InDegrees(ComponentType type, string name) => RadianFields.Contains($"{type.Name}.{name}");
 
     private static readonly HashSet<string> RadianFields =
-        ["particles.coneAngle", "particles.fanAngle", "particles.fanThickness", "trail.cornerAngle", "camera.fieldOfView", "spotLight.innerAngle", "spotLight.outerAngle", "joint.swingY", "joint.swingZ",
+        ["particles.coneAngle", "particles.fanAngle", "particles.fanThickness", "trail.cornerAngle", "camera.fieldOfView", "virtualCamera.fieldOfView", "virtualCamera.yaw", "virtualCamera.pitch", "spotLight.innerAngle", "spotLight.outerAngle", "joint.swingY", "joint.swingZ",
             "material.uvRotation", "material.normalUvRotation"];
 
     private static readonly HashSet<string> DegreeFields =
-        ["decal.angleStart", "decal.angleEnd", "projector.fieldOfView", "character.slopeLimit", "vehicle.maxSteerDegrees", "water.windDirectionDegrees", "water.currentDirectionDegrees"];
+        ["decal.angleStart", "decal.angleEnd", "projector.fieldOfView", "character.slopeLimit", "vehicle.maxSteerDegrees", "water.windDirectionDegrees", "water.currentDirectionDegrees",
+            "postVolume.shutterAngle"];
 
     /// <summary>The unit each dimensional setting names in its label, in the "Label (unit)" form the rest of the editor uses.</summary>
     private static readonly Dictionary<string, string> Units = new[]
@@ -1055,15 +1138,23 @@ internal static class ComponentEditing
             + "worldText.size ripple.radius water.size water.shoreBlend water.wetShore path.width path.spacing follower.startDistance projector.near projector.far "
             + "projector.orthographicSize camera.near camera.far camera.orthographicSize decal.fadeStart decal.fadeEnd "
             + "pointLight.range spotLight.range areaLight.range areaLight.size fluid.size fluid.emissionRadius fluid.particleRadius fluid.bounds "
-            + "forceZone.size forceZone.radius forceZone.height"),
+            + "virtualCamera.near virtualCamera.far virtualCamera.orthographicSize virtualCamera.followOffset virtualCamera.distance virtualCamera.shoulder "
+            + "virtualCamera.collisionRadius virtualCamera.dollyStart virtualCamera.dollyEnd virtualCamera.lookAtOffset cameraShakeSource.innerRadius cameraShakeSource.radius "
+            + "forceZone.size forceZone.radius forceZone.height acousticZone.size acousticZone.radius acousticZone.blend "
+            + "camera2D.offset camera2D.deadZone camera2D.lookAheadLimit camera2D.boundsMin camera2D.boundsMax postVolume.size postVolume.radius postVolume.blendDistance postVolume.focusDistance"),
+        ("mm", "postVolume.focalLength"),
+        ("f-stop", "postVolume.aperture"),
+        ("stops", "postVolume.exposureCompensation"),
         ("s", "particles.lifetimeMin particles.lifetimeMax particles.velocityStretch trail.maxAge tween.duration tween.delay ripple.interval "
-            + "electricArc.refreshSeconds model.startTime animator.startTime fluid.lifetime"),
+            + "electricArc.refreshSeconds model.startTime animator.startTime fluid.lifetime acousticZone.reverbDecay "
+            + "virtualCamera.damping virtualCamera.headingDamping virtualCamera.collisionReturn virtualCamera.aimDamping cameraShakeSource.seconds "
+            + "camera2D.lookAhead camera2D.lookAheadSmoothing camera2D.smoothing"),
         ("m/s", "particles.speedMin particles.speedMax character.jumpSpeed character.moveSpeed follower.speed navAgent.speed "
-            + "water.windSpeed ripple.strength fluid.emissionSpeed body.maxLinearVelocity water.currentSpeed forceZone.maxSpeed"),
+            + "virtualCamera.dollySpeed water.windSpeed ripple.strength fluid.emissionSpeed body.maxLinearVelocity water.currentSpeed forceZone.maxSpeed"),
         ("rad/s", "body.maxAngularVelocity"),
         ("m²/s²", "body.sleepThreshold"),
         ("kg·m²", "body.inertiaTensor"),
-        ("1/s", "water.flowRate water.linearDrag water.angularDrag"),
+        ("1/s", "postVolume.adaptationSpeedUp postVolume.adaptationSpeedDown water.flowRate water.linearDrag water.angularDrag"),
         ("kg/m³", "water.density body.buoyancyDensity"),
         ("1/m", "water.absorption fluid.absorption"),
         ("particles/s", "fluid.emissionRate"),
@@ -1071,7 +1162,8 @@ internal static class ComponentEditing
         ("K", "flame.temperature"),
         ("N·m", "vehicle.peakTorque vehicle.brakeTorque vehicle.handbrakeTorque"),
         ("rpm", "vehicle.peakTorqueRpm vehicle.redlineRpm"),
-        ("px", "camera.outputWidth camera.outputHeight sprite.borders"),
+        ("Hz", "audio.lowPass audio.occlusionLowPass acousticZone.lowPass"),
+        ("px", "postVolume.motionBlurMaxRadius camera.outputWidth camera.outputHeight sprite.borders camera2D.referenceWidth camera2D.referenceHeight"),
         ("texels", "dynamicLayers.resolution"),
         ("m", "material.triplanarScale"),
         ("tiles/s", "material.uvScroll material.normalUvScroll"),

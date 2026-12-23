@@ -11,10 +11,11 @@ namespace Vultured;
 public sealed partial class SceneRuntime : IDisposable
 {
     private readonly Dictionary<string, SoundBuffer> _sounds = new(StringComparer.Ordinal);
+    private readonly AudioDevice _audioDevice;
+    private readonly SceneAudio _audio;
     private readonly AuthoredEmitters _particles = new();
     private readonly AuthoredTrails _trails = new();
     private readonly List<(Node Node, VolumetricFlame Flame, float Intensity, float Light)> _flames = [];
-    private readonly List<(Node Node, AudioSource Source, AudioSourceSettings Settings)> _audio = [];
     private readonly List<(Node Node, PhysicsBody Body, BodyMotion Motion)> _bodies = [];
     private readonly List<(Node Node, CharacterController Controller, CharacterSettings Settings)> _characters = [];
     private readonly Dictionary<Node, Animator> _animators = [];
@@ -27,6 +28,7 @@ public sealed partial class SceneRuntime : IDisposable
     private readonly Dictionary<string, Texture> _resolvedTextures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Texture> _resolvedDecalNormals = new(StringComparer.Ordinal);
     private readonly Func<string, bool, Texture?>? _sceneTextureResolver;
+    private readonly Func<string, Tileset?>? _tilesetResolver;
     private readonly Func<string, Texture?>? _linearTextureResolver;
     private readonly Application _application;
     private readonly AppServices _services;
@@ -78,6 +80,10 @@ public sealed partial class SceneRuntime : IDisposable
         var resources = new AssetManager(application?.Device!, application?.Renderer!);
         resources.BindImportedAssets(application?.Device!, application?.Renderer!, assets);
         _scriptResources.Add(resources);
+        // Without an application the mixer runs only when a test asks for its samples.
+        _audioDevice = application?.Audio ?? new AudioDevice(output: false);
+        _audioDevice.AddObstacles(BlocksSound);
+        _audio = new(_audioDevice, ReadSound, OpenAudioStream);
         PhysicsWorld CreatePhysics()
         {
             var world = new PhysicsWorld { Zones = scene.ForceZones };
@@ -109,7 +115,12 @@ public sealed partial class SceneRuntime : IDisposable
             RemoveDeformable = RemoveDeformable,
             ResolveSoftWorld = GetSoftWorld,
             Animators = _animators,
+            AudioOverride = _audioDevice,
+            SceneAudio = _audio,
+            OpenStream = OpenAudioStream,
             Ground = ProbeGround,
+            Clearance = CameraRoom,
+            Shakes = assets.Shakes ?? new(),
             Nodes = new(AddNodes, RemoveNodes, assets.ReadPrefab),
         };
 
@@ -118,6 +129,12 @@ public sealed partial class SceneRuntime : IDisposable
             if (scene.ResolveSceneTexture is null)
                 scene.ResolveSceneTexture = _sceneTextureResolver = (key, normal) =>
                     normal ? ResolveLinear(key, assets) : ResolveTexture(key, assets);
+            if (scene.ResolveTileset is null && assets.OpenAsset is { } open)
+                scene.ResolveTileset = _tilesetResolver = key =>
+                {
+                    using var reader = new StreamReader(open(key));
+                    return Tileset.Parse(reader.ReadToEnd());
+                };
             if (scene.ResolveLinearSceneTexture is null)
                 scene.ResolveLinearSceneTexture = _linearTextureResolver = key => ResolveLinear(key, assets);
             if (scene.Landscape?.Collision == true)
@@ -169,6 +186,7 @@ public sealed partial class SceneRuntime : IDisposable
     /// <summary>The frame up to and including physics. A host with several scenes calls <see cref="LateUpdate"/> once all have simulated.</summary>
     internal void Simulate(Time time)
     {
+        _scene.Cameras.Restore();
         _saves.Games.Update(time);
         _ownInput?.Update(time.UnscaledDelta);
         _ownWindow?.Update();
@@ -184,6 +202,7 @@ public sealed partial class SceneRuntime : IDisposable
         foreach (var (node, controller, settings) in _characters)
             UpdateCharacter(node, controller, settings, time);
         foreach (var (node, widget) in _widgets) widget.Visible = Visible(node);
+        SyncTilemaps();
         if (_physics is not null)
         {
             DriveVehicles();
@@ -202,6 +221,9 @@ public sealed partial class SceneRuntime : IDisposable
         _services.SolveConstraints((float)time.Delta);
         _scripts!.LateUpdate(time);
         _trails.Follow(time.Delta);
+        _services.FollowCameras2D((float)time.Delta);
+        _services.UpdateCameras(time);
+        _services.FrameCameras2D();
         UpdateCameras();
         UpdateSimulation(time);
         _particles.Follow();
@@ -212,11 +234,11 @@ public sealed partial class SceneRuntime : IDisposable
             flame.Intensity = visible ? intensity : 0;
             flame.LightIntensity = visible ? light : 0;
         }
-        foreach (var (node, source, settings) in _audio)
-        {
-            if (settings.Spatial) source.Position = node.WorldMatrix.Translation;
-            source.Gain = Visible(node) ? settings.Gain : 0;
-        }
+        _audio.Update(_scene);
+        if (_application is not null) return;
+        var camera = _scene.MainCamera;
+        _audioDevice.SetListener(camera.Position, camera.Forward, camera.Up);
+        _audioDevice.Update([_scene], time.UnscaledDelta);
     }
 
     private void AddPathCollision(Node node)
@@ -373,20 +395,6 @@ public sealed partial class SceneRuntime : IDisposable
         _flames.Add((node, flame, settings.Intensity, settings.LightIntensity));
     }
 
-    private void AddAudio(Node node, string key, AudioSourceSettings settings, SceneRuntimeResources assets, AudioDevice device)
-    {
-        if (!_sounds.TryGetValue(key, out var sound))
-            _sounds[key] = sound = assets.ReadPcm is { } read ? new SoundBuffer(device, read(key)) : SoundBuffer.Load(device, assets.AssetPath(key));
-        var source = new AudioSource(device, sound)
-        {
-            Loop = settings.Loop, Gain = Visible(node) ? settings.Gain : 0, Pitch = settings.Pitch,
-            Position = settings.Spatial ? node.WorldMatrix.Translation : null, ReferenceDistance = settings.ReferenceDistance,
-            MaxDistance = settings.MaxDistance, RolloffFactor = settings.Rolloff,
-        };
-        _audio.Add((node, source, settings));
-        source.Play();
-    }
-
     private void AddBody(Node node, BodySettings settings)
     {
         var body = PhysicsAuthoring.CreateBody(_services.Physics, node, settings, static item => item.MeshRenderer?.Mesh?.Source);
@@ -428,6 +436,7 @@ public sealed partial class SceneRuntime : IDisposable
     {
         if (_scripts is null || _disposed) return;
         _scripts.FixedUpdate(seconds);
+        SyncTilemaps();
         DriveKinematicBodies(onlyMoved: true);
         _scene.ForceZones.Refresh(_scene.Root);
         _physics!.ApplyForces(_water.Count > 0 ? WaterOver : null, seconds);
@@ -487,6 +496,7 @@ public sealed partial class SceneRuntime : IDisposable
         _ownInput?.Dispose();
         _saves.Games.Remove(_scene);
         if (_ownsSaves) _saves.Games.Close();
+        if (ReferenceEquals(_scene.ResolveTileset, _tilesetResolver)) _scene.ResolveTileset = null;
         if (ReferenceEquals(_scene.ResolveSceneTexture, _sceneTextureResolver)) _scene.ResolveSceneTexture = null;
         if (ReferenceEquals(_scene.ResolveLinearSceneTexture, _linearTextureResolver)) _scene.ResolveLinearSceneTexture = null;
         _scene.FluidBodies = null;
@@ -525,8 +535,10 @@ public sealed partial class SceneRuntime : IDisposable
         _application?.Device.WaitIdle();
         DisposeReversed(_scriptResources);
         foreach (var resources in _nodeResources.Values) DisposeReversed(resources);
-        foreach (var (_, source, _) in _audio) source.Dispose();
+        _audioDevice.RemoveObstacles(BlocksSound);
+        _audio.Dispose();
         foreach (var buffer in _sounds.Values) buffer.Dispose();
         _physics?.Dispose();
+        if (_application is null) _audioDevice.Dispose();
     }
 }

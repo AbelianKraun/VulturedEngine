@@ -145,6 +145,13 @@ internal sealed partial class EditorApp
                 nameof(ForceZoneMode.Conveyor) => "Static and kinematic surfaces inside the zone carry what rests on them along Direction at Strength in m/s. The zone has to enclose the surface.",
                 _ => "Slows movement and spin; Strength is the share of speed lost per second.",
             } + " Falloff scales the strength from the centre (0) to the edge (1); without keys it is full everywhere.");
+        if (current.DataType == typeof(VirtualCameraSettings)) ImGui.TextWrapped(CameraEditing.Help(settings));
+        if (current.DataType == typeof(CameraShakeSourceSettings))
+            ImGui.TextWrapped("Shakes the cameras within Radius, in full within Inner radius. Scripts set it off with App.GetShakeSource(node).Emit().");
+        if (current.DataType == typeof(AcousticZoneSettings))
+            ImGui.TextWrapped("While the listener is inside, spatial sounds echo and lose their treble. Music and flat sounds stay as they are.");
+        if (current.DataType == typeof(PostVolumeSettings))
+            ImGui.TextWrapped("Tick a setting to override the scene's for cameras inside. Volumes blend by Priority, the highest last; Blend distance fades a box or sphere in from outside.");
         if (current.DataType == typeof(FluidSettings))
             ImGui.TextWrapped("Box fills Size with liquid at rest around the node; a positive emission rate pours along local −Z. Particles outside Bounds are removed. Play mode runs the simulation.");
         if (current.DataType == typeof(DynamicLayersSettings))
@@ -186,6 +193,9 @@ internal sealed partial class EditorApp
         }
         _mixedFields = new HashSet<string>();
         if (single && current.Name == "animator") DrawAnimationPreview(node, settings);
+        if (single && current.Name == "spriteAnimator") DrawSpritePreview(node);
+        if (current.Name == "camera2D" && node.Components is { Camera.Projection: ProjectionMode.Perspective })
+            ImGui.TextWrapped("Set the Camera's projection to Orthographic: the 2D camera follows in a flat view that looks along -Z.");
         if (current.Name == "camera" && settings["outputWidth"]!.GetValue<int>() == 0 && settings["outputHeight"]!.GetValue<int>() == 0)
             ImGui.TextWrapped("This camera draws into a region of the game window.");
         if (current.Name == "audio" && settings["clip"]?.GetValue<string>() is { } clip)
@@ -243,6 +253,10 @@ internal sealed partial class EditorApp
         {
             case "material": return ShowsMaterialField(name, settings);
             case "sprite": return SpriteEditing.Shows(name, settings);
+            case "camera2D":
+                return !(name is "referenceWidth" or "referenceHeight" or "pixelsPerUnit" or "upscale" && settings["pixelPerfect"]?.GetValue<bool>() != true
+                    || name is "offset" or "deadZone" or "lookAhead" or "lookAheadLimit" or "lookAheadSmoothing" or "smoothing" && settings["targetNode"] is null
+                    || name is "boundsMin" or "boundsMax" && settings["confine"]?.GetValue<bool>() != true);
             case "animator":
                 return !(name == "clipIndex" && settings["blendSpace"] is not null
                     || name is "rootMotionVertical" or "rootBone" && settings["rootMotion"]?.GetValue<string>() == nameof(RootMotionMode.Off)
@@ -264,6 +278,7 @@ internal sealed partial class EditorApp
                         or "roughness" && waves == nameof(WaterWaves.Ocean)
                     || name is "density" or "linearDrag" or "angularDrag" or "currentSpeed" or "currentDirectionDegrees"
                         && settings["buoyancy"]?.GetValue<bool>() == false);
+            case "virtualCamera": return CameraEditing.Shows(name, settings);
             case "forceZone":
                 var zone = settings["shape"]?.GetValue<string>();
                 var push = settings["mode"]?.GetValue<string>();
@@ -274,6 +289,18 @@ internal sealed partial class EditorApp
                     || name == "maxSpeed" && push is not (nameof(ForceZoneMode.Wind) or nameof(ForceZoneMode.Radial))
                     || name == "affectParticles" && push == nameof(ForceZoneMode.Conveyor)
                     || name == "layerMask" && settings["affectBodies"]?.GetValue<bool>() == false);
+            case "audio":
+                return !(name is "referenceDistance" or "maxDistance" or "rolloff" or "occlusion" && settings["spatial"]?.GetValue<bool>() == false
+                    || name is "occlusionVolume" or "occlusionLowPass" or "occlusionLayers"
+                        && (settings["spatial"]?.GetValue<bool>() == false || settings["occlusion"]?.GetValue<bool>() != true));
+            case "acousticZone":
+                var sphere = settings["shape"]?.GetValue<string>() == nameof(AcousticZoneShape.Sphere);
+                return !(name == "size" && sphere || name == "radius" && !sphere);
+            case "postVolume":
+                var volume = settings["shape"]?.GetValue<string>();
+                return !(name == "size" && volume != nameof(PostVolumeShape.Box)
+                    || name == "radius" && volume != nameof(PostVolumeShape.Sphere)
+                    || name == "blendDistance" && volume == nameof(PostVolumeShape.Global));
             case "fluid":
                 var emits = settings["emissionRate"]?.GetValue<float>() > 0;
                 return !(name == "size" && settings["fill"]?.GetValue<string>() != nameof(FluidFill.Box)
@@ -295,7 +322,10 @@ internal sealed partial class EditorApp
     private void DrawCardField(IReadOnlyList<Node> nodes, ComponentType type, ComponentField field, JsonObject settings)
     {
         if (type.Name == "animator" && DrawAnimatorField(nodes, type, field.Name, settings)) return;
+        if (type.Name == "postVolume" && DrawPostOverride(nodes[0], type, field, settings)) return;
         if (type.Name == "sprite" && DrawSpriteField(nodes[0], type, field, settings)) return;
+        if (type.Name == "spriteAnimator" && DrawSpriteAnimatorField(nodes[0], type, field.Name, settings)) return;
+        if (type.Name == "tilemap" && DrawTilemapField(settings, field.Name)) return;
         if (type.Name == "body" && field.Name == "layer")
         {
             var layer = settings["layer"]!.GetValue<int>();
@@ -331,8 +361,13 @@ internal sealed partial class EditorApp
     {
         "meshRenderer" => EditorIcon.Box,
         "sprite" => EditorIcon.Image,
+        "spriteAnimator" => EditorIcon.Film,
+        "camera2D" => EditorIcon.Camera,
+        "tilemap" => EditorIcon.BrickWall,
         "material" => EditorIcon.Palette,
         "camera" => EditorIcon.Camera,
+        "virtualCamera" => EditorIcon.Film,
+        "cameraShakeSource" => EditorIcon.Zap,
         "directionalLight" => EditorIcon.Sun,
         "pointLight" => EditorIcon.Lightbulb,
         "spotLight" => EditorIcon.Spotlight,
@@ -344,6 +379,7 @@ internal sealed partial class EditorApp
         "paint" => EditorIcon.Paintbrush,
         "dynamicLayers" => EditorIcon.Layers,
         "audio" => EditorIcon.Volume2,
+        "acousticZone" => EditorIcon.AudioWaveform,
         "video" => EditorIcon.Film,
         "particles" or "trail" => EditorIcon.Sparkles,
         "flame" => EditorIcon.Flame,
@@ -353,6 +389,7 @@ internal sealed partial class EditorApp
         "fluid" => EditorIcon.GlassWater,
         "body" => EditorIcon.Atom,
         "forceZone" => EditorIcon.Magnet,
+        "postVolume" => EditorIcon.Eye,
         "joint" => EditorIcon.Link,
         "character" => EditorIcon.PersonStanding,
         "ragdoll" => EditorIcon.Bone,
@@ -546,6 +583,13 @@ internal sealed partial class EditorApp
             {
                 if (PickAsset(label, "None", ref value, name == "clip" ? _audioClips : _models)) settings[name] = value;
             }
+            else if (name == "bus")
+            {
+                if (!EditorWidgets.BeginCombo(label, MixerBuses.Contains(value) ? value! : $"{value} (missing: plays on {AudioMixer.MasterBus})")) return;
+                foreach (var bus in MixerBuses)
+                    if (EditorWidgets.SelectionRow(bus, bus == value)) settings[name] = bus;
+                ImGui.EndCombo();
+            }
             else if (name is "bodyA" or "bodyB")
             {
                 var choice = SceneEditing.Traverse(_editScene.Root).FirstOrDefault(node => node.Id.ToString() == value)?.Name;
@@ -579,12 +623,32 @@ internal sealed partial class EditorApp
                         settings[name] = candidate.Id.ToString();
                 ImGui.EndCombo();
             }
+            else if (component.Name == "virtualCamera")
+            {
+                var path = name == "pathNode";
+                var fallback = path ? "Between two points" : "None";
+                var nodes = SceneEditing.Traverse(_editScene.Root).Where(other => other != node && other != _editScene.Root && (!path || other.Components?.Path is not null)).ToArray();
+                if (!EditorWidgets.BeginCombo(label, value is null ? fallback : nodes.FirstOrDefault(other => other.Id.ToString() == value)?.Name ?? "Missing node")) return;
+                if (EditorWidgets.SelectionRow(fallback, value is null)) settings[name] = null;
+                foreach (var other in nodes)
+                    if (EditorWidgets.SelectionRow($"{other.Name}##{other.Id}", value == other.Id.ToString())) settings[name] = other.Id.ToString();
+                ImGui.EndCombo();
+            }
             else if (name == "pathNode")
             {
                 var target = SceneEditing.Traverse(_editScene.Root).FirstOrDefault(node => node.Id.ToString() == value)?.Name;
                 if (!EditorWidgets.BeginCombo(label, target ?? "Choose a spline")) return;
                 foreach (var path in SceneEditing.Traverse(_editScene.Root).Where(node => node.Components?.Path is not null))
                     if (EditorWidgets.SelectionRow($"{path.Name}##{path.Id}", value == path.Id.ToString())) settings[name] = path.Id.ToString();
+                ImGui.EndCombo();
+            }
+            else if (name == "targetNode")
+            {
+                var target = SceneEditing.Traverse(_editScene.Root).FirstOrDefault(other => other.Id.ToString() == value);
+                if (!EditorWidgets.BeginCombo(label, target?.Name ?? (value is null ? "None" : $"Missing: {value}"))) return;
+                if (EditorWidgets.SelectionRow("None", value is null)) settings[name] = null;
+                foreach (var candidate in SceneEditing.Traverse(_editScene.Root).Where(other => other != node && other.Parent is not null))
+                    if (EditorWidgets.SelectionRow($"{candidate.Name}##{candidate.Id}", candidate == target)) settings[name] = candidate.Id.ToString();
                 ImGui.EndCombo();
             }
             else if (name is "text" or "tooltip" or "placeholder" or "file")

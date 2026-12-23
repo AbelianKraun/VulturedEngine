@@ -18,6 +18,10 @@ public sealed record NodeComponents
     public MeshRendererSettings? MeshRenderer { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SpriteSettings? Sprite { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SpriteAnimatorSettings? SpriteAnimator { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TilemapSettings? Tilemap { get; init; }
     public NavAgentSettings? NavAgent { get; init; }
     public ParticleSettings? Particles { get; init; }
     public TrailSettings? Trail { get; init; }
@@ -26,7 +30,11 @@ public sealed record NodeComponents
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ProjectorSettings? Projector { get; init; }
     public FlameSettings? Flame { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PostVolumeSettings? PostVolume { get; init; }
     public AudioSourceSettings? Audio { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AcousticZoneSettings? AcousticZone { get; init; }
     public VideoSettings? Video { get; init; }
     public BodySettings? Body { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -46,6 +54,12 @@ public sealed record NodeComponents
     public MirrorPlane? Mirror { get; init; }
     public VehicleSettings? Vehicle { get; init; }
     public CameraSettings? Camera { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VirtualCameraSettings? VirtualCamera { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CameraShakeSourceSettings? CameraShakeSource { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Camera2DSettings? Camera2D { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PointLightSettings? PointLight { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -97,6 +111,8 @@ public sealed record VideoSettings
     public bool Loop { get; init; }
     public bool Autoplay { get; init; } = true;
     public float Volume { get; init; } = 1;
+    /// <summary>The mixer bus the sound of the video plays on.</summary>
+    public string Bus { get; init; } = AudioMixer.MasterBus;
 }
 
 public enum HumanoidStartMode { Animated, Ragdoll, Powered }
@@ -382,9 +398,21 @@ public sealed record FlameSettings
     public float LightRange { get; init; } = 7;
 }
 
+/// <summary>
+/// The Audio source component: a sound that starts with the node and follows it. <c>App.GetAudioSource(node)</c> is its voice.
+/// </summary>
 public sealed record AudioSourceSettings
 {
+    /// <summary>A file under Assets: WAV, OGG, MP3, FLAC, Opus or M4A.</summary>
     public string? Clip { get; init; }
+    /// <summary>The mixer bus the sound plays on.</summary>
+    public string Bus { get; init; } = AudioMixer.SfxBus;
+    /// <summary>
+    /// Decodes the file while it plays instead of loading it whole, for music and long ambiences. A file that is not a WAV
+    /// is always streamed.
+    /// </summary>
+    public bool Stream { get; init; }
+    internal bool Streams => Stream || Clip?.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) == false;
     public bool Spatial { get; init; } = true;
     public bool Loop { get; init; }
     public float Gain { get; init; } = 1;
@@ -392,6 +420,16 @@ public sealed record AudioSourceSettings
     public float ReferenceDistance { get; init; } = 1;
     public float MaxDistance { get; init; } = 50;
     public float Rolloff { get; init; } = 1;
+    /// <summary>Cuts what lies above this frequency in Hz. 0 is off.</summary>
+    public float LowPass { get; init; }
+    /// <summary>Muffles a spatial sound while a physics body stands between it and the listener.</summary>
+    public bool Occlusion { get; init; }
+    /// <inheritdoc cref="AudioOcclusion.Volume"/>
+    public float OcclusionVolume { get; init; } = 0.4f;
+    /// <inheritdoc cref="AudioOcclusion.LowPass"/>
+    public float OcclusionLowPass { get; init; } = 900;
+    /// <inheritdoc cref="AudioOcclusion.LayerMask"/>
+    public uint OcclusionLayers { get; init; } = uint.MaxValue;
 }
 
 public enum BodyMotion { Static, Dynamic, Kinematic }

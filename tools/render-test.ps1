@@ -69,6 +69,18 @@ try {
         # O has the Behaviour set the softness of both lights to zero (checked in the log below).
         'lighting-hard-shadows' = @('--scene', 'lighting', '--frames', '60', '--input-script',
             '"wait 0.1;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key O down;wait 0.05;key O up"')
+        # Four U presses have the Behaviour step to the normals (checked in the log below); X adds a corner view that stays lit.
+        'lighting-normals' = @('--scene', 'lighting', '--frames', '60', '--input-script',
+            '"wait 0.1;key U down;wait 0.05;key U up;wait 0.05;key U down;wait 0.05;key U up;wait 0.05;key U down;wait 0.05;key U up;wait 0.05;key U down;wait 0.05;key U up;wait 0.05;key X down;wait 0.05;key X up"')
+        # The other debug views are asked for on the command line.
+        'lighting-light-complexity' = @('--scene', 'lighting', '--frames', '60', '--debug-view', 'light-complexity')
+        'lighting-cascades' = @('--scene', 'lighting', '--frames', '60', '--debug-view', 'shadow-cascades',
+            '--input-script', '"wait 0.1;key N down;wait 0.05;key N up"')
+        'materials-unlit' = @('--scene', 'materials', '--frames', '60', '--debug-view', 'unlit')
+        'materials-wireframe' = @('--scene', 'materials', '--frames', '60', '--debug-view', 'lit-wireframe')
+        'materials-mips' = @('--scene', 'materials', '--frames', '60', '--debug-view', 'mip-level')
+        'post-motion' = @('--scene', 'post', '--frames', '90', '--debug-view', 'motion-vectors')
+        'post-overdraw' = @('--scene', 'post', '--frames', '90', '--debug-view', 'overdraw')
         'reflections' = @('--scene', 'reflections', '--frames', '120')
         'terrain'     = @('--scene', 'terrain', '--frames', '120')
         'physics'     = @('--scene', 'physics', '--frames', '180')
@@ -98,6 +110,11 @@ try {
         # The D-pad moves the cube right and A hops; N then listens for a new key, which H becomes and presses (checked in the log below).
         'ui-input'    = @('--scene', 'ui', '--frames', '150', '--input-script',
             '"wait 0.1;pad DPadRight down;wait 0.3;pad DPadRight up;pad A down;wait 0.1;pad A up;wait 0.7;key N down;wait 0.05;key N up;key H down;wait 0.05;key H up;wait 0.1;key H down;wait 0.05;key H up"')
+        'audio'       = @('--scene', 'audio', '--frames', '90')
+        # O slides the pane over the radio and back, V talks over the music, P fades the snapshot in, C walks into the cave.
+        # The meters in the log must follow (checked below). Deterministic runs mix without a device.
+        'audio-changed' = @('--scene', 'audio', '--frames', '600', '--input-script',
+            '"wait 1.5;key O down;wait 0.1;key O up;wait 1;key O down;wait 0.1;key O up;wait 0.4;key V down;wait 0.1;key V up;wait 2.4;key P down;wait 0.1;key P up;wait 1;key C down;wait 0.1;key C up"')
         '2d'          = @('--scene', '2d', '--frames', '90')
         # X flips the slimes, L turns the bricks' lighting off, P widens the panel and O sorts by depth.
         '2d-changed'  = @('--scene', '2d', '--frames', '90', '--input-script',
@@ -105,6 +122,22 @@ try {
         # B adds 10,000 sprites that share the atlas (their draws are checked in the log below).
         '2d-crowd'    = @('--scene', '2d', '--frames', '90',
             '--input-script', '"wait 0.1;key B down;wait 0.05;key B up"')
+        # W opens the side-scrolling level: a walking knight, the pixel-perfect camera that follows it and three parallax
+        # layers, drawn at art resolution and enlarged. The second one draws at screen resolution, and H strikes, whose hit
+        # event shakes the camera (both checked in the log below).
+        '2d-level'    = @('--scene', '2d', '--frames', '120',
+            '--input-script', '"wait 0.1;key W down;wait 0.05;key W up"')
+        '2d-level-screen' = @('--scene', '2d', '--frames', '80', '--input-script',
+            '"wait 0.1;key W down;wait 0.05;key W up;wait 0.1;key U down;wait 0.05;key U up;wait 0.2;key H down;wait 0.05;key H up"')
+        # T shows the tilemap level: the character stands on the one-way planks it jumped through.
+        '2d-tiles'    = @('--scene', '2d', '--frames', '215',
+            '--input-script', '"wait 0.1;key T down;wait 0.05;key T up"')
+        # G digs through the island, whose borders follow, and V hides the pipes and flowers of the front layer.
+        '2d-tiles-changed' = @('--scene', '2d', '--frames', '90', '--input-script',
+            '"wait 0.1;key T down;wait 0.05;key T up;wait 0.05;key G down;wait 0.05;key G up;key V down;wait 0.05;key V up"')
+        # M adds a map of 512 by 512 tiles and zooms out to all of it (its draws are checked in the log below).
+        '2d-tiles-large' = @('--scene', '2d', '--frames', '80', '--input-script',
+            '"wait 0.1;key T down;wait 0.05;key T up;wait 0.05;key M down;wait 0.05;key M up;wait 0.05;key M down;wait 0.05;key M up"')
         'atmosphere'  = @('--scene', 'atmosphere', '--frames', '90')
         'atmosphere-cumulus' = @('--scene', 'atmosphere', '--frames', '300',
             '--input-script', '"wait 0.1;key U down;wait 0.1;key U up"')
@@ -132,10 +165,18 @@ try {
         # H filters the sprite linearly and T returns to the ACES curve.
         'post-2d-linear' = @('--scene', 'post', '--frames', '90', '--input-script',
             '"wait 0.1;key G down;wait 0.05;key G up;key H down;wait 0.05;key H up;key T down;wait 0.05;key T up"')
+        # X walks from the sunlit courtyard volume into the dark hall volume: the start, then the hall after adapting.
+        'post-volumes' = @('--scene', 'post', '--frames', '60',
+            '--input-script', '"wait 0.1;key X down;wait 0.05;key X up"')
+        'post-volumes-hall' = @('--scene', 'post', '--frames', '300',
+            '--input-script', '"wait 0.1;key X down;wait 0.05;key X up"')
         'actors'      = @('--scene', 'actors', '--frames', '180')
         # C puts the camera behind the course's character.
         'actors-play' = @('--scene', 'actors', '--frames', '90',
             '--input-script', '"wait 0.1;key C down;wait 0.1;key C up"')
+        # T starts the camera director's station, B blends to its second camera and N shakes it (checked in the log below).
+        'actors-cameras' = @('--scene', 'actors', '--frames', '200', '--input-script',
+            '"wait 0.1;key T down;wait 0.1;key T up;wait 0.8;key B down;wait 0.1;key B up;wait 1.8;key N down;wait 0.1;key N up"')
         # K turns the arc sparks off, so the log reports a fixed segment count.
         'weather'     = @('--scene', 'weather', '--frames', '150',
             '--input-script', '"wait 0.1;key K down;wait 0.1;key K up"')
@@ -235,6 +276,12 @@ try {
             $failed += $name
             continue
         }
+        if ($name -eq 'actors-cameras' -and ($output -notmatch 'Camera director demo: blending to Crane' -or
+                $output -notmatch 'Camera director demo: live on Crane' -or $output -notmatch 'Camera director demo: trauma 0\.\d\d from the blast')) {
+            Write-Host "FAIL $name : expected a finished blend to the Crane camera and a shake from the blast"
+            $failed += $name
+            continue
+        }
         if ($name -eq 'physics-forces' -and ($output -notmatch 'Force zone demo: the belt now runs left, parcel at' -or
                 $output -notmatch 'Force zone demo: the belt now runs right, parcel at -1\.1 m' -or
                 $output -notmatch 'Force zone demo: fan off' -or $output -notmatch 'Force zone demo: the explosion pushed 3 crates')) {
@@ -296,6 +343,11 @@ try {
             $failed += $name
             continue
         }
+        if ($name -eq 'lighting-normals' -and $output -notmatch 'Debug view demo: Normals\.') {
+            Write-Host "FAIL $name : expected the Behaviour to step to the normals"
+            $failed += $name
+            continue
+        }
         if ($name -eq 'atmosphere' -and $output -notmatch 'Fog clearing demo: Behaviour added a Clear box clearing 0\.95 of the fog\.') {
             Write-Host "FAIL $name : expected the Behaviour to add the clearing volume"
             $failed += $name
@@ -317,6 +369,11 @@ try {
             $failed += $name
             continue
         }
+        if ($name -eq 'post-volumes-hall' -and $output -notmatch 'Post volume demo: in the hall\. Hall weight 1\.00 .*saturation 0\.75 .*fog 0\.010 .*exposure \+') {
+            Write-Host "FAIL $name : expected the hall's overrides at full weight and a brighter automatic exposure"
+            $failed += $name
+            continue
+        }
         if ($name -eq 'weather' -and $output -notmatch 'Electric arc demo: 144 rendered segments\.') {
             Write-Host "FAIL $name : expected three arcs with branches after the Behaviour disabled sparks"
             $failed += $name
@@ -328,14 +385,45 @@ try {
             $failed += $name
             continue
         }
+        if ($name -eq 'audio-changed' -and ($output -notmatch 'playing Audio/theme\.ogg\. Master -\d+ dB, Music -(1|2)\d dB, SFX -2\d dB, Voice -60 dB' -or
+                $output -notmatch 'the pane covers the radio\. .*SFX -3\d dB.*radio gain 0\.0\d' -or
+                $output -notmatch 'the voice ducks the music\. .*Music -(2[4-9]|3\d) dB.*Voice -1\d dB' -or
+                $output -notmatch "the snapshot 'Paused' is in effect\. .*SFX -[3-6]\d dB" -or
+                $output -notmatch 'the listener is in the cave\. .*echo 0\.60')) {
+            Write-Host "FAIL $name : expected the meters to show the music, the covered radio, the ducking, the snapshot and the cave's echo"
+            $failed += $name
+            continue
+        }
         if ($name -eq '2d-changed' -and ($output -notmatch 'Sprite demo: Behaviour sorts by Depth' -or
                 $output -notmatch "Behaviour set the bricks' Lit to False" -or $output -notmatch 'Behaviour set the panel to 6\.4 units')) {
             Write-Host "FAIL $name : expected the Behaviour to change the sort mode, the bricks and the panel"
             $failed += $name
             continue
         }
-        if ($name -eq '2d-crowd' -and $output -notmatch 'Last frame: .*Sprites = 10017, SpriteDraws = [1-5]\b') {
+        if ($name -eq '2d-level' -and $output -notmatch 'Sprite level: the walk raised its fourth step\.') {
+            Write-Host "FAIL $name : expected the knight's walk to raise its step events"
+            $failed += $name
+            continue
+        }
+        if ($name -eq '2d-level-screen' -and ($output -notmatch 'draws at screen resolution, 4 screen pixels to one of the art\.' -or
+                $output -notmatch 'Sprite level: the stroke hit and shook the camera\.')) {
+            Write-Host "FAIL $name : expected the Behaviour to switch the resolution and the stroke to hit"
+            $failed += $name
+            continue
+        }
+        if ($name -eq '2d-crowd' -and $output -notmatch 'Last frame: .*Sprites = 10017, TileChunks = 0, SpriteDraws = [1-5]\b') {
             Write-Host "FAIL $name : expected 10,000 more sprites in the draws the scene already had"
+            $failed += $name
+            continue
+        }
+        if ($name -eq '2d-tiles-changed' -and ($output -notmatch 'dug Earth, which sounds like earth, at 24, 12\.' -or
+                $output -notmatch "front layer's Visible to False")) {
+            Write-Host "FAIL $name : expected the Behaviour's ray to hit the island's colliders, and the front layer to hide"
+            $failed += $name
+            continue
+        }
+        if ($name -eq '2d-tiles-large' -and $output -notmatch 'Last frame: .*TileChunks = 256, SpriteDraws = 512\b') {
+            Write-Host "FAIL $name : expected 262,144 tiles in one draw per chunk and one more for its animated tile"
             $failed += $name
             continue
         }

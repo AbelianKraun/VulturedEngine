@@ -122,11 +122,12 @@ public static partial class BrowserPlayer
 
 internal sealed partial class BrowserSession : IDisposable
 {
-    private sealed class RunningScene(Scene scene, PackedAssets project, AudioDevice audio, Func<string, SoundBuffer> sound) : IDisposable
+    private sealed class RunningScene(Scene scene, PackedAssets project, SceneAudio sounds) : IDisposable
     {
         internal readonly Scene Scene = scene;
         internal readonly WebGpuRenderer Renderer = new(project);
-        internal readonly WebMedia Media = new(audio, sound);
+        /// <summary>The voices of the scene's Audio source components.</summary>
+        internal readonly SceneAudio Sounds = sounds;
         internal readonly VideoService Videos = new(new WebVideo(), key => project.Contains(key) ? project.Open(key) : null);
         internal readonly WebRipples Ripples = new();
         internal readonly AuthoredEmitters Particles = new();
@@ -153,7 +154,7 @@ internal sealed partial class BrowserSession : IDisposable
                 foreach (var widget in App.ComponentWidgets.Values)
                     if (widget.Parent is Container parent) parent.Remove(widget);
             foreach (var view in CameraViews.Values) view.Target?.Dispose();
-            Media.Dispose();
+            Sounds.Dispose();
             Videos.Dispose();
             Renderer.Dispose();
             for (var index = Owned.Count - 1; index >= 0; index--) Owned[index].Dispose();
@@ -176,6 +177,7 @@ internal sealed partial class BrowserSession : IDisposable
     /// <summary>One list for every scene of the session, as on desktop.</summary>
     private readonly SortingLayers _sorting;
     private readonly WebPhysics _physics;
+    private readonly Dictionary<string, Tileset> _tilesets = new(StringComparer.Ordinal);
     private readonly InputBindings _bindings;
     private readonly ProblemReports _problems = new();
     private readonly InputActions _actions;
@@ -185,6 +187,7 @@ internal sealed partial class BrowserSession : IDisposable
     private float _guiScale = 1;
     private readonly Dictionary<string, RunningScene> _running = new(StringComparer.Ordinal);
     private readonly Time _time = new();
+    private readonly CameraShakes _shakes = new();
     private readonly Vultured.Audio.WeatherThunder _thunder;
     private readonly byte[] _font;
     private WorldTextFont? _worldFont;
@@ -214,6 +217,9 @@ internal sealed partial class BrowserSession : IDisposable
         _saves = new SaveGames(new WebSaveStorage(settings.Company, settings.Name), _loading);
         _ = _saves.Settings; // Read now, so damaged settings are reported at startup.
         _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene));
+        _audio.AddObstacles(_physics.BlocksSound);
+        _audio.Start(settings.Audio, () => _saves.Settings);
+        _audio.SendBuses(); // The videos of the first scene name their bus as it loads.
         _bindings = new InputBindings(Input.Keyboards[0].IsKeyPressed);
         _actions = new InputActions(Input, settings.InputActions, () => _saves.Settings, new()
         {
@@ -288,7 +294,7 @@ internal sealed partial class BrowserSession : IDisposable
 
     private void Activate(string name, Scene scene, SceneLoadMode mode)
     {
-        var item = new RunningScene(scene, _project, _audio, Sound);
+        var item = new RunningScene(scene, _project, new SceneAudio(_audio, Sound, OpenAudioStream));
         _activating = item;
         try
         {
@@ -299,12 +305,14 @@ internal sealed partial class BrowserSession : IDisposable
             // Decal components their albedo and normal maps.
             scene.ResolveSceneTexture = (key, normal) => PackageImage(key, normal ? BuildAssetKind.Normal : BuildAssetKind.Color);
             scene.ResolveSceneCube = PackageCube;
+            scene.ResolveTileset = PackageTileset;
             scene.SortingLayers = _sorting;
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas, _gui,
                 item.Renderer.MaterialAsset, _project.Open, _project.OpenTexture)
             {
                 Window = Window,
-                InputBindings = _bindings, Input = _actions, Problems = _problems, Scenes = _loading, Physics = _physics, Ground = _physics.ProbeGround, Videos = item.Videos, Nodes = new(nodes => AddNodes(item, nodes), nodes => RemoveNodes(item, nodes), ReadPrefab), Time = _time, SaveStore = _saves,
+                InputBindings = _bindings, Input = _actions, Problems = _problems, Scenes = _loading, Physics = _physics, Ground = _physics.ProbeGround, Clearance = _physics.CameraRoom, Shakes = _shakes, Videos = item.Videos, Nodes = new(nodes => AddNodes(item, nodes), nodes => RemoveNodes(item, nodes), ReadPrefab), Time = _time, SaveStore = _saves,
+                SceneAudio = item.Sounds, OpenStream = OpenAudioStream,
             };
             AddNodes(item, Scene.AuthoredNodes(scene.Root).ToArray());
             item.Scripts = ScriptSession.FromCompiled(scene, Input, item.App, BehaviourRegistry.Create);
@@ -357,6 +365,7 @@ internal sealed partial class BrowserSession : IDisposable
             }
             player.Loop = settings.Loop;
             player.Volume = settings.Volume;
+            player.Bus = settings.Bus;
             player.BindMaterial(node);
             if (item.App.ComponentWidgets.GetValueOrDefault(node) is Image image) player.BindImage(image);
             if (settings.Autoplay) player.Play();
@@ -429,6 +438,13 @@ internal sealed partial class BrowserSession : IDisposable
     /// The image a component names (a particle sprite, a trail image, a light cookie or image, a decal's maps), loaded
     /// once per session so its users share one upload; null, with a warning, when it is not in the package.
     /// </summary>
+    private Tileset PackageTileset(string key)
+    {
+        if (_tilesets.TryGetValue(key, out var tileset)) return tileset;
+        using var reader = new StreamReader(_project.Open(key));
+        return _tilesets[key] = Tileset.Parse(reader.ReadToEnd());
+    }
+
     private Texture? PackageImage(string key, BuildAssetKind kind = BuildAssetKind.Color)
     {
         if (_images.TryGetValue((key, kind), out var image)) return image;
@@ -468,6 +484,17 @@ internal sealed partial class BrowserSession : IDisposable
         return sound;
     }
 
+    private AudioStream OpenAudioStream(string key)
+    {
+        if (!_project.Contains(key)) throw new FileNotFoundException(
+            $"The sound '{key}' is not in the game package. Name it in a script string literal or a scene, or list it in build.extraAssets.", key);
+        if (_project.IsDecodedAudio(key)) return new(_audio, _project.ReadAudio(key));
+        using var file = _project.Open(key);
+        using var bytes = new MemoryStream();
+        file.CopyTo(bytes);
+        return new(_audio, key, bytes.ToArray());
+    }
+
     internal void Frame(double seconds, int width, int height, float scale)
     {
         _canvas.Geometry.BeginFrame(new(Math.Max(1, width), Math.Max(1, height)), scale);
@@ -486,6 +513,7 @@ internal sealed partial class BrowserSession : IDisposable
         var active = _running[_loading.Active!].Scene;
         foreach (var item in _running.Values)
         {
+            item.Scene.Cameras.Restore();
             item.App.ViewportSize = new(Math.Max(1, width), Math.Max(1, height));
             // Animators advance before the scripts, as on desktop, so a script reads and overrides this frame's pose.
             item.App.AdvanceAnimators(_time.Delta, item.Scripts!);
@@ -506,7 +534,10 @@ internal sealed partial class BrowserSession : IDisposable
         {
             item.App.SolveConstraints(_time.Delta);
             item.Scripts!.LateUpdate(_time);
-            item.Media.Update(item.Scene);
+            item.App.FollowCameras2D(_time.Delta);
+            item.App.UpdateCameras(_time);
+            item.App.FrameCameras2D();
+            item.Sounds.Update(item.Scene);
             item.Videos.Update();
             // Authored emitters and trails follow their nodes after the scripts, and every emitter steps, as on desktop.
             item.Particles.Follow();
@@ -519,11 +550,15 @@ internal sealed partial class BrowserSession : IDisposable
         _gui.Draw(_canvas);
         var camera = active.MainCamera;
         _audio.SetListener(camera.Position, camera.Forward, camera.Up);
+        // Music and mixer fades keep their pace while Time.Scale slows or pauses the game, as on desktop.
+        _audio.Update(_running.Values.Select(item => item.Scene), _time.UnscaledDelta);
+        _audio.Flush(_time.UnscaledDelta);
         // The active scene's weather advances on the simulation clock after the scripts, as Application does.
         active.Weather?.Update(_time.Delta, camera.Position);
         _thunder.Update(active.Weather, camera.Position, _time.Total);
-        WebGpuRenderer.BeginFrame(_project, active, _running.Values.Select(item => item.Scene), Math.Max(1, width),
-            Math.Max(1, height), _time.Total);
+        (camera, var sceneWidth, var sceneHeight) = WebGpuRenderer.FitPicture(camera, Math.Max(1, width), Math.Max(1, height));
+        WebGpuRenderer.BeginFrame(_project, active, _running.Values.Select(item => item.Scene), camera, sceneWidth,
+            sceneHeight, _time.Total);
         var shelter = _running[_loading.Active!].Renderer;
         var rain = active.Weather?.Current.Rain ?? 0;
         foreach (var item in _running.Values)
@@ -531,11 +566,11 @@ internal sealed partial class BrowserSession : IDisposable
             item.Renderer.DrawScene(item.Scene, camera, item.Videos);
             item.Renderer.DrawWater(item.Scene, camera, _time.Delta, rain, point => shelter.Sheltered(active, point));
         }
-        WebGpuRenderer.DrawDecals(_project, camera, _running.Values.Select(item => item.Scene), Math.Max(1, width), Math.Max(1, height));
-        WebGpuRenderer.DrawSprites(_project, camera, active.Rendering.SpriteSort, _running.Values.Select(item => item.Scene), Math.Max(1, width), Math.Max(1, height));
+        WebGpuRenderer.DrawDecals(_project, camera, _running.Values.Select(item => item.Scene), sceneWidth, sceneHeight);
+        WebGpuRenderer.DrawSprites(_project, camera, active.Rendering.SpriteSort, _running.Values.Select(item => item.Scene), sceneWidth, sceneHeight);
         WebGpuRenderer.DrawTrails(_project, camera, _running.Values.Select(item => item.Scene));
         WebGpuRenderer.DrawParticles(_project, camera, _running.Values.Select(item => item.Scene));
-        WebGpuRenderer.DrawWorldText(active, _running.Values.Select(item => item.Scene), Math.Max(1, height));
+        WebGpuRenderer.DrawWorldText(active, _running.Values.Select(item => item.Scene), camera, sceneHeight);
         WebGpuRenderer.DrawViews(_project, active);
         WebGpuRenderer.DrawCanvas(_project, _canvas.Geometry, active.Rendering.PostProcessing);
         WebGpuRenderer.EndFrame();

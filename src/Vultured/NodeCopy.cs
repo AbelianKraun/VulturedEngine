@@ -68,6 +68,9 @@ internal sealed class NodeCopy
         if (source.MeshRenderer is { } renderer) copy.MeshRenderer!.CopyFrom(renderer);
         if (source.Runtime.Decal?.Material is { } decal) copy.Runtime.Decal!.Material = decal;
         if (source.Runtime.Sprite is { } sprite) (copy.Runtime.Sprite!.Texture, copy.Runtime.Sprite.NormalMap) = (sprite.Texture, sprite.NormalMap);
+        if (source.Runtime.Tilemap is { } map)
+            (copy.Runtime.Tilemap!.Tileset, copy.Runtime.Tilemap.Texture, copy.Runtime.Tilemap.NormalMap) = (map.AssignedTileset, map.Texture, map.NormalMap);
+        if (source.Runtime.PostVolume?.LutTexture is { } lut) copy.Runtime.PostVolume!.LutTexture = lut;
         if (source.Runtime.Light is { } light)
         {
             if (light.Cookie is { } cookie) copy.Runtime.Light!.Cookie = cookie;
@@ -94,6 +97,9 @@ internal sealed class NodeCopy
         Joint = components.Joint is { } joint ? joint with { BodyA = Reference(joint.BodyA), BodyB = Reference(joint.BodyB) } : null,
         Follower = components.Follower is { } follower ? follower with { PathNode = Reference(follower.PathNode) } : null,
         Camera = components.Camera is { } camera ? camera with { MonitorNode = Reference(camera.MonitorNode) } : null,
+        Camera2D = components.Camera2D is { } flat ? flat with { TargetNode = Reference(flat.TargetNode) } : null,
+        VirtualCamera = components.VirtualCamera is { } shot
+            ? shot with { FollowNode = Reference(shot.FollowNode), LookAtNode = Reference(shot.LookAtNode), PathNode = Reference(shot.PathNode) } : null,
         Ripple = components.Ripple is { } ripple ? ripple with { WaterNode = Reference(ripple.WaterNode) } : null,
         ElectricArc = components.ElectricArc is { } arc
             ? arc with { EndNode = Reference(arc.EndNode), PathNode = Reference(arc.PathNode) } : null,

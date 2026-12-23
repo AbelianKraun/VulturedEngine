@@ -20,6 +20,7 @@ internal sealed partial class EditorApp
         var any = false;
         if (Section(EditorIcon.Lightbulb, "Sky and clouds", open: true)) DrawEnvironment();
         if (Section(EditorIcon.Image, "Image and post-processing")) DrawPresentation();
+        if (Section(EditorIcon.Camera, "Cameras")) DrawCamerasInspector();
         if (Section(EditorIcon.Sparkles, "Ray tracing")) DrawRayPresentation();
         if (Section(EditorIcon.Zap, "Weather and electricity")) DrawWeatherInspector();
         if (Section(EditorIcon.Layers, "Timeline and streaming")) DrawSequenceInspector();
@@ -106,7 +107,7 @@ internal sealed partial class EditorApp
             Report("Saved project settings");
         });
         ImGui.SameLine();
-        if (EditorWidgets.Action("Reload settings")) Try(() => { LoadProjectDraft(); _layerDraft = null; _projectLayers = null; });
+        if (EditorWidgets.Action("Reload settings")) Try(() => { LoadProjectDraft(); _layerDraft = null; _projectLayers = null; _projectMixer = null; });
         DrawProjectLayers();
         EditorWidgets.Section(EditorIcon.GitBranch, EditorDock.SourceControl);
         if (EditorWidgets.CheckProperty("Show source control panel", ref _sourceControlOpen)) SaveEditorSettings();
@@ -204,12 +205,35 @@ internal sealed partial class EditorApp
         ImGui.SetItemTooltip("ACES rolls off bright light. Neutral shows colours up to 1 as authored.");
         Toggle("FXAA", post.Fxaa, (r, value) => r.PostProcessing.Fxaa = value);
         Number("Exposure", rendering.Exposure, (r, value) => r.Exposure = value, 0.001f, 4);
+        Toggle("Automatic exposure", post.AutoExposure, (r, value) => r.PostProcessing.AutoExposure = value);
+        if (post.AutoExposure)
+        {
+            var metering = post.Metering;
+            if (EnumCombo("Metering", ref metering)) Try(() => MutateSettings("Change metering", () => Apply(r => r.PostProcessing.Metering = metering)));
+            Number("Exposure compensation (stops)", post.ExposureCompensation, (r, value) => r.PostProcessing.ExposureCompensation = value, -16, 16);
+            Number("Min EV", post.MinEv, (r, value) => r.PostProcessing.MinEv = value, -16, post.MaxEv, 0.02f);
+            Number("Max EV", post.MaxEv, (r, value) => r.PostProcessing.MaxEv = value, post.MinEv, 16, 0.02f);
+            Number("Adaptation speed up (1/s)", post.AdaptationSpeedUp, (r, value) => r.PostProcessing.AdaptationSpeedUp = value, 0, 100);
+            Number("Adaptation speed down (1/s)", post.AdaptationSpeedDown, (r, value) => r.PostProcessing.AdaptationSpeedDown = value, 0, 100);
+        }
         Number("Bloom", rendering.BloomStrength, (r, value) => r.BloomStrength = value, 0, 2);
         Number("God rays", rendering.GodRayStrength, (r, value) => r.GodRayStrength = value, 0, 4);
         Number("Lens flare", rendering.LensFlareStrength, (r, value) => r.LensFlareStrength = value, 0, 4);
         Number("Contrast", post.Contrast, (r, value) => r.PostProcessing.Contrast = value, 0, 2);
         Number("Saturation", post.Saturation, (r, value) => r.PostProcessing.Saturation = value, 0, 2);
         Number("Temperature", post.Temperature, (r, value) => r.PostProcessing.Temperature = value, -1, 1);
+        Number("Tint", post.Tint, (r, value) => r.PostProcessing.Tint = value, -1, 1);
+        Channels("Lift", post.Lift, (r, value) => r.PostProcessing.Lift = value, -1, 1);
+        Channels("Gamma", post.Gamma, (r, value) => r.PostProcessing.Gamma = value, 0.1f, 5);
+        Channels("Gain", post.Gain, (r, value) => r.PostProcessing.Gain = value, 0, 4);
+        var lut = post.Lut;
+        if (AssetCombo("Color table", "None", ref lut, hdr: false))
+            Try(() => MutateSettings("Change color table", () =>
+            {
+                if (lut is not null) _assets.ValidateImage(lut);
+                Apply(r => r.PostProcessing.Lut = lut);
+            }));
+        if (post.Lut is not null) Number("Color table strength", post.LutStrength, (r, value) => r.PostProcessing.LutStrength = value, 0, 1);
         Number("Vignette", post.Vignette, (r, value) => r.PostProcessing.Vignette = value, 0, 1);
         Number("Film grain", post.FilmGrain, (r, value) => r.PostProcessing.FilmGrain = value, 0, 1);
         EditorWidgets.Section(EditorIcon.Settings, "Point, spot and area shadows");
@@ -295,6 +319,9 @@ internal sealed partial class EditorApp
         {
             if (EditorWidgets.CheckProperty(label, ref value)) Try(() => MutateSettings($"Toggle {label}", () => Apply(r => set(r, value))));
         }
+
+        void Channels(string label, Vector3 value, Action<SceneRendering, Vector3> set, float min, float max) =>
+            DragEdit(label, EditorWidgets.DragFloat3($"{label} (RGB)", ref value, 0.005f, min, max), () => Apply(r => set(r, value)));
 
         void Number(string label, float value, Action<SceneRendering, float> set, float min, float max, float speed = 0.01f) =>
             DragEdit(label, EditorWidgets.DragFloat(label, ref value, speed, min, max), () => Apply(r => set(r, value)));
