@@ -16,7 +16,68 @@ public abstract class Behaviour
     public IInputContext Input { get; internal set; } = null!;
     public AppServices App { get; internal set; } = null!;
 
+    /// <summary>The timers and waits this behaviour owns.</summary>
+    internal ScriptContext Context { get; set; } = null!;
+
+    /// <summary>Runs once when the behaviour is attached. It may be <c>async void</c> and await <see cref="AppServices.Delay"/>.</summary>
     public virtual void Start() { }
+
+    /// <summary>Runs every frame, also while <see cref="Time.Scale"/> is 0.</summary>
     public virtual void Update(Time time) { }
+
+    /// <summary>
+    /// Runs before each physics step, after this frame's Update: none, one or several times a frame, always with the same
+    /// <see cref="Time.Delta"/> (1/60 s). Apply forces here so they do not depend on the frame rate.
+    /// </summary>
+    public virtual void FixedUpdate(Time time) { }
+
+    /// <summary>
+    /// Runs every frame after the Update of every script and after physics and animation moved the nodes, before the frame
+    /// is drawn. A camera that follows a node reads its final position here.
+    /// </summary>
+    public virtual void LateUpdate(Time time) { }
+
+    /// <summary>
+    /// Playback on this node's Animator passed a marker of a clip. Runs before <see cref="Update"/>, with the model already in
+    /// this frame's pose, once for each pass however long the frame.
+    /// </summary>
+    public virtual void OnAnimationEvent(AnimationEvent marker) { }
+
+    /// <summary>
+    /// Runs when the behaviour is removed or its scene ends. Afterwards its timers end and what it awaits is cancelled.
+    /// </summary>
     public virtual void Stop() { }
+
+    /// <summary>
+    /// The node's body or character began to touch another collider. The collision callbacks run on the main thread after
+    /// the physics step, at most once per pair and step, on the scripts of both nodes. One of the two must be a dynamic
+    /// body or a character. In the browser only characters touch things, because nothing simulates the bodies.
+    /// </summary>
+    public virtual void OnCollisionEnter(Collision collision) { }
+
+    /// <summary>Runs after every later step in which the two still touch. A pair at rest stops reporting once both bodies sleep.</summary>
+    public virtual void OnCollisionStay(Collision collision) { }
+
+    /// <summary>The two no longer touch, or the other body was destroyed. Every enter gets one exit unless the behaviour stops first.</summary>
+    public virtual void OnCollisionExit(Collision collision) { }
+
+    /// <summary>
+    /// <paramref name="other"/> came into this node's trigger, or this node went into the trigger of <paramref name="other"/>.
+    /// One of the two must move: a dynamic or kinematic body, or a character. Bodies without a node are not reported. In the
+    /// browser only characters enter triggers.
+    /// </summary>
+    public virtual void OnTriggerEnter(Node other) { }
+
+    /// <summary>The overlap ended, or the other body was destroyed. Every enter gets one exit unless the behaviour stops first.</summary>
+    public virtual void OnTriggerExit(Node other) { }
+
+    /// <summary>Whether the script overrides a collision or trigger callback. Physics reports contacts only for nodes that listen.</summary>
+    internal bool ListensToContacts => Overrides(nameof(OnCollisionEnter)) || Overrides(nameof(OnCollisionStay)) || Overrides(nameof(OnCollisionExit))
+        || Overrides(nameof(OnTriggerEnter)) || Overrides(nameof(OnTriggerExit));
+
+    private bool Overrides(string callback)
+    {
+        var argument = callback.StartsWith("OnTrigger", StringComparison.Ordinal) ? typeof(Node) : typeof(Collision);
+        return GetType().GetMethod(callback, [argument])?.DeclaringType != typeof(Behaviour);
+    }
 }

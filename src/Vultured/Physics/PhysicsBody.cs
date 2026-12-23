@@ -50,8 +50,35 @@ public sealed unsafe class PhysicsBody : IFluidBody
     /// <summary>A trigger is found by queries that ask for triggers, but other bodies pass through it.</summary>
     public bool IsTrigger { get => _world.IsTrigger(this); set => _world.SetTrigger(this, value); }
 
-    /// <summary>Free slot for the caller, for example the entity or game object this body belongs to.</summary>
-    public object? Tag { get; set; }
+    /// <summary>A material made for this body alone, released with it.</summary>
+    internal PhysicsMaterial? OwnedMaterial { get; set; }
+
+    /// <summary>
+    /// Free slot for the caller, for example the entity or game object this body belongs to. While it holds a
+    /// <see cref="Node"/>, as it does for authored bodies, that node's scripts get the body's collision and trigger callbacks.
+    /// </summary>
+    public object? Tag
+    {
+        get => _tag;
+        set
+        {
+            _tag = value;
+            _world.BodyVersion++;
+        }
+    }
+    private object? _tag;
+
+    /// <summary>Reports what this body touches to the scripts of its node and of the other's.</summary>
+    internal bool ReportCollisions { get; private set; }
+
+    internal void EnableCollisionReports()
+    {
+        if (ReportCollisions) return;
+        ReportCollisions = true;
+        foreach (var shape in _world.ShapesOf(this)) PhysicsCollider.WriteFilterBit(shape, PhysicsWorld.CollisionReportBit, true);
+        // Pairs that already touch were filtered without the bit.
+        _world.ResetFiltering(this);
+    }
 
     /// <summary>Requests solved contact impulses involving this body from its world.</summary>
     public bool ReportContactImpulses

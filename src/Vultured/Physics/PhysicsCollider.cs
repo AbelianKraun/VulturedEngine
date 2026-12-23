@@ -131,6 +131,7 @@ public sealed unsafe class PhysicsCollider
                 throw new InvalidOperationException("Triangle mesh colliders cannot be triggers.");
             _isTrigger = value;
             WriteFlags();
+            _world.ForgetShape(Native);
             Body.OnShapesChanged();
         }
     }
@@ -196,6 +197,7 @@ public sealed unsafe class PhysicsCollider
         _world.WriteSimulationLayer(native, Body.Layer);
         WriteFilterBit(native, PhysicsWorld.ContactReportBit, Body.ReportContactImpulses);
         WriteFilterBit(native, PhysicsWorld.SweptBit, Body.IsSwept);
+        WriteFilterBit(native, PhysicsWorld.CollisionReportBit, Body.ReportCollisions);
         var attached = PxRigidActor_attachShape_mut(Body.Actor, native);
         // The actor keeps its own reference; dropping ours lets the shape die with the actor.
         PxShape_release_mut(native);

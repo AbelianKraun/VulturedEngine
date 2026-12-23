@@ -29,7 +29,7 @@ public sealed partial class SceneRuntime
             Run(tween);
         }
 
-        void Run<T>(Tween<T> tween) =>
-            _services.Tweens.Run(tween.SetDelay(value.Delay).SetEase(ease).SetRepeat(value.Repeat, value.Yoyo));
+        void Run<T>(Tween<T> tween) => _authoredTweens.Add((node,
+            _services.Tweens.Run(tween.SetDelay(value.Delay).SetEase(ease).SetRepeat(value.Repeat, value.Yoyo))));
     }
 }

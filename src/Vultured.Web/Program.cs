@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices.JavaScript;
 using System.Text.Json;
+using Vultured.Physics;
 using Vultured.Player;
 using Vultured.Ui;
 using Silk.NET.Input;
@@ -93,12 +94,17 @@ internal sealed partial class BrowserSession : IDisposable
         internal readonly AuthoredTrails Trails = new();
         /// <summary>The view of each Camera component that is not the main camera, which follows its node.</summary>
         internal readonly Dictionary<Node, View> CameraViews = [];
+        /// <summary>The nodes that show a camera's picture, with that camera and the material they had.</summary>
+        internal readonly Dictionary<Node, (Node Camera, Material? Original, Material View)> Monitors = [];
         internal readonly List<IDisposable> Owned = [];
         /// <summary>The shared read-only meshes and built-in or glTF materials of the Mesh Renderer keys, one per key.</summary>
         internal readonly Dictionary<string, Mesh> KeyMeshes = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, Material> KeyMaterials = new(StringComparer.Ordinal);
         internal AppServices App = null!;
         internal ScriptSession? Scripts;
+        /// <summary>Paces FixedUpdate and the collision callbacks at the desktop's physics rate.</summary>
+        internal readonly FixedTimestep Steps = new();
+        internal readonly WebContacts Contacts = new();
 
         public void Dispose()
         {
@@ -107,6 +113,7 @@ internal sealed partial class BrowserSession : IDisposable
             if (App is not null)
                 foreach (var widget in App.ComponentWidgets.Values)
                     if (widget.Parent is Container parent) parent.Remove(widget);
+            foreach (var view in CameraViews.Values) view.Target?.Dispose();
             Media.Dispose();
             Videos.Dispose();
             Renderer.Dispose();
@@ -126,6 +133,7 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly SilkGuiInput _guiDevices;
     private readonly GuiInput _guiInput = new();
     private readonly SceneLoading _loading;
+    private readonly SaveGames _saves;
     private readonly WebPhysics _physics;
     private readonly InputBindings _bindings;
     private readonly Dictionary<string, RunningScene> _running = new(StringComparer.Ordinal);
@@ -154,6 +162,8 @@ internal sealed partial class BrowserSession : IDisposable
         MeshRenderer.ResolveMesh = KeyMesh;
         MeshRenderer.ResolveMaterial = KeyMaterial;
         _loading = new SceneLoading(settings.Scenes, Read, Activate, Remove);
+        _saves = new SaveGames(new WebSaveStorage(settings.Company, settings.Name), _loading);
+        _ = _saves.Settings; // Read now, so damaged settings are reported at startup.
         _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene));
         _bindings = new InputBindings(Input.Keyboards[0].IsKeyPressed);
         // Light images and fog history keyed by the previous session's assets must not leak into this one.
@@ -224,28 +234,18 @@ internal sealed partial class BrowserSession : IDisposable
             var assets = new AssetManager();
             assets.BindImportedAssets(_project.LoadImported, _project.LoadImported);
             item.Owned.Add(assets);
-            AddWorldText(scene);
-            AddParticles(item);
-            AddTrails(item);
             // Light components resolve their cookie and image keys through these, so a script reads them from Light, and
             // Decal components their albedo and normal maps.
             scene.ResolveSceneTexture = (key, normal) => PackageImage(key, normal ? BuildAssetKind.Normal : BuildAssetKind.Color);
             scene.ResolveSceneCube = PackageCube;
-            foreach (var node in WebPhysics.Nodes(scene.Root)) node.Runtime.Light?.Refresh(scene.ResolveSceneTexture, PackageCube);
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas, _gui,
                 item.Renderer.MaterialAsset, _project.Open, _project.OpenTexture)
             {
-                InputBindings = _bindings, Scenes = _loading, Physics = _physics, Videos = item.Videos,
+                InputBindings = _bindings, Scenes = _loading, Physics = _physics, Videos = item.Videos, Nodes = new(nodes => AddNodes(item, nodes), nodes => RemoveNodes(item, nodes), ReadPrefab), Time = _time, SaveStore = _saves,
             };
-            // Each Animator component poses its model through the desktop's Animator, as SceneRuntime creates it.
-            foreach (var node in Scene.AuthoredNodes(scene.Root))
-                if (node.Components?.Animator is { Asset: { } modelKey } animator)
-                    item.App.Animators[node] = animator.Create(ModelInstance.Bind(item.Renderer.Model(modelKey), node));
-            AddWidgets(item);
-            AddVideos(item);
-            AddCameras(item);
+            AddNodes(item, Scene.AuthoredNodes(scene.Root).ToArray());
             item.Scripts = ScriptSession.FromCompiled(scene, Input, item.App, BehaviourRegistry.Create);
-            item.Scripts.Start();
+            _saves.Start(new(_saves, name, mode == SceneLoadMode.Additive), scene, item.App, item.Scripts);
         }
         catch
         {
@@ -268,17 +268,17 @@ internal sealed partial class BrowserSession : IDisposable
     /// The scene's Widget components, as SceneRuntime creates them: each joins the widget of its nearest container
     /// ancestor, else the GUI's root.
     /// </summary>
-    private void AddWidgets(RunningScene item)
+    private void AddWidgets(RunningScene item, IReadOnlyList<Node> nodes)
     {
-        foreach (var node in Scene.AuthoredNodes(item.Scene.Root))
+        foreach (var node in nodes)
             if (node.Components?.Widget is { } settings)
                 SceneWidgets.Attach(node, SceneWidgets.Create(node, settings, key => PackageImage(key)), _gui.Root, item.App.ComponentWidgets);
     }
 
     /// <summary>The scene's Video components, each a player bound to its node's mesh, as SceneRuntime creates them.</summary>
-    private static void AddVideos(RunningScene item)
+    private static void AddVideos(RunningScene item, IReadOnlyList<Node> nodes)
     {
-        foreach (var node in Scene.AuthoredNodes(item.Scene.Root))
+        foreach (var node in nodes)
         {
             if (node.Components?.Video is not { File: { Length: > 0 } file } settings) continue;
             VideoPlayer player;
@@ -302,15 +302,14 @@ internal sealed partial class BrowserSession : IDisposable
     /// of its own, rendered into a texture of its output size, and a monitor node shows that texture. The browser draws
     /// only views with a texture, so a camera without an output size draws nothing.
     /// </summary>
-    private static void AddCameras(RunningScene item)
+    private static void AddCameras(RunningScene item, IReadOnlyList<Node> nodes)
     {
-        var nodes = Scene.AuthoredNodes(item.Scene.Root).ToArray();
         foreach (var node in nodes)
         {
             if (node.Components?.Camera is not { Main: false } camera) continue;
             var view = camera.CreateView();
             view.Owner = node;
-            if (camera.OutputWidth > 0) view.Target = item.App.CreateViewTexture(camera.OutputWidth, camera.OutputHeight, node.Name);
+            if (camera.OutputWidth > 0) view.Target = new ViewTexture(camera.OutputWidth, camera.OutputHeight, node.Name);
             else Log.Warning($"Camera '{node.Name}' draws into the window, which the browser leaves to the main camera: give it an output size.");
             item.CameraViews.Add(node, view);
             CameraSettings.Follow(view.Camera, node);
@@ -321,9 +320,11 @@ internal sealed partial class BrowserSession : IDisposable
             if (node.Components?.Camera?.MonitorNode is not { } target || !item.CameraViews.TryGetValue(node, out var view)
                 || view.Target is not { } texture) continue;
             var id = Guid.Parse(target);
-            var monitor = nodes.FirstOrDefault(candidate => candidate.Id == id && candidate.MeshRenderer?.Mesh is not null)
+            var monitor = Scene.AuthoredNodes(item.Scene.Root).FirstOrDefault(candidate => candidate.Id == id && candidate.MeshRenderer?.Mesh is not null)
                 ?? throw new ArgumentException($"Camera '{node.Name}' needs a monitor node with a mesh.");
-            monitor.MeshRenderer!.Material = item.App.CreateViewMaterial(texture);
+            var material = item.App.CreateViewMaterial(texture);
+            item.Monitors[monitor] = (node, monitor.MeshRenderer!.Material, material);
+            monitor.MeshRenderer.Material = material;
         }
     }
 
@@ -331,9 +332,9 @@ internal sealed partial class BrowserSession : IDisposable
     /// The scene's World Text components, as SceneRuntime creates them. The page's Inter Regular stands in for the desktop's
     /// system font; its signed distance atlas is baked once per session, when a scene first needs it.
     /// </summary>
-    private void AddWorldText(Scene scene)
+    private void AddWorldText(Scene scene, IReadOnlyList<Node> nodes)
     {
-        foreach (var node in WebPhysics.Nodes(scene.Root))
+        foreach (var node in nodes)
             if (node.Components?.WorldText is { } text)
                 scene.WorldTexts.Add(text.Create(node, _worldFont ??= new WorldTextFont(_font)));
     }
@@ -342,17 +343,17 @@ internal sealed partial class BrowserSession : IDisposable
     /// The scene's Particle emitter components, created when the scene loads as SceneRuntime creates them. Emitters that
     /// name the same texture share one <see cref="Texture"/> for the session, so they share its upload and their draws.
     /// </summary>
-    private void AddParticles(RunningScene item)
+    private void AddParticles(RunningScene item, IReadOnlyList<Node> nodes)
     {
-        foreach (var node in Scene.AuthoredNodes(item.Scene.Root))
+        foreach (var node in nodes)
             if (node.Components?.Particles is { } settings)
                 item.Particles.Add(item.Scene, node, settings).Texture = settings.Texture is { } key ? PackageImage(key) : null;
     }
 
     /// <summary>The scene's Trail components, created when the scene loads as SceneRuntime creates them.</summary>
-    private void AddTrails(RunningScene item)
+    private void AddTrails(RunningScene item, IReadOnlyList<Node> nodes)
     {
-        foreach (var node in Scene.AuthoredNodes(item.Scene.Root))
+        foreach (var node in nodes)
             if (node.Components?.Trail is { } settings)
                 item.Trails.Add(item.Scene, node, settings, settings.Texture is { } key ? PackageImage(key) : null);
     }
@@ -388,7 +389,9 @@ internal sealed partial class BrowserSession : IDisposable
 
     private void Remove(string name)
     {
-        if (_running.Remove(name, out var item)) item.Dispose();
+        if (!_running.Remove(name, out var item)) return;
+        item.Dispose();
+        _saves.Remove(item.Scene);
     }
 
     /// <summary>A component clip, decoded once per session and shared by every source that plays it.</summary>
@@ -409,18 +412,29 @@ internal sealed partial class BrowserSession : IDisposable
         }
         _time.Advance(Math.Clamp(seconds, 0, 0.1));
         UpdateGui(scale);
+        _saves.Update(_time);
         var active = _running[_loading.Active!].Scene;
         foreach (var item in _running.Values)
         {
             item.App.ViewportSize = new(Math.Max(1, width), Math.Max(1, height));
             // Animators advance before the scripts, as on desktop, so a script reads and overrides this frame's pose.
-            foreach (var animator in item.App.Animators.Values) animator.Advance(_time.Delta);
+            item.App.AdvanceAnimators(_time.Delta, item.Scripts!);
             item.Scripts!.Update(_time);
             item.Ripples.Update(item.Scene, _time.Total);
             UpdateCharacters(item);
             item.Scene.Navigation.Update(item.Scene.Root, _time.Delta);
             item.App.Systems.Update(item.App.Entities, _time.Delta);
             item.App.Tweens.Update(_time);
+            for (var steps = item.Steps.Advance(_time.Delta); steps > 0; steps--)
+            {
+                item.Scripts!.FixedUpdate(item.Steps.StepSeconds);
+                item.Contacts.Step(Characters(item), item.Scripts);
+            }
+        }
+        // LateUpdate runs once every scene has updated; whatever follows a node then reads its final pose.
+        foreach (var item in _running.Values)
+        {
+            item.Scripts!.LateUpdate(_time);
             item.Media.Update(item.Scene);
             item.Videos.Update();
             // Authored emitters and trails follow their nodes after the scripts, and every emitter steps, as on desktop.
@@ -471,8 +485,16 @@ internal sealed partial class BrowserSession : IDisposable
         for (var index = 0; index < events.Count; index++)
             if (events[index].Kind is GuiEventKind.PointerMove or GuiEventKind.PointerDown or GuiEventKind.PointerUp)
                 events[index] = events[index] with { Position = events[index].Position / scale };
-        _gui.Update(_guiInput, _canvas.Size, _time.Delta);
+        // Menus keep their pace while Time.Scale slows or pauses the game.
+        _gui.Update(_guiInput, _canvas.Size, _time.UnscaledDelta);
         _guiInput.Clear();
+    }
+
+    private static IEnumerable<WebCharacter> Characters(RunningScene item)
+    {
+        foreach (var node in WebPhysics.Nodes(item.Scene.Root))
+            if (node.Components?.Character is not null && item.App.GetCharacter(node) is { IsDestroyed: false } character)
+                yield return character.Capsule;
     }
 
     private void UpdateCharacters(RunningScene item)
@@ -519,6 +541,7 @@ internal sealed partial class BrowserSession : IDisposable
         _images.Clear();
         _cubes.Clear();
         _loading.Dispose();
+        _saves.Close();
         Input.Dispose();
         _pack.Dispose();
     }

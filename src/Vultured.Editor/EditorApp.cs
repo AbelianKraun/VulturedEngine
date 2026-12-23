@@ -75,6 +75,7 @@ internal sealed partial class EditorApp : Application
         if (_advancePlay) _play?.DrawLoading();
     }
     protected override bool AdvanceTimeOfDay => false;
+    internal override Time GameTime => _playClock?.Time ?? Time;
     internal override float? SimulationDelta => _advancePlay ? _playClock?.Time.Delta : null;
     internal override double SimulationSeconds => _playClock?.Time.Total ?? Time.Total;
     internal override bool UseSimulationDeltaForVideos => true;
@@ -477,6 +478,8 @@ internal sealed partial class EditorApp : Application
     {
         var settings = _project.Settings;
         _playInput = new PlayInput(Input);
+        // Before the scripts start: they read and set this clock as App.Time.
+        _playClock = new PlayClock(Time.FixedStep);
         var session = new ScenePlayer(this, _assets, _project.ListScenes(), name =>
         {
             var scene = snapshots.TryGetValue(name, out var saved)
@@ -488,19 +491,19 @@ internal sealed partial class EditorApp : Application
         {
             Scene = scene;
             Renderer.ResetScreenSpaceHistory();
-        }, settings.Layers, settings.Input);
+        }, EditorTools.SaveStorage(settings), settings.Layers, settings.Input);
         try { session.Start(_sceneName, AdditiveSceneFiles().Select(file => file.Name)); }
         catch
         {
             session.Dispose();
             _playInput.Dispose();
             _playInput = null;
+            _playClock = null;
             Scene = _editScene;
             throw;
         }
 
         _play = session;
-        _playClock = new PlayClock(Time.FixedStep);
         _viewportOpen = _focusViewport = true;
         _transformDrag = null;
         _colliderEdit = null;

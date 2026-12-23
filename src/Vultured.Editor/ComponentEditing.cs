@@ -22,6 +22,9 @@ internal sealed record ComponentField(string Name, Type Type)
             : Type == typeof(string[]) ? "strings"
             : Type == typeof(TextureStroke[]) ? "textureStrokes"
             : Type == typeof(DynamicLayer[]) ? "dynamicLayers"
+            : Type == typeof(AnimatorParameter[]) ? "animatorParameters"
+            : Type == typeof(BlendSpaceSettings[]) ? "blendSpaces"
+            : Type == typeof(AnimatorLayerSettings[]) ? "animatorLayers"
             : Type.IsDefined(typeof(FlagsAttribute)) ? "flags"
             : Type.IsEnum ? "enum"
             : Type == typeof(bool) ? "boolean"
@@ -232,6 +235,8 @@ internal static class ComponentEditing
         new("dynamicLayers", "Dynamic layers", typeof(DynamicLayersSettings), config => config.DynamicLayers,
             (config, value) => config with { DynamicLayers = (DynamicLayersSettings?)value },
             (node, value, assets) => CheckDynamicLayers(node, (DynamicLayersSettings)value, assets)),
+        new("saveable", "Saveable", typeof(SaveableSettings), config => config.Saveable,
+            (config, value) => config with { Saveable = (SaveableSettings?)value }, (_, _, _) => { }),
         new("navAgent", "Nav agent", typeof(NavAgentSettings), config => config.NavAgent,
             (config, value) => config with { NavAgent = (NavAgentSettings?)value },
             (_, value, _) =>
@@ -597,6 +602,58 @@ internal static class ComponentEditing
                 throw new ArgumentException($"Asset '{asset}' has {model.Animations.Count} animations.");
         }
         else if (settings.ClipIndex != -1) throw new ArgumentException("Select a model before selecting a clip.");
+        CheckAnimatorBlending(settings, settings.Asset is null ? null : assets.Read(settings.Asset));
+    }
+
+    private static void CheckAnimatorBlending(AnimatorSettings settings, ImportedModel? model)
+    {
+        var spaces = settings.BlendSpaces ?? [];
+        var layers = settings.Layers ?? [];
+        if (!Enum.IsDefined(settings.RootMotion)) throw new ArgumentException("Unknown root motion mode.");
+        Distinct("blend space", spaces.Select(space => space.Name));
+        Distinct("layer", layers.Select(layer => layer.Name).Prepend("Base"));
+        Distinct("parameter", (settings.Parameters ?? []).Select(parameter => parameter.Name));
+        foreach (var parameter in settings.Parameters ?? []) Range(parameter.Value, parameter.Name, float.MinValue);
+        foreach (var space in spaces)
+        {
+            if (string.IsNullOrWhiteSpace(space.ParameterX)) throw new ArgumentException($"Blend space '{space.Name}' needs a parameter.");
+            if (space.Points is not { Length: > 0 }) throw new ArgumentException($"Blend space '{space.Name}' needs a clip.");
+            foreach (var point in space.Points)
+            {
+                Range(point.X, "x", float.MinValue);
+                Range(point.Y, "y", float.MinValue);
+                if (model is not null && model.Animations.All(clip => clip.Name != point.Clip))
+                    throw new ArgumentException($"The model has no clip '{point.Clip}'.");
+            }
+        }
+        CheckMotion(settings.BlendSpace, clips: false);
+        foreach (var layer in layers)
+        {
+            Range(layer.Weight, "weight", 0, 1);
+            Range(layer.Speed, "speed", 0);
+            CheckMotion(layer.Motion, clips: true);
+            foreach (var bone in layer.Mask ?? []) CheckBone(bone);
+        }
+        if (settings.RootBone is { } root) CheckBone(root);
+
+        void CheckMotion(string? motion, bool clips)
+        {
+            if (motion is not null && spaces.All(space => space.Name != motion)
+                && !(clips && (model is null || model.Animations.Any(clip => clip.Name == motion))))
+                throw new ArgumentException($"There is no {(clips ? "clip or " : "")}blend space '{motion}'.");
+        }
+
+        void CheckBone(string bone)
+        {
+            if (model is not null && model.Nodes.All(node => node.Name != bone)) throw new ArgumentException($"The model has no bone '{bone}'.");
+        }
+
+        static void Distinct(string kind, IEnumerable<string> names)
+        {
+            var seen = new HashSet<string>();
+            foreach (var name in names)
+                if (string.IsNullOrWhiteSpace(name) || !seen.Add(name)) throw new ArgumentException($"Each {kind} needs a name of its own; '{name}' does not work.");
+        }
     }
 
     private static void CheckTween(Node node, TweenSettings value)
@@ -730,7 +787,7 @@ internal static class ComponentEditing
     }
 
     /// <summary>The Add component menu groups, in menu order.</summary>
-    public static readonly string[] Categories = ["Rendering", "Lighting", "Effects", "Physics", "Animation", "Navigation", "Audio and video", "UI"];
+    public static readonly string[] Categories = ["Rendering", "Lighting", "Effects", "Physics", "Animation", "Navigation", "Audio and video", "UI", "Gameplay"];
 
     /// <summary>Every component type grouped by <see cref="Categories"/>, the order of the menu and of a node's component list.</summary>
     public static ComponentType[] MenuOrder => field ??= [.. Types.OrderBy(type => Array.IndexOf(Categories, Category(type)))];
@@ -745,6 +802,7 @@ internal static class ComponentEditing
         "navAgent" => "Navigation",
         "audio" or "video" => "Audio and video",
         "widget" => "UI",
+        "saveable" => "Gameplay",
         _ => throw new ArgumentException($"Component '{type.Name}' has no Add component group."),
     };
 
@@ -816,6 +874,8 @@ internal static class ComponentEditing
         var label = key switch
         {
             "vehicle.maxSteerDegrees" => "Max steer",
+            "animator.play" => "Play on start",
+            "animator.rootMotionVertical" => "Root motion up and down",
             "vehicle.peakTorqueRpm" => "Peak torque at",
             "vehicle.redlineRpm" => "Redline",
             "electricArc.refreshSeconds" => "Refresh",

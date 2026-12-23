@@ -59,6 +59,9 @@ public sealed record NodeComponents
     public FluidSettings? Fluid { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DynamicLayersSettings? DynamicLayers { get; init; }
+    /// <summary>Makes save games keep this node's state. See <see cref="SaveGames"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SaveableSettings? Saveable { get; init; }
 }
 
 /// <summary>Settings for a trail that follows a node in Play mode.</summary>

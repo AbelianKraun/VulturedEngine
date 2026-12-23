@@ -12,6 +12,9 @@ internal sealed partial class EditorApp
     private AnimationClip? _previewClip;
     private float _previewTime;
     private bool _previewPlaying;
+    // Saving events binds the model again, which would send the preview back to its start.
+    private float? _keptPreviewTime;
+    private (Guid Node, string Clip)? _previewChoice;
     private int _curveKey = -1;
     private uint _curveId;
     private bool _dopeSheet;
@@ -39,8 +42,7 @@ internal sealed partial class EditorApp
         if (_previewNode is { } node && node.Components?.Animator is { } playback &&
             _graphics.InstanceFor(node) is { } instance)
         {
-            var clip = (uint)playback.ClipIndex < (uint)instance.Clips.Count ? instance.Clips[playback.ClipIndex] : null;
-            instance.Sample(clip, playback.StartTime, playback.Loop);
+            playback.Create(instance, report: false);
         }
         _previewNode = null;
         _previewClip = null;
@@ -49,9 +51,22 @@ internal sealed partial class EditorApp
 
     private void DrawAnimationPreview(Node node, JsonObject settings)
     {
-        var index = settings["clipIndex"]!.GetValue<int>();
-        if (!MatchesPreviewModel(node, settings) ||
-            _graphics.InstanceFor(node) is not { } instance || (uint)index >= (uint)instance.Clips.Count)
+        if (_play is not null)
+        {
+            if (_play.FindAnimator(node.Id) is { } live) DrawLiveAnimator(live);
+            return;
+        }
+        var model = MatchesPreviewModel(node, settings) ? _graphics.InstanceFor(node) : null;
+        if (model is not { Clips.Count: > 0 }) _previewChoice = null;
+        else if (_previewChoice?.Node != node.Id) _previewChoice = null;
+        var blends = settings["blendSpace"] is not null || settings["layers"] is not null;
+        var choice = _previewChoice?.Clip;
+        if (blends && model is { Clips.Count: > 0 } && NameCombo("Preview", "Everything at the start time", ref choice, model.Clips.Select(item => item.Name)))
+            _previewChoice = choice is null ? null : (node.Id, choice);
+        // A blend is shown as it starts; to scrub or mark one of its clips, pick that clip.
+        var index = !blends ? settings["clipIndex"]!.GetValue<int>()
+            : model?.Clips.ToList().FindIndex(item => item.Name == _previewChoice?.Clip) ?? -1;
+        if (model is not { } instance || (uint)index >= (uint)instance.Clips.Count)
         {
             ResetAnimationPreview();
             return;
@@ -63,7 +78,8 @@ internal sealed partial class EditorApp
             ResetAnimationPreview();
             _previewNode = node;
             _previewClip = clip;
-            _previewTime = Math.Clamp(settings["startTime"]!.GetValue<float>(), 0, clip.Duration);
+            _previewTime = Math.Clamp(_keptPreviewTime ?? settings["startTime"]!.GetValue<float>(), 0, clip.Duration);
+            _keptPreviewTime = null;
         }
         if (EditorWidgets.Action(_previewPlaying ? "Pause preview" : "Play preview")) _previewPlaying = !_previewPlaying;
         ImGui.SameLine();
@@ -80,6 +96,12 @@ internal sealed partial class EditorApp
         }
         if (EditorWidgets.SliderFloat("Time (s)", ref _previewTime, 0, clip.Duration)) _previewPlaying = false;
         var draw = ImGui.GetWindowDrawList();
+        var (left, right) = (ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
+        foreach (var marker in clip.Events)
+        {
+            var x = left.X + (right.X - left.X) * (clip.Duration > 0 ? marker.Time / clip.Duration : 0);
+            draw.AddTriangleFilled(new(x, right.Y - 6 * Scale), new(x - 4 * Scale, right.Y), new(x + 4 * Scale, right.Y), 0xff64bfff);
+        }
         if (ImGui.BeginChild("Clip channels", new Vector2(0, MathF.Min(180, 22 * clip.Channels.Count + 8)), ImGuiChildFlags.Borders))
         {
             var labelWidth = ImGui.CalcTextSize("9999 Translation").X + 8;
@@ -108,6 +130,7 @@ internal sealed partial class EditorApp
         }
         ImGui.EndChild();
         instance.Sample(clip, _previewTime, loop: false);
+        DrawClipEvents(settings["asset"]!.GetValue<string>(), clip);
     }
 
     private void DrawKeyframes(JsonObject settings, string name, string label, Keyframe[] keys)

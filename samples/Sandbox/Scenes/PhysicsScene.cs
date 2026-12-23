@@ -5,9 +5,10 @@ using ImGuiNET;
 using Silk.NET.Input;
 
 /// <summary>
-/// Six stations: a pile of rigid bodies, colliders edited while they simulate, a joint bench (hinge, rope, motor, slider,
+/// Seven stations: a pile of rigid bodies, colliders edited while they simulate, a joint bench (hinge, rope, motor, slider,
 /// spring, D6 door, breakable joint, trigger), scene and PhysX queries, the web player's CPU queries driving a character
-/// from a Behaviour, and continuous collision and axis locks switched from a Behaviour. The last has its own PhysX world.
+/// from a Behaviour, continuous collision and axis locks switched from a Behaviour, and a prefab spawner. The last two use the
+/// scene runtime's own PhysX world.
 /// </summary>
 internal sealed partial class PhysicsScene : DemoScene
 {
@@ -42,12 +43,13 @@ internal sealed partial class PhysicsScene : DemoScene
 
     public override string Name => "physics";
     public override string Description =>
-        "PhysX rigid bodies, live collider editing, joints, triggers, raycasts, sweeps and overlaps, continuous collision, axis locks, and the web player's CPU queries.";
+        "PhysX rigid bodies, live collider editing, joints, triggers, raycasts, sweeps and overlaps, continuous collision, axis locks, prefabs spawned at runtime, and the web player's CPU queries.";
 
     protected override void OnLoad()
     {
-        // Created before the nodes, so it runs only the Behaviour added below and builds no bodies of its own.
-        _runtime = Own(new SceneRuntime(App, Scene));
+        // Created before the nodes, so it runs only what is added to it below. The spawner's prefab names its behaviours, as a
+        // project's nodes do, so they need a script assembly to come from.
+        _runtime = Own(new SceneRuntime(App, Scene, null, null, isolatedWidgets: true, sharedScripts: new([typeof(CrateSpawner), typeof(SpawnedCrate)])));
         PlaceCamera(new(0, 9, 12.5f), new(0, 0.6f, -1.8f));
         var ground = _ground = AddGround(new(0.42f, 0.47f, 0.52f, 1), checkered: false);
         ground.Transform.Scale = new(2, 1, 2);
@@ -65,6 +67,7 @@ internal sealed partial class PhysicsScene : DemoScene
         BuildQueries();
         BuildWebQueries();
         BuildBodySettings();
+        BuildSpawner();
     }
 
     private void BuildPile()
@@ -326,7 +329,7 @@ internal sealed partial class PhysicsScene : DemoScene
         DrawQueries();
         DrawLabels();
         DrawHint("F  throw sphere    Left click  select / drag collider    4 / 5 / 6  move / resize / rotate    1 / 2 / 3  motor -2 / 0 / +2 rad/s    L  add 7 kg\n" +
-            "Q  sphere cast    E  overlap    Mouse  inspect surface    Arrows  move the CPU character    Space  jump    C  continuous collision    P  plane lock");
+            "Q  sphere cast    E  overlap    Mouse  inspect surface    Arrows  move the CPU character    Space  jump    C  continuous collision    P  plane lock    N  drop a crate    X  despawn");
     }
 
     private void DrawOutlines()
@@ -412,6 +415,7 @@ internal sealed partial class PhysicsScene : DemoScene
         DrawWorldLabel("SCENE AND PHYSX QUERIES", QueriesOrigin + new Vector3(0, 0.2f, 1.9f));
         DrawWorldLabel($"WEB CPU QUERIES  {(_webCharacter.Grounded ? "grounded" : "in air")}", WebOrigin + new Vector3(0, 0.2f, 1.9f));
         DrawBodySettingsLabels();
+        DrawSpawnerLabel();
         DrawWorldLabel("Hinge", o + new Vector3(-5, 3.12f, 1.6f));
         DrawWorldLabel("Spherical rope", o + new Vector3(-1.85f, 3.57f, 1.55f));
         DrawWorldLabel("Motor", o + new Vector3(1.4f, 2.62f, 1.65f));

@@ -22,6 +22,9 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
         return ColliderMesh(node) is not null;
     }
 
+    /// <summary>Drops the collider kept for a node that left its scene; a pooled node takes a new one when it returns.</summary>
+    internal void Forget(Node node) => _colliders.Remove(node);
+
     /// <summary>The triangles of a node's mesh collider: a copy of an editable mesh, so later edits wait for a rebuild.</summary>
     private MeshData? ColliderMesh(Node node)
     {
@@ -115,6 +118,37 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
             }
         }
         return hits;
+    }
+
+    /// <summary>The point of <paramref name="node"/>'s collider nearest to <paramref name="point"/>, or <paramref name="point"/> itself inside it.</summary>
+    internal Vector3 ClosestPoint(Node node, Vector3 point)
+    {
+        if (node.Components?.Body is not { } body) return point;
+        var world = Matrix4x4.CreateFromQuaternion(body.OffsetRotation) * Matrix4x4.CreateTranslation(body.Offset) * node.WorldMatrix;
+        if (body.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh)
+        {
+            if (ColliderMesh(node) is not { } data) return point;
+            var (best, distance) = (point, float.PositiveInfinity);
+            for (var i = 0; i + 2 < data.Indices.Count; i += 3)
+            {
+                var candidate = Geometry.ClosestPointOnTriangle(point, Corner(i), Corner(i + 1), Corner(i + 2));
+                if (Vector3.DistanceSquared(candidate, point) is var squared && squared < distance) (best, distance) = (candidate, squared);
+            }
+            return best;
+
+            Vector3 Corner(int index) => Vector3.Transform(data.Vertices[(int)data.Indices[index]].Position, world);
+        }
+        if (!Matrix4x4.Invert(world, out var inverse)) return point;
+        var local = Vector3.Transform(point, inverse);
+        if (body.Shape == BodyShape.Box)
+        {
+            var half = Vector3.Abs(body.BoxSize) * 0.5f;
+            return Vector3.Transform(Vector3.Clamp(local, -half, half), world);
+        }
+        var cap = body.Shape == BodyShape.Capsule ? CapsuleHalf(body) : 0;
+        var axis = new Vector3(0, Math.Clamp(local.Y, -cap, cap), 0);
+        var away = local - axis;
+        return away.Length() <= body.Radius ? point : Vector3.Transform(axis + Vector3.Normalize(away) * body.Radius, world);
     }
 
     private IEnumerable<(Node, BodySettings, Matrix4x4, Matrix4x4)> Colliders(uint layers, bool triggers, Node? ignore)
@@ -225,6 +259,33 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
 {
     private float _verticalSpeed;
     private float? _floor;
+    private readonly Dictionary<Node, ContactPoint> _hits = [];
+
+    internal Node Node => node;
+
+    // A frame can move the character more than once, and several frames can pass between two fixed steps.
+    private bool _hitsReported;
+
+    /// <summary>
+    /// What stopped or carried the character since the previous fixed step, one contact per node. While nothing moves the
+    /// character the same contacts stay.
+    /// </summary>
+    internal IReadOnlyDictionary<Node, ContactPoint> ReportHits()
+    {
+        _hitsReported = true;
+        return _hits;
+    }
+
+    /// <summary>The triggers the capsule overlaps now.</summary>
+    internal IEnumerable<Node> Triggers()
+    {
+        if (node.Components?.Character is not { Radius: > 0, Height: > 0 } settings) return [];
+        var top = MathF.Max(settings.Radius, HeightOf(settings) - settings.Radius);
+        return Spheres(node.WorldMatrix.Translation, settings.Radius, settings.Radius, top)
+            .SelectMany(center => physics.OverlapSphere(center, settings.Radius, includeTriggers: true, ignore: node))
+            .Where(other => other.Components?.Body?.IsTrigger == true).Distinct();
+    }
+
     public bool Grounded { get; private set; }
 
     /// <summary>Upward speed in m/s, negative while falling. Zero on the ground.</summary>
@@ -279,27 +340,36 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
         var steps = (int)Math.Clamp(MathF.Ceiling(motion.Length() / (radius * 0.4f)), 1, 128);
         var step = motion / steps;
         Grounded = false;
+        if (_hitsReported) _hits.Clear();
+        _hitsReported = false;
         for (var i = 0; i < steps; i++)
         {
             var horizontal = new Vector3(step.X, 0, step.Z);
             if (!Blocked(world + horizontal)) world += horizontal;
-            else if (!StepUp(horizontal) && settings.Slide)
+            else if (!StepUp(horizontal))
             {
-                TryMove(new(step.X, 0, 0));
-                TryMove(new(0, 0, step.Z));
+                RecordHits(world + horizontal, radius, top);
+                if (settings.Slide)
+                {
+                    TryMove(new(step.X, 0, 0));
+                    TryMove(new(0, 0, step.Z));
+                }
             }
             if (step.Y == 0) continue;
             if (step.Y < 0 && physics.Raycast(new(world + Vector3.UnitY * 0.02f, -Vector3.UnitY),
                 0.02f - step.Y, ignore: node) is { } floor &&
                 floor.Normal.Y >= MathF.Cos(settings.SlopeLimit * MathF.PI / 180))
             {
+                _hits[floor.Node] = new(floor.Point, floor.Normal, 0, Vector3.Zero);
                 world.Y = floor.Point.Y;
                 _floor = world.Y;
                 Grounded = true;
                 _verticalSpeed = 0;
                 continue;
             }
-            if (!TryMove(new(0, step.Y, 0))) _verticalSpeed = 0;
+            if (TryMove(new(0, step.Y, 0))) continue;
+            RecordHits(world + new Vector3(0, step.Y, 0), radius, top);
+            _verticalSpeed = 0;
         }
         node.Transform.Position = Vector3.Transform(world, inverse);
 
@@ -331,16 +401,68 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
         bool Blocked(Vector3 feet) => Overlaps(feet, radius, radius, top);
     }
 
-    /// <summary>Tests spheres of <paramref name="radius"/> whose centres run from <paramref name="bottom"/> to
+    private void RecordHits(Vector3 feet, float radius, float top)
+    {
+        foreach (var center in Spheres(feet, radius, radius, top))
+            foreach (var other in physics.OverlapSphere(center, radius, ignore: node))
+            {
+                if (_hits.ContainsKey(other)) continue;
+                var point = physics.ClosestPoint(other, center);
+                var away = center - point;
+                _hits.Add(other, new(point, away.LengthSquared() > 1e-10f ? Vector3.Normalize(away) : Vector3.UnitY, 0, Vector3.Zero));
+            }
+    }
+
+    private bool Overlaps(Vector3 feet, float radius, float bottom, float top) =>
+        Spheres(feet, radius, bottom, top).Any(center => physics.OverlapSphere(center, radius, ignore: node).Count > 0);
+
+    /// <summary>Centres of the spheres of <paramref name="radius"/> that fill the capsule from <paramref name="bottom"/> to
     /// <paramref name="top"/> above the feet, at most a radius apart.</summary>
-    private bool Overlaps(Vector3 feet, float radius, float bottom, float top)
+    private static IEnumerable<Vector3> Spheres(Vector3 feet, float radius, float bottom, float top)
     {
         var count = Math.Clamp((int)MathF.Ceiling((top - bottom) / radius), 1, 64);
         for (var sample = 0; sample <= count; sample++)
         {
             var height = float.Lerp(bottom, top, (float)sample / count) + 0.015f;
-            if (physics.OverlapSphere(feet + Vector3.UnitY * height, radius, ignore: node).Count > 0) return true;
+            yield return feet + Vector3.UnitY * height;
         }
-        return false;
+    }
+}
+
+/// <summary>
+/// Collision and trigger callbacks where nothing simulates the bodies: what the walking characters touch, compared from one
+/// fixed step to the next. The desktop's <c>PhysicsWorld</c> adds the contacts between bodies.
+/// </summary>
+internal sealed class WebContacts
+{
+    private readonly Dictionary<(Node Character, Node Other, bool Trigger), Touch> _touches = [];
+
+    /// <summary>Reports the touches of <paramref name="characters"/> after one fixed step to the scripts of <paramref name="session"/>.</summary>
+    public void Step(IEnumerable<WebCharacter> characters, ScriptSession session)
+    {
+        if (!session.HasContactScripts && _touches.Count == 0) return;
+        foreach (var touch in _touches.Values)
+        {
+            touch.Shapes.Clear();
+            touch.Contacts.Clear();
+        }
+        foreach (var character in characters)
+        {
+            foreach (var (other, contact) in character.ReportHits()) Add(character.Node, other, isTrigger: false).Contacts.Add(contact);
+            foreach (var trigger in character.Triggers()) Add(character.Node, trigger, isTrigger: true);
+        }
+        var touches = _touches.Values.ToArray();
+        foreach (var (key, touch) in _touches)
+            if (touch.Shapes.Count == 0) _touches.Remove(key);
+        session.Dispatch(touches);
+    }
+
+    private Touch Add(Node character, Node other, bool isTrigger)
+    {
+        if (!_touches.TryGetValue((character, other, isTrigger), out var touch))
+            _touches[(character, other, isTrigger)] = touch = new(character, other, isTrigger) { NodeA = character, NodeB = other };
+        touch.Shapes.Add((1, 1));
+        touch.Reported = true;
+        return touch;
     }
 }

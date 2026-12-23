@@ -1,6 +1,7 @@
 import { createRuntime, fetchFile, fetchPack, startPlayer } from "./vultured-runtime.js";
 import { createRenderer } from "./webgpu.js";
 import { createMedia } from "./media.js";
+import { createStorage } from "./storage.js";
 
 const canvas = document.querySelector("canvas");
 const status = document.querySelector("[role=status]");
@@ -152,6 +153,7 @@ async function start() {
     player = await startPlayer(runtime, {
         ...imports,
         ...media.imports,
+        ...createStorage(),
         loadingStatus(name) {
             setStatus(name ? `Loading ${name}…` : document.title, name ? "loading" : "running");
         },

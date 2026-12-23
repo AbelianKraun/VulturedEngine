@@ -5,9 +5,10 @@ using Silk.NET.Input;
 
 /// <summary>
 /// Animation in one valley: the easing gallery with a sequence, a parallel group and a curve-driven light in front,
-/// two toon explorers on the left and two GPU-skinned ribbons on the right. P pauses both the tweens and the skinning.
+/// two toon explorers on the left, two GPU-skinned ribbons on the right and a mannequin that walks by root motion beside
+/// the gallery. P pauses them all.
 /// </summary>
-internal sealed class AnimationScene : DemoScene
+internal sealed partial class AnimationScene : DemoScene
 {
     private static readonly Vector3 Gallery = new(0, 0, 3.4f);
     private static readonly Vector3 Toon = new(-4.2f, 0, -3.2f);
@@ -29,7 +30,7 @@ internal sealed class AnimationScene : DemoScene
 
     public override string Name => "animation";
     public override string Description =>
-        "Easing gallery, tween sequences and groups, a ping-pong light curve, GPU skinning and toon-shaded explorers with outlines.";
+        "Easing gallery, tween sequences and groups, a ping-pong light curve, GPU skinning, a mannequin blending idle, walk and run, and toon-shaded explorers with outlines.";
 
     protected override void OnLoad()
     {
@@ -50,6 +51,7 @@ internal sealed class AnimationScene : DemoScene
         AddGallery();
         AddToonStation();
         AddSkinningStation();
+        AddWalkingStation();
     }
 
     private void AddGallery()
@@ -257,6 +259,9 @@ internal sealed class AnimationScene : DemoScene
         _opaque.SampleAnimation(_clip, BendTime(_elapsed), loop: false);
         _masked.SampleAnimation(_clip, BendTime(_elapsed + 0.65f), loop: false);
 
+        _runtime!.Update(Time);
+
+        DrawWalkingLabels();
         foreach (var (ease, position) in _labels) DrawWorldLabel(ease.ToString(), position, 12);
         DrawWorldLabel("Sequence", Gallery + new Vector3(-3.4f, 0.12f, 3.95f));
         DrawWorldLabel("Parallel group", Gallery + new Vector3(0, 0.12f, 3.95f));
@@ -265,7 +270,7 @@ internal sealed class AnimationScene : DemoScene
         DrawWorldLabel("Alpha cutout skin", Skinning + new Vector3(1.4f, 3.4f, 0));
         DrawWorldLabel("Toon explorers", Toon + new Vector3(0, 3.5f, 0));
         DrawHint($"P  {(_paused ? "Resume" : "Pause")}    H  Hull outline {On(Scene.Rendering.Outlines.InvertedHull)}    " +
-            $"E  Edges {On(Scene.Rendering.Outlines.ScreenSpace)}    R  Ramp {RampNames[_ramp]}    V  Fog {On(Scene.Rendering.Fog.Enabled)}");
+            $"E  Edges {On(Scene.Rendering.Outlines.ScreenSpace)}    R  Ramp {RampNames[_ramp]}    V  Fog {On(Scene.Rendering.Fog.Enabled)}    T  Pace    G  Wave");
 
         static string On(bool value) => value ? "ON" : "OFF";
     }

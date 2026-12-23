@@ -37,48 +37,60 @@ public sealed partial class SceneRuntime : IDisposable
     private readonly Scene _scene;
     private readonly bool _isolatedWidgets;
     private PhysicsWorld? _physics;
+    // Paces the scripts' FixedUpdate in a scene without physics.
+    private readonly FixedTimestep _fixedStep = new();
+    // Where each kinematic body was last sent, so a FixedUpdate that moves its node sends it on.
+    private readonly Dictionary<PhysicsBody, Matrix4x4> _kinematicPoses = [];
     private PhysicsBody? _terrainBody;
     private readonly Action<Scene>? _applyLandscape;
     private LandscapeSettings? _boundLandscape;
     private readonly ScriptSession? _scripts;
+    private readonly SaveHost _saves;
+    private readonly bool _ownsSaves;
     private bool _disposed;
 
     public SceneRuntime(Application application, Scene scene, byte[]? assembly = null, SceneRuntimeResources? assets = null)
         : this(application, scene, assembly, assets, isolatedWidgets: false, sharedScripts: null) { }
 
+    /// <param name="application">Null runs the scene without a window, graphics or sound, as the tests do: for components that need none of them.</param>
     internal SceneRuntime(Application application, Scene scene, byte[]? assembly, SceneRuntimeResources? assets,
         bool isolatedWidgets, ScriptAssembly? sharedScripts, Action<Scene>? applyLandscape = null)
     {
-        assets ??= new();
+        _assets = assets ??= new();
         _application = application;
         _scene = scene;
         _applyLandscape = applyLandscape;
         _boundLandscape = scene.Landscape;
         _isolatedWidgets = isolatedWidgets;
-        _previousWidgets = application.Gui.Root.Children.ToArray();
-        _previousTheme = application.Gui.Theme;
-        _previousTerrain = application.Renderer.Terrain;
-        var resources = new AssetManager(application.Device, application.Renderer);
-        resources.BindImportedAssets(application.Device, application.Renderer, assets);
+        _ownsSaves = assets.Saves is null;
+        _saves = assets.Saves ?? new(new SaveGames(FileSaveStorage.ForGame(null, application.Window.Title)));
+        _previousWidgets = application?.Gui.Root.Children.ToArray() ?? [];
+        _previousTheme = application?.Gui.Theme!;
+        _previousTerrain = application?.Renderer.Terrain;
+        var resources = new AssetManager(application?.Device!, application?.Renderer!);
+        resources.BindImportedAssets(application?.Device!, application?.Renderer!, assets);
         _scriptResources.Add(resources);
         PhysicsWorld CreatePhysics()
         {
             var world = new PhysicsWorld();
             if (assets.CollisionMatrix is { } matrix) world.SetCollisionMatrix(matrix);
             world.Stepped += scene.StepFluidsWithPhysics;
+            world.Stepping += BeforePhysicsStep;
             scene.FluidsFollowPhysics = true;
             return world;
         }
 
-        _services = new AppServices(application, scene, resources, () => _physics ??= CreatePhysics(),
+        _services = new AppServices(application!, scene, resources, () => _physics ??= CreatePhysics(),
             node => _bodies.FirstOrDefault(entry => entry.Node == node).Body,
             node => _characters.FirstOrDefault(entry => entry.Node == node).Controller,
             node => _ragdolls.TryGetValue(node, out var ragdoll) ? ragdoll.Rig : null,
             node => _vehicles.TryGetValue(node, out var vehicle) ? vehicle.Vehicle : null,
-            node => _widgets.GetValueOrDefault(node), _scriptResources.Add, assets.AssetPath, () => _scripts!, application.CreateVideos(), GetVideo, assets.ResolveMaterialAsset)
+            node => _widgets.GetValueOrDefault(node), _scriptResources.Add, assets.AssetPath, () => _scripts!, application?.CreateVideos() ?? new VideoService(), GetVideo, assets.ResolveMaterialAsset)
         {
             SceneLoader = assets.Scenes,
-            InputBindings = assets.InputBindings ?? new(key => application.Input.Keyboards.Any(device => device.IsKeyPressed(key))),
+            Time = application?.GameTime ?? new Time(),
+            SaveStore = _saves.Games,
+            InputBindings = assets.InputBindings ?? new(key => application!.Input.Keyboards.Any(device => device.IsKeyPressed(key))),
             OpenAssetStream = assets.OpenAsset,
             OpenTextureStream = assets.OpenTextureAsset,
             ResolveSoft = node => _deformables.TryGetValue(node, out var soft) && soft.Body.World is not null ? soft.Body : null,
@@ -86,6 +98,7 @@ public sealed partial class SceneRuntime : IDisposable
             RemoveDeformable = RemoveDeformable,
             ResolveSoftWorld = GetSoftWorld,
             Animators = _animators,
+            Nodes = new(AddNodes, RemoveNodes, assets.ReadPrefab),
         };
 
         try
@@ -95,66 +108,14 @@ public sealed partial class SceneRuntime : IDisposable
                     normal ? ResolveLinear(key, assets) : ResolveTexture(key, assets);
             if (scene.ResolveLinearSceneTexture is null)
                 scene.ResolveLinearSceneTexture = _linearTextureResolver = key => ResolveLinear(key, assets);
-            var nodes = Scene.AuthoredNodes(scene.Root).ToArray();
-            if (nodes.Any(node => node.Components is { Body: not null } or { Character: not null } or { Path.Collision: true } or { Ragdoll: not null } or { Vehicle: not null })
-                || scene.Landscape?.Collision == true) _physics = CreatePhysics();
             if (scene.Landscape?.Collision == true)
-                _terrainBody = _physics!.CreateHeightfield(application.Renderer.Terrain?.Heightfield
+                _terrainBody = _services.Physics.CreateHeightfield(application?.Renderer.Terrain?.Heightfield
                     ?? throw new InvalidOperationException("Bind the landscape to Renderer.Terrain before starting a scene with terrain collision."));
-            foreach (var node in nodes)
-            {
-                if (node.Components?.NavAgent is { } nav)
-                {
-                    var agent = scene.Navigation.AddAgent(node);
-                    agent.Destination = nav.Destination;
-                    agent.Speed = nav.Speed;
-                    agent.TurnSpeed = nav.TurnSpeed;
-                }
-                AddPresentation(node);
-                if (node.Components?.Particles is { } particles) AddParticles(scene, node, particles, assets);
-                if (node.Components?.Trail is { } trail)
-                    _trails.Add(scene, node, trail, trail.Texture is { } trailTexture ? ResolveTexture(trailTexture, assets) : null);
-                if (node.Components?.Flame is { } flame) AddFlame(scene, node, flame);
-                if (node.Components?.Audio is { Clip: { } audioKey } audio) AddAudio(node, audioKey, audio, assets, application.Audio);
-                if (node.Components?.Body is { } body) AddBody(node, body);
-                if (node.Components?.Character is { } character) AddCharacter(node, character);
-                if (node.Components?.Path is { Collision: true }) AddPathCollision(node);
-                if (node.Components?.Follower is { } follower) AddFollower(node, follower);
-                if (node.Components?.Widget is { } widget) AddWidget(node, widget, assets);
-                if (node.Components?.Tween is { } tween) AddTween(node, tween);
-                if (node.Components?.Ragdoll is { } ragdoll) AddRagdoll(node, ragdoll);
-                if (node.Components?.Vehicle is { } vehicle) AddVehicle(node, vehicle);
-                if (node.Components?.Animator is { Asset: { } modelKey } animator)
-                    _animators[node] = animator.Create(ModelInstance.Bind(ReadModel(modelKey, assets), node));
-            }
-            AddMainViewForOffscreenCameras();
-            foreach (var node in nodes)
-            {
-                BindMonitor(node, nodes);
-                AddSimulation(node);
-                if (node.Components?.Joint is { } joint) AddJoint(node, joint);
-                if (node.Components?.Video is { File: { Length: > 0 } file } settings)
-                {
-                    var path = assets.AssetPath(file);
-                    if (!File.Exists(path))
-                    {
-                        Log.Warning($"Video on '{node.Name}': file '{file}' does not exist.");
-                        continue;
-                    }
-                    var player = _services.Videos.Open(path);
-                    player.Loop = settings.Loop;
-                    player.Volume = settings.Volume;
-                    if (node.Runtime.Projector is { } projector) projector.Video = player;
-                    else player.BindMaterial(node);
-                    if (_widgets.GetValueOrDefault(node) is Image image) player.BindImage(image);
-                    if (settings.Autoplay) player.Play();
-                    _videos.Add(node, player);
-                }
-            }
-            if (!_isolatedWidgets) application.Gui.Theme = scene.LightUiTheme ? Theme.Light() : Theme.Dark();
+            AddNodes(Scene.AuthoredNodes(scene.Root).ToArray());
+            if (!_isolatedWidgets) application!.Gui.Theme = scene.LightUiTheme ? Theme.Light() : Theme.Dark();
             scene.FluidBodies = _services.GetBody;
-            _scripts = new ScriptSession(scene, application.ScriptInput, _services, assembly, sharedScripts);
-            _scripts.Start();
+            _scripts = new ScriptSession(scene, application?.ScriptInput!, _services, assembly, sharedScripts);
+            _saves.Games.Start(_saves, scene, _services, _scripts);
             RefreshLandscape();
         }
         catch
@@ -186,11 +147,20 @@ public sealed partial class SceneRuntime : IDisposable
     public VideoPlayer? GetVideo(Node node) =>
         _videos.TryGetValue(node, out var player) && !player.IsDisposed ? player : null;
 
+    /// <summary>Runs one frame of the scene: scripts, animation, physics and the components that follow the nodes.</summary>
     public void Update(Time time)
     {
+        Simulate(time);
+        LateUpdate(time);
+    }
+
+    /// <summary>The frame up to and including physics. A host with several scenes calls <see cref="LateUpdate"/> once all have simulated.</summary>
+    internal void Simulate(Time time)
+    {
+        _saves.Games.Update(time);
         var animationDelta = (float)(time.Total - _lastAnimationTime);
         _lastAnimationTime = time.Total;
-        foreach (var animator in _animators.Values) animator.Advance(animationDelta);
+        _services.AdvanceAnimators(animationDelta, _scripts!);
         UpdateFollowers(time);
         _scripts!.Update(time);
         RefreshLandscape();
@@ -206,6 +176,16 @@ public sealed partial class SceneRuntime : IDisposable
             StepPhysics(time);
             FollowVehicles(time);
         }
+        else
+        {
+            for (var steps = _fixedStep.Advance(time.Delta); steps > 0; steps--) _scripts.FixedUpdate(_fixedStep.StepSeconds);
+        }
+    }
+
+    /// <summary>The scripts' LateUpdate, then what follows the nodes to where they ended up this frame.</summary>
+    internal void LateUpdate(Time time)
+    {
+        _scripts!.LateUpdate(time);
         _trails.Follow(time.Delta);
         UpdateCameras();
         UpdateSimulation(time);
@@ -227,7 +207,7 @@ public sealed partial class SceneRuntime : IDisposable
     private void AddPathCollision(Node node)
     {
         if (node.Components?.Body is not null) return;
-        PhysicsAuthoring.CreatePath(_physics!, node, static item => item.MeshRenderer?.Mesh?.Source);
+        _pathBodies.Add((node, PhysicsAuthoring.CreatePath(_services.Physics, node, static item => item.MeshRenderer?.Mesh?.Source)));
     }
 
     private void AddFollower(Node node, PathFollowerSettings settings)
@@ -270,7 +250,8 @@ public sealed partial class SceneRuntime : IDisposable
 
     private void AddCharacter(Node node, CharacterSettings settings)
     {
-        var controller = _physics!.CreateCharacter(CharacterOptions.From(settings), node.WorldMatrix.Translation);
+        var controller = _services.Physics.CreateCharacter(CharacterOptions.From(settings), node.WorldMatrix.Translation);
+        controller.Tag = node;
         _characters.Add((node, controller, settings));
     }
 
@@ -310,7 +291,7 @@ public sealed partial class SceneRuntime : IDisposable
         var transform = node.WorldMatrix;
         var frames = JointFrames.FromWorld(a, b, Vector3.Transform(settings.Offset, transform),
             Vector3.TransformNormal(settings.Axis, transform));
-        var world = _physics!;
+        var world = _services.Physics;
         var joint = settings.Kind switch
         {
             JointKind.Fixed => (PhysicsJoint)world.CreateFixedJoint(a, b, frames),
@@ -321,6 +302,7 @@ public sealed partial class SceneRuntime : IDisposable
             JointKind.D6 => world.CreateD6Joint(a, b, frames),
             _ => throw new ArgumentOutOfRangeException(nameof(settings.Kind)),
         };
+        _joints.Add((node, joint));
         joint.Tag = node;
         joint.CollideConnected = settings.CollideConnected;
         if (settings.Breakable) joint.SetBreakLimits(settings.BreakForce, settings.BreakTorque);
@@ -392,7 +374,7 @@ public sealed partial class SceneRuntime : IDisposable
 
     private void AddBody(Node node, BodySettings settings)
     {
-        var body = PhysicsAuthoring.CreateBody(_physics!, node, settings, static item => item.MeshRenderer?.Mesh?.Source);
+        var body = PhysicsAuthoring.CreateBody(_services.Physics, node, settings, static item => item.MeshRenderer?.Mesh?.Source);
         _bodies.Add((node, body, settings.Motion));
     }
 
@@ -400,10 +382,7 @@ public sealed partial class SceneRuntime : IDisposable
     {
         foreach (var (model, rig, clip) in _ragdolls.Values)
             rig.SetAnimation(clip, (float)time.Total, model.Root.WorldMatrix, time.Delta);
-        foreach (var (node, body, motion) in _bodies)
-            if (motion == BodyMotion.Kinematic && !body.IsDestroyed
-                && Matrix4x4.Decompose(node.WorldMatrix, out _, out var rotation, out var position))
-                body.SetKinematicTarget(position, rotation);
+        DriveKinematicBodies(onlyMoved: false);
         _physics!.Advance(time.Delta);
         foreach (var (_, rig, _) in _ragdolls.Values) rig.UpdateSkin();
         foreach (var (node, body, motion) in _bodies)
@@ -418,14 +397,34 @@ public sealed partial class SceneRuntime : IDisposable
         }
     }
 
+    private void DriveKinematicBodies(bool onlyMoved)
+    {
+        foreach (var (node, body, motion) in _bodies)
+        {
+            if (motion != BodyMotion.Kinematic || body.IsDestroyed) continue;
+            var world = node.WorldMatrix;
+            if (onlyMoved && _kinematicPoses.TryGetValue(body, out var last) && last == world) continue;
+            _kinematicPoses[body] = world;
+            if (Matrix4x4.Decompose(world, out _, out var rotation, out var position)) body.SetKinematicTarget(position, rotation);
+        }
+    }
+
+    private void BeforePhysicsStep(float seconds)
+    {
+        if (_scripts is null || _disposed) return;
+        _scripts.FixedUpdate(seconds);
+        DriveKinematicBodies(onlyMoved: true);
+        _physics!.ReportTouches(_scripts);
+    }
+
     private void AddRagdoll(Node node, HumanoidRagdollSettings settings)
     {
         var data = RagdollHumanoid.Create(settings.ArmorColor);
-        var model = _services.Own(Model.Create(_application.Device, _application.Renderer, data));
+        var model = OwnBy(node, Model.Create(_application.Device, _application.Renderer, data));
         model.Root.Transient = true;
         node.Add(model.Root);
         _ownedModels.Add((node, model.Root));
-        var rig = _services.Own(RagdollBuilder.Build(_physics!, model.GetSkinPose(0), RagdollHumanoid.Description,
+        var rig = OwnBy(node, RagdollBuilder.Build(_services.Physics, model.GetSkinPose(0), RagdollHumanoid.Description,
             model.Root.WorldMatrix));
         rig.ImpactThreshold = settings.ImpactThreshold;
         var clip = data.Animations[settings.Walk ? 1 : 0];
@@ -468,6 +467,8 @@ public sealed partial class SceneRuntime : IDisposable
         if (_disposed) return;
         _disposed = true;
         _scripts?.Dispose();
+        _saves.Games.Remove(_scene);
+        if (_ownsSaves) _saves.Games.Close();
         if (ReferenceEquals(_scene.ResolveSceneTexture, _sceneTextureResolver)) _scene.ResolveSceneTexture = null;
         if (ReferenceEquals(_scene.ResolveLinearSceneTexture, _linearTextureResolver)) _scene.ResolveLinearSceneTexture = null;
         _scene.FluidBodies = null;
@@ -476,14 +477,14 @@ public sealed partial class SceneRuntime : IDisposable
         DisposeSimulation();
         foreach (var (node, player) in _videos)
             if (node.Runtime.Projector is { } projector && ReferenceEquals(projector.Video, player)) projector.Video = null;
-        _application.ReleaseVideos(_services.Videos);
+        _application?.ReleaseVideos(_services.Videos);
         _particles.Remove(_scene);
         _trails.Remove(_scene);
         foreach (var view in _cameraViews.Values) _scene.Views.Remove(view);
         if (_implicitCameraView is not null) _scene.Views.Remove(_implicitCameraView);
-        foreach (var (node, material) in _monitorMaterials)
-            if (node.MeshRenderer is { } renderer) renderer.Material = material;
-        foreach (var text in _authoredTexts) _scene.WorldTexts.Remove(text);
+        foreach (var (node, item) in _monitorMaterials)
+            if (node.MeshRenderer is { } renderer) renderer.Material = item.Original;
+        foreach (var (_, text) in _authoredTexts) _scene.WorldTexts.Remove(text);
         for (var index = _flames.Count - 1; index >= 0; index--)
         {
             _scene.Flames.Remove(_flames[index].Flame);
@@ -496,15 +497,16 @@ public sealed partial class SceneRuntime : IDisposable
         }
         else
         {
-            _application.Gui.ClosePopup();
+            _application!.Gui.ClosePopup();
             foreach (var dialog in _application.Gui.Modals.ToArray()) _application.Gui.CloseModal(dialog);
             _application.Gui.Root.Clear();
             foreach (var widget in _previousWidgets) _application.Gui.Root.Add(widget);
             _application.Gui.Theme = _previousTheme;
             _application.Renderer.Terrain = _previousTerrain;
         }
-        _application.Device.WaitIdle();
-        for (var index = _scriptResources.Count - 1; index >= 0; index--) _scriptResources[index].Dispose();
+        _application?.Device.WaitIdle();
+        DisposeReversed(_scriptResources);
+        foreach (var resources in _nodeResources.Values) DisposeReversed(resources);
         foreach (var (_, source, _) in _audio) source.Dispose();
         foreach (var buffer in _sounds.Values) buffer.Dispose();
         _physics?.Dispose();

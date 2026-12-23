@@ -65,7 +65,13 @@ try {
         # C makes the bullet's collision detection continuous, P frees the box from its plane.
         'physics-bodies' = @('--scene', 'physics', '--frames', '180',
             '--input-script', '"wait 0.1;key C down;key P down;wait 0.1;key C up;key P up"')
+        # N drops four crates onto the three at the start, one past the limit of six; X then despawns them and N drops one again.
+        'physics-spawner' = @('--scene', 'physics', '--frames', '180', '--input-script',
+            '"wait 0.1;key N down;wait 0.05;key N up;wait 0.05;key N down;wait 0.05;key N up;wait 0.05;key N down;wait 0.05;key N up;wait 0.05;key N down;wait 0.05;key N up;wait 0.3;key X down;wait 0.05;key X up;wait 0.05;key N down;wait 0.05;key N up"')
         'animation'   = @('--scene', 'animation', '--frames', '75')
+        # T makes the mannequin run and G lets it wave with the upper body (checked in the log below).
+        'animation-run' = @('--scene', 'animation', '--frames', '240', '--input-script',
+            '"wait 1;key T down;wait 0.05;key T up;wait 1;key G down;wait 0.05;key G up"')
         'ui'          = @('--scene', 'ui', '--frames', '60')
         # The GUI widget gallery opened over the hall.
         'ui-gallery'  = @('--scene', 'ui', '--frames', '60',
@@ -108,6 +114,12 @@ try {
             '--input-script', '"wait 0.1;key C down;wait 0.1;key C up"')
         'scripting-terraced' = @('--scene', 'scripting', '--frames', '300',
             '--input-script', '"wait 0.5;key M down;wait 0.1;key M up"')
+        # Y slows the launch sequence to a quarter and then pauses it with the ball in the air (checked in the log below).
+        'scripting-slow' = @('--scene', 'scripting', '--frames', '300', '--input-script',
+            '"wait 3.3;key Y down;wait 0.05;key Y up;wait 1;key Y down;wait 0.05;key Y up"')
+        # J hits the crates twice, 9 saves while they fall, two more hits follow and 0 loads (checked in the log below).
+        'scripting-saves' = @('--scene', 'scripting', '--frames', '300', '--input-script',
+            '"wait 1;key J down;wait 0.05;key J up;wait 0.05;key J down;wait 0.05;key J up;wait 0.3;key Number9 down;wait 0.05;key Number9 up;key J down;wait 0.05;key J up;wait 0.05;key J down;wait 0.05;key J up;wait 1;key Number0 down;wait 0.05;key Number0 up"')
     }
     $names = if ($Scene) { $Scene } else { $scenes.Keys }
     foreach ($name in $names) { if (-not $scenes.Contains($name)) { throw "Unknown scene '$name'. Known: $($scenes.Keys -join ', ')" } }
@@ -143,6 +155,12 @@ try {
             continue
         }
 
+        if ($name -eq 'animation-run' -and ($output -notmatch 'Animation demo: Behaviour set the pace to run after 2 steps' -or
+                $output -notmatch 'Animation demo: upper body waves')) {
+            Write-Host "FAIL $name : expected two footstep events before the run and a wave on the upper body"
+            $failed += $name
+            continue
+        }
         if ($name -eq 'water-fluid' -and $output -notmatch 'Fluid demo: tap off') {
             Write-Host "FAIL $name : the Behaviour did not turn the tap off"
             $failed += $name
@@ -151,6 +169,13 @@ try {
 
         if ($name -eq 'physics' -and $output -notmatch 'Body settings demo: the bullet passed the wall \(Discrete\)') {
             Write-Host "FAIL $name : expected the bullet to pass the thin wall without continuous collision"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'physics-spawner' -and ($output -notmatch 'dropped a crate, 6 live and 0 pooled, 16 bodies' -or
+                $output -notmatch 'despawned the crates, 0 live and 6 pooled, 10 bodies' -or
+                $output -notmatch 'dropped a crate, 1 live and 5 pooled, 11 bodies')) {
+            Write-Host "FAIL $name : expected the spawner to stop at six crates, free their bodies and reuse the pooled ones"
             $failed += $name
             continue
         }
@@ -209,6 +234,18 @@ try {
         }
         if ($name -eq 'weather' -and $output -notmatch 'Electric arc demo: 144 rendered segments\.') {
             Write-Host "FAIL $name : expected three arcs with branches after the Behaviour disabled sparks"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'scripting-slow' -and
+            $output -notmatch '(?s)time scale 0\.25, 1 landings, 2 low and 2 high entries\..*time scale 0, 1 landings, 2 low and 2 high entries\.') {
+            Write-Host "FAIL $name : expected one launch through both gates and back before the key, and none in slow motion"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'scripting-saves' -and ($output -notmatch 'Save station saves 2 hits, crate 2 at (.+?)\.\s*(\r?\n)' -or
+                $output -notmatch ('Save station restored 2 hits, crate 2 at ' + [regex]::Escape($Matches[1]) + '\.'))) {
+            Write-Host "FAIL $name : expected the load to bring back the two hits and the crates in the air"
             $failed += $name
             continue
         }

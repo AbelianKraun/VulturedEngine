@@ -40,6 +40,13 @@ internal sealed partial class EditorTools
         }, [AssetPath(), Value("colorSpace", "Raster color space: Automatic, sRGB or Linear.", false),
             Flag("lossless", "Store raster textures as RGBA8.", false),
             Flag("normalMap", "Import as a tangent-space normal map.", false)]),
+        Sync("asset_animation_events", "Replace the events of a model's clip. Behaviours on an Animator's node receive them in OnAnimationEvent.", false, a =>
+        {
+            using var locked = project.Lock();
+            var markers = a.GetProperty("events").Deserialize<AnimationMarker[]>(Workspace.Json)!;
+            return new { events = Assets.SetAnimationEvents(a.Text("asset"), a.Text("clip"), markers) };
+        }, [AssetPath(), Value("clip", "Clip name from asset_model_inspect."),
+            new Parameter("events", "array", "Objects with a name and a time in seconds. Empty removes them all.", ElementType: "object")]),
         Sync("asset_references", "List project documents and models that use this asset.", true, a =>
             new { references = Assets.ReferencesTo(a.Text("asset")) }, [AssetPath()]),
         Sync("asset_missing", "Find unresolved GUIDs and paths in saved project documents.", true, _ =>

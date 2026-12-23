@@ -4,7 +4,11 @@ using System.Text.Json;
 
 namespace Vultured.Player;
 
-internal sealed record AssetImportSettings(string? Source = null, bool? Srgb = null, bool Heightmap = false, bool Lossless = false, bool NormalMap = false);
+internal sealed record AssetImportSettings(string? Source = null, bool? Srgb = null, bool Heightmap = false, bool Lossless = false, bool NormalMap = false)
+{
+    /// <summary>Animation events of a model's clips, by clip name.</summary>
+    public Dictionary<string, AnimationMarker[]>? Events { get; init; }
+}
 
 internal sealed partial class ProjectAssets
 {
@@ -455,6 +459,19 @@ internal sealed partial class ProjectAssets
 
     public bool ContainsRaw(string key) => pack is null ? File.Exists(CheckedPath(key)) : pack.Contains(RawEntry(key));
 
+    /// <summary>The prefab a script spawns: from the project, or as the export resolved it into the game package.</summary>
+    /// <exception cref="FileNotFoundException">There is no such prefab.</exception>
+    public Node ReadPrefab(string key)
+    {
+        if (pack is null)
+            return File.Exists(CheckedPath(key)) ? new PrefabAssets(this).ReadSpawnable(key)
+                : throw new FileNotFoundException($"There is no prefab '{key}' under Assets/.", key);
+        var entry = PlayerPackage.PrefabEntry(key);
+        if (!pack.Contains(entry)) throw new FileNotFoundException(PlayerPackage.MissingPrefab(key), key);
+        using var data = pack.Open(entry);
+        return SceneDocument.ReadPrefab(data);
+    }
+
     public Stream Open(string key)
     {
         var path = CheckedPath(key);
@@ -572,16 +589,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         scene.ResolveSceneCube = ResolveCube;
         foreach (var node in SceneEditing.Traverse(scene.Root))
         {
-            var path = node.Components?.Path;
-            var generatesMesh = path is { Geometry: not PathGeometry.None };
-            if (node.MeshRenderer is { } renderer)
-            {
-                var settings = renderer.Settings;
-                renderer.Mesh = generatesMesh ? ResolveSpline(path!) : settings.Mesh is { } mesh ? ResolveMesh(mesh) : null;
-                renderer.Material = node.Components!.Surface is { } surface ? ResolveSurface(surface)
-                    : settings.Material is { } material ? ResolveMaterial(material)
-                    : generatesMesh ? ResolveMaterial("builtin:Default") : null;
-            }
+            if (node.MeshRenderer is { } renderer) (renderer.Mesh, renderer.Material) = (MeshOf(node), MaterialOf(node));
             ApplyTexturePaint(node);
             if (node.Runtime.Light is { TextureKey: { } key } light)
             {
@@ -592,6 +600,37 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         // Skinned Mesh Renderers sit below their Animator, so bind once every mesh is resolved.
         foreach (var node in SceneEditing.Traverse(scene.Root)) BindAnimator(node);
         BindSkybox(scene);
+    }
+
+    /// <summary>Resolves what nodes joining a running scene draw, leaving a mesh or material a script assigned.</summary>
+    private void BindNodes(IReadOnlyList<Node> nodes)
+    {
+        foreach (var node in nodes)
+        {
+            if (node.MeshRenderer is { } renderer)
+            {
+                renderer.Mesh ??= MeshOf(node);
+                renderer.Material ??= MaterialOf(node);
+            }
+            if (node.Components?.Paint is not null) ApplyTexturePaint(node);
+        }
+    }
+
+    private static bool GeneratesMesh(Node node) => node.Components?.Path is { Geometry: not PathGeometry.None };
+
+    private Mesh? MeshOf(Node node) => GeneratesMesh(node) ? ResolveSpline(node.Components!.Path!)
+        : node.Components!.MeshRenderer!.Mesh is { } key ? ResolveMesh(key) : null;
+
+    private Material? MaterialOf(Node node) => node.Components!.Surface is { } surface ? ResolveSurface(surface)
+        : node.Components.MeshRenderer!.Material is { } key ? ResolveMaterial(key)
+        : GeneratesMesh(node) ? ResolveMaterial("builtin:Default") : null;
+
+    private Node ReadPrefab(string key)
+    {
+        var root = assets.ReadPrefab(key);
+        foreach (var node in SceneEditing.Traverse(root))
+            if (node.MeshRenderer is { } renderer) (renderer.Mesh, renderer.Material) = (MeshOf(node), MaterialOf(node));
+        return root;
     }
 
     private Texture? ResolveSceneTexture(string key, bool normal) => ResolveTexture(key, srgb: !normal, normal: normal);
@@ -611,6 +650,9 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         ReadModel = ReadImported,
         ResolveMaterialAsset = key => ProjectAssets.IsMaterial(key) && (assets.HasPackedNative(key) || assets.ContainsRaw(key))
             ? ResolveSharedMaterial(key) : null,
+        ReadPrefab = ReadPrefab,
+        BindNodes = BindNodes,
+        ReleaseNodes = ReleasePaint,
     };
 
     /// <summary>
@@ -629,9 +671,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         }
         if (asset is null || settings is null) return;
         if (current is null) _instances.Add(node, current = new(asset, ModelInstance.Bind(ReadImported(asset), node, animateNodes: false)));
-        var clips = current.Instance.Clips;
-        var clip = (uint)settings.ClipIndex < (uint)clips.Count ? clips[settings.ClipIndex] : null;
-        current.Instance.Sample(clip, settings.StartTime, settings.Loop);
+        settings.Create(current.Instance, report: false);
     }
 
     private ImportedModel ReadImported(string key) => _imported.TryGetValue(key, out var model) ? model : _imported[key] = assets.Read(key);
@@ -835,14 +875,13 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         }
     }
 
-    public void ReleasePaint(Node subtree)
+    public void ReleasePaint(Node subtree) => ReleasePaint(SceneEditing.Traverse(subtree));
+
+    private void ReleasePaint(IEnumerable<Node> nodes)
     {
-        var waited = false;
-        foreach (var node in SceneEditing.Traverse(subtree))
+        foreach (var node in nodes)
             if (_paintBindings.TryGetValue(node, out var binding))
             {
-                if (!waited) device.WaitIdle();
-                waited = true;
                 binding.Dispose();
                 _paintResources.Remove(binding);
                 _paintBindings.Remove(node);

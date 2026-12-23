@@ -15,5 +15,14 @@ internal static class SceneDocument
         return scene;
     }
 
+    /// <summary>Reads what the export stored at <see cref="PlayerPackage.PrefabEntry"/>.</summary>
+    public static Node ReadPrefab(Stream stream)
+    {
+        var scene = ReadCooked(stream);
+        var prefab = scene.Root.Children.Single();
+        scene.Root.Remove(prefab);
+        return prefab;
+    }
+
     public static Scene ReadCooked(Stream stream) => Decode(System.Text.Encoding.UTF8.GetString(NativeDocument.Read(stream)));
 }

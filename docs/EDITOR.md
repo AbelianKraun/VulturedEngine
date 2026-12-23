@@ -225,6 +225,34 @@ Select a node with its children and use **Assets → New → Prefab from selecti
 
 Edit the instance's nodes from the hierarchy and the inspector. Local changes take precedence over the same fields of the prefab. **Apply overrides** updates the linked asset, **Revert** restores the asset's current values and **Unpack** breaks the external link. **Refresh** in the browser rereads assets changed outside the editor. References between the prefab's nodes are remapped on every new instance.
 
+### Spawn nodes at runtime
+
+A script can add prefabs and nodes to the running scene and take them out again, on desktop and in the browser:
+
+```csharp
+public sealed class EnemySpawner : Behaviour
+{
+    [Asset(AssetKind.Prefab)] public string Enemy = "Enemies/Grunt.prefab.json";
+
+    public override void Start() => App.Prefabs.Prewarm(Enemy, 20);
+
+    public Node Spawn(Vector3 position) =>
+        App.Prefabs.Spawn(Enemy, position, configure: node => node.SetBehaviourField<Grunt>("Health", 50));
+
+    public void Kill(Node enemy) => App.Prefabs.Despawn(enemy);
+}
+```
+
+- `App.Prefabs.Spawn(prefab, position, rotation, parent, configure)` returns the root node of a new instance. Its components are live and `Start` has run on its behaviours, with their script fields set. The name is the path under `Assets/`, with or without `.prefab.json`. Position and rotation are in world space; leave them out to keep the prefab's own. `configure` changes the instance before its components are created.
+- `App.Destroy(node)` removes a node and its children: `Stop` runs on their behaviours, and their bodies, lights, sounds, particles and widgets go with them.
+- `App.Prefabs.Despawn(instance)` does the same and keeps the nodes for the next `Spawn`, which gets them back as the prefab describes them, with new behaviour objects. `Prewarm(prefab, count)` reads the prefab and fills the pool ahead of time, and `Unload(prefab)` forgets both. `Count`, `Pooled` and `Instances` report what is live and what waits.
+- `App.Instantiate(node, position, rotation, parent)` copies a node of the scene with its children, components and script fields. Behaviours added with `App.AddBehaviour` are not copied.
+- `App.Spawn(node, parent)` makes a node built in code live. `App.Prefabs.Register(name, node)` lets `Spawn` copy such a node by name.
+- Adding a node with `Node.Add` alone draws its mesh and lights, but creates no body, sound, particles or behaviours. Use `App.Spawn` for those.
+- What a script creates with `App.CreateMesh`, `App.CreateMaterial` and similar calls lives until the scene ends, so share it between instances instead of creating it in each `Start`. Stop the tweens a behaviour started in its `Stop`.
+
+An export ships the prefabs that scripts name in a string literal, that an `[Asset(AssetKind.Prefab)]` field holds, or that `build.extraAssets` lists, with every asset they use. A name built at runtime is not found: add that prefab to `build.extraAssets`.
+
 ## Open multiple scenes
 
 Open the scene menu above the hierarchy. Choose a scene to make it active, **New scene** to create one or **Set current as startup** to change the project default. Other open scenes keep their selection, history and local changes. Right-click a scene and choose **Open additively**, or choose **Show alongside active scene** for an open scene. **Ctrl+S** saves the active scene. **Save all scenes** saves changes across all open scenes.
@@ -320,7 +348,7 @@ The console keeps the last 1000 messages.
 | Particles and volumetric flames | **Particle emitter**, **Volumetric flame** | `component_set` with `particles` or `flame` |
 | Ribbon trails that follow a node in Play | **Trail emitter** | `component_set` with `trail` |
 | Mono 3D audio, WAV and preview | **Audio source**, **Assets** | `asset_import_audio`, `component_set` with `audio` |
-| glTF skinning and animations | **Mesh Renderer**, **Animator** | `asset_model_inspect`, `asset_instantiate`, `component_set` with `meshRenderer` or `animator` |
+| glTF skinning and animations | **Mesh Renderer**, **Animator** | `asset_model_inspect`, `asset_instantiate`, `asset_animation_events`, `component_set` with `meshRenderer` or `animator` |
 | Cameras, viewports, monitors | **Camera** | `component_set` with `camera` |
 | 3D text | **3D text** | `component_set` with `worldText` |
 | Sea, river, pool, puddle and ripples | **Water**, **Ripple emitter** | `component_set` with `water` or `ripple` |
@@ -343,7 +371,7 @@ For a point light cookie, assign six square images of the same size in the order
 
 ### Work with components and previews
 
-- On the root node of a glTF model, add **Animator**, choose the file in **Asset** and a name in **Clip**. In Edit mode the preview poses only the skins; animated nodes move in Play. Scrub the channel timeline or use **Play preview**. The chosen clip and the settings are saved in the node as soon as they change. The **Transform tween** and **Trail emitter** graph lets you drag the keys. **Dope sheet** shows only their position in time.
+- On the root node of a glTF model, add **Animator**, choose the file in **Asset** and a name in **Clip**. In Edit mode the preview poses only the skins; animated nodes move in Play. Scrub the channel timeline or use **Play preview**. Blend spaces, layers with bone masks, animation events and root motion are on the same card: see [Animation](ANIMATION.md). The chosen clip and the settings are saved in the node as soon as they change. The **Transform tween** and **Trail emitter** graph lets you drag the keys. **Dope sheet** shows only their position in time.
 - In **Camera**, set **Viewport** as `x, y, width, height` in normalized units. Leave the output size at zero for an on-screen view. For a monitor, assign two positive dimensions and a mesh node in **Monitor node**. Use **Play** to see the result.
 - A node with a mesh has the **Mesh renderer** component. Choose a primitive in **Mesh** and a built-in material or a `.material.json` file in **Material**. Mesh and material show the asset name, for example `Cube (built-in)` or `Materials/brass`. **Ray mask** chooses the mesh's ray tracing groups: with **Nothing** the mesh is excluded from ray tracing effects. The scene uses the same groups in **Ray tracing → Ray visibility mask**. If Cloth, Soft body, Water with Mesh shape or a Spline path generates the mesh, the Mesh renderer header says so in parentheses. Double-click a material in **Assets** to assign it to the selected nodes; the status bar confirms the assignment or asks you to select a node. Primitives added from the hierarchy and glTF models already have the component. A **Spline path** with geometry adds an empty Mesh renderer and generates its mesh. In Play, if a script draws a mesh created with `App.CreateMesh`, the Mesh renderer tab shows its vertices, triangles and usage (static or dynamic). Meshes that scripts save with `App.SaveMeshAsset` appear in **Assets** when Play stops, and you assign them like any glTF model.
 - Add **Water** to a node to give it water at the level of its Y. The **Ocean**, **River**, **Pool** and **Puddle** buttons of the tab set shape and waves in one step. **Shape** chooses Infinite (to the horizon), Rectangle, Circle or Mesh (the node's mesh, for example a spline's); **Wave model** chooses Ocean, Flow or Still, and the tab shows only the fields of the chosen model. In the view, rectangle and circle show the water outline and infinite water shows the ripple square; drag the node to move the water and raise its level. **Rain ripples** lets the scene's rain ripple still or flowing water wherever nothing shelters it. For still or flowing water, **Shore blend (m)** fades the water into the terrain where it is shallower than this value, **Wet shore (m)** wets the surrounding terrain up to this height above the level, **Screen reflections** mirrors the scene when the scene has screen space reflections on, and **Roughness** sets the sharpness of the reflection. The **Puddle** button sets all of them for a puddle. Add **Ripple emitter** on or above the water: with **Water node** set to "Water under this node" it ripples the water under the emitter, otherwise the water of the chosen node. The emitter's circle in the view shows the radius.
@@ -365,7 +393,55 @@ Press **Play** or **Ctrl+P** to compile the sources and start a copy of the scen
 
 Press **F11**, or the button to the right of **Step**, to make **App** fill the whole editor window during Play: the panels disappear and the **Scene** view is not drawn. The game receives keyboard, mouse and cursor capture as in **App**; **Shift+F1** releases the cursor here too. To return to the layout, press **F11** again or the button at the top right, which appears when the pointer is free and near the top edge. **Esc** stays with the game. **Stop** always exits full-window mode. You can change the key in **Preferences → Shortcuts → Game fullscreen**. To have the game on the whole monitor, maximize the editor window.
 
-A behaviour derives from `Vultured.Behaviour` and has a public parameterless constructor. `Start()`, `Update(Vultured.Time)` and `Stop()` are optional. Use `Node` to access the object, `Scene` for the running scene and `Input` for keyboard, mouse and controllers through Silk.NET. The runtime loads a new assembly on every Play. To apply a code change during Play, stop and restart the simulation.
+A behaviour derives from `Vultured.Behaviour` and has a public parameterless constructor. Every callback is optional: `Start()`, `Update(Vultured.Time)`, `Stop()` and those in [Lifecycle, collisions and timers](#lifecycle-collisions-and-timers). Use `Node` to access the object, `Scene` for the running scene and `Input` for keyboard, mouse and controllers through Silk.NET. The runtime loads a new assembly on every Play. To apply a code change during Play, stop and restart the simulation.
+
+### Lifecycle, collisions and timers
+
+Each frame runs in this order:
+
+1. Timers that are due and methods that wait continue.
+2. `Update(time)` runs on every script.
+3. For each physics step (1/60 s, so none, one or several per frame): `FixedUpdate(time)` runs on every script, physics advances, and the collision and trigger callbacks run.
+4. `LateUpdate(time)` runs on every script, when physics and animation have moved the nodes. A camera that follows a node belongs here.
+
+A node cannot be disabled, only hidden with `Visible`, and the scripts of a hidden node keep running. There is therefore no `OnEnable` or `OnDisable`.
+
+**Collisions.** `OnCollisionEnter`, `OnCollisionStay` and `OnCollisionExit` receive a `Collision` with the `Other` node, the `Contacts`, and their total `Point`, `Normal` (towards this node) and `Impulse`. `OnTriggerEnter` and `OnTriggerExit` receive the other node; tick **Trigger** on the Physics body of the zone. The scripts of both nodes get the callbacks, at most once per pair and step, and every enter gets one exit, also when the other body is destroyed.
+
+- One of the two must move: a dynamic body or a character for a collision, and a kinematic body too for a trigger.
+- Bodies at rest stop reporting `OnCollisionStay` once they sleep.
+- Contacts of a character carry no impulse, and two characters do not report each other.
+- A body that a script creates belongs to no node until the script sets `body.Tag = node`. `Other` is null for such a body and for the terrain.
+
+**Timers and waits.** They need no thread, and they end when the behaviour stops:
+
+```csharp
+public sealed class Door : Behaviour
+{
+    private bool _opened;
+
+    public override async void Start()
+    {
+        await App.Until(() => _opened);
+        for (var i = 0; i < 3; i++)
+        {
+            Node.Visible = !Node.Visible;
+            await App.Delay(0.5);
+        }
+        App.After(5, () => Node.Visible = true);
+    }
+
+    public override void OnTriggerEnter(Node other) => _opened = true;
+}
+```
+
+- `App.After(seconds, action)` calls once and `App.Every(seconds, action)` repeats. Both return a `GameTimer` with `Cancel()`.
+- `await App.Delay(seconds)`, `await App.NextFrame()` and `await App.Until(condition)` continue in the game loop, before `Update`. Any other `await` in a script also continues there. When the behaviour stops, the wait throws `OperationCanceledException`, so `finally` blocks run and the method ends.
+- Never block with `.Wait()` or `.Result`: the game loop would wait for itself.
+
+**Time scale.** `App.Time.Scale` is 1 at normal speed, 0.25 in slow motion and 0 in a pause. It scales physics, `FixedUpdate`, animation, tweens, particles, trails, water, fluids, cloth, navigation, weather, the time of day and timers. `Update`, `LateUpdate`, the GUI, input, sound and video keep their pace. Use `time.UnscaledDelta` for what moves during a pause, and `unscaled: true` for a timer or a delay in real time. The scale stays across scene loads until a script changes it.
+
+The **Launch sequence** station in the Sandbox `scripting` scene (`samples/Sandbox/Scenes/LifecycleStation.cs`) uses all of this. Press **Y** for slow motion and pause.
 
 ### Script fields
 
@@ -388,16 +464,20 @@ public sealed class Pinwheel : Behaviour
 ```
 
 - The supported types are `bool`, `int`, `float`, `double`, `string`, enums, `Vector2`, `Vector3`, `Vector4`, `Quaternion` (edited as degrees) and `Node`. Fields of other types, `readonly` fields and properties without a public getter and setter are not shown.
-- `[Color]` edits a `Vector3` or `Vector4` as a colour. `[Asset(kind)]` gives a `string` a picker for textures, materials, models or audio; the script receives the path under `Assets/`, and renaming the asset in the editor updates it. `[Range]`, `[Tooltip]` and `[Header]` change how a field looks, `[HideInInspector]` hides it and `[SerializeField]` adds a private field. The inspector and the CLI refuse a new value outside `[Range]`; a value the scene already holds, for example from before the range was added, stays in use until you edit it.
+- `[Color]` edits a `Vector3` or `Vector4` as a colour. `[Asset(kind)]` gives a `string` a picker for textures, materials, models, audio or prefabs; the script receives the path under `Assets/`, and renaming the asset in the editor updates it. `[Range]`, `[Tooltip]` and `[Header]` change how a field looks, `[HideInInspector]` hides it and `[SerializeField]` adds a private field. The inspector and the CLI refuse a new value outside `[Range]`; a value the scene already holds, for example from before the range was added, stays in use until you edit it.
 - The value in the script is the default. The scene saves only the values that differ, marked with a dot, so changing a default in the code reaches every node that did not override it. Right-click a label and choose **Reset to script default** to remove a saved value, or use **Reset fields to script defaults** in the behaviour's menu.
 - When a field is renamed or changes to an incompatible type, the scene still loads. The old value stays in the file but is not applied, and the editor and the player log a warning. The inspector lists such values and removes them with **Remove unused values**. Restoring the old name brings the value back.
 - A prefab instance overrides each field on its own, like the fields of a component.
 
 From a script, `App.AddBehaviour<Pinwheel>(node, wheel => wheel.Speed = 200)` sets fields before `Start()`. `node.SetBehaviourField<Pinwheel>("Speed", 200f)` changes the value saved on the node, which applies the next time the behaviour starts, and `node.GetBehaviourField<Pinwheel>("Speed")` reads it. To change a running behaviour, set the field on `App.GetBehaviour<Pinwheel>(node)`.
 
+### Save games and player settings
+
+`App.Saves` and `App.Settings` keep slots and options. Add **Saveable** (Gameplay group) to the nodes whose state a save must keep. See [Save games and player settings](SAVES.md).
+
 The `Vultured` project contains `SceneRuntime`, the serializable components, the loading of the behaviour assembly and the lifecycle. A class derived from `Application` can create `new SceneRuntime(this, Scene, assemblyBytes)` and call `Update(Time)` every frame. The `SceneRuntimeResources` parameter lets you resolve paths, textures and instances the application has already loaded.
 
-The editor compiles the sources and edits the components saved in the scene. During the game, use `App.AddBehaviour<T>(node)`, `App.GetBehaviour<T>(node)` and `App.RemoveBehaviour(behaviour)` to change the active behaviours. For ECS components, use `App.Entities.Add<T>` and `App.Entities.Remove<T>`. The runtime loads the declarative components when the scene starts.
+The editor compiles the sources and edits the components saved in the scene. During the game, use `App.AddBehaviour<T>(node)`, `App.GetBehaviour<T>(node)` and `App.RemoveBehaviour(behaviour)` to change the active behaviours. For ECS components, use `App.Entities.Add<T>` and `App.Entities.Remove<T>`. The runtime loads the declarative components when the scene starts and when a script adds a node, as described in [Spawn nodes at runtime](#spawn-nodes-at-runtime).
 
 From a behaviour you can use the Vultured APIs for game logic. `App` exposes ECS, tweens, PhysX, GUI, Canvas2D, audio, AssetManager, the renderer and the graphics device. Use `App.AssetPath("file")` to find an asset both in the project and in the exported player. To hook events to a widget created in the editor, get it with `App.GetWidget<T>(node)`. For programmable graphics flows you can use `RenderTexture`, `DynamicTexture`, `AdditiveBrushStamp` and `Renderer.BeforeScene` from C#. To paint the layers of a Dynamic layers component, get its surface with `App.GetDynamicLayers(node)`. `surface.Raycast(ray, maxDistance, out point)` finds where the view meets the surface without a collider, so you can aim a brush there with `PaintSphere`, also in the browser.
 

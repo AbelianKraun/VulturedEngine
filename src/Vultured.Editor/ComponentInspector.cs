@@ -170,6 +170,9 @@ internal sealed partial class EditorApp
     {
         switch (type.Name)
         {
+            case "animator":
+                return !(name == "clipIndex" && settings["blendSpace"] is not null
+                    || name is "rootMotionVertical" or "rootBone" && settings["rootMotion"]?.GetValue<string>() == nameof(RootMotionMode.Off));
             case "electricArc":
                 var path = settings["mode"]?.GetValue<string>() == nameof(ElectricArcMode.Path);
                 return !(path && name is "endNode" or "endOffset" or "endNodeOffset"
@@ -202,7 +205,7 @@ internal sealed partial class EditorApp
 
     private void DrawCardField(Node node, ComponentType type, ComponentField field, JsonObject settings)
     {
-        if (type.Name == "animator" && field.Name == "clipIndex" && DrawClipChoice(node, settings)) return;
+        if (type.Name == "animator" && DrawAnimatorField(node, type, field.Name, settings)) return;
         if (type.Name == "body" && field.Name == "layer")
         {
             var layer = settings["layer"]!.GetValue<int>();
@@ -270,6 +273,7 @@ internal sealed partial class EditorApp
         "follower" => EditorIcon.Route,
         "navAgent" => EditorIcon.Navigation,
         "widget" => EditorIcon.PanelsTopLeft,
+        "saveable" => EditorIcon.Save,
         _ => EditorIcon.Layers,
     };
 

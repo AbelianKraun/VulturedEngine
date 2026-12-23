@@ -1,0 +1,42 @@
+using System.Numerics;
+
+namespace Vultured;
+
+public sealed partial class AppServices
+{
+    private readonly List<(Node Node, Animator Animator)> _advancing = [];
+
+    /// <summary>
+    /// Advances every animator, walks the characters their root motion drives, then hands the events to the behaviours on
+    /// each Animator's node. The events come last, when a script is free to replace animators.
+    /// </summary>
+    internal void AdvanceAnimators(float seconds, ScriptSession scripts)
+    {
+        _advancing.Clear();
+        foreach (var (node, animator) in Animators) _advancing.Add((node, animator));
+        foreach (var (node, animator) in _advancing)
+        {
+            animator.Advance(seconds);
+            if (animator.RootMotionMode == RootMotionMode.Character) WalkCharacter(node, animator.RootMotion, seconds);
+        }
+        foreach (var (node, animator) in _advancing)
+        {
+            if (animator.RaisedEvents.Count == 0) continue;
+            foreach (var script in scripts.On(node).ToArray())
+                for (var index = 0; index < animator.RaisedEvents.Count && !script.Context.Ending; index++)
+                {
+                    using var _ = ScriptContext.Enter(script.Context);
+                    script.OnAnimationEvent(animator.RaisedEvents[index]);
+                }
+        }
+    }
+
+    private void WalkCharacter(Node node, RootMotionDelta motion, float seconds)
+    {
+        var owner = node;
+        while (owner is not null && owner.Components?.Character is null) owner = owner.Parent;
+        if (owner is null || !(seconds > 0) || GetCharacter(owner) is not { IsDestroyed: false } character) return;
+        character.Move(Vector3.TransformNormal(motion.Translation, node.WorldMatrix) / seconds, seconds);
+        owner.Transform.Rotation = Quaternion.Normalize(owner.Transform.Rotation * motion.Rotation);
+    }
+}

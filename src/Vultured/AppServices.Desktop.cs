@@ -142,6 +142,26 @@ public sealed partial class AppServices
 
     /// <summary>The car the vehicle component built on <paramref name="node"/>; its <see cref="Vehicle.Description"/> is live.</summary>
     public Vehicle? GetVehicle(Node node) => _vehicle(node);
+
+    private PhysicsBody? DrivenBody(Node node) => (GetBody(node) ?? GetVehicle(node)?.Body) is { IsDestroyed: false } body ? body : null;
+
+    internal SavedMotion? ReadMotion(Node node) => DrivenBody(node) is { IsDynamic: true, IsKinematic: false } body
+        ? new(body.LinearVelocity, body.AngularVelocity) : null;
+
+    /// <summary>Moves the node's body, vehicle or character to where the node is now when it <paramref name="moved"/>, and sets its velocity.</summary>
+    internal void RestoreMotion(Node node, bool moved, SavedMotion? motion)
+    {
+        var body = DrivenBody(node);
+        if (moved && System.Numerics.Matrix4x4.Decompose(node.WorldMatrix, out _, out var rotation, out var position))
+        {
+            if (GetCharacter(node) is { IsDestroyed: false } character) character.FootPosition = position;
+            body?.SetPose(position, rotation);
+        }
+        if (motion is not { } saved || body is not { IsDynamic: true, IsKinematic: false }) return;
+        body.LinearVelocity = saved.Linear;
+        body.AngularVelocity = saved.Angular;
+    }
+
     public T? GetWidget<T>(Node node) where T : Widget => _widget(node) as T;
     internal SceneLoading? SceneLoader { get; set; }
     internal Func<string, Stream>? OpenAssetStream { get; set; }
@@ -165,10 +185,14 @@ public sealed partial class AppServices
     public void SetMaterialAlbedo(Material material, Texture texture) => material.SetAlbedo(texture);
 
     /// <summary>A plain PBR material of <paramref name="color"/>, or of <paramref name="albedo"/> tinted by it, released on exit.</summary>
-    public Material CreateMaterial(Vector4 color, Texture? albedo = null, Texture? normalMap = null, Texture? heightMap = null)
+    public Material CreateMaterial(Vector4 color, Texture? albedo = null, Texture? normalMap = null, Texture? heightMap = null) =>
+        Own(NewMaterial(color, albedo, normalMap, heightMap));
+
+    /// <summary>As <see cref="CreateMaterial"/>, for a caller that disposes the material itself.</summary>
+    internal Material NewMaterial(Vector4 color, Texture? albedo = null, Texture? normalMap = null, Texture? heightMap = null)
     {
         albedo ??= _white ??= Own(Texture.SolidColor(Graphics, Vector4.One));
-        return Own(Renderer.CreateMaterial(albedo, color, normalMap: normalMap, heightMap: heightMap));
+        return Renderer.CreateMaterial(albedo, color, normalMap: normalMap, heightMap: heightMap);
     }
 
     public ViewTexture CreateViewTexture(int width, int height, string name = "Camera output") =>

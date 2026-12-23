@@ -62,6 +62,9 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
     /// <summary>Native objects this process has created and not yet released; zero when every world is disposed.</summary>
     internal static int LiveNativeObjects;
 
+    /// <summary>Materials this world holds, its <see cref="DefaultMaterial"/> included.</summary>
+    internal int MaterialCount => _materials.Count;
+
     public PhysicsWorld(PhysicsWorldOptions? options = null)
     {
         options ??= new PhysicsWorldOptions();
@@ -414,6 +417,12 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         _bodies.Remove(body);
         if (body.IsDynamic) _dynamicBodies.Remove(body);
         ReleaseActor(body);
+        if (body.OwnedMaterial is not { } material) return;
+        // PhysX counts references, so a shape of another body that a script gave this material keeps it alive.
+        _materials.Remove(material);
+        PxRefCounted_release_mut((PxRefCounted*)material.Native);
+        Interlocked.Decrement(ref LiveNativeObjects);
+        material.MarkReleased();
     }
 
     /// <summary>
@@ -524,6 +533,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         Stepping = null;
         Stepped = null;
         ContactImpulse = null;
+        _listener = null;
         ReleaseAll();
     }
 
@@ -541,6 +551,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         ReportBrokenJoints();
         DispatchTriggers();
         DispatchContactImpulses();
+        DispatchTouches();
     }
 
     private void ReportBrokenJoints()
@@ -574,6 +585,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         for (var i = 0; i < count; i++)
         {
             var pair = pairs[i];
+            world.TrackTrigger(in pair);
             // A shape deleted this step is gone from our map as well; nothing useful to report.
             if ((pair.flags & (PxTriggerPairFlags.RemovedShapeTrigger | PxTriggerPairFlags.RemovedShapeOther)) != 0) continue;
             if (!world._colliders.TryGetValue((nint)pair.triggerShape, out var trigger) ||
@@ -586,7 +598,11 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
 
     internal void Register(PhysicsCollider collider) => _colliders[(nint)collider.Native] = collider;
 
-    internal void Unregister(PhysicsCollider collider) => _colliders.Remove((nint)collider.Native);
+    internal void Unregister(PhysicsCollider collider)
+    {
+        _colliders.Remove((nint)collider.Native);
+        ForgetShape(collider.Native);
+    }
 
     private PhysicsBody Register(PxRigidActor* actor, bool isDynamic, Action<PhysicsBody> attach)
     {
@@ -606,6 +622,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
             throw;
         }
         _bodies.Add(body);
+        BodyVersion++;
         if (isDynamic) _dynamicBodies.Add(body);
         _byActor[(nint)actor] = body;
         return body;
@@ -674,6 +691,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
 
     private void ReleaseCharacter(CharacterController character)
     {
+        EndTouches(character);
         PxController_release_mut(character.Native);
         Interlocked.Decrement(ref LiveNativeObjects);
         character.MarkDestroyed();
@@ -688,6 +706,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
 
     private void ReleaseActor(PhysicsBody body)
     {
+        EndTouches(body);
         var actor = body.Actor;
         foreach (var collider in body.Colliders) _colliders.Remove((nint)collider.Native);
         _byActor.Remove((nint)actor);

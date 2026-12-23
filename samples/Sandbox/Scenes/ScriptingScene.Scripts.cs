@@ -577,10 +577,11 @@ internal sealed class HintScript : Behaviour
         var ocean = Scene.Root.Find("Ocean") is { } node ? App.GetWater(node)?.Settings.Preset : null;
         var meshes = App.GetBehaviour<RuntimeMeshScript>(Scene.Root.Find("Runtime meshes")!);
         var scenes = App.GetBehaviour<SceneKeys>(Scene.Root.Find("Scene controls")!);
+        var saves = App.GetBehaviour<SaveStation>(Scene.Root.Find("Save games")!);
         var lamp = Scene.Root.Find("Lamp")?.Visible == true;
         Draw($"F  Fog {On(rendering.Fog.Enabled)}   R  SSR {On(rendering.ScreenSpace.Reflections)}   " +
             $"G  GTAO {On(rendering.ScreenSpace.AmbientOcclusion)}   Z  DOF {On(rendering.PostProcessing.DepthOfField)}   X  CRT {On(crt)}   " +
-            $"T  Clock speed   H  Dusk   B  Drop body   1-4  {Scene.Weather?.Preset}   Q  {ocean}", 1);
+            $"T  Clock speed   H  Dusk   J  Hit crates   9  Save   0  Load {saves?.Status}   Y  Time x{App.Time.Scale}   B  Drop body   1-4  {Scene.Weather?.Preset}   Q  {ocean}", 1);
         Draw($"C  {Scene.MainCameraNode?.Name}   L  Lamp {On(lamp)}   M  {(meshes?.Octagonal == true ? "Octagonal" : "Round")} bowl, ribbon {meshes?.RibbonTriangles}   " +
             $"U  {meshes?.Saved ?? "Save grid"}   K  Ball layer   E  Ripple   V  Wind   P  Animator   5-8  {scenes?.Status}   " +
             $"N  Navmesh   I  Lightmap   O  PVS {Scene.OcclusionCulled} culled", 0);

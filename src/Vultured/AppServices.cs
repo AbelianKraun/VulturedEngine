@@ -19,8 +19,52 @@ public sealed partial class AppServices
     public World Entities { get; } = new();
     public SystemRunner Systems { get; } = new();
     public TweenManager Tweens { get; } = new();
+
+    /// <summary>The game clock. <c>App.Time.Scale</c> slows the game down or pauses it.</summary>
+    public Time Time { get; internal init; } = new();
+
+    /// <summary>
+    /// Calls <paramref name="action"/> once, <paramref name="seconds"/> of game time from now and no earlier than the next
+    /// frame, before the scripts' Update. With <paramref name="unscaled"/> it counts real time and runs while the game is
+    /// paused. The timer ends with the behaviour that is running now, or with the scene when called from outside one, such
+    /// as from a GUI event.
+    /// </summary>
+    public GameTimer After(double seconds, Action action, bool unscaled = false) => _scripts().Scheduler.Call(seconds, action, repeat: false, unscaled);
+
+    /// <summary>
+    /// Calls <paramref name="action"/> every <paramref name="seconds"/> (at least 0.001) until <see cref="GameTimer.Cancel"/>
+    /// or the end of the behaviour, as <see cref="After"/> does. A frame longer than the interval makes every call it covers.
+    /// </summary>
+    public GameTimer Every(double seconds, Action action, bool unscaled = false) => _scripts().Scheduler.Call(seconds, action, repeat: true, unscaled);
+
+    /// <summary>
+    /// Waits <paramref name="seconds"/> of game time, or of real time with <paramref name="unscaled"/>:
+    /// <c>await App.Delay(1)</c>. The method continues on the game loop, before the scripts' Update. When the behaviour stops
+    /// the wait throws <see cref="OperationCanceledException"/>, which ends the method. Never block on the task with
+    /// <c>Wait()</c> or <c>Result</c>: the game loop would wait for itself.
+    /// </summary>
+    public Task Delay(double seconds, bool unscaled = false) => _scripts().Scheduler.Wait(seconds, unscaled);
+
+    /// <summary>Waits for the next frame, also while the game is paused. It continues and is cancelled as <see cref="Delay"/> is.</summary>
+    public Task NextFrame() => _scripts().Scheduler.Wait(0, unscaled: true);
+
+    /// <summary>Waits until <paramref name="condition"/> is true, checked once a frame from the next one. Otherwise as <see cref="Delay"/>.</summary>
+    public Task Until(Func<bool> condition)
+    {
+        ArgumentNullException.ThrowIfNull(condition);
+        return _scripts().Scheduler.Wait(0, unscaled: true, condition);
+    }
+
     public AssetManager Assets { get; }
     public InputBindings InputBindings { get; internal init; } = new(_ => false);
+    internal SaveGames? SaveStore { get; init; }
+    /// <summary>The save slots of this game, shared by its scenes: their data, and the state of nodes with a Saveable component.</summary>
+    public SaveGames Saves => SaveStore ?? throw new InvalidOperationException("This host keeps no saves.");
+    /// <summary>
+    /// The player's options, such as volume, quality and key bindings, apart from the save slots. They are read when the
+    /// game starts and written by themselves shortly after a change and on exit.
+    /// </summary>
+    public SaveSection Settings => Saves.Settings;
     public View? GetView(Node node) => _scene.Views.Find(view => view.Owner == node);
 
     /// <summary>

@@ -68,6 +68,13 @@ internal sealed partial class EditorApp
                     Try(() => { RefreshRecovery(); _showRecovery = true; });
                 CommandMenuItem(EditorCommand.BuildSettings, "Build settings…");
                 ImGui.Separator();
+                if (ImGui.MenuItem("Open save games folder"))
+                    Try(() =>
+                    {
+                        var folder = EditorTools.SaveStorage(_project.Settings).Location;
+                        Directory.CreateDirectory(folder);
+                        AssetLocation.Open(folder, folder: true);
+                    });
                 if (ImGui.MenuItem("Open in IDE")) Try(() => ProjectIde.Open(_project));
                 ImGui.EndMenu();
             }

@@ -118,7 +118,7 @@ try
                     ComponentEditing.ValidateScene(loaded, assets);
                     return loaded;
                 }, artifact.Assembly,
-                LaunchOptions.Create(settings.Name, flags, settings.Window), layers: settings.Layers, additive: AdditiveScenes(flags), input: settings.Input);
+                LaunchOptions.Create(settings.Name, flags, settings.Window), EditorTools.SaveStorage(settings), layers: settings.Layers, additive: AdditiveScenes(flags), input: settings.Input);
             return player.Run();
         }
         default:

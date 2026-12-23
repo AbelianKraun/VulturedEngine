@@ -16,5 +16,13 @@ public sealed record SceneRuntimeResources
     /// <summary>Reads the imported glTF an Animator names. Without it the runtime reads the file at <see cref="AssetPath"/>.</summary>
     public Func<string, ImportedModel>? ReadModel { get; init; }
     public Func<string, Material?>? ResolveMaterialAsset { get; init; }
+    /// <summary>Reads the prefab at a path under Assets/ for <c>App.Prefabs</c>, with its meshes and materials resolved.</summary>
+    public Func<string, Node>? ReadPrefab { get; init; }
+    /// <summary>Resolves the asset keys of nodes about to become live. Called with the whole scene first, then with each subtree a script adds.</summary>
+    public Action<IReadOnlyList<Node>>? BindNodes { get; init; }
+    /// <summary>Releases what <see cref="BindNodes"/> made for these nodes alone.</summary>
+    public Action<IReadOnlyList<Node>>? ReleaseNodes { get; init; }
     public Physics.CollisionMatrix? CollisionMatrix { get; init; }
+    /// <summary>The session's saves. Without it the runtime keeps its own, in the user's data folder under the window title.</summary>
+    internal SaveHost? Saves { get; init; }
 }

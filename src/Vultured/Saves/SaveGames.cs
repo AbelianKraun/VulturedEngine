@@ -1,0 +1,474 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Vultured;
+
+/// <summary>Which nodes a save keeps, set as the Saveable component. See <see cref="SaveGames"/>.</summary>
+public sealed record SaveableSettings
+{
+    /// <summary>Position, rotation and scale. A body, vehicle or character on the node moves with it.</summary>
+    public bool Transform { get; init; } = true;
+    /// <summary><see cref="Node.Visible"/>.</summary>
+    public bool Visible { get; init; } = true;
+    /// <summary>Linear and angular velocity of a dynamic body or vehicle. The browser simulates none.</summary>
+    public bool Velocity { get; init; } = true;
+    /// <summary>The fields of the node's behaviours, and what the ones that are <see cref="ISaveable"/> write.</summary>
+    public bool Scripts { get; init; } = true;
+}
+
+/// <summary>How a <see cref="SceneRuntime"/> takes part in saves. Without a scene catalog, a load restores the running scene in place.</summary>
+internal sealed record SaveHost(SaveGames Games, string? Scene = null, bool Additive = false);
+
+/// <summary>
+/// Save slots, reached as <c>App.Saves</c> and shared by every scene of a session. A slot holds <see cref="Data"/>, the
+/// loaded scenes and the state of their nodes with a Saveable component. Call it on the frame thread; slot files are
+/// written in the background, in call order, and a failed write keeps the slot's previous contents.
+/// <para>
+/// Loading a slot replaces <see cref="Data"/>, loads the saved scenes and runs Start of their scripts, so Start already
+/// reads the loaded data. Then the state applies, before the first Update: transforms and visibility of all nodes, their
+/// bodies, the fields of their scripts, and <see cref="ISaveable.ReadState"/> last.
+/// </para>
+/// </summary>
+public sealed class SaveGames
+{
+    private const string Folder = "saves/";
+    private const string SettingsName = "settings";
+    /// <summary>Changed settings wait this long, so dragging a volume slider does not write a file every frame.</summary>
+    private const double SettingsDelay = 0.5;
+
+    private sealed record Running(SaveHost Host, Scene Scene, AppServices App, ScriptSession Scripts);
+
+    /// <summary>A load on its way through the scene loader.</summary>
+    internal sealed class Restore(SaveFile file)
+    {
+        public SaveFile File { get; } = file;
+        /// <summary>The additive scenes, queued once the active one runs.</summary>
+        public List<Task> Additive { get; } = [];
+        public TaskCompletionSource<SaveInfo> InPlace { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private readonly ISaveStorage _storage;
+    private readonly SceneLoading? _loader;
+    private readonly List<Running> _running = [];
+    private readonly List<(SaveInfo Info, TaskCompletionSource<SaveInfo> Completion)> _deferred = [];
+    private Task _writes = Task.CompletedTask;
+    private Restore? _restoring;
+    private Restore? _inPlace;
+    private SaveSection? _settings;
+    private double? _settingsDue;
+    private double? _clock;
+    private double _played;
+    private int _starting;
+    private bool _closed;
+
+    /// <param name="loader">The scene catalog a load goes through; null restores the running scene in place.</param>
+    internal SaveGames(ISaveStorage storage, SceneLoading? loader = null)
+    {
+        _storage = storage;
+        _loader = loader;
+    }
+
+    internal string Location => _storage.Location;
+
+    /// <summary>
+    /// The values that go into the next save. Starts empty, and <see cref="Load"/> replaces it, so read this property
+    /// again after a load instead of keeping its sections.
+    /// </summary>
+    public SaveSection Data { get; private set; } = new([]);
+
+    /// <summary>The version of what this game writes to saves. Raise it when the meaning changes and handle old saves in <see cref="Migrate"/>.</summary>
+    public int Version { get; set; } = 1;
+
+    /// <summary>Brings a save with a lower version up to date before it loads. An exception here fails the load and changes nothing.</summary>
+    public Action<SaveMigration>? Migrate { get; set; }
+
+    /// <summary>Real time played in this game, whatever the time scale, carried on by <see cref="Load"/>.</summary>
+    public TimeSpan PlayTime => TimeSpan.FromSeconds(_played);
+
+    /// <summary>The slot last saved or loaded, or null for a new game.</summary>
+    public string? Current { get; private set; }
+
+    /// <summary>The player's options, as <c>App.Settings</c>.</summary>
+    internal SaveSection Settings => _settings ??= new(ReadSettings(), () => _settingsDue ??= (_clock ?? 0) + SettingsDelay);
+
+    /// <summary>Forgets <see cref="Data"/> and the play time for a new game. The slots stay.</summary>
+    public void Reset()
+    {
+        Data = new([]);
+        _played = 0;
+        Current = null;
+    }
+
+    /// <summary>
+    /// Saves the game as it is now under <paramref name="slot"/>, replacing what it held. The task completes when the
+    /// slot is written and fails when it cannot be; the error is also logged. Called from Start, it saves once the scene
+    /// has started.
+    /// </summary>
+    /// <param name="slot">1–64 letters, digits, spaces, hyphens or underscores. Upper and lower case name the same slot.</param>
+    /// <param name="title">Text for the game's list of saves.</param>
+    /// <param name="thumbnail">An image file for the list of saves, such as a small PNG. Vultured does not capture one.</param>
+    /// <exception cref="ArgumentException">The slot name is not valid.</exception>
+    public Task<SaveInfo> Save(string slot, string? title = null, byte[]? thumbnail = null)
+    {
+        ObjectDisposedException.ThrowIf(_closed, this);
+        CheckSlot(slot);
+        var info = new SaveInfo(slot) { Title = title, Thumbnail = thumbnail };
+        if (!Settled)
+        {
+            var completion = new TaskCompletionSource<SaveInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _deferred.Add((info, completion));
+            return completion.Task;
+        }
+        return SaveNow(info);
+    }
+
+    /// <summary>
+    /// Loads <paramref name="slot"/> on the next frame. The task completes when its scenes run with the saved state. It
+    /// fails, and the game goes on as it was, when the slot is missing or damaged, comes from a newer version of the game
+    /// or names a scene the game no longer has; the error is also logged.
+    /// </summary>
+    /// <exception cref="ArgumentException">The slot name is not valid.</exception>
+    public Task<SaveInfo> Load(string slot)
+    {
+        ObjectDisposedException.ThrowIf(_closed, this);
+        CheckSlot(slot);
+        try
+        {
+            var file = Open(slot);
+            var restore = new Restore(file);
+            if (_loader is null)
+            {
+                _inPlace?.InPlace.TrySetCanceled();
+                _inPlace = restore;
+                return restore.InPlace.Task;
+            }
+            foreach (var scene in file.Scenes)
+                if (!_loader.Available.Contains(scene.Name, StringComparer.Ordinal))
+                    throw new InvalidDataException($"The game has no scene '{scene.Name}'.");
+            return Finish(restore, _loader.Load(file.Scenes[0].Name!, SceneLoadMode.Replace, restore));
+        }
+        catch (Exception error)
+        {
+            Log.Error($"Save '{slot}' cannot be loaded. {error.Message}");
+            return Task.FromException<SaveInfo>(error);
+        }
+    }
+
+    private static async Task<SaveInfo> Finish(Restore restore, Task active)
+    {
+        await active;
+        await Task.WhenAll(restore.Additive);
+        return restore.File.Info;
+    }
+
+    /// <summary>Deletes a slot. False when there was none.</summary>
+    /// <exception cref="ArgumentException">The slot name is not valid.</exception>
+    public Task<bool> Delete(string slot)
+    {
+        ObjectDisposedException.ThrowIf(_closed, this);
+        CheckSlot(slot);
+        return Enqueue($"Save '{slot}' cannot be deleted.", () => _storage.Delete(Key(slot)));
+    }
+
+    public bool Exists(string slot)
+    {
+        CheckSlot(slot);
+        Drain();
+        return _storage.List(Folder).Contains(slot.ToLowerInvariant());
+    }
+
+    /// <summary>Every slot, newest first. A damaged one is listed last, with its <see cref="SaveInfo.Error"/>.</summary>
+    public IReadOnlyList<SaveInfo> List()
+    {
+        Drain();
+        return [.. _storage.List(Folder).Select(name =>
+        {
+            try { return ReadFile(name).Info; }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                return new SaveInfo(name) { Error = error.Message };
+            }
+        }).OrderByDescending(info => info.SavedAt)];
+    }
+
+    /// <summary>Advances the play time, restores a scene in place and writes changed settings. Once per frame, before the scripts.</summary>
+    internal void Update(Time time)
+    {
+        if (_clock is { } last && time.UnscaledTotal > last) _played += time.UnscaledTotal - last;
+        _clock = time.UnscaledTotal;
+        if (_inPlace is { } restore && Leading() is { } running)
+        {
+            _inPlace = null;
+            var previous = Use(restore.File);
+            try
+            {
+                Apply(running, restore.File.Scenes[0]);
+                restore.InPlace.SetResult(restore.File.Info);
+            }
+            catch (Exception error)
+            {
+                (Data, _played, Current) = previous;
+                Log.Error($"Save '{restore.File.Info.Slot}' cannot be loaded. {error}");
+                restore.InPlace.SetException(error);
+            }
+        }
+        SaveDeferred();
+        if (time.UnscaledTotal >= _settingsDue) WriteSettings();
+    }
+
+    /// <summary>
+    /// Runs Start of a scene's scripts and lets the scene take part in saves from then on. During a load it also puts the
+    /// saved data in place before Start and applies the saved state after it. When a script throws, the data goes back.
+    /// </summary>
+    internal void Start(SaveHost host, Scene scene, AppServices app, ScriptSession scripts)
+    {
+        var restore = _loader?.Restoring;
+        var previous = (Data, _played, Current);
+        if (restore is not null && !host.Additive) Use(restore.File);
+        var running = new Running(host, scene, app, scripts);
+        _starting++;
+        try
+        {
+            scripts.Start();
+            if (restore?.File.Scenes.FirstOrDefault(saved => saved.Name == host.Scene) is { } state) Apply(running, state);
+        }
+        catch
+        {
+            if (!host.Additive) (Data, _played, Current) = previous;
+            throw;
+        }
+        finally { _starting--; }
+        _running.Add(running);
+        if (restore is not null && !host.Additive)
+        {
+            _restoring = restore;
+            foreach (var additive in restore.File.Scenes.Skip(1))
+                restore.Additive.Add(_loader!.Load(additive.Name!, SceneLoadMode.Additive, restore));
+        }
+        SaveDeferred();
+    }
+
+    /// <summary>Takes a scene out of later saves, after its scripts stopped.</summary>
+    internal void Remove(Scene scene) => _running.RemoveAll(running => running.Scene == scene);
+
+    private (SaveSection Data, double Played, string? Current) Use(SaveFile file)
+    {
+        var previous = (Data, _played, Current);
+        (Data, _played, Current) = (file.Data, file.Info.PlayTime.TotalSeconds, file.Info.Slot);
+        return previous;
+    }
+
+    /// <summary>False while scripts start or a load still brings additive scenes back: a save would miss part of the game.</summary>
+    private bool Settled => _starting == 0 && _restoring?.Additive.TrueForAll(task => task.IsCompleted) != false;
+
+    private void SaveDeferred()
+    {
+        if (_deferred.Count == 0 || !Settled) return;
+        foreach (var (info, completion) in _deferred.ToArray())
+            _ = Complete(SaveNow(info), completion);
+        _deferred.Clear();
+
+        static async Task Complete(Task<SaveInfo> save, TaskCompletionSource<SaveInfo> completion)
+        {
+            try { completion.SetResult(await save); }
+            catch (Exception error) { completion.SetException(error); }
+        }
+    }
+
+    /// <summary>The active scene. While a new one replaces it, both are here and the later one counts.</summary>
+    private Running? Leading() => _running.FindLast(running => !running.Host.Additive);
+
+    private Task<SaveInfo> SaveNow(SaveInfo info)
+    {
+        string text;
+        try
+        {
+            var first = _running.FindLastIndex(running => !running.Host.Additive);
+            if (first < 0) throw new InvalidOperationException("No scene is running.");
+            var scenes = _running.Skip(first).Select(Capture).ToArray();
+            info = info with { SavedAt = DateTimeOffset.UtcNow, PlayTime = PlayTime, Version = Version, Scene = scenes[0].Name };
+            text = new SaveFile(info, Data, scenes).Write();
+        }
+        catch (Exception error)
+        {
+            Log.Error($"Save '{info.Slot}' failed. {error}");
+            return Task.FromException<SaveInfo>(error);
+        }
+        Current = info.Slot;
+        return Enqueue($"Save '{info.Slot}' failed.", () =>
+        {
+            _storage.Write(Key(info.Slot), text);
+            return info;
+        });
+    }
+
+    private static SavedScene Capture(Running running)
+    {
+        var nodes = new List<SavedNode>();
+        foreach (var node in Scene.AuthoredNodes(running.Scene.Root))
+        {
+            if (node.Components?.Saveable is not { } settings) continue;
+            nodes.Add(new(node.Id, node.Name)
+            {
+                Pose = settings.Transform ? new(node.Transform.Position, node.Transform.Rotation, node.Transform.Scale) : null,
+                Visible = settings.Visible ? node.Visible : null,
+                Motion = settings.Velocity ? running.App.ReadMotion(node) : null,
+                Scripts = settings.Scripts ? [.. running.Scripts.On(node).Select(script =>
+                {
+                    var state = script is ISaveable ? new SaveSection([]) : null;
+                    if (state is not null) ((ISaveable)script).WriteState(state);
+                    return new SavedScript(script.GetType().FullName!, BehaviourFields.Capture(script), state?.Json);
+                })] : [],
+            });
+        }
+        return new(running.Host.Scene, [.. nodes]);
+    }
+
+    private static void Apply(Running running, SavedScene saved)
+    {
+        var nodes = new Dictionary<Guid, Node>();
+        foreach (var node in Scene.AuthoredNodes(running.Scene.Root)) nodes.TryAdd(node.Id, node);
+        var found = new List<(Node Node, SavedNode Saved)>();
+        foreach (var item in saved.Nodes)
+        {
+            if (nodes.TryGetValue(item.Id, out var node)) found.Add((node, item));
+            else Log.Warning($"Saved node '{item.Name}' is not in the scene, so its state is ignored.");
+        }
+
+        foreach (var (node, item) in found)
+        {
+            if (item.Pose is { } pose)
+                (node.Transform.Position, node.Transform.Rotation, node.Transform.Scale) = (pose.Position, pose.Rotation, pose.Scale);
+            if (item.Visible is { } visible) node.Visible = visible;
+        }
+        // World poses are right only now, once every parent is in place.
+        foreach (var (node, item) in found) running.App.RestoreMotion(node, item.Pose is not null, item.Motion);
+
+        var scripts = new List<(Behaviour Script, SavedScript Saved)>();
+        foreach (var (node, item) in found)
+        {
+            var remaining = running.Scripts.On(node).ToList();
+            foreach (var script in item.Scripts)
+            {
+                var index = remaining.FindIndex(candidate => candidate.GetType().FullName == script.Type);
+                if (index < 0)
+                {
+                    Log.Warning($"Node '{node.Name}': the saved state of {script.Type} is ignored because the node does not run it.");
+                    continue;
+                }
+                scripts.Add((remaining[index], script));
+                remaining.RemoveAt(index);
+            }
+        }
+        foreach (var (script, item) in scripts)
+            if (item.Fields is { } fields) BehaviourFields.Restore(script, fields);
+        foreach (var (script, item) in scripts)
+            if (item.State is { } state && script is ISaveable saveable) saveable.ReadState(new(state));
+    }
+
+    /// <summary>Reads a slot and brings it to the current version.</summary>
+    private SaveFile Open(string slot)
+    {
+        Drain();
+        var file = ReadFile(slot.ToLowerInvariant());
+        if (file.Info.Version > Version)
+            throw new InvalidDataException($"It has version {file.Info.Version}, newer than this game's {Version}.");
+        if (file.Info.Version == Version) return file;
+        if (Migrate is { } migrate) migrate(new(file));
+        else Log.Warning($"Save '{slot}' has version {file.Info.Version} and loads unchanged, because App.Saves.Migrate is not set.");
+        return file with { Info = file.Info with { Version = Version, Scene = file.Scenes[0].Name } };
+    }
+
+    /// <summary>The slot's text as saved, for tools; null when there is none.</summary>
+    internal string? ReadText(string slot)
+    {
+        CheckSlot(slot);
+        Drain();
+        return _storage.Read(Key(slot));
+    }
+
+    private SaveFile ReadFile(string name) =>
+        SaveFile.Read(_storage.Read(Folder + name) ?? throw new FileNotFoundException($"There is no save '{name}'."));
+
+    private JsonObject ReadSettings()
+    {
+        try
+        {
+            if (_storage.Read(SettingsName) is not { } text) return [];
+            var settings = JsonNode.Parse(text) as JsonObject ?? throw new InvalidDataException("It holds no values.");
+            _ = settings.Count; // Repeated names only throw on first use.
+            return settings;
+        }
+        catch (Exception error) when (error is JsonException or ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            Log.Error($"The player settings in {_storage.Location} cannot be read, so the game starts with its defaults. {error.Message}");
+            return [];
+        }
+    }
+
+    private void WriteSettings()
+    {
+        _settingsDue = null;
+        var text = _settings!.Json.ToJsonString();
+        _ = Enqueue("The player settings cannot be saved.", () =>
+        {
+            _storage.Write(SettingsName, text);
+            return true;
+        });
+    }
+
+    internal bool DeleteSettings() => _storage.Delete(SettingsName);
+
+    /// <summary>Runs file work after the work already queued. A failure is logged and fails only its own task.</summary>
+    private Task<T> Enqueue<T>(string failure, Func<T> work)
+    {
+#if VULTURED_BROWSER
+        // Browser storage is synchronous, and there is one thread.
+        try { return Task.FromResult(Run()); }
+        catch (Exception error) { return Task.FromException<T>(error); }
+#else
+        var task = _writes.ContinueWith(_ => Run(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        _writes = task;
+        return task;
+#endif
+
+        T Run()
+        {
+            try { return work(); }
+            catch (Exception error)
+            {
+                Log.Error($"{failure} {error.Message}");
+                throw;
+            }
+        }
+    }
+
+    /// <summary>Waits for queued writes, so a read sees them. A failed write reported itself.</summary>
+    private void Drain()
+    {
+#if !VULTURED_BROWSER
+        Task.WaitAny(_writes);
+#endif
+    }
+
+    private static string Key(string slot) => Folder + slot.ToLowerInvariant();
+
+    private static void CheckSlot(string slot)
+    {
+        ArgumentNullException.ThrowIfNull(slot);
+        if (slot.Length is 0 or > 64 || slot != slot.Trim() || !slot.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_'))
+            throw new ArgumentException("Name a slot with 1–64 letters, digits, spaces, hyphens or underscores.", nameof(slot));
+    }
+
+    /// <summary>Writes pending settings and waits for the disk. The host calls it once its scenes are gone.</summary>
+    internal void Close()
+    {
+        if (_closed) return;
+        _closed = true;
+        if (_settingsDue is not null) WriteSettings();
+        _inPlace?.InPlace.TrySetCanceled();
+        foreach (var (_, completion) in _deferred) completion.TrySetCanceled();
+        _deferred.Clear();
+        Drain();
+    }
+}

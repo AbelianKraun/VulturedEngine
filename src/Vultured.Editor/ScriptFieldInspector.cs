@@ -136,6 +136,7 @@ internal sealed partial class EditorApp
                     AssetKind.Texture => _images,
                     AssetKind.Material => _assetFiles.Where(ProjectAssets.IsMaterial),
                     AssetKind.Model => _models,
+                    AssetKind.Prefab => _assetFiles.Where(ProjectAssets.IsPrefab),
                     _ => _audioClips,
                 };
                 if (!PickAsset(label, "None", ref key, choices)) return false;

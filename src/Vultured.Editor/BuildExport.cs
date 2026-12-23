@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using StbImageSharp;
 
@@ -33,7 +34,7 @@ internal static partial class BuildExport
         {
             var snapshot = new Workspace(Path.Combine(staged, ".source"));
             ProjectSettings settings;
-            SceneFile[] scenes;
+            SceneFile[] scenes, prefabs, content;
             BuildAsset[] dependencies;
             string startup;
             string[] additive;
@@ -55,12 +56,16 @@ internal static partial class BuildExport
                     throw new ArgumentException("Build scenes must be unique and include the startup scene.");
                 scenes = names.Select(project.Load).ToArray();
                 var source = new ProjectAssets(project.Assets);
-                var graph = scenes.SelectMany(entry => BuildDependencies.ForScene(entry.Scene, source));
+                prefabs = SpawnablePrefabs(project, source, scenes, options.ExtraAssets ?? []);
+                content = [.. scenes, .. prefabs];
+                var graph = content.SelectMany(entry => BuildDependencies.ForScene(entry.Scene, source));
                 var extra = (options.ExtraAssets ?? []).Select(path => path.Replace((char)92, '/')).Concat(ScriptAssetKeys(project, source))
                     .Select(key => new BuildAsset(key, ProjectAssets.HasNativeAsset(key) ? BuildAssetKind.Native : BuildAssetKind.Raw));
                 var materialAssets = source.ListMaterials().SelectMany(key => BuildDependencies.ForMaterial(key, source));
                 var brandingAssets = new[] { icon, splash }.OfType<string>().Select(key => new BuildAsset(key, BuildAssetKind.Pixels));
-                var requested = graph.Concat(extra).Concat(materialAssets).Concat(brandingAssets).Distinct().ToArray();
+                // A spawnable prefab ships cooked, below, not as the JSON its name points at.
+                var requested = graph.Concat(extra).Concat(materialAssets).Concat(brandingAssets).Distinct()
+                    .Where(asset => !prefabs.Any(prefab => prefab.Name == asset.Key)).ToArray();
                 var native = requested.Select(asset => asset.Key).Where(ProjectAssets.HasNativeAsset);
                 dependencies = requested.Concat(native.Select(key => new BuildAsset(key, BuildAssetKind.Native))).Distinct().ToArray();
                 var captured = new ProjectAssets(snapshot.Assets);
@@ -84,7 +89,7 @@ internal static partial class BuildExport
             var assets = new ProjectAssets(snapshot.Assets);
             var usesPhysX = false;
             var usesVideo = false;
-            foreach (var scene in scenes)
+            foreach (var scene in content)
             {
                 ValidateReferences(scene.Scene, assets);
                 ComponentEditing.ValidateScene(scene.Scene, assets);
@@ -116,7 +121,7 @@ internal static partial class BuildExport
             string? webRegistry = null;
             try
             {
-                var attached = scenes.SelectMany(scene => assembly.Components(scene.Scene)).Select(binding => binding.Type.FullName!).ToArray();
+                var attached = content.SelectMany(scene => assembly.Components(Scene.AuthoredNodes(scene.Scene.Root))).Select(binding => binding.Type.FullName!).ToArray();
                 if (web)
                 {
                     webRegistry = Path.Combine(snapshot.PathOnDisk, "WebBehaviourRegistry.g.cs");
@@ -141,10 +146,10 @@ internal static partial class BuildExport
             File.WriteAllText(assetIndex, System.Text.Json.JsonSerializer.Serialize(assets.AssetIndex(
                 dependencies.Where(asset => asset.Kind == BuildAssetKind.Native).Select(asset => asset.Key))));
             entries.Add(ProjectAssets.NativeIndexEntry, assetIndex);
-            foreach (var scene in scenes)
+            foreach (var scene in content)
             {
                 using var input = new MemoryStream(Encoding.UTF8.GetBytes(SceneSerializer.Save(scene.Scene)));
-                entries.Add(PlayerPackage.SceneEntry(scene.Name),
+                entries.Add(prefabs.Contains(scene) ? PlayerPackage.PrefabEntry(scene.Name) : PlayerPackage.SceneEntry(scene.Name),
                     cache.Get("Scene", input, (_, result) => CookedDocument.WriteScene(result, scene.Scene)));
             }
             foreach (var key in scenes.SelectMany(entry => BakeAssets.References(entry.Scene.Baking)).Distinct(StringComparer.Ordinal))
@@ -160,7 +165,7 @@ internal static partial class BuildExport
             Directory.CreateDirectory(payload);
             var pack = Path.Combine(payload, PlayerPackage.Pack);
             AssetPack.Write(pack, entries, token);
-            var report = new BuildReport(rid, web ? scenes.SelectMany(file => BuildReport.WebWarnings(file)).ToArray() : [],
+            var report = new BuildReport(rid, web ? content.SelectMany(file => BuildReport.WebWarnings(file)).ToArray() : [],
                 BuildReport.Measure(dependencies, entries), new FileInfo(pack).Length);
             File.WriteAllText(Path.Combine(staged, BuildReport.FileName), JsonSerializer.Serialize(report, Workspace.Json));
             if (web)
@@ -196,7 +201,7 @@ internal static partial class BuildExport
 
             void WriteManifest() => File.WriteAllText(Path.Combine(payload, PlayerPackage.Manifest),
                 JsonSerializer.Serialize(new PlayerSettings(branding.Name, startup, scenes.Select(scene => scene.Name).ToArray(),
-                    options.Version, settings.Window, icon, options.Configuration, settings.Layers, additive, splash, settings.Input), Workspace.Json));
+                    options.Version, settings.Window, icon, options.Configuration, settings.Layers, additive, splash, settings.Input, options.Company), Workspace.Json));
         }
         finally
         {
@@ -250,11 +255,41 @@ internal static partial class BuildExport
     /// quoted text that is the key of a file under Assets/, other than a script. They ship as <c>build.extraAssets</c> do,
     /// so a texture or sound a script loads by a literal key needs no list. Keys built at runtime still need the list.
     /// </summary>
-    internal static IEnumerable<string> ScriptAssetKeys(Workspace project, ProjectAssets assets) => new ScriptSources(project).List()
+    internal static IEnumerable<string> ScriptAssetKeys(Workspace project, ProjectAssets assets) => ScriptLiterals(project)
+        .Where(key => key.Contains('.') && !key.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && IsAssetFile(assets, key));
+
+    private static IEnumerable<string> ScriptLiterals(Workspace project) => new ScriptSources(project).List()
         .SelectMany(file => StringLiteral().Matches(File.ReadAllText(Path.Combine(project.PathOnDisk, file))))
         .Select(match => match.Groups[1].Value)
-        .Where(key => key.Contains('.') && !key.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && IsAssetFile(assets, key))
         .Distinct(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The prefabs a script can spawn: those a string literal names, with or without <c>.prefab.json</c>, those in
+    /// <c>build.extraAssets</c>, and those a script field holds on a node of a scene or of another spawnable prefab. Each
+    /// is resolved and stands in a scene of its own, so the build checks, cooks and reports it like the scenes.
+    /// </summary>
+    internal static SceneFile[] SpawnablePrefabs(Workspace project, ProjectAssets assets, IEnumerable<SceneFile> scenes, IEnumerable<string> extraAssets)
+    {
+        var found = new Dictionary<string, SceneFile>(StringComparer.Ordinal);
+        var pending = new Queue<string>(ScriptLiterals(project).Where(text => !string.IsNullOrWhiteSpace(text)).Select(PrefabService.Key)
+            .Concat(extraAssets.Where(ProjectAssets.IsPrefab).Select(PrefabService.Key))
+            .Concat(scenes.SelectMany(file => PrefabFields(file.Scene))));
+        while (pending.TryDequeue(out var key))
+        {
+            if (found.ContainsKey(key) || !IsAssetFile(assets, key)) continue;
+            var scene = new Scene();
+            scene.Root.Add(assets.ReadPrefab(key));
+            found.Add(key, new(key, scene, ""));
+            foreach (var nested in PrefabFields(scene)) pending.Enqueue(nested);
+        }
+        return [.. found.Values];
+    }
+
+    private static IEnumerable<string> PrefabFields(Scene scene) => SceneEditing.Traverse(scene.Root)
+        .SelectMany(node => node.BehaviourFields?.Values.SelectMany(fields => fields.Select(entry => entry.Value)) ?? [])
+        .OfType<JsonObject>().Where(value => value.ContainsKey(ScriptValue.AssetKey))
+        .Select(value => (string)ScriptValue.Read(ScriptFieldKind.Asset, value))
+        .Where(ProjectAssets.IsPrefab).Select(PrefabService.Key);
 
     private static bool IsAssetFile(ProjectAssets assets, string key)
     {

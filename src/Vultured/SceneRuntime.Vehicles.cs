@@ -21,14 +21,14 @@ public sealed partial class SceneRuntime
     {
         if (!Matrix4x4.Decompose(node.WorldMatrix, out _, out var rotation, out var position))
             throw new InvalidOperationException($"Node '{node.Name}' has a transform a vehicle cannot start from.");
-        var vehicle = _services.Own(new Vehicle(_physics!, settings.ToDescription(), position, rotation, settings.Backend));
+        var vehicle = OwnBy(node, new Vehicle(_services.Physics, settings.ToDescription(), position, rotation, settings.Backend));
         vehicle.Body.Tag = node;
         if (settings.Parked) vehicle.Handbrake = 1;
         _vehicles.Add(node, new VehicleEntry(vehicle, settings)
         {
             Visual = settings.ProceduralBody
-                ? _services.Own(new VehicleVisual(_application.Device, _application.Renderer, vehicle, node, settings.BodyColor)) : null,
-            Sound = settings.EngineSound ? _services.Own(new VehicleEngineSound(_application.Audio)) : null,
+                ? OwnBy(node, new VehicleVisual(_application.Device, _application.Renderer, vehicle, node, settings.BodyColor)) : null,
+            Sound = settings.EngineSound ? OwnBy(node, new VehicleEngineSound(_application.Audio)) : null,
             Camera = settings.FollowCamera ? new VehicleCameraRig() : null,
         });
     }

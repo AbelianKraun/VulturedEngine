@@ -19,7 +19,7 @@
     <EmbeddedResource Include="../Vultured/Resources/ltc_ggx.bin" LogicalName="ltc_ggx.bin" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../Vultured/Animation/*.cs;../Vultured/Ecs/*.cs;../Vultured/Geometry/*.cs;../Vultured/Splines/*.cs"
+    <Compile Include="../Vultured/Animation/*.cs;../Vultured/Ecs/*.cs;../Vultured/Geometry/*.cs;../Vultured/Saves/*.cs;../Vultured/Splines/*.cs"
  />
     <Compile Include="../Vultured/Audio/WavFile.cs;
                       ../Vultured/Audio/AudioAttenuation.cs;
@@ -124,7 +124,10 @@
                       ../Vultured/PaintBrush.cs;
                       ../Vultured/ParticleEmitter.cs;
                       ../Vultured/ParticleBatcher.cs;
+                      ../Vultured/AppServices.Nodes.cs;
                       ../Vultured/AuthoredEmitters.cs;
+                      ../Vultured/NodeCopy.cs;
+                      ../Vultured/PrefabService.cs;
                       ../Vultured/TrailBatcher.cs;
                       ../Vultured/AuthoredTrails.cs;
                       ../Vultured/PointShadowMath.cs;
@@ -147,6 +150,8 @@
                       ../Vultured/ScriptedInput.cs;
                       ../Vultured/ScriptFields.cs;
                       ../Vultured/ScriptRuntime.cs;
+                      ../Vultured/ScriptScheduler.cs;
+                      ../Vultured/Collisions.cs;
                       ../Vultured/SimulationComponents.cs;
                       ../Vultured/Time.cs;
                       ../Vultured/TimeOfDay.cs;

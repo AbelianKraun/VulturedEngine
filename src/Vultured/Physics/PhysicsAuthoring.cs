@@ -11,6 +11,7 @@ internal static class PhysicsAuthoring
         var body = settings.Motion == BodyMotion.Static
             ? world.CreateStatic(shape, position, rotation, material)
             : world.CreateDynamic(shape, position, rotation, material);
+        body.OwnedMaterial = material;
         body.Tag = node;
         body.Layer = settings.Layer;
         var collider = body.Colliders[0];

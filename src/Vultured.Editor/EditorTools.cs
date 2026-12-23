@@ -121,6 +121,7 @@ internal sealed partial class EditorTools(Workspace project)
             return CameraInfo(scene.MainCamera);
         }, [Vector("position", "World position [x,y,z]."), Vector("target", "World target [x,y,z].")]),
         .. RecoveryTools(),
+        .. SaveTools(),
         .. PresentationTools(),
         .. ComponentTools(),
         .. TerrainTools(),
@@ -213,9 +214,9 @@ internal sealed partial class EditorTools(Workspace project)
             var model = Assets.Read(a.Text("asset"));
             return new
             {
-                model.Name, nodes = model.Nodes.Count, meshes = model.Meshes.Count, materials = model.Materials.Count,
+                model.Name, nodes = model.Nodes.Count, nodeNames = model.Nodes.Select(node => node.Name).ToArray(), meshes = model.Meshes.Count, materials = model.Materials.Count,
                 skeletons = model.Skins.Select(skin => new { skin.Name, joints = skin.Joints.Count }).ToArray(),
-                clips = model.Animations.Select((clip, index) => new { clip.Name, index, clip.Duration }).ToArray(),
+                clips = model.Animations.Select((clip, index) => new { clip.Name, index, clip.Duration, clip.Events }).ToArray(),
             };
         }, [Value("asset", "Model path relative to Assets.")]),
         Change("asset_instantiate", "Add an imported model to a scene as nodes with Mesh Renderers. Animated and skinned models also get an Animator.", (scene, a) =>

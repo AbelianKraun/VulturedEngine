@@ -6,7 +6,7 @@ public enum SceneLoadMode { Replace, Additive }
 public sealed class SceneLoading : IDisposable
 {
     private sealed record Request(string Name, SceneLoadMode Mode, bool Remove, bool Background,
-        TaskCompletionSource Completion);
+        SaveGames.Restore? Restore, TaskCompletionSource Completion);
 
     private readonly System.Collections.Concurrent.ConcurrentQueue<Request> _requests = new();
     private readonly object _requestGate = new();
@@ -32,11 +32,15 @@ public sealed class SceneLoading : IDisposable
     public IReadOnlyList<string> Available { get; }
     public IReadOnlyCollection<string> Loaded => _loaded.ToArray();
     public string? Active { get; private set; }
+    /// <summary>The save whose state the scene being activated takes, if a save loads it.</summary>
+    internal SaveGames.Restore? Restoring { get; private set; }
     public bool HasPending => !_requests.IsEmpty;
     public string? Loading => _requests.TryPeek(out var request) && request.Background ? request.Name : null;
 
     /// <summary>Schedules a transition on the next frame. The task completes after activation.</summary>
     public Task Load(string name, SceneLoadMode mode = SceneLoadMode.Replace) => Queue(name, mode, false, false);
+
+    internal Task Load(string name, SceneLoadMode mode, SaveGames.Restore restore) => Queue(name, mode, false, false, restore);
 
     /// <summary>Reads the scene in the background and activates it on the frame thread while showing a loading screen.</summary>
     public Task LoadAsync(string name, SceneLoadMode mode = SceneLoadMode.Replace) => Queue(name, mode, false, true);
@@ -44,7 +48,7 @@ public sealed class SceneLoading : IDisposable
     /// <summary>Queues removal of an additive scene.</summary>
     public Task Unload(string name) => Queue(name, SceneLoadMode.Additive, true, false);
 
-    private Task Queue(string name, SceneLoadMode mode, bool remove, bool background)
+    private Task Queue(string name, SceneLoadMode mode, bool remove, bool background, SaveGames.Restore? restore = null)
     {
         if (mode is not (SceneLoadMode.Replace or SceneLoadMode.Additive)) throw new ArgumentOutOfRangeException(nameof(mode));
         lock (_requestGate)
@@ -53,7 +57,7 @@ public sealed class SceneLoading : IDisposable
             if (!Available.Contains(name, StringComparer.Ordinal))
                 throw new ArgumentException($"Unknown scene '{name}'.", nameof(name));
             var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _requests.Enqueue(new(name, mode, remove, background, completion));
+            _requests.Enqueue(new(name, mode, remove, background, restore, completion));
             return completion.Task;
         }
     }
@@ -94,7 +98,9 @@ public sealed class SceneLoading : IDisposable
 #endif
                 }
                 var scene = _preparing is null ? _read(request.Name) : _preparing.GetAwaiter().GetResult();
-                _activate(request.Name, scene, request.Mode);
+                Restoring = request.Restore;
+                try { _activate(request.Name, scene, request.Mode); }
+                finally { Restoring = null; }
                 if (request.Mode == SceneLoadMode.Replace)
                 {
                     _loaded.Clear();

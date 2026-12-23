@@ -21,7 +21,9 @@ internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, Bui
         var settings = project.Settings;
         var names = scenes ?? settings.Build?.Scenes ?? [settings.StartupScene, .. settings.Build?.Additive ?? []];
         if (names.Length == 0) throw new ArgumentException("Include at least one scene.");
-        return names.Distinct(StringComparer.Ordinal).Select(project.Load).SelectMany(WebWarnings).ToArray();
+        var files = names.Distinct(StringComparer.Ordinal).Select(project.Load).ToArray();
+        var prefabs = BuildExport.SpawnablePrefabs(project, new ProjectAssets(project.Assets), files, settings.Build?.ExtraAssets ?? []);
+        return files.Concat(prefabs).SelectMany(WebWarnings).ToArray();
     }
 
     internal static bool UsesPhysX(NodeComponents? c) => c is { Body: not null } or { Character: not null }

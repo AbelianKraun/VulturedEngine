@@ -45,6 +45,7 @@ internal static class ScriptFieldEditing
         AssetKind.Texture => assets.ListImages(),
         AssetKind.Material => assets.ListMaterials(),
         AssetKind.Model => assets.ListModels(),
+        AssetKind.Prefab => assets.ListPrefabs(),
         _ => assets.ListAudio(),
     };
 

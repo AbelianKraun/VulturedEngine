@@ -51,8 +51,26 @@ public sealed partial class AppServices
     public CharacterController? GetCharacter(Node node) => node.Components?.Character is null
         ? null : _characters.GetValue(node, target => new(target, Physics));
 
+    /// <summary>Drops the controller, body and collider kept for a node that left the scene.</summary>
+    internal void Forget(Node node)
+    {
+        if (_characters.TryGetValue(node, out var character)) character.Destroy();
+        _characters.Remove(node);
+        _bodies.Remove(node);
+        Physics.Forget(node);
+    }
+
     /// <summary>The node's Body component, or null when it has none.</summary>
     public PhysicsBody? GetBody(Node node) => node.Components?.Body is null ? null : _bodies.GetValue(node, target => new(target));
+
+    /// <summary>Null: the browser simulates no bodies, so none has a velocity to save.</summary>
+    internal SavedMotion? ReadMotion(Node node) => null;
+
+    /// <summary>Drops the fall of a character that was <paramref name="moved"/>. A velocity saved on desktop has no effect here.</summary>
+    internal void RestoreMotion(Node node, bool moved, SavedMotion? motion)
+    {
+        if (moved && GetCharacter(node) is { IsDestroyed: false } character) character.FootPosition = node.WorldMatrix.Translation;
+    }
 
     /// <summary>The mesh and material <paramref name="node"/> draws, or null when it has no Mesh Renderer component.</summary>
     public MeshRenderer? GetMeshRenderer(Node node) => node.MeshRenderer;

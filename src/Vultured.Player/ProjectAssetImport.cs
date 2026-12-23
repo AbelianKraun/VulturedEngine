@@ -138,7 +138,7 @@ internal sealed partial class ProjectAssets
             }
             if (!Fingerprint().AsSpan().SequenceEqual(signature))
                 throw new IOException($"Asset '{key}' changed during import. Retry after the write finishes.");
-            NativeAssetFile.Write(output, asset);
+            NativeAssetFile.Write(output, WithEvents(asset, settings));
         });
 
         byte[] Fingerprint()
@@ -152,6 +152,7 @@ internal sealed partial class ProjectAssets
             writer.Write(kind == BuildAssetKind.Heightmap);
             writer.Write(settings.Heightmap);
             if (rgba8) writer.Write("web-rgba8");
+            if (settings.Events is { Count: > 0 } events) writer.Write(JsonSerializer.Serialize(events));
             using (var source = File.OpenRead(path)) writer.Write(SHA256.HashData(source));
             foreach (var file in ImportDependencies(key).Select(CheckedPath).Order(StringComparer.Ordinal))
             {

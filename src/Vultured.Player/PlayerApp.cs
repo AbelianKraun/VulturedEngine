@@ -14,12 +14,12 @@ internal sealed class PlayerApp : Application
     private Exception? _failure;
 
     public PlayerApp(ProjectAssets assets, string startup, string[] names, Func<string, Scene> read,
-        byte[]? assembly, ApplicationOptions options, string? icon = null, ProjectLayers? layers = null,
+        byte[]? assembly, ApplicationOptions options, ISaveStorage saves, string? icon = null, ProjectLayers? layers = null,
         string[]? additive = null, string? splash = null, Dictionary<string, Key>? input = null) : base(options with { DebugOverlay = false })
     {
         _startup = startup;
         _additive = additive ?? [];
-        _player = Own(new ScenePlayer(this, assets, names, read, assembly, scene => Scene = scene, layers, input));
+        _player = Own(new ScenePlayer(this, assets, names, read, assembly, scene => Scene = scene, saves, layers, input));
         if (icon is not null && !OperatingSystem.IsMacOS())
         {
             using var stream = assets.OpenPixels(icon);

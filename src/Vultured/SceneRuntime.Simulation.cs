@@ -34,7 +34,7 @@ public sealed partial class SceneRuntime
         if (_deformables.ContainsKey(node))
             throw new InvalidOperationException($"Node '{node.Name}' already has a simulated surface.");
         var renderer = node.MeshRenderer ?? node.AddMeshRenderer();
-        var fallback = renderer.Material is null ? _services.CreateMaterial(color) : null;
+        var fallback = renderer.Material is null ? _services.NewMaterial(color) : null;
         var mesh = new SoftMesh(_application.Device, body);
         try
         {
@@ -47,6 +47,7 @@ public sealed partial class SceneRuntime
         {
             _soft?.Remove(body);
             mesh.Dispose();
+            fallback?.Dispose();
             throw;
         }
     }
@@ -57,6 +58,7 @@ public sealed partial class SceneRuntime
         _soft?.Remove(item.Body);
         if (node.MeshRenderer is { } renderer) renderer.Simulation = null;
         item.Mesh.Dispose();
+        item.Surface.Fallback?.Dispose();
         return true;
     }
 

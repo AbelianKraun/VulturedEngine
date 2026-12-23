@@ -18,6 +18,8 @@ public enum AssetKind
     Model,
     /// <summary>A WAV clip, for <c>App.PlaySoundEffect</c>.</summary>
     Audio,
+    /// <summary>A <c>.prefab.json</c> file, for <c>App.Prefabs</c>.</summary>
+    Prefab,
 }
 
 /// <summary>Limits a number in the inspector and draws it as a slider.</summary>
@@ -119,17 +121,43 @@ public static class BehaviourFields
     /// </summary>
     internal static void Apply(Behaviour script)
     {
+        if (script.Node.BehaviourFields?.GetValueOrDefault(script.GetType().FullName!) is { } fields) Write(script, fields, clear: false);
+    }
+
+    /// <summary>The values the fields of a running instance hold now. One without a saved form, such as an infinite number, is left out.</summary>
+    internal static JsonObject Capture(Behaviour script)
+    {
+        var fields = new JsonObject();
+        foreach (var member in ScriptMember.Of(script.GetType()))
+        {
+            try
+            {
+                var value = member.Get(script);
+                fields[member.Name] = value is null ? null : ScriptValue.Write(member.Kind, value);
+            }
+            catch (Exception error) when (error is ArgumentException or TargetInvocationException)
+            {
+                Log.Warning($"Node '{script.Node.Name}': {script.GetType().FullName}.{member.Name} is not saved, {error.GetBaseException().Message}.");
+            }
+        }
+        return fields;
+    }
+
+    /// <summary>Gives a running instance the values <see cref="Capture"/> read, including the empty ones.</summary>
+    internal static void Restore(Behaviour script, JsonObject fields) => Write(script, fields, clear: true);
+
+    private static void Write(Behaviour script, JsonObject fields, bool clear)
+    {
         var node = script.Node;
         var type = script.GetType();
-        if (node.BehaviourFields?.GetValueOrDefault(type.FullName!) is not { } fields) return;
         var members = ScriptMember.Of(type);
         foreach (var (name, value) in fields)
         {
             try
             {
-                if (value is null) continue;
+                if (value is null && !clear) continue;
                 var member = members.Find(member => member.Name == name) ?? throw new ArgumentException("the script has no such field");
-                member.Set(script, member.Read(value, node));
+                member.Set(script, value is null ? null : member.Read(value, node));
             }
             catch (ArgumentException error)
             {
