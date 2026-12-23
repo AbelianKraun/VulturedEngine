@@ -52,7 +52,7 @@ public sealed class TouchStick : TouchControl
     protected internal override void Draw(Gui gui, IGuiCanvas canvas)
     {
         if (!Shown) return;
-        var theme = gui.Theme;
+        var theme = gui.ActiveTheme;
         DrawDisc(gui, canvas, Bounds.Center, Radius, gui.Fade(theme.Panel with { W = 0.45f }, this), gui.Fade(theme.ControlBorder, this));
         var knob = Radius * 0.42f;
         var center = Bounds.Center + new Vector2(Value.X, -Value.Y) * (Radius - knob);
@@ -70,7 +70,7 @@ public sealed class TouchButton : TouchControl
     protected internal override void Draw(Gui gui, IGuiCanvas canvas)
     {
         if (!Shown) return;
-        var theme = gui.Theme;
+        var theme = gui.ActiveTheme;
         DrawDisc(gui, canvas, Bounds.Center, MathF.Min(Bounds.Width, Bounds.Height) / 2,
             gui.Fade(Held ? theme.Accent : theme.Control with { W = 0.75f }, this), gui.Fade(theme.ControlBorder, this));
         DrawCenteredText(gui, canvas, Text, Bounds, theme.FontSize, gui.Fade(Held ? theme.TextOnAccent : theme.Text, this), TextAlign.Center);

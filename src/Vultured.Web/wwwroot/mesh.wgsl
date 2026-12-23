@@ -2496,6 +2496,8 @@ struct TonePass {
     lift: vec4f,    // w: green-magenta tint
     gamma: vec4f,   // w: levels per channel of the colour table, 0 without one
     gain: vec4f,    // w: strength of the colour table
+    filter_red_green: vec4f, // what the player's colour filter adds to red, then to green
+    filter_blue: vec4f,      // xy: what it adds to blue
 };
 @group(0) @binding(23) var color_table: texture_2d<f32>;
 @group(0) @binding(25) var<uniform> tone: TonePass;
@@ -2549,6 +2551,9 @@ fn look_up(screen: vec3f, levels: f32) -> vec3f {
     if (tone.gamma.w > 0.0) {
         mapped = mix(mapped, to_linear(look_up(to_screen(mapped), tone.gamma.w)), tone.gain.w);
     }
+    // The player's colour filter: every channel takes a share of its difference to the other two.
+    mapped = max(mapped + vec3f(dot(tone.filter_red_green.xy, mapped.gb - mapped.r), dot(tone.filter_red_green.zw, mapped.rb - mapped.g),
+        dot(tone.filter_blue.xy, mapped.rg - mapped.b)), vec3f(0));
     let corner = length(input.uv - 0.5) * 1.4142136;
     mapped *= 1.0 - finish.x * smoothstep(0.3, 1.0, corner);
     // Grain is strongest in mid tones, so black and white stay clean.

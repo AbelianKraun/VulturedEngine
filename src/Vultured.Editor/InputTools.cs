@@ -35,17 +35,19 @@ internal sealed partial class EditorTools
         Sync("input_map_use", "Choose the input actions asset the game starts with as App.Input, or none.", false, a =>
             new { inputMap = project.SetInputMap(a.TextOrNull("asset")).InputMap },
             [Value("asset", $"Path relative to Assets, ending in {InputActionMap.Extension}. Omit for none.", false)]),
-        Sync("input_action_set", "Add an action to an input actions asset, or replace its type, bindings or set.", false, a =>
+        Sync("input_action_set", "Add an action to an input actions asset, or replace its type, role, bindings or set.", false, a =>
             EditInputMap(a, map =>
             {
                 var name = a.Text("action");
                 var action = map.Find(name) ?? new(name);
                 if (a.TextOrNull("type") is { } type) action = action with { Type = Enum.Parse<InputActionType>(type, ignoreCase: true) };
+                action = action with { Role = Choice(a, "role", action.Role) };
                 if (a.TryGetProperty("bindings", out var bindings) && bindings.ValueKind != JsonValueKind.Null)
                     action = action with { Bindings = bindings.Deserialize<InputBinding[]>(Workspace.Json)! };
                 return map.With(action, a.TextOrNull("set"));
             }),
             [Value("action", "Action name, unique in the asset."), Value("type", "Button, Axis or Vector. A new action is a Button.", false),
+                Value("role", "Normal, Look (an axis or vector that follows the player's sensitivity and inverted look) or Hold (a button the player may turn into a toggle).", false),
                 Value("set", "Action set, created when there is none. Defaults to the set it is in, or the first one.", false),
                 new Parameter("bindings", "array", "All bindings: objects with path, or with up, down, left and right, or negative and positive; and deadZone and scale.", false, ElementType: "object"),
                 InputMapPath()]),

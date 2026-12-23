@@ -7,6 +7,8 @@ namespace Vultured;
 /// </summary>
 public sealed class SceneRendering
 {
+    internal SceneRendering Copy() => (SceneRendering)MemberwiseClone();
+
     /// <summary>Brightness multiplier applied before tone mapping.</summary>
     public float Exposure { get; set; } = 0.6f;
 

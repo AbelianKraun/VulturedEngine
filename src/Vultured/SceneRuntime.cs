@@ -53,6 +53,8 @@ public sealed partial class SceneRuntime : IDisposable
     private readonly InputActions? _ownInput;
     /// <summary>As <see cref="_ownInput"/>, for the window. It keeps nothing in the settings: only a player starts with them.</summary>
     private readonly GameWindow? _ownWindow;
+    /// <summary>The player options this runtime started, which it ends again.</summary>
+    private readonly PlayerOptions? _ownOptions;
     private bool _disposed;
 
     public SceneRuntime(Application application, Scene scene, byte[]? assembly = null, SceneRuntimeResources? assets = null)
@@ -74,6 +76,14 @@ public sealed partial class SceneRuntime : IDisposable
             _ownInput = application is null ? new(null)
                 : new(application.ScriptInput, null, () => _saves.Games.Settings, InputHost.Of(application));
         if (assets.Window is null) _ownWindow = new(application?.WindowBackend);
+        var options = assets.Options;
+        if (options is null)
+        {
+            options = _ownOptions = application?.PlayerOptions ?? new();
+            // What the player chose in another run must not change a repeatable one.
+            options.Start(null, application?.IsDeterministic == true ? null : () => _saves.Games.Settings);
+        }
+        if (_ownInput is not null) _ownInput.Options = options;
         _previousWidgets = application?.Gui.Root.Children.ToArray() ?? [];
         _previousTheme = application?.Gui.Theme!;
         _previousTerrain = application?.Renderer.Terrain;
@@ -107,6 +117,8 @@ public sealed partial class SceneRuntime : IDisposable
             Input = assets.Input ?? _ownInput!,
             Problems = assets.Problems ?? new(),
             Window = assets.Window ?? _ownWindow!,
+            Options = options,
+            SettingsMenu = assets.SettingsMenu ?? new(application?.Gui, options, assets.Window ?? _ownWindow!, _audioDevice.Mixer, assets.Input ?? _ownInput!, () => _saves.Games.Settings),
             InputBindings = assets.InputBindings ?? new(key => application!.Input.Keyboards.Any(device => device.IsKeyPressed(key))),
             OpenAssetStream = assets.OpenAsset,
             OpenTextureStream = assets.OpenTextureAsset,
@@ -542,6 +554,7 @@ public sealed partial class SceneRuntime : IDisposable
             _application.Gui.Theme = _previousTheme;
             _application.Renderer.Terrain = _previousTerrain;
         }
+        _ownOptions?.Start(null, null);
         _application?.Device.WaitIdle();
         DisposeReversed(_scriptResources);
         foreach (var resources in _nodeResources.Values) DisposeReversed(resources);

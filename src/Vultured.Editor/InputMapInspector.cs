@@ -76,6 +76,9 @@ internal sealed partial class EditorApp
                 if (EditorWidgets.SelectionRow(type.ToString(), type == action.Type)) action = action with { Type = type };
             ImGui.EndCombo();
         }
+        var role = action.Role;
+        if (EnumCombo("Role", ref role)) action = action with { Role = role };
+        ImGui.SetItemTooltip("Look follows the player's sensitivity and inverted look. Hold is a button that the player may turn into a toggle.");
         for (var index = 0; index < action.Bindings.Length; index++)
         {
             ImGui.PushID(index);

@@ -19,7 +19,7 @@
     <EmbeddedResource Include="../Vultured/Resources/ltc_ggx.bin" LogicalName="ltc_ggx.bin" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../Vultured/Animation/*.cs;../Vultured/Ecs/*.cs;../Vultured/Geometry/*.cs;../Vultured/InputActions/*.cs;../Vultured/Cameras/*.cs;../Vultured/Saves/*.cs;../Vultured/Splines/*.cs;
+    <Compile Include="../Vultured/Animation/*.cs;../Vultured/Ecs/*.cs;../Vultured/Geometry/*.cs;../Vultured/InputActions/*.cs;../Vultured/PlayerOptions/*.cs;../Vultured/Cameras/*.cs;../Vultured/Saves/*.cs;../Vultured/Splines/*.cs;
                       ../Vultured/Sprites/SpriteSheet.cs;../Vultured/Sprites/SortingLayers.cs;../Vultured/Sprites/SpriteSettings.cs;
                       ../Vultured/Sprites/Sprite.cs;../Vultured/Sprites/SpriteBatcher.cs;../Vultured/Sprites/SpriteClip.cs;
                       ../Vultured/Sprites/SpriteAnimator.cs;../Vultured/Sprites/AsepriteSheet.cs"

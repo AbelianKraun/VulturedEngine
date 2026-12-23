@@ -21,6 +21,7 @@ internal sealed class UiScene : DemoScene
     private static readonly Vector3 Exhibits = new(0, 0, 3.4f);
     private static readonly Vector3 Actions = new(2.6f, 0, 6.8f);
     private static readonly Vector3 MonitorModel = new(0.2f, 0, 7.4f);
+    private static readonly Vector3 SettingsConsole = new(-2.2f, 0, 7.6f);
     private const int PaintSize = 256;
     private static readonly PaintBrush[] Brushes =
         Enum.GetValues<PaintBlendMode>().Select(mode => new PaintBrush(13, 0.6f, 0.45f, new(0.13f, 0.75f, 1, 0.92f), mode)).ToArray();
@@ -30,6 +31,7 @@ internal sealed class UiScene : DemoScene
     private VideoScreenBehaviour _video = null!;
     private InputStation _input = null!;
     private WindowStation _window = null!;
+    private MenuStation _menu = null!;
     private AudioSource _beep = null!;
     private readonly List<WorldText> _styled = [];
     private bool _textEffects = true;
@@ -50,7 +52,7 @@ internal sealed class UiScene : DemoScene
 
     public override string Name => "ui";
     public override string Description =>
-        "Video on a TV and a GUI panel, the GUI widget gallery, UV painting and GPU stamps, 3D text, positional audio, a 2D HUD, a monitor camera, split-screen views and input actions.";
+        "Video on a TV and a GUI panel, the GUI widget gallery, UV painting and GPU stamps, 3D text, positional audio, a 2D HUD, a monitor camera, split-screen views, input actions and a settings menu.";
 
     protected override void OnLoad()
     {
@@ -68,6 +70,7 @@ internal sealed class UiScene : DemoScene
         AddAudioStation();
         AddInputStation();
         AddWindowStation();
+        AddMenuStation();
 
         _previousTheme = App.Gui.Theme;
         _gallery = GuiGallery.Build(App.Gui);
@@ -81,6 +84,7 @@ internal sealed class UiScene : DemoScene
         _video = _runtime.App.AddBehaviour<VideoScreenBehaviour>(Scene.Root.Find("TV screen")!);
         _input = _runtime.App.AddBehaviour<InputStation>(Scene.Root.Find("Input cube")!);
         _window = _runtime.App.AddBehaviour<WindowStation>(Scene.Root.Find("Window station")!, station => station.Picture = Scene.Root.Find("Window picture"));
+        _menu = _runtime.App.AddBehaviour<MenuStation>(Scene.Root.Find("Menu station")!);
         if (Options.Deterministic)
         {
             // Fixed playback position for the image comparison. Decode still runs on the worker.
@@ -356,6 +360,27 @@ internal sealed class UiScene : DemoScene
         }
     }
 
+    private void AddMenuStation()
+    {
+        var station = Scene.Root.Add(new Node("Menu station"));
+        station.Transform.Position = SettingsConsole;
+        var dark = Paint(new(0.05f, 0.09f, 0.13f, 1), roughness: 0.5f);
+        Part("Menu console", new(0, 0.25f, 0), new(1.5f, 0.5f, 0.7f), dark);
+        Part("Menu lamp", new(0.55f, 0.56f, 0.1f), new(0.2f, 0.12f, 0.2f), Paint(new(0.02f, 0.02f, 0.02f, 1)));
+        Column(AudioMixer.MusicBus, -0.55f, new(0.95f, 0.3f, 0.35f, 1));
+        Column(AudioMixer.SfxBus, -0.25f, new(0.98f, 0.72f, 0.12f, 1));
+        Column(AudioMixer.VoiceBus, 0.05f, new(0.2f, 0.75f, 0.45f, 1));
+
+        void Column(string bus, float x, Vector4 color) => Part($"Menu {bus}", new(x, 0.5f, 0.1f), new(0.2f, 0.1f, 0.2f), Paint(color, roughness: 0.4f));
+
+        void Part(string name, Vector3 position, Vector3 scale, Material material)
+        {
+            var node = station.Add(new Node(name, Shared.Cube, material));
+            node.Transform.Position = position;
+            node.Transform.Scale = scale;
+        }
+    }
+
     private void ToggleGallery()
     {
         if (_gallery.Parent is null)
@@ -403,8 +428,9 @@ internal sealed class UiScene : DemoScene
         DrawWorldLabel("3D hum", SparkFountain + new Vector3(0, 0.25f, 0.6f));
         DrawWorldLabel(_input.Status, Actions + new Vector3(0, 1.5f, 0));
         DrawWorldLabel(_window.Status, MonitorModel + new Vector3(0, 1.55f, 0));
+        DrawWorldLabel(_menu.Status, SettingsConsole + new Vector3(0, 1.45f, 0));
         DrawHud();
-        DrawHint("F  Borderless   X  Exclusive   Y  Window size   U  Next display   C  VSync   O  30 fps cap", 1);
+        DrawHint("F  Borderless   X  Exclusive   Y  Window size   U  Next display   C  VSync   O  30 fps cap   I  Settings menu", 1);
         DrawHint($"G  Gallery   P  Play/Pause   J/K  Seek   L  Loop   R  Speed   Left mouse  Paint   1-4  {_mode}   " +
             $"T  Text FX {(_textEffects ? "ON" : "OFF")}   B  Beep   V  Views {Layouts[_layout]}   Arrows  Move   N  Rebind   M  Touch controls");
     }

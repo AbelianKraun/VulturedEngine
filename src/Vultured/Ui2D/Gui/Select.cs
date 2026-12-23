@@ -65,7 +65,7 @@ public class Select : Widget, IPopup
 
     protected override Vector2 MeasureCore(Gui gui, Vector2 available)
     {
-        var theme = gui.Theme;
+        var theme = gui.ActiveTheme;
         _itemHeight = theme.ControlHeight;
         _screenHeight = gui.ScreenSize.Y;
         var widest = gui.MeasureText(Placeholder, theme.FontSize).X;
@@ -159,7 +159,7 @@ public class Select : Widget, IPopup
 
     protected internal override void Draw(Gui gui, IGuiCanvas canvas)
     {
-        var theme = gui.Theme;
+        var theme = gui.ActiveTheme;
         var open = IsOpen;
         var fill = gui.IsPressed(this) ? theme.ControlPressed : gui.IsHovered(this) || open ? theme.ControlHover : theme.Control;
         gui.DrawBox(canvas, Bounds, gui.Fade(fill, this), gui.Fade(open ? theme.Accent : theme.ControlBorder, this));
@@ -188,7 +188,7 @@ public class Select : Widget, IPopup
 
     void IPopup.DrawPopup(Gui gui, IGuiCanvas canvas)
     {
-        var theme = gui.Theme;
+        var theme = gui.ActiveTheme;
         var box = PopupBounds;
         gui.DrawBox(canvas, box, theme.Panel with { W = 1 }, theme.ControlBorder);
         canvas.PushClip(box.Position, box.Size);

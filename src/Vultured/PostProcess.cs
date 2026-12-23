@@ -192,7 +192,8 @@ internal sealed unsafe partial class PostProcess : IDisposable
     private readonly record struct PushValues(Vector4 Values, Vector4 Extra);
 
     /// <summary>Push constants of the tone map pass, as tonemap.frag declares them.</summary>
-    private readonly record struct ToneValues(Vector4 Grade, Vector4 Finish, Vector4 Lift, Vector4 Gamma, Vector4 Gain);
+    private readonly record struct ToneValues(Vector4 Grade, Vector4 Finish, Vector4 Lift, Vector4 Gamma, Vector4 Gain,
+        Vector4 FilterRedGreen, Vector4 FilterBlue);
 
     /// <summary>Recreates the images for a new output size. The GPU must be idle.</summary>
     public void Resize(Extent2D extent)
@@ -266,7 +267,7 @@ internal sealed unsafe partial class PostProcess : IDisposable
         // so with FXAA on the tone map goes to an intermediate image first.
         var toneMapScope = _profiler.Begin(cmd, "Tone map");
         _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _toneMap);
-        var tone = new ToneValues(post.Grade, post.Finish, post.Lift, post.Gamma, post.Gain);
+        var tone = new ToneValues(post.Grade, post.Finish, post.Lift, post.Gamma, post.Gain, post.FilterRedGreen, post.FilterBlue);
         var customLdr = custom is { After.Count: > 0 };
         var second = settings.Fxaa || pixels is not null;
         if (!second && !customLdr)

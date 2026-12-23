@@ -96,7 +96,7 @@ The shake is only in the picture: a script reads the main camera without it.
 
 ### Let players turn it down
 
-Shake makes some players ill. Offer `App.ShakeScale` in the options, from 0 (off) to 1. It holds for every scene and stays with the [player's settings](SAVES.md#keep-the-players-settings).
+Shake makes some players ill. The [settings menu](PLAYER_SETTINGS.md) has a row for it. In a menu of your own, offer `App.ShakeScale`, from 0 (off) to 1. It holds for every scene and stays with the [player's settings](SAVES.md#keep-the-players-settings).
 
 ## Edit cameras
 

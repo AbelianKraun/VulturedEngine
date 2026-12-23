@@ -17,6 +17,8 @@ public sealed class InputAction
     private readonly ScriptEvent<InputAction> _pressed = new(), _released = new(), _changed = new();
     private Slot[] _slots = [];
     private bool _waitForRelease;
+    /// <summary>For the role Hold: the button as the device has it, and whether a press left it down.</summary>
+    private bool _down, _latched;
 
     internal InputAction(string name, int? player)
     {
@@ -29,6 +31,7 @@ public sealed class InputAction
     /// <summary>The player whose devices drive it, or null for all devices.</summary>
     public int? Player { get; }
     public InputActionType Type => Settings.Type;
+    public InputActionRole Role => Settings.Role;
     /// <summary>The set the action is in, or "" once the action is removed from the map.</summary>
     public string Set { get; private set; } = "";
     /// <summary>The bindings in use, with the player's own.</summary>
@@ -78,24 +81,26 @@ public sealed class InputAction
     /// Starts one player's part of <paramref name="shared"/> in the middle of a frame. What was down before counts as
     /// held, not pressed, and waits for its release when the shared action does.
     /// </summary>
-    internal void Join(InputAction shared, InputDevices devices, bool enabled)
+    internal void Join(InputAction shared, InputDevices devices, bool enabled, PlayerOptions? options)
     {
         _waitForRelease = shared._waitForRelease;
-        Update(devices, enabled, 0);
+        (_down, _latched) = (shared._down, shared._latched);
+        Update(devices, enabled, 0, options);
         if (!Held || shared.Pressed) return;
         Pressed = false;
         HeldSeconds = shared.HeldSeconds;
     }
 
     /// <summary>Takes the frame's value. Events come later, in <see cref="Raise"/>, when every action has its own.</summary>
-    internal void Update(InputDevices devices, bool enabled, float seconds)
+    internal void Update(InputDevices devices, bool enabled, float seconds, PlayerOptions? options = null)
     {
-        var (value, device) = enabled ? Read(devices) : default;
+        var (value, device) = enabled ? Read(devices, options) : default;
         if (_waitForRelease && enabled)
         {
             if (value.Length() >= ReleasePoint) value = default;
             else _waitForRelease = false;
         }
+        value = Latch(value, enabled && Role == InputActionRole.Hold && options?.ToggleHolds == true);
         var held = value.Length() >= (Held ? ReleasePoint : PressPoint);
         Pressed = held && !Held;
         Released = !held && Held;
@@ -107,6 +112,19 @@ public sealed class InputAction
         if (value != Vector2.Zero) Device = device;
     }
 
+    private Vector2 Latch(Vector2 value, bool toggles)
+    {
+        if (!toggles)
+        {
+            (_down, _latched) = (value.Length() >= PressPoint, false);
+            return value;
+        }
+        var down = value.Length() >= (_down ? ReleasePoint : PressPoint);
+        if (down && !_down) _latched = !_latched;
+        _down = down;
+        return _latched ? Vector2.UnitX : Vector2.Zero;
+    }
+
     private bool _moved;
 
     internal void Raise()
@@ -116,7 +134,7 @@ public sealed class InputAction
         if (Released) _released.Raise(this);
     }
 
-    private (Vector2 Value, InputDeviceKind? Device) Read(InputDevices devices)
+    private (Vector2 Value, InputDeviceKind? Device) Read(InputDevices devices, PlayerOptions? options)
     {
         (Vector2 Value, InputDeviceKind? Device) best = default;
         foreach (var slot in _slots)
@@ -134,6 +152,13 @@ public sealed class InputAction
                 value = Limit(new(Part(slot.Right) - Part(slot.Left), Part(slot.Up) - Part(slot.Down)));
             }
             value *= slot.Scale;
+            if (options is not null && Role == InputActionRole.Look)
+            {
+                // Arrow keys have no sensitivity: they are pressed or not.
+                if (source?.Device == InputDeviceKind.Gamepad) value *= options.GamepadSensitivity;
+                else if (source is { IsRelative: true }) value *= options.MouseSensitivity;
+                if (options.InvertLookY && Type == InputActionType.Vector) value.Y = -value.Y;
+            }
             if (value.LengthSquared() > best.Value.LengthSquared()) best = (value, source?.Device);
 
             float Part(InputControl? control) => control is null ? 0 : MathF.Abs(control.Read(devices, Player, slot.DeadZone).X);

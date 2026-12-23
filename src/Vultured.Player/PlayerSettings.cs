@@ -6,7 +6,7 @@ internal sealed record PlayerSettings(string Name, string Scene, string[] Scenes
     ProjectWindow? Window = null, string? Icon = null, string Configuration = "Release",
     ProjectLayers? Layers = null, string[]? Additive = null, string? Splash = null,
     Dictionary<string, Key>? Input = null, string? Company = null,
-    InputActionMap? InputActions = null, AudioMixerSettings? Audio = null);
+    InputActionMap? InputActions = null, AudioMixerSettings? Audio = null, PlayerOptionSettings? Options = null);
 
 internal static class PlayerPackage
 {

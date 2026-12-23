@@ -13,7 +13,7 @@ public class Label : Widget
 
     public LabelStyle Style { get; set; }
 
-    /// <summary>Overrides the size the style picks from the theme.</summary>
+    /// <summary>Overrides the size the style picks from the theme. <see cref="Gui.TextScale"/> still applies.</summary>
     public float? FontSize { get; set; }
 
     /// <summary>Overrides the colour the style picks from the theme.</summary>
@@ -22,14 +22,14 @@ public class Label : Widget
     public bool Wrap { get; set; }
     public TextAlign TextAlign { get; set; } = TextAlign.Left;
 
-    private float Size(Gui gui) => FontSize ?? (Style == LabelStyle.Title ? gui.Theme.TitleFontSize : gui.Theme.FontSize);
+    private float Size(Gui gui) => FontSize * gui.TextScale ?? (Style == LabelStyle.Title ? gui.ActiveTheme.TitleFontSize : gui.ActiveTheme.FontSize);
 
     protected override Vector2 MeasureCore(Gui gui, Vector2 available) =>
         gui.MeasureText(Text, Size(gui), Wrap ? available.X : float.PositiveInfinity);
 
     protected internal override void Draw(Gui gui, IGuiCanvas canvas)
     {
-        var color = Color ?? (Style == LabelStyle.Muted ? gui.Theme.TextMuted : gui.Theme.Text);
+        var color = Color ?? (Style == LabelStyle.Muted ? gui.ActiveTheme.TextMuted : gui.ActiveTheme.Text);
         var x = TextAlign switch
         {
             TextAlign.Center => Bounds.Center.X,
@@ -68,7 +68,7 @@ public class Button : Widget
 
     protected override Vector2 MeasureCore(Gui gui, Vector2 available)
     {
-        var theme = gui.Theme;
+        var theme = gui.ActiveTheme;
         var size = gui.MeasureText(Text, theme.FontSize) + theme.ControlPadding.Total;
         return new Vector2(size.X, MathF.Max(size.Y, theme.ControlHeight));
     }
@@ -78,7 +78,7 @@ public class Button : Widget
 
     protected internal override void Draw(Gui gui, IGuiCanvas canvas)
     {
-        var theme = gui.Theme;
+        var theme = gui.ActiveTheme;
         var pressed = gui.IsPressed(this);
         var hovered = gui.IsHovered(this);
         Vector4 fill = Primary
@@ -131,7 +131,7 @@ public class Checkbox : Widget
 
     protected override Vector2 MeasureCore(Gui gui, Vector2 available)
     {
-        var theme = gui.Theme;
+        var theme = gui.ActiveTheme;
         var indicator = IndicatorSize(theme);
         var text = Text.Length > 0 ? gui.MeasureText(Text, theme.FontSize) : Vector2.Zero;
         var gap = Text.Length > 0 ? theme.Spacing : 0;
@@ -146,7 +146,7 @@ public class Checkbox : Widget
 
     protected internal override void Draw(Gui gui, IGuiCanvas canvas)
     {
-        var theme = gui.Theme;
+        var theme = gui.ActiveTheme;
         var size = IndicatorSize(theme);
         var indicator = new Rect(Bounds.X, Bounds.Y + (Bounds.Height - size.Y) / 2, size.X, size.Y);
         DrawIndicator(gui, canvas, indicator);
@@ -157,7 +157,7 @@ public class Checkbox : Widget
 
     protected virtual void DrawIndicator(Gui gui, IGuiCanvas canvas, Rect box)
     {
-        var theme = gui.Theme;
+        var theme = gui.ActiveTheme;
         var hovered = gui.IsHovered(this);
         if (Checked)
         {
@@ -207,7 +207,7 @@ public class Toggle : Checkbox
 
     protected override void DrawIndicator(Gui gui, IGuiCanvas canvas, Rect box)
     {
-        var theme = gui.Theme;
+        var theme = gui.ActiveTheme;
         var radius = box.Height / 2;
         var track = Checked ? (gui.IsHovered(this) ? theme.AccentHover : theme.Accent) : theme.Track;
         gui.DrawBox(canvas, box, gui.Fade(track, this), default, radius);
@@ -298,11 +298,11 @@ public class Slider : Widget
         ValueChanged?.Invoke(value);
     }
 
-    protected override Vector2 MeasureCore(Gui gui, Vector2 available) => new(160, gui.Theme.ControlHeight);
+    protected override Vector2 MeasureCore(Gui gui, Vector2 available) => new(160, gui.ActiveTheme.ControlHeight);
 
     protected internal override void Draw(Gui gui, IGuiCanvas canvas)
     {
-        var theme = gui.Theme;
+        var theme = gui.ActiveTheme;
         var knob = KnobSize(theme);
         var trackHeight = MathF.Max(4, knob / 4);
         var y = Bounds.Center.Y;
@@ -315,9 +315,9 @@ public class Slider : Widget
             gui.Fade(knobColor, this), knob / 2);
     }
 
-    protected internal override void OnPointerDown(Gui gui, Vector2 position) => SetFromUser(ValueAt(position.X, gui.Theme));
+    protected internal override void OnPointerDown(Gui gui, Vector2 position) => SetFromUser(ValueAt(position.X, gui.ActiveTheme));
 
-    protected internal override void OnPointerMove(Gui gui, Vector2 position) => SetFromUser(ValueAt(position.X, gui.Theme));
+    protected internal override void OnPointerMove(Gui gui, Vector2 position) => SetFromUser(ValueAt(position.X, gui.ActiveTheme));
 
     protected internal override bool OnKey(Gui gui, GuiKey key, bool shift)
     {
@@ -339,11 +339,11 @@ public class ProgressBar : Widget
     public float Value { get; set; }
     public string? Text { get; set; }
 
-    protected override Vector2 MeasureCore(Gui gui, Vector2 available) => new(160, gui.Theme.FontSize + 8);
+    protected override Vector2 MeasureCore(Gui gui, Vector2 available) => new(160, gui.ActiveTheme.FontSize + 8);
 
     protected internal override void Draw(Gui gui, IGuiCanvas canvas)
     {
-        var theme = gui.Theme;
+        var theme = gui.ActiveTheme;
         var radius = MathF.Min(theme.CornerRadius, Bounds.Height / 2);
         gui.DrawBox(canvas, Bounds, gui.Fade(theme.Track, this), default, radius);
         var fill = Bounds.Width * Math.Clamp(Value, 0, 1);

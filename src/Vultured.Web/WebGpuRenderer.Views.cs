@@ -37,7 +37,10 @@ internal sealed partial class WebGpuRenderer
             // A view is not metered: automatic exposure leaves it at its fixed one.
             var look = Volumes.Blend(active.Rendering, camera.Position);
             var (lut, lutSize) = LutTexture(assets, view.PostProcessing is { } own ? Volumes.Lut(own) : look.Lut);
-            var post = debugView.ShowsData() ? DataPost() : PostUniforms.Create(view.PostProcessing ?? look.PostProcessing, view.Exposure ?? look.Exposure,
+            var authored = view.PostProcessing is { } settings ? Options.Adjust(settings) : look.PostProcessing;
+            // The main view shows the texture and filters it with everything else.
+            if (authored.Filter != default) authored = authored with { Filter = default };
+            var post = debugView.ShowsData() ? DataPost() : PostUniforms.Create(authored, view.Exposure ?? look.Exposure,
                 view.BloomStrength ?? look.BloomStrength, (ulong)_frameNumber, lutSize);
             DrawView(TextureId(assets, target.Image), left, top, width, height, Bytes(frame), Bytes(post), (int)view.LayerMask, lut);
         }

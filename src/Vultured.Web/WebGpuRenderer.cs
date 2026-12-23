@@ -44,6 +44,13 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private record struct DrawData(Matrix4x4 World, Matrix4x4 Normals, Vector4 BaseColor, Vector4 Surface, Vector4 Emissive, Vector4 Layers,
         Vector4 Toon, Vector4 Outline, Vector4 Coat, Vector4 Sheen, Vector4 Relief, TextureMapping Mapping);
 
+    /// <summary>What the player of the session chose about the picture.</summary>
+    internal static PlayerOptions Options
+    {
+        get;
+        set => Volumes.Options = field = value;
+    } = new();
+
     private static double _seconds;
     private static readonly LightGather Gathered = new();
     private static readonly List<WebLight> Selected = [];
@@ -124,7 +131,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         var cloudShape = new Vector4(lighting.CloudCoverage, lighting.CloudDensity, lighting.CloudAltitude, lighting.CloudThickness);
         var cloudWind = new Vector4(lighting.WindVelocity, seconds, 0);
         // Screen-space AO and reflections over the screen prepass, with their history (Renderer.PrepareScreenSpace).
-        var screenSpace = active.Rendering.ScreenSpace;
+        var screenSpace = Options.Reduce(active.Rendering).ScreenSpace;
         var parameters = screenSpace.Parameters;
         var ambientOcclusion = screenSpace.AmbientOcclusion && parameters.W > 0;
         var reflections = screenSpace.Reflections;

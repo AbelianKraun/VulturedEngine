@@ -46,6 +46,7 @@ internal sealed partial class EditorTools(Workspace project)
                 : layers with { SortingLayers = project.Settings.Layers?.SortingLayers });
         }, [new Parameter("settings", "object", "Layer names, tags, and optionally 32 unsigned collisionMasks and the sortingLayers of sprites, from back to front.")]),
         .. MixerTools(),
+        .. PlayerOptionTools(),
         .. SpriteTools(),
         .. TilemapTools(),
         Change("node_labels_set", "Set the render layer mask or tag. Use an empty string to clear a tag.", (scene, a) =>

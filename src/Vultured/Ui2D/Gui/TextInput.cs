@@ -46,15 +46,15 @@ public class TextInput : Widget
     protected internal override bool HitTestVisible => true;
 
     protected override Vector2 MeasureCore(Gui gui, Vector2 available) =>
-        new(200, MathF.Max(gui.Theme.ControlHeight, gui.LineHeight(gui.Theme.FontSize) + gui.Theme.ControlPadding.Vertical));
+        new(200, MathF.Max(gui.ActiveTheme.ControlHeight, gui.LineHeight(gui.ActiveTheme.FontSize) + gui.ActiveTheme.ControlPadding.Vertical));
 
     private Rect TextBox(Theme theme) => Bounds.Deflate(new Thickness(theme.ControlPadding.Left, 0, theme.ControlPadding.Right, 0));
 
     /// <summary>The caret position nearest to a pointer at <paramref name="x"/>.</summary>
     private int IndexAt(Gui gui, float x)
     {
-        var offsets = TextLayout.CaretOffsets(gui.Font, _edit.Text, gui.Theme.FontSize);
-        var local = x - TextBox(gui.Theme).X + _scroll;
+        var offsets = TextLayout.CaretOffsets(gui.Font, _edit.Text, gui.ActiveTheme.FontSize);
+        var local = x - TextBox(gui.ActiveTheme).X + _scroll;
         var best = 0;
         for (var i = 1; i < offsets.Length; i++)
             if (MathF.Abs(offsets[i] - local) < MathF.Abs(offsets[best] - local)) best = i;
@@ -118,7 +118,7 @@ public class TextInput : Widget
 
     protected internal override void Draw(Gui gui, IGuiCanvas canvas)
     {
-        var theme = gui.Theme;
+        var theme = gui.ActiveTheme;
         var focused = gui.IsFocused(this);
         gui.DrawBox(canvas, Bounds, gui.Fade(theme.Field, this),
             gui.Fade(focused ? theme.Accent : gui.IsHovered(this) ? theme.TextMuted : theme.ControlBorder, this));

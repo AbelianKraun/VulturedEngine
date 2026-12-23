@@ -16,11 +16,11 @@ internal sealed class PlayerApp : Application
     public PlayerApp(ProjectAssets assets, string startup, string[] names, Func<string, Scene> read,
         byte[]? assembly, ApplicationOptions options, ISaveStorage saves, string? icon = null, ProjectLayers? layers = null,
         string[]? additive = null, string? splash = null, Dictionary<string, Key>? input = null, InputActionMap? actions = null,
-        ProjectWindow? window = null, AudioMixerSettings? audio = null) : base(options with { DebugOverlay = false })
+        ProjectWindow? window = null, AudioMixerSettings? audio = null, PlayerOptionSettings? playerOptions = null) : base(options with { DebugOverlay = false })
     {
         _startup = startup;
         _additive = additive ?? [];
-        _player = Own(new ScenePlayer(this, assets, names, read, assembly, scene => Scene = scene, saves, layers, input, actions, window, audio));
+        _player = Own(new ScenePlayer(this, assets, names, read, assembly, scene => Scene = scene, saves, layers, input, actions, window, audio, playerOptions));
         // Before the scripts start, so they already see the size they will draw at. An automated run or a requested size
         // keeps the window it opened with, the same on every machine.
         if (window is not null)

@@ -110,6 +110,7 @@ public abstract partial class Application : IDisposable
     internal virtual bool UseSimulationDeltaForVideos => _options.Deterministic;
     internal virtual bool GuiPointerBlocked => _debugUi?.WantsMouse == true;
     internal virtual bool GuiKeyboardBlocked => DebugUiWantsKeyboard;
+    internal virtual bool GuiGamepadBlocked => _debugUi?.WantsGamepad == true;
     internal virtual void OnDebugUiRendered() { }
     internal virtual Vector2 GuiPointerOrigin => Vector2.Zero;
 
@@ -184,6 +185,9 @@ public abstract partial class Application : IDisposable
     /// </summary>
     public Gui Gui { get; }
 
+    /// <summary>The player's options, which scripts reach as <see cref="AppServices.Options"/>. A player starts them with its settings.</summary>
+    internal PlayerOptions PlayerOptions { get; } = new();
+
     /// <summary>Shows the built-in window with frame statistics and renderer settings.</summary>
     public bool ShowStats { get; set; } = true;
 
@@ -232,6 +236,8 @@ public abstract partial class Application : IDisposable
             RoundedMaskTexture = Own(new Texture(Device, RoundedMask.Size, RoundedMask.Size, RoundedMask.Generate(),
                 srgb: false, name: "GUI rounded mask")),
         };
+        PlayerOptions.Attach(Gui);
+        Renderer.Options = PlayerOptions;
         Log.Info($"GPU: {Device.AdapterName}");
     }
 
@@ -300,8 +306,11 @@ public abstract partial class Application : IDisposable
             OnBeforeUpdate();
             // The debug UI is drawn above the GUI, so it gets the pointer and keyboard first.
             var simulationDelta = SimulationDelta;
-            _guiDevices.Drain(_guiInput, pointerBlocked: _options.Deterministic || GuiPointerBlocked,
-                keyboardBlocked: _options.Deterministic || GuiKeyboardBlocked, GuiPointerOrigin);
+            // A repeatable run takes only scripted input: the real devices would change it.
+            var unrepeatable = _options.Deterministic && Input is not ScriptedInput;
+            _guiDevices.PollGamepads(Gui.WantsGamepad && !unrepeatable && !GuiGamepadBlocked, GameTime.UnscaledDelta);
+            _guiDevices.Drain(_guiInput, pointerBlocked: unrepeatable || GuiPointerBlocked,
+                keyboardBlocked: unrepeatable || GuiKeyboardBlocked, GuiPointerOrigin);
             // Menus and videos keep their pace while Time.Scale slows or pauses the game.
             if (simulationDelta is not null) Gui.Update(_guiInput, Canvas.Size, GameTime.UnscaledDelta);
             _guiInput.Clear();

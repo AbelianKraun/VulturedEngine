@@ -134,7 +134,7 @@ try
                 LaunchOptions.Create(settings.Name, flags, settings.Window), EditorTools.SaveStorage(settings), layers: settings.Layers, additive: AdditiveScenes(flags), input: settings.Input,
                 actions: workspace.ReadInputMap(settings),
                 window: flags.ContainsKey("--frames") || flags.ContainsKey("--size") ? null : settings.Window ?? new(),
-                audio: settings.Audio);
+                audio: settings.Audio, playerOptions: settings.Options);
             var problems = new ProblemList();
             using var watched = new PlayProblems(workspace, problems);
             watched.Begin(player.Player);

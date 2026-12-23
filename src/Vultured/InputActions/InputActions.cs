@@ -1,5 +1,6 @@
 using System.Numerics;
 using Silk.NET.Input;
+using Vultured.Ui;
 
 namespace Vultured;
 
@@ -37,17 +38,21 @@ public sealed class InputActions : IDisposable
     internal InputActions(IInputContext? context, InputActionMap? map, Func<SaveSection>? settings, InputHost host)
     {
         _settings = settings;
-        var gui = host.Gui;
+        var gui = _gui = host.Gui;
         Devices = new(context, host with
         {
             // A prompt that waits for a key is often a dialog, which would otherwise keep the keys for itself.
             KeyboardBlocked = () => _rebind is null && host.KeyboardBlocked?.Invoke() == true,
             PointerBlocked = () => _rebind is null || gui is null ? host.PointerBlocked?.Invoke() == true : gui.Hovered?.Focusable == true,
+            GamepadBlocked = () => _rebind is null && (host.GamepadBlocked?.Invoke() == true || gui?.WantsGamepad == true),
         });
         Load(map ?? new());
     }
 
     internal InputDevices Devices { get; }
+    /// <summary>The player's sensitivity, inverted Y and toggled holds, for the actions with a role. Null applies none.</summary>
+    internal PlayerOptions? Options { get; set; }
+    private readonly Gui? _gui;
 
     /// <summary>The actions as authored, without the player's own bindings. See <see cref="Load"/>.</summary>
     public InputActionMap Map { get; private set; } = new();
@@ -70,7 +75,7 @@ public sealed class InputActions : IDisposable
         if (player is null || !_actions.TryGetValue((name, -1), out var shared) || shared.Set.Length == 0) return null;
         action = new(name, player);
         action.Configure(shared.Set, shared.Settings);
-        action.Join(shared, Devices, IsActive(action));
+        action.Join(shared, Devices, IsActive(action), Options);
         _actions.Add((name, player.Value), action);
         return action;
     }
@@ -218,21 +223,26 @@ public sealed class InputActions : IDisposable
     /// <param name="device">The kind of device to listen to. Null keeps the kind the binding has now.</param>
     /// <param name="cancel">The control that gives up, or null for none.</param>
     /// <param name="share">False refuses a control that another action uses, instead of reporting the conflict.</param>
+    /// <param name="timeout">Real seconds after which it gives up, for a player whose device has no control left to cancel with.</param>
     /// <exception cref="ArgumentException">There is no such action, binding or part.</exception>
-    public InputRebind Rebind(string action, int binding = 0, string? part = null, InputDeviceKind? device = null, string? cancel = "Key/Escape", bool share = true)
+    public InputRebind Rebind(string action, int binding = 0, string? part = null, InputDeviceKind? device = null, string? cancel = "Key/Escape", bool share = true,
+        float timeout = float.PositiveInfinity)
     {
+        if (!(timeout > 0)) throw new ArgumentOutOfRangeException(nameof(timeout), timeout, "The timeout must be a positive number of seconds.");
         var target = Action(action);
         CheckSlot(target, binding, part);
         var current = binding < target.Bindings.Count ? target.Bindings[binding].Part(part) : null;
         device ??= InputControl.TryParse(current, out var control) ? control.Device : ActiveDevice ?? InputDeviceKind.KeyboardMouse;
         _rebind?.Cancel();
-        return _rebind = new(this, target, binding, part, device.Value, cancel is null ? null : InputControl.Parse(cancel), share);
+        if (_gui is not null) _gui.KeysTaken = true;
+        return _rebind = new(this, target, binding, part, device.Value, cancel is null ? null : InputControl.Parse(cancel), share, timeout);
     }
 
     internal void Finish(InputRebind rebind)
     {
         if (_rebind != rebind) return;
         _rebind = null;
+        if (_gui is not null) _gui.KeysTaken = false;
         foreach (var action in _actions.Values) action.WaitForRelease();
     }
 
@@ -378,8 +388,8 @@ public sealed class InputActions : IDisposable
         if (changed) ActiveDevice = Devices.Activity;
         if (Devices.LastPad is { } used) _lastPad = used;
 
-        _rebind?.Listen();
-        foreach (var action in _actions.Values) action.Update(Devices, IsActive(action), seconds);
+        _rebind?.Listen(seconds);
+        foreach (var action in _actions.Values) action.Update(Devices, IsActive(action), seconds, Options);
 
         // Handlers may load another map or ask for a player's action, so they run over a copy.
         foreach (var pad in _left) _disconnected.Raise(pad);
@@ -394,6 +404,7 @@ public sealed class InputActions : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        if (_rebind is not null && _gui is not null) _gui.KeysTaken = false;
         Devices.Dispose();
     }
 }

@@ -24,7 +24,7 @@ public class Panel : Container
 
     private Thickness _padding; // Resolved in measure, used in arrange.
 
-    protected Thickness ContentPadding(Gui gui) => Padding ?? (Background ? gui.Theme.PanelPadding : default);
+    protected Thickness ContentPadding(Gui gui) => Padding ?? (Background ? gui.ActiveTheme.PanelPadding : default);
 
     protected override Vector2 MeasureCore(Gui gui, Vector2 available)
     {
@@ -43,7 +43,7 @@ public class Panel : Container
     protected override void DrawBackground(Gui gui, IGuiCanvas canvas)
     {
         if (!Background) return;
-        var theme = gui.Theme;
+        var theme = gui.ActiveTheme;
         if (BackgroundBlur)
         {
             var position = new Vector2(Bounds.X, Bounds.Y);
@@ -82,7 +82,7 @@ public class Stack : Container
 
     protected override Vector2 MeasureCore(Gui gui, Vector2 available)
     {
-        _spacing = Spacing ?? gui.Theme.Spacing;
+        _spacing = Spacing ?? gui.ActiveTheme.Spacing;
         var inner = Vector2.Max(available - Padding.Total, Vector2.Zero);
         // Children get the full cross length and unlimited main length.
         var offer = Compose(float.PositiveInfinity, Cross(inner));
@@ -155,8 +155,8 @@ public class Grid : Container
     protected override Vector2 MeasureCore(Gui gui, Vector2 available)
     {
         if (Columns < 1) throw new InvalidOperationException("A grid needs at least one column.");
-        _columnSpacing = ColumnSpacing ?? gui.Theme.Spacing;
-        _rowSpacing = RowSpacing ?? gui.Theme.Spacing;
+        _columnSpacing = ColumnSpacing ?? gui.ActiveTheme.Spacing;
+        _rowSpacing = RowSpacing ?? gui.ActiveTheme.Spacing;
         var visible = Children.Where(c => c.Visible).ToList();
         var rows = (visible.Count + Columns - 1) / Columns;
         _widths = new float[Columns];
@@ -228,7 +228,7 @@ public class ScrollView : Container
 
     protected override Vector2 MeasureCore(Gui gui, Vector2 available)
     {
-        _barWidth = gui.Theme.ScrollBarWidth;
+        _barWidth = gui.ActiveTheme.ScrollBarWidth;
         if (Content is not { } content) return Vector2.Zero;
         var size = content.Measure(gui, new Vector2(MathF.Max(0, available.X - _barWidth), float.PositiveInfinity));
         _contentHeight = size.Y;
@@ -256,7 +256,7 @@ public class ScrollView : Container
         base.Draw(gui, canvas);
         canvas.PopClip();
         if (Thumb() is not { } thumb) return;
-        var theme = gui.Theme;
+        var theme = gui.ActiveTheme;
         canvas.DrawRect(new Vector2(thumb.X, Bounds.Y), new Vector2(thumb.Width, Bounds.Height), gui.Fade(theme.Track with { W = theme.Track.W * 0.5f }, this));
         gui.DrawBox(canvas, thumb.Deflate(new Thickness(1, 0)), gui.Fade(_dragStart is null ? theme.ControlBorder : theme.Accent, this), default, MathF.Min(theme.CornerRadius, thumb.Width / 2));
     }

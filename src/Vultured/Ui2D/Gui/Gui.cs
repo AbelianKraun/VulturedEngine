@@ -45,7 +45,59 @@ public sealed class Gui
     /// <summary>The screen: a panel without background that fills the window. Add widgets here and anchor them with alignment and margin.</summary>
     public Panel Root { get; } = new() { Background = false };
 
-    public Theme Theme { get; set; }
+    /// <summary>The look the game gives the GUI. It is drawn with <see cref="ActiveTheme"/>.</summary>
+    public Theme Theme
+    {
+        get;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            field = value;
+            _activeTheme = null;
+        }
+    }
+
+    /// <summary>
+    /// <see cref="Theme"/> with <see cref="TextScale"/> and <see cref="HighContrast"/> on top, which the widgets measure and
+    /// draw with. A widget of your own should read it too.
+    /// </summary>
+    public Theme ActiveTheme => _activeTheme ??= (HighContrast ? Theme.WithHighContrast() : Theme).Scaled(TextScale);
+    private Theme? _activeTheme;
+
+    /// <summary>Multiplies the text sizes, control heights and spacing of the theme, from 0.5 to 4. <c>App.Options.TextScale</c> sets it.</summary>
+    public float TextScale
+    {
+        get;
+        set
+        {
+            if (!(value is >= 0.5f and <= 4)) throw new ArgumentOutOfRangeException(nameof(value), value, "The text scale must be from 0.5 to 4.");
+            field = value;
+            _activeTheme = null;
+        }
+    } = 1;
+
+    /// <summary>Replaces the colours of the theme with <see cref="Theme.WithHighContrast"/>. <c>App.Options.HighContrast</c> sets it.</summary>
+    public bool HighContrast
+    {
+        get;
+        set
+        {
+            field = value;
+            _activeTheme = null;
+        }
+    }
+
+    /// <summary>
+    /// Lets gamepads move the focus and press widgets all the time. Off, the default, they do so only while a dialog or a
+    /// list is open, since the same buttons play the game.
+    /// </summary>
+    public bool GamepadNavigation { get; set; }
+
+    /// <summary>The gamepads work the GUI now: the game's input actions read them as untouched.</summary>
+    public bool WantsGamepad => GamepadNavigation || _popup is not null || _modals.Count > 0;
+
+    /// <summary>A rebind waits for the next key or button, which must not also press a widget or close a dialog.</summary>
+    internal bool KeysTaken { get; set; }
     public IFontMetrics Font { get; set; }
     public IClipboard Clipboard { get; set; }
 
@@ -134,6 +186,7 @@ public sealed class Gui
             case GuiEventKind.PointerUp: PointerUp(e.Position); break;
             case GuiEventKind.PointerLeave: _pointerInside = false; break;
             case GuiEventKind.Wheel: Wheel(e.Wheel); break;
+            case GuiEventKind.Text or GuiEventKind.Key when KeysTaken: break;
             case GuiEventKind.Text: if (Focused?.IsEnabled == true) Focused.OnText(this, e.Character); break;
             case GuiEventKind.Key: Key(e.Key, e.Shift); break;
         }
@@ -320,7 +373,7 @@ public sealed class Gui
         if (Root.Visible) Root.Draw(this, canvas);
         foreach (var modal in _modals)
         {
-            canvas.DrawRect(Vector2.Zero, _screen, Theme.Overlay);
+            canvas.DrawRect(Vector2.Zero, _screen, ActiveTheme.Overlay);
             modal.Draw(this, canvas);
         }
         _popup?.DrawPopup(this, canvas);
@@ -330,9 +383,9 @@ public sealed class Gui
 
     private void DrawFocusRing(IGuiCanvas canvas, Rect bounds)
     {
-        var w = Theme.FocusRingWidth;
+        var w = ActiveTheme.FocusRingWidth;
         var r = bounds.Inflate(w + 1);
-        var color = Theme.FocusRing;
+        var color = ActiveTheme.FocusRing;
         canvas.DrawRect(r.Position, new Vector2(r.Width, w), color);
         canvas.DrawRect(new Vector2(r.X, r.Bottom - w), new Vector2(r.Width, w), color);
         canvas.DrawRect(new Vector2(r.X, r.Y + w), new Vector2(w, r.Height - 2 * w), color);
@@ -341,15 +394,15 @@ public sealed class Gui
 
     private void DrawTooltip(IGuiCanvas canvas, string text)
     {
-        var size = Theme.SmallFontSize;
+        var size = ActiveTheme.SmallFontSize;
         var maxWidth = MathF.Min(320, _screen.X - 16);
         var textSize = MeasureText(text, size, maxWidth);
         var padding = new Vector2(8, 5);
         var box = textSize + padding * 2;
         var position = _pointer + new Vector2(14, 22);
         position = Vector2.Clamp(position, Vector2.Zero, Vector2.Max(Vector2.Zero, _screen - box));
-        DrawBox(canvas, new Rect(position.X, position.Y, box.X, box.Y), Theme.TooltipBackground, default);
-        canvas.DrawText(text, position + padding, size, Theme.TooltipText, TextAlign.Left, maxWidth);
+        DrawBox(canvas, new Rect(position.X, position.Y, box.X, box.Y), ActiveTheme.TooltipBackground, default);
+        canvas.DrawText(text, position + padding, size, ActiveTheme.TooltipText, TextAlign.Left, maxWidth);
     }
 
     /// <summary>Width and height of text laid out as <see cref="IGuiCanvas.DrawText"/> would.</summary>
@@ -363,7 +416,7 @@ public sealed class Gui
 
     /// <summary>The colour faded for a disabled widget.</summary>
     public Vector4 Fade(Vector4 color, Widget widget) =>
-        widget.IsEnabled ? color : color with { W = color.W * Theme.DisabledAlpha };
+        widget.IsEnabled ? color : color with { W = color.W * ActiveTheme.DisabledAlpha };
 
     /// <summary>
     /// A box with a border: rounded with <see cref="RoundedMaskTexture"/>, square without. The border is drawn as the
@@ -372,8 +425,8 @@ public sealed class Gui
     /// </summary>
     public void DrawBox(IGuiCanvas canvas, Rect box, Vector4 fill, Vector4 border, float? cornerRadius = null)
     {
-        var radius = MathF.Min(cornerRadius ?? Theme.CornerRadius, MathF.Min(box.Width, box.Height) / 2);
-        var borderWidth = border.W > 0 ? Theme.BorderWidth : 0;
+        var radius = MathF.Min(cornerRadius ?? ActiveTheme.CornerRadius, MathF.Min(box.Width, box.Height) / 2);
+        var borderWidth = border.W > 0 ? ActiveTheme.BorderWidth : 0;
         if (borderWidth > 0) FillRounded(canvas, box, border, radius);
         if (fill.W > 0) FillRounded(canvas, box.Deflate(new Thickness(borderWidth)), fill, MathF.Max(0, radius - borderWidth));
     }

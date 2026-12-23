@@ -27,7 +27,7 @@ public sealed class InputRebind
     private readonly HashSet<InputControl> _down;
     private readonly string? _previous;
 
-    internal InputRebind(InputActions owner, InputAction action, int binding, string? part, InputDeviceKind device, InputControl? cancel, bool share)
+    internal InputRebind(InputActions owner, InputAction action, int binding, string? part, InputDeviceKind device, InputControl? cancel, bool share, float timeout)
     {
         _owner = owner;
         Action = action;
@@ -36,6 +36,7 @@ public sealed class InputRebind
         Device = device;
         _cancel = cancel;
         _share = share;
+        SecondsLeft = timeout;
         _previous = binding < action.Bindings.Count ? action.Bindings[binding].Part(part) : null;
         // What is down already, such as the key that asked for the rebind, must come up before it counts.
         _down = [.. InputControl.All.Where(IsDown)];
@@ -47,6 +48,10 @@ public sealed class InputRebind
     /// <summary>The only kind of device listened to.</summary>
     public InputDeviceKind Device { get; }
     public InputRebindState State { get; private set; }
+    /// <summary>Real time until it gives up, or infinity without a timeout.</summary>
+    public float SecondsLeft { get; private set; }
+    /// <summary>The control that was bound before, or null.</summary>
+    public string? Previous => _previous;
     /// <summary>The control the player used, once there is one.</summary>
     public string? Path { get; private set; }
     public IReadOnlyList<InputConflict> Conflicts { get; private set; } = [];
@@ -65,8 +70,13 @@ public sealed class InputRebind
         End(InputRebindState.Canceled, again: true);
     }
 
-    internal void Listen()
+    internal void Listen(float seconds)
     {
+        if ((SecondsLeft -= seconds) <= 0)
+        {
+            Cancel();
+            return;
+        }
         _down.RemoveWhere(control => !IsDown(control));
         if (_cancel is not null && !_down.Contains(_cancel) && IsDown(_cancel))
         {

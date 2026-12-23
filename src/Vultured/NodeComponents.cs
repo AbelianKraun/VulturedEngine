@@ -163,7 +163,7 @@ public sealed record TweenSettings
     public Keyframe[] Curve { get; init; } = [];
 }
 
-public enum WidgetKind { Panel, Stack, Grid, ScrollView, Label, Button, Checkbox, Toggle, Select, TextInput, Slider, Progress, Image, TouchStick, TouchButton }
+public enum WidgetKind { Panel, Stack, Grid, ScrollView, Label, Button, Checkbox, Toggle, Select, TextInput, Slider, Progress, Image, TouchStick, TouchButton, SettingsButton }
 
 public sealed record UiWidgetSettings
 {

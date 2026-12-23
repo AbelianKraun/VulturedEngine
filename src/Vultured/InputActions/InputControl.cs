@@ -118,7 +118,7 @@ public sealed class InputControl
         }
         foreach (var button in Enum.GetValues<MouseButton>().Distinct().Where(button => button != MouseButton.Unknown))
             yield return new($"Mouse/{button}", button <= MouseButton.Middle ? $"{button} Mouse Button" : $"Mouse Button {(int)button + 1}",
-                InputDeviceKind.KeyboardMouse, InputControlKind.Button, (d, player, _) => On(d.Mouse(player, button)));
+                InputDeviceKind.KeyboardMouse, InputControlKind.Button, (d, player, _) => On(d.Button(player, button)));
         yield return Moved("Mouse/Delta", "Mouse", InputDeviceKind.KeyboardMouse, InputControlKind.Vector, d => d.MouseDelta);
         yield return Moved("Mouse/DeltaX", "Mouse Left/Right", InputDeviceKind.KeyboardMouse, InputControlKind.Axis, d => new(d.MouseDelta.X, 0));
         yield return Moved("Mouse/DeltaY", "Mouse Up/Down", InputDeviceKind.KeyboardMouse, InputControlKind.Axis, d => new(d.MouseDelta.Y, 0));

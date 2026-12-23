@@ -66,6 +66,29 @@ public sealed record Theme
     public NineSlice? PanelSkin { get; init; }
     public NineSlice? ButtonSkin { get; init; }
 
+    /// <summary>This theme with text, controls and spacing <paramref name="factor"/> times as large.</summary>
+    public Theme Scaled(float factor) => factor == 1 ? this : this with
+    {
+        FontSize = FontSize * factor, SmallFontSize = SmallFontSize * factor, TitleFontSize = TitleFontSize * factor,
+        ControlHeight = ControlHeight * factor, Spacing = Spacing * factor, ScrollBarWidth = ScrollBarWidth * factor,
+        ControlPadding = ControlPadding * factor,
+    };
+
+    /// <summary>The sizes of this theme in black, white and yellow, with thick borders and focus ring and without skins.</summary>
+    public Theme WithHighContrast()
+    {
+        Vector4 black = new(0, 0, 0, 1), white = Vector4.One, yellow = new(1, 0.85f, 0, 1);
+        return this with
+        {
+            Text = white, TextMuted = white, TextOnAccent = black, Panel = black, PanelBorder = white,
+            Control = black, ControlHover = new(0.25f, 0.25f, 0.25f, 1), ControlPressed = new(0.4f, 0.4f, 0.4f, 1), ControlBorder = white,
+            Field = black, Accent = yellow, AccentHover = new(1, 0.95f, 0.5f, 1), Track = new(0.4f, 0.4f, 0.4f, 1),
+            Selection = new(0, 0.45f, 1, 1), FocusRing = new(0, 0.9f, 1, 1), Overlay = new(0, 0, 0, 0.8f),
+            TooltipBackground = black, TooltipText = white, DisabledAlpha = MathF.Max(DisabledAlpha, 0.6f),
+            BorderWidth = MathF.Max(BorderWidth, 2), FocusRingWidth = MathF.Max(FocusRingWidth, 4), PanelSkin = null, ButtonSkin = null,
+        };
+    }
+
     public static Theme Dark() => new()
     {
         Name = "Dark",

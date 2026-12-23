@@ -6,6 +6,16 @@ namespace Vultured;
 /// <summary>What an action gives a script: on or off, a number, or a direction.</summary>
 public enum InputActionType { Button, Axis, Vector }
 
+/// <summary>What the player's options (<c>App.Options</c>) do to an action.</summary>
+public enum InputActionRole
+{
+    Normal,
+    /// <summary>An axis or vector that turns the camera or aims: sensitivity and, for a vector, inverted Y apply.</summary>
+    Look,
+    /// <summary>A button that is held, such as sprint or crouch: the player can have it stay down from one press to the next.</summary>
+    Hold,
+}
+
 /// <summary>
 /// One way to drive an action: a single control in <paramref name="Path"/>, or a composite of buttons. A composite of
 /// <paramref name="Up"/>, <paramref name="Down"/>, <paramref name="Left"/> and <paramref name="Right"/> makes a vector no
@@ -55,6 +65,8 @@ public sealed record InputBinding(string? Path = null, string? Up = null, string
 public sealed record InputActionSettings(string Name, InputActionType Type = InputActionType.Button, InputBinding[]? Bindings = null)
 {
     public InputBinding[] Bindings { get; init; } = Bindings ?? [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public InputActionRole Role { get; init; }
 }
 
 /// <summary>Actions that are switched on and off together, such as those of the game and those of a menu.</summary>
@@ -94,7 +106,7 @@ public sealed record InputActionMap(InputActionSet[]? Sets = null)
                 new(Up: "Key/W", Down: "Key/S", Left: "Key/A", Right: "Key/D"),
                 new(Up: "Key/Up", Down: "Key/Down", Left: "Key/Left", Right: "Key/Right"),
                 new("Pad/LeftStick"), new("Touch/Stick:Move")]),
-            new("Look", InputActionType.Vector, [new("Mouse/Delta", Scale: 0.1f), new("Pad/RightStick")]),
+            new("Look", InputActionType.Vector, [new("Mouse/Delta", Scale: 0.1f), new("Pad/RightStick")]) { Role = InputActionRole.Look },
             new("Jump", InputActionType.Button, [new("Key/Space"), new("Pad/A"), new("Touch/Button:Jump")]),
             new("Fire", InputActionType.Button, [new("Mouse/Left"), new("Pad/RightTrigger")]),
         ]),
@@ -149,6 +161,11 @@ public sealed record InputActionMap(InputActionSet[]? Sets = null)
                 CheckName(action.Name, "action");
                 if (!actions.Add(action.Name)) throw new ArgumentException($"Two actions are called '{action.Name}'.");
                 if (!Enum.IsDefined(action.Type)) throw new ArgumentException($"The action '{action.Name}' has an unknown type.");
+                if (!Enum.IsDefined(action.Role)) throw new ArgumentException($"The action '{action.Name}' has an unknown role.");
+                if (action.Role == InputActionRole.Look && action.Type == InputActionType.Button)
+                    throw new ArgumentException($"'{action.Name}' is a Button action. The role Look is for an Axis or Vector.");
+                if (action.Role == InputActionRole.Hold && action.Type != InputActionType.Button)
+                    throw new ArgumentException($"'{action.Name}' is a {action.Type} action. The role Hold is for a Button.");
                 foreach (var binding in action.Bindings) Check(action, binding ?? throw new ArgumentException($"The action '{action.Name}' has an empty binding."));
             }
         }

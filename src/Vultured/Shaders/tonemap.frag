@@ -10,6 +10,8 @@ layout(push_constant) uniform Params {
     vec4 lift;   // rgb = lift, w = green-magenta tint (-1..1)
     vec4 gamma;  // rgb = gamma, w = levels per channel of the colour table, 0 without one
     vec4 gain;   // rgb = gain, w = strength of the colour table
+    vec4 filterRedGreen; // what the player's colour filter adds to red, then to green (ColorFilterShift), zero without one
+    vec4 filterBlue;     // xy = what it adds to blue
 } params;
 layout(set = 1, binding = 0) uniform sampler2D colorTable;
 
@@ -77,6 +79,10 @@ void main() {
         mapped = toLinear(pow(clamp(shown, 0.0, 1.0), 1.0 / params.gamma.rgb));
     }
     if (params.gamma.w > 0.0) mapped = mix(mapped, toLinear(lookUp(toScreen(mapped), params.gamma.w)), params.gain.w);
+
+    // The player's colour filter: every channel takes a share of its difference to the other two.
+    mapped = max(mapped + vec3(dot(params.filterRedGreen.xy, mapped.gb - mapped.r), dot(params.filterRedGreen.zw, mapped.rb - mapped.g),
+        dot(params.filterBlue.xy, mapped.rg - mapped.b)), 0.0);
 
     // Vignette: darken by distance from the centre, 0 at the middle, 1 at the corners.
     float corner = length(uv - 0.5) * 1.4142136;

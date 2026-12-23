@@ -109,6 +109,9 @@ internal sealed class PostVolumes
     private readonly List<(PostVolume Volume, PostVolumeSettings Settings, Scene Scene)> _items = [];
     private Scene? _active;
 
+    /// <summary>The player's options, which have the last word on every blend. Null for the authored look.</summary>
+    internal PlayerOptions? Options { get; set; }
+
     /// <summary>Whether some volume can turn motion blur on, which needs last frame's transforms whoever draws.</summary>
     internal bool MayBlurMotion { get; private set; }
 
@@ -166,6 +169,7 @@ internal sealed class PostVolumes
         }
         CheckLayout(result.Lut);
         if (foggy) result.Fog = fog.Blended(result.FogDensity, result.FogColor);
+        Options?.Adjust(result);
         return result;
     }
 

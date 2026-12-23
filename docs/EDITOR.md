@@ -576,6 +576,7 @@ The console keeps the last 1000 messages.
 | Particles and volumetric flames | **Particle emitter**, **Volumetric flame** | `component_set` with `particles` or `flame` |
 | Ribbon trails that follow a node in Play | **Trail emitter** | `component_set` with `trail` |
 | Sounds, streaming, mixer bus, occlusion and preview, see [Audio](AUDIO.md) | **Audio source**, **Assets** | `asset_import_audio`, `component_set` with `audio` |
+| What a new player finds in the settings menu | **Project → Player options** | `project_options`, `project_options_set` |
 | Mixer buses, effects, ducking and snapshots | **View → Mixer** | `project_audio`, `project_audio_set` |
 | Reverb and treble inside a volume | **Acoustic zone** | `component_set` with `acousticZone` |
 | glTF skinning and animations | **Mesh Renderer**, **Animator** | `asset_model_inspect`, `asset_instantiate`, `asset_animation_events`, `component_set` with `meshRenderer` or `animator` |
@@ -788,6 +789,10 @@ From a script, `App.AddBehaviour<Pinwheel>(node, wheel => wheel.Speed = 200)` se
 ### Window and display
 
 `App.Window` changes the game's window: fullscreen, size, monitor, VSync, frame-rate cap and title, and quits the game. The **Project** tab of the inspector sets the defaults. See [Window and display](WINDOW.md).
+
+### Settings menu and accessibility
+
+`App.SettingsMenu.Open()` shows a ready-made settings screen, and the UI widget kind **SettingsButton** opens it without a script. `App.Options` holds the player's text size, contrast, colour filter, quality and sensitivity. **Player options** in the **Project** tab sets the defaults. See [Settings menu and accessibility](PLAYER_SETTINGS.md).
 
 ### Virtual cameras and camera shake
 

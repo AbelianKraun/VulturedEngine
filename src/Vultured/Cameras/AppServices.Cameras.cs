@@ -4,10 +4,6 @@ namespace Vultured;
 
 public sealed partial class AppServices
 {
-    /// <summary>The section of the player's settings that holds what the player chose for cameras.</summary>
-    private const string CameraSection = "vultured.camera";
-    private float _shakeScale = 1;
-
     /// <summary>
     /// The scene's camera director: the live virtual camera, the blends between them and the size of shakes; the same as
     /// <see cref="Scene.Cameras"/>. An additive scene has its own, for its own main camera.
@@ -41,18 +37,12 @@ public sealed partial class AppServices
 
     /// <summary>
     /// The player's own setting for camera shake, from 0 (off, for players it makes ill) to 1. It is kept with
-    /// <see cref="Settings"/> and holds for every scene of the game.
+    /// <see cref="Settings"/> and holds for every scene of the game. The same as <c>App.Options.CameraShake</c>.
     /// </summary>
     public float ShakeScale
     {
-        get => SaveStore?.Settings is not { } settings ? _shakeScale
-            : settings.Has(CameraSection) ? Math.Clamp(settings.Section(CameraSection).Get("shake", 1f), 0, 1) : 1;
-        set
-        {
-            if (!float.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(value), value, "The shake scale must be within 0 and 1.");
-            _shakeScale = Math.Clamp(value, 0, 1);
-            SaveStore?.Settings.Section(CameraSection).Set("shake", _shakeScale);
-        }
+        get => Options.CameraShake;
+        set => Options.CameraShake = value;
     }
 
     /// <summary>The shakes of the session, shared by its scenes.</summary>

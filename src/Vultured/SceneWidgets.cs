@@ -6,7 +6,7 @@ namespace Vultured;
 /// <summary>The GUI widgets of a scene's Widget components, as the desktop and browser players and the editor build them.</summary>
 internal static class SceneWidgets
 {
-    internal static Widget Create(Node node, UiWidgetSettings value, Func<string, Texture?> resolve)
+    internal static Widget Create(Node node, UiWidgetSettings value, Func<string, Texture?> resolve, SettingsMenu? settings = null)
     {
         var text = value.Text ?? node.Name;
         var skin = value.Skin is { } key && resolve(key) is { } texture
@@ -28,6 +28,8 @@ internal static class SceneWidgets
             WidgetKind.Image => new Image { Texture = value.Image is { } image ? resolve(image) : null, Tint = value.Tint },
             WidgetKind.TouchStick => new TouchStick { Control = value.Control ?? node.Name, TouchOnly = value.TouchOnly },
             WidgetKind.TouchButton => new TouchButton { Control = value.Control ?? node.Name, TouchOnly = value.TouchOnly, Text = text },
+            // The editor's preview has no menu to open.
+            WidgetKind.SettingsButton => new Button(value.Text ?? "Settings", settings is null ? null : () => settings.Open()) { Primary = value.Primary, Skin = skin },
             _ => throw new ArgumentOutOfRangeException(nameof(value.Kind)),
         };
         widget.Width = value.Width > 0 ? value.Width : float.NaN;

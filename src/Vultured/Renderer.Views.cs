@@ -194,7 +194,9 @@ public sealed unsafe partial class Renderer
             PrepareElectricity(slot, electricArcs, view.LayerMask);
             uniforms.FogGrid = fog.Prepare(_frameIndex, Fog, in uniforms.ViewProjection, camera.Near, camera.Far, uniforms.CloudWind.Z, _weather?.Current);
             var debugView = DebugViewOf(view);
-            var settings = debugView.ShowsData() ? DebugViews.DataPicture : view.PostProcessing ?? PostProcessing;
+            var settings = debugView.ShowsData() ? DebugViews.DataPicture : view.PostProcessing is { } authored ? Options.Adjust(authored) : PostProcessing;
+            // A texture shows up in the main view, which filters it with everything else.
+            if (view.Target is not null && settings.Filter != default) settings = settings with { Filter = default };
             PrepareScreenSpace(view, camera, frameSet, post.Hdr, settings, debugView, ref uniforms);
             var exposure = debugView.ShowsData() ? 1f : AppliedExposure(view, settings);
             uniforms.ScreenSpace.W = 1f / MathF.Max(exposure, 1e-4f);

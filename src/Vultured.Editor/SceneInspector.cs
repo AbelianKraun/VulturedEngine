@@ -118,10 +118,13 @@ internal sealed partial class EditorApp
             ImGui.TextWrapped("Named keys for App.InputBindings, one per line, for example Jump=Space.");
             EditorWidgets.InputTextMultiline("##actionBindings", ref _projectInput, 8192, new(-1, 84 * Scale));
         }
+        DrawPlayerOptions();
         if (EditorWidgets.Action("Save project settings")) Try(() =>
         {
+            _optionsDraft.Validate();
             _projectHeader = _project.UpdateProject(_projectName.Trim(), _projectVersion.Trim(), _projectStartup, _windowDraft, ParseBindings(_projectInput));
             _projectHeader = _project.SetInputMap(_projectInputMap);
+            _projectHeader = _project.UpdateOptions(_ => _optionsDraft);
             Report("Saved project settings");
         });
         ImGui.SameLine();
@@ -135,6 +138,7 @@ internal sealed partial class EditorApp
     {
         var settings = _project.Settings;
         _windowDraft = settings.Window ?? new();
+        _optionsDraft = settings.Options ?? new();
         _projectName = settings.Name;
         _projectVersion = settings.ReleaseVersion;
         _projectStartup = settings.StartupScene;

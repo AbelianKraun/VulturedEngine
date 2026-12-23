@@ -11,6 +11,9 @@ public sealed record SceneRuntimeResources
     public InputActions? Input { get; init; }
     /// <summary>The session's window, which the host updates. Without it the runtime drives the application's window and keeps nothing in the settings.</summary>
     internal GameWindow? Window { get; init; }
+    /// <summary>The session's player options and settings menu. Without them the runtime uses the application's options and makes a menu.</summary>
+    internal PlayerOptions? Options { get; init; }
+    internal SettingsMenu? SettingsMenu { get; init; }
     /// <summary>The problems the session's scripts report. Without it the runtime keeps its own list.</summary>
     public ProblemReports? Problems { get; init; }
     public Func<string, PcmData>? ReadPcm { get; init; }

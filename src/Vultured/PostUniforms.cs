@@ -14,8 +14,11 @@ namespace Vultured;
 /// <param name="Lift">Lift, green-magenta tint.</param>
 /// <param name="Gamma">Gamma, levels per channel of the colour table (0 without one).</param>
 /// <param name="Gain">Gain, strength of the colour table.</param>
+/// <param name="FilterRedGreen">What the player's colour filter adds to red, then to green (<see cref="ColorFilterShift"/>).</param>
+/// <param name="FilterBlue">What it adds to blue, two unused.</param>
 [StructLayout(LayoutKind.Sequential)]
-internal readonly record struct PostUniforms(Vector4 Grade, Vector4 Finish, Vector4 Effects, Vector4 Lift, Vector4 Gamma, Vector4 Gain)
+internal readonly record struct PostUniforms(Vector4 Grade, Vector4 Finish, Vector4 Effects, Vector4 Lift, Vector4 Gamma, Vector4 Gain,
+    Vector4 FilterRedGreen, Vector4 FilterBlue)
 {
     /// <summary>The bloom chain halves the image this many times.</summary>
     internal const int BloomLevels = 5;
@@ -30,7 +33,8 @@ internal readonly record struct PostUniforms(Vector4 Grade, Vector4 Finish, Vect
             new Vector4(bloomStrength / BloomLevels, settings.Fxaa ? 1 : 0, settings.AutoExposure ? 1 : 0, 0),
             new Vector4(settings.Lift, settings.Tint),
             new Vector4(settings.Gamma, settings.LutStrength > 0 ? lutSize : 0),
-            new Vector4(settings.Gain, settings.LutStrength));
+            new Vector4(settings.Gain, settings.LutStrength),
+            new Vector4(settings.Filter.Red, settings.Filter.Green.X, settings.Filter.Green.Y), new Vector4(settings.Filter.Blue, 0, 0));
 }
 
 /// <summary>

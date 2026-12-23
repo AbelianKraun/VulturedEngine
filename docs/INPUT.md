@@ -51,10 +51,11 @@ public sealed class Player : Behaviour
 ```
 
 - `Action(name)` has `Pressed`, `Released`, `Held`, `HeldSeconds`, `Value` and `Vector`, and the events `WhenPressed`, `WhenReleased` and `WhenChanged`. An unknown name throws an exception that lists the actions; `Find(name)` returns null instead.
+- An action's `Role`, set in its inspector, says how the [player's options](PLAYER_SETTINGS.md#player-options) reach it. `Look` follows the sensitivity and inverted look, `Hold` lets the player turn holding into a toggle.
 - Values change once per frame, before the scripts. Read them in `Update`: a frame can run `FixedUpdate` several times or not at all.
 - A handler that a behaviour adds goes away when the behaviour stops.
 - `EnableSet("Menu")`, `EnableSet("Gameplay", false)` and `UseSet("Menu")`, which switches all others off, take effect on the next frame. A button that is down when its set comes on counts once it is pressed again.
-- Keys typed into a text field, and clicks on the GUI, are not actions.
+- Keys typed into a text field, and clicks on the GUI, are not actions. Neither are gamepad presses while a dialog or list is open.
 - `Load(map)` replaces every action, `SetAction` and `RemoveAction` change one. A project can keep more maps as assets: `App.Input.Load(InputActionMap.Parse(json))`.
 
 ## Gamepads
@@ -71,16 +72,18 @@ Each control keeps the finger that came down on it. The left mouse button works 
 
 ## Let the player rebind
 
+The [settings menu](PLAYER_SETTINGS.md#rebind-controls) has a page that does all of this. To build your own:
+
 ```csharp
 var rebind = App.Input.Rebind("Jump");
 await App.Until(() => rebind.State != InputRebindState.Listening);
 if (rebind.Conflicts.Count > 0) rebind.Undo();
 ```
 
-- `Rebind(action, binding, part, device, cancel, share)` waits for the next press on the kind of device the binding has now. Escape cancels. Every action reads zero meanwhile, and the press that was chosen does not trigger the action.
+- `Rebind(action, binding, part, device, cancel, share, timeout)` waits for the next press on the kind of device the binding has now. Escape or `timeout` seconds cancel. Every action reads zero meanwhile, and the press that was chosen does not trigger the action.
 - `binding` is a position in `Action(name).Bindings`; one past the end adds a binding. `part` names a part of a composite, such as `"up"`.
 - `Conflicts` lists the other places that use the control, in the same set or in sets that are on together. `Undo()` restores the previous control, and `share: false` refuses the new one from the start.
-- `Bind` sets a control without waiting, and `ResetBindings()` or `ResetBindings("Jump")` returns to the authored ones.
+- `Bind` sets a control without waiting, and `ResetBindings()` or `ResetBindings("Jump")` returns to the authored ones. `rebind.Previous` is the control it had, to give to the other action.
 - Only the differences are saved, in the `vultured.input` section of [`App.Settings`](SAVES.md), so a later change to the map reaches every binding the player did not touch.
 
 For prompts, `Prompt("Jump")` gives the text and glyph ids for the device used last: `Space` and `key_space`, or `Cross` and `playstation_cross`. `ActiveDevice` and `ActiveDeviceChanged` tell when to refresh them. Vultured ships no glyph pictures.

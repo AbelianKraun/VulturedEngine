@@ -182,6 +182,8 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly InputBindings _bindings;
     private readonly ProblemReports _problems = new();
     private readonly InputActions _actions;
+    private readonly PlayerOptions _options = new();
+    private readonly SettingsMenu _menu;
     private readonly BrowserWindow _browserWindow;
     /// <summary>The window the scripts of every scene drive.</summary>
     internal GameWindow Window { get; }
@@ -235,8 +237,13 @@ internal sealed partial class BrowserSession : IDisposable
         Window = new GameWindow(_browserWindow, _browserWindow.Request with { FrameRateCap = settings.Window?.FrameRateCap ?? 0 }, () => _saves.Settings);
         _browserWindow.Begin(Window.Saved);
         Window.Settle();
+        _options.Attach(_gui);
+        _options.Start(settings.Options, () => _saves.Settings);
+        _actions.Options = _options;
+        _menu = new SettingsMenu(_gui, _options, Window, _audio.Mixer, _actions, () => _saves.Settings, browser: true);
         // Light images and fog history keyed by the previous session's assets must not leak into this one.
         WebGpuRenderer.ResetSharedGpu();
+        WebGpuRenderer.Options = _options;
         foreach (var (name, key) in settings.Input ?? []) _bindings.Set(name, key);
         try
         {
@@ -313,7 +320,7 @@ internal sealed partial class BrowserSession : IDisposable
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas, _gui,
                 item.Renderer.MaterialAsset, _project.Open, _project.OpenTexture)
             {
-                Window = Window,
+                Window = Window, Options = _options, SettingsMenu = _menu,
                 InputBindings = _bindings, Input = _actions, Problems = _problems, Scenes = _loading, Physics = _physics, Ground = _physics.ProbeGround, Clearance = _physics.CameraRoom, Shakes = _shakes, Videos = item.Videos, Nodes = new(nodes => AddNodes(item, nodes), nodes => RemoveNodes(item, nodes), ReadPrefab), Time = _time, SaveStore = _saves,
                 SceneAudio = item.Sounds, OpenStream = OpenAudioStream,
                 CollisionMatrix2D = _collisions,
@@ -351,7 +358,7 @@ internal sealed partial class BrowserSession : IDisposable
     {
         foreach (var node in nodes)
             if (node.Components?.Widget is { } settings)
-                SceneWidgets.Attach(node, SceneWidgets.Create(node, settings, key => PackageImage(key)), _gui.Root, item.App.ComponentWidgets);
+                SceneWidgets.Attach(node, SceneWidgets.Create(node, settings, key => PackageImage(key), _menu), _gui.Root, item.App.ComponentWidgets);
     }
 
     /// <summary>The scene's Video components, each a player bound to its node's mesh, as SceneRuntime creates them.</summary>
@@ -595,6 +602,7 @@ internal sealed partial class BrowserSession : IDisposable
         scale = scale > 0 && float.IsFinite(scale) ? scale : 1;
         _guiScale = scale;
         _gui.Font = _canvas.Font;
+        _guiDevices.PollGamepads(_gui.WantsGamepad, _time.UnscaledDelta);
         _guiDevices.Drain(_guiInput, pointerBlocked: Input.Mice[0].Cursor.CursorMode is CursorMode.Raw or CursorMode.Disabled,
             keyboardBlocked: false);
         var events = _guiInput.Events;

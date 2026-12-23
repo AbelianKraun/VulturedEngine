@@ -11,6 +11,8 @@ internal sealed record InputHost
     public Func<bool>? KeyboardBlocked { get; init; }
     /// <summary>The mouse is over something that uses it. A button held from before keeps working.</summary>
     public Func<bool>? PointerBlocked { get; init; }
+    /// <summary>The gamepads work something else, such as a menu.</summary>
+    public Func<bool>? GamepadBlocked { get; init; }
     public Gui? Gui { get; init; }
     /// <summary>From the units of the context's mouse to those of the GUI.</summary>
     public Func<Vector2, Vector2>? ToGui { get; init; }
@@ -68,6 +70,8 @@ internal sealed class InputDevices : IDisposable
     private CursorMode _cursorMode;
     private float _pinchDistance;
     private bool _touched, _keyboardWasBlocked;
+    /// <summary>A menu has the pads, or had them and a button it used is still down.</summary>
+    private bool _padsTaken;
 
     public InputDevices(IInputContext? context, InputHost host)
     {
@@ -107,14 +111,16 @@ internal sealed class InputDevices : IDisposable
     public InputGamepad? LastPad { get; private set; }
     /// <summary>The pads by player; a slot whose pad left is null.</summary>
     public IReadOnlyList<InputGamepad?> Pads => _pads;
+    public IMouse? Mouse => _mice.Count > 0 ? _mice[0] : null;
 
     public bool Key(int? player, Key key) => player is null or 0 && _keys.Contains(key);
-    public bool Mouse(int? player, MouseButton button) => player is null or 0 && _buttons.Contains(button);
+    public bool Button(int? player, MouseButton button) => player is null or 0 && _buttons.Contains(button);
 
     /// <summary>The strongest value of the player's pad, or of every pad when <paramref name="player"/> is null.</summary>
     public Vector2 Pad(int? player, Func<IGamepad, float?, Vector2> read, float? deadZone)
     {
         var best = Vector2.Zero;
+        if (_padsTaken) return best;
         for (var index = 0; index < _pads.Count; index++)
             if (_pads[index] is { } pad && (player is null || player == index) && read(pad.Device, deadZone) is var value && value.LengthSquared() > best.LengthSquared())
                 best = value;
@@ -301,16 +307,22 @@ internal sealed class InputDevices : IDisposable
         if (_context is not null)
             for (var index = 0; index < _context.Gamepads.Count; index++)
                 if (_context.Gamepads[index] is { IsConnected: true } device && !IsKnown(device)) connected.Add(Connect(device));
+        var pressed = false;
         foreach (var pad in _pads)
-            if (pad is not null && Used(pad.Device)) (Activity, LastPad) = (InputDeviceKind.Gamepad, pad);
+        {
+            if (pad is null) continue;
+            if (Used(pad.Device)) (Activity, LastPad) = (InputDeviceKind.Gamepad, pad);
+            pressed |= Pressed(pad.Device);
+        }
+        _padsTaken = _host.GamepadBlocked?.Invoke() == true || _padsTaken && pressed;
 
-        static bool Used(IGamepad pad)
+        static bool Used(IGamepad pad) => Pressed(pad) || GamepadActions.Stick(pad, 0).Length() > 0.5f || GamepadActions.Stick(pad, 1).Length() > 0.5f;
+
+        static bool Pressed(IGamepad pad)
         {
             for (var index = 0; index < pad.Buttons.Count; index++)
                 if (pad.Buttons[index].Pressed) return true;
-            for (var side = 0; side < 2; side++)
-                if (GamepadActions.Stick(pad, side).Length() > 0.5f || GamepadActions.Trigger(pad, side) > 0.5f) return true;
-            return false;
+            return GamepadActions.Trigger(pad, 0) > 0.5f || GamepadActions.Trigger(pad, 1) > 0.5f;
         }
     }
 

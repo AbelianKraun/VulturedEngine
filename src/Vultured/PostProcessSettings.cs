@@ -111,6 +111,9 @@ public sealed record PostProcessSettings
     [JsonIgnore]
     public Texture? LutTexture { get; set; }
 
+    /// <summary>The shift of the player's colour filter (<see cref="PlayerOptions.ColorFilter"/>).</summary>
+    internal ColorFilterShift Filter { get; init; }
+
     /// <summary>Darkening of the corners, 0 (off) to 1.</summary>
     public float Vignette { get; set; }
 

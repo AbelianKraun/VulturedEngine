@@ -1,6 +1,6 @@
 # Window and display
 
-`App.Window` lets a game change its own window: fullscreen, size, monitor, VSync, frame-rate cap, title and minimum size. It also closes the game. The same names work in the desktop player, in the editor's Play and in the browser.
+`App.Window` lets a game change its own window: fullscreen, size, monitor, VSync, frame-rate cap, title and minimum size. It also closes the game. The same names work in the desktop player, in the editor's Play and in the browser. For a ready-made screen where the player chooses these, see [Settings menu and accessibility](PLAYER_SETTINGS.md).
 
 ## Change the window from a script
 

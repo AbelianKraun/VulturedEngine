@@ -263,6 +263,10 @@ Each particle costs about 0.4 µs of CPU per frame. At that rate this machine ke
 
 `App.Window` works with the canvas. The browser enters fullscreen only on a click or a key press, and `Quit()` does nothing. See [Window and display](WINDOW.md#in-the-browser).
 
+### Settings menu and player options
+
+`App.SettingsMenu` and `App.Options` work as on desktop. Rows for the resolution, the monitor, VSync and motion blur are faded with the reason. See [Settings menu and accessibility](PLAYER_SETTINGS.md#in-the-browser).
+
 ### Save games and player settings
 
 `App.Saves` and `App.Settings` work as on desktop and keep their data in `localStorage`: about 5 MB for each site, and no velocities. See [Save games and player settings](SAVES.md#where-the-files-are).

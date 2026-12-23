@@ -121,7 +121,7 @@ A failed `Save` or `Load` logs an error and fails its task. The game goes on.
 - A damaged slot appears in `List()` with its `Error`. It does not load and stays on disk.
 - A write goes to a temporary file that then replaces the slot. If the write fails, the slot keeps its previous save.
 - Damaged settings are reported and the game starts with the defaults.
-- The section `vultured.input` of `App.Settings` belongs to [input actions](INPUT.md), which keep the player's own bindings there, `vultured.window` to the [window](WINDOW.md#what-is-remembered) and `vultured.camera` to the [camera shake](CAMERAS.md#let-players-turn-it-down).
+- The section `vultured.input` of `App.Settings` belongs to [input actions](INPUT.md), which keep the player's own bindings there, `vultured.window` to the [window](WINDOW.md#what-is-remembered), `vultured.camera` to the [camera shake](CAMERAS.md#let-players-turn-it-down), `vultured.options` to the [player options](PLAYER_SETTINGS.md#player-options) and `vultured.menu` to the rows a game adds to the settings menu.
 
 ## Where the files are
 

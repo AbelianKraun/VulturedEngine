@@ -28,6 +28,7 @@ internal sealed class ScenePlayer : IDisposable
     private readonly InputBindings _input;
     private readonly InputActions _actions;
     private readonly SaveGames _saves;
+    private readonly SettingsMenu _menu;
     private readonly CameraShakes _shakes = new();
     private readonly List<Scene> _additive = [];
     private readonly Dictionary<string, RunningScene> _running = new(StringComparer.Ordinal);
@@ -40,7 +41,7 @@ internal sealed class ScenePlayer : IDisposable
 
     public ScenePlayer(Application app, ProjectAssets assets, string[] names, Func<string, Scene> read,
         byte[]? assembly, Action<Scene> setActive, ISaveStorage saves, ProjectLayers? layers = null, Dictionary<string, Key>? input = null, InputActionMap? actions = null,
-        ProjectWindow? window = null, AudioMixerSettings? audio = null)
+        ProjectWindow? window = null, AudioMixerSettings? audio = null, PlayerOptionSettings? options = null)
     {
         _app = app;
         _assets = assets;
@@ -62,6 +63,9 @@ internal sealed class ScenePlayer : IDisposable
         _actions = new(app.ScriptInput, actions, () => _saves.Settings, InputHost.Of(app));
         Problems.SceneOf = SceneOf;
         Window = new(app.WindowBackend, window?.Over(app.WindowBackend.Request), () => _saves.Settings);
+        app.PlayerOptions.Start(options, () => _saves.Settings);
+        _actions.Options = app.PlayerOptions;
+        _menu = new(app.Gui, app.PlayerOptions, Window, app.Audio.Mixer, _actions, () => _saves.Settings);
     }
 
     /// <summary>The window the scripts of every scene drive.</summary>
@@ -143,6 +147,7 @@ internal sealed class ScenePlayer : IDisposable
             if (!additive) graphics.ApplyTerrain(scene);
             runtime = new SceneRuntime(_app, scene, assembly: null,
                 graphics.RuntimeResources with { Scenes = Loading, CollisionMatrix = _layers?.Matrix(), InputBindings = _input, Input = _actions, Problems = Problems, Window = Window, Shakes = _shakes,
+                    Options = _app.PlayerOptions, SettingsMenu = _menu,
                     Saves = new(_saves, name, additive) },
                 isolatedWidgets: true, sharedScripts: _assembly, applyLandscape: additive
                     ? _ => throw new InvalidOperationException("Only the active scene can supply a landscape.")
@@ -183,6 +188,9 @@ internal sealed class ScenePlayer : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        // While the settings still take the answers an open dialog stands for.
+        _app.Gui.ClosePopup();
+        foreach (var dialog in _app.Gui.Modals.Reverse().ToArray()) _app.Gui.CloseModal(dialog);
         _app.Renderer.Terrain = _previousTerrain;
         foreach (var key in _running.Keys.ToArray()) Remove(key);
         Loading.Dispose();
@@ -191,10 +199,9 @@ internal sealed class ScenePlayer : IDisposable
         _saves.Close();
         _sharedMaterials.Dispose();
         _assembly.Unload();
-        _app.Gui.ClosePopup();
-        foreach (var dialog in _app.Gui.Modals.ToArray()) _app.Gui.CloseModal(dialog);
         _app.Gui.Root.Clear();
         foreach (var widget in _previousWidgets) _app.Gui.Root.Add(widget);
         _app.Gui.Theme = _previousTheme;
+        _app.PlayerOptions.Start(null, null);
     }
 }

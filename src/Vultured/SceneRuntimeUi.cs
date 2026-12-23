@@ -10,7 +10,7 @@ public sealed partial class SceneRuntime
 
     private void AddWidget(Node node, UiWidgetSettings value, SceneRuntimeResources assets)
     {
-        var widget = SceneWidgets.Create(node, value, key => ResolveTexture(key, assets));
+        var widget = SceneWidgets.Create(node, value, key => ResolveTexture(key, assets), _services.SettingsMenu);
         SceneWidgets.Attach(node, widget, _application.Gui.Root, _widgets);
     }
 

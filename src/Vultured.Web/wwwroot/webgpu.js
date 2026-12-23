@@ -781,8 +781,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     let ldr;
     let postGroups;
     let postTexels;
-    // PostUniforms from C#: grade, finish, effects, lift, gamma and gain, and the id of the colour table.
-    const postFloats = 24;
+    // PostUniforms from C#: grade, finish, effects, lift, gamma, gain and the colour filter, and the id of the colour table.
+    const postFloats = 32;
     const colorTableFloat = 19;
     let postValues = new Float32Array(postFloats);
     let postLut = 0;

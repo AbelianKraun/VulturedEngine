@@ -17,6 +17,7 @@ internal sealed class InputStation : KeyScript
             new("Move", InputActionType.Vector, [
                 new(Up: "Key/Up", Down: "Key/Down", Left: "Key/Left", Right: "Key/Right"), new("Pad/DPad"), new("Touch/Stick:Move")]),
             new("Hop", InputActionType.Button, [new("Key/Enter"), new("Pad/A"), new("Touch/Button:Hop")]),
+            new("Settings", InputActionType.Button, [new("Key/I"), new("Pad/Start")]),
         ]),
     ]);
 

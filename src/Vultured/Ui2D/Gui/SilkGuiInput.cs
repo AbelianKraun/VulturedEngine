@@ -4,17 +4,19 @@ using Silk.NET.Input;
 namespace Vultured.Ui;
 
 /// <summary>
-/// Turns Silk.NET keyboard and mouse events into <see cref="GuiEvent"/>s, and is the system clipboard through
+/// Turns Silk.NET keyboard, mouse and gamepad input into <see cref="GuiEvent"/>s, and is the system clipboard through
 /// the first keyboard. Events queue up between frames; <see cref="Drain"/> hands them to the GUI.
-/// A gamepad adapter would queue <see cref="GuiKey"/> navigation actions the same way.
 /// </summary>
 public sealed class SilkGuiInput : IClipboard
 {
     private readonly GuiInput _queue = new();
     private readonly IKeyboard? _keyboard;
+    private readonly IInputContext _input;
+    private readonly GuiGamepads _gamepads = new();
 
     public SilkGuiInput(IInputContext input)
     {
+        _input = input;
         _keyboard = input.Keyboards.Count > 0 ? input.Keyboards[0] : null;
         foreach (var mouse in input.Mice)
         {
@@ -68,6 +70,14 @@ public sealed class SilkGuiInput : IClipboard
             _ => null,
         };
     }
+
+    /// <summary>
+    /// Reads the gamepads for a frame: the D-pad and the left stick move the focus and repeat while held, A accepts, B
+    /// cancels and the shoulder buttons step through the widgets.
+    /// </summary>
+    /// <param name="wanted">Whether the presses are for the GUI (<see cref="Gui.WantsGamepad"/>). Otherwise they are only followed.</param>
+    /// <param name="seconds">Real time since the last call.</param>
+    public void PollGamepads(bool wanted, float seconds) => _gamepads.Poll(_input, wanted ? _queue : null, seconds);
 
     /// <summary>
     /// Moves the queued events into <paramref name="target"/>. While something drawn above the GUI (the debug UI)

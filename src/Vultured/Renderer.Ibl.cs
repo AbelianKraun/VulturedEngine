@@ -10,14 +10,17 @@ public sealed unsafe partial class Renderer
     private EnvironmentMap? _skybox;
     private DescriptorSet _skyboxSet; // Material-layout set; binding 0 holds the equirect image.
     private Pipeline _skyboxPipeline;
+    /// <summary>The drawn scene's own settings, which <see cref="_settings"/> are what the player's quality leaves of.</summary>
+    private SceneRendering? _sceneSettings;
     private readonly ulong[] _frameIblViews = new ulong[FramesInFlight];
 
     /// <summary>Takes the settings of the scene about to be drawn, and its <see cref="SceneRendering.Skybox"/>.</summary>
     private void UseSettings(SceneRendering settings)
     {
-        if (!ReferenceEquals(settings, _settings))
+        _settings = Options.Reduce(settings);
+        if (!ReferenceEquals(settings, _sceneSettings))
         {
-            _settings = settings;
+            _sceneSettings = settings;
             settings.Fog.ResetHistory(); // The fog history belongs to the previous scene.
         }
         var value = settings.Skybox;
