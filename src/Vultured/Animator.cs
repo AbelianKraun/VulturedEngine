@@ -1,33 +1,232 @@
 namespace Vultured;
 
-/// <summary>Playback state for a model instance. Times are in seconds.</summary>
-public sealed class Animator(ModelInstance model)
+/// <summary>
+/// A marker that playback passed. <paramref name="Time"/> is its place in the clip in seconds and <paramref name="Weight"/>
+/// how much of the clip showed, so a script can ignore the faint end of a fade.
+/// </summary>
+public readonly record struct AnimationEvent(string Name, string Clip, float Time, float Weight, string Layer);
+
+/// <summary>
+/// Plays a model's clips. The members on the animator itself drive its base layer; <see cref="AddLayer(string, bool)"/> puts
+/// others over it. Times are in seconds.
+/// </summary>
+public sealed class Animator
 {
-    public ModelInstance Model { get; } = model;
-    public int ClipIndex { get; private set; } = -1;
-    public float Position { get; private set; }
+    private readonly List<AnimatorLayer> _layers = [];
+    private readonly Dictionary<string, float> _parameters = new(StringComparer.Ordinal);
+    private readonly List<BlendSpace> _blendSpaces = [];
+    private readonly List<AnimationEvent> _raised = [];
+    private readonly IReadOnlyList<AnimationMarker>[] _events;
+    private readonly PoseBlend _blend;
+    private RootTrack? _root;
+
+    public Animator(ModelInstance model)
+    {
+        Model = model;
+        _blend = new PoseBlend(model.Rig.Count);
+        _events = [.. model.Clips.Select(clip => (IReadOnlyList<AnimationMarker>)[.. clip.Events.OrderBy(marker => marker.Time)])];
+        Base = new AnimatorLayer(this, "Base", additive: false);
+        _layers.Add(Base);
+    }
+
+    public ModelInstance Model { get; }
+
+    /// <summary>The layer under all others.</summary>
+    public AnimatorLayer Base { get; }
+
+    /// <summary>The base layer and the ones over it, in the order they apply.</summary>
+    public IReadOnlyList<AnimatorLayer> Layers => _layers;
+
+    public int ClipIndex => Base.ClipIndex;
+    public BlendSpace? BlendSpace => Base.BlendSpace;
+    public float Position => Base.Position;
     public bool Playing { get; set; }
-    public bool Loop { get; set; } = true;
+    public bool Loop { get => Base.Loop; set => Base.Loop = value; }
+    /// <summary>Playback rate of every layer. A negative one plays backwards.</summary>
     public float Speed { get; set; } = 1;
 
+    /// <summary>Raised on the main thread at the end of <see cref="Advance"/>. Behaviours on the node get <see cref="Behaviour.OnAnimationEvent"/> instead.</summary>
+    public event Action<AnimationEvent>? EventRaised;
+
+    /// <summary>The events of the last <see cref="Advance"/>.</summary>
+    public IReadOnlyList<AnimationEvent> RaisedEvents => _raised;
+
+    /// <summary>Shows clip <paramref name="index"/> at a time, or the rest pose for -1, without changing <see cref="Playing"/>.</summary>
     public void Select(int index, float seconds = 0)
     {
         if (index < -1 || index >= Model.Clips.Count) throw new ArgumentOutOfRangeException(nameof(index));
         if (!float.IsFinite(seconds)) throw new ArgumentOutOfRangeException(nameof(seconds));
-        ClipIndex = index;
+        Base.Set(index);
         Seek(seconds);
     }
 
-    public void Seek(float seconds)
+    public void Seek(float seconds) => Base.Seek(seconds);
+
+    /// <summary>Starts a clip or blend space on the base layer and sets <see cref="Playing"/>. See <see cref="AnimatorLayer.Play(string, float, bool)"/>.</summary>
+    public void Play(string motion, float fade = 0, bool sync = false)
     {
-        if (!float.IsFinite(seconds)) throw new ArgumentOutOfRangeException(nameof(seconds));
-        var clip = ClipIndex < 0 ? null : Model.Clips[ClipIndex];
-        Position = clip?.Wrap(seconds, Loop) ?? 0;
-        Model.Sample(clip, Position, Loop);
+        Base.Play(motion, fade, sync);
+        Playing = true;
     }
 
+    /// <inheritdoc cref="Play(string, float, bool)"/>
+    public void Play(int clip, float fade = 0, bool sync = false)
+    {
+        Base.Play(clip, fade, sync);
+        Playing = true;
+    }
+
+    /// <summary>Moves every layer on, poses the model and raises the events passed. Does nothing while <see cref="Playing"/> is false.</summary>
     public void Advance(float seconds)
     {
-        if (Playing && ClipIndex >= 0) Seek(Position + seconds * Speed);
+        _raised.Clear();
+        RootMotion = RootMotionDelta.None;
+        if (!Playing || !_layers.Exists(static layer => layer.Active)) return;
+        for (var i = 0; i < _layers.Count; i++)
+        {
+            var moved = _layers[i].Advance(seconds, seconds * Speed, _raised, i == 0 ? _root : null);
+            if (i == 0) RootMotion = moved;
+        }
+        Evaluate();
+        if (RootMotionMode == RootMotionMode.Node) Move(Model.Root, RootMotion);
+        if (EventRaised is { } handler)
+            for (var i = 0; i < _raised.Count; i++) handler(_raised[i]);
     }
+
+    /// <summary>Poses the model as it stands, for example after a parameter or weight changed while paused.</summary>
+    public void Evaluate()
+    {
+        Model.Pose.Reset();
+        foreach (var layer in _layers) layer.Pose(Model.Pose, _blend, _root);
+        Model.ApplyPose();
+    }
+
+    /// <summary>Index of the clip named <paramref name="name"/>, or -1.</summary>
+    public int FindClip(string name)
+    {
+        for (var i = 0; i < Model.Clips.Count; i++)
+            if (Model.Clips[i].Name == name) return i;
+        return -1;
+    }
+
+    /// <summary>The floats the blend spaces read.</summary>
+    public IReadOnlyDictionary<string, float> Parameters => _parameters;
+
+    public void SetFloat(string name, float value) =>
+        _parameters[name] = float.IsFinite(value) ? value : throw new ArgumentOutOfRangeException(nameof(value));
+
+    /// <summary>The value of a parameter, 0 when nothing set it.</summary>
+    public float GetFloat(string name) => _parameters.GetValueOrDefault(name);
+
+    public IReadOnlyList<BlendSpace> BlendSpaces => _blendSpaces;
+
+    /// <summary>Adds a blend space that <see cref="Play(string, float, bool)"/> starts by name.</summary>
+    /// <exception cref="ArgumentException">The name is taken, or the space has no points or names a clip the model lacks.</exception>
+    public BlendSpace AddBlendSpace(BlendSpaceSettings settings)
+    {
+        if (FindBlendSpace(settings.Name) is not null) throw new ArgumentException($"There is already a blend space '{settings.Name}'.", nameof(settings));
+        var space = new BlendSpace(settings, Model.Clips, RequireClip);
+        _blendSpaces.Add(space);
+        return space;
+    }
+
+    public BlendSpace? FindBlendSpace(string name)
+    {
+        foreach (var space in _blendSpaces)
+            if (space.Name == name) return space;
+        return null;
+    }
+
+    /// <summary>Removes a blend space. A layer that was playing it is left with nothing.</summary>
+    public bool RemoveBlendSpace(BlendSpace space)
+    {
+        foreach (var layer in _layers) layer.Forget(space);
+        return _blendSpaces.Remove(space);
+    }
+
+    /// <summary>Adds an empty layer over the others.</summary>
+    public AnimatorLayer AddLayer(string name, bool additive = false)
+    {
+        if (FindLayer(name) is not null) throw new ArgumentException($"There is already a layer '{name}'.", nameof(name));
+        var layer = new AnimatorLayer(this, name, additive);
+        _layers.Add(layer);
+        return layer;
+    }
+
+    /// <summary>Adds an authored layer and starts its motion.</summary>
+    /// <exception cref="ArgumentException">The name is taken, or the model lacks a bone of the mask or the motion.</exception>
+    public AnimatorLayer AddLayer(AnimatorLayerSettings settings)
+    {
+        var mask = settings.Mask is { Length: > 0 } bones ? Model.CreateMask(bones) : null;
+        if (!string.IsNullOrEmpty(settings.Motion) && FindClip(settings.Motion) < 0 && FindBlendSpace(settings.Motion) is null)
+            throw new ArgumentException($"Layer '{settings.Name}' plays the missing clip or blend space '{settings.Motion}'.", nameof(settings));
+        var layer = AddLayer(settings.Name, settings.Additive);
+        (layer.Mask, layer.Weight, layer.Loop, layer.Speed) = (mask, Math.Clamp(settings.Weight, 0, 1), settings.Loop, settings.Speed);
+        if (!string.IsNullOrEmpty(settings.Motion)) layer.Play(settings.Motion);
+        return layer;
+    }
+
+    public AnimatorLayer? FindLayer(string name) => _layers.Find(layer => layer.Name == name);
+
+    /// <summary>Removes a layer other than the base one. The model shows it from the next <see cref="Advance"/> or <see cref="Evaluate"/>.</summary>
+    public bool RemoveLayer(AnimatorLayer layer) =>
+        layer != Base ? _layers.Remove(layer) : throw new ArgumentException("The base layer stays.", nameof(layer));
+
+    /// <summary>The markers of a clip in order of time: those of its import settings and those added here.</summary>
+    public IReadOnlyList<AnimationMarker> Events(int clip) => _events[clip];
+
+    /// <summary>Marks a moment of a clip on this animator only.</summary>
+    public void AddEvent(string clip, float seconds, string name)
+    {
+        var index = RequireClip(clip);
+        if (!(seconds >= 0 && seconds <= Model.Clips[index].Duration)) throw new ArgumentOutOfRangeException(nameof(seconds));
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        _events[index] = [.. _events[index].Append(new(name, seconds)).OrderBy(marker => marker.Time)];
+    }
+
+    /// <summary>Removes the markers called <paramref name="name"/>, or all of them when null, from a clip on this animator. Returns how many.</summary>
+    public int RemoveEvents(string clip, string? name = null)
+    {
+        var index = RequireClip(clip);
+        var before = _events[index].Count;
+        _events[index] = [.. _events[index].Where(marker => name is not null && marker.Name != name)];
+        return before - _events[index].Count;
+    }
+
+    /// <summary>
+    /// The movement the base layer's root bone made in the last <see cref="Advance"/>, in the space of the Animator's node:
+    /// over the ground and about Y, and up and down when asked for.
+    /// </summary>
+    public RootMotionDelta RootMotion { get; private set; } = RootMotionDelta.None;
+
+    public RootMotionMode RootMotionMode { get; private set; }
+
+    /// <summary>
+    /// Takes the motion of <paramref name="bone"/> out of the pose and uses it as <paramref name="mode"/> says. A null bone is
+    /// the topmost joint of the first skin.
+    /// </summary>
+    /// <exception cref="ArgumentException">The model has no such bone, or no skin to take the default from.</exception>
+    public void UseRootMotion(RootMotionMode mode, string? bone = null, bool vertical = false)
+    {
+        RootTrack? track = null;
+        if (mode != RootMotionMode.Off)
+        {
+            var index = string.IsNullOrEmpty(bone) ? Model.Rig.RootBone : Model.Rig.Find(bone);
+            if (index < 0) throw new ArgumentException(string.IsNullOrEmpty(bone)
+                ? "The model has no skin, so name the root bone." : $"The model has no bone '{bone}'.", nameof(bone));
+            track = new RootTrack(Model.Rig, index, Model.Clips, vertical);
+        }
+        (_root, RootMotionMode, RootMotion) = (track, mode, RootMotionDelta.None);
+        Evaluate();
+    }
+
+    internal static void Move(Node node, RootMotionDelta motion)
+    {
+        var transform = node.Transform;
+        transform.Position += System.Numerics.Vector3.Transform(motion.Translation * transform.Scale, transform.Rotation);
+        transform.Rotation = System.Numerics.Quaternion.Normalize(transform.Rotation * motion.Rotation);
+    }
+
+    private int RequireClip(string name) => FindClip(name) is >= 0 and var index ? index
+        : throw new ArgumentException($"The model has no clip '{name}'.", nameof(name));
 }

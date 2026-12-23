@@ -1,5 +1,23 @@
 namespace Vultured;
 
+/// <summary>A float an Animator starts with, read by its blend spaces and set from script.</summary>
+public sealed record AnimatorParameter(string Name, float Value);
+
+/// <summary>An authored <see cref="AnimatorLayer"/>.</summary>
+public sealed record AnimatorLayerSettings
+{
+    public string Name { get; init; } = "Upper body";
+    /// <summary>The clip or blend space the layer starts with, by name. Null leaves the layer empty until a script plays something.</summary>
+    public string? Motion { get; init; }
+    public float Weight { get; init; } = 1;
+    /// <summary>Adds the difference from the clip's first frame to the pose below, instead of replacing that pose.</summary>
+    public bool Additive { get; init; }
+    public bool Loop { get; init; } = true;
+    public float Speed { get; init; } = 1;
+    /// <summary>The bones the layer moves, each with everything below it. Null or empty is the whole body.</summary>
+    public string[]? Mask { get; init; }
+}
+
 /// <summary>
 /// Plays a glTF's clips on the hierarchy that instantiating the asset placed under this node: the clips move its nodes,
 /// and its skins pose the skinned Mesh Renderers there.
@@ -14,11 +32,56 @@ public sealed record AnimatorSettings
     public bool Loop { get; init; } = true;
     public bool Play { get; init; } = true;
 
-    /// <summary>An animator over <paramref name="model"/> with these clip, start time, speed, loop and play settings.</summary>
-    public Animator Create(ModelInstance model)
+    // Scenes saved before these fields read as their type's default in the browser, so each one defaults to that.
+    /// <summary>The blend space to start with, by name, instead of <see cref="ClipIndex"/>.</summary>
+    public string? BlendSpace { get; init; }
+    public AnimatorParameter[]? Parameters { get; init; }
+    public BlendSpaceSettings[]? BlendSpaces { get; init; }
+    /// <summary>Layers over the clip or blend space, applied in order.</summary>
+    public AnimatorLayerSettings[]? Layers { get; init; }
+    public RootMotionMode RootMotion { get; init; }
+    /// <summary>Also takes the up and down motion of the root bone, for climbs and jumps.</summary>
+    public bool RootMotionVertical { get; init; }
+    /// <summary>The bone whose motion is the root motion. Null is the topmost joint of the first skin.</summary>
+    public string? RootBone { get; init; }
+
+    /// <summary>
+    /// An animator over <paramref name="model"/> with these settings. A name the model does not have, for example after a new
+    /// export renamed a clip, is reported and left out.
+    /// </summary>
+    public Animator Create(ModelInstance model) => Create(model, report: true);
+
+    internal Animator Create(ModelInstance model, bool report)
     {
-        var animator = new Animator(model) { Playing = Play, Loop = Loop, Speed = Speed };
+        var animator = new Animator(model) { Loop = Loop, Speed = Speed };
+        foreach (var parameter in Parameters ?? []) animator.SetFloat(parameter.Name, parameter.Value);
+        foreach (var space in BlendSpaces ?? [])
+        {
+            var points = space.Points.Where(point => animator.FindClip(point.Clip) >= 0).ToArray();
+            foreach (var point in space.Points.Except(points)) Report($"blend space '{space.Name}' uses the missing clip '{point.Clip}'.");
+            Attempt(() => animator.AddBlendSpace(space with { Points = points }));
+        }
+        foreach (var layer in Layers ?? []) Attempt(() => animator.AddLayer(layer));
+        if (RootMotion != RootMotionMode.Off) Attempt(() => animator.UseRootMotion(RootMotion, RootBone, RootMotionVertical));
         animator.Select((uint)ClipIndex < (uint)model.Clips.Count ? ClipIndex : -1, StartTime);
+        if (!string.IsNullOrEmpty(BlendSpace))
+            Attempt(() =>
+            {
+                animator.Play(BlendSpace);
+                animator.Seek(StartTime);
+            });
+        animator.Playing = Play;
         return animator;
+
+        void Attempt(Action action)
+        {
+            try { action(); }
+            catch (ArgumentException error) { Report(error.Message); }
+        }
+
+        void Report(string problem)
+        {
+            if (report) Log.Warning($"Animator on '{model.Root.Name}': {problem}");
+        }
     }
 }

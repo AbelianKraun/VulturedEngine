@@ -94,12 +94,21 @@ public sealed record RotationChannel(
 public sealed record MorphWeightChannel(int TargetNode, AnimationInterpolation Interpolation, float[] Times, float[][] Values)
     : AnimationChannel(TargetNode, AnimationPath.MorphWeights, Interpolation, Times);
 
+/// <summary>A named moment on a clip, such as a footstep, in seconds from its start.</summary>
+public sealed record AnimationMarker(string Name, float Time);
+
 /// <summary>A named set of channels that animate nodes. Sampling outside the keys holds the first or last value.</summary>
 public sealed class AnimationClip(string name, IReadOnlyList<AnimationChannel> channels)
 {
     public string Name { get; } = name;
     public IReadOnlyList<AnimationChannel> Channels { get; } = channels;
     public float Duration { get; } = channels.Count == 0 ? 0 : channels.Max(c => c.Duration);
+
+    /// <summary>
+    /// The markers an <see cref="Animator"/> raises as <see cref="AnimationEvent"/>s when playback passes them. A project
+    /// authors them in the model's import settings; a script adds its own with <see cref="Animator.AddEvent"/>.
+    /// </summary>
+    public IReadOnlyList<AnimationMarker> Events { get; init => field = value ?? []; } = [];
 
     /// <summary>Maps an ever-growing playback time into the clip: wraps when <paramref name="loop"/>, else clamps.</summary>
     public float Wrap(float time, bool loop)

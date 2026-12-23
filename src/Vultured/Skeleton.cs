@@ -9,9 +9,7 @@ namespace Vultured;
 /// </summary>
 public sealed class Skeleton
 {
-    private readonly Vector3[] _translation;
-    private readonly Quaternion[] _rotation;
-    private readonly Vector3[] _scale;
+    private readonly AnimationPose _sampled;
     private readonly int[] _parent;
     private readonly int[] _order;   // Joints and their ancestors, parents before children.
     private readonly int[] _joints;
@@ -29,10 +27,9 @@ public sealed class Skeleton
         var skin = model.Skins[skinIndex];
         Name = skin.Name;
         var nodes = model.Nodes;
-        _translation = [.. nodes.Select(n => n.Translation)];
-        _rotation = [.. nodes.Select(n => n.Rotation)];
-        _scale = [.. nodes.Select(n => n.Scale)];
-        _parent = [.. nodes.Select(n => n.Parent)];
+        var rig = new AnimationRig(model);
+        _sampled = new AnimationPose(rig);
+        _parent = rig.Parents;
         _joints = [.. skin.Joints];
         _jointNames = [.. _joints.Select(j => nodes[j].Name)];
         _jointByNode = new int[nodes.Count];
@@ -76,6 +73,13 @@ public sealed class Skeleton
         CopyJoints(transforms, skinning: false);
     }
 
+    /// <summary>Writes the skinning matrices of a pose of this skeleton's model.</summary>
+    internal void Evaluate(AnimationPose pose, Span<Matrix4x4> jointMatrices)
+    {
+        ComputeWorld(pose, default);
+        CopyJoints(jointMatrices, skinning: true);
+    }
+
     internal void EvaluateWithOverrides(AnimationClip? clip, float time, bool loop,
         ReadOnlySpan<Matrix4x4?> modelTransforms, Span<Matrix4x4> jointMatrices)
     {
@@ -85,24 +89,13 @@ public sealed class Skeleton
 
     private void SampleWorld(AnimationClip? clip, float time, bool loop, ReadOnlySpan<Matrix4x4?> modelTransforms)
     {
-        var translation = (Vector3[])_translation.Clone();
-        var rotation = (Quaternion[])_rotation.Clone();
-        var scale = (Vector3[])_scale.Clone();
-        if (clip is not null)
-        {
-            var t = clip.Wrap(time, loop);
-            foreach (var channel in clip.Channels)
-            {
-                if ((uint)channel.TargetNode >= (uint)translation.Length || channel.Times.Length == 0) continue;
-                switch (channel)
-                {
-                    case RotationChannel r: rotation[r.TargetNode] = r.Sample(t); break;
-                    case VectorChannel { Path: AnimationPath.Translation } v: translation[v.TargetNode] = v.Sample(t); break;
-                    case VectorChannel v: scale[v.TargetNode] = v.Sample(t); break;
-                }
-            }
-        }
+        _sampled.Reset();
+        if (clip is not null) _sampled.Sample(clip, clip.Wrap(time, loop));
+        ComputeWorld(_sampled, modelTransforms);
+    }
 
+    private void ComputeWorld(AnimationPose pose, ReadOnlySpan<Matrix4x4?> modelTransforms)
+    {
         foreach (var n in _order)
         {
             var joint = _jointByNode[n];
@@ -111,9 +104,9 @@ public sealed class Skeleton
                 _world[n] = transform;
                 continue;
             }
-            var local = Matrix4x4.CreateScale(scale[n])
-                * Matrix4x4.CreateFromQuaternion(rotation[n])
-                * Matrix4x4.CreateTranslation(translation[n]);
+            var local = Matrix4x4.CreateScale(pose.Scale[n])
+                * Matrix4x4.CreateFromQuaternion(pose.Rotation[n])
+                * Matrix4x4.CreateTranslation(pose.Translation[n]);
             _world[n] = _parent[n] < 0 ? local : local * _world[_parent[n]];
         }
     }

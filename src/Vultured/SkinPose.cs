@@ -32,6 +32,13 @@ public sealed class SkinPose
         Apply(next);
     }
 
+    internal void Sample(AnimationPose pose)
+    {
+        Span<Matrix4x4> next = stackalloc Matrix4x4[_matrices.Length];
+        _skeleton.Evaluate(pose, next);
+        Apply(next);
+    }
+
     internal void Sample(AnimationClip? clip, float time, bool loop, ReadOnlySpan<Matrix4x4?> modelTransforms)
     {
         Span<Matrix4x4> next = stackalloc Matrix4x4[_matrices.Length];

@@ -13,10 +13,15 @@ public sealed class ModelInstance
     private readonly Dictionary<int, RestPose> _poses;
     private readonly SkinPose[] _skins;
     private readonly List<Node> _skinned = [];
-    private AnimationClip? _previous;
+    private readonly PoseParts[] _applied;
 
-    internal ModelInstance(Node root, IReadOnlyList<AnimationClip> clips, Dictionary<int, Node> animated, SkinPose[] skins)
+    internal ModelInstance(Node root, IReadOnlyList<AnimationClip> clips, Dictionary<int, Node> animated, SkinPose[] skins,
+        ImportedModel? data = null)
     {
+        Rig = data is not null ? new AnimationRig(data)
+            : new AnimationRig(animated, animated.Keys.Concat(clips.SelectMany(clip => clip.Channels).Select(channel => channel.TargetNode)).DefaultIfEmpty(-1).Max() + 1);
+        Pose = new AnimationPose(Rig);
+        _applied = new PoseParts[Rig.Count];
         Root = root;
         Clips = clips;
         _skins = skins;
@@ -48,17 +53,23 @@ public sealed class ModelInstance
                     skinned.Add(part);
                 }
         }
-        var instance = new ModelInstance(root, data.Animations, animated, [.. skins.OfType<SkinPose>()]);
+        var instance = new ModelInstance(root, data.Animations, animated, [.. skins.OfType<SkinPose>()], data);
         instance._skinned.AddRange(skinned);
         return instance;
     }
 
     public Node Root { get; }
     public IReadOnlyList<AnimationClip> Clips { get; }
+    internal AnimationRig Rig { get; }
+    internal AnimationPose Pose { get; }
 
-    /// <summary>Returns the Mesh Renderers this instance skinned to their mesh's bind pose.</summary>
+    /// <summary>The names of the model's nodes, which bone masks and the root bone refer to.</summary>
+    public IReadOnlyList<string> Bones => Rig.Names;
+
+    /// <summary>Returns the Mesh Renderers this instance skinned to their mesh's bind pose, and the nodes it moved to rest.</summary>
     public void Unbind()
     {
+        Sample(null, 0);
         foreach (var part in _skinned)
             if (Skin(part) is { } skin && _skins.Contains(skin)) SetSkin(part, null, null);
         _skinned.Clear();
@@ -73,32 +84,42 @@ public sealed class ModelInstance
         renderer.SkinSpace = space;
     }
 
+    /// <summary>Poses the model with one clip, or with its rest pose when <paramref name="clip"/> is null.</summary>
     public void Sample(AnimationClip? clip, float seconds, bool loop = true)
     {
-        if (clip != _previous && _previous is not null)
-            foreach (var channel in _previous.Channels)
-                if (_poses.TryGetValue(channel.TargetNode, out var rest))
-                    switch (channel.Path)
-                    {
-                        case AnimationPath.Translation: rest.Node.Transform.Position = rest.Position; break;
-                        case AnimationPath.Rotation: rest.Node.Transform.Rotation = rest.Rotation; break;
-                        case AnimationPath.Scale: rest.Node.Transform.Scale = rest.Scale; break;
-                    }
-        _previous = clip;
-        if (clip is not null)
+        Pose.Reset();
+        if (clip is not null) Pose.Sample(clip, clip.Wrap(seconds, loop));
+        ApplyPose();
+    }
+
+    /// <summary>A mask over <paramref name="bones"/> and everything below them.</summary>
+    /// <exception cref="ArgumentException">The model has no such bone.</exception>
+    public BoneMask CreateMask(params ReadOnlySpan<string> bones)
+    {
+        var mask = new BoneMask(Rig);
+        foreach (var bone in bones) mask.Set(bone);
+        return mask;
+    }
+
+    /// <summary>
+    /// Moves the nodes and the skins to <see cref="Pose"/>. A node part the pose does not animate goes back to rest once and
+    /// is then left to scripts.
+    /// </summary>
+    internal void ApplyPose()
+    {
+        foreach (var (id, rest) in _poses)
         {
-            var time = clip.Wrap(seconds, loop);
-            foreach (var channel in clip.Channels)
-            {
-                if (channel.Times.Length == 0 || !_poses.TryGetValue(channel.TargetNode, out var target)) continue;
-                switch (channel)
-                {
-                    case RotationChannel rotation: target.Node.Transform.Rotation = rotation.Sample(time); break;
-                    case VectorChannel { Path: AnimationPath.Translation } translation: target.Node.Transform.Position = translation.Sample(time); break;
-                    case VectorChannel scale: target.Node.Transform.Scale = scale.Sample(time); break;
-                }
-            }
+            var (now, before) = (Pose.Animated[id], _applied[id]);
+            if ((now | before) == PoseParts.None) continue;
+            var transform = rest.Node.Transform;
+            if ((now & PoseParts.Translation) != 0) transform.Position = Pose.Translation[id];
+            else if ((before & PoseParts.Translation) != 0) transform.Position = rest.Position;
+            if ((now & PoseParts.Rotation) != 0) transform.Rotation = Pose.Rotation[id];
+            else if ((before & PoseParts.Rotation) != 0) transform.Rotation = rest.Rotation;
+            if ((now & PoseParts.Scale) != 0) transform.Scale = Pose.Scale[id];
+            else if ((before & PoseParts.Scale) != 0) transform.Scale = rest.Scale;
+            _applied[id] = now;
         }
-        foreach (var skin in _skins) skin.Sample(clip, seconds, loop);
+        foreach (var skin in _skins) skin.Sample(Pose);
     }
 }
