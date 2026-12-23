@@ -303,7 +303,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 ### Materials, shaders and assets
 
 - [ ] Custom GLSL shaders as material assets (M)
-- [ ] UV tiling, texture transforms and triplanar mapping (M)
+- [x] UV tiling, texture transforms and triplanar mapping (M)
 - [ ] Model import settings and pre-import report (M)
 - [ ] Material instances and per-object overrides (L)
 - [ ] Automatic mesh LODs at import (L)
@@ -319,7 +319,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 
 ### Animation and characters
 
-- [ ] IK and procedural constraints: feet, hands, look-at (M)
+- [x] IK and procedural constraints: feet, hands, look-at (M)
 - [ ] Visual animation state machine with live debugging (L)
 - [ ] Morph targets and a face panel (L)
 - [ ] Humanoid retargeting and shared animation library (L)
@@ -333,9 +333,9 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 
 ### Physics and simulation
 
-- [ ] Buoyancy and boats on the Water component (M)
+- [x] Buoyancy and boats on the Water component (M)
 - [ ] Cables and ropes as a component (M)
-- [ ] Force zones: wind, explosions, gravity wells and conveyors (M)
+- [x] Force zones: wind, explosions, gravity wells and conveyors (M)
 - [ ] Breakable objects: pre-fractured meshes that shatter on impact (L)
 - [ ] Several colliders per object, with automatic convex decomposition (L)
 - [ ] Ragdoll wizard for imported characters, with hit reactions (L)
@@ -381,7 +381,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [ ] Review agent and Git changes in the 3D view (L)
 - [ ] Prefab editing mode with per-property overrides (L)
 - [ ] Editor extensions in C# (L)
-- [ ] Clickable errors and a Problems list (M)
+- [x] Clickable errors and a Problems list (M)
 - [ ] Camera preview and game view while editing: selecting a camera shows its live picture in a corner of the Scene view, and the App view can be opened without Play at fixed resolutions such as 16:9, ultrawide or phone portrait (today the editor draws only the camera outline, and the game view exists only during Play)
 - [ ] Scene view display modes: switch the viewport to wireframe, unlit, normals, roughness, lightmap density, shadow cascades or overdraw to find lighting and performance problems (the View menu has only grid, overlays, collider handles and bookmarks, and the mesh pipeline has only a fill mode)
 - [ ] Agent camera for captures: let render_capture take a camera position and target, a node to frame, or several angles in one call, with object names drawn on the image, so an AI agent can inspect its work from any side (today it accepts only scene, frame count and an editor flag, so the agent must move the main camera)
@@ -396,7 +396,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [ ] Profile the real game: remote connection, script timings and trace export (L)
 - [ ] Extension packages: share components, editor panels and shaders between projects (XL)
 - [ ] Game test runner for user projects (M)
-- [ ] Window and display API for games: let scripts switch fullscreen, resolution, monitor and VSync, and quit the game
+- [x] Window and display API for games: let scripts switch fullscreen, resolution, monitor and VSync, and quit the game
 - [ ] VR and AR: OpenXR on desktop, WebXR in the browser (XL)
 
 ### Cross-cutting
@@ -415,9 +415,9 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 
 - [x] Orthographic lighting for the main game camera: clustered lights and sun cascades treat it as perspective today (S)
 - [x] Texture import for pixel art: point filtering, no mipmaps, and no forced downsizing in web exports (M)
-- [ ] Atlas padding for pixel art, with the sprite atlases (S)
+- [x] Atlas padding for pixel art, with the sprite atlases (S)
 - [x] Neutral tone-mapping choice, so authored colours reach the screen unchanged (S)
-- [ ] Sprite renderer with atlases, sorting layers and batching (L)
+- [x] Sprite renderer with atlases, sorting layers and batching (L)
 - [ ] Sprite animation: flipbook first, then 2D bones (L)
 - [ ] Tilemaps with editor painter and auto-tiling (L)
 - [ ] 2D camera: pixel-perfect, follow, bounds and parallax (M)

@@ -50,6 +50,10 @@ In a script, `App.LoadTexture("Units.atlas").Sprites` is the `SpriteSheet` with 
 
 **New asset → Sprite atlas** creates an `.atlas` file. It names a folder relative to itself, and the import packs every image of that folder into one texture. Each image becomes a region named by its path in the folder without the extension, such as `enemies/slime`. Adding or changing an image imports the atlas again. `Sprites` in the file gives single images their pivot and borders.
 
+An atlas reads its own folder or one inside it. Moving the `.atlas` in the **Assets** panel or with `asset_move` keeps it on the same images, and is refused where it could not reach them. Moving or renaming a packed image changes its region's name: the editor logs which atlas is affected, and `asset_references` lists it.
+
+An image or atlas that does not import leaves its sprites empty with a warning, and appears in [Problems](EDITOR.md#find-and-fix-problems). The game keeps running.
+
 ## Sorting
 
 Sprites draw in this order:

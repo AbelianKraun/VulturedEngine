@@ -303,6 +303,7 @@ material.TriplanarScale = 2;
 - Tiling needs a texture that repeats: set **Wrap** to Repeat or Mirror in its import settings. A `DynamicTexture` clamps to its edge.
 - A glTF import reads `KHR_texture_transform` into these fields. The base colour's transform is used for every map, or the first textured map's when there is no base colour texture, and the normal map keeps its own when it differs. The import warns when another map asks for a different transform.
 - Alpha-cutout shadows, outlines, the prepass and ray-traced hits use the same mapping. Lightmaps and Dynamic layers keep the mesh's UVs. Decals draw over a mapped surface as over any other, but a decal's own material always fills its box and ignores these fields.
+- A **Texture paint** component reads its image at the mesh's UVs, where the brush paints, so the surface under it ignores the UV fields and the projection. A separate normal map keeps its transform.
 - Triplanar surfaces draw without parallax or tessellation. Custom shaders and surface graphs receive the transformed mesh UVs, not the triplanar projection. On a skinned mesh the projected texture slides over the skin as it deforms.
 - Nodes whose **Surface material** components hold equal settings share one `Material`, so a script that changes it changes all of them. In the browser such a node draws the component itself: change `Node.Components.Surface` there, or use a material asset, which works the same on both.
 
@@ -420,9 +421,9 @@ The status bar shows how many problems the project has, and **Play blocked** whe
 | **Shaders** | Shader errors by line, and surface graphs that do not compile | The shader or the graph compiles |
 | **Renderer** | Vulkan validation messages, with `--validation` | You clear it |
 
-Click an entry to go to its cause. An entry with a file opens it at the line in your code editor. Otherwise the editor selects the node, opening its scene if needed, or the asset. A problem reported by a script selects its node. The selected entry shows its stack trace, and each frame opens its own line. Right-click for the other choices.
+Click an entry to go to its cause. An entry with a file opens it at the line in your code editor. Otherwise the editor selects the node, opening its scene if needed, or the asset. A problem reported by a script selects its node, or opens the script if that node is not in the open scene. The selected entry shows its stack trace, and each frame opens its own line. Right-click for the other choices.
 
-The editor checks the saved files when it opens and when a script, a scene or an asset changes on disk, but not during Play. Unsaved edits are checked when you save. **Check again** repeats everything. **Clear** empties the list; a problem that is still there returns with the next check. The list is kept in `Library/problems.json`, where a standalone `play` run adds its own.
+The editor checks the saved files when it opens and when a script, a scene or an asset changes on disk, but not during Play. Unsaved edits are checked when you save. **Check again** repeats everything. **Clear** empties the list; a problem that is still there returns with the next check. The list is kept in `Library/problems.json`, where a standalone `play` run replaces the entries of its scripts and of the last run.
 
 ### Choose the code editor
 

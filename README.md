@@ -17,20 +17,23 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Spectral ocean (Tessendorf FFT with JONSWAP), Gerstner waves, rivers with flow maps and planar mirrors.
 - Rain, snow, puddles and wet surfaces, with shelter maps; lightning and electric arcs.
 - Chunked terrain with geomipmapping, height-blended splat layers and GPU-generated grass fields.
-- Parallax occlusion mapping, adaptive tessellation, toon shading and custom shaders.
+- UV tiling, scrolling and triplanar projection, parallax occlusion mapping, adaptive tessellation, toon shading and custom shaders.
 - Dynamic layers: up to five mask-blended layers over any mesh, painted at runtime with world-space brushes that cross UV seams, on desktop and in the browser.
 - Post-processing: ACES or neutral tone mapping, bloom, FXAA, depth of field, motion blur, color grading.
 - KTX2 and BC7 compressed textures, with a C# BC7 encoder, and point filtering for pixel art.
 - Orthographic cameras with full lighting, for 2D and isometric views.
+- Lit or unlit sprites with atlases, nine-slice and tiled modes, sorting layers and batching.
 
 **Simulation and animation**
 - PhysX rigid bodies with continuous collision and axis locks, colliders, joints, queries and a character controller.
+- Force zones (wind, gravity wells, conveyors and drag), explosions, and bodies that float and drift on water.
 - Raycast vehicles with Pacejka tyres, suspension, gearbox and limited-slip differential.
 - Active ragdolls that blend between physics and animation.
 - XPBD cloth and soft bodies.
 - Position Based Fluids liquid that pours, splashes and floats bodies, drawn as a smooth refracting surface (screen-space fluid rendering).
 - CPU particle emitters with cone or flat-fan emission, velocity-stretched streaks, sprites and soft fades near surfaces.
 - glTF skinning and animation with crossfades, blend spaces, masked and additive layers, events and root motion.
+- Two-bone IK, look-at and foot placement on uneven ground.
 - Animation curves and easing, splines, trails and ribbons.
 - Navigation mesh baking.
 
@@ -40,16 +43,18 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Input actions for keyboard, mouse, gamepads and touch, with runtime rebinding and on-screen controls.
 - Prefabs and nodes spawned and pooled at runtime, on desktop and in the browser.
 - Save slots that keep scenes and spawned prefabs, and player settings.
+- Window control from scripts: fullscreen, resolution, monitor, VSync and frame-rate cap.
 - Scene serialization, shared assets and materials, runtime meshes.
 - Signed-distance-field text in the world, a 2D GUI with nine-slice panels, OpenAL audio and FFmpeg video.
 
 **Editor**
 - Scene editor with hierarchy, inspectors for every feature, transform and collider gizmos, play mode, and exports for Windows, Linux, macOS and the web.
 - Script fields edited per node, components edited on several objects at once, presets, and autosave with crash recovery.
+- Problems list that opens script errors in your code editor and selects the nodes and assets at fault.
 - Launcher with recent projects, project templates and automatic updates.
 
 **Web**
-- Browser player on .NET WebAssembly and WebGPU, with most of the desktop lighting, toon, layered and surface graph materials, parallax relief, weather, water, decals, particles, trails, cameras rendered into textures and post-processing.
+- Browser player on .NET WebAssembly and WebGPU, with most of the desktop lighting, toon, layered and surface graph materials, parallax relief, weather, water, decals, sprites, particles, trails, cameras rendered into textures and post-processing.
 - Exported packs are split into verified parts and resume interrupted downloads.
 
 Every technique and its source is listed in [CREDITS.md](CREDITS.md).

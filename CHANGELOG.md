@@ -4,6 +4,49 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Sprites, atlases and sorting layers
+- The **Sprite** component draws an image or a region of an atlas with tint, flip, pivot, pixels per unit, nine-slice and tiled modes, unlit or lit with a normal map, on desktop and in the browser. See [Sprites](docs/SPRITES.md).
+- `Scene.CreateSprite` makes one from a script, and `App.GetSprite(node)` changes its region, texture and settings.
+- Import settings cut an image into named regions by a grid or JSON, with extruded edges and padding. An `.atlas` file packs a folder of images into one texture.
+- Sprites sort by the project's sorting layers, by order, and by depth or height (`Scene.Rendering.SpriteSort`). **Project** edits the layers and `App.SortingLayers` changes them while the game runs.
+- Sprites that share a texture draw in one call. `RenderStats.Sprites` and `SpriteDraws` count them.
+- A click in the scene view selects the sprite on top. The CLI and MCP gain `sprite_atlas_set` and `sprite_regions`, and `asset_import_configure`, `project_layers_set` and `presentation_set` take the sprite settings.
+- The new Sandbox `2d` scene shows all of this; **B** adds 10,000 sprites.
+
+### UV tiling, texture transforms and triplanar mapping
+- Materials repeat, move, turn and scroll their textures: `Material.Uv`, with `Material.NormalUv` for a normal map of its own, and the same fields in the inspector.
+- `Material.Projection` projects the textures along three axes, in world or object space, for rocks, terrain props and scaled walls without usable UVs. `TriplanarScale` and `TriplanarSharpness` set the tile size and the blend. Triplanar surfaces have no parallax or tessellation.
+- glTF files bring their `KHR_texture_transform`. Models are imported again the first time you open a project.
+- Cutout shadows, outlines, ray-traced hits and the browser follow the mapping.
+- The Sandbox materials scene has a sixth view for it: **U** changes the mapping of a wall and **J** the projection of a rock.
+
+### Inverse kinematics, look-at and foot placement
+- `TwoBoneIk` makes a hand or foot reach a node, `LookAtConstraint` turns the head to one, and `FootPlacement` puts the feet on uneven ground. See [Constraints](docs/ANIMATION.md#constraints).
+- Add them on the Animator card, with a preview in Edit mode, or with `AddConstraint`, `FindConstraint` and `RemoveConstraint`. They run after `Update` and physics and before `LateUpdate`.
+- Feet stand on colliders and terrain; in the browser, on the colliders of **Body** components only.
+- Objects parented to a bone follow it.
+- In the Sandbox animation scene, **F** fades the foot placement, **K** makes an arm point at a lantern and **C** looks closer.
+
+### Force zones, explosions and buoyancy
+- The **Force zone** component pushes the bodies, characters and particles inside a box, sphere or capsule: wind, radial, gravity, gravity well, conveyor and drag, with a falloff. Scripts change it with `App.GetForceZone(node)`.
+- `App.Explode(position, radius, impulse)` throws bodies and characters, and `CharacterController.Push` throws one character.
+- Dynamic bodies now float on **Water**. Clear **Buoyancy** on the water for the old behaviour. **Current speed**, **Water density** and the drags are on the water, and **Buoyancy density** on the body sets how deep it sits.
+- The browser applies zones and explosions to characters and particles only, because it simulates no bodies.
+- The Sandbox physics scene has a conveyor that **Z** reverses, a fan on **V** and an explosion on **B**. In the water scene the arrow keys drive a boat, **X** follows it and **V** starts a current.
+
+### Problems list and clickable errors
+- **View → Problems**, or the count in the status bar, lists script errors, exceptions, missing assets and scripts, scenes that do not load, failed imports, shader errors and validation messages. Entries go away when their cause is fixed.
+- A click opens the file at its line or selects the node or asset. The status bar says when a problem blocks Play.
+- **Preferences → General → Code editor** chooses Visual Studio, VS Code, Rider or a command of your own.
+- `App.Problems.Report` lists what only the game can notice.
+- The CLI and MCP gain `problems_list`, `problems_clear`, `code_editor` and `code_editor_configure`.
+
+### Window and display
+- `App.Window` sets the mode (windowed, borderless or exclusive), resolution, monitor, VSync, frame-rate cap, title and minimum size, lists the `Displays` and raises `Changed`. `Quit()` closes the game. See [Window and display](docs/WINDOW.md).
+- What a script sets is saved with `App.Settings` and applied at the next start; `Reset()` goes back to the project's defaults, which the **Project** tab and `project_configure` edit.
+- In the editor's Play the game never moves or closes the editor. In the browser, fullscreen starts at the next click or key press.
+- The Sandbox ui scene has a station for it on **F**, **X**, **Y**, **U**, **C** and **O**.
+
 ### Input actions
 - `App.Input` reads named actions (buttons, axes and vectors) from the keyboard, mouse, gamepads and touch, on desktop and in the browser. Actions have composites, dead zones, events and sets you turn on and off. See [Input actions](docs/INPUT.md).
 - The actions live in an `.input.json` asset that you edit in the inspector. **Project → Input bindings** chooses the asset, and exports carry it.

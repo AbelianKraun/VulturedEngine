@@ -38,7 +38,7 @@ public sealed class DisplayOptions : Behaviour
 | `VSync` | Waits for the monitor, so the picture does not tear |
 | `FrameRateCap` | The most frames per second. 0 sets no limit |
 | `Title` | The text of the title bar |
-| `MinimumSize` | The smallest size the player can drag the window to. 0 × 0 sets no limit |
+| `MinimumSize` | The smallest size the player can drag the window to. 0 leaves that dimension free |
 | `Changed` | Raised once after the mode, the size or the monitor changed, whoever changed it. A behaviour's handler ends with the behaviour |
 | `Reset()` | Goes back to the project's settings and forgets the saved ones |
 | `Quit()` | Closes the game after this frame. Scripts get `Stop()` and settings are written |
@@ -53,7 +53,7 @@ To hide or capture the cursor, set `Input.Mice[0].Cursor.CursorMode` to `Hidden`
 
 The mode, resolution, monitor, VSync and frame-rate cap that a script sets go to the `vultured.window` section of [`App.Settings`](SAVES.md#keep-the-players-settings). The player applies them at the next start, before the scripts run. Values that no script set keep following the project, so a later version of the game can change them. The title and the minimum size are not saved.
 
-A monitor that is no longer there, or a damaged value, falls back to the project's settings.
+Two monitors of the same model are told apart by their position in `Displays`. A monitor that is no longer there, or a damaged value, falls back to the project's settings.
 
 ## Set the project's defaults
 
