@@ -744,6 +744,8 @@ internal static class ComponentEditing
         if (value.Options is null || value.Options.Length > 256 || value.Options.Any(item => item is null || item.Length > 256))
             throw new ArgumentException("Provide at most 256 option labels of 256 characters each.");
         Range(value.Selected, "selected", -1, value.Options.Length - 1);
+        if (value.Control is { } control && (control.Length > 64 || control != control.Trim()))
+            throw new ArgumentException("The name of a touch control has up to 64 characters and no spaces at its ends.");
         if (value.Image is { } image) assets.ValidateImage(image);
         if (value.Skin is { } skin)
         {

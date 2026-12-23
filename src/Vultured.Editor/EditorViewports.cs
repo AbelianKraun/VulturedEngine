@@ -23,6 +23,8 @@ internal sealed partial class EditorApp
     internal override ReadOnlySpan<View> RenderViews => CollectionsMarshal.AsSpan(_views);
     internal override bool GuiPointerBlocked => !_gameHovered && _playInput?.Captured != true;
     internal override bool GuiKeyboardBlocked => _playInput?.GameFocused != true || ImGui.GetIO().WantTextInput;
+    // Keys reach the game's scripts before a click on the App view, so they reach its actions too, except those typed into a field.
+    internal override bool InputKeyboardBlocked => ImGui.GetIO().WantTextInput;
     internal override Vector2 GuiPointerOrigin => _gameOrigin / Canvas.Scale;
 
     private void CreateViewports()

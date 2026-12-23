@@ -11,6 +11,8 @@ internal sealed partial class EditorApp
     private string _projectVersion = "";
     private string _projectStartup = "";
     private string _projectInput = "";
+    private string? _projectInputMap;
+    private string _inputMapSearch = "";
     private string _sceneSearch = "";
 
     private void DrawSceneInspector()
@@ -75,12 +77,17 @@ internal sealed partial class EditorApp
         _windowDraft = new ProjectWindow(width, height, samples, vsync);
         if (EditorWidgets.SectionCard(EditorIcon.Settings, "Input bindings"))
         {
-            ImGui.TextWrapped("One action per line, for example Jump=Space.");
+            var maps = _assetFiles.Where(ProjectAssets.IsInputMap);
+            EditorWidgets.AssetPicker("Input actions", "None", ref _projectInputMap, maps, ref _inputMapSearch,
+                key => DisplayName(Path.GetFileName(key)), AssetIcon, _ => null);
+            ImGui.TextWrapped("App.Input starts with this asset. Create one in Assets and select it to edit its actions.");
+            ImGui.TextWrapped("Named keys for App.InputBindings, one per line, for example Jump=Space.");
             EditorWidgets.InputTextMultiline("##actionBindings", ref _projectInput, 8192, new(-1, 84 * Scale));
         }
         if (EditorWidgets.Action("Save project settings")) Try(() =>
         {
             _projectHeader = _project.UpdateProject(_projectName.Trim(), _projectVersion.Trim(), _projectStartup, _windowDraft, ParseBindings(_projectInput));
+            _projectHeader = _project.SetInputMap(_projectInputMap);
             Report("Saved project settings");
         });
         ImGui.SameLine();
@@ -97,6 +104,7 @@ internal sealed partial class EditorApp
         _projectName = settings.Name;
         _projectVersion = settings.ReleaseVersion;
         _projectStartup = settings.StartupScene;
+        _projectInputMap = settings.InputMap;
         _projectInput = string.Join('\n', (settings.Input ?? []).Select(binding => $"{binding.Key}={binding.Value}"));
     }
 

@@ -9,7 +9,7 @@ namespace Vultured.Editor;
 /// only while the App view has focus, and <see cref="Dispose"/> gives the window a normal cursor back whatever the
 /// behaviours asked for.
 /// </summary>
-internal sealed class PlayInput(IInputContext window) : IInputContext
+internal sealed class PlayInput(IInputContext window) : IInputContext, ITouchInput
 {
     private PlayMouse[] _mice = [];
     private CursorMode _requested = CursorMode.Normal;
@@ -86,6 +86,12 @@ internal sealed class PlayInput(IInputContext window) : IInputContext
             if (!current) _mice = [.. devices.Select(device => new PlayMouse(this, device))];
             return _mice;
         }
+    }
+    bool ITouchInput.HasTouch => window is ITouchInput { HasTouch: true };
+    event Action<int, TouchPhase, Vector2>? ITouchInput.Touched
+    {
+        add { if (window is ITouchInput touch) touch.Touched += value; }
+        remove { if (window is ITouchInput touch) touch.Touched -= value; }
     }
     public IReadOnlyList<IInputDevice> OtherDevices => window.OtherDevices;
     public event Action<IInputDevice, bool>? ConnectionChanged

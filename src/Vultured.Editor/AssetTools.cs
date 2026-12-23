@@ -6,6 +6,7 @@ internal sealed partial class EditorTools
 {
     private Operation[] AssetTools() =>
     [
+        .. InputTools(),
         Sync("asset_folder_create", "Create a folder within Assets.", false, a =>
         {
             using var locked = project.Lock();

@@ -24,6 +24,7 @@ internal sealed class ScenePlayer : IDisposable
     private readonly Action<Scene> _setActive;
     private readonly ProjectLayers? _layers;
     private readonly InputBindings _input;
+    private readonly InputActions _actions;
     private readonly SaveGames _saves;
     private readonly List<Scene> _additive = [];
     private readonly Dictionary<string, RunningScene> _running = new(StringComparer.Ordinal);
@@ -33,7 +34,7 @@ internal sealed class ScenePlayer : IDisposable
     private bool _disposed;
 
     public ScenePlayer(Application app, ProjectAssets assets, string[] names, Func<string, Scene> read,
-        byte[]? assembly, Action<Scene> setActive, ISaveStorage saves, ProjectLayers? layers = null, Dictionary<string, Key>? input = null)
+        byte[]? assembly, Action<Scene> setActive, ISaveStorage saves, ProjectLayers? layers = null, Dictionary<string, Key>? input = null, InputActionMap? actions = null)
     {
         _app = app;
         _assets = assets;
@@ -50,6 +51,7 @@ internal sealed class ScenePlayer : IDisposable
         Loading = new SceneLoading(names, read, Activate, Remove);
         _saves = new SaveGames(saves, Loading);
         _ = _saves.Settings; // Read now, so a damaged file is reported at startup and not in the middle of the game.
+        _actions = new(app.ScriptInput, actions, () => _saves.Settings, InputHost.Of(app));
     }
 
     public SceneLoading Loading { get; }
@@ -80,6 +82,7 @@ internal sealed class ScenePlayer : IDisposable
 
     public void Update(Time time)
     {
+        _actions.Update(time.UnscaledDelta);
         foreach (var scene in _running.Values) scene.Runtime.Simulate(time);
         foreach (var scene in _running.Values) scene.Runtime.LateUpdate(time);
     }
@@ -106,7 +109,7 @@ internal sealed class ScenePlayer : IDisposable
             graphics.Bind(scene);
             if (!additive) graphics.ApplyTerrain(scene);
             runtime = new SceneRuntime(_app, scene, assembly: null,
-                graphics.RuntimeResources with { Scenes = Loading, CollisionMatrix = _layers?.Matrix(), InputBindings = _input,
+                graphics.RuntimeResources with { Scenes = Loading, CollisionMatrix = _layers?.Matrix(), InputBindings = _input, Input = _actions,
                     Saves = new(_saves, name, additive) },
                 isolatedWidgets: true, sharedScripts: _assembly, applyLandscape: additive
                     ? _ => throw new InvalidOperationException("Only the active scene can supply a landscape.")
@@ -149,6 +152,7 @@ internal sealed class ScenePlayer : IDisposable
         _app.Renderer.Terrain = _previousTerrain;
         foreach (var key in _running.Keys.ToArray()) Remove(key);
         Loading.Dispose();
+        _actions.Dispose();
         _saves.Close();
         _sharedMaterials.Dispose();
         _assembly.Unload();

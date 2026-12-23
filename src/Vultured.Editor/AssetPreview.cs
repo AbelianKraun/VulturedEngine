@@ -17,6 +17,11 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
             return new($"{preset.Type.Label} preset{(preset.Default ? $" · default for a new {preset.Type.Label}" : "")}");
         }
         if (ProjectAssets.IsMaterial(key)) return Material(assets.ReadMaterial(key), ReadAlbedo);
+        if (ProjectAssets.IsInputMap(key))
+        {
+            var map = assets.ReadInputMap(key);
+            return new($"Input actions · {map.Sets.Sum(set => set.Actions.Length)} actions in {map.Sets.Length} sets");
+        }
         if (ProjectAssets.IsImage(key) || ProjectAssets.IsSkybox(key))
         {
             if (ProjectAssets.IsSkybox(key))

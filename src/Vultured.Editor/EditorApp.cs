@@ -491,7 +491,7 @@ internal sealed partial class EditorApp : Application
         {
             Scene = scene;
             Renderer.ResetScreenSpaceHistory();
-        }, EditorTools.SaveStorage(settings), settings.Layers, settings.Input);
+        }, EditorTools.SaveStorage(settings), settings.Layers, settings.Input, _project.ReadInputMap(settings));
         try { session.Start(_sceneName, AdditiveSceneFiles().Select(file => file.Name)); }
         catch
         {

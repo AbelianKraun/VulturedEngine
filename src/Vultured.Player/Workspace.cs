@@ -16,6 +16,9 @@ internal sealed record ProjectSettings(string Name, string StartupScene, int Ver
     ProjectWindow? Window = null, BuildSettings? Build = null, ProjectLayers? Layers = null,
     string? ProjectVersion = null, Dictionary<string, Key>? Input = null, string? ScriptNamespace = null)
 {
+    /// <summary>The input actions asset the game starts with, relative to Assets/.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InputMap { get; init; }
     [JsonIgnore]
     public string ReleaseVersion => ProjectVersion ?? Build?.Version ?? "1.0.0";
 }

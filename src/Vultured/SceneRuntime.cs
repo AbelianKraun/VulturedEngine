@@ -47,6 +47,8 @@ public sealed partial class SceneRuntime : IDisposable
     private readonly ScriptSession? _scripts;
     private readonly SaveHost _saves;
     private readonly bool _ownsSaves;
+    /// <summary>The input actions when this runtime made them; a host updates and disposes its own.</summary>
+    private readonly InputActions? _ownInput;
     private bool _disposed;
 
     public SceneRuntime(Application application, Scene scene, byte[]? assembly = null, SceneRuntimeResources? assets = null)
@@ -64,6 +66,9 @@ public sealed partial class SceneRuntime : IDisposable
         _isolatedWidgets = isolatedWidgets;
         _ownsSaves = assets.Saves is null;
         _saves = assets.Saves ?? new(new SaveGames(FileSaveStorage.ForGame(null, application.Window.Title)));
+        if (assets.Input is null)
+            _ownInput = application is null ? new(null)
+                : new(application.ScriptInput, null, () => _saves.Games.Settings, InputHost.Of(application));
         _previousWidgets = application?.Gui.Root.Children.ToArray() ?? [];
         _previousTheme = application?.Gui.Theme!;
         _previousTerrain = application?.Renderer.Terrain;
@@ -90,6 +95,7 @@ public sealed partial class SceneRuntime : IDisposable
             SceneLoader = assets.Scenes,
             Time = application?.GameTime ?? new Time(),
             SaveStore = _saves.Games,
+            Input = assets.Input ?? _ownInput!,
             InputBindings = assets.InputBindings ?? new(key => application!.Input.Keyboards.Any(device => device.IsKeyPressed(key))),
             OpenAssetStream = assets.OpenAsset,
             OpenTextureStream = assets.OpenTextureAsset,
@@ -158,6 +164,7 @@ public sealed partial class SceneRuntime : IDisposable
     internal void Simulate(Time time)
     {
         _saves.Games.Update(time);
+        _ownInput?.Update(time.UnscaledDelta);
         var animationDelta = (float)(time.Total - _lastAnimationTime);
         _lastAnimationTime = time.Total;
         _services.AdvanceAnimators(animationDelta, _scripts!);
@@ -467,6 +474,7 @@ public sealed partial class SceneRuntime : IDisposable
         if (_disposed) return;
         _disposed = true;
         _scripts?.Dispose();
+        _ownInput?.Dispose();
         _saves.Games.Remove(_scene);
         if (_ownsSaves) _saves.Games.Close();
         if (ReferenceEquals(_scene.ResolveSceneTexture, _sceneTextureResolver)) _scene.ResolveSceneTexture = null;

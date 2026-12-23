@@ -446,6 +446,7 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsModel(asset)) return EditorIcon.Box;
         if (ProjectAssets.IsPrefab(asset)) return EditorIcon.Package;
         if (ProjectAssets.IsMaterial(asset)) return EditorIcon.Layers;
+        if (ProjectAssets.IsInputMap(asset)) return EditorIcon.Keyboard;
         if (ProjectAssets.IsPreset(asset)) return EditorIcon.Settings;
         if (ProjectAssets.IsSkybox(asset)) return EditorIcon.Mountain;
         if (ProjectAssets.IsImage(asset)) return EditorIcon.Image;
@@ -482,6 +483,13 @@ internal sealed partial class EditorApp
             {
                 var key = ProjectAssets.InFolder(_assetFolder, name + ProjectAssets.MaterialExtension);
                 _assets.WriteMaterial(key, new SurfaceSettings(), overwrite: false);
+                return key;
+            });
+        if (EditorWidgets.Toolbar(EditorIcon.Keyboard, "Input actions", enabled: valid))
+            CreateAsset(name =>
+            {
+                var key = ProjectAssets.InFolder(_assetFolder, name + InputActionMap.Extension);
+                _assets.WriteInputMap(key, InputActionMap.Starter(), overwrite: false);
                 return key;
             });
         var selected = _selection.Ids.Count == 1 && _selection.Active is { } id ? SceneEditing.Find(_editScene, id) : null;
@@ -578,15 +586,18 @@ internal sealed partial class EditorApp
             _selectedAssetGuid = null;
             _importDraft = null;
             _materialDraft = null;
+            _inputMapDraft = null;
             return;
         }
         var settings = ProjectAssets.CanImport(key) ? _assets.ImportSettings(key) : null;
         var material = ProjectAssets.IsMaterial(key) ? JsonSerializer.SerializeToNode(_assets.ReadMaterial(key), Workspace.Json)!.AsObject() : null;
+        var inputMap = ProjectAssets.IsInputMap(key) ? _assets.ReadInputMap(key) : null;
         _selectedAssetGuid = _assets.Metadata(key).Guid;
         _selectedAsset = key;
         _importDraft = settings;
         _reimportSource = settings?.Source ?? "";
         _materialDraft = material;
+        _inputMapDraft = inputMap;
     }
 
     private void ImportDroppedFiles(string[] paths)
@@ -710,6 +721,7 @@ internal sealed partial class EditorApp
                 Report($"Saved {key}");
             });
         }
+        if (_inputMapDraft is not null) DrawInputMap(key);
         if (_importDraft is not { } settings) return;
         EditorWidgets.Section(EditorIcon.Settings, "Import settings");
         if (ProjectAssets.IsRasterImage(key))

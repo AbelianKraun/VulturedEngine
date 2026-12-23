@@ -228,6 +228,10 @@ Each particle costs about 0.4 µs of CPU per frame. At that rate this machine ke
 - The collision and trigger callbacks have the same names, but only a character starts them, because nothing simulates the bodies. `OnCollisionEnter`, `OnCollisionStay` and `OnCollisionExit` fire for the floor a character stands on and for what stops it, and `OnTriggerEnter` and `OnTriggerExit` for the triggers its capsule overlaps, on the scripts of both nodes. Two bodies never report each other.
 - A contact has a point and a normal; its impulse is zero, as for characters on desktop.
 
+### Input actions, gamepads and touch
+
+`App.Input` works as on desktop, with gamepads through the Gamepad API and fingers through pointer events. See [Input actions](INPUT.md#in-the-browser).
+
 ### Save games and player settings
 
 `App.Saves` and `App.Settings` work as on desktop and keep their data in `localStorage`: about 5 MB for each site, and no velocities. See [Save games and player settings](SAVES.md#where-the-files-are).

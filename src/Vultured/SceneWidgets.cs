@@ -26,6 +26,8 @@ internal static class SceneWidgets
             WidgetKind.Slider => new Slider(value.Min, value.Max, value.Value, value.Step),
             WidgetKind.Progress => new ProgressBar { Value = value.Value, Text = value.Text },
             WidgetKind.Image => new Image { Texture = value.Image is { } image ? resolve(image) : null, Tint = value.Tint },
+            WidgetKind.TouchStick => new TouchStick { Control = value.Control ?? node.Name, TouchOnly = value.TouchOnly },
+            WidgetKind.TouchButton => new TouchButton { Control = value.Control ?? node.Name, TouchOnly = value.TouchOnly, Text = text },
             _ => throw new ArgumentOutOfRangeException(nameof(value.Kind)),
         };
         widget.Width = value.Width > 0 ? value.Width : float.NaN;

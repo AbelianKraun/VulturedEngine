@@ -57,6 +57,11 @@ public sealed partial class AppServices
 
     public AssetManager Assets { get; }
     public InputBindings InputBindings { get; internal init; } = new(_ => false);
+    /// <summary>
+    /// The named actions of the game, shared by its scenes: buttons, axes and vectors driven by keyboard, mouse, gamepads
+    /// and touch, which the player can rebind. <see cref="Behaviour.Input"/> keeps the raw devices.
+    /// </summary>
+    public InputActions Input { get; internal init; } = new(null);
     internal SaveGames? SaveStore { get; init; }
     /// <summary>The save slots of this game, shared by its scenes: their data, and the state of nodes with a Saveable component.</summary>
     public SaveGames Saves => SaveStore ?? throw new InvalidOperationException("This host keeps no saves.");

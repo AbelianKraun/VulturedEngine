@@ -7,6 +7,8 @@ public sealed record SceneRuntimeResources
     public Func<string, NativeAsset>? LoadImported { get; init; }
     public Func<Guid, NativeAsset>? LoadImportedByGuid { get; init; }
     public InputBindings? InputBindings { get; init; }
+    /// <summary>The session's input actions, which the host updates. Without them the runtime makes its own, with no actions until a script adds some.</summary>
+    public InputActions? Input { get; init; }
     public Func<string, PcmData>? ReadPcm { get; init; }
     public Func<string, Stream>? OpenAsset { get; init; }
     public Func<string, bool, bool, Stream>? OpenTextureAsset { get; init; }

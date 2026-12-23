@@ -82,6 +82,9 @@ try {
         # The GUI widget gallery opened over the hall.
         'ui-gallery'  = @('--scene', 'ui', '--frames', '60',
             '--input-script', '"wait 0.1;key G down;wait 0.1;key G up"')
+        # The D-pad moves the cube right and A hops; N then listens for a new key, which H becomes and presses (checked in the log below).
+        'ui-input'    = @('--scene', 'ui', '--frames', '150', '--input-script',
+            '"wait 0.1;pad DPadRight down;wait 0.3;pad DPadRight up;pad A down;wait 0.1;pad A up;wait 0.7;key N down;wait 0.05;key N up;key H down;wait 0.05;key H up;wait 0.1;key H down;wait 0.05;key H up"')
         'atmosphere'  = @('--scene', 'atmosphere', '--frames', '90')
         'atmosphere-cumulus' = @('--scene', 'atmosphere', '--frames', '300',
             '--input-script', '"wait 0.1;key U down;wait 0.1;key U up"')
@@ -145,8 +148,8 @@ try {
         Remove-Item $shot -ErrorAction Ignore
         $sandboxArgs = @($scenes[$name]) + @('--deterministic', '--screenshot', $shot) + $ExtraArgs
 
-        # The save station writes a slot. Only this scene gets a folder of its own, since the pipeline cache lives there too.
-        $saves = if ($name -eq 'scripting-saves') { Join-Path $OutDir 'saves' }
+        # These write a save slot or settings. Only they get a folder of their own, since the pipeline cache lives there too.
+        $saves = if ($name -in 'scripting-saves', 'ui-input') { Join-Path $OutDir 'saves' }
         if ($saves) { Remove-Item $saves -Recurse -Force -ErrorAction Ignore }
 
         # The Sandbox occasionally fails to start right after the previous one exited, so retry.
@@ -276,6 +279,12 @@ try {
         if ($name -eq 'scripting-slow' -and
             $output -notmatch '(?s)time scale 0\.25, 1 landings, 2 low and 2 high entries\..*time scale 0, 1 landings, 2 low and 2 high entries\.') {
             Write-Host "FAIL $name : expected one launch through both gates and back before the key, and none in slow motion"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'ui-input' -and
+            $output -notmatch '(?s)hop 1 with Gamepad, cube at x 0\.5\d\..*rebind Bound, Hop is on Key/H, 0 conflicts\..*hop 2 with KeyboardMouse') {
+            Write-Host "FAIL $name : expected the pad to move the cube and hop, and H to hop once it was bound"
             $failed += $name
             continue
         }

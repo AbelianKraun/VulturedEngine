@@ -39,11 +39,13 @@ internal static partial class BuildExport
             string startup;
             string[] additive;
             BuildBranding branding;
+            InputActionMap? inputActions;
             var icon = web ? null : AssetKey(options.Icon);
             var splash = web ? null : AssetKey(options.Splash);
             using (project.Lock())
             {
                 settings = project.Settings;
+                inputActions = project.ReadInputMap(settings);
                 branding = new BuildBranding(options.Name ?? settings.Name, options);
                 startup = sceneName ?? options.Scenes?.FirstOrDefault() ?? settings.StartupScene;
                 var extraScenes = (options.Additive ?? []).Distinct(StringComparer.OrdinalIgnoreCase)
@@ -204,7 +206,7 @@ internal static partial class BuildExport
 
             void WriteManifest() => File.WriteAllText(Path.Combine(payload, PlayerPackage.Manifest),
                 JsonSerializer.Serialize(new PlayerSettings(branding.Name, startup, scenes.Select(scene => scene.Name).ToArray(),
-                    options.Version, settings.Window, icon, options.Configuration, settings.Layers, additive, splash, settings.Input, options.Company), Workspace.Json));
+                    options.Version, settings.Window, icon, options.Configuration, settings.Layers, additive, splash, settings.Input, options.Company, inputActions), Workspace.Json));
         }
         finally
         {

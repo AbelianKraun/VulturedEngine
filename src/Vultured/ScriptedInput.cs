@@ -16,10 +16,13 @@ namespace Vultured;
 /// button Right down | button Right up    wait 0.5 (seconds; 0 = next frame)    exit (closes the window)
 /// stick left 0 -1 (x y as a pad reports them: -1 is up) | trigger right 1 (0..1) | pad A down | pad A up
 /// type Crate 2 (characters, as typed text) | scroll -3 (wheel notches; negative scrolls down)
+/// touch 1 down 640 360 (finger, window position) | touch 1 move 660 360 | touch 1 up
+/// connect 1 Xbox (gamepad, then its name) | disconnect 1 | pad 1 A down | stick 1 left 0 -1 | trigger 1 right 1
 /// </code>
+/// Gamepad steps without a number mean gamepad 0, which is connected from the start.
 /// Steps are separated by newlines or <c>;</c>, and <c>#</c> starts a comment.
 /// </summary>
-public sealed class ScriptedInput : IInputContext
+public sealed class ScriptedInput : IInputContext, ITouchInput
 {
     private readonly IReadOnlyList<InputStep> _steps;
 #if !VULTURED_BROWSER
@@ -27,7 +30,7 @@ public sealed class ScriptedInput : IInputContext
 #endif
     private readonly ScriptedKeyboard _keyboard;
     private readonly ScriptedMouse _mouse;
-    private readonly ScriptedGamepad _gamepad = new();
+    private readonly List<ScriptedGamepad> _gamepads = [];
     private int _next;
     private double _clock;
     private double _resumeAt;
@@ -41,15 +44,14 @@ public sealed class ScriptedInput : IInputContext
     internal ScriptedInput()
     {
         const string script = "";
-        const bool reportGamepad = false;
 #endif
         _steps = InputStep.Parse(script);
 #if !VULTURED_BROWSER
         _window = window;
+        if (reportGamepad) ConnectGamepad(0, "Scripted gamepad");
 #endif
         _keyboard = new ScriptedKeyboard();
         _mouse = new ScriptedMouse();
-        Gamepads = reportGamepad ? [_gamepad] : [];
 #if !VULTURED_BROWSER
         // Render handlers run in subscription order, so this one runs before the application's frame.
         if (window is not null) window.Render += Advance;
@@ -69,8 +71,15 @@ public sealed class ScriptedInput : IInputContext
     internal void MoveMouse(Vector2 position) => _mouse.MoveTo(position);
     internal void ScrollMouse(float notches) => _mouse.ScrollBy(notches);
     internal void TypeText(string text) => _keyboard.Type(text);
+    internal void Touch(int finger, TouchPhase phase, Vector2 position)
+    {
+        if (phase == TouchPhase.Ended) _fingers.Remove(finger);
+        else _fingers[finger] = position;
+        Touched?.Invoke(finger, phase, position);
+    }
     internal void ResetPointerAndKeys()
     {
+        foreach (var (finger, position) in _fingers.ToArray()) Touch(finger, TouchPhase.Ended, position);
         _keyboard.ReleaseAll();
         _mouse.ReleaseAll();
     }
@@ -82,41 +91,63 @@ public sealed class ScriptedInput : IInputContext
         while (_next < _steps.Count && _clock >= _resumeAt)
         {
             var step = _steps[_next++];
-            switch (step)
+            if (step is InputStep.Wait wait)
             {
-                case InputStep.Wait wait:
-                    _resumeAt = _clock + wait.Seconds;
-                    return;
-                case InputStep.KeyChange key:
-                    _keyboard.Set(key.Key, key.Down);
-                    break;
-                case InputStep.MouseMove move:
-                    _mouse.MoveTo(move.Relative ? _mouse.Position + move.Position : move.Position);
-                    break;
-                case InputStep.ButtonChange button:
-                    _mouse.Set(button.Button, button.Down);
-                    break;
-                case InputStep.StickMove stick:
-                    _gamepad.SetStick(stick.Index, stick.Position);
-                    break;
-                case InputStep.TriggerMove trigger:
-                    _gamepad.SetTrigger(trigger.Index, trigger.Value);
-                    break;
-                case InputStep.PadButtonChange padButton:
-                    _gamepad.SetButton(padButton.Button, padButton.Down);
-                    break;
-                case InputStep.Text text:
-                    _keyboard.Type(text.Characters);
-                    break;
-                case InputStep.Scroll scroll:
-                    _mouse.ScrollBy(scroll.Notches);
-                    break;
-                case InputStep.Exit:
-#if !VULTURED_BROWSER
-                    _window?.Close();
-#endif
-                    break;
+                _resumeAt = _clock + wait.Seconds;
+                return;
             }
+            Apply(step);
+        }
+    }
+
+    /// <summary>Runs these steps at once, between two frames.</summary>
+    internal void Run(string script)
+    {
+        foreach (var step in InputStep.Parse(script)) Apply(step);
+    }
+
+    private void Apply(InputStep step)
+    {
+        switch (step)
+        {
+            case InputStep.KeyChange key:
+                _keyboard.Set(key.Key, key.Down);
+                break;
+            case InputStep.MouseMove move:
+                _mouse.MoveTo(move.Relative ? _mouse.Position + move.Position : move.Position);
+                break;
+            case InputStep.ButtonChange button:
+                _mouse.Set(button.Button, button.Down);
+                break;
+            case InputStep.StickMove stick:
+                Pad(stick.Pad).SetStick(stick.Index, stick.Position);
+                break;
+            case InputStep.TriggerMove trigger:
+                Pad(trigger.Pad).SetTrigger(trigger.Index, trigger.Value);
+                break;
+            case InputStep.PadButtonChange padButton:
+                Pad(padButton.Pad).SetButton(padButton.Button, padButton.Down);
+                break;
+            case InputStep.PadConnection { Name: { } name } connect:
+                ConnectGamepad(connect.Pad, name);
+                break;
+            case InputStep.PadConnection disconnect:
+                DisconnectGamepad(disconnect.Pad);
+                break;
+            case InputStep.Finger finger:
+                Touch(finger.Id, finger.Phase, finger.Position ?? _fingers.GetValueOrDefault(finger.Id));
+                break;
+            case InputStep.Text text:
+                _keyboard.Type(text.Characters);
+                break;
+            case InputStep.Scroll scroll:
+                _mouse.ScrollBy(scroll.Notches);
+                break;
+            case InputStep.Exit:
+#if !VULTURED_BROWSER
+                _window?.Close();
+#endif
+                break;
         }
     }
 
@@ -125,12 +156,49 @@ public sealed class ScriptedInput : IInputContext
 #else
     public nint Handle => 0;
 #endif
-    public IReadOnlyList<IGamepad> Gamepads { get; }
+    public IReadOnlyList<IGamepad> Gamepads => _gamepads;
+    public bool HasTouch { get; internal set; }
+    private readonly Dictionary<int, Vector2> _fingers = [];
+    private event Action<int, TouchPhase, Vector2>? Touched;
+    event Action<int, TouchPhase, Vector2>? ITouchInput.Touched { add => Touched += value; remove => Touched -= value; }
+
+    // Steps for a pad that is not there move one nobody sees, so a script without a pad runs the same.
+    private readonly ScriptedGamepad _absent = new(-1, "Absent gamepad");
+    private ScriptedGamepad Pad(int index) => _gamepads.Find(pad => pad.Index == index) ?? _absent;
+
+    /// <summary>Shows gamepad <paramref name="index"/> as connected, as a new device.</summary>
+    /// <param name="rumble">Runs the motors, given the low and high strength. Null only keeps their speeds.</param>
+    internal void ConnectGamepad(int index, string name, Action<float, float>? rumble = null, bool motors = true)
+    {
+        DisconnectGamepad(index);
+        var pad = new ScriptedGamepad(index, name, rumble, motors);
+        _gamepads.Add(pad);
+        ConnectionChanged?.Invoke(pad, true);
+    }
+
+    internal void DisconnectGamepad(int index)
+    {
+        if (_gamepads.Find(pad => pad.Index == index) is not { } gone) return;
+        gone.IsConnected = false;
+        _gamepads.Remove(gone);
+        ConnectionChanged?.Invoke(gone, false);
+    }
+
+    /// <summary>Takes a gamepad's whole state, sticks as the pad reports them and triggers from 0 to 1.</summary>
+    internal void SetGamepad(int index, ReadOnlySpan<(ButtonName Button, bool Down)> buttons, Vector2 left, Vector2 right, float leftTrigger, float rightTrigger)
+    {
+        var pad = Pad(index);
+        foreach (var (button, down) in buttons) pad.SetButton(button, down);
+        pad.SetStick(0, left);
+        pad.SetStick(1, right);
+        pad.SetTrigger(0, leftTrigger);
+        pad.SetTrigger(1, rightTrigger);
+    }
     public IReadOnlyList<IJoystick> Joysticks => [];
     public IReadOnlyList<IKeyboard> Keyboards => [_keyboard];
     public IReadOnlyList<IMouse> Mice => [_mouse];
     public IReadOnlyList<IInputDevice> OtherDevices => [];
-    public event Action<IInputDevice, bool>? ConnectionChanged { add { } remove { } }
+    public event Action<IInputDevice, bool>? ConnectionChanged;
 
     public void Dispose()
     {
@@ -227,8 +295,25 @@ public sealed class ScriptedInput : IInputContext
     }
 
     /// <summary>A pad laid out like Silk's GLFW one: sticks 0 (left) and 1 (right), triggers resting at -1.</summary>
-    private sealed class ScriptedGamepad : IGamepad
+    private sealed class ScriptedGamepad(int index, string name, Action<float, float>? rumble = null, bool motors = true) : IGamepad
     {
+        private sealed class Motor(int index, Action changed) : IMotor
+        {
+            private float _speed;
+            public int Index => index;
+            public float Speed
+            {
+                get => _speed;
+                set
+                {
+                    if (_speed == value) return;
+                    _speed = value;
+                    changed();
+                }
+            }
+        }
+
+        private IMotor[]? _motors;
         private readonly Button[] _buttons = Enum.GetValues<ButtonName>()
             .Where(name => name != ButtonName.Unknown)
             .Select((name, index) => new Button(name, index, false)).ToArray();
@@ -259,11 +344,13 @@ public sealed class ScriptedInput : IInputContext
         public IReadOnlyList<Button> Buttons => _buttons;
         public IReadOnlyList<Thumbstick> Thumbsticks => _sticks;
         public IReadOnlyList<Trigger> Triggers => _triggers;
-        public IReadOnlyList<IMotor> VibrationMotors => [];
+        /// <summary>The heavy motor, then the light one.</summary>
+        public IReadOnlyList<IMotor> VibrationMotors => _motors ??= motors ? [new Motor(0, Rumble), new Motor(1, Rumble)] : [];
+        private void Rumble() => rumble?.Invoke(_motors![0].Speed, _motors[1].Speed);
         public Deadzone Deadzone { get; set; }
-        public string Name => "Scripted gamepad";
-        public int Index => 0;
-        public bool IsConnected => true;
+        public string Name => name;
+        public int Index => index;
+        public bool IsConnected { get; set; } = true;
         public event Action<IGamepad, Button>? ButtonDown;
         public event Action<IGamepad, Button>? ButtonUp;
         public event Action<IGamepad, Thumbstick>? ThumbstickMoved;
@@ -277,9 +364,13 @@ internal abstract record InputStep
     public sealed record KeyChange(Key Key, bool Down) : InputStep;
     public sealed record MouseMove(Vector2 Position, bool Relative) : InputStep;
     public sealed record ButtonChange(MouseButton Button, bool Down) : InputStep;
-    public sealed record StickMove(int Index, Vector2 Position) : InputStep;
-    public sealed record TriggerMove(int Index, float Value) : InputStep;
-    public sealed record PadButtonChange(ButtonName Button, bool Down) : InputStep;
+    public sealed record StickMove(int Index, Vector2 Position, int Pad = 0) : InputStep;
+    public sealed record TriggerMove(int Index, float Value, int Pad = 0) : InputStep;
+    public sealed record PadButtonChange(ButtonName Button, bool Down, int Pad = 0) : InputStep;
+    /// <param name="Name">Null disconnects the gamepad.</param>
+    public sealed record PadConnection(int Pad, string? Name) : InputStep;
+    /// <param name="Position">Null lifts the finger where it is.</param>
+    public sealed record Finger(int Id, TouchPhase Phase, Vector2? Position) : InputStep;
     public sealed record Exit : InputStep;
     public sealed record Text(string Characters) : InputStep;
     public sealed record Scroll(float Notches) : InputStep;
@@ -307,6 +398,15 @@ internal abstract record InputStep
                 ("stick", 4) => new StickMove(Side(words[1]), new Vector2(Number(words[2]), Number(words[3]))),
                 ("trigger", 3) => new TriggerMove(Side(words[1]), Math.Clamp(Number(words[2]), 0, 1)),
                 ("pad", 3) => new PadButtonChange(Enum.Parse<ButtonName>(words[1], ignoreCase: true), IsDown(words[2])),
+                ("stick", 5) => new StickMove(Side(words[2]), new Vector2(Number(words[3]), Number(words[4])), Slot(words[1])),
+                ("trigger", 4) => new TriggerMove(Side(words[2]), Math.Clamp(Number(words[3]), 0, 1), Slot(words[1])),
+                ("pad", 4) => new PadButtonChange(Enum.Parse<ButtonName>(words[2], ignoreCase: true), IsDown(words[3]), Slot(words[1])),
+                ("connect", >= 2) => new PadConnection(Slot(words[1]), words.Length > 2 ? string.Join(' ', words[2..]) : "Scripted gamepad"),
+                ("disconnect", 2) => new PadConnection(Slot(words[1]), null),
+                ("touch", 5) when words[2].ToLowerInvariant() is "down" or "move" => new Finger(Slot(words[1]),
+                    words[2].Equals("down", StringComparison.OrdinalIgnoreCase) ? TouchPhase.Began : TouchPhase.Moved,
+                    new Vector2(Number(words[3]), Number(words[4]))),
+                ("touch", 3) when words[2].Equals("up", StringComparison.OrdinalIgnoreCase) => new Finger(Slot(words[1]), TouchPhase.Ended, null),
                 ("scroll", 2) => new Scroll(Number(words[1])),
                 ("exit", 1) => new Exit(),
                 _ => throw new FormatException($"Unknown input step '{line}'."),
@@ -316,6 +416,8 @@ internal abstract record InputStep
     }
 
     private static float Number(string text) => float.Parse(text, CultureInfo.InvariantCulture);
+
+    private static int Slot(string text) => int.Parse(text, NumberStyles.None, CultureInfo.InvariantCulture);
 
     private static int Side(string text) => text.ToLowerInvariant() switch
     {

@@ -19,7 +19,7 @@
     <EmbeddedResource Include="../Vultured/Resources/ltc_ggx.bin" LogicalName="ltc_ggx.bin" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../Vultured/Animation/*.cs;../Vultured/Ecs/*.cs;../Vultured/Geometry/*.cs;../Vultured/Saves/*.cs;../Vultured/Splines/*.cs"
+    <Compile Include="../Vultured/Animation/*.cs;../Vultured/Ecs/*.cs;../Vultured/Geometry/*.cs;../Vultured/InputActions/*.cs;../Vultured/Saves/*.cs;../Vultured/Splines/*.cs"
  />
     <Compile Include="../Vultured/Audio/WavFile.cs;
                       ../Vultured/Audio/AudioAttenuation.cs;

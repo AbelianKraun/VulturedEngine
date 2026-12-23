@@ -69,7 +69,7 @@ try
             {
                 Title = settings.Name, Width = window.Width, Height = window.Height, Samples = window.Samples,
                 VSync = window.VSync, FrameLimit = frames, ScreenshotPath = shot, Validation = validation, Deterministic = frames is not null,
-            }, FileSaveStorage.ForGame(settings.Company, settings.Name), settings.Icon, settings.Layers, startup == settings.Scene ? settings.Additive : null, settings.Splash, settings.Input);
+            }, FileSaveStorage.ForGame(settings.Company, settings.Name), settings.Icon, settings.Layers, startup == settings.Scene ? settings.Additive : null, settings.Splash, settings.Input, settings.InputActions);
         return player.Run();
     }
     finally { temporary.Delete(recursive: true); }

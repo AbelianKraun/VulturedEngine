@@ -134,7 +134,7 @@ public sealed record TweenSettings
     public Keyframe[] Curve { get; init; } = [];
 }
 
-public enum WidgetKind { Panel, Stack, Grid, ScrollView, Label, Button, Checkbox, Toggle, Select, TextInput, Slider, Progress, Image }
+public enum WidgetKind { Panel, Stack, Grid, ScrollView, Label, Button, Checkbox, Toggle, Select, TextInput, Slider, Progress, Image, TouchStick, TouchButton }
 
 public sealed record UiWidgetSettings
 {
@@ -167,6 +167,12 @@ public sealed record UiWidgetSettings
     public Vector4 Tint { get; init; } = Vector4.One;
     public string? Skin { get; init; }
     public Vector4 SkinBorders { get; init; } = new(8);
+    /// <summary>The name input actions know a touch stick or button by, as <c>Touch/Stick:Name</c> or <c>Touch/Button:Name</c>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Control { get; init; }
+    /// <summary>Shows a touch stick or button only where there is a touch screen.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TouchOnly { get; init; }
 }
 
 public enum PathGeometry { None, Strip, Road, Tube, Deform }

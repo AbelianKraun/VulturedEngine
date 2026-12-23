@@ -12,6 +12,7 @@ namespace Vultured.Web;
 public static partial class BrowserPlayer
 {
     private static BrowserSession? _session;
+    private static bool _touchScreen;
 
     public static void Main() { }
 
@@ -23,7 +24,7 @@ public static partial class BrowserPlayer
             ?? throw new InvalidDataException("Missing player settings.");
         _session?.Dispose();
         _session = null;
-        _session = new BrowserSession(pack, settings, font);
+        _session = new BrowserSession(pack, settings, font, _touchScreen);
         return settings.Name;
     }
 
@@ -66,6 +67,40 @@ public static partial class BrowserPlayer
     /// <summary>Characters a key press typed, for text fields.</summary>
     [JSExport]
     public static void TypeText(string text) => _session!.Input.TypeText(text);
+
+    /// <summary>A finger on the canvas, in framebuffer pixels: 0 down, 1 moved, 2 up.</summary>
+    [JSExport]
+    public static void Touch(int finger, int phase, float x, float y) => _session!.Input.Touch(finger, (TouchPhase)phase, new(x, y));
+
+    /// <summary>Whether the device has a touch screen. The page says so before Load, for the scripts' Start.</summary>
+    [JSExport]
+    public static void TouchScreen(bool available) => _touchScreen = available;
+
+    /// <param name="motors">Whether the browser can shake this pad.</param>
+    [JSExport]
+    public static void GamepadConnected(int index, string name, bool motors) =>
+        _session!.Input.ConnectGamepad(index, name, (low, high) => BrowserSession.Rumble(index, low, high), motors);
+
+    [JSExport]
+    public static void GamepadDisconnected(int index) => _session!.Input.DisconnectGamepad(index);
+
+    /// <summary>A pad with the standard mapping: its buttons, held ones as bits in the order of the Gamepad API, sticks and triggers.</summary>
+    [JSExport]
+    public static void GamepadState(int index, int buttons, float leftX, float leftY, float rightX, float rightY, float leftTrigger, float rightTrigger)
+    {
+        Span<(ButtonName, bool)> states = stackalloc (ButtonName, bool)[StandardButtons.Length];
+        for (var button = 0; button < StandardButtons.Length; button++)
+            states[button] = (StandardButtons[button].Name, (buttons & 1 << StandardButtons[button].Bit) != 0);
+        _session!.Input.SetGamepad(index, states, new(leftX, leftY), new(rightX, rightY), leftTrigger, rightTrigger);
+    }
+
+    // Bits 6 and 7 are the triggers, which come as numbers.
+    private static readonly (int Bit, ButtonName Name)[] StandardButtons =
+    [
+        (0, ButtonName.A), (1, ButtonName.B), (2, ButtonName.X), (3, ButtonName.Y), (4, ButtonName.LeftBumper), (5, ButtonName.RightBumper),
+        (8, ButtonName.Back), (9, ButtonName.Start), (10, ButtonName.LeftStick), (11, ButtonName.RightStick),
+        (12, ButtonName.DPadUp), (13, ButtonName.DPadDown), (14, ButtonName.DPadLeft), (15, ButtonName.DPadRight), (16, ButtonName.Home),
+    ];
 
     [JSExport]
     public static void ResetInput() => _session?.Input.ResetPointerAndKeys();
@@ -136,6 +171,8 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly SaveGames _saves;
     private readonly WebPhysics _physics;
     private readonly InputBindings _bindings;
+    private readonly InputActions _actions;
+    private float _guiScale = 1;
     private readonly Dictionary<string, RunningScene> _running = new(StringComparer.Ordinal);
     private readonly Time _time = new();
     private readonly Vultured.Audio.WeatherThunder _thunder;
@@ -146,8 +183,9 @@ internal sealed partial class BrowserSession : IDisposable
     private RunningScene? _activating;
     internal ScriptedInput Input { get; } = new();
 
-    internal BrowserSession(byte[] pack, PlayerSettings settings, byte[] font)
+    internal BrowserSession(byte[] pack, PlayerSettings settings, byte[] font, bool touchScreen)
     {
+        Input.HasTouch = touchScreen;
         _pack = new AssetPack(new MemoryStream(pack, writable: false));
         _project = new PackedAssets(_pack);
         _font = font;
@@ -166,6 +204,13 @@ internal sealed partial class BrowserSession : IDisposable
         _ = _saves.Settings; // Read now, so damaged settings are reported at startup.
         _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene));
         _bindings = new InputBindings(Input.Keyboards[0].IsKeyPressed);
+        _actions = new InputActions(Input, settings.InputActions, () => _saves.Settings, new()
+        {
+            KeyboardBlocked = () => _gui.WantsKeyboard,
+            PointerBlocked = () => _gui.WantsPointer,
+            Gui = _gui,
+            ToGui = position => position / _guiScale,
+        });
         // Light images and fog history keyed by the previous session's assets must not leak into this one.
         WebGpuRenderer.ResetSharedGpu();
         foreach (var (name, key) in settings.Input ?? []) _bindings.Set(name, key);
@@ -241,7 +286,7 @@ internal sealed partial class BrowserSession : IDisposable
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas, _gui,
                 item.Renderer.MaterialAsset, _project.Open, _project.OpenTexture)
             {
-                InputBindings = _bindings, Scenes = _loading, Physics = _physics, Videos = item.Videos, Nodes = new(nodes => AddNodes(item, nodes), nodes => RemoveNodes(item, nodes), ReadPrefab), Time = _time, SaveStore = _saves,
+                InputBindings = _bindings, Input = _actions, Scenes = _loading, Physics = _physics, Videos = item.Videos, Nodes = new(nodes => AddNodes(item, nodes), nodes => RemoveNodes(item, nodes), ReadPrefab), Time = _time, SaveStore = _saves,
             };
             AddNodes(item, Scene.AuthoredNodes(scene.Root).ToArray());
             item.Scripts = ScriptSession.FromCompiled(scene, Input, item.App, BehaviourRegistry.Create);
@@ -416,6 +461,7 @@ internal sealed partial class BrowserSession : IDisposable
         }
         _time.Advance(Math.Clamp(seconds, 0, 0.1));
         UpdateGui(scale);
+        _actions.Update(_time.UnscaledDelta);
         _saves.Update(_time);
         var active = _running[_loading.Active!].Scene;
         foreach (var item in _running.Values)
@@ -482,6 +528,7 @@ internal sealed partial class BrowserSession : IDisposable
     private void UpdateGui(float scale)
     {
         scale = scale > 0 && float.IsFinite(scale) ? scale : 1;
+        _guiScale = scale;
         _gui.Font = _canvas.Font;
         _guiDevices.Drain(_guiInput, pointerBlocked: Input.Mice[0].Cursor.CursorMode is CursorMode.Raw or CursorMode.Disabled,
             keyboardBlocked: false);
@@ -545,10 +592,15 @@ internal sealed partial class BrowserSession : IDisposable
         _images.Clear();
         _cubes.Clear();
         _loading.Dispose();
+        _actions.Dispose();
         _saves.Close();
         Input.Dispose();
         _pack.Dispose();
     }
+
+    /// <summary>Runs a pad's motors at this strength until the next call.</summary>
+    [JSImport("rumble", "vulturedWeb")]
+    internal static partial void Rumble(int index, float low, float high);
 
     [JSImport("loadingStatus", "vulturedWeb")]
     private static partial void LoadingStatus(string scene);

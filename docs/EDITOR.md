@@ -122,7 +122,7 @@ Play and the player started by `play` compile a copy of the sources with Roslyn 
 
 ### Read an input binding
 
-In **Project → Input bindings**, add `Jump=Space` and save. When Play starts, the name `Jump` maps to the Space key. The same manifest initializes the bindings in the exported player.
+For actions with gamepads, touch and rebinding, use an [input actions asset](INPUT.md). For a plain key by name, add `Jump=Space` in **Project → Input bindings** and save. When Play starts, the name `Jump` maps to the Space key. The same manifest initializes the bindings in the exported player.
 
 ```csharp
 using Vultured;
@@ -575,6 +575,10 @@ public sealed class Pinwheel : Behaviour
 - A prefab instance overrides each field on its own, like the fields of a component.
 
 From a script, `App.AddBehaviour<Pinwheel>(node, wheel => wheel.Speed = 200)` sets fields before `Start()`. `node.SetBehaviourField<Pinwheel>("Speed", 200f)` changes the value saved on the node, which applies the next time the behaviour starts, and `node.GetBehaviourField<Pinwheel>("Speed")` reads it. To change a running behaviour, set the field on `App.GetBehaviour<Pinwheel>(node)`.
+
+### Input actions
+
+`App.Input` reads named actions from the keyboard, mouse, gamepads and touch, and lets the player rebind them. See [Input actions](INPUT.md).
 
 ### Save games and player settings
 

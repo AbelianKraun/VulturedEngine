@@ -9,7 +9,7 @@ using MouseButton = Silk.NET.Input.MouseButton;
 /// Screens, text, sound and 2D overlays in one hall. Along the back wall: a TV playing a video (with its GUI player
 /// panel), three paintable surfaces under a 3D text sign, and a monitor fed by an inspection camera. In front: a spark
 /// fountain with a positional hum, the 3D text exhibits and the inspected model. The canvas draws a HUD title, a
-/// crosshair and the inspection feed; G opens the GUI widget gallery and V cycles split-screen layouts.
+/// crosshair and the inspection feed. A cube in front moves with input actions. G opens the GUI widget gallery and V cycles split-screen layouts.
 /// </summary>
 internal sealed class UiScene : DemoScene
 {
@@ -19,6 +19,7 @@ internal sealed class UiScene : DemoScene
     private static readonly Vector3 Cameras = new(5.6f, 0, 0);
     private static readonly Vector3 SparkFountain = new(-4.6f, 0.05f, 3.4f);
     private static readonly Vector3 Exhibits = new(0, 0, 3.4f);
+    private static readonly Vector3 Actions = new(2.6f, 0, 6.8f);
     private const int PaintSize = 256;
     private static readonly PaintBrush[] Brushes =
         Enum.GetValues<PaintBlendMode>().Select(mode => new PaintBrush(13, 0.6f, 0.45f, new(0.13f, 0.75f, 1, 0.92f), mode)).ToArray();
@@ -26,6 +27,7 @@ internal sealed class UiScene : DemoScene
 
     private SceneRuntime _runtime = null!;
     private VideoScreenBehaviour _video = null!;
+    private InputStation _input = null!;
     private AudioSource _beep = null!;
     private readonly List<WorldText> _styled = [];
     private bool _textEffects = true;
@@ -46,7 +48,7 @@ internal sealed class UiScene : DemoScene
 
     public override string Name => "ui";
     public override string Description =>
-        "Video on a TV and a GUI panel, the GUI widget gallery, UV painting and GPU stamps, 3D text, positional audio, a 2D HUD, a monitor camera and split-screen views.";
+        "Video on a TV and a GUI panel, the GUI widget gallery, UV painting and GPU stamps, 3D text, positional audio, a 2D HUD, a monitor camera, split-screen views and input actions.";
 
     protected override void OnLoad()
     {
@@ -62,6 +64,7 @@ internal sealed class UiScene : DemoScene
         AddTextStation();
         AddCamerasStation();
         AddAudioStation();
+        AddInputStation();
 
         _previousTheme = App.Gui.Theme;
         _gallery = GuiGallery.Build(App.Gui);
@@ -73,6 +76,7 @@ internal sealed class UiScene : DemoScene
             AssetPath = name => Path.Combine(AppContext.BaseDirectory, "Assets", name)
         }));
         _video = _runtime.App.AddBehaviour<VideoScreenBehaviour>(Scene.Root.Find("TV screen")!);
+        _input = _runtime.App.AddBehaviour<InputStation>(Scene.Root.Find("Input cube")!);
         if (Options.Deterministic)
         {
             // Fixed playback position for the image comparison. Decode still runs on the worker.
@@ -319,6 +323,15 @@ internal sealed class UiScene : DemoScene
         Log.Info($"Audio: ember loop playing={ember.IsPlaying}");
     }
 
+    private void AddInputStation()
+    {
+        var floor = Add("Input station", Shared.Cube, Paint(new(0.05f, 0.09f, 0.13f, 1), roughness: 0.7f), Actions + new Vector3(0, 0.03f, 0), new(2.8f, 0.06f, 2.8f));
+        var cube = Scene.Root.Add(new Node("Input cube place")).Add(new Node("Input cube", Shared.Cube, Paint(new(0.98f, 0.72f, 0.12f, 1), 0.1f, 0.4f)));
+        cube.Parent!.Transform.Position = floor.Transform.Position with { Y = 0 };
+        cube.Transform.Position = new(0, 0.36f, 0);
+        cube.Transform.Scale = new(0.6f);
+    }
+
     private void ToggleGallery()
     {
         if (_gallery.Parent is null)
@@ -364,9 +377,10 @@ internal sealed class UiScene : DemoScene
         DrawWorldLabel("GPU additive stamps", Painting + new Vector3(2.6f, 2.56f, 0.2f));
         DrawWorldLabel("Inspection camera monitor", Cameras + new Vector3(0, 2.6f, -1));
         DrawWorldLabel("3D hum", SparkFountain + new Vector3(0, 0.25f, 0.6f));
+        DrawWorldLabel(_input.Status, Actions + new Vector3(0, 1.5f, 0));
         DrawHud();
         DrawHint($"G  Gallery   P  Play/Pause   J/K  Seek   L  Loop   R  Speed   Left mouse  Paint   1-4  {_mode}   " +
-            $"T  Text FX {(_textEffects ? "ON" : "OFF")}   B  Beep   V  Views {Layouts[_layout]}");
+            $"T  Text FX {(_textEffects ? "ON" : "OFF")}   B  Beep   V  Views {Layouts[_layout]}   Arrows  Move   N  Rebind   M  Touch controls");
     }
 
     private void PaintUnderPointer()
