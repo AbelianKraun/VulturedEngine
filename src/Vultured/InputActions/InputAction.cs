@@ -1,0 +1,166 @@
+using System.Numerics;
+
+namespace Vultured;
+
+/// <summary>
+/// The state of a named action, from <see cref="InputActions.Action"/>. Read it in <see cref="Behaviour.Update"/>: it
+/// changes once per frame, before the scripts. The object stays valid when bindings change, so a script can keep it.
+/// </summary>
+public sealed class InputAction
+{
+    // The gap keeps a trigger that trembles around the press point from pressing over and over.
+    private const float PressPoint = 0.5f, ReleasePoint = 0.4f;
+
+    private readonly record struct Slot(InputControl? Whole, InputControl? Up, InputControl? Down, InputControl? Left, InputControl? Right,
+        float? DeadZone, float Scale);
+
+    private readonly ScriptEvent<InputAction> _pressed = new(), _released = new(), _changed = new();
+    private Slot[] _slots = [];
+    private bool _waitForRelease;
+
+    internal InputAction(string name, int? player)
+    {
+        Name = name;
+        Player = player;
+        Settings = new(name);
+    }
+
+    public string Name { get; }
+    /// <summary>The player whose devices drive it, or null for all devices.</summary>
+    public int? Player { get; }
+    public InputActionType Type => Settings.Type;
+    /// <summary>The set the action is in, or "" once the action is removed from the map.</summary>
+    public string Set { get; private set; } = "";
+    /// <summary>The bindings in use, with the player's own.</summary>
+    public IReadOnlyList<InputBinding> Bindings => Settings.Bindings;
+
+    /// <summary>Went down in this frame.</summary>
+    public bool Pressed { get; private set; }
+    /// <summary>Went up in this frame, also because its set was switched off.</summary>
+    public bool Released { get; private set; }
+    /// <summary>Is down: a button, or an axis or vector pushed at least half way.</summary>
+    public bool Held { get; private set; }
+    /// <summary>Real time the action has been held, 0 in the frame of the press.</summary>
+    public float HeldSeconds { get; private set; }
+    /// <summary>0 to 1 for a button, the signed number of an axis, the length of a vector.</summary>
+    public float Value { get; private set; }
+    /// <summary>The vector, X to the right and Y up. For the other types, <see cref="Value"/> in X.</summary>
+    public Vector2 Vector { get; private set; }
+    /// <summary>The kind of device that last moved the action.</summary>
+    public InputDeviceKind? Device { get; private set; }
+
+    /// <summary>
+    /// Raised when the action goes down, before the scripts' Update. A handler that a behaviour adds goes away with it.
+    /// </summary>
+    public event Action<InputAction> WhenPressed { add => _pressed.Add(value); remove => _pressed.Remove(value); }
+    /// <summary>Raised when the action goes up, otherwise as <see cref="WhenPressed"/>.</summary>
+    public event Action<InputAction> WhenReleased { add => _released.Add(value); remove => _released.Remove(value); }
+    /// <summary>Raised when <see cref="Vector"/> changes, otherwise as <see cref="WhenPressed"/>.</summary>
+    public event Action<InputAction> WhenChanged { add => _changed.Add(value); remove => _changed.Remove(value); }
+
+    internal InputActionSettings Settings { get; private set; }
+
+    internal void Configure(string set, InputActionSettings settings)
+    {
+        Set = set;
+        Settings = settings;
+        _slots = [.. settings.Bindings.Select(binding => new Slot(Control(binding.Path),
+            Control(binding.Up), Control(binding.Down), Control(binding.Left ?? binding.Negative), Control(binding.Right ?? binding.Positive),
+            binding.DeadZone, binding.Scale))];
+
+        static InputControl? Control(string? path) => string.IsNullOrEmpty(path) ? null : InputControl.Parse(path);
+    }
+
+    /// <summary>Ignores a button that is down now until it is up: the press belonged to another set or to a rebind.</summary>
+    internal void WaitForRelease() => _waitForRelease = Type == InputActionType.Button;
+
+    /// <summary>Takes the frame's value. Events come later, in <see cref="Raise"/>, when every action has its own.</summary>
+    internal void Update(InputDevices devices, bool enabled, float seconds)
+    {
+        var (value, device) = enabled ? Read(devices) : default;
+        if (_waitForRelease && enabled)
+        {
+            if (value.Length() >= ReleasePoint) value = default;
+            else _waitForRelease = false;
+        }
+        var held = value.Length() >= (Held ? ReleasePoint : PressPoint);
+        Pressed = held && !Held;
+        Released = !held && Held;
+        HeldSeconds = held && Held ? HeldSeconds + seconds : 0;
+        Held = held;
+        _moved = value != Vector;
+        Vector = value;
+        Value = Type == InputActionType.Vector ? value.Length() : value.X;
+        if (value != Vector2.Zero) Device = device;
+    }
+
+    private bool _moved;
+
+    internal void Raise()
+    {
+        if (_moved) _changed.Raise(this);
+        if (Pressed) _pressed.Raise(this);
+        if (Released) _released.Raise(this);
+    }
+
+    private (Vector2 Value, InputDeviceKind? Device) Read(InputDevices devices)
+    {
+        (Vector2 Value, InputDeviceKind? Device) best = default;
+        foreach (var slot in _slots)
+        {
+            Vector2 value;
+            InputControl? source;
+            if (slot.Whole is { } whole)
+            {
+                source = whole;
+                value = whole.Read(devices, Player, slot.DeadZone);
+            }
+            else
+            {
+                source = slot.Up ?? slot.Down ?? slot.Left ?? slot.Right;
+                value = Limit(new(Part(slot.Right) - Part(slot.Left), Part(slot.Up) - Part(slot.Down)));
+            }
+            value *= slot.Scale;
+            if (value.LengthSquared() > best.Value.LengthSquared()) best = (value, source?.Device);
+
+            float Part(InputControl? control) => control is null ? 0 : MathF.Abs(control.Read(devices, Player, slot.DeadZone).X);
+        }
+        return best;
+    }
+
+    /// <summary>The vector shortened to at most 1, so two keys are no faster than one.</summary>
+    internal static Vector2 Limit(Vector2 value) => value.LengthSquared() > 1 ? Vector2.Normalize(value) : value;
+}
+
+/// <summary>Handlers that run as the behaviour that added them and go away when it stops, since actions outlive scenes.</summary>
+internal sealed class ScriptEvent<T>
+{
+    private readonly List<(Action<T> Handler, SynchronizationContext? Context)> _handlers = [];
+
+    public void Add(Action<T>? handler)
+    {
+        if (handler is null) return;
+        _handlers.RemoveAll(Ended);
+        _handlers.Add((handler, SynchronizationContext.Current as ScriptContext));
+    }
+
+    public void Remove(Action<T>? handler)
+    {
+        var index = _handlers.FindLastIndex(entry => entry.Handler == handler);
+        if (index >= 0) _handlers.RemoveAt(index);
+    }
+
+    public void Raise(T value)
+    {
+        if (_handlers.Count == 0) return;
+        _handlers.RemoveAll(Ended);
+        foreach (var entry in _handlers.ToArray())
+        {
+            if (Ended(entry)) continue;
+            using var _ = ScriptContext.Enter(entry.Context ?? SynchronizationContext.Current);
+            entry.Handler(value);
+        }
+    }
+
+    private static bool Ended((Action<T> Handler, SynchronizationContext? Context) entry) => entry.Context is ScriptContext { Ending: true };
+}
