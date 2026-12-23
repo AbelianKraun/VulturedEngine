@@ -29,7 +29,7 @@ layout(set = 1, binding = 4) uniform sampler2D emissiveTexture;
 #ifndef CUSTOM_SURFACE
 vec3 surfaceNormal() {
     vec3 N = normalize(surfaceGeometricNormal);
-    float strength = object.surface.z;
+    float strength = objects.data[instanceIndex].surface.z;
     if (strength <= 0.0) return N;
 
     vec3 T = normalize(worldTangent.xyz - N * dot(N, worldTangent.xyz));
@@ -78,12 +78,12 @@ void main() {
 #else
     mapSurface(worldPosition, worldNormal, texCoord);
 #endif
-    vec4 base = sampleSurface(albedoTexture) * object.baseColor;
-    if (base.a < object.surface.w) discard;
+    vec4 base = sampleSurface(albedoTexture) * objects.data[instanceIndex].baseColor;
+    if (base.a < objects.data[instanceIndex].surface.w) discard;
     vec3 albedo = base.rgb;
     vec3 mr = sampleSurface(metallicRoughnessTexture).rgb;
-    float metallic = object.surface.x * mr.b;
-    float roughness = max(object.surface.y * mr.g, 0.045); // Zero roughness makes the highlight vanish.
+    float metallic = objects.data[instanceIndex].surface.x * mr.b;
+    float roughness = max(objects.data[instanceIndex].surface.y * mr.g, 0.045); // Zero roughness makes the highlight vanish.
 #if defined(MESH_DYNAMIC_LAYERS) && !defined(DISPLACEMENT_FRAGMENT)
     applyDynamicLayers(albedo, metallic, roughness);
 #endif
@@ -108,14 +108,14 @@ void main() {
 #endif
 
     // Occlusion is baked ambient shadowing, so it must not dim direct light.
-    float occlusion = mix(1.0, sampleSurface(occlusionTexture).r, object.emissive.a);
+    float occlusion = mix(1.0, sampleSurface(occlusionTexture).r, objects.data[instanceIndex].emissive.a);
     if (debugView != 0) {
         vec2 dx, dy;
         mappedGradients(dx, dy);
         debugTexture(albedoTexture, dx, dy, surfacePosition);
     }
     vec3 color = lightSurface(surfacePosition, N, geometric, albedo, metallic, roughness, occlusion, object.toon);
-    color += object.emissive.rgb * sampleSurface(emissiveTexture).rgb;
+    color += objects.data[instanceIndex].emissive.rgb * sampleSurface(emissiveTexture).rgb;
 #ifdef PLANAR_MIRROR
     if (debugView == 0) color = planarMirror(color, worldPosition, N, sampleNormalMap(normalTexture).xy * 2.0 - 1.0);
 #endif

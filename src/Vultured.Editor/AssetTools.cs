@@ -76,17 +76,27 @@ internal sealed partial class EditorTools
             return new { asset };
         }, [AssetPath(), Value("source", "Replacement source path. Defaults to the recorded source.", false)], destructive: true),
         Sync("material_asset_read", "Read a shared material's surface settings.", true, a =>
-            Assets.ReadMaterial(a.Text("asset")), [AssetPath()]),
+            ProjectAssets.DescribeMaterial(Assets.ReadMaterial(a.Text("asset"))), [AssetPath()]),
         Sync("material_asset_write", "Write a shared .material.json asset.", false, a =>
         {
             using var locked = project.Lock();
             var key = a.Text("asset");
-            var settings = a.GetProperty("settings").Deserialize<SurfaceSettings>(Workspace.Json)
-                ?? throw new ArgumentException("Expected material settings.");
+            var settings = ProjectAssets.ParseMaterial(a.GetProperty("settings").Deserialize<System.Text.Json.Nodes.JsonObject>()
+                ?? throw new ArgumentException("Expected material settings."));
             Assets.WriteMaterial(key, settings, a.Flag("overwrite") ?? false);
-            return new { asset = key, settings };
-        }, [AssetPath(), new Parameter("settings", "object", "Surface material settings from component_types."),
+            return new { asset = key, settings = ProjectAssets.DescribeMaterial(Assets.ReadMaterial(key)) };
+        }, [AssetPath(), new Parameter("settings", "object", "Surface material settings from component_types. With a parent, the path of another material, "
+                + "only the settings given are overridden and the rest follow it; an overridden list of names, separated by commas, says otherwise."),
             Flag("overwrite", "Replace an existing material.", false)]),
+        Sync("material_asset_revert", "Make a material instance follow its parent again.", false, a =>
+        {
+            using var locked = project.Lock();
+            var properties = a.TryGetProperty("properties", out var names)
+                ? names.Deserialize<string[]>()!.Aggregate(MaterialProperties.None, (all, name) => all | (ProjectAssets.MaterialFields.TryGetValue(name, out var property)
+                    ? property : throw new ArgumentException($"Unknown material setting '{name}'.")))
+                : MaterialProperties.All;
+            return ProjectAssets.DescribeMaterial(Assets.RevertMaterial(a.Text("asset"), properties));
+        }, [AssetPath(), new Parameter("properties", "array", "Names of the settings to revert. Omit for all.", Required: false, ElementType: "string")]),
         Change("material_asset_assign", "Assign a shared material to a node or clear the link.", (scene, a) =>
         {
             var node = SceneEditing.Find(scene, a.Id("nodeId"));

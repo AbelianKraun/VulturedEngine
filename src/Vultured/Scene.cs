@@ -272,9 +272,10 @@ public sealed class Node
             var skin = simulation is null && renderer.Skin is { } pose && mesh?.Skin is { } geometry
                 && geometry.Bounds.RequiredJoints <= pose.JointMatrices.Length ? pose : null;
             if (mesh is not null && material is not null)
-                items.Add(new RenderItem(mesh, material, simulation is not null ? Matrix4x4.Identity
+                items.Add(new RenderItem(mesh, material.DrawMaterial, simulation is not null ? Matrix4x4.Identity
                     : skin is not null ? renderer.SkinSpace?.WorldMatrix ?? WorldMatrix : WorldMatrix)
                 {
+                    Source = material, Overrides = renderer.Overrides, Swapped = renderer.SwappedFor(material, scene),
                     Skin = skin, LayerMask = LayerMask, MotionKey = this,
                     RayMask = renderer.Settings.RayMask, BakeScene = scene,
                     LayerSurface = simulation is null && Components?.DynamicLayers is not null ? Runtime.DynamicLayers : null,
@@ -583,8 +584,12 @@ public sealed partial class Scene
         foreach (var scene in additive) scene.Root.Collect(items, scene);
         items.Sort(static (a, b) =>
         {
-            var byMaterial = a.Material.SortKey.CompareTo(b.Material.SortKey);
-            return byMaterial != 0 ? byMaterial : a.Mesh.SortKey.CompareTo(b.Mesh.SortKey);
+            var order = a.Material.SortKey.CompareTo(b.Material.SortKey);
+            if (order == 0) order = a.Material.InstanceId.CompareTo(b.Material.InstanceId);
+            if (order == 0) order = a.Mesh.SortKey.CompareTo(b.Mesh.SortKey);
+            return order != 0 || ReferenceEquals(a.Swapped, b.Swapped) ? order : SwapKey(a).CompareTo(SwapKey(b));
+
+            static int SwapKey(in RenderItem item) => item.Swapped?.Maps.GetHashCode() ?? 0;
         });
     }
 #endif

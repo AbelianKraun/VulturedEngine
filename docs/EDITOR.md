@@ -322,6 +322,40 @@ material.TriplanarScale = 2;
 - Triplanar surfaces draw without parallax or tessellation. Custom shaders and surface graphs receive the transformed mesh UVs, not the triplanar projection. On a skinned mesh the projected texture slides over the skin as it deforms.
 - Nodes whose **Surface material** components hold equal settings share one `Material`, so a script that changes it changes all of them. In the browser such a node draws the component itself: change `Node.Components.Surface` there, or use a material asset, which works the same on both.
 
+### Material instances
+
+A material can follow another one and change only some of its settings. Open a material and choose **Create instance**, or pick a **Parent** in the inspector of any material. An instance has a checkbox on each setting:
+
+- Ticked: the instance overrides the parent's value. Untick it to go back to the parent's.
+- Unticked: the instance shows the parent's value and follows it. Save the parent and every instance changes.
+
+An instance can be the parent of another, as deep as you need. The file of an instance stores only `parent` and the settings it overrides. A material that you give a parent keeps its look: the values that differ from the parent's become overrides. A parent that is missing, or that leads back to the same material, is an error in **Problems**.
+
+From the CLI or MCP, `material_asset_write` with `"settings":{"parent":"Metal.material.json","roughness":0.8}` writes an instance that overrides the roughness, and `material_asset_revert` goes back to the parent for the `properties` you list, or for all of them.
+
+### Overrides on one object
+
+**Material overrides** in the **Mesh renderer** component changes a material on one object only, without a new asset: base and emissive colour, metallic, roughness, normal and occlusion strength, alpha cutoff, UV tiling, offset, rotation and scroll, and the five maps. Tick a value to change it and untick it to draw the material's. A model whose mesh has several materials has a child per part, `<name> part 0`, `<name> part 1` and so on, and each takes its own overrides. The settings are saved in the scene as `meshRenderer.overrides`.
+
+A script reaches both through `App`:
+
+```csharp
+var red = App.CreateMaterialInstance(App.Materials.Get("Materials/Metal.material.json")!);
+red.BaseColor = new(1, 0, 0, 1);              // overrides the parent's colour
+red.Revert(MaterialProperties.BaseColor);     // follows it again
+
+App.SetMaterialOverrides(Node, new() { Roughness = 0.2f, UvOffset = new(0.5f, 0) });
+App.SetMaterialOverrides(Node, App.GetMaterialOverrides(Node)!.With(MaterialMap.Albedo, texture));
+var drawn = App.GetMaterialValues(Node);      // after the parents and the overrides
+App.ClearMaterialOverrides(Node);
+```
+
+- `Material.Parent` and `Material.Overridden` tell what an instance follows. `App.SetMaterialTexture(material, map, texture)` swaps one of the five maps on a material or an instance, and `App.GetMaterialSlots(node)` returns the nodes that draw the parts of a model.
+- Objects with the same mesh and the same parent draw in one instanced call when only the values in the list above differ, whether they come from an instance or from the object. Objects that swap in the same textures share one more call. An instance that overrides anything else, such as the alpha mode, the shading model or the layers, draws in a call of its own.
+- An object with a custom shader or a surface graph takes the overrides too, but each set of values is a call of its own. An instance of one keeps its parent's alpha mode from script; an instance asset that overrides the alpha mode or the graph gets a material of its own, which a script's changes to the parent do not reach.
+- A script that sets one field of `NormalUv` or `Displacement` on an instance overrides the whole group.
+- The parent has to live as long as its instances. An instance has nothing on the GPU of its own to free.
+
 ## Create prefabs and variants
 
 Select a node with its children and use **Assets → New → Prefab from selection**. Double-click the `.prefab.json` file to add an instance. A prefab can itself contain linked instances. If you create an asset from the root of an instance, **Variant from selection** saves the changes as a variant of the source prefab.

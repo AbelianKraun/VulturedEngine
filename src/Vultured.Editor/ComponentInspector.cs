@@ -226,7 +226,7 @@ internal sealed partial class EditorApp
     /// <summary>Puts a dash over the last field, or over its axes that differ, when <paramref name="path"/> differs between the selected nodes.</summary>
     private void MarkMixedField(string path, ComponentField field)
     {
-        if (!_mixedFields.Contains(path) || field.Type == typeof(MaterialLayers)) return;
+        if (!_mixedFields.Contains(path) || field.Members is not null) return;
         var axes = Enumerable.Range(0, 4).Count(axis => _mixedFields.Contains($"{path}.{"xyzw"[axis]}"));
         var parts = field.Type == typeof(Vector2) || field.Type == typeof(Vector2?) ? 2 : field.Type == typeof(Vector3) || field.Type == typeof(Vector3?) ? 3 : 4;
         if (!field.PerMember || axes == 0) EditorWidgets.MarkMixed();
@@ -491,7 +491,8 @@ internal sealed partial class EditorApp
         var name = field.Name;
         var label = ComponentEditing.FieldLabel(component, name);
         var current = settings[name];
-        if (type == typeof(MaterialLayers))
+        if (type == typeof(MaterialOverrides)) DrawMaterialOverrides(node, settings, name);
+        else if (type == typeof(MaterialLayers))
         {
             if (!EditorWidgets.TreeSection(EditorIcon.Layers, "Advanced material layers")) return;
             var layers = current?.AsObject() ?? JsonSerializer.SerializeToNode(MaterialLayers.Default, Workspace.Json)!.AsObject();

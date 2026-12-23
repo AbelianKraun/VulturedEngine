@@ -20,6 +20,7 @@ internal static class BuildDependencies
 
             if (node.Prefab is { } link) prefabs.Add(link.Asset);
             var c = node.Components;
+            if (c?.MeshRenderer?.Overrides is { } overrides) assets.UnionWith(SurfaceTextures(overrides.Over(new SurfaceSettings()), source));
             Add(c?.Water?.FlowMap, BuildAssetKind.Linear);
             Add(c?.Water?.NormalMap, BuildAssetKind.Linear);
             Add(c?.Animator?.Asset, BuildAssetKind.Native);
@@ -64,10 +65,14 @@ internal static class BuildDependencies
         }
     }
 
+    /// <summary>A material, its textures and those of its parents, which an instance shows again when a script reverts it.</summary>
     public static IEnumerable<BuildAsset> ForMaterial(string key, ProjectAssets source)
     {
-        yield return Reference(key, BuildAssetKind.Native, source);
-        foreach (var asset in SurfaceTextures(source.ReadMaterial(key), source)) yield return asset;
+        foreach (var material in (IEnumerable<string>)[key, .. source.MaterialParents(key)])
+        {
+            yield return Reference(material, BuildAssetKind.Native, source);
+            foreach (var asset in SurfaceTextures(source.ReadMaterial(material), source)) yield return asset;
+        }
     }
 
     /// <summary>A tileset and the images its tiles show, however the game names it.</summary>

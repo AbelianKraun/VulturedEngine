@@ -14,7 +14,7 @@ layout(location = 0) out vec4 outColor;
 
 void main() {
     mapSurface(worldPosition, surfaceNormal, texCoord);
-    if (object.surface.w > 0.0 && sampleSurface(albedoTexture).a * object.baseColor.a < object.surface.w)
+    if (objects.data[instanceIndex].surface.w > 0.0 && sampleSurface(albedoTexture).a * objects.data[instanceIndex].baseColor.a < objects.data[instanceIndex].surface.w)
         discard;
     outColor = vec4(applySurfaceAtmosphere(object.outline.rgb, worldPosition), 1.0);
 }

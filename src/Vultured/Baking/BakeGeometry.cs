@@ -113,13 +113,14 @@ public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, 
                 && (bakeStatic || staticCollider))
             {
                 var material = renderer.Material;
+                var values = renderer.Values ?? default;
                 var mesh = new BakeMesh(NodeId(node), world, [.. source.Vertices], [.. source.Indices],
                     source.LightmapUvs?.ToArray(), material is null ? Vector3.One :
-                    new Vector3(material.BaseColor.X, material.BaseColor.Y, material.BaseColor.Z) * (1 - material.Metallic),
-                    material?.EmissiveColor ?? Vector3.Zero, components?.BakeOccluder == true, BakeMesh.Hash(source));
+                    new Vector3(values.BaseColor.X, values.BaseColor.Y, values.BaseColor.Z) * (1 - values.Metallic),
+                    values.EmissiveColor, components?.BakeOccluder == true, BakeMesh.Hash(source));
                 if (bakeStatic || !staticCollider) navigation.AddRange(mesh.Triangles());
                 if (material is { AlphaMode: AlphaMode.Opaque, ShadingModel: ShadingModel.Lit }
-                    && material is not CustomMaterial && !material.Layers.Refracts)
+                    && material.Root is not CustomMaterial && !material.Layers.Refracts)
                     meshes.Add(mesh);
             }
             if (staticCollider)

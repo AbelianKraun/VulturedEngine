@@ -164,6 +164,8 @@ internal sealed partial class ProjectAssets
                         && key.IndexOf('#') is var end && end > 4 => "glb:" + visit(key[4..end]) + key[end..],
                     ("meshRenderer", "material") when key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal) =>
                         MaterialAssets.Prefix + visit(key[MaterialAssets.Prefix.Length..]),
+                    ("", "parent") when ProjectAssets.IsMaterial(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
+                    ("overrides", "albedo" or "emissiveMap" or "normalMap" or "metallicRoughnessMap" or "occlusionMap") or
                     ("surface" or "", "albedo" or "emissiveMap" or "normalMap" or "clearCoatNormalMap" or
                         "metallicRoughnessMap" or "occlusionMap" or "heightMap" or "toonRamp") or
                     ("water", "flowMap" or "normalMap") or ("animator" or "prefab", "asset") or

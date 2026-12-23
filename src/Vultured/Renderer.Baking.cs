@@ -26,7 +26,7 @@ public sealed unsafe partial class Renderer
 
     private sealed record GpuLightmapMesh(Mesh Source, Mesh Mesh, GpuBuffer Uvs)
     {
-        public Material? Material { get; set; }
+        public (object, int) Textures { get; set; }
         public BakedLightmapDraw? Draw { get; set; }
     }
 
@@ -83,14 +83,14 @@ public sealed unsafe partial class Renderer
                     throw;
                 }
             }
-            if (!ReferenceEquals(uploaded.Material, item.Material))
+            if (uploaded.Textures != item.TextureSource)
             {
                 var set = AllocateSet(_materialLayout);
-                CopyMaterialTextures(item.Material.DescriptorSet, set);
+                CopyMaterialTextures(item.TextureSet, set);
                 WriteLightmapDescriptors(set, gpu.Atlas, uploaded.Uvs);
                 if (uploaded.Draw is { } old) ReleaseSet(old.Set);
                 uploaded.Draw = new(set);
-                uploaded.Material = item.Material;
+                uploaded.Textures = item.TextureSource;
             }
             items[i] = item with { Mesh = uploaded.Mesh, Lightmap = uploaded.Draw };
         }

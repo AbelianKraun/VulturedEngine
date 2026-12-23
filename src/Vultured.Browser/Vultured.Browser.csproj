@@ -121,6 +121,7 @@
                       ../Vultured/Log.cs;
                       ../Vultured/ProblemReports.cs;
                       ../Vultured/MaterialLayers.cs;
+                      ../Vultured/MaterialOverrides.cs;
                       ../Vultured/Mesh.cs;
                       ../Vultured/MeshRenderer.cs;
                       ../Vultured/MeshData.cs;
@@ -141,6 +142,7 @@
                       ../Vultured/ParticleEmitter.cs;
                       ../Vultured/ParticleBatcher.cs;
                       ../Vultured/AppServices.Nodes.cs;
+                      ../Vultured/AppServices.Materials.cs;
                       ../Vultured/AuthoredEmitters.cs;
                       ../Vultured/NodeCopy.cs;
                       ../Vultured/PrefabService.cs;

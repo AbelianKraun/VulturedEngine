@@ -152,9 +152,9 @@ public sealed unsafe partial class Renderer : IDisposable
     [StructLayout(LayoutKind.Explicit)]
     private struct ObjectConstants
     {
-        [FieldOffset(0)] public Vector4 BaseColor;
+        /// <summary>The first instance's, for custom shaders; the others read ObjectData.</summary>
+        [FieldOffset(0)] public SurfaceConstants Values;
         [FieldOffset(16)] public Vector4 Surface;
-        [FieldOffset(32)] public Vector4 Emissive;
         [FieldOffset(48)] public int ShadowCascade;
         [FieldOffset(52)] public uint Features;
         [FieldOffset(56)] public uint Attenuation;
@@ -861,7 +861,8 @@ public sealed unsafe partial class Renderer : IDisposable
             instance.NormalRow0.W = item.Lightmap is null ? 0 : 1;
             instance.NormalRow1.W = item.Layers is null ? 0 : 1;
             instance.Displacement = EffectiveDisplacement(item.Material);
-            instance.Mapping = Mapping(item.Material, Now);
+            instance.Mapping = item.Mapping(Now);
+            instance.Surface = SurfaceConstants.For(in item);
             instance.PreviousDisplacement = item.MotionKey is { } motionKey
                 && _previousDisplacement.TryGetValue(motionKey, out var relief) && ReferenceEquals(relief.Map, item.Material.HeightMap)
                     ? relief.Parameters : instance.Displacement;
@@ -1376,7 +1377,7 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         var item = batch.Representative;
         var material = item.Material;
-        var overrideSet = item.Layers?.Set ?? item.Lightmap?.Set;
+        var overrideSet = item.Layers?.Set ?? item.Lightmap?.Set ?? item.Textures?.Set;
         if (bindMaterial && (overrideSet is not null || !ReferenceEquals(material, boundMaterial)))
         {
             boundMaterial = overrideSet is null ? material : null;
@@ -1400,15 +1401,9 @@ public sealed unsafe partial class Renderer : IDisposable
 
         var constants = new ObjectConstants
         {
-            BaseColor = material.BaseColor,
-            Surface = new Vector4(
-                material.Metallic,
-                material.Roughness,
-                material.NormalMap is null ? 0f : material.NormalStrength,
-                material.AlphaMode == AlphaMode.Mask ? material.AlphaCutoff : 0f),
-            Emissive = new Vector4(material.EmissiveColor, material.OcclusionStrength),
+            Values = SurfaceConstants.For(in item),
             ShadowCascade = cascade,
-            Features = material.NormalMap?.IsBc5 == true ? 512u : 0u,
+            Features = item.NormalMap?.IsBc5 == true ? 512u : 0u,
             ReceiverMask = item.LayerMask,
             Toon = new Vector4(ToonMath.Ramp(material.ShadingModel, material.ToonRamp is not null, material.ToonBands),
                 Math.Clamp(material.ToonShadowThreshold, 0, 1), Math.Max(0, material.ToonSpecularStrength),

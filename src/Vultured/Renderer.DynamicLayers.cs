@@ -25,7 +25,7 @@ public sealed unsafe partial class Renderer
         /// <summary>The unwrapped copy of the node's mesh, when the layers split its vertices.</summary>
         public Mesh? Mesh { get; } = mesh;
         public Texture?[] Patterns { get; } = patterns;
-        public Material? Material { get; set; }
+        public (object, int) Textures { get; set; }
         public DynamicLayersDraw? Draw { get; set; }
     }
 
@@ -49,14 +49,14 @@ public sealed unsafe partial class Renderer
                 gpu = null;
             }
             if (gpu is null) _layerSurfaces.Add(surface, gpu = CreateLayers(surface, item.BakeScene));
-            if (!ReferenceEquals(gpu.Material, item.Material) || gpu.Draw is null)
+            if (gpu.Textures != item.TextureSource || gpu.Draw is null)
             {
                 var set = AllocateSet(_materialLayout);
-                CopyMaterialTextures(item.Material.DescriptorSet, set);
+                CopyMaterialTextures(item.TextureSet, set);
                 WriteLayerDescriptors(set, surface, gpu);
                 if (gpu.Draw is { } old) ReleaseSet(old.Set);
                 gpu.Draw = new(set);
-                gpu.Material = item.Material;
+                gpu.Textures = item.TextureSource;
             }
             items[i] = item with { Mesh = gpu.Mesh ?? item.Mesh, Layers = gpu.Draw };
         }

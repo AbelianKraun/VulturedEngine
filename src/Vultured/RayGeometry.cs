@@ -167,7 +167,7 @@ internal sealed unsafe class RayGeometry : IDisposable
             _instances.Add(new RayInstance(item.Transform, (uint)_instances.Count, item.RayMask,
                 (byte)GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr, entries[key].Address));
             if (materials is not null)
-                materials.Add(in item, Renderer.Mapping(item.Material, seconds), VertexAddress(slot, in item, skinning), item.Mesh.IndexBufferFor(slot).DeviceAddress);
+                materials.Add(in item, item.Mapping(seconds), VertexAddress(slot, in item, skinning), item.Mesh.IndexBufferFor(slot).DeviceAddress);
         }
         materials?.Upload(slot);
         RetireUnused(_static);

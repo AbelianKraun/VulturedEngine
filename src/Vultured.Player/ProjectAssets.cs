@@ -80,9 +80,7 @@ internal sealed partial class ProjectAssets
     {
         if (!IsMaterial(key)) throw new ArgumentException($"Expected an Assets path ending in {MaterialExtension}.");
         if (HasPackedNative(key)) return ((MaterialAsset)LoadImported(key)).Surface;
-        using var stream = Open(key);
-        var settings = JsonSerializer.Deserialize<SurfaceSettings>(stream, Workspace.Json)
-            ?? throw new InvalidDataException($"Invalid material asset '{key}'.");
+        var settings = ReadInherited(key.Replace('\\', '/'), []);
         if (pack is null) ValidateMaterial(settings);
         return settings;
     }
@@ -166,8 +164,8 @@ internal sealed partial class ProjectAssets
     public void WriteMaterial(string key, SurfaceSettings settings, bool overwrite)
     {
         if (!IsMaterial(key)) throw new ArgumentException($"Expected an Assets path ending in {MaterialExtension}.");
-        ValidateMaterial(settings);
-        Workspace.Write(TextureFile(key), JsonSerializer.Serialize(settings, Workspace.Json), overwrite);
+        ValidateMaterial(InheritMaterial(key.Replace('\\', '/'), settings));
+        Workspace.Write(TextureFile(key), MaterialDocument(settings).ToJsonString(Workspace.Json), overwrite);
         _ = Metadata(key);
     }
 
@@ -857,7 +855,10 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         key = key.Replace('\\', '/');
         if (_sharedMaterials.TryGetValue(key, out var cached)) return cached;
         var settings = assets.ReadMaterial(key);
-        return _sharedMaterials[key] = (settings, CreateSurface(settings));
+        // A package whose parent is missing still holds the instance's values resolved.
+        var material = settings.Parent is { } parent && (assets.HasPackedNative(parent) || assets.ContainsRaw(parent))
+            ? CreateInstance(settings, ReadSharedMaterial(parent).Material) : CreateSurface(settings);
+        return _sharedMaterials[key] = (settings, material);
     }
 
     private Node? ResolvePart(string key)
@@ -890,51 +891,95 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         return _surfaces[surface] = CreateSurface(surface);
     }
 
-    private Material CreateSurface(SurfaceSettings surface, Texture? albedoOverride = null)
+    /// <summary>
+    /// The material of an instance asset, linked to its parent's so a change to that reaches it. A surface graph compiles its
+    /// blending in, so an instance that changes either gets a material of its own.
+    /// </summary>
+    private Material CreateInstance(SurfaceSettings surface, Material parent)
+    {
+        var owned = surface.Overridden;
+        if ((owned & MaterialProperties.Graph) != 0 || (owned & MaterialProperties.AlphaMode) != 0 && parent.Root is CustomMaterial)
+            return CreateSurface(surface);
+        var instance = new Material(parent);
+        foreach (var (map, key) in new (MaterialProperties, string?)[]
+        {
+            (MaterialProperties.Albedo, surface.Albedo), (MaterialProperties.EmissiveMap, surface.EmissiveMap),
+            (MaterialProperties.NormalMap, surface.NormalMap), (MaterialProperties.ClearCoatNormalMap, surface.ClearCoatNormalMap),
+            (MaterialProperties.MetallicRoughnessMap, surface.MetallicRoughnessMap), (MaterialProperties.OcclusionMap, surface.OcclusionMap),
+            (MaterialProperties.HeightMap, surface.HeightMap), (MaterialProperties.ToonRamp, surface.ToonRamp),
+        })
+            if ((owned & map) != 0)
+                instance.SetMap(map, map switch
+                {
+                    MaterialProperties.Albedo => AlbedoOf(surface),
+                    MaterialProperties.EmissiveMap => key is null ? null : ResolveTexture(key),
+                    MaterialProperties.NormalMap or MaterialProperties.ClearCoatNormalMap => NormalTexture(key),
+                    _ => LinearTexture(key),
+                });
+        if ((owned & MaterialProperties.BaseColor) != 0) instance.BaseColor = surface.BaseColor;
+        Apply(instance, surface, owned);
+        return instance;
+    }
+
+    private Texture AlbedoOf(SurfaceSettings surface)
     {
         _white ??= Texture.SolidColor(device, Vector4.One);
-        var albedo = albedoOverride ?? (surface.Albedo is { } key ? ResolveTexture(key) ?? _white : _white);
+        return surface.Albedo is { } key ? ResolveTexture(key) ?? _white : _white;
+    }
+
+    private Texture? NormalTexture(string? key) => key is null ? null : ResolveTexture(key, srgb: false, normal: true);
+    private Texture? LinearTexture(string? key) => key is null ? null : ResolveTexture(key, srgb: false);
+
+    private Material CreateSurface(SurfaceSettings surface, Texture? albedoOverride = null)
+    {
+        var albedo = albedoOverride ?? AlbedoOf(surface);
         var material = surface.Graph is { } graph
             ? renderer.CreateCustomMaterial(graph.SourcePath(), albedo: albedo, baseColor: surface.BaseColor,
-                normalMap: Normal(surface.NormalMap), metallicRoughness: Linear(surface.MetallicRoughnessMap),
-                occlusion: Linear(surface.OcclusionMap), emissive: surface.EmissiveMap is { } map ? ResolveTexture(map) : null)
+                normalMap: NormalTexture(surface.NormalMap), metallicRoughness: LinearTexture(surface.MetallicRoughnessMap),
+                occlusion: LinearTexture(surface.OcclusionMap), emissive: surface.EmissiveMap is { } map ? ResolveTexture(map) : null)
             : renderer.CreateMaterial(albedo, surface.BaseColor,
-            Normal(surface.NormalMap), Linear(surface.MetallicRoughnessMap), Linear(surface.OcclusionMap),
+            NormalTexture(surface.NormalMap), LinearTexture(surface.MetallicRoughnessMap), LinearTexture(surface.OcclusionMap),
             surface.EmissiveMap is { } emission ? ResolveTexture(emission) : null,
-            surface.ClearCoatNormalMap is { } coat ? new MaterialLayerMaps(ClearCoatNormal: Normal(coat)) : null,
-            toonRamp: Linear(surface.ToonRamp), heightMap: Linear(surface.HeightMap));
-        material.Displacement = new DisplacementSettings
-        {
-            Mode = surface.DisplacementMode,
-            HeightScale = surface.HeightScale,
-            MidLevel = surface.HeightMidLevel,
-            ParallaxDepthWrite = surface.ParallaxDepthWrite,
-            MaxTessellationFactor = surface.MaxTessellationFactor,
-        };
-        material.Layers = surface.Layers ?? MaterialLayers.Default;
-        material.Uv = surface.BaseUv;
-        material.NormalUv = surface.OwnNormalUv;
-        material.Projection = surface.Projection;
-        material.TriplanarScale = surface.TriplanarScale;
-        material.TriplanarSharpness = surface.TriplanarSharpness;
-        material.Metallic = surface.Metallic;
-        material.Roughness = surface.Roughness;
-        material.AlphaMode = surface.AlphaMode;
-        material.AlphaCutoff = surface.AlphaCutoff;
-        material.NormalStrength = surface.NormalStrength;
-        material.EmissiveColor = surface.EmissiveColor;
-        material.OcclusionStrength = surface.OcclusionStrength;
-        material.ShadingModel = surface.ShadingModel;
-        material.ToonBands = surface.ToonBands;
-        material.ToonShadowThreshold = surface.ToonShadowThreshold;
-        material.ToonSpecularStrength = surface.ToonSpecularStrength;
-        material.ToonRimStrength = surface.ToonRimStrength;
-        material.OutlineWidth = surface.OutlineWidth;
-        material.OutlineColor = surface.OutlineColor;
+            surface.ClearCoatNormalMap is { } coat ? new MaterialLayerMaps(ClearCoatNormal: NormalTexture(coat)) : null,
+            toonRamp: LinearTexture(surface.ToonRamp), heightMap: LinearTexture(surface.HeightMap));
+        Apply(material, surface, MaterialProperties.All);
         return material;
+    }
 
-        Texture? Normal(string? path) => path is null ? null : ResolveTexture(path, srgb: false, normal: true);
-        Texture? Linear(string? path) => path is null ? null : ResolveTexture(path, srgb: false);
+    /// <summary>Sets the <paramref name="properties"/> that are not textures or the base colour.</summary>
+    private static void Apply(Material material, SurfaceSettings surface, MaterialProperties properties)
+    {
+        if (Has(MaterialProperties.Displacement))
+            material.Displacement = new DisplacementSettings
+            {
+                Mode = surface.DisplacementMode,
+                HeightScale = surface.HeightScale,
+                MidLevel = surface.HeightMidLevel,
+                ParallaxDepthWrite = surface.ParallaxDepthWrite,
+                MaxTessellationFactor = surface.MaxTessellationFactor,
+            };
+        if (Has(MaterialProperties.Uv)) material.SetUv(surface.BaseUv, properties);
+        if (Has(MaterialProperties.NormalUv)) material.NormalUv = surface.OwnNormalUv;
+        if (Has(MaterialProperties.Layers)) material.Layers = surface.Layers ?? MaterialLayers.Default;
+        if (Has(MaterialProperties.Projection)) material.Projection = surface.Projection;
+        if (Has(MaterialProperties.TriplanarScale)) material.TriplanarScale = surface.TriplanarScale;
+        if (Has(MaterialProperties.TriplanarSharpness)) material.TriplanarSharpness = surface.TriplanarSharpness;
+        if (Has(MaterialProperties.Metallic)) material.Metallic = surface.Metallic;
+        if (Has(MaterialProperties.Roughness)) material.Roughness = surface.Roughness;
+        if (Has(MaterialProperties.AlphaMode)) material.AlphaMode = surface.AlphaMode;
+        if (Has(MaterialProperties.AlphaCutoff)) material.AlphaCutoff = surface.AlphaCutoff;
+        if (Has(MaterialProperties.NormalStrength)) material.NormalStrength = surface.NormalStrength;
+        if (Has(MaterialProperties.EmissiveColor)) material.EmissiveColor = surface.EmissiveColor;
+        if (Has(MaterialProperties.OcclusionStrength)) material.OcclusionStrength = surface.OcclusionStrength;
+        if (Has(MaterialProperties.ShadingModel)) material.ShadingModel = surface.ShadingModel;
+        if (Has(MaterialProperties.ToonBands)) material.ToonBands = surface.ToonBands;
+        if (Has(MaterialProperties.ToonShadowThreshold)) material.ToonShadowThreshold = surface.ToonShadowThreshold;
+        if (Has(MaterialProperties.ToonSpecularStrength)) material.ToonSpecularStrength = surface.ToonSpecularStrength;
+        if (Has(MaterialProperties.ToonRimStrength)) material.ToonRimStrength = surface.ToonRimStrength;
+        if (Has(MaterialProperties.OutlineWidth)) material.OutlineWidth = surface.OutlineWidth;
+        if (Has(MaterialProperties.OutlineColor)) material.OutlineColor = surface.OutlineColor;
+
+        bool Has(MaterialProperties property) => (properties & property) != 0;
     }
 
     public void ApplyTexturePaint(Node node)

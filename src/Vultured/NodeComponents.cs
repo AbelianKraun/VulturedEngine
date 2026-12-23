@@ -309,6 +309,65 @@ public sealed record SurfaceSettings
     public SurfaceGraph? Graph { get; init; }
 
     public Vector4 BaseColor { get; init; } = Vector4.One;
+    /// <summary>
+    /// The material asset this one is an instance of, under <c>Assets/</c>: every property outside <see cref="Overridden"/>
+    /// follows it. Null for a material of its own, and ignored by a node's Surface material component.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public string? Parent { get; init; }
+    /// <summary>The properties an instance sets for itself. A material file stores only those; reading one fills in the rest.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public MaterialProperties Overridden { get; init; }
+
+    private bool Owns(MaterialProperties property) => (Overridden & property) != 0;
+
+    /// <summary>This instance with every property it does not override taken from <paramref name="parent"/>.</summary>
+    internal SurfaceSettings Over(SurfaceSettings parent) => this with
+    {
+        Graph = Owns(MaterialProperties.Graph) ? Graph : parent.Graph,
+        BaseColor = Owns(MaterialProperties.BaseColor) ? BaseColor : parent.BaseColor,
+        Metallic = Owns(MaterialProperties.Metallic) ? Metallic : parent.Metallic,
+        Roughness = Owns(MaterialProperties.Roughness) ? Roughness : parent.Roughness,
+        AlphaCutoff = Owns(MaterialProperties.AlphaCutoff) ? AlphaCutoff : parent.AlphaCutoff,
+        AlphaMode = Owns(MaterialProperties.AlphaMode) ? AlphaMode : parent.AlphaMode,
+        NormalStrength = Owns(MaterialProperties.NormalStrength) ? NormalStrength : parent.NormalStrength,
+        OcclusionStrength = Owns(MaterialProperties.OcclusionStrength) ? OcclusionStrength : parent.OcclusionStrength,
+        EmissiveColor = Owns(MaterialProperties.EmissiveColor) ? EmissiveColor : parent.EmissiveColor,
+        Albedo = Owns(MaterialProperties.Albedo) ? Albedo : parent.Albedo,
+        NormalMap = Owns(MaterialProperties.NormalMap) ? NormalMap : parent.NormalMap,
+        MetallicRoughnessMap = Owns(MaterialProperties.MetallicRoughnessMap) ? MetallicRoughnessMap : parent.MetallicRoughnessMap,
+        OcclusionMap = Owns(MaterialProperties.OcclusionMap) ? OcclusionMap : parent.OcclusionMap,
+        EmissiveMap = Owns(MaterialProperties.EmissiveMap) ? EmissiveMap : parent.EmissiveMap,
+        Projection = Owns(MaterialProperties.Projection) ? Projection : parent.Projection,
+        TriplanarScale = Owns(MaterialProperties.TriplanarScale) ? TriplanarScale : parent.TriplanarScale,
+        TriplanarSharpness = Owns(MaterialProperties.TriplanarSharpness) ? TriplanarSharpness : parent.TriplanarSharpness,
+        UvTiling = Owns(MaterialProperties.UvTiling) ? UvTiling : parent.UvTiling,
+        UvOffset = Owns(MaterialProperties.UvOffset) ? UvOffset : parent.UvOffset,
+        UvRotation = Owns(MaterialProperties.UvRotation) ? UvRotation : parent.UvRotation,
+        UvScroll = Owns(MaterialProperties.UvScroll) ? UvScroll : parent.UvScroll,
+        SeparateNormalUv = Owns(MaterialProperties.SeparateNormalUv) ? SeparateNormalUv : parent.SeparateNormalUv,
+        NormalUvTiling = Owns(MaterialProperties.NormalUvTiling) ? NormalUvTiling : parent.NormalUvTiling,
+        NormalUvOffset = Owns(MaterialProperties.NormalUvOffset) ? NormalUvOffset : parent.NormalUvOffset,
+        NormalUvRotation = Owns(MaterialProperties.NormalUvRotation) ? NormalUvRotation : parent.NormalUvRotation,
+        NormalUvScroll = Owns(MaterialProperties.NormalUvScroll) ? NormalUvScroll : parent.NormalUvScroll,
+        HeightMap = Owns(MaterialProperties.HeightMap) ? HeightMap : parent.HeightMap,
+        DisplacementMode = Owns(MaterialProperties.DisplacementMode) ? DisplacementMode : parent.DisplacementMode,
+        HeightScale = Owns(MaterialProperties.HeightScale) ? HeightScale : parent.HeightScale,
+        HeightMidLevel = Owns(MaterialProperties.HeightMidLevel) ? HeightMidLevel : parent.HeightMidLevel,
+        ParallaxDepthWrite = Owns(MaterialProperties.ParallaxDepthWrite) ? ParallaxDepthWrite : parent.ParallaxDepthWrite,
+        MaxTessellationFactor = Owns(MaterialProperties.MaxTessellationFactor) ? MaxTessellationFactor : parent.MaxTessellationFactor,
+        ClearCoatNormalMap = Owns(MaterialProperties.ClearCoatNormalMap) ? ClearCoatNormalMap : parent.ClearCoatNormalMap,
+        Layers = Owns(MaterialProperties.Layers) ? Layers : parent.Layers,
+        ShadingModel = Owns(MaterialProperties.ShadingModel) ? ShadingModel : parent.ShadingModel,
+        ToonBands = Owns(MaterialProperties.ToonBands) ? ToonBands : parent.ToonBands,
+        ToonRamp = Owns(MaterialProperties.ToonRamp) ? ToonRamp : parent.ToonRamp,
+        ToonShadowThreshold = Owns(MaterialProperties.ToonShadowThreshold) ? ToonShadowThreshold : parent.ToonShadowThreshold,
+        ToonSpecularStrength = Owns(MaterialProperties.ToonSpecularStrength) ? ToonSpecularStrength : parent.ToonSpecularStrength,
+        ToonRimStrength = Owns(MaterialProperties.ToonRimStrength) ? ToonRimStrength : parent.ToonRimStrength,
+        OutlineWidth = Owns(MaterialProperties.OutlineWidth) ? OutlineWidth : parent.OutlineWidth,
+        OutlineColor = Owns(MaterialProperties.OutlineColor) ? OutlineColor : parent.OutlineColor,
+    };
+
     public float Metallic { get; init; }
     public float Roughness { get; init; } = 0.6f;
     public float AlphaCutoff { get; init; } = 0.5f;

@@ -11,6 +11,13 @@ internal sealed record ComponentField(string Name, Type Type)
     public static readonly ComponentField[] MaterialLayerFields = typeof(MaterialLayers).GetProperties()
         .Select(property => new ComponentField(JsonNamingPolicy.CamelCase.ConvertName(property.Name), property.PropertyType)).ToArray();
 
+    public static readonly ComponentField[] MaterialOverrideFields = typeof(MaterialOverrides).GetProperties()
+        .Where(property => !property.IsDefined(typeof(System.Text.Json.Serialization.JsonIgnoreAttribute)))
+        .Select(property => new ComponentField(JsonNamingPolicy.CamelCase.ConvertName(property.Name), property.PropertyType)).ToArray();
+
+    /// <summary>What a field made of settings of its own holds while it is null; null for the other fields.</summary>
+    public object? Members => Type == typeof(MaterialLayers) ? MaterialLayers.Default : Type == typeof(MaterialOverrides) ? new MaterialOverrides() : null;
+
     /// <summary>Colors are edited with a picker.</summary>
     public bool IsColor => Name.EndsWith("Color", StringComparison.Ordinal) || Name is "color" or "tint" or "background";
 
@@ -21,7 +28,7 @@ internal sealed record ComponentField(string Name, Type Type)
     /// Whether an edit on several nodes writes only the members the user changed, so dragging X leaves each node its own Y.
     /// A color or a rotation only makes sense whole.
     /// </summary>
-    public bool PerMember => Type == typeof(MaterialLayers)
+    public bool PerMember => Members is not null
         || !IsColor && (Type == typeof(Vector2) || Type == typeof(Vector2?) || Type == typeof(Vector3) || Type == typeof(Vector3?)
             || Type == typeof(Vector4) || Type == typeof(Vector4?));
 
@@ -53,7 +60,7 @@ internal sealed record ComponentField(string Name, Type Type)
             : Value.IsEnum ? "enum"
             : Value == typeof(bool) ? "boolean"
             : Type == typeof(int) || Type == typeof(uint) || Type == typeof(byte) || Type == typeof(short) ? "integer"
-            : Value == typeof(float) ? "number" : Type == typeof(MaterialLayers) ? "object" : "string",
+            : Value == typeof(float) ? "number" : Members is not null ? "object" : "string",
         values = Value.IsEnum ? Enum.GetNames(Value) : null,
     };
 }
@@ -71,6 +78,8 @@ internal sealed class ComponentType
         Label = label;
         DataType = type;
         Fields = type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            // Only a material asset has a parent, and the asset inspector shows it.
+            .Where(property => property.Name is not (nameof(SurfaceSettings.Parent) or nameof(SurfaceSettings.Overridden)) || type != typeof(SurfaceSettings))
             .Select(property => new ComponentField(JsonNamingPolicy.CamelCase.ConvertName(property.Name), property.PropertyType)).ToArray();
         _get = get;
         _set = set;
@@ -104,8 +113,8 @@ internal sealed class ComponentType
         {
             var field = Array.Find(Fields, field => field.Name == key)
                 ?? throw new ArgumentException($"Unknown {Name} setting '{key}'.");
-            if (field.Type == typeof(MaterialLayers) && value is JsonObject && merged[key] is null)
-                merged[key] = JsonSerializer.SerializeToNode(MaterialLayers.Default, Workspace.Json);
+            if (field.Members is { } members && value is JsonObject && merged[key] is null)
+                merged[key] = JsonSerializer.SerializeToNode(members, field.Type, Workspace.Json);
             if (value is JsonObject fields && merged[key] is JsonObject nested)
             {
                 foreach (var (member, memberValue) in fields)
@@ -126,13 +135,13 @@ internal sealed class ComponentType
     public JsonObject Serialize(object settings) => JsonSerializer.SerializeToNode(settings, DataType, Workspace.Json)!.AsObject();
 
     /// <summary>
-    /// The settings with unset material layers written out, so their fields compare one by one with those of another node.
+    /// The settings with unset material layers and overrides written out, so their fields compare one by one with those of another node.
     /// </summary>
     public JsonObject Comparable(object settings)
     {
         var values = Serialize(settings);
         foreach (var field in Fields)
-            if (field.Type == typeof(MaterialLayers)) values[field.Name] ??= JsonSerializer.SerializeToNode(MaterialLayers.Default, Workspace.Json);
+            if (field.Members is { } members) values[field.Name] ??= JsonSerializer.SerializeToNode(members, field.Type, Workspace.Json);
         return values;
     }
 
@@ -154,7 +163,10 @@ internal static class ComponentEditing
     public static ComponentType[] Types { get; } =
     [
         new("meshRenderer", "Mesh renderer", typeof(MeshRendererSettings), config => config.MeshRenderer,
-            (config, value) => config with { MeshRenderer = (MeshRendererSettings?)value },
+            (config, value) => config with
+            {
+                MeshRenderer = value is MeshRendererSettings { Overrides.IsEmpty: true } settings ? settings with { Overrides = null } : (MeshRendererSettings?)value,
+            },
             (_, value, assets) => CheckMeshRenderer((MeshRendererSettings)value, assets)),
         new("sprite", "Sprite", typeof(SpriteSettings), config => config.Sprite,
             (config, value) => config with { Sprite = (SpriteSettings?)value },
@@ -1251,6 +1263,7 @@ internal static class ComponentEditing
                 throw new ArgumentException($"Use a builtin: or glb: mesh key, not '{mesh}'.");
             else _ = assets.Read(mesh[4..hash]);
         }
+        if (settings.Overrides is { } overrides) assets.ValidateOverrides(overrides);
         if (settings.Material is { } material)
         {
             if (material.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal)) assets.ReadMaterial(material[MaterialAssets.Prefix.Length..]);

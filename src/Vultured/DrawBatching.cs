@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Vultured;
 
-/// <summary>Per-object data in the instance storage buffer. Must match ObjectData in common.glsl (std430, 272 bytes).</summary>
+/// <summary>Per-object data in the instance storage buffer. Must match ObjectData in common.glsl (std430, 320 bytes).</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ObjectData
 {
@@ -17,6 +17,7 @@ internal struct ObjectData
     public Vector4 Displacement;
     public Vector4 PreviousDisplacement;
     public TextureMapping Mapping;
+    public SurfaceConstants Surface;
 
     public static ObjectData From(in Matrix4x4 model) => From(model, model);
 
@@ -32,6 +33,25 @@ internal struct ObjectData
             NormalRow1 = new Vector4(normal.M21, normal.M22, normal.M23, 0),
             NormalRow2 = new Vector4(normal.M31, normal.M32, normal.M33, 0),
         };
+    }
+}
+
+/// <summary>
+/// The material values that may differ between the objects of one draw, as the shaders read them: the last three
+/// vectors of ObjectData in common.glsl, and the first three of its Object push constants for custom shaders.
+/// </summary>
+/// <param name="Factors">Metallic, roughness, normal map strength (0 without a map), alpha cutoff (0 = none).</param>
+/// <param name="Emissive">RGB = emissive colour, A = occlusion strength.</param>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct SurfaceConstants(Vector4 BaseColor, Vector4 Factors, Vector4 Emissive)
+{
+    public static SurfaceConstants For(in RenderItem item)
+    {
+        var values = item.Values;
+        return new(values.BaseColor,
+            new(values.Metallic, values.Roughness, item.NormalMap is null ? 0 : values.NormalStrength,
+                item.Material.AlphaMode == AlphaMode.Mask ? values.AlphaCutoff : 0),
+            new(values.EmissiveColor, values.OcclusionStrength));
     }
 }
 
@@ -62,5 +82,10 @@ internal static class DrawBatching
     public static bool SameMeshAndMaterial(RenderItem a, RenderItem b) =>
         ReferenceEquals(a.Mesh, b.Mesh) && ReferenceEquals(a.Material, b.Material) && ReferenceEquals(a.Skin, b.Skin)
         && a.LayerMask == b.LayerMask && ReferenceEquals(a.MirrorNode, b.MirrorNode) && ReferenceEquals(a.Lightmap, b.Lightmap)
-        && ReferenceEquals(a.Layers, b.Layers);
+        && ReferenceEquals(a.Layers, b.Layers) && ReferenceEquals(a.Textures, b.Textures)
+        && (a.Material is not CustomMaterial || SameValues(a, b));
+
+    /// <summary>A custom shader's own code reads the values as push constants, one set per draw.</summary>
+    private static bool SameValues(in RenderItem a, in RenderItem b) =>
+        ReferenceEquals(a.Source, b.Source) && ReferenceEquals(a.Overrides, b.Overrides) || a.Values == b.Values;
 }

@@ -384,6 +384,7 @@ public abstract partial class Application : IDisposable
             Scene.CollectProjectors(_renderProjectors);
             foreach (var scene in AdditiveScenes) scene.CollectProjectors(_renderProjectors);
             lap = Renderer.Timings.Lap("Collect render items", lap);
+            Renderer.PrepareMaterialMaps(_renderItems);
             Renderer.PrepareBakes(Scene, AdditiveScenes, _renderItems);
             Renderer.PrepareDynamicLayers(_renderItems);
             if (Scene.ActiveLightmaps is not null) Renderer.Timings.Lap("Baked lightmaps (CPU)", lap);

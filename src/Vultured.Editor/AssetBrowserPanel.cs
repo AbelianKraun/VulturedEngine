@@ -611,7 +611,7 @@ internal sealed partial class EditorApp
             return;
         }
         var settings = ProjectAssets.CanImport(key) ? _assets.ImportSettings(key) : null;
-        var material = ProjectAssets.IsMaterial(key) ? JsonSerializer.SerializeToNode(_assets.ReadMaterial(key), Workspace.Json)!.AsObject() : null;
+        var material = ProjectAssets.IsMaterial(key) ? ProjectAssets.DescribeMaterial(_assets.ReadMaterial(key)) : null;
         var inputMap = ProjectAssets.IsInputMap(key) ? _assets.ReadInputMap(key) : null;
         var atlas = ProjectAssets.IsAtlas(key) ? _assets.ReadAtlas(key) : null;
         var tileset = ProjectAssets.IsTileset(key) ? _assets.ReadTileset(key) : null;
@@ -733,22 +733,7 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsPreset(key)) DrawPresetAsset(key);
         ImGui.EndGroup();
 
-        if (_materialDraft is { } material)
-        {
-            EditorWidgets.Section(EditorIcon.Settings, "Surface");
-            var surface = ComponentEditing.Find("material");
-            foreach (var field in surface.Fields)
-                if (ShowsMaterialField(field.Name, material)) DrawComponentField(null, surface, field, material);
-            DrawSurfaceGraph(material);
-            if (EditorWidgets.Action("Save material")) Try(() =>
-            {
-                var settings = material.Deserialize<SurfaceSettings>(Workspace.Json)!;
-                _ = settings.Graph?.Compile();
-                using (_project.Lock()) _assets.WriteMaterial(key, settings, overwrite: true);
-                RefreshAssetResources();
-                Report($"Saved {key}");
-            });
-        }
+        if (_materialDraft is { } material) DrawMaterialAsset(key, material);
         if (_inputMapDraft is not null) DrawInputMap(key);
         if (_atlasDraft is not null) DrawAtlas(key);
         if (_tilesetDraft is not null) DrawTileset(key);

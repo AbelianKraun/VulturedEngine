@@ -214,6 +214,7 @@ public sealed partial class AppServices
     public void SetMaterialAlbedo(Material material, Texture texture)
     {
         ArgumentNullException.ThrowIfNull(material);
-        material.AlbedoTexture = texture ?? throw new ArgumentNullException(nameof(texture));
+        ArgumentNullException.ThrowIfNull(texture);
+        material.SetMap(MaterialProperties.Albedo, texture);
     }
 }

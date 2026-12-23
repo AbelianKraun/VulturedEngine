@@ -54,7 +54,7 @@ public class NormalMatrixTests
 
         Assert.Equal(model, data.Model);
         Assert.Equal(new Vector4(normal.M21, normal.M22, normal.M23, 0), data.NormalRow1);
-        Assert.Equal(272, System.Runtime.CompilerServices.Unsafe.SizeOf<ObjectData>());
+        Assert.Equal(320, System.Runtime.CompilerServices.Unsafe.SizeOf<ObjectData>());
     }
 }
 

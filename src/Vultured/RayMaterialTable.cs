@@ -69,9 +69,10 @@ internal sealed unsafe class RayMaterialTable : IDisposable
     public void Add(in RenderItem instance, in TextureMapping mapping, ulong vertices, ulong indices)
     {
         var material = instance.Material;
-        _materials.Add(new RayMaterial(material.BaseColor, new Vector4(material.EmissiveColor, material.Metallic),
-            new Vector4(material.Roughness, material.Layers.DoubleSided ? 1f : 0f, 0, 0), Index(material.Albedo),
-            Index(material.MetallicRoughnessMap), Index(material.EmissiveMap), 0,
+        var values = instance.Values;
+        _materials.Add(new RayMaterial(values.BaseColor, new Vector4(values.EmissiveColor, values.Metallic),
+            new Vector4(values.Roughness, material.Layers.DoubleSided ? 1f : 0f, 0, 0), Index(instance.Albedo),
+            Index(instance.MetallicRoughnessMap), Index(instance.EmissiveMap), 0,
             mapping.Uv, mapping.Offset, mapping.Triplanar, vertices, indices));
     }
 

@@ -1108,8 +1108,8 @@ vec3 planarMirror(vec3 pbr, vec3 worldPosition, vec3 normal, vec2 perturbation) 
     vec4 clip = reflection.viewProjection * vec4(worldPosition, 1.0);
     if (clip.w <= 1e-5) return object.mirrorFallback.rgb;
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
-    if (object.surface.z > 0.0 && object.mirrorFallback.w > 0.0)
-        uv += perturbation * (object.surface.z * object.mirrorFallback.w);
+    if (objects.data[instanceIndex].surface.z > 0.0 && object.mirrorFallback.w > 0.0)
+        uv += perturbation * (objects.data[instanceIndex].surface.z * object.mirrorFallback.w);
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
         return object.mirrorFallback.rgb;
     float lod = object.outline.w * float(textureQueryLevels(mirrorTexture) - 1);
@@ -1237,15 +1237,15 @@ LayeredSurface readLayers(vec3 albedo, float metallic, float roughness) {
     vec3 geometricNormal = normalize(surfaceGeometricNormal);
     if (!gl_FrontFacing) geometricNormal = -geometricNormal;
     mat3 basis;
-    if (object.surface.z > 0.0 || object.coat.z > 0.0 || (object.features & 4u) != 0u) {
+    if (objects.data[instanceIndex].surface.z > 0.0 || object.coat.z > 0.0 || (object.features & 4u) != 0u) {
         vec3 tangent = worldTangent.xyz - geometricNormal * dot(geometricNormal, worldTangent.xyz);
         if (dot(tangent, tangent) < 1e-8)
             tangent = cross(geometricNormal, abs(geometricNormal.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0));
         tangent = normalize(tangent);
         basis = mat3(tangent, cross(geometricNormal, tangent) * worldTangent.w, geometricNormal);
     }
-    s.n = object.surface.z > 0.0
-        ? mappedNormal(normalTexture, basis, object.surface.z, NORMAL_BC5, true) : geometricNormal;
+    s.n = objects.data[instanceIndex].surface.z > 0.0
+        ? mappedNormal(normalTexture, basis, objects.data[instanceIndex].surface.z, NORMAL_BC5, true) : geometricNormal;
     vec3 clipW = vec3(frame.viewProjection[0].w, frame.viewProjection[1].w, frame.viewProjection[2].w);
     s.v = dot(clipW, clipW) > 0.0 ? normalize(frame.cameraPosition.xyz - surfacePosition)
         : normalize(-frame.inverseViewProjection[2].xyz);
@@ -1520,12 +1520,12 @@ void main() {
 #else
     mapSurface(surfacePosition, surfaceGeometricNormal, surfaceUv);
 #endif
-    vec4 base = sampleSurface(albedoTexture) * object.baseColor;
-    if (base.a < object.surface.w) discard;
+    vec4 base = sampleSurface(albedoTexture) * objects.data[instanceIndex].baseColor;
+    if (base.a < objects.data[instanceIndex].surface.w) discard;
     vec3 mr = sampleSurface(metallicRoughnessTexture).rgb;
     vec3 surfaceAlbedo = base.rgb;
-    float surfaceMetallic = object.surface.x * mr.b;
-    float surfaceRoughness = max(object.surface.y * mr.g, 0.045);
+    float surfaceMetallic = objects.data[instanceIndex].surface.x * mr.b;
+    float surfaceRoughness = max(objects.data[instanceIndex].surface.y * mr.g, 0.045);
 #if defined(MESH_DYNAMIC_LAYERS) && !defined(DISPLACEMENT_FRAGMENT)
     float layerCover = applyDynamicLayers(surfaceAlbedo, surfaceMetallic, surfaceRoughness);
 #endif
@@ -1533,13 +1533,13 @@ void main() {
 #if defined(MESH_DYNAMIC_LAYERS) && !defined(DISPLACEMENT_FRAGMENT)
     s.coat *= 1.0 - layerCover; // Dynamic layers lie on top of the clear coat.
 #endif
-    float occlusion = mix(1.0, sampleSurface(occlusionTexture).r, object.emissive.a);
+    float occlusion = mix(1.0, sampleSurface(occlusionTexture).r, objects.data[instanceIndex].emissive.a);
     if (debugView != 0) {
         vec2 dx, dy;
         mappedGradients(dx, dy);
         debugTexture(albedoTexture, dx, dy, surfacePosition);
         vec3 color = lightSurface(surfacePosition, s.n, normalize(surfaceGeometricNormal), s.albedo, s.metallic, s.roughness, occlusion);
-        color += object.emissive.rgb * sampleSurface(emissiveTexture).rgb;
+        color += objects.data[instanceIndex].emissive.rgb * sampleSurface(emissiveTexture).rgb;
         outColor = vec4(applySurfaceAtmosphere(color, surfacePosition), base.a);
         return;
     }
@@ -1560,7 +1560,7 @@ void main() {
         outColor = vec4(diffuse, orthographic ? max(gl_FragCoord.z, 1e-5) : gl_FragCoord.w);
         return;
     }
-    vec3 color = light.diffuse + light.specular + object.emissive.rgb * sampleSurface(emissiveTexture).rgb;
+    vec3 color = light.diffuse + light.specular + objects.data[instanceIndex].emissive.rgb * sampleSurface(emissiveTexture).rgb;
     color = applySurfaceAtmosphere(color, surfacePosition);
 #ifdef MATERIAL_REFRACTION
     // The copy already contains fog and aerial perspective along the background ray.

@@ -11,6 +11,9 @@ public sealed record MeshRendererSettings
 
     /// <summary>Visibility bits for hardware ray queries. Zero leaves the mesh out of ray-traced effects.</summary>
     public byte RayMask { get; init; } = byte.MaxValue;
+
+    /// <summary>Values this node draws in place of its material's; null for none.</summary>
+    public MaterialOverrides? Overrides { get; init; }
 }
 
 /// <summary>A component that replaces the authored mesh with a simulated surface while it runs.</summary>
@@ -85,6 +88,82 @@ public sealed class MeshRenderer
         get => _node.Components?.MeshRenderer ?? new();
         set => _node.Components = (_node.Components ?? new()) with { MeshRenderer = value };
     }
+
+    /// <summary>
+    /// Values this node draws in place of its <see cref="Material"/>'s, saved with the component; null for none.
+    /// Other nodes with the same material keep its values.
+    /// </summary>
+    public MaterialOverrides? Overrides
+    {
+        get => _node.Components?.MeshRenderer?.Overrides;
+        set => Settings = Settings with { Overrides = value is { IsEmpty: false } ? value : null };
+    }
+
+    /// <summary>
+    /// What the node draws: the material's values, those of its parents where it is an instance, under this node's
+    /// <see cref="Overrides"/>. Null without a material.
+    /// </summary>
+    public MaterialValues? Values => DrawnMaterial is { } material ? MaterialValues.Of(material, Overrides) : null;
+
+#if VULTURED_BROWSER
+    // The browser draws a Surface component from its settings; the desktop assigns the material made from them.
+    private Material? DrawnMaterial => _node.Components?.Surface is { } own ? new Material(own) : Material;
+
+    private SurfaceSettings? _overriddenFrom, _overridden;
+    private MaterialOverrides? _overriddenBy;
+
+    /// <summary><paramref name="surface"/> under the node's overrides, made again only when either changes.</summary>
+    internal SurfaceSettings Override(SurfaceSettings surface)
+    {
+        if (Overrides is not { } overrides) return surface;
+        if (_overridden is null || !ReferenceEquals(_overriddenFrom, surface) || !ReferenceEquals(_overriddenBy, overrides))
+            (_overriddenFrom, _overriddenBy, _overridden) = (surface, overrides, overrides.Over(surface));
+        return _overridden;
+    }
+#else
+    private Material? DrawnMaterial => Material;
+
+    private MaterialOverrides? _mapsFrom;
+    private Func<string, bool, Texture?>? _mapsResolver;
+    private MaterialMaps _nodeMaps;
+    private SwappedMaps? _swapped;
+
+    /// <summary>The textures this node draws in place of those in the descriptor set of <paramref name="material"/>; null for none.</summary>
+    internal SwappedMaps? SwappedFor(Material material, Scene scene)
+    {
+        var overrides = Overrides;
+        if (!ReferenceEquals(overrides, _mapsFrom) || scene.ResolveSceneTexture != _mapsResolver)
+            (_mapsFrom, _mapsResolver, _nodeMaps) = (overrides, scene.ResolveSceneTexture, Resolve(overrides, scene));
+        var maps = _nodeMaps.Over(material.Maps);
+        if (maps.Replaced == 0) return _swapped = null;
+        return _swapped?.Maps == maps ? _swapped : _swapped = new(maps);
+    }
+
+    private MaterialMaps Resolve(MaterialOverrides? overrides, Scene scene)
+    {
+        var maps = default(MaterialMaps);
+        if (overrides is not { HasMaps: true }) return maps;
+        Add(MaterialProperties.Albedo, overrides.AlbedoTexture, overrides.Albedo, key => scene.ResolveSceneTexture?.Invoke(key, false));
+        Add(MaterialProperties.NormalMap, overrides.NormalTexture, overrides.NormalMap, key => scene.ResolveSceneTexture?.Invoke(key, true));
+        Add(MaterialProperties.MetallicRoughnessMap, overrides.MetallicRoughnessTexture, overrides.MetallicRoughnessMap, scene.ResolveLinearSceneTexture);
+        Add(MaterialProperties.OcclusionMap, overrides.OcclusionTexture, overrides.OcclusionMap, scene.ResolveLinearSceneTexture);
+        Add(MaterialProperties.EmissiveMap, overrides.EmissiveTexture, overrides.EmissiveMap, key => scene.ResolveSceneTexture?.Invoke(key, false));
+        return maps;
+
+        void Add(MaterialProperties map, Texture? texture, string? key, Func<string, Texture?>? resolve)
+        {
+            try
+            {
+                if (texture is null && key is { Length: > 0 }) texture = resolve?.Invoke(key);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException)
+            {
+                Log.Warning($"'{_node.Name}' keeps its material's {map}: {error.Message}");
+            }
+            if (texture is not null) maps = maps.With(map, texture);
+        }
+    }
+#endif
 
     /// <summary>
     /// The cloth or soft body that draws its simulated surface in place of <see cref="Mesh"/> in Play mode, or Water

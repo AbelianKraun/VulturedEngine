@@ -157,6 +157,10 @@ struct ObjectData {
     vec4 uvOffset; // xy = offset after that matrix, zw = offset of the normal map's uv after normalUvMatrix
     vec4 normalUvMatrix; // rows of the 2x2 matrix from the transformed uv to the normal map's
     vec4 triplanar; // projection (0 mesh uv, 1 world axes, 2 object axes), tiles per metre, blend sharpness
+    // The material's values, or the object's own (SurfaceConstants in DrawBatching.cs).
+    vec4 baseColor;
+    vec4 surface; // x = metallic, y = roughness, z = normal map strength, w = alpha cutoff (0 = none)
+    vec4 emissive; // rgb = emissive colour, a = occlusion strength
 };
 
 layout(std430, set = 0, binding = 2) readonly buffer Objects {
@@ -174,9 +178,10 @@ vec2 materialUv(ObjectData o, vec2 uv) {
 // Per draw: what a batch of instances shares.
 #if !defined(CLOUD_PASS_CONSTANTS) && !defined(VULTURED_CUSTOM_PUSH_CONSTANTS) && !defined(TESSELLATION_STAGE)
 layout(push_constant) uniform Object {
+    // Meshes read these three per instance from ObjectData; a custom shader's draw holds one value of each.
     vec4 baseColor;
-    vec4 surface; // x = metallic, y = roughness, z = normal map strength, w = alpha cutoff (0 = none)
-    vec4 emissive; // rgb = emissive colour, a = occlusion strength
+    vec4 surface;
+    vec4 emissive;
     int shadowCascade; // Shadow pass only: the cascade being drawn
     uint features;
 #ifdef MATERIAL_LAYERS

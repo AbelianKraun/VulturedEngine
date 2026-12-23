@@ -284,7 +284,11 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     internal Material? MaterialAsset(string path)
     {
         if (_materialAssets.TryGetValue(path, out var material)) return material;
-        return assets.Contains(path) ? _materialAssets[path] = new Material(assets.ReadMaterial(path), assets.OpenTexture) : null;
+        if (!assets.Contains(path)) return null;
+        // The package holds an instance's values resolved, so one whose parent is missing still draws.
+        var surface = assets.ReadMaterial(path);
+        return _materialAssets[path] = surface.Parent is { } key && MaterialAsset(key) is { } parent
+            ? new Material(parent, surface, assets.OpenTexture) : new Material(surface, assets.OpenTexture);
     }
 
     /// <summary>
@@ -304,11 +308,18 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             var imported = authored is not null ? null
                 : material?.Key is { } materialKey && materialKey.StartsWith("glb:", StringComparison.Ordinal) ? ResolvePart(materialKey)
                 : material is null ? part : null;
-            var surface = authored ?? material?.Surface ?? part?.Material ?? ResolveMaterial("builtin:Default");
-            var runtime = new RuntimeMaps(authored is null ? material?.AlbedoTexture : null, authored is null ? material?.NormalTexture : null,
+            var surface = renderer.Override(authored ?? material?.Surface ?? part?.Material ?? ResolveMaterial("builtin:Default"));
+            var overrides = renderer.Overrides;
+            var shared = authored is null ? material : null;
+            // A texture key among the node's overrides replaces the material's runtime texture too.
+            var runtime = new RuntimeMaps(overrides?.AlbedoTexture ?? (overrides?.Albedo is null ? shared?.AlbedoTexture : null),
+                overrides?.NormalTexture ?? (overrides?.NormalMap is null ? shared?.NormalTexture : null),
                 node.Components.DynamicLayers is not null ? node.Runtime.DynamicLayers : null,
-                authored is null && material?.ViewOutput is { IsDisposed: false } output ? output.Image : null,
-                authored is null ? material?.HeightTexture : null);
+                shared?.ViewOutput is { IsDisposed: false } output ? output.Image
+                    : overrides?.EmissiveTexture ?? (overrides?.EmissiveMap is null ? shared?.EmissiveTexture : null),
+                shared?.HeightTexture,
+                overrides?.MetallicRoughnessTexture ?? (overrides?.MetallicRoughnessMap is null ? shared?.MetallicRoughnessTexture : null),
+                overrides?.OcclusionTexture ?? (overrides?.OcclusionMap is null ? shared?.OcclusionTexture : null));
             var video = videos.ScreenId(node);
             if (part is null)
             {
@@ -341,11 +352,11 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     }
 
     /// <summary>
-    /// The script textures of the node's shared material, the node's Dynamic layers, and the emission of an area light's
+    /// The script textures of the node or of its shared material, the node's Dynamic layers, and the emission of an area light's
     /// image or a monitor material's view; any may be null.
     /// </summary>
     private readonly record struct RuntimeMaps(Texture? Albedo, Texture? Normal, DynamicLayerSurface? Layers, Texture? Emissive = null,
-        Texture? Height = null);
+        Texture? Height = null, Texture? MetallicRoughness = null, Texture? Occlusion = null);
 
     /// <param name="imported">The glTF part whose images fill the maps the appearance has no key for; null for none.</param>
     /// <param name="layerMask">
@@ -366,8 +377,10 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         var maps = imported?.Maps;
         var normal = runtime.Normal is { IsDisposed: false } normalTexture ? TextureId(assets, normalTexture)
             : Texture(appearance.NormalMap, BuildAssetKind.Normal, maps?.NormalImage ?? -1);
-        var mr = Texture(appearance.MetallicRoughnessMap, BuildAssetKind.Linear, maps?.MetallicRoughnessImage ?? -1);
-        var occ = Texture(appearance.OcclusionMap, BuildAssetKind.Linear, maps?.OcclusionImage ?? -1);
+        var mr = runtime.MetallicRoughness is { IsDisposed: false } mrTexture ? TextureId(assets, mrTexture)
+            : Texture(appearance.MetallicRoughnessMap, BuildAssetKind.Linear, maps?.MetallicRoughnessImage ?? -1);
+        var occ = runtime.Occlusion is { IsDisposed: false } occlusionTexture ? TextureId(assets, occlusionTexture)
+            : Texture(appearance.OcclusionMap, BuildAssetKind.Linear, maps?.OcclusionImage ?? -1);
         var emissive = runtime.Emissive is { IsDisposed: false } emissiveTexture ? TextureId(assets, emissiveTexture)
             : Texture(appearance.EmissiveMap, BuildAssetKind.Color, maps?.EmissiveImage ?? -1);
         var albedo = runtime.Albedo is { IsDisposed: false } albedoTexture ? TextureId(assets, albedoTexture)

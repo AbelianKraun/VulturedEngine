@@ -91,6 +91,7 @@ internal sealed partial class ProjectAssets
     private IEnumerable<string> ImportDependencies(string key, SpriteImport? sprites)
     {
         var path = CheckedPath(key);
+        if (IsMaterial(key)) return MaterialParents(key);
         return (Importers.Find(path)?.Dependencies(path) ?? []).Concat(sprites?.Aseprite is { } sheet ? [SourceFile.Relative(path, sheet)] : [])
             .Select(file => Path.GetRelativePath(directory, file).Replace((char)92, '/'))
             .Select(relative => { CheckedPath(relative); return relative; })
