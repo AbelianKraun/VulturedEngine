@@ -119,6 +119,10 @@ internal sealed partial class EditorApp
                 : "Shines along local −Z from infinitely far away; the node's position does not matter.");
         if (current.DataType == typeof(SpotLightSettings))
             ImGui.TextWrapped("Shines along local −Z. Shadow softness is the radius of the lamp in metres.");
+        if (current.DataType == typeof(Light2DSettings))
+            ImGui.TextWrapped("Lights the sprites and tilemaps with Take lights on, in the world's XY plane. It does not light meshes. Light size softens its shadows.");
+        if (current.DataType == typeof(ShadowCaster2DSettings))
+            ImGui.TextWrapped("Blocks the 2D lights. Self shadow shades the inside of the outline too; without it the shadow starts behind the caster.");
         if (current.DataType == typeof(AreaLightSettings))
             ImGui.TextWrapped("Shines along local −Z. Turn off Show plane to hide the rectangle while keeping its light and highlights. Shadow softness multiplies the size of the rectangle.");
         if (single && current.Name == "camera" && settings["main"]?.GetValue<bool>() == true && _editScene.MainCameraNode is { } main && main != node)
@@ -224,6 +228,7 @@ internal sealed partial class EditorApp
         if (single && current.Name == "rigidBody2D") EditorWidgets.CheckProperty("Collider gizmo", ref _showColliderHandles);
         if (single && node.Components is { Joint2D: { BodyA: null, BodyB: null }, RigidBody2D: null } && current.Name == "joint2D")
             ImGui.TextWrapped("Choose the bodies to join. One body alone is held to the world.");
+        if (single && node.Components?.ShadowCaster2D is { } caster && current.Name == "shadowCaster2D") DrawCasterTools(node, caster);
         ImGui.Spacing();
     }
 
@@ -268,6 +273,7 @@ internal sealed partial class EditorApp
         {
             case "material": return ShowsMaterialField(name, settings);
             case "sprite": return SpriteEditing.Shows(name, settings);
+            case "light2D" or "shadowCaster2D": return Light2DEditing.Shows(type.Name, name, settings);
             case "camera2D":
                 return !(name is "referenceWidth" or "referenceHeight" or "pixelsPerUnit" or "upscale" && settings["pixelPerfect"]?.GetValue<bool>() != true
                     || name is "offset" or "deadZone" or "lookAhead" or "lookAheadLimit" or "lookAheadSmoothing" or "smoothing" && settings["targetNode"] is null
@@ -355,6 +361,7 @@ internal sealed partial class EditorApp
         if (type.Name == "animator" && DrawAnimatorField(nodes, type, field.Name, settings)) return;
         if (type.Name == "postVolume" && DrawPostOverride(nodes[0], type, field, settings)) return;
         if (type.Name == "sprite" && DrawSpriteField(nodes[0], type, field, settings)) return;
+        if (type.Name is "light2D" or "shadowCaster2D" && DrawLight2DField(nodes[0], type, field, settings)) return;
         if (type.Name == "spriteAnimator" && DrawSpriteAnimatorField(nodes[0], type, field.Name, settings)) return;
         if (type.Name == "tilemap" && DrawTilemapField(settings, field.Name)) return;
         if (type.Name is "rigidBody2D" or "joint2D" or "character2D" && DrawPhysics2DField(type, field.Name, settings)) return;
@@ -404,6 +411,8 @@ internal sealed partial class EditorApp
         "pointLight" => EditorIcon.Lightbulb,
         "spotLight" => EditorIcon.Spotlight,
         "areaLight" => EditorIcon.RectangleHorizontal,
+        "light2D" => EditorIcon.Lightbulb,
+        "shadowCaster2D" => EditorIcon.CircleDashed,
         "projector" => EditorIcon.Projector,
         "decal" => EditorIcon.Sticker,
         "mirror" => EditorIcon.MirrorRectangular,

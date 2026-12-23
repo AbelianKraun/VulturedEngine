@@ -70,6 +70,7 @@ internal sealed partial class EditorTools
             rendering.ScreenSpace.Reflections = args.Flag("reflections") ?? rendering.ScreenSpace.Reflections;
             rendering.ReflectionProbeFaceBudget = args.Index("reflectionProbeFaces") ?? rendering.ReflectionProbeFaceBudget;
             rendering.SpriteSort = Choice(args, "spriteSort", rendering.SpriteSort);
+            rendering.SpriteLighting = Choice(args, "spriteLighting", rendering.SpriteLighting);
             scene.LightUiTheme = args.Flag("lightUiTheme") ?? scene.LightUiTheme;
             ScenePresentationEditing.ValidateRendering(rendering);
             return RenderingInfo(scene);
@@ -94,6 +95,7 @@ internal sealed partial class EditorTools
             Flag("ambientOcclusion", "Enable GTAO.", false), Flag("reflections", "Enable screen-space reflections.", false),
             new Parameter("reflectionProbeFaces", "integer", "Faces of new reflection probe pictures drawn per frame, 0 to 6.", false),
             Value("spriteSort", "Orders sprites of one sorting layer and order: Depth, or Y for top-down games.", false),
+            Value("spriteLighting", "What lights lit sprites: SceneAndLights2D or Lights2DOnly.", false),
             Flag("lightUiTheme", "Use the light game UI theme.", false)]),
     ];
 
@@ -135,7 +137,7 @@ internal sealed partial class EditorTools
                 r.Outlines.InvertedHull, r.Outlines.ScreenSpace, r.Outlines.Thickness, r.Outlines.DepthThreshold,
                 r.Outlines.NormalThreshold, color = new[] { r.Outlines.Color.X, r.Outlines.Color.Y, r.Outlines.Color.Z, r.Outlines.Color.W },
             },
-            r.SpriteSort, r.SubsurfaceRadius, r.SubsurfaceStrength, r.WorldTextFogDensity,
+            r.SpriteSort, r.SpriteLighting, r.SubsurfaceRadius, r.SubsurfaceStrength, r.WorldTextFogDensity,
             timeOfDay = r.TimeOfDay is { } clock ? new { clock.Hour, date = clock.Date.ToString("yyyy-MM-dd"), clock.Latitude, clock.Speed } : null,
         };
     }

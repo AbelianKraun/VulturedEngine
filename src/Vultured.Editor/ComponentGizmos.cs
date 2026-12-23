@@ -207,6 +207,12 @@ internal sealed partial class EditorApp
                 if (selected) Cone(position, forward, spot.Range, spot.OuterAngle, LightColor);
                 else DebugDraw.Ray(new Ray(position, forward), 0.6f, LightColor);
             }
+            if (components.Light2D is { } flat)
+            {
+                Icon(position, OverlayIcon.Light, LightColor, node.Id);
+                if (selected) Light2DOutline(node, flat, world);
+            }
+            if (selected && components.ShadowCaster2D is not null) DrawCasterOutline(node);
             if (components.AreaLight is { } area)
             {
                 Icon(position, OverlayIcon.Light, LightColor, node.Id);

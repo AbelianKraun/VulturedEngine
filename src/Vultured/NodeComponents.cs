@@ -22,6 +22,10 @@ public sealed record NodeComponents
     public SpriteAnimatorSettings? SpriteAnimator { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TilemapSettings? Tilemap { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Light2DSettings? Light2D { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ShadowCaster2DSettings? ShadowCaster2D { get; init; }
     public NavAgentSettings? NavAgent { get; init; }
     public ParticleSettings? Particles { get; init; }
     public TrailSettings? Trail { get; init; }

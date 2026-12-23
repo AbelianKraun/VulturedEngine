@@ -13,6 +13,15 @@ public enum SpriteDrawMode
     Tiled,
 }
 
+/// <summary>How a sprite joins the picture behind it.</summary>
+public enum SpriteBlend
+{
+    /// <summary>Covers it, as far as the image is opaque.</summary>
+    Alpha,
+    /// <summary>Adds to it, like a halo or a shaft of light.</summary>
+    Additive,
+}
+
 /// <summary>What orders sprites of the same sorting layer and order.</summary>
 public enum SpriteSortMode
 {
@@ -47,9 +56,20 @@ public sealed record SpriteSettings
     public string SortingLayer { get; init; } = SortingLayers.Default;
     /// <summary>Position within the sorting layer: higher values are drawn in front.</summary>
     public short OrderInLayer { get; init; }
-    /// <summary>Takes the scene's lights and shadows. An unlit sprite shows its own colours.</summary>
+    /// <summary>
+    /// Takes the 2D lights of its sorting layer and, unless <see cref="SceneRendering.SpriteLighting"/> leaves them out, the
+    /// scene's lights and shadows. An unlit sprite shows its own colours.
+    /// </summary>
     public bool Lit { get; init; }
     public float NormalStrength { get; init; } = 1;
+    public SpriteBlend Blend { get; init; }
+    /// <summary>
+    /// Light the sprite gives off in the dark too, multiplied by <see cref="EmissionMap"/>. Above 1 it glows with bloom. It
+    /// shows the sprite and lights nothing around it.
+    /// </summary>
+    public Vector3 Emission { get; init; }
+    /// <summary>Colours of the emission, with the same layout as the texture: black gives off nothing. Null uses the texture's own.</summary>
+    public string? EmissionMap { get; init; }
     public SpriteDrawMode Mode { get; init; }
     /// <summary>Width and height in world units for the Sliced and Tiled modes. Zero uses the region's own size.</summary>
     public Vector2 Size { get; init; }
@@ -64,7 +84,8 @@ public sealed record SpriteSettings
 
     internal void Validate()
     {
-        if (!Enum.IsDefined(Mode)) throw new ArgumentException("Choose a listed sprite mode.");
+        if (!Enum.IsDefined(Mode) || !Enum.IsDefined(Blend)) throw new ArgumentException("Choose a listed sprite mode and blend.");
+        if (!(Emission.X >= 0 && Emission.Y >= 0 && Emission.Z >= 0 && float.IsFinite(Emission.X + Emission.Y + Emission.Z))) throw new ArgumentException("The sprite's emission cannot be negative.");
         if (!float.IsFinite(PixelsPerUnit) || PixelsPerUnit <= 0) throw new ArgumentException("Pixels per unit must be positive.");
         if (!(Size.X >= 0 && Size.Y >= 0) || !float.IsFinite(Size.X + Size.Y)) throw new ArgumentException("The sprite size cannot be negative.");
         if (Pivot is { } pivot && !float.IsFinite(pivot.X + pivot.Y)) throw new ArgumentException("The sprite pivot must be finite.");

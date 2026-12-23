@@ -30,8 +30,9 @@ internal static class SceneEditing
         : Traverse(scene.Root).FirstOrDefault(node => node.Id == id)
             ?? throw new ArgumentException($"No node with ID '{id}' exists in this scene.");
 
-    /// <summary>The objects Add object makes besides the primitives: one per light component, a camera, a sprite and a tilemap.</summary>
-    public static readonly string[] Entities = ["Point light", "Spot light", "Area light", "Directional light", "Camera", "Sprite", "Tilemap"];
+    /// <summary>The objects Add object makes besides the primitives: one per light component, one per type of 2D light, a camera, a sprite and a tilemap.</summary>
+    public static readonly string[] Entities = ["Point light", "Spot light", "Area light", "Directional light",
+        "2D point light", "2D spot light", "2D global light", "2D freeform light", "2D sprite light", "Camera", "Sprite", "Tilemap"];
 
     public static Node Add(Scene scene, Guid? parent, string primitive, string? name)
     {
@@ -63,12 +64,20 @@ internal static class SceneEditing
             "Area light" => (new NodeComponents { AreaLight = new() { Intensity = 5 } }, new Vector3(0, 3, 0), down),
             "Directional light" => (new NodeComponents { DirectionalLight = DirectionalLightSettings.Daylight }, Vector3.Zero,
                 Transform.LookRotation(DirectionalLightSettings.DefaultDirection)),
+            "2D point light" => Flat(Light2DType.Point),
+            "2D spot light" => Flat(Light2DType.Spot),
+            "2D global light" => Flat(Light2DType.Global),
+            "2D freeform light" => Flat(Light2DType.Freeform),
+            "2D sprite light" => Flat(Light2DType.Sprite),
             "Sprite" => (new NodeComponents { Sprite = new() }, Vector3.Zero, Quaternion.Identity),
             "Tilemap" => (new NodeComponents { Tilemap = new() }, Vector3.Zero, Quaternion.Identity),
             _ => (new NodeComponents { Camera = new() { Main = scene.MainCameraNode is null } }, new Vector3(0, 1.5f, 6),
                 Transform.LookRotation(new Vector3(0, -1.5f, -6))),
         };
         return node;
+
+        static (NodeComponents, Vector3, Quaternion) Flat(Light2DType type) =>
+            (new() { Light2D = new() { Type = type } }, Vector3.Zero, Quaternion.Identity);
     }
 
     public static Node Update(Scene scene, Guid id, string? name = null, bool? visible = null,

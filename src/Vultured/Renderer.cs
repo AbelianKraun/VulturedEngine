@@ -30,6 +30,10 @@ public readonly record struct RenderStats(int Submitted, int Drawn, int ShadowCa
     public int TileChunks { get; init; }
     /// <summary>Instanced draws the sprites and the tilemaps took, already part of <see cref="DrawCalls"/>.</summary>
     public int SpriteDraws { get; init; }
+    /// <summary>2D lights that reach the view of lit sprites.</summary>
+    public int Lights2D { get; init; }
+    /// <summary>Edges of 2D shadow casters drawn into the shadow map of those lights.</summary>
+    public int ShadowEdges2D { get; init; }
     public int VisibleDecals { get; init; }
     public int VisibleProjectors { get; init; }
     public int ProjectorShadowMaps { get; init; }
@@ -1122,6 +1126,7 @@ public sealed unsafe partial class Renderer : IDisposable
         // The edges are drawn over the lit surfaces at the end, and the motion vectors come from the prepass.
         _debug.View = debugView == DebugView.LitWireframe ? DebugView.Lit : debugView;
         var drawSurfaces = debugView != DebugView.MotionVectors;
+        if (drawSurfaces) _lights2D.RecordShadows(cmd, _profiler);
         var scope = _profiler.Begin(cmd, (Stats.VisibleProjectors > 0, Stats.VisibleDecals > 0) switch
         {
             (true, true) => "Opaque with decals and projectors",
@@ -1723,6 +1728,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _particles.Dispose();
         _trails.Dispose();
         _sprites.Dispose();
+        _lights2D.Dispose();
         DisposeWeather();
         _debugLines.Dispose();
         _skinning.Dispose();

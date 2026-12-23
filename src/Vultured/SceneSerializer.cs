@@ -233,7 +233,7 @@ public static partial class SceneSerializer
         PointShadowBudget = r.PointShadowBudget, PointShadowDistance = r.PointShadowDistance,
         SpotShadowBudget = r.SpotShadowBudget, SpotShadowDistance = r.SpotShadowDistance, SoftShadowQuality = r.SoftShadowQuality,
         ReflectionProbeFaceBudget = r.ReflectionProbeFaceBudget, RayTracing = r.RayTracing,
-        PostProcessing = r.PostProcessing, ScreenSpace = r.ScreenSpace, Outlines = r.Outlines, SpriteSort = r.SpriteSort,
+        PostProcessing = r.PostProcessing, ScreenSpace = r.ScreenSpace, Outlines = r.Outlines, SpriteSort = r.SpriteSort, SpriteLighting = r.SpriteLighting,
         Fog = new FogDto
         {
             Enabled = r.Fog.Enabled, Density = r.Fog.Density, HeightFalloff = r.Fog.HeightFalloff, BaseHeight = r.Fog.BaseHeight,
@@ -256,7 +256,7 @@ public static partial class SceneSerializer
             PointShadowBudget = r.PointShadowBudget, PointShadowDistance = r.PointShadowDistance,
             SpotShadowBudget = r.SpotShadowBudget, SpotShadowDistance = r.SpotShadowDistance, SoftShadowQuality = r.SoftShadowQuality,
             ReflectionProbeFaceBudget = r.ReflectionProbeFaceBudget, RayTracing = r.RayTracing ?? new(),
-            PostProcessing = r.PostProcessing ?? new(), ScreenSpace = r.ScreenSpace ?? new(), Outlines = r.Outlines ?? new(), SpriteSort = r.SpriteSort,
+            PostProcessing = r.PostProcessing ?? new(), ScreenSpace = r.ScreenSpace ?? new(), Outlines = r.Outlines ?? new(), SpriteSort = r.SpriteSort, SpriteLighting = r.SpriteLighting,
             SubsurfaceRadius = r.SubsurfaceRadius, SubsurfaceStrength = r.SubsurfaceStrength, WorldTextFogDensity = r.WorldTextFogDensity,
             TimeOfDay = r.TimeOfDay is { } clock
                 ? new TimeOfDay { Date = clock.Date, Hour = clock.Hour, Latitude = clock.Latitude, Speed = clock.Speed } : null,
@@ -346,6 +346,7 @@ public static partial class SceneSerializer
         public OutlineSettings? Outlines { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public SpriteSortMode SpriteSort { get; set; }
+        public SpriteLighting SpriteLighting { get; set; }
         public float SubsurfaceRadius { get; set; } = Defaults.SubsurfaceRadius;
         public float SubsurfaceStrength { get; set; } = Defaults.SubsurfaceStrength;
         public float WorldTextFogDensity { get; set; }

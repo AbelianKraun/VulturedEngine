@@ -38,6 +38,8 @@ public sealed class WebExample : Behaviour
     private bool _cratesWereDown;
     private Node? _crates;
     private bool _ballThrown;
+    private bool _lights2DWereDown;
+    private Node? _lights2D;
     private Texture? _spriteSheet;
     private int _frostStep;
     private bool _guiWasDown;
@@ -457,6 +459,7 @@ public sealed class WebExample : Behaviour
         UpdateRunner(keyboard.IsKeyPressed(Key.Number5), time.Delta);
         UpdateTiles(keyboard.IsKeyPressed(Key.Number6));
         UpdateCrates(keyboard.IsKeyPressed(Key.Number7));
+        UpdateLights2D(keyboard.IsKeyPressed(Key.Number8), (float)time.Total);
 
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
@@ -475,7 +478,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     U  frost     2  gui     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     3  2D view     4  sprites     5  2D level     6  tiles     7  2D physics     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     2  gui     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     3  2D view     4  sprites     5  2D level     6  tiles     7  2D physics     8  2D lights     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         if (_frostStep > 0)
         {
@@ -1147,6 +1150,61 @@ public sealed class WebExample : Behaviour
             var node = _crates!.Add(new Node(name) { Components = new() { RigidBody2D = body, Sprite = new() { Region = region, Mode = SpriteDrawMode.Sliced, Size = size } } });
             node.Transform.Position = new(position, 0);
             App.GetSprite(node)!.Texture = _spriteSheet;
+            return node;
+        }
+    }
+
+    // 8 hangs a dark wall over the scene, lit by 2D lights alone: a torch that sways behind two discs, whose shadows soften
+    // with the distance, a spot light, a window the script painted, a freeform puddle and a glowing additive disc. The next press sharpens the
+    // shadows and lets the scene's lights in; the third removes the wall.
+    private void UpdateLights2D(bool down, float time)
+    {
+        var pressed = down && !_lights2DWereDown;
+        _lights2DWereDown = down;
+        if (_lights2D?.Find("Torch") is { } swaying) swaying.Transform.Position = new(0.35f * System.MathF.Sin(time), -0.1f, 0.2f);
+        if (!pressed) return;
+        if (_lights2D is null)
+        {
+            _spriteSheet ??= CutSheet();
+            Scene.Rendering.SpriteLighting = SpriteLighting.Lights2DOnly;
+            _lights2D = Scene.Root.Add(new Node("2D lights") { Transform = { Position = new(0, 2.4f, 0.6f) } });
+            Add("Wall", default, new() { Sprite = new() { Region = "panel", PixelsPerUnit = 8, Mode = SpriteDrawMode.Tiled, Size = new(5, 2), Lit = true } });
+            foreach (var x in new[] { -1f, 1 })
+                Add($"Disc {x}", new(x, 0, 0.1f), new()
+                {
+                    Sprite = new() { Region = "disc", PixelsPerUnit = 24, Lit = true, OrderInLayer = 1 },
+                    ShadowCaster2D = new(),
+                });
+            Add("Ember", new(0, 0.7f, 0.1f), new()
+            {
+                Sprite = new() { Region = "disc", PixelsPerUnit = 32, OrderInLayer = 1, Blend = SpriteBlend.Additive, Tint = new(0.6f, 0.15f, 0, 1), Emission = new(1.5f, 0.4f, 0) },
+            });
+            Add("Moonlight", default, new() { Light2D = new() { Type = Light2DType.Global, Color = new(0.3f, 0.4f, 0.8f), Intensity = 0.25f } });
+            Add("Torch", default, new() { Light2D = new() { Color = new(1, 0.6f, 0.25f), Intensity = 2.5f, Radius = 2.6f, ShadowSoftness = 0.15f } });
+            Add("Spot", new(-2.4f, 0.9f, 0.2f), new() { Light2D = new() { Type = Light2DType.Spot, Color = new(0.3f, 1, 0.5f), Intensity = 2, Radius = 3 } })
+                .Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.6f);
+            Add("Window", new(1.9f, 0.4f, 0.2f), new() { Light2D = new() { Type = Light2DType.Sprite, Region = "panel", PixelsPerUnit = 8, Intensity = 1.5f, CastShadows = false } });
+            Add("Puddle", new(0, -0.8f, 0.2f), new()
+            {
+                Light2D = new() { Type = Light2DType.Freeform, Color = new(0.2f, 0.7f, 1), Radius = 0.25f, Points = [new(-0.8f, -0.1f), new(0, -0.05f), new(0.8f, -0.1f), new(0.6f, 0.1f), new(-0.6f, 0.1f)] },
+            });
+            App.GetLight2D(_lights2D.Find("Window")!)!.Cookie = _spriteSheet;
+        }
+        else if (App.GetLight2D(_lights2D.Find("Torch")!)! is { Settings.ShadowSoftness: > 0 } torch)
+        {
+            torch.Settings = torch.Settings with { ShadowSoftness = 0 };
+            Scene.Rendering.SpriteLighting = SpriteLighting.SceneAndLights2D;
+        }
+        else
+        {
+            Scene.Root.Remove(_lights2D);
+            _lights2D = null;
+        }
+
+        Node Add(string name, Vector3 position, NodeComponents components)
+        {
+            var node = _lights2D!.Add(new Node(name) { Components = components, Transform = { Position = position } });
+            if (components.Sprite is not null) App.GetSprite(node)!.Texture = _spriteSheet;
             return node;
         }
     }

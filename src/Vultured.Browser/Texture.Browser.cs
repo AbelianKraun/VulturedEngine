@@ -66,9 +66,25 @@ public class Texture : IDisposable
     /// <summary>How the image is sampled: <see cref="BuildAssetKind.Color"/> (sRGB), <see cref="BuildAssetKind.Linear"/> or <see cref="BuildAssetKind.Normal"/>.</summary>
     internal BuildAssetKind Kind { get; } = BuildAssetKind.Color;
     internal bool Srgb { get; }
+    /// <summary>Opens the package image again, for <see cref="ReadAlpha"/>.</summary>
+    internal Func<Stream?>? Open { get; init; }
     /// <summary>The RGBA8 pixels a script supplied; null for package images and dynamic textures.</summary>
     internal byte[]? Pixels { get; }
     internal bool IsDisposed { get; private set; }
+
+    /// <summary>The opacity of the image, or null when its pixels are gone. A package image is decoded for it: read it once and keep it.</summary>
+    internal AlphaMask? ReadAlpha()
+    {
+        if (IsDisposed) return null;
+        if (this is DynamicTexture painted) return AlphaMask.FromRgba(Width, Height, painted.Rgba);
+        if (Pixels is { } pixels) return AlphaMask.FromRgba(Width, Height, pixels);
+        using var stream = Open?.Invoke();
+        if (stream is null) return null;
+        long position = stream.CanSeek ? stream.Position : 0;
+        if (CookedTexture.ReadData(stream, out var prefix) is { } data) return AlphaMask.FromRgba(data.Width, data.Height, data.DecodeLevel(0));
+        var image = CookedTexture.ReadRaster(stream, position, prefix);
+        return AlphaMask.FromRgba(image.Width, image.Height, image.Data);
+    }
 
     /// <summary>Releases the GPU copy at the next frame. Anything still drawing with the texture falls back to its default.</summary>
     public virtual void Dispose() => IsDisposed = true;
@@ -107,17 +123,17 @@ public class Texture : IDisposable
     /// The image <paramref name="key"/> of the game package, read from <paramref name="stream"/> only for its size: a
     /// cooked KTX2 texture or a raw PNG or JPEG copied by <c>build.extraAssets</c>.
     /// </summary>
-    internal static Texture FromPackage(string key, BuildAssetKind kind, Stream stream, TextureSampling? sampling = null)
+    internal static Texture FromPackage(string key, BuildAssetKind kind, Stream stream, TextureSampling? sampling = null, Func<Stream?>? open = null)
     {
         long position = stream.CanSeek ? stream.Position : 0;
         if (CookedTexture.ReadData(stream, out var prefix) is { } data)
         {
             if (sampling is not null) data = data.WithSampling(sampling);
-            return new Texture(key, kind, data.Width, data.Height, (uint)data.Levels.Length, data.Sampling) { Sprites = data.Sprites };
+            return new Texture(key, kind, data.Width, data.Height, (uint)data.Levels.Length, data.Sampling) { Sprites = data.Sprites, Open = open };
         }
         var image = CookedTexture.ReadRaster(stream, position, prefix);
         sampling ??= TextureSampling.Default;
-        return new Texture(key, kind, image.Width, image.Height, sampling.Mipmaps ? FullMipLevels(image.Width, image.Height) : 1, sampling);
+        return new Texture(key, kind, image.Width, image.Height, sampling.Mipmaps ? FullMipLevels(image.Width, image.Height) : 1, sampling) { Open = open };
     }
 
     private static uint FullMipLevels(int width, int height) => (uint)Math.Floor(Math.Log2(Math.Max(1, Math.Max(width, height)))) + 1;

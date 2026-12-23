@@ -12,7 +12,7 @@ public sealed record TilemapLayer
     /// <summary>Position within the sorting layer: higher values are drawn in front. A sprite with the same values is drawn in front of the tiles.</summary>
     public short OrderInLayer { get; init; }
     public Vector4 Tint { get; init; } = Vector4.One;
-    /// <summary>Takes the scene's lights and shadows. An unlit layer shows its own colours.</summary>
+    /// <summary>Takes the scene's lights, the 2D lights of its sorting layer and their shadows. An unlit layer shows its own colours.</summary>
     public bool Lit { get; init; }
     public float NormalStrength { get; init; } = 1;
     /// <summary>Whether the tiles' collision shapes stop things. It does not depend on <see cref="Visible"/>.</summary>

@@ -61,6 +61,12 @@ public sealed class SceneRendering
     public SpriteSortMode SpriteSort { get; set; }
 
     /// <summary>
+    /// What lights the lit sprites and tilemaps: the scene's lights and the 2D lights, or only the 2D ones. The active
+    /// scene's choice applies to additive scenes too.
+    /// </summary>
+    public SpriteLighting SpriteLighting { get; set; }
+
+    /// <summary>
     /// Shows normals, overdraw, shadow cascades and so on in place of the lit picture, in every view that has no
     /// <see cref="View.DebugView"/> of its own. For development: scenes do not save it.
     /// </summary>

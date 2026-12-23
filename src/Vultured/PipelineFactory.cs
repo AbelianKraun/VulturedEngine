@@ -39,6 +39,8 @@ internal enum VertexInput
     WorldTextInstance,
     /// <summary>One quad per sprite piece (<see cref="Vultured.SpriteInstance"/>), no vertices of its own.</summary>
     SpriteInstance,
+    /// <summary>One edge of a 2D shadow caster (<see cref="Vultured.ShadowEdge2D"/>) per instance.</summary>
+    ShadowEdge2D,
     /// <summary>Per-instance grass blade (base position, packed variation bits) at binding 0.</summary>
     GrassInstance,
     GrassFieldInstance,
@@ -272,10 +274,15 @@ internal static unsafe class PipelineFactory
                     vertexInput.PVertexAttributeDescriptions = instancedAttributes + 2;
                 }
             }
-            else if (options.VertexInput is VertexInput.WorldTextInstance or VertexInput.SpriteInstance)
+            else if (options.VertexInput is VertexInput.WorldTextInstance or VertexInput.SpriteInstance or VertexInput.ShadowEdge2D)
             {
                 // Only vec4 fields, in shader location order.
-                var stride = (uint)(options.VertexInput == VertexInput.SpriteInstance ? sizeof(SpriteInstance) : sizeof(WorldTextBatcher.GlyphInstance));
+                var stride = (uint)(options.VertexInput switch
+                {
+                    VertexInput.SpriteInstance => sizeof(SpriteInstance),
+                    VertexInput.ShadowEdge2D => sizeof(ShadowEdge2D),
+                    _ => sizeof(WorldTextBatcher.GlyphInstance),
+                });
                 var fields = stride / 16;
                 var glyphBinding = new VertexInputBindingDescription(0, stride, VertexInputRate.Instance);
                 var glyphAttributes = stackalloc VertexInputAttributeDescription[(int)fields];

@@ -4,7 +4,8 @@ using System.Runtime.CompilerServices;
 namespace Vultured;
 
 /// <summary>What a tilemap layer applies to all its tiles at draw time, so moving or fading a map rebuilds nothing.</summary>
-internal readonly record struct SpriteSpace(Matrix4x4 World, Vector4 Tint, float NormalStrength)
+/// <param name="Code">What <see cref="SpriteBatcher.Code"/> gives the layer. Sprites carry their own.</param>
+internal readonly record struct SpriteSpace(Matrix4x4 World, Vector4 Tint, float NormalStrength, float Code = 0)
 {
     public static readonly SpriteSpace Identity = new(Matrix4x4.Identity, Vector4.One, 1);
 }

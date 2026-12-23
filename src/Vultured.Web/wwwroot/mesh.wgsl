@@ -1942,15 +1942,16 @@ struct SpriteInstance {
     @location(3) uv: vec4f,     // left, bottom, right, top
     @location(4) uv_clamp: vec4f,
     @location(5) color: vec4f,
+    @location(6) glow: vec4f,   // rgb = emission, w = SpriteBatcher.Code
 };
 // Where the instances of a draw are: the world for sprites, the map for tiles (SpriteSpace).
 struct SpriteSpace {
-    @location(6) x: vec4f,
-    @location(7) y: vec4f,
-    @location(8) z: vec4f,
-    @location(9) origin: vec4f,
-    @location(10) tint: vec4f,
-    @location(11) normal_strength: vec4f, // x
+    @location(7) x: vec4f,
+    @location(8) y: vec4f,
+    @location(9) z: vec4f,
+    @location(10) origin: vec4f,
+    @location(11) tint: vec4f,
+    @location(12) normal_strength: vec4f, // x, and y = the code of the layer
 };
 struct SpriteVaryings {
     @builtin(position) clip: vec4f,
@@ -1963,11 +1964,14 @@ struct SpriteVaryings {
     @location(6) @interpolate(flat) axis_y: vec4f,
     @location(7) @interpolate(flat) normal_strength: f32,
     @location(8) view_depth: f32,
+    @location(9) @interpolate(flat) glow: vec4f,
 };
 @group(1) @binding(134) var sprite_texture: texture_2d<f32>;
 @group(1) @binding(135) var sprite_sampler: sampler;
 @group(1) @binding(136) var sprite_normals: texture_2d<f32>;
 @group(1) @binding(137) var sprite_normal_sampler: sampler;
+@group(1) @binding(138) var sprite_emission: texture_2d<f32>;
+@group(1) @binding(139) var sprite_emission_sampler: sampler;
 
 @vertex fn sprite_vertex(@builtin(vertex_index) vertex: u32, sprite: SpriteInstance, space: SpriteSpace) -> SpriteVaryings {
     const corners = array<vec2f, 6>(vec2f(0, 0), vec2f(1, 0), vec2f(1, 1), vec2f(0, 0), vec2f(1, 1), vec2f(0, 1));
@@ -1977,7 +1981,7 @@ struct SpriteVaryings {
     let clip = frame.view_projection * vec4f(world, 1.0);
     return SpriteVaryings(clip, world, corner * vec2f(sprite.axis_x.w, sprite.axis_y.w), sprite.uv, sprite.uv_clamp, sprite.color * space.tint,
         vec4f((to_world * vec4f(sprite.axis_x.xyz, 0.0)).xyz, sprite.axis_x.w), vec4f((to_world * vec4f(sprite.axis_y.xyz, 0.0)).xyz, sprite.axis_y.w),
-        sprite.origin.w * space.normal_strength.x, clip_view_depth(clip));
+        sprite.origin.w * space.normal_strength.x, clip_view_depth(clip), vec4f(sprite.glow.rgb, sprite.glow.w + space.normal_strength.y));
 }
 
 // The texture coordinate under the fragment. Interpolation may pass the last edge by a rounding error, which stays in the
@@ -1988,10 +1992,29 @@ fn sprite_uv(input: SpriteVaryings) -> vec2f {
     return clamp(input.uv.xy + (input.uv.zw - input.uv.xy) * local, input.uv_clamp.xy, input.uv_clamp.zw);
 }
 
+fn sprite_code(input: SpriteVaryings) -> i32 { return i32(input.glow.w + 0.5); }
+
+// The light of the sprite itself, whatever shines on it.
+fn sprite_glow(input: SpriteVaryings, uv: vec2f, dx: vec2f, dy: vec2f) -> vec3f {
+    return input.glow.rgb * textureSampleGrad(sprite_emission, sprite_emission_sampler, uv, dx, dy).rgb;
+}
+
+// The fogged colour. An additive sprite lies over the picture like light: its coverage goes into its colour, because its
+// blend factors are one.
+fn sprite_blended(input: SpriteVaryings, color: vec3f, alpha: f32) -> vec4f {
+    let medium = sample_fog(input.clip.xy, input.view_depth);
+    if sprite_code(input) >= 4096 { return vec4f(color * (alpha * medium.a), 0.0); }
+    return vec4f(color * medium.a + medium.rgb, alpha);
+}
+
 @fragment fn sprite_fragment(input: SpriteVaryings) -> @location(0) vec4f {
     // The derivatives come from the unwrapped coordinate, which has no jump between repetitions.
     let span = input.uv.zw - input.uv.xy;
-    let texel = textureSampleGrad(sprite_texture, sprite_sampler, sprite_uv(input), dpdx(input.tile) * span, dpdy(input.tile) * span) * input.color;
+    let uv = sprite_uv(input);
+    let uv_dx = dpdx(input.tile) * span;
+    let uv_dy = dpdy(input.tile) * span;
+    let texel = textureSampleGrad(sprite_texture, sprite_sampler, uv, uv_dx, uv_dy) * input.color;
+    let glow = sprite_glow(input, uv, uv_dx, uv_dy);
     if texel.a <= 0.0 { discard; }
     if debug_view() != 0 {
         if debug_view() == DEBUG_LIGHTING_ONLY { return vec4f(vec3f(0.5), texel.a); }
@@ -1999,7 +2022,175 @@ fn sprite_uv(input: SpriteVaryings) -> vec2f {
         let n = select(face, -face, dot(face, view_direction_from(input.position)) < 0.0);
         return vec4f(debug_surface(input.position, n, texel.rgb, 0.0, 1.0, 1.0, input.clip.xy).rgb, texel.a);
     }
-    return vec4f(apply_fog(texel.rgb, input.clip.xy, input.view_depth), texel.a);
+    return sprite_blended(input, texel.rgb + glow, texel.a);
+}
+
+// The 2D lights on a lit sprite, packed by Light2DPacker: the functions of lights2d.glsl, light2d_shadow.vert and
+// light2d_shadow.frag, where the comments on the method are.
+struct Light2D {
+    position_type: vec4f, // xy = world position, z = height, w = Light2DType
+    color_blend: vec4f,   // rgb = colour, w = 1 adds the light over the sprite
+    reach: vec4f,         // radius, inner radius, falloff, radius of the source
+    cone: vec4f,          // xy = direction, z = cosine of the outer angle, w = of the inner one
+    shadow: vec4f,        // first row or -1, distance of depth 1, distance of the nearest edge, strength
+    outline: vec4f,       // first edge, edges, image layer, groups of sorting layers as bits
+    cookie_u: vec4f,
+    cookie_v: vec4f,
+    cookie_rect: vec4f,
+};
+struct Lights2D {
+    header: vec4u, // x = lights, y = 1 without the scene's lights
+    lights: array<Light2D>,
+};
+struct Light2DSum {
+    multiplied: vec3f, // lights the sprite's colour
+    added: vec3f,      // lies over it
+};
+@group(2) @binding(150) var<storage, read> lights2d: Lights2D;
+@group(2) @binding(151) var<storage, read> light2d_outlines: array<vec4f>;
+@group(2) @binding(152) var light2d_shadows: texture_depth_2d;
+const LIGHT2D_DIRECTIONS = 2048;
+const LIGHT2D_ROWS = 256.0;
+const TURN = 6.28318531;
+
+struct Light2DShadowVaryings {
+    @builtin(position) clip: vec4f,
+    @location(0) @interpolate(flat) edge: vec4f,
+    @location(1) @interpolate(flat) range: f32,
+};
+
+@vertex fn light2d_shadow_vertex(@builtin(vertex_index) vertex: u32, @location(0) edge: vec4f, @location(1) row: vec4f) -> Light2DShadowVaryings {
+    const corners = array<vec2f, 6>(vec2f(0, 0), vec2f(1, 0), vec2f(1, 1), vec2f(0, 0), vec2f(1, 1), vec2f(0, 1));
+    let corner = corners[vertex % 6];
+    let angle = atan2(edge.y, edge.x);
+    let turn = atan2(edge.x * edge.w - edge.y * edge.z, dot(edge.xy, edge.zw));
+    let seam = select(select(2.0, -2.0, angle + turn * 0.5 > 0.0), 0.0, vertex < 6);
+    return Light2DShadowVaryings(vec4f((angle + turn * corner.x) / (TURN * 0.5) + seam, 1.0 - (row.x + corner.y) / LIGHT2D_ROWS * 2.0, 0.5, 1.0), edge, row.y);
+}
+
+@fragment fn light2d_shadow_fragment(input: Light2DShadowVaryings) -> @builtin(frag_depth) f32 {
+    let angle = (input.clip.x / f32(LIGHT2D_DIRECTIONS) - 0.5) * TURN;
+    let along = input.edge.zw - input.edge.xy;
+    let across = cos(angle) * along.y - sin(angle) * along.x;
+    let ends = vec2f(length(input.edge.xy), length(input.edge.zw));
+    var distance = min(ends.x, ends.y);
+    if abs(across) >= 1e-9 { distance = (input.edge.x * along.y - input.edge.y * along.x) / across; }
+    return clamp(clamp(distance, 0.0, max(ends.x, ends.y)) / input.range, 0.0, 1.0);
+}
+
+fn blocker_2d(row: i32, angle: f32, range: f32) -> f32 {
+    let column = i32(floor((angle / TURN + 0.5) * f32(LIGHT2D_DIRECTIONS))) & (LIGHT2D_DIRECTIONS - 1);
+    return textureLoad(light2d_shadows, vec2i(column, row), 0) * range;
+}
+
+fn source_offset_2d(near: f32, angle: f32, far: f32) -> f32 {
+    return near * sin(angle) * far / max(far - near * cos(angle), 1e-5);
+}
+
+fn spacing_2d(u: f32) -> f32 { return u * mix(abs(u), 1.0, 0.25); }
+
+fn light2d_visibility(light: Light2D, row: i32, to_point: vec2f, pixel: vec2f) -> f32 {
+    let far = length(to_point);
+    let range = light.shadow.y;
+    if far <= light.shadow.z { return 1.0; }
+    let middle = atan2(to_point.y, to_point.x);
+    let texel = TURN / f32(LIGHT2D_DIRECTIONS);
+    let limit = far - max(far * 0.0004, 1e-5);
+    let source = light.reach.w;
+
+    let reach = max(asin(min(source / max(light.shadow.z, 1e-4), 0.95)), 2.0 * texel);
+    var nearest = far;
+    for (var i = 0; i < 16; i++) {
+        let u = (f32(i) + 0.5) / 8.0 - 1.0;
+        let angle = reach * u * abs(u);
+        let distance = blocker_2d(row, middle + angle, range);
+        if distance < limit && abs(source_offset_2d(distance, angle, far)) <= source + 2.0 * texel * distance * far / (far - distance) {
+            nearest = min(nearest, distance);
+        }
+    }
+    if nearest >= limit { return 1.0; }
+
+    if source < 1.5 * texel * nearest * far / (far - nearest) {
+        let column = (middle / TURN + 0.5) * f32(LIGHT2D_DIRECTIONS);
+        let left = blocker_2d(row, middle - 0.5 * texel, range);
+        let right = blocker_2d(row, middle + 0.5 * texel, range);
+        let here = 1.0 / mix(1.0 / max(left, 1e-5), 1.0 / max(right, 1e-5), fract(column - 0.5));
+        let covered = select(limit, far * (1.0 + 8.0 * texel), here < limit);
+        var dark = 0.0;
+        for (var i = -2; i <= 2; i++) {
+            let at = floor(column) + f32(i);
+            let weight = clamp(min(at + 1.0, column + 1.5) - max(at, column - 1.5), 0.0, 1.0);
+            if blocker_2d(row, ((at + 0.5) / f32(LIGHT2D_DIRECTIONS) - 0.5) * TURN, range) < covered { dark += weight; }
+        }
+        return 1.0 - dark / 3.0;
+    }
+
+    var bend = min(source * (far - nearest) / (nearest * far), 1.0);
+    bend = min(source * (far - nearest * sqrt(1.0 - bend * bend)) / (nearest * far), 1.0);
+    let window = asin(bend) + texel;
+    let jitter = fract(52.9829189 * fract(dot(floor(pixel), vec2f(0.06711056, 0.00583715)))) - 0.5;
+    var hidden = 0.0;
+    var start = -window;
+    for (var i = 0; i < 32; i++) {
+        let end = spacing_2d((f32(i) + 1.0) / 16.0 - 1.0) * window;
+        let distance = blocker_2d(row, middle + mix(start, end, 0.5 + jitter * 0.9), range);
+        if distance < limit {
+            hidden += max(min(source_offset_2d(distance, end, far), source) - max(source_offset_2d(distance, start, far), -source), 0.0);
+        }
+        start = end;
+    }
+    return 1.0 - clamp(hidden / (2.0 * source), 0.0, 1.0);
+}
+
+fn outline_distance_2d(first: i32, count: i32, at: vec2f) -> f32 {
+    var nearest = 1e20;
+    var inside = false;
+    for (var i = 0; i < count; i++) {
+        let edge = light2d_outlines[first + i];
+        let along = edge.zw - edge.xy;
+        let to = at - edge.xy;
+        let off = to - along * clamp(dot(to, along) / max(dot(along, along), 1e-12), 0.0, 1.0);
+        nearest = min(nearest, dot(off, off));
+        if (edge.y > at.y) != (edge.w > at.y) && at.x < along.x * to.y / along.y + edge.x { inside = !inside; }
+    }
+    return select(sqrt(nearest), 0.0, inside);
+}
+
+fn lights_2d(at: vec2f, normal: vec3f, code: i32, pixel: vec2f) -> Light2DSum {
+    var sum = Light2DSum(vec3f(0), vec3f(0));
+    let layers = 1u << u32(code & 31);
+    let shadow_row = (code >> 5u) - 1;
+    for (var i = 0u; i < lights2d.header.x; i++) {
+        let light = lights2d.lights[i];
+        if (u32(light.outline.w) & layers) == 0u { continue; }
+        let kind = i32(light.position_type.w);
+        let to_point = at - light.position_type.xy;
+        var color = light.color_blend.rgb;
+        if kind != 2 {
+            let away = length(to_point);
+            var strength = 1.0;
+            if kind == 3 {
+                strength = 1.0 - outline_distance_2d(i32(light.outline.x), i32(light.outline.y), at) / light.reach.x;
+            } else if kind == 4 {
+                let uv = vec2f(dot(light.cookie_u.xyz, vec3f(to_point, 1.0)), dot(light.cookie_v.xyz, vec3f(to_point, 1.0)));
+                if any(uv < vec2f(0)) || any(uv > vec2f(1)) || light.outline.z < 0.0 { continue; }
+                let image = textureSampleLevel(light_images, light_sampler, mix(light.cookie_rect.xy, light.cookie_rect.zw, uv), i32(light.outline.z), 0.0);
+                color *= image.rgb * image.a;
+            } else {
+                strength = min((light.reach.x - away) / max(light.reach.x - light.reach.y, 1e-4), 1.0);
+                if kind == 1 && away > 1e-5 { strength *= smoothstep(light.cone.z, light.cone.w, dot(to_point / away, light.cone.xy)); }
+            }
+            if strength <= 0.0 { continue; }
+            if kind != 4 { color *= pow(strength, light.reach.z); }
+            if light.shadow.x >= 0.0 && shadow_row >= 0 {
+                color *= 1.0 - light.shadow.w * (1.0 - light2d_visibility(light, i32(light.shadow.x) + shadow_row, to_point, pixel));
+            }
+            let to = normalize(vec3f(-to_point, max(light.position_type.z, 1e-3)));
+            if light.color_blend.w < 0.5 { color *= max(dot(normal, to) + 1.0 - to.z, 0.0); }
+        }
+        if light.color_blend.w < 0.5 { sum.multiplied += color; } else { sum.added += color; }
+    }
+    return sum;
 }
 
 @fragment fn sprite_lit_fragment(input: SpriteVaryings) -> @location(0) vec4f {
@@ -2010,6 +2201,7 @@ fn sprite_uv(input: SpriteVaryings) -> vec2f {
     let uv_dx = dpdx(input.tile) * span;
     let uv_dy = dpdy(input.tile) * span;
     var texel = textureSampleGrad(sprite_texture, sprite_sampler, uv, uv_dx, uv_dy) * input.color;
+    let glow = sprite_glow(input, uv, uv_dx, uv_dy);
     let slope = (textureSampleGrad(sprite_normals, sprite_normal_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0) * input.normal_strength;
     if texel.a <= 0.0 { discard; }
     let t = direction(input.axis_x.xyz);
@@ -2021,22 +2213,28 @@ fn sprite_uv(input: SpriteVaryings) -> vec2f {
     let n = direction(t * slope.x + b * slope.y + face * sqrt(max(1.0 - dot(slope, slope), 0.01)));
     if shows_data() { return vec4f(debug_surface(input.position, n, texel.rgb, 0.0, 1.0, 1.0, input.clip.xy).rgb, texel.a); }
     if debug_view() == DEBUG_LIGHTING_ONLY { texel = vec4f(vec3f(0.5), texel.a); }
-    let sun = direction(-frame.sun_direction.xyz);
-    var result = environment(input.position, texel.rgb, 0.0, 1.0, n, v, input.clip.xy);
-    result += frame.sun_color.rgb * shadow(input.position, face, sun) * shade(n, v, sun, texel.rgb, 1.0, 0.0);
-    for (var i = 0u; i < u32(frame.eye_count.w); i++) {
-        let light = frame.lights[i];
-        if light.extra.x > 0.5 {
-            result += rect_light(light, input.position, n, v, texel.rgb, 0.0, 1.0, vec4f(-1));
-            continue;
+    let lights = lights_2d(input.position.xy, vec3f(n.xy, abs(n.z)), sprite_code(input) & 4095, input.clip.xy);
+    var result = texel.rgb * lights.multiplied + lights.added;
+    if debug_view() == 0 { result += glow; }
+    // The scene's lights, unless the scene leaves its sprites to the 2D ones.
+    if lights2d.header.y == 0u {
+        let sun = direction(-frame.sun_direction.xyz);
+        result += environment(input.position, texel.rgb, 0.0, 1.0, n, v, input.clip.xy);
+        result += frame.sun_color.rgb * shadow(input.position, face, sun) * shade(n, v, sun, texel.rgb, 1.0, 0.0);
+        for (var i = 0u; i < u32(frame.eye_count.w); i++) {
+            let light = frame.lights[i];
+            if light.extra.x > 0.5 {
+                result += rect_light(light, input.position, n, v, texel.rgb, 0.0, 1.0, vec4f(-1));
+                continue;
+            }
+            var l: vec3f;
+            let attenuation = light_attenuation(light, input.position, &l);
+            if attenuation <= 0.0 { continue; }
+            result += light.color_offset.rgb * attenuation * light_cookie(light, input.position, dpdx_world, dpdy_world)
+                * shade(n, v, l, texel.rgb, 1.0, 0.0);
         }
-        var l: vec3f;
-        let attenuation = light_attenuation(light, input.position, &l);
-        if attenuation <= 0.0 { continue; }
-        result += light.color_offset.rgb * attenuation * light_cookie(light, input.position, dpdx_world, dpdy_world)
-            * shade(n, v, l, texel.rgb, 1.0, 0.0);
     }
-    return vec4f(apply_fog(result, input.clip.xy, input.view_depth), texel.a);
+    return sprite_blended(input, result, texel.a);
 }
 
 // Water (water.glsl, water_vertex.glsl, water_fragment.glsl and water_ripple.comp): flowing and still surfaces with the

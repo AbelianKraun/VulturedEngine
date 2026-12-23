@@ -12,6 +12,7 @@ internal static class SpriteEditing
         settings.Validate();
         Image(settings.Texture);
         Image(settings.NormalMap);
+        Image(settings.EmissionMap);
 
         // The file alone: a scene may hold thousands of sprites of one atlas, and Play checks each of them.
         void Image(string? key)

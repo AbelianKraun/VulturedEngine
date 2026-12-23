@@ -319,8 +319,8 @@ internal sealed partial class EditorApp
 
     private static EditorIcon LightIcon(string kind) => kind switch
     {
-        "Directional light" => EditorIcon.Sun,
-        "Spot light" => EditorIcon.Spotlight,
+        "Directional light" or "2D global light" => EditorIcon.Sun,
+        "Spot light" or "2D spot light" => EditorIcon.Spotlight,
         "Area light" => EditorIcon.RectangleHorizontal,
         _ => EditorIcon.Lightbulb,
     };
@@ -334,6 +334,7 @@ internal sealed partial class EditorApp
         { PointLight: not null } => EditorIcon.Lightbulb,
         { SpotLight: not null } => EditorIcon.Spotlight,
         { AreaLight: not null } => EditorIcon.RectangleHorizontal,
+        { Light2D: not null } => EditorIcon.Lightbulb,
         { Projector: not null } => EditorIcon.Projector,
         { Decal: not null } => EditorIcon.Sticker,
         { Sprite: not null } => EditorIcon.Image,

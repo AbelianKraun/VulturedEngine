@@ -30,19 +30,12 @@ internal sealed partial class EditorApp
         var label = ComponentEditing.FieldLabel(type, name);
         switch (name)
         {
-            case "texture" or "normalMap":
+            case "texture" or "normalMap" or "emissionMap":
                 var image = settings[name]?.GetValue<string>();
                 if (AssetCombo(label, "None", ref image, hdr: false)) settings[name] = image;
                 return true;
             case "region":
-                var current = settings[name]?.GetValue<string>();
-                var sheet = SpriteSheetOf(node, settings);
-                var missing = current is not null && sheet?.Find(current) is null;
-                if (!EditorWidgets.BeginCombo(label, current is null ? "Whole texture" : missing ? $"Missing: {current}" : current)) return true;
-                if (EditorWidgets.SelectionRow("Whole texture##none", current is null)) settings[name] = null;
-                foreach (var region in sheet?.Regions ?? [])
-                    if (EditorWidgets.SelectionRow($"{region.Name}##region", region.Name == current)) settings[name] = region.Name;
-                ImGui.EndCombo();
+                DrawRegionChoice(label, "Whole texture", SpriteSheetOf(node, settings), settings, name);
                 return true;
             case "sortingLayer":
                 var layer = settings[name]!.GetValue<string>();

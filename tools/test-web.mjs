@@ -389,26 +389,32 @@ const player = await startPlayer(await createRuntime(), {
         particles = { count, batches: list, axes: [...floats(axes)], instance };
     },
     addSpriteChunk(instances) {
-        assert.ok(instances.byteLength > 0 && instances.byteLength % 96 === 0, "A chunk is whole tiles.");
-        spriteChunks.set(nextSpriteChunk, instances.byteLength / 96);
+        assert.ok(instances.byteLength > 0 && instances.byteLength % 112 === 0, "A chunk is whole tiles.");
+        spriteChunks.set(nextSpriteChunk, instances.byteLength / 112);
         return nextSpriteChunk++;
     },
     releaseSpriteChunk(chunk) {
         assert.ok(spriteChunks.delete(chunk), "A chunk is freed once.");
     },
-    drawSprites(instances, batches, spaces) {
-        // SpriteBatcher: 96-byte SpriteInstance of six vec4s; each batch is texture, normal map, lit, first instance, count,
-        // the tilemap chunk the instances are in (0 for the frame's own) and the index of its 96-byte space.
-        assert.equal(instances.byteLength % 96, 0);
-        assert.equal(batches.byteLength % 28, 0);
+    drawSprites(instances, batches, spaces, lights, outlines, edges) {
+        // SpriteBatcher: 112-byte SpriteInstance of seven vec4s; each batch is texture, normal map, lit, first instance, count,
+        // the tilemap chunk the instances are in (0 for the frame's own), the index of its 96-byte space, the emission map and
+        // whether it is additive. Light2DPacker: a 16-byte header, the lights of nine vec4s, the corners of the freeform lights
+        // and 32-byte shadow edges.
+        assert.equal(instances.byteLength % 112, 0);
+        assert.equal(batches.byteLength % 36, 0);
+        assert.equal(outlines.byteLength % 16, 0);
+        assert.equal(edges.byteLength % 32, 0);
+        const [count2D, only2D] = new Uint32Array(lights.buffer, lights.byteOffset, 2);
+        assert.equal(lights.byteLength, 16 + count2D * 144);
         assert.ok(spaces.byteLength > 0 && spaces.byteLength % 96 === 0);
         assert.equal(spriteDraws, undefined, "One sprite upload per frame.");
         const draws = new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4);
         const list = [];
         let next = 0;
-        for (let i = 0; i < draws.length; i += 7) {
-            const [texture, normal, lit, first, count, chunk, space] = draws.subarray(i, i + 7);
-            assert.ok(textures.has(texture) && textures.has(normal), "Sprites sample uploaded textures.");
+        for (let i = 0; i < draws.length; i += 9) {
+            const [texture, normal, lit, first, count, chunk, space, emission, additive] = draws.subarray(i, i + 9);
+            assert.ok(textures.has(texture) && textures.has(normal) && textures.has(emission), "Sprites sample uploaded textures.");
             assert.ok(space >= 0 && space < spaces.byteLength / 96);
             assert.ok(count > 0);
             if (chunk) assert.ok(first + count <= spriteChunks.get(chunk), "A draw stays inside its chunk.");
@@ -416,11 +422,16 @@ const player = await startPlayer(await createRuntime(), {
                 assert.equal(first, next, "Batches cover the instances in order.");
                 next += count;
             }
-            list.push({ texture, normal, lit: lit === 1, count, chunk });
+            list.push({ texture, normal, lit: lit === 1, count, chunk, additive: additive === 1 });
         }
-        assert.equal(next, instances.byteLength / 96);
+        assert.equal(next, instances.byteLength / 112);
         const values = floats(instances);
-        spriteDraws = { batches: list, instance: i => ({ x: values[i * 24], y: values[i * 24 + 1], width: values[i * 24 + 4], uv: [...values.subarray(i * 24 + 12, i * 24 + 16)], color: [...values.subarray(i * 24 + 20, i * 24 + 24)] }) };
+        const lightValues = floats(lights.slice(16));
+        spriteDraws = {
+            batches: list, only2D: only2D === 1, shadowEdges: edges.byteLength / 32,
+            lights: Array.from({ length: count2D }, (_, i) => ({ type: lightValues[i * 36 + 3], x: lightValues[i * 36], softness: lightValues[i * 36 + 11], row: lightValues[i * 36 + 16], image: lightValues[i * 36 + 22] })),
+            instance: i => ({ x: values[i * 28], y: values[i * 28 + 1], width: values[i * 28 + 4], uv: [...values.subarray(i * 28 + 12, i * 28 + 16)], color: [...values.subarray(i * 28 + 20, i * 28 + 24)] }),
+        };
     },
     drawTrails(vertices, batches) {
         // TrailBatcher: 36-byte TrailVertex (position, colour, UV); each batch is texture, additive, first vertex, vertex
@@ -1307,6 +1318,29 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     key("Number7");
     frame();
     assert.equal(spriteDraws, undefined, "Removing the node removes its bodies and sprites.");
+}
+
+// 8 hangs a wall lit by 2D lights alone, with shadows from two discs; the next press sharpens them and lets the scene's
+// lights in, and the third removes the wall.
+{
+    key("Number8");
+    const light = type => spriteDraws.lights.find(item => item.type === type);
+    assert.deepEqual(spriteDraws.lights.map(item => item.type).sort(), [0, 1, 2, 3, 4], "Every 2D light reaches the pass.");
+    assert.equal(spriteDraws.only2D, true, "Scene.Rendering.SpriteLighting leaves the sprites to the 2D lights.");
+    assert.ok(spriteDraws.shadowEdges > 0 && light(0).row >= 0, "The discs cast shadows from the outline of their pixels.");
+    assert.equal(light(2).row, -1, "A global light has no shadows.");
+    assert.ok(light(4).image >= 0, "A sprite light has its cookie among the light images.");
+    assert.deepEqual(spriteDraws.batches.map(batch => [batch.lit, batch.additive]), [[true, false], [false, true], [true, false]]);
+    assert.ok(Math.abs(light(0).softness - 0.15) < 1e-6);
+    const before = light(0).x;
+    frame();
+    assert.notEqual(light(0).x, before, "A light a script moves moves in the next frame.");
+    key("Number8");
+    assert.deepEqual([light(0).softness, spriteDraws.only2D], [0, false], "The script's settings reach the lights.");
+    frame();
+    key("Number8");
+    frame();
+    assert.equal(spriteDraws, undefined, "Removing the node removes its lights.");
 }
 
 while (frames < 2000) frame();

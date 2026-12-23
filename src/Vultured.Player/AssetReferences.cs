@@ -171,7 +171,7 @@ internal sealed partial class ProjectAssets
                     ("water", "flowMap" or "normalMap") or ("animator" or "prefab", "asset") or
                     ("path", "module") or ("audio", "clip") or ("video", "file") or
                     ("particles" or "trail" or "layers", "texture") or ("decal", "albedoTexture" or "normalTexture") or
-                    ("sprite", "texture" or "normalMap") or ("tilemap", "tileset") or ("", "texture") or
+                    ("sprite", "texture" or "normalMap" or "emissionMap") or ("light2D", "cookie") or ("tilemap", "tileset") or ("", "texture") or
                     ("projector" or "areaLight", "image") or ("widget", "image" or "skin") or ("spotLight", "cookie") or
                     ("postVolume" or "postProcessing", "lut") or
                     ("paint", "source") or ("rendering", "skybox" or "skyboxKey") or ("landscape", "heightmap") or

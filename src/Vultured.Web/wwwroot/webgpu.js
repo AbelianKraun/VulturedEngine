@@ -265,14 +265,22 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 132, visibility: fragment, texture: {} },
         { binding: 133, visibility: fragment, sampler: {} },
     ]);
-    // Sprites: the colours and the normal map of one batch, each with its sampler.
+    // Sprites: the colours, the normal map and the emission of one batch, each with its sampler.
     const spriteLayout = makeLayout([
         { binding: 134, visibility: fragment, texture: {} },
         { binding: 135, visibility: fragment, sampler: {} },
         { binding: 136, visibility: fragment, texture: {} },
         { binding: 137, visibility: fragment, sampler: {} },
+        { binding: 138, visibility: fragment, texture: {} },
+        { binding: 139, visibility: fragment, sampler: {} },
         // rect_light names the toon ramp, though a sprite never takes that branch.
         { binding: 9, visibility: fragment, texture: {} },
+    ]);
+    // The 2D lights, the outlines of the freeform ones and the shadow map (Light2DRenderer).
+    const light2DLayout = makeLayout([
+        { binding: 150, visibility: fragment, buffer: { type: "read-only-storage" } },
+        { binding: 151, visibility: fragment, buffer: { type: "read-only-storage" } },
+        { binding: 152, visibility: fragment, texture: { sampleType: "depth" } },
     ]);
     // One water surface: its values and ripple grid, flow and normal maps, the opaque snapshot it refracts, the wave tables.
     const waterLayout = makeLayout([
@@ -370,7 +378,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         environmentSky, environmentDownsample, prefilter, irradiance, brdf, prepass, waterPrepass,
         gtao, trace, aoFilter, reflectionFilter, aoUpsample, reflectionUpsample, hizBase, hizReduce, hdrCopy, hdrReduce,
         worldTextDepthTested, worldTextOnTop, particleAlpha, particleAdditive, trailAlpha, trailAdditive,
-        spriteUnlit, spriteLit, ...backdropBlurs] = await Promise.all([
+        light2DShadows, [spriteUnlit, spriteLit], [spriteUnlitAdded, spriteLitAdded], ...backdropBlurs] = await Promise.all([
         // Water writes depth over the opaque scene it refracts, unculled as on desktop.
         pipeline({
             label: "Vultured Web water", layout: pipelineLayout(frameLayout, waterLayout),
@@ -540,21 +548,34 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             primitive: { topology: "triangle-strip", cullMode: "none" },
             depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "less" },
         })),
-        // Sprites: one 96-byte SpriteInstance of six vec4 per quad, tested against depth but never writing it, unculled
-        // (SpriteRenderer). The second buffer has no stride: each draw binds the one space all its instances are in.
-        ...["sprite_fragment", "sprite_lit_fragment"].map(entryPoint => pipeline({
-            label: `Vultured Web sprites (${entryPoint})`,
-            layout: pipelineLayout(frameLayout, spriteLayout),
+        // The shadow map of the 2D lights: one 32-byte ShadowEdge2D per edge, drawn twice for the seam of its row.
+        pipeline({
+            label: "Vultured Web 2D light shadows", layout: pipelineLayout(),
             vertex: {
-                module: shader, entryPoint: "sprite_vertex", buffers: [96, 0].map((arrayStride, slot) => ({
-                    arrayStride, stepMode: "instance",
-                    attributes: [0, 1, 2, 3, 4, 5].map(i => ({ format: "float32x4", offset: i * 16, shaderLocation: slot * 6 + i })),
+                module: shader, entryPoint: "light2d_shadow_vertex", buffers: [{
+                    arrayStride: 32, stepMode: "instance",
+                    attributes: [0, 1].map(i => ({ format: "float32x4", offset: i * 16, shaderLocation: i })),
+                }],
+            },
+            fragment: { module: shader, entryPoint: "light2d_shadow_fragment", targets: [] },
+            primitive: { cullMode: "none" },
+            depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less" },
+        }),
+        // Sprites: one 112-byte SpriteInstance of seven vec4 per quad, tested against depth but never writing it, unculled
+        // (SpriteRenderer). The second buffer has no stride: each draw binds the one space all its instances are in.
+        ...[blend, additive].map(blending => Promise.all(["sprite_fragment", "sprite_lit_fragment"].map(entryPoint => pipeline({
+            label: `Vultured Web sprites (${entryPoint})`,
+            layout: pipelineLayout(frameLayout, spriteLayout, light2DLayout),
+            vertex: {
+                module: shader, entryPoint: "sprite_vertex", buffers: [7, 6].map((fields, slot) => ({
+                    arrayStride: slot ? 0 : 112, stepMode: "instance",
+                    attributes: Array.from({ length: fields }, (_, i) => ({ format: "float32x4", offset: i * 16, shaderLocation: slot * 7 + i })),
                 })),
             },
-            fragment: { module: shader, entryPoint, targets: [{ format: hdrFormat, blend }] },
+            fragment: { module: shader, entryPoint, targets: [{ format: hdrFormat, blend: blending }] },
             primitive: { cullMode: "none" },
             depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "less-equal" },
-        })),
+        })))),
         // BlurPass: the Gaussian, Dual Kawase downsample and upsample over the sRGB picture behind Canvas2D.
         ...["gaussian", "downsample", "upsample"].map((name, mode) => pipeline({
             label: `Vultured Web backdrop ${name}`, layout: pipelineLayout(blurLayout),
@@ -940,7 +961,14 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     let trailSoftness;
     let trailDraw;
     // Keyed by colour texture, then by normal map.
+    // The textures of a batch, by their ids joined with commas.
     const spriteGroups = new Map();
+    // The 2D lights: their buffers grow with the frame, and the shadow map is Light2DPacker's ShadowDirections by ShadowRows.
+    const light2DShadowView = device.createTexture({
+        label: "Vultured Web 2D light shadows", size: [2048, 256], format: "depth32float",
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    }).createView();
+    let light2DBuffer, light2DOutlines, light2DEdges, light2DGroup;
     // The tiles of a tilemap chunk by id, uploaded once.
     const spriteChunks = new Map();
     let nextSpriteChunk = 1;
@@ -1642,6 +1670,40 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         }
     }
 
+    // The 2D lights of the frame and their shadow map, before the pass that draws the sprites.
+    function prepareLights2D(encoder) {
+        if (!spriteDraw) return;
+        const { lights, outlines, edges } = spriteDraw;
+        const fit = (current, bytes, label, usage) => {
+            if (current && current.size >= bytes.byteLength) return current;
+            current?.destroy();
+            return buffer(label, Math.max(2048, bytes.byteLength * 2), usage);
+        };
+        const [oldLights, oldOutlines] = [light2DBuffer, light2DOutlines];
+        light2DBuffer = fit(light2DBuffer, lights, "Vultured Web 2D lights", GPUBufferUsage.STORAGE);
+        light2DOutlines = fit(light2DOutlines, outlines, "Vultured Web 2D light outlines", GPUBufferUsage.STORAGE);
+        light2DEdges = fit(light2DEdges, edges, "Vultured Web 2D shadow edges", GPUBufferUsage.VERTEX);
+        if (light2DBuffer !== oldLights || light2DOutlines !== oldOutlines) {
+            light2DGroup = group(light2DLayout, [
+                { binding: 150, resource: { buffer: light2DBuffer } },
+                { binding: 151, resource: { buffer: light2DOutlines } },
+                { binding: 152, resource: light2DShadowView },
+            ]);
+        }
+        device.queue.writeBuffer(light2DBuffer, 0, lights);
+        if (outlines.byteLength) device.queue.writeBuffer(light2DOutlines, 0, outlines);
+        if (!edges.byteLength) return;
+        device.queue.writeBuffer(light2DEdges, 0, edges);
+        const pass = encoder.beginRenderPass({
+            label: "2D light shadows", colorAttachments: [],
+            depthStencilAttachment: { view: light2DShadowView, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" },
+        });
+        pass.setPipeline(light2DShadows);
+        pass.setVertexBuffer(0, light2DEdges);
+        pass.draw(12, edges.byteLength / 32);
+        pass.end();
+    }
+
     // The frame's sprites after the transparent meshes, as Renderer records them, in the order SpriteBatcher sorted them.
     function drawSprites(pass) {
         if (!spriteDraw) return;
@@ -1658,29 +1720,31 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         if (instances.byteLength) device.queue.writeBuffer(spriteBuffer, 0, instances);
         device.queue.writeBuffer(spriteSpaces, 0, spaces);
         pass.setBindGroup(0, frameGroup);
+        pass.setBindGroup(2, light2DGroup);
         let bound, boundChunk, boundSpace;
-        for (let i = 0; i < batches.length; i += 7) {
-            const [texture, normal, lit, first, count, chunk, space] = batches.subarray(i, i + 7);
+        for (let i = 0; i < batches.length; i += 9) {
+            const [texture, normal, lit, first, count, chunk, space, emission, added] = batches.subarray(i, i + 9);
             if (chunk !== boundChunk) pass.setVertexBuffer(0, chunk ? spriteChunks.get(chunk) : spriteBuffer);
             if (space !== boundSpace) pass.setVertexBuffer(1, spriteSpaces, space * 96);
             [boundChunk, boundSpace] = [chunk, space];
-            if (lit !== bound) pass.setPipeline(lit ? spriteLit : spriteUnlit);
-            bound = lit;
-            pass.setBindGroup(1, spriteGroups.get(texture)?.get(normal) ?? spriteGroup(texture, normal));
+            const wanted = added ? lit ? spriteLitAdded : spriteUnlitAdded : lit ? spriteLit : spriteUnlit;
+            if (wanted !== bound) pass.setPipeline(bound = wanted);
+            pass.setBindGroup(1, spriteGroups.get(`${texture},${normal},${emission}`) ?? spriteGroup(texture, normal, emission));
             pass.draw(6, count, 0, first);
         }
     }
 
-    function spriteGroup(texture, normal) {
+    function spriteGroup(texture, normal, emission) {
         const result = group(spriteLayout, [
             { binding: 134, resource: textures.get(texture).view },
             { binding: 135, resource: textures.get(texture).sampler ?? particleSampler },
             { binding: 136, resource: textures.get(normal).view },
             { binding: 137, resource: textures.get(normal).sampler ?? particleSampler },
+            { binding: 138, resource: textures.get(emission).view },
+            { binding: 139, resource: textures.get(emission).sampler ?? particleSampler },
             { binding: 9, resource: textures.get(normal).view },
         ]);
-        if (!spriteGroups.has(texture)) spriteGroups.set(texture, new Map());
-        spriteGroups.get(texture).set(normal, result);
+        spriteGroups.set(`${texture},${normal},${emission}`, result);
         return result;
     }
 
@@ -1863,6 +1927,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         skyPass.draw(3);
         skyPass.end();
         drawWater(encoder);
+        prepareLights2D(encoder);
         // Transparent surfaces, then rain, snow and particles, which fade where they meet the depth the opaque pass left.
         const blended = encoder.beginRenderPass({
             label: "Transparent, precipitation and particles",
@@ -2115,8 +2180,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 worldTextGroups.delete(id);
                 particleSpriteGroups.delete(id);
                 trailTextureGroups.delete(id);
-                spriteGroups.delete(id);
-                for (const normals of spriteGroups.values()) normals.delete(id);
+                for (const key of spriteGroups.keys()) if (key.split(",").includes(String(id))) spriteGroups.delete(key);
                 overlayImageGroups.delete(id);
                 // A VideoTexture shares its element's frame texture, which removeVideo destroys.
                 const entry = textures.get(id);
@@ -2207,8 +2271,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             drawParticles(instances, batches, axes) {
                 particleDraw = { instances, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), axes };
             },
-            drawSprites(instances, batches, spaces) {
-                spriteDraw = { instances, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), spaces };
+            drawSprites(instances, batches, spaces, lights, outlines, edges) {
+                spriteDraw = { instances, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), spaces, lights, outlines, edges };
             },
             addSpriteChunk(instances) {
                 spriteChunks.set(nextSpriteChunk, upload(instances, GPUBufferUsage.VERTEX, "Vultured Web tilemap chunk"));

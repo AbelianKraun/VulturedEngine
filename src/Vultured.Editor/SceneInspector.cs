@@ -45,6 +45,9 @@ internal sealed partial class EditorApp
             var sort = _editScene.Rendering.SpriteSort;
             if (EnumCombo("Sort by", ref sort)) Try(() => MutateSettings("Change sprite sorting", () => _editScene.Rendering.SpriteSort = sort));
             ImGui.SetItemTooltip("Orders sprites of the same sorting layer and order: by distance from the camera, or by height for top-down games.");
+            var lighting = _editScene.Rendering.SpriteLighting;
+            if (EnumCombo("Lit by", ref lighting)) Try(() => MutateSettings("Change sprite lighting", () => _editScene.Rendering.SpriteLighting = lighting));
+            ImGui.SetItemTooltip("What lights the lit sprites: the scene's lights and the 2D lights together, or the 2D lights alone.");
         }
         if (Section(EditorIcon.MirrorRectangular, "Planar reflections"))
         {

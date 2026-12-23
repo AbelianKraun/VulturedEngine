@@ -68,7 +68,9 @@ internal sealed class NodeCopy
         copy.Components = source.Components is { } components ? References(components) : null;
         if (source.MeshRenderer is { } renderer) copy.MeshRenderer!.CopyFrom(renderer);
         if (source.Runtime.Decal?.Material is { } decal) copy.Runtime.Decal!.Material = decal;
-        if (source.Runtime.Sprite is { } sprite) (copy.Runtime.Sprite!.Texture, copy.Runtime.Sprite.NormalMap) = (sprite.Texture, sprite.NormalMap);
+        if (source.Runtime.Sprite is { } sprite) 
+            (copy.Runtime.Sprite!.Texture, copy.Runtime.Sprite.NormalMap, copy.Runtime.Sprite.EmissionMap) = (sprite.Texture, sprite.NormalMap, sprite.EmissionMap);
+        if (source.Runtime.Light2D?.Cookie is { } cookie2D) copy.Runtime.Light2D!.Cookie = cookie2D;
         if (source.Runtime.Tilemap is { } map)
             (copy.Runtime.Tilemap!.Tileset, copy.Runtime.Tilemap.Texture, copy.Runtime.Tilemap.NormalMap) = (map.AssignedTileset, map.Texture, map.NormalMap);
         if (source.Runtime.PostVolume?.LutTexture is { } lut) copy.Runtime.PostVolume!.LutTexture = lut;

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Vultured;
 
-/// <summary>One sprite piece as the GPU reads it: 96 bytes, the instance layout of sprite.vert and of the web sprite pass.</summary>
+/// <summary>One sprite piece as the GPU reads it: 112 bytes, the instance layout of sprite.vert and of the web sprite pass.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct SpriteInstance
 {
@@ -18,12 +18,16 @@ internal struct SpriteInstance
     /// <summary>Smallest and largest texture coordinates the piece samples.</summary>
     public Vector4 Clamp;
     public Vector4 Color;
+    /// <summary>The light the sprite gives off; W is its <see cref="SpriteBatcher.Code"/>.</summary>
+    public Vector4 Glow;
 }
 
 /// <summary>Consecutive instances drawn with one call. A null texture is white, a null normal map is flat.</summary>
+/// <param name="Emission">What the emission multiplies; null, for white, when no sprite of the batch has any.</param>
 /// <param name="Chunk">The tilemap chunk whose own instances are drawn, or null for the view's.</param>
 /// <param name="Space">Index of the space of the instances in <see cref="SpriteBatcher.Spaces"/>.</param>
-internal readonly record struct SpriteBatch(Texture? Texture, Texture? Normal, bool Lit, int First, int Count, TileChunkMesh? Chunk = null, int Space = 0);
+internal readonly record struct SpriteBatch(Texture? Texture, Texture? Normal, bool Lit, int First, int Count, TileChunkMesh? Chunk = null, int Space = 0,
+    Texture? Emission = null, SpriteBlend Blend = SpriteBlend.Alpha);
 
 /// <summary>
 /// Culls, sorts and packs a view's sprites and tilemaps, for the desktop <c>SpriteRenderer</c> and the web player alike. Sprites draw by
@@ -33,6 +37,10 @@ internal readonly record struct SpriteBatch(Texture? Texture, Texture? Normal, b
 /// </summary>
 internal sealed class SpriteBatcher
 {
+    /// <summary>What the code of an additive sprite has on top of its layer's.</summary>
+    private const int Additive = 4096;
+
+    private int[] _layerCodes = [];
     private Vector2? _parallaxEye;
     private float _pixelGrid;
     private readonly List<SpriteBatch> _batches = [];
@@ -55,8 +63,9 @@ internal sealed class SpriteBatcher
 
     /// <summary>Packs the sprites and the tilemap chunks the view sees and returns how many sprites there are.</summary>
     public int Prepare(Camera camera, in Matrix4x4 viewProjection, ReadOnlySpan<SpriteItem> items, ReadOnlySpan<TilemapItem> maps, uint layerMask,
-        SpriteSortMode sort)
+        SpriteSortMode sort, ReadOnlySpan<int> layerCodes = default)
     {
+        _layerCodes = layerCodes.ToArray();
         InstanceCount = ChunkCount = 0;
         _batches.Clear();
         _spaces.Clear();
@@ -101,6 +110,13 @@ internal sealed class SpriteBatcher
         return sprites;
     }
 
+    /// <summary>
+    /// What the lit shader has to know about a sprite: which 2D lights and shadows its sorting layer takes, as
+    /// <see cref="Light2DPacker.LayerCodes"/> has it, and whether it is additive.
+    /// </summary>
+    private float Code(int layer, SpriteBlend blend = SpriteBlend.Alpha) =>
+        (layer < _layerCodes.Length ? _layerCodes[layer] : 0) + (blend == SpriteBlend.Additive ? Additive : 0);
+
     /// <summary>Smaller keys draw first: 8 bits of sorting layer, 16 of order in layer and 32 of distance or height.</summary>
     internal static ulong SortKey(in SpriteItem item, Vector3 eye, Vector3 forward, SpriteSortMode sort)
     {
@@ -137,6 +153,7 @@ internal sealed class SpriteBatcher
         var at = world.Translation + Shift(settings);
         // An upright sprite starts on a whole pixel of the grid. A turned one has no edges to put there.
         if (sprite.Quads.Length > 0 && x.Y == 0 && y.X == 0) at += Snap(at + x * sprite.Quads[0].Min.X + y * sprite.Quads[0].Min.Y);
+        var glow = new Vector4(settings.Emission, Code(item.Layer, settings.Blend));
         foreach (ref readonly var quad in sprite.Quads)
             _instances[InstanceCount++] = new()
             {
@@ -146,8 +163,9 @@ internal sealed class SpriteBatcher
                 Uv = quad.Uv,
                 Clamp = quad.Clamp,
                 Color = settings.Tint,
+                Glow = glow,
             };
-        AddBatch(new(sprite.DrawnTexture, sprite.DrawnNormal, settings.Lit, first, InstanceCount - first));
+        AddBatch(new(sprite.DrawnTexture, sprite.DrawnNormal, settings.Lit, first, InstanceCount - first, Emission: sprite.DrawnEmission, Blend: settings.Blend));
     }
 
     /// <summary>How far a corner is from the pixel grid of a pixel-perfect camera.</summary>
@@ -161,7 +179,7 @@ internal sealed class SpriteBatcher
         var space = _spaces.Count;
         var world = item.World;
         if (world is { M12: 0, M21: 0 }) world.Translation += Snap(world.Translation);
-        _spaces.Add(new(world, settings.Tint, settings.NormalStrength));
+        _spaces.Add(new(world, settings.Tint, settings.NormalStrength, Code(item.Layer)));
         foreach (var at in mesh.Chunks)
         {
             if (!frustum.Intersects(mesh.Bounds(at).Transform(item.World))) continue;

@@ -76,7 +76,7 @@ internal sealed partial class EditorTools(Workspace project)
             a => project.SetStartup(a.Text("scene")), [Scene()]),
         Change("node_add", "Add an empty object or a primitive beneath a parent.", (scene, a) =>
             SceneEditing.Describe(SceneEditing.Add(scene, a.IdOrNull("parentId"), a.TextOrNull("primitive") ?? "Empty", a.TextOrNull("name"))),
-            [Value("primitive", "Empty, Cube, Sphere, Plane, Cylinder, Cone, Capsule, Point light, Spot light, Area light, Directional light, Camera, Sprite or Tilemap.", false),
+            [Value("primitive", "Empty, Cube, Sphere, Plane, Cylinder, Cone, Capsule, Point light, Spot light, Area light, Directional light, 2D point light, 2D spot light, 2D global light, 2D freeform light, 2D sprite light, Camera, Sprite or Tilemap.", false),
              Parent(), Value("name", "Display name.", false)]),
         Change("node_update", "Change any combination of name, visibility and local transform.", (scene, a) =>
             SceneEditing.Describe(SceneEditing.Update(scene, a.Id("nodeId"), a.TextOrNull("name"), a.Flag("visible"),

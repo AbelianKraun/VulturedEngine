@@ -31,6 +31,8 @@ internal static class BuildDependencies
             Add(c?.Trail?.Texture, BuildAssetKind.Color);
             Add(c?.Sprite?.Texture, BuildAssetKind.Color);
             Add(c?.Sprite?.NormalMap, BuildAssetKind.Normal);
+            Add(c?.Sprite?.EmissionMap, BuildAssetKind.Color);
+            Add(c?.Light2D?.Cookie, BuildAssetKind.Color);
             if (c?.Tilemap?.Tileset is { Length: > 0 } tileset) assets.UnionWith(ForTileset(tileset, source));
             Add(c?.Decal?.AlbedoTexture, BuildAssetKind.Color);
             Add(c?.Decal?.NormalTexture, BuildAssetKind.Normal);

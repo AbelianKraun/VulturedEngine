@@ -164,7 +164,7 @@ public sealed partial class AppServices
         var kind = normal ? BuildAssetKind.Normal : srgb ? BuildAssetKind.Color : BuildAssetKind.Linear;
         using var stream = _openTexture(key, kind) ?? throw new FileNotFoundException(
             $"Texture '{key}' is not in the game package. Name it in a script string literal or a scene, or list it in build.extraAssets.", key);
-        return Texture.FromPackage(key, kind, stream, sampling);
+        return Texture.FromPackage(key, kind, stream, sampling, () => _openTexture(key, kind));
     }
 
     /// <summary>

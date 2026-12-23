@@ -7,21 +7,43 @@ namespace Vultured;
 public sealed unsafe partial class Renderer
 {
     private SpriteRenderer _sprites = null!;
+    private Light2DRenderer _lights2D = null!;
+    private Func<Texture, int> _imageLayer2D = null!;
 
     /// <summary>The sprites of the next frame, which <see cref="Application"/> collects from its scenes.</summary>
     internal List<SpriteItem> Sprites { get; } = [];
     /// <summary>The tilemap layers of the next frame, collected with the sprites.</summary>
     internal List<TilemapItem> Tilemaps { get; } = [];
 
-    private void CreateSprites() => _sprites = new SpriteRenderer(_gd, _pipelineLayout, _samples, _debug, _whiteTexture, _flatNormalMap,
-        () => AllocateSet(_materialLayout), ReleaseSet, (set, binding, texture) => WriteImage(set, binding, texture.Sampler, texture.View));
+    /// <summary>The 2D lights and shadow casters of the next frame, collected with the sprites.</summary>
+    internal Lights2DFrame Lights2D { get; } = new();
+
+    private void CreateSprites()
+    {
+        _lights2D = new Light2DRenderer(_gd, _frameLayout, _materialLayout, new PushConstantRange(AllStages, 0, EffectPushBytes));
+        _imageLayer2D = _lightImages.ImageLayer;
+        _sprites = new SpriteRenderer(_gd, _lights2D, _samples, _debug, _whiteTexture, _flatNormalMap,
+            () => AllocateSet(_materialLayout), ReleaseSet, (set, binding, texture) => WriteImage(set, binding, texture.Sampler, texture.View));
+    }
 
     /// <summary>Packs the view's sprites and adds them to <see cref="Stats"/>. Call it after the view's meshes are classified.</summary>
     private void PrepareSprites(int slot, Camera camera, in Matrix4x4 viewProjection, uint layerMask)
     {
+        if (HasLitSprites()) _lights2D.Prepare(slot, camera, in viewProjection, Lights2D, layerMask, _settings.SpriteLighting, _imageLayer2D);
+        else _lights2D.Clear();
         var (sprites, chunks, draws) = _sprites.Prepare(slot, camera, in viewProjection, CollectionsMarshal.AsSpan(Sprites),
-            CollectionsMarshal.AsSpan(Tilemaps), layerMask, _settings.SpriteSort);
-        Stats = Stats with { Sprites = sprites, TileChunks = chunks, SpriteDraws = draws, DrawCalls = Stats.DrawCalls + draws };
+            CollectionsMarshal.AsSpan(Tilemaps), layerMask, _settings.SpriteSort, _lights2D.LayerCodes);
+        Stats = Stats with { Sprites = sprites, TileChunks = chunks, SpriteDraws = draws, DrawCalls = Stats.DrawCalls + draws,
+            Lights2D = _lights2D.LightCount, ShadowEdges2D = _lights2D.EdgeCount };
+    }
+
+    private bool HasLitSprites()
+    {
+        foreach (ref readonly var item in CollectionsMarshal.AsSpan(Sprites))
+            if (item.Settings.Lit) return true;
+        foreach (ref readonly var map in CollectionsMarshal.AsSpan(Tilemaps))
+            if (map.Settings.Lit) return true;
+        return false;
     }
 
     private void RecordSprites(CommandBuffer cmd)

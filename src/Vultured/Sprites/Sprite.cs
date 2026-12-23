@@ -15,7 +15,7 @@ public sealed class Sprite
     private readonly Node _node;
     private SpriteSettings? _settings;
     private Func<string, bool, Texture?>? _resolver;
-    private Texture? _assetTexture, _assetNormal;
+    private Texture? _assetTexture, _assetNormal, _assetEmission;
     private SpriteSheet? _sheet;
     private SpriteQuad[] _quads = [];
     private int _quadCount;
@@ -40,6 +40,8 @@ public sealed class Sprite
     public Texture? Texture { get; set; }
     /// <summary>A normal map the script owns. It overrides the settings' key while set.</summary>
     public Texture? NormalMap { get; set; }
+    /// <summary>An emission map the script owns. It overrides the settings' key while set.</summary>
+    public Texture? EmissionMap { get; set; }
 
     /// <summary>The name of the region shown. Assign one per frame to play an animation from an atlas.</summary>
     public string? Region
@@ -53,6 +55,8 @@ public sealed class Sprite
 
     internal Texture? DrawnTexture { get; private set; }
     internal Texture? DrawnNormal { get; private set; }
+    /// <summary>What the emission multiplies, or null for a sprite without one.</summary>
+    internal Texture? DrawnEmission { get; private set; }
     /// <summary>Lower left corner in the node's plane, flips included.</summary>
     internal Vector2 Min { get; private set; }
     internal ReadOnlySpan<SpriteQuad> Quads => _quads.AsSpan(0, _quadCount);
@@ -69,10 +73,13 @@ public sealed class Sprite
             (_assetTexture, _unreadable) = Resolve(resolve, settings.Texture, normal: false);
         if (rebind || settings.NormalMap != previous?.NormalMap || _assetNormal is { IsDisposed: true })
             _assetNormal = Resolve(resolve, settings.NormalMap, normal: true).Texture;
+        if (rebind || settings.EmissionMap != previous?.EmissionMap || _assetEmission is { IsDisposed: true })
+            _assetEmission = Resolve(resolve, settings.EmissionMap, normal: false).Texture;
         _resolver = resolve;
 
         var texture = Texture is { IsDisposed: false } assigned ? assigned : _assetTexture;
         DrawnNormal = !settings.Lit ? null : NormalMap is { IsDisposed: false } normal ? normal : _assetNormal;
+        DrawnEmission = settings.Emission == Vector3.Zero ? null : EmissionMap is { IsDisposed: false } emission ? emission : _assetEmission ?? texture;
         if (ReferenceEquals(settings, previous) && ReferenceEquals(texture, DrawnTexture) && ReferenceEquals(texture?.Sprites, _sheet))
             return _quadCount > 0;
         (_settings, DrawnTexture, _sheet) = (settings, texture, texture?.Sprites);

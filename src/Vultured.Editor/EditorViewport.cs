@@ -47,8 +47,10 @@ internal sealed partial class EditorApp
         if (!Editing || !ImGui.IsMouseDown(ImGuiMouseButton.Left) || single?.Id != _collider2DEdit?.Node
             || single?.Components?.RigidBody2D is null || !_showColliderHandles)
             _collider2DEdit = null;
+        if (!Editing || !ImGui.IsMouseDown(ImGuiMouseButton.Left) || single?.Id != _outlineDrag?.Node || _outlineTool != _outlineDrag?.Component) _outlineDrag = null;
 
         var colliderMode = HasCollider(single) && _showColliderHandles && _transformDrag is null;
+        var outlineMode = Editing && single is not null && _transformDrag is null && _outlineTool is { } tool && Light2DEditing.Points(single, tool) is not null;
         var iconHit = DrawComponentGizmos(draw, min, size, mouse, colliderMode ? single : null);
         foreach (var target in selected)
         {
@@ -75,10 +77,11 @@ internal sealed partial class EditorApp
         var canStart = canGrab && MouseSelectionMode() == SelectionMode.Replace;
         var colliderCaptured = colliderMode && (DrawCollider(single!, localMouse, size, canStart, handles: true)
             | DrawColliders2D(single!, draw, min, localMouse, size, canGrab, handles: true));
-        if (active is not null && !colliderMode && _transformTool != TransformTool.View)
+        var outlineCaptured = outlineMode && DrawOutlineHandles(single!, draw, min, size, localMouse, canStart && !colliderCaptured);
+        if (active is not null && !colliderMode && !outlineMode && _transformTool != TransformTool.View)
             DrawTransformGizmo(selected, active, min, size, canGrab, draw);
 
-        if (Editing && !painting && !colliderCaptured && _transformDrag is null)
+        if (Editing && !painting && !colliderCaptured && !outlineCaptured && _transformDrag is null)
             UpdateViewportSelection(draw, min, max, size, mouse, overView, iconHit);
         else _marquee = null;
         draw.PopClipRect();

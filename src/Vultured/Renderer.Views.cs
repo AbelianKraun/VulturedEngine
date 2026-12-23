@@ -416,6 +416,7 @@ public sealed unsafe partial class Renderer
         _particles.ReleaseViewSlots();
         _trails.ReleaseViewSlots();
         _sprites.ReleaseViewSlots();
+        _lights2D.ReleaseViewSlots();
         _terrain.ReleaseViewSlots();
     }
 }

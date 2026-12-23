@@ -32,6 +32,7 @@ Open `http://localhost:8080/` in a browser with WebGPU. You should see the check
 | **4** | Adds three sprites from script, two discs and a nine-slice panel, all from one sheet the script cuts into regions. The next press lights the panel and moves it to a sorting layer behind; the third removes them |
 | **6** | Builds a tilemap from script, a wall of 40x2 tiles with a second layer in front. The next press digs the tile a ray from above hits; the third removes the map |
 | **7** | Simulates 2D physics in front of the scene: crates that turn green where they land, a disc on a hinge and a character that walks to a wall. The next press throws a disc at the crates; the third removes it all |
+| **8** | Hangs a wall lit by [2D lights](LIGHTS2D.md) alone: a swaying torch behind two discs that cast soft shadows, a spot light, a window from an image a script painted, a freeform puddle and an additive ember. The next press sharpens the shadows and lets the scene's lights in; the third removes the wall |
 | **M** | Dresses the sphere in a material the script builds with `App.CreateMaterial` from two loaded images, a colour map and a normal map, and gives back its own surface on the next press |
 | **Q** | Steps the sphere through the shading models a script sets on a `Material`: toon bands with an inverted hull outline, a clear coat over a pink sheen, then parallax relief from `checker.png` as a height map, tiled twice each way with `Material.Uv`. The fourth press gives the sphere its own surface back |
 | **B** | Reads the maps of the `Checker.material.json` asset as textures (`Material.Albedo`, `NormalMap`, `HeightMap`), dresses the sphere in a green copy built from them, and gives back its own surface on the next press |
@@ -181,6 +182,7 @@ Each particle costs about 0.4 µs of CPU per frame. At that rate this machine ke
 
 ### Sprites
 
+- The Light 2D and Shadow caster 2D components, `App.GetLight2D` and `App.GetShadowCaster2D` work as in [2D lights and shadows](LIGHTS2D.md#in-the-browser), which lists what differs.
 - The Sprite component, regions, atlases, sorting layers and `App.GetSprite` work as in [Sprites](SPRITES.md), with the same script code as on desktop. `SpriteBatcher`, shared with the desktop `SpriteRenderer`, sorts and packs the frame, and the player draws one instanced call for each run of sprites that share textures and lighting.
 - An export may shrink a sprite's image (`WebAssetSize`). The regions stay in pixels of the imported image, so scripts and sizes do not change.
 - The Sprite animator, the Camera 2D and `Sprite.Parallax` run the desktop's code. With `Upscale` the scene's targets take the small size and the last pass enlarges the picture on the canvas; the game UI keeps the canvas's resolution.

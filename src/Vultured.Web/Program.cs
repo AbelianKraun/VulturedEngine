@@ -462,7 +462,7 @@ internal sealed partial class BrowserSession : IDisposable
         if (_images.TryGetValue((key, kind), out var image)) return image;
         using var stream = _project.OpenTexture(key, kind);
         if (stream is null) Log.Warning($"The image '{key}' is not in the game package: its component draws without it.");
-        return _images[(key, kind)] = stream is null ? null : Texture.FromPackage(key, kind, stream);
+        return _images[(key, kind)] = stream is null ? null : Texture.FromPackage(key, kind, stream, open: () => _project.OpenTexture(key, kind));
     }
 
     /// <summary>A point light's cube cookie from its six face images, loaded once per session; null, with a warning, when one is missing.</summary>
@@ -582,7 +582,7 @@ internal sealed partial class BrowserSession : IDisposable
             item.Renderer.DrawWater(item.Scene, camera, _time.Delta, rain, point => shelter.Sheltered(active, point));
         }
         WebGpuRenderer.DrawDecals(_project, camera, _running.Values.Select(item => item.Scene), sceneWidth, sceneHeight);
-        WebGpuRenderer.DrawSprites(_project, camera, active.Rendering.SpriteSort, _running.Values.Select(item => item.Scene), sceneWidth, sceneHeight);
+        WebGpuRenderer.DrawSprites(_project, camera, active.Rendering, _running.Values.Select(item => item.Scene), sceneWidth, sceneHeight);
         WebGpuRenderer.DrawTrails(_project, camera, _running.Values.Select(item => item.Scene));
         WebGpuRenderer.DrawParticles(_project, camera, _running.Values.Select(item => item.Scene));
         WebGpuRenderer.DrawWorldText(active, _running.Values.Select(item => item.Scene), camera, sceneHeight);

@@ -3,7 +3,7 @@ namespace Vultured;
 /// <summary>
 /// The runtime halves of a node's components: objects that exist while the matching settings do and hold what settings
 /// cannot, such as GPU resources, textures resolved from keys and simulation state. Scripts reach each one through
-/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetSprite</c>, <c>GetTilemap</c>, <c>GetSpriteAnimator</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetVirtualCamera</c>, <c>GetShakeSource</c>, <c>GetCamera2D</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>, <c>GetForceZone</c>, <c>GetPostVolume</c>, <c>GetReflectionProbe</c>, <c>GetAcousticZone</c>, <c>GetFluid</c>, <c>GetDynamicLayers</c>).
+/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetSprite</c>, <c>GetTilemap</c>, <c>GetSpriteAnimator</c>, <c>GetLight2D</c>, <c>GetShadowCaster2D</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetVirtualCamera</c>, <c>GetShakeSource</c>, <c>GetCamera2D</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>, <c>GetForceZone</c>, <c>GetPostVolume</c>, <c>GetReflectionProbe</c>, <c>GetAcousticZone</c>, <c>GetFluid</c>, <c>GetDynamicLayers</c>).
 /// </summary>
 internal sealed class NodeRuntime(Node node)
 {
@@ -11,6 +11,8 @@ internal sealed class NodeRuntime(Node node)
     private Sprite? _sprite;
     private SpriteAnimator? _spriteAnimator;
     private Tilemap? _tilemap;
+    private Light2D? _light2D;
+    private ShadowCaster2D? _shadowCaster2D;
     private Decal? _decal;
 #if !VULTURED_BROWSER
     private Projector? _projector;
@@ -33,6 +35,8 @@ internal sealed class NodeRuntime(Node node)
     public Sprite? Sprite => node.Components?.Sprite is null ? null : _sprite ??= new(node);
     public SpriteAnimator? SpriteAnimator => node.Components?.SpriteAnimator is null ? null : _spriteAnimator ??= new(node);
     public Tilemap? Tilemap => node.Components?.Tilemap is null ? null : _tilemap ??= new(node);
+    public Light2D? Light2D => node.Components?.Light2D is null ? null : _light2D ??= new(node);
+    public ShadowCaster2D? ShadowCaster2D => node.Components?.ShadowCaster2D is null ? null : _shadowCaster2D ??= new(node);
     public Decal? Decal => node.Components?.Decal is null ? null : _decal ??= new();
 #if !VULTURED_BROWSER
     public Projector? Projector => node.Components?.Projector is null ? null : _projector ??= new();
@@ -59,6 +63,8 @@ internal sealed class NodeRuntime(Node node)
         if (components?.Sprite is null) _sprite = null;
         if (components?.SpriteAnimator is null) _spriteAnimator = null;
         if (components?.Tilemap is null) _tilemap = null;
+        if (components?.Light2D is null) _light2D = null;
+        if (components?.ShadowCaster2D is null) _shadowCaster2D = null;
         if (components?.Decal is null) _decal = null;
 #if !VULTURED_BROWSER
         if (components?.Projector is null) _projector = null;

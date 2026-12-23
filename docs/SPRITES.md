@@ -28,7 +28,9 @@ Scene.Root.Remove(hero);
 | `Pivot` | The point that sits on the node, from (0, 0) at the bottom left to (1, 1). Null uses the region's pivot |
 | `PixelsPerUnit` | Texture pixels in one world unit, 100 by default. The size uses the imported image, so a smaller web texture keeps it |
 | `SortingLayer`, `OrderInLayer` | See [Sorting](#sorting) |
-| `Lit` | Takes the scene's lights and their shadows. An unlit sprite shows its own colours |
+| `Lit` | Takes the scene's lights and the [2D lights](LIGHTS2D.md) of its sorting layer, with their shadows. An unlit sprite shows its own colours |
+| `Emission`, `EmissionMap` | Light the sprite gives off in the dark too. See [Sprites that glow](LIGHTS2D.md#sprites-that-glow) |
+| `Blend` | `Alpha` covers what is behind. `Additive` adds to it, for flames and halos |
 | `NormalMap`, `NormalStrength` | Relief for a lit sprite. The map has the same layout as the texture |
 | `Parallax` | Share of the camera's movement the sprite takes part in, on each axis. See [Parallax](#parallax) |
 | `Mode`, `Size`, `Borders` | `Simple` draws the region at its own size. `Sliced` stretches the edges and the centre to `Size` and keeps the corners. `Tiled` repeats them. `Borders` are pixels: left, top, right, bottom |
@@ -167,7 +169,7 @@ A sprite is drawn where its node stands while the camera is at the origin. To ha
 
 ## Batching and cost
 
-Consecutive sprites that share the texture, the normal map and `Lit` draw in one instanced call. `RenderStats.Sprites` and `RenderStats.SpriteDraws` report the sprites and the calls, and `DrawCalls` includes them. Images that alternate in the sorting order break the batches: pack them into one atlas.
+Consecutive sprites that share the texture, the normal map, the emission map, `Blend` and `Lit` draw in one instanced call. `RenderStats.Sprites` and `RenderStats.SpriteDraws` report the sprites and the calls, and `DrawCalls` includes them. Images that alternate in the sorting order break the batches: pack them into one atlas.
 
 10,000 sprites in the Sandbox `2d` scene draw in three calls. On an Intel Core i5-13600KF with an RTX 3060, in a Release build at 1280 x 720 without VSync, the median frame of three runs took 3.8, 3.7 and 5.4 ms, against 0.42 ms with 17 sprites. The GPU spent 0.5 to 0.7 ms on them. The CPU sets the limit: every frame it walks the 10,000 nodes, culls and sorts.
 

@@ -390,6 +390,9 @@ public abstract partial class Application : IDisposable
             Renderer.Tilemaps.Clear();
             Scene.CollectTilemaps(Renderer.Tilemaps);
             foreach (var scene in AdditiveScenes) scene.CollectTilemaps(Renderer.Tilemaps);
+            Renderer.Lights2D.Clear();
+            Scene.CollectLights2D(Renderer.Lights2D);
+            foreach (var scene in AdditiveScenes) scene.CollectLights2D(Renderer.Lights2D);
             _renderProjectors.Clear();
             Scene.CollectProjectors(_renderProjectors);
             foreach (var scene in AdditiveScenes) scene.CollectProjectors(_renderProjectors);
@@ -480,6 +483,7 @@ public abstract partial class Application : IDisposable
             ImGui.Text(particleCounts.IsEmpty ? $"Particles: {stats.LiveParticles}"
                 : $"Particles: {stats.LiveParticles} ({string.Join(", ", particleCounts.ToArray())})");
             if (stats.Sprites + stats.TileChunks > 0) ImGui.Text($"Sprites: {stats.Sprites:N0} and {stats.TileChunks:N0} tilemap chunks in {stats.SpriteDraws} draws");
+            if (stats.Lights2D > 0) ImGui.Text($"2D lights: {stats.Lights2D} with {stats.ShadowEdges2D:N0} shadow edges");
             if (Scene.Trails.Count > 0 && ImGui.CollapsingHeader("Trails"))
                 ImGui.Text($"{Scene.Trails.Count} emitters, {stats.TrailVertices} vertices, {stats.TrailDraws} draws");
             if (stats.VisibleProjectors > 0 && ImGui.CollapsingHeader("Projectors"))

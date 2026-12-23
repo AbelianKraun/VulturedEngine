@@ -19,7 +19,7 @@ internal sealed record ComponentField(string Name, Type Type)
     public object? Members => Type == typeof(MaterialLayers) ? MaterialLayers.Default : Type == typeof(MaterialOverrides) ? new MaterialOverrides() : null;
 
     /// <summary>Colors are edited with a picker.</summary>
-    public bool IsColor => Name.EndsWith("Color", StringComparison.Ordinal) || Name is "color" or "tint" or "background";
+    public bool IsColor => Name.EndsWith("Color", StringComparison.Ordinal) || Name is "color" or "tint" or "background" or "emission";
 
     /// <summary>Whether the text is the ID of another node of the scene.</summary>
     public bool IsNodeReference => Type == typeof(string) && (Name.EndsWith("Node", StringComparison.Ordinal) || Name is "bodyA" or "bodyB");
@@ -47,6 +47,7 @@ internal sealed record ComponentField(string Name, Type Type)
             : Type == typeof(Vultured.Splines.SplinePoint[]) ? "splinePoints"
             : Type == typeof(Vultured.Animation.Keyframe[]) ? "keyframes"
             : Type == typeof(string[]) ? "strings"
+            : Type == typeof(Vector2[]) ? "points"
             : Type == typeof(TextureStroke[]) ? "textureStrokes"
             : Type == typeof(DynamicLayer[]) ? "dynamicLayers"
             : Type == typeof(TilemapLayer[]) ? "tilemapLayers"
@@ -213,6 +214,12 @@ internal static class ComponentEditing
         new("areaLight", "Area light", typeof(AreaLightSettings), config => config.AreaLight,
             (config, value) => config with { AreaLight = (AreaLightSettings?)value },
             (_, value, assets) => CheckAreaLight((AreaLightSettings)value, assets)),
+        new("light2D", "Light 2D", typeof(Light2DSettings), config => config.Light2D,
+            (config, value) => config with { Light2D = (Light2DSettings?)value },
+            (_, value, assets) => Light2DEditing.Check((Light2DSettings)value, assets)),
+        new("shadowCaster2D", "Shadow caster 2D", typeof(ShadowCaster2DSettings), config => config.ShadowCaster2D,
+            (config, value) => config with { ShadowCaster2D = (ShadowCaster2DSettings?)value },
+            (_, value, _) => ((ShadowCaster2DSettings)value).Validate()),
         new("worldText", "3D text", typeof(WorldTextSettings), config => config.WorldText,
             (config, value) => config with { WorldText = (WorldTextSettings?)value },
             (_, value, _) => CheckWorldText((WorldTextSettings)value)),
@@ -978,6 +985,7 @@ internal static class ComponentEditing
         return type.Name switch
         {
             "navAgent" => new() { ["destination"] = JsonSerializer.SerializeToNode(node.WorldMatrix.Translation, Workspace.Json) },
+            "shadowCaster2D" => Light2DEditing.InitialCaster(node),
             "follower" => Reference("pathNode", other => other != node && other.Components?.Path is not null
                 && !SceneEditing.Traverse(node).Contains(other)),
             _ => [],
@@ -996,7 +1004,7 @@ internal static class ComponentEditing
     public static string Category(ComponentType type) => type.Name switch
     {
         "meshRenderer" or "sprite" or "tilemap" or "material" or "decal" or "projector" or "mirror" or "camera" or "camera2D" or "virtualCamera" or "cameraShakeSource" or "worldText" or "paint" or "dynamicLayers" or "postVolume" or "reflectionProbe" => "Rendering",
-        "directionalLight" or "pointLight" or "spotLight" or "areaLight" => "Lighting",
+        "directionalLight" or "pointLight" or "spotLight" or "areaLight" or "light2D" or "shadowCaster2D" => "Lighting",
         "particles" or "trail" or "flame" or "electricArc" or "water" or "ripple" => "Effects",
         "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" or "forceZone" or "rigidBody2D" or "joint2D" or "character2D" => "Physics",
         "animator" or "spriteAnimator" or "tween" or "path" or "follower" => "Animation",
@@ -1162,7 +1170,14 @@ internal static class ComponentEditing
             "dynamicLayers.uv" => "UV set",
             "sprite.flipX" => "Flip X",
             "sprite.flipY" => "Flip Y",
-            "sprite.lit" => "Take scene lights",
+            "sprite.lit" => "Take lights",
+            "sprite.emissionMap" => "Emission map",
+            "light2D.cookie" => "Image",
+            "light2D.innerAngle" => "Inner half-angle",
+            "light2D.outerAngle" => "Outer half-angle",
+            "light2D.sortingLayers" => "Lights layers",
+            "light2D.shadowSoftness" => "Light size",
+            "shadowCaster2D.sortingLayers" => "Shades layers",
             "sprite.borders" => "Borders left, top, right, bottom",
             "material.projection" => "Texture projection",
             "material.uvTiling" => "UV tiling",
@@ -1185,7 +1200,7 @@ internal static class ComponentEditing
     public static bool InDegrees(ComponentType type, string name) => RadianFields.Contains($"{type.Name}.{name}");
 
     private static readonly HashSet<string> RadianFields =
-        ["particles.coneAngle", "particles.fanAngle", "particles.fanThickness", "trail.cornerAngle", "camera.fieldOfView", "virtualCamera.fieldOfView", "virtualCamera.yaw", "virtualCamera.pitch", "spotLight.innerAngle", "spotLight.outerAngle", "joint.swingY", "joint.swingZ",
+        ["particles.coneAngle", "particles.fanAngle", "particles.fanThickness", "trail.cornerAngle", "camera.fieldOfView", "virtualCamera.fieldOfView", "virtualCamera.yaw", "virtualCamera.pitch", "spotLight.innerAngle", "spotLight.outerAngle", "light2D.innerAngle", "light2D.outerAngle", "joint.swingY", "joint.swingZ",
             "material.uvRotation", "material.normalUvRotation"];
 
     private static readonly HashSet<string> DegreeFields =
@@ -1202,7 +1217,7 @@ internal static class ComponentEditing
             + "electricArc.width electricArc.lightRange vehicle.wheelRadius vehicle.wheelbase vehicle.track vehicle.suspensionTravel "
             + "worldText.size ripple.radius water.size water.shoreBlend water.wetShore path.width path.spacing follower.startDistance projector.near projector.far "
             + "projector.orthographicSize camera.near camera.far camera.orthographicSize decal.fadeStart decal.fadeEnd "
-            + "pointLight.range spotLight.range areaLight.range areaLight.size fluid.size fluid.emissionRadius fluid.particleRadius fluid.bounds "
+            + "light2D.radius light2D.innerRadius light2D.height light2D.shadowSoftness pointLight.range spotLight.range areaLight.range areaLight.size fluid.size fluid.emissionRadius fluid.particleRadius fluid.bounds "
             + "virtualCamera.near virtualCamera.far virtualCamera.orthographicSize virtualCamera.followOffset virtualCamera.distance virtualCamera.shoulder "
             + "virtualCamera.collisionRadius virtualCamera.dollyStart virtualCamera.dollyEnd virtualCamera.lookAtOffset cameraShakeSource.innerRadius cameraShakeSource.radius "
             + "forceZone.size forceZone.radius forceZone.height acousticZone.size acousticZone.radius acousticZone.blend "
@@ -1232,7 +1247,7 @@ internal static class ComponentEditing
         ("N·m", "vehicle.peakTorque vehicle.brakeTorque vehicle.handbrakeTorque"),
         ("rpm", "vehicle.peakTorqueRpm vehicle.redlineRpm"),
         ("Hz", "joint2D.frequency audio.lowPass audio.occlusionLowPass acousticZone.lowPass"),
-        ("px", "postVolume.motionBlurMaxRadius camera.outputWidth camera.outputHeight sprite.borders camera2D.referenceWidth camera2D.referenceHeight"),
+        ("px", "postVolume.motionBlurMaxRadius camera.outputWidth camera.outputHeight sprite.borders shadowCaster2D.tolerance camera2D.referenceWidth camera2D.referenceHeight"),
         ("texels", "dynamicLayers.resolution"),
         ("m", "material.triplanarScale"),
         ("tiles/s", "material.uvScroll material.normalUvScroll"),
