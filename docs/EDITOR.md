@@ -352,7 +352,7 @@ App.ClearMaterialOverrides(Node);
 
 - `Material.Parent` and `Material.Overridden` tell what an instance follows. `App.SetMaterialTexture(material, map, texture)` swaps one of the five maps on a material or an instance, and `App.GetMaterialSlots(node)` returns the nodes that draw the parts of a model.
 - Objects with the same mesh and the same parent draw in one instanced call when only the values in the list above differ, whether they come from an instance or from the object. Objects that swap in the same textures share one more call. An instance that overrides anything else, such as the alpha mode, the shading model or the layers, draws in a call of its own.
-- An object with a custom shader or a surface graph takes the overrides too, but each set of values is a call of its own. An instance of one keeps its parent's alpha mode from script; an instance asset that overrides the alpha mode or the graph gets a material of its own, which a script's changes to the parent do not reach.
+- An object with a custom shader or a surface graph takes the overrides too, but each set of values is a call of its own. Sprites have no material: use their `Tint` and `Emission`. An instance of one keeps its parent's alpha mode from script; an instance asset that overrides the alpha mode or the graph gets a material of its own, which a script's changes to the parent do not reach.
 - A script that sets one field of `NormalUv` or `Displacement` on an instance overrides the whole group.
 - The parent has to live as long as its instances. An instance has nothing on the GPU of its own to free.
 
@@ -369,6 +369,7 @@ Choose **Open prefab** in the inspector of an instance, in the menu of the asset
 - A prefab without a directional light is lit by a neutral one. It is a preview and is not saved. Scene settings, baking and Play belong to a scene, so they are off here.
 - **Ctrl+S** saves the prefab, and every instance follows. If you leave with unsaved changes, the editor asks whether to save them.
 - Each prefab has its own undo history. Recovery copies work as for a scene, and a problem in a prefab opens the prefab at the node.
+- The CLI refuses scene settings, such as those of `presentation_set`, for the path of a prefab.
 - A prefab has one root node. What you add beside it moves below it and stays where it stood in the world.
 
 ### Override properties on an instance

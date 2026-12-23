@@ -12,21 +12,24 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Clustered forward shading with PBR materials: GGX, clear coat, anisotropy, sheen, iridescence and skin subsurface scattering.
 - Cascaded sun shadows and contact-hardening shadows for point, spot and area lights, rectangular area lights (LTC), light cookies, projected decals.
 - Hardware ray tracing: ray-traced shadows and reflections, and DDGI global illumination with irradiance probes.
-- Physical sky and aerial perspective, volumetric clouds, froxel volumetric fog, image-based lighting and baked lightmaps.
+- Physical sky and aerial perspective, volumetric clouds, froxel volumetric fog, image-based lighting, baked lightmaps, and reflection probes with box projection.
 - GTAO ambient occlusion, screen-space reflections and god rays.
 - Spectral ocean (Tessendorf FFT with JONSWAP), Gerstner waves, rivers with flow maps and planar mirrors.
 - Rain, snow, puddles and wet surfaces, with shelter maps; lightning and electric arcs.
 - Chunked terrain with geomipmapping, height-blended splat layers and GPU-generated grass fields.
 - UV tiling, scrolling and triplanar projection, parallax occlusion mapping, adaptive tessellation, toon shading and custom shaders.
+- Material instances that follow a parent, and per-object overrides that keep instanced drawing.
 - Dynamic layers: up to five mask-blended layers over any mesh, painted at runtime with world-space brushes that cross UV seams, on desktop and in the browser.
 - Post-processing: ACES or neutral tone mapping, automatic exposure, bloom, FXAA, depth of field, motion blur, color grading with lookup tables, and volumes that blend them by place.
 - KTX2 and BC7 compressed textures, with a C# BC7 encoder, and point filtering for pixel art.
 - Orthographic cameras with full lighting, for 2D and isometric views.
 - Lit or unlit sprites with atlases, nine-slice and tiled modes, sorting layers and batching.
+- 2D lights with soft shadows from sprites, tiles and drawn outlines, normal maps, and sprites that glow.
 - Tilemaps with auto-tiling, animated tiles and joined colliders, flipbook sprite clips with Aseprite import, and a pixel-perfect 2D camera with parallax.
 
 **Simulation and animation**
 - PhysX rigid bodies with continuous collision and axis locks, colliders, joints, queries and a character controller.
+- 2D physics: rigid bodies, joints, triggers and a platformer character, which also meet tilemaps, on desktop and in the browser.
 - Force zones (wind, gravity wells, conveyors and drag), explosions, and bodies that float and drift on water.
 - Raycast vehicles with Pacejka tyres, suspension, gearbox and limited-slip differential.
 - Active ragdolls that blend between physics and animation.
@@ -45,6 +48,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Input actions for keyboard, mouse, gamepads and touch, with runtime rebinding and on-screen controls.
 - Prefabs and nodes spawned and pooled at runtime, on desktop and in the browser.
 - Save slots that keep scenes and spawned prefabs, and player settings.
+- Ready-made settings menu with volumes, key and gamepad rebinding, text size, high contrast, colour filters and rows of your own.
 - Window control from scripts: fullscreen, resolution, monitor, VSync and frame-rate cap.
 - Scene serialization, shared assets and materials, runtime meshes.
 - Signed-distance-field text in the world, a 2D GUI with nine-slice panels, and FFmpeg video.
@@ -52,13 +56,14 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 
 **Editor**
 - Scene editor with hierarchy, inspectors for every feature, transform and collider gizmos, play mode, and exports for Windows, Linux, macOS and the web.
+- Prefabs edited on their own, with nested prefabs, variants and overrides to apply or revert one by one.
 - Script fields edited per node, components edited on several objects at once, presets, and autosave with crash recovery.
 - Tile palette, audio mixer, live camera preview and debug views of the scene, from wireframe to overdraw.
 - Problems list that opens script errors in your code editor and selects the nodes and assets at fault.
 - Launcher with recent projects, project templates and automatic updates.
 
 **Web**
-- Browser player on .NET WebAssembly and WebGPU, with most of the desktop lighting, toon, layered and surface graph materials, parallax relief, weather, water, decals, sprites, tilemaps, the audio mixer, particles, trails, cameras rendered into textures and post-processing.
+- Browser player on .NET WebAssembly and WebGPU, with most of the desktop lighting, toon, layered and surface graph materials, parallax relief, weather, water, decals, sprites with 2D lights, tilemaps, 2D physics, baked reflection probes, the settings menu, the audio mixer, particles, trails, cameras rendered into textures and post-processing.
 - Exported packs are split into verified parts and resume interrupted downloads.
 
 Every technique and its source is listed in [CREDITS.md](CREDITS.md).

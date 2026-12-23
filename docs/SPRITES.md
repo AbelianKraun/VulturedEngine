@@ -23,7 +23,7 @@ Scene.Root.Remove(hero);
 | Setting | Effect |
 | --- | --- |
 | `Texture`, `Region` | An image or `.atlas` in `Assets/`, and one of its named regions. Without a region the whole image shows; without a texture the sprite is a tinted square of one unit |
-| `Tint` | Multiplies the colour and the alpha |
+| `Tint` | Multiplies the colour and the alpha. A sprite has no material: `Tint` and `Emission` are its own values, and sprites that differ in them still draw in one batch |
 | `FlipX`, `FlipY` | Mirror the image about the pivot |
 | `Pivot` | The point that sits on the node, from (0, 0) at the bottom left to (1, 1). Null uses the region's pivot |
 | `PixelsPerUnit` | Texture pixels in one world unit, 100 by default. The size uses the imported image, so a smaller web texture keeps it |

@@ -4,6 +4,67 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### 2D lights and soft shadows
+- A **Light 2D** lights lit sprites and tilemaps: a point, a spot, a global light, a polygon or the shape of an image, each with its colour, intensity, height for normal maps and the sorting layers it reaches. See [2D lights and shadows](docs/LIGHTS2D.md).
+- A **Shadow caster 2D** blocks them with an outline from the sprite's opaque pixels, from the solid tiles of a tilemap or drawn by hand. Shadows soften with the distance and the size of the light, and a caster can shade itself or not.
+- Lights multiply the sprite's colour or add their own over it. **Scene → Sprites → Lit by** leaves sprites to the 2D lights alone.
+- Sprites gain **Emission** with a map, and an additive **Blend**.
+- Scripts use `Scene.CreateLight2D`, `App.GetLight2D(node)`, `App.GetShadowCaster2D(node)` and `Scene.Rendering.SpriteLighting`. `RenderStats.Lights2D` and `ShadowEdges2D` count them.
+- The editor has inspectors, gizmos and corners to drag in the scene view. `node_add` takes the 2D lights and `presentation_set` takes `spriteLighting`.
+- The browser draws the same lights and shadows, with 8 light images instead of 32.
+- In the Sandbox `2d` scene, **N** opens a tile level at night, and **Y** adds 64 lights and 2,000 casters.
+
+### 2D physics
+- **Rigid body 2D**, **Joint 2D** and **Character 2D** components simulate bodies in the XY plane, with the same components and scripts on desktop and in the browser. See [2D physics](docs/PHYSICS_2D.md).
+- Colliders are boxes, circles, capsules, polygons (also concave) and edges, with friction, bounce, triggers, one-way platforms and the project's collision layers.
+- Joints are hinges, rods and ropes, springs, sliders, wheels and fixed joints, with limits, motors and a force they break at.
+- The character walks slopes and steps, rides moving platforms, pushes bodies and has coyote time and jump buffering.
+- Solid tiles of a tilemap stop 2D bodies and characters along one outline, so nothing catches on the seams.
+- Scripts use `Scene.CreateBody2D`, `Scene.Gravity2D`, `App.GetBody2D`, `App.GetJoint2D`, `App.GetCharacter2D` and `App.Physics2D`, which has raycasts, shape casts and overlaps. `OnCollisionEnter`, `OnTriggerEnter` and the other callbacks work for 2D bodies too, and saves keep their velocity.
+- The scene view shows 2D colliders and joints and edits collider sizes and points with handles. **Scene → 2D physics** sets the gravity. The CLI and MCP gain `physics_2d_set`.
+- In the Sandbox `2d` scene, **E** opens a yard with crates, a hinge bridge, a cart and a platformer character. In the web sample, **7** drops crates and throws a disc at them.
+
+### Material instances and per-object overrides
+- A material can follow a **Parent** and change only some of its settings. Save the parent and every instance changes, through as many levels as you need. The inspector ticks what an instance overrides; untick a setting to go back to the parent's. See [Material instances](docs/EDITOR.md#material-instances).
+- **Material overrides** on a Mesh renderer change colour, emission, metallic, roughness, UV placement and textures on one object, without a new asset.
+- Scripts use `App.CreateMaterialInstance`, `Material.Revert`, `App.SetMaterialTexture`, `App.SetMaterialOverrides`, `App.ClearMaterialOverrides`, `App.GetMaterialValues` and `App.GetMaterialSlots`, on desktop and in the browser.
+- On desktop, objects with the same mesh and parent material share one instanced draw call when only their colours, numbers or UV placement differ.
+- `App.SetMaterialAlbedo` now also reaches objects with Dynamic layers or a baked lightmap that were already drawn.
+- The CLI and MCP gain `material_asset_revert`, and `material_asset_write` accepts a `parent`.
+- In the Sandbox `materials` scene, **7** opens a row of objects that share one parent.
+
+### Reflection probes
+- The **Reflection probe** component takes a picture of its surroundings that surfaces in its box or sphere reflect in place of the sky, so rooms stop reflecting the sky. **Box projection** keeps the reflections on the walls of the room. Two probes blend by priority, volume and blend distance, under mirrors, ray-traced and screen-space reflections. See [Reflections](docs/REFLECTIONS.md).
+- **Bake reflection probes** in the Bake panel and `reflections_bake` in the CLI store the pictures with the scene, and exports include them. Realtime probes take new pictures at their own rate, within `Rendering.ReflectionProbeFaceBudget` faces per frame.
+- Scripts create probes with `Scene.CreateReflectionProbe`, change and re-capture them through `App.GetReflectionProbe(node)`, and read which ones reach a place with `App.GetReflectionProbes(position)`.
+- The web player reflects baked probes with the same blend and box projection. It takes no pictures at runtime. The build report names probes that the bake does not have.
+- The web player now needs 23 sampled textures per shader stage instead of 22.
+- The `reflections` Sandbox scene has two rooms that show the probes with and without box projection.
+
+### Prefab editing and overrides
+- **Open prefab** edits a prefab on its own in the scene view, under a neutral preview light, with a bar that leads back to the scene. It has its own undo, recovery copies and problems.
+- Prefab instances track every change on its own: properties of nodes, components and scripts, added and removed components, behaviours and nodes, new parents and the order of nodes. A change to the prefab reaches every instance that does not override that property.
+- The inspector marks overridden values. Revert each one, or apply it to the prefab, its base or the nested prefab it comes from. The instance lists all its overrides, with **Apply all** and **Revert all**.
+- **Apply all** and **Revert all** leave the name, position and rotation of the instance alone. A vector is now overridden as a whole instead of per axis.
+- Scripts read `Node.PrefabSource`, `Node.IsPrefabInstance` and `Node.PrefabRoot`, in exported games too.
+- **Problems** lists prefabs that do not load or have components with invalid settings, and opens the prefab at the node.
+- CLI and MCP: `prefab_open`, `prefab_close` and `prefab_overrides`; `prefab_apply` and `prefab_revert` take a `path`, and `prefab_apply` an `asset`. Every operation on the nodes of a scene also takes the path of a prefab.
+
+### Settings menu and accessibility
+- `App.SettingsMenu.Open()` shows a ready-made settings screen: display, a volume per mixer bus, controls and accessibility. The UI widget kind **SettingsButton** opens it without a script. See [Settings menu and accessibility](docs/PLAYER_SETTINGS.md).
+- The player rebinds every action for keyboard, mouse and gamepad. When a control is in use, the menu offers to swap, share or cancel.
+- A game adds its own rows and pages with `Section(name).AddToggle`, `AddSlider`, `AddChoice` and `AddButton`, and reads them with `Get`. Values stay in `App.Settings` and apply at the next start.
+- `App.Options` holds text size, high contrast, a colour filter for colour-blind players, camera shake, motion blur, quality, sensitivity, inverted look and toggled holds. **Player options** in the **Project** tab sets a project's defaults.
+- Gamepads move the focus and press widgets in every dialog and open list of the GUI. `App.Gui.GamepadNavigation` turns this on for other screens.
+- Input actions have a role: **Look** follows the player's sensitivity and inverted look, and **Hold** can become a toggle. `Rebind` takes a `timeout`, and `InputRebind.Previous` tells what was bound before.
+- Widgets of your own should draw with `gui.ActiveTheme`, which has the player's text size and contrast applied, instead of `gui.Theme`.
+- In deterministic runs, an input script now drives the GUI too, and the options start with the project's defaults.
+- The browser has the same menu. Rows that do nothing there are faded and say why, and the quality is Low or High.
+- The CLI and MCP gain `project_options` and `project_options_set`, and `input_action_set` takes `role`. In the Sandbox `ui` scene, **I** opens the menu.
+
+### Sandbox
+- Fix the scripting scene: waves that wash over the island no longer push its crates and glowing bodies around.
+
 ### Tilemaps, auto-tiling and the tile palette
 - The **Tilemap** component draws a grid of tiles in up to 32 layers, unlit or lit with a normal map, on desktop and in the browser. Its layers sort among the sprites. See [Tilemaps](docs/TILEMAPS.md).
 - A `.tileset` asset makes tiles from the regions of an image or atlas, with weighted variants, animation frames, a collision shape and properties of your own.

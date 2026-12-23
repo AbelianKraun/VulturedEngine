@@ -75,6 +75,7 @@ The Sandbox scene `reflections` has two rooms with a chrome ball and a rough flo
 ## Limits and cost
 
 - A view reads at most the 16 probes nearest to its camera.
+- A picture taken in one frame, as the first one and every bake are, has the shadows of the lamps nearest to the probe. One that takes several frames has the shadows of the lamps nearest to the camera, within the same budgets.
 - A complete picture costs six small views of the scene with their shadows. Keep Realtime for the few probes that need it, and lower the resolution first.
 - All pictures share one resolution in GPU memory, the largest one in use. A probe takes 1 MB at 128 px and 17 MB at 512 px, so one large probe makes the others larger too.
 - Pictures show no water, fluids, volumetric fog, or subsurface scattering. They show no screen-space or ray-traced effects either.
