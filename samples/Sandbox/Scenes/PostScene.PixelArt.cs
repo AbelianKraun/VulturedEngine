@@ -8,16 +8,27 @@ using Vultured;
 /// </summary>
 internal sealed partial class PostScene
 {
-    private void AddPixelArtBay() =>
-        _runtime.App.AddBehaviour<PixelArtDemo>(Scene.Root.Add(new Node("Pixel art bay") { Transform = { Position = new(0, 1.8f, 24) } }));
+    private PixelArtDemo _bay = null!;
+    private bool _bayShown, _pathBeforeBay;
 
-    /// <summary>Hands the camera to the bay: no path and no lens effects, which are for perspective views.</summary>
-    private void ShowPixelArtBay()
+    private void AddPixelArtBay() =>
+        _bay = _runtime.App.AddBehaviour<PixelArtDemo>(Scene.Root.Add(new Node("Pixel art bay") { Transform = { Position = new(0, 1.8f, 24) } }));
+
+    /// <summary>The camera path waits while the bay has the camera, and goes on after it.</summary>
+    private void FollowPixelArtBay()
     {
-        _cameraToggle.Checked = false;
-        Settings.DepthOfField = false;
-        Settings.MotionBlur = false;
+        if (_bay.IsShown == _bayShown) return;
+        _bayShown = _bay.IsShown;
+        if (_bayShown) (_pathBeforeBay, _cameraToggle.Checked) = (_cameraToggle.Checked, false);
+        else _cameraToggle.Checked = _pathBeforeBay;
         Renderer.ResetScreenSpaceHistory();
+    }
+
+    /// <summary>Takes the camera back before something else moves it.</summary>
+    private void LeavePixelArtBay()
+    {
+        if (_bay.IsShown) _bay.Show(false);
+        FollowPixelArtBay();
     }
 }
 
@@ -60,8 +71,10 @@ internal sealed class PixelArtDemo : KeyScript
     private Texture _bricks = null!;
     private Mesh _tile = null!, _wall = null!;
     private Material _slime = null!;
-    private bool _flat;
-    private (Vector3 Position, Vector3 Target, float Exposure, float Bloom, bool Fxaa) _before;
+    private (Vector3 Position, Vector3 Target, float Exposure, float Bloom, bool Fxaa, bool DepthOfField, bool MotionBlur, ToneMapping ToneMapping) _before;
+
+    /// <summary>Whether the main camera shows the bay.</summary>
+    public bool IsShown { get; private set; }
 
     public override void Start()
     {
@@ -102,7 +115,7 @@ internal sealed class PixelArtDemo : KeyScript
     public override void Update(Time time)
     {
         var post = Scene.Rendering.PostProcessing;
-        if (Pressed(Key.G)) ShowFlat(!_flat);
+        if (Pressed(Key.G)) Show(!IsShown);
         if (Pressed(Key.H))
         {
             var next = _slime.Albedo == _sprites[0] ? _sprites[1] : _sprites[0];
@@ -117,30 +130,33 @@ internal sealed class PixelArtDemo : KeyScript
     }
 
     /// <summary>The orthographic view with the image settings that leave authored colours alone, or the yard as it was.</summary>
-    private void ShowFlat(bool flat)
+    public void Show(bool flat)
     {
-        _flat = flat;
+        IsShown = flat;
         var camera = Scene.MainCamera;
         var rendering = Scene.Rendering;
+        var post = rendering.PostProcessing;
         if (flat)
         {
-            _before = (camera.Position, camera.Position + camera.Forward, rendering.Exposure, rendering.BloomStrength, rendering.PostProcessing.Fxaa);
+            _before = (camera.Position, camera.Position + camera.Forward, rendering.Exposure, rendering.BloomStrength,
+                post.Fxaa, post.DepthOfField, post.MotionBlur, post.ToneMapping);
             camera.Projection = ProjectionMode.Orthographic;
             camera.OrthographicSize = 1.8f;
             camera.Position = Node.Transform.Position + new Vector3(0, 0, 8);
             camera.LookAt(Node.Transform.Position);
-            (rendering.Exposure, rendering.BloomStrength, rendering.PostProcessing.Fxaa) = (1, 0, false);
-            rendering.PostProcessing.ToneMapping = ToneMapping.Neutral;
+            (rendering.Exposure, rendering.BloomStrength) = (1, 0);
+            // The lens effects are for perspective views.
+            (post.Fxaa, post.DepthOfField, post.MotionBlur, post.ToneMapping) = (false, false, false, ToneMapping.Neutral);
         }
         else
         {
             camera.Projection = ProjectionMode.Perspective;
             camera.Position = _before.Position;
             camera.LookAt(_before.Target);
-            (rendering.Exposure, rendering.BloomStrength, rendering.PostProcessing.Fxaa) = (_before.Exposure, _before.Bloom, _before.Fxaa);
-            rendering.PostProcessing.ToneMapping = ToneMapping.Aces;
+            (rendering.Exposure, rendering.BloomStrength) = (_before.Exposure, _before.Bloom);
+            (post.Fxaa, post.DepthOfField, post.MotionBlur, post.ToneMapping) = (_before.Fxaa, _before.DepthOfField, _before.MotionBlur, _before.ToneMapping);
         }
-        Log.Info($"Pixel art demo: {camera.Projection} view, {rendering.PostProcessing.ToneMapping} tone mapping, {_slime.Albedo.Sampling.Filter} filter.");
+        Log.Info($"Pixel art demo: {camera.Projection} view, {post.ToneMapping} tone mapping, {_slime.Albedo.Sampling.Filter} filter.");
     }
 
     public override void Stop()

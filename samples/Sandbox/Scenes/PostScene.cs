@@ -184,7 +184,15 @@ internal sealed partial class PostScene : DemoScene
         _motionToggle = stack.Add(new Checkbox("Motion blur", Settings.MotionBlur));
         _motionToggle.ValueChanged += value => Settings.MotionBlur = value;
         _cameraToggle = stack.Add(new Checkbox("Camera on path", cameraPath));
-        _cameraToggle.ValueChanged += _ => Renderer.ResetScreenSpaceHistory();
+        _cameraToggle.ValueChanged += on =>
+        {
+            if (on && _bay.IsShown)
+            {
+                LeavePixelArtBay();
+                _cameraToggle.Checked = true;
+            }
+            Renderer.ResetScreenSpaceHistory();
+        };
     }
 
     private void UpdateCamera()
@@ -197,6 +205,7 @@ internal sealed partial class PostScene : DemoScene
     public override void Update(float deltaSeconds)
     {
         _runtime.Update(Time);
+        FollowPixelArtBay();
         if (_cameraToggle.Checked)
         {
             _pathTime += deltaSeconds;
@@ -220,12 +229,18 @@ internal sealed partial class PostScene : DemoScene
     {
         switch (key)
         {
+            case Key.C when _bay.IsShown:
+                LeavePixelArtBay();
+                _cameraToggle.Checked = true;
+                break;
             case Key.C: _cameraToggle.Toggle(); break;
             case Key.M: _motionToggle.Toggle(); break;
             case Key.D: _dofToggle.Toggle(); break;
             case Key.F: Settings.Autofocus = !Settings.Autofocus; break;
-            case Key.P: ShowPressureWasher(); break;
-            case Key.G: ShowPixelArtBay(); break;
+            case Key.P:
+                LeavePixelArtBay();
+                ShowPressureWasher();
+                break;
         }
     }
 
