@@ -117,7 +117,10 @@ public sealed partial class AppServices
     public BlendedPost GetBlendedPost(System.Numerics.Vector3? position = null)
     {
         var scenes = _scene.LoadedWith ?? [_scene];
-        return new PostVolumes().Refresh(scenes).Blend(scenes[0].Rendering, position ?? scenes[0].MainCamera.Position);
+        var blended = new PostVolumes().Refresh(scenes).Blend(scenes[0].Rendering, position ?? scenes[0].MainCamera.Position);
+        // Outside every volume the blend holds the scene's own object, which the renderer may read but a script could change.
+        blended.PostProcessing = blended.PostProcessing with { };
+        return blended;
     }
 
     /// <summary>

@@ -230,7 +230,7 @@ internal sealed partial class EditorApp
         if (AssetCombo("Color table", "None", ref lut, hdr: false))
             Try(() => MutateSettings("Change color table", () =>
             {
-                if (lut is not null) _assets.ValidateImage(lut);
+                if (lut is not null) _assets.ValidateColorTable(lut);
                 Apply(r => r.PostProcessing.Lut = lut);
             }));
         if (post.Lut is not null) Number("Color table strength", post.LutStrength, (r, value) => r.PostProcessing.LutStrength = value, 0, 1);

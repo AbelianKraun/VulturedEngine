@@ -263,11 +263,7 @@ internal sealed partial class ProjectAssets
             throw new ArgumentException("Use a supported model, image, sound, video, shader or RAW with the asset's extension.");
         var bytes = File.ReadAllBytes(source);
         if (heightmap || extension == ".raw") _ = DecodeHeightmap(bytes, extension, out _);
-        else if (IsCompressedAudio(key))
-        {
-            using var decoder = new VideoDecoder(source, audio: true);
-            if (!decoder.HasStream) throw new InvalidDataException("The file has no sound.");
-        }
+        else if (IsCompressedAudio(key)) CheckSound(source);
         else if (!IsVideo(key) && !IsShader(key)) _ = Importers.Import(source, new ImportRecipe(Lossless: true));
         return bytes;
     }
@@ -482,6 +478,20 @@ internal sealed partial class ProjectAssets
         using var stream = Open(key);
         int height = IsKtx2(key) ? CookedTexture.ReadData(stream).Height : CookedTexture.ReadImage(stream).Height;
         if (singleRow && height != 1) throw new ArgumentException("A toon ramp must be a one-row image.");
+    }
+
+    /// <summary>Checks that an image has the layout of a colour table (<see cref="ColorLut"/>).</summary>
+    public void ValidateColorTable(string key)
+    {
+        ValidateImage(key);
+        var (width, height) = (0, 0);
+        if (!IsAtlas(key))
+        {
+            using var stream = Open(key);
+            if (IsKtx2(key)) (width, height) = CookedTexture.ReadData(stream) is var data ? (data.Width, data.Height) : default;
+            else (width, height) = CookedTexture.ReadImage(stream) is var image ? (image.Width, image.Height) : default;
+        }
+        if (ColorLut.Size(width, height) == 0) throw new ArgumentException($"'{key}' is not a color table. {ColorLut.Layout}");
     }
 
     internal Stream OpenPixels(string key) =>

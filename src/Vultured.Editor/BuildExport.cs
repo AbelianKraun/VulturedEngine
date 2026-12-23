@@ -358,9 +358,10 @@ internal static partial class BuildExport
             }
         }
         var components = SceneEditing.Traverse(scene.Root).Select(node => node.Components).OfType<NodeComponents>().ToList();
-        foreach (var key in components.SelectMany(c => new[] { c.SpotLight?.Cookie, c.AreaLight?.Image, c.PostVolume?.Lut })
-            .Append(scene.Rendering.PostProcessing.Lut).Where(key => !string.IsNullOrEmpty(key)).OfType<string>())
+        foreach (var key in components.SelectMany(c => new[] { c.SpotLight?.Cookie, c.AreaLight?.Image }).Where(key => !string.IsNullOrEmpty(key)).OfType<string>())
             assets.ValidateImage(key);
+        foreach (var key in components.Select(c => c.PostVolume?.Lut).Append(scene.Rendering.PostProcessing.Lut).Where(key => !string.IsNullOrEmpty(key)).OfType<string>().Distinct())
+            assets.ValidateColorTable(key);
         foreach (var key in components.Select(c => c.PointLight?.Cookie).OfType<string>().Distinct())
             assets.LoadCube(key);
         if (scene.Rendering.SkyboxKey is { } skybox) assets.ValidateSkybox(skybox);

@@ -61,7 +61,7 @@ public sealed class PostVolume
             catch (ArgumentException error)
             {
                 _valid = false;
-                Log.Warning($"Post volume on '{Node.Name}': {error.Message}");
+                Log.Write(LogLevel.Warning, $"Post volume on '{Node.Name}': {error.Message}", new(LogTopic.Game, Node));
             }
         }
         return _valid ? settings : null;
@@ -164,11 +164,12 @@ internal sealed class PostVolumes
             BlendLut(result, volume, settings, owner, weight);
             Apply(settings, weight, result.PostProcessing);
         }
+        CheckLayout(result.Lut);
         if (foggy) result.Fog = fog.Blended(result.FogDensity, result.FogColor);
         return result;
     }
 
-    /// <summary>Moves every setting <paramref name="volume"/> overrides, except the colour table, towards it by <paramref name="weight"/>.</summary>
+    /// <summary>Moves every setting <paramref name="volume"/> overrides, except the colour table and its strength, towards it by <paramref name="weight"/>.</summary>
     internal static void Apply(PostVolumeSettings volume, float weight, PostProcessSettings post)
     {
         post.AutoExposure = Switch(post.AutoExposure, volume.AutoExposure, weight);
@@ -186,7 +187,6 @@ internal sealed class PostVolumes
         post.Lift = Mix(post.Lift, volume.Lift, weight);
         post.Gamma = Mix(post.Gamma, volume.Gamma, weight);
         post.Gain = Mix(post.Gain, volume.Gain, weight);
-        post.LutStrength = volume.Lut is null ? Mix(post.LutStrength, volume.LutStrength, weight) : post.LutStrength;
         post.Vignette = Mix(post.Vignette, volume.Vignette, weight);
         post.FilmGrain = Mix(post.FilmGrain, volume.FilmGrain, weight);
         post.Fxaa = Switch(post.Fxaa, volume.Fxaa, weight);
@@ -206,8 +206,12 @@ internal sealed class PostVolumes
     /// </summary>
     private void BlendLut(BlendedPost result, PostVolume volume, PostVolumeSettings settings, Scene owner, float weight)
     {
-        if (settings.Lut is null && volume.LutTexture is null) return;
         var post = result.PostProcessing;
+        if (settings.Lut is null && volume.LutTexture is null)
+        {
+            post.LutStrength = Mix(post.LutStrength, settings.LutStrength, weight);
+            return;
+        }
         var next = volume.LutTexture is { IsDisposed: false } own ? own : Resolve(settings.Lut, owner);
         var strength = settings.LutStrength ?? 1;
         if (next is null) post.LutStrength *= 1 - weight;
@@ -226,7 +230,18 @@ internal sealed class PostVolumes
 
     /// <summary>The colour table of <paramref name="settings"/>: a script's texture, or the image its key names.</summary>
     internal Texture? Lut(PostProcessSettings settings) =>
-        settings.LutTexture is { IsDisposed: false } texture ? texture : Resolve(settings.Lut, _active);
+        CheckLayout(settings.LutTexture is { IsDisposed: false } texture ? texture : Resolve(settings.Lut, _active));
+
+    /// <summary>Textures already reported, for as long as they live.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture, object> Refused = [];
+
+    /// <summary>The renderers draw without a table of another layout, which would otherwise look like a table that does nothing.</summary>
+    private static Texture? CheckLayout(Texture? table)
+    {
+        if (table is not null && ColorLut.Size(table.Width, table.Height) == 0 && Refused.TryAdd(table, table))
+            Log.Write(LogLevel.Warning, $"A color table of {table.Width}x{table.Height} pixels is ignored. {ColorLut.Layout}", new(LogTopic.Game));
+        return table;
+    }
 
     private static Texture? Resolve(string? key, Scene? scene) =>
         key is { Length: > 0 } && scene?.ResolveSceneTexture?.Invoke(key, false) is { IsDisposed: false } texture ? texture : null;

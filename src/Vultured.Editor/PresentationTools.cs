@@ -50,7 +50,7 @@ internal sealed partial class EditorTools
             post.Gamma = Vec(args, "gamma", post.Gamma);
             post.Gain = Vec(args, "gain", post.Gain);
             var lut = AssetKey(args, "lut", post.Lut);
-            if (lut is not null && lut != post.Lut) Assets.ValidateImage(lut);
+            if (lut is not null && lut != post.Lut) Assets.ValidateColorTable(lut);
             post.Lut = lut;
             post.LutStrength = args.Number("lutStrength") ?? post.LutStrength;
             post.AutoExposure = args.Flag("autoExposure") ?? post.AutoExposure;

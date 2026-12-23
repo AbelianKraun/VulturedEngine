@@ -231,6 +231,44 @@ internal sealed partial class ProjectAssets
         return JsonSerializer.Serialize(atlas with { Folder = folder }, SpriteAtlas.Json);
     }
 
+    /// <summary>The compressed sounds already opened, by path and time of writing, with what is wrong with each.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Stamp, string? Error)> Sounds = new(StringComparer.Ordinal);
+
+    /// <summary>The tilesets and compressed sounds that cannot be read. No importer cooks them.</summary>
+    internal IEnumerable<(string Asset, string Message)> UnreadableAssets()
+    {
+        foreach (var key in ListFiles())
+        {
+            string? problem = null;
+            try
+            {
+                if (IsTileset(key)) _ = ReadTileset(key);
+                else if (IsCompressedAudio(key)) problem = SoundProblem(TextureFile(key));
+            }
+            catch (Exception error) when (error is not OutOfMemoryException) { problem = error.Message; }
+            if (problem is not null) yield return (key, problem);
+        }
+    }
+
+    private static string? SoundProblem(string path)
+    {
+        var stamp = File.GetLastWriteTimeUtc(path);
+        if (Sounds.TryGetValue(path, out var known) && known.Stamp == stamp) return known.Error;
+        string? problem = null;
+        try { CheckSound(path); }
+        catch (InvalidDataException error) { problem = error.Message; }
+        // A machine without FFmpeg says nothing about the file.
+        catch (DllNotFoundException) { return null; }
+        Sounds[path] = (stamp, problem);
+        return problem;
+    }
+
+    private static void CheckSound(string path)
+    {
+        using var decoder = new VideoDecoder(path, audio: true);
+        if (!decoder.HasStream) throw new InvalidDataException("The file has no sound.");
+    }
+
     /// <summary>Cooks the assets that changed and returns the ones that do not import.</summary>
     internal List<(string Asset, string Message)> WarmImportedAssets()
     {

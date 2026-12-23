@@ -42,6 +42,31 @@ internal static class TilemapEditing
         return patch;
     }
 
+    /// <summary>Takes the painted cells out of the layers of a patch, which then says nothing about them.</summary>
+    public static void WithoutTiles(JsonNode? layers)
+    {
+        foreach (var layer in layers as JsonArray ?? []) layer!.AsObject().Remove("tiles");
+    }
+
+    /// <summary>
+    /// The layers of an edit made on the map <paramref name="shown"/>, for another map of the selection: what changed in the
+    /// layers, with the cells that map has painted in them.
+    /// </summary>
+    public static JsonNode? LayersFor(TilemapSettings map, TilemapSettings shown, JsonNode? value)
+    {
+        if (value is not JsonArray || value.DeepClone() is not JsonArray layers) return value;
+        for (var index = 0; index < layers.Count; index++)
+        {
+            var layer = layers[index]!.AsObject();
+            var name = layer["name"]?.GetValue<string>();
+            // The layer it was, also when this edit renames it.
+            var before = shown.Layers.FirstOrDefault(old => old.Name == name) ?? (layers.Count == shown.Layers.Length ? shown.Layers[index] : null);
+            var own = map.Layers.FirstOrDefault(old => old.Name == (before?.Name ?? name));
+            layer["tiles"] = JsonSerializer.SerializeToNode(own?.Tiles ?? TileGrid.Empty, Workspace.Json);
+        }
+        return layers;
+    }
+
     /// <summary>The cell of the map's plane under a ray, or null when the ray does not meet the plane within <paramref name="limit"/>.</summary>
     public static TileCell? CellAt(Node node, Vector2 cellSize, Ray ray, float limit = float.MaxValue)
     {

@@ -176,6 +176,64 @@ public sealed class PostVolumeTests
         }
     }
 
+    /// <summary>A table that a script assigns weighs its strength once, as one named by its key does.</summary>
+    [Theory]
+    [InlineData(0.25f, 0.2f)]
+    [InlineData(0.5f, 0.4f)]
+    [InlineData(1, 0.8f)]
+    public void A_scripts_table_fades_in_by_the_volumes_strength(float weight, float strength)
+    {
+        var (scene, app) = Stage();
+        var node = scene.CreatePostVolume("Grade", default, new() { Weight = weight, LutStrength = 0.8f });
+        app.GetPostVolume(node)!.LutTexture = new DynamicTexture(256, 16);
+        Assert.Equal(strength, app.GetBlendedPost().PostProcessing.LutStrength, 5);
+    }
+
+    [Fact]
+    public void The_blend_a_script_reads_is_a_copy_outside_the_volumes_too()
+    {
+        var (scene, app) = Stage();
+        app.GetBlendedPost().PostProcessing.Saturation = 0;
+        Assert.Equal(1, scene.Rendering.PostProcessing.Saturation);
+    }
+
+    [Fact]
+    public void An_image_that_is_no_colour_table_is_refused_or_reported_once()
+    {
+        var (scene, app) = Stage();
+        List<string> warnings = [];
+        void Listen(LogLevel level, string message, LogContext context) { if (message.Contains("300x7", StringComparison.Ordinal)) warnings.Add(message); }
+        Log.Traced += Listen;
+        try
+        {
+            scene.Rendering.PostProcessing.LutTexture = new DynamicTexture(300, 7);
+            app.GetBlendedPost();
+            app.GetBlendedPost();
+        }
+        finally { Log.Traced -= Listen; }
+        Assert.Single(warnings);
+
+        var folder = Directory.CreateTempSubdirectory("vultured-tables-");
+        try
+        {
+            var project = new Workspace(folder.FullName);
+            project.Initialize("Tables", demo: false);
+            foreach (var (name, width, height) in new[] { ("photo.tga", 64, 64), ("table.tga", 256, 16) })
+            {
+                // An uncompressed TGA: a header and 24 bits per pixel.
+                var image = new byte[18 + width * height * 3];
+                (image[2], image[12], image[13], image[14], image[16]) = (2, (byte)width, (byte)(width >> 8), (byte)height, 24);
+                File.WriteAllBytes(Path.Combine(project.Assets, name), image);
+            }
+            var assets = new ProjectAssets(project.Assets);
+            var type = ComponentEditing.Find("postVolume");
+            var node = new Scene().Root.Add(new Node("Grade"));
+            Assert.Contains("1024x32", Assert.Throws<ArgumentException>(() => type.Set(node, new() { ["lut"] = "photo.tga" }, assets)).Message);
+            type.Set(node, new() { ["lut"] = "table.tga" }, assets);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
     [Fact]
     public void Settings_survive_a_save_and_invalid_ones_make_no_volume()
     {

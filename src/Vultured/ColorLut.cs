@@ -12,6 +12,8 @@ public static class ColorLut
     /// <summary>The largest table the renderer takes: 64 levels, 4096 pixels wide.</summary>
     public const int MaxSize = 64;
 
+    internal const string Layout = "Use a strip of N tiles, N squared pixels wide and N high, with N from 2 to 64: 1024x32 for 32 levels.";
+
     /// <summary>The strip that changes no colour.</summary>
     public static byte[] Neutral(int size = 32) => Create(static color => color, size);
 

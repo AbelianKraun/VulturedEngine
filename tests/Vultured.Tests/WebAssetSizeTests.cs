@@ -33,6 +33,24 @@ public sealed class WebAssetSizeTests
         Assert.Equal((4, 2), (data.Width, data.Height));
     }
 
+    /// <summary>A colour table is 1024 pixels wide at the usual 32 levels, twice the default limit; halved it is no table.</summary>
+    [Fact]
+    public void ColourTablesKeepTheirSizeUnderTheDefaultLimits()
+    {
+        var table = Cook(1024, 32);
+        Assert.Same(table, WebAssetSize.Reduce(table, WebAssetSize.MaxColorSize, WebAssetSize.MaxDataSize));
+        var strip = Read(((TextureAsset)WebAssetSize.Reduce(Cook(1024, 64), WebAssetSize.MaxColorSize, WebAssetSize.MaxDataSize)).Ktx2);
+        Assert.Equal((512, 32), (strip.Width, strip.Height));
+
+        static TextureAsset Cook(int width, int height)
+        {
+            using var output = new MemoryStream();
+            CookedTexture.Write(output, new ImageResult { Width = width, Height = height, Data = new byte[width * height * 4], Comp = ColorComponents.RedGreenBlueAlpha },
+                srgb: true, normal: false);
+            return new TextureAsset(output.ToArray());
+        }
+    }
+
     private static CookedTexture.Data Read(byte[] ktx)
     {
         using var stream = new MemoryStream(ktx);

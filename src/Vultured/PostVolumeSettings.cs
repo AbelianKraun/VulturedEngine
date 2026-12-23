@@ -106,6 +106,7 @@ public sealed record PostVolumeSettings
         // The overrides obey the limits of the settings they replace.
         var post = new PostProcessSettings();
         PostVolumes.Apply(this, 1, post);
+        post.LutStrength = LutStrength ?? post.LutStrength;
         if (MinEv is null) post.MinEv = MathF.Min(post.MinEv, post.MaxEv);
         if (MaxEv is null) post.MaxEv = MathF.Max(post.MinEv, post.MaxEv);
         post.Validate();

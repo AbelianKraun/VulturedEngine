@@ -368,7 +368,7 @@ internal static class ComponentEditing
     private static void CheckPostVolume(PostVolumeSettings settings, ProjectAssets assets)
     {
         settings.Validate();
-        if (settings.Lut is { Length: > 0 } lut) assets.ValidateImage(lut);
+        if (settings.Lut is { Length: > 0 } lut) assets.ValidateColorTable(lut);
     }
 
     private static void CheckRipple(Node node, RippleSettings settings)
@@ -895,7 +895,7 @@ internal static class ComponentEditing
         {
             try
             {
-                if (type.Get(node) is not null) type.Set(node, values, assets);
+                if (type.Get(node) is not null) type.Set(node, type.Get(node) is TilemapSettings map ? TilemapEditing.KeepTiles(map, values) : values, assets);
                 else if (Conflict(node, type) is { } reason) throw new ArgumentException(reason);
                 else type.Set(node, Over(InitialPatch(node, type), values), assets);
             }
