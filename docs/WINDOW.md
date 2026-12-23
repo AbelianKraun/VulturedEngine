@@ -57,7 +57,7 @@ A monitor that is no longer there, or a damaged value, falls back to the project
 
 ## Set the project's defaults
 
-Choose **Project → Window** in the editor: size, mode, VSync, frame-rate cap and minimum size. The CLI and MCP command is `project_configure`:
+Open the **Project** tab of the inspector: size, mode, VSync, frame-rate cap and minimum size. The CLI and MCP command is `project_configure`:
 
 ```powershell
 & $editor call $project project_configure '{"width":1600,"height":900,"mode":"borderless","frameRateCap":120,"minimumWidth":960,"minimumHeight":540}'
