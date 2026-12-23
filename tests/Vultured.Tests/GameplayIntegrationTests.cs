@@ -503,4 +503,37 @@ public sealed class GameplayIntegrationTests : IDisposable
 
         Assert.Equal("slot", (await load!.WaitAsync(TimeSpan.FromSeconds(10))).Slot);
     }
+
+    [Fact]
+    public async Task A_saved_2D_body_flies_on_and_a_character_returns()
+    {
+        using var game = new Game(_root, new()
+        {
+            ["Level"] = scene =>
+            {
+                scene.Root.Add(new Node("Coin") { Id = CoinId, Components = new() { RigidBody2D = new() { GravityScale = 0, LinearDamping = 0, AngularDamping = 0 }, Saveable = new() } });
+                scene.Root.Add(new Node("Hero") { Id = MoonId, Components = new() { Character2D = new() { GravityScale = 0 }, Saveable = new() } });
+            },
+        });
+        game.Play("Level");
+        var app = game.App("Level");
+        var body = app.GetBody2D(game.Scene("Level").Root.Find("Coin")!)!;
+        (body.LinearVelocity, body.AngularVelocity) = (new(3, 2), 1.5f);
+        app.GetCharacter2D(game.Scene("Level").Root.Find("Hero")!)!.Position = new(-8, 4);
+        game.Frame(30);
+        var saved = body.Position;
+        await game.Saves.Save("slot");
+        game.Frame(60);
+
+        await game.Load("slot");
+
+        var root = game.Scene("Level").Root;
+        body = game.App("Level").GetBody2D(root.Find("Coin")!)!;
+        Assert.Equal((new Vector2(3, 2), 1.5f), (body.LinearVelocity, body.AngularVelocity));
+        Assert.InRange(Vector2.Distance(body.Position, saved), 0, 0.5f);
+        var from = body.Position;
+        game.Frame(60);
+        Assert.Equal(3, body.Position.X - from.X, 0.1f);
+        Assert.Equal(-8, game.App("Level").GetCharacter2D(root.Find("Hero")!)!.Position.X, 0.01f);
+    }
 }

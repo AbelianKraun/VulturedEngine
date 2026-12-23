@@ -309,7 +309,10 @@ public sealed partial class PhysicsWorld2D
         }
         // Contacts are made before the surfaces meet, as far ahead as the two can come in this step.
         var speed = (b.LinearVelocity - a.LinearVelocity).Length() + MathF.Abs(a.AngularVelocity) * a.Extent + MathF.Abs(b.AngularVelocity) * b.Extent;
-        var reach = 4 * Math2D.Slop + speed * seconds;
+        var reach = 8 * Math2D.Slop + speed * seconds;
+        // A little more to part than to meet. A character keeps a gap, and follows ground that gives way one step late.
+        var character = a.ReportsStatic || b.ReportsStatic;
+        var touches = character ? contact.Touching ? reach : 4 * Math2D.Slop : (contact.Touching ? 5 : 1) * Math2D.Slop;
         var manifold = contact.A.Link is { } link ? Collide2D.Chain(contact.A.Hull, link, contact.B.Hull, pose, reach)
             : Collide2D.Hulls(contact.A.Hull, contact.B.Hull, pose, reach);
         if (contact.A.Collider.OneWay) PassOneWay(contact, contact.A, contact.B, flipped: false, reach, ref manifold);
@@ -320,9 +323,7 @@ public sealed partial class PhysicsWorld2D
             manifold.KeepImpulses(contact.Manifold);
         }
         contact.Manifold = manifold;
-        // A little more to part than to meet. A character always keeps a gap.
-        var gap = contact.Touching || a.ReportsStatic || b.ReportsStatic ? 4 * Math2D.Slop : Math2D.Slop;
-        contact.Touching = manifold.Count > 0 && manifold.Separation <= gap;
+        contact.Touching = manifold.Count > 0 && manifold.Separation <= touches;
     }
 
     /// <summary>

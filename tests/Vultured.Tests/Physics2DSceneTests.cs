@@ -433,4 +433,28 @@ public sealed class Physics2DSceneTests : IDisposable
         scene.Clear();
         Assert.Equal(new Vector2(0, -9.81f), scene.Gravity2D);
     }
+
+    [Fact]
+    public void Ground_that_gives_way_under_a_character_is_one_contact()
+    {
+        Node? last = null;
+        for (var index = 0; index < 8; index++)
+        {
+            var plank = _stage.Add($"Plank {index}", new()
+            {
+                RigidBody2D = Box(0.5f, 0.12f) with { Mass = 4 },
+                Joint2D = new() { BodyB = last?.Id.ToString(), Anchor = new(-0.25f, 0) },
+            }, new(-1.75f + index * 0.5f, 0, 0));
+            last = plank;
+        }
+        _stage.Add("End", new() { Joint2D = new() { BodyA = last!.Id.ToString() } }, new(2, 0, 0));
+        _stage.Run(1);
+        var hero = _stage.Add("Hero", new() { Character2D = new() { Keyboard = false } }, new(0.25f, 0.6f, 0));
+        var recorder = _stage.App.AddBehaviour<Recorder>(hero);
+        _stage.Run(2);
+        Assert.True(_stage.App.GetCharacter2D(hero)!.IsGrounded);
+        foreach (var plank in recorder.Calls.Select(call => call.Other).Distinct())
+            Assert.Single(recorder.Calls, call => call.Kind == "enter" && call.Other == plank);
+        Assert.NotEmpty(recorder.Calls);
+    }
 }
