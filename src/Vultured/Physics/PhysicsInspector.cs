@@ -31,13 +31,13 @@ public static class PhysicsInspector
             if (ImGui.Checkbox("Kinematic", ref kinematic)) { body.IsKinematic = kinematic; changed = true; }
 
             var density = body.Density;
-            if (ImGui.DragFloat("Density (kg/m3)", ref density, 5f, 1f, 20000f)) { body.Density = density; changed = true; }
+            if (Drag("Density (kg/m3)", ref density, 5f, 1f, 20000f)) { body.Density = density; changed = true; }
 
             var mass = body.Mass;
-            if (ImGui.DragFloat("Mass (kg)", ref mass, 0.1f, 0.001f, 100000f)) { body.Mass = mass; changed = true; }
+            if (Drag("Mass (kg)", ref mass, 0.1f, 0.001f, 100000f)) { body.Mass = mass; changed = true; }
 
             var damping = body.AngularDamping;
-            if (ImGui.DragFloat("Angular damping", ref damping, 0.01f, 0f, 100f)) { body.AngularDamping = damping; changed = true; }
+            if (Drag("Angular damping", ref damping, 0.01f, 0f, 100f)) { body.AngularDamping = damping; changed = true; }
             changed |= DrawMotion(body);
         }
 
@@ -58,14 +58,21 @@ public static class PhysicsInspector
         return changed;
     }
 
+    // Without the flag a number typed after Ctrl+click skips the range, and the setters throw on most of those.
+    private static bool Drag(string label, ref float value, float speed, float min, float max) =>
+        ImGui.DragFloat(label, ref value, speed, min, max, "%.3f", ImGuiSliderFlags.AlwaysClamp);
+
+    private static bool Slider(string label, ref float value, float min, float max) =>
+        ImGui.SliderFloat(label, ref value, min, max, "%.3f", ImGuiSliderFlags.AlwaysClamp);
+
     private static bool DrawMotion(PhysicsBody body)
     {
         var changed = false;
         var linearDamping = body.LinearDamping;
-        if (ImGui.DragFloat("Linear damping", ref linearDamping, 0.01f, 0f, 100f)) { body.LinearDamping = linearDamping; changed = true; }
+        if (Drag("Linear damping", ref linearDamping, 0.01f, 0f, 100f)) { body.LinearDamping = linearDamping; changed = true; }
 
         var gravityScale = body.GravityScale;
-        if (ImGui.DragFloat("Gravity scale", ref gravityScale, 0.01f, -10f, 10f)) { body.GravityScale = gravityScale; changed = true; }
+        if (Drag("Gravity scale", ref gravityScale, 0.01f, -10f, 10f)) { body.GravityScale = gravityScale; changed = true; }
 
         var detection = (int)body.CollisionDetection;
         if (ImGui.Combo("Collision detection", ref detection, DetectionNames, DetectionNames.Length))
@@ -81,11 +88,11 @@ public static class PhysicsInspector
         if (locked != before) { body.LockedAxes = (BodyAxes)locked; changed = true; }
 
         var maxLinear = body.MaxLinearVelocity;
-        if (ImGui.DragFloat("Max speed (m/s, 0 = none)", ref maxLinear, 0.5f, 0f, 10000f)) { body.MaxLinearVelocity = maxLinear; changed = true; }
+        if (Drag("Max speed (m/s, 0 = none)", ref maxLinear, 0.5f, 0f, 10000f)) { body.MaxLinearVelocity = maxLinear; changed = true; }
         var maxAngular = body.MaxAngularVelocity;
-        if (ImGui.DragFloat("Max spin (rad/s, 0 = none)", ref maxAngular, 0.5f, 0f, 10000f)) { body.MaxAngularVelocity = maxAngular; changed = true; }
+        if (Drag("Max spin (rad/s, 0 = none)", ref maxAngular, 0.5f, 0f, 10000f)) { body.MaxAngularVelocity = maxAngular; changed = true; }
         var sleepThreshold = body.SleepThreshold;
-        if (ImGui.DragFloat("Sleep threshold (m2/s2)", ref sleepThreshold, 0.001f, 0f, 10f)) { body.SleepThreshold = sleepThreshold; changed = true; }
+        if (Drag("Sleep threshold (m2/s2)", ref sleepThreshold, 0.001f, 0f, 10f)) { body.SleepThreshold = sleepThreshold; changed = true; }
 
         int position = body.SolverPositionIterations, velocity = body.SolverVelocityIterations;
         var iterations = ImGui.SliderInt("Position iterations", ref position, 1, 255);
@@ -145,11 +152,11 @@ public static class PhysicsInspector
 
         var material = collider.Material;
         var staticFriction = material.StaticFriction;
-        if (ImGui.SliderFloat("Static friction", ref staticFriction, 0f, 2f)) { material.StaticFriction = staticFriction; changed = true; }
+        if (Slider("Static friction", ref staticFriction, 0f, 2f)) { material.StaticFriction = staticFriction; changed = true; }
         var dynamicFriction = material.DynamicFriction;
-        if (ImGui.SliderFloat("Dynamic friction", ref dynamicFriction, 0f, 2f)) { material.DynamicFriction = dynamicFriction; changed = true; }
+        if (Slider("Dynamic friction", ref dynamicFriction, 0f, 2f)) { material.DynamicFriction = dynamicFriction; changed = true; }
         var restitution = material.Restitution;
-        if (ImGui.SliderFloat("Restitution", ref restitution, 0f, 1f)) { material.Restitution = restitution; changed = true; }
+        if (Slider("Restitution", ref restitution, 0f, 1f)) { material.Restitution = restitution; changed = true; }
         ImGui.TextWrapped("Material values apply to every collider sharing it.");
         return changed;
     }
@@ -180,8 +187,8 @@ public static class PhysicsInspector
         }
         if (breakable)
         {
-            var edited = ImGui.DragFloat("Break force (N)", ref force, 10f, 0f, 1e7f);
-            edited |= ImGui.DragFloat("Break torque (Nm)", ref torque, 10f, 0f, 1e7f);
+            var edited = Drag("Break force (N)", ref force, 10f, 0f, 1e7f);
+            edited |= Drag("Break torque (Nm)", ref torque, 10f, 0f, 1e7f);
             if (edited) { joint.SetBreakLimits(force, torque); changed = true; }
         }
 
@@ -197,8 +204,8 @@ public static class PhysicsInspector
                 var motorChanged = ImGui.Checkbox("Motor", ref motor);
                 if (motor)
                 {
-                    motorChanged |= ImGui.DragFloat("Target speed (rad/s)", ref speed, 0.05f, -100f, 100f);
-                    motorChanged |= ImGui.DragFloat("Max torque (Nm)", ref maxTorque, 1f, 0f, 1e6f);
+                    motorChanged |= Drag("Target speed (rad/s)", ref speed, 0.05f, -100f, 100f);
+                    motorChanged |= Drag("Max torque (Nm)", ref maxTorque, 1f, 0f, 1e6f);
                 }
                 if (motorChanged)
                 {
@@ -233,8 +240,8 @@ public static class PhysicsInspector
                 var coneChanged = ImGui.Checkbox("Cone limit", ref cone);
                 if (cone)
                 {
-                    coneChanged |= ImGui.SliderFloat("Y half-angle (deg)", ref y, 1f, 179f);
-                    coneChanged |= ImGui.SliderFloat("Z half-angle (deg)", ref z, 1f, 179f);
+                    coneChanged |= Slider("Y half-angle (deg)", ref y, 1f, 179f);
+                    coneChanged |= Slider("Z half-angle (deg)", ref z, 1f, 179f);
                 }
                 if (coneChanged)
                 {
@@ -248,12 +255,12 @@ public static class PhysicsInspector
                 var min = rope.MinDistance;
                 var max = rope.MaxDistance ?? 0f;
                 var hasMax = rope.MaxDistance is not null;
-                var rangeChanged = ImGui.DragFloat("Min (m)", ref min, 0.01f, 0f, 1000f);
+                var rangeChanged = Drag("Min (m)", ref min, 0.01f, 0f, 1000f);
                 rangeChanged |= ImGui.Checkbox("Max", ref hasMax);
                 if (hasMax)
                 {
                     if (rope.MaxDistance is null) max = Math.Max(min, rope.Distance);
-                    rangeChanged |= ImGui.DragFloat("Max (m)", ref max, 0.01f, 0f, 1000f);
+                    rangeChanged |= Drag("Max (m)", ref max, 0.01f, 0f, 1000f);
                 }
                 if (rangeChanged) { rope.SetRange(min, hasMax ? Math.Max(min, max) : null); changed = true; }
                 var spring = rope.SpringEnabled;
@@ -262,8 +269,8 @@ public static class PhysicsInspector
                 var springChanged = ImGui.Checkbox("Spring", ref spring);
                 if (spring)
                 {
-                    springChanged |= ImGui.DragFloat("Stiffness", ref stiffness, 1f, 0f, 100000f);
-                    springChanged |= ImGui.DragFloat("Damping", ref damping, 0.1f, 0f, 10000f);
+                    springChanged |= Drag("Stiffness", ref stiffness, 1f, 0f, 100000f);
+                    springChanged |= Drag("Damping", ref damping, 0.1f, 0f, 10000f);
                 }
                 if (springChanged)
                 {
@@ -296,8 +303,8 @@ public static class PhysicsInspector
         var edited = ImGui.Checkbox(label, ref enabled);
         if (enabled)
         {
-            edited |= ImGui.DragFloat("Lower (deg)", ref lo, 0.5f, -179f, 179f);
-            edited |= ImGui.DragFloat("Upper (deg)", ref hi, 0.5f, -179f, 179f);
+            edited |= Drag("Lower (deg)", ref lo, 0.5f, -179f, 179f);
+            edited |= Drag("Upper (deg)", ref hi, 0.5f, -179f, 179f);
         }
         if (!edited) return false;
         if (!enabled) clear();
@@ -319,7 +326,7 @@ public static class PhysicsInspector
             case ColliderShape.Sphere sphere:
             {
                 var radius = sphere.Radius;
-                if (!ImGui.DragFloat("Radius", ref radius, 0.01f, 0.01f, 1000f)) return false;
+                if (!Drag("Radius", ref radius, 0.01f, 0.01f, 1000f)) return false;
                 collider.Shape = new ColliderShape.Sphere(Math.Max(radius, 0.01f));
                 return true;
             }
@@ -327,8 +334,8 @@ public static class PhysicsInspector
             {
                 var radius = capsule.Radius;
                 var height = capsule.Height;
-                var edited = ImGui.DragFloat("Radius", ref radius, 0.01f, 0.01f, 1000f);
-                edited |= ImGui.DragFloat("Height", ref height, 0.01f, 0.02f, 1000f);
+                var edited = Drag("Radius", ref radius, 0.01f, 0.01f, 1000f);
+                edited |= Drag("Height", ref height, 0.01f, 0.02f, 1000f);
                 if (!edited) return false;
                 collider.Shape = new ColliderShape.Capsule(Math.Max(radius, 0.01f), Math.Max(height, 2 * Math.Max(radius, 0.01f)));
                 return true;

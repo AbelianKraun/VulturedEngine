@@ -1,4 +1,5 @@
 using System.Numerics;
+using ImGuiNET;
 using Vultured.Editor;
 using Vultured.Physics;
 
@@ -257,6 +258,93 @@ public class PhysicsBodySettingsTests
         Assert.Equal(new Vector3(1, 2, 3), body.InertiaTensor);
         Run(world, 30);
         Assert.Equal(5, body.Position.Y);
+    }
+
+    [PhysXTheory]
+    [InlineData(0.5f, 0)]
+    [InlineData(0, 0.7f)]
+    [InlineData(0.5f, 0.7f)]
+    public void An_inertia_override_acts_about_the_body_axes(float center, float colliderAngle)
+    {
+        using var world = new PhysicsWorld(new() { Gravity = Vector3.Zero });
+        foreach (var axis in new[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ })
+        {
+            var body = world.CreateDynamic(new ColliderShape.Box(new(1, 2, 0.5f)), Vector3.Zero);
+            body.Colliders[0].OffsetRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, colliderAngle);
+            body.Mass = 1;
+            body.AngularDamping = 0;
+            if (center != 0) body.CenterOfMassOffset = new(center, center, 0);
+            body.InertiaTensor = new(1, 10, 100);
+            var centerOfMass = body.CenterOfMass;
+            body.ApplyAngularImpulse(axis);
+            Run(world, 1);
+            Assert.True(Vector3.Distance(axis / new Vector3(1, 10, 100), body.AngularVelocity) < 1e-3f, $"{axis}: {body.AngularVelocity}");
+            Assert.Equal(new Vector3(center, center, 0), centerOfMass);
+            body.Destroy();
+        }
+    }
+
+    [PhysXFact]
+    public void Numbers_typed_into_the_runtime_inspector_stay_in_their_range()
+    {
+        using var world = new PhysicsWorld();
+        var body = world.CreateDynamic(new ColliderShape.Box(Vector3.One), Vector3.Zero);
+        (body.LinearDamping, body.AngularDamping, body.MaxLinearVelocity, body.MaxAngularVelocity, body.SleepThreshold) = (1, 1, 1, 1, 1);
+        var joint = world.CreateRevoluteJoint(null, body, JointFrames.FromWorld(null, body, Vector3.Zero));
+        joint.SetBreakLimits(1, 1);
+        joint.SetMotor(1, 1);
+
+        TypeIntoEveryField("-1", () => PhysicsInspector.DrawBody(body));
+        Assert.Equal(-1, body.GravityScale);
+        Assert.Equal((0, 0, 0, 0, 0), (body.LinearDamping, body.AngularDamping, body.MaxLinearVelocity, body.MaxAngularVelocity, body.SleepThreshold));
+        Assert.True(body.Mass > 0);
+        TypeIntoEveryField("1e99", () => PhysicsInspector.DrawBody(body));
+        Assert.Equal((10, 100), (body.GravityScale, body.LinearDamping));
+
+        TypeIntoEveryField("-1", () => PhysicsInspector.DrawJoint(joint));
+        Assert.Equal((0, 0, -1, 0), (joint.BreakForce, joint.BreakTorque, joint.MotorVelocity, joint.MotorMaxTorque));
+    }
+
+    /// <summary>Focuses the widgets one after the other as Tab does, and types <paramref name="text"/> and Enter into each.</summary>
+    private static void TypeIntoEveryField(string text, Action draw)
+    {
+        var previous = ImGui.GetCurrentContext();
+        var context = ImGui.CreateContext();
+        ImGui.SetCurrentContext(context);
+        try
+        {
+            var io = ImGui.GetIO();
+            io.DisplaySize = new(1000, 2000);
+            io.Fonts.GetTexDataAsRGBA32(out IntPtr _, out _, out _);
+            for (var field = 0; field < 40; field++)
+            {
+                Frame(field);
+                Frame();
+                io.AddInputCharactersUTF8(text);
+                Frame();
+                io.AddKeyEvent(ImGuiKey.Enter, true);
+                Frame();
+                io.AddKeyEvent(ImGuiKey.Enter, false);
+                Frame();
+            }
+        }
+        finally
+        {
+            ImGui.DestroyContext(context);
+            ImGui.SetCurrentContext(previous);
+        }
+
+        void Frame(int? focus = null)
+        {
+            ImGui.NewFrame();
+            ImGui.SetNextWindowPos(Vector2.Zero);
+            ImGui.SetNextWindowSize(new(1000, 2000));
+            ImGui.Begin("Inspector");
+            if (focus is { } field) ImGui.SetKeyboardFocusHere(field);
+            draw();
+            ImGui.End();
+            ImGui.EndFrame();
+        }
     }
 
     [Fact]

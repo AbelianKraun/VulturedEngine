@@ -343,6 +343,11 @@ public sealed unsafe class PhysicsBody : IFluidBody
         else PxRigidBodyExt_updateMassAndInertia_1(body, _density, centerPointer, false);
         if (_inertia is { } inertia)
         {
+            // The mass frame still has the shapes' principal axes; the override is given about the body's.
+            Vector3 position = PxRigidBody_getCMassLocalPose(body).p;
+            var rotation = Quaternion.Identity;
+            var frame = PxTransform_new_5((PxVec3*)&position, (PxQuat*)&rotation);
+            PxRigidBody_setCMassLocalPose_mut(body, &frame);
             PxVec3 diagonal = inertia;
             PxRigidBody_setMassSpaceInertiaTensor_mut(body, &diagonal);
         }
