@@ -204,9 +204,8 @@ void main() {
     float roughness = mix(0.10, 0.48, foam);
 #endif
     float fresnel = 0.0204 + 0.9796 * pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0);
-    float lastMip = float(textureQueryLevels(prefilteredMap) - 1);
     vec3 mirrored = reflect(-view, normal);
-    vec3 reflected = textureLod(prefilteredMap, mirrored, roughness * lastMip).rgb;
+    vec3 reflected = reflectedSurroundings(worldPosition, mirrored, roughness);
     float sun = 1.0;
 #ifndef REALISTIC_OCEAN
     vec2 pixelUv = uv;

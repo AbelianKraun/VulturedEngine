@@ -58,6 +58,13 @@ internal sealed partial class EditorApp
             DragEdit("2D gravity", EditorWidgets.DragFloat2("Gravity (m/s²)", ref gravity, 0.05f, -1000, 1000), () => _editScene.Gravity2D = gravity);
             ImGui.SetItemTooltip("Pulls Rigid body 2D and Character 2D objects. Set both to 0 for games seen from above.");
         }
+        if (Section(EditorIcon.Image, "Reflection probes"))
+        {
+            var budget = _editScene.Rendering.ReflectionProbeFaceBudget;
+            DragEdit("reflection probe budget", EditorWidgets.DragInt("Faces per frame", ref budget, 1, 0, ReflectionProbeQueue.Faces, "%d", ImGuiSliderFlags.AlwaysClamp),
+                () => _editScene.Rendering.ReflectionProbeFaceBudget = budget);
+            ImGui.SetItemTooltip("How many of the six faces of a new picture are drawn per frame. 0 keeps the pictures there are.");
+        }
         if (Section(EditorIcon.Atom, "PhysX queries")) DrawPhysicsQuery();
         if (!any) EditorWidgets.EmptyState("No matching sections. Try sky, weather or terrain.");
 

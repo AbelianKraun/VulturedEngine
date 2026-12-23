@@ -64,6 +64,10 @@ internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, Bui
                 yield return Warning("Force zone", "The browser simulates no bodies: the zone pushes only characters and particles.");
             if (c.PostVolume is { DepthOfField: true } or { MotionBlur: true })
                 yield return Warning("Post volume", "The browser omits the volume's depth of field and motion blur.");
+            if (c.ReflectionProbe is { Mode: ReflectionProbeMode.Realtime })
+                yield return Warning("Reflection probe", "The browser keeps the probe's baked picture: it takes none at runtime.");
+            if (c.ReflectionProbe is not null && scene.Baking.ReflectionAsset is null)
+                yield return Warning("Reflection probe", "The probe has no baked picture, so the browser reflects the sky here. Bake the reflection probes.");
             if (c.PointLight is { CastShadows: true } && rendering.PointShadowBudget > 0)
                 yield return Warning("Point shadows", "Point lights illuminate objects without casting shadows.");
             if (c is { SpotLight.CastShadows: true } or { AreaLight.CastShadows: true } && rendering.SpotShadowBudget > 0)

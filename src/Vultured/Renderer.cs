@@ -124,6 +124,8 @@ public sealed unsafe partial class Renderer : IDisposable
         public Vector4 SoftShadows;
         public GpuShadowTileArray ShadowTiles;
         public GpuShadowArray LocalShadows;
+        public Vector4 ReflectionProbeCount;
+        public ReflectionProbeArray ReflectionProbes;
 
         internal static FrameUniforms ForCamera(Camera camera, Extent2D extent)
         {
@@ -140,6 +142,12 @@ public sealed unsafe partial class Renderer : IDisposable
                     LightClusters.Slices / FogMath.LogDepthRange(camera.Near, camera.Far)),
             };
         }
+    }
+
+    [InlineArray(Vultured.ReflectionProbes.MaxVisible)]
+    internal struct ReflectionProbeArray
+    {
+        private GpuReflectionProbe _first;
     }
 
     [InlineArray(ShadowCascades.Count)]
@@ -382,7 +390,8 @@ public sealed unsafe partial class Renderer : IDisposable
             (DescriptorType.CombinedImageSampler, FogLightStages),
             (DescriptorType.CombinedImageSampler, FogLightStages),
             (DescriptorType.CombinedImageSampler, FogLightStages),
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit)); // 39: the shadow atlas as plain depth.
+            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 39: the shadow atlas as plain depth.
+            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit)); // 40: reflection probe pictures.
         var materialBindings = new (DescriptorType, ShaderStageFlags)[LayerDataBinding + 1];
         Array.Fill(materialBindings, (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit));
         for (var binding = 0; binding < 5; binding++)
@@ -555,6 +564,7 @@ public sealed unsafe partial class Renderer : IDisposable
     public void ReleaseSceneResources()
     {
         ReleaseMirrors();
+        ReleaseReflectionProbes();
         ReleaseLightmaps();
         DisposeViews();
         ReleaseRayResources();
@@ -626,7 +636,8 @@ public sealed unsafe partial class Renderer : IDisposable
         _projectorCandidates.Clear();
         _projectorCandidates.AddRange(projectors);
         PrepareMirrors(items, mirrorBudget);
-        var useViews = !views.IsEmpty || _liveMirrors.Count != 0 || camera.Flat?.Layout is { Upscale: true };
+        PrepareReflectionProbes(camera, views);
+        var useViews = !views.IsEmpty || _liveMirrors.Count != 0 || _probeFaces > 0 || camera.Flat?.Layout is { Upscale: true };
         if (useViews)
         {
             if (views.IsEmpty)
@@ -637,7 +648,7 @@ public sealed unsafe partial class Renderer : IDisposable
             else PlanViews(views);
         }
         PrepareObjectMotion(items, views);
-        PlanLocalShadows(WeatherLights(pointLights, default, uint.MaxValue), spotLights, rectLights, camera.Position);
+        PlanLocalShadows(WeatherLights(pointLights, default, uint.MaxValue), spotLights, rectLights, LocalShadowEye(camera));
         FrameUniforms uniforms = default;
         if (!useViews)
         {
@@ -928,6 +939,7 @@ public sealed unsafe partial class Renderer : IDisposable
         uniforms.LightGrid = new Vector4(LightClusters.TilesX, LightClusters.TilesY, LightClusters.Slices, lightCount);
         if (SupportsRayQuery && RayTracing.Shadows && sharedShadows is null)
             uniforms.RayShadowLights = SelectRayShadowLights(pointLights.Length, spotLights.Length, lightCount);
+        uniforms.ReflectionProbeCount.X = ReflectionProbes.Fill(camera.Position, _probeMaps.Mips, _capturingProbe, uniforms.ReflectionProbes);
         return uniforms;
     }
 
@@ -983,6 +995,7 @@ public sealed unsafe partial class Renderer : IDisposable
             _gd.RecordTextureUpdates(cmd, _frameIndex);
             _profiler.End(cmd, uploads);
         }
+        _probeMaps.RecordChanges(cmd);
         BeforeScene?.Invoke(cmd);
         RecordWaterSimulation(cmd);
 
@@ -1595,7 +1608,7 @@ public sealed unsafe partial class Renderer : IDisposable
         {
             new(DescriptorType.UniformBuffer, FramesInFlight),
             new(DescriptorType.StorageBuffer, FramesInFlight * 6 + (MaxMaterials + 2) * 2), // Frame storage, lightmap coordinates and dynamic layer data.
-            new(DescriptorType.CombinedImageSampler, FramesInFlight * (29 + MaxVisibleProjectors) + (MaxMaterials + 2) * (MaterialSamplerCount + LayerSamplerCount)),
+            new(DescriptorType.CombinedImageSampler, FramesInFlight * (30 + MaxVisibleProjectors) + (MaxMaterials + 2) * (MaterialSamplerCount + LayerSamplerCount)),
         };
         var info = new DescriptorPoolCreateInfo
         {

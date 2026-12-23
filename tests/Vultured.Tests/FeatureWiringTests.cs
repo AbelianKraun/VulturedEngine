@@ -99,6 +99,7 @@ public sealed class FeatureWiringTests
     [InlineData("cameraShakeSource", "radius", "60")]
     [InlineData("acousticZone", "priority", "3")]
     [InlineData("postVolume", "vignette", "0.4")]
+    [InlineData("reflectionProbe", "priority", "2")]
     [InlineData("audio", "occlusion", "true")]
     public void New_components_take_an_edit_on_several_nodes_and_a_preset(string name, string field, string json)
     {

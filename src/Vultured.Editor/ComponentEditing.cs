@@ -222,6 +222,8 @@ internal static class ComponentEditing
         new("postVolume", "Post volume", typeof(PostVolumeSettings), config => config.PostVolume,
             (config, value) => config with { PostVolume = (PostVolumeSettings?)value },
             (_, value, assets) => CheckPostVolume((PostVolumeSettings)value, assets)),
+        new("reflectionProbe", "Reflection probe", typeof(ReflectionProbeSettings), config => config.ReflectionProbe,
+            (config, value) => config with { ReflectionProbe = (ReflectionProbeSettings?)value }, (_, value, _) => ((ReflectionProbeSettings)value).Validate()),
         new("water", "Water", typeof(WaterSettings), config => config.Water,
             (config, value) => config with { Water = (WaterSettings?)value },
             (node, value, assets) => CheckWater(node, (WaterSettings)value, assets)),
@@ -993,7 +995,7 @@ internal static class ComponentEditing
 
     public static string Category(ComponentType type) => type.Name switch
     {
-        "meshRenderer" or "sprite" or "tilemap" or "material" or "decal" or "projector" or "mirror" or "camera" or "camera2D" or "virtualCamera" or "cameraShakeSource" or "worldText" or "paint" or "dynamicLayers" or "postVolume" => "Rendering",
+        "meshRenderer" or "sprite" or "tilemap" or "material" or "decal" or "projector" or "mirror" or "camera" or "camera2D" or "virtualCamera" or "cameraShakeSource" or "worldText" or "paint" or "dynamicLayers" or "postVolume" or "reflectionProbe" => "Rendering",
         "directionalLight" or "pointLight" or "spotLight" or "areaLight" => "Lighting",
         "particles" or "trail" or "flame" or "electricArc" or "water" or "ripple" => "Effects",
         "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" or "forceZone" or "rigidBody2D" or "joint2D" or "character2D" => "Physics",
@@ -1125,6 +1127,9 @@ internal static class ComponentEditing
             "virtualCamera.dollyPosition" => "Dolly position (0–1)",
             "cameraShakeSource.onAppear" => "Shake when it appears",
             "forceZone.layerMask" => "Body layers",
+            "reflectionProbe.layerMask" => "Layers in the picture",
+            "reflectionProbe.resolution" => "Resolution (px)",
+            "reflectionProbe.updateRate" => "Pictures per second",
             "audio.clip" => "Sound",
             "audio.bus" or "video.bus" => "Mixer bus",
             "audio.lowPass" or "acousticZone.lowPass" => "Low-pass",
@@ -1201,7 +1206,9 @@ internal static class ComponentEditing
             + "virtualCamera.near virtualCamera.far virtualCamera.orthographicSize virtualCamera.followOffset virtualCamera.distance virtualCamera.shoulder "
             + "virtualCamera.collisionRadius virtualCamera.dollyStart virtualCamera.dollyEnd virtualCamera.lookAtOffset cameraShakeSource.innerRadius cameraShakeSource.radius "
             + "forceZone.size forceZone.radius forceZone.height acousticZone.size acousticZone.radius acousticZone.blend "
-            + "camera2D.offset camera2D.deadZone camera2D.lookAheadLimit camera2D.boundsMin camera2D.boundsMax postVolume.size postVolume.radius postVolume.blendDistance postVolume.focusDistance"),
+            + "camera2D.offset camera2D.deadZone camera2D.lookAheadLimit camera2D.boundsMin camera2D.boundsMax postVolume.size postVolume.radius postVolume.blendDistance postVolume.focusDistance "
+            + "reflectionProbe.size reflectionProbe.radius reflectionProbe.offset reflectionProbe.blendDistance reflectionProbe.projectionSize "
+            + "reflectionProbe.projectionOffset reflectionProbe.nearDistance reflectionProbe.farDistance"),
         ("mm", "postVolume.focalLength"),
         ("f-stop", "postVolume.aperture"),
         ("stops", "postVolume.exposureCompensation"),

@@ -155,6 +155,9 @@
                       ../Vultured/PostUniforms.cs;
                       ../Vultured/PostVolumeSettings.cs;
                       ../Vultured/PostVolumes.cs;
+                      ../Vultured/ReflectionProbeSettings.cs;
+                      ../Vultured/ReflectionProbes.cs;
+                      ../Vultured/Baking/ReflectionBake.cs;
                       ../Vultured/ExposureMeter.cs;
                       ../Vultured/ColorLut.cs;
                       ../Vultured/PrefabLink.cs;

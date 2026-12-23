@@ -990,6 +990,69 @@ fn environment_radiance(direction: vec3f, pixel: vec2f) -> vec3f {
 @group(0) @binding(26) var screen_ao: texture_2d<f32>;
 @group(0) @binding(27) var screen_reflection: texture_2d<f32>;
 override opaque_pass: bool = false;
+
+// Reflection probes (reflection_probes.glsl): the baked pictures of the scene's surroundings, which replace the sky in
+// reflections inside their volumes. Mirrors GpuReflectionProbe in ReflectionProbes.cs.
+struct ReflectionProbe {
+    axis_x: vec4f,
+    axis_y: vec4f,
+    axis_z: vec4f,
+    center: vec4f,
+    extent: vec4f,
+    box_min: vec4f,
+    box_max: vec4f,
+    picture: vec4f,
+};
+struct ReflectionProbes {
+    count: vec4u,
+    items: array<ReflectionProbe, 16>,
+};
+@group(0) @binding(33) var<uniform> reflection_probes: ReflectionProbes;
+@group(0) @binding(34) var reflection_probe_map: texture_cube_array<f32>;
+
+fn probe_local(probe: ReflectionProbe, v: vec4f) -> vec3f {
+    return vec3f(dot(probe.axis_x, v), dot(probe.axis_y, v), dot(probe.axis_z, v));
+}
+
+// 1 inside the volume, falling to 0 over the blend distance. The centimetre keeps walls on the boundary inside.
+fn probe_weight(probe: ReflectionProbe, position: vec3f) -> f32 {
+    let local = position - probe.center.xyz;
+    let outside = select(length(max(abs(local) - probe.extent.xyz, vec3f(0))), length(local) - probe.extent.x, probe.extent.w > 0.0) - 0.01;
+    if outside <= 0.0 { return 1.0; }
+    return select(0.0, 1.0 - outside / probe.center.w, outside < probe.center.w);
+}
+
+// Where the reflection leaves the projection box, seen from the place of the picture (Lagarde and Zanuttini 2012).
+fn probe_direction(probe: ReflectionProbe, local: vec3f, direction: vec3f) -> vec3f {
+    let along = probe_local(probe, vec4f(direction, 0));
+    if probe.box_min.w == 0.0 { return along; }
+    let start = clamp(local, probe.box_min.xyz, probe.box_max.xyz);
+    let safe = select(along, vec3f(1e-6), abs(along) < vec3f(1e-6));
+    let reach = max((probe.box_min.xyz - start) / safe, (probe.box_max.xyz - start) / safe);
+    let hit = start + along * min(reach.x, min(reach.y, reach.z));
+    return select(along, hit, dot(hit, hit) > 1e-8);
+}
+
+// What a surface reflects of its surroundings: the first two probes that reach it, then the prefiltered sky.
+fn reflected_surroundings(position: vec3f, direction: vec3f, roughness: f32) -> vec3f {
+    let max_mip = f32(textureNumLevels(prefiltered_map) - 1);
+    let sky = textureSampleLevel(prefiltered_map, light_sampler, direction, roughness * max_mip).rgb;
+    var sum = vec3f(0);
+    var remaining = 1.0;
+    var used = 0;
+    for (var i = 0u; i < reflection_probes.count.x && used < 2 && remaining > 0.0; i++) {
+        let probe = reflection_probes.items[i];
+        let local = probe_local(probe, vec4f(position, 1));
+        let weight = probe_weight(probe, local);
+        if weight <= 0.0 { continue; }
+        sum += remaining * weight * probe.box_max.w * textureSampleLevel(reflection_probe_map, light_sampler,
+            probe_direction(probe, local, direction), i32(probe.picture.x), probe.picture.y + roughness * probe.picture.z).rgb;
+        remaining *= 1.0 - weight;
+        used++;
+    }
+    return sum + remaining * sky;
+}
+
 struct IblFace {
     face_roughness: vec4f, // x = cube face, y = roughness of the prefiltered mip
 };
@@ -1123,8 +1186,8 @@ fn importance_sample_ggx(xi: vec2f, n: vec3f, a: f32) -> vec3f {
 
 // The split-sum ambient of environment() in surface_lighting.glsl: irradiance for the diffuse lobe, the prefiltered
 // cube for the specular one, with the screen-space AO and reflections on opaque surfaces.
-fn environment(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f, pixel: vec2f) -> vec3f {
-    let ambient = ambient_light(albedo, metallic, roughness, n, v, pixel, 0.04);
+fn environment(position: vec3f, albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f, pixel: vec2f) -> vec3f {
+    let ambient = ambient_light(position, albedo, metallic, roughness, n, v, pixel, 0.04);
     return ambient.diffuse + ambient.specular;
 }
 
@@ -1134,13 +1197,12 @@ struct Ambient {
 };
 
 // environment() with its diffuse and specular lobes apart, for a dielectric reflectance of the material's index of refraction.
-fn ambient_light(albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f, pixel: vec2f, dielectric: f32) -> Ambient {
+fn ambient_light(position: vec3f, albedo: vec3f, metallic: f32, roughness: f32, n: vec3f, v: vec3f, pixel: vec2f, dielectric: f32) -> Ambient {
     let nv = max(dot(n, v), 1e-4);
     let f0 = mix(vec3f(dielectric), albedo, metallic);
     let f = f0 + (max(vec3f(1.0 - roughness), f0) - f0) * pow(1.0 - nv, 5.0);
     let diffuse = (1.0 - f) * (1.0 - metallic) * albedo * textureSampleLevel(irradiance_map, light_sampler, n, 0.0).rgb;
-    let max_mip = f32(textureNumLevels(prefiltered_map) - 1);
-    let prefiltered = textureSampleLevel(prefiltered_map, light_sampler, reflect(-v, n), roughness * max_mip).rgb;
+    let prefiltered = reflected_surroundings(position, reflect(-v, n), roughness);
     let brdf = textureSampleLevel(brdf_lut, light_sampler, vec2f(nv, roughness), 0.0).rg;
     var ao = 1.0;
     var ssr = vec4f(0);
@@ -1202,11 +1264,6 @@ fn sheen_energy(n: vec3f, v: vec3f) -> f32 {
     return textureSampleLevel(brdf_lut, light_sampler, vec2f(max(dot(n, v), 0.0), sheen_roughness()), 0.0).b;
 }
 
-fn environment_lobe(reflected: vec3f, roughness: f32) -> vec3f {
-    let max_mip = f32(textureNumLevels(prefiltered_map) - 1);
-    return textureSampleLevel(prefiltered_map, light_sampler, reflected, roughness * max_mip).rgb;
-}
-
 fn layered_direct(n: vec3f, coat_n: vec3f, v: vec3f, l: vec3f, albedo: vec3f, roughness: f32, metallic: f32, view_sheen: f32) -> vec3f {
     let nl = max(dot(n, l), 0.0);
     let nv = max(dot(n, v), 1e-4);
@@ -1246,14 +1303,14 @@ fn layered_direct(n: vec3f, coat_n: vec3f, v: vec3f, l: vec3f, albedo: vec3f, ro
     return diffuse + specular;
 }
 
-fn layered_ambient(base: Ambient, n: vec3f, coat_n: vec3f, v: vec3f, view_sheen: f32) -> vec3f {
+fn layered_ambient(position: vec3f, base: Ambient, n: vec3f, coat_n: vec3f, v: vec3f, view_sheen: f32) -> vec3f {
     var ambient = base;
     let sheen = instance.sheen.rgb;
     if max_channel(sheen) > 0.0 {
         let energy = 1.0 - max_channel(sheen) * view_sheen;
         ambient.diffuse *= energy;
         ambient.specular = ambient.specular * energy
-            + environment_lobe(reflect(-v, n), mix(0.55, 1.0, sheen_roughness())) * sheen * view_sheen;
+            + reflected_surroundings(position, reflect(-v, n), mix(0.55, 1.0, sheen_roughness())) * sheen * view_sheen;
     }
     let coat = instance.coat.x;
     if coat > 0.0 {
@@ -1261,7 +1318,7 @@ fn layered_ambient(base: Ambient, n: vec3f, coat_n: vec3f, v: vec3f, view_sheen:
         let coat_energy = coat * (dfg.x * 0.04 + dfg.y);
         ambient.diffuse *= 1.0 - coat_energy;
         ambient.specular = ambient.specular * (1.0 - coat_energy) * (1.0 - coat_energy)
-            + environment_lobe(reflect(-v, coat_n), coat_roughness()) * coat_energy;
+            + reflected_surroundings(position, reflect(-v, coat_n), coat_roughness()) * coat_energy;
     }
     return ambient.diffuse + ambient.specular;
 }
@@ -1463,8 +1520,8 @@ fn debug_surface(position: vec3f, n: vec3f, albedo: vec3f, metallic: f32, roughn
     if toon.x >= 0.0 {
         result = toon_ambient(color, n, v, input.clip.xy, occlusion);
     } else {
-        let ambient = ambient_light(color, metallic, roughness, n, v, input.clip.xy, select(0.04, instance.coat.z, coated));
-        result = select(ambient.diffuse + ambient.specular, layered_ambient(ambient, n, coat_n, v, view_sheen), coated) * occlusion;
+        let ambient = ambient_light(input.position, color, metallic, roughness, n, v, input.clip.xy, select(0.04, instance.coat.z, coated));
+        result = select(ambient.diffuse + ambient.specular, layered_ambient(input.position, ambient, n, coat_n, v, view_sheen), coated) * occlusion;
     }
     let sun_visibility = shadow(input.position, geometric_normal, sun) * relief.sun;
     // A toon surface takes the sun only where its shadow is lighter than the threshold.
@@ -1965,7 +2022,7 @@ fn sprite_uv(input: SpriteVaryings) -> vec2f {
     if shows_data() { return vec4f(debug_surface(input.position, n, texel.rgb, 0.0, 1.0, 1.0, input.clip.xy).rgb, texel.a); }
     if debug_view() == DEBUG_LIGHTING_ONLY { texel = vec4f(vec3f(0.5), texel.a); }
     let sun = direction(-frame.sun_direction.xyz);
-    var result = environment(texel.rgb, 0.0, 1.0, n, v, input.clip.xy);
+    var result = environment(input.position, texel.rgb, 0.0, 1.0, n, v, input.clip.xy);
     result += frame.sun_color.rgb * shadow(input.position, face, sun) * shade(n, v, sun, texel.rgb, 1.0, 0.0);
     for (var i = 0u; i < u32(frame.eye_count.w); i++) {
         let light = frame.lights[i];
@@ -2305,8 +2362,7 @@ fn toon_water(position: vec3f, uv: vec2f, depth: f32, normal: vec3f, view: vec3f
     let roughness = select(mix(0.16, 0.42, foam), water.shore.w, shaped);
     let fresnel = 0.0204 + 0.9796 * pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0);
     let mirrored = reflect(-view, normal);
-    let last_mip = f32(textureNumLevels(prefiltered_map) - 1);
-    var reflected = textureSampleLevel(prefiltered_map, light_sampler, mirrored, roughness * last_mip).rgb;
+    var reflected = reflected_surroundings(position, mirrored, roughness);
     var sun = 1.0;
     if shaped {
         sun = shadow(position, normal, light);

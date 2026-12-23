@@ -96,8 +96,7 @@ void main() {
     float f0 = (ior - 1.0) / (ior + 1.0);
     f0 *= f0;
     float fresnel = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0);
-    float lastMip = float(textureQueryLevels(prefilteredMap) - 1);
-    vec3 reflected = textureLod(prefilteredMap, reflect(-view, normal), roughness * lastMip).rgb;
+    vec3 reflected = reflectedSurroundings(position, reflect(-view, normal), roughness);
     color = mix(color, reflected, fresnel);
     color += frame.sunColor.rgb * sun * waterSpecular(normal, view, light, roughness);
     color += waterPointHighlights(position, normal, view, roughness, false);

@@ -6,7 +6,7 @@ namespace Vultured.Editor;
 
 internal sealed partial class EditorApp
 {
-    private enum OverlayIcon { Light, Camera, Audio, Collider, Joint, Water, Force, Shake, Post }
+    private enum OverlayIcon { Light, Camera, Audio, Collider, Joint, Water, Force, Shake, Post, Probe }
 
     private static readonly Vector4 LightColor = new(1, 0.83f, 0.36f, 0.85f);
     private static readonly Vector4 CameraColor = new(0.39f, 0.76f, 1, 0.85f);
@@ -18,6 +18,8 @@ internal sealed partial class EditorApp
     private static readonly Vector4 ShotColor = new(0.45f, 0.95f, 0.85f, 0.85f);
     private static readonly Vector4 ShakeColor = new(1, 0.5f, 0.4f, 0.85f);
     private static readonly Vector4 PostColor = new(1, 0.55f, 0.72f, 0.85f);
+    private static readonly Vector4 ProbeColor = new(0.55f, 0.72f, 1, 0.85f);
+    private static readonly Vector4 ProjectionColor = new(1, 0.86f, 0.45f, 0.7f);
     private bool _showComponentGizmos = true;
 
     private Guid? DrawComponentGizmos(ImDrawListPtr draw, Vector2 origin, Vector2 size, Vector2 mouse, Node? colliderWithHandles)
@@ -103,6 +105,11 @@ internal sealed partial class EditorApp
             {
                 Icon(world.Translation, OverlayIcon.Post, PostColor, node.Id, node.Components.Body is null ? 0 : 18);
                 PostVolumeOutline(post, world, _selection.Ids.Contains(node.Id) ? PostColor : PostColor with { W = 0.45f });
+            }
+            if (node.Components?.ReflectionProbe is { } probe)
+            {
+                Icon(world.Translation, OverlayIcon.Probe, ProbeColor, node.Id, node.Components.Body is null ? 0 : 18);
+                ReflectionProbeOutline(probe, world, _selection.Ids.Contains(node.Id));
             }
             if (node.Components?.Fluid is { } fluid)
             {
@@ -311,6 +318,11 @@ internal sealed partial class EditorApp
                 draw.PathArcTo(At(0, 0), 4.5f * scale, -MathF.PI / 2, MathF.PI / 2, 10);
                 draw.PathFillConvex(ink);
                 break;
+            case OverlayIcon.Probe:
+                // A shiny ball.
+                draw.AddCircle(At(0, 0), 4.5f * scale, ink, 16, scale);
+                draw.AddCircleFilled(At(-1.6f, -1.6f), 1.3f * scale, ink, 8);
+                break;
             case OverlayIcon.Force:
                 for (var row = -1; row <= 1; row++)
                 {
@@ -402,6 +414,41 @@ internal sealed partial class EditorApp
         var radius = volume.Radius * MathF.Max(scale.X, MathF.Max(scale.Y, scale.Z));
         DebugDraw.Sphere(world.Translation, radius, color);
         if (volume.BlendDistance > 0) DebugDraw.Sphere(world.Translation, radius + volume.BlendDistance, outer);
+    }
+
+    /// <summary>
+    /// The influence volume of a Reflection probe and, fainter, where its blend distance ends. A selected probe with its own
+    /// projection box shows that in yellow.
+    /// </summary>
+    private static void ReflectionProbeOutline(ReflectionProbeSettings settings, Matrix4x4 world, bool selected)
+    {
+        if (GpuReflectionProbe.Create(settings, world) is not { } probe) return;
+        var color = selected ? ProbeColor : ProbeColor with { W = 0.45f };
+        var outer = color with { W = color.W * 0.4f };
+        var blend = settings.BlendDistance;
+        if (settings.Shape == ReflectionProbeShape.Sphere)
+        {
+            var center = World(probe.Center.AsVector3()).Translation;
+            DebugDraw.Sphere(center, probe.Extent.X, color);
+            if (blend > 0) DebugDraw.Sphere(center, probe.Extent.X + blend, outer);
+        }
+        else
+        {
+            var volume = World(probe.Center.AsVector3());
+            LocalBox(volume, probe.Extent.AsVector3(), color);
+            if (blend > 0) LocalBox(volume, probe.Extent.AsVector3() + new Vector3(blend), outer);
+        }
+        if (!selected || !settings.BoxProjection || settings.ProjectionSize == Vector3.Zero) return;
+        Vector3 min = probe.BoxMin.AsVector3(), max = probe.BoxMax.AsVector3();
+        LocalBox(World((min + max) * 0.5f), (max - min) * 0.5f, ProjectionColor);
+
+        // The probe's own axes, in metres, moved to a point along them.
+        Matrix4x4 World(Vector3 local)
+        {
+            Vector3 x = probe.AxisX.AsVector3(), y = probe.AxisY.AsVector3(), z = probe.AxisZ.AsVector3();
+            var at = world.Translation + x * local.X + y * local.Y + z * local.Z;
+            return new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, at.X, at.Y, at.Z, 1);
+        }
     }
 
     /// <summary>

@@ -143,10 +143,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const timed = profile && adapter.features.has("timestamp-query");
     // The desktop build's BC7 and BC5 textures upload as they are wherever the adapter samples BC formats.
     const blockCompression = adapter.features.has("texture-compression-bc");
-    // Opaque surfaces sample 22 textures: 13 frame-wide (shadows, light images, fog, LTC, weather, cloud noise, image-based
-    // lighting, screen-space AO and reflections, decal images), 5 material maps, the height map and toon ramp, and the
-    // 2 arrays of Dynamic layers, six above WebGPU's default per-stage limit.
-    const sampledTextures = 22;
+    // Opaque surfaces sample 23 textures: 14 frame-wide (shadows, light images, fog, LTC, weather, cloud noise, image-based
+    // lighting, reflection probes, screen-space AO and reflections, decal images), 5 material maps, the height map and toon
+    // ramp, and the 2 arrays of Dynamic layers, seven above WebGPU's default per-stage limit.
+    const sampledTextures = 23;
     if (adapter.limits.maxSampledTexturesPerShaderStage < sampledTextures)
         throw new Error(`WebGPU allows ${adapter.limits.maxSampledTexturesPerShaderStage} sampled textures per shader stage; the player needs ${sampledTextures}.`);
     const device = await adapter.requestDevice({
@@ -199,6 +199,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 19, visibility: fragment, texture: { viewDimension: "3d" } },
         { binding: 23, visibility: fragment, texture: { viewDimension: "cube" } },
         { binding: 25, visibility: fragment, texture: {} },
+        { binding: 33, visibility: fragment, buffer: { type: "uniform" } },
+        { binding: 34, visibility: fragment, texture: { viewDimension: "cube-array" } },
         { binding: 26, visibility: fragment, texture: { sampleType: "unfilterable-float" } },
         { binding: 27, visibility: fragment, texture: { sampleType: "unfilterable-float" } },
     ]);
@@ -686,7 +688,22 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         device.queue.submit([encoder.finish()]);
         noiseVolumes.forEach(volume => volume.values.destroy());
     }
+    // Reflection probes: the count and placement of those the frame reads, and their baked pictures as cubes of one array.
+    const probeUniform = buffer("Vultured Web reflection probes", 16 + 16 * 128, GPUBufferUsage.UNIFORM);
+    let probePictures;
+    const probeEntry = { binding: 34 };
+    const createProbePictures = (size, count) => {
+        probePictures?.destroy();
+        probePictures = device.createTexture({
+            label: "Vultured Web reflection probe pictures", size: [size, size, 6 * count], mipLevelCount: Math.log2(size) + 1,
+            format: "rgb9e5ufloat", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+        });
+        probeEntry.resource = probePictures.createView({ dimension: "cube-array" });
+    };
+    createProbePictures(1, 1);
     const frameResources = [...lightingResources,
+        { binding: 33, resource: { buffer: probeUniform } },
+        probeEntry,
         { binding: 4, resource: integrated },
         { binding: 5, resource: fogSampler },
         { binding: 8, resource: ltc.createView({ dimension: "2d-array" }) },
@@ -2034,6 +2051,24 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 if (grown) buildFrameGroup();
                 if (count) device.queue.writeBuffer(decalEntry.resource.buffer, 0, decals);
                 device.queue.writeBuffer(decalTileEntry.resource.buffer, 0, tileBytes);
+            },
+            // Makes room for the baked pictures of the scenes' reflection probes; reflectionPicture then fills each.
+            reflectionPictures(size, count) {
+                createProbePictures(size, count);
+                buildFrameGroup();
+            },
+            // One probe's picture: its mips from size down to 1, each with its six faces, into the array's last mips.
+            reflectionPicture(layer, size, texels) {
+                const bytes = texels.slice();
+                let offset = 0;
+                for (let mip = probePictures.mipLevelCount - 1 - Math.log2(size); size >= 1; mip++, size /= 2) {
+                    device.queue.writeTexture({ texture: probePictures, mipLevel: mip, origin: [0, 0, 6 * layer] }, bytes,
+                        { offset, bytesPerRow: size * 4, rowsPerImage: size }, [size, size, 6]);
+                    offset += 6 * size * size * 4;
+                }
+            },
+            reflectionProbes(probes) {
+                device.queue.writeBuffer(probeUniform, 0, probes);
             },
             // The surface graphs' node table, sent only when it changes.
             surfaceGraphs(rows) {

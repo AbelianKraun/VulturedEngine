@@ -42,6 +42,12 @@ public sealed class SceneRendering
     /// <summary>Samples for the point, spot and area lights whose shadow softness is above zero.</summary>
     public SoftShadowQuality SoftShadowQuality { get; set; } = SoftShadowQuality.Medium;
 
+    /// <summary>
+    /// Faces of Reflection probe pictures drawn per frame, shared by all probes; a picture has six. 0 takes no new
+    /// pictures. A probe that has none yet always gets its first at once.
+    /// </summary>
+    public int ReflectionProbeFaceBudget { get; set; } = 1;
+
     public RayTracingSettings RayTracing { get; set; } = new();
 
     public OutlineSettings Outlines { get; set; } = new();

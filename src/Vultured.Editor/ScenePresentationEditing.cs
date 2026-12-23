@@ -30,6 +30,7 @@ internal static class ScenePresentationEditing
         value.PostProcessing.Validate();
         InRange(value.SpotShadowBudget, "spotShadowBudget", 0, Renderer.MaxShadowedSpotLights);
         InRange(value.SpotShadowDistance, "spotShadowDistance", 0);
+        InRange(value.ReflectionProbeFaceBudget, "reflectionProbeFaceBudget", 0, ReflectionProbeQueue.Faces);
         if (!Enum.IsDefined(value.SpriteSort)) throw new ArgumentException("Set spriteSort to Depth or Y.");
         if (!Enum.IsDefined(value.SoftShadowQuality)) throw new ArgumentException("Choose a soft shadow quality.");
         var outlines = value.Outlines;

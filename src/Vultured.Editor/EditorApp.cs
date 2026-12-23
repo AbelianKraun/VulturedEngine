@@ -52,12 +52,13 @@ internal sealed partial class EditorApp : Application
 
     /// <param name="console">Receives the log; the caller routes <see cref="Log"/> to it, from before the window opens.</param>
     public EditorApp(Workspace project, string scene, EditorConsole console, ApplicationOptions options,
-        string[]? additive = null, bool playOnStart = false) : base(options with { DebugView = null })
+        string[]? additive = null, bool playOnStart = false, string? bakeReflections = null) : base(options with { DebugView = null })
     {
         _console = console;
         _problemFile = new ProblemFile(project);
         _playProblems = new PlayProblems(project, _problems);
         _playOnStart = playOnStart;
+        _reflectionOutput = bakeReflections;
         _project = project;
         OpenProblemFile();
         _projectHeader = project.Settings;

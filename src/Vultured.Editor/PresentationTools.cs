@@ -68,6 +68,7 @@ internal sealed partial class EditorTools
             rendering.Fog.Density = args.Number("fogDensity") ?? rendering.Fog.Density;
             rendering.ScreenSpace.AmbientOcclusion = args.Flag("ambientOcclusion") ?? rendering.ScreenSpace.AmbientOcclusion;
             rendering.ScreenSpace.Reflections = args.Flag("reflections") ?? rendering.ScreenSpace.Reflections;
+            rendering.ReflectionProbeFaceBudget = args.Index("reflectionProbeFaces") ?? rendering.ReflectionProbeFaceBudget;
             rendering.SpriteSort = Choice(args, "spriteSort", rendering.SpriteSort);
             scene.LightUiTheme = args.Flag("lightUiTheme") ?? scene.LightUiTheme;
             ScenePresentationEditing.ValidateRendering(rendering);
@@ -91,6 +92,7 @@ internal sealed partial class EditorTools
             Flag("motionBlur", "Enable motion blur.", false), Flag("fog", "Enable volumetric fog.", false),
             Number("fogDensity", "Fog extinction at the base height, per metre."),
             Flag("ambientOcclusion", "Enable GTAO.", false), Flag("reflections", "Enable screen-space reflections.", false),
+            new Parameter("reflectionProbeFaces", "integer", "Faces of new reflection probe pictures drawn per frame, 0 to 6.", false),
             Value("spriteSort", "Orders sprites of one sorting layer and order: Depth, or Y for top-down games.", false),
             Flag("lightUiTheme", "Use the light game UI theme.", false)]),
     ];
@@ -121,7 +123,7 @@ internal sealed partial class EditorTools
         return new
         {
             skybox = r.SkyboxKey, r.Exposure, bloom = r.BloomStrength, godRays = r.GodRayStrength, lensFlare = r.LensFlareStrength,
-            r.PostProcessing, scene.LightUiTheme,
+            r.PostProcessing, scene.LightUiTheme, reflectionProbeFaces = r.ReflectionProbeFaceBudget,
             fog = new { r.Fog.Enabled, r.Fog.Density, r.Fog.HeightFalloff, r.Fog.BaseHeight, r.Fog.Anisotropy, r.Fog.NoiseStrength },
             screenSpace = new
             {

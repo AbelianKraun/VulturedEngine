@@ -134,12 +134,13 @@ public abstract partial class Application : IDisposable
     private readonly List<Scene> _waterScenes = [];
     private Scene[] _loadedScenes = [];
 
-    /// <summary>Hands the renderer the Post volumes of the loaded scenes and the main camera's exposure meter.</summary>
+    /// <summary>Hands the renderer the Post volumes and Reflection probes of the loaded scenes and the main camera's exposure meter.</summary>
     private void RefreshPostVolumes(float seconds)
     {
         if (!_loadedScenes.AsSpan().SequenceEqual(CollectionsMarshal.AsSpan(_waterScenes))) _loadedScenes = [.. _waterScenes];
         foreach (var scene in _loadedScenes) scene.LoadedWith = _loadedScenes;
         Renderer.PostVolumes.Refresh(_loadedScenes);
+        Renderer.ReflectionProbes.Refresh(_loadedScenes);
         (Renderer.MainMeter, Renderer.MeterCamera) = (Scene.ExposureMeter, Scene.MainCamera);
         // The editor's views adapt in real time while the scene stands still.
         Renderer.AdaptationSeconds = SimulationDelta ?? MathF.Min(seconds, 0.1f);

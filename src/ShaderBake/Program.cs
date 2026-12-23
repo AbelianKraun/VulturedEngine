@@ -83,7 +83,7 @@ internal static unsafe class Baker
             {
                 var path = Path.Combine(shaderDir, trimmed[IncludeDirective.Length..].TrimEnd('"'));
                 includes.Add(path);
-                expanded.Append(File.ReadAllText(path)).Append('\n');
+                expanded.Append(Expand(File.ReadAllText(path), shaderDir, includes)).Append('\n');
             }
             else
                 expanded.Append(line).Append('\n');

@@ -74,6 +74,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         var elapsed = (float)Math.Clamp(time - _seconds, 0, 0.1);
         _seconds = time;
         RefreshVolumes(active, scenes);
+        SendReflectionProbes(camera.Position);
         var look = Volumes.Blend(active.Rendering, camera.Position);
         _invertedHulls = active.Rendering.Outlines.InvertedHull;
         var aspect = (float)width / height;
@@ -618,6 +619,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         ForgetSprites();
         ForgetDecals();
         ForgetGraphs();
+        ForgetReflections();
         ForgetScriptTextures();
         ScriptMeshes.Clear();
     }

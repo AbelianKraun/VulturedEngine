@@ -17,6 +17,31 @@ public sealed record SceneBakeSettings
     public string? NavigationAsset { get; init; }
     public string? OcclusionAsset { get; init; }
     public string? LightmapAsset { get; init; }
+    /// <summary>The pictures of the scene's Reflection probes.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReflectionAsset { get; init; }
+}
+
+internal static class BakeIds
+{
+    /// <summary>The id bakes store a node under. A prefab's nodes get new ids each time it loads, so theirs comes from the instance and the path in it.</summary>
+    internal static Guid Of(Node node)
+    {
+        Node? transient = null;
+        for (var ancestor = node; ancestor is not null; ancestor = ancestor.Parent)
+            if (ancestor.Transient) transient = ancestor;
+        if (transient?.Parent is not { } owner) return node.Id;
+        List<int> path = [];
+        for (var child = node; child != transient; child = child.Parent!)
+        {
+            var siblings = child.Parent!.Children;
+            var index = 0;
+            while (siblings[index] != child) index++;
+            path.Add(index);
+        }
+        var input = System.Text.Encoding.UTF8.GetBytes($"{owner.Id:N}/{string.Join('/', path)}");
+        return new Guid(System.Security.Cryptography.SHA256.HashData(input).AsSpan(0, 16));
+    }
 }
 
 #if !VULTURED_BROWSER
@@ -72,24 +97,6 @@ public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, 
         return false;
     }
 
-    internal static Guid NodeId(Node node)
-    {
-        Node? transient = null;
-        for (var ancestor = node; ancestor is not null; ancestor = ancestor.Parent)
-            if (ancestor.Transient) transient = ancestor;
-        if (transient?.Parent is not { } owner) return node.Id;
-        List<int> path = [];
-        for (var child = node; child != transient; child = child.Parent!)
-        {
-            var siblings = child.Parent!.Children;
-            var index = 0;
-            while (siblings[index] != child) index++;
-            path.Add(index);
-        }
-        var input = System.Text.Encoding.UTF8.GetBytes($"{owner.Id:N}/{string.Join('/', path)}");
-        return new Guid(System.Security.Cryptography.SHA256.HashData(input).AsSpan(0, 16));
-    }
-
     /// <summary>Take a CPU snapshot on the scene thread before starting a background job.</summary>
     public static BakeGeometry Capture(Scene scene)
     {
@@ -114,7 +121,7 @@ public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, 
             {
                 var material = renderer.Material;
                 var values = renderer.Values ?? default;
-                var mesh = new BakeMesh(NodeId(node), world, [.. source.Vertices], [.. source.Indices],
+                var mesh = new BakeMesh(BakeIds.Of(node), world, [.. source.Vertices], [.. source.Indices],
                     source.LightmapUvs?.ToArray(), material is null ? Vector3.One :
                     new Vector3(values.BaseColor.X, values.BaseColor.Y, values.BaseColor.Z) * (1 - values.Metallic),
                     values.EmissiveColor, components?.BakeOccluder == true, BakeMesh.Hash(source));

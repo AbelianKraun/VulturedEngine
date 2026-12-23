@@ -7,6 +7,7 @@
 #include "ray_screen.glsl"
 #include "ray_query.glsl"
 #include "ray_hit.glsl"
+#include "reflection_probes.glsl"
 
 layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D reflection;
 layout(push_constant) uniform ReflectionSettings {
@@ -38,7 +39,8 @@ void main() {
                 float grazing = pow(1.0 - clamp(dot(hit.normal, -direction), 0.0, 1.0), 5.0);
                 vec3 f0 = mix(vec3(0.04), hit.albedo, hit.metallic);
                 vec3 fresnel = mix(f0, vec3(1.0), grazing);
-                radiance += fresnel * skyRadiance(reflect(direction, hit.normal));
+                vec3 onward = reflect(direction, hit.normal);
+                radiance += fresnel * reflectedEnvironment(hit.position, onward, 0.0, skyRadiance(onward));
                 float confidence = 1.0 - smoothstep(rt.roughnessCutoff * 0.78, rt.roughnessCutoff, surface.x);
                 // Depth reconstruction and interpolated vertex normals are least reliable at a grazing
                 // launch. A very short hit there can come from the surface that emitted the ray.

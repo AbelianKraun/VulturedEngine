@@ -244,13 +244,13 @@ public sealed unsafe partial class Renderer
         return UpdatedMirrors > 0;
     }
 
-    private void PrepareMirrorTargets(MirrorCapture capture, Extent2D extent)
+    private void PrepareMirrorTargets(MirrorCapture capture, Extent2D extent, bool mipmaps = true)
     {
         if (capture.Color is not null && capture.Extent.Equals(extent)) return;
         capture.RetireTargets();
         capture.Extent = extent;
         EnsureMirrorSampler();
-        var mips = _mirrorMipmaps ? (uint)System.Numerics.BitOperations.Log2(Math.Max(extent.Width, extent.Height)) + 1 : 1;
+        var mips = mipmaps && _mirrorMipmaps ? (uint)System.Numerics.BitOperations.Log2(Math.Max(extent.Width, extent.Height)) + 1 : 1;
         capture.Color = RenderTarget.Reflection(_gd, extent, mips);
         capture.Depth = RenderTarget.Depth(_gd, extent, _samples, "Planar reflection depth");
         if (_samples == SampleCountFlags.Count1Bit) return;

@@ -155,6 +155,14 @@ internal sealed partial class EditorApp
             ImGui.TextWrapped("While the listener is inside, spatial sounds echo and lose their treble. Music and flat sounds stay as they are.");
         if (current.DataType == typeof(PostVolumeSettings))
             ImGui.TextWrapped("Tick a setting to override the scene's for cameras inside. Volumes blend by Priority, the highest last; Blend distance fades a box or sphere in from outside.");
+        if (current.DataType == typeof(ReflectionProbeSettings))
+        {
+            ImGui.TextWrapped("Surfaces inside reflect the surroundings of this object in place of the sky; Blend distance fades that outside. Box projection fits the picture to the room: " +
+                "a Projection size of 0 uses the volume itself. Bake the pictures in the Bake panel to keep them with the scene.");
+            var probes = nodes.Select(each => each.Runtime.ReflectionProbe).OfType<ReflectionProbe>().ToArray();
+            if (EditorWidgets.Action("Capture again"))
+                foreach (var probe in probes) probe.Capture();
+        }
         if (current.DataType == typeof(FluidSettings))
             ImGui.TextWrapped("Box fills Size with liquid at rest around the node; a positive emission rate pours along local −Z. Particles outside Bounds are removed. Play mode runs the simulation.");
         if (current.DataType == typeof(DynamicLayersSettings))
@@ -308,6 +316,11 @@ internal sealed partial class EditorApp
                 return !(name == "size" && volume != nameof(PostVolumeShape.Box)
                     || name == "radius" && volume != nameof(PostVolumeShape.Sphere)
                     || name == "blendDistance" && volume == nameof(PostVolumeShape.Global));
+            case "reflectionProbe":
+                var ball = settings["shape"]?.GetValue<string>() == nameof(ReflectionProbeShape.Sphere);
+                return !(name == "size" && ball || name == "radius" && !ball
+                    || name is "projectionSize" or "projectionOffset" && settings["boxProjection"]?.GetValue<bool>() == false
+                    || name == "updateRate" && settings["mode"]?.GetValue<string>() != nameof(ReflectionProbeMode.Realtime));
             case "fluid":
                 var emits = settings["emissionRate"]?.GetValue<float>() > 0;
                 return !(name == "size" && settings["fill"]?.GetValue<string>() != nameof(FluidFill.Box)

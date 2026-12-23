@@ -98,7 +98,8 @@ try
                 using var capture = console.Capture();
                 using var editor = new EditorApp(workspace, startup, console,
                     LaunchOptions.Create($"{settings.Name} — Vultured Editor", flags, settings.Window, maximized: true) with { ConfigureDebugFontAtlas = EditorFonts.Load },
-                    AdditiveScenes(flags), playOnStart: flags.ContainsKey("--play-on-start"));
+                    AdditiveScenes(flags), playOnStart: flags.ContainsKey("--play-on-start"),
+                    bakeReflections: flags.GetValueOrDefault("--bake-reflections"));
                 var result = editor.Run();
                 if (result != 0 || editor.NextProject is null) return result;
                 workspace = editor.NextProject;
@@ -190,6 +191,9 @@ static (string? Scene, Dictionary<string, string?> Flags) ReadOptions(string[] a
             case "--play-on-start" when editor:
             case "--validation":
                 flags.Add(value, null);
+                break;
+            case "--bake-reflections" when editor && index + 1 < args.Length:
+                flags.Add(value, args[++index]);
                 break;
             case "--update-ready" when args is ["launcher", ..] && index + 1 < args.Length:
                 flags.Add(value, args[++index]);

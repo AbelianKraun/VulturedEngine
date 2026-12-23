@@ -124,6 +124,19 @@ public sealed partial class AppServices
     }
 
     /// <summary>
+    /// The Reflection probe component of <paramref name="node"/> at runtime, or null when it has none: its settings, its
+    /// weight at a point and new pictures. Add one with <see cref="Scene.CreateReflectionProbe"/> or through <see cref="Node.Components"/>.
+    /// </summary>
+    public ReflectionProbe? GetReflectionProbe(Node node) => node.Runtime.ReflectionProbe;
+
+    /// <summary>
+    /// The Reflection probes a surface at <paramref name="position"/> reflects, at most two, with how much each adds; the sky
+    /// adds what is missing to 1. A probe counts from its settings on, also before its first picture.
+    /// </summary>
+    public IReadOnlyList<ReflectionProbeWeight> GetReflectionProbes(System.Numerics.Vector3 position) =>
+        new ReflectionProbes().Refresh(_scene.LoadedWith ?? [_scene]).Blend(position);
+
+    /// <summary>
     /// The Fluid component of <paramref name="node"/> at runtime, or null when it has none: its particles, and calls to
     /// pour, splash and drain them. Add, change or remove the component through <see cref="Node.Components"/>.
     /// </summary>

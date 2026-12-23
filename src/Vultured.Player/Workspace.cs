@@ -351,7 +351,7 @@ internal sealed partial class Workspace(string path)
         finally { File.Delete(temporary); }
     }
 
-    [GeneratedRegex(@"\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\.[0-9A-F]{24}\.(navmesh|pvs|lightmap)\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\.[0-9A-F]{24}\.(navmesh|pvs|lightmap|probes)\z", RegexOptions.CultureInvariant)]
     private static partial Regex ValidBakeName();
 
     internal string ScenePath(string name)

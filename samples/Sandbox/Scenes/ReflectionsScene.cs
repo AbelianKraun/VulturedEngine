@@ -3,12 +3,12 @@ using Vultured;
 using Silk.NET.Input;
 
 /// <summary>
-/// Reflections and global illumination in three stations under one sun: a ray-traced room (RT shadows, RT reflections
+/// Reflections and global illumination in four stations under one sun: a ray-traced room (RT shadows, RT reflections
 /// and DDGI probes) on the left, PBR materials on a glossy floor with GTAO and SSR in the middle, and a bathroom with
-/// three planar mirrors (wall, satin floor, warped glass) on the right. V moves the camera between the overview and
+/// three planar mirrors (wall, satin floor, warped glass) on the right. X enters the Reflection probe gallery. V moves the camera between the overview and
 /// each station.
 /// </summary>
-internal sealed class ReflectionsScene : DemoScene
+internal sealed partial class ReflectionsScene : DemoScene
 {
     private static readonly Vector3 RoomOrigin = new(-10.5f, 0, 0);
     private static readonly Vector3 MaterialsOrigin = new(0, 0, 0.5f);
@@ -33,7 +33,7 @@ internal sealed class ReflectionsScene : DemoScene
 
     public override string Name => "reflections";
     public override string Description =>
-        "Reflections: a ray-traced room with DDGI, PBR materials with GTAO and SSR, and a bathroom with three planar mirrors.";
+        "Reflections: a ray-traced room with DDGI, PBR materials with GTAO and SSR, a bathroom with three planar mirrors, and two rooms with box-projected reflection probes.";
     public override bool FreeCamera => Options.Frames is null && !_mirrors.AnimateCamera;
 
     protected override void OnLoad()
@@ -57,6 +57,7 @@ internal sealed class ReflectionsScene : DemoScene
         BuildRoom(RoomOrigin);
         BuildMaterials(MaterialsOrigin);
         BuildBathroom(BathroomOrigin);
+        AddProbeGallery();
         SetView(0);
     }
 
@@ -252,6 +253,7 @@ internal sealed class ReflectionsScene : DemoScene
         var screenSpace = Scene.Rendering.ScreenSpace;
         switch (key)
         {
+            case Key.V when _gallery.IsShown: _gallery.Show(false); break;
             case Key.V: SetView((_view + 1) % Views.Length); break;
             case Key.B: rayTracing.Shadows = !rayTracing.Shadows; break;
             case Key.R: rayTracing.Reflections = !rayTracing.Reflections; break;
@@ -278,6 +280,12 @@ internal sealed class ReflectionsScene : DemoScene
         _deformingMesh.SetVertices(_deformed);
         _runtime.Update(Time);
 
+        if (_gallery.IsShown)
+        {
+            DrawHint("X  Leave    J  Box projection    K  Probes    L  Repaint and capture    N  Realtime");
+            DrawHint(_gallery.Status, line: 1);
+            return;
+        }
         var ray = Scene.Rendering.RayTracing;
         var screenSpace = Scene.Rendering.ScreenSpace;
         string OnOff(bool on) => on ? "ON" : "OFF";
@@ -285,7 +293,7 @@ internal sealed class ReflectionsScene : DemoScene
         DrawHint($"V  View: {Views[_view].Name}    B  RT shadows {OnOff(Renderer.SupportsRayQuery && ray.Shadows)}    " +
             $"R  RT reflections {OnOff(Renderer.SupportsRayMaterials && ray.Reflections)}    G  DDGI {OnOff(gi)}    " +
             $"P  Probes {OnOff(ray.DebugProbes && gi)}\nO  GTAO {OnOff(screenSpace.AmbientOcclusion)}    S  SSR {OnOff(screenSpace.Reflections)}    " +
-            "1 / 2 / 3  Mirror resolution 25 / 50 / 100%    M  Mirrors    C  Auto camera    F  Fog");
+            "1 / 2 / 3  Mirror resolution 25 / 50 / 100%    M  Mirrors    C  Auto camera    F  Fog    X  Probe gallery");
     }
 
     protected override void OnUnload()

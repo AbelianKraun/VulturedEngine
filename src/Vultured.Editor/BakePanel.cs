@@ -32,6 +32,7 @@ internal sealed partial class EditorApp
     private void DrawBakePanel()
     {
         FinishBake();
+        UpdateReflectionBake();
         if (!_bakeOpen) return;
         if (_inspectorDockId != 0) ImGui.SetNextWindowDockID(_inspectorDockId, ImGuiCond.FirstUseEver);
         if (!EditorWidgets.BeginPanel(EditorDock.Bake, ref _bakeOpen))
@@ -44,7 +45,7 @@ internal sealed partial class EditorApp
         var navigation = settings.Navigation;
         var occlusion = settings.Occlusion;
         var lightmaps = settings.Lightmaps;
-        ImGui.BeginDisabled(!Editing || _bakeJob is not null || _transformDrag is not null);
+        ImGui.BeginDisabled(!Editing || _bakeJob is not null || _reflectionBake is not null || _transformDrag is not null);
         ImGui.PushItemWidth(MathF.Min(155, ImGui.GetContentRegionAvail().X * 0.43f));
         EditorWidgets.Section(EditorIcon.Spline, "Navigation");
         Float("Cell size (m)##nav", navigation.CellSize, 0.02f, 20, v => Edit(s => s with { Navigation = s.Navigation with { CellSize = v } }));
@@ -77,6 +78,10 @@ internal sealed partial class EditorApp
         Toggle("Use baked lightmaps", settings.LightmapsEnabled, v => Edit(s => s with { LightmapsEnabled = v }, merge: false));
         if (EditorWidgets.Toolbar(EditorIcon.Flame, "Bake lightmaps", EditorTone.Primary)) Try(() => StartBake(BakeKind.Lightmaps));
         if (_editScene.Lightmaps is { } map) ImGui.Text($"{map.Size} × {map.Size} HDR, {map.Bindings.Length} objects");
+
+        EditorWidgets.Section(EditorIcon.Image, "Reflection probes");
+        if (EditorWidgets.Toolbar(EditorIcon.Flame, "Bake reflection probes", EditorTone.Primary)) Try(StartReflectionBake);
+        if (_editScene.Reflections is { } reflections) ImGui.Text(reflections.Pictures.Count == 1 ? "1 picture" : $"{reflections.Pictures.Count} pictures");
         ImGui.PopItemWidth();
         ImGui.EndDisabled();
 
@@ -84,6 +89,11 @@ internal sealed partial class EditorApp
         {
             ImGui.ProgressBar(job.Progress.Value, new Vector2(-1, 0));
             if (EditorWidgets.Action("Cancel")) job.Cancel.Cancel();
+        }
+        if (_reflectionBake is { } run)
+        {
+            ImGui.ProgressBar(run.Progress, new Vector2(-1, 0));
+            if (EditorWidgets.Action("Cancel")) CancelReflectionBake("Bake cancelled.");
         }
         if (_bakeStatus is { } status) ImGui.TextWrapped(status);
         EditorWidgets.EndPanel();

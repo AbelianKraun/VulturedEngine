@@ -294,6 +294,8 @@ public sealed partial class Scene
     public NavigationService Navigation { get; } = new();
     public OcclusionBake? Occlusion { get; set; }
     public LightmapBake? Lightmaps { get; set; }
+    /// <summary>The baked pictures of the Reflection probes. Probes without one take theirs when the scene is first drawn.</summary>
+    public ReflectionBake? Reflections { get; set; }
     public OcclusionBake? ActiveOcclusion => Baking.OcclusionEnabled ? Occlusion : null;
     public LightmapBake? ActiveLightmaps => Baking.LightmapsEnabled ? Lightmaps : null;
     public int OcclusionCulled { get; internal set; }
@@ -426,6 +428,7 @@ public sealed partial class Scene
         Cameras.Clear();
         Occlusion = null;
         Lightmaps = null;
+        Reflections = null;
         OcclusionCulled = 0;
         LightUiTheme = false;
         Landscape = null;
@@ -468,6 +471,16 @@ public sealed partial class Scene
     {
         settings.Validate();
         return Root.Add(Placed(name, position, Quaternion.Identity, new() { PostVolume = settings }));
+    }
+
+    /// <summary>
+    /// Adds a node with a Reflection probe under <see cref="Root"/>, which takes its picture from <paramref name="position"/>.
+    /// Remove the node, or the component, to remove it; <c>App.GetReflectionProbe(node)</c> changes it.
+    /// </summary>
+    public Node CreateReflectionProbe(string name, Vector3 position, ReflectionProbeSettings settings)
+    {
+        settings.Validate();
+        return Root.Add(Placed(name, position, Quaternion.Identity, new() { ReflectionProbe = settings }));
     }
 
     /// <summary>What automatic exposure measured and adapted to for the main camera.</summary>

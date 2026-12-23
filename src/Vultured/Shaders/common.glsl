@@ -25,6 +25,16 @@ struct LocalShadow {
     vec4 sourceY; // xyz = half-height; w = 1 for a sphere with radius sourceX.x
 };
 
+// A picture of the surroundings that surfaces in its volume reflect (GpuReflectionProbe). Lengths are along the axes.
+struct ReflectionProbe {
+    vec4 axisX, axisY, axisZ; // world to the probe's frame
+    vec4 center; // of the volume, w = blend distance
+    vec4 extent; // half box, or x = radius and w = 1
+    vec4 boxMin; // projection box, w = 1 while used
+    vec4 boxMax; // w = intensity
+    vec4 picture; // x = cube, y = mip of roughness 0, z = mips from there to roughness 1
+};
+
 layout(set = 0, binding = 0) uniform Frame {
     mat4 viewProjection;
     mat4 inverseViewProjection;
@@ -67,6 +77,8 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 softShadows; // x = blocker samples, y = filter samples
     ShadowTile shadowTiles[40];
     LocalShadow localShadows[20];
+    vec4 reflectionProbeCount; // x = reflection probes this view can read
+    ReflectionProbe reflectionProbes[16];
 } frame;
 
 bool orthographicView() { return any(notEqual(frame.orthographicViewDepth.xyz, vec3(0.0))); }

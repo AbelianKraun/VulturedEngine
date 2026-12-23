@@ -23,19 +23,21 @@ internal sealed unsafe class IblMaps : IDisposable
     private const Format BrdfFormat = Format.R16G16B16A16Sfloat;
 
     /// <summary>One image with a view over everything and a 2D view per (mip, layer) to draw into.</summary>
-    private sealed class Map : IDisposable
+    internal sealed class Map : IDisposable
     {
         private readonly GraphicsDevice _gd;
         private readonly GpuAllocation _allocation;
         public Image Image { get; }
         public ImageView View { get; }
         public ImageView[] FaceViews { get; }
+        public uint Size { get; }
         public uint Mips { get; }
         public uint Layers { get; }
 
-        public Map(GraphicsDevice gd, uint size, uint mips, uint layers, Format format, bool cube)
+        public Map(GraphicsDevice gd, uint size, uint mips, uint layers, Format format, bool cube, bool array = false)
         {
             _gd = gd;
+            Size = size;
             Mips = mips;
             Layers = layers;
             var imageInfo = new ImageCreateInfo
@@ -64,7 +66,7 @@ internal sealed unsafe class IblMaps : IDisposable
             {
                 SType = StructureType.ImageViewCreateInfo,
                 Image = image,
-                ViewType = cube ? ImageViewType.TypeCube : ImageViewType.Type2D,
+                ViewType = array ? ImageViewType.TypeCubeArray : cube ? ImageViewType.TypeCube : ImageViewType.Type2D,
                 Format = format,
                 SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, mips, 0, layers),
             };
@@ -283,6 +285,25 @@ internal sealed unsafe class IblMaps : IDisposable
                 DrawFace(cmd, map.FaceViews[mip * 6 + face], PrefilterSize >> (int)mip, _prefilterPass,
                     face, mip / (float)(PrefilterMips - 1));
         EndDraw(cmd, map, range);
+    }
+
+    /// <summary>
+    /// Convolves an environment cube, bound through <paramref name="input"/>, into one cube of an array, from
+    /// <paramref name="firstMip"/> for roughness 0 to the last mip for 1. Set 0 must already be bound.
+    /// </summary>
+    public void Prefilter(CommandBuffer cmd, DescriptorSet input, Map target, uint cube, uint firstMip)
+    {
+        const PipelineStageFlags2 readers = PipelineStageFlags2.FragmentShaderBit | PipelineStageFlags2.ComputeShaderBit;
+        var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, firstMip, target.Mips - firstMip, cube * 6, 6);
+        ImageCommands.Transition(_vk, cmd, target.Image, range, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal,
+            readers, AccessFlags2.None, PipelineStageFlags2.ColorAttachmentOutputBit, AccessFlags2.ColorAttachmentWriteBit);
+        _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _layout, 1, 1, in input, 0, null);
+        for (var mip = firstMip; mip < target.Mips; mip++)
+            for (var face = 0; face < 6; face++)
+                DrawFace(cmd, target.FaceViews[mip * target.Layers + cube * 6 + face], target.Size >> (int)mip, _prefilterPass,
+                    face, (mip - firstMip) / (float)(target.Mips - 1 - firstMip));
+        ImageCommands.Transition(_vk, cmd, target.Image, range, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal,
+            PipelineStageFlags2.ColorAttachmentOutputBit, AccessFlags2.ColorAttachmentWriteBit, readers, AccessFlags2.ShaderReadBit);
     }
 
     private void BeginDraw(CommandBuffer cmd, Map map, ImageSubresourceRange? range = null) =>

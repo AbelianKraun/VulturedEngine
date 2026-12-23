@@ -48,7 +48,7 @@ public sealed unsafe partial class Renderer
                 || item.Material is CustomMaterial || item.Material.Layers.Refracts || item.MirrorNode is not null || item.LayerSurface is not null
                 || EffectiveDisplacement(item.Material).W != 0)
                 continue;
-            var id = BakeGeometry.NodeId(node);
+            var id = BakeIds.Of(node);
             if (!_lightmapAtlases.TryGetValue(bake, out var gpu))
             {
                 if (bake.Bindings.Length == 0) continue;
@@ -161,7 +161,7 @@ public sealed unsafe partial class Renderer
                 || item.Material.Layers.Refracts || item.MirrorNode is not null || EffectiveDisplacement(item.Material).W != 0)
                 continue;
             _occlusionScenes.Add(scene);
-            _occlusionNodes[(scene, BakeGeometry.NodeId(node))] = item;
+            _occlusionNodes[(scene, BakeIds.Of(node))] = item;
         }
         foreach (var scene in _occlusionScenes)
         foreach (var entry in scene.Occlusion!.HiddenFrom(camera.Position))

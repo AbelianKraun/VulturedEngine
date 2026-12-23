@@ -10,7 +10,7 @@ internal static unsafe class ShaderCompiler
 
     /// <summary>
     /// Compiles a GLSL shader embedded in this assembly. Lines of the form
-    /// <c>#include "file.glsl"</c> are replaced with that embedded file's text.
+    /// <c>#include "file.glsl"</c> are replaced with that embedded file's text, which can include others.
     /// </summary>
     public static ShaderModule CompileEmbedded(GraphicsDevice gd, string resourceName, ShaderKind kind)
     {
@@ -84,7 +84,7 @@ internal static unsafe class ShaderCompiler
         {
             var trimmed = line.Trim();
             if (trimmed.StartsWith(IncludeDirective, StringComparison.Ordinal))
-                expanded.Append(ReadResource(trimmed[IncludeDirective.Length..].TrimEnd('"'))).Append('\n');
+                expanded.Append(ExpandIncludes(ReadResource(trimmed[IncludeDirective.Length..].TrimEnd('"')))).Append('\n');
             else
                 expanded.Append(line).Append('\n');
         }

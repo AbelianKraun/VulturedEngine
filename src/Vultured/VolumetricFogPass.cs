@@ -239,7 +239,8 @@ internal sealed unsafe class VolumetricFogPass : IDisposable
         return grid;
     }
 
-    public void Record(CommandBuffer cmd, int slot, DescriptorSet frameSet, GpuProfiler profiler)
+    /// <summary>Makes the volume readable, also before the first fog.</summary>
+    public void Initialize(CommandBuffer cmd)
     {
         if (!_initialized)
         {
@@ -248,6 +249,11 @@ internal sealed unsafe class VolumetricFogPass : IDisposable
             Transition(cmd, _integrated, ImageLayout.Undefined, ReadOnly, PipelineStageFlags2.None, AccessFlags2.None, Fragment, Read);
             _initialized = true;
         }
+    }
+
+    public void Record(CommandBuffer cmd, int slot, DescriptorSet frameSet, GpuProfiler profiler)
+    {
+        Initialize(cmd);
         if (!_enabled) return;
 
         var sets = stackalloc DescriptorSet[] { frameSet, _sets[slot] };

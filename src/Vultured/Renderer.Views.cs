@@ -130,6 +130,7 @@ public sealed unsafe partial class Renderer
             _gd.RecordTextureUpdates(cmd, _frameIndex);
             _profiler.End(cmd, uploads);
         }
+        _probeMaps.RecordChanges(cmd);
         BeforeScene?.Invoke(cmd);
         RecordWaterSimulation(cmd);
         _skinning.Record(cmd, _frameIndex, _profiler);
@@ -324,6 +325,9 @@ public sealed unsafe partial class Renderer
         _screenPasses = primaryScreen;
         _profiler.SuppressPasses = false;
         _profiler.End(cmd, scope);
+        if (viewIndex > 0)
+            RecordReflectionProbes(cmd, in lighting, items, pointLights, spotLights, rectLights, emitters, flames, worldTexts,
+                electricArcs, trails, prefiltered, irradiance);
         Stats = total;
         _writtenTargets.Clear();
         _plannedViews.Clear();
@@ -348,7 +352,7 @@ public sealed unsafe partial class Renderer
             {
                 new(DescriptorType.UniformBuffer, FramesInFlight),
                 new(DescriptorType.StorageBuffer, FramesInFlight * 6),
-                new(DescriptorType.CombinedImageSampler, FramesInFlight * (29 + MaxVisibleProjectors)),
+                new(DescriptorType.CombinedImageSampler, FramesInFlight * (30 + MaxVisibleProjectors)),
             };
             var info = new DescriptorPoolCreateInfo
             {

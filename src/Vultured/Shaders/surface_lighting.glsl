@@ -489,6 +489,13 @@ vec3 shade(vec3 albedo, float metallic, float roughness, vec3 N, vec3 V, vec3 L,
 layout(set = 0, binding = 7) uniform samplerCube prefilteredMap; // GGX-filtered radiance, roughness per mip
 layout(set = 0, binding = 8) uniform samplerCube irradianceMap;  // Cosine-weighted radiance / pi
 layout(set = 0, binding = 9) uniform sampler2D brdfLut;          // Split-sum scale (x) and bias (y)
+#include "reflection_probes.glsl"
+
+// The reflection probes at a position over the sky.
+vec3 reflectedSurroundings(vec3 position, vec3 direction, float roughness) {
+    float maxMip = float(textureQueryLevels(prefilteredMap) - 1);
+    return reflectedEnvironment(position, direction, roughness, textureLod(prefilteredMap, direction, roughness * maxMip).rgb);
+}
 
 layout(set = 0, binding = 20) uniform sampler2D screenAo;
 layout(set = 0, binding = 21) uniform sampler2D screenReflection;
@@ -696,8 +703,7 @@ vec3 environment(vec3 position, vec3 albedo, float metallic, float roughness, ve
 
     vec3 diffuse = hasBakedDiffuse() ? vec3(0.0) : (1.0 - F) * (1.0 - metallic) * albedo * diffuseEnvironment(position, N);
 
-    float maxMip = float(textureQueryLevels(prefilteredMap) - 1);
-    vec3 prefiltered = textureLod(prefilteredMap, reflect(-V, N), roughness * maxMip).rgb;
+    vec3 prefiltered = reflectedSurroundings(position, reflect(-V, N), roughness);
     vec2 brdf = texture(brdfLut, vec2(NdotV, roughness)).rg;
     vec2 uv = gl_FragCoord.xy / frame.lightView.xy;
     bool opaque = surfacePass == 0 || surfacePass == 3;
@@ -1379,8 +1385,7 @@ SurfaceLight layeredDirect(LayeredSurface s, vec3 L, vec3 radiance) {
 }
 
 vec3 environmentLobe(vec3 direction, float roughness) {
-    float maxMip = float(textureQueryLevels(prefilteredMap) - 1);
-    return textureLod(prefilteredMap, direction, roughness * maxMip).rgb;
+    return reflectedSurroundings(surfacePosition, direction, roughness);
 }
 
 SurfaceLight layeredEnvironment(LayeredSurface s, float occlusion) {

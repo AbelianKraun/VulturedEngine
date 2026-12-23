@@ -37,6 +37,7 @@ public sealed unsafe partial class Renderer
 
     private void CreateIbl()
     {
+        _probeMaps = new ReflectionProbeMaps(_gd);
         _ibl = new IblMaps(_gd, _pipelineLayout, PushIblParameters, CreateConvolutionInput);
         foreach (var frame in _frames)
             WriteIblImages(frame.DescriptorSet, _ibl.PrefilteredView, _ibl.IrradianceView);
@@ -47,6 +48,7 @@ public sealed unsafe partial class Renderer
         WriteImage(set, 7, _ibl.Sampler, prefiltered);
         WriteImage(set, 8, _ibl.Sampler, irradiance);
         WriteImage(set, 9, _ibl.Sampler, _ibl.BrdfView);
+        WriteImage(set, ReflectionProbeBinding, _ibl.Sampler, _probeMaps.View);
     }
 
     /// <summary>The IBL shaders read the cube face from the shadow cascade field and the roughness from surface.y.</summary>
@@ -96,6 +98,7 @@ public sealed unsafe partial class Renderer
 
     private void DisposeIbl()
     {
+        DisposeReflectionProbes();
         _ibl.Dispose();
         if (_skyboxPipeline.Handle != 0) _vk.DestroyPipeline(_gd.Device, _skyboxPipeline, null);
     }

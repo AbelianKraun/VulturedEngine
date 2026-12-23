@@ -32,6 +32,9 @@ public sealed record NodeComponents
     public FlameSettings? Flame { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PostVolumeSettings? PostVolume { get; init; }
+    /// <summary>A picture of the surroundings that surfaces in a box or sphere reflect in place of the sky. App.GetReflectionProbe changes it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReflectionProbeSettings? ReflectionProbe { get; init; }
     public AudioSourceSettings? Audio { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AcousticZoneSettings? AcousticZone { get; init; }

@@ -48,6 +48,7 @@ public static class BakeAssets
         if (settings.NavigationAsset is { } navigation) yield return navigation;
         if (settings.OcclusionAsset is { } occlusion) yield return occlusion;
         if (settings.LightmapAsset is { } lightmaps) yield return lightmaps;
+        if (settings.ReflectionAsset is { } reflections) yield return reflections;
     }
 
     public static void Load(Scene scene, Func<string, Stream> open)
@@ -55,9 +56,11 @@ public static class BakeAssets
         var nav = Read(scene.Baking.NavigationAsset, ReadNavigation);
         var pvs = Read(scene.Baking.OcclusionAsset, ReadOcclusion);
         var lightmaps = Read(scene.Baking.LightmapAsset, ReadLightmaps);
+        var reflections = Read(scene.Baking.ReflectionAsset, ReflectionBake.Read);
         scene.Navigation.Mesh = nav;
         scene.Occlusion = pvs;
         scene.Lightmaps = lightmaps;
+        scene.Reflections = reflections;
 
         T? Read<T>(string? key, Func<Stream, T> decode) where T : class
         {

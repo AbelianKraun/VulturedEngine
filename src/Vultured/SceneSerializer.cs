@@ -232,7 +232,7 @@ public static partial class SceneSerializer
         Exposure = r.Exposure, BloomStrength = r.BloomStrength, GodRayStrength = r.GodRayStrength, LensFlareStrength = r.LensFlareStrength,
         PointShadowBudget = r.PointShadowBudget, PointShadowDistance = r.PointShadowDistance,
         SpotShadowBudget = r.SpotShadowBudget, SpotShadowDistance = r.SpotShadowDistance, SoftShadowQuality = r.SoftShadowQuality,
-        RayTracing = r.RayTracing,
+        ReflectionProbeFaceBudget = r.ReflectionProbeFaceBudget, RayTracing = r.RayTracing,
         PostProcessing = r.PostProcessing, ScreenSpace = r.ScreenSpace, Outlines = r.Outlines, SpriteSort = r.SpriteSort,
         Fog = new FogDto
         {
@@ -255,7 +255,7 @@ public static partial class SceneSerializer
             Exposure = r.Exposure, BloomStrength = r.BloomStrength, GodRayStrength = r.GodRayStrength, LensFlareStrength = r.LensFlareStrength,
             PointShadowBudget = r.PointShadowBudget, PointShadowDistance = r.PointShadowDistance,
             SpotShadowBudget = r.SpotShadowBudget, SpotShadowDistance = r.SpotShadowDistance, SoftShadowQuality = r.SoftShadowQuality,
-            RayTracing = r.RayTracing ?? new(),
+            ReflectionProbeFaceBudget = r.ReflectionProbeFaceBudget, RayTracing = r.RayTracing ?? new(),
             PostProcessing = r.PostProcessing ?? new(), ScreenSpace = r.ScreenSpace ?? new(), Outlines = r.Outlines ?? new(), SpriteSort = r.SpriteSort,
             SubsurfaceRadius = r.SubsurfaceRadius, SubsurfaceStrength = r.SubsurfaceStrength, WorldTextFogDensity = r.WorldTextFogDensity,
             TimeOfDay = r.TimeOfDay is { } clock
@@ -337,6 +337,7 @@ public static partial class SceneSerializer
         public int PointShadowBudget { get; set; } = Defaults.PointShadowBudget;
         public float PointShadowDistance { get; set; } = Defaults.PointShadowDistance;
         public int SpotShadowBudget { get; set; } = Defaults.SpotShadowBudget;
+        public int ReflectionProbeFaceBudget { get; set; } = Defaults.ReflectionProbeFaceBudget;
         public float SpotShadowDistance { get; set; } = Defaults.SpotShadowDistance;
         public SoftShadowQuality SoftShadowQuality { get; set; } = Defaults.SoftShadowQuality;
         public RayTracingSettings? RayTracing { get; set; }
