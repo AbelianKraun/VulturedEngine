@@ -23,7 +23,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - KTX2 and BC7 compressed textures, with a C# BC7 encoder.
 
 **Simulation and animation**
-- PhysX rigid bodies, colliders, joints, queries and a character controller.
+- PhysX rigid bodies with continuous collision and axis locks, colliders, joints, queries and a character controller.
 - Raycast vehicles with Pacejka tyres, suspension, gearbox and limited-slip differential.
 - Active ragdolls that blend between physics and animation.
 - XPBD cloth and soft bodies.
@@ -39,6 +39,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 
 **Editor**
 - Scene editor with hierarchy, inspectors for every feature, transform and collider gizmos, play mode, and exports for Windows, Linux, macOS and the web.
+- Script fields edited per node, and autosave with crash recovery.
 - Launcher with recent projects, templates and automatic updates.
 
 **Web**

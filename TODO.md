@@ -272,15 +272,15 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 
 ### Build first: gameplay foundations
 
-- [ ] Script fields in the inspector (L)
+- [x] Script fields in the inspector (L)
 - [ ] Spawn prefabs and full nodes at runtime (L)
 - [ ] Collision and trigger callbacks on scripts (M)
 - [ ] Async gameplay code: waits, timers, time scale, late and fixed update (M)
 - [ ] Save games and checkpoints (M)
 - [ ] Pose layer with crossfades, blend spaces, masks and additive clips (M)
 - [ ] Animation events and root motion (M)
-- [ ] Autosave and crash recovery (S)
-- [ ] Continuous collision, axis locks and the missing body settings (S)
+- [x] Autosave and crash recovery (S)
+- [x] Continuous collision, axis locks and the missing body settings (S)
 
 ### Rendering and lighting
 

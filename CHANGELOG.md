@@ -2,6 +2,32 @@
 
 Notable changes to Vultured, newest first. Each release on GitHub carries its section of this file as its notes. Add new entries under **Unreleased**; when you tag a version, rename that heading to the version and its date.
 
+## Unreleased
+
+### Script fields in the inspector
+- The inspector shows the public fields and properties of a behaviour, so nodes can share one script with different values. The scene saves the values that differ from the script's defaults and sets them before `Start()` in Play, in the desktop player and in the browser. Supported types: `bool`, `int`, `float`, `double`, `string`, enums, `Vector2`/`3`/`4`, `Quaternion` (in degrees), colours, assets and nodes.
+- `[Range]`, `[Tooltip]`, `[Header]`, `[HideInInspector]`, `[SerializeField]`, `[Color]` and `[Asset(AssetKind.Texture)]` control how a field is edited. The inspector and the CLI refuse new values outside `[Range]`; a value a scene already holds stays in use until you edit it. A dot marks a value saved on the node; right-click its label to go back to the script's default.
+- After you rename a field or change its type, the scene still loads: the old value is kept, reported in the console and listed in the inspector, where **Remove unused values** deletes it. Prefab instances override each field separately, and asset renames and exports follow assets used in script fields.
+- Scripts can use `App.AddBehaviour<T>(node, script => ...)` to set fields before `Start()`, and `node.SetBehaviourField<T>` and `node.GetBehaviourField<T>` for the saved values. The CLI and MCP gain `script_fields` and `script_field_set`.
+- The Sandbox scripting scene has three pinwheels that share one script and differ only in their fields.
+
+### Autosave and crash recovery
+- The editor keeps recovery copies of scenes with unsaved changes, written every 60 seconds, after 20 edits and before Play. They stay out of Git and never touch the scene file. Saving the scene or closing the editor normally removes them.
+- After a crash, opening the project lists the copies newer than their scene file. Restore one as an unsaved change you can undo, show what it changes, discard it or decide later. **File → Recovery copies…** opens the list again.
+- **Preferences → General → Autosave** turns copies on or off and sets the interval, the number of edits and the folder.
+- The CLI and MCP gain `scene_recovery_list`, `scene_recovery_restore` and `scene_recovery_discard`.
+- Saving a scene flushes it to disk before replacing the old file, to protect it from a power cut during a save.
+
+### Continuous collision, axis locks and body settings
+- Bullets and thrown props no longer have to pass through thin walls: set **Collision detection** to Continuous on a Physics body, or `App.GetBody(node)!.CollisionDetection = CollisionDetection.Continuous` from a script. Speculative also works on kinematic bodies. Discrete stays the default, and only the bodies that ask for sweeps pay for them.
+- `LockedAxes` stops a body from moving along or turning about the world axes you choose, for example `BodyAxes.PositionZ | BodyAxes.RotationX | BodyAxes.RotationY` to keep it in a plane.
+- Bodies also have `LinearDamping`, `GravityScale` (0 turns gravity off), `MaxLinearVelocity`, `MaxAngularVelocity`, `SleepThreshold`, `Sleep()` and `WakeUp()`. The Physics body component stores all these settings plus **Start asleep**, the solver iterations and overrides for the centre of mass and inertia, and the editor shows them when the body is not static.
+- Fixed `PhysicsBody.InertiaTensor` acting about rotated axes when the body also had an off-centre centre of mass or a rotated collider. It now always acts about the body's axes.
+- Fixed an exception when a number outside the allowed range was typed into `PhysicsInspector`; it is clamped instead.
+- Creating a joint no longer lowers solver iterations that a script had set above the joint's own minimum.
+- The web player keeps the values but does not simulate rigid bodies, so they have no effect there.
+- The Sandbox physics scene has a bay with a bullet and a box on a rail: **C** switches continuous collision and **P** the plane lock.
+
 ## v0.1.8 — 2026-12-13
 
 ### Editor
