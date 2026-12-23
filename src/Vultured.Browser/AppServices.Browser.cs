@@ -63,6 +63,24 @@ public sealed partial class AppServices
     /// <summary>The node's Body component, or null when it has none.</summary>
     public PhysicsBody? GetBody(Node node) => node.Components?.Body is null ? null : _bodies.GetValue(node, target => new(target));
 
+    /// <summary>
+    /// Pushes the characters within <paramref name="radius"/> metres of <paramref name="position"/> away from it, once, as
+    /// on desktop: <paramref name="impulse"/> in N·s fades to nothing at the radius and a character takes it as 70 kg. The
+    /// browser simulates no bodies, so <paramref name="layerMask"/> has no effect. With <paramref name="lineOfSight"/>,
+    /// characters behind a static or kinematic collider are spared.
+    /// </summary>
+    /// <returns>How many characters were pushed.</returns>
+    public int Explode(System.Numerics.Vector3 position, float radius, float impulse, uint layerMask = PhysicsLayers.All, bool lineOfSight = false)
+    {
+        if (!float.IsFinite(position.LengthSquared()) || !(radius > 0) || !float.IsFinite(radius) || !float.IsFinite(impulse))
+            throw new ArgumentException("An explosion needs a finite position and impulse and a positive radius.");
+        var pushed = 0;
+        foreach (var node in WebPhysics.Nodes(_scene.Root))
+            if (node.Components?.Character is not null && GetCharacter(node) is { IsDestroyed: false } character
+                && character.Capsule.Explode(position, radius, impulse, lineOfSight)) pushed++;
+        return pushed;
+    }
+
     /// <summary>Null: the browser simulates no bodies, so none has a velocity to save.</summary>
     internal SavedMotion? ReadMotion(Node node) => null;
 

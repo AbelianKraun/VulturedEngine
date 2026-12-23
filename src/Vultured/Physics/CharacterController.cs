@@ -23,6 +23,7 @@ public sealed unsafe class CharacterController
     private Vector3 _horizontalVelocity;
     private float _verticalSpeed;
     private readonly CharacterJumpWindow _jumpWindow = new();
+    private readonly CharacterDrift _drift = new();
     private PhysicsBody? _platform;
     private Vector3 _platformPosition;
     private Quaternion _platformRotation;
@@ -83,11 +84,18 @@ public sealed unsafe class CharacterController
             IsGrounded = false;
             _platform = null;
             _jumpWindow.Reset();
+            _drift.Reset();
         }
     }
 
     /// <summary>Queues a jump. It can be consumed on the ground, during coyote time, or on landing.</summary>
     public void Jump() => _jumpWindow.Request(Options.JumpBufferTime);
+
+    /// <summary>
+    /// Adds <paramref name="velocityChange"/> (m/s, world axes) at the next <see cref="Move"/>, for knockback and launch
+    /// pads. On the ground the character regains its footing within about a second; in the air it keeps the speed.
+    /// </summary>
+    public void Push(Vector3 velocityChange) => _drift.Push(velocityChange);
 
     /// <summary>Shrinks the capsule while keeping the foot position fixed.</summary>
     public void Crouch()
@@ -121,7 +129,8 @@ public sealed unsafe class CharacterController
     /// <summary>
     /// Moves the character for <paramref name="seconds"/>. Only the horizontal part of
     /// <paramref name="desiredVelocity"/> (meters per second, world axes) is used; gravity and jumping own the
-    /// vertical motion. Returns the displacement actually made, which is shorter when something was in the way.
+    /// vertical motion, and the force zones the character stands in push it. Returns the displacement actually made, which is
+    /// shorter when something was in the way.
     /// </summary>
     public Vector3 Move(Vector3 desiredVelocity, float seconds)
     {
@@ -131,7 +140,9 @@ public sealed unsafe class CharacterController
 
         var before = FootPosition;
         var wasGrounded = IsGrounded;
-        var horizontal = new Vector3(desiredVelocity.X, 0, desiredVelocity.Z);
+        var gravity = _world.Gravity.Y;
+        var (drift, rise, stride) = _drift.Step(_world.Zones.Items, before, Height, _verticalSpeed, gravity, seconds, wasGrounded);
+        var horizontal = new Vector3(desiredVelocity.X, 0, desiredVelocity.Z) * stride;
         var change = horizontal - _horizontalVelocity;
         var maxChange = Options.AirAcceleration * seconds;
         _horizontalVelocity = wasGrounded || change.LengthSquared() <= maxChange * maxChange
@@ -139,17 +150,18 @@ public sealed unsafe class CharacterController
 
         var jumping = _jumpWindow.TryConsume(wasGrounded);
         if (jumping) _verticalSpeed = Options.JumpSpeed;
-        _verticalSpeed = MathF.Max(-Options.MaxFallSpeed, _verticalSpeed + _world.Gravity.Y * seconds);
+        _verticalSpeed = MathF.Max(-Options.MaxFallSpeed, _verticalSpeed + gravity * seconds + rise);
         var down = _verticalSpeed * seconds;
-        if (wasGrounded && !jumping)
+        var travel = _horizontalVelocity + drift;
+        if (wasGrounded && _verticalSpeed <= 0)
         {
             // Keep contact while travelling down a slope. The extra snap below can handle a sudden drop.
             var slope = MathF.Tan(float.DegreesToRadians(MathF.Min(89.9f, Options.SlopeLimitDegrees)));
             down = MathF.Min(down, -MathF.Min(Options.GroundSnapDistance,
-                MathF.Max(1f, _horizontalVelocity.Length() * slope) * seconds));
+                MathF.Max(1f, travel.Length() * slope) * seconds));
         }
 
-        var displacement = _horizontalVelocity * seconds + PlatformCarry(before);
+        var displacement = travel * seconds + PlatformCarry(before);
         displacement.Y = down;
         var flags = MoveCapsule(displacement, seconds);
         if ((flags & PxControllerCollisionFlags.CollisionSides) != 0

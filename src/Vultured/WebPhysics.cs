@@ -29,6 +29,33 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
         return scenes().Any(scene => scene.Root == node);
     }
 
+    /// <summary>The force zones of the scenes, as they were when each last updated its emitters.</summary>
+    internal IReadOnlyList<ForceZone> Zones
+    {
+        get
+        {
+            var all = scenes().Select(scene => scene.ForceZones.Items).Where(items => items.Count > 0).ToArray();
+            return all.Length switch { 0 => [], 1 => all[0], _ => [.. all.SelectMany(items => items)] };
+        }
+    }
+
+    /// <summary>Whether a static or kinematic collider stands between two points.</summary>
+    internal bool Covered(Vector3 from, Vector3 to)
+    {
+        var way = to - from;
+        var length = way.Length();
+        if (length < 1e-4f) return false;
+        var ray = new Ray(from, way / length);
+        // A dynamic body gives no cover: look for what stands behind it.
+        for (var travelled = 0f; travelled < length - 1e-3f;)
+        {
+            if (Raycast(new(ray.GetPoint(travelled), ray.Direction), length - 1e-3f - travelled) is not { } hit) return false;
+            if (hit.Node.Components!.Body!.Motion != BodyMotion.Dynamic) return true;
+            travelled += hit.Distance + 0.01f;
+        }
+        return false;
+    }
+
     /// <summary>Drops the collider kept for a node that left its scene; a pooled node takes a new one when it returns.</summary>
     internal void Forget(Node node) => _colliders.Remove(node);
 
@@ -280,6 +307,7 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
     private float _verticalSpeed;
     private float? _floor;
     private readonly Dictionary<Node, ContactPoint> _hits = [];
+    private readonly CharacterDrift _drift = new();
 
     internal Node Node => node;
 
@@ -326,6 +354,23 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
         _verticalSpeed = 0;
         _floor = null;
         Grounded = false;
+        _drift.Reset();
+    }
+
+    internal void Push(Vector3 velocityChange) => _drift.Push(velocityChange);
+
+    /// <summary>Knocks the character away from an explosion as the desktop does; false when it is out of reach or covered.</summary>
+    internal bool Explode(Vector3 position, float radius, float impulse, bool lineOfSight)
+    {
+        if (node.Components?.Character is not { Radius: > 0, Height: > 0 } settings) return false;
+        var feet = node.WorldMatrix.Translation;
+        var middle = feet + Vector3.UnitY * (HeightOf(settings) * 0.5f);
+        var bottom = feet.Y + settings.Radius;
+        var axis = middle with { Y = Math.Clamp(position.Y, bottom, MathF.Max(bottom, feet.Y + HeightOf(settings) - settings.Radius)) };
+        var distance = MathF.Max(0, Vector3.Distance(axis, position) - settings.Radius);
+        if (distance >= radius || (lineOfSight && physics.Covered(position, axis) && physics.Covered(position, middle))) return false;
+        Push(CharacterDrift.Knockback(position, middle, impulse * (1 - distance / radius)));
+        return true;
     }
 
     /// <summary>Shrinks the capsule to the crouching height; the feet stay where they are.</summary>
@@ -359,8 +404,9 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
         var stepOffset = MathF.Min(settings.StepOffset, height);
         var delta = Math.Min(seconds, 0.1f);
         if (Grounded && jump) _verticalSpeed = settings.JumpSpeed;
-        _verticalSpeed -= 9.81f * delta;
-        var motion = new Vector3(velocity.X, _verticalSpeed, velocity.Z) * delta;
+        var (drift, rise, stride) = _drift.Step(physics.Zones, world, height, _verticalSpeed, -9.81f, delta, Grounded);
+        _verticalSpeed += rise - 9.81f * delta;
+        var motion = new Vector3(velocity.X * stride + drift.X, _verticalSpeed, velocity.Z * stride + drift.Z) * delta;
         var steps = (int)Math.Clamp(MathF.Ceiling(motion.Length() / (radius * 0.4f)), 1, 128);
         var step = motion / steps;
         Grounded = false;

@@ -640,6 +640,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         var queryData = new PxFilterData { word0 = BodyQueryMask };
         PxShape_setQueryFilterData_mut(native, &queryData);
         WriteSimulationLayer(native, 0);
+        PhysicsCollider.WriteFilterBit(native, BeltBit, HasBelts);
         PxShape_setLocalPose_mut(native, &local);
         PxRigidActor_attachShape_mut(actor, native);
         // The actor keeps its own reference; dropping ours lets the shape die with the actor.
@@ -742,6 +743,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
             _scene = null;
             Interlocked.Decrement(ref LiveNativeObjects);
         }
+        ReleaseBelts();
         if (_eventCallback is not null)
         {
             destroy_simulation_event_callbacks(_eventCallback);

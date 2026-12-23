@@ -47,6 +47,7 @@ public sealed unsafe partial class PhysicsWorld
         if ((*info->pairFlags & PxPairFlags.SolveContact) != 0)
         {
             var bits = a.word1 | b.word1;
+            if (TouchesSurface(info)) *info->pairFlags |= PxPairFlags.ModifyContacts;
             if ((bits & SweptBit) != 0) *info->pairFlags |= PxPairFlags.DetectCcdContact;
             if ((bits & (ContactReportBit | CollisionReportBit)) != 0)
                 *info->pairFlags |= TouchFlags | ((bits & SweptBit) != 0 ? PxPairFlags.NotifyTouchCcd : 0)

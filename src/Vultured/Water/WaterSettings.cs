@@ -102,6 +102,28 @@ public sealed record WaterSettings
     /// <summary>Microsurface roughness of flowing and still water, 0.02–1: low values mirror, high values blur the reflection.</summary>
     public float Roughness { get; init; } = 0.16f;
 
+    /// <summary>
+    /// Dynamic bodies float on the surface, waves included, and are slowed and carried by the water. Off, they fall
+    /// through it. Bodies float as deep as their mass over their volume says, or their
+    /// <see cref="BodySettings.BuoyancyDensity"/>. The browser simulates no dynamic bodies.
+    /// </summary>
+    public bool Buoyancy { get; init; } = true;
+
+    /// <summary>Kilograms per cubic metre: 1000 for fresh water, 1025 for the sea. Denser water lifts bodies higher.</summary>
+    public float Density { get; init; } = 1000;
+
+    /// <summary>Share of the speed relative to the current that a floating body loses per second, whatever it weighs.</summary>
+    public float LinearDrag { get; init; } = 1;
+
+    /// <summary>Share of its spin that a floating body loses per second.</summary>
+    public float AngularDrag { get; init; } = 1;
+
+    /// <summary>Speed in m/s at which the water carries what floats in it, whatever its waves look like.</summary>
+    public float CurrentSpeed { get; init; }
+
+    /// <summary>Where the current goes, in degrees from the node's local +X towards its +Z.</summary>
+    public float CurrentDirectionDegrees { get; init; }
+
     public void Validate()
     {
         if (!Enum.IsDefined(Shape) || !Enum.IsDefined(Waves) || !Enum.IsDefined(Preset))
@@ -120,6 +142,10 @@ public sealed record WaterSettings
             throw new ArgumentException("Shore blend and wet shore must be 0–10 metres.");
         if (!float.IsFinite(Roughness) || Roughness is < 0.02f or > 1)
             throw new ArgumentException("Water roughness must be 0.02–1.");
+        if (!float.IsFinite(Density) || Density <= 0 || !float.IsFinite(LinearDrag) || LinearDrag < 0 || !float.IsFinite(AngularDrag) || AngularDrag < 0)
+            throw new ArgumentException("Water density must be positive and its drag not negative.");
+        if (!float.IsFinite(CurrentSpeed) || !float.IsFinite(CurrentDirectionDegrees))
+            throw new ArgumentException("The current's speed and direction must be finite.");
     }
 }
 

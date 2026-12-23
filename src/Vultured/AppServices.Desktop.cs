@@ -68,6 +68,11 @@ public sealed partial class AppServices
 
     public PhysicsWorld Physics => _physics();
     public PhysicsBody? GetBody(Node node) => _body(node);
+
+    /// <inheritdoc cref="PhysicsWorld.Explode"/>
+    public int Explode(Vector3 position, float radius, float impulse, uint layerMask = PhysicsLayers.All, bool lineOfSight = false) =>
+        Physics.Explode(position, radius, impulse, layerMask, lineOfSight);
+
     /// <summary>The mesh and material <paramref name="node"/> draws, or null when it has no Mesh Renderer component.</summary>
     public MeshRenderer? GetMeshRenderer(Node node) => node.MeshRenderer;
 

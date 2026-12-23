@@ -65,6 +65,12 @@ public sealed class CharacterController
     /// <summary>Queues a jump for the next <see cref="Move"/>.</summary>
     public void Jump() => _jump = true;
 
+    /// <summary>
+    /// Adds <paramref name="velocityChange"/> (m/s, world axes) at the next <see cref="Move"/>, for knockback and launch
+    /// pads. On the ground the character regains its footing within about a second; in the air it keeps the speed.
+    /// </summary>
+    public void Push(Vector3 velocityChange) => _character.Push(velocityChange);
+
     /// <summary>Shrinks the capsule while keeping the foot position fixed.</summary>
     public void Crouch()
     {
@@ -81,8 +87,8 @@ public sealed class CharacterController
 
     /// <summary>
     /// Moves the character for <paramref name="seconds"/>. Only the horizontal part of
-    /// <paramref name="desiredVelocity"/> is used; gravity and jumping own the vertical motion. Returns the displacement
-    /// actually made, which is shorter when something was in the way.
+    /// <paramref name="desiredVelocity"/> is used; gravity and jumping own the vertical motion, and the force
+    /// zones the character stands in push it. Returns the displacement actually made, which is shorter when something was in the way.
     /// </summary>
     public Vector3 Move(Vector3 desiredVelocity, float seconds)
     {
@@ -101,7 +107,7 @@ public sealed class CharacterController
 /// <summary>
 /// A node's Body component in the browser player, which has no rigid body simulation: the collider the CPU queries and
 /// the character controller see. Changes write the component settings. The motion settings (<see cref="CollisionDetection"/>,
-/// <see cref="LockedAxes"/>, <see cref="GravityScale"/>, damping, limits, sleep, solver passes, centre of mass and inertia)
+/// <see cref="LockedAxes"/>, <see cref="GravityScale"/>, <see cref="BuoyancyDensity"/>, damping, limits, sleep, solver passes, centre of mass and inertia)
 /// keep their values so the same script runs here, but nothing simulates them: they have no effect in the browser.
 /// </summary>
 public sealed class PhysicsBody
@@ -131,6 +137,7 @@ public sealed class PhysicsBody
     public CollisionDetection CollisionDetection { get => Settings.CollisionDetection; set => Write(Settings with { CollisionDetection = value }); }
     public BodyAxes LockedAxes { get => Settings.LockedAxes; set => Write(Settings with { LockedAxes = value }); }
     public float GravityScale { get => Settings.GravityScale; set => Write(Settings with { GravityScale = value }); }
+    public float BuoyancyDensity { get => Settings.BuoyancyDensity; set => Write(Settings with { BuoyancyDensity = value }); }
     public float LinearDamping { get => Settings.LinearDamping; set => Write(Settings with { LinearDamping = value }); }
     public float AngularDamping { get => Settings.AngularDamping; set => Write(Settings with { AngularDamping = value }); }
     public float MaxLinearVelocity { get => Settings.MaxLinearVelocity; set => Write(Settings with { MaxLinearVelocity = value }); }

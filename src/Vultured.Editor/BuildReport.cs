@@ -60,6 +60,8 @@ internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, Bui
                 yield return Warning("PhysX", "The browser provides geometric queries and a simple character controller, without PhysX simulation.");
             if (c.Water is { Waves: WaterWaves.Ocean, Preset: WaterPreset.Realistic })
                 yield return Warning("Realistic ocean", "This surface disappears on the web. Choose a non-FFT ocean preset.");
+            if (c.ForceZone is { AffectBodies: true, AffectCharacters: false, AffectParticles: false } or { AffectBodies: true, Mode: ForceZoneMode.Conveyor })
+                yield return Warning("Force zone", "The browser simulates no bodies: the zone pushes only characters and particles.");
             if (c.PointLight is { CastShadows: true } && rendering.PointShadowBudget > 0)
                 yield return Warning("Point shadows", "Point lights illuminate objects without casting shadows.");
             if (c is { SpotLight.CastShadows: true } or { AreaLight.CastShadows: true } && rendering.SpotShadowBudget > 0)

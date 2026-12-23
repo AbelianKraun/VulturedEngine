@@ -5,7 +5,7 @@ namespace Vultured.Editor;
 
 internal sealed partial class EditorApp
 {
-    private enum OverlayIcon { Light, Camera, Audio, Collider, Joint, Water }
+    private enum OverlayIcon { Light, Camera, Audio, Collider, Joint, Water, Force }
 
     private static readonly Vector4 LightColor = new(1, 0.83f, 0.36f, 0.85f);
     private static readonly Vector4 CameraColor = new(0.39f, 0.76f, 1, 0.85f);
@@ -13,6 +13,7 @@ internal sealed partial class EditorApp
     private static readonly Vector4 ColliderColor = new(1, 0.75f, 0.38f, 0.85f);
     private static readonly Vector4 JointColor = new(0.49f, 0.92f, 0.62f, 0.85f);
     private static readonly Vector4 WaterColor = new(0.36f, 0.78f, 1, 0.85f);
+    private static readonly Vector4 ForceColor = new(0.72f, 0.95f, 0.4f, 0.85f);
     private bool _showComponentGizmos = true;
 
     private Guid? DrawComponentGizmos(ImDrawListPtr draw, Vector2 origin, Vector2 size, Vector2 mouse, Node? colliderWithHandles)
@@ -60,6 +61,11 @@ internal sealed partial class EditorApp
             {
                 Icon(world.Translation, OverlayIcon.Water, WaterColor, node.Id, node.Components.Body is null ? 0 : 18);
                 WaterOutline(water, world, _selection.Ids.Contains(node.Id) ? WaterColor : WaterColor with { W = 0.45f });
+            }
+            if (node.Components?.ForceZone is { } zone)
+            {
+                Icon(world.Translation, OverlayIcon.Force, ForceColor, node.Id, node.Components.Body is null ? 0 : 18);
+                ForceZoneOutline(zone, world, _selection.Ids.Contains(node.Id) ? ForceColor : ForceColor with { W = 0.45f });
             }
             if (node.Components?.Fluid is { } fluid)
             {
@@ -217,6 +223,15 @@ internal sealed partial class EditorApp
                     draw.PathStroke(ink, ImDrawFlags.None, scale);
                 }
                 break;
+            case OverlayIcon.Force:
+                for (var row = -1; row <= 1; row++)
+                {
+                    var tip = row == 0 ? 5 : 3;
+                    Line(-5, row * 3, tip, row * 3);
+                    Line(tip, row * 3, tip - 1.8f, row * 3 - 1.4f);
+                    Line(tip, row * 3, tip - 1.8f, row * 3 + 1.4f);
+                }
+                break;
         }
     }
 
@@ -248,6 +263,70 @@ internal sealed partial class EditorApp
         DebugDraw.Line(At(half.X, -half.Y), At(half.X, half.Y), color);
         DebugDraw.Line(At(half.X, half.Y), At(-half.X, half.Y), color);
         DebugDraw.Line(At(-half.X, half.Y), At(-half.X, -half.Y), color);
+    }
+
+    /// <summary>
+    /// The volume of a Force zone in the node's frame, with arrows along its direction, or out of or into its centre as it
+    /// pushes. Drag zones have no arrows.
+    /// </summary>
+    private static void ForceZoneOutline(ForceZoneSettings zone, Matrix4x4 world, Vector4 color)
+    {
+        var half = zone.Size * 0.5f;
+        if (zone.Shape == ForceZoneShape.Box) LocalBox(world, half, color);
+        else
+        {
+            var straight = zone.Shape == ForceZoneShape.Capsule ? MathF.Max(0, zone.Height * 0.5f - zone.Radius) : 0;
+            half = new(zone.Radius, zone.Radius + straight, zone.Radius);
+            Ring(Vector3.UnitX, Vector3.UnitZ, straight);
+            if (straight > 0) Ring(Vector3.UnitX, Vector3.UnitZ, -straight);
+            Ring(Vector3.UnitX, Vector3.UnitY, straight);
+            Ring(Vector3.UnitZ, Vector3.UnitY, straight);
+        }
+        if (zone.HasDirection && zone.Direction.LengthSquared() > 1e-12f)
+        {
+            // Three arrows side by side across the direction, reversed by a negative strength.
+            var along = Vector3.Normalize(zone.Direction) * (zone.Strength < 0 ? -1 : 1);
+            var side = Vector3.Cross(along, MathF.Abs(along.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX);
+            var length = MathF.Min(half.X, MathF.Min(half.Y, half.Z)) * 0.6f;
+            length = MathF.Max(length, Vector3.Dot(Vector3.Abs(along), half) * 0.6f);
+            var gap = Vector3.Normalize(side) * (Vector3.Dot(Vector3.Abs(Vector3.Normalize(side)), half) * 0.5f);
+            for (var lane = -1; lane <= 1; lane++) Arrow(gap * lane - along * length, gap * lane + along * length);
+        }
+        else if (zone.Mode is ForceZoneMode.Radial or ForceZoneMode.GravityWell)
+        {
+            var outwards = zone.Mode == ForceZoneMode.Radial == zone.Strength >= 0;
+            foreach (var axis in new[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ })
+            foreach (var sign in new[] { -1, 1 })
+            {
+                var (near, far) = (axis * half * (0.25f * sign), axis * half * (0.75f * sign));
+                if (outwards) Arrow(near, far);
+                else Arrow(far, near);
+            }
+        }
+
+        // An ellipse through both axes; "straight" pulls its halves apart along Y into a capsule's outline.
+        void Ring(Vector3 u, Vector3 v, float straight)
+        {
+            const int sides = 48;
+            Vector3 At(int i)
+            {
+                var (sin, cos) = MathF.SinCos(i * MathF.Tau / sides);
+                var lift = v == Vector3.UnitY ? (i % sides <= sides / 2 ? straight : -straight) : straight;
+                return Vector3.Transform((u * cos + v * sin) * zone.Radius + Vector3.UnitY * lift, world);
+            }
+            for (var i = 0; i < sides; i++) DebugDraw.Line(At(i), At(i + 1), color);
+        }
+
+        void Arrow(Vector3 from, Vector3 to)
+        {
+            var (tail, tip) = (Vector3.Transform(from, world), Vector3.Transform(to, world));
+            var way = tip - tail;
+            if (way.LengthSquared() < 1e-10f) return;
+            var barb = Vector3.Normalize(Vector3.Cross(way, MathF.Abs(way.Y) < 0.9f * way.Length() ? Vector3.UnitY : Vector3.UnitX)) * (way.Length() * 0.12f);
+            DebugDraw.Line(tail, tip, color);
+            DebugDraw.Line(tip, tip - way * 0.2f + barb, color);
+            DebugDraw.Line(tip, tip - way * 0.2f - barb, color);
+        }
     }
 
     /// <summary>The Fill box, the kill box (Bounds) and the pouring direction of a Fluid, all in the node's frame.</summary>

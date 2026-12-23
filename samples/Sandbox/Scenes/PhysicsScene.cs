@@ -5,10 +5,10 @@ using ImGuiNET;
 using Silk.NET.Input;
 
 /// <summary>
-/// Seven stations: a pile of rigid bodies, colliders edited while they simulate, a joint bench (hinge, rope, motor, slider,
+/// Eight stations: a pile of rigid bodies, colliders edited while they simulate, a joint bench (hinge, rope, motor, slider,
 /// spring, D6 door, breakable joint, trigger), scene and PhysX queries, the web player's CPU queries driving a character
-/// from a Behaviour, continuous collision and axis locks switched from a Behaviour, and a prefab spawner. The last two use the
-/// scene runtime's own PhysX world.
+/// from a Behaviour, continuous collision and axis locks switched from a Behaviour, a prefab spawner, and force zones. The last
+/// three use the scene runtime's own PhysX world.
 /// </summary>
 internal sealed partial class PhysicsScene : DemoScene
 {
@@ -43,7 +43,7 @@ internal sealed partial class PhysicsScene : DemoScene
 
     public override string Name => "physics";
     public override string Description =>
-        "PhysX rigid bodies, live collider editing, joints, triggers, raycasts, sweeps and overlaps, continuous collision, axis locks, prefabs spawned at runtime, and the web player's CPU queries.";
+        "PhysX rigid bodies, live collider editing, joints, triggers, raycasts, sweeps and overlaps, continuous collision, axis locks, prefabs spawned at runtime, force zones and explosions, and the web player's CPU queries.";
 
     protected override void OnLoad()
     {
@@ -68,6 +68,7 @@ internal sealed partial class PhysicsScene : DemoScene
         BuildWebQueries();
         BuildBodySettings();
         BuildSpawner();
+        BuildForceZones();
     }
 
     private void BuildPile()
@@ -329,7 +330,8 @@ internal sealed partial class PhysicsScene : DemoScene
         DrawQueries();
         DrawLabels();
         DrawHint("F  throw sphere    Left click  select / drag collider    4 / 5 / 6  move / resize / rotate    1 / 2 / 3  motor -2 / 0 / +2 rad/s    L  add 7 kg\n" +
-            "Q  sphere cast    E  overlap    Mouse  inspect surface    Arrows  move the CPU character    Space  jump    C  continuous collision    P  plane lock    N  drop a crate    X  despawn");
+            "Q  sphere cast    E  overlap    Mouse  inspect surface    Arrows  move the CPU character    Space  jump    C  continuous collision    P  plane lock    N  drop a crate    X  despawn\n" +
+            "Z  reverse the belt    V  fan    B  explosion in the tray");
     }
 
     private void DrawOutlines()
@@ -416,6 +418,7 @@ internal sealed partial class PhysicsScene : DemoScene
         DrawWorldLabel($"WEB CPU QUERIES  {(_webCharacter.Grounded ? "grounded" : "in air")}", WebOrigin + new Vector3(0, 0.2f, 1.9f));
         DrawBodySettingsLabels();
         DrawSpawnerLabel();
+        DrawForceZoneLabels();
         DrawWorldLabel("Hinge", o + new Vector3(-5, 3.12f, 1.6f));
         DrawWorldLabel("Spherical rope", o + new Vector3(-1.85f, 3.57f, 1.55f));
         DrawWorldLabel("Motor", o + new Vector3(1.4f, 2.62f, 1.65f));

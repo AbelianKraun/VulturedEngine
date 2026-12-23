@@ -128,6 +128,9 @@ public sealed class ParticleEmitter
     /// <summary>The sprite the desktop and web particle passes draw: <see cref="Texture"/>, or null for the default once it is disposed.</summary>
     internal Texture? DrawnTexture => Texture is { IsDisposed: false } texture ? texture : null;
 
+    /// <summary>The force zones of the scene, which also push the particles.</summary>
+    internal IReadOnlyList<ForceZone> Zones { get; set; } = [];
+
     public int MaxParticles => _particles.Length;
     public int Count => _count;
     public ReadOnlySpan<Particle> Particles => _particles.AsSpan(0, _count);
@@ -188,6 +191,8 @@ public sealed class ParticleEmitter
         if (particle.Age >= particle.Lifetime) return false;
 
         // Semi-implicit Euler: velocity first, so gravity acts within the step it was applied in.
+        if (Zones.Count > 0)
+            particle.Velocity += ForceZones.Push(Zones, static zone => zone.AffectParticles, particle.Position, particle.Velocity, Gravity, dt).Change;
         particle.Velocity += Gravity * dt;
         particle.Velocity *= MathF.Exp(-Drag * dt);
         particle.Position += particle.Velocity * dt;

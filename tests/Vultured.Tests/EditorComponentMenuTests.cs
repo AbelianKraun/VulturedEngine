@@ -26,6 +26,27 @@ public class EditorComponentMenuTests
     }
 
     [Fact]
+    public void The_force_zone_inspector_shows_only_what_its_shape_and_mode_use()
+    {
+        var component = ComponentEditing.Find("forceZone");
+        var node = new Node("Fan");
+        ComponentEditing.AddDefault(node, component, Assets);
+        Assert.Equal(["shape", "size", "mode", "direction", "strength", "maxSpeed", "falloff", "layerMask", "affectBodies",
+            "affectCharacters", "affectParticles"], Shown());
+
+        component.Set(node, new JsonObject { ["shape"] = "Capsule", ["mode"] = "GravityWell", ["affectBodies"] = false }, Assets);
+        Assert.Equal(["shape", "radius", "height", "mode", "strength", "falloff", "affectBodies", "affectCharacters", "affectParticles"], Shown());
+        Assert.Throws<ArgumentException>(() => component.Set(node, new JsonObject { ["radius"] = -1 }, Assets));
+        Assert.Equal(ForceZoneMode.GravityWell, node.Components!.ForceZone!.Mode);
+
+        string[] Shown()
+        {
+            var settings = component.Serialize(component.Get(node)!);
+            return [.. component.Fields.Select(field => field.Name).Where(name => EditorApp.ShowsField(node, component, name, settings))];
+        }
+    }
+
+    [Fact]
     public void Add_component_attaches_the_defaults_at_once_and_the_mesh_renderer_reports_its_driver()
     {
         var cube = new Node("Cube") { Components = new() { MeshRenderer = new() { Mesh = "builtin:Cube" } } };

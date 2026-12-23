@@ -8,7 +8,7 @@ namespace Vultured.Physics;
 /// A rigid actor in a <see cref="PhysicsWorld"/>, static or dynamic. The pose is the state after the latest
 /// fixed step; <see cref="GetInterpolatedPose"/> blends it with the one before for smooth rendering.
 /// </summary>
-public sealed unsafe class PhysicsBody : IFluidBody
+public sealed unsafe partial class PhysicsBody : IFluidBody
 {
     private readonly PhysicsWorld _world;
     private readonly List<PhysicsCollider> _colliders = [];
@@ -405,6 +405,7 @@ public sealed unsafe class PhysicsBody : IFluidBody
 
     internal void OnShapesChanged()
     {
+        _bulk = null;
         RecomputeMass();
         WakeUp();
     }

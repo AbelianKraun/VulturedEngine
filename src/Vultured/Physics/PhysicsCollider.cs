@@ -198,6 +198,7 @@ public sealed unsafe class PhysicsCollider
         WriteFilterBit(native, PhysicsWorld.ContactReportBit, Body.ReportContactImpulses);
         WriteFilterBit(native, PhysicsWorld.SweptBit, Body.IsSwept);
         WriteFilterBit(native, PhysicsWorld.CollisionReportBit, Body.ReportCollisions);
+        WriteFilterBit(native, PhysicsWorld.BeltBit, _world.HasBelts);
         var attached = PxRigidActor_attachShape_mut(Body.Actor, native);
         // The actor keeps its own reference; dropping ours lets the shape die with the actor.
         PxShape_release_mut(native);

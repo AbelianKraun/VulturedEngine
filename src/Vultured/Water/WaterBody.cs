@@ -25,6 +25,7 @@ public sealed class WaterBody
     private SurfaceKey? _key;
     private WaterSettings? _checked;
     private bool _invalid;
+    private MeshHeights? _heights;
     private Vector3 _planeNormal = Vector3.UnitY;
     private Matrix4x4 _inversePlacement = Matrix4x4.Identity;
 #if !VULTURED_BROWSER
@@ -80,6 +81,23 @@ public sealed class WaterBody
 
     /// <summary>Minimum absolute splash strength that bursts <see cref="SplashEmitter"/>, in metres per second.</summary>
     public float SplashThreshold { get; set; } = 1;
+
+    /// <summary>
+    /// Optional script current: the water's velocity in m/s at a world position, in place of
+    /// <see cref="WaterSettings.CurrentSpeed"/>. Use it for rivers that bend, whirlpools and tides.
+    /// </summary>
+    public Func<Vector3, Vector3>? CurrentField { get; set; }
+
+    /// <summary>The velocity in m/s with which the water carries bodies at a world position.</summary>
+    public Vector3 CurrentAt(Vector3 position)
+    {
+        if (CurrentField is { } field) return field(position);
+        var settings = Settings;
+        if (settings.CurrentSpeed == 0) return Vector3.Zero;
+        var (sin, cos) = MathF.SinCos(float.DegreesToRadians(settings.CurrentDirectionDegrees));
+        var direction = Vector3.TransformNormal(new(cos, 0, sin), _node.WorldMatrix) with { Y = 0 };
+        return direction.LengthSquared() > 1e-12f ? Vector3.Normalize(direction) * settings.CurrentSpeed : Vector3.Zero;
+    }
 
     internal WaterSettings Current { get; private set; }
 #if !VULTURED_BROWSER
@@ -156,6 +174,7 @@ public sealed class WaterBody
         }
         Area = Surface is null ? extent * extent : SurfaceArea(Surface);
         SurfaceVersion++;
+        _heights = null;
         return true;
     }
 
@@ -339,7 +358,7 @@ public sealed class WaterBody
     {
         var settings = Current;
         if (settings.Shape == WaterShape.Infinite) return true;
-        if (settings.Shape == WaterShape.Mesh) return !float.IsNaN(MeshHeight(Surface!, point));
+        if (settings.Shape == WaterShape.Mesh) return !float.IsNaN(MeshHeight(point));
         var local = Vector3.Transform(new Vector3(point.X, PlaneHeight(point), point.Y), _inversePlacement);
         var half = settings.Size * 0.5f;
         var u = local.X / half.X;
@@ -352,7 +371,7 @@ public sealed class WaterBody
     private float SurfaceHeight(Vector2 point) => Current.Shape switch
     {
         WaterShape.Infinite => 0,
-        WaterShape.Mesh => MeshHeight(Surface!, point),
+        WaterShape.Mesh => MeshHeight(point),
         _ => Inside(point) ? PlaneHeight(point) : float.NaN,
     };
 
@@ -496,10 +515,65 @@ public sealed class WaterBody
         return area;
     }
 
-    private static float MeshHeight(MeshData mesh, Vector2 point)
+    private float MeshHeight(Vector2 point) => (_heights ??= new(Surface!)).At(point);
+
+    /// <summary>
+    /// The height of a mesh seen from above. A grid over it lists the triangles that touch each cell, since every body
+    /// afloat samples it many times a step.
+    /// </summary>
+    private sealed class MeshHeights
+    {
+        private const int MaxSide = 64;
+        private readonly MeshData _mesh;
+        private readonly List<int>?[] _cells;
+        private readonly Vector2 _origin;
+        private readonly Vector2 _perCell;
+        private readonly int _side;
+
+        public MeshHeights(MeshData mesh)
+        {
+            _mesh = mesh;
+            _side = Math.Clamp((int)MathF.Sqrt(mesh.Indices.Count / 3), 1, MaxSide);
+            _cells = new List<int>?[_side * _side];
+            var min = new Vector2(float.PositiveInfinity);
+            var max = new Vector2(float.NegativeInfinity);
+            foreach (var vertex in mesh.Vertices) (min, max) = (Vector2.Min(min, Xz(vertex.Position)), Vector2.Max(max, Xz(vertex.Position)));
+            // The height test accepts points a hair outside a triangle.
+            var margin = 1e-4f * Vector2.Max(max - min, new(1e-3f));
+            _origin = min - margin;
+            _perCell = new Vector2(_side) / (max - min + 2 * margin);
+            for (var i = 0; i + 2 < mesh.Indices.Count; i += 3)
+            {
+                var (a, b, c) = (Xz(Corner(i)), Xz(Corner(i + 1)), Xz(Corner(i + 2)));
+                var from = Cell(Vector2.Min(a, Vector2.Min(b, c)) - margin);
+                var to = Cell(Vector2.Max(a, Vector2.Max(b, c)) + margin);
+                for (var z = from.Z; z <= to.Z; z++)
+                for (var x = from.X; x <= to.X; x++)
+                    (_cells[z * _side + x] ??= []).Add(i);
+            }
+        }
+
+        public float At(Vector2 point)
+        {
+            var place = (point - _origin) * _perCell;
+            if (!(place.X >= 0 && place.Y >= 0 && place.X <= _side && place.Y <= _side)) return float.NaN;
+            var (x, z) = Cell(point);
+            return _cells[z * _side + x] is { } triangles ? Height(_mesh, triangles, point) : float.NaN;
+        }
+
+        private Vector3 Corner(int index) => _mesh.Vertices[(int)_mesh.Indices[index]].Position;
+
+        private (int X, int Z) Cell(Vector2 point)
+        {
+            var place = (point - _origin) * _perCell;
+            return (Math.Clamp((int)place.X, 0, _side - 1), Math.Clamp((int)place.Y, 0, _side - 1));
+        }
+    }
+
+    private static float Height(MeshData mesh, List<int> triangles, Vector2 point)
     {
         var height = float.NegativeInfinity;
-        for (var i = 0; i < mesh.Indices.Count; i += 3)
+        foreach (var i in triangles)
         {
             var a = mesh.Vertices[(int)mesh.Indices[i]].Position;
             var b = mesh.Vertices[(int)mesh.Indices[i + 1]].Position;

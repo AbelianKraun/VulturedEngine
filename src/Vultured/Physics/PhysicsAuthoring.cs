@@ -46,6 +46,7 @@ internal static class PhysicsAuthoring
             body.CollisionDetection = settings.CollisionDetection;
             body.LockedAxes = settings.LockedAxes;
             body.GravityScale = settings.GravityScale;
+            body.BuoyancyDensity = settings.BuoyancyDensity;
             body.MaxLinearVelocity = settings.MaxLinearVelocity;
             body.MaxAngularVelocity = settings.MaxAngularVelocity;
             body.SleepThreshold = settings.SleepThreshold;

@@ -6,18 +6,13 @@ using Silk.NET.Input;
 
 /// <summary>
 /// One sea under rain, seen from a quay. The sea is an infinite Water component whose preset switches between FFT
-/// (realistic), stylized and Gerstner waves; boxes and dropped spheres float on it through their own physics world, buoys
-/// ride it beside a sandbar, and an extruded river flows into it. On the quay a pool cut into the paving (Rectangle,
+/// (realistic), stylized and Gerstner waves; boxes, dropped spheres and a boat driven with the arrow keys float on it through
+/// their physics bodies, buoys ride it beside a sandbar, and an extruded river flows into it. On the quay a pool cut into the paving (Rectangle,
 /// Still) has a Ripple fountain and a ball that splashes it through its physics body, and puddles in the dips of the paving
 /// (Circle, Still) ring under the rain while a behaviour fills and splashes them.
 /// </summary>
-internal sealed class WaterScene : DemoScene
+internal sealed partial class WaterScene : DemoScene
 {
-    private sealed record Floater(PhysicsBody Body, Node Visual, float Radius, bool Spherical)
-    {
-        public bool Wet { get; set; }
-    }
-
     /// <summary>Where the quay's paving origin sits: its edge drops to the sea at local z = -5.</summary>
     internal static readonly Vector3 QuayOrigin = new(0, 1.3f, 14);
     internal static readonly (Vector2 Center, float Radius, float Depth)[] Puddles =
@@ -36,8 +31,7 @@ internal sealed class WaterScene : DemoScene
     internal static readonly Vector3 DamCenter = TankOrigin + new Vector3(-0.83f, 0.57f, 0);
     internal static readonly Vector3 DamSize = new(0.68f, 1.1f, 0.94f);
 
-    private readonly List<Floater> _floaters = [];
-    private PhysicsWorld _world = null!;
+    private readonly List<Node> _balls = [];
     private WaterBody _sea = null!;
     private Material _ball = null!;
     private Node[] _buoys = [];
@@ -47,7 +41,7 @@ internal sealed class WaterScene : DemoScene
 
     public override string Name => "water";
     public override string Description =>
-        "One sea with FFT, stylized and Gerstner waves, floating bodies, buoys, a flowing river, a quay with a pool and puddles rippled by rain, scripts and physics, and a tank of simulated liquid. J switches to physical twilight, T looks at the tank.";
+        "One sea with FFT, stylized and Gerstner waves, floating bodies, a boat to drive, buoys, a flowing river, a quay with a pool and puddles rippled by rain, scripts and physics, and a tank of simulated liquid. J switches to physical twilight, T looks at the tank.";
 
     protected override void OnLoad()
     {
@@ -58,7 +52,6 @@ internal sealed class WaterScene : DemoScene
         Scene.Weather = new WeatherSystem(WeatherPreset.Rain, seed: 11);
         // The puddles mirror the quay through the scene's screen-space reflections.
         Scene.Rendering.ScreenSpace.Reflections = true;
-        _world = Own(new PhysicsWorld());
 
         // Ripples and splashes run in the 64 m square around the node.
         var sea = Scene.Root.Add(new Node("Sea")
@@ -101,11 +94,12 @@ internal sealed class WaterScene : DemoScene
         var orange = Paint(new(0.96f, 0.35f, 0.1f, 1), roughness: 0.43f);
         var yellow = Paint(new(0.98f, 0.67f, 0.13f, 1), roughness: 0.42f);
         _ball = Paint(new(0.9f, 0.23f, 0.13f, 1), 0.25f, 0.26f);
-        AddFloater(new(-1f, 0.3f, -2f), 0.5f, orange, spherical: false);
-        AddFloater(new(1.4f, 0.2f, -4), 0.44f, yellow, spherical: false);
-        AddFloater(new(-2f, 0.4f, 2.4f), 0.35f, yellow, spherical: false);
 
         _runtime = Own(new SceneRuntime(App, Scene));
+        AddFloater("Floating box", Shared.Cube, orange, new(-1f, 0.3f, -2f), 0.5f);
+        AddFloater("Floating box", Shared.Cube, yellow, new(1.4f, 0.2f, -4), 0.44f);
+        AddFloater("Floating box", Shared.Cube, yellow, new(-2f, 0.4f, 2.4f), 0.35f);
+        LoadBoat();
         _runtime.App.AddBehaviour<RainyQuay>(Scene.Root.Add(new Node("Quay script")));
         _runtime.App.AddBehaviour<FluidTankDemo>(Scene.Root.Add(new Node("Tank script")));
     }
@@ -290,13 +284,17 @@ internal sealed class WaterScene : DemoScene
         node.Transform.Position = position;
     }
 
-    private void AddFloater(Vector3 position, float radius, Material material, bool spherical)
+    /// <summary>A body that the Water components float and that splashes them where it falls in.</summary>
+    private Node AddFloater(string name, Mesh mesh, Material material, Vector3 position, float radius)
     {
-        var size = new Vector3(radius * 2);
-        ColliderShape shape = spherical ? new ColliderShape.Sphere(radius) : new ColliderShape.Box(size);
-        var body = _world.CreateDynamic(shape, position, density: 380);
-        var visual = Add(spherical ? "Splash ball" : "Floating box", spherical ? Shared.Sphere : Shared.Cube, material, position, size);
-        _floaters.Add(new Floater(body, visual, radius, spherical));
+        var node = new Node(name, mesh, material);
+        node.Components = node.Components! with
+        {
+            Body = new() { Motion = BodyMotion.Dynamic, Shape = mesh == Shared.Sphere ? BodyShape.Sphere : BodyShape.Box, BuoyancyDensity = 380 },
+        };
+        node.Transform.Position = position;
+        node.Transform.Scale = new(radius * 2);
+        return _runtime.App.Spawn(node);
     }
 
     private static MeshData Sandbar()
@@ -378,6 +376,7 @@ internal sealed class WaterScene : DemoScene
             case Key.G: _sea.Splash(_buoys[0].Transform.Position, 0.8f, 9); break;
             case Key.T:
                 _tankView = !_tankView;
+                _boat.Watched = false;
                 if (_tankView) PlaceCamera(TankOrigin + new Vector3(0.45f, 1.05f, -2.75f), TankOrigin + new Vector3(0, 0.3f, 0));
                 else PlaceCamera(new(0.5f, 6.6f, 27.5f), new(0.2f, 0.3f, -0.5f));
                 break;
@@ -390,38 +389,15 @@ internal sealed class WaterScene : DemoScene
         if (_drop)
         {
             _drop = false;
-            if (_floaters.Count == 15)
+            if (_balls.Count == 12)
             {
-                var old = _floaters[3];
-                Scene.Root.Remove(old.Visual);
-                old.Body.Destroy();
-                _floaters.RemoveAt(3);
+                Scene.Root.Remove(_balls[0]);
+                _balls.RemoveAt(0);
             }
-            AddFloater(Scene.MainCamera.Position + Scene.MainCamera.Forward * 8 + Vector3.UnitY * 1.5f, 0.31f, _ball, spherical: true);
+            _balls.Add(AddFloater("Splash ball", Shared.Sphere, _ball,
+                Scene.MainCamera.Position + Scene.MainCamera.Forward * 8 + Vector3.UnitY * 1.5f, 0.31f));
         }
 
-        foreach (var f in _floaters)
-        {
-            var position = f.Body.Position;
-            var height = _sea.GetHeight(position.X, position.Z);
-            var depth = height - (position.Y - f.Radius);
-            if (depth <= 0) { f.Wet = false; continue; }
-
-            var velocity = f.Body.LinearVelocity;
-            if (!f.Wet && f.Spherical && velocity.Y < -1f)
-                _sea.Splash(position, f.Radius * 1.6f, Math.Clamp(-velocity.Y, 1.5f, 12f));
-            f.Wet = true;
-            var acceleration = Math.Clamp(42f * depth - velocity.Y * 5f, 0, 38f);
-            f.Body.ApplyImpulse(f.Body.Mass * deltaSeconds * new Vector3(-velocity.X * 1.4f, acceleration, -velocity.Z * 1.4f));
-        }
-
-        _world.Advance(deltaSeconds);
-        foreach (var f in _floaters)
-        {
-            f.Body.GetInterpolatedPose(_world.Alpha, out var position, out var rotation);
-            f.Visual.Transform.Position = position;
-            f.Visual.Transform.Rotation = rotation;
-        }
         foreach (var buoy in _buoys)
         {
             var p = buoy.Transform.Position;
@@ -429,7 +405,8 @@ internal sealed class WaterScene : DemoScene
         }
         DrawHint(_tankView
             ? $"T  Back to the quay    Y  Tap on / off    U  Splash    I  Water / syrup    O  Reset the tank    |    {FluidTankDemo.Describe(Scene)}"
-            : $"1–3  Sea waves    F  Drop a sphere    G  Splash the buoy    B  Pool dive    P  Drain / fill the puddle    M  Mirror puddles    R  Rain    T  Liquid tank    |    {_sea.Settings.Preset}, {Scene.Weather!.Preset}");
+            : _boat.Watched ? $"Arrows  Throttle and rudder    X  Back to the quay    V  Sea current    |    {_boat.Status}"
+            : $"1–3  Sea waves    F  Drop a sphere    G  Splash the buoy    B  Pool dive    P  Drain / fill the puddle    M  Mirror puddles    R  Rain    T  Liquid tank    X  Boat    V  Sea current    |    {_sea.Settings.Preset}, {Scene.Weather!.Preset}");
     }
 }
 
