@@ -75,6 +75,19 @@ public sealed class AssetReferenceTests : IDisposable
     }
 
     [Fact]
+    public void MovingAColourTableUpdatesTheSceneAndItsPostVolumes()
+    {
+        var key = _assets.ImportFile(Fixture("swatch.png"));
+        var file = _workspace.Load("Main");
+        file.Scene.CreatePostVolume("Grade", default, new() { Lut = key });
+        file.Scene.Rendering.PostProcessing.Lut = key;
+        _workspace.Save("Main", file.Scene, file.Revision);
+        _assets.MoveAsset(key, "table.png");
+        var scene = _workspace.Load("Main").Scene;
+        Assert.Equal(("table.png", "table.png"), (scene.Root.Find("Grade")!.Components!.PostVolume!.Lut, scene.Rendering.PostProcessing.Lut));
+    }
+
+    [Fact]
     public void VideoAndShaderFiltersUseTheActualDirectory()
     {
         foreach (var key in new[] { "a.mp4", "b.WEBM", "c.mov", "d.mkv", "shader.glsl", "test.png.meta" })

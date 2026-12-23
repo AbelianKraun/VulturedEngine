@@ -9,18 +9,19 @@ using Vultured;
 internal sealed partial class PostScene
 {
     private PixelArtDemo _bay = null!;
-    private bool _bayShown, _pathBeforeBay;
+    private bool _stationShown, _pathBeforeStation;
 
     private void AddPixelArtBay() =>
         _bay = _runtime.App.AddBehaviour<PixelArtDemo>(Scene.Root.Add(new Node("Pixel art bay") { Transform = { Position = new(0, 1.8f, 24) } }));
 
-    /// <summary>The camera path waits while the bay has the camera, and goes on after it.</summary>
-    private void FollowPixelArtBay()
+    /// <summary>The camera path waits while the bay or the post volume house has the camera, and goes on after it.</summary>
+    private void FollowStations()
     {
-        if (_bay.IsShown == _bayShown) return;
-        _bayShown = _bay.IsShown;
-        if (_bayShown) (_pathBeforeBay, _cameraToggle.Checked) = (_cameraToggle.Checked, false);
-        else _cameraToggle.Checked = _pathBeforeBay;
+        var shown = _bay.IsShown || _walk.IsShown;
+        if (shown == _stationShown) return;
+        _stationShown = shown;
+        if (shown) (_pathBeforeStation, _cameraToggle.Checked) = (_cameraToggle.Checked, false);
+        else _cameraToggle.Checked = _pathBeforeStation;
         Renderer.ResetScreenSpaceHistory();
     }
 
@@ -28,7 +29,7 @@ internal sealed partial class PostScene
     private void LeavePixelArtBay()
     {
         if (_bay.IsShown) _bay.Show(false);
-        FollowPixelArtBay();
+        FollowStations();
     }
 }
 
