@@ -1,6 +1,6 @@
 # Sprites
 
-A **Sprite** component draws a flat image on a node, on desktop and in the browser. Sprites come from an image or from named regions of an atlas, sort by layer, and draw in batches. They work with any camera; for a 2D game use an orthographic one.
+A **Sprite** component draws a flat image on a node, on desktop and in the browser. Sprites come from an image or from named regions of an atlas, sort by layer, and draw in batches. They work with any camera; for a 2D game use an orthographic one. For grids of tiles see [Tilemaps](TILEMAPS.md).
 
 ## Add a sprite
 

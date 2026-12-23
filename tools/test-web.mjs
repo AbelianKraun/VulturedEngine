@@ -107,6 +107,8 @@ let particleCalls = 0;
 let trails;
 let spriteDraws;
 let picture;
+const spriteChunks = new Map();
+let nextSpriteChunk = 1;
 let trailCalls = 0;
 const statuses = [];
 // What App.Window asked the page for.
@@ -373,21 +375,35 @@ const player = await startPlayer(await createRuntime(), {
             color: [...values.subarray(index * 13 + 4, index * 13 + 8)], stretch: [...values.subarray(index * 13 + 10, index * 13 + 13)] });
         particles = { count, batches: list, axes: [...floats(axes)], instance };
     },
-    drawSprites(instances, batches) {
-        // SpriteBatcher: 96-byte SpriteInstance of six vec4s; each batch is texture, normal map, lit, first instance and count.
+    addSpriteChunk(instances) {
+        assert.ok(instances.byteLength > 0 && instances.byteLength % 96 === 0, "A chunk is whole tiles.");
+        spriteChunks.set(nextSpriteChunk, instances.byteLength / 96);
+        return nextSpriteChunk++;
+    },
+    releaseSpriteChunk(chunk) {
+        assert.ok(spriteChunks.delete(chunk), "A chunk is freed once.");
+    },
+    drawSprites(instances, batches, spaces) {
+        // SpriteBatcher: 96-byte SpriteInstance of six vec4s; each batch is texture, normal map, lit, first instance, count,
+        // the tilemap chunk the instances are in (0 for the frame's own) and the index of its 96-byte space.
         assert.equal(instances.byteLength % 96, 0);
-        assert.equal(batches.byteLength % 20, 0);
+        assert.equal(batches.byteLength % 28, 0);
+        assert.ok(spaces.byteLength > 0 && spaces.byteLength % 96 === 0);
         assert.equal(spriteDraws, undefined, "One sprite upload per frame.");
         const draws = new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4);
         const list = [];
         let next = 0;
-        for (let i = 0; i < draws.length; i += 5) {
-            const [texture, normal, lit, first, count] = draws.subarray(i, i + 5);
+        for (let i = 0; i < draws.length; i += 7) {
+            const [texture, normal, lit, first, count, chunk, space] = draws.subarray(i, i + 7);
             assert.ok(textures.has(texture) && textures.has(normal), "Sprites sample uploaded textures.");
-            assert.equal(first, next, "Batches cover the instances in order.");
+            assert.ok(space >= 0 && space < spaces.byteLength / 96);
             assert.ok(count > 0);
-            next += count;
-            list.push({ texture, normal, lit: lit === 1, count });
+            if (chunk) assert.ok(first + count <= spriteChunks.get(chunk), "A draw stays inside its chunk.");
+            else {
+                assert.equal(first, next, "Batches cover the instances in order.");
+                next += count;
+            }
+            list.push({ texture, normal, lit: lit === 1, count, chunk });
         }
         assert.equal(next, instances.byteLength / 96);
         const values = floats(instances);
@@ -1239,12 +1255,33 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     assert.equal(spriteDraws, undefined, "Removing the level stops drawing it.");
 }
 
+// 6 builds a tilemap two chunks wide with a second layer, digs the tile a ray hits, then removes the map.
+{
+    key("Number6");
+    // The chunks of one layer come in no particular order.
+    const layers = () => [...spriteDraws.batches.slice(0, 2).sort((a, b) => b.count - a.count), ...spriteDraws.batches.slice(2)];
+    assert.deepEqual(layers().map(batch => batch.count), [64, 16, 1], "Each chunk of each layer is one draw, the front layer last.");
+    const uploaded = nextSpriteChunk;
+    const [dug, side, disc] = layers().map(batch => batch.chunk);
+    frame();
+    assert.equal(nextSpriteChunk, uploaded, "Tiles that do not change are not uploaded again.");
+    key("Number6");
+    assert.deepEqual(layers().map(batch => batch.count), [63, 16, 1], "The ray from above hits the tile and the script digs it.");
+    assert.deepEqual(layers().slice(1).map(batch => batch.chunk), [side, disc], "Only the edited chunk uploads again.");
+    assert.notEqual(layers()[0].chunk, dug);
+    frame();
+    key("Number6");
+    frame();
+    assert.equal(spriteDraws, undefined, "Removing the node stops drawing its tiles.");
+}
+
 while (frames < 1700) frame();
 player.Unload();
 assert.equal(waters.size, 0, "Unloading releases the water.");
 assert.equal(frames, 1700);
 assert.equal(meshes.size, 0);
 assert.equal(textures.size, 0);
+assert.equal(spriteChunks.size, 0, "Unloading releases the tilemap chunks.");
 assert.equal(videos.size, 0);
 assert.equal(playedAudio, 1);
 

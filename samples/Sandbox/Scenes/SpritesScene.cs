@@ -12,7 +12,7 @@ internal sealed class SpritesScene : DemoScene
 
     public override string Name => "2d";
     public override string Description =>
-        "Sprites from one atlas: sorting layers and sort by Y, tiled ground, a nine-slice panel, lit bricks with a normal map, and 10,000 sprites in one draw. W opens a level with an animated knight, a pixel-perfect 2D camera and parallax.";
+        "Sprites from one atlas: sorting layers and sort by Y, tiled ground, a nine-slice panel, lit bricks with a normal map, and 10,000 sprites in one draw. W opens a level with an animated knight, a pixel-perfect 2D camera and parallax. T opens a tilemap level.";
     public override bool FreeCamera => false;
 
     protected override void OnLoad()
@@ -31,6 +31,7 @@ internal sealed class SpritesScene : DemoScene
         _runtime = new SceneRuntime(App, Scene);
         _runtime.App.AddBehaviour<SpriteStation>(Scene.Root.Add(new Node("Sprite station")));
         _runtime.App.AddBehaviour<SpriteLevel>(Scene.Root.Add(new Node("Sprite level")));
+        _runtime.App.AddBehaviour<TilesStation>(Scene.Root.Add(new Node("Tiles station")));
     }
 
     public override void Update(float deltaSeconds) => _runtime!.Update(Time);
