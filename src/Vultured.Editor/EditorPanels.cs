@@ -1075,7 +1075,7 @@ internal sealed partial class EditorApp
         _project.CreateScene(name, demo: false);
         _newScene = "";
         RefreshLists();
-        SwitchScene(name, additive: false);
+        GoToScene(name);
     });
 
     private void OpenScene(string name)

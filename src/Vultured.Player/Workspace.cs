@@ -274,7 +274,10 @@ internal sealed partial class Workspace(string path)
         using var locked = Lock();
         var file = Load(name);
         if (expectedRevision is not null && expectedRevision != file.Revision) Conflict(name);
+        var settings = ProjectAssets.IsPrefab(name) ? SceneSerializer.SaveSettings(file.Scene).GetRawText() : null;
         var changed = edit(file.Scene);
+        if (settings is not null && SceneSerializer.SaveSettings(file.Scene).GetRawText() != settings)
+            throw new InvalidOperationException("Light, sky, post-processing and the other settings belong to a scene. A prefab has none.");
         return new { scene = name, revision = SaveCore(name, file.Scene), changed };
     }
 

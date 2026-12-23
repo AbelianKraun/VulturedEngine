@@ -72,20 +72,28 @@ internal sealed partial class EditorApp
     /// <summary>Restores into the open scene as one undoable, unsaved edit. The scene file changes only when the user saves.</summary>
     private void RestoreRecovery(RecoveryCopy copy)
     {
+        if (UnsavedPrefabs(copy.Scene) is { Length: > 0 } unsaved)
+            throw new InvalidOperationException($"Save or undo the changes to {string.Join(", ", unsaved.Select(DocumentTitle))} first.");
         if (copy.FileSavedAt is null)
         {
             _recovery!.Restore(copy);
             RefreshLists();
-            SwitchScene(copy.Scene, additive: false);
+            Show();
         }
         else
         {
             var json = SceneSerializer.Save(_recovery!.ReadScene(copy));
-            SwitchScene(copy.Scene, additive: false);
+            Show();
             Mutate("Restore recovery copy", () => Restore(json));
             _autosave!.Adopt(copy, new(_sceneName, _editScene, _revision, _history), Time.Total);
         }
         Report($"Restored unsaved changes to {copy.Scene}");
+
+        void Show()
+        {
+            if (ProjectAssets.IsPrefab(copy.Scene)) OpenPrefab(copy.Scene);
+            else GoToScene(copy.Scene);
+        }
     }
 
     private void DrawRecovery()

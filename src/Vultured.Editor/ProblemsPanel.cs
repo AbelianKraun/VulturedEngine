@@ -284,7 +284,7 @@ internal sealed partial class EditorApp
             OpenAssetFolder(ParentFolder(asset), reveal: true);
             SelectAsset(asset);
         }
-        else if (problem.Scene is { } scene && _play is null) SwitchScene(scene, additive: false);
+        else if (problem.Scene is { } scene && _play is null) GoToScene(scene);
     }
 
     private void OpenSource(string file, int line, int column = 0)
@@ -299,7 +299,8 @@ internal sealed partial class EditorApp
     {
         var id = problem.NodeId!.Value;
         if (problem is { Scene: null, Asset: { } asset } && ProjectAssets.IsPrefab(asset) && _play is null) OpenPrefab(asset);
-        if (FindNode() is null && _play is null && problem.Scene is { } scene) SwitchScene(scene, additive: false);
+        if (FindNode() is null && _play is null && problem.Scene is { } scene) GoToScene(scene);
+        if (_leavingPrefab is not null) return; // The user is asked about unsaved changes first.
         if (FindNode() is not { } node)
         {
             // A script may have made the node, or its scene is not open: the code that reported it is still there.

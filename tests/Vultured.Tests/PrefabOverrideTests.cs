@@ -439,4 +439,79 @@ public sealed class PrefabOverrideTests : IDisposable
         var node = SceneEditing.Traverse(SceneEditing.Find(scene, id)).Single(node => node.Components?.PointLight is not null);
         node.Components = node.Components! with { PointLight = change(node.Components.PointLight!) };
     }
+
+    [Fact]
+    public async Task A_variant_saved_by_an_older_version_follows_what_its_file_leaves_out()
+    {
+        // Neither file has the light's range, which the base gets now. The variant's own colour stays.
+        const string node = "\"name\": \"Old\", \"id\": \"11111111-1111-1111-1111-111111111111\", \"position\": {\"x\":0,\"y\":0,\"z\":0}";
+        const string source = $$"""{ {{node}}, "components": { "pointLight": { "intensity": 4 } } }""";
+        File.WriteAllText(Path.Combine(_project.Assets, "Props/Old.prefab.json"), source);
+        var instance = Guid.NewGuid();
+        var link = new PrefabLink("Props/Old.prefab.json", System.Text.Json.Nodes.JsonNode.Parse(source)!.AsObject(),
+            new() { [Guid.Parse("11111111-1111-1111-1111-111111111111")] = instance });
+        var variant = System.Text.Json.Nodes.JsonNode.Parse(source.Replace("\"intensity\": 4", "\"intensity\": 9"))!.AsObject();
+        variant["id"] = instance.ToString();
+        variant["prefab"] = SceneSerializer.SavePrefabLink(link);
+        File.WriteAllText(Path.Combine(_project.Assets, "Props/OldVariant.prefab.json"), variant.ToJsonString());
+
+        Edit("Props/Old.prefab.json", document => Light(document, null, light => light with { Range = 30 }));
+        var light = Read(await Instantiate("Props/OldVariant.prefab.json")).Components!.PointLight!;
+        Assert.Equal((9, 30), (light.Intensity, light.Range));
+    }
+
+    [Fact]
+    public async Task A_node_moved_below_an_added_one_is_applied_with_its_new_parent()
+    {
+        var (source, plain) = (await Instantiate(), await Instantiate());
+        Guid group = default;
+        Edit("Main", scene =>
+        {
+            var crate = SceneEditing.Find(scene, source);
+            var added = crate.Add(new Node("Group"));
+            group = added.Id;
+            added.Add(Child(crate, "Lid"));
+        });
+        await Call("prefab_apply", new { scene = "Main", nodeId = Child(Child(Read(source), "Group"), "Lid").Id, path = "parent" });
+
+        Assert.Empty(await Overrides(source));
+        Assert.Equal(group, Child(Read(source), "Group").Id);
+        Assert.Equal("Lid", Assert.Single(Child(Read(plain), "Group").Children).Name);
+        Assert.Equal(["Lamp", "Group"], Read(plain).Children.Select(node => node.Name));
+    }
+
+    [Fact]
+    public async Task A_new_parent_goes_only_into_the_prefabs_that_have_it()
+    {
+        var holder = (await Call("node_add", new { scene = "Main", name = "Holder" })).GetProperty("changed").GetProperty("id").GetGuid();
+        await Call("prefab_instantiate", new { scene = "Main", asset = Crate, parentId = holder });
+        await Call("prefab_create", new { scene = "Main", nodeId = holder, asset = Stack });
+        var (stack, other) = (await Instantiate(Stack), await Instantiate(Stack));
+        Guid lamp = default;
+        Edit("Main", scene =>
+        {
+            var root = SceneEditing.Find(scene, stack);
+            var moved = Child(root.Children[0], "Lamp");
+            lamp = moved.Id;
+            root.Add(moved);
+        });
+        var listed = (await Call("prefab_overrides", new { scene = "Main", nodeId = stack })).GetProperty("overrides").EnumerateArray()
+            .Single(item => item.GetProperty("path").GetString() == "parent");
+        Assert.Equal([Stack], listed.GetProperty("applyTo").EnumerateArray().Select(asset => asset.GetString()!));
+
+        var error = await Assert.ThrowsAsync<ArgumentException>(() => Call("prefab_apply", new { scene = "Main", nodeId = lamp, path = "parent", asset = Crate }));
+        Assert.Contains("The new parent of 'Lamp' is not in", error.Message);
+        await Call("prefab_apply", new { scene = "Main", nodeId = lamp, path = "parent" });
+        Assert.Equal(["Crate", "Lamp"], Read(other).Children.Select(node => node.Name));
+        Assert.Empty(await Overrides(stack));
+    }
+
+    [Fact]
+    public async Task Scene_settings_of_a_prefab_are_refused_and_not_dropped()
+    {
+        var before = _project.GetRevision(Crate);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Call("presentation_set", new { scene = Crate, reflectionProbeFaces = 2 }));
+        Assert.Contains("belong to a scene", error.Message);
+        Assert.Equal(before, _project.GetRevision(Crate));
+    }
 }

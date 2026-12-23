@@ -113,7 +113,7 @@ internal sealed partial class PrefabAssets(ProjectAssets assets)
             var ids = new Dictionary<Guid, Guid>(link.Ids) { [Id(latest)] = Id(current) };
             var after = Map(latest, ids);
             if (!JsonNode.DeepEquals(link.Baseline, latest))
-                current = PrefabTree.Merge(Normal(Map(link.Baseline, ids)), new(Unlinked(current)), Normal(after)).Build();
+                current = PrefabTree.Merge(Normal(Map(link.Baseline, ids)), Normal(current), Normal(after)).Build();
             current["prefab"] = SceneSerializer.SavePrefabLink(new(link.Asset, latest, ids));
         }
         if (current["children"] is JsonArray children)
@@ -127,7 +127,7 @@ internal sealed partial class PrefabAssets(ProjectAssets assets)
     }
 
     /// <summary>
-    /// The nodes of an asset as this version saves them, without the asset's own link. Files written before a property
+    /// Nodes as this version saves them, without the root's own link. Files written before a property
     /// existed lack its default, which is not a difference.
     /// </summary>
     private static PrefabTree Normal(JsonObject source) => new(Unlinked(SceneSerializer.SaveSubtree(SceneSerializer.LoadSubtree(source))));

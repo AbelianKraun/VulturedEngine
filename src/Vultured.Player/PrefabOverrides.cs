@@ -69,7 +69,8 @@ internal sealed partial class PrefabAssets
     {
         var anchor = item.Path == PrefabTree.Node && item.Kind == PrefabOverrideKind.Added
             ? SceneEditing.Traverse(instance).First(node => node.Id == item.Node).Parent!.Id : item.Node;
-        return Route(LinkOf(instance), anchor).Select(step => step.Link.Asset).ToArray();
+        return Route(LinkOf(instance), item, anchor, id => SceneEditing.Traverse(instance).First(node => node.Id == id).Parent!.Id)
+            .Select(step => step.Link.Asset).ToArray();
     }
 
     /// <summary>Gives <paramref name="instance"/> the values of its prefab again for the overrides <paramref name="select"/> picks.</summary>
@@ -110,8 +111,9 @@ internal sealed partial class PrefabAssets
             .Select(item => (Item: item, Route: RouteTo(item)))
             // Everything means everything the asset has a place for; what was picked by name has to get there.
             .Where(entry => entry.Route is not null ? select is not null || !Places(entry.Item, entry.Route[^1])
-                : select is null ? false : throw new ArgumentException(
-                    $"'{entry.Item.Path}' of '{entry.Item.Name}' does not come from {asset}. Apply it to {link.Asset}."))
+                : select is null ? false : throw new ArgumentException(entry.Item.Path == PrefabTree.Parent
+                    ? $"The new parent of '{entry.Item.Name}' is not in {asset}. Apply it to {link.Asset}."
+                    : $"'{entry.Item.Path}' of '{entry.Item.Name}' does not come from {asset}. Apply it to {link.Asset}."))
             .ToArray();
         if (chosen.Length == 0) return instance;
         var route = chosen[0].Route!;
@@ -129,6 +131,12 @@ internal sealed partial class PrefabAssets
             foreach (var step in inverse) inside = inside is { } outer && step.TryGetValue(outer, out var inner) ? inner : null;
             if (inside is { } known) toAsset[id] = known;
         }
+        // A node moved below one that the instance added takes that one along.
+        var parents = chosen.Where(entry => entry.Item.Path == PrefabTree.Parent).Select(entry => AddedAbove(entry.Item.Node)).OfType<Guid>().ToHashSet();
+        parents.ExceptWith(chosen.Where(entry => entry.Item.Path == PrefabTree.Node).Select(entry => entry.Item.Node));
+        if (parents.Count > 0)
+            chosen = [.. chosen, .. Overrides(current.DeepClone().AsObject(), link)
+                .Where(item => item.Path == PrefabTree.Node && parents.Contains(item.Node)).Select(item => (Item: item, Route: (Step[]?)route))];
         var ids = new Dictionary<Guid, Guid>(link.Ids);
         foreach (var added in chosen.Where(entry => entry.Item is { Path: PrefabTree.Node, Kind: PrefabOverrideKind.Added })
             .SelectMany(entry => local.Subtree(entry.Item.Node)).Where(id => !toAsset.ContainsKey(id)))
@@ -152,9 +160,16 @@ internal sealed partial class PrefabAssets
         Step[]? RouteTo(PrefabOverride item)
         {
             var anchor = item is { Path: PrefabTree.Node, Kind: PrefabOverrideKind.Added } ? local.ParentOf(item.Node) : item.Node;
-            var steps = Route(link, anchor).ToArray();
+            var steps = Route(link, item, anchor, local.ParentOf).ToArray();
             var last = Array.FindIndex(steps, step => step.Link.Asset.Equals(asset, StringComparison.OrdinalIgnoreCase));
             return last < 0 ? null : steps[..(last + 1)];
+        }
+
+        Guid? AddedAbove(Guid id)
+        {
+            Guid? added = null;
+            for (var above = local.ParentOf(id); !toAsset.ContainsKey(above); above = local.ParentOf(above)) added = above;
+            return added;
         }
 
         // The root of a nested instance is placed by the prefab around it.
@@ -164,6 +179,17 @@ internal sealed partial class PrefabAssets
     /// <param name="Inside">The ID of the node within the asset.</param>
     /// <param name="Instance">Tells apart several instances of one asset.</param>
     private sealed record Step(PrefabLink Link, Guid Inside, string Instance);
+
+    /// <summary>As <see cref="Route(PrefabLink, Guid)"/> for an override: a new parent goes only where that parent is.</summary>
+    private static IEnumerable<Step> Route(PrefabLink link, PrefabOverride item, Guid anchor, Func<Guid, Guid> parentOf)
+    {
+        var steps = Route(link, anchor);
+        if (item.Path != PrefabTree.Parent) return steps;
+        var parent = parentOf(item.Node);
+        while (!link.Ids.ContainsValue(parent)) parent = parentOf(parent);
+        var there = Route(link, parent).Select(step => step.Instance).ToHashSet();
+        return steps.TakeWhile(step => there.Contains(step.Instance));
+    }
 
     /// <summary>From the prefab of an instance down to the one that first defined a node.</summary>
     private static IEnumerable<Step> Route(PrefabLink link, Guid id)
