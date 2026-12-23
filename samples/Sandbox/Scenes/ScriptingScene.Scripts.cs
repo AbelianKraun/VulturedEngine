@@ -255,6 +255,52 @@ internal sealed class LightsAndCamerasScript : KeyScript
     }
 }
 
+internal enum BladeStyle { Slats, Paddles }
+
+/// <summary>
+/// A pinwheel whose look comes from its fields. In a project, the inspector shows them on every node that uses the script;
+/// here the scene saves them with <c>Node.SetBehaviourField</c>. Either way they are set before Start reads them.
+/// </summary>
+internal sealed class Pinwheel : Behaviour
+{
+    [Header("Look"), Color] public Vector3 Tint = new(0.95f, 0.75f, 0.15f);
+    [Range(0.5, 3), Tooltip("Metres from the ground to the hub.")] public float Height = 1.4f;
+    [Range(2, 12)] public int Blades = 4;
+    public BladeStyle Style = BladeStyle.Slats;
+    [Header("Motion"), Tooltip("Degrees per second.")] public float Speed = 90;
+    [Tooltip("The hub turns towards this node.")] public Node? Facing = null;
+
+    private Node _wheel = null!;
+
+    public override void Start()
+    {
+        var cube = App.CreateMesh(MeshData.Cube(1));
+        Part(Node, "Post", new(0, Height / 2, 0), new(0.1f, Height, 0.1f), new(0.35f, 0.36f, 0.4f, 1));
+        var hub = Node.Add(new Node("Hub"));
+        hub.Transform.Position = new(0, Height, 0);
+        if (Facing is not null) hub.Transform.Rotation = Transform.LookRotation(Node.Transform.Position - Facing.Transform.Position);
+        _wheel = hub.Add(new Node("Wheel"));
+        _wheel.Transform.Position = new(0, 0, 0.12f);
+        var size = Style == BladeStyle.Paddles ? new Vector3(0.34f, 0.34f, 0.05f) : new Vector3(0.14f, 0.75f, 0.05f);
+        for (var i = 0; i < Blades; i++)
+        {
+            var arm = _wheel.Add(new Node($"Blade {i + 1}"));
+            arm.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, i * MathF.Tau / Blades);
+            Part(arm, "Slat", new(0, 0.45f, 0), size, new(Tint, 1));
+        }
+
+        void Part(Node parent, string name, Vector3 position, Vector3 scale, Vector4 color)
+        {
+            var part = parent.Add(new Node(name, cube, App.CreateMaterial(color)));
+            part.Transform.Position = position;
+            part.Transform.Scale = scale;
+        }
+    }
+
+    public override void Update(Time time) =>
+        _wheel.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, float.DegreesToRadians(Speed) * (float)time.Total);
+}
+
 /// <summary>
 /// Builds three meshes with <c>App.CreateMesh</c> around its node and edits them every frame: positions only (wave grid),
 /// new triangles (ribbon) and a rare topology change on a static mesh followed by <c>App.RebuildMeshCollider</c> (bowl).

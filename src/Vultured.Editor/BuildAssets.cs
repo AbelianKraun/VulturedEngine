@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace Vultured.Editor;
 
 internal static class BuildDependencies
@@ -11,6 +13,10 @@ internal static class BuildDependencies
             foreach (var key in new[] { node.Components?.MeshRenderer?.Mesh, node.Components?.MeshRenderer?.Material })
                 if (key is not null && key.StartsWith("glb:", StringComparison.Ordinal) && key.IndexOf('#') is var end && end > 4)
                     Add(key[4..end], BuildAssetKind.Native);
+
+            foreach (var fields in node.BehaviourFields?.Values.OfType<JsonObject>() ?? [])
+                foreach (var reference in fields.Select(entry => entry.Value).OfType<JsonObject>())
+                    if (reference.ContainsKey(ScriptValue.AssetKey)) Add((string)ScriptValue.Read(ScriptFieldKind.Asset, reference));
 
             if (node.Prefab is { } link) prefabs.Add(link.Asset);
             var c = node.Components;

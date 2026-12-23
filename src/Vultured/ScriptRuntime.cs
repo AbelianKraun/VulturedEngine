@@ -32,6 +32,19 @@ internal sealed class ScriptAssembly : AssemblyLoadContext
 
     public string[] Types => _behaviours.Keys.Order(StringComparer.Ordinal).ToArray();
 
+    /// <summary>The editable fields of every behaviour. The result stays valid after this assembly unloads.</summary>
+    public Dictionary<string, ScriptField[]> DescribeFields()
+    {
+        var fields = new Dictionary<string, ScriptField[]>(StringComparer.Ordinal);
+        foreach (var (name, type) in _behaviours)
+        {
+            fields.Add(name, ScriptField.Describe(type, out var problem));
+            if (problem is not null)
+                Log.Warning($"{name}: the inspector cannot show the script's default values because its constructor failed. {problem}");
+        }
+        return fields;
+    }
+
     public IEnumerable<(Node Node, Type Type)> Components(Scene scene)
     {
         foreach (var node in Scene.AuthoredNodes(scene.Root))
@@ -103,7 +116,7 @@ internal sealed class ScriptSession : IDisposable
         }
     }
 
-    public T Add<T>(Node node, T script) where T : Behaviour
+    public T Add<T>(Node node, T script, Action<T>? configure = null) where T : Behaviour
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(node);
@@ -114,6 +127,8 @@ internal sealed class ScriptSession : IDisposable
         script.Node = node;
         script.Input = _input;
         script.App = _services;
+        BehaviourFields.Apply(script);
+        configure?.Invoke(script);
         _running.Add(script);
         try { script.Start(); }
         catch

@@ -239,6 +239,10 @@ internal sealed class PrefabAssets(ProjectAssets assets)
                     Ids = link.Ids.ToDictionary(pair => pair.Key, pair => map(pair.Value)),
                 });
             }
+            if (node["behaviourFields"] is JsonObject behaviours)
+                foreach (var (_, fields) in behaviours)
+                    foreach (var (_, value) in fields as JsonObject ?? [])
+                        if (value is JsonObject reference) Rewrite(reference, ScriptValue.NodeKey);
             if (node["components"] is not JsonObject components) continue;
             Rewrite(components["joint"], "bodyA");
             Rewrite(components["joint"], "bodyB");

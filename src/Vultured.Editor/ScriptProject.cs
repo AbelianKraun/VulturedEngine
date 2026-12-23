@@ -23,6 +23,8 @@ internal static class ScriptProject
                 new XElement("Nullable", "enable"),
                 new XElement("AllowUnsafeBlocks", "true"),
                 new XElement("EnableNETAnalyzers", "false"),
+                // The scene assigns [SerializeField] fields, which the compiler cannot see.
+                new XElement("NoWarn", "$(NoWarn);CS0649"),
                 new XElement("EnableDefaultCompileItems", "false"),
                 new XElement("DebugType", new XAttribute("Condition", "'$(Configuration)' == 'Debug'"), "embedded"),
                 new XElement("DebugType", new XAttribute("Condition", "'$(Configuration)' == 'Release'"), "none"),

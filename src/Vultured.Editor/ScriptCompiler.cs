@@ -39,9 +39,12 @@ internal sealed partial class ScriptSources(Workspace project)
 
             public sealed class {{name}} : Behaviour
             {
+                [Range(-360, 360), Tooltip("Degrees per second.")]
+                public float Speed = 60;
+
                 public override void Update(Vultured.Time time)
                 {
-                    var step = Quaternion.CreateFromAxisAngle(Vector3.UnitY, time.Delta);
+                    var step = Quaternion.CreateFromAxisAngle(Vector3.UnitY, float.DegreesToRadians(Speed) * time.Delta);
                     Node.Transform.Rotation = Quaternion.Normalize(Node.Transform.Rotation * step);
                 }
             }

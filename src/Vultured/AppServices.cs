@@ -106,6 +106,9 @@ public sealed partial class AppServices
     public SoundBuffer CreateSound(PcmData pcm) => Own(new SoundBuffer(Audio, pcm));
 
     public T AddBehaviour<T>(Node node) where T : Behaviour, new() => _scripts().Add(node, new T());
+
+    /// <summary>Attaches a behaviour and lets <paramref name="configure"/> set its fields before Start, after the values the node saves for it.</summary>
+    public T AddBehaviour<T>(Node node, Action<T> configure) where T : Behaviour, new() => _scripts().Add(node, new T(), configure);
     public T? GetBehaviour<T>(Node node) where T : Behaviour => _scripts().Find<T>(node);
     public bool RemoveBehaviour(Behaviour behaviour) => _scripts().Remove(behaviour);
 

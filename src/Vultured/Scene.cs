@@ -78,6 +78,8 @@ public sealed class Node
     public string Name { get; set; }
     public Guid Id { get; internal set; } = Guid.NewGuid();
     public List<string> Behaviours { get; } = [];
+    /// <summary>Saved script field values by behaviour type and field name. See <see cref="Vultured.BehaviourFields"/>.</summary>
+    internal Dictionary<string, System.Text.Json.Nodes.JsonObject>? BehaviourFields { get; set; }
     private NodeComponents? _components;
     private NodeRuntime? _runtime;
     public NodeComponents? Components

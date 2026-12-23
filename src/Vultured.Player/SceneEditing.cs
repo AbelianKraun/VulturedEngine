@@ -3,7 +3,8 @@ using System.Numerics;
 namespace Vultured.Player;
 
 internal sealed record NodeInfo(Guid Id, Guid? ParentId, string Name, bool Visible, float[] Position,
-    float[] Rotation, float[] Scale, string[] Behaviours, NodeComponents? Components, uint LayerMask, string? Tag, string? Prefab);
+    float[] Rotation, float[] Scale, string[] Behaviours, NodeComponents? Components, uint LayerMask, string? Tag, string? Prefab,
+    Dictionary<string, System.Text.Json.Nodes.JsonObject>? BehaviourFields);
 
 internal static class SceneEditing
 {
@@ -107,7 +108,11 @@ internal static class SceneEditing
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(type);
         var node = Find(scene, id);
-        if (!attached) node.Behaviours.Remove(type);
+        if (!attached)
+        {
+            node.Behaviours.Remove(type);
+            node.ClearBehaviourFields(type);
+        }
         else if (!node.Behaviours.Contains(type, StringComparer.Ordinal)) node.Behaviours.Add(type);
         return node;
     }
@@ -124,7 +129,7 @@ internal static class SceneEditing
 
     public static NodeInfo Describe(Node node) => new(node.Id, node.Parent?.Id, node.Name, node.Visible,
         Components(node.Transform.Position), Components(node.Transform.Rotation), Components(node.Transform.Scale),
-        [.. node.Behaviours], node.Components, node.LayerMask, node.Tag, node.Prefab?.Asset);
+        [.. node.Behaviours], node.Components, node.LayerMask, node.Tag, node.Prefab?.Asset, node.BehaviourFields);
 
     public static float[] Components(Vector3 value) => [value.X, value.Y, value.Z];
     private static float[] Components(Quaternion value) => [value.X, value.Y, value.Z, value.W];

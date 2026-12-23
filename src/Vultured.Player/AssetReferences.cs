@@ -117,7 +117,7 @@ internal sealed partial class ProjectAssets
         return edits;
     }
 
-    // Only fields that carry asset keys participate. Names, labels, script arguments and node IDs are opaque.
+    // Only fields that carry asset keys participate. Names, labels and node IDs are opaque.
     private static string VisitReferences(string json, Func<string, string> visit)
     {
         var root = JsonNode.Parse(json) ?? throw new InvalidDataException("Empty asset document.");
@@ -143,6 +143,7 @@ internal sealed partial class ProjectAssets
             if (node is not JsonObject obj) return;
             foreach (var (field, child) in obj.ToArray())
             {
+                if (field == "behaviourFields") { WalkScriptFields(child as JsonObject); continue; }
                 if (child is JsonObject or JsonArray) { Walk(child, field); continue; }
                 if (child is not JsonValue value || !value.TryGetValue<string>(out var key) || key.Length == 0) continue;
                 var updated = (parent, field) switch
@@ -164,6 +165,17 @@ internal sealed partial class ProjectAssets
                 };
                 if (updated != key) { obj[field] = updated; changed = true; }
             }
+        }
+
+        void WalkScriptFields(JsonObject? behaviours)
+        {
+            foreach (var fields in behaviours?.Select(entry => entry.Value).OfType<JsonObject>() ?? [])
+                foreach (var reference in fields.Select(entry => entry.Value).OfType<JsonObject>())
+                {
+                    if (reference[ScriptValue.AssetKey] is not JsonValue value || !value.TryGetValue<string>(out var key) || key.Length == 0) continue;
+                    var updated = visit(key);
+                    if (updated != key) { reference[ScriptValue.AssetKey] = updated; changed = true; }
+                }
         }
     }
 }

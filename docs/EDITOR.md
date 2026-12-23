@@ -367,6 +367,34 @@ Press **F11**, or the button to the right of **Step**, to make **App** fill the 
 
 A behaviour derives from `Vultured.Behaviour` and has a public parameterless constructor. `Start()`, `Update(Vultured.Time)` and `Stop()` are optional. Use `Node` to access the object, `Scene` for the running scene and `Input` for keyboard, mouse and controllers through Silk.NET. The runtime loads a new assembly on every Play. To apply a code change during Play, stop and restart the simulation.
 
+### Script fields
+
+The inspector shows the public fields and properties of a behaviour under its name, so two nodes can use one script with different values. The values are saved in the scene and set before `Start()` in Play, in the desktop player and in the browser.
+
+```csharp
+public enum BladeStyle { Slats, Paddles }
+
+public sealed class Pinwheel : Behaviour
+{
+    [Header("Look"), Color] public Vector3 Tint = new(1, 0.8f, 0.1f);
+    [Range(2, 12)] public int Blades = 4;
+    public BladeStyle Style;
+    [Asset(AssetKind.Texture)] public string? Skin;
+    [Header("Motion"), Tooltip("Degrees per second.")] public float Speed = 90;
+    public Node? Facing;
+    [SerializeField] private int _seed = 5;
+    [HideInInspector] public float Angle;
+}
+```
+
+- The supported types are `bool`, `int`, `float`, `double`, `string`, enums, `Vector2`, `Vector3`, `Vector4`, `Quaternion` (edited as degrees) and `Node`. Fields of other types, `readonly` fields and properties without a public getter and setter are not shown.
+- `[Color]` edits a `Vector3` or `Vector4` as a colour. `[Asset(kind)]` gives a `string` a picker for textures, materials, models or audio; the script receives the path under `Assets/`, and renaming the asset in the editor updates it. `[Range]`, `[Tooltip]` and `[Header]` change how a field looks, `[HideInInspector]` hides it and `[SerializeField]` adds a private field.
+- The value in the script is the default. The scene saves only the values that differ, marked with a dot, so changing a default in the code reaches every node that did not override it. Right-click a label and choose **Reset to script default** to remove a saved value, or use **Reset fields to script defaults** in the behaviour's menu.
+- When a field is renamed or changes to an incompatible type, the scene still loads. The old value stays in the file but is not applied, and the editor and the player log a warning. The inspector lists such values and removes them with **Remove unused values**. Restoring the old name brings the value back.
+- A prefab instance overrides each field on its own, like the fields of a component.
+
+From a script, `App.AddBehaviour<Pinwheel>(node, wheel => wheel.Speed = 200)` sets fields before `Start()`. `node.SetBehaviourField<Pinwheel>("Speed", 200f)` changes the value saved on the node, which applies the next time the behaviour starts, and `node.GetBehaviourField<Pinwheel>("Speed")` reads it. To change a running behaviour, set the field on `App.GetBehaviour<Pinwheel>(node)`.
+
 The `Vultured` project contains `SceneRuntime`, the serializable components, the loading of the behaviour assembly and the lifecycle. A class derived from `Application` can create `new SceneRuntime(this, Scene, assemblyBytes)` and call `Update(Time)` every frame. The `SceneRuntimeResources` parameter lets you resolve paths, textures and instances the application has already loaded.
 
 The editor compiles the sources and edits the components saved in the scene. During the game, use `App.AddBehaviour<T>(node)`, `App.GetBehaviour<T>(node)` and `App.RemoveBehaviour(behaviour)` to change the active behaviours. For ECS components, use `App.Entities.Add<T>` and `App.Entities.Remove<T>`. The runtime loads the declarative components when the scene starts.
@@ -385,6 +413,8 @@ On desktop, `App.SupportsRayMaterials` tells whether the renderer can use scene 
 & $editor call $project node_add '{"scene":"Main","primitive":"Sphere","name":"Player"}'
 & $editor call $project node_duplicate '{"scene":"Main","nodeId":"<id>"}'
 & $editor call $project script_compile
+& $editor call $project script_fields '{"scene":"Main","nodeId":"<id>"}'
+& $editor call $project script_field_set '{"scene":"Main","nodeId":"<id>","type":"Scripts.Rotate","fields":{"Speed":120}}'
 & $editor call $project component_types
 & $editor call $project asset_import_file '{"source":"D:/Assets/crate.glb","folder":"Props"}'
 & $editor call $project prefab_instantiate '{"scene":"Main","asset":"Props/Crate.prefab.json"}'
@@ -393,6 +423,8 @@ On desktop, `App.SupportsRayMaterials` tells whether the renderer can use scene 
 ```
 
 To address a node, read its `id` with `scene_inspect`. Pass `expectedRevision` to edit operations to apply them to the revision you read. `script_write` also accepts the revision returned by `script_read`. On a conflict, reread the file before applying the change.
+
+`script_fields` without a scene lists the fields, defaults and limits of every compiled behaviour. In `script_field_set`, `null` resets a field to the script's default, an enum is its name, a node is its `id` and an asset is its path under `Assets/`.
 
 Start the server with `Vultured.Editor.exe mcp <project-folder>`. Sample configuration for an MCP client that uses `mcpServers`:
 

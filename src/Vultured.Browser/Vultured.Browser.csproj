@@ -145,6 +145,7 @@
                       ../Vultured/ScreenSpaceSettings.cs;
                       ../Vultured/ScreenSpaceHistory.cs;
                       ../Vultured/ScriptedInput.cs;
+                      ../Vultured/ScriptFields.cs;
                       ../Vultured/ScriptRuntime.cs;
                       ../Vultured/SimulationComponents.cs;
                       ../Vultured/Time.cs;

@@ -382,7 +382,11 @@ internal sealed partial class EditorApp
             if (nodes.Length > 0)
                 Mutate($"Rename behaviour {oldName} to {newName}", () =>
                 {
-                    foreach (var node in nodes) node.Behaviours[node.Behaviours.IndexOf(oldType)] = newType;
+                    foreach (var node in nodes)
+                    {
+                        node.Behaviours[node.Behaviours.IndexOf(oldType)] = newType;
+                        if (node.BehaviourFields?.Remove(oldType, out var fields) == true) node.BehaviourFields[newType] = fields;
+                    }
                 }, nodes: nodes);
         }
         RefreshScriptFiles();

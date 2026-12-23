@@ -8,7 +8,7 @@ using Vultured.Ecs;
 /// <see cref="Behaviour.Scene"/> and <see cref="Behaviour.App"/>, never through the renderer. In front: scene loading,
 /// the hub (sky clock, effects, weather, ocean and glowing bodies) and the authored components. In the middle: two ECS
 /// systems, meshes made at runtime, and lights and cameras as components. At the back: a room with baked light,
-/// visibility and navigation.
+/// visibility and navigation. At the front left, three nodes share one script and differ only in its saved fields.
 /// </summary>
 internal sealed class ScriptingScene : DemoScene
 {
@@ -18,6 +18,7 @@ internal sealed class ScriptingScene : DemoScene
     private static readonly Vector3 RuntimeMeshStation = new(0, 0, -6);
     private static readonly Vector3 EntitiesStation = new(11, 0, -9);
     private static readonly Vector3 BakingStation = new(0, 0.03f, -22);
+    private static readonly Vector3 FieldsStation = new(-5.6f, 0, 5);
 
     private record struct Orbit(Vector3 Center, float Radius, float Speed, float Phase, float Height);
     private record struct Spin(float Speed);
@@ -61,7 +62,7 @@ internal sealed class ScriptingScene : DemoScene
     public override string Name => "scripting";
     public override string Description =>
         "Scripts drive an island: sky clock, effects, weather and ocean, physics bodies, ECS systems, runtime meshes, light and camera components, " +
-        "authored components, additive scene loading and a room with baked light, visibility and navigation.";
+        "authored components, additive scene loading, script fields set per node and a room with baked light, visibility and navigation.";
 
     protected override void OnLoad()
     {
@@ -91,6 +92,7 @@ internal sealed class ScriptingScene : DemoScene
         game.AddBehaviour<RuntimeMeshScript>(Station("Runtime meshes", RuntimeMeshStation));
         game.AddBehaviour<ComponentControls>(Station("Component controls", AuthoredStation));
         game.AddBehaviour<SceneKeys>(Station("Scene controls", SceneLoadingStation));
+        AddFieldsStation(game);
         var sequence = Station("Timeline", SceneLoadingStation + new Vector3(3, 0.8f, 0));
         sequence.AddMeshRenderer(_layerBox, _layerMaterials["Accent"]);
         game.AddBehaviour<SequenceStation>(sequence);
@@ -312,6 +314,22 @@ internal sealed class ScriptingScene : DemoScene
         foreach (var child in node.Children) ResolveParts(child, model);
     }
 
+    /// <summary>One script on three nodes. The nodes save different field values, as the inspector does; the first keeps the defaults.</summary>
+    private void AddFieldsStation(AppServices game)
+    {
+        var plain = Station("Pinwheel defaults", FieldsStation + new Vector3(-1.8f, 0, 0));
+        var tall = Station("Pinwheel tall", FieldsStation);
+        tall.SetBehaviourField<Pinwheel>(nameof(Pinwheel.Tint), new Vector3(0.95f, 0.2f, 0.12f));
+        tall.SetBehaviourField<Pinwheel>(nameof(Pinwheel.Height), 2.6f);
+        tall.SetBehaviourField<Pinwheel>(nameof(Pinwheel.Blades), 7);
+        tall.SetBehaviourField<Pinwheel>(nameof(Pinwheel.Speed), -200f);
+        var watcher = Station("Pinwheel watcher", FieldsStation + new Vector3(1.8f, 0, -1.4f));
+        watcher.SetBehaviourField<Pinwheel>(nameof(Pinwheel.Tint), new Vector3(0.2f, 0.75f, 0.3f));
+        watcher.SetBehaviourField<Pinwheel>(nameof(Pinwheel.Style), BladeStyle.Paddles);
+        watcher.SetBehaviourField<Pinwheel>(nameof(Pinwheel.Facing), tall);
+        foreach (var node in new[] { plain, tall, watcher }) game.AddBehaviour<Pinwheel>(node);
+    }
+
     private Node CreateNode(string name, Vector3 position, NodeComponents components)
     {
         var node = Scene.Root.Add(new Node(name) { Components = components });
@@ -361,6 +379,7 @@ internal sealed class ScriptingScene : DemoScene
         _systems.Update(_world, deltaSeconds);
         _runtime!.Update(Time);
         DrawWorldLabel("Scene loading", SceneLoadingStation + new Vector3(1, 2.2f, 0));
+        DrawWorldLabel("Script fields", FieldsStation + new Vector3(0, 3.8f, 0));
         DrawWorldLabel("ECS systems", EcsStation + new Vector3(0, 3.3f, 0));
         DrawWorldLabel("Runtime meshes", RuntimeMeshStation + new Vector3(0, 2.4f, -2.7f));
         DrawWorldLabel("Lights and cameras", EntitiesStation + new Vector3(0, 3, -0.8f));

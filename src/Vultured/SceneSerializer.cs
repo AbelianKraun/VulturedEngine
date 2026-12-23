@@ -135,6 +135,7 @@ public static partial class SceneSerializer
         node.Name = dto.Name;
         if (dto.Id is { } id && id != Guid.Empty) node.Id = id;
         node.Behaviours.AddRange(dto.Behaviours ?? []);
+        node.BehaviourFields = dto.BehaviourFields;
         node.Components = dto.Components;
         node.Prefab = dto.Prefab;
         node.Visible = dto.Visible;
@@ -167,6 +168,7 @@ public static partial class SceneSerializer
         Name = node.Name,
         Id = node.Id,
         Behaviours = node.Behaviours.Count == 0 ? null : [.. node.Behaviours],
+        BehaviourFields = node.BehaviourFields,
         Components = node.Components,
         Prefab = node.Prefab,
         Visible = node.Visible,
@@ -360,6 +362,7 @@ public static partial class SceneSerializer
         public string Name { get; set; } = "Node";
         public Guid? Id { get; set; }
         public List<string>? Behaviours { get; set; }
+        public Dictionary<string, JsonObject>? BehaviourFields { get; set; }
         public NodeComponents? Components { get; set; }
         public PrefabLink? Prefab { get; set; }
         public bool Visible { get; set; } = true;
