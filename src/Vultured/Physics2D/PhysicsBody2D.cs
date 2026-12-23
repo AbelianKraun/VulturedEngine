@@ -18,6 +18,7 @@ public sealed class PhysicsBody2D
     private Vector2 _velocity;
     private float _spin;
     private Pose2? _target;
+    private bool _ledByNode;
 
     internal PhysicsBody2D(PhysicsWorld2D world, BodyMotion motion, Vector2 position, float angle)
     {
@@ -49,7 +50,8 @@ public sealed class PhysicsBody2D
     internal bool Listens { get; set; }
     /// <summary>Its velocity came from a target that has been reached.</summary>
     internal bool Reached { get; private set; }
-    internal bool FollowsTarget => _target is not null || Reached;
+    /// <summary>It is on the way to where its node was put, or just got there. A target from a script moves the node instead.</summary>
+    internal bool FollowsNode => _ledByNode && (_target is not null || Reached);
 
     public bool IsDestroyed { get; internal set; }
 
@@ -335,6 +337,13 @@ public sealed class PhysicsBody2D
     /// </summary>
     public void SetKinematicTarget(Vector2 position, float angle) => SetKinematicTarget(new Pose2(position, Rot2.From(angle)));
 
+    /// <summary>As <see cref="SetKinematicTarget(Vector2, float)"/>, for a node that something else moved.</summary>
+    internal void FollowNode(in Pose2 node)
+    {
+        SetKinematicTarget(node);
+        _ledByNode = true;
+    }
+
     internal void SetKinematicTarget(in Pose2 target)
     {
         RequireAlive();
@@ -345,7 +354,7 @@ public sealed class PhysicsBody2D
             _target = null;
             return;
         }
-        _target = target;
+        (_target, _ledByNode) = (target, false);
         WakeUp();
     }
 
@@ -382,7 +391,10 @@ public sealed class PhysicsBody2D
     {
         RequireAlive();
         RequireFinite(pose.P);
-        foreach (var contact in Contacts) World.WakeOther(contact, this);
+        foreach (var contact in Contacts)
+            // Nothing simulates a static body, so what rests in it or near it has to look again: it may leave a trigger or be hit.
+            if (_motion == BodyMotion.Static) contact.Other(this).WakeUp();
+            else World.WakeOther(contact, this);
         Pose = Before = pose;
         Center = pose.Apply(LocalCenter);
         _target = null;

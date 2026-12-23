@@ -239,4 +239,20 @@ public sealed class Character2DTests
         Assert.Equal(new Shape2D.Capsule(0.2f, 0.7f), hero.Body.Colliders[0].Shape);
         Assert.Throws<ArgumentException>(() => hero.Configure(new() { Radius = 0 }));
     }
+
+    [Fact]
+    public void Destroying_the_body_a_query_found_removes_the_character()
+    {
+        var world = WithFloor();
+        var hero = world.CreateCharacter(new(), new(0, 1));
+        var other = world.CreateCharacter(new(), new(8, 1));
+        Run(world, 0.5f);
+        var hits = new List<Collider2D>();
+        world.OverlapCircle(hero.Position + Vector2.UnitY * 0.5f, 1, hits);
+        foreach (var body in hits.Select(hit => hit.Body).Where(body => body.Motion != BodyMotion.Static).Distinct()) body.Destroy();
+        Run(world, 0.5f);
+        Assert.Equal([other], world.Characters);
+        hero.Destroy();
+        Assert.Equal([other], world.Characters);
+    }
 }

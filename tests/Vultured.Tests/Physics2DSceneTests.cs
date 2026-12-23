@@ -457,4 +457,36 @@ public sealed class Physics2DSceneTests : IDisposable
             Assert.Single(recorder.Calls, call => call.Kind == "enter" && call.Other == plank);
         Assert.NotEmpty(recorder.Calls);
     }
+
+    [Fact]
+    public void A_kinematic_target_from_a_script_moves_the_node_with_the_body()
+    {
+        var lift = Add("Lift", Box(4, 0.2f, BodyMotion.Kinematic));
+        var crate = Add("Crate", Box(1, 1), 0, 0.6f);
+        var body = _stage.App.GetBody2D(lift)!;
+        var height = 0f;
+        _stage.Run(1, () => body.SetKinematicTarget(new(0, height += 1 / 60f), 0));
+        Assert.Equal(body.Position.Y, lift.Transform.Position.Y, 0.03f);
+        Assert.InRange(lift.Transform.Position.Y, 0.9f, 1);
+        Assert.Equal(lift.Transform.Position.Y + 0.6f, crate.Transform.Position.Y, 0.05f);
+
+        // The node leads again as soon as something moves it.
+        lift.Transform.Position = new(0, 2, 0);
+        _stage.Run(0.1f);
+        Assert.Equal((2f, 2f), (body.Position.Y, lift.Transform.Position.Y));
+    }
+
+    [Fact]
+    public void A_trigger_that_moves_away_from_a_sleeping_body_lets_go_of_it()
+    {
+        Floor();
+        var zone = Add("Zone", new() { Motion = BodyMotion.Static, Colliders = [new() { Size = new(4, 4), IsTrigger = true }] });
+        var crate = Add("Crate", Box(1, 1), 0, 0.5f);
+        var recorder = _stage.App.AddBehaviour<Recorder>(zone);
+        _stage.Run(3);
+        Assert.False(_stage.App.GetBody2D(crate)!.IsAwake);
+        zone.Transform.Position = new(20, 0, 0);
+        _stage.Run(0.1f);
+        Assert.Equal([("trigger enter", (Node?)crate), ("trigger exit", crate)], recorder.Calls);
+    }
 }

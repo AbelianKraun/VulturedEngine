@@ -137,7 +137,8 @@ public sealed partial class PhysicsWorld2D
                 if (!found || hit.Distance < nearest.Distance) nearest = hit;
                 found = true;
                 if (all is null) continue;
-                var known = all.FindIndex(other => other.Collider == hit.Collider);
+                var known = all.Count - 1;
+                while (known >= 0 && all[known].Collider != hit.Collider) known--;
                 if (known < 0) all.Add(hit);
                 else if (hit.Distance < all[known].Distance) all[known] = hit;
             }

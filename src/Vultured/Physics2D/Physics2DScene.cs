@@ -155,7 +155,7 @@ internal sealed class Physics2DScene(Scene scene, CollisionMatrix? matrix)
             if (body.Motion == BodyMotion.Kinematic)
             {
                 // Its node leads while it is moved, and follows a velocity a script gave the body.
-                if (body.FollowsTarget || body.Pose == entry.Seen.Pose && body.Before == body.Pose) continue;
+                if (body.FollowsNode || body.Pose == entry.Seen.Pose && body.Before == body.Pose) continue;
                 if (!Placement2D.TryRead(entry.Node, out var now) || !Same(now, entry.Seen)) continue;
                 entry.Follower.Write(body.Interpolated(alpha), turns: true);
                 if (Placement2D.TryRead(entry.Node, out now)) entry.Seen = now;
@@ -318,7 +318,7 @@ internal sealed class Physics2DScene(Scene scene, CollisionMatrix? matrix)
                 entry.Follower.Take();
                 break;
             case BodyMotion.Kinematic when !Same(place, entry.Seen):
-                body.SetKinematicTarget(place.Pose);
+                body.FollowNode(place.Pose);
                 break;
             case BodyMotion.Static when !Same(place, entry.Seen):
                 body.SetPose(place.Pose);

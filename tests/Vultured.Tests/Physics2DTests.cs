@@ -539,4 +539,31 @@ public sealed class Physics2DTests
             return Vector2.Distance(point, a + (b - a) * along);
         }
     }
+
+    [Fact]
+    public void A_wall_moved_into_a_sleeping_crate_pushes_it_out()
+    {
+        var world = new PhysicsWorld2D();
+        world.CreateBody(BodyMotion.Static, new(0, -0.5f)).AddCollider(new Shape2D.Box(new(40, 1)));
+        var wall = world.CreateBody(BodyMotion.Static, new(-1.05f, 1));
+        wall.AddCollider(new Shape2D.Box(new(1, 2)));
+        var crate = world.CreateBody(BodyMotion.Dynamic, new(0, 0.5f));
+        crate.AddCollider(new Shape2D.Box(Vector2.One));
+        for (var step = 0; step < 180; step++) world.Step(1 / 60f);
+        Assert.False(crate.IsAwake);
+        wall.SetPose(new(-0.7f, 1), 0);
+        for (var step = 0; step < 120; step++) world.Step(1 / 60f);
+        Assert.InRange(crate.Position.X, 0.28f, 1);
+    }
+
+    [Fact]
+    public void A_ray_past_many_colliders_makes_no_garbage()
+    {
+        var world = new PhysicsWorld2D();
+        for (var index = 0; index < 20; index++) world.CreateBody(BodyMotion.Static, new(index * 2, 0)).AddCollider(new Shape2D.Box(Vector2.One));
+        world.Raycast(new(-5, 0), Vector2.UnitX, 100, out _);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var ray = 0; ray < 50; ray++) world.Raycast(new(-5, 0), Vector2.UnitX, 100, out _);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
 }

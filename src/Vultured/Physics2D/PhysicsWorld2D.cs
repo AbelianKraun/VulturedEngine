@@ -98,6 +98,10 @@ public sealed partial class PhysicsWorld2D
         body.IsDestroyed = true;
         body.Forget();
         _bodies.Remove(body);
+        // A query hands out a character's body like any other, and the character goes with it.
+        if (body.ReportsStatic)
+            for (var index = _characters.Count - 1; index >= 0; index--)
+                if (_characters[index].Body == body) _characters.RemoveAt(index);
         EndTouches(body);
     }
 
