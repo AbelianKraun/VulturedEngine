@@ -34,7 +34,7 @@ internal sealed partial class EditorTools
                 }
                 return DescribeBehaviour(node, type, fields);
             });
-        }, [Scene(), NodeId(), Value("type", "Fully qualified C# type attached to the node, e.g. Scripts.Rotate."),
+        }, [Scene(), NodeId(), Value("type", "Fully qualified C# type attached to the node, e.g. MyGame.Rotate. The namespace is the scriptNamespace of the project settings, or Scripts without one."),
             new Parameter("fields", "object", "Values by field name. Null goes back to the script's default. Vectors use objects with x, y, z and w, "
                 + "rotations are quaternions, nodes are UUIDs and assets are paths under Assets."),
             Value("expectedRevision", "Apply only to this revision from scene_inspect.", false)]),

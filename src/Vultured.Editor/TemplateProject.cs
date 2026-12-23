@@ -82,8 +82,9 @@ internal static class TemplateProject
                 File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
         foreach (var folder in Directory.EnumerateDirectories(source.PathOnDisk).Where(folder => !IsLink(folder)))
         {
-            // An exported player has its manifest at its root.
-            if (LocalFolders.Contains(Path.GetFileName(folder)) || File.Exists(Path.Combine(folder, PlayerPackage.Manifest))) continue;
+            // An export has its report at its root, and mostly its manifest too; on macOS that one is inside the app bundle.
+            if (LocalFolders.Contains(Path.GetFileName(folder)) || File.Exists(Path.Combine(folder, PlayerPackage.Manifest))
+                || File.Exists(Path.Combine(folder, BuildReport.FileName))) continue;
             CopyFolder(folder, Path.Combine(destination, Path.GetFileName(folder)));
         }
 
@@ -106,14 +107,14 @@ internal static class TemplateProject
             Directory.Move(staging, destination);
             return;
         }
-        var entries = Directory.GetFileSystemEntries(staging);
         // A repository made beforehand keeps its own Git files.
-        var kept = entries.Where(entry => Path.GetFileName(entry) is ".gitignore" or ".gitattributes" && Target(entry) is var target && Path.Exists(target)).ToHashSet();
-        if (entries.FirstOrDefault(entry => !kept.Contains(entry) && Path.Exists(Target(entry))) is { } clash)
-            throw new IOException($"'{Target(clash)}' already exists. Choose an empty folder.");
-        foreach (var entry in entries.Except(kept)) Directory.Move(entry, Target(entry));
+        var files = Files(staging, "*").Where(file => !(Path.GetRelativePath(staging, file) is ".gitignore" or ".gitattributes" && Path.Exists(Target(file)))).ToArray();
+        if (files.Select(Target).FirstOrDefault(Path.Exists) is { } clash)
+            throw new IOException($"'{clash}' already exists. Choose another folder.");
+        foreach (var folder in Directory.EnumerateDirectories(staging, "*", SearchOption.AllDirectories)) Directory.CreateDirectory(Target(folder));
+        foreach (var file in files) File.Move(file, Target(file));
 
-        string Target(string entry) => Path.Combine(destination, Path.GetFileName(entry));
+        string Target(string entry) => Path.Combine(destination, Path.GetRelativePath(staging, entry));
     }
 
     private static IEnumerable<string> Metadata(string project) => Files(Path.Combine(project, "Assets"), "*" + ProjectAssets.MetaExtension);
@@ -183,9 +184,12 @@ internal static class TemplateProject
         if (declared.Length > 0) pattern += $@"|(?<![\w.]){old}(?=\.(?:{string.Join('|', declared)})\b)";
         foreach (var file in scripts) Rewrite(file, text => Regex.Replace(text, pattern, to.Replace("$", "$$")));
 
+        // A saved scene writes the letters outside ASCII of a type name as \u escapes.
+        var escaped = JsonEncodedText.Encode(from).Value;
         foreach (var file in Documents(project).ToArray())
         {
-            if (!Workspace.Read(file).Contains(from + ".", StringComparison.Ordinal)) continue;
+            var content = Workspace.Read(file);
+            if (!content.Contains(from + ".", StringComparison.Ordinal) && !content.Contains(escaped + ".", StringComparison.OrdinalIgnoreCase)) continue;
             Rewrite(file, text =>
             {
                 var root = JsonNode.Parse(text)!;

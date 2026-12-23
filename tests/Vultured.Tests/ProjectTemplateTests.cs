@@ -66,7 +66,7 @@ public sealed class ProjectTemplateTests : IDisposable
     {
         var original = _templates.Create("third-person-character", At("original"), "First game");
         ProjectIde.Generate(original);
-        foreach (var local in new[] { "Library/cache.bin", "bin/a.dll", "obj/a.json", ".git/HEAD", ".vs/a", "Build/a.exe", ".editor-layout.ini", "a.csproj.user", "Export/player.json" })
+        foreach (var local in new[] { "Library/cache.bin", "bin/a.dll", "obj/a.json", ".git/HEAD", ".vs/a", "Build/a.exe", ".editor-layout.ini", "a.csproj.user", "Export/player.json", "MacRelease/build-report.json", "MacRelease/Game.app/Contents/Resources/player.json" })
             Write(original, local, "{}");
         Write(original, "Docs/design.md", "Kept");
         var meta = Path.Combine(original.Assets, "Mannequin.gltf.meta");
@@ -82,7 +82,7 @@ public sealed class ProjectTemplateTests : IDisposable
         string[] expected = [.. Files(saved).Where(file => file != "template.json").Select(file => file.Replace("First-game", "Second-game")).Order()];
         Assert.Equal(expected, Files(copy.PathOnDisk));
         Assert.Contains("Docs/design.md", expected);
-        Assert.DoesNotContain(expected, file => file.StartsWith("Library/") || file.StartsWith("bin/") || file.StartsWith("Export/")
+        Assert.DoesNotContain(expected, file => file.StartsWith("Library/") || file.StartsWith("bin/") || file.StartsWith("Export/") || file.StartsWith("MacRelease/")
             || file.StartsWith(".git/") || file.StartsWith(".vscode/") || file is "Scripts.csproj" or "Second-game.slnx" or ".editor-layout.ini");
 
         // The same scene, apart from the namespace and the GUID of each asset.
@@ -155,6 +155,44 @@ public sealed class ProjectTemplateTests : IDisposable
             """.Replace("ClassGame", TemplateProject.NamespaceFor("class")), File.ReadAllText(Path.Combine(copy.Assets, "Scripts/Mixed.cs")));
     }
 
+    [Fact]
+    public void ASavedSceneFollowsTheNamespaceOfANameWithAccents()
+    {
+        var project = _templates.Create("starter-3d", At("source"), "Città");
+        project.Edit("Main", null, scene => scene.Root.Add(new Node("Saved by the editor")));
+        Assert.DoesNotContain("Città.", File.ReadAllText(Path.Combine(project.PathOnDisk, "Scenes/Main.scene.json")));
+
+        var copy = _templates.Create(_templates.Save(project, new("Accents")), At("copy"), "Other");
+
+        var cube = SceneEditing.Traverse(copy.Load("Main").Scene.Root).Single(node => node.Behaviours.Count > 0);
+        Assert.Equal(["Other.Rotate"], cube.Behaviours);
+        Assert.NotNull(cube.StoredBehaviourField("Other.Rotate", "Speed"));
+    }
+
+    [Fact]
+    public async Task ATemplateCarriesTheInputMapAndThePresetsWithTheirReferences()
+    {
+        var original = _templates.Create("third-person-character", At("original"), "First game");
+        var tools = new EditorTools(original);
+        await tools.Execute("input_map_write", JsonSerializer.SerializeToElement(new { asset = "Game.input.json" }), CancellationToken.None);
+        await tools.Execute("input_map_use", JsonSerializer.SerializeToElement(new { asset = "Game.input.json" }), CancellationToken.None);
+        var assets = new ProjectAssets(original.Assets);
+        var renderer = SceneEditing.Traverse(original.Load("Main").Scene.Root)
+            .First(node => node.Components?.MeshRenderer?.Mesh?.StartsWith("glb:") == true).Components!.MeshRenderer!;
+        var type = ComponentEditing.Find("meshRenderer");
+        ComponentPresets.SetDefault(assets, type, ComponentPresets.Save(assets, "Hero", type, renderer, overwrite: false));
+
+        var copy = _templates.Create(_templates.Save(original, new("With input")), At("copy"), "Second game");
+
+        Assert.Equal(original.ReadInputMap(original.Settings)!.Sets.Length, copy.ReadInputMap(copy.Settings)!.Sets.Length);
+        var preset = ComponentPresets.DefaultFor(type, new ProjectAssets(copy.Assets))!;
+        Assert.Equal("Hero", preset.Name);
+        var hero = new Node("Hero");
+        ComponentEditing.AddDefault(hero, type, new ProjectAssets(copy.Assets));
+        Assert.Contains(SceneEditing.Traverse(copy.Load("Main").Scene.Root), node => node.Components?.MeshRenderer == hero.Components!.MeshRenderer);
+        Assert.Empty(new ProjectAssets(copy.Assets).MissingReferences());
+    }
+
     [Theory]
     [InlineData("My game", "MyGame")]
     [InlineData("3D world", "_3DWorld")]
@@ -173,9 +211,17 @@ public sealed class ProjectTemplateTests : IDisposable
         Assert.Equal("mine", File.ReadAllText(Path.Combine(folder, ".gitignore")));
         Assert.Throws<IOException>(() => _templates.Create("empty", folder, "Again"));
 
-        var busy = Directory.CreateDirectory(At("busy/Assets")).Parent!.FullName;
+        // Models put in Assets beforehand stay, and only a file of the template that is there already stops it.
+        var filled = Directory.CreateDirectory(At("filled/Assets")).Parent!.FullName;
+        File.WriteAllText(Path.Combine(filled, "Assets/tree.txt"), "mine");
+        _templates.Create("empty", filled, "Filled");
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(filled, "Assets/tree.txt")));
+        Assert.True(File.Exists(Path.Combine(filled, "Scenes/Main.scene.json")));
+
+        var busy = Directory.CreateDirectory(At("busy/Scenes")).Parent!.FullName;
+        File.WriteAllText(Path.Combine(busy, "Scenes/Main.scene.json"), "mine");
         Assert.Contains("already exists", Assert.Throws<IOException>(() => _templates.Create("empty", busy, "Busy")).Message);
-        Assert.Equal(["Assets"], Directory.GetFileSystemEntries(busy).Select(Path.GetFileName));
+        Assert.Equal(["Scenes/Main.scene.json"], Files(busy));
         Assert.DoesNotContain(_root.GetDirectories(), entry => entry.Name.Contains(".new-"));
     }
 

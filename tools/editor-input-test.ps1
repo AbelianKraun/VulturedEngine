@@ -83,19 +83,19 @@ try {
     '{"autoCompile":false}' | Set-Content -LiteralPath "$project/.editor-preferences.json"
     $cube = 'click 78 256'
     $rename = @($cube, 'click 1169 141', 'ControlLeft+A', 'type Atlas Station')
-    Test-EditorInput 'rename' ($rename + 'click 1118 172') @('Selected: Atlas Station at', 'Nodes: 5, undo steps: 1')
-    Test-EditorInput 'cancel' ($rename + 'Escape') @('Selected: Starter Cube at', 'Nodes: 5, undo steps: 0')
-    Test-EditorInput 'undo' ($rename + @('click 1118 172', 'ControlLeft+Z')) @('Selected: Starter Cube at', 'undo steps: 0')
-    Test-EditorInput 'delete-cancel' @($cube, 'Delete', 'Escape', 'ControlLeft+D') 'Nodes: 6, undo steps: 1'
+    Test-EditorInput 'rename' ($rename + 'click 1118 172') @('Selected: Atlas Station at', 'Nodes: 7, undo steps: 1')
+    Test-EditorInput 'cancel' ($rename + 'Escape') @('Selected: Cube at', 'Nodes: 7, undo steps: 0')
+    Test-EditorInput 'undo' ($rename + @('click 1118 172', 'ControlLeft+Z')) @('Selected: Cube at', 'undo steps: 0')
+    Test-EditorInput 'delete-cancel' @($cube, 'Delete', 'Escape', 'ControlLeft+D') 'Nodes: 8, undo steps: 1'
     Test-EditorInput 'command' @('ControlLeft+K', 'type tool', 'Down', 'Down', 'Enter') 'tool Rotate,'
-    Test-EditorInput 'find-node-keyboard-only' @('ControlLeft+F', 'type cube', 'Enter') @('Selected: Starter Cube at', 'Inspector: Object')
+    Test-EditorInput 'find-node-keyboard-only' @('ControlLeft+F', 'type cube', 'Enter') @('Selected: Cube at', 'Inspector: Object')
     Test-EditorInput 'find-script-keyboard-only' @('ControlLeft+L', 'type rotate', 'Enter') @('Inspector: Asset', 'Asset: Assets/Scripts/Rotate.cs') -Size 480x320
     Test-EditorInput 'inspect-keyboard-only' @(
         'ControlLeft+F', 'type cube', 'Enter', 'ControlLeft+I', 'ControlLeft+F', 'type ground', 'Enter', 'ControlLeft+I'
     ) @('Selected: Ground at', 'Inspector: Object') -Size 600x480
     Test-EditorInput 'group' @(
         'click 85 140', 'type t:mesh', 'click 85 191', 'ControlLeft+A', 'ControlLeft+K', 'type group', 'Enter'
-    ) @('Selected: Group at .+, children 2', 'Nodes: 6, undo steps: 1')
+    ) @('Selected: Group at .+, children 4', 'Nodes: 8, undo steps: 1')
     Test-EditorInput 'play' @(
         'ControlLeft+P', 'wait 0.1', 'ControlLeft+P', 'wait 0.5', 'ControlLeft+ShiftLeft+P', 'ControlLeft+AltLeft+P'
     ) @('Returned to editing', 'Play frames: [1-9]\d*, paused: True') -Play
@@ -111,20 +111,20 @@ try {
         ConvertTo-Json | Set-Content -LiteralPath $recent
     Test-EditorInput 'launcher' @(
         'ControlLeft+F', 'type Broken', 'Enter', 'ControlLeft+F', 'ControlLeft+A', 'type Editor Test', 'Enter'
-    ) 'Nodes: 5, undo steps: 0' -Size 1100x680 -Launcher
+    ) 'Nodes: 7, undo steps: 0' -Size 1100x680 -Launcher
 
     Test-EditorInput 'material' @('click 32 690', 'type Sapphire', 'click 79 819') 'Created Assets/Sapphire.material.json'
     if (!(Test-Path -LiteralPath "$project/Assets/Sapphire.material.json")) { throw 'Material missing on disk.' }
     Test-EditorInput 'drag-undo' @(
         'ControlLeft+L', 'type Sapphire', 'mouse 283 751', 'wait 0.04', 'button Left down', 'wait 0.06',
         'mouse 305 716', 'wait 0.08', 'mouse 660 364', 'wait 0.18', 'button Left up', 'wait 0.08', 'ControlLeft+Z'
-    ) @('Assigned Sapphire.material.json to Starter Cube', 'Nodes: 5, undo steps: 0')
+    ) @('Assigned Sapphire.material.json to Cube', 'Nodes: 7, undo steps: 0')
     Test-EditorInput 'scene' @('click 166 112', 'click 55 166', 'type Dusk', 'Enter') 'Opened Dusk'
     if (!(Test-Path -LiteralPath "$project/Scenes/Dusk.scene.json")) { throw 'Scene missing on disk.' }
 
     $terrain = @('click 1151 108', 'click 1170 139', 'type terrain', 'click 1112 200', 'wait 0.1', 'click 1290 228', 'ControlLeft+A')
-    Test-EditorInput 'invalid-samples' ($terrain + @('type 128', 'Enter')) 'Nodes: 5, undo steps: 1'
-    Test-EditorInput 'terrain' ($terrain + @('type 257', 'Enter', 'ControlLeft+S')) 'Nodes: 5, undo steps: 2'
+    Test-EditorInput 'invalid-samples' ($terrain + @('type 128', 'Enter')) 'Nodes: 7, undo steps: 1'
+    Test-EditorInput 'terrain' ($terrain + @('type 257', 'Enter', 'ControlLeft+S')) 'Nodes: 7, undo steps: 2'
     if ((Get-Content -LiteralPath "$project/Scenes/Main.scene.json" -Raw | ConvertFrom-Json).landscape.samples -ne 257) {
         throw 'The saved scene does not contain the new terrain resolution.'
     }

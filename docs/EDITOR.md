@@ -603,7 +603,7 @@ On desktop, `App.SupportsRayMaterials` tells whether the renderer can use scene 
 & $editor call $project node_duplicate '{"scene":"Main","nodeId":"<id>"}'
 & $editor call $project script_compile
 & $editor call $project script_fields '{"scene":"Main","nodeId":"<id>"}'
-& $editor call $project script_field_set '{"scene":"Main","nodeId":"<id>","type":"Scripts.Rotate","fields":{"Speed":120}}'
+& $editor call $project script_field_set '{"scene":"Main","nodeId":"<id>","type":"MyGame.Rotate","fields":{"Speed":120}}'
 & $editor call $project component_types
 & $editor call $project preset_list
 & $editor call $project asset_import_file '{"source":"D:/Assets/crate.glb","folder":"Props"}'

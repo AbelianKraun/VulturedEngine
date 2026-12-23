@@ -261,7 +261,7 @@ internal sealed partial class EditorTools(Workspace project)
         .. ScriptFieldTools(),
         Change("script_bind", "Attach or detach a compiled Behaviour type on a node.", (scene, a) =>
             SceneEditing.Describe(SceneEditing.Bind(scene, a.Id("nodeId"), a.Text("type"), a.Flag("attached") ?? true)),
-            [NodeId(), Value("type", "Fully qualified C# type, e.g. Scripts.Rotate."), Flag("attached", "False detaches the behaviour.", false)]),
+            [NodeId(), Value("type", "Fully qualified C# type, e.g. MyGame.Rotate. The namespace is the scriptNamespace of the project settings, or Scripts without one."), Flag("attached", "False detaches the behaviour.", false)]),
         Sync("build_web_check", "Check saved scenes for WebGPU omissions and fallbacks without publishing.", true,
             a => new { warnings = BuildReport.Preflight(project, a.Strings("scenes")) },
             [new("scenes", "Scene names. Defaults to saved build scenes.", "array", false, ElementType: "string")]),
