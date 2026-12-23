@@ -47,6 +47,16 @@ internal sealed class EditorPreferences
     public bool ConsoleOpen { get; set; }
     public bool ProfilerOpen { get; set; }
     public bool SourceControlOpen { get; set; } = true;
+    internal const int MinimumAutosaveSeconds = 5;
+    internal const int MaximumAutosaveSeconds = 3600;
+    /// <summary>Whether unsaved scenes get recovery copies.</summary>
+    public bool Autosave { get; set; } = true;
+    /// <summary>Longest time an edit stays without a recovery copy.</summary>
+    public int AutosaveSeconds { get; set; } = 60;
+    /// <summary>Edits that trigger a copy before the interval ends.</summary>
+    public int AutosaveEdits { get; set; } = 20;
+    /// <summary>Absolute or relative to the project; empty for Library/Recovery.</summary>
+    public string RecoveryFolder { get; set; } = "";
     public int HistoryStepLimit { get; set; } = EditHistory.DefaultStepLimit;
     public int HistoryMemoryMiB { get; set; } = (int)(EditHistory.DefaultByteBudget / (1024 * 1024));
     public float SceneFraction { get; set; } = .5f;
@@ -113,6 +123,9 @@ internal sealed class EditorPreferences
         preferences.SceneFraction = Math.Clamp(preferences.SceneFraction, .2f, .8f);
         preferences.HistoryStepLimit = Math.Max(1, preferences.HistoryStepLimit);
         preferences.HistoryMemoryMiB = Math.Max(1, preferences.HistoryMemoryMiB);
+        preferences.AutosaveSeconds = Math.Clamp(preferences.AutosaveSeconds, MinimumAutosaveSeconds, MaximumAutosaveSeconds);
+        preferences.AutosaveEdits = Math.Max(1, preferences.AutosaveEdits);
+        preferences.RecoveryFolder ??= "";
         preferences.SnapMove = Limit(preferences.SnapMove, 1, 0.001f, 1000);
         preferences.SnapRotate = Limit(preferences.SnapRotate, 15, 0.1f, 180);
         preferences.SnapScale = Limit(preferences.SnapScale, 0.1f, 0.001f, 10);

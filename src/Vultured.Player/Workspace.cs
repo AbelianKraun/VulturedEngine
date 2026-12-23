@@ -90,6 +90,12 @@ internal sealed partial class Workspace(string path)
     public SceneFile Load(string name)
     {
         var source = Read(ScenePath(name));
+        return new(name, ReadScene(name, source), Revision(source));
+    }
+
+    /// <summary>The scene in <paramref name="source"/>, written as a scene file or by <see cref="SceneSerializer.Save"/>.</summary>
+    internal Scene ReadScene(string name, string source)
+    {
         var json = new ProjectAssets(Assets).ResolveReferences(source);
         using var document = JsonDocument.Parse(json);
         // Until first save, derive legacy IDs from the scene name and hierarchy position.
@@ -102,11 +108,11 @@ internal sealed partial class Workspace(string path)
         }
         return Loaded(Decode(json));
 
-        SceneFile Loaded(Scene scene)
+        Scene Loaded(Scene scene)
         {
             Prefabs.Resolve(scene);
             LoadBakes(scene);
-            return new(name, scene, Revision(source));
+            return scene;
         }
     }
 
@@ -230,10 +236,11 @@ internal sealed partial class Workspace(string path)
 
     public string GetRevision(string name) => Revision(Read(ScenePath(name)));
 
-    public string Save(string name, Scene scene, string expectedRevision)
+    /// <param name="expectedRevision">The revision being replaced, or null for a scene that has no file.</param>
+    public string Save(string name, Scene scene, string? expectedRevision)
     {
         using var locked = Lock();
-        CheckRevision(name, expectedRevision);
+        if (expectedRevision is null ? File.Exists(ScenePath(name)) : GetRevision(name) != expectedRevision) Conflict(name);
         return SaveCore(name, scene);
     }
 
@@ -273,7 +280,12 @@ internal sealed partial class Workspace(string path)
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(temporary, contents);
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
+            {
+                stream.Write(Encoding.UTF8.GetBytes(contents));
+                // Without this a power cut after the rename can leave an empty file.
+                stream.Flush(flushToDisk: true);
+            }
             File.Move(temporary, path, overwrite);
         }
         finally { File.Delete(temporary); }
@@ -329,11 +341,6 @@ internal sealed partial class Workspace(string path)
         var json = new ProjectAssets(Assets).SaveReferences(SceneSerializer.Save(scene));
         Write(ScenePath(name), json);
         return Revision(json);
-    }
-
-    private void CheckRevision(string name, string expected)
-    {
-        if (GetRevision(name) != expected) Conflict(name);
     }
 
     private static void Conflict(string name) =>

@@ -46,6 +46,7 @@ internal sealed partial class EditorApp
         _sourceControlOpen = _preferences.SourceControlOpen;
         _historyStepLimit = _preferences.HistoryStepLimit;
         _historyMemoryMiB = _preferences.HistoryMemoryMiB;
+        LoadAutosavePreferences();
         ApplyHistoryLimits();
         ImGui.GetIO().ConfigFlags |= ImGuiConfigFlags.DockingEnable;
         _resetDock = true;
@@ -232,6 +233,7 @@ internal sealed partial class EditorApp
             ApplyHistoryLimits();
             SaveEditorSettings();
         }
+        DrawAutosavePreferences();
         ImGui.PopStyleVar();
     }
 

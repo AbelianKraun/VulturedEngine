@@ -64,6 +64,8 @@ internal sealed partial class EditorApp
                 }
                 CommandMenuItem(EditorCommand.Save);
                 CommandMenuItem(EditorCommand.SaveAll);
+                if (ImGui.MenuItem("Recovery copies…", "", false, Editing && _recovery is not null))
+                    Try(() => { RefreshRecovery(); _showRecovery = true; });
                 CommandMenuItem(EditorCommand.BuildSettings, "Build settings…");
                 ImGui.Separator();
                 if (ImGui.MenuItem("Open in IDE")) Try(() => ProjectIde.Open(_project));

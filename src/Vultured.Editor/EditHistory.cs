@@ -34,12 +34,20 @@ internal sealed class EditHistory
     public bool CanRedo => Position < _steps.Count;
     public bool IsDirty => _dirty.Count != 0;
 
+    /// <summary>Grows with every change to the scene, each step of a merged gesture included.</summary>
+    public long Version { get; private set; }
+
+    /// <summary>Counts edits, undos and redos; a merged gesture counts once.</summary>
+    public long Edits { get; private set; }
+
     public bool Record(string name, SceneEditState before, SceneEditState after, string? mergeKey = null)
     {
         var keys = before.Keys.Union(after.Keys)
             .Where(key => before.GetValueOrDefault(key) != after.GetValueOrDefault(key)).ToArray();
         if (keys.Length == 0) return false;
         var merge = mergeKey is not null && mergeKey == _mergeKey && Position == _steps.Count;
+        Version++;
+        if (!merge) Edits++;
         if (merge && _oversizedGesture)
         {
             foreach (var key in keys) UpdateDirty(key, after.GetValueOrDefault(key));
@@ -94,6 +102,8 @@ internal sealed class EditHistory
             Apply(_steps[index], redo: false);
         restore(state.ToSceneJson());
         Position = position;
+        Version++;
+        Edits++;
         UpdateDirty(state);
 
         void Apply(Step step, bool redo)
