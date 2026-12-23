@@ -53,6 +53,7 @@ internal sealed partial class EditorTools
             rendering.Fog.Density = args.Number("fogDensity") ?? rendering.Fog.Density;
             rendering.ScreenSpace.AmbientOcclusion = args.Flag("ambientOcclusion") ?? rendering.ScreenSpace.AmbientOcclusion;
             rendering.ScreenSpace.Reflections = args.Flag("reflections") ?? rendering.ScreenSpace.Reflections;
+            rendering.SpriteSort = Choice(args, "spriteSort", rendering.SpriteSort);
             scene.LightUiTheme = args.Flag("lightUiTheme") ?? scene.LightUiTheme;
             ScenePresentationEditing.ValidateRendering(rendering);
             return RenderingInfo(scene);
@@ -66,6 +67,7 @@ internal sealed partial class EditorTools
             Flag("motionBlur", "Enable motion blur.", false), Flag("fog", "Enable volumetric fog.", false),
             Number("fogDensity", "Fog extinction at the base height, per metre."),
             Flag("ambientOcclusion", "Enable GTAO.", false), Flag("reflections", "Enable screen-space reflections.", false),
+            Value("spriteSort", "Orders sprites of one sorting layer and order: Depth, or Y for top-down games.", false),
             Flag("lightUiTheme", "Use the light game UI theme.", false)]),
     ];
 
@@ -107,7 +109,7 @@ internal sealed partial class EditorTools
                 r.Outlines.InvertedHull, r.Outlines.ScreenSpace, r.Outlines.Thickness, r.Outlines.DepthThreshold,
                 r.Outlines.NormalThreshold, color = new[] { r.Outlines.Color.X, r.Outlines.Color.Y, r.Outlines.Color.Z, r.Outlines.Color.W },
             },
-            r.SubsurfaceRadius, r.SubsurfaceStrength, r.WorldTextFogDensity,
+            r.SpriteSort, r.SubsurfaceRadius, r.SubsurfaceStrength, r.WorldTextFogDensity,
             timeOfDay = r.TimeOfDay is { } clock ? new { clock.Hour, date = clock.Date.ToString("yyyy-MM-dd"), clock.Latitude, clock.Speed } : null,
         };
     }

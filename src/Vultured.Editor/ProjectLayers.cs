@@ -15,7 +15,7 @@ internal sealed partial class EditorApp
 
     private void DrawProjectLayers()
     {
-        if (!EditorWidgets.SectionCard(EditorIcon.Layers, "Layers, tags and collision matrix")) return;
+        if (!EditorWidgets.SectionCard(EditorIcon.Layers, "Layers, tags, collision matrix and sprite sorting")) return;
         if (_layerDraft is null)
         {
             _projectLayers = _project.Settings.Layers ?? ProjectLayers.Default;
@@ -45,13 +45,15 @@ internal sealed partial class EditorApp
             ImGui.TreePop();
         }
         if (edited) _layerDraft = _layerDraft with { CollisionMasks = matrix.ToArray() };
-        if (EditorWidgets.Action("Save collision settings")) Try(() =>
+        DrawSortingLayers();
+        if (EditorWidgets.Action("Save layer settings")) Try(() =>
         {
             var names = _layerDraft.Names.Select(name => name.Trim()).ToArray();
             var tags = _tagDraft.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            _projectLayers = _project.UpdateLayers(_layerDraft with { Names = names, Tags = tags }).Layers;
+            var sorting = _layerDraft.SortingLayers?.Select(name => name.Trim()).ToArray();
+            _projectLayers = _project.UpdateLayers(_layerDraft with { Names = names, Tags = tags, SortingLayers = sorting is [SortingLayers.Default] ? null : sorting }).Layers;
             _layerDraft = null;
-            Report("Saved project layers, tags and collision settings");
+            Report("Saved project layers, tags, collision settings and sorting layers");
         });
     }
 

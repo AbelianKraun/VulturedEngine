@@ -28,6 +28,8 @@ internal static class BuildDependencies
             Add(c?.Video?.File);
             Add(c?.Particles?.Texture, BuildAssetKind.Color);
             Add(c?.Trail?.Texture, BuildAssetKind.Color);
+            Add(c?.Sprite?.Texture, BuildAssetKind.Color);
+            Add(c?.Sprite?.NormalMap, BuildAssetKind.Normal);
             Add(c?.Decal?.AlbedoTexture, BuildAssetKind.Color);
             Add(c?.Decal?.NormalTexture, BuildAssetKind.Normal);
             Add(c?.Projector?.Image, BuildAssetKind.Color);

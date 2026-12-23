@@ -42,6 +42,7 @@ internal static class ScenePresentationEditing
         InRange(post.BackgroundBlurRadius, "backgroundBlurRadius", 0, 96);
         InRange(value.SpotShadowBudget, "spotShadowBudget", 0, Renderer.MaxShadowedSpotLights);
         InRange(value.SpotShadowDistance, "spotShadowDistance", 0);
+        if (!Enum.IsDefined(value.SpriteSort)) throw new ArgumentException("Set spriteSort to Depth or Y.");
         if (!Enum.IsDefined(value.SoftShadowQuality)) throw new ArgumentException("Choose a soft shadow quality.");
         var outlines = value.Outlines;
         InRange(outlines.Thickness, "outlineThickness", 0, 12);

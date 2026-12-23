@@ -163,6 +163,7 @@ internal sealed partial class EditorApp
         {
             if (!node.Visible) return;
             if (node.MeshRenderer?.Mesh is { } mesh) bounds = bounds.Encapsulate(mesh.LocalBox.Transform(node.WorldMatrix));
+            if (node.Runtime.Sprite is { } sprite) bounds = bounds.Encapsulate(sprite.LocalBox.Transform(node.WorldMatrix));
             foreach (var child in node.Children) Visit(child);
         }
     }

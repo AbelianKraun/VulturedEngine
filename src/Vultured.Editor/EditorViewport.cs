@@ -33,6 +33,7 @@ internal sealed partial class EditorApp
         overView &= !navigating && !ImGui.IsMouseDown(ImGuiMouseButton.Right) && !ImGui.GetIO().KeyAlt;
         if (_grid) DrawGrid();
         if (Editing) DrawPhysicsProbe();
+        _editScene.SortingLayers = SpriteLayers;
         var canBrush = Editing && overView && _transformDrag is null && _marquee is null;
         var painting = HandleTextureBrush(single, canBrush, localMouse, size, min, draw)
             || HandleTerrainBrush(canBrush, localMouse, size, min, draw);
@@ -58,6 +59,7 @@ internal sealed partial class EditorApp
                     image is null ? 1 : (float)image.Width / image.Height, out var projection))
                     DebugDraw.Frustum(projection.ViewProjection, new Vector4(1, 0.75f, 0.25f, 1));
             }
+            if (target.Runtime.Sprite is { } sprite) DrawSpriteOutline(target, sprite);
             if (target.MeshRenderer?.Mesh is { } mesh)
                 DebugDraw.Box(mesh.LocalBox.Transform(target.WorldMatrix), new Vector4(0.37f, 0.82f, 1, 0.95f));
         }
@@ -131,7 +133,7 @@ internal sealed partial class EditorApp
             var ray = _viewCamera.ScreenPointToRay(mouse - min, size);
             var rayLimit = (_viewCamera.Far - _viewCamera.Near) / Vector3.Dot(ray.Direction, _viewCamera.Forward);
             if (iconHit is { } id) _selection.Apply([id], marquee.Mode);
-            else if (_editScene.Raycast(ray, out var hit, rayLimit) && AuthoredOwner(hit.Node) is { Parent: not null } owner)
+            else if (SpriteEditing.Pick(_editScene, _viewCamera, ray, rayLimit) is { } picked && AuthoredOwner(picked) is { Parent: not null } owner)
                 _selection.Apply([owner.Id], marquee.Mode);
             else _selection.Apply([], marquee.Mode);
         }
@@ -148,7 +150,7 @@ internal sealed partial class EditorApp
             if (!node.Visible) return;
             if (!node.Transient) owner = node;
             else if (_overlays.Any(overlay => ReferenceEquals(overlay.Root, node))) return;
-            var bounds = node.MeshRenderer?.Mesh?.LocalBox ?? new Aabb(Vector3.Zero, Vector3.Zero);
+            var bounds = node.MeshRenderer?.Mesh?.LocalBox ?? node.Runtime.Sprite?.LocalBox ?? new Aabb(Vector3.Zero, Vector3.Zero);
             if (owner.Parent is not null && ViewportSelection.Intersects(_viewCamera, size, min, max, bounds, node.WorldMatrix))
                 found.Add(owner.Id);
             foreach (var child in node.Children) Visit(child, owner);

@@ -1,0 +1,210 @@
+using System.Numerics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using ImGuiNET;
+
+namespace Vultured.Editor;
+
+internal sealed partial class EditorApp
+{
+    private SpriteAtlas? _atlasDraft;
+    /// <summary>The explicit regions of the import draft as they are typed. Null until they are edited.</summary>
+    private string? _regionText;
+    private string[]? _sortingSource;
+    private SortingLayers _sorting = new();
+
+    /// <summary>The project's sorting layers, for the scene the editor shows.</summary>
+    private SortingLayers SpriteLayers
+    {
+        get
+        {
+            if (!ReferenceEquals(Layers.SortingLayers, _sortingSource)) (_sortingSource, _sorting) = (Layers.SortingLayers, Layers.Sorting());
+            return _sorting;
+        }
+    }
+
+    /// <summary>The Sprite fields that need more than their type: choices from the texture and the project, and values that may be left out.</summary>
+    private bool DrawSpriteField(Node node, ComponentType type, ComponentField field, JsonObject settings)
+    {
+        var name = field.Name;
+        var label = ComponentEditing.FieldLabel(type, name);
+        switch (name)
+        {
+            case "texture" or "normalMap":
+                var image = settings[name]?.GetValue<string>();
+                if (AssetCombo(label, "None", ref image, hdr: false)) settings[name] = image;
+                return true;
+            case "region":
+                var current = settings[name]?.GetValue<string>();
+                var sheet = SpriteSheetOf(node, settings);
+                var missing = current is not null && sheet?.Find(current) is null;
+                if (!EditorWidgets.BeginCombo(label, current is null ? "Whole texture" : missing ? $"Missing: {current}" : current)) return true;
+                if (EditorWidgets.SelectionRow("Whole texture##none", current is null)) settings[name] = null;
+                foreach (var region in sheet?.Regions ?? [])
+                    if (EditorWidgets.SelectionRow($"{region.Name}##region", region.Name == current)) settings[name] = region.Name;
+                ImGui.EndCombo();
+                return true;
+            case "sortingLayer":
+                var layer = settings[name]!.GetValue<string>();
+                if (!EditorWidgets.BeginCombo(label, SpriteLayers.Contains(layer) ? layer : $"Missing: {layer}")) return true;
+                foreach (var option in SpriteLayers.Names)
+                    if (EditorWidgets.SelectionRow($"{option}##sorting", option == layer)) settings[name] = option;
+                ImGui.EndCombo();
+                return true;
+            case "orderInLayer":
+                var order = (int)settings[name]!.GetValue<short>();
+                if (EditorWidgets.DragInt(label, ref order, 1)) settings[name] = (short)Math.Clamp(order, short.MinValue, short.MaxValue);
+                return true;
+            case "pivot":
+                var pivot = settings[name].Deserialize<Vector2?>(Workspace.Json);
+                if (Override("Override pivot", pivot is not null, () => Region()?.Pivot ?? new Vector2(0.5f))) return true;
+                if (pivot is { } point && EditorWidgets.DragFloat2(label, ref point, 0.01f)) settings[name] = JsonSerializer.SerializeToNode(point, Workspace.Json);
+                return true;
+            case "borders":
+                var borders = settings[name].Deserialize<Vector4?>(Workspace.Json);
+                if (Override("Override borders", borders is not null, () => Region()?.Borders ?? Vector4.Zero)) return true;
+                if (borders is { } edges && EditorWidgets.DragFloat4(label, ref edges, 0.1f)) settings[name] = JsonSerializer.SerializeToNode(Vector4.Max(edges, Vector4.Zero), Workspace.Json);
+                return true;
+            default:
+                return false;
+        }
+
+        SpriteRegion? Region() => settings["region"]?.GetValue<string>() is { } key ? SpriteSheetOf(node, settings)?.Find(key) : null;
+
+        bool Override<T>(string title, bool on, Func<T> initial)
+        {
+            if (!EditorWidgets.CheckProperty(title, ref on)) return false;
+            settings[name] = on ? JsonSerializer.SerializeToNode(initial(), Workspace.Json) : null;
+            return true;
+        }
+    }
+
+    private SpriteSheet? SpriteSheetOf(Node node, JsonObject settings) =>
+        (node.Runtime.Sprite?.Texture ?? (settings["texture"]?.GetValue<string>() is { Length: > 0 } key ? _editScene.ResolveSceneTexture?.Invoke(key, false) : null))?.Sprites;
+
+    private static void DrawSpriteOutline(Node node, Sprite sprite)
+    {
+        var (min, max) = (sprite.LocalBox.Min, sprite.LocalBox.Max);
+        ReadOnlySpan<Vector3> corners = [min, new(max.X, min.Y, 0), max, new(min.X, max.Y, 0)];
+        for (var i = 0; i < corners.Length; i++)
+            DebugDraw.Line(Vector3.Transform(corners[i], node.WorldMatrix), Vector3.Transform(corners[(i + 1) % corners.Length], node.WorldMatrix),
+                new Vector4(0.37f, 0.82f, 1, 0.95f));
+    }
+
+    /// <summary>The ordered list of sorting layers in the project's layer draft.</summary>
+    private void DrawSortingLayers()
+    {
+        EditorWidgets.Section(EditorIcon.Image, "Sprite sorting layers");
+        ImGui.TextWrapped("From back to front. A sprite whose layer was removed or renamed sorts with Default.");
+        var names = new List<string>(_layerDraft!.SortingLayers ?? [SortingLayers.Default]);
+        var (from, to, remove) = (-1, -1, -1);
+        for (var index = 0; index < names.Count; index++)
+        {
+            ImGui.PushID(index);
+            var name = names[index];
+            ImGui.BeginDisabled(name == SortingLayers.Default);
+            // Default cannot be typed: the row would then lock itself.
+            if (EditorWidgets.InputText($"{index + 1}###name", ref name, 65) && name != SortingLayers.Default) names[index] = name;
+            ImGui.EndDisabled();
+            if (EditorWidgets.IconButton(EditorIcon.ChevronUp, "Move back", index > 0)) (from, to) = (index, index - 1);
+            ImGui.SameLine();
+            if (EditorWidgets.IconButton(EditorIcon.ChevronDown, "Move forward", index < names.Count - 1)) (from, to) = (index, index + 1);
+            ImGui.SameLine();
+            if (EditorWidgets.IconButton(EditorIcon.Trash2, "Remove layer", name != SortingLayers.Default)) remove = index;
+            ImGui.PopID();
+        }
+        if (from >= 0) (names[from], names[to]) = (names[to], names[from]);
+        if (remove >= 0) names.RemoveAt(remove);
+        if (names.Count < SortingLayers.MaxCount && EditorWidgets.Action("Add sorting layer")) names.Add(FreeName("Layer", names));
+        if (!names.SequenceEqual(_layerDraft.SortingLayers ?? [SortingLayers.Default])) _layerDraft = _layerDraft with { SortingLayers = [.. names] };
+    }
+
+    private enum SpriteSlicing { None, Grid, Regions }
+
+    /// <summary>The part of an image's import settings that cuts it into named regions.</summary>
+    private void DrawSpriteImport(string key)
+    {
+        var sprites = _importDraft!.Sprites;
+        var slicing = sprites is null ? SpriteSlicing.None : sprites.Regions is null ? SpriteSlicing.Grid : SpriteSlicing.Regions;
+        EditorWidgets.Section(EditorIcon.Image, "Sprites");
+        if (EnumCombo("Slice into", ref slicing))
+        {
+            _regionText = null;
+            sprites = slicing switch
+            {
+                SpriteSlicing.None => null,
+                SpriteSlicing.Grid => (sprites ?? new()) with { Regions = null, CellWidth = Math.Max(1, sprites?.CellWidth is > 0 and var width ? width : 16),
+                    CellHeight = Math.Max(1, sprites?.CellHeight is > 0 and var height ? height : 16) },
+                _ => (sprites ?? new()) with { Regions = [.. _assets.ReadSprites(key)?.Regions ?? []] },
+            };
+        }
+        if (sprites is { Regions: null })
+        {
+            sprites = sprites with
+            {
+                CellWidth = Whole("Cell width (px)", sprites.CellWidth, 1), CellHeight = Whole("Cell height (px)", sprites.CellHeight, 1),
+                OffsetX = Whole("Offset X (px)", sprites.OffsetX), OffsetY = Whole("Offset Y (px)", sprites.OffsetY),
+                SpacingX = Whole("Spacing X (px)", sprites.SpacingX), SpacingY = Whole("Spacing Y (px)", sprites.SpacingY),
+            };
+            var prefix = sprites.Prefix;
+            if (EditorWidgets.InputText("Name prefix", ref prefix, 128)) sprites = sprites with { Prefix = prefix };
+            var skip = sprites.SkipEmpty;
+            if (EditorWidgets.CheckProperty("Skip empty cells", ref skip)) sprites = sprites with { SkipEmpty = skip };
+            var pivot = sprites.Pivot;
+            if (EditorWidgets.DragFloat2("Pivot", ref pivot, 0.01f)) sprites = sprites with { Pivot = pivot };
+            var borders = sprites.Borders;
+            if (EditorWidgets.DragFloat4("Borders (px)", ref borders, 0.1f)) sprites = sprites with { Borders = Vector4.Max(borders, Vector4.Zero) };
+        }
+        else if (sprites?.Regions is { } regions)
+        {
+            _regionText ??= JsonSerializer.Serialize(regions, RegionJson);
+            EditorWidgets.InputTextMultiline("Regions", ref _regionText, 1 << 20, new Vector2(-1, 160 * Scale));
+            try
+            {
+                var typed = JsonSerializer.Deserialize<SpriteRegion[]>(_regionText, RegionJson) ?? [];
+                if (!typed.SequenceEqual(regions)) sprites = sprites with { Regions = typed };
+            }
+            catch (JsonException error) { EditorWidgets.ErrorText(error.Message); }
+        }
+        if (sprites is not null)
+        {
+            sprites = sprites with
+            {
+                Extrude = Whole("Extrude (px)", sprites.Extrude, 0, SpriteImport.MaxMargin),
+                Padding = Whole("Padding (px)", sprites.Padding, 0, SpriteImport.MaxMargin),
+            };
+            ImGui.SetItemTooltip("Extrude repeats each region's edge around it and Padding leaves room between regions, so neighbours do not bleed. Either packs the image again.");
+        }
+        if (sprites != _importDraft.Sprites) _importDraft = _importDraft with { Sprites = sprites };
+    }
+
+    private static readonly JsonSerializerOptions RegionJson = new(Workspace.Json) { WriteIndented = true };
+
+    /// <summary>Edits the draft of the selected atlas. Nothing reaches the file before Save.</summary>
+    private void DrawAtlas(string key)
+    {
+        var atlas = _atlasDraft!;
+        EditorWidgets.Section(EditorIcon.Image, "Sprite atlas");
+        ImGui.TextWrapped("Packs every image of a folder and its subfolders. Each becomes a region named by its path without extension.");
+        var folder = atlas.Folder;
+        if (EditorWidgets.InputText("Folder", ref folder, 512)) atlas = atlas with { Folder = folder };
+        ImGui.SetItemTooltip("Relative to the folder of the atlas. Empty packs the atlas's own folder.");
+        var pivot = atlas.Pivot;
+        if (EditorWidgets.DragFloat2("Pivot", ref pivot, 0.01f)) atlas = atlas with { Pivot = pivot };
+        atlas = atlas with
+        {
+            Extrude = Whole("Extrude (px)", atlas.Extrude, 0, SpriteImport.MaxMargin), Padding = Whole("Padding (px)", atlas.Padding, 0, SpriteImport.MaxMargin),
+            MaxSize = Whole("Largest side (px)", atlas.MaxSize, 16, SpritePacker.MaxSize),
+        };
+        _atlasDraft = atlas;
+        if (EditorWidgets.Action("Save atlas", EditorTone.Primary)) Try(() =>
+        {
+            using (_project.Lock()) _assets.WriteAtlas(key, atlas, overwrite: true);
+            RefreshAssetResources();
+            Report($"Saved {key} with {_assets.ReadSprites(key)?.Regions.Count ?? 0} regions");
+        });
+    }
+
+    private static int Whole(string label, int value, int min = 0, int max = 16384) =>
+        EditorWidgets.DragInt(label, ref value, 1, min, max) ? Math.Clamp(value, min, max) : value;
+}

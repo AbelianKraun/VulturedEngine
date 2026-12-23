@@ -37,6 +37,7 @@ internal sealed partial class EditorTools
                 Srgb = color, Lossless = a.Flag("lossless") ?? current.Lossless, NormalMap = a.Flag("normalMap") ?? current.NormalMap,
                 Filter = Choice(a, "filter", current.Filter), Wrap = Choice(a, "wrap", current.Wrap), Mipmaps = a.Flag("mipmaps") ?? current.Mipmaps,
                 WebMaxSize = a.Index("webMaxSize") switch { null => current.WebMaxSize, -1 => null, var size => size },
+                Sprites = a.TryGetProperty("sprites", out var sprites) ? sprites.Deserialize<SpriteImport>(Workspace.Json) : current.Sprites,
             };
             Assets.SetImportSettings(key, settings);
             return settings;
@@ -45,6 +46,8 @@ internal sealed partial class EditorTools
             Flag("normalMap", "Import as a tangent-space normal map.", false),
             Value("filter", "Linear, or Point for pixel art.", false), Value("wrap", "Repeat, Clamp or Mirror.", false),
             Flag("mipmaps", "Store smaller copies for distant surfaces.", false),
+            new("sprites", "object", "Named regions of an image: cellWidth and cellHeight in pixels with optional offsetX, offsetY, spacingX, spacingY, prefix, skipEmpty, "
+                + "pivot and borders, or a regions list of {name, x, y, width, height, pivot, borders}. extrude and padding repack the image with room around each region. Null removes them.", false),
             new("webMaxSize", "integer", "Longest side in a web export, in texels: 0 keeps the full size, -1 restores the automatic limit. Images and models.", false)]),
         Sync("asset_animation_events", "Replace the events of a model's clip. Behaviours on an Animator's node receive them in OnAnimationEvent.", false, a =>
         {

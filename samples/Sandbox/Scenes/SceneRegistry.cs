@@ -18,6 +18,7 @@ internal static class SceneRegistry
         () => new VehiclesScene(),
         () => new AnimationScene(),
         () => new UiScene(),
+        () => new SpritesScene(),
         () => new ScriptingScene(),
     ];
 
