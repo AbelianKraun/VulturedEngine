@@ -140,13 +140,37 @@ internal sealed class PrefabAssets(ProjectAssets assets)
         var result = new JsonObject();
         foreach (var key in before.Select(entry => entry.Key).Union(local.Select(entry => entry.Key)).Union(after.Select(entry => entry.Key)))
         {
-            var merged = key == "prefab"
-                ? (JsonNode.DeepEquals(before[key], local[key]) ? after[key] : local[key])?.DeepClone()
-                : Merge(before[key], local[key], after[key]);
+            var merged = key switch
+            {
+                "prefab" => Override(before[key], local[key], after[key]),
+                "behaviourFields" => MergeScriptFields(before[key], local[key], after[key]),
+                _ => Merge(before[key], local[key], after[key]),
+            };
             if (merged is not null) result[key] = merged;
         }
         return result;
     }
+
+    // Nodes save only the values that differ from the script, so a missing entry means "no values", not an override of them all.
+    private static JsonObject? MergeScriptFields(JsonNode? baseline, JsonNode? instance, JsonNode? latest)
+    {
+        var result = new JsonObject();
+        foreach (var type in Keys(baseline, instance, latest))
+        {
+            var (before, local, after) = (baseline?[type], instance?[type], latest?[type]);
+            var fields = new JsonObject();
+            foreach (var field in Keys(before, local, after))
+                if (Override(before?[field], local?[field], after?[field]) is { } value) fields[field] = value;
+            if (fields.Count > 0) result[type] = fields;
+        }
+        return result.Count > 0 ? result : null;
+
+        static IEnumerable<string> Keys(params JsonNode?[] sides) =>
+            sides.OfType<JsonObject>().SelectMany(side => side.Select(entry => entry.Key)).Distinct();
+    }
+
+    private static JsonNode? Override(JsonNode? baseline, JsonNode? instance, JsonNode? latest) =>
+        (JsonNode.DeepEquals(baseline, instance) ? latest : instance)?.DeepClone();
 
     // Merge parent and node fields independently so edits follow nodes moved by the asset or instance.
     private static JsonObject MergeTree(JsonObject baseline, JsonObject instance, JsonObject latest)

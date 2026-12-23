@@ -233,6 +233,57 @@ public sealed class ScriptFieldsTests : IDisposable
         string[] Saved() => [.. node.BehaviourFields![Type<Guard>()].Select(entry => entry.Key).Order(StringComparer.Ordinal)];
     }
 
+    /// <summary>Fields left at the values C# gives them, and at the edges of what their types hold.</summary>
+    public sealed class Bare : Behaviour
+    {
+        public bool Flag;
+        public int Whole = int.MinValue;
+        public float Single = float.MaxValue;
+        public double Double = double.MinValue;
+        public string Text = null!;
+        public Mood Mood = (Mood)7;
+        public Vector2 Vector2 = new(float.MaxValue);
+        public Vector3 Vector3 = new(float.NaN);
+        public Vector4 Vector4;
+        public Quaternion Aim;
+        public Quaternion Tiny = new(1e-6f, 0, 0, 0);
+        public Quaternion Huge = new(float.MaxValue, 0, 0, 0);
+        [Color] public Vector4 Tint;
+        [Asset(AssetKind.Audio)] public string Clip = "";
+        public Node? Target;
+    }
+
+    [Fact]
+    public void Every_default_the_editor_shows_can_be_read_back()
+    {
+        var node = new Node("Bare");
+        var values = ScriptField.Describe(typeof(Bare), out _).ToDictionary(field => field.Name, field =>
+            ScriptFieldEditing.Value(node, Type<Bare>(), field) is { } shown ? ScriptValue.Read(field.Kind, shown) : null);
+
+        Assert.Equal(15, values.Count);
+        Assert.Equal((Quaternion.Identity, Quaternion.Identity, Quaternion.Identity), (values["Aim"], values["Tiny"], values["Huge"]));
+        Assert.Equal((float.MaxValue, double.MinValue, "7"), (values["Single"], values["Double"], values["Mood"]));
+        Assert.Throws<ArgumentException>(() => node.SetBehaviourField<Bare>("Aim", default(Quaternion)));
+    }
+
+    [Fact]
+    public void A_saved_value_outside_the_range_is_shown_and_used_until_it_is_edited()
+    {
+        var scene = Load("""{"Speed": 50}""");
+        var node = scene.Root.Children[1];
+        var fields = ScriptField.Describe(typeof(Guard), out var _);
+        var speed = fields.Single(field => field.Name == "Speed");
+
+        Assert.Equal("50", ScriptFieldEditing.Value(node, Type<Guard>(), speed)!.ToJsonString());
+        Assert.Empty(ScriptFieldEditing.Unused(node, Type<Guard>(), fields));
+        Assert.Throws<ArgumentException>(() =>
+            ScriptFieldEditing.Set(scene, node, Type<Guard>(), speed, 50, new ProjectAssets(_root.FullName)));
+
+        var guard = Started(scene, out var session);
+        using var _ = session;
+        Assert.Equal(50, guard.Speed);
+    }
+
     [Fact]
     public void A_drag_is_one_undo_step()
     {
@@ -290,6 +341,55 @@ public sealed class ScriptFieldsTests : IDisposable
             var node = SceneEditing.Find(scene, id);
             return ((float)node.GetBehaviourField<Guard>("Speed")!, (int)node.GetBehaviourField<Guard>("Lives")!);
         }
+    }
+
+    [Fact]
+    public void Prefab_instances_receive_new_fields_when_either_side_saved_none()
+    {
+        var project = new Workspace(Path.Combine(_root.FullName, "Sparse"));
+        project.Initialize("Sparse", demo: false);
+        var prefabs = new PrefabAssets(new ProjectAssets(project.Assets));
+        var scene = SceneEditing.NewScene(demo: false);
+        Node Create(string key, float? speed)
+        {
+            var node = scene.Root.Add(new Node("Guard"));
+            node.Behaviours.Add(Type<Guard>());
+            node.SetBehaviourField<Guard>("Speed", speed);
+            prefabs.Create(key, node);
+            return prefabs.Instantiate(scene, key);
+        }
+        void Edit(string key, Action<Node> edit)
+        {
+            var source = prefabs.Instantiate(scene, key);
+            edit(source);
+            prefabs.Apply(source);
+            prefabs.Resolve(scene);
+        }
+        (object? Speed, object? Lives, object? Facing) Values(Node instance)
+        {
+            var node = SceneEditing.Find(scene, instance.Id);
+            return (node.GetBehaviourField<Guard>("Speed"), node.GetBehaviourField<Guard>("Lives"), node.GetBehaviourField<Guard>("Facing"));
+        }
+
+        var overriding = Create("Defaults.prefab.json", null);
+        overriding.SetBehaviourField<Guard>("Speed", 6f);
+        Edit("Defaults.prefab.json", node => node.SetBehaviourField<Guard>("Lives", 9));
+        Assert.Equal((6f, 9, null), Values(overriding));
+
+        var reset = Create("Speed.prefab.json", 2f);
+        reset.SetBehaviourField<Guard>("Speed", null);
+        Edit("Speed.prefab.json", node => node.SetBehaviourField<Guard>("Lives", 9));
+        Assert.Equal((null, 9, null), Values(reset));
+        Edit("Speed.prefab.json", node => node.SetBehaviourField<Guard>("Lives", null));
+        Assert.Null(SceneEditing.Find(scene, reset.Id).BehaviourFields);
+
+        // A value is overridden whole: half of one rotation and half of another is neither.
+        var turned = Create("Turned.prefab.json", null);
+        Edit("Turned.prefab.json", node => node.SetBehaviourField<Guard>("Facing", new Quaternion(0, 0.6f, 0, 0.8f)));
+        turned = SceneEditing.Find(scene, turned.Id);
+        turned.SetBehaviourField<Guard>("Facing", new Quaternion(0.6f, 0.6f, 0, 0.52915f));
+        Edit("Turned.prefab.json", node => node.SetBehaviourField<Guard>("Facing", new Quaternion(0, 0, 0.6f, 0.8f)));
+        Assert.Equal(new Quaternion(0.6f, 0.6f, 0, 0.52915f), Values(turned).Facing);
     }
 
     [Fact]

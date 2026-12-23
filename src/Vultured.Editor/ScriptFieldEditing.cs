@@ -21,7 +21,7 @@ internal static class ScriptFieldEditing
             node.ClearBehaviourField(type, field.Name);
             return;
         }
-        var parsed = field.Parse(value);
+        var parsed = field.Parse(value, entered: true);
         CheckReference(scene, field, parsed, assets);
         if (IsDefault(field, parsed)) node.ClearBehaviourField(type, field.Name);
         else node.StoreBehaviourField(type, field.Name, parsed);
@@ -52,7 +52,7 @@ internal static class ScriptFieldEditing
     public static JsonNode? Value(Node node, string type, ScriptField field)
     {
         if (node.StoredBehaviourField(type, field.Name) is not { } stored) return field.Initial;
-        try { return field.Parse(stored); }
+        try { return field.Parse(stored, entered: false); }
         catch (ArgumentException) { return field.Initial; }
     }
 
@@ -67,7 +67,7 @@ internal static class ScriptFieldEditing
                 unused.Add((name, $"{name}: the script has no such field."));
                 continue;
             }
-            try { _ = field.Parse(value); }
+            try { _ = field.Parse(value, entered: false); }
             catch (ArgumentException error) { unused.Add((name, error.Message)); }
         }
         return unused;

@@ -253,7 +253,7 @@ internal static class ScriptValue
             case ScriptFieldKind.Vector4 or ScriptFieldKind.ColorAlpha when Components(value, 4) is [var x, var y, var z, var w]:
                 return new Vector4(x, y, z, w);
             case ScriptFieldKind.Rotation when Components(value, 4) is [var x, var y, var z, var w]
-                && new Quaternion(x, y, z, w) is var rotation && rotation.LengthSquared() is > 1e-8f and < float.PositiveInfinity:
+                && new Quaternion(x, y, z, w) is var rotation && IsRotation(rotation):
                 // A saved unit rotation stays as it is, so reading and writing it again never drifts.
                 return MathF.Abs(rotation.LengthSquared() - 1) < 1e-5f ? rotation : Quaternion.Normalize(rotation);
             case ScriptFieldKind.Asset when (Text(value) ?? Text(Member(value, AssetKey))) is { } key:
@@ -277,12 +277,15 @@ internal static class ScriptValue
         (ScriptFieldKind.Vector2, Vector2 v) => Vector(v.X, v.Y),
         (ScriptFieldKind.Vector3 or ScriptFieldKind.Color, Vector3 v) => Vector(v.X, v.Y, v.Z),
         (ScriptFieldKind.Vector4 or ScriptFieldKind.ColorAlpha, Vector4 v) => Vector(v.X, v.Y, v.Z, v.W),
-        (ScriptFieldKind.Rotation, Quaternion q) => Vector(q.X, q.Y, q.Z, q.W),
+        (ScriptFieldKind.Rotation, Quaternion q) when IsRotation(q) => Vector(q.X, q.Y, q.Z, q.W),
         (ScriptFieldKind.Asset, string key) => new JsonObject { [AssetKey] = key.Replace('\\', '/') },
         (ScriptFieldKind.Node, Node node) => new JsonObject { [NodeKey] = node.Id.ToString() },
         (ScriptFieldKind.Node, Guid id) => new JsonObject { [NodeKey] = id.ToString() },
         _ => throw new ArgumentException($"{value} is not {Expected(kind)}"),
     };
+
+    /// <summary>False for the zero quaternion a field without an initialiser holds. Reading and writing share it, so neither accepts what the other refuses.</summary>
+    private static bool IsRotation(Quaternion value) => value.LengthSquared() is > 1e-8f and < float.PositiveInfinity;
 
     private static string Expected(ScriptFieldKind kind) => kind switch
     {
@@ -334,7 +337,7 @@ internal static class ScriptValue
 /// </summary>
 internal sealed record ScriptField(string Name, ScriptFieldKind Kind)
 {
-    /// <summary>What the field initialiser leaves in the field; null when that is no saveable value (no node, an infinite number).</summary>
+    /// <summary>What the field initialiser leaves in the field; null when that is no saveable value (no node, an infinite number, a zero quaternion).</summary>
     public JsonNode? Default { get; init; }
     public string? Tooltip { get; init; }
     public string? Header { get; init; }
@@ -386,16 +389,20 @@ internal sealed record ScriptField(string Name, ScriptFieldKind Kind)
         catch (Exception error) when (error is ArgumentException or TargetInvocationException) { return null; }
     }
 
-    /// <summary>The value in its saved form. Refuses one of the wrong type, an unknown enum name or a number outside the range.</summary>
-    public JsonNode Parse(JsonNode? value)
+    /// <summary>
+    /// The value in its saved form. Refuses one of the wrong type or an unknown enum name. A number outside the range and
+    /// several names for an enum without flags are refused only when <paramref name="entered"/> by the user: the runtime
+    /// applies those a scene already holds, for example from before the script had a range.
+    /// </summary>
+    public JsonNode Parse(JsonNode? value, bool entered)
     {
         try
         {
             var read = ScriptValue.Read(Kind, value);
             if (Kind == ScriptFieldKind.Enum && ((string)read).Split(',', StringSplitOptions.TrimEntries) is var names
-                && (names.Length > 1 && !Flags || names.FirstOrDefault(name => !Values!.Contains(name) && !long.TryParse(name, out _)) is not null))
+                && (entered && names.Length > 1 && !Flags || names.FirstOrDefault(name => !Values!.Contains(name) && !long.TryParse(name, out _)) is not null))
                 throw new ArgumentException($"'{read}' is not one of {string.Join(", ", Values!)}");
-            if (Min is { } min && Max is { } max && read is int or float or double
+            if (entered && Min is { } min && Max is { } max && read is int or float or double
                 && Convert.ToDouble(read, CultureInfo.InvariantCulture) is var number && (number < (float)min && number < min || number > (float)max && number > max))
                 throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"{number} is outside [{min}, {max}]"));
             return ScriptValue.Write(Kind, read);
