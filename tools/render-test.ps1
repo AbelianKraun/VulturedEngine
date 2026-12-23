@@ -162,6 +162,9 @@ try {
             '--input-script', '"wait 0.1;key T down;wait 0.05;key T up"')
         '2d-level-overdraw' = @('--scene', '2d', '--frames', '90', '--debug-view', 'overdraw',
             '--input-script', '"wait 0.1;key W down;wait 0.05;key W up"')
+        # L leaves no lit sprite in the view, and the overdraw view draws them all the same.
+        '2d-unlit-overdraw' = @('--scene', '2d', '--frames', '60', '--debug-view', 'overdraw',
+            '--input-script', '"wait 0.1;key L down;wait 0.05;key L up"')
         # E opens the yard of 2D physics, K throws a ball at the crates, and the hero walks over the hinge bridge and jumps
         # through a one-way platform to the coin. The second one cuts the bridge (both checked in the log below).
         '2d-physics'  = @('--scene', '2d', '--frames', '250', '--input-script',
