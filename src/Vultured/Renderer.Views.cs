@@ -204,6 +204,7 @@ public sealed unsafe partial class Renderer
                 defaultLayer ? flames : default);
             PrepareTrails(slot, view.Camera, in uniforms.ViewProjection, defaultLayer ? trails : default);
             PrepareObjects(ref data, prepareSkin: false);
+            PrepareSprites(slot, view.Camera, in uniforms.ViewProjection, view.LayerMask);
             var textDraws = _worldText.Prepare(slot, view.Camera, in uniforms.ViewProjection, area.Extent.Height,
                 new Vector4(frameLighting.SkyHorizon, Math.Max(0, WorldTextFogDensity)), defaultLayer ? worldTexts : default);
             Stats = Stats with
@@ -220,6 +221,8 @@ public sealed unsafe partial class Renderer
                 ParticlesPerEmitter = defaultLayer ? Stats.ParticlesPerEmitter : total.ParticlesPerEmitter,
                 TrailVertices = total.TrailVertices + Stats.TrailVertices,
                 TrailDraws = total.TrailDraws + Stats.TrailDraws,
+                Sprites = total.Sprites + Stats.Sprites,
+                SpriteDraws = total.SpriteDraws + Stats.SpriteDraws,
                 VisibleDecals = total.VisibleDecals + Stats.VisibleDecals,
                 VisibleProjectors = total.VisibleProjectors + Stats.VisibleProjectors,
                 ProjectorShadowMaps = total.ProjectorShadowMaps + Stats.ProjectorShadowMaps,
@@ -270,6 +273,7 @@ public sealed unsafe partial class Renderer
                         defaultLayer ? flames : default);
                     PrepareTrails(slot, view.Camera, in uniforms.ViewProjection, defaultLayer ? trails : default);
                     PrepareObjects(ref data, prepareSkin: false);
+                    PrepareSprites(slot, view.Camera, in uniforms.ViewProjection, view.LayerMask);
                     _worldText.Prepare(slot, view.Camera, in uniforms.ViewProjection, area.Extent.Height,
                         new Vector4(frameLighting.SkyHorizon, Math.Max(0, WorldTextFogDensity)), defaultLayer ? worldTexts : default);
                     if (terrainVisible) _terrain.Prepare(slot, view.Camera.Position, in frustum, _cascadeViews, _weatherFrustum);
@@ -389,6 +393,7 @@ public sealed unsafe partial class Renderer
         _lights.ReleaseViewSlots();
         _particles.ReleaseViewSlots();
         _trails.ReleaseViewSlots();
+        _sprites.ReleaseViewSlots();
         _terrain.ReleaseViewSlots();
     }
 }

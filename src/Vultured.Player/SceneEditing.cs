@@ -30,8 +30,8 @@ internal static class SceneEditing
         : Traverse(scene.Root).FirstOrDefault(node => node.Id == id)
             ?? throw new ArgumentException($"No node with ID '{id}' exists in this scene.");
 
-    /// <summary>The objects Add object makes besides the primitives: one per light component, and a camera.</summary>
-    public static readonly string[] Entities = ["Point light", "Spot light", "Area light", "Directional light", "Camera"];
+    /// <summary>The objects Add object makes besides the primitives: one per light component, a camera and a sprite.</summary>
+    public static readonly string[] Entities = ["Point light", "Spot light", "Area light", "Directional light", "Camera", "Sprite"];
 
     public static Node Add(Scene scene, Guid? parent, string primitive, string? name)
     {
@@ -63,6 +63,7 @@ internal static class SceneEditing
             "Area light" => (new NodeComponents { AreaLight = new() { Intensity = 5 } }, new Vector3(0, 3, 0), down),
             "Directional light" => (new NodeComponents { DirectionalLight = DirectionalLightSettings.Daylight }, Vector3.Zero,
                 Transform.LookRotation(DirectionalLightSettings.DefaultDirection)),
+            "Sprite" => (new NodeComponents { Sprite = new() }, Vector3.Zero, Quaternion.Identity),
             _ => (new NodeComponents { Camera = new() { Main = scene.MainCameraNode is null } }, new Vector3(0, 1.5f, 6),
                 Transform.LookRotation(new Vector3(0, -1.5f, -6))),
         };

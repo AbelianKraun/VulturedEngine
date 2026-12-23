@@ -46,6 +46,12 @@ public sealed class SceneRendering
 
     public OutlineSettings Outlines { get; set; } = new();
 
+    /// <summary>
+    /// What orders sprites of the same sorting layer and order: distance, or height for a top-down game. The active
+    /// scene's choice applies to the sprites of additive scenes too.
+    /// </summary>
+    public SpriteSortMode SpriteSort { get; set; }
+
     /// <summary>Skin diffusion radius in world units, for materials with <see cref="MaterialLayers.Subsurface"/>.</summary>
     public float SubsurfaceRadius { get; set; } = 0.035f;
 

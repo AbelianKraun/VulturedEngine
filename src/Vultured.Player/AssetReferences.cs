@@ -157,6 +157,7 @@ internal sealed partial class ProjectAssets
                     ("water", "flowMap" or "normalMap") or ("animator" or "prefab", "asset") or
                     ("path", "module") or ("audio", "clip") or ("video", "file") or
                     ("particles" or "trail" or "layers", "texture") or ("decal", "albedoTexture" or "normalTexture") or
+                    ("sprite", "texture" or "normalMap") or
                     ("projector" or "areaLight", "image") or ("widget", "image" or "skin") or ("spotLight", "cookie") or
                     ("paint", "source") or ("rendering", "skybox" or "skyboxKey") or ("landscape", "heightmap") or
                     ("build", "icon" or "splash") or ("", "inputMap") => visit(key),

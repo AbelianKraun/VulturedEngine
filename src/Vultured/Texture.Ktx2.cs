@@ -25,6 +25,7 @@ public unsafe partial class Texture
         {
             Key = key,
             IsBc5 = data.Format == Format.BC5UnormBlock,
+            Sprites = data.Sprites,
         };
         try
         {

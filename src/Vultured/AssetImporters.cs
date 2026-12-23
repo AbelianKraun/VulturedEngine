@@ -6,7 +6,8 @@ namespace Vultured;
 
 public sealed record ImportRecipe(bool Srgb = true, bool NormalMap = false, bool Lossless = false,
     Bc7Quality Quality = Bc7Quality.Balanced,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TextureSampling? Sampling = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TextureSampling? Sampling = null,
+    [property: JsonIgnore] SpriteImport? Sprites = null);
 
 public interface IAssetImporter
 {
@@ -26,6 +27,7 @@ public sealed class AssetImporterRegistry
         registry.Register(new ModelImporter());
         registry.Register(new RasterImporter());
         registry.Register(new KtxImporter());
+        registry.Register(new AtlasImporter());
         registry.Register(new HdrImporter());
         registry.Register(new WaveImporter());
         return registry;
@@ -132,8 +134,10 @@ internal sealed class RasterImporter : IAssetImporter
     {
         using var input = File.OpenRead(path);
         using var output = new MemoryStream();
-        CookedTexture.Write(output, ImageResult.FromStream(input, ColorComponents.RedGreenBlueAlpha),
-            settings.Srgb, settings.NormalMap, settings.Lossless, settings.Quality, settings.Sampling);
+        var image = ImageResult.FromStream(input, ColorComponents.RedGreenBlueAlpha);
+        SpriteSheet? sheet = null;
+        if (settings.Sprites is { } sprites) (image, sheet) = sprites.Apply(image);
+        CookedTexture.Write(output, image, settings.Srgb, settings.NormalMap, settings.Lossless, settings.Quality, settings.Sampling, sheet);
         return new TextureAsset(output.ToArray());
     }
 }

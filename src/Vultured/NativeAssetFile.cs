@@ -39,6 +39,15 @@ public sealed record TextureAsset(byte[] Ktx2) : NativeAsset
         }
     }
 
+    internal bool HasSprites
+    {
+        get
+        {
+            using var stream = Open();
+            return CookedTexture.ReadData(stream).Sprites is { Regions.Count: > 0 };
+        }
+    }
+
     public Stream Open() => new MemoryStream(Ktx2, writable: false);
 }
 

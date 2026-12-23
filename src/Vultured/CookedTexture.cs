@@ -46,10 +46,18 @@ internal static class CookedTexture
     /// <summary>Key of the KTX2 metadata that holds a filter and wrap mode other than the defaults, as "Point Clamp".</summary>
     private static ReadOnlySpan<byte> SamplingKey => "VulturedSampling\0"u8;
 
+    /// <summary>Key of the KTX2 metadata that holds the texture's named regions, as <see cref="SpriteSheet.Write"/> writes them.</summary>
+    private static ReadOnlySpan<byte> SpritesKey => "VulturedSprites\0"u8;
+
+    private const int MaxMetadata = 1 << 24;
+
     internal sealed record Data(Format Format, int Width, int Height, byte[][] Levels)
     {
         /// <summary>Its <see cref="TextureSampling.Mipmaps"/> says whether <see cref="Levels"/> is more than the base level.</summary>
         public TextureSampling Sampling { get; init; } = TextureSampling.Default;
+
+        /// <summary>The named regions, and the imported size when the texture was reduced. Null for a plain image.</summary>
+        public SpriteSheet? Sprites { get; init; }
 
         /// <summary>The texture sampled as <paramref name="sampling"/> says, which drops its mip levels or makes the missing ones.</summary>
         public Data WithSampling(TextureSampling sampling)
@@ -93,18 +101,18 @@ internal static class CookedTexture
     public static bool IsKtx2(ReadOnlySpan<byte> bytes) => bytes.StartsWith(Identifier);
 
     public static void Write(Stream stream, ImageResult image, bool srgb, bool normal, bool lossless = false,
-        Bc7Quality quality = Bc7Quality.Balanced, TextureSampling? sampling = null)
+        Bc7Quality quality = Bc7Quality.Balanced, TextureSampling? sampling = null, SpriteSheet? sprites = null)
     {
         // BC5 stores positive-Z, opaque tangent normals in two channels.
         for (int i = 3; normal && !lossless && i < image.Data.Length; i += 4)
             lossless = image.Data[i] != 255 || image.Data[i - 1] < 128;
         var format = lossless ? (srgb ? Format.R8G8B8A8Srgb : Format.R8G8B8A8Unorm)
             : normal ? Format.BC5UnormBlock : srgb ? Format.BC7SrgbBlock : Format.BC7UnormBlock;
-        Write(stream, image, format, quality, sampling);
+        Write(stream, image, format, quality, sampling, sprites);
     }
 
     internal static void Write(Stream stream, ImageResult image, Format format, Bc7Quality quality = Bc7Quality.Balanced,
-        TextureSampling? sampling = null)
+        TextureSampling? sampling = null, SpriteSheet? sprites = null)
     {
         int blockSize = BlockSize(format);
         bool rgba = blockSize == 4;
@@ -117,7 +125,7 @@ internal static class CookedTexture
         if (!rgba)
             for (int level = 0; level < levels.Length; level++)
                 levels[level] = EncodeBlocks(levels[level], Dimension(image.Width, level), Dimension(image.Height, level), format, blockSize, quality);
-        WriteLevels(stream, new Data(format, image.Width, image.Height, levels) { Sampling = sampling });
+        WriteLevels(stream, new Data(format, image.Width, image.Height, levels) { Sampling = sampling, Sprites = sprites });
     }
 
     private static byte[][] MipChain(byte[] source, int width, int height, bool srgb, TextureSampling sampling)
@@ -148,6 +156,8 @@ internal static class CookedTexture
         using var input = new MemoryStream(ktx, writable: false);
         var data = ReadData(input, out _);
         if (data is null) return ktx;
+        // A sprite keeps its size in the world when its image shrinks.
+        data = data with { Sprites = data.Sprites ?? new SpriteSheet(data.Width, data.Height, []) };
         var maxSize = data.IsSrgb ? maxColor : maxData;
         var skip = 0;
         while (skip + 1 < data.Levels.Length && Math.Max(Dimension(data.Width, skip), Dimension(data.Height, skip)) > maxSize) skip++;
@@ -161,7 +171,7 @@ internal static class CookedTexture
                 (width, height) = (Dimension(width, 1), Dimension(height, 1));
             }
             Write(output, new ImageResult { Width = width, Height = height, Data = pixels, Comp = ColorComponents.RedGreenBlueAlpha },
-                data.IsSrgb, data.Format == Format.BC5UnormBlock, lossless: !data.IsCompressed, sampling: data.Sampling);
+                data.IsSrgb, data.Format == Format.BC5UnormBlock, lossless: !data.IsCompressed, sampling: data.Sampling, sprites: data.Sprites);
             return output.ToArray();
         }
         if (skip == 0) return ktx;
@@ -197,10 +207,14 @@ internal static class CookedTexture
         int dfdOffset = 80 + count * 24;
         int dfdLength = 28 + samples.Length * 16;
         var sampling = texture.Sampling with { Mipmaps = true };
-        byte[] entry = sampling == TextureSampling.Default ? []
-            : [.. SamplingKey, .. Encoding.ASCII.GetBytes($"{sampling.Filter} {sampling.Wrap}\0")];
+        // Entries go in the order of their keys, as KTX2 asks.
+        var entries = new List<byte[]>();
+        if (sampling != TextureSampling.Default)
+            entries.Add([.. SamplingKey, .. Encoding.ASCII.GetBytes($"{sampling.Filter} {sampling.Wrap}\0")]);
+        if (texture.Sprites is { } sprites) entries.Add([.. SpritesKey, .. sprites.Write()]);
         int metadataOffset = dfdOffset + dfdLength;
-        int metadataLength = entry.Length == 0 ? 0 : Align(4 + entry.Length, 4);
+        int metadataLength = entries.Sum(entry => Align(4 + entry.Length, 4));
+        if (metadataLength > MaxMetadata) throw new ArgumentException("The texture has too many named regions.");
         int dataOffset = Align(metadataOffset + metadataLength, blockSize);
         var offsets = new long[count];
         var lengths = new int[count];
@@ -255,11 +269,11 @@ internal static class CookedTexture
             writer.Write(0); // sample lower
             writer.Write(rgba ? 255u : uint.MaxValue);
         }
-        if (metadataLength > 0)
+        foreach (var entry in entries)
         {
             writer.Write(entry.Length);
             writer.Write(entry);
-            writer.Write(new byte[metadataLength - 4 - entry.Length]);
+            writer.Write(new byte[Align(4 + entry.Length, 4) - 4 - entry.Length]);
         }
         writer.Write(new byte[dataOffset - metadataOffset - metadataLength]);
 
@@ -405,15 +419,16 @@ internal static class CookedTexture
         var levels = new byte[count][];
         var skip = new byte[4096];
         var sampling = TextureSampling.Default;
+        SpriteSheet? sprites = null;
         long metadataOffset = BinaryPrimitives.ReadUInt32LittleEndian(header[44..]);
         int metadataLength = BinaryPrimitives.ReadInt32LittleEndian(header[48..]);
-        if (metadataLength is > 0 and <= 1 << 16 && metadataOffset >= position && metadataOffset + metadataLength <= index[0].Offset)
+        if (metadataLength is > 0 and <= MaxMetadata && metadataOffset >= position && metadataOffset + metadataLength <= index[0].Offset)
         {
             SkipTo(metadataOffset);
             var metadata = new byte[metadataLength];
             stream.ReadExactly(metadata);
             position = metadataOffset + metadataLength;
-            sampling = ReadSampling(metadata);
+            (sampling, sprites) = ReadMetadata(metadata);
         }
         foreach (var (level, offset, length) in index)
         {
@@ -423,7 +438,7 @@ internal static class CookedTexture
             stream.ReadExactly(levels[level]);
             position = offset + length;
         }
-        return new Data(format, width, height, levels) { Sampling = sampling with { Mipmaps = count > 1 || Math.Max(width, height) == 1 } };
+        return new Data(format, width, height, levels) { Sampling = sampling with { Mipmaps = count > 1 || Math.Max(width, height) == 1 }, Sprites = sprites };
 
         void SkipTo(long offset)
         {
@@ -439,8 +454,10 @@ internal static class CookedTexture
     }
 
     // KTX2 key/value data: entries of a length, a null-terminated key and a value, padded to four bytes.
-    private static TextureSampling ReadSampling(ReadOnlySpan<byte> metadata)
+    private static (TextureSampling Sampling, SpriteSheet? Sprites) ReadMetadata(ReadOnlySpan<byte> metadata)
     {
+        var sampling = TextureSampling.Default;
+        SpriteSheet? sprites = null;
         while (metadata.Length >= 4)
         {
             int length = BinaryPrimitives.ReadInt32LittleEndian(metadata);
@@ -449,10 +466,11 @@ internal static class CookedTexture
             if (entry.StartsWith(SamplingKey)
                 && Encoding.ASCII.GetString(entry[SamplingKey.Length..].TrimEnd((byte)0)).Split(' ') is [var filter, var wrap]
                 && Enum.TryParse<TextureFilter>(filter, out var parsedFilter) && Enum.TryParse<TextureWrap>(wrap, out var parsedWrap))
-                return new(parsedFilter, parsedWrap);
+                sampling = new(parsedFilter, parsedWrap);
+            else if (entry.StartsWith(SpritesKey)) sprites = SpriteSheet.Read(entry[SpritesKey.Length..]);
             metadata = metadata[Math.Min(metadata.Length, Align(4 + length, 4))..];
         }
-        return TextureSampling.Default;
+        return (sampling, sprites);
     }
 
     private static byte[] DecodeBlocks(byte[] source, int width, int height, Format format, bool reconstructNormal)

@@ -256,6 +256,15 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 132, visibility: fragment, texture: {} },
         { binding: 133, visibility: fragment, sampler: {} },
     ]);
+    // Sprites: the colours and the normal map of one batch, each with its sampler.
+    const spriteLayout = makeLayout([
+        { binding: 134, visibility: fragment, texture: {} },
+        { binding: 135, visibility: fragment, sampler: {} },
+        { binding: 136, visibility: fragment, texture: {} },
+        { binding: 137, visibility: fragment, sampler: {} },
+        // rect_light names the toon ramp, though a sprite never takes that branch.
+        { binding: 9, visibility: fragment, texture: {} },
+    ]);
     // One water surface: its values and ripple grid, flow and normal maps, the opaque snapshot it refracts, the wave tables.
     const waterLayout = makeLayout([
         { binding: 40, visibility: vertex | fragment, buffer: { type: "uniform" } },
@@ -351,7 +360,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         bloomDown, bloomUp, toneMap, fxaa, sunMask, godRays, lensFlare, overlay, fogInject, fogIntegrate,
         environmentSky, environmentDownsample, prefilter, irradiance, brdf, prepass, waterPrepass,
         gtao, trace, aoFilter, reflectionFilter, aoUpsample, reflectionUpsample, hizBase, hizReduce, hdrCopy, hdrReduce,
-        worldTextDepthTested, worldTextOnTop, particleAlpha, particleAdditive, trailAlpha, trailAdditive, ...backdropBlurs] = await Promise.all([
+        worldTextDepthTested, worldTextOnTop, particleAlpha, particleAdditive, trailAlpha, trailAdditive,
+        spriteUnlit, spriteLit, ...backdropBlurs] = await Promise.all([
         // Water writes depth over the opaque scene it refracts, unculled as on desktop.
         pipeline({
             label: "Vultured Web water", layout: pipelineLayout(frameLayout, waterLayout),
@@ -519,6 +529,21 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             },
             primitive: { topology: "triangle-strip", cullMode: "none" },
             depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "less" },
+        })),
+        // Sprites: one 96-byte SpriteInstance of six vec4 per quad, tested against depth but never writing it, unculled
+        // (SpriteRenderer).
+        ...["sprite_fragment", "sprite_lit_fragment"].map(entryPoint => pipeline({
+            label: `Vultured Web sprites (${entryPoint})`,
+            layout: pipelineLayout(frameLayout, spriteLayout),
+            vertex: {
+                module: shader, entryPoint: "sprite_vertex", buffers: [{
+                    arrayStride: 96, stepMode: "instance",
+                    attributes: [0, 1, 2, 3, 4, 5].map(i => ({ format: "float32x4", offset: i * 16, shaderLocation: i })),
+                }],
+            },
+            fragment: { module: shader, entryPoint, targets: [{ format: hdrFormat, blend }] },
+            primitive: { cullMode: "none" },
+            depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "less-equal" },
         })),
         // BlurPass: the Gaussian, Dual Kawase downsample and upsample over the sRGB picture behind Canvas2D.
         ...["gaussian", "downsample", "upsample"].map((name, mode) => pipeline({
@@ -850,6 +875,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     let trailBuffer;
     let trailSoftness;
     let trailDraw;
+    // Keyed by colour texture, then by normal map.
+    const spriteGroups = new Map();
+    let spriteBuffer;
+    let spriteDraw;
 
     function addTexture(width, height, srgb, rgba, mipmaps = true, id = nextResource++) {
         const mipLevelCount = mipmaps ? Math.floor(Math.log2(Math.max(width, height))) + 1 : 1;
@@ -1538,6 +1567,41 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         }
     }
 
+    // The frame's sprites after the transparent meshes, as Renderer records them, in the order SpriteBatcher sorted them.
+    function drawSprites(pass) {
+        if (!spriteDraw) return;
+        const { instances, batches } = spriteDraw;
+        spriteDraw = undefined;
+        if (!spriteBuffer || spriteBuffer.size < instances.byteLength) {
+            spriteBuffer?.destroy();
+            spriteBuffer = buffer("Vultured Web sprites", Math.max(65536, instances.byteLength * 2), GPUBufferUsage.VERTEX);
+        }
+        device.queue.writeBuffer(spriteBuffer, 0, instances);
+        pass.setBindGroup(0, frameGroup);
+        pass.setVertexBuffer(0, spriteBuffer);
+        let bound;
+        for (let i = 0; i < batches.length; i += 5) {
+            const [texture, normal, lit, first, count] = batches.subarray(i, i + 5);
+            if (lit !== bound) pass.setPipeline(lit ? spriteLit : spriteUnlit);
+            bound = lit;
+            pass.setBindGroup(1, spriteGroups.get(texture)?.get(normal) ?? spriteGroup(texture, normal));
+            pass.draw(6, count, 0, first);
+        }
+    }
+
+    function spriteGroup(texture, normal) {
+        const result = group(spriteLayout, [
+            { binding: 134, resource: textures.get(texture).view },
+            { binding: 135, resource: textures.get(texture).sampler ?? particleSampler },
+            { binding: 136, resource: textures.get(normal).view },
+            { binding: 137, resource: textures.get(normal).sampler ?? particleSampler },
+            { binding: 9, resource: textures.get(normal).view },
+        ]);
+        if (!spriteGroups.has(texture)) spriteGroups.set(texture, new Map());
+        spriteGroups.get(texture).set(normal, result);
+        return result;
+    }
+
     // The frame's trail ribbons after rain and snow and before the particles, as Renderer records them: alpha strips back
     // to front, then additive ones.
     function drawTrails(pass) {
@@ -1726,6 +1790,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         });
         blended.setBindGroup(0, frameGroup);
         draw(blended, alpha, transparent);
+        drawSprites(blended);
         if (precipitationCounts.some(count => count > 0)) {
             blended.setPipeline(precipitation);
             blended.setBindGroup(0, frameGroup);
@@ -1940,6 +2005,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 worldTextGroups.delete(id);
                 particleSpriteGroups.delete(id);
                 trailTextureGroups.delete(id);
+                spriteGroups.delete(id);
+                for (const normals of spriteGroups.values()) normals.delete(id);
                 overlayImageGroups.delete(id);
                 // A VideoTexture shares its element's frame texture, which removeVideo destroys.
                 const entry = textures.get(id);
@@ -2023,6 +2090,9 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             },
             drawParticles(instances, batches, axes) {
                 particleDraw = { instances, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), axes };
+            },
+            drawSprites(instances, batches) {
+                spriteDraw = { instances, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4) };
             },
             drawTrails(vertices, batches) {
                 trailDraw = { vertices, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4) };

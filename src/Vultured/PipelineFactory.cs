@@ -37,6 +37,8 @@ internal enum VertexInput
     ElectricInstance,
     /// <summary>Per-instance world text glyph at binding 0.</summary>
     WorldTextInstance,
+    /// <summary>One quad per sprite piece (<see cref="Vultured.SpriteInstance"/>), no vertices of its own.</summary>
+    SpriteInstance,
     /// <summary>Per-instance grass blade (base position, packed variation bits) at binding 0.</summary>
     GrassInstance,
     GrassFieldInstance,
@@ -263,12 +265,13 @@ internal static unsafe class PipelineFactory
                     vertexInput.PVertexAttributeDescriptions = instancedAttributes + 2;
                 }
             }
-            else if (options.VertexInput == VertexInput.WorldTextInstance)
+            else if (options.VertexInput is VertexInput.WorldTextInstance or VertexInput.SpriteInstance)
             {
-                const int fields = 8; // Eight vec4 fields in GlyphInstance, in shader location order.
-                var glyphBinding = new VertexInputBindingDescription(0, (uint)sizeof(WorldTextBatcher.GlyphInstance),
-                    VertexInputRate.Instance);
-                var glyphAttributes = stackalloc VertexInputAttributeDescription[fields];
+                // Only vec4 fields, in shader location order.
+                var stride = (uint)(options.VertexInput == VertexInput.SpriteInstance ? sizeof(SpriteInstance) : sizeof(WorldTextBatcher.GlyphInstance));
+                var fields = stride / 16;
+                var glyphBinding = new VertexInputBindingDescription(0, stride, VertexInputRate.Instance);
+                var glyphAttributes = stackalloc VertexInputAttributeDescription[(int)fields];
                 for (uint location = 0; location < fields; location++)
                     glyphAttributes[location] = new(location, 0, Format.R32G32B32A32Sfloat, location * 16);
                 vertexInput.VertexBindingDescriptionCount = 1;

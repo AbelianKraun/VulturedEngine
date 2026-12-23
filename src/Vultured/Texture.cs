@@ -24,6 +24,11 @@ public unsafe partial class Texture : IDisposable
     public uint MipLevels { get; }
     /// <summary>Its filter, wrap mode and mip levels, set when the texture was created or loaded.</summary>
     public TextureSampling Sampling { get; }
+    /// <summary>
+    /// Its named regions, from the import settings or an atlas. A script can slice a texture of its own by assigning
+    /// <see cref="SpriteSheet.Grid"/> or a new sheet. Null for a plain image.
+    /// </summary>
+    public SpriteSheet? Sprites { get; set; }
     public Format PixelFormat { get; }
     /// <summary>Device-local bytes allocated for the image, including Vulkan padding.</summary>
     public ulong GpuBytes => _allocation.Size;

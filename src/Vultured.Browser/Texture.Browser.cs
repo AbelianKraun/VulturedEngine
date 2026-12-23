@@ -55,6 +55,11 @@ public class Texture : IDisposable
     public uint MipLevels { get; }
     /// <summary>Its filter, wrap mode and mip levels, set when the texture was created or loaded.</summary>
     public TextureSampling Sampling { get; }
+    /// <summary>
+    /// Its named regions, from the import settings or an atlas, as on desktop. A script can slice a texture of its own by
+    /// assigning <see cref="SpriteSheet.Grid"/> or a new sheet. Null for a plain image.
+    /// </summary>
+    public SpriteSheet? Sprites { get; set; }
 
     /// <summary>The game-package key the player reads the pixels from; null for pixels and dynamic textures.</summary>
     internal string? AssetKey { get; }
@@ -85,7 +90,7 @@ public class Texture : IDisposable
     {
         long position = stream.CanSeek ? stream.Position : 0;
         if (CookedTexture.ReadData(stream, out var prefix) is { } data)
-            return new Texture(gd, data.Width, data.Height, data.DecodeLevel(0), data.IsSrgb, name, sampling ?? data.Sampling);
+            return new Texture(gd, data.Width, data.Height, data.DecodeLevel(0), data.IsSrgb, name, sampling ?? data.Sampling) { Sprites = data.Sprites };
         var image = CookedTexture.ReadRaster(stream, position, prefix);
         return new Texture(gd, image.Width, image.Height, image.Data, srgb, name, sampling);
     }
@@ -108,7 +113,7 @@ public class Texture : IDisposable
         if (CookedTexture.ReadData(stream, out var prefix) is { } data)
         {
             if (sampling is not null) data = data.WithSampling(sampling);
-            return new Texture(key, kind, data.Width, data.Height, (uint)data.Levels.Length, data.Sampling);
+            return new Texture(key, kind, data.Width, data.Height, (uint)data.Levels.Length, data.Sampling) { Sprites = data.Sprites };
         }
         var image = CookedTexture.ReadRaster(stream, position, prefix);
         sampling ??= TextureSampling.Default;

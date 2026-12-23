@@ -4,7 +4,7 @@ namespace Vultured.Player;
 /// Shrinks cooked textures for a browser download. Desktop cooking stores every mip level, so a web export keeps the
 /// block-compressed levels the desktop build ships and drops the larger ones: colour maps above
 /// <see cref="MaxColorSize"/>, normal, roughness and occlusion maps above <see cref="MaxDataSize"/>. Point-filtered images
-/// stay whole, because every texel shows. <see cref="AssetImportSettings.WebMaxSize"/> sets another limit for one asset.
+/// and sprite sheets stay whole, because every texel shows. <see cref="AssetImportSettings.WebMaxSize"/> sets another limit for one asset.
 /// </summary>
 internal static class WebAssetSize
 {
@@ -27,7 +27,7 @@ internal static class WebAssetSize
 
     public static NativeAsset Reduce(NativeAsset asset, int maxColor, int maxData, bool explicitSize = false) => asset switch
     {
-        TextureAsset texture when !explicitSize && texture.Sampling.Filter == TextureFilter.Point => asset,
+        TextureAsset texture when !explicitSize && (texture.Sampling.Filter == TextureFilter.Point || texture.HasSprites) => asset,
         TextureAsset texture when CookedTexture.Limit(texture.Ktx2, maxColor, maxData, resample: explicitSize) is var bytes && !ReferenceEquals(bytes, texture.Ktx2) =>
             new TextureAsset(bytes),
         ModelAsset model when model.Model.Images.Any(image => CookedTexture.IsKtx2(image.Content)) => new ModelAsset(model.Model with

@@ -205,6 +205,7 @@ public sealed unsafe partial class Renderer
             PrepareParticles(slot, camera, in viewProjection, emitters, flames);
             PrepareTrails(slot, camera, in viewProjection, trails);
             PrepareObjects(ref frame, prepareSkin: false);
+            PrepareSprites(slot, camera, in viewProjection, decalLayers);
             _worldText.Prepare(slot, camera, in viewProjection, size.Height,
                 new Vector4(reflectedLighting.SkyHorizon, Math.Max(0, WorldTextFogDensity)), texts);
             var frustum = new Frustum(viewProjection);
