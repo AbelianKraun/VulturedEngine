@@ -6,7 +6,7 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ### Input actions
 - `App.Input` reads named actions (buttons, axes and vectors) from the keyboard, mouse, gamepads and touch, on desktop and in the browser. Actions have composites, dead zones, events and sets you turn on and off. See [Input actions](docs/INPUT.md).
-- The actions live in an `.input.json` asset that you edit in the inspector. **Project settings** chooses the asset, and exports carry it.
+- The actions live in an `.input.json` asset that you edit in the inspector. **Project → Input bindings** chooses the asset, and exports carry it.
 - Players can rebind at runtime: `Rebind` waits for a press and reports conflicts, and the changes are saved with `App.Settings`. `Prompt` gives the text and glyph ids for the device in use.
 - Several gamepads get player numbers, with events when they connect and disconnect. Rumble works in browsers that support it; the desktop window backend has none.
 - New `TouchStick` and `TouchButton` widgets, plus swipe, drag, pinch and tap gestures. A finger on the web canvas no longer scrolls or zooms the page.
