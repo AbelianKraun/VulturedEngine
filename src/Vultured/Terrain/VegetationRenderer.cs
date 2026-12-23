@@ -23,6 +23,8 @@ internal sealed unsafe class VegetationRenderer : IDisposable
     private readonly PipelineLayout _layout;
     private readonly Pipeline _pipeline;
     private readonly Pipeline _prepass;
+    private readonly DebugPipelines _debug;
+    private readonly PipelineOptions _options;
     private readonly Pipeline _shadowPipeline;
     private readonly List<GpuBuffer> _instances = [];
     private readonly List<Range> _camera = [];
@@ -35,13 +37,14 @@ internal sealed unsafe class VegetationRenderer : IDisposable
     /// <summary>Plants drawn in the camera view last frame.</summary>
     public int Instances { get; private set; }
 
-    public VegetationRenderer(GraphicsDevice gd, PipelineLayout layout, SampleCountFlags samples)
+    public VegetationRenderer(GraphicsDevice gd, PipelineLayout layout, SampleCountFlags samples, DebugPipelines debug)
     {
         _gd = gd;
         _vk = gd.Vk;
         _layout = layout;
+        _debug = debug;
         for (var i = 0; i < _shadow.Length; i++) _shadow[i] = [];
-        var options = new PipelineOptions(
+        var options = _options = new PipelineOptions(
             "vegetation.vert", "vegetation.frag", VertexInput.InstancedMesh, RenderTarget.HdrFormat, samples,
             CompareOp.Less, DepthWrite: true, CullModeFlags.BackBit);
         _pipeline = PipelineFactory.Create(gd, layout, options);
@@ -142,7 +145,7 @@ internal sealed unsafe class VegetationRenderer : IDisposable
     public void Record(CommandBuffer cmd, ref TerrainRenderer.Push push, bool prepass)
     {
         if (_camera.Count == 0 || _set is null) return;
-        _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, prepass ? _prepass : _pipeline);
+        _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, prepass ? _prepass : _debug.Select(_pipeline, _layout, _options));
         DrawRanges(cmd, _camera, ref push);
     }
 

@@ -5,7 +5,7 @@ namespace Vultured;
 
 public sealed unsafe partial class Renderer
 {
-    private readonly PipelineOptions _meshPipelineOptions;
+    private readonly PipelineOptions _meshPipelineOptions, _transparentOptions;
     private readonly Dictionary<(int Pass, bool DoubleSided), Pipeline> _layerPipelines = [];
     private RenderTarget? _refractionSnapshot;
     private bool _needsRefraction, _needsSubsurface, _needsSheen;
@@ -64,17 +64,19 @@ public sealed unsafe partial class Renderer
             layers.IridescenceThicknessMinimum, layers.IridescenceThicknessMaximum);
     }
 
+    private PipelineOptions LayerOptions(int pass, bool doubleSided) => _meshPipelineOptions with
+    {
+        FragmentShader = pass == 4 ? "mesh_refraction.frag" : "mesh_layers.frag",
+        FragmentVariant = pass == 4 ? 2 : pass,
+        CullMode = doubleSided ? CullModeFlags.None : CullModeFlags.BackBit,
+        DepthWrite = pass == 0,
+        DepthCompare = pass == 3 ? CompareOp.Equal : CompareOp.Less,
+        Blend = pass is 2 or 4 ? BlendMode.Alpha : BlendMode.Opaque,
+    };
+
     private Pipeline LayerPipeline(int pass, bool doubleSided, Vector4 relief)
     {
-        var options = _meshPipelineOptions with
-        {
-            FragmentShader = pass == 4 ? "mesh_refraction.frag" : "mesh_layers.frag",
-            FragmentVariant = pass == 4 ? 2 : pass,
-            CullMode = doubleSided ? CullModeFlags.None : CullModeFlags.BackBit,
-            DepthWrite = pass == 0,
-            DepthCompare = pass == 3 ? CompareOp.Equal : CompareOp.Less,
-            Blend = pass is 2 or 4 ? BlendMode.Alpha : BlendMode.Opaque,
-        };
+        var options = LayerOptions(pass, doubleSided);
         if (relief.W != 0) return DisplacementPipeline(options, relief, MeshPass.Forward, doubleSided);
         if (_layerPipelines.TryGetValue((pass, doubleSided), out var pipeline)) return pipeline;
         pipeline = PipelineFactory.Create(_gd, _pipelineLayout, options, $"Material layers pass {pass}, two-sided={doubleSided}");
@@ -95,12 +97,12 @@ public sealed unsafe partial class Renderer
             var layers = surface.Layers;
             var layered = mirror is null && UsesMaterialLayers(surface) && layers.HasLightingLayers;
             var relief = EffectiveDisplacement(surface);
-            var pipeline = mirror is not null ? MirrorPipeline() : surface is CustomMaterial custom
+            var layerPass = layers.Refracts ? 4 : transparent ? 2 : 0;
+            var pipeline = _debug.View != DebugView.Lit ? DebugSurfacePipeline(surface, mirror is not null, layered ? layerPass : null, relief, transparent)
+                : mirror is not null ? MirrorPipeline() : surface is CustomMaterial custom
                 ? custom.Pipeline(transparent ? MeshPass.Transparent : MeshPass.Forward)
-                : layered ? LayerPipeline(layers.Refracts ? 4 : transparent ? 2 : 0, layers.DoubleSided, relief)
-                : relief.W != 0 ? DisplacementPipeline(transparent
-                    ? _meshPipelineOptions with { DepthWrite = false, Blend = BlendMode.Alpha, FragmentVariant = 2 }
-                    : _meshPipelineOptions, relief, transparent ? MeshPass.Transparent : MeshPass.Forward)
+                : layered ? LayerPipeline(layerPass, layers.DoubleSided, relief)
+                : relief.W != 0 ? DisplacementPipeline(transparent ? _transparentOptions : _meshPipelineOptions, relief, transparent ? MeshPass.Transparent : MeshPass.Forward)
                 : transparent ? _transparentPipeline : _opaquePipeline;
             if (pipeline.Handle != bound.Handle)
             {

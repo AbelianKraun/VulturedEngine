@@ -152,6 +152,13 @@ float cascadeVisibility(int cascade, vec3 worldPosition, vec3 N) {
 #endif
 }
 
+int shadowCascade(float viewDepth) {
+    int cascade = 0;
+    for (int i = 0; i < 3; i++)
+        if (viewDepth > frame.cascadeSplits[i]) cascade++;
+    return cascade;
+}
+
 // Fraction of sunlight reaching the point, from 0 (shadowed) to 1.
 // The cascade is chosen by view depth and blended into the next one over the last tenth of its range,
 // and shadows fade out towards the shadow distance.
@@ -164,10 +171,7 @@ float sunVisibility(vec3 worldPosition, vec3 N, float viewDepth) {
     float shadowDistance = frame.cascadeSplits.w;
     if (viewDepth >= shadowDistance) return 1.0;
 
-    int cascade = 0;
-    for (int i = 0; i < 3; i++)
-        if (viewDepth > frame.cascadeSplits[i]) cascade++;
-
+    int cascade = shadowCascade(viewDepth);
     float visibility = cascadeVisibility(cascade, worldPosition, N);
     if (cascade < 3) {
         float end = frame.cascadeSplits[cascade];
@@ -489,6 +493,65 @@ layout(set = 0, binding = 9) uniform sampler2D brdfLut;          // Split-sum sc
 layout(set = 0, binding = 20) uniform sampler2D screenAo;
 layout(set = 0, binding = 21) uniform sampler2D screenReflection;
 layout(constant_id = 0) const int surfacePass = 0; // 0: opaque, 1: prepass, 2: transparent
+
+// The debug views of a surface (DebugView.cs). debugView is a specialization constant: the pipelines of the lit picture
+// leave it at 0, so the compiler removes everything here, and Renderer.DebugViews.cs builds variants for the other values.
+layout(constant_id = 1) const int debugView = 0;
+
+const int DEBUG_UNLIT = 1;
+const int DEBUG_WIREFRAME = 2;
+const int DEBUG_LIT_WIREFRAME = 3;
+const int DEBUG_NORMALS = 4;
+const int DEBUG_ROUGHNESS = 5;
+const int DEBUG_METALLIC = 6;
+const int DEBUG_AMBIENT_OCCLUSION = 7;
+const int DEBUG_DEPTH = 8;
+const int DEBUG_LIGHTING_ONLY = 10;
+const int DEBUG_SHADOW_CASCADES = 11;
+const int DEBUG_OVERDRAW = 12;
+const int DEBUG_MIP_LEVEL = 13;
+const int DEBUG_TEXEL_DENSITY = 14;
+const int DEBUG_LIGHTMAP_DENSITY = 15;
+const int DEBUG_LIGHT_COMPLEXITY = 16;
+
+// What applySurfaceAtmosphere returns in place of the lit colour, linear.
+vec3 debugPicture = vec3(0.0);
+// Set by debugTexture; negative where the surface has no texture.
+float debugMip = -1.0;
+float debugTexels = -1.0;
+
+// The values are written for an sRGB target, so a value of 0.5 reads 128 in a screenshot.
+vec3 debugDisplay(vec3 value) {
+    value = clamp(value, 0.0, 1.0);
+    return mix(value / 12.92, pow((value + 0.055) / 1.055, vec3(2.4)), greaterThan(value, vec3(0.04045)));
+}
+
+// Blue, cyan, green, yellow, red from 0 to 1.
+vec3 debugRamp(float t) {
+    t = clamp(t, 0.0, 1.0) * 4.0;
+    vec3 color = mix(vec3(0.10, 0.18, 0.75), vec3(0.05, 0.70, 0.90), clamp(t, 0.0, 1.0));
+    color = mix(color, vec3(0.15, 0.75, 0.25), clamp(t - 1.0, 0.0, 1.0));
+    color = mix(color, vec3(0.98, 0.82, 0.12), clamp(t - 2.0, 0.0, 1.0));
+    return mix(color, vec3(0.90, 0.12, 0.10), clamp(t - 3.0, 0.0, 1.0));
+}
+
+float debugDensity(vec2 dx, vec2 dy, vec2 size, vec3 position) {
+    float world = length(cross(dFdx(position), dFdy(position)));
+    return sqrt(abs(dx.x * dy.y - dx.y * dy.x) * size.x * size.y / max(world, 1e-12));
+}
+
+// Records the mip and the texels per metre of the base texture. dx and dy are the derivatives of its coordinate.
+void debugTexture(sampler2D map, vec2 dx, vec2 dy, vec3 position) {
+    if (debugView != DEBUG_MIP_LEVEL && debugView != DEBUG_TEXEL_DENSITY) return;
+    vec2 size = vec2(textureSize(map, 0));
+    if (max(size.x, size.y) <= 1.0) return; // The white texel of a material without a texture.
+    float x = length(dx * size), y = length(dy * size);
+    // Anisotropic filtering picks the mip of the shorter axis, up to 16 samples along the longer one.
+    float footprint = max(min(x, y), max(x, y) / 16.0);
+    debugMip = clamp(log2(max(footprint, 1e-6)), 0.0, float(textureQueryLevels(map) - 1));
+    debugTexels = debugDensity(dx, dy, size, position);
+}
+
 layout(set = 0, binding = 23) uniform sampler2D rayShadowVisibility;
 layout(set = 0, binding = 24) uniform sampler2D rayPrepassDepth;
 
@@ -801,6 +864,16 @@ vec3 rectLight(Light light, vec3 P, vec3 N, vec3 V, vec3 albedo, float metallic,
     return light.colorOffset.rgb * window * (specular + diffuse);
 }
 
+uint projectorReceiver() {
+#ifdef VULTURED_TOON_CONSTANTS
+    return object.receiverMask;
+#elif defined(MATERIAL_LAYERS)
+    return object.layeredReceiverMask;
+#else
+    return floatBitsToUint(frame.projectorView.y);
+#endif
+}
+
 // The shadowed sun plus the clustered point, spot and rectangular lights at a surface point. N shades the surface;
 // shadowNormal (the geometric normal) offsets the shadow lookup.
 vec3 directLighting(vec3 worldPosition, vec3 N, vec3 shadowNormal, vec3 V, vec3 albedo, float metallic, float roughness, vec4 toon, out vec3 diffuseLight) {
@@ -849,13 +922,7 @@ vec3 directLighting(vec3 worldPosition, vec3 N, vec3 shadowNormal, vec3 V, vec3 
             diffuseLight += diffuse;
         }
     }
-#ifdef VULTURED_TOON_CONSTANTS
-    uint receiver = object.receiverMask;
-#elif defined(MATERIAL_LAYERS)
-    uint receiver = object.layeredReceiverMask;
-#else
-    uint receiver = floatBitsToUint(frame.projectorView.y);
-#endif
+    uint receiver = projectorReceiver();
     for (int i = 0; i < int(frame.projectorView.x); i++) {
         if ((receiver & frame.projectors[i].receiveMask) == 0u) continue;
         vec3 L, radiance;
@@ -918,9 +985,78 @@ vec3 applyAerialPerspective(vec3 color, vec3 worldPosition) {
     return color * textureLod(aerialTransmittance, uvw, 0.0).rgb + textureLod(aerialRadiance, uvw, 0.0).rgb;
 }
 
+// Point, spot and area lights and projectors that reach a point, whether or not they are in shadow there.
+int debugLightCount(vec3 position, float viewDepth) {
+    int count = 0;
+    uvec2 cluster = lightCluster(gl_FragCoord.xy / frame.lightView.xy, viewDepth);
+    for (uint i = 0u; i < cluster.y; i++) {
+        Light light = lights[clusterIndices[cluster.x + i]];
+        vec3 L;
+        if (light.extra.x > 0.5) {
+            vec3 offset = position - light.positionRange.xyz;
+            vec3 right = light.axisA.xyz, up = light.axisB.xyz;
+            vec2 inPlane = clamp(vec2(dot(offset, right) / dot(right, right), dot(offset, up) / dot(up, up)), -1.0, 1.0);
+            if (length(offset - right * inPlane.x - up * inPlane.y) < light.positionRange.w) count++;
+        } else if (lightAttenuation(light, position, L) > 0.0) count++;
+    }
+    vec3 L, radiance;
+    for (int i = 0; i < int(frame.projectorView.x); i++)
+        if ((projectorReceiver() & frame.projectors[i].receiveMask) != 0u
+            && projectorLight(i, position, vec3(0.0), vec3(0.0), L, radiance)) count++;
+    return count;
+}
+
+vec3 debugSurface(vec3 position, vec3 N, vec3 shadowNormal, float metallic, float roughness, float occlusion, bool localLights) {
+    const vec3 none = debugDisplay(vec3(0.3));
+    if (debugView == DEBUG_WIREFRAME) return debugDisplay(vec3(0.80, 0.86, 0.92));
+    if (debugView == DEBUG_LIT_WIREFRAME) return vec3(0.02, 0.55, 0.48) * frame.screenSpace.w; // Undoes the exposure.
+    if (debugView == DEBUG_OVERDRAW) return vec3(0.10, 0.045, 0.018); // Blended additively.
+    if (debugView == DEBUG_NORMALS) return debugDisplay(N * 0.5 + 0.5);
+    if (debugView == DEBUG_ROUGHNESS) return debugDisplay(vec3(roughness));
+    if (debugView == DEBUG_METALLIC) return debugDisplay(vec3(metallic));
+    if (debugView == DEBUG_AMBIENT_OCCLUSION) {
+        bool screen = (surfacePass == 0 || surfacePass == 3) && frame.screenSpace.x > 0.0;
+        float ao = screen ? mix(1.0, texture(screenAo, gl_FragCoord.xy / frame.lightView.xy).r, frame.screenSpace.x) : 1.0;
+        return debugDisplay(vec3(ao * occlusion));
+    }
+    if (debugView == DEBUG_MIP_LEVEL) return debugMip < 0.0 ? none : debugDisplay(debugRamp(debugMip / 8.0));
+    if (debugView == DEBUG_TEXEL_DENSITY) return debugTexels < 0.0 ? none : debugDisplay(debugRamp((log2(max(debugTexels, 1e-6)) - 4.0) / 8.0));
+    if (debugView == DEBUG_LIGHTMAP_DENSITY) {
+#ifdef MESH_LIGHTMAP
+        float texels = debugDensity(dFdx(lightmapUv), dFdy(lightmapUv), vec2(textureSize(bakedLightmap, 0)), position);
+        if (hasBakedDiffuse()) return debugDisplay(debugRamp(log2(max(texels, 1.0)) / 7.0));
+#endif
+        return none;
+    }
+
+    float viewDepth = surfaceViewDepth(position, (frame.viewProjection * vec4(position, 1.0)).w);
+    if (debugView == DEBUG_DEPTH) // Logarithmic from the near plane (black) to the far plane (white).
+        return debugDisplay(vec3(log(max(viewDepth / frame.lightView.z, 1.0)) * frame.lightView.w / frame.lightGrid.z));
+    if (debugView == DEBUG_LIGHT_COMPLEXITY) {
+        int count = localLights ? debugLightCount(position, viewDepth) : 0;
+        return count == 0 ? debugDisplay(vec3(0.08, 0.09, 0.12)) : debugDisplay(debugRamp(float(count - 1) / 7.0));
+    }
+    if (debugView == DEBUG_SHADOW_CASCADES) {
+        float depth = dot(frame.shadowViewDepth.xyz, frame.shadowViewDepth.xyz) > 0.0
+            ? dot(frame.shadowViewDepth, vec4(position, 1.0)) : viewDepth;
+        if (depth >= frame.cascadeSplits.w) return none;
+        const vec3 tints[4] = vec3[](vec3(0.95, 0.35, 0.30), vec3(0.35, 0.85, 0.40), vec3(0.35, 0.55, 1.00), vec3(0.95, 0.85, 0.30));
+        return debugDisplay(tints[shadowCascade(depth)] * mix(0.35, 1.0, sunVisibility(position, shadowNormal, viewDepth)));
+    }
+    return none;
+}
+
 // Everything above for one surface point: sky light dimmed by occlusion, plus the direct lights.
 vec3 lightSurface(vec3 worldPosition, vec3 N, vec3 shadowNormal, vec3 albedo, float metallic, float roughness,
                   float occlusion, vec4 toon) {
+    if (debugView == DEBUG_UNLIT) return albedo;
+    if (debugView == DEBUG_LIGHTING_ONLY) {
+        albedo = vec3(0.5);
+        metallic = 0.0;
+    } else if (debugView != 0) {
+        debugPicture = debugSurface(worldPosition, N, shadowNormal, metallic, roughness, occlusion, true);
+        return debugPicture;
+    }
     vec3 V = viewDirectionFrom(worldPosition);
     vec3 diffuse;
     vec3 ambient;
@@ -934,8 +1070,9 @@ vec3 lightSurface(vec3 worldPosition, vec3 N, vec3 shadowNormal, vec3 albedo, fl
         ambient = environment(worldPosition, albedo, metallic, roughness, N, V, diffuse) * occlusion;
     }
     vec3 direct = directLighting(worldPosition, N, shadowNormal, V, albedo, metallic, roughness, toon, diffuse);
-    if (hasBakedDiffuse()) return ambient + direct - diffuse + bakedDiffuse(albedo, metallic);
-    return ambient + direct;
+    vec3 color = hasBakedDiffuse() ? ambient + direct - diffuse + bakedDiffuse(albedo, metallic) : ambient + direct;
+    debugPicture = color; // The lighting-only view leaves out what is added after this.
+    return color;
 }
 
 vec3 lightSurface(vec3 P, vec3 N, vec3 shadowNormal, vec3 albedo, float metallic, float roughness, float occlusion) {
@@ -944,6 +1081,12 @@ vec3 lightSurface(vec3 P, vec3 N, vec3 shadowNormal, vec3 albedo, float metallic
 
 #ifdef VULTURED_GRASS_LIGHTING
 vec3 lightGrassSurface(vec3 position, vec3 normal, vec3 albedo, float occlusion) {
+    if (debugView == DEBUG_UNLIT) return albedo;
+    if (debugView == DEBUG_LIGHTING_ONLY) albedo = vec3(0.5);
+    else if (debugView != 0) {
+        debugPicture = debugSurface(position, normal, vec3(0, 1, 0), 0.0, 0.8, occlusion, false);
+        return debugPicture;
+    }
     const vec3 up = vec3(0, 1, 0);
     float depth = surfaceViewDepth(position, (frame.viewProjection * vec4(position, 1.0)).w);
     vec3 sky = diffuseEnvironment(position, up) * occlusion;
@@ -952,7 +1095,8 @@ vec3 lightGrassSurface(vec3 position, vec3 normal, vec3 albedo, float occlusion)
     bool rayShadows = frame.rayEffects.x > 0.0 && matchesRayPrepass(position);
     float shadow = surfaceSunVisibility(position, up, depth, rayShadows);
     vec3 direct = frame.sunColor.rgb * (wrapped * shadow * (1.0 / 3.14159265));
-    return albedo * (sky + direct);
+    debugPicture = albedo * (sky + direct);
+    return debugPicture;
 }
 #endif
 
@@ -977,6 +1121,8 @@ vec3 planarMirror(vec3 pbr, vec3 worldPosition, vec3 normal, vec2 perturbation) 
 #endif
 
 vec3 applySurfaceAtmosphere(vec3 color, vec3 worldPosition) {
+    if (debugView == DEBUG_UNLIT) return color;
+    if (debugView != 0) return debugPicture;
 #ifdef DISPLACEMENT_DEPTH
     float depth = surfaceViewDepth(worldPosition, (frame.viewProjection * vec4(worldPosition, 1.0)).w);
 #else
@@ -1388,6 +1534,15 @@ void main() {
     s.coat *= 1.0 - layerCover; // Dynamic layers lie on top of the clear coat.
 #endif
     float occlusion = mix(1.0, sampleSurface(occlusionTexture).r, object.emissive.a);
+    if (debugView != 0) {
+        vec2 dx, dy;
+        mappedGradients(dx, dy);
+        debugTexture(albedoTexture, dx, dy, surfacePosition);
+        vec3 color = lightSurface(surfacePosition, s.n, normalize(surfaceGeometricNormal), s.albedo, s.metallic, s.roughness, occlusion);
+        color += object.emissive.rgb * sampleSurface(emissiveTexture).rgb;
+        outColor = vec4(applySurfaceAtmosphere(color, surfacePosition), base.a);
+        return;
+    }
     SurfaceLight light;
     if (surfacePass == 3 && object.features == 0u && s.ior == 1.5) {
         vec3 ambientDiffuse, directDiffuse;

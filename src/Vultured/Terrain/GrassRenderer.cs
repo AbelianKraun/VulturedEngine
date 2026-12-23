@@ -34,6 +34,8 @@ internal sealed unsafe class GrassRenderer : IDisposable
     private readonly PipelineLayout _layout;
     private readonly Pipeline _pipeline;
     private readonly Pipeline _prepass;
+    private readonly DebugPipelines _debug;
+    private readonly PipelineOptions _options;
     private readonly List<Draw> _draws = [];
     private Terrain? _terrain;
     private GrassSettings? _settings;
@@ -43,12 +45,13 @@ internal sealed unsafe class GrassRenderer : IDisposable
     /// <summary>Blades drawn last frame.</summary>
     public int Instances { get; private set; }
 
-    public GrassRenderer(GraphicsDevice gd, PipelineLayout layout, SampleCountFlags samples)
+    public GrassRenderer(GraphicsDevice gd, PipelineLayout layout, SampleCountFlags samples, DebugPipelines debug)
     {
         _gd = gd;
         _vk = gd.Vk;
         _layout = layout;
-        var options = new PipelineOptions(
+        _debug = debug;
+        var options = _options = new PipelineOptions(
             "grass.vert", "grass.frag", VertexInput.GrassInstance, RenderTarget.HdrFormat, samples,
             CompareOp.Less, DepthWrite: true, CullModeFlags.None);
         _pipeline = PipelineFactory.Create(gd, layout, options);
@@ -112,7 +115,7 @@ internal sealed unsafe class GrassRenderer : IDisposable
     public void Record(CommandBuffer cmd, ref TerrainRenderer.Push push, bool prepass)
     {
         if (_draws.Count == 0 || _settings is not { } settings) return;
-        _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, prepass ? _prepass : _pipeline);
+        _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, prepass ? _prepass : _debug.Select(_pipeline, _layout, _options));
         push.A = new Vector4(settings.FullDensityDistance, settings.MaxDistance, settings.BladeWidth, 0);
         push.B = new Vector4(settings.MinBladeHeight, settings.MaxBladeHeight - settings.MinBladeHeight, 0, 0);
         fixed (TerrainRenderer.Push* p = &push)

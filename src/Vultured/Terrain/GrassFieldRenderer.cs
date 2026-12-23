@@ -58,11 +58,15 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
     public (int Near, int Mid, int Far) Counts { get; private set; }
     public int OccludedTiles { get; private set; }
 
-    public GrassFieldRenderer(GraphicsDevice gd, PipelineLayout graphicsLayout, SampleCountFlags samples)
+    private readonly DebugPipelines _debug;
+    private readonly PipelineOptions _options, _cardOptions;
+
+    public GrassFieldRenderer(GraphicsDevice gd, PipelineLayout graphicsLayout, SampleCountFlags samples, DebugPipelines debug)
     {
         _gd = gd;
         _vk = gd.Vk;
         _graphicsLayout = graphicsLayout;
+        _debug = debug;
         var bindings = stackalloc DescriptorSetLayoutBinding[7];
         bindings[0] = new(0, DescriptorType.UniformBuffer, 1, ShaderStageFlags.ComputeBit);
         for (uint i = 1; i <= 4; i++) bindings[i] = new(i, DescriptorType.StorageBuffer, 1, ShaderStageFlags.ComputeBit);
@@ -79,12 +83,12 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         _generate = PipelineFactory.CreateCompute(gd, _computeLayout, "grass_field.comp");
         _trample = PipelineFactory.CreateCompute(gd, _computeLayout, "grass_trample.comp");
 
-        var options = new PipelineOptions("grass_field.vert", "grass_field.frag", VertexInput.GrassFieldInstance,
+        var options = _options = new PipelineOptions("grass_field.vert", "grass_field.frag", VertexInput.GrassFieldInstance,
             RenderTarget.HdrFormat, samples, CompareOp.Less, DepthWrite: true, CullModeFlags.None,
             Topology: PrimitiveTopology.TriangleStrip);
         _graphics = PipelineFactory.Create(gd, graphicsLayout, options, "Grass field");
         _prepass = PipelineFactory.Create(gd, graphicsLayout, ScreenSpacePasses.PrepassOptions(options), "Grass field prepass");
-        var cards = options with { FragmentShader = "grass_cards.frag" };
+        var cards = _cardOptions = options with { FragmentShader = "grass_cards.frag" };
         _cards = PipelineFactory.Create(gd, graphicsLayout, cards, "Grass cards");
         _cardsPrepass = PipelineFactory.Create(gd, graphicsLayout, ScreenSpacePasses.PrepassOptions(cards), "Grass cards prepass");
         _slots = Enumerable.Range(0, Renderer.FramesInFlight).Select(_ => new FrameSlot(gd)).ToArray();
@@ -345,10 +349,10 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
     {
         if (!_ready) return;
         var buffer = _blades!.Handle;
-        _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, prepass ? _prepass : _graphics);
+        _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, prepass ? _prepass : _debug.Select(_graphics, _graphicsLayout, _options));
         for (var lod = 0; lod < 3; lod++)
         {
-            if (lod == 2) _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, prepass ? _cardsPrepass : _cards);
+            if (lod == 2) _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, prepass ? _cardsPrepass : _debug.Select(_cards, _graphicsLayout, _cardOptions));
             var push = new TerrainRenderer.Push { A = _drawSettings };
             push.A.Z = lod;
             var offset = (ulong)lod * (uint)_capacity * BladeStride;

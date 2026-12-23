@@ -9,6 +9,8 @@ namespace Vultured;
 public sealed unsafe partial class GraphicsDevice : IDisposable
 {
     public bool SupportsTessellation { get; private set; }
+    /// <summary>Whether pipelines can draw the edges of triangles.</summary>
+    public bool SupportsWireframe { get; private set; }
 
     public Vk Vk { get; }
     public Instance Instance { get; }
@@ -407,6 +409,7 @@ public sealed unsafe partial class GraphicsDevice : IDisposable
         Vk.GetPhysicalDeviceFeatures(PhysicalDevice, out var supported);
         Vk.GetPhysicalDeviceProperties(PhysicalDevice, out var properties);
         SupportsTessellation = supported.TessellationShader;
+        SupportsWireframe = supported.FillModeNonSolid;
         SupportsBcTextures = supported.TextureCompressionBC;
         var features = new PhysicalDeviceFeatures
         {
@@ -414,6 +417,7 @@ public sealed unsafe partial class GraphicsDevice : IDisposable
             ImageCubeArray = supported.ImageCubeArray,
             TessellationShader = supported.TessellationShader,
             TextureCompressionBC = supported.TextureCompressionBC,
+            FillModeNonSolid = supported.FillModeNonSolid,
         };
         MaxAnisotropy = supported.SamplerAnisotropy ? Math.Min(16f, properties.Limits.MaxSamplerAnisotropy) : 1f;
         MaxSampleCount = HighestSampleCount(

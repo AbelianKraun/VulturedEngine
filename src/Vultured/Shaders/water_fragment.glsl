@@ -183,6 +183,12 @@ void main() {
 
     vec3 view = viewDirectionFrom(worldPosition);
     if (dot(normal, view) < 0.0) normal = -normal;
+    if (debugView != 0) {
+        float roughness = water.rippleGrid.w == 1.0 ? water.shore.w : 0.1;
+        vec3 surface = lightSurface(worldPosition, normal, vec3(0, 1, 0), water.deepColor.rgb, 0.0, roughness, 1.0);
+        outColor = vec4(applySurfaceAtmosphere(surface, worldPosition), 1);
+        return;
+    }
     vec3 light = normalize(-frame.sunDirection.xyz);
     vec2 uv = gl_FragCoord.xy / frame.lightView.xy;
     float depth = texture(opaqueDepth, uv).r;

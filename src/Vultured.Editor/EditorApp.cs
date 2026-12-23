@@ -16,6 +16,8 @@ internal sealed partial class EditorApp : Application
     private EditHistory _history;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly bool _automated;
+    /// <summary>What <c>--debug-view</c> asked of the scene view. The App view keeps what the game sets.</summary>
+    private readonly DebugView? _startupDebugView;
     private readonly string[] _startupAdditive;
     private Scene _editScene;
     private string _sceneName;
@@ -50,7 +52,7 @@ internal sealed partial class EditorApp : Application
 
     /// <param name="console">Receives the log; the caller routes <see cref="Log"/> to it, from before the window opens.</param>
     public EditorApp(Workspace project, string scene, EditorConsole console, ApplicationOptions options,
-        string[]? additive = null, bool playOnStart = false) : base(options)
+        string[]? additive = null, bool playOnStart = false) : base(options with { DebugView = null })
     {
         _console = console;
         _problemFile = new ProblemFile(project);
@@ -60,6 +62,7 @@ internal sealed partial class EditorApp : Application
         OpenProblemFile();
         _projectHeader = project.Settings;
         _automated = options.FrameLimit is not null;
+        _startupDebugView = options.DebugView;
         _startupAdditive = additive ?? [];
         _assets = new ProjectAssets(project.Assets);
         _graphicsOwner = Own(new GraphicsOwner(new SceneGraphics(_assets, Device, Renderer)));
@@ -257,6 +260,7 @@ internal sealed partial class EditorApp : Application
                 ResetAnimationPreview();
             Try(UpdatePresentationPreview);
         }
+        SyncSceneViewState();
         PrepareViews();
     }
 

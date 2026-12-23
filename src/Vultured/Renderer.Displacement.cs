@@ -33,13 +33,25 @@ public sealed unsafe partial class Renderer
         var tessellated = relief.W == 3;
         var shadow = pass is MeshPass.Shadow or MeshPass.ShadowMask;
         if (shadow && !tessellated) return pass == MeshPass.Shadow ? _shadowPipeline : _shadowMaskPipeline;
+        options = DisplacementOptions(options, relief, shadow, doubleSided);
+        if (!_displacementPipelines.TryGetValue(options, out var pipeline))
+        {
+            pipeline = PipelineFactory.Create(_gd, _pipelineLayout, options);
+            _displacementPipelines.Add(options, pipeline);
+        }
+        return pipeline;
+    }
+
+    private static PipelineOptions DisplacementOptions(PipelineOptions options, Vector4 relief, bool shadow, bool doubleSided)
+    {
+        var tessellated = relief.W == 3;
         if (!shadow)
         {
             var fragment = options.FragmentShader!;
             options = options with { FragmentShader = (relief.W == 2 ? "displaced_depth_" : "displaced_") + fragment };
         }
         var previousSkin = options.VertexInput == VertexInput.FullWithPreviousPosition;
-        options = options with
+        return options with
         {
             VertexShader = tessellated
                 ? shadow ? "displacement_shadow.vert" : previousSkin
@@ -51,11 +63,5 @@ public sealed unsafe partial class Renderer
             TessellationEvaluation = tessellated ? shadow ? "displacement_shadow.tese" : "displacement.tese" : null,
             CullMode = doubleSided && !shadow ? CullModeFlags.None : options.CullMode,
         };
-        if (!_displacementPipelines.TryGetValue(options, out var pipeline))
-        {
-            pipeline = PipelineFactory.Create(_gd, _pipelineLayout, options);
-            _displacementPipelines.Add(options, pipeline);
-        }
-        return pipeline;
     }
 }

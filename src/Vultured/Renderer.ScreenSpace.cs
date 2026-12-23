@@ -36,8 +36,9 @@ public sealed unsafe partial class Renderer
         _motionSeconds = FrameDeltaSeconds ?? (float)(now - (_lastMotionTime ?? now - PostProcessMath.MotionReferenceSeconds));
         _lastMotionTime = now;
         var enabled = LensEffects.NeedsMotion(PostProcessing) || (SupportsRayQuery && RayTracing.Shadows);
+        enabled |= views.IsEmpty && DebugViewOf(null) == DebugView.MotionVectors;
         foreach (var view in views)
-            enabled |= LensEffects.NeedsMotion(view.PostProcessing ?? PostProcessing);
+            enabled |= LensEffects.NeedsMotion(view.PostProcessing ?? PostProcessing) || DebugViewOf(view) == DebugView.MotionVectors;
 
         (_previousModels, _currentModels) = (_currentModels, _previousModels);
         _currentModels.Clear();
@@ -60,15 +61,17 @@ public sealed unsafe partial class Renderer
     }
 
     private void PrepareScreenSpace(object view, Camera camera, DescriptorSet frameSet, RenderTarget hdr,
-        PostProcessSettings settings, ref FrameUniforms uniforms)
+        PostProcessSettings settings, DebugView debugView, ref FrameUniforms uniforms)
     {
         var parameters = ScreenSpace.Parameters;
         var allLayers = view is not View customView || customView.LayerMask == uint.MaxValue;
         _rayShadows = SupportsRayQuery && RayTracing.Shadows && allLayers;
-        _rayReflections = UseRayReflections && allLayers;
+        // A data view leaves no lit picture to reflect.
+        var reflections = !debugView.ShowsData();
+        _rayReflections = UseRayReflections && allLayers && reflections;
         _screenAo = ScreenSpace.AmbientOcclusion && parameters.W > 0;
-        _screenSsr = ScreenSpace.Reflections || RayTracing.Reflections;
-        var motion = LensEffects.NeedsMotion(settings) || _rayShadows;
+        _screenSsr = (ScreenSpace.Reflections || RayTracing.Reflections) && reflections;
+        var motion = LensEffects.NeedsMotion(settings) || _rayShadows || debugView == DebugView.MotionVectors;
         _screenEffectsPrepassNeeded = _screenAo || _screenSsr || Outlines.HasScreenPass || motion || LensEffects.NeedsDof(settings, camera);
         _grassHiZ = _terrain.GrassNeedsHiZ && (view is not View grassView || (grassView.LayerMask & TerrainLayerMask) != 0);
         if (!_screenAo && !_screenSsr)
@@ -94,10 +97,10 @@ public sealed unsafe partial class Renderer
         }
         if (_rayReflections)
         {
-            var reflections = _screenPasses.RayReflections ??=
+            var rayReflections = _screenPasses.RayReflections ??=
                 new RayReflectionsPass(_gd, _frameLayout, RayMaterials.Layout, hdr.Extent);
             uniforms.RayEffects.Z = RayTracing.ReflectionRoughness;
-            WriteImage(frameSet, 28, _screenPasses.NearestSampler, reflections.Output);
+            WriteImage(frameSet, 28, _screenPasses.NearestSampler, rayReflections.Output);
         }
         if (_rayShadows || _rayReflections)
             WriteImage(frameSet, 24, _screenPasses.NearestSampler, _screenPasses.Depth(_frameIndex).View);

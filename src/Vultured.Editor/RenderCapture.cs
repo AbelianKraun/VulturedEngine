@@ -7,7 +7,7 @@ internal sealed record RenderCaptureResult(string Output, string Scene, int Fram
 internal static class RenderCapture
 {
     public static async Task<object> Run(Workspace workspace, string? scene, string path, int frames, bool editor,
-        bool validation, CancellationToken token, string[]? additive = null)
+        bool validation, CancellationToken token, string[]? additive = null, DebugView debugView = DebugView.Lit)
     {
         if (frames is < 1 or > 600) throw new ArgumentException("Capture requires 1–600 frames.");
         var target = Path.GetFullPath(path, workspace.PathOnDisk);
@@ -29,6 +29,11 @@ internal static class RenderCapture
                          "--screenshot", candidate })
                 start.ArgumentList.Add(argument);
             if (validation) start.ArgumentList.Add("--validation");
+            if (debugView != DebugView.Lit)
+            {
+                start.ArgumentList.Add("--debug-view");
+                start.ArgumentList.Add(debugView.ToString());
+            }
             if (additive is { Length: > 0 })
             {
                 foreach (var name in additive) Workspace.CheckName(name);

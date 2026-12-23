@@ -20,6 +20,7 @@ var appOptions = new ApplicationOptions
     VSync = options.VSync,
     EnableRayQuery = !options.NoRayQuery,
     InputScript = options.InputScript,
+    DebugView = options.DebugView,
 #if DEBUG
     Validation = true,
 #endif
@@ -56,6 +57,9 @@ internal sealed record SandboxOptions
 
     /// <summary>Overrides the renderer's exposure, e.g. to check that the render test notices a change.</summary>
     public float? Exposure { get; init; }
+
+    /// <summary><c>--debug-view &lt;name&gt;</c>: shows normals, overdraw and so on in place of the lit picture.</summary>
+    public DebugView? DebugView { get; init; }
 
     /// <summary><c>--look-at-sun</c>: the post scene aims at the sun to show god rays and the lens flare.</summary>
     public bool LookAtSun { get; init; }
@@ -96,6 +100,7 @@ internal sealed record SandboxOptions
             CustomShaderDirectory = Value("--custom-shader-dir"),
             CustomPostHdr = args.Contains("--custom-post-hdr"),
             Exposure = Number(Value("--exposure")),
+            DebugView = Value("--debug-view") is { } debugView ? DebugViews.Parse(debugView) : null,
             LookAtSun = args.Contains("--look-at-sun"),
             ShimmerOffset = Number(Value("--shadow-shimmer")),
             WalkTest = args.Contains("--walk-test"),

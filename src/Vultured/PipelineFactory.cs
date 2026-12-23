@@ -52,6 +52,10 @@ internal enum VertexInput
 
 /// <param name="ColorFormat">Format of the colour target, or null for a depth-only pipeline.</param>
 /// <param name="DepthCompare">Depth test, or null when the pass has no depth target.</param>
+/// <param name="FragmentVariant">Specialization constant 0 of the fragment shader.</param>
+/// <param name="DebugView">Specialization constant 1 of the surface shaders (surface_lighting.glsl).</param>
+/// <param name="Wireframe">Draws edges instead of filled triangles; needs <see cref="GraphicsDevice.SupportsWireframe"/>.</param>
+/// <param name="DepthPull">Moves the depth towards the camera, for edges over the surface they belong to.</param>
 internal readonly record struct PipelineOptions(
     string VertexShader,
     string? FragmentShader,
@@ -66,7 +70,10 @@ internal readonly record struct PipelineOptions(
     PrimitiveTopology Topology = PrimitiveTopology.TriangleList,
     Format? SecondaryColorFormat = null,
     int? FragmentVariant = null,
-    string? TessellationEvaluation = null);
+    string? TessellationEvaluation = null,
+    DebugView DebugView = DebugView.Lit,
+    bool Wireframe = false,
+    bool DepthPull = false);
 
 internal static unsafe class PipelineFactory
 {
@@ -148,10 +155,10 @@ internal static unsafe class PipelineFactory
                 PName = entryPoint,
             };
 
-            var variant = options.FragmentVariant.GetValueOrDefault();
-            var variantEntry = new SpecializationMapEntry(0, 0, sizeof(int));
-            var specialization = new SpecializationInfo(1, &variantEntry, sizeof(int), &variant);
-            if (options.FragmentVariant.HasValue) stages[1].PSpecializationInfo = &specialization;
+            var constants = stackalloc int[] { options.FragmentVariant.GetValueOrDefault(), (int)options.DebugView };
+            var constantEntries = stackalloc SpecializationMapEntry[] { new(0, 0, sizeof(int)), new(1, sizeof(int), sizeof(int)) };
+            var specialization = new SpecializationInfo(2, constantEntries, 2 * sizeof(int), constants);
+            if (options.FragmentVariant.HasValue || options.DebugView != DebugView.Lit) stages[1].PSpecializationInfo = &specialization;
 
             var stageCount = frag.Handle == 0 ? 1u : 2u;
             var tessellated = evaluation.Handle != 0;
@@ -382,14 +389,14 @@ internal static unsafe class PipelineFactory
             var rasterization = new PipelineRasterizationStateCreateInfo
             {
                 SType = StructureType.PipelineRasterizationStateCreateInfo,
-                PolygonMode = PolygonMode.Fill,
+                PolygonMode = options.Wireframe ? PolygonMode.Line : PolygonMode.Fill,
                 CullMode = options.CullMode,
                 FrontFace = FrontFace.CounterClockwise,
                 LineWidth = 1,
                 // Pushes shadow casters away from the light so surfaces don't shadow themselves.
-                DepthBiasEnable = options.DepthBias,
-                DepthBiasConstantFactor = 1.5f,
-                DepthBiasSlopeFactor = 2f,
+                DepthBiasEnable = options.DepthBias || options.DepthPull,
+                DepthBiasConstantFactor = options.DepthPull ? -2f : 1.5f,
+                DepthBiasSlopeFactor = options.DepthPull ? -1f : 2f,
             };
             var multisample = new PipelineMultisampleStateCreateInfo
             {

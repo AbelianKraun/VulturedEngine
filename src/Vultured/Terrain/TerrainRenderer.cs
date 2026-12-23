@@ -51,6 +51,8 @@ internal sealed unsafe class TerrainRenderer : IDisposable
     private readonly Func<DescriptorSet> _allocateMaterialSet;
     private readonly Action<DescriptorSet> _releaseMaterialSet;
     private readonly Action<DescriptorSet, uint, Sampler, ImageView> _writeImage;
+    private readonly DebugPipelines _debug;
+    private readonly PipelineOptions _options;
     private Terrain? _terrain;
     private DescriptorSet _materialSet;
     private Push _terrainPush;
@@ -100,7 +102,7 @@ internal sealed unsafe class TerrainRenderer : IDisposable
 
     /// <param name="allocateMaterialSet">Allocates a descriptor set of the renderer's material layout (five image samplers).</param>
     /// <param name="releaseMaterialSet">Gives such a set back once the frames in flight are done with it.</param>
-    public TerrainRenderer(GraphicsDevice gd, PipelineLayout layout, SampleCountFlags samples,
+    public TerrainRenderer(GraphicsDevice gd, PipelineLayout layout, SampleCountFlags samples, DebugPipelines debug,
         Func<DescriptorSet> allocateMaterialSet, Action<DescriptorSet> releaseMaterialSet,
         Action<DescriptorSet, uint, Sampler, ImageView> writeImage)
     {
@@ -111,10 +113,11 @@ internal sealed unsafe class TerrainRenderer : IDisposable
         _vk = gd.Vk;
         _layout = layout;
         _samples = samples;
+        _debug = debug;
         for (var i = 0; i < _shadow.Length; i++) _shadow[i] = [];
-        _grass = new GrassRenderer(gd, layout, samples);
-        _vegetation = new VegetationRenderer(gd, layout, samples);
-        var options = new PipelineOptions(
+        _grass = new GrassRenderer(gd, layout, samples, debug);
+        _vegetation = new VegetationRenderer(gd, layout, samples, debug);
+        var options = _options = new PipelineOptions(
             "terrain.vert", "terrain.frag", VertexInput.Full, RenderTarget.HdrFormat, samples,
             CompareOp.Less, DepthWrite: true, CullModeFlags.BackBit);
         _pipeline = PipelineFactory.Create(gd, layout, options);
@@ -190,7 +193,7 @@ internal sealed unsafe class TerrainRenderer : IDisposable
     {
         if (DenseGrassEnabled && _grassField is null)
         {
-            _grassField = new GrassFieldRenderer(_gd, _layout, _samples);
+            _grassField = new GrassFieldRenderer(_gd, _layout, _samples, _debug);
             _grassField.SetTerrain(_terrain);
         }
         _grassField?.BeginFrame(cmd, frameIndex, DenseGrassEnabled ? ActiveGrass : null, _grassScene?.GrassInteractions, delta, profiler);
@@ -215,7 +218,7 @@ internal sealed unsafe class TerrainRenderer : IDisposable
     {
         if (_terrain is not { } terrain) return;
         var scope = profiler?.Begin(cmd, "Terrain") ?? -1;
-        _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, prepass ? _prepass : _pipeline);
+        _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, prepass ? _prepass : _debug.Select(_pipeline, _layout, _options));
         var set = _materialSet;
         _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _layout, 1, 1, in set, 0, null);
         var push = _terrainPush;

@@ -20,6 +20,8 @@ void main() {
     if (dot(face, viewDirectionFrom(worldPosition)) < 0.0) face = -face;
     vec2 slope = (sampleSprite(spriteNormals).xy * 2.0 - 1.0) * normalStrength;
     vec3 N = normalize(T * slope.x + B * slope.y + face * sqrt(max(1.0 - dot(slope, slope), 0.01)));
+    vec2 span = uvRect.zw - uvRect.xy;
+    debugTexture(spriteTexture, dFdx(tile) * span, dFdy(tile) * span, worldPosition);
     vec3 lit = lightSurface(worldPosition, N, face, texel.rgb, 0.0, 1.0, 1.0);
     outColor = vec4(applySurfaceAtmosphere(lit, worldPosition), texel.a);
 }

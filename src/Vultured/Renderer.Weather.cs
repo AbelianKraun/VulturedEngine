@@ -167,11 +167,12 @@ public sealed unsafe partial class Renderer
         if (_weatherState.Rain > 0 || _weatherState.Snow > 0)
         {
             var scope = _profiler.Begin(cmd, "Precipitation");
+            var options = new PipelineOptions(
+                "precipitation.vert", "precipitation.frag", VertexInput.None, RenderTarget.HdrFormat, _samples,
+                CompareOp.Less, DepthWrite: false, CullModeFlags.None, Blend: BlendMode.Alpha);
             if (_precipitationPipeline.Handle == 0)
-                _precipitationPipeline = PipelineFactory.Create(_gd, _pipelineLayout, new PipelineOptions(
-                    "precipitation.vert", "precipitation.frag", VertexInput.None, RenderTarget.HdrFormat, _samples,
-                    CompareOp.Less, DepthWrite: false, CullModeFlags.None, Blend: BlendMode.Alpha), "Precipitation");
-            _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _precipitationPipeline);
+                _precipitationPipeline = PipelineFactory.Create(_gd, _pipelineLayout, options, "Precipitation");
+            _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _debug.SelectEffect(_precipitationPipeline, _pipelineLayout, options));
             var counts = WeatherRendering.PrecipitationCounts(_weatherState);
             for (var kind = 0; kind < counts.Length; kind++) DrawPrecipitation(cmd, kind, (uint)counts[kind]);
             _profiler.End(cmd, scope);
@@ -179,13 +180,14 @@ public sealed unsafe partial class Renderer
         if (_electricCount > 0)
         {
             var scope = _profiler.Begin(cmd, "Electric arcs");
+            var options = new PipelineOptions(
+                "electric.vert", "electric.frag", VertexInput.ElectricInstance, RenderTarget.HdrFormat, _samples,
+                CompareOp.LessOrEqual, DepthWrite: false, CullModeFlags.None, Blend: BlendMode.Additive);
             if (_electricPipeline.Handle == 0)
-                _electricPipeline = PipelineFactory.Create(_gd, _pipelineLayout, new PipelineOptions(
-                    "electric.vert", "electric.frag", VertexInput.ElectricInstance, RenderTarget.HdrFormat, _samples,
-                    CompareOp.LessOrEqual, DepthWrite: false, CullModeFlags.None, Blend: BlendMode.Additive), "Electric ribbons");
+                _electricPipeline = PipelineFactory.Create(_gd, _pipelineLayout, options, "Electric ribbons");
             var buffer = _electricBuffers[_electricSlot]!.Handle;
             ulong offset = 0;
-            _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _electricPipeline);
+            _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _debug.SelectEffect(_electricPipeline, _pipelineLayout, options));
             _vk.CmdBindVertexBuffers(cmd, 0, 1, in buffer, in offset);
             _vk.CmdDraw(cmd, 6, (uint)_electricCount, 0, 0);
             _profiler.End(cmd, scope);

@@ -11,7 +11,7 @@ public sealed unsafe partial class Renderer
     /// <summary>The sprites of the next frame, which <see cref="Application"/> collects from its scenes.</summary>
     internal List<SpriteItem> Sprites { get; } = [];
 
-    private void CreateSprites() => _sprites = new SpriteRenderer(_gd, _pipelineLayout, _samples, _whiteTexture, _flatNormalMap,
+    private void CreateSprites() => _sprites = new SpriteRenderer(_gd, _pipelineLayout, _samples, _debug, _whiteTexture, _flatNormalMap,
         () => AllocateSet(_materialLayout), ReleaseSet, (set, binding, texture) => WriteImage(set, binding, texture.Sampler, texture.View));
 
     /// <summary>Packs the view's sprites and adds them to <see cref="Stats"/>. Call it after the view's meshes are classified.</summary>

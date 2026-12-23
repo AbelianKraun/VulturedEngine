@@ -24,6 +24,7 @@ internal sealed partial class EditorApp
         _viewportControlsMax = min;
         var overControls = size.X >= (OptionGroupWidth + 2 * ControlsPadding + 16) * Scale
             && size.Y >= 80 * Scale && DrawViewportControls(min, max);
+        overControls |= DrawCameraPreview(min, max);
         draw.PushClipRect(min, max, true);
         overView &= !overControls;
         var overAxes = DrawViewAxes(draw, min, max, mouse, overView && _marquee is null && _transformDrag is null);
@@ -31,6 +32,7 @@ internal sealed partial class EditorApp
         var navigating = UpdateSceneNavigation(size, overView);
         // Alt+click orbits and the right button flies: neither selects nor grabs the gizmo.
         overView &= !navigating && !ImGui.IsMouseDown(ImGuiMouseButton.Right) && !ImGui.GetIO().KeyAlt;
+        DrawDebugViewLegend(draw, min, max);
         if (_grid) DrawGrid();
         if (Editing) DrawPhysicsProbe();
         _editScene.SortingLayers = SpriteLayers;

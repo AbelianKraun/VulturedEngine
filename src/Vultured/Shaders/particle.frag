@@ -22,6 +22,10 @@ layout(location = 2) flat in float softnessDistance;
 layout(location = 0) out vec4 outColor;
 
 void main() {
+    if (debugView != 0) {
+        outColor = OVERDRAW_LAYER;
+        return;
+    }
     vec4 texel = texture(sprite, uv) * color;
     if (softnessDistance > 0.0) {
         float sceneDepth = sceneDeviceDepth();

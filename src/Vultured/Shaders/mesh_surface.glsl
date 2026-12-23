@@ -109,10 +109,15 @@ void main() {
 
     // Occlusion is baked ambient shadowing, so it must not dim direct light.
     float occlusion = mix(1.0, sampleSurface(occlusionTexture).r, object.emissive.a);
+    if (debugView != 0) {
+        vec2 dx, dy;
+        mappedGradients(dx, dy);
+        debugTexture(albedoTexture, dx, dy, surfacePosition);
+    }
     vec3 color = lightSurface(surfacePosition, N, geometric, albedo, metallic, roughness, occlusion, object.toon);
     color += object.emissive.rgb * sampleSurface(emissiveTexture).rgb;
 #ifdef PLANAR_MIRROR
-    color = planarMirror(color, worldPosition, N, sampleNormalMap(normalTexture).xy * 2.0 - 1.0);
+    if (debugView == 0) color = planarMirror(color, worldPosition, N, sampleNormalMap(normalTexture).xy * 2.0 - 1.0);
 #endif
 
     outColor = vec4(applySurfaceAtmosphere(color, surfacePosition), base.a);

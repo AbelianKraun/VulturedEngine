@@ -191,8 +191,11 @@ public sealed unsafe partial class Renderer
             PrepareWeather(ref uniforms, frameSet, camera);
             PrepareElectricity(slot, electricArcs, view.LayerMask);
             uniforms.FogGrid = fog.Prepare(_frameIndex, Fog, in uniforms.ViewProjection, camera.Near, camera.Far, uniforms.CloudWind.Z, _weather?.Current);
-            var settings = view.PostProcessing ?? PostProcessing;
-            PrepareScreenSpace(view, camera, frameSet, post.Hdr, settings, ref uniforms);
+            var debugView = DebugViewOf(view);
+            var settings = debugView.ShowsData() ? DebugViews.DataPicture : view.PostProcessing ?? PostProcessing;
+            PrepareScreenSpace(view, camera, frameSet, post.Hdr, settings, debugView, ref uniforms);
+            var exposure = debugView.ShowsData() ? 1f : (view.Exposure ?? Exposure) * _exposureMultiplier;
+            uniforms.ScreenSpace.W = 1f / MathF.Max(exposure, 1e-4f);
             PrepareDdgi(frameSet, ref uniforms, view.LayerMask == uint.MaxValue);
             if (targets is not null) targets.Screen = _screenPasses;
             else primaryScreen = _screenPasses;
@@ -290,10 +293,10 @@ public sealed unsafe partial class Renderer
             RecordScreenSpace(cmd, frameSet, size, in uniforms, terrainVisible);
             RecordScenePass(cmd, frameSet, camera, post.Hdr, depth,
                 targets is null ? _multisampledColor : targets.Color, depthResolve, refraction, terrainVisible,
-                mainView: targets is null, viewTargets: targets, showDebugLines: view.ShowDebugLines, drawFluids: defaultLayer);
+                mainView: targets is null, viewTargets: targets, showDebugLines: view.ShowDebugLines, drawFluids: defaultLayer, debugView: debugView);
             _sampleMirrors = false;
             if (_screenSsr) _screenPasses!.CaptureHdr(cmd, post.Hdr, _profiler);
-            RecordScreenOutlines(cmd, post.Hdr);
+            if (!debugView.ShowsData()) RecordScreenOutlines(cmd, post.Hdr);
             RecordLensEffects(cmd, post, settings, camera);
 
 
@@ -303,11 +306,11 @@ public sealed unsafe partial class Renderer
                 target.BeginWrite(cmd, keepContents: !firstWrite);
                 if (firstWrite) ImageCommands.ClearColor(_vk, cmd, target.View, extent);
             }
-            var sun = ProjectSun(in uniforms, size, view.GodRayStrength ?? GodRayStrength,
+            var sun = debugView.ShowsData() ? default : ProjectSun(in uniforms, size, view.GodRayStrength ?? GodRayStrength,
                 view.LensFlareStrength ?? LensFlareStrength);
-            post.Record(cmd, target?.View ?? windowView, extent, (view.Exposure ?? Exposure) * _exposureMultiplier,
-                view.BloomStrength ?? BloomStrength, settings, in sun, area, target?.Image ?? windowImage,
-                GetCustomPostFrame(depthResolve ?? depth), pixels);
+            post.Record(cmd, target?.View ?? windowView, extent, exposure,
+                debugView.ShowsData() ? 0f : view.BloomStrength ?? BloomStrength, settings, in sun, area, target?.Image ?? windowImage,
+                debugView.ShowsData() ? null : GetCustomPostFrame(depthResolve ?? depth), pixels);
             target?.BeginRead(cmd);
             if (view.ShowCanvas) canvasTarget = target;
         }

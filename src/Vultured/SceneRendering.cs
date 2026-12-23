@@ -52,6 +52,12 @@ public sealed class SceneRendering
     /// </summary>
     public SpriteSortMode SpriteSort { get; set; }
 
+    /// <summary>
+    /// Shows normals, overdraw, shadow cascades and so on in place of the lit picture, in every view that has no
+    /// <see cref="View.DebugView"/> of its own. For development: scenes do not save it.
+    /// </summary>
+    public DebugView DebugView { get; set; }
+
     /// <summary>Skin diffusion radius in world units, for materials with <see cref="MaterialLayers.Subsurface"/>.</summary>
     public float SubsurfaceRadius { get; set; } = 0.035f;
 

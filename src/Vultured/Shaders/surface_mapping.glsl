@@ -48,6 +48,22 @@ vec4 sampleMapped(sampler2D map, vec4 matrix, vec2 offset) {
 }
 #endif
 
+// Derivatives of the coordinate sampleSurface reads at, on the plane that weighs most for a triplanar projection.
+void mappedGradients(out vec2 dx, out vec2 dy) {
+#ifdef DISPLACEMENT_FRAGMENT
+    dx = reliefUvDx;
+    dy = reliefUvDy;
+#else
+    dx = dFdx(mappedUv);
+    dy = dFdy(mappedUv);
+    if (!mappedPlanes) return;
+    vec3 weight = planes.weight;
+    int plane = weight.x >= max(weight.y, weight.z) ? 0 : weight.y >= weight.z ? 1 : 2;
+    dx = planeDx[plane];
+    dy = planeDy[plane];
+#endif
+}
+
 vec4 sampleSurface(sampler2D map) {
     return sampleMapped(map, SHARED_UV, vec2(0.0));
 }

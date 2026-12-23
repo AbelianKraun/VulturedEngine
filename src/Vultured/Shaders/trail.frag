@@ -12,6 +12,10 @@ layout(location = 1) in vec2 uv;
 layout(location = 0) out vec4 outColor;
 
 void main() {
+    if (debugView != 0) {
+        outColor = OVERDRAW_LAYER;
+        return;
+    }
     vec4 texel = texture(ribbon, uv) * color;
     float fragmentDepth = viewDepthAt(gl_FragCoord.z, trail.params.xy);
     if (trail.params.w > 0.0) {

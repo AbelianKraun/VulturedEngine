@@ -129,8 +129,9 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             screen = Bytes(Screen.Next(camera.ProjectionMatrix(aspect), camera.ViewMatrix, camera.Near, ambientOcclusion,
                 reflections, parameters));
         else Screen.Reset();
+        var debugView = BrowserDebugView(active.Rendering.DebugView);
         var frame = new Frame(projection, inverse, sun, new(camera.Position, Selected.Count), new(sunLight.Direction, enabled ? 1 : 0),
-            new(lighting.SunColor, 0), new(lighting.SkyHorizon, 0), new(lighting.SkyZenith, 0), new(lighting.GroundColor, 0),
+            new(lighting.SunColor, (float)debugView), new(lighting.SkyHorizon, 0), new(lighting.SkyZenith, 0), new(lighting.GroundColor, 0),
             WebSceneRendering.Viewport(camera, width, height), fogGrid, weatherProjection, WeatherRendering.Intensities(state),
             reaches ? new(top, WeatherRendering.DepthRange, 0, 0) : default, drift, WeatherRendering.Lightning(weather),
             cloudShape, cloudWind, new(ambientOcclusion ? parameters.W : 0, reflections ? 1 : 0, ScreenSpaceMath.ReflectionFadeEnd, 0));
@@ -144,9 +145,10 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         }
         else Clouds.Reset();
         var rendering = active.Rendering;
-        var post = PostUniforms.Create(rendering.PostProcessing, rendering.Exposure, rendering.BloomStrength, (ulong)_frameNumber);
-        var sunScreen = SunScreen.Project(projection, -sunLight.Direction, 1, aspect, rendering.GodRayStrength,
-            rendering.LensFlareStrength, yUp: true);
+        var data = debugView.ShowsData();
+        var post = data ? DataPost() : PostUniforms.Create(rendering.PostProcessing, rendering.Exposure, rendering.BloomStrength, (ulong)_frameNumber);
+        var sunScreen = SunScreen.Project(projection, -sunLight.Direction, 1, aspect, data ? 0 : rendering.GodRayStrength,
+            data ? 0 : rendering.LensFlareStrength, yUp: true);
         // The environment cube, its prefiltered copy and the irradiance follow the weathered lighting, as IblMaps does.
         var bakeEnvironment = _environmentFor is not { } built
             || IblSchedule.Due(!built.Equals(lighting), time - _environmentAt, lighting.CloudCoverage);
@@ -180,6 +182,23 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     /// <summary>Sizes the scene's targets: a small picture, where it starts on the canvas and its scale, or zeros for the canvas itself.</summary>
     [JSImport("pixelPicture", "vulturedWeb")]
     private static partial void PixelPicture(int width, int height, int left, int top, int scale);
+
+    private static DebugView _warnedDebugView;
+
+    /// <summary>The debug view the shaders draw: the lit picture for the ones the browser does not have.</summary>
+    private static DebugView BrowserDebugView(DebugView asked)
+    {
+        var drawn = asked.ForBrowser();
+        if (drawn != asked && _warnedDebugView != asked)
+        {
+            _warnedDebugView = asked;
+            Log.Warning($"The browser has no {asked} debug view and draws the lit scene.");
+        }
+        return drawn;
+    }
+
+    /// <summary>Post values that bring a debug view's numbers to the screen unchanged.</summary>
+    private static PostUniforms DataPost() => PostUniforms.Create(DebugViews.DataPicture, exposure: 1, bloomStrength: 0, (ulong)_frameNumber);
 
     /// <summary>The main view's frame values, which the target views copy (<see cref="DrawViews"/>).</summary>
     private static Frame _frame;

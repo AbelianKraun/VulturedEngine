@@ -31,6 +31,8 @@ internal sealed unsafe class ParticleRenderer : IDisposable
     private readonly PipelineLayout _layout;
     private readonly Pipeline _alphaPipeline;
     private readonly Pipeline _additivePipeline;
+    private readonly DebugPipelines _debug;
+    private readonly PipelineOptions _options;
     private readonly Texture _softTexture;
     private readonly Func<Texture, Material> _createMaterial;
     private readonly Dictionary<Texture, Material> _materials = [];
@@ -40,16 +42,17 @@ internal sealed unsafe class ParticleRenderer : IDisposable
     private Constants _constants;
     private int _frame;
 
-    public ParticleRenderer(GraphicsDevice gd, PipelineLayout layout, SampleCountFlags samples,
+    public ParticleRenderer(GraphicsDevice gd, PipelineLayout layout, SampleCountFlags samples, DebugPipelines debug,
         Func<Texture, Material> createMaterial)
     {
         _gd = gd;
         _vk = gd.Vk;
         _layout = layout;
+        _debug = debug;
         _createMaterial = createMaterial;
 
         // Tested against depth so geometry hides them, but never written so particles don't cut each other out.
-        var options = new PipelineOptions(
+        var options = _options = new PipelineOptions(
             "particle.vert", "particle.frag", VertexInput.ParticleInstance, RenderTarget.HdrFormat, samples,
             CompareOp.Less, DepthWrite: false, CullModeFlags.None);
         _alphaPipeline = PipelineFactory.Create(gd, layout, options with { Blend = BlendMode.Alpha });
@@ -103,7 +106,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
             if (additive != batch.Additive)
             {
                 additive = batch.Additive;
-                _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, batch.Additive ? _additivePipeline : _alphaPipeline);
+                _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _debug.SelectEffect(batch.Additive ? _additivePipeline : _alphaPipeline, _layout, _options));
                 var constants = _constants;
                 constants.Params.X = batch.Additive ? 1 : 0;
                 _vk.CmdPushConstants(cmd, _layout, AllStages, 0, (uint)sizeof(Constants), &constants);

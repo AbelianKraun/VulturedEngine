@@ -89,6 +89,10 @@ float flameDensity(vec3 q, float time) {
 }
 
 void main() {
+    if (debugView != 0) {
+        outColor = OVERDRAW_LAYER;
+        return;
+    }
     vec3 origin = flame.cameraTime.xyz;
     vec3 direction = normalize(worldPosition - origin);
     if (orthographicView()) {

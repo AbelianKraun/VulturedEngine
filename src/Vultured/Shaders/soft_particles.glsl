@@ -28,3 +28,7 @@ float fragmentViewDepth() {
 float softFade(float sceneDepth, float effectDepth, float softnessDistance) {
     return softnessDistance > 0.0 ? clamp((sceneDepth - effectDepth) / softnessDistance, 0.0, 1.0) : 1.0;
 }
+
+// Set by the overdraw view (DebugPipelines.cs), which draws an effect as one flat, additive layer.
+layout(constant_id = 1) const int debugView = 0;
+const vec4 OVERDRAW_LAYER = vec4(0.10, 0.045, 0.018, 1.0); // As in surface_lighting.glsl.

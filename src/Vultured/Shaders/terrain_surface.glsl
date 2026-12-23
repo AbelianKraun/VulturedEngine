@@ -100,6 +100,7 @@ void main() {
 #endif
 
     float occlusion = mix(0.7, 1.0, height);
+    debugTexture(layerTexture0, dpdx.xz * layerTiling.x, dpdy.xz * layerTiling.x, worldPosition);
     vec3 color = lightSurface(worldPosition, N, geometric, albedo, metallic, roughness, occlusion);
     outColor = vec4(applySurfaceAtmosphere(color, worldPosition), 1.0);
 }

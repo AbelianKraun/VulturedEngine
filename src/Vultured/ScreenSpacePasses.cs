@@ -22,7 +22,7 @@ internal sealed unsafe class ScreenSpacePasses : IDisposable
     private readonly GpuBuffer[] _uniforms = new GpuBuffer[Renderer.FramesInFlight];
     internal Sampler NearestSampler { get; }
     private readonly Sampler _linear;
-    private Pipeline _outline;
+    private Pipeline _outline, _motionPicture;
     private Geometry? _geometry;
     private DepthHierarchy? _hierarchy;
     private Targets? _targets;
@@ -36,7 +36,7 @@ internal sealed unsafe class ScreenSpacePasses : IDisposable
     internal RenderTarget Velocity => _geometry!.Velocity;
 
     private sealed record Geometry(GraphicsDevice Device, DescriptorPool Pool, RenderTarget[] Depth,
-        RenderTarget Surface, RenderTarget Velocity, DescriptorSet[] OutlineSets) : IDisposable
+        RenderTarget Surface, RenderTarget Velocity, DescriptorSet[] OutlineSets, DescriptorSet MotionSet) : IDisposable
     {
         public void Dispose()
         {
@@ -312,6 +312,14 @@ internal sealed unsafe class ScreenSpacePasses : IDisposable
         profiler.End(cmd, scope);
     }
 
+    /// <summary>Replaces the scene with the motion vectors of the prepass, for <see cref="DebugView.MotionVectors"/>.</summary>
+    internal void RecordMotionPicture(CommandBuffer cmd, RenderTarget hdr)
+    {
+        if (_motionPicture.Handle == 0)
+            _motionPicture = Fullscreen("debug_motion.frag", RenderTarget.HdrFormat, "Motion vectors picture");
+        Draw(cmd, _motionPicture, _geometry!.MotionSet, hdr);
+    }
+
     private void Draw(CommandBuffer cmd, Pipeline pipeline, DescriptorSet set, RenderTarget target, int mip = 0, bool blendOver = false)
     {
         target.BeginWrite(cmd, keepContents: blendOver, mip: mip);
@@ -349,7 +357,7 @@ internal sealed unsafe class ScreenSpacePasses : IDisposable
     private Geometry CreateGeometry(Extent2D extent)
     {
         const int slots = Renderer.FramesInFlight;
-        var pool = CreatePool(slots);
+        var pool = CreatePool(slots + 1);
         var depth = new RenderTarget[slots];
         var surface = RenderTarget.SampledColor(_gd, extent, SurfaceFormat, "Screen roughness and geometric normals",
             sampledInCompute: _gd.SupportsRayQuery);
@@ -361,7 +369,7 @@ internal sealed unsafe class ScreenSpacePasses : IDisposable
         }
         var velocity = RenderTarget.SampledColor(_gd, extent, VelocityFormat, "Screen velocity",
             sampledInCompute: _gd.SupportsRayQuery);
-        return new Geometry(_gd, pool, depth, surface, velocity, sets);
+        return new Geometry(_gd, pool, depth, surface, velocity, sets, Set(pool, 0, (velocity.View, NearestSampler)));
     }
 
     private DepthHierarchy CreateDepthHierarchy(Extent2D full)
@@ -497,6 +505,7 @@ internal sealed unsafe class ScreenSpacePasses : IDisposable
             if (pipeline.Handle != 0) _vk.DestroyPipeline(_gd.Device, pipeline, null);
         foreach (var uniform in _uniforms) uniform.Dispose();
         if (_outline.Handle != 0) _vk.DestroyPipeline(_gd.Device, _outline, null);
+        if (_motionPicture.Handle != 0) _vk.DestroyPipeline(_gd.Device, _motionPicture, null);
         _vk.DestroySampler(_gd.Device, NearestSampler, null);
         _vk.DestroySampler(_gd.Device, _linear, null);
         _vk.DestroyPipelineLayout(_gd.Device, _layout, null);

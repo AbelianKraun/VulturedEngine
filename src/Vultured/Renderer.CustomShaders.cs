@@ -51,7 +51,8 @@ public sealed unsafe partial class Renderer
     {
         var layout = new ShaderParameters(parameters);
         var path = Path.GetFullPath(shaderPath);
-        var shader = new WatchedShader<Pipeline[]>(path, source => BuildCustomMeshPipelines(path, source, layout), RetireCustomPipelines);
+        var shader = new WatchedShader<CustomMeshPipelines>(path, source => BuildCustomMeshPipelines(path, source, layout),
+            pipelines => _gd.DeferDestroy(() => DestroyCustomPipelines(pipelines)));
         ShaderParameterBindings? bindings = null;
         try
         {
@@ -133,16 +134,24 @@ public sealed unsafe partial class Renderer
             if (pipeline.Handle != 0) _vk.DestroyPipeline(_gd.Device, pipeline, null);
     }
 
+    private void DestroyCustomPipelines(CustomMeshPipelines pipelines)
+    {
+        DestroyCustomPipelines(pipelines.Passes);
+        DestroyCustomPipelines([.. pipelines.Debug.Values]);
+        if (pipelines.Vertex.Handle != 0) _vk.DestroyShaderModule(_gd.Device, pipelines.Vertex, null);
+        if (pipelines.Fragment.Handle != 0) _vk.DestroyShaderModule(_gd.Device, pipelines.Fragment, null);
+    }
+
     private ShaderModule CompileCustom(string source, ShaderKind kind, string path, string stage)
     {
         var name = $"{Path.GetFileName(path)} ({stage})";
         return ShaderCompiler.CreateModule(_gd, ShaderCompiler.CompileSource(source, kind, name, path), name);
     }
 
-    private Pipeline[] BuildCustomMeshPipelines(string path, string source, ShaderParameters parameters)
+    private CustomMeshPipelines BuildCustomMeshPipelines(string path, string source, ShaderParameters parameters)
     {
-        var pipelines = new Pipeline[(int)MeshPass.SkinnedPrepass + 1];
-        var modules = new List<ShaderModule>(7);
+        var pipelines = new CustomMeshPipelines();
+        var modules = new List<ShaderModule>(5);
         ShaderModule Compile(string glsl, ShaderKind kind, string stage)
         {
             var module = CompileCustom(glsl, kind, path, stage);
@@ -152,8 +161,8 @@ public sealed unsafe partial class Renderer
 
         try
         {
-            var vertex = Compile(CustomShaderTemplate.MeshVertex(source, parameters), ShaderKind.VertexShader, "mesh vertex");
-            var fragment = Compile(CustomShaderTemplate.MeshFragment(source, parameters), ShaderKind.FragmentShader, "surface");
+            var vertex = pipelines.Vertex = CompileCustom(CustomShaderTemplate.MeshVertex(source, parameters), ShaderKind.VertexShader, path, "mesh vertex");
+            var fragment = pipelines.Fragment = CompileCustom(CustomShaderTemplate.MeshFragment(source, parameters), ShaderKind.FragmentShader, path, "surface");
             var prepassFragment = Compile(CustomShaderTemplate.MeshFragment(source, parameters, prepass: true),
                 ShaderKind.FragmentShader, "prepass surface");
             var shadowVertex = Compile(CustomShaderTemplate.MeshVertex(source, parameters, shadow: true, opaque: true),
@@ -165,11 +174,11 @@ public sealed unsafe partial class Renderer
             var shadow = new PipelineOptions("mesh.vert", null, VertexInput.Full, null, DepthCompare: CompareOp.Less,
                 DepthWrite: true, CullMode: CullModeFlags.BackBit, DepthBias: true);
             void Build(MeshPass pass, PipelineOptions options, ShaderModule vert, ShaderModule frag) =>
-                pipelines[(int)pass] = PipelineFactory.Create(_gd, _pipelineLayout, options, vert, frag,
+                pipelines.Passes[(int)pass] = PipelineFactory.Create(_gd, _pipelineLayout, options, vert, frag,
                     $"{Path.GetFileName(path)} {pass}");
 
             Build(MeshPass.Forward, mesh, vertex, fragment);
-            Build(MeshPass.Transparent, mesh with { DepthWrite = false, Blend = BlendMode.Alpha, FragmentVariant = 2 }, vertex, fragment);
+            Build(MeshPass.Transparent, _transparentOptions, vertex, fragment);
             var prepass = ScreenSpacePasses.PrepassOptions(mesh);
             Build(MeshPass.Prepass, prepass, vertex, prepassFragment);
             Build(MeshPass.SkinnedPrepass, prepass with { VertexInput = VertexInput.FullWithPreviousPosition },

@@ -6,7 +6,7 @@ namespace Vultured;
 
 /// <summary>Draws a view's sprites after its transparent meshes: one instanced call per run of sprites that share textures.</summary>
 internal sealed unsafe class SpriteRenderer(
-    GraphicsDevice gd, PipelineLayout layout, SampleCountFlags samples, Texture white, Texture flatNormal,
+    GraphicsDevice gd, PipelineLayout layout, SampleCountFlags samples, DebugPipelines debug, Texture white, Texture flatNormal,
     Func<DescriptorSet> allocateSet, Action<DescriptorSet> releaseSet, Action<DescriptorSet, uint, Texture> writeTexture) : IDisposable
 {
     private sealed class Slot
@@ -18,6 +18,8 @@ internal sealed unsafe class SpriteRenderer(
     private readonly List<Slot> _slots = [];
     private readonly SpriteBatcher _batcher = new();
     private readonly Dictionary<(Texture, Texture), DescriptorSet> _textures = [];
+    private readonly PipelineOptions _litOptions = new("sprite.vert", "sprite_lit.frag", VertexInput.SpriteInstance, RenderTarget.HdrFormat,
+        samples, CompareOp.LessOrEqual, Blend: BlendMode.Alpha, FragmentVariant: 2);
     private Pipeline _unlit, _lit;
     private int _slotIndex;
 
@@ -62,11 +64,8 @@ internal sealed unsafe class SpriteRenderer(
             _textures.Add(key, set);
         }
 
-        var options = new PipelineOptions("sprite.vert", "sprite.frag", VertexInput.SpriteInstance, RenderTarget.HdrFormat, samples,
-            CompareOp.LessOrEqual, Blend: BlendMode.Alpha);
-        if (needsUnlit && _unlit.Handle == 0) _unlit = PipelineFactory.Create(gd, layout, options, "Sprites");
-        if (needsLit && _lit.Handle == 0)
-            _lit = PipelineFactory.Create(gd, layout, options with { FragmentShader = "sprite_lit.frag", FragmentVariant = 2 }, "Lit sprites");
+        if (needsUnlit && _unlit.Handle == 0) _unlit = PipelineFactory.Create(gd, layout, _litOptions with { FragmentShader = "sprite.frag", FragmentVariant = null }, "Sprites");
+        if (needsLit && _lit.Handle == 0) _lit = PipelineFactory.Create(gd, layout, _litOptions, "Lit sprites");
         return (visible, _batcher.Batches.Count);
     }
 
@@ -81,7 +80,8 @@ internal sealed unsafe class SpriteRenderer(
         DescriptorSet boundSet = default;
         foreach (var batch in _batcher.Batches)
         {
-            var pipeline = batch.Lit ? _lit : _unlit;
+            // The lit shader knows the debug views, and both read the same textures.
+            var pipeline = debug.Select(batch.Lit ? _lit : _unlit, layout, _litOptions);
             if (pipeline.Handle != boundPipeline.Handle) vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, boundPipeline = pipeline);
             var set = _textures[Textures(batch)];
             if (set.Handle != boundSet.Handle)

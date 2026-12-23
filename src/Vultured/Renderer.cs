@@ -407,6 +407,8 @@ public sealed unsafe partial class Renderer : IDisposable
             CompareOp.Less, DepthWrite: true, CullModeFlags.BackBit);
         _opaquePipeline = PipelineFactory.Create(gd, _pipelineLayout, mesh);
         _meshPipelineOptions = mesh;
+        _transparentOptions = mesh with { DepthWrite = false, Blend = BlendMode.Alpha, FragmentVariant = 2 };
+        _debug = new DebugPipelines(gd);
         _outlineHull = PipelineFactory.Create(gd, _pipelineLayout, mesh with
         {
             VertexShader = "outline_hull.vert", FragmentShader = "outline_hull.frag",
@@ -420,8 +422,7 @@ public sealed unsafe partial class Renderer : IDisposable
         };
         _screenSkinnedPrepass = PipelineFactory.Create(gd, _pipelineLayout, skinnedPrepass, "Skinned screen-space prepass");
         // Transparent surfaces are tested against depth but don't write it, so they never hide each other.
-        _transparentPipeline = PipelineFactory.Create(gd, _pipelineLayout,
-            mesh with { DepthWrite = false, Blend = BlendMode.Alpha, FragmentVariant = 2 });
+        _transparentPipeline = PipelineFactory.Create(gd, _pipelineLayout, _transparentOptions);
         _shadowOptions = new PipelineOptions(
             "shadow.vert", null, VertexInput.PositionOnly, ColorFormat: null, SampleCountFlags.Count1Bit,
             CompareOp.Less, DepthWrite: true, CullModeFlags.BackBit, DepthBias: true);
@@ -436,17 +437,17 @@ public sealed unsafe partial class Renderer : IDisposable
         _skyPipeline = PipelineFactory.Create(gd, _pipelineLayout, skyOptions);
         _viewSkyPipeline = PipelineFactory.Create(gd, _pipelineLayout, skyOptions with { FragmentVariant = 1 });
         CreateClouds();
-        _particles = new ParticleRenderer(gd, _pipelineLayout, _samples, texture => CreateMaterial(texture));
-        _trails = new TrailRenderer(gd, _pipelineLayout, _samples, _whiteTexture,
+        _particles = new ParticleRenderer(gd, _pipelineLayout, _samples, _debug, texture => CreateMaterial(texture));
+        _trails = new TrailRenderer(gd, _pipelineLayout, _samples, _debug, _whiteTexture,
             () => AllocateSet(_materialLayout), ReleaseSet,
             (set, texture) => WriteImage(set, 0, texture.Sampler, texture.View));
         CreateSprites();
         _debugLines = new DebugLineRenderer(gd, _pipelineLayout, _samples);
         CreateIbl();
         CreateAtmosphere();
-        _flames = new FlameRenderer(gd, _pipelineLayout, _samples);
+        _flames = new FlameRenderer(gd, _pipelineLayout, _samples, _debug);
         _worldText = new WorldTextRenderer(gd, _pipelineLayout, _samples, texture => CreateMaterial(texture));
-        _terrain = new TerrainRenderer(gd, _pipelineLayout, _samples,
+        _terrain = new TerrainRenderer(gd, _pipelineLayout, _samples, _debug,
             () => AllocateSet(_materialLayout), ReleaseSet, (set, binding, sampler, view) => WriteImage(set, binding, sampler, view));
         _rectQuads = new RectLightQuads(gd, image =>
         {
@@ -626,7 +627,10 @@ public sealed unsafe partial class Renderer : IDisposable
             PrepareWeather(ref uniforms, frame.DescriptorSet, camera);
             PrepareElectricity(_frameIndex, electricArcs);
             PrepareClouds(camera, in uniforms);
-            PrepareScreenSpace(camera, camera, frame.DescriptorSet, _post.Hdr, PostProcessing, ref uniforms);
+            var debugView = DebugViewOf(null);
+            PrepareScreenSpace(camera, camera, frame.DescriptorSet, _post.Hdr,
+                debugView.ShowsData() ? DebugViews.DataPicture : PostProcessing, debugView, ref uniforms);
+            uniforms.ScreenSpace.W = 1f / MathF.Max(Exposure * _exposureMultiplier, 1e-4f);
             PrepareDdgi(frame.DescriptorSet, ref uniforms);
             uniforms.FogGrid = PrepareFog(camera, in uniforms);
             _sun = ProjectSun(in uniforms, _swapchain.Extent, GodRayStrength, LensFlareStrength);
@@ -974,10 +978,14 @@ public sealed unsafe partial class Renderer : IDisposable
         InitializeCloudTargets(cmd);
         _fog.Record(cmd, _frameIndex, frameSet, _profiler);
         RecordScreenSpace(cmd, frameSet, _swapchain.Extent, in uniforms);
-        RecordScenePass(cmd, frameSet, camera, _post.Hdr, _depth, _multisampledColor, _resolvedDepth, refraction);
+        var debugView = DebugViewOf(null);
+        RecordScenePass(cmd, frameSet, camera, _post.Hdr, _depth, _multisampledColor, _resolvedDepth, refraction, debugView: debugView);
         if (_screenSsr) _screenPasses!.CaptureHdr(cmd, _post.Hdr, _profiler);
-        RecordScreenOutlines(cmd, _post.Hdr);
-        RecordLensEffects(cmd, _post, PostProcessing, camera);
+        if (!debugView.ShowsData())
+        {
+            RecordScreenOutlines(cmd, _post.Hdr);
+            RecordLensEffects(cmd, _post, PostProcessing, camera);
+        }
 
         var colorRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
         var swapchainImage = _swapchain.Images[imageIndex];
@@ -985,8 +993,11 @@ public sealed unsafe partial class Renderer : IDisposable
             ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal,
             PipelineStageFlags2.ColorAttachmentOutputBit, AccessFlags2.None,
             PipelineStageFlags2.ColorAttachmentOutputBit, AccessFlags2.ColorAttachmentWriteBit);
-        _post.Record(cmd, _swapchain.Views[imageIndex], _swapchain.Extent, Exposure * _exposureMultiplier, BloomStrength,
-            PostProcessing, in _sun, custom: GetCustomPostFrame(_resolvedDepth ?? _depth));
+        if (debugView.ShowsData())
+            _post.Record(cmd, _swapchain.Views[imageIndex], _swapchain.Extent, exposure: 1f, bloomStrength: 0f, DebugViews.DataPicture, default);
+        else
+            _post.Record(cmd, _swapchain.Views[imageIndex], _swapchain.Extent, Exposure * _exposureMultiplier, BloomStrength,
+                PostProcessing, in _sun, custom: GetCustomPostFrame(_resolvedDepth ?? _depth));
         FinishRecording(cmd, imageIndex, capture);
     }
 
@@ -1066,8 +1077,12 @@ public sealed unsafe partial class Renderer : IDisposable
     private void RecordScenePass(CommandBuffer cmd, DescriptorSet frameSet, Camera camera,
         RenderTarget hdr, RenderTarget depthTarget, RenderTarget? multisampledColor, RenderTarget? depthResolve, RenderTarget? refraction,
         bool terrainVisible = true, bool mainView = true, ViewTargets? viewTargets = null, bool reflection = false, bool showDebugLines = true,
-        bool drawFluids = true)
+        bool drawFluids = true, DebugView debugView = DebugView.Lit)
     {
+        var data = debugView.ShowsData();
+        // The edges are drawn over the lit surfaces at the end, and the motion vectors come from the prepass.
+        _debug.View = debugView == DebugView.LitWireframe ? DebugView.Lit : debugView;
+        var drawSurfaces = debugView != DebugView.MotionVectors;
         var scope = _profiler.Begin(cmd, (Stats.VisibleProjectors > 0, Stats.VisibleDecals > 0) switch
         {
             (true, true) => "Opaque with decals and projectors",
@@ -1075,13 +1090,14 @@ public sealed unsafe partial class Renderer : IDisposable
             (false, true) => "Opaque with decals",
             _ => HasDisplacedObjects ? "Opaque with displacement" : "Opaque",
         });
-        var drawClouds = mainView && _drawClouds;
-        var drawSubsurface = !reflection && DrawSubsurface;
-        var drawEffects = Stats.Particles > 0 || Stats.TrailDraws > 0 || _flames.HasInstances || HasWeatherEffects;
-        var customDepth = !reflection && CustomPostPassCount > 0;
+        var drawClouds = mainView && _drawClouds && !data;
+        var drawSubsurface = !reflection && DrawSubsurface && _debug.View == DebugView.Lit;
+        var drawEffects = (!data || debugView == DebugView.Overdraw)
+            && (Stats.Particles > 0 || Stats.TrailDraws > 0 || _flames.HasInstances || HasWeatherEffects);
+        var customDepth = !reflection && CustomPostPassCount > 0 && !data;
         var storeDepth = drawEffects || customDepth;
         var water = !reflection && _water is { Active: true } activeWater ? activeWater : null;
-        var fluids = !reflection && drawFluids && _fluids is { Active: true } activeFluids ? activeFluids : null;
+        var fluids = !reflection && drawFluids && !data && _fluids is { Active: true } activeFluids ? activeFluids : null;
         var opaque = water is not null || fluids is not null ? OpaqueInputs : null;
         var sceneColor = multisampledColor ?? hdr;
         sceneColor.BeginWrite(cmd);
@@ -1095,6 +1111,11 @@ public sealed unsafe partial class Renderer : IDisposable
             LoadOp = AttachmentLoadOp.DontCare, // The sky covers every pixel the scene leaves.
             StoreOp = AttachmentStoreOp.Store,
         };
+        if (data)
+        {
+            color.LoadOp = AttachmentLoadOp.Clear;
+            color.ClearValue = new ClearValue(debugView == DebugView.Overdraw ? Black : DataBackground);
+        }
         if (!drawEffects) SetSceneColorResolve(cmd, hdr, multisampledColor, ref color);
         var depth = new RenderingAttachmentInfo
         {
@@ -1130,11 +1151,11 @@ public sealed unsafe partial class Renderer : IDisposable
         _vk.CmdBeginRendering(cmd, in renderingInfo);
         SetViewport(cmd, hdr.Extent);
 
-        DrawSurfaceBatches(cmd, _opaqueBatches, transparent: false);
+        if (drawSurfaces) DrawSurfaceBatches(cmd, _opaqueBatches, transparent: false);
         _profiler.End(cmd, scope);
 
-        if (terrainVisible) _terrain.Record(cmd, _profiler);
-        RecordOutlineHulls(cmd);
+        if (terrainVisible && drawSurfaces) _terrain.Record(cmd, _profiler);
+        if (!data) RecordOutlineHulls(cmd);
 
         if (splitOpaque)
         {
@@ -1169,9 +1190,12 @@ public sealed unsafe partial class Renderer : IDisposable
             SetViewport(cmd, hdr.Extent);
         }
 
-        scope = _profiler.Begin(cmd, "Sky composite");
-        DrawSky(cmd, filteredClouds: mainView);
-        _profiler.End(cmd, scope);
+        if (!data)
+        {
+            scope = _profiler.Begin(cmd, "Sky composite");
+            DrawSky(cmd, filteredClouds: mainView);
+            _profiler.End(cmd, scope);
+        }
 
         if (snapshotOpaque)
         {
@@ -1204,25 +1228,28 @@ public sealed unsafe partial class Renderer : IDisposable
             }
             _vk.CmdBeginRendering(cmd, in renderingInfo);
             SetViewport(cmd, hdr.Extent);
-            if (opaque is not null) water?.RecordSurfaces(cmd, frameSet, opaque.Set, camera);
+            if (opaque is not null && drawSurfaces) water?.RecordSurfaces(cmd, frameSet, opaque.Set, camera);
             if (fluids is not null) fluids.RecordComposite(cmd, frameSet, opaque!.Set, camera, fluidTargets!);
             _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _pipelineLayout, 0, 1, in frameSet, 0, null);
             _profiler.End(cmd, scope);
         }
 
         scope = _profiler.Begin(cmd, "Transparent");
-        DrawSurfaceBatches(cmd, _transparentBatches, transparent: true);
+        if (drawSurfaces) DrawSurfaceBatches(cmd, _transparentBatches, transparent: true);
         _profiler.End(cmd, scope);
-        RecordSprites(cmd);
+        if (drawSurfaces) RecordSprites(cmd);
+        if (debugView == DebugView.LitWireframe) RecordEdges(cmd, terrainVisible);
 
+        var drawText = !data || debugView == DebugView.Unlit;
         if (!drawEffects)
         {
             if (showDebugLines) _debugLines.Record(cmd);
             RecordProbeDebug(cmd, frameSet);
-            _worldText.Record(cmd);
+            if (drawText) _worldText.Record(cmd);
             if (showDebugLines) RecordDebugOverlay(cmd);
         }
         _vk.CmdEndRendering(cmd);
+        if (!drawSurfaces) _screenPasses!.RecordMotionPicture(cmd, hdr);
         if (!drawEffects) return;
 
         // Store and reload the scene attachments across the barrier. Depth writes stay disabled
@@ -1254,7 +1281,7 @@ public sealed unsafe partial class Renderer : IDisposable
         RecordParticles(cmd);
         if (showDebugLines) _debugLines.Record(cmd);
         RecordProbeDebug(cmd, frameSet);
-        _worldText.Record(cmd);
+        if (drawText) _worldText.Record(cmd);
         if (showDebugLines) RecordDebugOverlay(cmd);
         _vk.CmdEndRendering(cmd);
         _profiler.End(cmd, scope);
@@ -1652,6 +1679,7 @@ public sealed unsafe partial class Renderer : IDisposable
         foreach (var pipeline in _layerPipelines.Values) _vk.DestroyPipeline(_gd.Device, pipeline, null);
         _refractionSnapshot?.Dispose();
         DisposeSubsurface();
+        _debug.Dispose();
         _vk.DestroyPipeline(_gd.Device, _opaquePipeline, null);
         _vk.DestroyPipeline(_gd.Device, _transparentPipeline, null);
         _vk.DestroyPipeline(_gd.Device, _shadowPipeline, null);

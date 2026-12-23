@@ -311,9 +311,11 @@ public sealed unsafe partial class Renderer
         return new MirrorBinding(this, pool, set, buffer);
     }
 
+    private PipelineOptions MirrorOptions => _meshPipelineOptions with { FragmentShader = "mirror.frag" };
+
     private Pipeline MirrorPipeline() => _mirrorPipeline.Handle != 0 ? _mirrorPipeline
         : _mirrorPipeline = PipelineFactory.Create(_gd, _pipelineLayout,
-            _meshPipelineOptions with { FragmentShader = "mirror.frag" }, "Planar mirror PBR");
+            MirrorOptions, "Planar mirror PBR");
 
     private void BindMirror(CommandBuffer cmd, Node node)
     {

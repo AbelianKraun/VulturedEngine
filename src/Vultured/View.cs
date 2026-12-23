@@ -70,6 +70,7 @@ public sealed class View(Camera camera)
         copy.BloomStrength = BloomStrength;
         copy.GodRayStrength = GodRayStrength;
         copy.LensFlareStrength = LensFlareStrength;
+        copy.DebugView = DebugView;
         copy.LayerMask = LayerMask;
         copy.Order = Order;
         copy.CaptureMirrors = false;
@@ -84,6 +85,8 @@ public sealed class View(Camera camera)
     public float? BloomStrength { get; set; }
     public float? GodRayStrength { get; set; }
     public float? LensFlareStrength { get; set; }
+    /// <summary>What this view shows in place of the lit picture; null follows <see cref="SceneRendering.DebugView"/>.</summary>
+    public DebugView? DebugView { get; set; }
     public uint LayerMask { get; set; } = uint.MaxValue;
     /// <summary>Lower values draw first. Ties follow registration order.</summary>
     public int Order { get; set; }

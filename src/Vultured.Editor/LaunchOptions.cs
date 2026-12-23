@@ -32,6 +32,7 @@ internal static class LaunchOptions
             FrameLimit = frames is null ? null : int.Parse(frames),
             Deterministic = frames is not null, ScreenshotPath = flags.GetValueOrDefault("--screenshot"),
             CaptureDirectory = flags.GetValueOrDefault("--capture-dir") is { } capture ? Path.GetFullPath(capture) : null,
+            DebugView = flags.GetValueOrDefault("--debug-view") is { } debugView ? DebugViews.Parse(debugView) : null,
             InputScript = script is not null && File.Exists(script) ? File.ReadAllText(script) : script,
         };
     }

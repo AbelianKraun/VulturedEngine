@@ -6,7 +6,7 @@ using Silk.NET.Input;
 /// Lights and shadows at night, one station each: a cinema with two projectors in a local fog volume, a grid of 100
 /// clustered point lights under three spots, a room of LTC area lights with light cookies, pillars and terrain with
 /// shadow-casting point lights, a sun-shadow yard, and a studio with soft spot and area light shadows. N switches to daylight for the sun's cascaded shadows; V moves
-/// the camera between the overview and each station. With <c>--shadow-shimmer &lt;metres&gt;</c>
+/// the camera between the overview and each station. U and Y step through the debug views. With <c>--shadow-shimmer &lt;metres&gt;</c>
 /// (tools/shadow-shimmer-test.ps1) the scene starts in daylight at the still sun-shadow view and nudges the camera
 /// sideways by that much: only shadow edges may change.
 /// </summary>
@@ -36,6 +36,7 @@ internal sealed partial class LightingScene : DemoScene
     private bool _day;
     private int _view;
     private Vector3 _start;
+    private DebugViewDemo _debugViews = null!;
 
     public override string Name => "lighting";
     public override string Description =>
@@ -62,6 +63,7 @@ internal sealed partial class LightingScene : DemoScene
         SetDay(shimmer);
         SetView(shimmer ? SunShadowView : 0);
         _start = Scene.MainCamera.Position;
+        _debugViews = _runtime.App.AddBehaviour<DebugViewDemo>(Scene.Root.Add(new Node("Debug views")));
         UpdateAreaLights(0);
         UpdatePointShadows();
     }
@@ -203,7 +205,7 @@ internal sealed partial class LightingScene : DemoScene
             $"T  {(_stripPaused ? "Resume" : "Stop")} strip    C  Cookies {(_cookies ? "on" : "off")}\n" +
             "I  Image / Video    P  Play / Pause    J / K  Seek    S  Projector shadows    B  Beam    F  Optics    " +
             $"H  Point shadows {(_pointShadows ? "on" : "off")}    L  Point lights {_pointLightCount}{plane}\n" +
-            $"O  Spot and area shadows {_softShadows.Mode}    M  Soft shadow quality {Scene.Rendering.SoftShadowQuality}");
+            $"O  Spot and area shadows {_softShadows.Mode}    M  Soft shadow quality {Scene.Rendering.SoftShadowQuality}    U / Y  Debug view {_debugViews.Current}    X  Lit corner");
     }
 
     protected override void OnUnload()

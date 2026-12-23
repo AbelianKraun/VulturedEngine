@@ -21,11 +21,11 @@ internal sealed partial class EditorApp
         [TransformTool.Rect] = EditorIcon.VectorSquare, [TransformTool.Transform] = EditorIcon.Move3d,
     };
 
-    /// <summary>The overlay toolbar's widths in points: the tool group, and the pivot, axes, projection, snap and view groups after it.</summary>
+    /// <summary>The overlay toolbar's widths in points: the tool group, and the pivot, axes, projection, snap, view and debug view groups after it.</summary>
     private const float ToolGroupWidth = 6 * (float)EditorDensity.Compact + 5 * EditorWidgets.SegmentGap;
     private const float OptionGroupWidth = 3 * (float)EditorDensity.Compact + 2 * EditorWidgets.SegmentGap
         + EditorWidgets.SegmentSeparatorWidth + (float)EditorDensity.Compact + EditorWidgets.SegmentChevronWidth
-        + EditorWidgets.SegmentGap + EditorWidgets.SegmentMenuWidth;
+        + 2 * (EditorWidgets.SegmentGap + EditorWidgets.SegmentMenuWidth);
     private const float ControlsPadding = 4;
 
     /// <summary>Where the overlay toolbar ended last frame, so the view axes move below it when they would overlap.</summary>
@@ -33,7 +33,7 @@ internal sealed partial class EditorApp
 
     /// <summary>
     /// The Scene View's overlay toolbar: a translucent pill with the transform tools as one segmented group, then the
-    /// gizmo pivot, gizmo axes and projection toggles, the snap toggle with its settings, and the View menu. It wraps
+    /// gizmo pivot, gizmo axes and projection toggles, the snap toggle with its settings, and the View and debug view menus. It wraps
     /// onto two rows when the view is too narrow for one.
     /// </summary>
     private bool DrawViewportControls(Vector2 min, Vector2 max)
@@ -106,12 +106,21 @@ internal sealed partial class EditorApp
                 if (EditorWidgets.DragFloat("Ortho half height", ref zoom, 0.05f, 0.05f, 10000, "%.2f", ImGuiSliderFlags.AlwaysClamp))
                     _viewCamera.OrthographicSize = zoom;
             }
+            var app = _sceneViewState.AppView;
+            if (EditorWidgets.CheckProperty("App view while editing", ref app)) SetSceneView(_sceneViewState with { AppView = app });
+            if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip("Shows the main camera's picture beside the scene view, as in Play");
+            var preview = _sceneViewState.CameraPreview;
+            if (EditorWidgets.CheckProperty("Camera preview", ref preview)) SetSceneView(_sceneViewState with { CameraPreview = preview });
+            if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip("Shows what the selected camera sees in the corner of the scene view");
             EditorWidgets.Section(EditorIcon.Camera, "Camera bookmarks");
             for (var index = 0; index < _bookmarks.Length; index++) DrawBookmark(index);
             ImGui.EndPopup();
         }
 
         ImGui.EndDisabled();
+        // Also in Play, where the scene view shows the running scene.
+        EditorWidgets.NextSegment();
+        popup |= DrawDebugViewMenu();
         var hovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
         _viewportControlsMax = ImGui.GetWindowPos() + ImGui.GetWindowSize();
         ImGui.End();

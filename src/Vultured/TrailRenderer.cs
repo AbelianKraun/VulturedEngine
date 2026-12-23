@@ -6,7 +6,7 @@ using Silk.NET.Vulkan;
 namespace Vultured;
 
 internal sealed unsafe class TrailRenderer(
-    GraphicsDevice gd, PipelineLayout layout, SampleCountFlags samples, Texture white,
+    GraphicsDevice gd, PipelineLayout layout, SampleCountFlags samples, DebugPipelines debug, Texture white,
     Func<DescriptorSet> allocateSet, Action<DescriptorSet> releaseSet, Action<DescriptorSet, Texture> writeTexture) : IDisposable
 {
     private const ShaderStageFlags Stages = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
@@ -28,6 +28,8 @@ internal sealed unsafe class TrailRenderer(
     private readonly List<Slot> _slots = [];
     private readonly TrailBatcher _batcher = new();
     private readonly Dictionary<Texture, DescriptorSet> _textures = [];
+    private readonly PipelineOptions _options = new("trail.vert", "trail.frag", VertexInput.Trail, RenderTarget.HdrFormat,
+        samples, CompareOp.Less, Blend: BlendMode.Alpha, Topology: PrimitiveTopology.TriangleStrip);
     private Pipeline _alpha;
     private Pipeline _additive;
     private Constants _constants;
@@ -72,11 +74,9 @@ internal sealed unsafe class TrailRenderer(
 
         _constants.ViewProjection = viewProjection;
         _constants.Params = new Vector4(camera.Near, camera.Far, 0, 0);
-        var options = new PipelineOptions("trail.vert", "trail.frag", VertexInput.Trail, RenderTarget.HdrFormat,
-            samples, CompareOp.Less, Blend: BlendMode.Alpha, Topology: PrimitiveTopology.TriangleStrip);
-        if (_alpha.Handle == 0) _alpha = PipelineFactory.Create(gd, layout, options, "Alpha trail ribbons");
+        if (_alpha.Handle == 0) _alpha = PipelineFactory.Create(gd, layout, _options, "Alpha trail ribbons");
         if (_additive.Handle == 0)
-            _additive = PipelineFactory.Create(gd, layout, options with { Blend = BlendMode.Additive }, "Additive trail ribbons");
+            _additive = PipelineFactory.Create(gd, layout, _options with { Blend = BlendMode.Additive }, "Additive trail ribbons");
         return (vertexCount, _batcher.Batches.Count);
     }
 
@@ -90,7 +90,7 @@ internal sealed unsafe class TrailRenderer(
         DescriptorSet boundTexture = default;
         foreach (var batch in _batcher.Batches)
         {
-            var pipeline = batch.Additive ? _additive : _alpha;
+            var pipeline = debug.SelectEffect(batch.Additive ? _additive : _alpha, layout, _options);
             if (pipeline.Handle != boundPipeline.Handle)
             {
                 vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline);

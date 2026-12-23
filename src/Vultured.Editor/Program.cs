@@ -65,7 +65,7 @@ try
         {
             var edit = args is ["edit", ..];
             var (scene, flags) = ReadOptions(args, edit ? 2 : args is ["launcher", ..] ? 1 : 0, editor: edit);
-            if (!edit && (scene is not null || flags.ContainsKey("--additive")))
+            if (!edit && (scene is not null || flags.ContainsKey("--additive") || flags.ContainsKey("--debug-view")))
                 throw new ArgumentException("The launcher accepts --frames, --screenshot, --validation, --input-script and --size.");
             var recents = RecentProjects.ForUser();
             Workspace? workspace;
@@ -158,7 +158,7 @@ try
                   ide <project-directory>
                   edit <project-directory> [scene] [--additive Scene2,Scene3] [--play-on-start] [--input-script SCRIPT]
                   play <project-directory> [scene] [--additive Scene2,Scene3]
-                  edit/play also accept [--frames N] [--screenshot PATH | --capture-dir FOLDER] [--size WIDTHxHEIGHT] [--validation]
+                  edit/play also accept [--frames N] [--screenshot PATH | --capture-dir FOLDER] [--size WIDTHxHEIGHT] [--debug-view NAME] [--validation]
                   tools
                   call <project-directory> <operation> ['{"argument":"value"}']
                   mcp <project-directory>
@@ -194,7 +194,7 @@ static (string? Scene, Dictionary<string, string?> Flags) ReadOptions(string[] a
             case "--update-ready" when args is ["launcher", ..] && index + 1 < args.Length:
                 flags.Add(value, args[++index]);
                 break;
-            case "--frames" or "--screenshot" or "--capture-dir" or "--input-script" or "--size" or "--additive" when index + 1 < args.Length:
+            case "--frames" or "--screenshot" or "--capture-dir" or "--input-script" or "--size" or "--additive" or "--debug-view" when index + 1 < args.Length:
                 flags.Add(value, args[++index]);
                 break;
             default:

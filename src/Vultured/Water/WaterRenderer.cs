@@ -29,6 +29,7 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
     private readonly GraphicsDevice _gd;
     private Vk Vk => _gd.Vk;
     private readonly SampleCountFlags _samples;
+    private readonly DebugPipelines _debug;
     private readonly DescriptorSetLayout _frameLayout, _sceneLayout, _bodyLayout;
     private readonly PipelineLayout _graphicsLayout, _computeLayout;
     private readonly Pipeline _graphicsPipeline, _computePipeline;
@@ -39,10 +40,11 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
     private Mesh? _oceanMesh;
 
     /// <param name="sceneLayout">Layout of <see cref="OpaqueSceneInputs.Set"/>, bound at set 1 while surfaces draw.</param>
-    public WaterRenderer(GraphicsDevice gd, DescriptorSetLayout frameLayout, DescriptorSetLayout sceneLayout, SampleCountFlags samples)
+    public WaterRenderer(GraphicsDevice gd, DescriptorSetLayout frameLayout, DescriptorSetLayout sceneLayout, SampleCountFlags samples, DebugPipelines debug)
     {
         _gd = gd;
         _samples = samples;
+        _debug = debug;
         _frameLayout = frameLayout;
         _sceneLayout = sceneLayout;
         _bodyLayout = CreateSetLayout("Water surface resources",
@@ -224,7 +226,8 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
             var settings = body.Current;
             var fft = body.HasOceanWaves && settings.Preset == WaterPreset.Realistic && surface.Ocean is not null ? _fft : null;
             var layout = fft?.GraphicsLayout ?? _graphicsLayout;
-            Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, fft?.Graphics ?? _graphicsPipeline);
+            Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics,
+                _debug.Select(fft?.Graphics ?? _graphicsPipeline, layout, SurfaceOptions(fft is null ? "water" : "ocean")));
             if (fft is not null)
             {
                 var maps = surface.Ocean!.Sample;

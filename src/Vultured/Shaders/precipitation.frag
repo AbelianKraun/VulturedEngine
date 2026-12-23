@@ -13,6 +13,10 @@ layout(location = 2) flat in vec2 effect;
 layout(location = 0) out vec4 outColor;
 
 void main() {
+    if (debugView != 0) {
+        outColor = OVERDRAW_LAYER;
+        return;
+    }
     float alpha;
     vec3 color;
     float radius = length(uv);

@@ -60,6 +60,7 @@ internal enum EditorIcon : ushort
     PanelsTopLeft = 0xe12c,
     Pause = 0xe12e,
     PersonStanding = 0xe21e,
+    Pin = 0xe259,
     Play = 0xe13c,
     Plus = 0xe13d,
     Projector = 0xe4af,

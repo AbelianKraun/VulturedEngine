@@ -10,6 +10,10 @@ layout(location = 1) flat in vec3 radiance;
 layout(location = 0) out vec4 outColor;
 
 void main() {
+    if (debugView != 0) {
+        outColor = OVERDRAW_LAYER;
+        return;
+    }
     float x = abs(uv.x);
     float core = 1.0 - smoothstep(0.05, 0.25, x);
     float halo = 0.20 * pow(max(1.0 - x, 0.0), 2.0);

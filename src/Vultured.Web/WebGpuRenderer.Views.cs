@@ -25,6 +25,7 @@ internal sealed partial class WebGpuRenderer
             var (left, top, width, height) = view.Viewport.PixelArea(target.Width, target.Height);
             if (width == 0 || height == 0) continue;
             var camera = view.Camera;
+            var debugView = BrowserDebugView(DebugViews.Resolve(forced: null, view, rendering));
             var projection = WebSceneRendering.ViewProjection(camera, (float)width / height);
             System.Numerics.Matrix4x4.Invert(projection, out var inverse);
             // No froxel fog or screen-space passes of its own; the w flag marches the clouds per pixel in the sky pass.
@@ -32,8 +33,9 @@ internal sealed partial class WebGpuRenderer
             {
                 ViewProjection = projection, InverseViewProjection = inverse, Eye = new(camera.Position, _frame.Eye.W),
                 View = WebSceneRendering.Viewport(camera, width, height), FogGrid = default, ScreenSpace = new(0, 0, 0, 1),
+                SunColor = _frame.SunColor with { W = (float)debugView },
             };
-            var post = PostUniforms.Create(view.PostProcessing ?? rendering.PostProcessing, view.Exposure ?? rendering.Exposure,
+            var post = debugView.ShowsData() ? DataPost() : PostUniforms.Create(view.PostProcessing ?? rendering.PostProcessing, view.Exposure ?? rendering.Exposure,
                 view.BloomStrength ?? rendering.BloomStrength, (ulong)_frameNumber);
             DrawView(TextureId(assets, target.Image), left, top, width, height, Bytes(frame), Bytes(post), (int)view.LayerMask);
         }

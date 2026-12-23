@@ -30,7 +30,7 @@ void main() {
         return;
     }
 #endif
-    if (object.baseColor.y > 0.5) {
+    if (debugView == 0 && object.baseColor.y > 0.5) {
         vec3 lodColor = lod == 0 ? vec3(0.12, 0.88, 0.27) : lod == 1 ? vec3(1.0, 0.55, 0.06) : vec3(0.13, 0.48, 1.0);
         outColor = vec4(lodColor * mix(0.45, 1.0, t), 1.0);
         return;

@@ -13,7 +13,7 @@ struct Frame {
     sun_projection: mat4x4f,
     eye_count: vec4f,
     sun_direction: vec4f,
-    sun_color: vec4f,
+    sun_color: vec4f,     // w = the debug view (DebugView.cs), 0 for the lit picture
     horizon: vec4f,
     zenith: vec4f,
     ground: vec4f,
@@ -383,6 +383,7 @@ struct HullVaryings {
 }
 
 @fragment fn hull_fragment(input: HullVaryings) -> @location(0) vec4f {
+    if shows_data() { discard; }
     map_surface(input.position, input.normal, input.uv, dpdx(input.uv), dpdy(input.uv), dpdx(input.position), dpdy(input.position));
     let alpha = sample_surface(albedo_map, albedo_sampler).a * instance.base_color.a;
     if alpha < instance.surface.z { discard; }
@@ -1344,6 +1345,77 @@ fn parallax(position: vec3f, normal: vec3f, uv: vec2f, dx: vec2f, dy: vec2f, dpd
     return result;
 }
 
+// The debug views the browser draws (debugSurface in surface_lighting.glsl). DebugViews.ForBrowser sends 0 for the others.
+const DEBUG_UNLIT = 1;
+const DEBUG_NORMALS = 4;
+const DEBUG_ROUGHNESS = 5;
+const DEBUG_METALLIC = 6;
+const DEBUG_AMBIENT_OCCLUSION = 7;
+const DEBUG_DEPTH = 8;
+const DEBUG_LIGHTING_ONLY = 10;
+const DEBUG_LIGHT_COMPLEXITY = 16;
+
+fn debug_view() -> i32 { return i32(frame.sun_color.w); }
+
+// Whether the picture shows values of the surfaces, without sky, effects or outlines.
+fn shows_data() -> bool { return debug_view() != 0 && debug_view() != DEBUG_LIGHTING_ONLY; }
+
+// The values are written for an sRGB target, so a value of 0.5 reads 128 in a screenshot.
+fn debug_display(value: vec3f) -> vec4f {
+    let v = clamp(value, vec3f(0), vec3f(1));
+    return vec4f(select(v / 12.92, pow((v + 0.055) / 1.055, vec3f(2.4)), v > vec3f(0.04045)), 1);
+}
+
+// Blue, cyan, green, yellow, red from 0 to 1.
+fn debug_ramp(value: f32) -> vec3f {
+    let t = clamp(value, 0.0, 1.0) * 4.0;
+    var color = mix(vec3f(0.10, 0.18, 0.75), vec3f(0.05, 0.70, 0.90), clamp(t, 0.0, 1.0));
+    color = mix(color, vec3f(0.15, 0.75, 0.25), clamp(t - 1.0, 0.0, 1.0));
+    color = mix(color, vec3f(0.98, 0.82, 0.12), clamp(t - 2.0, 0.0, 1.0));
+    return mix(color, vec3f(0.90, 0.12, 0.10), clamp(t - 3.0, 0.0, 1.0));
+}
+
+fn debug_light_count(position: vec3f) -> i32 {
+    var count = 0;
+    for (var i = 0u; i < u32(frame.eye_count.w); i++) {
+        let light = frame.lights[i];
+        if light.extra.x > 0.5 {
+            let delta = position - light.position_range.xyz;
+            let lit = light.extra.w > 0.5 || dot(delta, light.direction_scale.xyz) > 0.0;
+            if lit && dot(delta, delta) < light.position_range.w * light.position_range.w { count++; }
+            continue;
+        }
+        var l: vec3f;
+        if light_attenuation(light, position, &l) > 0.0 { count++; }
+    }
+    return count;
+}
+
+fn debug_surface(position: vec3f, n: vec3f, albedo: vec3f, metallic: f32, roughness: f32, occlusion: f32, pixel: vec2f) -> vec4f {
+    switch debug_view() {
+        case DEBUG_UNLIT: { return vec4f(albedo, 1); }
+        case DEBUG_NORMALS: { return debug_display(n * 0.5 + 0.5); }
+        case DEBUG_ROUGHNESS: { return debug_display(vec3f(roughness)); }
+        case DEBUG_METALLIC: { return debug_display(vec3f(metallic)); }
+        case DEBUG_AMBIENT_OCCLUSION: {
+            var ao = 1.0;
+            if opaque_pass && frame.screen_space.x > 0.0 { ao = mix(1.0, textureLoad(screen_ao, vec2i(pixel), 0).r, frame.screen_space.x); }
+            return debug_display(vec3f(ao * occlusion));
+        }
+        case DEBUG_DEPTH: { // Logarithmic from the near plane (black) to the far plane (white).
+            let corner = frame.inverse_view_projection * vec4f(0, 0, 1, 1);
+            let far = clip_view_depth(frame.view_projection * vec4f(corner.xyz / corner.w, 1));
+            let depth = clip_view_depth(frame.view_projection * vec4f(position, 1));
+            return debug_display(vec3f(log(max(depth / frame.view.z, 1.0)) / log(max(far / frame.view.z, 1.001))));
+        }
+        default: {
+            let count = debug_light_count(position);
+            if count == 0 { return debug_display(vec3f(0.08, 0.09, 0.12)); }
+            return debug_display(debug_ramp(f32(count - 1) / 7.0));
+        }
+    }
+}
+
 @fragment fn fragment_main(input: Varyings) -> @location(0) vec4f {
     // Cookies pick their mip from these; derivatives need uniform control flow, so they come before the light loop.
     let dpdx_world = dpdx(input.position);
@@ -1370,9 +1442,15 @@ fn parallax(position: vec3f, normal: vec3f, uv: vec2f, dx: vec2f, dy: vec2f, dpd
         dpdx_world, dpdy_world, WeatheredSurface(n, layered.albedo, layered.metallic, max(layered.roughness, 0.045)));
     let weathered = weather_surface(input.position, geometric_normal, soaked);
     n = weathered.n;
-    let color = weathered.albedo;
+    if shows_data() {
+        let glow = select(vec3f(0), emissive, debug_view() == DEBUG_UNLIT);
+        return vec4f(debug_surface(input.position, n, weathered.albedo + glow, weathered.metallic, weathered.roughness,
+            mix(1.0, ao, instance.emissive_occlusion.w), input.clip.xy).rgb, albedo.a);
+    }
+    let lighting_only = debug_view() == DEBUG_LIGHTING_ONLY;
+    let color = select(weathered.albedo, vec3f(0.5), lighting_only);
     let roughness = weathered.roughness;
-    let metallic = weathered.metallic;
+    let metallic = select(weathered.metallic, 0.0, lighting_only);
     let sun = direction(-frame.sun_direction.xyz);
     let toon = instance.toon;
     let coated = toon.x < 0.0 && instance.coat.w > 0.0;
@@ -1426,7 +1504,7 @@ fn parallax(position: vec3f, normal: vec3f, uv: vec2f, dx: vec2f, dy: vec2f, dpd
             surface_light(n, coat_n, v, l, color, roughness, metallic, view_sheen);
     }
     let view_depth = clip_view_depth(frame.view_projection * vec4f(input.position, 1));
-    return vec4f(apply_fog(result + emissive, input.clip.xy, view_depth), albedo.a);
+    return vec4f(apply_fog(result + select(emissive, vec3f(0), lighting_only), input.clip.xy, view_depth), albedo.a);
 }
 
 // The screen prepass (mesh_prepass.frag): the weathered roughness and the mapped normal of each opaque surface, which
@@ -1561,6 +1639,7 @@ fn upsample_cloud(uv: vec2f) -> vec4f {
 }
 
 @fragment fn sky_fragment(input: Screen) -> @location(0) vec4f {
+    if shows_data() { return vec4f(0.012, 0.014, 0.018, 1); }
     let near = frame.inverse_view_projection * vec4f(input.ndc, 0, 1);
     let far = frame.inverse_view_projection * vec4f(input.ndc, 1, 1);
     let view_direction = direction(far.xyz / far.w - near.xyz / near.w);
@@ -1672,6 +1751,7 @@ fn glsl_mod1(x: f32, y: f32) -> f32 { return x - y * floor(x / y); }
 }
 
 @fragment fn precipitation_fragment(input: PrecipitationVaryings) -> @location(0) vec4f {
+    if shows_data() { discard; }
     let kind = weather_draw.kind.x;
     var alpha: f32;
     var color: vec3f;
@@ -1750,6 +1830,7 @@ override particle_additive: bool = false;
 }
 
 @fragment fn particle_fragment(input: ParticleVaryings) -> @location(0) vec4f {
+    if shows_data() { discard; }
     let texel = textureSample(particle_sprite, particle_sampler, input.uv) * input.color;
     return soft_blended(texel, input.clip.xy, input.view_depth, input.softness);
 }
@@ -1790,6 +1871,7 @@ struct TrailVaryings {
 }
 
 @fragment fn trail_fragment(input: TrailVaryings) -> @location(0) vec4f {
+    if shows_data() { discard; }
     let texel = textureSample(particle_sprite, particle_sampler, input.uv) * input.color;
     return soft_blended(texel, input.clip.xy, input.view_depth, input.softness);
 }
@@ -1843,6 +1925,12 @@ fn sprite_uv(input: SpriteVaryings) -> vec2f {
     let span = input.uv.zw - input.uv.xy;
     let texel = textureSampleGrad(sprite_texture, sprite_sampler, sprite_uv(input), dpdx(input.tile) * span, dpdy(input.tile) * span) * input.color;
     if texel.a <= 0.0 { discard; }
+    if debug_view() != 0 {
+        if debug_view() == DEBUG_LIGHTING_ONLY { return vec4f(vec3f(0.5), texel.a); }
+        let face = direction(cross(input.axis_x.xyz, input.axis_y.xyz));
+        let n = select(face, -face, dot(face, view_direction_from(input.position)) < 0.0);
+        return vec4f(debug_surface(input.position, n, texel.rgb, 0.0, 1.0, 1.0, input.clip.xy).rgb, texel.a);
+    }
     return vec4f(apply_fog(texel.rgb, input.clip.xy, input.view_depth), texel.a);
 }
 
@@ -1853,7 +1941,7 @@ fn sprite_uv(input: SpriteVaryings) -> vec2f {
     let uv = sprite_uv(input);
     let uv_dx = dpdx(input.tile) * span;
     let uv_dy = dpdy(input.tile) * span;
-    let texel = textureSampleGrad(sprite_texture, sprite_sampler, uv, uv_dx, uv_dy) * input.color;
+    var texel = textureSampleGrad(sprite_texture, sprite_sampler, uv, uv_dx, uv_dy) * input.color;
     let slope = (textureSampleGrad(sprite_normals, sprite_normal_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0) * input.normal_strength;
     if texel.a <= 0.0 { discard; }
     let t = direction(input.axis_x.xyz);
@@ -1863,6 +1951,8 @@ fn sprite_uv(input: SpriteVaryings) -> vec2f {
     var face = direction(cross(t, b));
     face = select(face, -face, dot(face, v) < 0.0);
     let n = direction(t * slope.x + b * slope.y + face * sqrt(max(1.0 - dot(slope, slope), 0.01)));
+    if shows_data() { return vec4f(debug_surface(input.position, n, texel.rgb, 0.0, 1.0, 1.0, input.clip.xy).rgb, texel.a); }
+    if debug_view() == DEBUG_LIGHTING_ONLY { texel = vec4f(vec3f(0.5), texel.a); }
     let sun = direction(-frame.sun_direction.xyz);
     var result = environment(texel.rgb, 0.0, 1.0, n, v, input.clip.xy);
     result += frame.sun_color.rgb * shadow(input.position, face, sun) * shade(n, v, sun, texel.rgb, 1.0, 0.0);
@@ -2193,6 +2283,9 @@ fn toon_water(position: vec3f, uv: vec2f, depth: f32, normal: vec3f, view: vec3f
     let pixel_uv = input.clip.xy / frame.view.xy;
     var uv = pixel_uv;
     let depth = opaque_depth_at(uv);
+    if shows_data() {
+        return debug_surface(position, normal, water.deep_color.rgb, 0.0, select(0.16, water.shore.w, water.ripple_grid.w == 1.0), 1.0, input.clip.xy);
+    }
     if stylized {
         let highlights = water_point_highlights(position, normal, view, 0.2, true, dpdx_world, dpdy_world);
         return vec4f(toon_water(position, uv, depth, normal, view, light) + highlights, 1);
@@ -3193,6 +3286,7 @@ fn glyph_layer(rgba: vec4f, coverage: f32) -> vec4f {
 }
 
 @fragment fn world_text_fragment(input: GlyphVaryings) -> @location(0) vec4f {
+    if shows_data() && debug_view() != DEBUG_UNLIT { discard; }
     let texel = 1.0 / vec2f(textureDimensions(world_text_atlas));
     let distance = glyph_distance(input.uv, input.rect, texel);
     let edge = clamp(0.5 * fwidth(distance), 0.02, 2.0);

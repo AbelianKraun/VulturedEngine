@@ -17,6 +17,7 @@ internal sealed partial class EditorApp
     private Vector2 _gameOrigin;
     private bool _sceneHovered;
     private bool _gameHovered;
+    private bool _showGame;
     private readonly GameFullscreen _gameFullscreen = new();
     private double _fullscreenSince;
 
@@ -36,11 +37,14 @@ internal sealed partial class EditorApp
         _sceneImage = Ui.RegisterViewTexture(_sceneTexture);
         _gameImage = Ui.RegisterViewTexture(_gameTexture);
         Renderer.CanvasInViewOnly = true;
+        OpenSceneViewState();
     }
 
     private void DrawViewport()
     {
         _sceneHovered = _gameHovered = false;
+        _previewCamera = null;
+        _showGame = _play is not null || _sceneViewState.AppView;
         // While the game holds the cursor, the editor UI ignores the mouse, so clicks stay in the game.
         var io = ImGui.GetIO();
         if (_playInput?.Captured == true) io.ConfigFlags |= ImGuiConfigFlags.NoMouse;
@@ -64,15 +68,15 @@ internal sealed partial class EditorApp
             _focusViewport = false;
         }
         ImGui.PushStyleColor(ImGuiCol.WindowBg, EditorPalette.Color(Palette.Canvas));
-        if (_play is null) ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
+        if (!_showGame) ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
         var visible = EditorWidgets.BeginPanel(EditorDock.Viewport, ref _viewportOpen, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse, minimumWidth: 320);
-        if (_play is null) ImGui.PopStyleVar();
+        if (!_showGame) ImGui.PopStyleVar();
         ImGui.PopStyleColor();
         if (visible)
         {
             _sceneViewFocused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
             var available = ImGui.GetContentRegionAvail();
-            if (_play is null)
+            if (!_showGame)
             {
                 if (available.X >= 1 && available.Y >= 1) DrawSceneViewport(available);
             }
@@ -113,7 +117,7 @@ internal sealed partial class EditorApp
         if (_playInput is not null) _playInput.PointerOrigin = _gameOrigin;
         ResizeView(_gameTexture, size);
         ImGui.Image(_gameImage, size);
-        _gameHovered = ImGui.IsItemHovered();
+        _gameHovered = _play is not null && ImGui.IsItemHovered();
     }
 
     private void ClickGame()
@@ -208,6 +212,7 @@ internal sealed partial class EditorApp
     {
         _views.Clear();
         _sceneView.CaptureMirrors = _play is null;
+        _sceneView.DebugView = _sceneViewState.DebugView;
 
         var gameIndex = 0;
         var lastWindowView = (View?)null;
@@ -231,6 +236,8 @@ internal sealed partial class EditorApp
             if (lastWindowView is null)
             {
                 _gameView.Camera = Scene.MainCamera;
+                _gameView.LayerMask = uint.MaxValue;
+                _gameView.CaptureMirrors = true;
                 _views.Add(_gameView);
             }
             else
@@ -239,6 +246,15 @@ internal sealed partial class EditorApp
                 lastWindowView.ShowCanvas = true;
             }
         }
-        if (_play is null || !_gameFullscreen.Active) _views.Add(_sceneView);
+        else if (_showGame)
+        {
+            _gameView.Camera = Scene.MainCamera;
+            _gameView.LayerMask = Scene.MainCameraNode?.Components?.Camera?.LayerMask ?? uint.MaxValue;
+            _gameView.CaptureMirrors = false;
+            _views.Add(_gameView);
+        }
+        if (_play is not null && _gameFullscreen.Active) return;
+        if (_previewCamera?.Runtime.Camera == _previewView.Camera) _views.Add(_previewView);
+        _views.Add(_sceneView);
     }
 }
