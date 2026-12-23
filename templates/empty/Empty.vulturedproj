@@ -1,0 +1,9 @@
+{
+  "name": "Empty",
+  "startupScene": "Main",
+  "version": 1,
+  "projectVersion": "1.0.0",
+  "build": {
+    "runtime": "browser-wasm"
+  }
+}

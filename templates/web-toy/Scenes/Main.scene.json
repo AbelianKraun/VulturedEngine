@@ -1,0 +1,193 @@
+{
+  "version": 4,
+  "root": {
+    "name": "Root",
+    "id": "63a19db9-a9ac-54dc-9784-e8108de74914",
+    "children": [
+      {
+        "name": "Main Camera",
+        "id": "604796e8-5ca0-5f5f-b6b1-2b14a1f1ff27",
+        "position": {
+          "x": 0,
+          "y": 3,
+          "z": 11
+        },
+        "rotation": {
+          "x": -0.01745,
+          "y": 0.0,
+          "z": 0.0,
+          "w": 0.99985
+        },
+        "components": {
+          "camera": {
+            "main": true,
+            "fieldOfView": 0.87266,
+            "near": 0.1,
+            "far": 400
+          }
+        }
+      },
+      {
+        "name": "Sun",
+        "id": "d5432534-6e63-5504-ad31-11ef574ed610",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "rotation": {
+          "x": -0.29046,
+          "y": 0.24684,
+          "z": 0.07783,
+          "w": 0.92122
+        },
+        "components": {
+          "directionalLight": {
+            "color": {
+              "x": 1,
+              "y": 0.86,
+              "z": 0.74
+            },
+            "intensity": 3.5
+          }
+        }
+      },
+      {
+        "name": "Floor",
+        "id": "b9e2b333-636a-5abc-9617-b6295c7f4c5d",
+        "position": {
+          "x": 0,
+          "y": -1.2,
+          "z": 0
+        },
+        "scale": {
+          "x": 13,
+          "y": 0.6,
+          "z": 13
+        },
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Cylinder",
+            "material": "builtin:Default"
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.16,
+              "y": 0.13,
+              "z": 0.28,
+              "w": 1
+            },
+            "roughness": 0.35,
+            "metallic": 0.2
+          }
+        }
+      },
+      {
+        "name": "Backdrop",
+        "id": "ed1dac23-2841-5e4d-9eee-8902d78a55c0",
+        "position": {
+          "x": 0,
+          "y": 4,
+          "z": -7
+        },
+        "scale": {
+          "x": 40,
+          "y": 18,
+          "z": 0.3
+        },
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Cube",
+            "material": "builtin:Default"
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.22,
+              "y": 0.16,
+              "z": 0.4,
+              "w": 1
+            },
+            "roughness": 0.9,
+            "metallic": 0
+          }
+        }
+      },
+      {
+        "name": "Lamp 1",
+        "id": "0c0d06a4-100c-5cb5-a663-4aad7cb89bb7",
+        "position": {
+          "x": -4.4,
+          "y": 2.4,
+          "z": 2.5
+        },
+        "components": {
+          "pointLight": {
+            "color": {
+              "x": 6,
+              "y": 1.2,
+              "z": 3.2
+            },
+            "intensity": 2.5,
+            "range": 11
+          }
+        }
+      },
+      {
+        "name": "Lamp 2",
+        "id": "2f21760b-d9bb-5816-acb2-c712cdb58a67",
+        "position": {
+          "x": 4.4,
+          "y": 2.4,
+          "z": 2.5
+        },
+        "components": {
+          "pointLight": {
+            "color": {
+              "x": 1,
+              "y": 3.2,
+              "z": 6
+            },
+            "intensity": 2.5,
+            "range": 11
+          }
+        }
+      },
+      {
+        "name": "Game",
+        "id": "a145eced-cbd5-5296-9c33-598d03eb1615",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "behaviours": [
+          "Scripts.BubbleGame"
+        ],
+        "behaviourFields": {
+          "Scripts.BubbleGame": {
+            "BubblePrefab": "Bubble.prefab.json"
+          }
+        }
+      }
+    ]
+  },
+  "lighting": {
+    "skyZenith": {
+      "x": 0.1,
+      "y": 0.07,
+      "z": 0.22
+    },
+    "skyHorizon": {
+      "x": 0.3,
+      "y": 0.16,
+      "z": 0.36
+    },
+    "groundColor": {
+      "x": 0.08,
+      "y": 0.06,
+      "z": 0.12
+    },
+    "shadowDistance": 24,
+    "cloudCoverage": 0
+  }
+}

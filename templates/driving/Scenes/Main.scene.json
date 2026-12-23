@@ -1,0 +1,1602 @@
+{
+  "version": 4,
+  "root": {
+    "name": "Root",
+    "id": "12e7bd3b-8866-5bda-b16c-8fc8344d25ae",
+    "children": [
+      {
+        "name": "Main Camera",
+        "id": "f0a9a506-229e-59de-ad23-506cd931bf6b",
+        "position": {
+          "x": 60,
+          "y": 18,
+          "z": 34
+        },
+        "rotation": {
+          "x": -0.16925,
+          "y": 0.45326,
+          "z": 0.08811,
+          "w": 0.87071
+        },
+        "components": {
+          "camera": {
+            "main": true,
+            "fieldOfView": 1.01229,
+            "near": 0.1,
+            "far": 400
+          }
+        }
+      },
+      {
+        "name": "Sun",
+        "id": "59e1ff4f-99ae-5663-87e2-f777d9f11cc1",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "rotation": {
+          "x": -0.28195,
+          "y": 0.47276,
+          "z": 0.16278,
+          "w": 0.81884
+        },
+        "components": {
+          "directionalLight": {
+            "color": {
+              "x": 1,
+              "y": 0.93,
+              "z": 0.82
+            },
+            "intensity": 4.5
+          }
+        }
+      },
+      {
+        "name": "Ground",
+        "id": "92559866-ab51-5a33-ab8d-72da6c9ef1e4",
+        "position": {
+          "x": 0,
+          "y": -0.5,
+          "z": 0
+        },
+        "scale": {
+          "x": 700,
+          "y": 1,
+          "z": 700
+        },
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Cube",
+            "material": "builtin:Default"
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.2,
+              "y": 0.36,
+              "z": 0.13,
+              "w": 1
+            },
+            "roughness": 0.97,
+            "metallic": 0
+          },
+          "body": {
+            "motion": 0,
+            "shape": 0
+          }
+        }
+      },
+      {
+        "name": "Track",
+        "id": "c3208226-fc78-5d7e-8e90-93a932c03f3e",
+        "position": {
+          "x": 0,
+          "y": 0.05,
+          "z": 0
+        },
+        "components": {
+          "meshRenderer": {},
+          "path": {
+            "type": 1,
+            "closed": true,
+            "autoHandles": true,
+            "points": [
+              {
+                "position": {
+                  "x": 46.0,
+                  "y": 0,
+                  "z": -0.0
+                },
+                "scale": 1
+              },
+              {
+                "position": {
+                  "x": 41.44457,
+                  "y": 0,
+                  "z": -20.053
+                },
+                "scale": 1
+              },
+              {
+                "position": {
+                  "x": 28.68053,
+                  "y": 0,
+                  "z": -32.2293
+                },
+                "scale": 1
+              },
+              {
+                "position": {
+                  "x": 10.23596,
+                  "y": 0,
+                  "z": -33.15279
+                },
+                "scale": 1
+              },
+              {
+                "position": {
+                  "x": -10.23596,
+                  "y": 0,
+                  "z": -25.34288
+                },
+                "scale": 1
+              },
+              {
+                "position": {
+                  "x": -28.68053,
+                  "y": 0,
+                  "z": -14.68059
+                },
+                "scale": 1
+              },
+              {
+                "position": {
+                  "x": -41.44457,
+                  "y": 0,
+                  "z": -5.98003
+                },
+                "scale": 1
+              },
+              {
+                "position": {
+                  "x": -46.0,
+                  "y": 0,
+                  "z": -0.0
+                },
+                "scale": 1
+              },
+              {
+                "position": {
+                  "x": -41.44457,
+                  "y": 0,
+                  "z": 5.98003
+                },
+                "scale": 1
+              },
+              {
+                "position": {
+                  "x": -28.68053,
+                  "y": 0,
+                  "z": 14.68059
+                },
+                "scale": 1
+              },
+              {
+                "position": {
+                  "x": -10.23596,
+                  "y": 0,
+                  "z": 25.34288
+                },
+                "scale": 1
+              },
+              {
+                "position": {
+                  "x": 10.23596,
+                  "y": 0,
+                  "z": 33.15279
+                },
+                "scale": 1
+              },
+              {
+                "position": {
+                  "x": 28.68053,
+                  "y": 0,
+                  "z": 32.2293
+                },
+                "scale": 1
+              },
+              {
+                "position": {
+                  "x": 41.44457,
+                  "y": 0,
+                  "z": 20.053
+                },
+                "scale": 1
+              }
+            ],
+            "geometry": 2,
+            "width": 11,
+            "spacing": 0.6,
+            "metersPerV": 4
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.13,
+              "y": 0.135,
+              "z": 0.15,
+              "w": 1
+            },
+            "roughness": 0.9
+          }
+        }
+      },
+      {
+        "name": "Race",
+        "id": "347f947c-657c-512e-af5a-740368a70b22",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "behaviours": [
+          "Scripts.LapTimer"
+        ],
+        "children": [
+          {
+            "name": "Start and finish",
+            "id": "b57e7196-7cf3-514a-a733-b758a6172367",
+            "position": {
+              "x": 46.0,
+              "y": 0,
+              "z": -0.0
+            },
+            "rotation": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0,
+              "w": 1.0
+            },
+            "behaviours": [
+              "Scripts.Checkpoint"
+            ],
+            "components": {
+              "body": {
+                "motion": 0,
+                "shape": 0,
+                "boxSize": {
+                  "x": 11,
+                  "y": 5,
+                  "z": 1
+                },
+                "offset": {
+                  "x": 0,
+                  "y": 2.5,
+                  "z": 0
+                },
+                "isTrigger": true
+              }
+            },
+            "children": [
+              {
+                "name": "Left post",
+                "id": "2f71dabc-5f8e-54c3-933b-6ecfd548438e",
+                "position": {
+                  "x": -6.6,
+                  "y": 2.4,
+                  "z": 0
+                },
+                "scale": {
+                  "x": 0.4,
+                  "y": 4.8,
+                  "z": 0.4
+                },
+                "components": {
+                  "meshRenderer": {
+                    "mesh": "builtin:Cube",
+                    "material": "builtin:Default"
+                  },
+                  "surface": {
+                    "baseColor": {
+                      "x": 0.86,
+                      "y": 0.84,
+                      "z": 0.79,
+                      "w": 1
+                    },
+                    "roughness": 0.7,
+                    "metallic": 0
+                  },
+                  "body": {
+                    "motion": 0,
+                    "shape": 0
+                  }
+                }
+              },
+              {
+                "name": "Right post",
+                "id": "4b7fcd61-8621-5503-be1a-0ad47063191f",
+                "position": {
+                  "x": 6.6,
+                  "y": 2.4,
+                  "z": 0
+                },
+                "scale": {
+                  "x": 0.4,
+                  "y": 4.8,
+                  "z": 0.4
+                },
+                "components": {
+                  "meshRenderer": {
+                    "mesh": "builtin:Cube",
+                    "material": "builtin:Default"
+                  },
+                  "surface": {
+                    "baseColor": {
+                      "x": 0.86,
+                      "y": 0.84,
+                      "z": 0.79,
+                      "w": 1
+                    },
+                    "roughness": 0.7,
+                    "metallic": 0
+                  },
+                  "body": {
+                    "motion": 0,
+                    "shape": 0
+                  }
+                }
+              },
+              {
+                "name": "Banner",
+                "id": "e30cc641-2aa3-5bae-9692-1643fba72d02",
+                "position": {
+                  "x": 0,
+                  "y": 5,
+                  "z": 0
+                },
+                "scale": {
+                  "x": 13.6,
+                  "y": 0.7,
+                  "z": 0.35
+                },
+                "components": {
+                  "meshRenderer": {
+                    "mesh": "builtin:Cube",
+                    "material": "builtin:Default"
+                  },
+                  "surface": {
+                    "baseColor": {
+                      "x": 0.86,
+                      "y": 0.84,
+                      "z": 0.79,
+                      "w": 1
+                    },
+                    "roughness": 0.7,
+                    "metallic": 0
+                  },
+                  "body": {
+                    "motion": 0,
+                    "shape": 0
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Checkpoint 1",
+            "id": "94629844-5c43-5696-84e6-33f94a190c6a",
+            "position": {
+              "x": -10.23596,
+              "y": 0,
+              "z": -25.34288
+            },
+            "rotation": {
+              "x": 0.0,
+              "y": 0.84522,
+              "z": 0.0,
+              "w": 0.53441
+            },
+            "behaviours": [
+              "Scripts.Checkpoint"
+            ],
+            "components": {
+              "body": {
+                "motion": 0,
+                "shape": 0,
+                "boxSize": {
+                  "x": 11,
+                  "y": 5,
+                  "z": 1
+                },
+                "offset": {
+                  "x": 0,
+                  "y": 2.5,
+                  "z": 0
+                },
+                "isTrigger": true
+              }
+            },
+            "children": [
+              {
+                "name": "Left post",
+                "id": "d90d6d0e-7dc0-5071-a0c4-495d850a3a5d",
+                "position": {
+                  "x": -6.6,
+                  "y": 2.4,
+                  "z": 0
+                },
+                "scale": {
+                  "x": 0.4,
+                  "y": 4.8,
+                  "z": 0.4
+                },
+                "components": {
+                  "meshRenderer": {
+                    "mesh": "builtin:Cube",
+                    "material": "builtin:Default"
+                  },
+                  "surface": {
+                    "baseColor": {
+                      "x": 0.1,
+                      "y": 0.52,
+                      "z": 0.55,
+                      "w": 1
+                    },
+                    "roughness": 0.7,
+                    "metallic": 0
+                  },
+                  "body": {
+                    "motion": 0,
+                    "shape": 0
+                  }
+                }
+              },
+              {
+                "name": "Right post",
+                "id": "64ad1a4c-da2e-5bf9-babf-72de736d44d6",
+                "position": {
+                  "x": 6.6,
+                  "y": 2.4,
+                  "z": 0
+                },
+                "scale": {
+                  "x": 0.4,
+                  "y": 4.8,
+                  "z": 0.4
+                },
+                "components": {
+                  "meshRenderer": {
+                    "mesh": "builtin:Cube",
+                    "material": "builtin:Default"
+                  },
+                  "surface": {
+                    "baseColor": {
+                      "x": 0.1,
+                      "y": 0.52,
+                      "z": 0.55,
+                      "w": 1
+                    },
+                    "roughness": 0.7,
+                    "metallic": 0
+                  },
+                  "body": {
+                    "motion": 0,
+                    "shape": 0
+                  }
+                }
+              },
+              {
+                "name": "Banner",
+                "id": "f2277c65-8a82-5cab-a94e-4e984a42aff8",
+                "position": {
+                  "x": 0,
+                  "y": 5,
+                  "z": 0
+                },
+                "scale": {
+                  "x": 13.6,
+                  "y": 0.7,
+                  "z": 0.35
+                },
+                "components": {
+                  "meshRenderer": {
+                    "mesh": "builtin:Cube",
+                    "material": "builtin:Default"
+                  },
+                  "surface": {
+                    "baseColor": {
+                      "x": 0.1,
+                      "y": 0.52,
+                      "z": 0.55,
+                      "w": 1
+                    },
+                    "roughness": 0.7,
+                    "metallic": 0
+                  },
+                  "body": {
+                    "motion": 0,
+                    "shape": 0
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Checkpoint 2",
+            "id": "ba1cab6c-d548-5c10-ab30-ddcad677287c",
+            "position": {
+              "x": -46.0,
+              "y": 0,
+              "z": -0.0
+            },
+            "rotation": {
+              "x": 0.0,
+              "y": 1.0,
+              "z": 0.0,
+              "w": 0.0
+            },
+            "behaviours": [
+              "Scripts.Checkpoint"
+            ],
+            "components": {
+              "body": {
+                "motion": 0,
+                "shape": 0,
+                "boxSize": {
+                  "x": 11,
+                  "y": 5,
+                  "z": 1
+                },
+                "offset": {
+                  "x": 0,
+                  "y": 2.5,
+                  "z": 0
+                },
+                "isTrigger": true
+              }
+            },
+            "children": [
+              {
+                "name": "Left post",
+                "id": "ba55c3ea-d458-5f6a-8847-4f324002b1c8",
+                "position": {
+                  "x": -6.6,
+                  "y": 2.4,
+                  "z": 0
+                },
+                "scale": {
+                  "x": 0.4,
+                  "y": 4.8,
+                  "z": 0.4
+                },
+                "components": {
+                  "meshRenderer": {
+                    "mesh": "builtin:Cube",
+                    "material": "builtin:Default"
+                  },
+                  "surface": {
+                    "baseColor": {
+                      "x": 0.1,
+                      "y": 0.52,
+                      "z": 0.55,
+                      "w": 1
+                    },
+                    "roughness": 0.7,
+                    "metallic": 0
+                  },
+                  "body": {
+                    "motion": 0,
+                    "shape": 0
+                  }
+                }
+              },
+              {
+                "name": "Right post",
+                "id": "f54ffcf4-d75f-5737-bb8d-581b98c7bbf1",
+                "position": {
+                  "x": 6.6,
+                  "y": 2.4,
+                  "z": 0
+                },
+                "scale": {
+                  "x": 0.4,
+                  "y": 4.8,
+                  "z": 0.4
+                },
+                "components": {
+                  "meshRenderer": {
+                    "mesh": "builtin:Cube",
+                    "material": "builtin:Default"
+                  },
+                  "surface": {
+                    "baseColor": {
+                      "x": 0.1,
+                      "y": 0.52,
+                      "z": 0.55,
+                      "w": 1
+                    },
+                    "roughness": 0.7,
+                    "metallic": 0
+                  },
+                  "body": {
+                    "motion": 0,
+                    "shape": 0
+                  }
+                }
+              },
+              {
+                "name": "Banner",
+                "id": "ed89c4cf-377e-5ae3-bd9d-821872e98b58",
+                "position": {
+                  "x": 0,
+                  "y": 5,
+                  "z": 0
+                },
+                "scale": {
+                  "x": 13.6,
+                  "y": 0.7,
+                  "z": 0.35
+                },
+                "components": {
+                  "meshRenderer": {
+                    "mesh": "builtin:Cube",
+                    "material": "builtin:Default"
+                  },
+                  "surface": {
+                    "baseColor": {
+                      "x": 0.1,
+                      "y": 0.52,
+                      "z": 0.55,
+                      "w": 1
+                    },
+                    "roughness": 0.7,
+                    "metallic": 0
+                  },
+                  "body": {
+                    "motion": 0,
+                    "shape": 0
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Checkpoint 3",
+            "id": "23c685d7-a134-541c-8f02-32f1840cdea6",
+            "position": {
+              "x": 10.23596,
+              "y": 0,
+              "z": 33.15279
+            },
+            "rotation": {
+              "x": -0.0,
+              "y": -0.76624,
+              "z": -0.0,
+              "w": 0.64255
+            },
+            "behaviours": [
+              "Scripts.Checkpoint"
+            ],
+            "components": {
+              "body": {
+                "motion": 0,
+                "shape": 0,
+                "boxSize": {
+                  "x": 11,
+                  "y": 5,
+                  "z": 1
+                },
+                "offset": {
+                  "x": 0,
+                  "y": 2.5,
+                  "z": 0
+                },
+                "isTrigger": true
+              }
+            },
+            "children": [
+              {
+                "name": "Left post",
+                "id": "009433cb-0c96-5078-b19f-54090ae381e0",
+                "position": {
+                  "x": -6.6,
+                  "y": 2.4,
+                  "z": 0
+                },
+                "scale": {
+                  "x": 0.4,
+                  "y": 4.8,
+                  "z": 0.4
+                },
+                "components": {
+                  "meshRenderer": {
+                    "mesh": "builtin:Cube",
+                    "material": "builtin:Default"
+                  },
+                  "surface": {
+                    "baseColor": {
+                      "x": 0.1,
+                      "y": 0.52,
+                      "z": 0.55,
+                      "w": 1
+                    },
+                    "roughness": 0.7,
+                    "metallic": 0
+                  },
+                  "body": {
+                    "motion": 0,
+                    "shape": 0
+                  }
+                }
+              },
+              {
+                "name": "Right post",
+                "id": "2c1fca63-084c-52a8-ba5e-644ab8f1d0e2",
+                "position": {
+                  "x": 6.6,
+                  "y": 2.4,
+                  "z": 0
+                },
+                "scale": {
+                  "x": 0.4,
+                  "y": 4.8,
+                  "z": 0.4
+                },
+                "components": {
+                  "meshRenderer": {
+                    "mesh": "builtin:Cube",
+                    "material": "builtin:Default"
+                  },
+                  "surface": {
+                    "baseColor": {
+                      "x": 0.1,
+                      "y": 0.52,
+                      "z": 0.55,
+                      "w": 1
+                    },
+                    "roughness": 0.7,
+                    "metallic": 0
+                  },
+                  "body": {
+                    "motion": 0,
+                    "shape": 0
+                  }
+                }
+              },
+              {
+                "name": "Banner",
+                "id": "4e309ce8-8f87-57b3-94cd-abd6dbc9c604",
+                "position": {
+                  "x": 0,
+                  "y": 5,
+                  "z": 0
+                },
+                "scale": {
+                  "x": 13.6,
+                  "y": 0.7,
+                  "z": 0.35
+                },
+                "components": {
+                  "meshRenderer": {
+                    "mesh": "builtin:Cube",
+                    "material": "builtin:Default"
+                  },
+                  "surface": {
+                    "baseColor": {
+                      "x": 0.1,
+                      "y": 0.52,
+                      "z": 0.55,
+                      "w": 1
+                    },
+                    "roughness": 0.7,
+                    "metallic": 0
+                  },
+                  "body": {
+                    "motion": 0,
+                    "shape": 0
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Car",
+        "id": "27e9f471-dd33-53e3-896b-642b51764e14",
+        "position": {
+          "x": 46.0,
+          "y": 0.6,
+          "z": 9.0
+        },
+        "rotation": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0,
+          "w": 1.0
+        },
+        "behaviours": [
+          "Scripts.CarDriver"
+        ],
+        "components": {
+          "vehicle": {
+            "layout": 1,
+            "peakTorque": 360,
+            "grip": 1.25,
+            "proceduralBody": true,
+            "bodyColor": {
+              "x": 0.85,
+              "y": 0.12,
+              "z": 0.05,
+              "w": 1
+            },
+            "engineSound": true
+          }
+        }
+      },
+      {
+        "name": "Barrels",
+        "id": "30a051a7-3890-5b5b-81c8-7167f0f99690",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": [
+          {
+            "name": "Barrel 1",
+            "id": "bd39e0f4-7d0a-53ae-a751-6c2a5f609ebf",
+            "position": {
+              "x": 23.62819,
+              "y": 0.5,
+              "z": -26.55181
+            },
+            "scale": {
+              "x": 0.7,
+              "y": 1,
+              "z": 0.7
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cylinder",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.86,
+                  "y": 0.84,
+                  "z": 0.79,
+                  "w": 1
+                },
+                "roughness": 0.6,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 1,
+                "shape": 2,
+                "radius": 0.5,
+                "height": 1,
+                "mass": 25
+              }
+            }
+          },
+          {
+            "name": "Barrel 2",
+            "id": "693c99c5-dc14-521f-8482-18d1f8389953",
+            "position": {
+              "x": 7.99389,
+              "y": 0.5,
+              "z": -25.89104
+            },
+            "scale": {
+              "x": 0.7,
+              "y": 1,
+              "z": 0.7
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cylinder",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.95,
+                  "y": 0.42,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.6,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 1,
+                "shape": 2,
+                "radius": 0.5,
+                "height": 1,
+                "mass": 25
+              }
+            }
+          },
+          {
+            "name": "Barrel 3",
+            "id": "441286d5-470d-56b4-bd15-59a2838f0f48",
+            "position": {
+              "x": -21.9153,
+              "y": 0.5,
+              "z": -11.2177
+            },
+            "scale": {
+              "x": 0.7,
+              "y": 1,
+              "z": 0.7
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cylinder",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.86,
+                  "y": 0.84,
+                  "z": 0.79,
+                  "w": 1
+                },
+                "roughness": 0.6,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 1,
+                "shape": 2,
+                "radius": 0.5,
+                "height": 1,
+                "mass": 25
+              }
+            }
+          },
+          {
+            "name": "Barrel 4",
+            "id": "c8629f37-cb9d-527a-bbd0-1180853b1738",
+            "position": {
+              "x": -33.92247,
+              "y": 0.5,
+              "z": -4.89467
+            },
+            "scale": {
+              "x": 0.7,
+              "y": 1,
+              "z": 0.7
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cylinder",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.95,
+                  "y": 0.42,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.6,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 1,
+                "shape": 2,
+                "radius": 0.5,
+                "height": 1,
+                "mass": 25
+              }
+            }
+          },
+          {
+            "name": "Barrel 5",
+            "id": "2a111397-f25c-530c-96ea-8eed6f1a0deb",
+            "position": {
+              "x": -21.9153,
+              "y": 0.5,
+              "z": 11.2177
+            },
+            "scale": {
+              "x": 0.7,
+              "y": 1,
+              "z": 0.7
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cylinder",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.86,
+                  "y": 0.84,
+                  "z": 0.79,
+                  "w": 1
+                },
+                "roughness": 0.6,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 1,
+                "shape": 2,
+                "radius": 0.5,
+                "height": 1,
+                "mass": 25
+              }
+            }
+          },
+          {
+            "name": "Barrel 6",
+            "id": "511a7f49-8b55-5d66-9465-897274c55d2a",
+            "position": {
+              "x": -7.38972,
+              "y": 0.5,
+              "z": 18.29597
+            },
+            "scale": {
+              "x": 0.7,
+              "y": 1,
+              "z": 0.7
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cylinder",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.95,
+                  "y": 0.42,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.6,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 1,
+                "shape": 2,
+                "radius": 0.5,
+                "height": 1,
+                "mass": 25
+              }
+            }
+          },
+          {
+            "name": "Barrel 7",
+            "id": "cdc214ee-0197-5129-a9cf-17943b9a0bc7",
+            "position": {
+              "x": 23.62819,
+              "y": 0.5,
+              "z": 26.55181
+            },
+            "scale": {
+              "x": 0.7,
+              "y": 1,
+              "z": 0.7
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cylinder",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.86,
+                  "y": 0.84,
+                  "z": 0.79,
+                  "w": 1
+                },
+                "roughness": 0.6,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 1,
+                "shape": 2,
+                "radius": 0.5,
+                "height": 1,
+                "mass": 25
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "Trees",
+        "id": "7ff0014d-783e-57a4-ada4-b32cf25519db",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": [
+          {
+            "name": "Tree 1",
+            "id": "848c7984-2e78-521b-81bb-f14d9c983088",
+            "position": {
+              "x": -66,
+              "y": 0,
+              "z": -30
+            },
+            "scale": {
+              "x": 1.6,
+              "y": 1.6,
+              "z": 1.6
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Broadleaf",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.11,
+                  "y": 0.3,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.9
+              }
+            }
+          },
+          {
+            "name": "Tree 2",
+            "id": "260f58ad-2aed-584e-96b1-ddbb92aab0e0",
+            "position": {
+              "x": -70,
+              "y": 0,
+              "z": 0
+            },
+            "scale": {
+              "x": 1.6,
+              "y": 1.6,
+              "z": 1.6
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Conifer",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.11,
+                  "y": 0.3,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.9
+              }
+            }
+          },
+          {
+            "name": "Tree 3",
+            "id": "3dc30d97-6394-50c1-be79-ca6e385a8c54",
+            "position": {
+              "x": -62,
+              "y": 0,
+              "z": 34
+            },
+            "scale": {
+              "x": 1.6,
+              "y": 1.6,
+              "z": 1.6
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Conifer",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.11,
+                  "y": 0.3,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.9
+              }
+            }
+          },
+          {
+            "name": "Tree 4",
+            "id": "efc1fdab-25db-51c0-a9ac-fd22a505b2fb",
+            "position": {
+              "x": -30,
+              "y": 0,
+              "z": -52
+            },
+            "scale": {
+              "x": 1.6,
+              "y": 1.6,
+              "z": 1.6
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Broadleaf",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.11,
+                  "y": 0.3,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.9
+              }
+            }
+          },
+          {
+            "name": "Tree 5",
+            "id": "790e6a1f-b1aa-582b-95a6-9910ddca4861",
+            "position": {
+              "x": 5,
+              "y": 0,
+              "z": -54
+            },
+            "scale": {
+              "x": 1.6,
+              "y": 1.6,
+              "z": 1.6
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Conifer",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.11,
+                  "y": 0.3,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.9
+              }
+            }
+          },
+          {
+            "name": "Tree 6",
+            "id": "c00ba4dd-5e9d-5e47-bddb-e2238628f6f5",
+            "position": {
+              "x": 38,
+              "y": 0,
+              "z": -50
+            },
+            "scale": {
+              "x": 1.6,
+              "y": 1.6,
+              "z": 1.6
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Conifer",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.11,
+                  "y": 0.3,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.9
+              }
+            }
+          },
+          {
+            "name": "Tree 7",
+            "id": "dee5bdc1-cc96-53a1-be84-50af55581cfa",
+            "position": {
+              "x": 66,
+              "y": 0,
+              "z": -26
+            },
+            "scale": {
+              "x": 1.6,
+              "y": 1.6,
+              "z": 1.6
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Broadleaf",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.11,
+                  "y": 0.3,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.9
+              }
+            }
+          },
+          {
+            "name": "Tree 8",
+            "id": "2e12ce82-eac0-5bc7-a26a-c11ff2a02f05",
+            "position": {
+              "x": 74,
+              "y": 0,
+              "z": 6
+            },
+            "scale": {
+              "x": 1.6,
+              "y": 1.6,
+              "z": 1.6
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Conifer",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.11,
+                  "y": 0.3,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.9
+              }
+            }
+          },
+          {
+            "name": "Tree 9",
+            "id": "80749f23-17c7-5dd8-9072-e316fd40a335",
+            "position": {
+              "x": 62,
+              "y": 0,
+              "z": 42
+            },
+            "scale": {
+              "x": 1.6,
+              "y": 1.6,
+              "z": 1.6
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Conifer",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.11,
+                  "y": 0.3,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.9
+              }
+            }
+          },
+          {
+            "name": "Tree 10",
+            "id": "c3fd8833-ea33-58e9-86c1-525997e38167",
+            "position": {
+              "x": 20,
+              "y": 0,
+              "z": 54
+            },
+            "scale": {
+              "x": 1.6,
+              "y": 1.6,
+              "z": 1.6
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Broadleaf",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.11,
+                  "y": 0.3,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.9
+              }
+            }
+          },
+          {
+            "name": "Tree 11",
+            "id": "2bb457bd-50ee-5bec-af86-3e054ca6378b",
+            "position": {
+              "x": -18,
+              "y": 0,
+              "z": 52
+            },
+            "scale": {
+              "x": 1.6,
+              "y": 1.6,
+              "z": 1.6
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Conifer",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.11,
+                  "y": 0.3,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.9
+              }
+            }
+          },
+          {
+            "name": "Tree 12",
+            "id": "0f22c18d-452a-59fc-800a-833edd9ca9ca",
+            "position": {
+              "x": -46,
+              "y": 0,
+              "z": 46
+            },
+            "scale": {
+              "x": 1.6,
+              "y": 1.6,
+              "z": 1.6
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Conifer",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.11,
+                  "y": 0.3,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.9
+              }
+            }
+          },
+          {
+            "name": "Tree 13",
+            "id": "b53a7c62-a7bc-5c52-af07-4b23066cb18a",
+            "position": {
+              "x": -8,
+              "y": 0,
+              "z": 0
+            },
+            "scale": {
+              "x": 1.6,
+              "y": 1.6,
+              "z": 1.6
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Broadleaf",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.11,
+                  "y": 0.3,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.9
+              }
+            }
+          },
+          {
+            "name": "Tree 14",
+            "id": "6547eff5-792b-5bbb-88de-db694782eaa7",
+            "position": {
+              "x": 6,
+              "y": 0,
+              "z": 6
+            },
+            "scale": {
+              "x": 1.6,
+              "y": 1.6,
+              "z": 1.6
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Conifer",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.11,
+                  "y": 0.3,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.9
+              }
+            }
+          },
+          {
+            "name": "Tree 15",
+            "id": "e75ba734-320d-5ed8-962f-fd7af4297f83",
+            "position": {
+              "x": -18,
+              "y": 0,
+              "z": 4
+            },
+            "scale": {
+              "x": 1.6,
+              "y": 1.6,
+              "z": 1.6
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Conifer",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.11,
+                  "y": 0.3,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.9
+              }
+            }
+          },
+          {
+            "name": "Tree 16",
+            "id": "147ea1ee-c989-5006-b919-1a0b15c225ce",
+            "position": {
+              "x": 16,
+              "y": 0,
+              "z": -4
+            },
+            "scale": {
+              "x": 1.6,
+              "y": 1.6,
+              "z": 1.6
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Broadleaf",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.11,
+                  "y": 0.3,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "roughness": 0.9
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "lighting": {
+    "skyZenith": {
+      "x": 0.08,
+      "y": 0.2,
+      "z": 0.48
+    },
+    "skyHorizon": {
+      "x": 0.34,
+      "y": 0.44,
+      "z": 0.56
+    },
+    "groundColor": {
+      "x": 0.13,
+      "y": 0.13,
+      "z": 0.12
+    },
+    "shadowDistance": 110,
+    "cloudCoverage": 0.35
+  }
+}

@@ -1,0 +1,208 @@
+{
+  "version": 4,
+  "root": {
+    "name": "Root",
+    "id": "58f92943-623b-5976-9c29-674b11c18d88",
+    "children": [
+      {
+        "name": "Main Camera",
+        "id": "7ae0c846-3ab4-5071-9124-1d19e1d10f9b",
+        "position": {
+          "x": 3.2,
+          "y": 2.4,
+          "z": 5.2
+        },
+        "rotation": {
+          "x": -0.14208,
+          "y": 0.27261,
+          "z": 0.04074,
+          "w": 0.9507
+        },
+        "components": {
+          "camera": {
+            "main": true,
+            "fieldOfView": 1.0472,
+            "near": 0.1,
+            "far": 400
+          }
+        }
+      },
+      {
+        "name": "Sun",
+        "id": "e71eabf1-97fd-5d4a-8f05-1e25b0d79974",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "rotation": {
+          "x": -0.38791,
+          "y": 0.27471,
+          "z": 0.12231,
+          "w": 0.87126
+        },
+        "components": {
+          "directionalLight": {
+            "color": {
+              "x": 1,
+              "y": 0.93,
+              "z": 0.82
+            },
+            "intensity": 4.5
+          }
+        }
+      },
+      {
+        "name": "Ground",
+        "id": "210f35f0-4ce5-58ca-a739-f92d716e20c3",
+        "position": {
+          "x": 0,
+          "y": -0.25,
+          "z": 0
+        },
+        "scale": {
+          "x": 200,
+          "y": 0.5,
+          "z": 200
+        },
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Cube",
+            "material": "builtin:Default"
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.3,
+              "y": 0.36,
+              "z": 0.4,
+              "w": 1
+            },
+            "roughness": 0.9,
+            "metallic": 0
+          },
+          "body": {
+            "motion": 0,
+            "shape": 0
+          }
+        }
+      },
+      {
+        "name": "Cube",
+        "id": "fd05ea4f-1b57-585a-bc87-4311efb4af50",
+        "position": {
+          "x": 0,
+          "y": 0.75,
+          "z": 0
+        },
+        "scale": {
+          "x": 1.2,
+          "y": 1.2,
+          "z": 1.2
+        },
+        "behaviours": [
+          "Scripts.Rotate"
+        ],
+        "behaviourFields": {
+          "Scripts.Rotate": {
+            "Speed": 45
+          }
+        },
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Cube",
+            "material": "builtin:Default"
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.95,
+              "y": 0.42,
+              "z": 0.1,
+              "w": 1
+            },
+            "roughness": 0.45,
+            "metallic": 0
+          }
+        }
+      },
+      {
+        "name": "Sphere",
+        "id": "e4a2ebe7-dee5-5a47-9e29-9a90e21b2b5b",
+        "position": {
+          "x": -1.9,
+          "y": 0.55,
+          "z": -1.1
+        },
+        "scale": {
+          "x": 1.1,
+          "y": 1.1,
+          "z": 1.1
+        },
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Sphere",
+            "material": "builtin:Default"
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.1,
+              "y": 0.52,
+              "z": 0.55,
+              "w": 1
+            },
+            "roughness": 0.25,
+            "metallic": 0.4
+          }
+        }
+      },
+      {
+        "name": "Column",
+        "id": "cd83787b-d1af-5034-8489-c6571b1a10a2",
+        "position": {
+          "x": 1.9,
+          "y": 0.9,
+          "z": -1.5
+        },
+        "scale": {
+          "x": 0.7,
+          "y": 1.8,
+          "z": 0.7
+        },
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Cylinder",
+            "material": "builtin:Default"
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.86,
+              "y": 0.84,
+              "z": 0.79,
+              "w": 1
+            },
+            "roughness": 0.6,
+            "metallic": 0
+          }
+        }
+      }
+    ]
+  },
+  "lighting": {
+    "skyZenith": {
+      "x": 0.08,
+      "y": 0.2,
+      "z": 0.48
+    },
+    "skyHorizon": {
+      "x": 0.34,
+      "y": 0.44,
+      "z": 0.56
+    },
+    "groundColor": {
+      "x": 0.13,
+      "y": 0.13,
+      "z": 0.12
+    },
+    "shadowDistance": 28,
+    "cloudCoverage": 0.35
+  }
+}

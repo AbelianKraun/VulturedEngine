@@ -13,5 +13,8 @@
     <ProjectReference Include="../Vultured.Player/Vultured.Player.csproj" />
     <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
     <None Include="../../THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- What the editor writes in a template opened from the repository stays out, as in templates/.gitignore. -->
+    <None Include="../../templates/*/**/*" LinkBase="Templates" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+          Exclude="../../templates/*/Library/**;../../templates/*/bin/**;../../templates/*/obj/**;../../templates/*/.*/**;../../templates/**/.*;../../templates/*/*.slnx;../../templates/*/Scripts.csproj" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,63 @@
+{
+  "name": "Coin",
+  "id": "15dec49d-889f-5196-900f-2aafc3a9cc81",
+  "position": {
+    "x": 0,
+    "y": 0,
+    "z": 0
+  },
+  "behaviours": [
+    "Scripts.Coin"
+  ],
+  "components": {
+    "body": {
+      "motion": 0,
+      "shape": 1,
+      "radius": 0.55,
+      "isTrigger": true
+    }
+  },
+  "children": [
+    {
+      "name": "Disc",
+      "id": "366363ad-9443-512f-9cd0-360203999c94",
+      "position": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "rotation": {
+        "x": 0.70711,
+        "y": 0.0,
+        "z": 0.0,
+        "w": 0.70711
+      },
+      "scale": {
+        "x": 0.6,
+        "y": 0.07,
+        "z": 0.6
+      },
+      "components": {
+        "meshRenderer": {
+          "mesh": "builtin:Cylinder",
+          "material": "builtin:Default"
+        },
+        "surface": {
+          "baseColor": {
+            "x": 1,
+            "y": 0.68,
+            "z": 0.12,
+            "w": 1
+          },
+          "roughness": 0.28,
+          "metallic": 0.75,
+          "emissiveColor": {
+            "x": 0.35,
+            "y": 0.2,
+            "z": 0.02
+          }
+        }
+      }
+    }
+  ]
+}

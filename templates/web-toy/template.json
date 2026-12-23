@@ -1,0 +1,13 @@
+{
+  "name": "Web toy",
+  "description": "Pop the rising bubbles before the round ends. Small, mouse only and ready to export for the web player.",
+  "preview": "preview.png",
+  "tags": [
+    "3D",
+    "Casual"
+  ],
+  "minimumEngine": "0.1.9",
+  "web": true,
+  "order": 60,
+  "version": 1
+}

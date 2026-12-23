@@ -1,0 +1,33 @@
+{
+  "name": "Bubble",
+  "id": "4aba995f-d6f6-5a79-bc83-04d9c590fb06",
+  "position": {
+    "x": 0,
+    "y": 0,
+    "z": 0
+  },
+  "scale": {
+    "x": 1,
+    "y": 1,
+    "z": 1
+  },
+  "behaviours": [
+    "Scripts.Bubble"
+  ],
+  "components": {
+    "meshRenderer": {
+      "mesh": "builtin:Sphere",
+      "material": "builtin:Default"
+    },
+    "surface": {
+      "baseColor": {
+        "x": 1,
+        "y": 0.45,
+        "z": 0.62,
+        "w": 1
+      },
+      "roughness": 0.12,
+      "metallic": 0.1
+    }
+  }
+}

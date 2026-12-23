@@ -1,0 +1,14 @@
+{
+  "name": "First-person walk",
+  "startupScene": "Main",
+  "version": 1,
+  "projectVersion": "1.0.0",
+  "build": {
+    "runtime": "browser-wasm"
+  },
+  "input": {
+    "Jump": "Space",
+    "Run": "ShiftLeft",
+    "Restart": "R"
+  }
+}

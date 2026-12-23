@@ -1,0 +1,13 @@
+{
+  "name": "Starter 3D",
+  "description": "A ground, three shapes and a cube turned by a small script. The quickest way to see the editor at work.",
+  "preview": "preview.png",
+  "tags": [
+    "Basics",
+    "3D"
+  ],
+  "minimumEngine": "0.1.9",
+  "web": true,
+  "order": 20,
+  "version": 1
+}

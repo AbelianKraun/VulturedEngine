@@ -28,9 +28,12 @@ public sealed unsafe class DebugUi : IDisposable
     private readonly DescriptorPool _descriptorPool;
     private readonly DescriptorSet _fontSet;
     private const int ViewTextureCapacity = 8;
-    private sealed class ViewBinding(ViewTexture texture, int frames)
+    private sealed class ViewBinding(ViewTexture? view, Texture? texture, int frames)
     {
-        public ViewTexture Texture { get; } = texture;
+        public ViewTexture? View { get; } = view;
+        public Texture? Texture { get; set; } = texture;
+        public uint Replaced { get; set; }
+        public uint Generation => View?.Generation ?? Replaced;
         public (DescriptorSet Set, uint Generation)[] Slots { get; } = new (DescriptorSet, uint)[frames];
     }
     private readonly List<ViewBinding> _viewTextures = [];
@@ -462,10 +465,23 @@ public sealed unsafe class DebugUi : IDisposable
     }
 
     // Texture registrations have the lifetime of the overlay. Each in-flight slot owns its descriptor.
-    internal nint RegisterViewTexture(ViewTexture texture)
+    internal nint RegisterViewTexture(ViewTexture texture) => Register(new ViewBinding(texture, null, _buffers.Length));
+
+    /// <summary>An identifier to draw <paramref name="texture"/> with. The caller owns the texture.</summary>
+    internal nint RegisterTexture(Texture texture) => Register(new ViewBinding(null, texture, _buffers.Length));
+
+    /// <summary>Draws <paramref name="texture"/> under an identifier from <see cref="RegisterTexture"/> from now on. No frame in flight may use the old one.</summary>
+    internal void ReplaceTexture(nint id, Texture texture)
+    {
+        var binding = _viewTextures[(int)id - 1];
+        binding.Texture = texture;
+        binding.Replaced++;
+    }
+
+    private nint Register(ViewBinding binding)
     {
         if (_viewTextures.Count == ViewTextureCapacity) throw new InvalidOperationException("ImGui view texture capacity exceeded.");
-        _viewTextures.Add(new ViewBinding(texture, _buffers.Length));
+        _viewTextures.Add(binding);
         return _viewTextures.Count;
     }
 
@@ -474,7 +490,7 @@ public sealed unsafe class DebugUi : IDisposable
         if (id <= 0 || id > _viewTextures.Count) return _fontSet;
         var binding = _viewTextures[(int)id - 1];
         ref var slot = ref binding.Slots[frameIndex];
-        if (slot.Set.Handle != 0 && slot.Generation == binding.Texture.Generation) return slot.Set;
+        if (slot.Set.Handle != 0 && slot.Generation == binding.Generation) return slot.Set;
         if (slot.Set.Handle == 0)
         {
             var layout = _setLayout;
@@ -487,8 +503,9 @@ public sealed unsafe class DebugUi : IDisposable
             };
             _vk.AllocateDescriptorSets(_gd.Device, in allocate, out slot.Set).ThrowOnError("vkAllocateDescriptorSets");
         }
-        var image = new DescriptorImageInfo(binding.Texture.Sampler, binding.Texture.GetTarget(_gd).View,
-            ImageLayout.ShaderReadOnlyOptimal);
+        var image = binding.View is { } view
+            ? new DescriptorImageInfo(view.Sampler, view.GetTarget(_gd).View, ImageLayout.ShaderReadOnlyOptimal)
+            : new DescriptorImageInfo(binding.Texture!.Sampler, binding.Texture.View, ImageLayout.ShaderReadOnlyOptimal);
         var write = new WriteDescriptorSet
         {
             SType = StructureType.WriteDescriptorSet,
@@ -498,7 +515,7 @@ public sealed unsafe class DebugUi : IDisposable
             PImageInfo = &image,
         };
         _vk.UpdateDescriptorSets(_gd.Device, 1, in write, 0, null);
-        slot.Generation = binding.Texture.Generation;
+        slot.Generation = binding.Generation;
         return slot.Set;
     }
 

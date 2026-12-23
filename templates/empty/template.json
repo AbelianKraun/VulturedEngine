@@ -1,0 +1,12 @@
+{
+  "name": "Empty",
+  "description": "A camera and a sun, with a script ready to attach. Start here to build everything yourself.",
+  "preview": "preview.png",
+  "tags": [
+    "Basics"
+  ],
+  "minimumEngine": "0.1.9",
+  "web": true,
+  "order": 10,
+  "version": 1
+}

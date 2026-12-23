@@ -1,0 +1,14 @@
+{
+  "name": "Third-person character",
+  "description": "An animated character with an orbiting camera: idle, walk, run and jump blended by speed, and a saved position.",
+  "preview": "preview.png",
+  "tags": [
+    "3D",
+    "Third person",
+    "Animation"
+  ],
+  "minimumEngine": "0.1.9",
+  "web": false,
+  "order": 40,
+  "version": 1
+}

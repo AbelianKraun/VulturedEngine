@@ -1,0 +1,14 @@
+{
+  "name": "Driving",
+  "description": "A car on a closed circuit with a chase camera, checkpoints, lap times and barrels to knock over. The best lap is kept.",
+  "preview": "preview.png",
+  "tags": [
+    "3D",
+    "Vehicle",
+    "Racing"
+  ],
+  "minimumEngine": "0.1.9",
+  "web": false,
+  "order": 50,
+  "version": 1
+}

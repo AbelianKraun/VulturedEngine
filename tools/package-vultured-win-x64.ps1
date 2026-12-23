@@ -74,7 +74,7 @@ try {
     }
     foreach ($item in Get-ChildItem -LiteralPath $publish -Force) {
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked publish item: $($item.Name)" }
-        if ($item.Name -in 'Fonts', 'ffmpeg', 'licenses', 'runtimes' -or $item.Extension -eq '.pdb') { continue }
+        if ($item.Name -in 'Fonts', 'ffmpeg', 'licenses', 'runtimes', 'Templates' -or $item.Extension -eq '.pdb') { continue }
         if ($item.PSIsContainer -or -not $allowed.Contains($item.Name)) { throw "Unreviewed publish item: $($item.Name)" }
         Copy-Item -LiteralPath $item.FullName -Destination $stage.FullName
     }
@@ -100,6 +100,16 @@ try {
         }
         Copy-Item -LiteralPath $font.FullName -Destination $fonts.FullName
     }
+
+    # Only the reviewed template files: whatever else an open template left in the checkout must not ship.
+    foreach ($path in git -C $root ls-files -- templates) {
+        $relative = $path.Substring('templates/'.Length)
+        if ($relative -notlike '*/*') { continue }
+        $target = Join-Path $stage.FullName "Templates/$relative"
+        [void](New-Item -ItemType Directory -Force -Path (Split-Path $target))
+        Copy-Item -LiteralPath (Join-Path $publish "Templates/$relative") -Destination $target
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $stage.FullName 'Templates/starter-3d/template.json'))) { throw 'The package has no project templates.' }
 
     $assets = Get-Content -LiteralPath (Join-Path (Split-Path $project) 'obj/project.assets.json') -Raw | ConvertFrom-Json -AsHashtable
     $licenses = New-Item -ItemType Directory -Path (Join-Path $stage.FullName 'licenses')

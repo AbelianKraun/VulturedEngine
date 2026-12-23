@@ -1,0 +1,1042 @@
+{
+  "version": 4,
+  "root": {
+    "name": "Root",
+    "id": "6cd511f9-42dc-5175-bb0f-1e3f0007784e",
+    "children": [
+      {
+        "name": "Main Camera",
+        "id": "0e206427-f4ee-5f46-b91f-ae5690fde58e",
+        "position": {
+          "x": 0,
+          "y": 1.65,
+          "z": 9
+        },
+        "rotation": {
+          "x": -0.0349,
+          "y": 0.0,
+          "z": 0.0,
+          "w": 0.99939
+        },
+        "components": {
+          "camera": {
+            "main": true,
+            "fieldOfView": 1.18682,
+            "near": 0.1,
+            "far": 400
+          }
+        }
+      },
+      {
+        "name": "Sun",
+        "id": "304f8589-970f-5a78-a174-f08107aa1e75",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "rotation": {
+          "x": -0.33676,
+          "y": 0.3193,
+          "z": 0.12257,
+          "w": 0.87728
+        },
+        "components": {
+          "directionalLight": {
+            "color": {
+              "x": 1,
+              "y": 0.93,
+              "z": 0.82
+            },
+            "intensity": 4.5
+          }
+        }
+      },
+      {
+        "name": "Ground",
+        "id": "425485db-0171-5a5d-b039-c234dd66c538",
+        "position": {
+          "x": 0,
+          "y": -0.5,
+          "z": 0
+        },
+        "scale": {
+          "x": 26,
+          "y": 1,
+          "z": 26
+        },
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Cube",
+            "material": "builtin:Default"
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.34,
+              "y": 0.36,
+              "z": 0.33,
+              "w": 1
+            },
+            "roughness": 0.95,
+            "metallic": 0
+          },
+          "body": {
+            "motion": 0,
+            "shape": 0
+          }
+        }
+      },
+      {
+        "name": "Courtyard walls",
+        "id": "0db6b07f-52ab-5dab-a630-1cb2caa84458",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": [
+          {
+            "name": "North wall",
+            "id": "2a8fa8cb-6eea-517c-abeb-bee6b79926ad",
+            "position": {
+              "x": 0,
+              "y": 1.5,
+              "z": -13
+            },
+            "scale": {
+              "x": 26.5,
+              "y": 3,
+              "z": 0.5
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.86,
+                  "y": 0.84,
+                  "z": 0.79,
+                  "w": 1
+                },
+                "roughness": 0.85,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0
+              }
+            }
+          },
+          {
+            "name": "South wall",
+            "id": "b50ebafc-c264-56b9-9779-a1e09a7f5eeb",
+            "position": {
+              "x": 0,
+              "y": 1.5,
+              "z": 13
+            },
+            "scale": {
+              "x": 26.5,
+              "y": 3,
+              "z": 0.5
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.86,
+                  "y": 0.84,
+                  "z": 0.79,
+                  "w": 1
+                },
+                "roughness": 0.85,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0
+              }
+            }
+          },
+          {
+            "name": "East wall",
+            "id": "a67209f1-31eb-5c70-ae1a-3fe6cb575af2",
+            "position": {
+              "x": 13,
+              "y": 1.5,
+              "z": 0
+            },
+            "scale": {
+              "x": 0.5,
+              "y": 3,
+              "z": 26
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.86,
+                  "y": 0.84,
+                  "z": 0.79,
+                  "w": 1
+                },
+                "roughness": 0.85,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0
+              }
+            }
+          },
+          {
+            "name": "West wall",
+            "id": "769010a1-f4b0-5652-a661-913305c70f7c",
+            "position": {
+              "x": -13,
+              "y": 1.5,
+              "z": 0
+            },
+            "scale": {
+              "x": 0.5,
+              "y": 3,
+              "z": 26
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.86,
+                  "y": 0.84,
+                  "z": 0.79,
+                  "w": 1
+                },
+                "roughness": 0.85,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "Terrace and steps",
+        "id": "1edbebda-cc85-5a43-b964-09239813291d",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": [
+          {
+            "name": "Step 1",
+            "id": "ceea4087-5c8e-5c5a-b290-52dddddfd5d6",
+            "position": {
+              "x": 0,
+              "y": 0.15,
+              "z": -3.2
+            },
+            "scale": {
+              "x": 5,
+              "y": 0.3,
+              "z": 0.5
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.62,
+                  "y": 0.6,
+                  "z": 0.56,
+                  "w": 1
+                },
+                "roughness": 0.8,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0
+              }
+            }
+          },
+          {
+            "name": "Step 2",
+            "id": "f0c95303-1610-5a2d-aa09-83c0fe94d76e",
+            "position": {
+              "x": 0,
+              "y": 0.3,
+              "z": -3.7
+            },
+            "scale": {
+              "x": 5,
+              "y": 0.6,
+              "z": 0.5
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.62,
+                  "y": 0.6,
+                  "z": 0.56,
+                  "w": 1
+                },
+                "roughness": 0.8,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0
+              }
+            }
+          },
+          {
+            "name": "Step 3",
+            "id": "de48d9a5-1768-502e-82f9-7a0b1dd10c05",
+            "position": {
+              "x": 0,
+              "y": 0.45,
+              "z": -4.2
+            },
+            "scale": {
+              "x": 5,
+              "y": 0.9,
+              "z": 0.5
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.62,
+                  "y": 0.6,
+                  "z": 0.56,
+                  "w": 1
+                },
+                "roughness": 0.8,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0
+              }
+            }
+          },
+          {
+            "name": "Step 4",
+            "id": "bdd8e519-dc85-553b-b209-0e2f60481db5",
+            "position": {
+              "x": 0,
+              "y": 0.6,
+              "z": -4.7
+            },
+            "scale": {
+              "x": 5,
+              "y": 1.2,
+              "z": 0.5
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.62,
+                  "y": 0.6,
+                  "z": 0.56,
+                  "w": 1
+                },
+                "roughness": 0.8,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0
+              }
+            }
+          },
+          {
+            "name": "Step 5",
+            "id": "10b358fc-4897-5fb8-9098-7358a915d6e0",
+            "position": {
+              "x": 0,
+              "y": 0.75,
+              "z": -5.2
+            },
+            "scale": {
+              "x": 5,
+              "y": 1.5,
+              "z": 0.5
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.62,
+                  "y": 0.6,
+                  "z": 0.56,
+                  "w": 1
+                },
+                "roughness": 0.8,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0
+              }
+            }
+          },
+          {
+            "name": "Terrace",
+            "id": "376259c0-aa48-5d89-b33f-ae0d2eeaba01",
+            "position": {
+              "x": 0,
+              "y": 0.75,
+              "z": -8.2
+            },
+            "scale": {
+              "x": 9,
+              "y": 1.5,
+              "z": 5.5
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.62,
+                  "y": 0.6,
+                  "z": 0.56,
+                  "w": 1
+                },
+                "roughness": 0.8,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "Pavilion",
+        "id": "583d9155-8989-5ddd-9c3a-0cf01fbe318e",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": [
+          {
+            "name": "Column 1",
+            "id": "6bb0356e-2548-5e13-a824-e3347f2a72ba",
+            "position": {
+              "x": -3.6,
+              "y": 3,
+              "z": -10.2
+            },
+            "scale": {
+              "x": 0.7,
+              "y": 3,
+              "z": 0.7
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cylinder",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.86,
+                  "y": 0.84,
+                  "z": 0.79,
+                  "w": 1
+                },
+                "roughness": 0.6,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 2,
+                "radius": 0.5,
+                "height": 1
+              }
+            }
+          },
+          {
+            "name": "Column 2",
+            "id": "2279d009-dd31-5c88-9a27-feb102f87127",
+            "position": {
+              "x": 3.6,
+              "y": 3,
+              "z": -10.2
+            },
+            "scale": {
+              "x": 0.7,
+              "y": 3,
+              "z": 0.7
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cylinder",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.86,
+                  "y": 0.84,
+                  "z": 0.79,
+                  "w": 1
+                },
+                "roughness": 0.6,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 2,
+                "radius": 0.5,
+                "height": 1
+              }
+            }
+          },
+          {
+            "name": "Column 3",
+            "id": "c834e48c-4d4a-5497-9466-7c509d4ce3c8",
+            "position": {
+              "x": -3.6,
+              "y": 3,
+              "z": -6.4
+            },
+            "scale": {
+              "x": 0.7,
+              "y": 3,
+              "z": 0.7
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cylinder",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.86,
+                  "y": 0.84,
+                  "z": 0.79,
+                  "w": 1
+                },
+                "roughness": 0.6,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 2,
+                "radius": 0.5,
+                "height": 1
+              }
+            }
+          },
+          {
+            "name": "Column 4",
+            "id": "78ea67e2-f343-55b3-b69c-cf440f5eb95d",
+            "position": {
+              "x": 3.6,
+              "y": 3,
+              "z": -6.4
+            },
+            "scale": {
+              "x": 0.7,
+              "y": 3,
+              "z": 0.7
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cylinder",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.86,
+                  "y": 0.84,
+                  "z": 0.79,
+                  "w": 1
+                },
+                "roughness": 0.6,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 2,
+                "radius": 0.5,
+                "height": 1
+              }
+            }
+          },
+          {
+            "name": "Roof",
+            "id": "ff191a6d-52b5-5448-a72d-8c07c13c57dd",
+            "position": {
+              "x": 0,
+              "y": 4.65,
+              "z": -8.3
+            },
+            "scale": {
+              "x": 9.4,
+              "y": 0.3,
+              "z": 5.9
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.1,
+                  "y": 0.52,
+                  "z": 0.55,
+                  "w": 1
+                },
+                "roughness": 0.5,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "Crates",
+        "id": "db959721-605e-5f3b-b3f4-a94e0566f282",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": [
+          {
+            "name": "Crate 1",
+            "id": "8c6cae3d-9d85-51c0-a581-21ba724ba4b8",
+            "position": {
+              "x": -7,
+              "y": 0.6,
+              "z": 1
+            },
+            "rotation": {
+              "x": 0.0,
+              "y": 0.17365,
+              "z": 0.0,
+              "w": 0.98481
+            },
+            "scale": {
+              "x": 1.2,
+              "y": 1.2,
+              "z": 1.2
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.6,
+                  "y": 0.38,
+                  "z": 0.19,
+                  "w": 1
+                },
+                "roughness": 0.8,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0
+              }
+            }
+          },
+          {
+            "name": "Crate 2",
+            "id": "b404eb41-bff1-5349-8024-5f5c36a11a3f",
+            "position": {
+              "x": -7.9,
+              "y": 0.5,
+              "z": 2.4
+            },
+            "rotation": {
+              "x": -0.0,
+              "y": -0.13053,
+              "z": -0.0,
+              "w": 0.99144
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.6,
+                  "y": 0.38,
+                  "z": 0.19,
+                  "w": 1
+                },
+                "roughness": 0.8,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0
+              }
+            }
+          },
+          {
+            "name": "Crate 3",
+            "id": "02cac6fe-f13e-5989-b05c-12f71b8334cf",
+            "position": {
+              "x": 7.2,
+              "y": 0.75,
+              "z": -1.5
+            },
+            "rotation": {
+              "x": 0.0,
+              "y": 0.30071,
+              "z": 0.0,
+              "w": 0.95372
+            },
+            "scale": {
+              "x": 1.5,
+              "y": 1.5,
+              "z": 1.5
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.6,
+                  "y": 0.38,
+                  "z": 0.19,
+                  "w": 1
+                },
+                "roughness": 0.8,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0
+              }
+            }
+          },
+          {
+            "name": "Crate 4",
+            "id": "993f1ecf-93a3-5013-a4ac-4745173ea7cc",
+            "position": {
+              "x": 8.4,
+              "y": 0.4,
+              "z": 0.3
+            },
+            "rotation": {
+              "x": 0.0,
+              "y": 0.08716,
+              "z": 0.0,
+              "w": 0.99619
+            },
+            "scale": {
+              "x": 0.8,
+              "y": 0.8,
+              "z": 0.8
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.6,
+                  "y": 0.38,
+                  "z": 0.19,
+                  "w": 1
+                },
+                "roughness": 0.8,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0
+              }
+            }
+          },
+          {
+            "name": "Crate 5",
+            "id": "06257bb6-e5cf-5ce0-b7fb-b68fda2328d3",
+            "position": {
+              "x": -8.5,
+              "y": 0.5,
+              "z": -6
+            },
+            "rotation": {
+              "x": 0.0,
+              "y": 0.34202,
+              "z": 0.0,
+              "w": 0.93969
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.6,
+                  "y": 0.38,
+                  "z": 0.19,
+                  "w": 1
+                },
+                "roughness": 0.8,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0
+              }
+            }
+          },
+          {
+            "name": "Crate 6",
+            "id": "735a90fe-29d3-5535-a7b2-7568037110a8",
+            "position": {
+              "x": 6.5,
+              "y": 0.5,
+              "z": 7
+            },
+            "rotation": {
+              "x": -0.0,
+              "y": -0.21644,
+              "z": -0.0,
+              "w": 0.9763
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default"
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.6,
+                  "y": 0.38,
+                  "z": 0.19,
+                  "w": 1
+                },
+                "roughness": 0.8,
+                "metallic": 0
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "Player",
+        "id": "0f5a6198-ee89-5b85-b9b4-11731223d109",
+        "position": {
+          "x": 0,
+          "y": 0.05,
+          "z": 9
+        },
+        "behaviours": [
+          "Scripts.FirstPersonWalk"
+        ],
+        "components": {
+          "character": {
+            "radius": 0.35,
+            "height": 1.8,
+            "stepOffset": 0.4,
+            "jumpSpeed": 6.5,
+            "keyboard": false
+          }
+        }
+      },
+      {
+        "name": "Coin hunt",
+        "id": "23cb80a4-6f8c-5744-8130-002f84500063",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "behaviours": [
+          "Scripts.CoinHunt"
+        ],
+        "behaviourFields": {
+          "Scripts.CoinHunt": {
+            "CoinPrefab": "Coin.prefab.json"
+          }
+        },
+        "children": [
+          {
+            "name": "Coin spot 1",
+            "id": "da50dec3-cfb1-526c-a3cc-f5bcfe9ae1a8",
+            "position": {
+              "x": 0,
+              "y": 1.0,
+              "z": 2
+            }
+          },
+          {
+            "name": "Coin spot 2",
+            "id": "995b1f45-e809-5004-8c4f-4abba86947d7",
+            "position": {
+              "x": -7,
+              "y": 2.2,
+              "z": 1
+            }
+          },
+          {
+            "name": "Coin spot 3",
+            "id": "ded2ef08-f005-589a-a259-208c13cfaed6",
+            "position": {
+              "x": 7.2,
+              "y": 2.5,
+              "z": -1.5
+            }
+          },
+          {
+            "name": "Coin spot 4",
+            "id": "d5d768da-20d0-5770-9a78-ac0178da373e",
+            "position": {
+              "x": -3,
+              "y": 1,
+              "z": 6.5
+            }
+          },
+          {
+            "name": "Coin spot 5",
+            "id": "a3cc44b3-8e29-5752-b2e2-304039ae2628",
+            "position": {
+              "x": 9.5,
+              "y": 1,
+              "z": 8
+            }
+          },
+          {
+            "name": "Coin spot 6",
+            "id": "21dbcfed-e795-57df-917f-5ef58a63dd13",
+            "position": {
+              "x": -10,
+              "y": 1,
+              "z": -9
+            }
+          },
+          {
+            "name": "Coin spot 7",
+            "id": "55294c61-07da-54a7-9296-651dbfbe6877",
+            "position": {
+              "x": 10,
+              "y": 1,
+              "z": -9
+            }
+          },
+          {
+            "name": "Coin spot 8",
+            "id": "1bb611b6-90fe-52ba-a79d-6688426aa3e7",
+            "position": {
+              "x": -2,
+              "y": 2.5,
+              "z": -8.3
+            }
+          },
+          {
+            "name": "Coin spot 9",
+            "id": "c8da9e96-e3f3-5300-9fb0-1ae9682f8689",
+            "position": {
+              "x": 2,
+              "y": 2.5,
+              "z": -8.3
+            }
+          },
+          {
+            "name": "Coin spot 10",
+            "id": "8b504a48-a9e8-5366-a3a9-2626943ce67b",
+            "position": {
+              "x": -10,
+              "y": 1,
+              "z": 9
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "lighting": {
+    "skyZenith": {
+      "x": 0.08,
+      "y": 0.2,
+      "z": 0.48
+    },
+    "skyHorizon": {
+      "x": 0.34,
+      "y": 0.44,
+      "z": 0.56
+    },
+    "groundColor": {
+      "x": 0.13,
+      "y": 0.13,
+      "z": 0.12
+    },
+    "shadowDistance": 28,
+    "cloudCoverage": 0.35
+  }
+}

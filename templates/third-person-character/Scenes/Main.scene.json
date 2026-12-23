@@ -1,0 +1,3549 @@
+{
+  "version": 4,
+  "root": {
+    "name": "Root",
+    "id": "0c1d145c-24e7-59de-899c-f9138ba9c7c7",
+    "visible": true,
+    "position": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    "rotation": {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "w": 1
+    },
+    "scale": {
+      "x": 1,
+      "y": 1,
+      "z": 1
+    },
+    "children": [
+      {
+        "name": "Main Camera",
+        "id": "fce3e122-25e8-5bf3-a64e-67ee43de4e0c",
+        "components": {
+          "camera": {
+            "main": true,
+            "projection": 0,
+            "fieldOfView": 1.0472,
+            "orthographicSize": 5,
+            "near": 0.1,
+            "far": 400,
+            "viewport": {
+              "x": 0,
+              "y": 0,
+              "z": 1,
+              "w": 1
+            },
+            "layerMask": 4294967295,
+            "order": 0,
+            "outputWidth": 0,
+            "outputHeight": 0
+          }
+        },
+        "visible": true,
+        "position": {
+          "x": 0,
+          "y": 2.4,
+          "z": 11
+        },
+        "rotation": {
+          "x": -0.08716,
+          "y": 0,
+          "z": 0,
+          "w": 0.99619
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "children": []
+      },
+      {
+        "name": "Sun",
+        "id": "cf4e7b76-f9d0-5fce-a67f-264ff079537f",
+        "components": {
+          "directionalLight": {
+            "color": {
+              "x": 1,
+              "y": 0.93,
+              "z": 0.82
+            },
+            "intensity": 4.5
+          }
+        },
+        "visible": true,
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "rotation": {
+          "x": -0.34683,
+          "y": 0.39045,
+          "z": 0.16173,
+          "w": 0.83732
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "children": []
+      },
+      {
+        "name": "Ground",
+        "id": "3abbd339-4bbf-5685-afc5-8742acfcf51d",
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Cube",
+            "material": "builtin:Default",
+            "rayMask": 255
+          },
+          "body": {
+            "motion": 0,
+            "shape": 0,
+            "boxSize": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "radius": 0.5,
+            "height": 2,
+            "offset": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "offsetRotation": {
+              "isIdentity": true,
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "mass": 1,
+            "isTrigger": false,
+            "layer": 0,
+            "staticFriction": 0.6,
+            "dynamicFriction": 0.5,
+            "restitution": 0.1,
+            "linearDamping": 0,
+            "angularDamping": 0.05,
+            "collisionDetection": 0,
+            "lockedAxes": 0,
+            "gravityScale": 1,
+            "maxLinearVelocity": 0,
+            "maxAngularVelocity": 100,
+            "startAsleep": false,
+            "sleepThreshold": 0.005,
+            "solverPositionIterations": 4,
+            "solverVelocityIterations": 1
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.2,
+              "y": 0.36,
+              "z": 0.13,
+              "w": 1
+            },
+            "metallic": 0,
+            "roughness": 0.95,
+            "alphaCutoff": 0.5,
+            "alphaMode": 0,
+            "normalStrength": 1,
+            "occlusionStrength": 1,
+            "emissiveColor": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "displacementMode": 0,
+            "heightScale": 0.08,
+            "heightMidLevel": 0.5,
+            "parallaxDepthWrite": false,
+            "maxTessellationFactor": 24,
+            "shadingModel": 0,
+            "toonBands": 3,
+            "toonShadowThreshold": 0.5,
+            "toonSpecularStrength": 0.25,
+            "toonRimStrength": 0.3,
+            "outlineWidth": 0,
+            "outlineColor": {
+              "x": 0.009,
+              "y": 0.006,
+              "z": 0.02
+            }
+          }
+        },
+        "visible": true,
+        "position": {
+          "x": 0,
+          "y": -0.5,
+          "z": 0
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0,
+          "w": 1
+        },
+        "scale": {
+          "x": 300,
+          "y": 1,
+          "z": 300
+        },
+        "children": []
+      },
+      {
+        "name": "Plaza",
+        "id": "0cdcaf3e-1b84-5d7d-ba87-2bf521d56df1",
+        "components": {
+          "meshRenderer": {
+            "mesh": "builtin:Cube",
+            "material": "builtin:Default",
+            "rayMask": 255
+          },
+          "body": {
+            "motion": 0,
+            "shape": 0,
+            "boxSize": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "radius": 0.5,
+            "height": 2,
+            "offset": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "offsetRotation": {
+              "isIdentity": true,
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "mass": 1,
+            "isTrigger": false,
+            "layer": 0,
+            "staticFriction": 0.6,
+            "dynamicFriction": 0.5,
+            "restitution": 0.1,
+            "linearDamping": 0,
+            "angularDamping": 0.05,
+            "collisionDetection": 0,
+            "lockedAxes": 0,
+            "gravityScale": 1,
+            "maxLinearVelocity": 0,
+            "maxAngularVelocity": 100,
+            "startAsleep": false,
+            "sleepThreshold": 0.005,
+            "solverPositionIterations": 4,
+            "solverVelocityIterations": 1
+          },
+          "surface": {
+            "baseColor": {
+              "x": 0.58,
+              "y": 0.56,
+              "z": 0.52,
+              "w": 1
+            },
+            "metallic": 0,
+            "roughness": 0.85,
+            "alphaCutoff": 0.5,
+            "alphaMode": 0,
+            "normalStrength": 1,
+            "occlusionStrength": 1,
+            "emissiveColor": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "displacementMode": 0,
+            "heightScale": 0.08,
+            "heightMidLevel": 0.5,
+            "parallaxDepthWrite": false,
+            "maxTessellationFactor": 24,
+            "shadingModel": 0,
+            "toonBands": 3,
+            "toonShadowThreshold": 0.5,
+            "toonSpecularStrength": 0.25,
+            "toonRimStrength": 0.3,
+            "outlineWidth": 0,
+            "outlineColor": {
+              "x": 0.009,
+              "y": 0.006,
+              "z": 0.02
+            }
+          }
+        },
+        "visible": true,
+        "position": {
+          "x": 0,
+          "y": 0.02,
+          "z": 2
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0,
+          "w": 1
+        },
+        "scale": {
+          "x": 13,
+          "y": 0.06,
+          "z": 13
+        },
+        "children": []
+      },
+      {
+        "name": "Playground",
+        "id": "98dee5c5-3811-5956-bb2e-1b829f9a59dd",
+        "visible": true,
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0,
+          "w": 1
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "children": [
+          {
+            "name": "Stair 1",
+            "id": "ebe1497b-5ee4-5a95-a8ad-f842dec7df97",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0,
+                "boxSize": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "radius": 0.5,
+                "height": 2,
+                "offset": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "offsetRotation": {
+                  "isIdentity": true,
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "mass": 1,
+                "isTrigger": false,
+                "layer": 0,
+                "staticFriction": 0.6,
+                "dynamicFriction": 0.5,
+                "restitution": 0.1,
+                "linearDamping": 0,
+                "angularDamping": 0.05,
+                "collisionDetection": 0,
+                "lockedAxes": 0,
+                "gravityScale": 1,
+                "maxLinearVelocity": 0,
+                "maxAngularVelocity": 100,
+                "startAsleep": false,
+                "sleepThreshold": 0.005,
+                "solverPositionIterations": 4,
+                "solverVelocityIterations": 1
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.66,
+                  "y": 0.63,
+                  "z": 0.58,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.8,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": -7.5,
+              "y": 0.125,
+              "z": -2
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 3,
+              "y": 0.25,
+              "z": 0.45
+            },
+            "children": []
+          },
+          {
+            "name": "Stair 2",
+            "id": "1805ade7-08cf-584e-aff8-f8315c14c5b4",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0,
+                "boxSize": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "radius": 0.5,
+                "height": 2,
+                "offset": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "offsetRotation": {
+                  "isIdentity": true,
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "mass": 1,
+                "isTrigger": false,
+                "layer": 0,
+                "staticFriction": 0.6,
+                "dynamicFriction": 0.5,
+                "restitution": 0.1,
+                "linearDamping": 0,
+                "angularDamping": 0.05,
+                "collisionDetection": 0,
+                "lockedAxes": 0,
+                "gravityScale": 1,
+                "maxLinearVelocity": 0,
+                "maxAngularVelocity": 100,
+                "startAsleep": false,
+                "sleepThreshold": 0.005,
+                "solverPositionIterations": 4,
+                "solverVelocityIterations": 1
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.66,
+                  "y": 0.63,
+                  "z": 0.58,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.8,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": -7.5,
+              "y": 0.25,
+              "z": -2.45
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 3,
+              "y": 0.5,
+              "z": 0.45
+            },
+            "children": []
+          },
+          {
+            "name": "Stair 3",
+            "id": "0c516de0-01af-53d9-9cae-6dd4d3378fdc",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0,
+                "boxSize": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "radius": 0.5,
+                "height": 2,
+                "offset": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "offsetRotation": {
+                  "isIdentity": true,
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "mass": 1,
+                "isTrigger": false,
+                "layer": 0,
+                "staticFriction": 0.6,
+                "dynamicFriction": 0.5,
+                "restitution": 0.1,
+                "linearDamping": 0,
+                "angularDamping": 0.05,
+                "collisionDetection": 0,
+                "lockedAxes": 0,
+                "gravityScale": 1,
+                "maxLinearVelocity": 0,
+                "maxAngularVelocity": 100,
+                "startAsleep": false,
+                "sleepThreshold": 0.005,
+                "solverPositionIterations": 4,
+                "solverVelocityIterations": 1
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.66,
+                  "y": 0.63,
+                  "z": 0.58,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.8,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": -7.5,
+              "y": 0.375,
+              "z": -2.9
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 3,
+              "y": 0.75,
+              "z": 0.45
+            },
+            "children": []
+          },
+          {
+            "name": "Stair 4",
+            "id": "7811925d-03de-5acf-bce2-29c8c809edf5",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0,
+                "boxSize": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "radius": 0.5,
+                "height": 2,
+                "offset": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "offsetRotation": {
+                  "isIdentity": true,
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "mass": 1,
+                "isTrigger": false,
+                "layer": 0,
+                "staticFriction": 0.6,
+                "dynamicFriction": 0.5,
+                "restitution": 0.1,
+                "linearDamping": 0,
+                "angularDamping": 0.05,
+                "collisionDetection": 0,
+                "lockedAxes": 0,
+                "gravityScale": 1,
+                "maxLinearVelocity": 0,
+                "maxAngularVelocity": 100,
+                "startAsleep": false,
+                "sleepThreshold": 0.005,
+                "solverPositionIterations": 4,
+                "solverVelocityIterations": 1
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.66,
+                  "y": 0.63,
+                  "z": 0.58,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.8,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": -7.5,
+              "y": 0.5,
+              "z": -3.35
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 3,
+              "y": 1,
+              "z": 0.45
+            },
+            "children": []
+          },
+          {
+            "name": "Stair 5",
+            "id": "8d3ac415-41e2-549b-9adf-909f9af49f55",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0,
+                "boxSize": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "radius": 0.5,
+                "height": 2,
+                "offset": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "offsetRotation": {
+                  "isIdentity": true,
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "mass": 1,
+                "isTrigger": false,
+                "layer": 0,
+                "staticFriction": 0.6,
+                "dynamicFriction": 0.5,
+                "restitution": 0.1,
+                "linearDamping": 0,
+                "angularDamping": 0.05,
+                "collisionDetection": 0,
+                "lockedAxes": 0,
+                "gravityScale": 1,
+                "maxLinearVelocity": 0,
+                "maxAngularVelocity": 100,
+                "startAsleep": false,
+                "sleepThreshold": 0.005,
+                "solverPositionIterations": 4,
+                "solverVelocityIterations": 1
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.66,
+                  "y": 0.63,
+                  "z": 0.58,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.8,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": -7.5,
+              "y": 0.625,
+              "z": -3.8
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 3,
+              "y": 1.25,
+              "z": 0.45
+            },
+            "children": []
+          },
+          {
+            "name": "Stair 6",
+            "id": "7cf2eead-74cd-5a31-9e36-65cc8e7e221b",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0,
+                "boxSize": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "radius": 0.5,
+                "height": 2,
+                "offset": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "offsetRotation": {
+                  "isIdentity": true,
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "mass": 1,
+                "isTrigger": false,
+                "layer": 0,
+                "staticFriction": 0.6,
+                "dynamicFriction": 0.5,
+                "restitution": 0.1,
+                "linearDamping": 0,
+                "angularDamping": 0.05,
+                "collisionDetection": 0,
+                "lockedAxes": 0,
+                "gravityScale": 1,
+                "maxLinearVelocity": 0,
+                "maxAngularVelocity": 100,
+                "startAsleep": false,
+                "sleepThreshold": 0.005,
+                "solverPositionIterations": 4,
+                "solverVelocityIterations": 1
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.66,
+                  "y": 0.63,
+                  "z": 0.58,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.8,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": -7.5,
+              "y": 0.75,
+              "z": -4.25
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 3,
+              "y": 1.5,
+              "z": 0.45
+            },
+            "children": []
+          },
+          {
+            "name": "Upper floor",
+            "id": "d2bb9a94-4b93-51a0-b5a8-466214a3217b",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0,
+                "boxSize": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "radius": 0.5,
+                "height": 2,
+                "offset": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "offsetRotation": {
+                  "isIdentity": true,
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "mass": 1,
+                "isTrigger": false,
+                "layer": 0,
+                "staticFriction": 0.6,
+                "dynamicFriction": 0.5,
+                "restitution": 0.1,
+                "linearDamping": 0,
+                "angularDamping": 0.05,
+                "collisionDetection": 0,
+                "lockedAxes": 0,
+                "gravityScale": 1,
+                "maxLinearVelocity": 0,
+                "maxAngularVelocity": 100,
+                "startAsleep": false,
+                "sleepThreshold": 0.005,
+                "solverPositionIterations": 4,
+                "solverVelocityIterations": 1
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.66,
+                  "y": 0.63,
+                  "z": 0.58,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.8,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": -7.5,
+              "y": 0.75,
+              "z": -7
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 3,
+              "y": 1.5,
+              "z": 5.2
+            },
+            "children": []
+          },
+          {
+            "name": "Bridge",
+            "id": "6d16a42a-be63-5e80-b235-4b38e686fd1b",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0,
+                "boxSize": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "radius": 0.5,
+                "height": 2,
+                "offset": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "offsetRotation": {
+                  "isIdentity": true,
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "mass": 1,
+                "isTrigger": false,
+                "layer": 0,
+                "staticFriction": 0.6,
+                "dynamicFriction": 0.5,
+                "restitution": 0.1,
+                "linearDamping": 0,
+                "angularDamping": 0.05,
+                "collisionDetection": 0,
+                "lockedAxes": 0,
+                "gravityScale": 1,
+                "maxLinearVelocity": 0,
+                "maxAngularVelocity": 100,
+                "startAsleep": false,
+                "sleepThreshold": 0.005,
+                "solverPositionIterations": 4,
+                "solverVelocityIterations": 1
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.55,
+                  "y": 0.35,
+                  "z": 0.19,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.8,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": -2.4,
+              "y": 1.4,
+              "z": -8.4
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 7.4,
+              "y": 0.2,
+              "z": 2.2
+            },
+            "children": []
+          },
+          {
+            "name": "Tower",
+            "id": "8de08ed9-3959-5ef6-add2-6f143dae2221",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0,
+                "boxSize": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "radius": 0.5,
+                "height": 2,
+                "offset": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "offsetRotation": {
+                  "isIdentity": true,
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "mass": 1,
+                "isTrigger": false,
+                "layer": 0,
+                "staticFriction": 0.6,
+                "dynamicFriction": 0.5,
+                "restitution": 0.1,
+                "linearDamping": 0,
+                "angularDamping": 0.05,
+                "collisionDetection": 0,
+                "lockedAxes": 0,
+                "gravityScale": 1,
+                "maxLinearVelocity": 0,
+                "maxAngularVelocity": 100,
+                "startAsleep": false,
+                "sleepThreshold": 0.005,
+                "solverPositionIterations": 4,
+                "solverVelocityIterations": 1
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.66,
+                  "y": 0.63,
+                  "z": 0.58,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.8,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": 3.6,
+              "y": 0.75,
+              "z": -8.4
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 4.6,
+              "y": 1.5,
+              "z": 4.6
+            },
+            "children": []
+          },
+          {
+            "name": "Ramp",
+            "id": "054d1b08-6b1b-56ea-8eaf-cf6f1b8403fe",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0,
+                "boxSize": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "radius": 0.5,
+                "height": 2,
+                "offset": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "offsetRotation": {
+                  "isIdentity": true,
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "mass": 1,
+                "isTrigger": false,
+                "layer": 0,
+                "staticFriction": 0.6,
+                "dynamicFriction": 0.5,
+                "restitution": 0.1,
+                "linearDamping": 0,
+                "angularDamping": 0.05,
+                "collisionDetection": 0,
+                "lockedAxes": 0,
+                "gravityScale": 1,
+                "maxLinearVelocity": 0,
+                "maxAngularVelocity": 100,
+                "startAsleep": false,
+                "sleepThreshold": 0.005,
+                "solverPositionIterations": 4,
+                "solverVelocityIterations": 1
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.1,
+                  "y": 0.52,
+                  "z": 0.55,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.7,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": 3.6,
+              "y": 0.7,
+              "z": -3.55
+            },
+            "rotation": {
+              "x": 0.13399,
+              "y": 0,
+              "z": 0,
+              "w": 0.99098
+            },
+            "scale": {
+              "x": 2.6,
+              "y": 0.2,
+              "z": 5.6
+            },
+            "children": []
+          },
+          {
+            "name": "Jump block 1",
+            "id": "40ede356-b25d-59e2-85bf-61facc594b8d",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0,
+                "boxSize": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "radius": 0.5,
+                "height": 2,
+                "offset": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "offsetRotation": {
+                  "isIdentity": true,
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "mass": 1,
+                "isTrigger": false,
+                "layer": 0,
+                "staticFriction": 0.6,
+                "dynamicFriction": 0.5,
+                "restitution": 0.1,
+                "linearDamping": 0,
+                "angularDamping": 0.05,
+                "collisionDetection": 0,
+                "lockedAxes": 0,
+                "gravityScale": 1,
+                "maxLinearVelocity": 0,
+                "maxAngularVelocity": 100,
+                "startAsleep": false,
+                "sleepThreshold": 0.005,
+                "solverPositionIterations": 4,
+                "solverVelocityIterations": 1
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.95,
+                  "y": 0.42,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.6,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": 7.5,
+              "y": 0.4,
+              "z": -1
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1.7,
+              "y": 0.8,
+              "z": 1.7
+            },
+            "children": []
+          },
+          {
+            "name": "Jump block 2",
+            "id": "b0fbc9ae-03e4-57df-a1e7-68a704daf9ba",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0,
+                "boxSize": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "radius": 0.5,
+                "height": 2,
+                "offset": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "offsetRotation": {
+                  "isIdentity": true,
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "mass": 1,
+                "isTrigger": false,
+                "layer": 0,
+                "staticFriction": 0.6,
+                "dynamicFriction": 0.5,
+                "restitution": 0.1,
+                "linearDamping": 0,
+                "angularDamping": 0.05,
+                "collisionDetection": 0,
+                "lockedAxes": 0,
+                "gravityScale": 1,
+                "maxLinearVelocity": 0,
+                "maxAngularVelocity": 100,
+                "startAsleep": false,
+                "sleepThreshold": 0.005,
+                "solverPositionIterations": 4,
+                "solverVelocityIterations": 1
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.95,
+                  "y": 0.42,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.6,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": 9.8,
+              "y": 0.75,
+              "z": -3.4
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1.7,
+              "y": 1.5,
+              "z": 1.7
+            },
+            "children": []
+          },
+          {
+            "name": "Jump block 3",
+            "id": "d2c3e46f-d768-5a85-84ec-d2e9e26d55d3",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Cube",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "body": {
+                "motion": 0,
+                "shape": 0,
+                "boxSize": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "radius": 0.5,
+                "height": 2,
+                "offset": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "offsetRotation": {
+                  "isIdentity": true,
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "mass": 1,
+                "isTrigger": false,
+                "layer": 0,
+                "staticFriction": 0.6,
+                "dynamicFriction": 0.5,
+                "restitution": 0.1,
+                "linearDamping": 0,
+                "angularDamping": 0.05,
+                "collisionDetection": 0,
+                "lockedAxes": 0,
+                "gravityScale": 1,
+                "maxLinearVelocity": 0,
+                "maxAngularVelocity": 100,
+                "startAsleep": false,
+                "sleepThreshold": 0.005,
+                "solverPositionIterations": 4,
+                "solverVelocityIterations": 1
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.95,
+                  "y": 0.42,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.6,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": 9.8,
+              "y": 1.1,
+              "z": -7
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1.7,
+              "y": 2.2,
+              "z": 1.7
+            },
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "Trees",
+        "id": "9f3d875c-95b1-5482-8cb4-1a9a8b662f38",
+        "visible": true,
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0,
+          "w": 1
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "children": [
+          {
+            "name": "Tree 1",
+            "id": "491ea01d-5d2a-584e-bd32-8cd2640984ac",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Broadleaf",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.13,
+                  "y": 0.33,
+                  "z": 0.12,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.9,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": -12,
+              "y": 0,
+              "z": -9
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "children": []
+          },
+          {
+            "name": "Tree 2",
+            "id": "7b1d0fd3-d421-57d7-b725-a5e31e34cd45",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Conifer",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.13,
+                  "y": 0.33,
+                  "z": 0.12,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.9,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": -15,
+              "y": 0,
+              "z": -2
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "children": []
+          },
+          {
+            "name": "Tree 3",
+            "id": "8e67081e-4b08-5a99-b207-75a3e770cd11",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Conifer",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.13,
+                  "y": 0.33,
+                  "z": 0.12,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.9,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": -13,
+              "y": 0,
+              "z": 6
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "children": []
+          },
+          {
+            "name": "Tree 4",
+            "id": "348a9b42-821c-515e-946b-cd0dfc0aa166",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Broadleaf",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.13,
+                  "y": 0.33,
+                  "z": 0.12,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.9,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": 12,
+              "y": 0,
+              "z": 8
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "children": []
+          },
+          {
+            "name": "Tree 5",
+            "id": "99c565c2-ce66-561a-b8b0-504f798da513",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Conifer",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.13,
+                  "y": 0.33,
+                  "z": 0.12,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.9,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": 15,
+              "y": 0,
+              "z": 1
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "children": []
+          },
+          {
+            "name": "Tree 6",
+            "id": "895a615a-d549-5115-b764-2d3be0e42e9e",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Conifer",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.13,
+                  "y": 0.33,
+                  "z": 0.12,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.9,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": 14,
+              "y": 0,
+              "z": -12
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "children": []
+          },
+          {
+            "name": "Tree 7",
+            "id": "d5fd3a46-3a70-5651-ab59-015305c055ec",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Broadleaf",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.13,
+                  "y": 0.33,
+                  "z": 0.12,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.9,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": -17
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "children": []
+          },
+          {
+            "name": "Tree 8",
+            "id": "9c8be373-c3f5-5169-836b-448647c0afd3",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Conifer",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.13,
+                  "y": 0.33,
+                  "z": 0.12,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.9,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": -7,
+              "y": 0,
+              "z": -16
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "children": []
+          },
+          {
+            "name": "Tree 9",
+            "id": "a8477d8c-ccc8-5438-9158-8d3d5faf289d",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Conifer",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.13,
+                  "y": 0.33,
+                  "z": 0.12,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.9,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": 7,
+              "y": 0,
+              "z": -17
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "children": []
+          },
+          {
+            "name": "Tree 10",
+            "id": "ff4d93a0-f14b-517c-8ce6-d1eefd880de8",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Broadleaf",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.13,
+                  "y": 0.33,
+                  "z": 0.12,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.9,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": -9,
+              "y": 0,
+              "z": 13
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "children": []
+          },
+          {
+            "name": "Tree 11",
+            "id": "cf5d0c6e-2b1f-56f9-94bc-8b5727c2943a",
+            "components": {
+              "meshRenderer": {
+                "mesh": "builtin:Conifer",
+                "material": "builtin:Default",
+                "rayMask": 255
+              },
+              "surface": {
+                "baseColor": {
+                  "x": 0.13,
+                  "y": 0.33,
+                  "z": 0.12,
+                  "w": 1
+                },
+                "metallic": 0,
+                "roughness": 0.9,
+                "alphaCutoff": 0.5,
+                "alphaMode": 0,
+                "normalStrength": 1,
+                "occlusionStrength": 1,
+                "emissiveColor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "displacementMode": 0,
+                "heightScale": 0.08,
+                "heightMidLevel": 0.5,
+                "parallaxDepthWrite": false,
+                "maxTessellationFactor": 24,
+                "shadingModel": 0,
+                "toonBands": 3,
+                "toonShadowThreshold": 0.5,
+                "toonSpecularStrength": 0.25,
+                "toonRimStrength": 0.3,
+                "outlineWidth": 0,
+                "outlineColor": {
+                  "x": 0.009,
+                  "y": 0.006,
+                  "z": 0.02
+                }
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": 9,
+              "y": 0,
+              "z": 14
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "Player",
+        "id": "d4c3dea5-638e-5d81-ad23-7ddfc2e9c913",
+        "behaviours": [
+          "Scripts.ThirdPersonPlayer"
+        ],
+        "components": {
+          "character": {
+            "radius": 0.32,
+            "height": 1.8,
+            "slopeLimit": 45,
+            "stepOffset": 0.35,
+            "jumpSpeed": 7,
+            "slide": true,
+            "keyboard": false,
+            "moveSpeed": 4,
+            "followCamera": false,
+            "cameraOffset": {
+              "x": 0,
+              "y": 1.65,
+              "z": 0
+            }
+          },
+          "saveable": {
+            "transform": true,
+            "visible": true,
+            "velocity": true,
+            "scripts": true
+          }
+        },
+        "visible": true,
+        "position": {
+          "x": 0,
+          "y": 0.1,
+          "z": 5.5
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0,
+          "w": 1
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "children": [
+          {
+            "name": "Model",
+            "id": "4019fa41-3232-4f3c-a678-c68551dfeb02",
+            "components": {
+              "animator": {
+                "asset": "guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49",
+                "clipIndex": 0,
+                "startTime": 0,
+                "speed": 1,
+                "loop": true,
+                "play": true,
+                "rootMotion": 0,
+                "rootMotionVertical": false,
+                "blendSpace": "Locomotion",
+                "parameters": [
+                  {
+                    "name": "speed",
+                    "value": 0
+                  }
+                ],
+                "blendSpaces": [
+                  {
+                    "name": "Locomotion",
+                    "parameterX": "speed",
+                    "points": [
+                      {
+                        "clip": "Idle",
+                        "x": 0,
+                        "y": 0
+                      },
+                      {
+                        "clip": "Walk",
+                        "x": 1.8,
+                        "y": 0
+                      },
+                      {
+                        "clip": "Run",
+                        "x": 5,
+                        "y": 0
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "visible": true,
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "children": [
+              {
+                "name": "Hips",
+                "id": "8aff2c14-d3c4-4f74-9d00-543b88b0f17e",
+                "visible": true,
+                "position": {
+                  "x": 0,
+                  "y": 0.96,
+                  "z": 0
+                },
+                "rotation": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0,
+                  "w": 1
+                },
+                "scale": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "children": [
+                  {
+                    "name": "Hips part 0",
+                    "id": "105abfbc-d2cf-4904-b3a4-b4d3852ad6a9",
+                    "components": {
+                      "meshRenderer": {
+                        "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/0",
+                        "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/0",
+                        "rayMask": 255
+                      }
+                    },
+                    "visible": true,
+                    "position": {
+                      "x": 0,
+                      "y": 0,
+                      "z": 0
+                    },
+                    "rotation": {
+                      "x": 0,
+                      "y": 0,
+                      "z": 0,
+                      "w": 1
+                    },
+                    "scale": {
+                      "x": 1,
+                      "y": 1,
+                      "z": 1
+                    },
+                    "children": []
+                  },
+                  {
+                    "name": "Hips part 1",
+                    "id": "ad2b3b12-a9ae-4016-8904-0df028656c5c",
+                    "components": {
+                      "meshRenderer": {
+                        "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/1",
+                        "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/1",
+                        "rayMask": 255
+                      }
+                    },
+                    "visible": true,
+                    "position": {
+                      "x": 0,
+                      "y": 0,
+                      "z": 0
+                    },
+                    "rotation": {
+                      "x": 0,
+                      "y": 0,
+                      "z": 0,
+                      "w": 1
+                    },
+                    "scale": {
+                      "x": 1,
+                      "y": 1,
+                      "z": 1
+                    },
+                    "children": []
+                  },
+                  {
+                    "name": "Chest",
+                    "id": "4dbf2860-02a8-4eb9-bec4-b12d56039fd6",
+                    "visible": true,
+                    "position": {
+                      "x": 0,
+                      "y": 0.24,
+                      "z": 0
+                    },
+                    "rotation": {
+                      "x": 0,
+                      "y": 0,
+                      "z": 0,
+                      "w": 1
+                    },
+                    "scale": {
+                      "x": 1,
+                      "y": 1,
+                      "z": 1
+                    },
+                    "children": [
+                      {
+                        "name": "Chest part 0",
+                        "id": "2285bf8e-d49a-433b-8946-7b59bda0d8d3",
+                        "components": {
+                          "meshRenderer": {
+                            "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/0",
+                            "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/0",
+                            "rayMask": 255
+                          }
+                        },
+                        "visible": true,
+                        "position": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0
+                        },
+                        "rotation": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0,
+                          "w": 1
+                        },
+                        "scale": {
+                          "x": 1,
+                          "y": 1,
+                          "z": 1
+                        },
+                        "children": []
+                      },
+                      {
+                        "name": "Chest part 1",
+                        "id": "10e3154d-9693-49e3-a192-d61ef22ac989",
+                        "components": {
+                          "meshRenderer": {
+                            "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/1",
+                            "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/1",
+                            "rayMask": 255
+                          }
+                        },
+                        "visible": true,
+                        "position": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0
+                        },
+                        "rotation": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0,
+                          "w": 1
+                        },
+                        "scale": {
+                          "x": 1,
+                          "y": 1,
+                          "z": 1
+                        },
+                        "children": []
+                      },
+                      {
+                        "name": "Head",
+                        "id": "81448e18-5d43-4dde-a3b8-ea1da0a97c9b",
+                        "visible": true,
+                        "position": {
+                          "x": 0,
+                          "y": 0.34,
+                          "z": 0
+                        },
+                        "rotation": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0,
+                          "w": 1
+                        },
+                        "scale": {
+                          "x": 1,
+                          "y": 1,
+                          "z": 1
+                        },
+                        "children": [
+                          {
+                            "name": "Head part 0",
+                            "id": "9a612fca-6efb-493e-8008-99c0e31808ba",
+                            "components": {
+                              "meshRenderer": {
+                                "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/2/0",
+                                "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/2/0",
+                                "rayMask": 255
+                              }
+                            },
+                            "visible": true,
+                            "position": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0
+                            },
+                            "rotation": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0,
+                              "w": 1
+                            },
+                            "scale": {
+                              "x": 1,
+                              "y": 1,
+                              "z": 1
+                            },
+                            "children": []
+                          },
+                          {
+                            "name": "Head part 1",
+                            "id": "ef08b085-cf05-4bf2-9355-47e469ef2321",
+                            "components": {
+                              "meshRenderer": {
+                                "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/2/1",
+                                "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/2/1",
+                                "rayMask": 255
+                              }
+                            },
+                            "visible": true,
+                            "position": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0
+                            },
+                            "rotation": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0,
+                              "w": 1
+                            },
+                            "scale": {
+                              "x": 1,
+                              "y": 1,
+                              "z": 1
+                            },
+                            "children": []
+                          },
+                          {
+                            "name": "Head part 2",
+                            "id": "5078d723-d596-46ad-b0f7-34175c4fa7a4",
+                            "components": {
+                              "meshRenderer": {
+                                "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/2/2",
+                                "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/2/2",
+                                "rayMask": 255
+                              }
+                            },
+                            "visible": true,
+                            "position": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0
+                            },
+                            "rotation": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0,
+                              "w": 1
+                            },
+                            "scale": {
+                              "x": 1,
+                              "y": 1,
+                              "z": 1
+                            },
+                            "children": []
+                          }
+                        ]
+                      },
+                      {
+                        "name": "UpperArm.L",
+                        "id": "5ad1cee3-917a-4c34-939b-d4fefaf85aae",
+                        "visible": true,
+                        "position": {
+                          "x": 0.235,
+                          "y": 0.17,
+                          "z": 0
+                        },
+                        "rotation": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0,
+                          "w": 1
+                        },
+                        "scale": {
+                          "x": 1,
+                          "y": 1,
+                          "z": 1
+                        },
+                        "children": [
+                          {
+                            "name": "UpperArm.L part 0",
+                            "id": "ca5e2b76-866e-4e13-bb42-9474c1ca3f51",
+                            "components": {
+                              "meshRenderer": {
+                                "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/3/0",
+                                "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/3/0",
+                                "rayMask": 255
+                              }
+                            },
+                            "visible": true,
+                            "position": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0
+                            },
+                            "rotation": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0,
+                              "w": 1
+                            },
+                            "scale": {
+                              "x": 1,
+                              "y": 1,
+                              "z": 1
+                            },
+                            "children": []
+                          },
+                          {
+                            "name": "UpperArm.L part 1",
+                            "id": "737f18c8-15f4-4fb9-91f4-6748e89258d4",
+                            "components": {
+                              "meshRenderer": {
+                                "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/3/1",
+                                "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/3/1",
+                                "rayMask": 255
+                              }
+                            },
+                            "visible": true,
+                            "position": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0
+                            },
+                            "rotation": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0,
+                              "w": 1
+                            },
+                            "scale": {
+                              "x": 1,
+                              "y": 1,
+                              "z": 1
+                            },
+                            "children": []
+                          },
+                          {
+                            "name": "Forearm.L",
+                            "id": "ef75ab6d-f040-4a3a-9286-13ff80adbe13",
+                            "visible": true,
+                            "position": {
+                              "x": 0.02,
+                              "y": -0.29,
+                              "z": 0
+                            },
+                            "rotation": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0,
+                              "w": 1
+                            },
+                            "scale": {
+                              "x": 1,
+                              "y": 1,
+                              "z": 1
+                            },
+                            "children": [
+                              {
+                                "name": "Forearm.L part 0",
+                                "id": "3fbb5b4a-6cc1-47bc-adb5-0c8b367c7766",
+                                "components": {
+                                  "meshRenderer": {
+                                    "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/3/2/0",
+                                    "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/3/2/0",
+                                    "rayMask": 255
+                                  }
+                                },
+                                "visible": true,
+                                "position": {
+                                  "x": 0,
+                                  "y": 0,
+                                  "z": 0
+                                },
+                                "rotation": {
+                                  "x": 0,
+                                  "y": 0,
+                                  "z": 0,
+                                  "w": 1
+                                },
+                                "scale": {
+                                  "x": 1,
+                                  "y": 1,
+                                  "z": 1
+                                },
+                                "children": []
+                              },
+                              {
+                                "name": "Forearm.L part 1",
+                                "id": "b9a334af-f5d2-492e-9deb-57f5d80427a3",
+                                "components": {
+                                  "meshRenderer": {
+                                    "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/3/2/1",
+                                    "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/3/2/1",
+                                    "rayMask": 255
+                                  }
+                                },
+                                "visible": true,
+                                "position": {
+                                  "x": 0,
+                                  "y": 0,
+                                  "z": 0
+                                },
+                                "rotation": {
+                                  "x": 0,
+                                  "y": 0,
+                                  "z": 0,
+                                  "w": 1
+                                },
+                                "scale": {
+                                  "x": 1,
+                                  "y": 1,
+                                  "z": 1
+                                },
+                                "children": []
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "name": "UpperArm.R",
+                        "id": "f62149d3-9e2d-4e89-baf0-3321f258a8f4",
+                        "visible": true,
+                        "position": {
+                          "x": -0.235,
+                          "y": 0.17,
+                          "z": 0
+                        },
+                        "rotation": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0,
+                          "w": 1
+                        },
+                        "scale": {
+                          "x": 1,
+                          "y": 1,
+                          "z": 1
+                        },
+                        "children": [
+                          {
+                            "name": "UpperArm.R part 0",
+                            "id": "2cbd74e8-c264-4f40-838e-fa5102b4f8e9",
+                            "components": {
+                              "meshRenderer": {
+                                "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/4/0",
+                                "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/4/0",
+                                "rayMask": 255
+                              }
+                            },
+                            "visible": true,
+                            "position": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0
+                            },
+                            "rotation": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0,
+                              "w": 1
+                            },
+                            "scale": {
+                              "x": 1,
+                              "y": 1,
+                              "z": 1
+                            },
+                            "children": []
+                          },
+                          {
+                            "name": "UpperArm.R part 1",
+                            "id": "96257376-9d25-498b-ad07-dd112c6b8e00",
+                            "components": {
+                              "meshRenderer": {
+                                "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/4/1",
+                                "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/4/1",
+                                "rayMask": 255
+                              }
+                            },
+                            "visible": true,
+                            "position": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0
+                            },
+                            "rotation": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0,
+                              "w": 1
+                            },
+                            "scale": {
+                              "x": 1,
+                              "y": 1,
+                              "z": 1
+                            },
+                            "children": []
+                          },
+                          {
+                            "name": "Forearm.R",
+                            "id": "4536a56a-a531-424f-a8c5-68dd0ce3fe6c",
+                            "visible": true,
+                            "position": {
+                              "x": -0.02,
+                              "y": -0.29,
+                              "z": 0
+                            },
+                            "rotation": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0,
+                              "w": 1
+                            },
+                            "scale": {
+                              "x": 1,
+                              "y": 1,
+                              "z": 1
+                            },
+                            "children": [
+                              {
+                                "name": "Forearm.R part 0",
+                                "id": "a20c0a35-1882-4ba8-9570-4f2644b5e376",
+                                "components": {
+                                  "meshRenderer": {
+                                    "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/4/2/0",
+                                    "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/4/2/0",
+                                    "rayMask": 255
+                                  }
+                                },
+                                "visible": true,
+                                "position": {
+                                  "x": 0,
+                                  "y": 0,
+                                  "z": 0
+                                },
+                                "rotation": {
+                                  "x": 0,
+                                  "y": 0,
+                                  "z": 0,
+                                  "w": 1
+                                },
+                                "scale": {
+                                  "x": 1,
+                                  "y": 1,
+                                  "z": 1
+                                },
+                                "children": []
+                              },
+                              {
+                                "name": "Forearm.R part 1",
+                                "id": "f7ace7ba-28a1-40eb-a26e-1417da412f1c",
+                                "components": {
+                                  "meshRenderer": {
+                                    "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/4/2/1",
+                                    "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/2/4/2/1",
+                                    "rayMask": 255
+                                  }
+                                },
+                                "visible": true,
+                                "position": {
+                                  "x": 0,
+                                  "y": 0,
+                                  "z": 0
+                                },
+                                "rotation": {
+                                  "x": 0,
+                                  "y": 0,
+                                  "z": 0,
+                                  "w": 1
+                                },
+                                "scale": {
+                                  "x": 1,
+                                  "y": 1,
+                                  "z": 1
+                                },
+                                "children": []
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "name": "Thigh.L",
+                    "id": "4bb3da56-0241-4443-9394-1e3b8e9a56eb",
+                    "visible": true,
+                    "position": {
+                      "x": 0.095,
+                      "y": -0.06,
+                      "z": 0
+                    },
+                    "rotation": {
+                      "x": 0,
+                      "y": 0,
+                      "z": 0,
+                      "w": 1
+                    },
+                    "scale": {
+                      "x": 1,
+                      "y": 1,
+                      "z": 1
+                    },
+                    "children": [
+                      {
+                        "name": "Thigh.L part 0",
+                        "id": "32ab0d7d-e104-4c37-8f64-0006db32f87f",
+                        "components": {
+                          "meshRenderer": {
+                            "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/3/0",
+                            "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/3/0",
+                            "rayMask": 255
+                          }
+                        },
+                        "visible": true,
+                        "position": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0
+                        },
+                        "rotation": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0,
+                          "w": 1
+                        },
+                        "scale": {
+                          "x": 1,
+                          "y": 1,
+                          "z": 1
+                        },
+                        "children": []
+                      },
+                      {
+                        "name": "Thigh.L part 1",
+                        "id": "5c1e900f-f9d9-4104-bae1-1de1e12a0680",
+                        "components": {
+                          "meshRenderer": {
+                            "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/3/1",
+                            "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/3/1",
+                            "rayMask": 255
+                          }
+                        },
+                        "visible": true,
+                        "position": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0
+                        },
+                        "rotation": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0,
+                          "w": 1
+                        },
+                        "scale": {
+                          "x": 1,
+                          "y": 1,
+                          "z": 1
+                        },
+                        "children": []
+                      },
+                      {
+                        "name": "Shin.L",
+                        "id": "072f183a-d5d9-4a8f-84e1-03751b2696a6",
+                        "visible": true,
+                        "position": {
+                          "x": 0,
+                          "y": -0.42,
+                          "z": 0
+                        },
+                        "rotation": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0,
+                          "w": 1
+                        },
+                        "scale": {
+                          "x": 1,
+                          "y": 1,
+                          "z": 1
+                        },
+                        "children": [
+                          {
+                            "name": "Shin.L part 0",
+                            "id": "1d03e24b-43aa-4952-ae1c-3042fb3464fc",
+                            "components": {
+                              "meshRenderer": {
+                                "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/3/2/0",
+                                "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/3/2/0",
+                                "rayMask": 255
+                              }
+                            },
+                            "visible": true,
+                            "position": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0
+                            },
+                            "rotation": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0,
+                              "w": 1
+                            },
+                            "scale": {
+                              "x": 1,
+                              "y": 1,
+                              "z": 1
+                            },
+                            "children": []
+                          },
+                          {
+                            "name": "Shin.L part 1",
+                            "id": "777388b6-1cdf-4bec-a753-cacb92ed5cc8",
+                            "components": {
+                              "meshRenderer": {
+                                "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/3/2/1",
+                                "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/3/2/1",
+                                "rayMask": 255
+                              }
+                            },
+                            "visible": true,
+                            "position": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0
+                            },
+                            "rotation": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0,
+                              "w": 1
+                            },
+                            "scale": {
+                              "x": 1,
+                              "y": 1,
+                              "z": 1
+                            },
+                            "children": []
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "name": "Thigh.R",
+                    "id": "a3fc1716-65e8-40c3-bc7e-f97d727be7ca",
+                    "visible": true,
+                    "position": {
+                      "x": -0.095,
+                      "y": -0.06,
+                      "z": 0
+                    },
+                    "rotation": {
+                      "x": 0,
+                      "y": 0,
+                      "z": 0,
+                      "w": 1
+                    },
+                    "scale": {
+                      "x": 1,
+                      "y": 1,
+                      "z": 1
+                    },
+                    "children": [
+                      {
+                        "name": "Thigh.R part 0",
+                        "id": "d64a6285-53fa-4724-b11a-5d705eb81922",
+                        "components": {
+                          "meshRenderer": {
+                            "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/4/0",
+                            "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/4/0",
+                            "rayMask": 255
+                          }
+                        },
+                        "visible": true,
+                        "position": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0
+                        },
+                        "rotation": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0,
+                          "w": 1
+                        },
+                        "scale": {
+                          "x": 1,
+                          "y": 1,
+                          "z": 1
+                        },
+                        "children": []
+                      },
+                      {
+                        "name": "Thigh.R part 1",
+                        "id": "efdd6bc4-7e8c-4858-94cd-9d639ebb484e",
+                        "components": {
+                          "meshRenderer": {
+                            "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/4/1",
+                            "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/4/1",
+                            "rayMask": 255
+                          }
+                        },
+                        "visible": true,
+                        "position": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0
+                        },
+                        "rotation": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0,
+                          "w": 1
+                        },
+                        "scale": {
+                          "x": 1,
+                          "y": 1,
+                          "z": 1
+                        },
+                        "children": []
+                      },
+                      {
+                        "name": "Shin.R",
+                        "id": "c419e7a6-0223-4b0a-a805-53b261cbf62e",
+                        "visible": true,
+                        "position": {
+                          "x": 0,
+                          "y": -0.42,
+                          "z": 0
+                        },
+                        "rotation": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0,
+                          "w": 1
+                        },
+                        "scale": {
+                          "x": 1,
+                          "y": 1,
+                          "z": 1
+                        },
+                        "children": [
+                          {
+                            "name": "Shin.R part 0",
+                            "id": "12dee881-ab91-4c1f-8ec0-fecdbdb2cbcf",
+                            "components": {
+                              "meshRenderer": {
+                                "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/4/2/0",
+                                "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/4/2/0",
+                                "rayMask": 255
+                              }
+                            },
+                            "visible": true,
+                            "position": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0
+                            },
+                            "rotation": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0,
+                              "w": 1
+                            },
+                            "scale": {
+                              "x": 1,
+                              "y": 1,
+                              "z": 1
+                            },
+                            "children": []
+                          },
+                          {
+                            "name": "Shin.R part 1",
+                            "id": "5d2eb6bb-538c-4155-ac2e-ad67ce997dec",
+                            "components": {
+                              "meshRenderer": {
+                                "mesh": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/4/2/1",
+                                "material": "glb:guid:a22c96c2-a565-4d85-aca5-8d1d3f7cba49#0/4/2/1",
+                                "rayMask": 255
+                              }
+                            },
+                            "visible": true,
+                            "position": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0
+                            },
+                            "rotation": {
+                              "x": 0,
+                              "y": 0,
+                              "z": 0,
+                              "w": 1
+                            },
+                            "scale": {
+                              "x": 1,
+                              "y": 1,
+                              "z": 1
+                            },
+                            "children": []
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "lighting": {
+    "skyZenith": {
+      "x": 0.08,
+      "y": 0.2,
+      "z": 0.48
+    },
+    "skyHorizon": {
+      "x": 0.34,
+      "y": 0.44,
+      "z": 0.56
+    },
+    "groundColor": {
+      "x": 0.13,
+      "y": 0.13,
+      "z": 0.12
+    },
+    "shadowDistance": 50,
+    "cloudCoverage": 0.35,
+    "cloudDensity": 1,
+    "cloudAltitude": 1500,
+    "cloudThickness": 1500,
+    "windX": 8,
+    "windZ": 3
+  },
+  "rendering": {
+    "exposure": 0.6,
+    "bloomStrength": 0.06,
+    "godRayStrength": 0.4,
+    "lensFlareStrength": 0.25,
+    "postProcessing": {
+      "backgroundBlurRadius": 24,
+      "depthOfField": false,
+      "focusDistance": 5,
+      "autofocus": false,
+      "aperture": 2.8,
+      "focalLength": 50,
+      "motionBlur": false,
+      "shutterAngle": 180,
+      "motionBlurMaxRadius": 16,
+      "fxaa": true,
+      "contrast": 1,
+      "saturation": 1,
+      "temperature": 0,
+      "vignette": 0,
+      "filmGrain": 0
+    },
+    "pointShadowBudget": 4,
+    "pointShadowDistance": 60,
+    "rayTracing": {
+      "buildGeometry": false,
+      "shadows": false,
+      "sunRadius": 0.015,
+      "localLightRadius": 0.15,
+      "mask": 255,
+      "diffuseGlobalIllumination": false,
+      "debugProbes": false,
+      "reflections": false,
+      "reflectionRoughness": 0.32,
+      "reflectionDistance": 50,
+      "probeHysteresis": 0.94
+    },
+    "fog": {
+      "enabled": false,
+      "density": 0.035,
+      "heightFalloff": 0.18,
+      "baseHeight": 0,
+      "albedo": {
+        "x": 0.9,
+        "y": 0.9,
+        "z": 0.9
+      },
+      "anisotropy": 0.4,
+      "wind": {
+        "x": 0.35,
+        "y": 0,
+        "z": 0.15
+      },
+      "noiseStrength": 0.35
+    },
+    "screenSpace": {
+      "ambientOcclusion": false,
+      "reflections": false,
+      "occlusionRadius": 1.5,
+      "occlusionStrength": 1,
+      "reflectionDistance": 25,
+      "reflectionThickness": 0.18
+    },
+    "outlines": {
+      "invertedHull": false,
+      "screenSpace": false,
+      "thickness": 1,
+      "color": {
+        "x": 0.012,
+        "y": 0.008,
+        "z": 0.025,
+        "w": 1
+      },
+      "depthThreshold": 0.025,
+      "normalThreshold": 0.24
+    },
+    "subsurfaceRadius": 0.035,
+    "subsurfaceStrength": 1,
+    "worldTextFogDensity": 0
+  }
+}

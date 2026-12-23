@@ -1,0 +1,76 @@
+{
+  "version": 4,
+  "root": {
+    "name": "Root",
+    "id": "ecf1412c-2767-5689-a40a-ae172ec62dd7",
+    "children": [
+      {
+        "name": "Main Camera",
+        "id": "e4295fd8-73e4-5a1f-989f-0c7cc532e575",
+        "position": {
+          "x": 0,
+          "y": 1.6,
+          "z": 6
+        },
+        "rotation": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0,
+          "w": 1.0
+        },
+        "components": {
+          "camera": {
+            "main": true,
+            "fieldOfView": 1.0472,
+            "near": 0.1,
+            "far": 400
+          }
+        }
+      },
+      {
+        "name": "Sun",
+        "id": "8d85aedc-212a-5718-9a05-eb4339ad9b30",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "rotation": {
+          "x": -0.38791,
+          "y": 0.27471,
+          "z": 0.12231,
+          "w": 0.87126
+        },
+        "components": {
+          "directionalLight": {
+            "color": {
+              "x": 1,
+              "y": 0.93,
+              "z": 0.82
+            },
+            "intensity": 4.5
+          }
+        }
+      }
+    ]
+  },
+  "lighting": {
+    "skyZenith": {
+      "x": 0.08,
+      "y": 0.2,
+      "z": 0.48
+    },
+    "skyHorizon": {
+      "x": 0.34,
+      "y": 0.44,
+      "z": 0.56
+    },
+    "groundColor": {
+      "x": 0.13,
+      "y": 0.13,
+      "z": 0.12
+    },
+    "shadowDistance": 28,
+    "cloudCoverage": 0.35
+  }
+}

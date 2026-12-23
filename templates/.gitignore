@@ -1,0 +1,10 @@
+# What the editor writes when a template is opened as a project.
+Library/
+Build/
+Builds/
+.vscode/
+.build-cache/
+.cache/
+.editor*
+*.slnx
+Scripts.csproj

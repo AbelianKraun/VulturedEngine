@@ -1,0 +1,13 @@
+{
+  "name": "First-person walk",
+  "description": "Walk, run and jump around a courtyard and collect ten coins against the clock. The best time is kept.",
+  "preview": "preview.png",
+  "tags": [
+    "3D",
+    "First person"
+  ],
+  "minimumEngine": "0.1.9",
+  "web": true,
+  "order": 30,
+  "version": 1
+}
