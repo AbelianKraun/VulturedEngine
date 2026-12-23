@@ -10,8 +10,10 @@ internal sealed partial class EditorApp
     private Dictionary<string, ScriptField[]> _scriptFields = [];
     private string? _scriptFieldGesture;
 
-    /// <summary>The fields of one behaviour. Each change writes to the node at once; a drag or a typed value is one undo step.</summary>
-    private void DrawScriptFields(Node node, string type)
+    /// <summary>
+    /// The fields of one behaviour. Each change writes to every selected node at once; a drag or a typed value is one undo step.
+    /// </summary>
+    private void DrawScriptFields(IReadOnlyList<Node> nodes, string type)
     {
         if (!_scriptFields.TryGetValue(type, out var fields))
         {
@@ -24,52 +26,99 @@ internal sealed partial class EditorApp
             if (field.Hidden) continue;
             if (field.Header is { } header) EditorWidgets.MenuHeading(header);
             ImGui.PushID(field.Name);
-            DrawScriptField(node, type, field);
+            DrawScriptField(nodes, type, field);
             ImGui.PopID();
         }
-        var unused = ScriptFieldEditing.Unused(node, type, fields);
-        if (unused.Count == 0) return;
+        var unused = nodes.SelectMany(node => ScriptFieldEditing.Unused(node, type, fields)).Distinct().ToArray();
+        if (unused.Length == 0) return;
         ImGui.Spacing();
         ImGui.TextColored(EditorPalette.Muted, "Saved values the script does not use");
         foreach (var (_, reason) in unused) ImGui.TextWrapped(reason);
         if (EditorWidgets.Action("Remove unused values"))
-            Try(() => MutateNode($"Remove unused values of {type} from {node.Name}", node, () =>
+            Try(() => Mutate($"Remove unused values of {type} from {MixedValues.Subject(nodes)}", () =>
             {
-                foreach (var (name, _) in unused) node.ClearBehaviourField(type, name);
-            }));
+                foreach (var node in nodes)
+                    foreach (var (name, _) in ScriptFieldEditing.Unused(node, type, fields)) node.ClearBehaviourField(type, name);
+            }, nodes: nodes));
     }
 
-    private void DrawScriptField(Node node, string type, ScriptField field)
+    private void DrawScriptField(IReadOnlyList<Node> nodes, string type, ScriptField field)
     {
         var label = ComponentEditing.FieldLabel(field.Name.TrimStart('_') is { Length: > 0 } name ? name : field.Name);
-        var saved = node.StoredBehaviourField(type, field.Name) is not null;
+        var saved = nodes.Any(node => node.StoredBehaviourField(type, field.Name) is not null);
         var start = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
+        var shown = ScriptFieldEditing.Value(nodes[0], type, field);
+        var mixed = ScriptFieldEditing.Mixed(nodes, type, field);
 
-        if (EditScriptValue(node, field, label, ScriptFieldEditing.Value(node, type, field), out var value))
+        EditorWidgets.RowPicked = false;
+        var edited = EditScriptValue(nodes[0], field, label, shown, out var value);
+        if (mixed.Count > 0)
         {
-            var gesture = $"{node.Id}:{type}.{field.Name}";
-            Try(() => MutateNode($"Change {label.ToLowerInvariant()} of {node.Name}", node,
-                () => ScriptFieldEditing.Set(_editScene, node, type, field, value, _assets), mergeUndo: _scriptFieldGesture == gesture));
-            _scriptFieldGesture = gesture;
+            var axes = field.PerMember ? "xyzw"[..((JsonObject)shown!).Count] : "";
+            if (axes.Length == 0) EditorWidgets.MarkMixed();
+            else EditorWidgets.MarkMixed(Enumerable.Range(0, axes.Length).Where(axis => mixed.Contains($"{field.Name}.{axes[axis]}")).Sum(axis => 1 << axis), axes.Length);
         }
+        if (edited) Write(value, whole: false);
+        else if (mixed.Count > 0 && !field.PerMember && (EditorWidgets.RowPicked || EnteredValue())) Write(shown, whole: true);
 
         var end = new Vector2(start.X + width, ImGui.GetItemRectMax().Y);
-        // A dot before the value marks one saved on this node, as opposed to the script's default.
+        // A dot before the value marks one saved on a node, as opposed to the script's default.
         if (saved)
             ImGui.GetWindowDrawList().AddCircleFilled(new Vector2(ImGui.GetItemRectMin().X - 5 * Scale, end.Y - ImGui.GetFrameHeight() / 2),
                 2 * Scale, ImGui.GetColorU32(Accent));
-        if (ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(start, end))
-        {
-            if (field.Tooltip is { } tooltip && !ImGui.IsAnyItemActive() && ImGui.IsMouseHoveringRect(start, new Vector2(ImGui.GetItemRectMin().X, end.Y)))
-                EditorWidgets.SetTooltip(tooltip);
-            if (ImGui.IsMouseReleased(ImGuiMouseButton.Right)) ImGui.OpenPopup("Field actions");
-        }
-        if (!EditorWidgets.BeginPopup("Field actions")) return;
-        if (ImGui.MenuItem("Reset to script default", "", false, saved))
-            Try(() => MutateNode($"Reset {label.ToLowerInvariant()} of {node.Name}", node, () => node.ClearBehaviourField(type, field.Name)));
+        if (field.Tooltip is { } tooltip && ImGui.IsWindowHovered() && !ImGui.IsAnyItemActive()
+            && ImGui.IsMouseHoveringRect(start, new Vector2(ImGui.GetItemRectMin().X, end.Y)))
+            EditorWidgets.SetTooltip(tooltip);
+        if (!BeginFieldMenu(start, width)) return;
+        DrawFieldClipboard(ValueClip.FieldKind(type, field), shown, label.ToLowerInvariant(), copied => Once(copied));
+        if (mixed.Count > 0 && ImGui.MenuItem($"Use the value of {nodes[0].Name}")) Once(shown);
+        if (ImGui.MenuItem("Reset to script default", "", false, saved)) Once(null);
         ImGui.EndPopup();
+
+        void Once(JsonNode? next)
+        {
+            _scriptFieldGesture = null;
+            Write(next, whole: true);
+            _scriptFieldGesture = null;
+        }
+
+        void Write(JsonNode? next, bool whole)
+        {
+            var gesture = $"{string.Join(',', nodes.Select(node => node.Id))}:{type}.{field.Name}";
+            Try(() => Mutate($"Change {label.ToLowerInvariant()} of {MixedValues.Subject(nodes)}",
+                () => ScriptFieldEditing.Set(_editScene, nodes, type, field, next, _assets, whole), _scriptFieldGesture == gesture, nodes));
+            _scriptFieldGesture = gesture;
+        }
     }
+
+    private void DrawBehaviourClipboard(IReadOnlyList<Node> nodes, string type)
+    {
+        var fields = _scriptFields.GetValueOrDefault(type);
+        if (ImGui.MenuItem("Copy values", "", false, fields is not null))
+            CopyValues(ClipKind.Behaviour, type, ScriptFieldEditing.Copy(nodes[0], type, fields!), $"{type} of {nodes[0].Name}");
+        var offer = PasteOffer(ClipKind.Behaviour);
+        if (ImGui.MenuItem("Paste values", "", false, fields is not null && offer?.Of == type)) PasteBehaviour(nodes, type, fields!, offer!);
+    }
+
+    private void DrawPasteBehaviourAsNew(IReadOnlyList<Node> nodes)
+    {
+        if (PasteOffer(ClipKind.Behaviour) is not { } offer || !_scriptFields.TryGetValue(offer.Of, out var fields)) return;
+        var targets = nodes.Where(node => !node.Behaviours.Contains(offer.Of)).ToArray();
+        if (ImGui.MenuItem(EditorWidgets.Label(EditorIcon.Copy, $"Paste {offer.Of} as new"), "", false, targets.Length > 0))
+            PasteBehaviour(targets, offer.Of, fields, offer);
+        ImGui.Separator();
+    }
+
+    private void PasteBehaviour(IReadOnlyList<Node> nodes, string type, ScriptField[] fields, ValueClip clip) => Try(() =>
+    {
+        Mutate($"Paste {type} to {MixedValues.Subject(nodes)}", () =>
+        {
+            foreach (var node in nodes) SceneEditing.Bind(_editScene, node.Id, type, true);
+            ScriptFieldEditing.Paste(_editScene, nodes, type, fields, clip.Value.AsObject(), _assets);
+        }, nodes: nodes);
+        Report($"Pasted {type} to {MixedValues.Subject(nodes)}");
+    });
 
     /// <summary>Draws the editor for the field's type and returns the value the user just entered in its saved form, or null for none.</summary>
     private bool EditScriptValue(Node owner, ScriptField field, string label, JsonNode? current, out JsonNode? value)

@@ -65,19 +65,29 @@ internal sealed partial class EditorApp
         return slot != before;
     }
 
-    private void DrawNodeLabels(Node node)
+    private void DrawNodeLabels(IReadOnlyList<Node> nodes)
     {
-        if (EditorWidgets.BeginCombo("Tag", node.Tag ?? "Untagged"))
+        var active = nodes[0];
+        var subject = MixedValues.Subject(nodes);
+        if (EditorWidgets.BeginCombo("Tag", active.Tag ?? "Untagged"))
         {
-            if (EditorWidgets.SelectionRow("Untagged##none", node.Tag is null))
-                Try(() => MutateNode($"Clear tag of {node.Name}", node, () => node.Tag = null));
+            if (EditorWidgets.SelectionRow("Untagged##none", active.Tag is null))
+                Change($"Clear tag of {subject}", node => node.Tag = null);
             foreach (var tag in Layers.Tags)
-                if (EditorWidgets.SelectionRow($"{tag}##tag", tag == node.Tag))
-                    Try(() => MutateNode($"Set tag of {node.Name} to {tag}", node, () => node.Tag = tag));
+                if (EditorWidgets.SelectionRow($"{tag}##tag", tag == active.Tag))
+                    Change($"Set tag of {subject} to {tag}", node => node.Tag = tag);
             ImGui.EndCombo();
         }
-        var mask = node.LayerMask;
+        if (nodes.Any(node => node.Tag != active.Tag)) EditorWidgets.MarkMixed();
+        var mask = active.LayerMask;
+        var mixed = nodes.Any(node => node.LayerMask != active.LayerMask);
         if (EditorWidgets.MaskCombo("Render layers", ref mask, PhysicsLayers.Count, Layers.NameOf))
-            Try(() => MutateNode($"Change render layers of {node.Name}", node, () => node.LayerMask = mask));
+            Change($"Change render layers of {subject}", node => node.LayerMask = mask);
+        if (mixed) EditorWidgets.MarkMixed();
+
+        void Change(string name, Action<Node> change) => Try(() => Mutate(name, () =>
+        {
+            foreach (var node in nodes) change(node);
+        }, nodes: nodes));
     }
 }

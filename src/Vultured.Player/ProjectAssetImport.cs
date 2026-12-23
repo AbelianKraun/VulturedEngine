@@ -171,7 +171,8 @@ internal sealed partial class ProjectAssets
         var target = CheckedPath(destination);
         if (!Path.GetExtension(key).Equals(Path.GetExtension(destination), StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Keep the asset extension when moving it.");
-        if (!IsProjectAsset(key) || IsMaterial(key) != IsMaterial(destination) || IsPrefab(key) != IsPrefab(destination))
+        if (!IsProjectAsset(key) || IsMaterial(key) != IsMaterial(destination) || IsPrefab(key) != IsPrefab(destination)
+            || IsPreset(key) != IsPreset(destination))
             throw new ArgumentException("Keep the complete asset extension when moving it.");
         if (File.Exists(target)) throw new IOException("An asset already exists at the destination.");
         if (ModelUsers(key).FirstOrDefault() is { } model)

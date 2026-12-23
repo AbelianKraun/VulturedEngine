@@ -55,7 +55,7 @@ internal sealed partial class ProjectAssets
         if (Directory.Exists(scenes))
             foreach (var file in Directory.EnumerateFiles(scenes, "*.scene.json")) yield return file;
         foreach (var file in Directory.EnumerateFiles(root, "*" + Workspace.ProjectExtension)) yield return file;
-        foreach (var key in ListFiles().Where(key => IsMaterial(key) || IsPrefab(key))) yield return CheckedPath(key);
+        foreach (var key in ListFiles().Where(key => IsMaterial(key) || IsPrefab(key) || IsPreset(key))) yield return CheckedPath(key);
     }
 
     internal string[] ReferencesTo(string key)

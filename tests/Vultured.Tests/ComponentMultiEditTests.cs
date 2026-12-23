@@ -1,0 +1,310 @@
+using System.Numerics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Vultured.Editor;
+
+namespace Vultured.Tests;
+
+/// <summary>Editing several nodes at once, copied values and component presets, on a project on disk.</summary>
+public sealed class ComponentMultiEditTests : IDisposable
+{
+    private readonly string _path = Directory.CreateTempSubdirectory("vultured-multiedit-").FullName;
+    private readonly Workspace _project;
+    private readonly ProjectAssets _assets;
+
+    public ComponentMultiEditTests()
+    {
+        _project = new Workspace(_path);
+        Directory.CreateDirectory(_project.Assets);
+        _assets = new ProjectAssets(_project.Assets);
+    }
+
+    public void Dispose() => Directory.Delete(_path, recursive: true);
+
+    private static (Scene Scene, Node[] Lamps, EditHistory History, ComponentCard Card) Lamps(params float[] intensities)
+    {
+        var scene = SceneEditing.NewScene(demo: false);
+        var lamps = intensities.Select((intensity, index) =>
+            new Node($"Lamp {index}") { Components = new() { PointLight = new() { Intensity = intensity } } }).ToArray();
+        foreach (var lamp in lamps) scene.Root.Add(lamp);
+        return (scene, lamps, new EditHistory(scene), new ComponentCard([.. lamps.Select(lamp => lamp.Id)], ComponentEditing.Find("pointLight")));
+    }
+
+    [Fact]
+    public void A_drag_on_several_nodes_is_one_undo_step_that_restores_each()
+    {
+        var (scene, lamps, history, card) = Lamps(1, 2, 3);
+
+        foreach (var value in new[] { 5f, 6f, 7f }) Assert.True(card.Edit(lamps, "intensity", value, _assets, history));
+
+        Assert.All(lamps, lamp => Assert.Equal(7, lamp.Components!.PointLight!.Intensity));
+        Assert.Equal("Change Point light intensity of 3 objects", Assert.Single(history.Steps).Name);
+        history.Jump(0, scene, json => scene = Workspace.Decode(json));
+        Assert.Equal([1f, 2f, 3f], lamps.Select(lamp => SceneEditing.Find(scene, lamp.Id).Components!.PointLight!.Intensity));
+        history.Jump(1, scene, json => scene = Workspace.Decode(json));
+        Assert.All(lamps, lamp => Assert.Equal(7, SceneEditing.Find(scene, lamp.Id).Components!.PointLight!.Intensity));
+    }
+
+    [Fact]
+    public void A_value_one_node_refuses_is_written_to_none_and_names_that_node()
+    {
+        var scene = SceneEditing.NewScene(demo: false);
+        var free = new Node("Free") { Components = new() { Camera = new() { Near = 0.1f, Far = 100 } } };
+        var tight = new Node("Tight") { Components = new() { Camera = new() { Near = 5, Far = 100 } } };
+        scene.Root.Add(free);
+        scene.Root.Add(tight);
+        var history = new EditHistory(scene);
+
+        Assert.False(new ComponentCard([free.Id, tight.Id], ComponentEditing.Find("camera")) is var card
+            && card.Edit([free, tight], "far", 2f, _assets, history));
+
+        Assert.StartsWith("Tight: ", card.Rejected!.Message);
+        Assert.Equal(100, free.Components!.Camera!.Far);
+        Assert.Empty(history.Steps);
+    }
+
+    [Fact]
+    public void Mixed_values_are_found_by_field_and_axis_and_follow_the_nodes()
+    {
+        var (_, lamps, history, card) = Lamps(1, 1);
+        Assert.Empty(card.Mixed(lamps));
+
+        card.Edit([lamps[1]], "intensity", 4f, _assets, history);
+        Assert.Equal(["intensity"], card.Mixed(lamps));
+
+        card.Edit(lamps, "intensity", 4f, _assets, history);
+        Assert.Empty(card.Mixed(lamps));
+
+        var first = new Node("A") { Components = new() { Body = new() { BoxSize = new(1, 2, 3) } } };
+        var second = new Node("B") { Components = new() { Body = new() { BoxSize = new(1, 5, 3) } } };
+        Assert.Equal(["boxSize", "boxSize.y"], new ComponentCard([first.Id, second.Id], ComponentEditing.Find("body")).Mixed([first, second]).Order());
+    }
+
+    [Fact]
+    public void Editing_one_axis_keeps_the_others_of_each_node_unless_the_value_is_given_whole()
+    {
+        var first = new Node("A") { Components = new() { Body = new() { BoxSize = new(1, 2, 3) } } };
+        var second = new Node("B") { Components = new() { Body = new() { BoxSize = new(4, 5, 6) } } };
+        var scene = SceneEditing.NewScene(demo: false);
+        scene.Root.Add(first);
+        scene.Root.Add(second);
+        var history = new EditHistory(scene);
+        var card = new ComponentCard([first.Id, second.Id], ComponentEditing.Find("body"));
+
+        Assert.True(card.Edit([first, second], "boxSize", Json(new Vector3(9, 2, 3)), _assets, history));
+        Assert.Equal(new Vector3(9, 2, 3), first.Components!.Body!.BoxSize);
+        Assert.Equal(new Vector3(9, 5, 6), second.Components!.Body!.BoxSize);
+
+        Assert.True(card.Edit([first, second], "boxSize", Json(new Vector3(9, 2, 3)), _assets, history, whole: true));
+        Assert.Equal(new Vector3(9, 2, 3), second.Components!.Body!.BoxSize);
+    }
+
+    [Fact]
+    public void Transform_drags_are_relative_and_typed_numbers_are_absolute()
+    {
+        var first = new Node("A");
+        var second = new Node("B");
+        first.Transform.Position = new(1, 0, 0);
+        second.Transform.Position = new(10, 5, 0);
+        second.Transform.Scale = new(2);
+        second.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f);
+        Node[] nodes = [first, second];
+        Assert.Equal(0b011, TransformEditing.Mixed(nodes, TransformPart.Position));
+
+        TransformEditing.Change(nodes, TransformPart.Position, new(3, 0, 0), typed: false);
+        Assert.Equal(new Vector3(12, 5, 0), second.Transform.Position);
+        TransformEditing.Change(nodes, TransformPart.Position, new(4, 0, 0), typed: true);
+        Assert.Equal(new Vector3(4, 5, 0), second.Transform.Position);
+        TransformEditing.Change(nodes, TransformPart.Scale, new(1.5f, 1, 1), typed: false);
+        Assert.Equal(new Vector3(2.5f, 2, 2), second.Transform.Scale);
+
+        TransformEditing.Change(nodes, TransformPart.Rotation, new(0, 90, 0), typed: false);
+        var expected = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f + MathF.PI / 2);
+        Assert.Equal(1, MathF.Abs(Quaternion.Dot(expected, second.Transform.Rotation)), 4);
+        Assert.Throws<ArgumentException>(() => TransformEditing.Change(nodes, TransformPart.Scale, new(float.NaN, 1, 1), typed: true));
+    }
+
+    [Fact]
+    public void Copied_values_paste_onto_the_same_component_or_as_a_new_one()
+    {
+        var (_, lamps, _, _) = Lamps(3, 1);
+        var type = ComponentEditing.Find("pointLight");
+        var copied = ValueClip.Parse(new ValueClip(ClipKind.Component, type.Name, type.Serialize(type.Get(lamps[0])!)).Write())!;
+        Assert.Equal((ClipKind.Component, "pointLight"), (copied.Kind, copied.Of));
+        var bare = new Node("Bare");
+
+        ComponentEditing.Apply([lamps[1], bare], type, copied.Value.AsObject(), _assets);
+
+        Assert.Equal(lamps[0].Components!.PointLight, lamps[1].Components!.PointLight);
+        Assert.Equal(lamps[0].Components!.PointLight, bare.Components!.PointLight);
+
+        lamps[0].Transform.Position = new(1, 2, 3);
+        lamps[0].Transform.Scale = new(4);
+        TransformEditing.Paste([bare], ValueClip.Parse(new ValueClip(ClipKind.Transform, "", TransformEditing.Copy(lamps[0])).Write())!.Value.AsObject());
+        Assert.Equal(lamps[0].Transform.Matrix, bare.Transform.Matrix);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("some text")]
+    [InlineData("{\"vulturedValues\":")]
+    [InlineData("{\"vulturedValues\":3,\"value\":{}}")]
+    [InlineData("{\"vulturedValues\":\"Component\",\"of\":\"body\",\"value\":3}")]
+    [InlineData("{\"vulturedValues\":\"Component\",\"of\":\"body\"}")]
+    public void Other_clipboard_text_is_not_a_copied_value(string? text) => Assert.Null(ValueClip.Parse(text));
+
+    [Fact]
+    public void A_single_field_fits_fields_of_the_same_kind()
+    {
+        string Kind(string component, string field) =>
+            ComponentEditing.Find(component) is var type ? ValueClip.FieldKind(type, type.Fields.Single(candidate => candidate.Name == field)) : "";
+        Assert.Equal(Kind("pointLight", "color"), Kind("directionalLight", "color"));
+        Assert.Equal(Kind("pointLight", "intensity"), Kind("body", "mass"));
+        Assert.NotEqual(Kind("pointLight", "color"), Kind("body", "boxSize"));
+        Assert.NotEqual(Kind("particles", "coneAngle"), Kind("pointLight", "intensity"));
+    }
+
+    [Fact]
+    public void Script_fields_edit_every_node_and_report_what_differs()
+    {
+        const string type = "Scripts.Mover";
+        var speed = new ScriptField("Speed", ScriptFieldKind.Float) { Default = 1f };
+        var offset = new ScriptField("Offset", ScriptFieldKind.Vector3) { Default = Json(Vector3.Zero) };
+        var scene = SceneEditing.NewScene(demo: false);
+        Node[] nodes = [scene.Root.Add(new Node("A")), scene.Root.Add(new Node("B"))];
+        foreach (var node in nodes) node.Behaviours.Add(type);
+
+        ScriptFieldEditing.Set(scene, nodes[1], type, offset, Json(new Vector3(0, 7, 0)), _assets);
+        ScriptFieldEditing.Set(scene, nodes[1], type, speed, 3f, _assets);
+        Assert.Equal(["Offset", "Offset.y"], ScriptFieldEditing.Mixed(nodes, type, offset).Order());
+
+        ScriptFieldEditing.Set(scene, nodes, type, offset, Json(new Vector3(2, 0, 0)), _assets);
+        Assert.Equal(7, ScriptFieldEditing.Value(nodes[1], type, offset)!["y"]!.GetValue<float>());
+        Assert.Equal(2, ScriptFieldEditing.Value(nodes[1], type, offset)!["x"]!.GetValue<float>());
+        Assert.Equal(["Offset", "Offset.y"], ScriptFieldEditing.Mixed(nodes, type, offset).Order());
+
+        // Pasting brings the saved values over and puts the others back to the script's default.
+        ScriptFieldEditing.Paste(scene, [nodes[1]], type, [speed, offset], ScriptFieldEditing.Copy(nodes[0], type, [speed, offset]), _assets);
+        Assert.Empty(ScriptFieldEditing.Mixed(nodes, type, speed));
+        Assert.Empty(ScriptFieldEditing.Mixed(nodes, type, offset));
+    }
+
+    [Fact]
+    public void A_preset_survives_the_disk_and_leaves_node_references_out()
+    {
+        var target = new Node("Target");
+        var type = ComponentEditing.Find("electricArc");
+        var arc = (ElectricArcSettings)type.Default with { EndNode = target.Id.ToString() };
+
+        var saved = ComponentPresets.Save(_assets, "Warm arc", type, arc, overwrite: false);
+
+        Assert.Equal("Presets/Warm arc.preset.json", saved.Key);
+        var read = ComponentPresets.Find(new ProjectAssets(_project.Assets), "warm arc");
+        Assert.Equal((saved.Name, type, false), (read.Name, read.Type, read.Default));
+        Assert.True(JsonNode.DeepEquals(saved.Values, read.Values));
+        Assert.DoesNotContain("endNode", read.Values.Select(value => value.Key));
+
+        Assert.Throws<IOException>(() => ComponentPresets.Save(_assets, "Warm arc", type, arc, overwrite: false));
+        var light = ComponentEditing.Find("pointLight");
+        Assert.Throws<ArgumentException>(() => ComponentPresets.Save(_assets, "Warm arc", light, light.Default, overwrite: true));
+        Assert.Throws<ArgumentException>(() => ComponentPresets.Save(_assets, "../out", light, light.Default, overwrite: true));
+    }
+
+    [Fact]
+    public void A_new_component_starts_from_the_default_preset()
+    {
+        var type = ComponentEditing.Find("pointLight");
+        var warm = ComponentPresets.Save(_assets, "Warm", type, new PointLightSettings { Intensity = 42 }, overwrite: false);
+        var cold = ComponentPresets.Save(_assets, "Cold", type, new PointLightSettings { Intensity = 7 }, overwrite: false);
+        ComponentPresets.SetDefault(_assets, type, warm);
+        ComponentPresets.SetDefault(_assets, type, cold);
+        Assert.Equal("Cold", Assert.Single(ComponentPresets.List(_assets), preset => preset.Default).Name);
+
+        var node = new Node("Lamp");
+        ComponentEditing.AddDefault(node, type, _assets);
+        Assert.Equal(7, node.Components!.PointLight!.Intensity);
+
+        // Saving over the default keeps it the default.
+        ComponentPresets.Save(_assets, "Cold", type, new PointLightSettings { Intensity = 8 }, overwrite: true);
+        Assert.Equal(8, ComponentPresets.DefaultFor(type, _assets)!.Values["intensity"]!.GetValue<float>());
+
+        ComponentPresets.SetDefault(_assets, type, null);
+        var plain = new Node("Plain");
+        ComponentEditing.AddDefault(plain, type, _assets);
+        Assert.Equal(new PointLightSettings(), plain.Components!.PointLight);
+    }
+
+    [Fact]
+    public void A_default_preset_that_does_not_fit_gives_way_to_the_built_in_values()
+    {
+        var type = ComponentEditing.Find("pointLight");
+        ComponentPresets.SetDefault(_assets, type, ComponentPresets.Save(_assets, "Broken", type, new PointLightSettings { Intensity = -1 }, overwrite: false));
+        var node = new Node("Lamp");
+        ComponentEditing.AddDefault(node, type, _assets);
+        Assert.Equal(new PointLightSettings(), node.Components!.PointLight);
+    }
+
+    [Fact]
+    public void A_damaged_preset_does_not_hide_the_others()
+    {
+        var type = ComponentEditing.Find("pointLight");
+        ComponentPresets.Save(_assets, "Good", type, type.Default, overwrite: false);
+        foreach (var (name, text) in new[] { ("a", "{"), ("b", "[]"), ("c", "{\"component\":\"gone\"}"), ("d", "{\"component\":\"pointLight\"}") })
+            File.WriteAllText(Path.Combine(_project.Assets, name + ProjectAssets.PresetExtension), text);
+        Assert.Equal("Good", Assert.Single(ComponentPresets.List(_assets)).Name);
+    }
+
+    [Fact]
+    public async Task The_cli_edits_several_nodes_and_manages_presets()
+    {
+        Directory.CreateDirectory(Path.Combine(_path, "Scenes"));
+        _project.CreateScene("Main", demo: false);
+        var ids = new List<string>();
+        foreach (var name in new[] { "A", "B" })
+            ids.Add((await Call("node_add", new { scene = "Main", name })).GetProperty("changed").GetProperty("id").GetString()!);
+
+        var set = await Call("component_set", new { scene = "Main", nodeIds = ids, component = "pointLight", settings = new { intensity = 12 } });
+        Assert.Equal(2, set.GetProperty("changed").GetProperty("nodes").GetArrayLength());
+        await Call("preset_save", new { scene = "Main", nodeId = ids[0], component = "pointLight", name = "Lamp", @default = true });
+        await Call("component_set", new { scene = "Main", nodeId = ids[0], component = "pointLight", settings = new { intensity = 1 } });
+        await Call("component_remove", new { scene = "Main", nodeId = ids[1], component = "pointLight" });
+
+        await Call("preset_apply", new { scene = "Main", nodeIds = ids, preset = "Lamp" });
+        Assert.Equal([12f, 12f], Intensities());
+
+        await Call("component_remove", new { scene = "Main", nodeIds = ids, component = "pointLight" });
+        await Call("component_set", new { scene = "Main", nodeId = ids[0], component = "pointLight", settings = new { range = 3 } });
+        Assert.Equal((12, 3), (Light(ids[0])!.Intensity, Light(ids[0])!.Range));
+
+        var listed = (await Call("preset_list", new { component = "pointLight" })).GetProperty("presets");
+        Assert.True(Assert.Single(listed.EnumerateArray()).GetProperty("default").GetBoolean());
+        await Call("preset_default", new { component = "pointLight" });
+        Assert.Null(ComponentPresets.DefaultFor(ComponentEditing.Find("pointLight"), _assets));
+
+        // One bad node changes nothing.
+        await Assert.ThrowsAnyAsync<Exception>(() => Call("component_set",
+            new { scene = "Main", nodeIds = new[] { ids[0], Guid.NewGuid().ToString() }, component = "pointLight", settings = new { intensity = 99 } }));
+        await Assert.ThrowsAnyAsync<Exception>(() => Call("component_set", new { scene = "Main", component = "pointLight" }));
+        Assert.Equal(12, Light(ids[0])!.Intensity);
+
+        PointLightSettings? Light(string id) => SceneEditing.Find(_project.Load("Main").Scene, Guid.Parse(id)).Components?.PointLight;
+        IEnumerable<float> Intensities() => ids.Select(id => Light(id)!.Intensity);
+    }
+
+    [Fact]
+    public void Moving_an_asset_updates_the_presets_that_use_it()
+    {
+        var type = ComponentEditing.Find("audio");
+        File.WriteAllBytes(_assets.TextureFile("hum.wav"), new byte[64]);
+        ComponentPresets.Save(_assets, "Hum", type, new AudioSourceSettings { Clip = "hum.wav" }, overwrite: false);
+
+        _assets.MoveAsset("hum.wav", "drone.wav");
+
+        Assert.Equal("drone.wav", ComponentPresets.Find(_assets, "Hum").Values["clip"]!.GetValue<string>());
+    }
+
+    private static JsonNode Json(Vector3 value) => JsonSerializer.SerializeToNode(value, Workspace.Json)!;
+
+    private async Task<JsonElement> Call(string operation, object arguments) => JsonSerializer.SerializeToElement(
+        await new EditorTools(_project).Execute(operation, JsonSerializer.SerializeToElement(arguments), CancellationToken.None), Workspace.Json);
+}

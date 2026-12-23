@@ -376,6 +376,9 @@ internal sealed record ScriptField(string Name, ScriptFieldKind Kind)
     public bool Flags { get; init; }
     public AssetKind? Asset { get; init; }
 
+    /// <summary>Whether an edit on several nodes writes only the axes the user changed. A colour or a rotation only makes sense whole.</summary>
+    public bool PerMember => Kind is ScriptFieldKind.Vector2 or ScriptFieldKind.Vector3 or ScriptFieldKind.Vector4;
+
     /// <summary>
     /// The editable fields of a script type, with the defaults of a throwaway instance. When the constructor throws, the
     /// fields have no defaults and <paramref name="problem"/> says why.

@@ -102,17 +102,25 @@ internal sealed partial class EditorApp
         }
     }
 
-    private void DrawBakeComponents(Node node)
+    private void DrawBakeComponents(IReadOnlyList<Node> nodes)
     {
         EditorWidgets.Section(EditorIcon.Layers, "Baking");
-        var components = node.Components ?? new();
-        var bakeStatic = components.BakeStatic;
-        var occluder = components.BakeOccluder;
+        var bakeStatic = nodes[0].Components?.BakeStatic == true;
+        var occluder = nodes[0].Components?.BakeOccluder == true;
+        var (mixedStatic, mixedOccluder) = (nodes.Any(node => (node.Components?.BakeStatic == true) != bakeStatic),
+            nodes.Any(node => (node.Components?.BakeOccluder == true) != occluder));
         if (EditorWidgets.CheckProperty("Static geometry", ref bakeStatic))
-            Try(() => Mutate("Toggle static geometry", () => node.Components = components with { BakeStatic = bakeStatic }));
+            Change("Toggle static geometry", components => components with { BakeStatic = bakeStatic });
+        if (mixedStatic) EditorWidgets.MarkMixed();
         if (EditorWidgets.CheckProperty("Opaque box occluder", ref occluder))
-            Try(() => Mutate("Toggle occluder", () => node.Components = components with { BakeOccluder = occluder, BakeStatic = occluder || components.BakeStatic }));
+            Change("Toggle occluder", components => components with { BakeOccluder = occluder, BakeStatic = occluder || components.BakeStatic });
+        if (mixedOccluder) EditorWidgets.MarkMixed();
         if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip("Use for a closed, opaque, axis-aligned box that fills its bounds.");
+
+        void Change(string name, Func<NodeComponents, NodeComponents> change) => Try(() => Mutate(name, () =>
+        {
+            foreach (var node in nodes) node.Components = change(node.Components ?? new());
+        }, nodes: nodes));
     }
 
     private void StartBake(BakeKind kind)

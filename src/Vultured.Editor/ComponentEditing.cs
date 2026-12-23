@@ -11,6 +11,22 @@ internal sealed record ComponentField(string Name, Type Type)
     public static readonly ComponentField[] MaterialLayerFields = typeof(MaterialLayers).GetProperties()
         .Select(property => new ComponentField(JsonNamingPolicy.CamelCase.ConvertName(property.Name), property.PropertyType)).ToArray();
 
+    /// <summary>Colors are edited with a picker.</summary>
+    public bool IsColor => Name.EndsWith("Color", StringComparison.Ordinal) || Name is "color" or "tint" or "background";
+
+    /// <summary>Whether the text is the ID of another node of the scene.</summary>
+    public bool IsNodeReference => Type == typeof(string) && (Name.EndsWith("Node", StringComparison.Ordinal) || Name is "bodyA" or "bodyB");
+
+    /// <summary>
+    /// Whether an edit on several nodes writes only the members the user changed, so dragging X leaves each node its own Y.
+    /// A color or a rotation only makes sense whole.
+    /// </summary>
+    public bool PerMember => Type == typeof(MaterialLayers)
+        || !IsColor && (Type == typeof(Vector2) || Type == typeof(Vector3) || Type == typeof(Vector3?) || Type == typeof(Vector4));
+
+    /// <summary>Whether the value is a list or a row of locks, whose editor cannot show several values at once.</summary>
+    public bool IsList => Type.IsArray || Type == typeof(BodyAxes);
+
     public object Describe() => new
     {
         name = Name,
@@ -57,6 +73,11 @@ internal sealed class ComponentType
     public string Label { get; }
     public Type DataType { get; }
     public ComponentField[] Fields { get; }
+
+    /// <summary>The property of <see cref="NodeComponents"/> that holds this component in a scene file.</summary>
+    public string Section => JsonNamingPolicy.CamelCase.ConvertName(
+        typeof(NodeComponents).GetProperties().Single(property => property.PropertyType == DataType).Name);
+
     public object Default => Activator.CreateInstance(DataType)!;
     public object? Get(Node node) => node.Components is { } config ? _get(config) : null;
 
@@ -95,6 +116,17 @@ internal sealed class ComponentType
     public void Assign(Node node, object settings) => node.Components = _set(node.Components ?? new(), settings);
 
     public JsonObject Serialize(object settings) => JsonSerializer.SerializeToNode(settings, DataType, Workspace.Json)!.AsObject();
+
+    /// <summary>
+    /// The settings with unset material layers written out, so their fields compare one by one with those of another node.
+    /// </summary>
+    public JsonObject Comparable(object settings)
+    {
+        var values = Serialize(settings);
+        foreach (var field in Fields)
+            if (field.Type == typeof(MaterialLayers)) values[field.Name] ??= JsonSerializer.SerializeToNode(MaterialLayers.Default, Workspace.Json);
+        return values;
+    }
 
     public void Remove(Node node)
     {
@@ -769,11 +801,59 @@ internal static class ComponentEditing
         _ => null,
     };
 
-    /// <summary>What Add component does: attaches <paramref name="type"/> with its default settings, or throws what the defaults lack.</summary>
+    /// <summary>
+    /// What Add component does: attaches <paramref name="type"/> with its default preset or the built-in defaults, or throws
+    /// what the defaults lack.
+    /// </summary>
     public static object AddDefault(Node node, ComponentType type, ProjectAssets assets)
     {
         if (Unavailable(node, type, assets) is { } reason) throw new ArgumentException(reason);
-        return type.Set(node, InitialPatch(node, type), assets);
+        return Set(node, type, InitialPatch(node, type), assets);
+    }
+
+    /// <summary>
+    /// Patches the component, or attaches it with <paramref name="patch"/> over the project's default preset. A default
+    /// preset that does not fit the node gives way to the built-in defaults.
+    /// </summary>
+    public static object Set(Node node, ComponentType type, JsonObject patch, ProjectAssets assets)
+    {
+        if (type.Get(node) is not null || ComponentPresets.DefaultFor(type, assets) is not { } preset) return type.Set(node, patch, assets);
+        try { return type.Set(node, Over(preset.Values, patch), assets); }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            // Throws again when the patch itself is at fault.
+            var settings = type.Set(node, patch, assets);
+            Log.Warning($"Preset '{preset.Name}' does not fit {node.Name}, which got the built-in defaults: {error.GetBaseException().Message}");
+            return settings;
+        }
+    }
+
+    /// <summary>Writes <paramref name="values"/> to every node, attaching the component where it is missing.</summary>
+    public static void Apply(IReadOnlyList<Node> nodes, ComponentType type, JsonObject values, ProjectAssets assets)
+    {
+        foreach (var node in nodes)
+        {
+            try
+            {
+                if (type.Get(node) is not null) type.Set(node, values, assets);
+                else if (Conflict(node, type) is { } reason) throw new ArgumentException(reason);
+                else type.Set(node, Over(InitialPatch(node, type), values), assets);
+            }
+            catch (Exception error) when (nodes.Count > 1 && error is not OutOfMemoryException)
+            {
+                throw new ArgumentException($"{node.Name}: {error.GetBaseException().Message}", error);
+            }
+        }
+    }
+
+    private static JsonObject Over(JsonObject values, JsonObject patch)
+    {
+        var result = values.DeepClone().AsObject();
+        foreach (var (key, value) in patch)
+            if (value is JsonObject changes && result[key] is JsonObject whole)
+                foreach (var (member, change) in changes) whole[member] = change?.DeepClone();
+            else result[key] = value?.DeepClone();
+        return result;
     }
 
     /// <summary>
@@ -816,6 +896,18 @@ internal static class ComponentEditing
         _ => throw new ArgumentException($"Component '{type.Name}' has no Add component group."),
     };
 
+    /// <summary>The nodes that lack <paramref name="type"/>: the ones Add component changes.</summary>
+    public static Node[] Lacking(IEnumerable<Node> nodes, ComponentType type) => [.. nodes.Where(node => type.Get(node) is null)];
+
+    /// <summary>Why the menu cannot add <paramref name="type"/> to the selection: every node has it, or one that lacks it cannot take it.</summary>
+    public static string? Unavailable(IReadOnlyList<Node> nodes, ComponentType type, ProjectAssets assets)
+    {
+        if (nodes.Count == 1) return Unavailable(nodes[0], type, assets);
+        var lacking = Lacking(nodes, type);
+        if (lacking.Length == 0) return "Already on every selected object.";
+        return lacking.Select(node => Unavailable(node, type, assets) is { } reason ? $"{node.Name}: {reason}" : null).FirstOrDefault(reason => reason is not null);
+    }
+
     /// <summary>
     /// Why <paramref name="type"/> cannot be added to <paramref name="node"/> as it stands, or null when it can.
     /// Mirrors the validators, so the Add component menu explains a refusal before the user picks the entry,
@@ -824,10 +916,25 @@ internal static class ComponentEditing
     public static string? Unavailable(Node node, ComponentType type, ProjectAssets assets)
     {
         if (type.Get(node) is not null) return "Already on this node.";
+        if (Conflict(node, type) is { } reason) return reason;
+        try
+        {
+            _ = type.Validated(node, InitialPatch(node, type), assets);
+            return null;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            return error.GetBaseException().Message;
+        }
+    }
+
+    /// <summary>What on the node or in the scene rules out <paramref name="type"/>, whatever its settings.</summary>
+    private static string? Conflict(Node node, ComponentType type)
+    {
         var components = node.Components ?? new();
         if (type.Name is "cloth" or "softBody" && SurfaceDriver(components) is { } surface)
             return $"{surface} already drives this node's surface.";
-        var reason = type.Name switch
+        return type.Name switch
         {
             "directionalLight" or "pointLight" or "spotLight" or "areaLight" when LightKind(components) is { } light =>
                 $"{light} is on this node; a node holds one light.",
@@ -842,16 +949,6 @@ internal static class ComponentEditing
             "follower" when !InitialPatch(node, type).ContainsKey("pathNode") => "Needs a Spline path on another node.",
             _ => null,
         };
-        if (reason is not null) return reason;
-        try
-        {
-            _ = type.Validated(node, InitialPatch(node, type), assets);
-            return null;
-        }
-        catch (Exception error) when (error is not OutOfMemoryException)
-        {
-            return error.GetBaseException().Message;
-        }
 
         static string? LightKind(NodeComponents components) => components switch
         {

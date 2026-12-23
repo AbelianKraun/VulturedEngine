@@ -12,8 +12,9 @@ internal sealed partial class EditorApp
     private AnimationClip? _eventDraftClip;
 
     /// <summary>The Animator fields that need the model's clips and bones. False leaves the field to the general code.</summary>
-    private bool DrawAnimatorField(Node node, ComponentType type, string name, JsonObject settings)
+    private bool DrawAnimatorField(IReadOnlyList<Node> nodes, ComponentType type, string name, JsonObject settings)
     {
+        var node = nodes[0];
         if (name == "clipIndex") return DrawClipChoice(node, settings);
         if (name is not ("blendSpace" or "parameters" or "blendSpaces" or "layers" or "rootBone")) return false;
         var animator = settings.Deserialize<AnimatorSettings>(Workspace.Json)!;
@@ -32,7 +33,7 @@ internal sealed partial class EditorApp
                 DrawAnimatorParameters(settings, animator);
                 break;
             case "blendSpaces":
-                DrawBlendSpaces(node, type, settings, animator, clips);
+                DrawBlendSpaces(nodes, type, settings, animator, clips);
                 break;
             case "layers":
                 DrawAnimatorLayers(settings, animator, [.. clips, .. spaces.Select(space => space.Name)], bones);
@@ -68,7 +69,7 @@ internal sealed partial class EditorApp
     private static string[] ParameterNames(IEnumerable<BlendSpaceSettings> spaces) => [.. spaces
         .SelectMany(space => new[] { space.ParameterX, space.ParameterY }).OfType<string>().Where(name => name.Length > 0).Distinct()];
 
-    private void DrawBlendSpaces(Node node, ComponentType type, JsonObject settings, AnimatorSettings animator, string[] clips)
+    private void DrawBlendSpaces(IReadOnlyList<Node> nodes, ComponentType type, JsonObject settings, AnimatorSettings animator, string[] clips)
     {
         var spaces = animator.BlendSpaces ?? [];
         if (!EditorWidgets.TreeSection(EditorIcon.Move3d, $"Blend spaces ({spaces.Length})###blendSpaces")) return;
@@ -98,15 +99,19 @@ internal sealed partial class EditorApp
         ImGui.TreePop();
 
         // What plays the blend space follows its new name, or loses it, in the same undo step.
-        void Replace(string name, string? next, BlendSpaceSettings[] list) => Try(() => MutateNode($"Change blend spaces of {node.Name}", node, () =>
+        void Replace(string name, string? next, BlendSpaceSettings[] list) => Try(() => Mutate($"Change blend spaces of {MixedValues.Subject(nodes)}", () =>
         {
-            var layers = (animator.Layers ?? []).Select(layer => layer.Motion == name ? layer with { Motion = next } : layer).ToArray();
-            var patch = new JsonObject { ["blendSpace"] = animator.BlendSpace == name ? next : animator.BlendSpace };
-            WriteArray(patch, "blendSpaces", list);
-            WriteArray(patch, "layers", layers);
-            type.Set(node, patch, _assets);
+            foreach (var node in nodes)
+            {
+                var own = (AnimatorSettings)type.Get(node)!;
+                var layers = (own.Layers ?? []).Select(layer => layer.Motion == name ? layer with { Motion = next } : layer).ToArray();
+                var patch = new JsonObject { ["blendSpace"] = own.BlendSpace == name ? next : own.BlendSpace };
+                WriteArray(patch, "blendSpaces", list);
+                WriteArray(patch, "layers", layers);
+                type.Set(node, patch, _assets);
+            }
             _graphics.Bind(_editScene);
-        }));
+        }, nodes: nodes));
     }
 
     private BlendSpaceSettings DrawBlendSpace(BlendSpaceSettings space, string[] clips)

@@ -3,61 +3,86 @@ using System.Text.Json.Nodes;
 namespace Vultured.Editor;
 
 /// <summary>
-/// The inspector card of one component on one node, edited live: each field change is validated and written at once.
-/// The card keeps no copy of the settings and reads the node every frame, so undo, redo, CLI and script edits show at once.
+/// The inspector card of one component on the selected nodes, edited live: each field change is validated and written at once.
+/// The card shows the first node, the active one, and keeps no copy of the settings: it reads the nodes every frame, so undo,
+/// redo, CLI and script edits show at once.
 /// </summary>
-internal sealed class ComponentCard(Guid node, ComponentType type)
+internal sealed class ComponentCard(IReadOnlyList<Guid> nodes, ComponentType type)
 {
     /// <summary>A value the validator refused. Its field shows it in red until the user changes it or the component changes.</summary>
     internal sealed record Rejection(string Field, JsonNode? Value, string Message, string Basis);
 
     private string? _gesture;
+    private object?[] _compared = [];
+    private IReadOnlySet<string> _mixed = new HashSet<string>();
 
-    public Guid Node { get; } = node;
+    public IReadOnlyList<Guid> Nodes { get; } = nodes;
     public ComponentType Type { get; } = type;
     public Rejection? Rejected { get; private set; }
 
-    /// <summary>The settings the card shows: the node's component, with a refused value over its field while nothing else changed.</summary>
-    public JsonObject? Read(Node node)
+    /// <summary>The settings the card shows: the first node's component, with a refused value over its field while nothing else changed.</summary>
+    public JsonObject? Read(IReadOnlyList<Node> nodes)
     {
-        if (Type.Get(node) is not { } settings) return null;
+        if (Type.Get(nodes[0]) is not { } settings) return null;
         var current = Type.Serialize(settings);
         if (Rejected is { } rejected)
         {
-            if (rejected.Basis == current.ToJsonString()) current[rejected.Field] = rejected.Value?.DeepClone();
+            if (rejected.Basis == Basis(nodes)) current[rejected.Field] = rejected.Value?.DeepClone();
             else Rejected = null;
         }
         return current;
     }
 
     /// <summary>
-    /// Writes <paramref name="field"/> as one undo step, merged into the previous step while the same field is still being
-    /// dragged or typed. A value the validator refuses is not written and becomes <see cref="Rejected"/>.
+    /// The fields whose value differs between the nodes, such as <c>intensity</c>, with the members that differ, such as
+    /// <c>size.x</c>. The settings are immutable records, so nothing is compared again until a node holds another one.
     /// </summary>
-    public bool Edit(Node node, string field, JsonNode? value, ProjectAssets assets, EditHistory history)
+    public IReadOnlySet<string> Mixed(IReadOnlyList<Node> nodes)
     {
-        var basis = Type.Get(node) is { } current ? Type.Serialize(current).ToJsonString() : "";
-        object settings;
-        try
+        if (_compared.Length == nodes.Count && !nodes.Where((node, index) => !ReferenceEquals(Type.Get(node), _compared[index])).Any()) return _mixed;
+        _compared = [.. nodes.Select(Type.Get)];
+        return _mixed = MixedValues.Of([.. _compared.Distinct().Select(settings => settings is null ? [] : Type.Comparable(settings))]);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="field"/> on every node as one undo step, merged into the previous step while the same field is
+    /// still being dragged or typed. Of a vector, only the members that differ from the first node's are written, unless
+    /// <paramref name="whole"/>. A value the validator refuses on any node is written to none and becomes <see cref="Rejected"/>.
+    /// </summary>
+    public bool Edit(IReadOnlyList<Node> nodes, string field, JsonNode? value, ProjectAssets assets, EditHistory history, bool whole = false)
+    {
+        var shown = Type.Get(nodes[0]) is { } first ? Type.Comparable(first)[field] : null;
+        var perMember = !whole && nodes.Count > 1 && Array.Find(Type.Fields, candidate => candidate.Name == field) is { PerMember: true };
+        var settings = new object[nodes.Count];
+        for (var index = 0; index < settings.Length; index++)
         {
-            settings = Type.Validated(node, new JsonObject { [field] = value?.DeepClone() }, assets);
-        }
-        catch (Exception error) when (error is not OutOfMemoryException)
-        {
-            Rejected = new(field, value?.DeepClone(), error.GetBaseException().Message, basis);
-            return false;
+            var node = nodes[index];
+            try
+            {
+                var own = perMember && Type.Get(node) is { } mine ? Type.Comparable(mine)[field] : null;
+                settings[index] = Type.Validated(node, new JsonObject { [field] = MixedValues.Patch(own, shown, value) }, assets);
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                var message = error.GetBaseException().Message;
+                Rejected = new(field, value?.DeepClone(), nodes.Count > 1 ? $"{node.Name}: {message}" : message, Basis(nodes));
+                return false;
+            }
         }
 
         Rejected = null;
-        var name = $"Change {Type.Label} {ComponentEditing.FieldLabel(field).ToLowerInvariant()} of {node.Name}";
-        var before = SceneEditState.Capture([node]);
-        Type.Assign(node, settings);
+        var name = $"Change {Type.Label} {ComponentEditing.FieldLabel(field).ToLowerInvariant()} of {MixedValues.Subject(nodes)}";
+        var before = SceneEditState.Capture(nodes);
+        for (var index = 0; index < settings.Length; index++) Type.Assign(nodes[index], settings[index]);
         if (_gesture != field) history.EndGesture();
-        history.Record(name, before, SceneEditState.Capture([node]), mergeKey: name);
+        history.Record(name, before, SceneEditState.Capture(nodes), mergeKey: name);
         _gesture = field;
         return true;
     }
 
     /// <summary>Ends the drag or typing in progress, so the next change starts a new undo step.</summary>
     public void EndGesture() => _gesture = null;
+
+    private string Basis(IReadOnlyList<Node> nodes) =>
+        string.Join('\n', nodes.Select(node => Type.Get(node) is { } settings ? Type.Serialize(settings).ToJsonString() : ""));
 }

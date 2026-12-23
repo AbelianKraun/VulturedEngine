@@ -213,7 +213,7 @@ Open **Profiler** from **View**. The window shows FPS, drawn objects and draw ca
 - The bar at the top left of the 3D view is a semi-transparent pill with icon groups separated by a thin line: the tools, then **Pivot** / **Center**, **Global** / **Local** and the projection, then snapping and the **View** menu. Every icon has a tooltip with its name and shortcut. If the view is narrow, the bar wraps onto two rows and the axis cross moves below it.
 - Choose the tool in the first group of the bar, where the active one is highlighted, or with **Q W E R T Y**, as in Unity. **View** (Q) shows no gizmo: the left button drags the view. **Move** (W) has arrows for the axes and squares for the XY, YZ and XZ planes, always on the side facing the camera. **Rotate** (E) has one ring per axis. **Scale** (R) has a small cube per axis and a central one for uniform scale. **Rect** (T) draws the rectangle that contains the selection on the plane that faces the camera most: drag a corner or an edge to resize the selection with the opposite edge fixed, or the inside to move it on the plane. **Transform** (Y) combines arrows, planes, rings and uniform scale.
 - **Pivot** / **Center** (Z) puts the gizmo on the active object's origin or at the center of the origins of the selected subtrees. **Global** / **Local** (X) uses the axes of the scene or of the active object. The icon shows the current state (crosshair for Pivot, square with a dot for Center, globe for Global, cube for Local) and a click switches to the other.
-- The **Object** inspector shows the local values of the active object. A group edit applies the same change of local position, rotation or scale to all the objects. **Visible** sets the visibility of the group. A single **Ctrl+Z** undoes a drag of the gizmo or of an inspector field. **Esc** cancels a gizmo drag in progress.
+- The **Object** inspector shows the local values of the active object. With several objects selected, dragging a field applies the same change of local position, rotation or scale to all of them, and a typed number becomes the value of that axis on all of them. See [Edit several objects at once](#edit-several-objects-at-once). A single **Ctrl+Z** undoes a drag of the gizmo or of an inspector field. **Esc** cancels a gizmo drag in progress.
 - Open **View → Component overlays** to show or hide icons and wireframes. Turn on **View → Collider handles** or **Collider gizmo** in the body's inspector to use the handles of the selected collider.
 - Click a signed axis to orient the camera and switch to the orthographic view. The projection icon, a pyramid in perspective and a square in orthographic, switches projection on click. In orthographic you can adjust the view size with **View → Ortho half height**.
 - Use **View → Camera bookmarks** to save, recall or clear one of the four slots. Each slot keeps the position, orientation, projection and pivot of the scene camera. The editor saves the project's slots in `.editor-views/<scene>.json`.
@@ -429,11 +429,50 @@ The console keeps the last 1000 messages.
 | Transform tweens, repeats, easing and curves | **Transform tween** | `component_set` with `tween` |
 | In-game 2D GUI and hierarchical layouts | **UI widget**, **GUI layout** | `component_set` with `widget` |
 
-**Add component** opens a menu split into groups (Rendering, Effects, Physics, Animation, Navigation, Audio and video, UI) with a search field. The chosen entry is added to the node right away with default values, in a single undo step, and its accordion opens. An added **Ripple emitter** ripples the water under the node; a **Spline follower** added to a node without a spline points to the first spline in the scene; a **Nav agent** starts with its destination at the node's position. Entries the node cannot receive stay disabled and the tooltip explains why: component already present, surface already driven by Cloth, Soft body or Water, missing mesh, model, water or spline, body in conflict with Vehicle or Character controller, or the validation error of the default values.
+**Add component** opens a menu split into groups (Rendering, Effects, Physics, Animation, Navigation, Audio and video, UI) with a search field. The chosen entry is added to the node right away with default values, or with those of the [preset](#save-component-presets) chosen for new components, in a single undo step, and its accordion opens. An added **Ripple emitter** ripples the water under the node; a **Spline follower** added to a node without a spline points to the first spline in the scene; a **Nav agent** starts with its destination at the node's position. Entries the node cannot receive stay disabled and the tooltip explains why: component already present, surface already driven by Cloth, Soft body or Water, missing mesh, model, water or spline, body in conflict with Vehicle or Character controller, or the validation error of the default values.
 
-The tab edits the component live, like the Transform: every field writes to the node as soon as it changes, with no **Apply**. A drag or a typed value is a single undo step, closed when you release the field. An invalid value is not written: the field keeps a red border with the typed value and the reason appears below it, until you fix it or the component changes some other way. The tab reads the node every frame, so it shows undo, redo, `component_set` changes from the CLI or MCP and script changes right away. Angles are in degrees and quantities with a unit show it in parentheses, for example `Width (m)`, `Lifetime min (s)`, `Cone angle (°)`; enum values are in sentence case (`First column`). Each component is an accordion: click its header, with icon and name, to collapse or expand it. The editor remembers per type which accordions you collapsed, so a collapsed Mesh renderer stays collapsed on every node as long as the editor stays open. **Remove component**, in the **⋯** menu on the right of the header, removes the component. Accordions follow the group order and **Add component** sits below the last one. The CLI and MCP expose types, fields and default values through `component_types`. `component_set` accepts partial changes and `component_remove` removes a component. Look up node IDs and light indices in `scene_inspect`.
+The tab edits the component live, like the Transform: every field writes to the node as soon as it changes, with no **Apply**. A drag or a typed value is a single undo step, closed when you release the field. An invalid value is not written: the field keeps a red border with the typed value and the reason appears below it, until you fix it or the component changes some other way. The tab reads the node every frame, so it shows undo, redo, `component_set` changes from the CLI or MCP and script changes right away. Angles are in degrees and quantities with a unit show it in parentheses, for example `Width (m)`, `Lifetime min (s)`, `Cone angle (°)`; enum values are in sentence case (`First column`). Each component is an accordion: click its header, with icon and name, to collapse or expand it. The editor remembers per type which accordions you collapsed, so a collapsed Mesh renderer stays collapsed on every node as long as the editor stays open. **Remove component**, in the **⋯** menu on the right of the header, removes the component. Accordions follow the group order and **Add component** sits below the last one. The CLI and MCP expose types, fields and default values through `component_types`. `component_set` accepts partial changes and `component_remove` removes a component; both take one `nodeId` or a list of `nodeIds`. Look up node IDs and light indices in `scene_inspect`.
 
 For a point light cookie, assign six square images of the same size in the order **+X, −X, +Y, −Y, +Z, −Z**. For spatial audio, use a 16-bit mono PCM WAV. Create a procedural terrain with **Add terrain** or import a grayscale PNG or 16-bit RAW heightmap. Physics in Play and in the player uses the native DLL produced by `tools/build-physx.ps1`.
+
+### Edit several objects at once
+
+Select several objects to edit them together in the **Object** tab. It shows the values of the active object, the last one you selected, and the components and C# behaviours that every selected object has. A line below them names the ones that only some objects have.
+
+- A field with a dash (—) holds different values. In a vector, each axis has its own dash.
+- Any change writes to every selected object, and a whole drag is one undo step. Changing one axis of a vector leaves the other axes of each object as they were. A color or a rotation of a component is written whole.
+- To give every object the value of the active one, right-click the field and choose **Use the value of …**. Typing or picking that same value works too, except in vectors. A list that differs, such as animation layers, shows one button for this instead of its editor.
+- A value that one of the objects refuses is written to none of them. The message below the field names the object.
+- **Add component**, **Remove component**, tags, render layers, **Baking**, behaviours and their fields apply to every selected object. **Add component** skips the objects that already have the component.
+- The object name, animation preview, collider handles and texture painting need a single object.
+
+### Copy and paste values
+
+- **Copy values** and **Paste values** in the **⋯** menu of a component or a behaviour copy all its values onto the same component or behaviour of the selected objects. To attach it to objects without it, choose **Paste … as new** at the top of the **Add** menu.
+- Right-click a field for **Copy value** and **Paste value**. A value fits any field of the same kind: a color fits other colors, a number other numbers. Text, assets and enums fit only the same kind of field.
+- The **⋯** menu of **Transform** copies, pastes and resets the local position, rotation and scale. Right-click one of the three rows to copy or paste only that one.
+
+The values go through the system clipboard as text, so you can paste them in another editor window. Each paste is one undo step.
+
+### Save component presets
+
+A preset keeps the values of one component under a name, as a `.preset.json` file in `Assets/Presets`. You can commit it, rename it and move it like any other asset. Moving an asset updates the presets that use it.
+
+1. In the **⋯** menu of a component, choose **Save as preset…** and enter a name. A name that exists asks to replace that preset.
+2. Select one or more objects and choose **Apply preset** in the same menu. You can also double-click the preset in **Assets**, or select it there and press **Apply to selection**. These two attach the component to the objects without it.
+3. To start every new component of that type with a preset, turn on **Default for new ones** when you save it, or choose it under **New components start with**. **Built-in values** goes back to the engine's defaults.
+
+Applying a preset copies its values: a later change to the preset does not reach the objects. References to other nodes are not saved in a preset, and an object keeps the ones it has. If the default preset does not fit an object, the component gets the built-in values and the log says why. The default also applies to `component_set` on a node without the component. Entries of the hierarchy's **Add** menu, such as **Point light**, use their own values.
+
+```powershell
+& $editor call $project component_set '{"scene":"Main","nodeIds":["<id>","<id>"],"component":"pointLight","settings":{"intensity":12}}'
+& $editor call $project preset_save '{"scene":"Main","nodeId":"<id>","component":"pointLight","name":"Street lamp","default":true}'
+& $editor call $project preset_list '{"component":"pointLight"}'
+& $editor call $project preset_apply '{"scene":"Main","nodeIds":["<id>","<id>"],"preset":"Street lamp"}'
+& $editor call $project preset_default '{"component":"pointLight"}'
+```
+
+`preset_save` refuses an existing name unless you pass `"overwrite":true`. `preset_default` without `preset` goes back to the built-in values. A command with `nodeIds` changes all the nodes or none.
 
 ### Work with components and previews
 
@@ -562,6 +601,7 @@ On desktop, `App.SupportsRayMaterials` tells whether the renderer can use scene 
 & $editor call $project script_fields '{"scene":"Main","nodeId":"<id>"}'
 & $editor call $project script_field_set '{"scene":"Main","nodeId":"<id>","type":"Scripts.Rotate","fields":{"Speed":120}}'
 & $editor call $project component_types
+& $editor call $project preset_list
 & $editor call $project asset_import_file '{"source":"D:/Assets/crate.glb","folder":"Props"}'
 & $editor call $project prefab_instantiate '{"scene":"Main","asset":"Props/Crate.prefab.json"}'
 & $editor call $project scene_inspect '{"scene":"Main","additive":["Props"]}'

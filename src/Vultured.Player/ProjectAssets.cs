@@ -31,11 +31,13 @@ internal sealed partial class ProjectAssets
 
     internal static readonly EnumerationOptions Recursive = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
     public const string MaterialExtension = ".material.json";
+    public const string PresetExtension = ".preset.json";
     public const string ImportExtension = ".import.json";
 
     public string[] ListModels() => ListFiles().Where(IsModel).ToArray();
     public string[] ListMaterials() => ListFiles().Where(IsMaterial).ToArray();
     public string[] ListPrefabs() => ListFiles().Where(IsPrefab).ToArray();
+    public string[] ListPresets() => Directory.Exists(directory) ? ListFiles().Where(IsPreset).ToArray() : [];
     public string[] ListFiles() => Directory.EnumerateFiles(directory, "*", Recursive)
         .Select(file => Path.GetRelativePath(directory, file).Replace('\\', '/'))
         .Where(IsProjectAsset)
@@ -62,10 +64,11 @@ internal sealed partial class ProjectAssets
 
     public static bool IsMaterial(string key) => key.EndsWith(MaterialExtension, StringComparison.OrdinalIgnoreCase);
     public static bool IsPrefab(string key) => key.EndsWith(PrefabAssets.Extension, StringComparison.OrdinalIgnoreCase);
+    public static bool IsPreset(string key) => key.EndsWith(PresetExtension, StringComparison.OrdinalIgnoreCase);
     public static bool IsModel(string key) => Importers.Find(key) is ModelImporter;
     public static bool IsVideo(string key) => Path.GetExtension(key).ToLowerInvariant() is ".mp4" or ".webm" or ".mov" or ".mkv";
     public static bool IsShader(string key) => Path.GetExtension(key).ToLowerInvariant() is ".glsl" or ".vert" or ".frag" or ".comp" or ".wgsl";
-    private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key);
+    private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key) || IsPreset(key);
     public static bool CanImport(string key) => IsModel(key) || IsImage(key) || IsSkybox(key) || IsVideo(key) || IsShader(key)
         || Path.GetExtension(key).ToLowerInvariant() is ".raw" or ".wav";
 
@@ -459,7 +462,7 @@ internal sealed partial class ProjectAssets
         return CookedDocument.ReadModel(cooked) with { Name = Path.GetFileNameWithoutExtension(asset) };
     }
 
-    private static void CheckFileSegment(string name)
+    internal static void CheckFileSegment(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.IndexOfAny(['/', '\\', ':', '#']) >= 0
             || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)

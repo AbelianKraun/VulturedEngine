@@ -12,7 +12,7 @@ public class EditorLiveComponentTests
         var scene = SceneEditing.NewScene(demo: false);
         var flag = new Node("Flag") { Components = new() { MeshRenderer = new() { Mesh = "builtin:Plane" }, Cloth = new() } };
         scene.Root.Add(flag);
-        return (scene, flag, new EditHistory(scene), new ComponentCard(flag.Id, ComponentEditing.Find("cloth")));
+        return (scene, flag, new EditHistory(scene), new ComponentCard([flag.Id], ComponentEditing.Find("cloth")));
     }
 
     [Fact]
@@ -20,10 +20,10 @@ public class EditorLiveComponentTests
     {
         var (_, flag, history, card) = ClothScene();
 
-        Assert.True(card.Edit(flag, "stretchCompliance", 0.25f, Assets, history));
+        Assert.True(card.Edit([flag], "stretchCompliance", 0.25f, Assets, history));
 
         Assert.Equal(0.25f, flag.Components!.Cloth!.StretchCompliance);
-        Assert.Equal(0.25f, card.Read(flag)!["stretchCompliance"]!.GetValue<float>());
+        Assert.Equal(0.25f, card.Read([flag])!["stretchCompliance"]!.GetValue<float>());
         Assert.Single(history.Steps);
         Assert.True(history.IsDirty);
     }
@@ -33,17 +33,17 @@ public class EditorLiveComponentTests
     {
         var (scene, flag, history, card) = ClothScene();
 
-        foreach (var value in new[] { 0.1f, 0.2f, 0.3f }) card.Edit(flag, "stretchCompliance", value, Assets, history);
+        foreach (var value in new[] { 0.1f, 0.2f, 0.3f }) card.Edit([flag], "stretchCompliance", value, Assets, history);
         card.EndGesture();
-        card.Edit(flag, "stretchCompliance", 0.9f, Assets, history);
+        card.Edit([flag], "stretchCompliance", 0.9f, Assets, history);
         Assert.Equal(2, history.Steps.Count);
 
         history.Jump(1, scene, json => scene = Workspace.Decode(json));
-        var restored = SceneEditing.Find(scene, card.Node);
-        Assert.Equal(0.3f, card.Read(restored)!["stretchCompliance"]!.GetValue<float>());
+        var restored = SceneEditing.Find(scene, card.Nodes[0]);
+        Assert.Equal(0.3f, card.Read([restored])!["stretchCompliance"]!.GetValue<float>());
 
         history.Jump(0, scene, json => scene = Workspace.Decode(json));
-        Assert.Equal(0f, card.Read(SceneEditing.Find(scene, card.Node))!["stretchCompliance"]!.GetValue<float>());
+        Assert.Equal(0f, card.Read([SceneEditing.Find(scene, card.Nodes[0])])!["stretchCompliance"]!.GetValue<float>());
     }
 
     [Fact]
@@ -51,9 +51,9 @@ public class EditorLiveComponentTests
     {
         var (_, flag, history, card) = ClothScene();
 
-        card.Edit(flag, "stretchCompliance", 0.1f, Assets, history);
+        card.Edit([flag], "stretchCompliance", 0.1f, Assets, history);
         history.EndGesture();
-        card.Edit(flag, "stretchCompliance", 0.2f, Assets, history);
+        card.Edit([flag], "stretchCompliance", 0.2f, Assets, history);
 
         Assert.Equal(2, history.Steps.Count);
     }
@@ -63,14 +63,14 @@ public class EditorLiveComponentTests
     {
         var (_, flag, history, card) = ClothScene();
 
-        Assert.False(card.Edit(flag, "bendCompliance", -5f, Assets, history));
+        Assert.False(card.Edit([flag], "bendCompliance", -5f, Assets, history));
 
         Assert.Equal(1000f, flag.Components!.Cloth!.BendCompliance);
         Assert.Empty(history.Steps);
         Assert.Equal("bendCompliance", card.Rejected!.Field);
-        Assert.Equal(-5f, card.Read(flag)!["bendCompliance"]!.GetValue<float>());
+        Assert.Equal(-5f, card.Read([flag])!["bendCompliance"]!.GetValue<float>());
 
-        Assert.True(card.Edit(flag, "bendCompliance", 20f, Assets, history));
+        Assert.True(card.Edit([flag], "bendCompliance", 20f, Assets, history));
         Assert.Null(card.Rejected);
         Assert.Equal(20f, flag.Components!.Cloth!.BendCompliance);
     }
@@ -79,18 +79,18 @@ public class EditorLiveComponentTests
     public void The_card_shows_a_change_made_outside_it_and_drops_a_stale_refusal()
     {
         var (_, flag, history, card) = ClothScene();
-        card.Edit(flag, "bendCompliance", -5f, Assets, history);
+        card.Edit([flag], "bendCompliance", -5f, Assets, history);
 
         // The CLI and MCP component_set path.
         ComponentEditing.Find("cloth").Set(flag, new JsonObject { ["density"] = 0.75f }, Assets);
 
-        var shown = card.Read(flag)!;
+        var shown = card.Read([flag])!;
         Assert.Equal(0.75f, shown["density"]!.GetValue<float>());
         Assert.Equal(1000f, shown["bendCompliance"]!.GetValue<float>());
         Assert.Null(card.Rejected);
 
         ComponentEditing.Find("cloth").Remove(flag);
-        Assert.Null(card.Read(flag));
+        Assert.Null(card.Read([flag]));
     }
 
     [Fact]

@@ -193,7 +193,7 @@ internal sealed partial class EditorTools(Workspace project)
         {
             files = Assets.ListFiles(), models = Assets.ListModels(), images = Assets.ListImages(),
             videos = Assets.ListFiles().Where(ProjectAssets.IsVideo).ToArray(),
-            audio = Assets.ListAudio(), materials = Assets.ListMaterials(), prefabs = Assets.ListPrefabs(),
+            audio = Assets.ListAudio(), materials = Assets.ListMaterials(), prefabs = Assets.ListPrefabs(), presets = Assets.ListPresets(),
         }),
         Sync("asset_import", "Import a glTF, GLB or OBJ model into Assets.", false, a =>
         {

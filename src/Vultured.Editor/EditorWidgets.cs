@@ -241,6 +241,7 @@ internal static partial class EditorWidgets
         if (selected && ImGui.IsItemVisible()) SelectionMark();
         ImGui.PopStyleVar();
         ImGui.PopStyleColor();
+        RowPicked |= clicked;
         return clicked;
     }
 

@@ -41,6 +41,7 @@ internal sealed partial class EditorApp
     private void RefreshAssetBrowser()
     {
         _assetFiles = _assets.ListFiles();
+        _presets = ComponentPresets.List(_assets);
         _folderFiles = _assetFiles.ToLookup(ParentFolder);
         _assetFolders = Directory.EnumerateDirectories(_project.Assets, "*", ProjectAssets.Recursive)
             .Select(path => Path.GetRelativePath(_project.Assets, path).Replace('\\', '/'))
@@ -445,6 +446,7 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsModel(asset)) return EditorIcon.Box;
         if (ProjectAssets.IsPrefab(asset)) return EditorIcon.Package;
         if (ProjectAssets.IsMaterial(asset)) return EditorIcon.Layers;
+        if (ProjectAssets.IsPreset(asset)) return EditorIcon.Settings;
         if (ProjectAssets.IsSkybox(asset)) return EditorIcon.Mountain;
         if (ProjectAssets.IsImage(asset)) return EditorIcon.Image;
         return Path.GetExtension(asset).ToLowerInvariant() switch
@@ -628,6 +630,7 @@ internal sealed partial class EditorApp
             Report(nodes.Length == 1 ? $"Assigned {DisplayName(Path.GetFileName(key))} to {nodes[0].Name}"
                 : $"Assigned {DisplayName(Path.GetFileName(key))} to {nodes.Length} nodes");
         }
+        else if (ProjectAssets.IsPreset(key)) ApplyPreset(ComponentPresets.Read(_assets, key), InspectedNodes());
         else if (ProjectAssets.IsModel(key) || ProjectAssets.IsPrefab(key))
             Mutate("Add " + Path.GetFileName(key), () =>
             {
@@ -689,6 +692,7 @@ internal sealed partial class EditorApp
             if (needsSelection && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                 EditorWidgets.SetTooltip("Select an object to assign this material.");
         }
+        if (ProjectAssets.IsPreset(key)) DrawPresetAsset(key);
         ImGui.EndGroup();
 
         if (_materialDraft is { } material)

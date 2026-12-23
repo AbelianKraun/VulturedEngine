@@ -27,6 +27,40 @@ internal static class ScriptFieldEditing
         else node.StoreBehaviourField(type, field.Name, parsed);
     }
 
+    /// <summary>
+    /// Writes an edit of the first node's field to every node. Of a vector, only the members that changed are written, unless
+    /// <paramref name="whole"/>.
+    /// </summary>
+    public static void Set(Scene scene, IReadOnlyList<Node> nodes, string type, ScriptField field, JsonNode? value, ProjectAssets assets, bool whole = false)
+    {
+        var shown = Value(nodes[0], type, field);
+        foreach (var node in nodes)
+        {
+            var next = value;
+            if (!whole && field.PerMember && Value(node, type, field) is JsonObject own && MixedValues.Patch(own, shown, value) is JsonObject patch)
+            {
+                next = own.DeepClone();
+                foreach (var (member, change) in patch) next[member] = change?.DeepClone();
+            }
+            Set(scene, node, type, field, next, assets);
+        }
+    }
+
+    /// <summary>The field's name when its value differs between the nodes, with <c>field.member</c> for each member that differs.</summary>
+    public static IReadOnlySet<string> Mixed(IReadOnlyList<Node> nodes, string type, ScriptField field) => nodes.Count == 1 ? new HashSet<string>()
+        : MixedValues.Of([.. nodes.Select(node => new JsonObject { [field.Name] = Value(node, type, field)?.DeepClone() })]);
+
+    /// <summary>The values of every field of a behaviour, null for one that follows the script's default.</summary>
+    public static JsonObject Copy(Node node, string type, ScriptField[] fields) =>
+        new(fields.Select(field => KeyValuePair.Create(field.Name, node.StoredBehaviourField(type, field.Name)?.DeepClone())));
+
+    /// <summary>Writes copied values to every node. A field the script no longer has is skipped.</summary>
+    public static void Paste(Scene scene, IReadOnlyList<Node> nodes, string type, ScriptField[] fields, JsonObject values, ProjectAssets assets)
+    {
+        foreach (var field in fields)
+            if (values.TryGetPropertyValue(field.Name, out var value)) Set(scene, nodes, type, field, value, assets, whole: true);
+    }
+
     private static bool IsDefault(ScriptField field, JsonNode value) => field.Default is { } initial
         ? initial.ToJsonString() == value.ToJsonString()
         : field.Kind == ScriptFieldKind.Asset && (string)ScriptValue.Read(field.Kind, value) == "";

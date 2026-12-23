@@ -11,6 +11,11 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
     {
         if (ProjectAssets.IsVideo(key) || ProjectAssets.IsShader(key))
             return new($"{Path.GetExtension(key)[1..].ToUpperInvariant()} · {new FileInfo(assets.TextureFile(key)).Length:N0} bytes");
+        if (ProjectAssets.IsPreset(key))
+        {
+            var preset = ComponentPresets.Read(assets, key);
+            return new($"{preset.Type.Label} preset{(preset.Default ? $" · default for a new {preset.Type.Label}" : "")}");
+        }
         if (ProjectAssets.IsMaterial(key)) return Material(assets.ReadMaterial(key), ReadAlbedo);
         if (ProjectAssets.IsImage(key) || ProjectAssets.IsSkybox(key))
         {

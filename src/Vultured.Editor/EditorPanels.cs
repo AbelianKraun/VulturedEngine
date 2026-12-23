@@ -387,7 +387,7 @@ internal sealed partial class EditorApp
                 Try(() => Mutate($"Reparent {SceneEditing.Find(_editScene, moving).Name}", () => SceneEditing.Reparent(_editScene, moving, node.Id)));
             ImGui.EndDragDropTarget();
         }
-        AcceptScriptDrop(node);
+        AcceptScriptDrop([node]);
         AcceptHierarchyAssetDrop(node);
         if (renaming)
         {
@@ -488,100 +488,126 @@ internal sealed partial class EditorApp
         }
     }
 
+    /// <summary>The selected nodes of the open scene, the active one first: the inspector shows its values.</summary>
+    private Node[] InspectedNodes()
+    {
+        var nodes = SelectedInEditScene();
+        return [.. nodes.OrderByDescending(node => node.Id == _selection.Active)];
+    }
+
+    /// <summary>The Object tab. With several nodes selected, every field it shows writes to all of them.</summary>
     private void DrawObjectInspector()
     {
-        if (_selection.Ids.Count > 1)
+        DrawPresetDialog();
+        if (InspectedNodes() is not [var node, ..] nodes)
         {
-            ImGui.PushID("group");
-            DrawGroupInspector();
-            ImGui.PopID();
+            DrawEmptyInspector();
             return;
         }
-        if (_selection.Active is { } id)
-        {
-            var node = SceneEditing.Find(_editScene, id);
-            ImGui.PushID(id.ToString());
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextColored(Accent, EditorWidgets.Glyph(NodeIcon(node)));
-            ImGui.SameLine();
-            ImGui.SetNextItemWidth(-EditorWidgets.RowHeight * Scale - ImGui.GetStyle().ItemSpacing.X);
-            var name = node.Name;
-            var changed = EditorWidgets.InputText("##nodeName", ref name, 481);
-            var invalid = !SceneEditing.IsValidName(name);
-            if (invalid) EditorWidgets.OutlineInvalid();
-            DragEdit("name", changed && !invalid && name.Trim() != node.Name,
-                () => SceneEditing.Update(_editScene, id, name: name), [node], "Rename object");
-            ImGui.SameLine();
-            if (EditorWidgets.IconButton(node.Visible ? EditorIcon.Eye : EditorIcon.EyeOff, node.Visible ? "Hide object" : "Show object"))
-                ToggleVisibility(node);
-            if (invalid) EditorWidgets.ErrorText("Use 1–120 printable characters.");
+        var single = nodes.Length == 1;
+        ImGui.PushID(single ? node.Id.ToString() : "group");
+        if (single) DrawNodeName(node);
+        else DrawSelectionHeader(nodes);
 
-            var position = node.Transform.Position;
-            var scale = node.Transform.Scale;
-            var rotation = node.Transform.Rotation;
-            EditorWidgets.Section(EditorIcon.Move, "Transform", 30);
-            ImGui.SameLine();
-            var reset = position != Vector3.Zero || scale != Vector3.One || rotation != Quaternion.Identity;
-            if (EditorWidgets.IconButton(EditorIcon.RotateCcw, "Reset local transform", reset))
-                Try(() => MutateNode($"Reset transform of {node.Name}", node, () => SceneEditing.Update(_editScene, id,
-                    position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1])));
-            EditorWidgets.TransformAxes();
-            DragEdit("position", EditorWidgets.DragFloat3("Position", ref position, 0.025f),
-                () => SceneEditing.Update(_editScene, id, position: SceneEditing.Components(position)), [node], $"Move {node.Name}");
-            DragEdit("rotation", EditorWidgets.RotationField("Rotation (°)", ref rotation),
-                () => SceneEditing.Update(_editScene, id, rotation: [rotation.X, rotation.Y, rotation.Z, rotation.W]), [node], $"Rotate {node.Name}");
-            DragEdit("scale", EditorWidgets.DragFloat3("Scale", ref scale, 0.025f),
-                () => SceneEditing.Update(_editScene, id, scale: SceneEditing.Components(scale)), [node], $"Scale {node.Name}");
-            ImGui.Spacing();
-            DrawAssetLinks(node);
-            DrawNodeLabels(node);
-            if (node.Components?.Widget is not null && EditorWidgets.Action("GUI layout")) _guiLayoutOpen = true;
-            DrawComponents(node);
-            DrawBakeComponents(node);
+        EditorWidgets.Section(EditorIcon.Move, "Transform", 30);
+        ImGui.SameLine();
+        if (EditorWidgets.IconButton(EditorIcon.Ellipsis, "Transform actions")) ImGui.OpenPopup("Transform actions");
+        DrawTransformMenu(nodes);
+        EditorWidgets.TransformAxes();
+        DrawTransformField(nodes, TransformPart.Position, "Position", 0.025f, "Move");
+        DrawTransformField(nodes, TransformPart.Rotation, "Rotation (°)", 0.5f, "Rotate");
+        DrawTransformField(nodes, TransformPart.Scale, "Scale", 0.025f, "Scale");
+        ImGui.Spacing();
+        if (single) DrawAssetLinks(node);
+        DrawNodeLabels(nodes);
+        if (single && node.Components?.Widget is not null && EditorWidgets.Action("GUI layout")) _guiLayoutOpen = true;
+        DrawComponents(nodes);
+        DrawBakeComponents(nodes);
+        if (single)
+        {
             if (node.MeshRenderer?.Material is CustomMaterial custom) DrawCustomMaterial(custom);
             DrawTexturePaintControls(node);
-            DrawBehaviours(node);
-            if (node.Parent is not null)
-            {
-                ImGui.Spacing();
-                if (EditorWidgets.Toolbar(EditorIcon.Trash2, "Delete node", EditorTone.Danger)) _pendingDelete = [id];
-            }
-            ImGui.PopID();
         }
-        else DrawEmptyInspector();
+        DrawBehaviours(nodes);
+        if (!single || node.Parent is not null)
+        {
+            ImGui.Spacing();
+            if (EditorWidgets.Toolbar(EditorIcon.Trash2, single ? "Delete node" : "Delete selection", EditorTone.Danger)) RequestGroupDelete();
+        }
+        ImGui.PopID();
+    }
+
+    private void DrawNodeName(Node node)
+    {
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(Accent, EditorWidgets.Glyph(NodeIcon(node)));
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(-EditorWidgets.RowHeight * Scale - ImGui.GetStyle().ItemSpacing.X);
+        var name = node.Name;
+        var changed = EditorWidgets.InputText("##nodeName", ref name, 481);
+        var invalid = !SceneEditing.IsValidName(name);
+        if (invalid) EditorWidgets.OutlineInvalid();
+        DragEdit("name", changed && !invalid && name.Trim() != node.Name,
+            () => SceneEditing.Update(_editScene, node.Id, name: name), [node], "Rename object");
+        ImGui.SameLine();
+        if (EditorWidgets.IconButton(node.Visible ? EditorIcon.Eye : EditorIcon.EyeOff, node.Visible ? "Hide object" : "Show object"))
+            ToggleVisibility(node);
+        if (invalid) EditorWidgets.ErrorText("Use 1–120 printable characters.");
+    }
+
+    private void DrawSelectionHeader(IReadOnlyList<Node> nodes)
+    {
+        ImGui.TextUnformatted($"{nodes.Count} objects selected");
+        EditorWidgets.EmptyState($"Active: {nodes[0].Name}. A dash marks a value that differs. Dragging a transform moves every object by the same amount.");
+        var visible = nodes[0].Visible;
+        var mixed = nodes.Any(node => node.Visible != visible);
+        if (EditorWidgets.CheckProperty("Visible", ref visible)) Try(() => Mutate($"{(visible ? "Show" : "Hide")} {nodes.Count} objects", () =>
+        {
+            foreach (var node in nodes) node.Visible = visible;
+        }, nodes: nodes));
+        if (mixed) EditorWidgets.MarkMixed();
     }
 
     /// <summary>
-    /// The node's C# behaviours, each an accordion like a component, and one searchable picker of the compiled types, like
+    /// The C# behaviours every selected node has, each an accordion like a component, and one searchable picker of the compiled types, like
     /// Add component.
     /// </summary>
-    private void DrawBehaviours(Node node)
+    private void DrawBehaviours(IReadOnlyList<Node> nodes)
     {
         EditorWidgets.Section(EditorIcon.FileCode, "C# behaviours");
-        foreach (var type in node.Behaviours.ToArray())
+        var attachedTypes = nodes.SelectMany(node => node.Behaviours).Distinct().ToArray();
+        var shared = Array.FindAll(attachedTypes, type => nodes.All(node => node.Behaviours.Contains(type)));
+        foreach (var type in shared)
         {
             ImGui.PushID(type);
-            DrawBehaviour(node, type);
+            DrawBehaviour(nodes, type);
             ImGui.PopID();
         }
+        if (shared.Length < attachedTypes.Length)
+            EditorWidgets.EmptyState($"Not on every selected object: {string.Join(", ", attachedTypes.Except(shared))}.");
         if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add behaviour"))
         {
             _behaviourSearch = "";
             ImGui.OpenPopup("Behaviours");
         }
-        AcceptScriptDrop(node);
+        AcceptScriptDrop(nodes);
         ImGui.SetNextWindowSizeConstraints(new Vector2(250, 0) * Scale, new Vector2(340, 360) * Scale);
         if (!EditorWidgets.BeginPopup("Behaviours")) return;
         if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
         EditorWidgets.Search("##behaviourSearch", "Search behaviours", ref _behaviourSearch, 64);
         var query = _behaviourSearch.Trim();
+        if (query.Length == 0) DrawPasteBehaviourAsNew(nodes);
         var matches = _scriptTypes.Where(type => query.Length == 0 || type.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
         foreach (var type in matches)
         {
-            var attached = node.Behaviours.Contains(type);
+            var attached = shared.Contains(type);
             if (ImGui.MenuItem(type, "", false, !attached))
-                Try(() => MutateNode($"Attach {type} to {node.Name}", node, () => SceneEditing.Bind(_editScene, node.Id, type, true)));
-            if (attached && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("Already on this node.");
+                Try(() => Mutate($"Attach {type} to {MixedValues.Subject(nodes)}", () =>
+                {
+                    foreach (var node in nodes) SceneEditing.Bind(_editScene, node.Id, type, true);
+                }, nodes: nodes));
+            if (attached && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                EditorWidgets.SetTooltip(nodes.Count == 1 ? "Already on this node." : "Already on every selected object.");
         }
         if (_scriptTypes.Length == 0)
             EditorWidgets.EmptyState(_scriptJob is null ? "No compiled behaviours. Create one in Assets with New → C# behaviour." : "Compiling C#…");
@@ -597,7 +623,7 @@ internal sealed partial class EditorApp
     /// The accordion of one behaviour: its class name, the "⋯" menu with Edit script and Remove behaviour, and the type
     /// and script file while it is open. A double-click on the header opens the script, as in Assets.
     /// </summary>
-    private void DrawBehaviour(Node node, string type)
+    private void DrawBehaviour(IReadOnlyList<Node> nodes, string type)
     {
         var file = ScriptSources.SourceFile(type, _scriptFiles);
         var name = type[(type.LastIndexOf('.') + 1)..];
@@ -612,20 +638,27 @@ internal sealed partial class EditorApp
             if (ImGui.MenuItem("Edit script", "", false, file is not null)) EditBehaviourScript(type);
             if (file is null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                 EditorWidgets.SetTooltip($"No script under Assets is named {name}.cs.");
-            if (ImGui.MenuItem("Reset fields to script defaults", "", false, node.BehaviourFields?.ContainsKey(type) == true))
-                Try(() => MutateNode($"Reset fields of {type} on {node.Name}", node, () => node.ClearBehaviourFields(type)));
+            DrawBehaviourClipboard(nodes, type);
+            if (ImGui.MenuItem("Reset fields to script defaults", "", false, nodes.Any(node => node.BehaviourFields?.ContainsKey(type) == true)))
+                Try(() => Mutate($"Reset fields of {type} on {MixedValues.Subject(nodes)}", () =>
+                {
+                    foreach (var node in nodes) node.ClearBehaviourFields(type);
+                }, nodes: nodes));
             if (ImGui.MenuItem("Remove behaviour"))
-                Try(() => MutateNode($"Remove {type} from {node.Name}", node, () => SceneEditing.Bind(_editScene, node.Id, type, false)));
+                Try(() => Mutate($"Remove {type} from {MixedValues.Subject(nodes)}", () =>
+                {
+                    foreach (var node in nodes) SceneEditing.Bind(_editScene, node.Id, type, false);
+                }, nodes: nodes));
             ImGui.EndPopup();
         }
-        if (!open) return;
+        if (!open || nodes.Any(node => !node.Behaviours.Contains(type))) return;
         ImGui.Spacing();
         EditorWidgets.PropertyValue("Type");
         ImGui.TextUnformatted(type);
         EditorWidgets.PropertyValue("Script");
         if (file is null) ImGui.TextColored(EditorPalette.Muted, "Not found under Assets");
         else ImGui.TextUnformatted(file);
-        DrawScriptFields(node, type);
+        DrawScriptFields(nodes, type);
         ImGui.Spacing();
     }
 
@@ -639,11 +672,11 @@ internal sealed partial class EditorApp
     });
 
     /// <summary>Makes the last item a drop target for a C# behaviour file dragged from the asset browser.</summary>
-    private unsafe void AcceptScriptDrop(Node node)
+    private unsafe void AcceptScriptDrop(IReadOnlyList<Node> nodes)
     {
         if (_draggedScript is not { } file || !ImGui.BeginDragDropTarget()) return;
         var payload = ImGui.AcceptDragDropPayload(ScriptPayload);
-        if (payload.NativePtr != null && payload.IsDelivery()) AttachScript(file, [node]);
+        if (payload.NativePtr != null && payload.IsDelivery()) AttachScript(file, nodes);
         ImGui.EndDragDropTarget();
     }
 

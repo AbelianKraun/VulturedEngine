@@ -15,7 +15,10 @@ internal sealed partial class EditorApp
     private readonly List<ComponentCard> _componentCards = [];
     private string _componentSearch = "";
 
-    private void DrawComponents(Node node)
+    /// <summary>What differs between the selected nodes in the component being drawn; empty for a single node and for an asset.</summary>
+    private IReadOnlySet<string> _mixedFields = new HashSet<string>();
+
+    private void DrawComponents(IReadOnlyList<Node> nodes)
     {
         var compact = ImGui.GetContentRegionAvail().X < 200 * Scale;
         var width = compact ? EditorWidgets.RowHeight : EditorWidgets.ToolbarWidth(EditorIcon.Plus, "Add") / Scale;
@@ -26,8 +29,8 @@ internal sealed partial class EditorApp
             _componentSearch = "";
             ImGui.OpenPopup("Components");
         }
-        DrawAddComponentMenu(node);
-        if (_componentCards.Count > 0 && _componentCards[0].Node != node.Id)
+        DrawAddComponentMenu(nodes);
+        if (_componentCards.Count > 0 && !_componentCards[0].Nodes.SequenceEqual(nodes.Select(node => node.Id)))
         {
             _componentCards.Clear();
             _curveKey = -1;
@@ -35,26 +38,38 @@ internal sealed partial class EditorApp
         }
         // A drag or a typed value is one undo step: it ends when no field is active any more.
         if (!ImGui.IsAnyItemActive()) _componentCards.ForEach(card => card.EndGesture());
+        var partial = new List<string>();
         foreach (var type in ComponentEditing.MenuOrder)
         {
-            if (type.Get(node) is null) continue;
+            var missing = nodes.Count(node => type.Get(node) is null);
+            if (missing > 0)
+            {
+                if (missing < nodes.Count) partial.Add(type.Label);
+                continue;
+            }
             ImGui.PushID(type.Name);
-            DrawComponent(node, ComponentCardFor(node, type));
+            DrawComponent(nodes, ComponentCardFor(nodes, type));
             ImGui.PopID();
         }
+        if (partial.Count > 0) EditorWidgets.EmptyState($"Not on every selected object: {string.Join(", ", partial)}.");
     }
 
-    private ComponentCard ComponentCardFor(Node node, ComponentType type)
+    private ComponentCard ComponentCardFor(IReadOnlyList<Node> nodes, ComponentType type)
     {
         if (_componentCards.Find(card => card.Type == type) is { } existing) return existing;
-        var card = new ComponentCard(node.Id, type);
+        var card = new ComponentCard([.. nodes.Select(node => node.Id)], type);
         _componentCards.Add(card);
         return card;
     }
 
-    /// <summary>The accordion of one component: its header with the "⋯" menu, and its fields while it is open.</summary>
-    private void DrawComponent(Node node, ComponentCard card)
+    /// <summary>
+    /// The accordion of one component: its header with the "⋯" menu, and its fields while it is open. With several nodes it
+    /// shows the values of the first, a dash where the others differ, and writes to all of them.
+    /// </summary>
+    private void DrawComponent(IReadOnlyList<Node> nodes, ComponentCard card)
     {
+        var node = nodes[0];
+        var single = nodes.Count == 1;
         var current = card.Type;
         var open = _componentAccordions.IsOpen(current);
         var title = current.Name == "meshRenderer" && ComponentEditing.MeshDriver(node.Components) is { } meshDriver
@@ -64,16 +79,19 @@ internal sealed partial class EditorApp
         if (actions) ImGui.OpenPopup("Component actions");
         if (EditorWidgets.BeginPopup("Component actions"))
         {
-            if (ImGui.MenuItem("Remove component")) Try(() => MutateNode($"Remove {current.Label} from {node.Name}", node, () =>
+            DrawComponentClipboard(nodes, current);
+            DrawPresetMenu(nodes, current);
+            ImGui.Separator();
+            if (ImGui.MenuItem("Remove component")) Try(() => Mutate($"Remove {current.Label} from {MixedValues.Subject(nodes)}", () =>
             {
-                current.Remove(node);
+                foreach (var each in nodes) current.Remove(each);
                 _graphics.Bind(_editScene);
                 _componentCards.Remove(card);
-            }));
+            }, nodes: nodes));
             ImGui.EndPopup();
         }
         // Remove component may have just taken the component away.
-        if (!open || card.Read(node) is not { } settings) return;
+        if (!open || nodes.Any(each => current.Get(each) is null) || card.Read(nodes) is not { } settings) return;
 
         ImGui.Spacing();
         if (current.DataType == typeof(MirrorPlane))
@@ -87,12 +105,12 @@ internal sealed partial class EditorApp
                 "Water" => "Water draws this mesh as its surface, so the material below is not used.",
                 _ => $"{driver} replaces this mesh with its simulated surface in Play mode. The material below still applies.",
             });
-        if (current.DataType == typeof(MeshRendererSettings) && node.MeshRenderer?.Mesh is { IsEditable: true } runtimeMesh)
+        if (single && current.DataType == typeof(MeshRendererSettings) && node.MeshRenderer?.Mesh is { IsEditable: true } runtimeMesh)
             ImGui.TextWrapped($"A script draws a runtime mesh here: {runtimeMesh.VertexCount} vertices, {runtimeMesh.IndexCount / 3} triangles, " +
                 $"{runtimeMesh.Usage.ToString().ToLowerInvariant()}. App.SaveMeshAsset keeps it as a .glb under Assets.");
         if (current.DataType == typeof(ProjectorSettings))
             ImGui.TextWrapped("Projects along local −Z. Aspect 0 uses the image dimensions. Intensity is in candela (perspective) or lux (orthographic). Add a Video player to this node for playback in Play mode.");
-        if (current.DataType == typeof(DirectionalLightSettings))
+        if (single && current.DataType == typeof(DirectionalLightSettings))
             ImGui.TextWrapped(_editScene.SunNode is { } sun && sun != node
                 ? $"'{sun.Name}' comes first in the hierarchy and drives the sun; this light is ignored."
                 : "Shines along local −Z from infinitely far away; the node's position does not matter.");
@@ -100,7 +118,7 @@ internal sealed partial class EditorApp
             ImGui.TextWrapped("Shines along local −Z. Shadow softness is the radius of the lamp in metres.");
         if (current.DataType == typeof(AreaLightSettings))
             ImGui.TextWrapped("Shines along local −Z. Turn off Show plane to hide the rectangle while keeping its light and highlights. Shadow softness multiplies the size of the rectangle.");
-        if (current.Name == "camera" && settings["main"]?.GetValue<bool>() == true && _editScene.MainCameraNode is { } main && main != node)
+        if (single && current.Name == "camera" && settings["main"]?.GetValue<bool>() == true && _editScene.MainCameraNode is { } main && main != node)
             ImGui.TextWrapped($"'{main.Name}' comes first in the hierarchy and is the main camera; this one is not used as the game view.");
         if (current.DataType == typeof(WaterSettings))
         {
@@ -108,11 +126,14 @@ internal sealed partial class EditorApp
             foreach (var (preset, patch) in WaterPresets)
             {
                 if (EditorWidgets.Action(preset))
-                    Try(() => MutateNode($"Make {node.Name} {preset.ToLowerInvariant()} water", node, () => current.Set(node, patch.DeepClone().AsObject(), _assets)));
+                    Try(() => Mutate($"Make {MixedValues.Subject(nodes)} {preset.ToLowerInvariant()} water", () =>
+                    {
+                        foreach (var each in nodes) current.Set(each, patch.DeepClone().AsObject(), _assets);
+                    }, nodes: nodes));
                 ImGui.SameLine();
             }
             ImGui.NewLine();
-            settings = card.Read(node) ?? settings;
+            settings = card.Read(nodes) ?? settings;
         }
         if (current.DataType == typeof(FluidSettings))
             ImGui.TextWrapped("Box fills Size with liquid at rest around the node; a positive emission rate pours along local −Z. Particles outside Bounds are removed. Play mode runs the simulation.");
@@ -121,19 +142,40 @@ internal sealed partial class EditorApp
         if (current.DataType == typeof(NavAgentSettings))
             ImGui.TextWrapped("Walks to Destination over the baked navmesh in Play mode. Bake the navmesh in the Bake panel.");
         var enabledFirst = current.Fields.OrderBy(field => field.Name == "enabled" && field.Type == typeof(bool) ? 0 : 1);
+        _mixedFields = card.Mixed(nodes);
+        // A field one object hides shows when another uses it.
+        var others = new Lazy<JsonObject[]>(() => _mixedFields.Count == 0 ? []
+            : [.. nodes.Skip(1).Select(each => current.Get(each)).OfType<object>().Distinct().Select(current.Serialize)]);
         foreach (var field in enabledFirst)
         {
-            if (!ShowsField(node, current, field.Name, settings)) continue;
+            if (!ShowsField(node, current, field.Name, settings)
+                && !others.Value.Any(other => ShowsField(node, current, field.Name, other))) continue;
             var before = settings[field.Name]?.DeepClone();
-            DrawCardField(node, current, field, settings);
+            var mixed = _mixedFields.Contains(field.Name);
+            var start = ImGui.GetCursorScreenPos();
+            var width = ImGui.GetContentRegionAvail().X;
+            ImGui.PushID(field.Name);
+            EditorWidgets.RowPicked = false;
+            var useActive = false;
+            if (mixed && field.IsList) useActive = EditorWidgets.MixedList(ComponentEditing.FieldLabel(current, field.Name), node.Name);
+            else DrawCardField(nodes, current, field, settings);
+            if (mixed && !field.IsList)
+            {
+                MarkMixedField(field.Name, field);
+                useActive = !field.PerMember && (EditorWidgets.RowPicked || EnteredValue());
+            }
+            DrawComponentFieldMenu(start, width, nodes, card, field, before, mixed);
+            ImGui.PopID();
             if (card.Rejected is { } rejected && rejected.Field == field.Name)
             {
                 EditorWidgets.OutlineInvalid();
                 EditorWidgets.ErrorText(rejected.Message);
             }
-            if (!JsonNode.DeepEquals(before, settings[field.Name])) EditComponentField(node, card, field.Name, settings[field.Name]);
+            if (!JsonNode.DeepEquals(before, settings[field.Name])) EditComponentField(nodes, card, field.Name, settings[field.Name]);
+            else if (useActive) EditComponentField(nodes, card, field.Name, before, whole: true);
         }
-        if (current.Name == "animator") DrawAnimationPreview(node, settings);
+        _mixedFields = new HashSet<string>();
+        if (single && current.Name == "animator") DrawAnimationPreview(node, settings);
         if (current.Name == "camera" && settings["outputWidth"]!.GetValue<int>() == 0 && settings["outputHeight"]!.GetValue<int>() == 0)
             ImGui.TextWrapped("This camera draws into a region of the game window.");
         if (current.Name == "audio" && settings["clip"]?.GetValue<string>() is { } clip)
@@ -146,8 +188,22 @@ internal sealed partial class EditorApp
                 if (EditorWidgets.Action("Stop preview")) StopAudioPreview();
             }
         }
-        if (current.Name == "body") DrawColliderTools();
+        if (single && current.Name == "body") DrawColliderTools();
         ImGui.Spacing();
+    }
+
+    /// <summary>Whether Enter just closed the last field: a value typed over a dash counts even when it is the one the active object had.</summary>
+    private static bool EnteredValue() => ImGui.IsItemDeactivated()
+        && (ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false));
+
+    /// <summary>Puts a dash over the last field, or over its axes that differ, when <paramref name="path"/> differs between the selected nodes.</summary>
+    private void MarkMixedField(string path, ComponentField field)
+    {
+        if (!_mixedFields.Contains(path) || field.Type == typeof(MaterialLayers)) return;
+        var axes = Enumerable.Range(0, 4).Count(axis => _mixedFields.Contains($"{path}.{"xyzw"[axis]}"));
+        var parts = field.Type == typeof(Vector2) ? 2 : field.Type == typeof(Vector3) || field.Type == typeof(Vector3?) ? 3 : 4;
+        if (!field.PerMember || axes == 0) EditorWidgets.MarkMixed();
+        else EditorWidgets.MarkMixed(Enumerable.Range(0, parts).Where(axis => _mixedFields.Contains($"{path}.{"xyzw"[axis]}")).Sum(axis => 1 << axis), parts);
     }
 
     /// <summary>Shape and wave model of the common kinds of water, applied by the buttons on the Water card.</summary>
@@ -206,9 +262,9 @@ internal sealed partial class EditorApp
         }
     }
 
-    private void DrawCardField(Node node, ComponentType type, ComponentField field, JsonObject settings)
+    private void DrawCardField(IReadOnlyList<Node> nodes, ComponentType type, ComponentField field, JsonObject settings)
     {
-        if (type.Name == "animator" && DrawAnimatorField(node, type, field.Name, settings)) return;
+        if (type.Name == "animator" && DrawAnimatorField(nodes, type, field.Name, settings)) return;
         if (type.Name == "body" && field.Name == "layer")
         {
             var layer = settings["layer"]!.GetValue<int>();
@@ -224,7 +280,7 @@ internal sealed partial class EditorApp
             if (axes != before) settings["lockedAxes"] = JsonSerializer.SerializeToNode(axes, Workspace.Json);
             return;
         }
-        DrawComponentField(node, type, field, settings);
+        DrawComponentField(nodes[0], type, field, settings);
     }
 
     /// <summary>One checkbox for each of X, Y and Z on a row; <paramref name="first"/> is the X flag.</summary>
@@ -280,13 +336,14 @@ internal sealed partial class EditorApp
         _ => EditorIcon.Layers,
     };
 
-    private void DrawAddComponentMenu(Node node)
+    private void DrawAddComponentMenu(IReadOnlyList<Node> nodes)
     {
         ImGui.SetNextWindowSizeConstraints(new Vector2(250, 0) * Scale, new Vector2(340, 440) * Scale);
         if (!EditorWidgets.BeginPopup("Components")) return;
         if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
         EditorWidgets.Search("##componentSearch", "Search components", ref _componentSearch, 64);
         var query = _componentSearch.Trim();
+        if (query.Length == 0) DrawPasteAsNew(nodes);
         var any = false;
         foreach (var category in ComponentEditing.Categories)
         {
@@ -297,9 +354,9 @@ internal sealed partial class EditorApp
             EditorWidgets.MenuHeading(category);
             foreach (var type in matches)
             {
-                var reason = ComponentEditing.Unavailable(node, type, _assets);
+                var reason = ComponentEditing.Unavailable(nodes, type, _assets);
                 if (ImGui.MenuItem(EditorWidgets.Label(ComponentIcon(type), type.Label), "", false, reason is null))
-                    AddComponent(node, type);
+                    AddComponent(nodes, type);
                 if (reason is not null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip(reason);
             }
         }
@@ -307,25 +364,26 @@ internal sealed partial class EditorApp
         ImGui.EndPopup();
     }
 
-    /// <summary>Attaches <paramref name="type"/> with its defaults as one undo step and opens its accordion.</summary>
-    private void AddComponent(Node node, ComponentType type) => Try(() =>
+    /// <summary>Attaches <paramref name="type"/> with its defaults to every node without it, as one undo step, and opens its accordion.</summary>
+    private void AddComponent(IReadOnlyList<Node> nodes, ComponentType type) => Try(() =>
     {
-        MutateNode($"Add {type.Label} to {node.Name}", node, () =>
+        var targets = ComponentEditing.Lacking(nodes, type);
+        Mutate($"Add {type.Label} to {MixedValues.Subject(targets)}", () =>
         {
-            ComponentEditing.AddDefault(node, type, _assets);
+            foreach (var node in targets) ComponentEditing.AddDefault(node, type, _assets);
             _graphics.Bind(_editScene);
-        });
+        }, nodes: targets);
         _componentAccordions.Set(type, true);
         Report($"{type.Label} added");
     });
 
-    /// <summary>Writes one field of a component to the node, or leaves the node as it is and flags the field.</summary>
-    private void EditComponentField(Node node, ComponentCard card, string field, JsonNode? value)
+    /// <summary>Writes one field of a component to every node, or leaves them as they are and flags the field.</summary>
+    private void EditComponentField(IReadOnlyList<Node> nodes, ComponentCard card, string field, JsonNode? value, bool whole = false)
     {
         var start = Stopwatch.GetTimestamp();
         try
         {
-            if (card.Edit(node, field, value, _assets, _history)) Try(() => _graphics.Bind(_editScene));
+            if (card.Edit(nodes, field, value, _assets, _history, whole)) Try(() => _graphics.Bind(_editScene));
         }
         finally { RecordHistoryTime(start); }
     }
@@ -340,7 +398,11 @@ internal sealed partial class EditorApp
         {
             if (!EditorWidgets.TreeSection(EditorIcon.Layers, "Advanced material layers")) return;
             var layers = current?.AsObject() ?? JsonSerializer.SerializeToNode(MaterialLayers.Default, Workspace.Json)!.AsObject();
-            foreach (var layer in ComponentField.MaterialLayerFields) DrawComponentField(node, component, layer, layers);
+            foreach (var layer in ComponentField.MaterialLayerFields)
+            {
+                DrawComponentField(node, component, layer, layers);
+                MarkMixedField($"{name}.{layer.Name}", layer);
+            }
             if (current is null && layers.Deserialize<MaterialLayers>(Workspace.Json) != MaterialLayers.Default)
                 settings[name] = layers;
             ImGui.TreePop();
@@ -373,12 +435,12 @@ internal sealed partial class EditorApp
             var value = current!.GetValue<bool>();
             if (EditorWidgets.CheckProperty(label, ref value)) settings[name] = value;
         }
-        else if (IsColor(field) && type == typeof(Vector3))
+        else if (field.IsColor && type == typeof(Vector3))
         {
             var value = current.Deserialize<Vector3>(Workspace.Json);
             if (EditorWidgets.ColorEdit3(label, ref value, ColorFlags)) settings[name] = JsonSerializer.SerializeToNode(value, Workspace.Json);
         }
-        else if (IsColor(field) && type == typeof(Vector4))
+        else if (field.IsColor && type == typeof(Vector4))
         {
             var value = current.Deserialize<Vector4>(Workspace.Json);
             if (EditorWidgets.ColorEdit4(label, ref value, ColorFlags)) settings[name] = JsonSerializer.SerializeToNode(value, Workspace.Json);
@@ -502,9 +564,6 @@ internal sealed partial class EditorApp
 
     /// <summary>Colors are edited with a picker; HDR keeps emissive and light colors above 1 instead of clamping them.</summary>
     private const ImGuiColorEditFlags ColorFlags = ImGuiColorEditFlags.Float | ImGuiColorEditFlags.HDR;
-
-    private static bool IsColor(ComponentField field) =>
-        field.Name.EndsWith("Color", StringComparison.Ordinal) || field.Name is "color" or "tint" or "background";
 
     private static bool EnumCombo<T>(string label, ref T current) where T : struct, Enum
     {

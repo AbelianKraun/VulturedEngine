@@ -1,7 +1,7 @@
 namespace Vultured.Editor;
 
 /// <summary>The kinds of file the asset browser's type filter offers.</summary>
-internal enum AssetType { All, Models, Materials, Prefabs, Textures, Audio, Video, Code, Other }
+internal enum AssetType { All, Models, Materials, Prefabs, Presets, Textures, Audio, Video, Code, Other }
 
 /// <summary>Where a filter looks: the open folder and its subfolders, or all of Assets/.</summary>
 internal enum AssetScope { Folder, Project }
@@ -44,6 +44,7 @@ internal readonly record struct AssetBrowserView(int Zoom, string Keyword, Asset
         if (IsList) return Filtering ? $"{ScriptSources.Root}/{path}" : name;
         if (ProjectAssets.IsMaterial(name)) return name[..^ProjectAssets.MaterialExtension.Length];
         if (ProjectAssets.IsPrefab(name)) return name[..^PrefabAssets.Extension.Length];
+        if (ProjectAssets.IsPreset(name)) return name[..^ProjectAssets.PresetExtension.Length];
         return name;
     }
 
@@ -62,6 +63,7 @@ internal readonly record struct AssetBrowserView(int Zoom, string Keyword, Asset
         if (ProjectAssets.IsModel(key)) return AssetType.Models;
         if (ProjectAssets.IsPrefab(key)) return AssetType.Prefabs;
         if (ProjectAssets.IsMaterial(key)) return AssetType.Materials;
+        if (ProjectAssets.IsPreset(key)) return AssetType.Presets;
         if (ProjectAssets.IsSkybox(key) || ProjectAssets.IsImage(key)) return AssetType.Textures;
         return Path.GetExtension(key).ToLowerInvariant() switch
         {
