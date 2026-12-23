@@ -11,6 +11,8 @@ public sealed record SceneRuntimeResources
     public InputActions? Input { get; init; }
     /// <summary>The session's window, which the host updates. Without it the runtime drives the application's window and keeps nothing in the settings.</summary>
     internal GameWindow? Window { get; init; }
+    /// <summary>The problems the session's scripts report. Without it the runtime keeps its own list.</summary>
+    public ProblemReports? Problems { get; init; }
     public Func<string, PcmData>? ReadPcm { get; init; }
     public Func<string, Stream>? OpenAsset { get; init; }
     public Func<string, bool, bool, Stream>? OpenTextureAsset { get; init; }

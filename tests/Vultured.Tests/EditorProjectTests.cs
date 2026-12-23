@@ -207,7 +207,7 @@ public sealed class EditorProjectTests : IDisposable
         var ideError = await Build(solution, timeout.Token);
         Assert.NotEqual(0, ideError.ExitCode);
         Assert.Contains("CS0246", ideError.Output);
-        var runtimeError = await Assert.ThrowsAsync<InvalidOperationException>(() => sources.Compile(timeout.Token));
+        var runtimeError = await Assert.ThrowsAsync<ScriptCompileException>(() => sources.Compile(timeout.Token));
         Assert.Contains("CS0246", runtimeError.Message);
         Assert.Contains(Path.Combine(project.Assets, "Nested", "Bad.cs"), runtimeError.Message);
     }

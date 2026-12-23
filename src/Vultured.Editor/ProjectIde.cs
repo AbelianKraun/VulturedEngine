@@ -87,55 +87,44 @@ internal static class ProjectIde
         return null;
     }
 
-    /// <summary>Opens the solution, or only <paramref name="file"/>: Visual Studio edits it in the running instance, VS Code opens it with the project folder.</summary>
-    public static void Open(Workspace project, string? file = null)
+    /// <summary>
+    /// Opens the solution, or only <paramref name="file"/> at a line, in the code editor the user chose
+    /// (<see cref="CodeEditorSettings"/>): Visual Studio edits it in the running instance, the others open it with the project.
+    /// </summary>
+    public static void Open(Workspace project, string? file = null, int line = 0, int column = 0)
     {
         var solution = Generate(project, refresh: true);
-        var devenv = FindOnPath("devenv.exe") ?? FindVisualStudio();
-        var executable = devenv ?? FindCode()
-            ?? throw new FileNotFoundException("Install Visual Studio or make the VS Code executable available on PATH.");
-        using var process = Process.Start(Command(project, solution, executable, file))
-            ?? throw new InvalidOperationException("Could not start the IDE.");
+        using var process = Process.Start(Command(project, solution, CodeEditorSettings.Read(CodeEditorSettings.UserPath), file, line, column))
+            ?? throw new InvalidOperationException("Could not start the code editor.");
     }
 
-    /// <summary>The command <see cref="Open"/> runs: Visual Studio (devenv) opens the solution or edits <paramref name="file"/>; any other editor opens the project folder and the file.</summary>
-    internal static ProcessStartInfo Command(Workspace project, string solution, string executable, string? file)
+    /// <summary>The command <see cref="Open"/> runs with <paramref name="settings"/>.</summary>
+    internal static ProcessStartInfo Command(Workspace project, string solution, CodeEditorSettings settings, string? file, int line = 0, int column = 0)
+    {
+        if (settings.Editor == CodeEditorKind.Custom) return CodeEditors.Custom(project, settings.Command, file, line, column);
+        var executable = CodeEditors.Find(settings.Editor) ?? throw new FileNotFoundException(settings.Editor == CodeEditorKind.Automatic
+            ? "Install Visual Studio, VS Code or Rider, or set a custom command in Preferences > General > Code editor."
+            : $"{CodeEditors.Label(settings.Editor)} was not found. Choose another code editor in Preferences > General.");
+        return Command(project, solution, executable, file, line, column);
+    }
+
+    /// <summary>The arguments <paramref name="executable"/> takes: Visual Studio (devenv) and Rider get the solution, any other editor the project folder.</summary>
+    internal static ProcessStartInfo Command(Workspace project, string solution, string executable, string? file, int line = 0, int column = 0)
     {
         var start = new ProcessStartInfo(executable) { WorkingDirectory = project.PathOnDisk };
-        var visualStudio = Path.GetFileName(executable).Equals("devenv.exe", StringComparison.OrdinalIgnoreCase);
-        if (!visualStudio) start.ArgumentList.Add(project.PathOnDisk);
-        else if (file is null) start.ArgumentList.Add(solution);
-        else start.ArgumentList.Add("/Edit");
-        if (file is not null) start.ArgumentList.Add(file);
-        return start;
-    }
-
-    private static string? FindCode()
-    {
-        if (!OperatingSystem.IsWindows()) return FindOnPath("code");
-        if (FindOnPath("code.exe") is { } exe) return exe;
-        if (FindOnPath("code.cmd") is { } cmd)
+        string[] arguments = CodeEditors.KindOf(executable) switch
         {
-            var app = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(cmd)!, "..", "Code.exe"));
-            if (File.Exists(app)) return app;
-        }
-        return null;
-    }
-
-    private static string? FindOnPath(string name) =>
-        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-        .Select(path => Path.Combine(path.Trim('"'), name)).FirstOrDefault(File.Exists);
-
-    private static string? FindVisualStudio()
-    {
-        if (!OperatingSystem.IsWindows()) return null;
-        var installer = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-        var vswhere = Path.Combine(installer, "Microsoft Visual Studio", "Installer", "vswhere.exe");
-        if (!File.Exists(vswhere)) return null;
-        var start = new ProcessStartInfo(vswhere) { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true };
-        foreach (var arg in new[] { "-latest", "-products", "*", "-find", @"Common7\IDE\devenv.exe" }) start.ArgumentList.Add(arg);
-        using var process = Process.Start(start);
-        var path = process?.StandardOutput.ReadLine();
-        return File.Exists(path) ? path : null;
+            CodeEditorKind.VisualStudio when file is null => [solution],
+            CodeEditorKind.VisualStudio when line > 0 => ["/Edit", file, "/Command", $"Edit.GoTo {line}"],
+            CodeEditorKind.VisualStudio => ["/Edit", file],
+            CodeEditorKind.Rider when file is null => [solution],
+            CodeEditorKind.Rider when line > 0 => [solution, "--line", line.ToString(), file],
+            CodeEditorKind.Rider => [solution, file],
+            _ when file is null => [project.PathOnDisk],
+            _ when line > 0 => [project.PathOnDisk, "--goto", $"{file}:{line}:{Math.Max(1, column)}"],
+            _ => [project.PathOnDisk, file],
+        };
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        return start;
     }
 }

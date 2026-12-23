@@ -276,7 +276,7 @@ public sealed unsafe partial class GraphicsDevice : IDisposable
             && types.HasFlag(DebugUtilsMessageTypeFlagsEXT.ValidationBitExt))
             ValidationErrorCount++;
         var level = severity.HasFlag(DebugUtilsMessageSeverityFlagsEXT.ErrorBitExt) ? LogLevel.Error : LogLevel.Warning;
-        Log.Write(level, $"Vulkan: {SilkMarshal.PtrToString((nint)data->PMessage)}");
+        Log.Write(level, $"Vulkan: {SilkMarshal.PtrToString((nint)data->PMessage)}", new(LogTopic.Renderer));
         return Vk.False;
     }
 

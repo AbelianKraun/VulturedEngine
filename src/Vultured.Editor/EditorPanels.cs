@@ -726,6 +726,8 @@ internal sealed partial class EditorApp
         if (EditorWidgets.TextButton(EditorWidgets.Label(EditorIcon.TriangleAlert, counts.Warnings.ToString()) + "###warnings",
             counts.Warnings > 0 ? Warning : Muted, "Show warnings in Console")) ShowConsole(LogLevel.Warning);
         ImGui.SameLine();
+        DrawProblemStatus();
+        ImGui.SameLine();
         EditorWidgets.SegmentSeparator();
         ImGui.SameLine();
         var line = _playInput?.Captured == true ? $"{ShortcutLabel(EditorCommand.ReleaseCursor)} releases the cursor"

@@ -154,7 +154,7 @@ internal sealed class ScriptSession : IDisposable
         script.Node = node;
         script.Input = _input;
         script.App = _services;
-        script.Context = _scheduler.CreateContext();
+        script.Context = _scheduler.CreateContext(node);
         BehaviourFields.Apply(script);
         configure?.Invoke(script);
         _running.Add(script);
@@ -169,7 +169,7 @@ internal sealed class ScriptSession : IDisposable
             using var _ = ScriptContext.Enter(script.Context);
             script.Start();
         }
-        catch
+        catch (Exception error) when (ScriptContext.Blame(error))
         {
             Remove(script);
             throw;
@@ -343,7 +343,7 @@ internal sealed class ScriptSession : IDisposable
             using var _ = ScriptContext.Enter(script.Context);
             script.Stop();
         }
-        catch (Exception error) { Log.Error(error.ToString()); }
+        catch (Exception error) when (ScriptContext.Blame(error)) { Log.Failure(error); }
         _scheduler.Close(script.Context);
     }
 }

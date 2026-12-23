@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\samples\Sandbox\SkinnedGltfFixture.cs" Link="SkinnedGltfFixture.cs" />
+    <Compile Include="..\..\samples\Sandbox\Scenes\FallWatch.cs" Link="FallWatch.cs" />
     <None Include="../../samples/Sandbox/Assets/AssetFormats/**" Link="Assets/AssetFormats/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\samples\Sandbox\Assets\video-signal.avi" Link="Assets\video-signal.avi" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

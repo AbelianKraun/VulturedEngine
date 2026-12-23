@@ -53,8 +53,11 @@ internal sealed partial class EditorApp : Application
         string[]? additive = null, bool playOnStart = false) : base(options)
     {
         _console = console;
+        _problemFile = new ProblemFile(project);
+        _playProblems = new PlayProblems(project, _problems);
         _playOnStart = playOnStart;
         _project = project;
+        OpenProblemFile();
         _projectHeader = project.Settings;
         _automated = options.FrameLimit is not null;
         _startupAdditive = additive ?? [];
@@ -138,13 +141,15 @@ internal sealed partial class EditorApp : Application
         OfferRecovery();
         if (_playOnStart) StartPlayOnLoad();
         else if (_preferences.AutoCompile && _scriptFiles.Length > 0) StartScriptCompile();
-        Try(_assets.WarmImportedAssets);
+        Try(ImportAssets);
+        _scanProject = true;
         try
         {
             _scriptWatcher = new ScriptChangeWatcher(_project.Assets);
             // C# files under Assets/ are scripts: the script watcher compiles them, and they never import.
             _assetWatcher = new ScriptChangeWatcher(_project.Assets, relevant: path =>
                 !Path.GetExtension(path).Equals(".cs", StringComparison.OrdinalIgnoreCase));
+            _sceneWatcher = new ScriptChangeWatcher(Path.Combine(_project.PathOnDisk, "Scenes"), relevant: path => path.EndsWith(".scene.json", StringComparison.OrdinalIgnoreCase));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -159,6 +164,7 @@ internal sealed partial class EditorApp : Application
         UpdateSourceControl();
         CheckDisk();
         UpdateAutosave();
+        UpdateProblems();
 
         StyleEditor();
         // Floating dock groups are laid out during NewFrame, before the editor draws its panels.
@@ -192,6 +198,7 @@ internal sealed partial class EditorApp : Application
         DrawSourceControl();
         Renderer.Timings.Lap("Editor source control", sourceControlStart);
         DrawConsole();
+        DrawProblems();
         DrawStatus();
         DrawPreferences();
         DrawConfirmations();
@@ -209,7 +216,7 @@ internal sealed partial class EditorApp : Application
     internal override void OnDebugUiRendered() => EditorDock.DrawTabUnderlines(Scale);
 
     private void StartPlayOnLoad() =>
-        EnterPlay(_sources.CompileForEditor(_shutdown.Token).GetAwaiter().GetResult(), CapturePlayScenes());
+        EnterPlay(CompileScripts().GetAwaiter().GetResult(), CapturePlayScenes());
 
     protected override void OnUpdate()
     {
@@ -226,8 +233,10 @@ internal sealed partial class EditorApp : Application
                     Report("The game quit");
                 }
             }
-            catch (Exception error)
+            // The filter runs before the script's context ends, so the problem can name the node.
+            catch (Exception error) when (ScriptContext.Blame(error))
             {
+                _playProblems.Fail(error);
                 StopPlay();
                 ReportFailure(error);
             }
@@ -238,7 +247,8 @@ internal sealed partial class EditorApp : Application
             if (_assetWatcher?.TakeReady() == true)
                 Try(() =>
                 {
-                    _assets.WarmImportedAssets();
+                    ImportAssets();
+                    _scanProject = true;
                     RefreshAssetResources();
                 });
             if (_previewNode is { } preview && (!_componentAccordions.IsOpen(ComponentEditing.Find("animator"))
@@ -261,6 +271,7 @@ internal sealed partial class EditorApp : Application
         SaveDock();
         _scriptWatcher?.Dispose();
         _assetWatcher?.Dispose();
+        CloseProblems();
 
         Window.FileDrop -= ImportDroppedFiles;
 
@@ -293,19 +304,22 @@ internal sealed partial class EditorApp : Application
     }
 
     private void StartScriptCompile(bool force = false) =>
-        _scriptJob = Task.Run(() => _sources.CompileForEditor(_shutdown.Token, force), _shutdown.Token);
+        _scriptJob = Task.Run(() => CompileScripts(force), _shutdown.Token);
 
     private void UpdateScriptCompile()
     {
         if (_scriptJob is { IsCompleted: true } completed)
         {
             _scriptJob = null;
+            _compiledTypes = null;
+            _scanProject = true;
             Try(() =>
             {
                 var artifact = completed.GetAwaiter().GetResult();
                 var assembly = new ScriptAssembly(artifact.Assembly);
                 try { (_scriptTypes, _scriptFields) = (assembly.Types, assembly.DescribeFields()); }
                 finally { assembly.Unload(); }
+                _compiledTypes = _scriptTypes;
                 ReportUnusedScriptValues();
                 Report($"Compiled {_scriptTypes.Length} behaviour types. {artifact.Diagnostics}");
             });
@@ -478,7 +492,7 @@ internal sealed partial class EditorApp : Application
         StopAudioPreview();
         UpdateAutosave(force: true);
         var snapshots = CapturePlayScenes();
-        BeginJob(() => _sources.CompileForEditor(_shutdown.Token), artifact => EnterPlay(artifact, snapshots), "Preparing scripts for Play…");
+        BeginJob(CompileForPlay, artifact => EnterPlay(artifact, snapshots), "Preparing scripts for Play…");
     }
 
     private Dictionary<string, string> CapturePlayScenes()
@@ -515,10 +529,15 @@ internal sealed partial class EditorApp : Application
                 Renderer.ResetScreenSpaceHistory();
             }, EditorTools.SaveStorage(settings), settings.Layers, settings.Input, actions, window);
             _playWindow.Begin(session.Window.Saved);
+            _playProblems.Begin(session);
             session.Start(_sceneName, AdditiveSceneFiles().Select(file => file.Name));
         }
-        catch
+        catch (Exception error)
         {
+            _playProblems.Fail(error);
+            _playProblems.Collect();
+            _playProblems.Player = null;
+            ShowProblems();
             session?.Dispose();
             _playInput.Dispose();
             _playInput = null;
@@ -537,8 +556,10 @@ internal sealed partial class EditorApp : Application
 
     private void StopPlay()
     {
+        _playProblems.Collect();
         _play?.Dispose();
         _play = null;
+        _playProblems.Player = null;
         // Behaviours may have captured the cursor; the editor takes it back whatever they did.
         _playInput?.Dispose();
         _playInput = null;

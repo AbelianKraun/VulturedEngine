@@ -61,6 +61,7 @@ internal sealed class LaunchSequence : KeyScript
         var padNode = Node.Find("Launch pad")!;
         _pad = padNode.MeshRenderer!.Material!;
         App.AddBehaviour<LandingPad>(padNode).Landed = Land;
+        App.AddBehaviour<FallWatch>(_ball);
 
         while (true)
         {

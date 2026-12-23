@@ -161,11 +161,11 @@ public static class BehaviourFields
             }
             catch (ArgumentException error)
             {
-                Log.Warning($"Node '{node.Name}': the saved value of {type.FullName}.{name} is ignored, {error.Message}.");
+                Log.Write(LogLevel.Warning, $"Node '{node.Name}': the saved value of {type.FullName}.{name} is ignored, {error.Message}.", new(LogTopic.Game, node));
             }
             catch (TargetInvocationException error)
             {
-                Log.Error($"Node '{node.Name}': setting {type.FullName}.{name} failed. {error.InnerException}");
+                Log.Write(LogLevel.Error, $"Node '{node.Name}': setting {type.FullName}.{name} failed. {error.InnerException}", new(LogTopic.Game, node, Exception: error));
             }
         }
     }

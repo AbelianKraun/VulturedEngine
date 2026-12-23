@@ -129,7 +129,7 @@ public sealed class SceneLoading : IDisposable
             _yielded = false;
 #endif
             request.Completion.SetException(error);
-            Log.Error($"Scene '{request.Name}': {error}");
+            Log.Failure(error, $"Scene '{request.Name}': ");
         }
     }
 

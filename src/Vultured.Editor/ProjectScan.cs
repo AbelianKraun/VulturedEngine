@@ -1,0 +1,179 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Vultured.Editor;
+
+/// <summary>
+/// Checks the saved files of a project without a GPU: references to missing assets and scripts, scenes that do not load or
+/// hold invalid components, and surface graphs that do not compile.
+/// </summary>
+internal static class ProjectScan
+{
+    private const string SceneExtension = ".scene.json";
+
+    /// <summary>The assets that do not import. It cooks the ones that changed, like the editor when it opens.</summary>
+    public static Problem[] Import(ProjectAssets assets) =>
+        [.. assets.WarmImportedAssets().Select(failure => new Problem(ProblemOrigin.Import, ProblemSource.Assets, LogLevel.Error, $"Cannot import: {failure.Message}") { Asset = failure.Asset })];
+
+    /// <param name="scriptTypes">The compiled behaviours, or null when the scripts do not compile and nothing can tell which are missing.</param>
+    public static Problem[] Run(Workspace project, IReadOnlyCollection<string>? scriptTypes)
+    {
+        var problems = new List<Problem>();
+        var assets = new ProjectAssets(project.Assets);
+        var broken = Materials(assets, problems);
+        var prefabs = Prefabs(project, assets, scriptTypes, problems);
+        var missing = MissingAssets(assets, problems);
+
+        foreach (var (document, references) in missing)
+            if (!document.StartsWith("Scenes/", StringComparison.Ordinal))
+            {
+                var asset = document.StartsWith("Assets/", StringComparison.Ordinal) ? document["Assets/".Length..] : null;
+                foreach (var reference in references)
+                    if (asset is not null && prefabs.TryGetValue(asset, out var prefab) && Users(prefab, reference) is { Length: > 0 } nodes)
+                        problems.AddRange(nodes.Select(node => Missing(reference) with { Asset = asset, Node = (string?)node["name"] }));
+                    else problems.Add(Missing(reference) with { Asset = asset, File = asset is null ? document : null });
+            }
+        foreach (var name in project.ListScenes())
+            CheckScene(project, assets, name, missing.GetValueOrDefault($"Scenes/{name}{SceneExtension}") ?? [], broken, scriptTypes, problems);
+        return [.. problems];
+    }
+
+    private static Problem Missing(string reference) => new(ProblemOrigin.Scan, ProblemSource.References, LogLevel.Error,
+        reference.StartsWith("guid:", StringComparison.Ordinal)
+            ? $"The asset {reference} is missing. Restore the file and its .meta file."
+            : $"The asset '{reference}' is missing.");
+
+    private static Dictionary<string, string[]> MissingAssets(ProjectAssets assets, List<Problem> problems)
+    {
+        try
+        {
+            return assets.MissingReferences().GroupBy(item => item.Document, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.Select(item => item.Reference).ToArray(), StringComparer.Ordinal);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or JsonException or ArgumentException or UnauthorizedAccessException)
+        {
+            // A duplicate GUID or a damaged document. The document has its own entry when it is a scene, prefab or material.
+            problems.Add(new(ProblemOrigin.Scan, ProblemSource.References, LogLevel.Error, $"Missing references are not listed until this is fixed: {error.Message}"));
+            return [];
+        }
+    }
+
+    /// <summary>Checks the shared materials and returns the ones that cannot be drawn, with the reason.</summary>
+    private static Dictionary<string, string> Materials(ProjectAssets assets, List<Problem> problems)
+    {
+        var broken = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var key in assets.ListMaterials())
+            try { _ = assets.ReadMaterial(key).Graph?.Compile(); }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                broken[key] = error.Message;
+                problems.Add(new(ProblemOrigin.Scan, error is ArgumentException ? ProblemSource.Shaders : ProblemSource.Assets, LogLevel.Error,
+                    error is ArgumentException ? $"Surface graph: {error.Message}" : $"Cannot read the material: {error.Message}") { Asset = key });
+            }
+        return broken;
+    }
+
+    private static Dictionary<string, JsonObject> Prefabs(Workspace project, ProjectAssets assets, IReadOnlyCollection<string>? scriptTypes, List<Problem> problems)
+    {
+        var prefabs = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        foreach (var key in assets.ListPrefabs())
+            try
+            {
+                var root = JsonNode.Parse(Workspace.Read(Path.Combine(project.Assets, key)))!.AsObject();
+                prefabs.Add(key, root);
+                if (scriptTypes is null) continue;
+                foreach (var node in Nodes(root))
+                    foreach (var type in (node["behaviours"] as JsonArray ?? []).Select(type => (string)type!).Where(type => !scriptTypes.Contains(type)))
+                        problems.Add(MissingScript(type) with { Asset = key, Node = (string?)node["name"] });
+            }
+            catch (Exception error) when (error is IOException or JsonException or InvalidOperationException or NullReferenceException)
+            {
+                problems.Add(new(ProblemOrigin.Scan, ProblemSource.Assets, LogLevel.Error, $"Cannot read the prefab: {error.Message}") { Asset = key });
+            }
+        return prefabs;
+    }
+
+    private static Problem MissingScript(string type) =>
+        new(ProblemOrigin.Scan, ProblemSource.References, LogLevel.Error, $"No C# file under Assets defines the behaviour {type}.");
+
+    private static void CheckScene(Workspace project, ProjectAssets assets, string name, string[] missing, Dictionary<string, string> brokenMaterials,
+        IReadOnlyCollection<string>? scriptTypes, List<Problem> problems)
+    {
+        Scene? scene = null;
+        Exception? failure = null;
+        JsonObject? root = null;
+        try
+        {
+            if (missing.Length > 0) root = JsonNode.Parse(Workspace.Read(project.ScenePath(name)))?["root"] as JsonObject;
+            scene = project.Load(name).Scene;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException) { failure = error; }
+
+        // The components that refuse their settings, by node.
+        var invalid = new Dictionary<Guid, Problem>();
+        foreach (var node in scene is null ? [] : SceneEditing.Traverse(scene.Root))
+        {
+            foreach (var type in ComponentEditing.Types)
+                try { type.Validate(node, assets); }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                {
+                    invalid.TryAdd(node.Id, InScene(new(ProblemOrigin.Scan, ProblemSource.Scenes, LogLevel.Error, $"{type.Label}: {error.Message}"), node));
+                }
+            foreach (var type in node.Behaviours)
+                if (scriptTypes?.Contains(type) == false) problems.Add(InScene(MissingScript(type), node));
+            if (GraphError(node) is { } graph)
+                problems.Add(InScene(new(ProblemOrigin.Scan, ProblemSource.Shaders, LogLevel.Error, graph), node));
+        }
+
+        foreach (var reference in missing)
+        {
+            // An asset lost with its .meta file has no path left, and the scene does not load without it.
+            var blocks = failure is not null && reference.StartsWith("guid:", StringComparison.Ordinal);
+            var users = root is null ? [] : Users(root, reference);
+            foreach (var user in users)
+            {
+                var id = (Guid?)user["id"];
+                problems.Add(Missing(reference) with
+                {
+                    Scene = name, NodeId = id, Node = (string?)user["name"], BlocksPlay = blocks || id is { } known && invalid.Remove(known),
+                });
+            }
+            if (users.Length == 0) problems.Add(Missing(reference) with { Scene = name, BlocksPlay = blocks });
+        }
+        problems.AddRange(invalid.Values);
+        if (failure is not null && !missing.Any(reference => reference.StartsWith("guid:", StringComparison.Ordinal)))
+            problems.Add(new(ProblemOrigin.Scan, ProblemSource.Scenes, LogLevel.Error, $"The scene does not load: {failure.GetBaseException().Message}") { Scene = name, BlocksPlay = true });
+
+        Problem InScene(Problem problem, Node node) => problem with { Scene = name, NodeId = node.Id, Node = node.Name, BlocksPlay = true };
+
+        string? GraphError(Node node)
+        {
+            if (node.Components is not { } components) return null;
+            if (components.Surface is { } surface)
+            {
+                try { _ = surface.Graph?.Compile(); }
+                catch (ArgumentException error) { return $"Surface graph: {error.Message}"; }
+                return null;
+            }
+            return components.MeshRenderer?.Material is { } key && key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal)
+                && brokenMaterials.TryGetValue(key[MaterialAssets.Prefix.Length..], out var reason)
+                ? $"The material {key[MaterialAssets.Prefix.Length..]} cannot be drawn: {reason}" : null;
+        }
+    }
+
+    /// <summary>A node document and those below it. The copy of the prefab that an instance keeps is not part of the scene.</summary>
+    private static IEnumerable<JsonObject> Nodes(JsonObject node) =>
+        [node, .. (node["children"] as JsonArray ?? []).OfType<JsonObject>().SelectMany(Nodes)];
+
+    /// <summary>The nodes under <paramref name="root"/> whose own settings name <paramref name="reference"/>.</summary>
+    private static JsonObject[] Users(JsonObject root, string reference) =>
+        [.. Nodes(root).Where(node => node.Any(entry => entry.Key is not ("children" or "name" or "tag") && Mentions(entry.Value, reference, entry.Key)))];
+
+    private static bool Mentions(JsonNode? value, string reference, string field) => value switch
+    {
+        JsonObject nested => nested.Any(entry => !(field == "prefab" && entry.Key == "baseline") && Mentions(entry.Value, reference, entry.Key)),
+        JsonArray list => list.Any(item => Mentions(item, reference, field)),
+        JsonValue text => text.TryGetValue<string>(out var content) && content.Contains(reference, StringComparison.Ordinal),
+        _ => false,
+    };
+}

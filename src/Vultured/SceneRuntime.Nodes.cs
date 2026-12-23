@@ -67,7 +67,7 @@ public sealed partial class SceneRuntime
         var path = _assets.AssetPath(file);
         if (!File.Exists(path))
         {
-            Log.Warning($"Video on '{node.Name}': file '{file}' does not exist.");
+            Log.Write(LogLevel.Warning, $"Video on '{node.Name}': file '{file}' does not exist.", new(LogTopic.Game, node));
             return;
         }
         var player = _services.Videos.Open(path);

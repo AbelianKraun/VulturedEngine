@@ -158,7 +158,7 @@ public sealed class FluidVolume
             catch (ArgumentException error)
             {
                 _invalid = true;
-                Log.Warning($"Fluid on '{_node.Name}': {error.Message}");
+                Log.Write(LogLevel.Warning, $"Fluid on '{_node.Name}': {error.Message}", new(LogTopic.Game, _node));
             }
         }
         if (_invalid) return false;

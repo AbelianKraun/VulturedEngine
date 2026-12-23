@@ -44,6 +44,8 @@ internal sealed class PlayerApp : Application
         ShowStats = false;
     }
 
+    internal ScenePlayer Player => _player;
+
     protected override IReadOnlyList<Scene> AdditiveScenes => _player.Additive;
     internal override float? SimulationDelta => _startupLoad is null ? base.SimulationDelta : null;
 
@@ -85,7 +87,7 @@ internal sealed class PlayerApp : Application
     {
         if (_startupLoad is not null) return;
         try { _player.Update(Time); }
-        catch (Exception error)
+        catch (Exception error) when (ScriptContext.Blame(error))
         {
             _failure = error;
             Window.Close();

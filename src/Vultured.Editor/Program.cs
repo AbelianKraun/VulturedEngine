@@ -124,7 +124,23 @@ try
                 LaunchOptions.Create(settings.Name, flags, settings.Window), EditorTools.SaveStorage(settings), layers: settings.Layers, additive: AdditiveScenes(flags), input: settings.Input,
                 actions: workspace.ReadInputMap(settings),
                 window: flags.ContainsKey("--frames") || flags.ContainsKey("--size") ? null : settings.Window ?? new());
-            return player.Run();
+            // The problems of the run stay in the project for problems_list and the editor.
+            var file = new ProblemFile(workspace);
+            var problems = new ProblemList();
+            problems.Load(file.Read());
+            using var watched = new PlayProblems(workspace, problems);
+            watched.Begin(player.Player);
+            try { return player.Run(); }
+            catch (Exception error)
+            {
+                watched.Fail(error);
+                throw;
+            }
+            finally
+            {
+                watched.Collect();
+                file.Write(problems.Items());
+            }
         }
         default:
             Console.WriteLine("""

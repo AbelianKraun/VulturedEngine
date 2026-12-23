@@ -121,14 +121,32 @@ internal sealed partial class EditorApp
         ImGui.PopStyleColor();
         if (EditorWidgets.BeginPopupContextItem())
         {
+            if (ImGui.MenuItem("Open in code editor", "", false, SourceLink.Find(entry.Message) is not null))
+                OpenLink(SourceLink.Find(entry.Message)!.Value);
             if (ImGui.MenuItem("Copy message")) ImGui.SetClipboardText(entry.Message);
             ImGui.EndPopup();
         }
         if (!expanded) return;
         ImGui.Indent();
         ImGui.PushTextWrapPos(0);
-        ImGui.TextUnformatted(entry.Message);
+        // A line that names a place in a file, such as a stack frame, opens it.
+        foreach (var line in entry.Message.Split('\n'))
+        {
+            var link = SourceLink.Find(line);
+            if (link is not null) ImGui.PushStyleColor(ImGuiCol.Text, Accent);
+            ImGui.TextUnformatted(line.TrimEnd('\r'));
+            if (link is not { } place) continue;
+            ImGui.PopStyleColor();
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                EditorWidgets.SetTooltip("Open in the code editor");
+            }
+            if (ImGui.IsItemClicked()) OpenLink(place);
+        }
         ImGui.PopTextWrapPos();
         ImGui.Unindent();
+
+        void OpenLink(SourceLink link) => Try(() => OpenSource(link.File, link.Line, link.Column));
     }
 }

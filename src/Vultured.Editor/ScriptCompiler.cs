@@ -3,7 +3,11 @@ using System.Text.RegularExpressions;
 
 namespace Vultured.Editor;
 
-internal sealed record ScriptArtifact(byte[]? Assembly, string Diagnostics);
+internal sealed record ScriptArtifact(byte[]? Assembly, string Diagnostics)
+{
+    /// <summary>The compiler's warnings.</summary>
+    public Problem[] Problems { get; init; } = [];
+}
 
 internal sealed partial class ScriptSources(Workspace project)
 {
@@ -217,9 +221,10 @@ internal sealed partial class ScriptSources(Workspace project)
             var diagnostics = ((await stdout) + (await stderr)).Trim()
                 .Replace(Path.Combine(directory, "Sources"), originalProject ?? project.PathOnDisk)
                 .Replace(csproj, assemblyName);
-            if (process.ExitCode != 0) throw new InvalidOperationException(diagnostics);
+            var problems = ScriptDiagnostics.Parse(diagnostics, originalProject ?? project.PathOnDisk, failed: process.ExitCode != 0);
+            if (process.ExitCode != 0) throw new ScriptCompileException(diagnostics, problems);
             var dll = Path.Combine(directory, "bin", configuration, ScriptProject.Framework, assemblyName + ".dll");
-            return new(await File.ReadAllBytesAsync(dll, cancellationToken), diagnostics);
+            return new(await File.ReadAllBytesAsync(dll, cancellationToken), diagnostics) { Problems = problems };
         }
         finally { Directory.Delete(directory, recursive: true); }
     }

@@ -84,7 +84,7 @@ public sealed record AnimatorSettings
 
         void Report(string problem)
         {
-            if (report) Log.Warning($"Animator on '{model.Root.Name}': {problem}");
+            if (report) Log.Write(LogLevel.Warning, $"Animator on '{model.Root.Name}': {problem}", new(LogTopic.Game, model.Root));
         }
     }
 

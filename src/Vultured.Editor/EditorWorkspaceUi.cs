@@ -42,6 +42,7 @@ internal sealed partial class EditorApp
         _historyOpen = _preferences.HistoryOpen;
         _bakeOpen = _preferences.BakeOpen;
         _consoleOpen = _preferences.ConsoleOpen;
+        _problemsOpen = _preferences.ProblemsOpen;
         _profilerOpen = _preferences.ProfilerOpen;
         _sourceControlOpen = _preferences.SourceControlOpen;
         _historyStepLimit = _preferences.HistoryStepLimit;
@@ -69,6 +70,7 @@ internal sealed partial class EditorApp
         _preferences.HistoryOpen = _historyOpen;
         _preferences.BakeOpen = _bakeOpen;
         _preferences.ConsoleOpen = _consoleOpen;
+        _preferences.ProblemsOpen = _problemsOpen;
         _preferences.ProfilerOpen = _profilerOpen;
         _preferences.SourceControlOpen = _sourceControlOpen;
         Try(() => _preferences.Save(PreferencesPath));
@@ -124,7 +126,7 @@ internal sealed partial class EditorApp
     private void ResetLayout()
     {
         _hierarchyOpen = _inspectorOpen = _assetsOpen = _viewportOpen = _historyOpen = _bakeOpen = _sourceControlOpen = true;
-        _profilerOpen = _consoleOpen = false;
+        _profilerOpen = _consoleOpen = _problemsOpen = false;
         _assetTreeWidth = 220;
         _resetDock = true;
     }
@@ -139,6 +141,7 @@ internal sealed partial class EditorApp
         ImGui.MenuItem(EditorDock.History, "", ref _historyOpen);
         ImGui.MenuItem(EditorDock.Bake, "", ref _bakeOpen);
         ImGui.MenuItem("Console", ShortcutLabel(EditorCommand.ShowConsole), ref _consoleOpen);
+        ImGui.MenuItem(ProblemsWindow, "", ref _problemsOpen);
         ImGui.MenuItem(EditorDock.SourceControl, "", ref _sourceControlOpen);
         ImGui.MenuItem("Profiler", "", ref _profilerOpen);
         ImGui.MenuItem("GUI layout", "", ref _guiLayoutOpen, Editing);
@@ -234,6 +237,7 @@ internal sealed partial class EditorApp
             SaveEditorSettings();
         }
         DrawAutosavePreferences();
+        DrawCodeEditorPreferences();
         ImGui.PopStyleVar();
     }
 

@@ -137,7 +137,7 @@ public sealed class WaterBody
             catch (ArgumentException error)
             {
                 _invalid = true;
-                Log.Warning($"Water on '{_node.Name}': {error.Message}");
+                Log.Write(LogLevel.Warning, $"Water on '{_node.Name}': {error.Message}", new(LogTopic.Game, _node));
             }
         }
         if (_invalid) return false;
@@ -151,7 +151,7 @@ public sealed class WaterBody
         if (key == _key) return true;
         if (settings.Shape != WaterShape.Infinite && !Matrix4x4.Invert(placement, out _inversePlacement))
         {
-            if (_key is not null) Log.Warning($"Water on '{_node.Name}' needs a transform with nonzero scale.");
+            if (_key is not null) Log.Write(LogLevel.Warning, $"Water on '{_node.Name}' needs a transform with nonzero scale.", new(LogTopic.Game, _node));
             _key = null;
             return false;
         }
@@ -202,7 +202,7 @@ public sealed class WaterBody
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException)
             {
-                Log.Warning($"Water on '{_node.Name}': cannot load '{key}': {error.Message}");
+                Log.Write(LogLevel.Warning, $"Water on '{_node.Name}': cannot load '{key}': {error.Message}", new(LogTopic.Game, _node));
                 return (key, null);
             }
         }

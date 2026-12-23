@@ -2,6 +2,12 @@ namespace Vultured;
 
 public enum LogLevel { Debug, Info, Warning, Error }
 
+internal enum LogTopic { Game, Shader, Renderer }
+
+/// <summary>What a log message is about.</summary>
+/// <param name="Resolved">The message says that the problems of <paramref name="File"/> are fixed.</param>
+internal sealed record LogContext(LogTopic Topic, Node? Node = null, string? File = null, Exception? Exception = null, bool Resolved = false);
+
 /// <summary>Vultured-wide log. Replace <see cref="Sink"/> to route messages elsewhere.</summary>
 public static class Log
 {
@@ -18,6 +24,19 @@ public static class Log
     {
         if (level >= MinimumLevel) Sink(level, message);
     }
+
+    /// <summary>Messages a tool can trace to their cause, after they went to <see cref="Sink"/>. Any thread may raise it.</summary>
+    internal static event Action<LogLevel, string, LogContext>? Traced;
+
+    internal static void Write(LogLevel level, string message, LogContext context)
+    {
+        Write(level, message);
+        Traced?.Invoke(level, message, context);
+    }
+
+    /// <summary>Logs an exception that ends here instead of stopping the game.</summary>
+    internal static void Failure(Exception error, string? prefix = null) =>
+        Write(LogLevel.Error, prefix + error, new(LogTopic.Game, Exception: error));
 
     private static void WriteToConsole(LogLevel level, string message)
     {

@@ -1,0 +1,343 @@
+using System.Numerics;
+using ImGuiNET;
+
+namespace Vultured.Editor;
+
+internal sealed partial class EditorApp
+{
+    private const string ProblemsWindow = "Problems";
+
+    private readonly ProblemList _problems = new();
+    private readonly ProblemFile _problemFile;
+    private readonly PlayProblems _playProblems;
+    private bool _problemsOpen;
+    private bool _focusProblems;
+    private bool _problemErrors = true;
+    private bool _problemWarnings = true;
+    private string _problemSearch = "";
+    private Problem[] _problemItems = [];
+    private long _problemVersion = -1;
+    private object? _expandedProblem;
+
+    // The file follows the list, and the list takes over what the command line or a player run writes to the file.
+    private long _savedProblems;
+    private DateTime _problemStamp;
+    private double _nextProblemSync;
+
+    private Task<Problem[]>? _projectScan;
+    private bool _scanProject;
+    private ScriptChangeWatcher? _sceneWatcher;
+    /// <summary>The behaviours of the last compile, or null while the scripts do not compile or have not been compiled.</summary>
+    private string[]? _compiledTypes;
+
+    /// <summary>Shows what the last session left until the first compile and check replace it. Validation messages were about that session.</summary>
+    private void OpenProblemFile()
+    {
+        _problems.Load(_problemFile.Read().Where(problem => problem.Origin != ProblemOrigin.Renderer));
+        _problems.ForgetEdited(_project);
+    }
+
+    private void ShowProblems() => _problemsOpen = _focusProblems = true;
+
+    /// <summary>Compiles the scripts for the editor and lists what the compiler says.</summary>
+    private async Task<ScriptArtifact> CompileScripts(bool force = false)
+    {
+        try
+        {
+            var artifact = await _sources.CompileForEditor(_shutdown.Token, force);
+            _problems.Replace(ProblemOrigin.Compile, artifact.Problems);
+            _problems.ForgetEdited(_project);
+            return artifact;
+        }
+        catch (ScriptCompileException error)
+        {
+            _problems.Replace(ProblemOrigin.Compile, error.Problems);
+            throw;
+        }
+    }
+
+    /// <summary>As <see cref="CompileScripts"/>, but a failure says that it stops Play.</summary>
+    private async Task<ScriptArtifact> CompileForPlay()
+    {
+        try { return await CompileScripts(); }
+        catch (ScriptCompileException error)
+        {
+            Log.Error(error.Message);
+            // From the compile thread: the panel opens in the next frame.
+            ShowProblems();
+            var count = error.Problems.Count(problem => problem.BlocksPlay);
+            throw new InvalidOperationException($"Play is blocked by {(count == 1 ? "1 script error" : $"{count} script errors")}. See Problems.");
+        }
+    }
+
+    private void ImportAssets() => _problems.Replace(ProblemOrigin.Import, ProjectScan.Import(_assets));
+
+    private void UpdateProblems()
+    {
+        _playProblems.Collect();
+        if (_sceneWatcher?.TakeReady() == true) _scanProject = true;
+        if (_projectScan is { IsCompleted: true } finished)
+        {
+            _projectScan = null;
+            Try(() => _problems.ReplaceScan(finished.GetAwaiter().GetResult()));
+        }
+        if (_scanProject && _projectScan is null && _play is null && _scriptJob is null)
+        {
+            _scanProject = false;
+            var types = _scriptFiles.Length == 0 ? [] : _compiledTypes;
+            _projectScan = Task.Run(() => ProjectScan.Run(_project, types), _shutdown.Token);
+        }
+        if (Time.Total < _nextProblemSync) return;
+        _nextProblemSync = Time.Total + .5;
+        SyncProblemFile();
+    }
+
+    private void SyncProblemFile()
+    {
+        try
+        {
+            var version = _problems.Version;
+            if (version != _savedProblems)
+            {
+                _problemFile.Write(_problems.Items());
+                _savedProblems = version;
+            }
+            else if (_problemFile.Stamp != _problemStamp)
+            {
+                _problems.Load(_problemFile.Read());
+                _savedProblems = _problems.Version;
+            }
+            _problemStamp = _problemFile.Stamp;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Another process has the file open; the next sync tries again.
+        }
+    }
+
+    private void CloseProblems()
+    {
+        _sceneWatcher?.Dispose();
+        _playProblems.Collect();
+        _playProblems.Dispose();
+        _savedProblems = -1;
+        SyncProblemFile();
+    }
+
+    private Problem[] ProblemItems()
+    {
+        var version = _problems.Version;
+        if (version != _problemVersion) (_problemItems, _problemVersion) = (_problems.Items(), version);
+        return _problemItems;
+    }
+
+    /// <summary>The counts for the status bar. Only a problem in a scene that Play would start blocks it.</summary>
+    private ProblemCounts CountProblems()
+    {
+        var scenes = AdditiveSceneFiles().Select(file => file.Name).Append(_sceneName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return ProblemList.Count(ProblemItems(), scenes);
+    }
+
+    private void DrawProblemStatus()
+    {
+        var counts = CountProblems();
+        var total = counts.Errors + counts.Warnings;
+        var label = total == 0 ? "No problems" : $"{total} {(total == 1 ? "problem" : "problems")}{(counts.Blocking > 0 ? ", Play blocked" : "")}";
+        var tooltip = total == 0 ? "Open Problems" : $"{counts.Errors} errors, {counts.Warnings} warnings"
+            + (counts.Blocking > 0 ? $"\n{counts.Blocking} of them stop Play from starting" : "");
+        if (!EditorWidgets.TextButton(EditorWidgets.Label(EditorIcon.List, label) + "###problems",
+                counts.Errors > 0 ? Error : counts.Warnings > 0 ? Warning : Muted, tooltip)) return;
+        if (_problemsOpen) _problemsOpen = false;
+        else ShowProblems();
+    }
+
+    private void DrawProblems()
+    {
+        if (!_problemsOpen) return;
+        if (_assetsDockId != 0) ImGui.SetNextWindowDockID(_assetsDockId, ImGuiCond.FirstUseEver);
+        else ImGui.SetNextWindowSize(new Vector2(720, 260) * Scale, ImGuiCond.FirstUseEver);
+        if (_focusProblems)
+        {
+            ImGui.SetNextWindowFocus();
+            _focusProblems = false;
+        }
+        if (EditorWidgets.BeginPanel(ProblemsWindow, ref _problemsOpen))
+        {
+            DrawProblemToolbar();
+            ImGui.Separator();
+            ImGui.BeginChild("##problemRows");
+            var shown = ProblemItems().Where(Shows).ToArray();
+            if (shown.Length == 0)
+                EditorWidgets.EmptyState(_problemItems.Length == 0 ? "No problems found." : "No problems match these filters.");
+            foreach (var group in shown.GroupBy(problem => problem.Source))
+            {
+                ImGui.SetNextItemOpen(true, ImGuiCond.Once);
+                if (!EditorWidgets.TreeSection(Icon(group.Key), $"{Title(group.Key)} ({group.Count()})###{group.Key}")) continue;
+                foreach (var problem in group) DrawProblem(problem);
+                ImGui.TreePop();
+            }
+            ImGui.EndChild();
+        }
+        EditorWidgets.EndPanel();
+
+        bool Shows(Problem problem) => (problem.Level >= LogLevel.Error ? _problemErrors : _problemWarnings)
+            && (TextFilter.Matches(problem.Message, _problemSearch) || TextFilter.Matches(problem.Place, _problemSearch)
+                || TextFilter.Matches(problem.Code ?? "", _problemSearch));
+
+        static string Title(ProblemSource source) => source switch
+        {
+            ProblemSource.Play => "Play",
+            ProblemSource.Reported => "Reported by scripts",
+            ProblemSource.References => "Missing references",
+            _ => source.ToString(),
+        };
+
+        static EditorIcon Icon(ProblemSource source) => source switch
+        {
+            ProblemSource.Scripts or ProblemSource.Shaders => EditorIcon.FileCode,
+            ProblemSource.Play => EditorIcon.Play,
+            ProblemSource.References => EditorIcon.Link,
+            ProblemSource.Scenes => EditorIcon.Box,
+            ProblemSource.Assets => EditorIcon.Package,
+            _ => EditorIcon.TriangleAlert,
+        };
+    }
+
+    private void DrawProblemToolbar()
+    {
+        var counts = ProblemList.Count(ProblemItems());
+        EditorWidgets.Toggle($"Errors {counts.Errors}###problemErrors", ref _problemErrors);
+        ImGui.SameLine();
+        EditorWidgets.Toggle($"Warnings {counts.Warnings}###problemWarnings", ref _problemWarnings);
+        ImGui.SameLine();
+        if (EditorWidgets.Toolbar(EditorIcon.RotateCw, "Check again", enabled: _play is null && _scriptJob is null && _projectScan is null))
+            Try(() =>
+            {
+                ImportAssets();
+                _scanProject = true;
+                if (_scriptFiles.Length > 0) StartScriptCompile(force: true);
+            });
+        ImGui.SameLine();
+        if (EditorWidgets.Toolbar(EditorIcon.Trash2, "Clear")) _problems.RemoveAll(_ => true);
+        if (ImGui.GetContentRegionAvail().X >= 700 * Scale) ImGui.SameLine();
+        EditorWidgets.Search("##problemSearch", "Search problems", ref _problemSearch, 256);
+    }
+
+    private void DrawProblem(Problem problem)
+    {
+        var identity = problem.Identity;
+        ImGui.PushID(identity.GetHashCode());
+        var expanded = identity.Equals(_expandedProblem);
+        var text = (problem.Code is null ? "" : problem.Code + "  ") + problem.Message.Split('\n')[0].TrimEnd('\r')
+            + (problem.Count > 1 ? $"  ({problem.Count})" : "") + (problem.BlocksPlay ? "  (blocks Play)" : "");
+        var place = DisplayName(problem.Place);
+        var width = ImGui.GetContentRegionAvail().X;
+        var placeWidth = MathF.Min(ImGui.CalcTextSize(place).X, width * .45f);
+        ImGui.PushStyleColor(ImGuiCol.Text, problem.Level >= LogLevel.Error ? Error : Warning);
+        var label = EditorWidgets.FitLabel(EditorWidgets.Label(problem.Level >= LogLevel.Error ? EditorIcon.CircleX : EditorIcon.TriangleAlert, DisplayName(text)),
+            width - placeWidth - 16 * Scale);
+        var start = ImGui.GetCursorScreenPos();
+        var clicked = EditorWidgets.SelectionRow(label + "###row", expanded);
+        ImGui.PopStyleColor();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(problem.Message);
+        ImGui.GetWindowDrawList().AddText(start with { X = start.X + width - placeWidth },
+            ImGui.GetColorU32(Muted), EditorWidgets.FitLabel(place, placeWidth + 1));
+        if (EditorWidgets.BeginPopupContextItem())
+        {
+            if (ImGui.MenuItem("Open in code editor", "", false, problem.File is not null)) Try(() => OpenSource(problem.File!, problem.Line, problem.Column));
+            if (ImGui.MenuItem("Select node", "", false, problem.NodeId is not null)) Try(() => SelectProblemNode(problem));
+            if (ImGui.MenuItem("Copy message")) ImGui.SetClipboardText($"{problem.Place}: {problem.Message}".TrimStart(':', ' '));
+            ImGui.EndPopup();
+        }
+        if (clicked)
+        {
+            _expandedProblem = identity;
+            Try(() => OpenProblem(problem));
+        }
+        if (expanded)
+        {
+            ImGui.Indent();
+            if (problem.Message.Contains('\n')) ImGui.TextWrapped(problem.Message);
+            foreach (var (frame, index) in (problem.Frames ?? []).Select((frame, index) => (frame, index)))
+                if (EditorWidgets.TextButton($"{DisplayName(frame.Method)}  {DisplayName(frame.File)}:{frame.Line}##{index}", Accent, "Open in the code editor"))
+                    Try(() => OpenSource(frame.File, frame.Line));
+            ImGui.Unindent();
+        }
+        ImGui.PopID();
+    }
+
+    /// <summary>Goes to the cause: the node a script reported, else the line of code, the node, the asset or the scene.</summary>
+    private void OpenProblem(Problem problem)
+    {
+        if (problem.NodeId is not null && (problem.Source == ProblemSource.Reported || problem.File is null)) SelectProblemNode(problem);
+        else if (problem.File is { } file) OpenSource(file, problem.Line, problem.Column);
+        else if (problem.Asset is { } asset)
+        {
+            _assetsOpen = true;
+            OpenAssetFolder(ParentFolder(asset), reveal: true);
+            SelectAsset(asset);
+        }
+        else if (problem.Scene is { } scene && _play is null) SwitchScene(scene, additive: false);
+    }
+
+    private void OpenSource(string file, int line, int column = 0)
+    {
+        var path = Path.GetFullPath(file, _project.PathOnDisk);
+        if (!File.Exists(path)) throw new FileNotFoundException($"{file} was not found.");
+        Report($"Opening {file}{(line > 0 ? $":{line}" : "")} in the code editor");
+        ProjectIde.Open(_project, path, line, column);
+    }
+
+    private void SelectProblemNode(Problem problem)
+    {
+        var id = problem.NodeId!.Value;
+        if (FindNode() is null && _play is null && problem.Scene is { } scene) SwitchScene(scene, additive: false);
+        var node = FindNode() ?? throw new InvalidOperationException($"The node '{problem.Node}' is not in the open scene.");
+        _selection.Replace(id);
+        FrameNodes([node]);
+
+        Node? FindNode() => SceneEditing.Traverse(Scene.Root).FirstOrDefault(candidate => candidate.Id == id);
+    }
+
+    private CodeEditorSettings? _codeEditor;
+    private string _codeCommand = "";
+
+    private void DrawCodeEditorPreferences()
+    {
+        EditorWidgets.Section(EditorIcon.FileCode, "Code editor");
+        if (_codeEditor is null)
+        {
+            _codeEditor = new();
+            Try(() => _codeEditor = CodeEditorSettings.Read(CodeEditorSettings.UserPath));
+            _codeCommand = _codeEditor.Command;
+        }
+        var kind = _codeEditor.Editor;
+        if (EditorWidgets.BeginCombo("Open scripts with", CodeEditors.Label(kind)))
+        {
+            // Looked up while the list is open only: it starts Visual Studio's locator.
+            _codeEditorPaths ??= Enum.GetValues<CodeEditorKind>().ToDictionary(item => item, CodeEditors.Find);
+            foreach (var (item, path) in _codeEditorPaths)
+            {
+                var found = item == CodeEditorKind.Custom || path is not null;
+                if (EditorWidgets.SelectionRow($"{CodeEditors.Label(item)}{(found ? "" : " (not found)")}##{item}", item == kind)) kind = item;
+                if (path is not null && ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(path);
+            }
+            ImGui.EndCombo();
+        }
+        else _codeEditorPaths = null;
+        if (kind == CodeEditorKind.Custom)
+        {
+            EditorWidgets.InputText("Command", ref _codeCommand, 1024);
+            EditorWidgets.EmptyState("A program and its arguments. {file}, {line}, {column} and {project} are filled in.");
+            if (kind == _codeEditor.Editor && _codeCommand != _codeEditor.Command
+                && !EditorWidgets.Toolbar(EditorIcon.Check, "Apply command")) return;
+        }
+        var settings = new CodeEditorSettings(kind, _codeCommand);
+        if (settings == _codeEditor) return;
+        // Choosing Custom before typing a command only shows the field.
+        if (kind != CodeEditorKind.Custom || _codeCommand.Trim().Length > 0) Try(() => settings.Save(CodeEditorSettings.UserPath));
+        _codeEditor = settings;
+    }
+
+    private Dictionary<CodeEditorKind, string?>? _codeEditorPaths;
+}

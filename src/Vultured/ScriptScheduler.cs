@@ -29,8 +29,31 @@ public sealed class GameTimer
 /// The synchronisation context of one behaviour. It is current while the behaviour's code runs, so whatever that code
 /// awaits resumes on the game loop, and timers know who made them. Once the behaviour stops nothing more runs in it.
 /// </summary>
-internal sealed class ScriptContext : SynchronizationContext
+internal sealed class ScriptContext(Node? node = null) : SynchronizationContext
 {
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Exception, Node> s_blamed = [];
+
+    /// <summary>The behaviour's node; null for the scene's own context.</summary>
+    public Node? Node { get; } = node;
+
+    /// <summary>
+    /// Remembers the node whose script throws <paramref name="error"/>. Call it from an exception filter, which runs while
+    /// the script's context is still current: <c>catch (Exception error) when (ScriptContext.Blame(error))</c>. Always true.
+    /// </summary>
+    public static bool Blame(Exception error)
+    {
+        if (Current is ScriptContext { Node: { } node }) s_blamed.TryAdd(error, node);
+        return true;
+    }
+
+    /// <summary>The node <see cref="Blame"/> recorded for <paramref name="error"/> or an exception inside it.</summary>
+    public static Node? Blamed(Exception? error)
+    {
+        for (; error is not null; error = error.InnerException)
+            if (s_blamed.TryGetValue(error, out var node)) return node;
+        return null;
+    }
+
     private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _posted = new();
 
     /// <summary>The behaviour is stopping or has stopped: it can plan nothing more.</summary>
@@ -45,7 +68,10 @@ internal sealed class ScriptContext : SynchronizationContext
     {
         if (!_closed) _posted.Enqueue((d, state));
         else if (state is ExceptionDispatchInfo { SourceException: not OperationCanceledException } failure)
-            Log.Error(failure.SourceException.ToString());
+        {
+            if (Node is not null) s_blamed.TryAdd(failure.SourceException, Node);
+            Log.Failure(failure.SourceException);
+        }
     }
 
     public override void Send(SendOrPostCallback d, object? state) =>
@@ -91,7 +117,7 @@ internal sealed class ScriptContext : SynchronizationContext
         while (!_posted.IsEmpty)
         {
             try { Drain(); break; }
-            catch (Exception error) { Log.Error(error.ToString()); }
+            catch (Exception error) when (Blame(error)) { Log.Failure(error); }
         }
         _closed = true;
         _posted.Clear();
@@ -114,9 +140,9 @@ internal sealed class ScriptScheduler
 
     public ScriptScheduler() => _scene = CreateContext();
 
-    public ScriptContext CreateContext()
+    public ScriptContext CreateContext(Node? node = null)
     {
-        var context = new ScriptContext();
+        var context = new ScriptContext(node);
         _contexts.Add(context);
         return context;
     }

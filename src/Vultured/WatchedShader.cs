@@ -74,7 +74,7 @@ internal sealed class WatchedShader<T> : IDisposable
             Version++;
             Error = _compilationError = null;
             _retire(previous);
-            Log.Info($"Reloaded custom shader '{Path}' (version {Version}).");
+            Log.Write(LogLevel.Info, $"Reloaded custom shader '{Path}' (version {Version}).", new(LogTopic.Shader, File: Path, Resolved: true));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -84,7 +84,7 @@ internal sealed class WatchedShader<T> : IDisposable
 
     private void ReportError(string message)
     {
-        if (message != Error) Log.Warning(message);
+        if (message != Error) Log.Write(LogLevel.Warning, message, new(LogTopic.Shader, File: Path));
         Error = message;
     }
 
