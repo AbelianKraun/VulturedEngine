@@ -59,6 +59,8 @@ A character lands on a tile with `OneWay` from above and passes through it from 
 
 `CollisionLayer`, `CollisionDepth` (the thickness along Z), `Friction` and `Restitution` belong to the map. A map that moves takes its colliders along. While its scale is 0 or its transform is sheared it has none. A map added to a running scene gets them only through `App.Spawn`: with `Scene.CreateTilemap`, or on a node that is already running, it is drawn without them.
 
+[2D physics](PHYSICS_2D.md#tilemaps) meets the same tiles in its own world, through the outline around them. There a tile with `OneWay` also lets rigid bodies through from below, and a map made with `Scene.CreateTilemap` is solid too.
+
 ## From a script
 
 ```csharp

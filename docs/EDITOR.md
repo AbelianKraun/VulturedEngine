@@ -586,6 +586,7 @@ The console keeps the last 1000 messages.
 | Liquid that pours, splashes and floats bodies | **Fluid**, **Scene → Fluids** | `component_set` with `fluid` |
 | Layer names, tags and collision matrix | **Project** and the node inspector | `project_layers_set`, `node_labels_set` |
 | PhysX bodies, colliders, joints and controllers | **Physics body**, **Physics joint**, **Character controller** | `component_set` with `body`, `joint`, `character` |
+| Bodies, joints and a platformer character in 2D, see [2D physics](PHYSICS_2D.md) | **Rigid body 2D**, **Joint 2D**, **Character 2D**, **Scene → 2D physics** | `component_set` with `rigidBody2D`, `joint2D`, `character2D`; `physics_2d_set` |
 | Wind, explosions, gravity, conveyors and drag in a volume | **Object → Add component → Force zone** | `component_set` with `forceZone` |
 | A different look in one part of the scene | **Object → Add component → Post volume** | `component_set` with `postVolume` |
 | Bodies that float on water | **Water → Buoyancy**, **Physics body → Buoyancy density** | `component_set` with `water` or `body` |
@@ -685,7 +686,7 @@ Each frame runs in this order:
 
 A node cannot be disabled, only hidden with `Visible`, and the scripts of a hidden node keep running. There is therefore no `OnEnable` or `OnDisable`.
 
-**Collisions.** `OnCollisionEnter`, `OnCollisionStay` and `OnCollisionExit` receive a `Collision` with the `Other` node, the `Contacts`, and their total `Point`, `Normal` (towards this node) and `Impulse`. `OnTriggerEnter` and `OnTriggerExit` receive the other node; tick **Trigger** on the Physics body of the zone. The scripts of both nodes get the callbacks, at most once per pair and step, and every enter gets one exit, also when the other body is destroyed.
+**Collisions.** `OnCollisionEnter`, `OnCollisionStay` and `OnCollisionExit` receive a `Collision` with the `Other` node, the `Contacts`, and their total `Point`, `Normal` (towards this node) and `Impulse`. `OnTriggerEnter` and `OnTriggerExit` receive the other node; tick **Trigger** on the Physics body of the zone. The scripts of both nodes get the callbacks, at most once per pair and step, and every enter gets one exit, also when the other body is destroyed. [2D physics](PHYSICS_2D.md) calls the same methods.
 
 **Post volumes and exposure.** `Scene.CreatePostVolume(name, position, settings)` adds a node with a volume, and `App.GetPostVolume(node)` returns it: assign its `Settings` to change the overrides or the weight, or `LutTexture` to use a colour table made at runtime with `ColorLut.Create`. A `null` setting is not overridden. `App.GetBlendedPost()` returns the settings the main camera sees after the blend, and `App.GetBlendedPost(position)` those of another place. `Scene.ExposureMeter` reads the measured `Ev` and the `Stops` applied; call its `Reset()` on a camera cut to skip the adaptation. The scene's own values are in `Scene.Rendering`.
 

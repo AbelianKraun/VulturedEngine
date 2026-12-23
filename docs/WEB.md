@@ -31,6 +31,7 @@ Open `http://localhost:8080/` in a browser with WebGPU. You should see the check
 | **5** | Opens a 2D level above the scene: a Sprite animator, a pixel-perfect Camera 2D that follows the runner inside the level's bounds, and parallax pillars, drawn at art resolution. The next press draws at the canvas's resolution and shakes the camera; the third removes the level |
 | **4** | Adds three sprites from script, two discs and a nine-slice panel, all from one sheet the script cuts into regions. The next press lights the panel and moves it to a sorting layer behind; the third removes them |
 | **6** | Builds a tilemap from script, a wall of 40x2 tiles with a second layer in front. The next press digs the tile a ray from above hits; the third removes the map |
+| **7** | Simulates 2D physics in front of the scene: crates that turn green where they land, a disc on a hinge and a character that walks to a wall. The next press throws a disc at the crates; the third removes it all |
 | **M** | Dresses the sphere in a material the script builds with `App.CreateMaterial` from two loaded images, a colour map and a normal map, and gives back its own surface on the next press |
 | **Q** | Steps the sphere through the shading models a script sets on a `Material`: toon bands with an inverted hull outline, a clear coat over a pink sheen, then parallax relief from `checker.png` as a height map, tiled twice each way with `Material.Uv`. The fourth press gives the sphere its own surface back |
 | **B** | Reads the maps of the `Checker.material.json` asset as textures (`Material.Albedo`, `NormalMap`, `HeightMap`), dresses the sphere in a green copy built from them, and gives back its own surface on the next press |
@@ -173,6 +174,10 @@ Each particle costs about 0.4 µs of CPU per frame. At that rate this machine ke
 - The Tilemap component and `App.GetTilemap` work as in [Tilemaps](TILEMAPS.md), with the same script code as on desktop. A chunk of 32x32 tiles uploads once, when it is first in view or its tiles change, and is one instanced draw, plus one for each kind of animated tile in it. Rays, overlaps and character controllers meet the colliders of the tiles.
 - An export contains the `.tileset` files its scenes name, with their texture and normal map.
 
+### 2D physics
+
+- Rigid body 2D, Joint 2D, Character 2D, `App.Physics2D` and the callbacks run the desktop's code, so [2D physics](PHYSICS_2D.md) behaves the same here. Keep to about 100 bodies in motion: see [Cost](PHYSICS_2D.md#cost).
+
 ### Sprites
 
 - The Sprite component, regions, atlases, sorting layers and `App.GetSprite` work as in [Sprites](SPRITES.md), with the same script code as on desktop. `SpriteBatcher`, shared with the desktop `SpriteRenderer`, sorts and packs the frame, and the player draws one instanced call for each run of sprites that share textures and lighting.
@@ -246,9 +251,9 @@ Each particle costs about 0.4 µs of CPU per frame. At that rate this machine ke
 ### Script lifecycle, collisions and timers
 
 - `FixedUpdate`, `LateUpdate`, `App.Time.Scale`, `App.After`, `App.Every`, `App.Delay`, `App.NextFrame` and `App.Until` work as on desktop ([Lifecycle, collisions and timers](EDITOR.md#lifecycle-collisions-and-timers)). Waits use no thread: they continue from the player's frame.
-- `FixedUpdate` runs at the desktop's 60 steps per second, although no physics step follows it.
-- The collision and trigger callbacks have the same names, but only a character starts them, because nothing simulates the bodies. `OnCollisionEnter`, `OnCollisionStay` and `OnCollisionExit` fire for the floor a character stands on and for what stops it, and `OnTriggerEnter` and `OnTriggerExit` for the triggers its capsule overlaps, on the scripts of both nodes. Two bodies never report each other.
-- A contact has a point and a normal; its impulse is zero, as for characters on desktop.
+- `FixedUpdate` runs at the desktop's 60 steps per second, followed by the step of [2D physics](PHYSICS_2D.md) when the scene uses it. No 3D physics step runs.
+- The callbacks of 2D physics work as on desktop. In 3D they have the same names, but only a character starts them, because nothing simulates the bodies. `OnCollisionEnter`, `OnCollisionStay` and `OnCollisionExit` fire for the floor a character stands on and for what stops it, and `OnTriggerEnter` and `OnTriggerExit` for the triggers its capsule overlaps, on the scripts of both nodes. Two 3D bodies never report each other.
+- A 3D contact has a point and a normal; its impulse is zero, as for characters on desktop.
 
 ### Input actions, gamepads and touch
 
@@ -352,7 +357,7 @@ With the server running, run the Node smoke test again.
 node tools/test-web.mjs artifacts/web-ext http://localhost:8080/ --precompressed
 ```
 
-The test runs Mono WASM and the `Behaviour` scripts for 900 frames. It checks uploads, fog, grading, ambient occlusion, rain, the authored and script-created particle emitters with their sort, batches and sprites (a loaded texture, a painted dynamic texture and the default), the authored and script-created trails with their width, colour, blend and texture, the sprites a script adds with their batches, nine-slice, flip and lighting, the 2D level with its animated sprite, its camera and the enlarged picture, the tilemap a script builds and digs with its chunk uploads, the authored decal and the decals a script spawns, repaints, recolours and hides with their image layers and screen tiles, the material built from loaded textures, the material built from a material asset's map getters, the light cookies a script assigns (a painted window, a loaded image and a cube cookie), the Canvas2D image, the puddle with reflections and the clouds toggled from script, the ambient lighting bake, the world text rewritten from script, the meshes a script makes, edits once a frame and draws, picking, the animated palette, scene transitions, the media components, resource recreation and additive startup. With `--precompressed` it checks the HTTP representations and sums the Brotli bytes of the startup resources.
+The test runs Mono WASM and the `Behaviour` scripts for 2,000 frames. It checks uploads, fog, grading, ambient occlusion, rain, the authored and script-created particle emitters with their sort, batches and sprites (a loaded texture, a painted dynamic texture and the default), the authored and script-created trails with their width, colour, blend and texture, the sprites a script adds with their batches, nine-slice, flip and lighting, the 2D level with its animated sprite, its camera and the enlarged picture, the tilemap a script builds and digs with its chunk uploads, the 2D bodies, hinge and character a script simulates, the authored decal and the decals a script spawns, repaints, recolours and hides with their image layers and screen tiles, the material built from loaded textures, the material built from a material asset's map getters, the light cookies a script assigns (a painted window, a loaded image and a cube cookie), the Canvas2D image, the puddle with reflections and the clouds toggled from script, the ambient lighting bake, the world text rewritten from script, the meshes a script makes, edits once a frame and draws, picking, the animated palette, scene transitions, the media components, resource recreation and additive startup. With `--precompressed` it checks the HTTP representations and sums the Brotli bytes of the startup resources.
 
 To test the download on a slow, unstable network, serve the export with `tools/serve-web-flaky.mjs` and run the test again without `--precompressed`. With `--gzip-encoding` the server sends the parts like the itch.io CDN, with `Content-Encoding: gzip` and no partial requests. With `--gzip-twice` it compresses every file again, like GitHub Pages.
 

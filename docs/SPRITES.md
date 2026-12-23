@@ -171,6 +171,8 @@ Consecutive sprites that share the texture, the normal map and `Lit` draw in one
 
 10,000 sprites in the Sandbox `2d` scene draw in three calls. On an Intel Core i5-13600KF with an RTX 3060, in a Release build at 1280 x 720 without VSync, the median frame of three runs took 3.8, 3.7 and 5.4 ms, against 0.42 ms with 17 sprites. The GPU spent 0.5 to 0.7 ms on them. The CPU sets the limit: every frame it walks the 10,000 nodes, culls and sorts.
 
+For bodies, joints and a platformer character, see [2D physics](PHYSICS_2D.md).
+
 ## In the browser
 
 The component, the regions, the layers and the script API are the same, and `SpriteBatcher` builds the same batches. A [view with a target](WEB.md) does not draw sprites in the browser, as with particles.

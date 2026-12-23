@@ -133,7 +133,7 @@ A failed `Save` or `Load` logs an error and fails its task. The game goes on.
 
 Company and product name come from **Build settings**. Without a company, the game's folder is directly in the first one. The editor's Play uses the same place as the exported player. Changing either name later leaves the old saves behind.
 
-In the browser, a site has about 5 MB for all its saves and settings, so keep thumbnails small. When it is full, the save fails and the previous one stays. When the browser blocks storage, saves last until the page closes. The browser simulates no bodies, so it neither writes nor restores velocities.
+In the browser, a site has about 5 MB for all its saves and settings, so keep thumbnails small. When it is full, the save fails and the previous one stays. When the browser blocks storage, saves last until the page closes. The browser simulates only [2D bodies](PHYSICS_2D.md), so it writes and restores no velocities of 3D ones.
 
 ## Inspect and clear the saves of a project
 

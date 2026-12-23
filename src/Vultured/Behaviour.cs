@@ -51,7 +51,7 @@ public abstract class Behaviour
     /// <summary>
     /// The node's body or character began to touch another collider. The collision callbacks run on the main thread after
     /// the physics step, at most once per pair and step, on the scripts of both nodes. One of the two must be a dynamic
-    /// body or a character. In the browser only characters touch things, because nothing simulates the bodies.
+    /// body or a character. In the browser only 2D bodies and characters touch things, because nothing simulates 3D bodies.
     /// </summary>
     public virtual void OnCollisionEnter(Collision collision) { }
 
@@ -64,7 +64,7 @@ public abstract class Behaviour
     /// <summary>
     /// <paramref name="other"/> came into this node's trigger, or this node went into the trigger of <paramref name="other"/>.
     /// One of the two must move: a dynamic or kinematic body, or a character. Bodies without a node are not reported. In the
-    /// browser only characters enter triggers.
+    /// browser only 2D bodies and characters enter triggers.
     /// </summary>
     public virtual void OnTriggerEnter(Node other) { }
 
