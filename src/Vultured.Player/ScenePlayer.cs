@@ -63,7 +63,8 @@ internal sealed class ScenePlayer : IDisposable
         _actions = new(app.ScriptInput, actions, () => _saves.Settings, InputHost.Of(app));
         Problems.SceneOf = SceneOf;
         Window = new(app.WindowBackend, window?.Over(app.WindowBackend.Request), () => _saves.Settings);
-        app.PlayerOptions.Start(options, () => _saves.Settings);
+        // A run that must repeat takes the project's options, whatever a player chose on this computer.
+        app.PlayerOptions.Start(options, app.IsDeterministic ? null : () => _saves.Settings);
         _actions.Options = app.PlayerOptions;
         _menu = new(app.Gui, app.PlayerOptions, Window, app.Audio.Mixer, _actions, () => _saves.Settings);
     }
@@ -196,6 +197,7 @@ internal sealed class ScenePlayer : IDisposable
         Loading.Dispose();
         _app.Audio.Reset();
         _actions.Dispose();
+        _menu.Detach();
         _saves.Close();
         _sharedMaterials.Dispose();
         _assembly.Unload();

@@ -309,4 +309,63 @@ public sealed class SettingsMenuTests
         game.Step();
         Assert.True(built.Bounds.Height <= Screen.Y && built.Bounds.Y >= 0, $"{built.Bounds}");
     }
+
+    [Fact]
+    public void A_direction_that_gives_its_key_away_keeps_its_row()
+    {
+        using var game = new Game();
+        game.Menu.Open(SettingsMenu.Controls);
+        game.Step();
+        // Nothing was on the pad, so there is nothing to give back for the control taken.
+        game.Input.Bind("Jump", 0, null);
+        game.Step();
+        game.Click(game.Binding("controls.bind.Jump"));
+        game.Step("key W down");
+        game.Step("key W up");
+        game.Click(game.Button("Swap them"));
+        Assert.Equal("Key/W", game.Input.Action("Jump").Bindings[0].Path);
+        Assert.NotNull(game.Menu.Find("controls.bind.Move.up"));
+        Assert.Equal("-", game.Binding("controls.bind.Move.up").Text);
+
+        game.Click(game.Binding("controls.bind.Move.up"));
+        game.Step("key Up down");
+        game.Step("key Up up");
+        Assert.Equal("Key/Up", game.Input.Action("Move").Bindings[0].Up);
+    }
+
+    [Fact]
+    public void Scenes_that_ended_leave_nothing_on_the_options()
+    {
+        var options = new PlayerOptions();
+        var menu = Session(options);
+        for (var i = 0; i < 3 && menu.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.False(menu.IsAlive);
+        GC.KeepAlive(options);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static WeakReference Session(PlayerOptions options)
+        {
+            var saves = new SaveGames(new FileSaveStorage(Path.Combine(Path.GetTempPath(), "vultured-menu-tests")));
+            var scripts = new ScriptAssembly(Type.EmptyTypes);
+            using var runtime = new SceneRuntime(null!, new Scene(), null, new() { Saves = new(saves), Options = options }, isolatedWidgets: true, scripts);
+            return new(runtime.App.SettingsMenu);
+        }
+    }
+
+    [Fact]
+    public void The_browser_offers_the_quality_levels_that_differ_there()
+    {
+        using var game = new Game(browser: true, defaults: new() { Quality = QualityTier.Medium });
+        game.Menu.Open(SettingsMenu.Display);
+        game.Step();
+        var quality = game.Control<Select>("display.quality");
+        Assert.Equal(["Low", "High"], quality.Options);
+        Assert.Equal(1, quality.SelectedIndex);
+        ((SettingsRow<int>)game.Menu.Find("display.quality")!).Value = 0;
+        Assert.Equal(QualityTier.Low, game.Options.Quality);
+    }
 }

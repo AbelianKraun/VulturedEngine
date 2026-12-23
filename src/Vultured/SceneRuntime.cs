@@ -56,6 +56,7 @@ public sealed partial class SceneRuntime : IDisposable
     /// <summary>The player options this runtime started, which it ends again.</summary>
     private readonly PlayerOptions? _ownOptions;
     private bool _disposed;
+    private readonly bool _ownsMenu;
 
     public SceneRuntime(Application application, Scene scene, byte[]? assembly = null, SceneRuntimeResources? assets = null)
         : this(application, scene, assembly, assets, isolatedWidgets: false, sharedScripts: null) { }
@@ -104,6 +105,7 @@ public sealed partial class SceneRuntime : IDisposable
             return world;
         }
 
+        _ownsMenu = assets.SettingsMenu is null;
         _services = new AppServices(application!, scene, resources, () => _physics ??= CreatePhysics(),
             node => _bodies.FirstOrDefault(entry => entry.Node == node).Body,
             node => _characters.FirstOrDefault(entry => entry.Node == node).Controller,
@@ -516,6 +518,7 @@ public sealed partial class SceneRuntime : IDisposable
         _disposed = true;
         _scripts?.Dispose();
         _ownInput?.Dispose();
+        if (_ownsMenu) _services.SettingsMenu.Detach();
         _saves.Games.Remove(_scene);
         if (_ownsSaves) _saves.Games.Close();
         if (ReferenceEquals(_scene.ResolveTileset, _tilesetResolver)) _scene.ResolveTileset = null;

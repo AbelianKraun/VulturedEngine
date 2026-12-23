@@ -61,8 +61,11 @@ public sealed partial class SettingsMenu
         });
         display.Offer("display.frameRateCap", () => ChoiceRow("display.frameRateCap", "Frame-rate limit",
             () => [.. Caps().Select(cap => cap == 0 ? "No limit" : $"{cap} fps")], () => Caps().IndexOf(_window.FrameRateCap), index => _window.FrameRateCap = Caps()[index]));
-        display.Offer("display.quality", () => ChoiceRow("display.quality", "Graphics quality", () => ["Low", "Medium", "High"],
-            () => (int)_options.Quality, index => _options.Quality = (QualityTier)index, () => _options.Quality = _options.Defaults.Quality));
+        // Medium leaves out what the browser player does not draw anyway, so there it is the same as High.
+        QualityTier[] tiers = _browser ? [QualityTier.Low, QualityTier.High] : [QualityTier.Low, QualityTier.Medium, QualityTier.High];
+        display.Offer("display.quality", () => ChoiceRow("display.quality", "Graphics quality", () => [.. tiers.Select(tier => tier.ToString())],
+            () => Array.IndexOf(tiers, _options.Quality) is var index and >= 0 ? index : tiers.Length - 1, index => _options.Quality = tiers[index],
+            () => _options.Quality = _options.Defaults.Quality));
 
         List<int> Caps() => FrameCaps.Contains(_window.FrameRateCap) ? [.. FrameCaps] : [.. FrameCaps.Append(_window.FrameRateCap).Order()];
 
@@ -166,7 +169,8 @@ public sealed partial class SettingsMenu
             var bindings = _input.Action(action.Name).Bindings;
             if (action.Type == InputActionType.Button || bindings.Any(binding => !binding.IsComposite)) Bind(action, null);
             foreach (var part in InputActionMap.Parts(action.Type))
-                if (bindings.Any(binding => !string.IsNullOrEmpty(binding.Part(part)))) Bind(action, part);
+                // A part whose control went to another action keeps its row.
+                if (bindings.Concat(action.Bindings).Any(binding => !string.IsNullOrEmpty(binding.Part(part)))) Bind(action, part);
         }
         controls.Keep(BindingPrefix, keys);
 
@@ -223,13 +227,20 @@ public sealed partial class SettingsMenu
         private List<(int Binding, string? Path)> Slots(InputDeviceKind device)
         {
             var action = Menu._input.Action(_action);
+            var authored = Menu._input.Map.Sets.SelectMany(set => set.Actions).First(candidate => candidate.Name == _action).Bindings;
             var slots = new List<(int, string?)>();
             for (var index = 0; index < action.Bindings.Count; index++)
-                if (action.Bindings[index].Part(_part) is { Length: > 0 } path && InputControl.TryParse(path, out var control) && control.Device == device)
-                    slots.Add((index, path));
+            {
+                var path = action.Bindings[index].Part(_part);
+                if (On(path)) slots.Add((index, path));
+                // Its control went to another action.
+                else if (string.IsNullOrEmpty(path) && index < authored.Length && On(authored[index].Part(_part))) slots.Add((index, null));
+            }
             // A new binding needs a control of the whole action. The keyboard has none for a direction.
             if (slots.Count == 0 && _part is null && (action.Type == InputActionType.Button || device == InputDeviceKind.Gamepad)) slots.Add((action.Bindings.Count, null));
             return slots;
+
+            bool On(string? path) => !string.IsNullOrEmpty(path) && InputControl.TryParse(path, out var control) && control.Device == device;
         }
 
         internal override Widget Build()

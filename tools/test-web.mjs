@@ -141,7 +141,7 @@ const player = await startPlayer(await createRuntime(), {
         cloudSlot = write;
         assert.equal(sun.byteLength, 20);
         sunScreen = [...floats(sun)];
-        assert.equal(post.byteLength, 96);
+        assert.equal(post.byteLength, 128);
         assert.equal(lut, 0, "The example has no colour table.");
         postUniforms = [...floats(post)];
         frameValues = [...floats(view)];
@@ -271,7 +271,7 @@ const player = await startPlayer(await createRuntime(), {
     drawView(texture, left, top, width, height, view, post, mask, lut) {
         assert.ok(viewTextures.has(texture) && textures.has(texture), "A view renders into a live view texture.");
         assert.equal(view.byteLength, 496);
-        assert.equal(post.byteLength, 96);
+        assert.equal(post.byteLength, 128);
         assert.equal(lut, 0);
         const [outputWidth, outputHeight] = viewTextures.get(texture).split("x").map(Number);
         assert.ok(left >= 0 && top >= 0 && width > 0 && height > 0 && left + width <= outputWidth && top + height <= outputHeight);

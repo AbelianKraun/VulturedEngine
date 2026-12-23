@@ -87,7 +87,7 @@ App.SettingsMenu.Built += dialog => dialog.Skin = wood;
 | `ColorFilter`, `ColorFilterStrength` | Moves colours that a player with protanopia, deuteranopia or tritanopia confuses towards ones they tell apart. Greys stay grey. It covers the 3D picture, not the GUI or Canvas2D |
 | `CameraShake` | Size of camera shakes, 0 to 1. The same value as `App.ShakeScale` |
 | `MotionBlur` | Length of the motion blur of scenes that have it, 0 to 1 |
-| `Quality` | `High` draws the scene as authored. `Medium` leaves out ray tracing and some shadows. `Low` also leaves out screen-space effects, depth of field, motion blur, light shafts and lens flare |
+| `Quality` | `High` draws the scene as authored. `Medium` leaves out ray tracing and some shadows. `Low` also leaves out screen-space effects, depth of field, motion blur, light shafts and lens flare. The browser player draws `Medium` like `High`, so its menu offers `Low` and `High` |
 | `MouseSensitivity`, `GamepadSensitivity`, `InvertLookY` | Apply to actions with the role **Look** |
 | `ToggleHolds` | Actions with the role **Hold** stay down after a press until the next one |
 
@@ -105,7 +105,7 @@ Open **Player options** in the **Project** tab of the inspector. The CLI and MCP
 & $editor call $project project_options_set '{"quality":"medium","textScale":1.25,"cameraShake":0.5}'
 ```
 
-They are what a new player finds. A player's own choices win over them.
+They are what a new player finds. A player's own choices win over them. A deterministic run (`--deterministic`) starts with them too, whatever was chosen on the computer it runs on.
 
 ## Gamepad focus in your own screens
 

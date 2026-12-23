@@ -66,8 +66,18 @@ public sealed partial class SettingsMenu
         (_gui, _options, _window, _mixer, _input, _settings, _browser) = (gui, options, window, mixer, input, settings, browser);
         AddOwnSections();
         // A resized window, a script and another menu change values too.
-        options.Changed += _ => Refresh();
-        window.Changed += _ => Refresh();
+        options.Changed += OptionsChanged;
+        window.Changed += WindowChanged;
+    }
+
+    private void OptionsChanged(PlayerOptions options) => Refresh();
+    private void WindowChanged(GameWindow window) => Refresh();
+
+    /// <summary>Lets go of the options and the window, which outlive the session the menu belongs to.</summary>
+    internal void Detach()
+    {
+        _options.Changed -= OptionsChanged;
+        _window.Changed -= WindowChanged;
     }
 
     public SettingsMenuText Text { get; set; } = new();
