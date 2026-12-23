@@ -20,11 +20,7 @@ internal sealed class BuildBranding
             throw new ArgumentException("Use a version such as 1.0.0 or 1.0.0-beta.1, with each number below 65535.");
         NumericVersion = version.ToString(3);
 
-        FileName = Regex.Replace(Name, @"[<>:""/\\|?*\x00-\x1f]", "-").TrimEnd('.', ' ');
-        if (FileName.Length == 0) FileName = "App";
-        if (Regex.IsMatch(FileName.Split('.')[0], @"\A(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])\z",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
-            FileName = "App-" + FileName;
+        FileName = FileSaveStorage.SafeName(Name);
 
         var slug = Regex.Replace(FileName.ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
         BundleId = string.IsNullOrWhiteSpace(settings.BundleId)
