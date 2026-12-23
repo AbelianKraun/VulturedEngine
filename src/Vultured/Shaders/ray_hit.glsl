@@ -15,6 +15,9 @@ struct HitMaterial {
     vec4 emissionMetallic;
     vec4 surface;
     uvec4 textures;
+    vec4 uvMatrix; // the texture mapping of ObjectData (common.glsl)
+    vec4 uvOffset;
+    vec4 triplanar;
     VertexAddress vertices;
     IndexAddress indices;
 };
@@ -41,6 +44,18 @@ vec2 rayVertexUv(VertexAddress vertices, uint index) {
     return vec2(vertices.values[i], vertices.values[i + 1u]);
 }
 
+vec3 rayVertexNormal(VertexAddress vertices, uint index) {
+    uint i = index * 12u + 3u;
+    return vec3(vertices.values[i], vertices.values[i + 1u], vertices.values[i + 2u]);
+}
+
+vec3 raySurfaceTexel(uint map, MappingPlanes planes) {
+    vec3 sum = vec3(0);
+    for (int i = 0; i < 3; ++i)
+        if (planes.weight[i] > 0.0) sum += planes.weight[i] * textureLod(hitTextures[nonuniformEXT(map)], planes.uv[i], 0).rgb;
+    return sum;
+}
+
 bool raySurfaceHit(vec3 origin, vec3 direction, float maximum, uint mask, out RayHit hit) {
     rayQueryEXT query;
     rayQueryInitializeEXT(query, rayScene, gl_RayFlagsOpaqueEXT, mask, origin, 0.002, direction, maximum);
@@ -65,9 +80,19 @@ bool raySurfaceHit(vec3 origin, vec3 direction, float maximum, uint mask, out Ra
     hit.position = origin + direction * hit.distance;
     hit.back = dot(geometric, direction) > 0.0 && material.surface.y == 0.0;
     hit.normal = faceforward(geometric, direction, geometric);
-    hit.albedo = material.color.rgb * textureLod(hitTextures[nonuniformEXT(material.textures.x)], uv, 0).rgb;
-    hit.metallic = material.emissionMetallic.w * textureLod(hitTextures[nonuniformEXT(material.textures.y)], uv, 0).b;
-    hit.emission = material.emissionMetallic.rgb * textureLod(hitTextures[nonuniformEXT(material.textures.z)], uv, 0).rgb;
+    MappingPlanes planes;
+    if (material.triplanar.x == 0.0) {
+        planes.uv[0] = mappingLinear(material.uvMatrix, uv) + material.uvOffset.xy;
+        planes.weight = vec3(1, 0, 0);
+    } else {
+        vec3 smoothNormal = rayVertexNormal(material.vertices, a) * (1.0 - bary.x - bary.y)
+            + rayVertexNormal(material.vertices, b) * bary.x + rayVertexNormal(material.vertices, c) * bary.y;
+        planes = mappingPlanes(hit.position, normalize(transpose(mat3(worldToObject)) * smoothNormal),
+            rayQueryGetIntersectionObjectToWorldEXT(query, true), material.triplanar, material.uvMatrix, material.uvOffset.xy);
+    }
+    hit.albedo = material.color.rgb * raySurfaceTexel(material.textures.x, planes);
+    hit.metallic = material.emissionMetallic.w * raySurfaceTexel(material.textures.y, planes).b;
+    hit.emission = material.emissionMetallic.rgb * raySurfaceTexel(material.textures.z, planes);
     return true;
 }
 

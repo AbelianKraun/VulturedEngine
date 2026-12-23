@@ -59,7 +59,7 @@ public sealed unsafe partial class Renderer
         }
 
         _rayGeometry ??= new RayGeometry(_gd);
-        _rayGeometry.Record(cmd, _frameIndex, items, _skinning, UseDdgi || UseRayReflections ? RayMaterials : null, _profiler);
+        _rayGeometry.Record(cmd, _frameIndex, items, _skinning, UseDdgi || UseRayReflections ? RayMaterials : null, Now, _profiler);
     }
 
     private RayMaterialTable RayMaterials => _rayMaterials ??= new RayMaterialTable(_gd, _whiteTexture);

@@ -89,6 +89,61 @@ vec2 screenVelocity(vec4 currentClip, vec4 previousClip) {
     return clamp(0.5 * (currentClip.xy / currentClip.w - previousClip.xy / previousClip.w), -2.0, 2.0);
 }
 
+// Texture mapping, shared by the raster and ray-traced surfaces. A matrix holds its rows in xy and zw.
+vec2 mappingLinear(vec4 matrix, vec2 uv) {
+    return vec2(dot(matrix.xy, uv), dot(matrix.zw, uv));
+}
+
+vec3 mappingUnit(vec3 v) {
+    return v * inversesqrt(max(dot(v, v), 1e-20));
+}
+
+// A normal map's xy point towards +U and -V of the coordinates it was sampled at, which are relative * base * uv. This
+// turns them into the frame of uv: the mesh's tangent frame, or the right and up of a triplanar plane.
+vec3 mappingNormal(vec3 mapped, vec4 base, vec4 relative) {
+    vec4 rows = vec4(relative.x * base.xy + relative.y * base.zw, relative.z * base.xy + relative.w * base.zw);
+    vec2 u = vec2(rows.x, -rows.y), v = vec2(-rows.z, rows.w);
+    u *= inversesqrt(max(dot(u, u), 1e-20));
+    v *= inversesqrt(max(dot(v, v), 1e-20));
+    return vec3(u * mapped.x + v * mapped.y, mapped.z);
+}
+
+// The three planes of a triplanar projection, X, Y and Z, each seen from the side the surface faces so that no side
+// shows its texture mirrored. right and up are the plane's directions towards +U and -V.
+struct MappingPlanes {
+    vec3 right[3];
+    vec3 up[3];
+    vec3 axis[3];
+    vec2 uv[3];
+    vec3 weight;
+};
+
+vec2 mappingPlaneUv(MappingPlanes planes, int i, vec3 v) {
+    return vec2(dot(v, planes.right[i]), -dot(v, planes.up[i]));
+}
+
+// settings = ObjectData.triplanar. Object axes keep metres under a scaled node: only its rotation and position count.
+MappingPlanes mappingPlanes(vec3 position, vec3 normal, mat4x3 model, vec4 settings, vec4 matrix, vec2 offset) {
+    mat3 axes = mat3(1.0);
+    if (settings.x == 2.0) {
+        axes = mat3(mappingUnit(model[0]), mappingUnit(model[1]), mappingUnit(model[2]));
+        position -= model[3];
+    }
+    vec3 facing = normal * axes;
+    vec3 side = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(facing, vec3(0.0)));
+    MappingPlanes planes;
+    planes.right = vec3[](-side.x * axes[2], side.y * axes[0], side.z * axes[0]);
+    planes.up = vec3[](axes[1], -axes[2], axes[1]);
+    planes.axis = vec3[](side.x * axes[0], side.y * axes[1], side.z * axes[2]);
+    for (int i = 0; i < 3; ++i)
+        planes.uv[i] = mappingLinear(matrix, mappingPlaneUv(planes, i, position) * settings.y) + offset;
+    vec3 weight = abs(facing);
+    weight = pow(weight / max(max(weight.x, max(weight.y, weight.z)), 1e-6), vec3(settings.z));
+    weight = max(weight - 0.004, 0.0); // A plane that adds nothing visible is not sampled.
+    planes.weight = weight / max(weight.x + weight.y + weight.z, 1e-6);
+    return planes;
+}
+
 #ifndef FRAME_ONLY
 // Per-instance data, indexed by gl_InstanceIndex (the draw's firstInstance plus the instance).
 struct ObjectData {
@@ -97,6 +152,11 @@ struct ObjectData {
     mat4 previousModel;
     vec4 displacement; // scale in metres, neutral height, maximum factor, effective mode
     vec4 previousDisplacement;
+    // The material's texture mapping (TextureMapping.cs).
+    vec4 uvMatrix; // rows of the 2x2 matrix for the mesh's or the projection's uv
+    vec4 uvOffset; // xy = offset after that matrix, zw = offset of the normal map's uv after normalUvMatrix
+    vec4 normalUvMatrix; // rows of the 2x2 matrix from the transformed uv to the normal map's
+    vec4 triplanar; // projection (0 mesh uv, 1 world axes, 2 object axes), tiles per metre, blend sharpness
 };
 
 layout(std430, set = 0, binding = 2) readonly buffer Objects {
@@ -105,6 +165,10 @@ layout(std430, set = 0, binding = 2) readonly buffer Objects {
 
 mat3 objectNormalMatrix(ObjectData o) {
     return mat3(o.normalRows[0].xyz, o.normalRows[1].xyz, o.normalRows[2].xyz);
+}
+
+vec2 materialUv(ObjectData o, vec2 uv) {
+    return mappingLinear(o.uvMatrix, uv) + o.uvOffset.xy;
 }
 
 // Per draw: what a batch of instances shares.

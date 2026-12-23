@@ -3,6 +3,7 @@
 #define PLANAR_MIRROR
 #define WEATHER_DEPTH
 #include "common.glsl"
+#include "surface_mapping.glsl"
 #include "fog_grid.glsl"
 #include "fog_surface.glsl"
 #define MESH_TOON

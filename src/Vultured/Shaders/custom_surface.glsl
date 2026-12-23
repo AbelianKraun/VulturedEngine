@@ -31,7 +31,10 @@ SurfaceOutput evaluateSurface() {
     vec3 mr = texture(metallicRoughnessTexture, texCoord).rgb;
     vec3 normal = vec3(0, 0, 1);
     if (object.surface.z > 0.0) {
-        normal = decodeSurfaceNormal(texture(normalTexture, texCoord).xyz, NORMAL_BC5);
+        vec4 normalMatrix = objects.data[instanceIndex].normalUvMatrix;
+        vec2 normalUv = mappingLinear(normalMatrix, texCoord) + objects.data[instanceIndex].uvOffset.zw;
+        normal = mappingNormal(decodeSurfaceNormal(texture(normalTexture, normalUv).xyz, NORMAL_BC5),
+            objects.data[instanceIndex].uvMatrix, normalMatrix);
         normal.xy *= object.surface.z;
     }
     SurfaceInput i = SurfaceInput(texCoord, worldPosition, normalize(worldNormal), worldTangent,

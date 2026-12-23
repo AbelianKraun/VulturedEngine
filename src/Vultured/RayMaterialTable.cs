@@ -20,7 +20,7 @@ internal sealed unsafe class RayMaterialTable : IDisposable
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct RayMaterial(Vector4 Color, Vector4 EmissionMetallic, Vector4 Surface,
-        uint Albedo, uint MetallicRoughness, uint Emissive, uint Padding, ulong Vertices, ulong Indices);
+        uint Albedo, uint MetallicRoughness, uint Emissive, uint Padding, Vector4 Uv, Vector4 UvOffset, Vector4 Triplanar, ulong Vertices, ulong Indices);
 
     public DescriptorSetLayout Layout { get; }
     public DescriptorSet Set(int slot) => _sets[slot];
@@ -66,12 +66,13 @@ internal sealed unsafe class RayMaterialTable : IDisposable
         _indices.Add(_white, 0);
     }
 
-    public void Add(in RenderItem instance, ulong vertices, ulong indices)
+    public void Add(in RenderItem instance, in TextureMapping mapping, ulong vertices, ulong indices)
     {
         var material = instance.Material;
         _materials.Add(new RayMaterial(material.BaseColor, new Vector4(material.EmissiveColor, material.Metallic),
             new Vector4(material.Roughness, material.Layers.DoubleSided ? 1f : 0f, 0, 0), Index(material.Albedo),
-            Index(material.MetallicRoughnessMap), Index(material.EmissiveMap), 0, vertices, indices));
+            Index(material.MetallicRoughnessMap), Index(material.EmissiveMap), 0,
+            mapping.Uv, mapping.Offset, mapping.Triplanar, vertices, indices));
     }
 
     private uint Index(Texture? texture)

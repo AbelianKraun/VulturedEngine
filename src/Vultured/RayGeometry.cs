@@ -123,7 +123,7 @@ internal sealed unsafe class RayGeometry : IDisposable
     public AccelerationStructureKHR Top(int slot) => _frames[slot].Top?.Handle ?? default;
 
     public void Record(CommandBuffer cmd, int slot, ReadOnlySpan<RenderItem> items, SkinningPass skinning,
-        RayMaterialTable? materials, GpuProfiler profiler)
+        RayMaterialTable? materials, double seconds, GpuProfiler profiler)
     {
         var frame = _frames[slot];
         _used.Clear();
@@ -167,7 +167,7 @@ internal sealed unsafe class RayGeometry : IDisposable
             _instances.Add(new RayInstance(item.Transform, (uint)_instances.Count, item.RayMask,
                 (byte)GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr, entries[key].Address));
             if (materials is not null)
-                materials.Add(in item, VertexAddress(slot, in item, skinning), item.Mesh.IndexBufferFor(slot).DeviceAddress);
+                materials.Add(in item, Renderer.Mapping(item.Material, seconds), VertexAddress(slot, in item, skinning), item.Mesh.IndexBufferFor(slot).DeviceAddress);
         }
         materials?.Upload(slot);
         RetireUnused(_static);

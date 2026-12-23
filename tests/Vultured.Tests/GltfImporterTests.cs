@@ -4,7 +4,7 @@ namespace Vultured.Tests;
 
 public class GltfImporterTests
 {
-    private static string PyramidPath()
+    internal static string PyramidPath()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {

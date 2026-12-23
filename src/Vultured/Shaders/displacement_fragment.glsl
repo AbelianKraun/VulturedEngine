@@ -122,5 +122,3 @@ void evaluateDisplacement() {
 #define surfaceGeometricNormal reliefNormal
 #define surfaceUv reliefUv
 #define RELIEF_SUN_VISIBILITY reliefSunVisibility
-
-#define SAMPLE_SURFACE(map) textureGrad(map, reliefUv, reliefUvDx, reliefUvDy)

@@ -20,7 +20,7 @@ layout(location = 4) out vec4 previousClip;
 #endif
 #endif
 
-#ifdef DISPLACEMENT_FRAGMENT
+#ifndef CUSTOM_SHADOW_OPAQUE
 layout(location = 5) flat out int instanceIndex;
 #endif
 
@@ -35,7 +35,7 @@ layout(location = 7) out vec3 layerUv;
 // CUSTOM_VERTEX_SOURCE
 
 void main() {
-#ifdef DISPLACEMENT_FRAGMENT
+#ifndef CUSTOM_SHADOW_OPAQUE
     instanceIndex = gl_InstanceIndex;
 #endif
     ObjectData instance = objects.data[gl_InstanceIndex];
@@ -58,7 +58,7 @@ void main() {
     worldNormal = objectNormalMatrix(instance) * inNormal;
     // Tangents lie in the surface, so the model matrix (not the normal matrix) is the right transform.
     worldTangent = vec4(mat3(instance.model) * inTangent.xyz, inTangent.w);
-    texCoord = inTexCoord;
+    texCoord = materialUv(instance, inTexCoord);
 #endif
 #ifdef CUSTOM_SHADOW
     gl_Position = depthPassProjection() * world;

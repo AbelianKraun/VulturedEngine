@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Vultured;
 
-/// <summary>Per-object data in the instance storage buffer. Must match ObjectData in common.glsl (std430, 208 bytes).</summary>
+/// <summary>Per-object data in the instance storage buffer. Must match ObjectData in common.glsl (std430, 272 bytes).</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ObjectData
 {
@@ -16,6 +16,7 @@ internal struct ObjectData
     public Matrix4x4 PreviousModel;
     public Vector4 Displacement;
     public Vector4 PreviousDisplacement;
+    public TextureMapping Mapping;
 
     public static ObjectData From(in Matrix4x4 model) => From(model, model);
 
@@ -26,6 +27,7 @@ internal struct ObjectData
         {
             Model = model,
             PreviousModel = previousModel,
+            Mapping = TextureMapping.Identity,
             NormalRow0 = new Vector4(normal.M11, normal.M12, normal.M13, 0),
             NormalRow1 = new Vector4(normal.M21, normal.M22, normal.M23, 0),
             NormalRow2 = new Vector4(normal.M31, normal.M32, normal.M33, 0),

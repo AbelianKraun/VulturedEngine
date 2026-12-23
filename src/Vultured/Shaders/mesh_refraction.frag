@@ -3,6 +3,7 @@
 #define WEATHER_DEPTH
 #define MATERIAL_REFRACTION
 #include "common.glsl"
+#include "surface_mapping.glsl"
 #include "fog_grid.glsl"
 #include "fog_surface.glsl"
 #ifndef CUSTOM_FRAGMENT

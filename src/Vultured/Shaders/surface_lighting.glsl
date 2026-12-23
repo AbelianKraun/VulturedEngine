@@ -960,14 +960,12 @@ vec3 lightGrassSurface(vec3 position, vec3 normal, vec3 albedo, float occlusion)
 layout(set = 3, binding = 0) uniform Reflection { mat4 viewProjection; } reflection;
 layout(set = 3, binding = 1) uniform sampler2D mirrorTexture;
 
-vec3 planarMirror(vec3 pbr, vec3 worldPosition, vec3 normal, vec2 texCoord, sampler2D normalMap) {
+vec3 planarMirror(vec3 pbr, vec3 worldPosition, vec3 normal, vec2 perturbation) {
     vec4 clip = reflection.viewProjection * vec4(worldPosition, 1.0);
     if (clip.w <= 1e-5) return object.mirrorFallback.rgb;
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
-    if (object.surface.z > 0.0 && object.mirrorFallback.w > 0.0) {
-        vec2 perturbation = texture(normalMap, texCoord).xy * 2.0 - 1.0;
+    if (object.surface.z > 0.0 && object.mirrorFallback.w > 0.0)
         uv += perturbation * (object.surface.z * object.mirrorFallback.w);
-    }
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
         return object.mirrorFallback.rgb;
     float lod = object.outline.w * float(textureQueryLevels(mirrorTexture) - 1);
@@ -989,9 +987,6 @@ vec3 applySurfaceAtmosphere(vec3 color, vec3 worldPosition) {
 #endif
 
 #ifdef MATERIAL_LAYERS
-#ifndef SAMPLE_SURFACE
-#define SAMPLE_SURFACE(map) texture(map, surfaceUv)
-#endif
 #ifndef DISPLACEMENT_FRAGMENT
 layout(location = 0) in vec3 surfacePosition;
 layout(location = 1) in vec3 surfaceGeometricNormal;
@@ -1091,11 +1086,6 @@ vec3 filmFresnel(LayeredSurface s, float cosine) {
     return mix(base, clamp(reflectance, 0.0, 1.0), s.film);
 }
 
-vec3 mappedNormal(mat3 basis, vec3 texel, float strength, uint flag) {
-    vec3 mapped = decodeSurfaceNormal(texel, flag);
-    return normalize(basis * vec3(mapped.xy * strength, mapped.z));
-}
-
 LayeredSurface readLayers(vec3 albedo, float metallic, float roughness) {
     LayeredSurface s;
     vec3 geometricNormal = normalize(surfaceGeometricNormal);
@@ -1109,7 +1099,7 @@ LayeredSurface readLayers(vec3 albedo, float metallic, float roughness) {
         basis = mat3(tangent, cross(geometricNormal, tangent) * worldTangent.w, geometricNormal);
     }
     s.n = object.surface.z > 0.0
-        ? mappedNormal(basis, SAMPLE_SURFACE(normalTexture).xyz, object.surface.z, NORMAL_BC5) : geometricNormal;
+        ? mappedNormal(normalTexture, basis, object.surface.z, NORMAL_BC5, true) : geometricNormal;
     vec3 clipW = vec3(frame.viewProjection[0].w, frame.viewProjection[1].w, frame.viewProjection[2].w);
     s.v = dot(clipW, clipW) > 0.0 ? normalize(frame.cameraPosition.xyz - surfacePosition)
         : normalize(-frame.inverseViewProjection[2].xyz);
@@ -1127,24 +1117,24 @@ LayeredSurface readLayers(vec3 albedo, float metallic, float roughness) {
 
     s.coat = 0.0;
     if ((object.features & 1u) != 0u) {
-        s.coat = clamp(object.coat.x * SAMPLE_SURFACE(coatTexture).r, 0.0, 1.0);
-        s.coatRoughness = clamp(object.coat.y * SAMPLE_SURFACE(coatRoughnessTexture).g, 0.045, 1.0);
+        s.coat = clamp(object.coat.x * sampleSurface(coatTexture).r, 0.0, 1.0);
+        s.coatRoughness = clamp(object.coat.y * sampleSurface(coatRoughnessTexture).g, 0.045, 1.0);
         s.coatNormal = object.coat.z > 0.0
-            ? mappedNormal(basis, SAMPLE_SURFACE(coatNormalTexture).xyz, object.coat.z, COAT_NORMAL_BC5) : geometricNormal;
+            ? mappedNormal(coatNormalTexture, basis, object.coat.z, COAT_NORMAL_BC5, false) : geometricNormal;
     }
 
     s.sheen = vec3(0.0);
     s.sheenEnergy = 0.0;
     if ((object.features & 2u) != 0u) {
-        s.sheen = clamp(object.sheen.rgb * SAMPLE_SURFACE(sheenColorTexture).rgb, 0.0, 1.0);
-        s.sheenRoughness = clamp(object.sheen.a * SAMPLE_SURFACE(sheenRoughnessTexture).a, 0.07, 1.0);
+        s.sheen = clamp(object.sheen.rgb * sampleSurface(sheenColorTexture).rgb, 0.0, 1.0);
+        s.sheenRoughness = clamp(object.sheen.a * sampleSurface(sheenRoughnessTexture).a, 0.07, 1.0);
         s.sheenEnergy = texture(brdfLut, vec2(max(dot(s.n, s.v), 0.0), s.sheenRoughness)).b;
     }
 
     s.anisotropy = 0.0;
     if ((object.features & 4u) != 0u) {
         vec3 sampleValue = (object.features & 64u) != 0u
-            ? SAMPLE_SURFACE(anisotropyTexture).rgb : vec3(1.0, 0.5, 1.0);
+            ? sampleSurface(anisotropyTexture).rgb : vec3(1.0, 0.5, 1.0);
         float angle = object.transport.y;
         vec2 direction = sampleValue.rg * 2.0 - 1.0;
         direction = mat2(cos(angle), sin(angle), -sin(angle), cos(angle)) * direction;
@@ -1160,16 +1150,16 @@ LayeredSurface readLayers(vec3 albedo, float metallic, float roughness) {
     s.transmission = 0.0;
     s.thickness = 0.0;
     if ((object.features & 8u) != 0u) {
-        s.transmission = clamp(object.transport.z * SAMPLE_SURFACE(transmissionTexture).r, 0.0, 1.0);
-        s.thickness = max(object.transport.w * SAMPLE_SURFACE(thicknessTexture).g, 0.0);
+        s.transmission = clamp(object.transport.z * sampleSurface(transmissionTexture).r, 0.0, 1.0);
+        s.thickness = max(object.transport.w * sampleSurface(thicknessTexture).g, 0.0);
         if ((object.features & 256u) != 0u) s.thickness /= max(length(surfaceGeometricNormal), 1e-4);
     }
 
     s.film = 0.0;
     if ((object.features & 16u) != 0u) {
-        s.film = clamp(object.film.x * SAMPLE_SURFACE(iridescenceTexture).r, 0.0, 1.0);
+        s.film = clamp(object.film.x * sampleSurface(iridescenceTexture).r, 0.0, 1.0);
         s.filmIor = max(object.film.y, 1.0);
-        s.filmThickness = max(mix(object.film.z, object.film.w, SAMPLE_SURFACE(filmThicknessTexture).g), 0.0);
+        s.filmThickness = max(mix(object.film.z, object.film.w, sampleSurface(filmThicknessTexture).g), 0.0);
     }
     return s;
 }
@@ -1381,10 +1371,12 @@ vec3 refractedScene(LayeredSurface s) {
 void main() {
 #ifdef DISPLACEMENT_FRAGMENT
     evaluateDisplacement();
+#else
+    mapSurface(surfacePosition, surfaceGeometricNormal, surfaceUv);
 #endif
-    vec4 base = SAMPLE_SURFACE(albedoTexture) * object.baseColor;
+    vec4 base = sampleSurface(albedoTexture) * object.baseColor;
     if (base.a < object.surface.w) discard;
-    vec3 mr = SAMPLE_SURFACE(metallicRoughnessTexture).rgb;
+    vec3 mr = sampleSurface(metallicRoughnessTexture).rgb;
     vec3 surfaceAlbedo = base.rgb;
     float surfaceMetallic = object.surface.x * mr.b;
     float surfaceRoughness = max(object.surface.y * mr.g, 0.045);
@@ -1395,7 +1387,7 @@ void main() {
 #if defined(MESH_DYNAMIC_LAYERS) && !defined(DISPLACEMENT_FRAGMENT)
     s.coat *= 1.0 - layerCover; // Dynamic layers lie on top of the clear coat.
 #endif
-    float occlusion = mix(1.0, SAMPLE_SURFACE(occlusionTexture).r, object.emissive.a);
+    float occlusion = mix(1.0, sampleSurface(occlusionTexture).r, object.emissive.a);
     SurfaceLight light;
     if (surfacePass == 3 && object.features == 0u && s.ior == 1.5) {
         vec3 ambientDiffuse, directDiffuse;
@@ -1413,7 +1405,7 @@ void main() {
         outColor = vec4(diffuse, orthographic ? max(gl_FragCoord.z, 1e-5) : gl_FragCoord.w);
         return;
     }
-    vec3 color = light.diffuse + light.specular + object.emissive.rgb * SAMPLE_SURFACE(emissiveTexture).rgb;
+    vec3 color = light.diffuse + light.specular + object.emissive.rgb * sampleSurface(emissiveTexture).rgb;
     color = applySurfaceAtmosphere(color, surfacePosition);
 #ifdef MATERIAL_REFRACTION
     // The copy already contains fog and aerial perspective along the background ray.

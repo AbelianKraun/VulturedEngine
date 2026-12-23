@@ -1,6 +1,3 @@
-#ifndef SAMPLE_SURFACE
-#define SAMPLE_SURFACE(map) texture(map, surfaceUv)
-#endif
 #ifndef DISPLACEMENT_FRAGMENT
 layout(location = 0) in vec3 worldPosition;
 layout(location = 1) in vec3 worldNormal;
@@ -37,9 +34,7 @@ vec3 surfaceNormal() {
 
     vec3 T = normalize(worldTangent.xyz - N * dot(N, worldTangent.xyz));
     vec3 B = cross(N, T) * worldTangent.w;
-    vec3 mapped = decodeSurfaceNormal(SAMPLE_SURFACE(normalTexture).xyz, NORMAL_BC5);
-    mapped.xy *= strength;
-    return normalize(mat3(T, B, N) * mapped);
+    return mappedNormal(normalTexture, mat3(T, B, N), strength, NORMAL_BC5, true);
 }
 #endif
 
@@ -80,11 +75,13 @@ void main() {
 #else
 #ifdef DISPLACEMENT_FRAGMENT
     evaluateDisplacement();
+#else
+    mapSurface(worldPosition, worldNormal, texCoord);
 #endif
-    vec4 base = SAMPLE_SURFACE(albedoTexture) * object.baseColor;
+    vec4 base = sampleSurface(albedoTexture) * object.baseColor;
     if (base.a < object.surface.w) discard;
     vec3 albedo = base.rgb;
-    vec3 mr = SAMPLE_SURFACE(metallicRoughnessTexture).rgb;
+    vec3 mr = sampleSurface(metallicRoughnessTexture).rgb;
     float metallic = object.surface.x * mr.b;
     float roughness = max(object.surface.y * mr.g, 0.045); // Zero roughness makes the highlight vanish.
 #if defined(MESH_DYNAMIC_LAYERS) && !defined(DISPLACEMENT_FRAGMENT)
@@ -111,11 +108,11 @@ void main() {
 #endif
 
     // Occlusion is baked ambient shadowing, so it must not dim direct light.
-    float occlusion = mix(1.0, SAMPLE_SURFACE(occlusionTexture).r, object.emissive.a);
+    float occlusion = mix(1.0, sampleSurface(occlusionTexture).r, object.emissive.a);
     vec3 color = lightSurface(surfacePosition, N, geometric, albedo, metallic, roughness, occlusion, object.toon);
-    color += object.emissive.rgb * SAMPLE_SURFACE(emissiveTexture).rgb;
+    color += object.emissive.rgb * sampleSurface(emissiveTexture).rgb;
 #ifdef PLANAR_MIRROR
-    color = planarMirror(color, worldPosition, N, texCoord, normalTexture);
+    color = planarMirror(color, worldPosition, N, sampleNormalMap(normalTexture).xy * 2.0 - 1.0);
 #endif
 
     outColor = vec4(applySurfaceAtmosphere(color, surfacePosition), base.a);

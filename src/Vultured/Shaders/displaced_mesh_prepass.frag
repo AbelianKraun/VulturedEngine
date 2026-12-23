@@ -5,6 +5,7 @@
 #define WEATHER_DEPTH
 #include "common.glsl"
 #include "displacement_fragment.glsl"
+#include "surface_mapping.glsl"
 #ifndef CUSTOM_SHADOW
 #include "fog_grid.glsl"
 #include "fog_surface.glsl"

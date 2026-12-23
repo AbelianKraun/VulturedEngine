@@ -21,6 +21,19 @@ public class Material : IDisposable
     public Vector4 BaseColor { get; set; }
     public Texture? HeightMap { get; internal init; }
     public DisplacementSettings Displacement { get; set; } = DisplacementSettings.Default;
+    /// <summary>Tiling, offset, rotation and scroll of every map's texture coordinates, or of the triplanar planes'.</summary>
+    public UvTransform Uv { get; set; } = UvTransform.Identity;
+    /// <summary>A separate transform for the normal map, applied to the mesh's UVs instead of <see cref="Uv"/>; null shares <see cref="Uv"/>.</summary>
+    public UvTransform? NormalUv { get; set; }
+    /// <summary>
+    /// Reads the maps at the mesh's UVs or projects them from three sides. A triplanar material takes no height relief,
+    /// and custom shaders and surface graphs keep the mesh's UVs.
+    /// </summary>
+    public TextureProjection Projection { get; set; }
+    /// <summary>Size in metres of one tile of a triplanar projection.</summary>
+    public float TriplanarScale { get; set; } = TextureMapping.DefaultScale;
+    /// <summary>How narrow the blend between the triplanar planes is, from 1 (wide) to 64 (almost a hard edge).</summary>
+    public float TriplanarSharpness { get; set; } = TextureMapping.DefaultSharpness;
     public MaterialLayers Layers { get; set; } = MaterialLayers.Default;
     public MaterialLayerMaps? LayerMaps { get; internal init; }
     public ShadingModel ShadingModel { get; set; }

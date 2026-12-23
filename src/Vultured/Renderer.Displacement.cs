@@ -16,7 +16,11 @@ public sealed unsafe partial class Renderer
     private Dictionary<object, (Texture Map, Vector4 Parameters)> _previousDisplacement = new(ReferenceEqualityComparer.Instance);
 
     private Vector4 EffectiveDisplacement(Material material) => material.Displacement.Pack(
-        material.HeightMap is not null && material is not CustomMaterial, _gd.SupportsTessellation);
+        material.HeightMap is not null && material is not CustomMaterial && material.Projection == TextureProjection.Uv,
+        _gd.SupportsTessellation);
+
+    internal static TextureMapping Mapping(Material material, double seconds) => TextureMapping.Pack(material.Uv, material.NormalUv,
+        material.Projection, material.TriplanarScale, material.TriplanarSharpness, seconds);
 
     private void WriteHeightMap(DescriptorSet set, Texture? map)
     {

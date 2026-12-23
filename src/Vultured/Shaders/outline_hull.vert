@@ -7,6 +7,8 @@ layout(location = 1) in vec3 normal;
 layout(location = 2) in vec2 uv;
 layout(location = 0) out vec3 worldPosition;
 layout(location = 1) out vec2 texCoord;
+layout(location = 2) out vec3 surfaceNormal;
+layout(location = 5) flat out int instanceIndex;
 
 void main() {
     ObjectData instance = objects.data[gl_InstanceIndex];
@@ -22,6 +24,8 @@ void main() {
     float distance = denominator > 1e-6 && clip.w > 0.0 ? width * clip.w * clip.w / denominator : 0.0;
     clip += distance * direction;
     worldPosition = world.xyz + distance * worldNormal;
-    texCoord = uv;
+    texCoord = materialUv(instance, uv);
+    surfaceNormal = worldNormal;
+    instanceIndex = gl_InstanceIndex;
     gl_Position = clip;
 }
