@@ -31,11 +31,34 @@ public sealed partial class AppServices
         }
     }
 
+    /// <summary>Finds the ground for feet: physics and terrain, from whoever runs the scene.</summary>
+    internal GroundProbe? Ground { get; init; }
+
+    /// <summary>
+    /// Applies the constraints of every animator, once physics, tweens and the characters have moved the nodes they follow
+    /// and before the scripts' LateUpdate, which so reads the final pose.
+    /// </summary>
+    internal void SolveConstraints(float seconds)
+    {
+        foreach (var (node, animator) in Animators)
+        {
+            if (animator.Constraints.Count == 0) continue;
+            animator.Ground = CharacterAbove(node)?.Character is { IsGrounded: false } ? null : Ground;
+            animator.SolveConstraints(seconds);
+        }
+    }
+
+    private (Node Node, Physics.CharacterController Character)? CharacterAbove(Node node)
+    {
+        for (var owner = node; owner is not null; owner = owner.Parent)
+            if (owner.Components?.Character is not null)
+                return GetCharacter(owner) is { IsDestroyed: false } character ? (owner, character) : null;
+        return null;
+    }
+
     private void WalkCharacter(Node node, RootMotionDelta motion, float seconds)
     {
-        var owner = node;
-        while (owner is not null && owner.Components?.Character is null) owner = owner.Parent;
-        if (owner is null || !(seconds > 0) || GetCharacter(owner) is not { IsDestroyed: false } character) return;
+        if (!(seconds > 0) || CharacterAbove(node) is not var (owner, character)) return;
         character.Move(Vector3.TransformNormal(motion.Translation, node.WorldMatrix) / seconds, seconds);
         owner.Transform.Rotation = Quaternion.Normalize(owner.Transform.Rotation * motion.Rotation);
     }

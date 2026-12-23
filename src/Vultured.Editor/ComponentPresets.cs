@@ -86,6 +86,8 @@ internal static class ComponentPresets
         var values = type.Serialize(settings);
         foreach (var field in type.Fields)
             if (field.IsNodeReference) values.Remove(field.Name);
+        foreach (var constraint in values["constraints"] as JsonArray ?? [])
+            (constraint!["targetNode"], constraint["poleNode"]) = (null, null);
         Directory.CreateDirectory(assets.TextureFile(Folder));
         var preset = new ComponentPreset(key, type, previous?.Default == true, values);
         Write(assets, preset);

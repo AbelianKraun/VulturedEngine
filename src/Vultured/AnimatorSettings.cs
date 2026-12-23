@@ -44,6 +44,8 @@ public sealed record AnimatorSettings
     public bool RootMotionVertical { get; init; }
     /// <summary>The bone whose motion is the root motion. Null is the topmost joint of the first skin.</summary>
     public string? RootBone { get; init; }
+    /// <summary>IK, look at and foot placement over the animated pose, applied in order.</summary>
+    public AnimatorConstraintSettings[]? Constraints { get; init; }
 
     /// <summary>
     /// An animator over <paramref name="model"/> with these settings. A name the model does not have, for example after a new
@@ -70,6 +72,7 @@ public sealed record AnimatorSettings
                 animator.Play(BlendSpace);
                 animator.Seek(StartTime);
             });
+        AddConstraints(animator, Report);
         animator.Playing = Play;
         return animator;
 
@@ -82,6 +85,28 @@ public sealed record AnimatorSettings
         void Report(string problem)
         {
             if (report) Log.Warning($"Animator on '{model.Root.Name}': {problem}");
+        }
+    }
+
+    /// <summary>Adds the authored constraints alone, reporting and leaving out those the model has no bones for.</summary>
+    internal void AddConstraints(Animator animator, Action<string> report)
+    {
+        foreach (var constraint in Constraints ?? [])
+            try
+            {
+                animator.AddConstraint(constraint.Create(id =>
+                {
+                    var target = FindNode(animator.Model.Root, id);
+                    if (target is null) report($"constraint '{constraint.Name}' follows a node that is not in the scene.");
+                    return target;
+                }));
+            }
+            catch (ArgumentException error) { report(error.Message); }
+
+        static Node? FindNode(Node within, string id)
+        {
+            while (within.Parent is { } parent) within = parent;
+            return Guid.TryParse(id, out var guid) ? Scene.AuthoredNodes(within).FirstOrDefault(node => node.Id == guid) : null;
         }
     }
 }

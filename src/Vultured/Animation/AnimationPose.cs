@@ -56,6 +56,17 @@ internal sealed class AnimationRig
 
     public int Find(string name) => Array.IndexOf(Names, name);
 
+    /// <summary>The position of <paramref name="node"/> in the model's space with the model at rest.</summary>
+    public Vector3 RestPosition(int node) => Vector3.Transform(Translation[node], ParentRest(node));
+
+    /// <summary>The rotation of <paramref name="node"/> in the model's space with the model at rest.</summary>
+    public Quaternion RestRotation(int node)
+    {
+        var rotation = Rotation[node];
+        for (var parent = Parents[node]; parent >= 0; parent = Parents[parent]) rotation = Rotation[parent] * rotation;
+        return Quaternion.Normalize(rotation);
+    }
+
     /// <summary>The rest transform of <paramref name="node"/>'s parent in the model's space.</summary>
     public Matrix4x4 ParentRest(int node)
     {
@@ -107,6 +118,15 @@ internal sealed class AnimationPose
         _restRotation.CopyTo(Rotation, 0);
         _restScale.CopyTo(Scale, 0);
         Array.Clear(Animated);
+    }
+
+    /// <summary>Takes the values of another pose of the same rig. The rest pose stays this one's.</summary>
+    public void CopyFrom(AnimationPose other)
+    {
+        other.Translation.CopyTo(Translation, 0);
+        other.Rotation.CopyTo(Rotation, 0);
+        other.Scale.CopyTo(Scale, 0);
+        other.Animated.CopyTo(Animated, 0);
     }
 
     /// <summary>Gives a node another rest transform than the rig's.</summary>

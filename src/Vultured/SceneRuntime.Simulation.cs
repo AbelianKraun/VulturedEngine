@@ -122,6 +122,30 @@ public sealed partial class SceneRuntime
     private WaterBody? FindWater(string id) =>
         Guid.TryParse(id, out var guid) ? Scene.AuthoredNodes(_scene.Root).FirstOrDefault(node => node.Id == guid)?.Runtime.Water : null;
 
+    /// <summary>
+    /// The ground under a foot: the nearer of what physics holds and the drawn terrain, which may have no collider. A scene
+    /// without bodies has no physics world, and asking must not make one.
+    /// </summary>
+    private bool ProbeGround(Vector3 origin, float distance, uint layers, Node self, out Vector3 point, out Vector3 normal)
+    {
+        (point, normal) = (origin with { Y = float.NegativeInfinity }, Vector3.UnitY);
+        var ray = new Ray(origin, -Vector3.UnitY);
+        var filter = new QueryFilter { LayerMask = layers };
+        if (_physics?.Raycast(ray, distance, out var hit, filter) == true)
+        {
+            // Rarely the character's own body, such as something in its hand, is in the way: look past all of it.
+            if (IsOwn(hit)) hit = _physics.RaycastAll(ray, distance, _groundHits, filter) > 0 ? _groundHits.Find(item => !IsOwn(item)) : default;
+            if (hit.Body is not null) (point, normal) = (hit.Point, hit.Normal);
+        }
+        if (_application?.Renderer.Terrain is { } terrain && terrain.Heightfield.FindBelow(origin, distance, out var land, out var slope) && land.Y > point.Y)
+            (point, normal) = (land, slope);
+        return float.IsFinite(point.Y);
+
+        bool IsOwn(RaycastHit item) => item.Body?.Tag is Node node && ConstrainedPose.IsWithin(node, self);
+    }
+
+    private readonly List<RaycastHit> _groundHits = [];
+
     private void DisposeSimulation()
     {
         foreach (var node in _deformables.Keys.ToArray()) RemoveDeformable(node);

@@ -6,7 +6,7 @@ using Silk.NET.Input;
 /// <summary>
 /// Animation in one valley: the easing gallery with a sequence, a parallel group and a curve-driven light in front,
 /// two toon explorers on the left, two GPU-skinned ribbons on the right and a mannequin that walks by root motion beside
-/// the gallery. P pauses them all.
+/// the gallery, with another on its left that climbs over blocks by constraints. P pauses them all, C looks closer at the blocks.
 /// </summary>
 internal sealed partial class AnimationScene : DemoScene
 {
@@ -26,15 +26,16 @@ internal sealed partial class AnimationScene : DemoScene
     private AnimationClip _clip = null!;
     private float _elapsed;
     private bool _paused;
+    private bool _closeUp;
     private int _ramp;
 
     public override string Name => "animation";
     public override string Description =>
-        "Easing gallery, tween sequences and groups, a ping-pong light curve, GPU skinning, a mannequin blending idle, walk and run, and toon-shaded explorers with outlines.";
+        "Easing gallery, tween sequences and groups, a ping-pong light curve, GPU skinning, a mannequin blending idle, walk and run, another whose feet, gaze and arm follow steps and a lantern, and toon-shaded explorers with outlines.";
 
     protected override void OnLoad()
     {
-        PlaceCamera(new(0, 10.5f, 11.8f), new(0, 0.6f, 0.2f));
+        LookAtStations();
         Scene.Lighting = Scene.Lighting with
         {
             SkyZenith = new(0.09f, 0.26f, 0.50f),
@@ -52,6 +53,12 @@ internal sealed partial class AnimationScene : DemoScene
         AddToonStation();
         AddSkinningStation();
         AddWalkingStation();
+    }
+
+    private void LookAtStations()
+    {
+        if (_closeUp) PlaceCamera(Climbing + new Vector3(-0.6f, 2.6f, 6.4f), Climbing + new Vector3(0, 1.5f, 0));
+        else PlaceCamera(new(0, 10.5f, 11.8f), new(0, 0.6f, 0.2f));
     }
 
     private void AddGallery()
@@ -232,6 +239,10 @@ internal sealed partial class AnimationScene : DemoScene
         switch (key)
         {
             case Key.P: _paused = !_paused; break;
+            case Key.C:
+                _closeUp = !_closeUp;
+                LookAtStations();
+                break;
             case Key.H: Scene.Rendering.Outlines.InvertedHull = !Scene.Rendering.Outlines.InvertedHull; break;
             case Key.E: Scene.Rendering.Outlines.ScreenSpace = !Scene.Rendering.Outlines.ScreenSpace; break;
             case Key.V: Scene.Rendering.Fog.Enabled = !Scene.Rendering.Fog.Enabled; break;
@@ -262,6 +273,7 @@ internal sealed partial class AnimationScene : DemoScene
         _runtime!.Update(Time);
 
         DrawWalkingLabels();
+        DrawClimbingLabels();
         foreach (var (ease, position) in _labels) DrawWorldLabel(ease.ToString(), position, 12);
         DrawWorldLabel("Sequence", Gallery + new Vector3(-3.4f, 0.12f, 3.95f));
         DrawWorldLabel("Parallel group", Gallery + new Vector3(0, 0.12f, 3.95f));
@@ -270,7 +282,7 @@ internal sealed partial class AnimationScene : DemoScene
         DrawWorldLabel("Alpha cutout skin", Skinning + new Vector3(1.4f, 3.4f, 0));
         DrawWorldLabel("Toon explorers", Toon + new Vector3(0, 3.5f, 0));
         DrawHint($"P  {(_paused ? "Resume" : "Pause")}    H  Hull outline {On(Scene.Rendering.Outlines.InvertedHull)}    " +
-            $"E  Edges {On(Scene.Rendering.Outlines.ScreenSpace)}    R  Ramp {RampNames[_ramp]}    V  Fog {On(Scene.Rendering.Fog.Enabled)}    T  Pace    G  Wave");
+            $"E  Edges {On(Scene.Rendering.Outlines.ScreenSpace)}    R  Ramp {RampNames[_ramp]}    V  Fog {On(Scene.Rendering.Fog.Enabled)}    T  Pace    G  Wave    F  Feet    K  Reach    C  Closer");
 
         static string On(bool value) => value ? "ON" : "OFF";
     }

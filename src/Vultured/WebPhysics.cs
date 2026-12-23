@@ -51,7 +51,19 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
     }
 
     public WebRaycastHit? Raycast(Ray ray, float maxDistance = float.PositiveInfinity,
-        uint layers = uint.MaxValue, bool includeTriggers = false, Node? ignore = null)
+        uint layers = uint.MaxValue, bool includeTriggers = false, Node? ignore = null) =>
+        Raycast(ray, maxDistance, layers, includeTriggers, ignore, within: null);
+
+    /// <summary>The ground under a foot, for <see cref="FootPlacement"/>: authored colliders only, since there is no terrain here.</summary>
+    internal bool ProbeGround(Vector3 origin, float distance, uint layers, Node self, out Vector3 point, out Vector3 normal)
+    {
+        var hit = Raycast(new Ray(origin, -Vector3.UnitY), distance, layers, includeTriggers: false, ignore: null, within: self);
+        (point, normal) = hit is { } ground ? (ground.Point, ground.Normal) : default;
+        return hit is not null;
+    }
+
+    /// <param name="within">Colliders under this node are ignored too.</param>
+    private WebRaycastHit? Raycast(Ray ray, float maxDistance, uint layers, bool includeTriggers, Node? ignore, Node? within)
     {
         if (!float.IsFinite(ray.Direction.LengthSquared()) || ray.Direction.LengthSquared() <= 0 ||
             !float.IsFinite(ray.Origin.LengthSquared()) || !(maxDistance >= 0)) return null;
@@ -59,6 +71,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
         WebRaycastHit? best = null;
         foreach (var (node, body, world, inverse) in Colliders(layers, includeTriggers, ignore))
         {
+            if (within is not null && ConstrainedPose.IsWithin(node, within)) continue;
             var local = ray.Transform(inverse);
             float distance;
             Vector3 normal;

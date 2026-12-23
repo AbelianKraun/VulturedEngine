@@ -104,6 +104,7 @@ public sealed partial class SceneRuntime : IDisposable
             RemoveDeformable = RemoveDeformable,
             ResolveSoftWorld = GetSoftWorld,
             Animators = _animators,
+            Ground = ProbeGround,
             Nodes = new(AddNodes, RemoveNodes, assets.ReadPrefab),
         };
 
@@ -192,6 +193,7 @@ public sealed partial class SceneRuntime : IDisposable
     /// <summary>The scripts' LateUpdate, then what follows the nodes to where they ended up this frame.</summary>
     internal void LateUpdate(Time time)
     {
+        _services.SolveConstraints((float)time.Delta);
         _scripts!.LateUpdate(time);
         _trails.Follow(time.Delta);
         UpdateCameras();

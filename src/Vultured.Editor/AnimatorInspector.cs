@@ -16,7 +16,7 @@ internal sealed partial class EditorApp
     {
         var node = nodes[0];
         if (name == "clipIndex") return DrawClipChoice(node, settings);
-        if (name is not ("blendSpace" or "parameters" or "blendSpaces" or "layers" or "rootBone")) return false;
+        if (name is not ("blendSpace" or "parameters" or "blendSpaces" or "layers" or "rootBone" or "constraints")) return false;
         var animator = settings.Deserialize<AnimatorSettings>(Workspace.Json)!;
         var instance = MatchesPreviewModel(node, settings) ? _graphics.InstanceFor(node) : null;
         var clips = instance?.Clips.Select(clip => clip.Name).Distinct().ToArray() ?? [];
@@ -37,6 +37,9 @@ internal sealed partial class EditorApp
                 break;
             case "layers":
                 DrawAnimatorLayers(settings, animator, [.. clips, .. spaces.Select(space => space.Name)], bones);
+                break;
+            case "constraints":
+                DrawAnimatorConstraints(settings, animator, instance, bones);
                 break;
             case "rootBone":
                 var bone = animator.RootBone;
@@ -225,6 +228,11 @@ internal sealed partial class EditorApp
         {
             var weight = layer.Weight;
             if (EditorWidgets.SliderFloat($"{layer.Name} weight##live", ref weight, 0, 1)) layer.Weight = Math.Clamp(weight, 0, 1);
+        }
+        foreach (var constraint in animator.Constraints)
+        {
+            var weight = constraint.Weight;
+            if (EditorWidgets.SliderFloat($"{constraint.Name} weight##constraint", ref weight, 0, 1)) constraint.Weight = Math.Clamp(weight, 0, 1);
         }
         ImGui.BeginDisabled();
     }

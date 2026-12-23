@@ -83,10 +83,55 @@ animator.UseRootMotion(RootMotionMode.Script, "Hips", vertical: true);
 
 Bob and lean stay in the pose. Pass `vertical: true` for clips that climb; with `Character` it has no effect, since gravity moves the controller up and down. With `Character`, turn off the controller's **Keyboard** setting, which would walk it a second time. Only the base layer gives root motion.
 
+## Constraints
+
+Clips know nothing of the scene: a walk made for a flat floor cuts through steps, and a hand passes beside the handle. Constraints correct the pose after the clips are blended, so a foot stands on the step, a hand reaches the handle and a head turns to what matters.
+
+| Constraint | What it does |
+|---|---|
+| `TwoBoneIk` | bends an arm or a leg so that its last bone reaches `Target` |
+| `LookAtConstraint` | turns a head, or a chain of bones up from it, to face `Target` |
+| `FootPlacement` | stands the feet on the ground under them, with the hips and soles to match |
+
+Write them in the Animator component, or add them to a running Animator from a script:
+
+```csharp
+private TwoBoneIk _reach = null!;
+
+public override void Start()
+{
+    var animator = App.GetAnimator(Node)!;
+    _reach = animator.AddConstraint(new TwoBoneIk("Reach", "Hand.R") { Target = Scene.Root.Find("Handle"), Weight = 0 });
+    animator.AddConstraint(new LookAtConstraint("Gaze", "Head", bones: 2) { Target = Scene.Root.Find("Bird") });
+    animator.AddConstraint(new FootPlacement("Feet", ["Foot.L", "Foot.R"]));
+}
+
+public override void Update(Time time) => _reach.Weight = MathF.Min(1, _reach.Weight + time.Delta * 3);
+
+public override void Stop() => App.GetAnimator(Node)?.RemoveConstraint(_reach);
+```
+
+`FindConstraint<FootPlacement>("Feet")` gets one that the component made. Bones and names are fixed when a constraint is created; everything else can change at any time. `Weight` goes from 0, the animation alone, to 1. Raise and lower it over a few frames so that a limb does not jump. An unknown bone or a name already in use throws an `ArgumentException`; in a component, a constraint that the model has no bones for is logged and left out.
+
+**Order.** Constraints run in the order of `Constraints`, each on the result of those before it, once a frame: after `Update`, tweens and physics, and before `LateUpdate`. So a target moved in `Update` is reached in the same frame, and `LateUpdate` reads the final pose. If `LateUpdate` moves a target, call `animator.SolveConstraints()` to apply them again.
+
+**Two-bone IK.** Name the last bone: the hand or the foot. The two bones above it bend, and joints between them, such as twist bones, are not supported. The elbow or knee keeps the direction it has in the clip unless `Pole`, a node, says where to point it. `Bend` is the direction for a limb that the clip leaves straight. `MatchRotation` goes from 0 to 1 and gives the hand the target's rotation. A target out of reach straightens the limb towards it.
+
+**Look-at.** `Bones` is how many bones share the turn, counting up from the named one: 2 is head and neck. `Forward` is the way the bone faces with the model at rest, +Z by default. `MaxYaw` and `MaxPitch` limit the turn in degrees, and `Smoothing` is the time in seconds to follow a target. When the target leaves the scene or becomes null, the gaze returns to the animation.
+
+**Foot placement.** The clip must walk on a flat floor at the height of the Animator's node. Each foot keeps its height over that floor, now over the ground below it. The hips move until the lower foot reaches. `StepHeight` is how far the ground may be above or below the node, `MaxTilt` limits how far the soles follow a slope, `FootHeight` is the ankle's height over the sole (0 takes it from the model) and `LayerMask` picks the collision layers to stand on. The character's own colliders are ignored. While a character controller on the node or above it is in the air, the feet follow the clip. `FeetOnGround` and `PelvisOffset` tell what it did.
+
+- On desktop the feet stand on physics colliders and on the terrain.
+- In the browser they stand on the box, sphere, capsule and mesh colliders of **Body** components. There is no terrain there.
+
+**Holding objects.** Every bone is a node, so parent an object to it: `Node.Find("Hand.R")!.Add(sword)`, or drag it onto the bone in the **Hierarchy**. It follows the pose, constraints included. For a two-handed tool, give it a child node at the second grip and make that the `Target` of the other hand.
+
 ## In the editor
 
-The Animator card has the clip or blend space to start with, the starting parameters, blend spaces, layers with their masks, and root motion. Without a blend space or layers the preview shows the chosen clip; otherwise pick one in **Preview** to scrub it. **Events of** the clip adds a marker at the preview time. In Play the card shows what is playing, with sliders for the parameters and layer weights; they change only the running scene.
+The Animator card has the clip or blend space to start with, the starting parameters, blend spaces, layers with their masks, constraints, and root motion. Without a blend space or layers the preview shows the chosen clip; otherwise pick one in **Preview** to scrub it. **Events of** the clip adds a marker at the preview time. In Play the card shows what is playing, with sliders for the parameters and the weights of layers and constraints; they change only the running scene.
 
-From the command line, `component_set` takes `blendSpaces`, `blendSpace`, `parameters`, `layers`, `rootMotion` and `rootBone`, `asset_animation_events` replaces a clip's events, and `asset_model_inspect` lists clips, events and bones.
+**Constraints** adds one on the bones that its usual names suggest (hand, head, foot). Pick bones by name and targets among the scene's nodes. The preview applies them to the skin as you move a target or edit a value, with feet on the authored colliders and the terrain; bone nodes, and what is parented to them, move only in Play.
 
-The **animation** Sandbox scene has a mannequin that uses all of this: **T** changes its pace and **G** makes it wave.
+From the command line, `component_set` takes `blendSpaces`, `blendSpace`, `parameters`, `layers`, `constraints`, `rootMotion` and `rootBone`, `asset_animation_events` replaces a clip's events, and `asset_model_inspect` lists clips, events and bones.
+
+The **animation** Sandbox scene has a mannequin that uses all of this: **T** changes its pace and **G** makes it wave. Another one walks over blocks with constraints: **F** fades its foot placement, **K** makes an arm point at the lantern its head follows, and **C** looks closer.

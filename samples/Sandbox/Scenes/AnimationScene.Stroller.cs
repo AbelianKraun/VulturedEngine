@@ -15,7 +15,8 @@ internal sealed partial class AnimationScene
     /// </summary>
     private void AddWalkingStation()
     {
-        var data = StrollerClips.Create();
+        var data = StrollerClips.Create(RagdollHumanoid.Create(new(0.92f, 0.9f, 0.86f, 1)));
+        var climber = AddClimbingStation();
         var model = Own(Model.Create(Device, Renderer, data));
         var walker = Scene.Root.Add(ModelHierarchy.CreateHierarchy(data, "stroller"));
         walker.Name = "Stroller";
@@ -44,14 +45,15 @@ internal sealed partial class AnimationScene
                 RootMotion = RootMotionMode.Node,
             },
         };
-        foreach (var node in walker.Children) Resolve(node);
+        DressMannequin(walker, model);
 
         var track = Scene.Root.Add(new Node("Stroller circle"));
         track.Transform.Position = Walking;
         _runtime = new SceneRuntime(App, Scene, assets: new SceneRuntimeResources
         {
-            ReadModel = key => key == "stroller" ? data : throw new FileNotFoundException(key),
+            ReadModel = key => key == "stroller" ? data : key == "climber" ? climber : throw new FileNotFoundException(key),
         });
+        AddClimberScript();
         _stroller = _runtime.App.AddBehaviour<StrollerScript>(walker, script =>
         {
             script.Circle = track;
@@ -60,19 +62,20 @@ internal sealed partial class AnimationScene
             script.RightPaint = NoInk(Paint(new(0.98f, 0.38f, 0.08f, 1)));
         });
 
-        // Hull outlines would cover something this small.
-        static Material NoInk(Material material)
-        {
-            material.OutlineWidth = 0;
-            return material;
-        }
+    }
 
-        void Resolve(Node node)
-        {
-            if (node.Components?.MeshRenderer?.Mesh is { } key && model.FindPart(key[(key.IndexOf('#') + 1)..])?.MeshRenderer is { } part)
-                (node.MeshRenderer!.Mesh, node.MeshRenderer.Material) = (part.Mesh, NoInk(part.Material!));
-            foreach (var child in node.Children) Resolve(child);
-        }
+    /// <summary>Hull outlines would cover something this small.</summary>
+    private static Material NoInk(Material material)
+    {
+        material.OutlineWidth = 0;
+        return material;
+    }
+
+    private static void DressMannequin(Node node, Model model)
+    {
+        if (node.Components?.MeshRenderer?.Mesh is { } key && model.FindPart(key[(key.IndexOf('#') + 1)..])?.MeshRenderer is { } part)
+            (node.MeshRenderer!.Mesh, node.MeshRenderer.Material) = (part.Mesh, NoInk(part.Material!));
+        foreach (var child in node.Children) DressMannequin(child, model);
     }
 
     private void DrawWalkingLabels()
@@ -146,16 +149,16 @@ internal sealed class StrollerScript : KeyScript
             Log.Info($"Animation demo: upper body {(_upperBody.ClipIndex < 0 ? "follows the walk" : "waves")}");
         }
         _animator.SetFloat("speed", float.Lerp(Speed, Paces[_pace].Speed, 1 - MathF.Exp(-time.Delta / Response)));
-        Steer();
+        Steer(Node, Circle.Transform.Position, Radius);
     }
 
     /// <summary>Faces along the circle, turning back towards it: the distance covered is the clips' own.</summary>
-    private void Steer()
+    public static void Steer(Node walker, Vector3 center, float radius)
     {
-        var offset = Node.Transform.Position - Circle.Transform.Position;
+        var offset = walker.Transform.Position - center;
         var around = MathF.Atan2(-offset.Z, offset.X);
-        var correction = Math.Clamp((new Vector2(offset.X, offset.Z).Length() - Radius) * 0.8f, -0.5f, 0.5f);
-        Node.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, around + MathF.PI + correction);
+        var correction = Math.Clamp((new Vector2(offset.X, offset.Z).Length() - radius) * 0.8f, -0.5f, 0.5f);
+        walker.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, around + MathF.PI + correction);
     }
 
     public override void OnAnimationEvent(AnimationEvent marker)
@@ -186,9 +189,8 @@ internal static class StrollerClips
     public const float RunSpeed = 3.2f;
     private const float Leg = 0.97f;
 
-    public static ImportedModel Create()
+    public static ImportedModel Create(ImportedModel model)
     {
-        var model = RagdollHumanoid.Create(new(0.92f, 0.9f, 0.86f, 1));
         var bones = model.Nodes.Select((node, index) => (node.Name, index)).ToDictionary(entry => entry.Name, entry => entry.index);
         var rest = model.Nodes[bones["Pelvis"]].Translation;
         return model with

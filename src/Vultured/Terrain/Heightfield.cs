@@ -82,6 +82,17 @@ public sealed class Heightfield
         return Vector3.Normalize(new Vector3(-dx, 1, -dz));
     }
 
+    /// <summary>The surface straight below <paramref name="origin"/> and at most <paramref name="distance"/> away; false outside the field.</summary>
+    internal bool FindBelow(Vector3 origin, float distance, out Vector3 point, out Vector3 normal)
+    {
+        (point, normal) = (default, default);
+        if (origin.X < Origin.X || origin.X > Origin.X + WorldSize || origin.Z < Origin.Y || origin.Z > Origin.Y + WorldSize) return false;
+        var height = GetHeight(origin.X, origin.Z);
+        if (height > origin.Y || height < origin.Y - distance) return false;
+        (point, normal) = (origin with { Y = height }, GetNormal(origin.X, origin.Z));
+        return true;
+    }
+
     /// <summary>Slope angle in radians at a world position: 0 on flat ground, towards pi/2 on cliffs.</summary>
     public float GetSlope(float x, float z) => MathF.Acos(Math.Clamp(GetNormal(x, z).Y, -1f, 1f));
 

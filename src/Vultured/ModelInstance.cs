@@ -127,19 +127,47 @@ public sealed class ModelInstance
     /// </summary>
     internal void ApplyPose()
     {
+        ApplyNodes(NodePose);
+        ApplySkins(Pose);
+    }
+
+    internal bool HasSkins => _skins.Length > 0;
+
+    internal void ApplySkins(AnimationPose pose)
+    {
+        foreach (var skin in _skins) skin.Sample(pose);
+    }
+
+    /// <summary>Turns the scene node of a bone, until the next <see cref="ApplyNodes"/>.</summary>
+    internal void WriteRotation(int bone, Quaternion rotation)
+    {
+        if (!_poses.TryGetValue(bone, out var rest)) return;
+        rest.Node.Transform.Rotation = rotation;
+        _applied[bone] |= PoseParts.Rotation;
+    }
+
+    /// <summary>Moves the scene node of a bone, until the next <see cref="ApplyNodes"/>.</summary>
+    internal void WritePosition(int bone, Vector3 position)
+    {
+        if (!_poses.TryGetValue(bone, out var rest)) return;
+        rest.Node.Transform.Position = position;
+        _applied[bone] |= PoseParts.Translation;
+    }
+
+    internal void ApplyNodes(AnimationPose pose)
+    {
         foreach (var (id, rest) in _poses)
         {
-            var (now, before) = (NodePose.Animated[id], _applied[id]);
+            var (now, before) = (pose.Animated[id], _applied[id]);
             if ((now | before) == PoseParts.None) continue;
             var transform = rest.Node.Transform;
-            if ((now & PoseParts.Translation) != 0) transform.Position = NodePose.Translation[id];
+            if ((now & PoseParts.Translation) != 0) transform.Position = pose.Translation[id];
             else if ((before & PoseParts.Translation) != 0) transform.Position = rest.Position;
-            if ((now & PoseParts.Rotation) != 0) transform.Rotation = NodePose.Rotation[id];
+            if ((now & PoseParts.Rotation) != 0) transform.Rotation = pose.Rotation[id];
             else if ((before & PoseParts.Rotation) != 0) transform.Rotation = rest.Rotation;
-            if ((now & PoseParts.Scale) != 0) transform.Scale = NodePose.Scale[id];
+            if ((now & PoseParts.Scale) != 0) transform.Scale = pose.Scale[id];
             else if ((before & PoseParts.Scale) != 0) transform.Scale = rest.Scale;
             _applied[id] = now;
         }
-        foreach (var skin in _skins) skin.Sample(Pose);
     }
 }

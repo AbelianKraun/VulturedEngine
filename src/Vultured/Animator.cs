@@ -18,6 +18,8 @@ public sealed class Animator
     private readonly List<AnimationEvent> _raised = [];
     private readonly IReadOnlyList<AnimationMarker>[] _events;
     private readonly PoseBlend _blend;
+    private readonly List<AnimatorConstraint> _constraints = [];
+    private ConstrainedPose? _constrained;
     private RootTrack? _root;
 
     public Animator(ModelInstance model)
@@ -176,6 +178,49 @@ public sealed class Animator
         Evaluate();
         return true;
     }
+
+    /// <summary>The constraints over the animated pose, in the order they apply.</summary>
+    public IReadOnlyList<AnimatorConstraint> Constraints => _constraints;
+
+    /// <summary>Adds a constraint after the others: a <see cref="TwoBoneIk"/>, <see cref="LookAtConstraint"/> or <see cref="FootPlacement"/>.</summary>
+    /// <exception cref="ArgumentException">The name is taken, the model lacks a bone it names, or it was added before.</exception>
+    public T AddConstraint<T>(T constraint) where T : AnimatorConstraint
+    {
+        if (_constraints.Exists(other => other.Name == constraint.Name))
+            throw new ArgumentException($"There is already a constraint '{constraint.Name}'.", nameof(constraint));
+        constraint.Bind(Model.Rig);
+        _constraints.Add(constraint);
+        return constraint;
+    }
+
+    /// <summary>The constraint called <paramref name="name"/>, or null when there is none of this type.</summary>
+    public T? FindConstraint<T>(string name) where T : AnimatorConstraint => _constraints.Find(constraint => constraint.Name == name) as T;
+
+    /// <summary>Removes a constraint and poses the model without it.</summary>
+    public bool RemoveConstraint(AnimatorConstraint constraint)
+    {
+        if (!_constraints.Remove(constraint)) return false;
+        Evaluate();
+        SolveConstraints();
+        return true;
+    }
+
+    /// <summary>
+    /// Applies the constraints to the animated pose. The scene does it every frame before the scripts' LateUpdate: call it
+    /// only after moving a target there, or after <see cref="Evaluate"/>, which shows the pose without them.
+    /// <paramref name="seconds"/> is the time the smoothing moves on.
+    /// </summary>
+    public void SolveConstraints(float seconds = 0)
+    {
+        if (_constraints.Count == 0) return;
+        _constrained ??= new(Model);
+        if (!_constrained.Begin(Ground)) return;
+        for (var index = 0; index < _constraints.Count; index++) _constraints[index].Solve(_constrained, seconds);
+        _constrained.End();
+    }
+
+    /// <summary>What a <see cref="FootPlacement"/> stands on, given by the scene that runs the animator.</summary>
+    internal GroundProbe? Ground { get; set; }
 
     /// <summary>The markers of a clip in order of time: those of its import settings and those added here.</summary>
     public IReadOnlyList<AnimationMarker> Events(int clip) => _events[clip];

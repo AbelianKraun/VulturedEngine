@@ -283,6 +283,11 @@ internal sealed class PrefabAssets(ProjectAssets assets)
             Rewrite(components["ripple"], "waterNode");
             Rewrite(components["electricArc"], "endNode");
             Rewrite(components["electricArc"], "pathNode");
+            foreach (var constraint in components["animator"]?["constraints"] as JsonArray ?? [])
+            {
+                Rewrite(constraint, "targetNode");
+                Rewrite(constraint, "poleNode");
+            }
         }
         return copy;
 
