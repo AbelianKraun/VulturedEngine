@@ -30,6 +30,8 @@ internal readonly record struct SpriteBatch(Texture? Texture, Texture? Normal, b
 /// </summary>
 internal sealed class SpriteBatcher
 {
+    private Vector2? _parallaxEye;
+    private float _pixelGrid;
     private readonly List<SpriteBatch> _batches = [];
     private SpriteInstance[] _instances = [];
     private ulong[] _keys = [];
@@ -48,12 +50,14 @@ internal sealed class SpriteBatcher
         Grow(ref _keys, items.Length);
         Grow(ref _order, items.Length);
         var frustum = new Frustum(viewProjection);
-        var (eye, forward) = (camera.Position, camera.Forward);
+        var (eye, forward) = (camera.Eye, camera.Forward);
+        _parallaxEye = camera.IgnoresParallax ? null : new(eye.X, eye.Y);
+        _pixelGrid = camera.PixelGrid;
         var (count, pieces) = (0, 0);
         for (var index = 0; index < items.Length; index++)
         {
             ref readonly var item = ref items[index];
-            if ((item.LayerMask & layerMask) == 0 || item.Settings.Tint.W <= 0 || !frustum.Intersects(Bounds(item))) continue;
+            if ((item.LayerMask & layerMask) == 0 || item.Settings.Tint.W <= 0 || !frustum.Intersects(Shifted(Bounds(item), Shift(item.Settings)))) continue;
             _keys[count] = SortKey(item, eye, forward, sort);
             _order[count++] = index;
             pieces += item.Sprite.Quads.Length;
@@ -90,16 +94,29 @@ internal sealed class SpriteBatcher
         return new BoundingSphere(new(min + size / 2, 0), size.Length() / 2).Transform(item.World);
     }
 
+    /// <summary>What parallax adds to a sprite's position for the camera of the view.</summary>
+    private Vector3 Shift(SpriteSettings settings) =>
+        _parallaxEye is { } eye && settings.Parallax != Vector2.One ? new(eye * (Vector2.One - settings.Parallax), 0) : default;
+
+    private static BoundingSphere Shifted(BoundingSphere bounds, Vector3 shift) => bounds with { Center = bounds.Center + shift };
+
     private void Add(in SpriteItem item)
     {
         var (sprite, settings, world) = (item.Sprite, item.Settings, item.World);
         var x = new Vector3(world.M11, world.M12, world.M13) * (settings.FlipX ? -1 : 1);
         var y = new Vector3(world.M21, world.M22, world.M23) * (settings.FlipY ? -1 : 1);
         var first = InstanceCount;
+        var at = world.Translation + Shift(settings);
+        if (_pixelGrid > 0 && sprite.Quads.Length > 0 && x.Y == 0 && y.X == 0)
+        {
+            // An upright sprite starts on a whole pixel of the grid. A turned one has no edges to put there.
+            var corner = at + x * sprite.Quads[0].Min.X + y * sprite.Quads[0].Min.Y;
+            at += new Vector3(MathF.Round(corner.X * _pixelGrid) / _pixelGrid - corner.X, MathF.Round(corner.Y * _pixelGrid) / _pixelGrid - corner.Y, 0);
+        }
         foreach (ref readonly var quad in sprite.Quads)
             _instances[InstanceCount++] = new()
             {
-                Origin = new(world.Translation + x * quad.Min.X + y * quad.Min.Y, settings.NormalStrength),
+                Origin = new(at + x * quad.Min.X + y * quad.Min.Y, settings.NormalStrength),
                 AxisX = new(x * quad.Size.X, quad.Repeat.X),
                 AxisY = new(y * quad.Size.Y, quad.Repeat.Y),
                 Uv = quad.Uv,

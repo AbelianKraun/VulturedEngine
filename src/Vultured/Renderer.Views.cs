@@ -162,9 +162,15 @@ public sealed unsafe partial class Renderer
             var area = view.Viewport.Resolve(extent);
             if (area.Extent.Width == 0 || area.Extent.Height == 0) continue;
 
+            // A 2D camera that upscales draws a picture of one pixel per art pixel, which the end of the post chain enlarges.
+            var small = view.Camera.Flat?.Small(view.Camera);
+            var pixels = small is null ? null : view.Camera.Flat!.Layout;
+            var camera = small ?? view.Camera;
+            var size = pixels is { } layout ? new Extent2D((uint)layout.Width, (uint)layout.Height) : area.Extent;
+
             var slot = viewIndex * FramesInFlight + _frameIndex;
             ref var data = ref GetViewFrame(viewIndex);
-            var targets = GetViewTargets(viewIndex, area.Extent);
+            var targets = GetViewTargets(viewIndex, size);
             var post = targets?.Post ?? _post;
             var frameSet = data.DescriptorSet;
             var depth = targets?.Depth ?? _depth;
@@ -175,37 +181,37 @@ public sealed unsafe partial class Renderer
                 ? _fog : targets.Fog ??= new VolumetricFogPass(_gd, _frameLayout, FramesInFlight);
             WriteImage(frameSet, 19, fog.Sampler, fog.View);
             _screenPasses = targets is null ? primaryScreen : targets.Screen;
-            var frameLighting = ApplyWeather(PrepareAtmosphere(view.Camera, in lighting, area.Extent));
+            var frameLighting = ApplyWeather(PrepareAtmosphere(camera, in lighting, size));
             var viewLights = WeatherLights(pointLights, electricArcs, view.LayerMask);
-            var uniforms = BuildUniforms(view.Camera, area.Extent, slot, in frameLighting, viewLights, spotLights, rectLights);
+            var uniforms = BuildUniforms(camera, size, slot, in frameLighting, viewLights, spotLights, rectLights);
             var terrainVisible = (view.LayerMask & TerrainLayerMask) != 0;
             var viewItems = ItemsInLayers(items, view.LayerMask);
             PrepareLocalShadows(ref uniforms, frameSet, viewItems, terrainVisible);
             SetAtmosphereUniforms(ref uniforms);
-            PrepareWeather(ref uniforms, frameSet, view.Camera);
+            PrepareWeather(ref uniforms, frameSet, camera);
             PrepareElectricity(slot, electricArcs, view.LayerMask);
-            uniforms.FogGrid = fog.Prepare(_frameIndex, Fog, in uniforms.ViewProjection, view.Camera.Near, view.Camera.Far, uniforms.CloudWind.Z, _weather?.Current);
+            uniforms.FogGrid = fog.Prepare(_frameIndex, Fog, in uniforms.ViewProjection, camera.Near, camera.Far, uniforms.CloudWind.Z, _weather?.Current);
             var settings = view.PostProcessing ?? PostProcessing;
-            PrepareScreenSpace(view, view.Camera, frameSet, post.Hdr, settings, ref uniforms);
+            PrepareScreenSpace(view, camera, frameSet, post.Hdr, settings, ref uniforms);
             PrepareDdgi(frameSet, ref uniforms, view.LayerMask == uint.MaxValue);
             if (targets is not null) targets.Screen = _screenPasses;
             else primaryScreen = _screenPasses;
-            if (targets is null) PrepareClouds(view.Camera, in uniforms);
+            if (targets is null) PrepareClouds(camera, in uniforms);
 
-            var visibleDecals = PrepareDecals(ref data, ref uniforms, view.Camera.Position, view.LayerMask);
+            var visibleDecals = PrepareDecals(ref data, ref uniforms, camera.Position, view.LayerMask);
             var projectorsInView = PrepareProjectors(ref data, ref uniforms, viewItems, view.LayerMask);
             UploadViewUniforms(in data, in uniforms);
             var frustum = new Frustum(uniforms.ViewProjection);
-            Classify(viewItems, view.Camera, uniforms.ViewProjection, area.Extent);
+            Classify(viewItems, camera, uniforms.ViewProjection, size);
             var refraction = PrepareRefraction(frameSet, post.Hdr.Extent,
                 ref (targets is null ? ref _refractionSnapshot : ref targets.Refraction));
             var defaultLayer = (view.LayerMask & 1) != 0;
-            PrepareParticles(slot, view.Camera, in uniforms.ViewProjection, defaultLayer ? emitters : default,
+            PrepareParticles(slot, camera, in uniforms.ViewProjection, defaultLayer ? emitters : default,
                 defaultLayer ? flames : default);
-            PrepareTrails(slot, view.Camera, in uniforms.ViewProjection, defaultLayer ? trails : default);
+            PrepareTrails(slot, camera, in uniforms.ViewProjection, defaultLayer ? trails : default);
             PrepareObjects(ref data, prepareSkin: false);
-            PrepareSprites(slot, view.Camera, in uniforms.ViewProjection, view.LayerMask);
-            var textDraws = _worldText.Prepare(slot, view.Camera, in uniforms.ViewProjection, area.Extent.Height,
+            PrepareSprites(slot, camera, in uniforms.ViewProjection, view.LayerMask);
+            var textDraws = _worldText.Prepare(slot, camera, in uniforms.ViewProjection, size.Height,
                 new Vector4(frameLighting.SkyHorizon, Math.Max(0, WorldTextFogDensity)), defaultLayer ? worldTexts : default);
             Stats = Stats with
             {
@@ -213,7 +219,7 @@ public sealed unsafe partial class Renderer
                 VisibleProjectors = projectorsInView.Visible, ProjectorShadowMaps = projectorsInView.ShadowMaps,
             };
 
-            if (terrainVisible) _terrain.Prepare(slot, view.Camera.Position, in frustum, _cascadeViews, _weatherFrustum);
+            if (terrainVisible) _terrain.Prepare(slot, camera.Position, in frustum, _cascadeViews, _weatherFrustum);
             total = new RenderStats(total.Submitted + Stats.Submitted, total.Drawn + Stats.Drawn,
                 total.ShadowCasters + Stats.ShadowCasters, total.Particles + Stats.Particles, total.DrawCalls + Stats.DrawCalls)
             {
@@ -256,39 +262,39 @@ public sealed unsafe partial class Renderer
             if (mirrorViewPending && (target is null || view.CaptureMirrors))
             {
                 mirrorViewPending = false;
-                var reflected = RecordMirrors(cmd, view.Camera, area.Extent, in uniforms, in lighting,
+                var reflected = RecordMirrors(cmd, camera, size, in uniforms, in lighting,
                     viewItems, WeatherLights(pointLights, electricArcs, view.LayerMask), spotLights, rectLights,
                     defaultLayer ? emitters : default, defaultLayer ? flames : default, defaultLayer ? worldTexts : default, defaultLayer ? trails : default,
                     terrainVisible, prefiltered, irradiance, view.LayerMask);
                 if (reflected)
                 {
                     // Capture views use their own GPU slots and temporarily replace the CPU draw lists.
-                    Classify(viewItems, view.Camera, uniforms.ViewProjection, area.Extent, countSceneOcclusion: false);
+                    Classify(viewItems, camera, uniforms.ViewProjection, size, countSceneOcclusion: false);
                     Stats = Stats with
                     {
                         VisibleDecals = visibleDecals, VisibleProjectors = projectorsInView.Visible,
                         ProjectorShadowMaps = projectorsInView.ShadowMaps,
                     };
-                    PrepareParticles(slot, view.Camera, in uniforms.ViewProjection, defaultLayer ? emitters : default,
+                    PrepareParticles(slot, camera, in uniforms.ViewProjection, defaultLayer ? emitters : default,
                         defaultLayer ? flames : default);
-                    PrepareTrails(slot, view.Camera, in uniforms.ViewProjection, defaultLayer ? trails : default);
+                    PrepareTrails(slot, camera, in uniforms.ViewProjection, defaultLayer ? trails : default);
                     PrepareObjects(ref data, prepareSkin: false);
-                    PrepareSprites(slot, view.Camera, in uniforms.ViewProjection, view.LayerMask);
-                    _worldText.Prepare(slot, view.Camera, in uniforms.ViewProjection, area.Extent.Height,
+                    PrepareSprites(slot, camera, in uniforms.ViewProjection, view.LayerMask);
+                    _worldText.Prepare(slot, camera, in uniforms.ViewProjection, size.Height,
                         new Vector4(frameLighting.SkyHorizon, Math.Max(0, WorldTextFogDensity)), defaultLayer ? worldTexts : default);
-                    if (terrainVisible) _terrain.Prepare(slot, view.Camera.Position, in frustum, _cascadeViews, _weatherFrustum);
+                    if (terrainVisible) _terrain.Prepare(slot, camera.Position, in frustum, _cascadeViews, _weatherFrustum);
                     _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _pipelineLayout, 0, 1, in frameSet, 0, null);
                 }
                 _sampleMirrors = true;
             }
-            RecordScreenSpace(cmd, frameSet, area.Extent, in uniforms, terrainVisible);
-            RecordScenePass(cmd, frameSet, view.Camera, post.Hdr, depth,
+            RecordScreenSpace(cmd, frameSet, size, in uniforms, terrainVisible);
+            RecordScenePass(cmd, frameSet, camera, post.Hdr, depth,
                 targets is null ? _multisampledColor : targets.Color, depthResolve, refraction, terrainVisible,
                 mainView: targets is null, viewTargets: targets, showDebugLines: view.ShowDebugLines, drawFluids: defaultLayer);
             _sampleMirrors = false;
             if (_screenSsr) _screenPasses!.CaptureHdr(cmd, post.Hdr, _profiler);
             RecordScreenOutlines(cmd, post.Hdr);
-            RecordLensEffects(cmd, post, settings, view.Camera);
+            RecordLensEffects(cmd, post, settings, camera);
 
 
             if (target is not null)
@@ -297,11 +303,11 @@ public sealed unsafe partial class Renderer
                 target.BeginWrite(cmd, keepContents: !firstWrite);
                 if (firstWrite) ImageCommands.ClearColor(_vk, cmd, target.View, extent);
             }
-            var sun = ProjectSun(in uniforms, area.Extent, view.GodRayStrength ?? GodRayStrength,
+            var sun = ProjectSun(in uniforms, size, view.GodRayStrength ?? GodRayStrength,
                 view.LensFlareStrength ?? LensFlareStrength);
             post.Record(cmd, target?.View ?? windowView, extent, (view.Exposure ?? Exposure) * _exposureMultiplier,
                 view.BloomStrength ?? BloomStrength, settings, in sun, area, target?.Image ?? windowImage,
-                GetCustomPostFrame(depthResolve ?? depth));
+                GetCustomPostFrame(depthResolve ?? depth), pixels);
             target?.BeginRead(cmd);
             if (view.ShowCanvas) canvasTarget = target;
         }

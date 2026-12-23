@@ -601,7 +601,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _projectorCandidates.Clear();
         _projectorCandidates.AddRange(projectors);
         PrepareMirrors(items, mirrorBudget);
-        var useViews = !views.IsEmpty || _liveMirrors.Count != 0;
+        var useViews = !views.IsEmpty || _liveMirrors.Count != 0 || camera.Flat?.Layout is { Upscale: true };
         if (useViews)
         {
             if (views.IsEmpty)

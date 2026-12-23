@@ -85,10 +85,13 @@ internal sealed partial class ProjectAssets
         return NativeAssetFile.Read(input);
     }
 
-    internal IEnumerable<string> ImportDependencies(string key)
+    internal IEnumerable<string> ImportDependencies(string key) =>
+        ImportDependencies(key, IsRasterImage(key) ? ImportSettings(key).Sprites : null);
+
+    private IEnumerable<string> ImportDependencies(string key, SpriteImport? sprites)
     {
         var path = CheckedPath(key);
-        return (Importers.Find(path)?.Dependencies(path) ?? [])
+        return (Importers.Find(path)?.Dependencies(path) ?? []).Concat(sprites?.Aseprite is { } sheet ? [SourceFile.Relative(path, sheet)] : [])
             .Select(file => Path.GetRelativePath(directory, file).Replace((char)92, '/'))
             .Select(relative => { CheckedPath(relative); return relative; })
             .Distinct(StringComparer.Ordinal);
@@ -157,7 +160,7 @@ internal sealed partial class ProjectAssets
             if (settings.Sprites is { } sprites) writer.Write(JsonSerializer.Serialize(sprites, Workspace.Json));
             if (settings.Events is { Count: > 0 } events) writer.Write(JsonSerializer.Serialize(events));
             using (var source = File.OpenRead(path)) writer.Write(SHA256.HashData(source));
-            foreach (var file in ImportDependencies(key).Select(CheckedPath).Order(StringComparer.Ordinal))
+            foreach (var file in ImportDependencies(key, settings.Sprites).Select(CheckedPath).Order(StringComparer.Ordinal))
             {
                 writer.Write(Path.GetRelativePath(Path.GetDirectoryName(path)!, file));
                 using var dependency = File.OpenRead(file);
@@ -184,7 +187,8 @@ internal sealed partial class ProjectAssets
         if (File.Exists(target + MetaExtension)) throw new IOException("Asset metadata already exists at the destination.");
         var edits = PlanMove(key, destination, id);
         if (IsAtlas(key) && MovedAtlas(key, destination) is { } rewritten) edits.Add((original, Workspace.Read(original), rewritten));
-        var added = IsModel(key) ? CopyDependencies(original, destination) : [];
+        var added = IsModel(key) ? CopyDependencies(original, destination)
+            : IsRasterImage(key) ? CopyDependencies(original, destination, ImportDependencies(key).Select(CheckedPath)) : [];
         var written = 0;
         var moved = false;
         var movedMeta = false;

@@ -267,14 +267,14 @@ internal sealed partial class ProjectAssets
         return bytes;
     }
 
-    private List<string> CopyDependencies(string source, string key)
+    private List<string> CopyDependencies(string source, string key, IEnumerable<string>? dependencies = null)
     {
         var copied = new List<string>();
         var sourceFolder = Path.GetDirectoryName(source)!;
         var targetFolder = Path.GetDirectoryName(CheckedPath(key))!;
         try
         {
-            foreach (var dependency in (Importers.Find(source)?.Dependencies(source) ?? []).Distinct(StringComparer.OrdinalIgnoreCase))
+            foreach (var dependency in (dependencies ?? Importers.Find(source)?.Dependencies(source) ?? []).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 var target = Path.Combine(targetFolder, Path.GetRelativePath(sourceFolder, dependency));
                 var relative = Path.GetRelativePath(directory, target);
