@@ -65,7 +65,7 @@ The gzip compression of the parts does not depend on the server: the package tra
 
 ## Player API and limits
 
-`Vultured.Browser` compiles the CPU scene and scripting sources shared with the desktop. The export generates a registry for the `Behaviour` scripts attached to the included scenes. Mono interprets the IL, and the Release publish applies trimming. Use the invariant culture in scripts meant for the web too. The `VULTURED_BROWSER` symbol marks browser-specific APIs in scripts compiled by the export.
+`Vultured.Browser` compiles the CPU scene and scripting sources shared with the desktop. The export generates a registry for all the `Behaviour` scripts of the project, so nodes built in code can use them too. Mono interprets the IL, and the Release publish applies trimming. Use the invariant culture in scripts meant for the web too. The `VULTURED_BROWSER` symbol marks browser-specific APIs in scripts compiled by the export.
 
 ### Scenes, rendering and assets
 

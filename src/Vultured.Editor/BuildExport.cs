@@ -121,11 +121,13 @@ internal static partial class BuildExport
             string? webRegistry = null;
             try
             {
-                var attached = content.SelectMany(scene => assembly.Components(Scene.AuthoredNodes(scene.Scene.Root))).Select(binding => binding.Type.FullName!).ToArray();
+                // Fails for a node that names a missing behaviour.
+                _ = content.SelectMany(scene => assembly.Components(Scene.AuthoredNodes(scene.Scene.Root))).Count();
                 if (web)
                 {
                     webRegistry = Path.Combine(snapshot.PathOnDisk, "WebBehaviourRegistry.g.cs");
-                    WriteWebBehaviourRegistry(webRegistry, attached.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+                    // All of them: a node that a script builds names its behaviours only at runtime.
+                    WriteWebBehaviourRegistry(webRegistry, assembly.Types);
                 }
             }
             finally { assembly.Unload(); }

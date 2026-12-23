@@ -111,8 +111,11 @@ function floats(bytes) {
     return new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
 }
 
+const { createStorage } = await import(new URL("storage.js", site));
 const start = performance.now();
 const player = await startPlayer(await createRuntime(), {
+    // Node has no localStorage, so this is the page's fallback for a browser that blocks it.
+    ...createStorage(),
     beginFrame(view, lights, shadow, fog, post, precipitation, clouds, write, sun, environment, screenSpace) {
         assert.equal(view.byteLength, 496);
         // ScreenSpaceHistory.Uniforms while the scene asks for screen-space AO or reflections.
@@ -1120,7 +1123,7 @@ assert.equal(voices.size, 0);
 assert.equal(sounds.size, 0);
 
 const assemblies = (await readFile(new URL("_framework/assemblies.txt", site), "utf8")).trim().split(/\r?\n/);
-const startup = ["index.html", "vultured.js", "vultured-runtime.js", "webgpu.js", "media.js", "mesh.wgsl", "game.pack.json", "player.json",
+const startup = ["index.html", "vultured.js", "vultured-runtime.js", "webgpu.js", "media.js", "storage.js", "mesh.wgsl", "game.pack.json", "player.json",
     "Inter-Regular.ttf",
     ...["assemblies.txt", "dotnet.js", "dotnet.native.js", "dotnet.runtime.js", "vultured.wasm", ...assemblies]
         .map(file => `_framework/${file}`)];
