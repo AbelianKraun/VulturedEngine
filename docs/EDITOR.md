@@ -589,6 +589,7 @@ The console keeps the last 1000 messages.
 | PhysX bodies, colliders, joints and controllers | **Physics body**, **Physics joint**, **Character controller** | `component_set` with `body`, `joint`, `character` |
 | Bodies, joints and a platformer character in 2D, see [2D physics](PHYSICS_2D.md) | **Rigid body 2D**, **Joint 2D**, **Character 2D**, **Scene → 2D physics** | `component_set` with `rigidBody2D`, `joint2D`, `character2D`; `physics_2d_set` |
 | Wind, explosions, gravity, conveyors and drag in a volume | **Object → Add component → Force zone** | `component_set` with `forceZone` |
+| Rooms that reflect themselves instead of the sky, see [Reflections](REFLECTIONS.md) | **Reflection probe**, **Bake → Reflection probes** | `component_set` with `reflectionProbe`, `reflections_bake` |
 | A different look in one part of the scene | **Object → Add component → Post volume** | `component_set` with `postVolume` |
 | Bodies that float on water | **Water → Buoyancy**, **Physics body → Buoyancy density** | `component_set` with `water` or `body` |
 | Four-wheeled vehicles with suspension, tires, transmission and keyboard or gamepad driving | **Vehicle** | `component_set` with `vehicle` |

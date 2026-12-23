@@ -171,6 +171,14 @@ const player = await startPlayer(await createRuntime(), {
         assert.deepEqual(graphRows.slice(0, 8), [0, 0, 0, 0, 0, 0, 0, 0], "Row 0 is the empty header of draws without a graph.");
         graphUploads++;
     },
+    // The scene has no baked reflection probe: a one-pixel array stands in, and the shader reads a count of zero.
+    reflectionPictures(...size) {
+        assert.deepEqual(size, [1, 1]);
+    },
+    reflectionPicture: () => assert.fail("No scene of this package has a reflection bake."),
+    reflectionProbes(probes) {
+        assert.deepEqual([...new Uint32Array(probes.slice().buffer)], [0, 0, 0, 0]);
+    },
     ltcTable(texels) {
         assert.equal(texels.byteLength, 64 * 64 * 8 * 2);
         ltcTexels++;

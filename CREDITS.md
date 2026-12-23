@@ -76,6 +76,7 @@ Algorithms implemented from public descriptions, without copying code:
 - Decals projected during surface shading, with per-screen-tile lists and texture arrays. The reference for applying them before lighting is the DOOM (2016) decal system. Tiago Sousa and Jean Geffroy, [“The Devil is in the Details: idTech 666”](https://www.advances.realtimerendering.com/s2016/Siggraph2016_idTech6.pdf#page=11), SIGGRAPH 2016.
 - Angular attenuation of spot lights (Filament, "Physically Based Rendering in Filament")
 - Split-sum image-based lighting (Karis, "Real Shading in Unreal Engine 4", 2013), with GGX importance sampling and filtered importance sampling (Křivánek and Colbert, "Real-time Shading with Filtered Importance Sampling", 2008)
+- Reflection probes projected on the box of a room and blended by volume (Lagarde and Zanuttini, "Local Image-based Lighting With Parallax-corrected Cubemap", SIGGRAPH 2012 talks)
 - Environment irradiance (Ramamoorthi and Hanrahan, "An Efficient Representation for Irradiance Environment Maps", 2001)
 - Roughness-aware Fresnel (Lagarde and de Rousiers, "Moving Frostbite to Physically Based Rendering", 2014)
 - Emissive hologram rim with a grazing-angle power, inspired by the Schlick Fresnel term discussed in Karis, "Real Shading in Unreal Engine 4", 2013
