@@ -72,7 +72,7 @@ internal sealed partial class ProjectAssets
     public static bool IsModel(string key) => Importers.Find(key) is ModelImporter;
     public static bool IsVideo(string key) => Path.GetExtension(key).ToLowerInvariant() is ".mp4" or ".webm" or ".mov" or ".mkv";
     public static bool IsShader(string key) => Path.GetExtension(key).ToLowerInvariant() is ".glsl" or ".vert" or ".frag" or ".comp" or ".wgsl";
-    private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsInputMap(key);
+    private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsInputMap(key) || IsTileset(key);
     public static bool CanImport(string key) => IsModel(key) || IsImage(key) || IsSkybox(key) || IsVideo(key) || IsShader(key)
         || IsAudio(key) || Path.GetExtension(key).ToLowerInvariant() is ".raw";
 
@@ -638,6 +638,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     private readonly Dictionary<SurfaceSettings, Material> _surfaces = [];
     private readonly Dictionary<string, Mesh?> _splineMeshes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CubeTexture> _cubes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Tileset> _tilesets = new(StringComparer.Ordinal);
     private readonly Dictionary<string, EnvironmentMap> _skyboxes = new(StringComparer.Ordinal);
     private readonly ConditionalWeakTable<Node, AnimatorBinding> _instances = new();
     private readonly Dictionary<string, ImportedModel> _imported = new(StringComparer.Ordinal);
@@ -674,6 +675,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         scene.ResolveSceneTexture = ResolveSceneTexture;
         scene.ResolveLinearSceneTexture = key => ResolveTexture(key, srgb: false);
         scene.ResolveSceneCube = ResolveCube;
+        scene.ResolveTileset = ResolveTileset;
         foreach (var node in SceneEditing.Traverse(scene.Root))
         {
             if (node.MeshRenderer is { } renderer) (renderer.Mesh, renderer.Material) = (MeshOf(node), MaterialOf(node));
@@ -721,6 +723,12 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     }
 
     private Texture? ResolveSceneTexture(string key, bool normal) => ResolveTexture(key, srgb: !normal, normal: normal);
+
+    private Tileset ResolveTileset(string key)
+    {
+        if (!_tilesets.TryGetValue(key, out var tileset)) _tilesets.Add(key, tileset = assets.ReadTileset(key));
+        return tileset;
+    }
 
     public ModelInstance? InstanceFor(Node node) => _instances.TryGetValue(node, out var binding) ? binding.Instance : null;
     public SceneRuntimeResources RuntimeResources => new()

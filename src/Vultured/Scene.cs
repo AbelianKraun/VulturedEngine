@@ -465,6 +465,13 @@ public sealed partial class Scene
         return Root.Add(Placed(name, position, Quaternion.Identity, new() { VirtualCamera = settings }));
     }
 
+    /// <summary>
+    /// Adds a node with a Tilemap under <see cref="Root"/>. Remove the node, or the component, to remove the map. In a scene
+    /// that is already running use <c>App.Spawn</c>, which also gives the solid tiles their colliders.
+    /// </summary>
+    public Node CreateTilemap(string name, Vector3 position, TilemapSettings settings) =>
+        Root.Add(Placed(name, position, Quaternion.Identity, new() { Tilemap = settings }));
+
     private static Node Placed(string name, Vector3 position, Quaternion rotation, NodeComponents components)
     {
         var node = new Node(name) { Components = components };
@@ -479,6 +486,8 @@ public sealed partial class Scene
 
     /// <summary>Loads a texture by key for a light's cookie or image; the second argument asks for a normal map.</summary>
     internal Func<string, bool, Texture?>? ResolveSceneTexture { get; set; }
+    /// <summary>Loads the tileset of a tilemap by its asset key.</summary>
+    internal Func<string, Tileset?>? ResolveTileset { get; set; }
     /// <summary>Loads a point light's cube cookie by its six image keys joined by ';'.</summary>
     internal Func<string, CubeTexture?>? ResolveSceneCube { get; set; }
 #if !VULTURED_BROWSER
@@ -535,6 +544,22 @@ public sealed partial class Scene
         if (node.Components?.Sprite is { } settings && node.Runtime.Sprite is { } sprite && sprite.Refresh(ResolveSceneTexture))
             destination.Add(new(sprite, settings, node.WorldMatrix, node.LayerMask, sprite.LayerIndex(SortingLayers)));
         foreach (var child in node.Children) CollectSprites(child, destination);
+    }
+
+    /// <summary>Game time the scene has run for, which animated tiles follow.</summary>
+    internal double TileSeconds { get; set; }
+
+    /// <summary>Appends the visible layers of the tilemaps in tree order.</summary>
+    internal void CollectTilemaps(List<TilemapItem> destination) => CollectTilemaps(Root, destination);
+
+    private void CollectTilemaps(Node node, List<TilemapItem> destination)
+    {
+        if (!node.Visible) return;
+        if (node.Components?.Tilemap is { } settings && node.Runtime.Tilemap is { } map && map.Refresh(this))
+            for (var index = 0; index < settings.Layers.Length; index++)
+                if (settings.Layers[index] is { Visible: true, Tint.W: > 0 } layer)
+                    destination.Add(new(map, map.LayerMeshes[index], layer, node.WorldMatrix, node.LayerMask, SortingLayers.IndexOf(layer.SortingLayer)));
+        foreach (var child in node.Children) CollectTilemaps(child, destination);
     }
 
     internal void CollectDecals(List<DecalInstance> destination)

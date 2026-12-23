@@ -211,6 +211,7 @@ internal sealed class ScriptSession : IDisposable
     /// <summary>Resumes what the scripts await, runs their timers, then their Update.</summary>
     public void Update(Time time)
     {
+        _scene.TileSeconds += time.Delta;
         ObjectDisposedException.ThrowIf(_disposed, this);
         _scheduler.Advance(time.Delta, time.UnscaledDelta);
         Run(static (script, time) => script.Update(time), time);

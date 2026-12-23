@@ -55,7 +55,7 @@ internal sealed partial class ProjectAssets
         if (Directory.Exists(scenes))
             foreach (var file in Directory.EnumerateFiles(scenes, "*.scene.json")) yield return file;
         foreach (var file in Directory.EnumerateFiles(root, "*" + Workspace.ProjectExtension)) yield return file;
-        foreach (var key in ListFiles().Where(key => IsMaterial(key) || IsPrefab(key) || IsPreset(key))) yield return CheckedPath(key);
+        foreach (var key in ListFiles().Where(key => IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsTileset(key))) yield return CheckedPath(key);
     }
 
     internal string[] ReferencesTo(string key)
@@ -169,7 +169,7 @@ internal sealed partial class ProjectAssets
                     ("water", "flowMap" or "normalMap") or ("animator" or "prefab", "asset") or
                     ("path", "module") or ("audio", "clip") or ("video", "file") or
                     ("particles" or "trail" or "layers", "texture") or ("decal", "albedoTexture" or "normalTexture") or
-                    ("sprite", "texture" or "normalMap") or
+                    ("sprite", "texture" or "normalMap") or ("tilemap", "tileset") or ("", "texture") or
                     ("projector" or "areaLight", "image") or ("widget", "image" or "skin") or ("spotLight", "cookie") or
                     ("paint", "source") or ("rendering", "skybox" or "skyboxKey") or ("landscape", "heightmap") or
                     ("build", "icon" or "splash") or ("", "inputMap") => visit(key),

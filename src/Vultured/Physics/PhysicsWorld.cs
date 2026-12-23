@@ -50,6 +50,8 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
     private readonly List<CharacterController> _characters = [];
     private readonly List<PhysicsJoint> _joints = [];
     private readonly Dictionary<nint, PhysicsCollider> _colliders = [];
+    /// <summary>How many colliders are one-way platforms. Characters only filter what they touch while there are some.</summary>
+    internal int OneWayColliders { get; set; }
     private readonly List<TriggerEvent> _pendingTriggers = [];
     private PxSimulationEventCallback* _eventCallback;
     private GCHandle _self;

@@ -1886,6 +1886,15 @@ struct SpriteInstance {
     @location(4) uv_clamp: vec4f,
     @location(5) color: vec4f,
 };
+// Where the instances of a draw are: the world for sprites, the map for tiles (SpriteSpace).
+struct SpriteSpace {
+    @location(6) x: vec4f,
+    @location(7) y: vec4f,
+    @location(8) z: vec4f,
+    @location(9) origin: vec4f,
+    @location(10) tint: vec4f,
+    @location(11) normal_strength: vec4f, // x
+};
 struct SpriteVaryings {
     @builtin(position) clip: vec4f,
     @location(0) position: vec3f,
@@ -1903,13 +1912,15 @@ struct SpriteVaryings {
 @group(1) @binding(136) var sprite_normals: texture_2d<f32>;
 @group(1) @binding(137) var sprite_normal_sampler: sampler;
 
-@vertex fn sprite_vertex(@builtin(vertex_index) vertex: u32, sprite: SpriteInstance) -> SpriteVaryings {
+@vertex fn sprite_vertex(@builtin(vertex_index) vertex: u32, sprite: SpriteInstance, space: SpriteSpace) -> SpriteVaryings {
     const corners = array<vec2f, 6>(vec2f(0, 0), vec2f(1, 0), vec2f(1, 1), vec2f(0, 0), vec2f(1, 1), vec2f(0, 1));
     let corner = corners[vertex];
-    let world = sprite.origin.xyz + sprite.axis_x.xyz * corner.x + sprite.axis_y.xyz * corner.y;
+    let to_world = mat4x4f(space.x, space.y, space.z, space.origin);
+    let world = (to_world * vec4f(sprite.origin.xyz + sprite.axis_x.xyz * corner.x + sprite.axis_y.xyz * corner.y, 1.0)).xyz;
     let clip = frame.view_projection * vec4f(world, 1.0);
-    return SpriteVaryings(clip, world, corner * vec2f(sprite.axis_x.w, sprite.axis_y.w), sprite.uv, sprite.uv_clamp, sprite.color,
-        sprite.axis_x, sprite.axis_y, sprite.origin.w, clip_view_depth(clip));
+    return SpriteVaryings(clip, world, corner * vec2f(sprite.axis_x.w, sprite.axis_y.w), sprite.uv, sprite.uv_clamp, sprite.color * space.tint,
+        vec4f((to_world * vec4f(sprite.axis_x.xyz, 0.0)).xyz, sprite.axis_x.w), vec4f((to_world * vec4f(sprite.axis_y.xyz, 0.0)).xyz, sprite.axis_y.w),
+        sprite.origin.w * space.normal_strength.x, clip_view_depth(clip));
 }
 
 // The texture coordinate under the fragment. Interpolation may pass the last edge by a rounding error, which stays in the

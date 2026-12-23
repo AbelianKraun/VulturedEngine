@@ -1,5 +1,6 @@
 #version 450
 #define FRAME_ONLY
+#define VULTURED_CUSTOM_PUSH_CONSTANTS
 #include "common.glsl"
 
 // One quad per sprite piece; see SpriteInstance in SpriteBatcher.cs.
@@ -9,6 +10,13 @@ layout(location = 2) in vec4 inAxisY; // xyz = height, w = repetitions
 layout(location = 3) in vec4 inUv; // left, bottom, right, top
 layout(location = 4) in vec4 inClamp;
 layout(location = 5) in vec4 inColor;
+
+// Where the instances are: the world for sprites, the map for tiles. See SpriteSpace in TileChunkMesh.cs.
+layout(push_constant) uniform Space {
+    mat4 world;
+    vec4 tint;
+    float normalStrength;
+} space;
 
 layout(location = 0) out vec3 worldPosition;
 layout(location = 1) out vec2 tile;
@@ -23,13 +31,13 @@ const vec2 corners[6] = vec2[](vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 0), v
 
 void main() {
     vec2 corner = corners[gl_VertexIndex];
-    worldPosition = inOrigin.xyz + inAxisX.xyz * corner.x + inAxisY.xyz * corner.y;
+    worldPosition = (space.world * vec4(inOrigin.xyz + inAxisX.xyz * corner.x + inAxisY.xyz * corner.y, 1.0)).xyz;
     gl_Position = frame.viewProjection * vec4(worldPosition, 1.0);
     tile = corner * vec2(inAxisX.w, inAxisY.w);
     uvRect = inUv;
     uvClamp = inClamp;
-    color = inColor;
-    axisX = inAxisX;
-    axisY = inAxisY;
-    normalStrength = inOrigin.w;
+    color = inColor * space.tint;
+    axisX = vec4(mat3(space.world) * inAxisX.xyz, inAxisX.w);
+    axisY = vec4(mat3(space.world) * inAxisY.xyz, inAxisY.w);
+    normalStrength = inOrigin.w * space.normalStrength;
 }

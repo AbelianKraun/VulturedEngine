@@ -16,6 +16,8 @@ public sealed partial class AppServices
     public DecalPool Decals => _scene.Decals;
     /// <summary>The sprite <paramref name="node"/> draws, or null when it has no Sprite component. Add one with <see cref="Scene.CreateSprite"/>.</summary>
     public Sprite? GetSprite(Node node) => node.Runtime.Sprite;
+    /// <summary>The tilemap on <paramref name="node"/>, to read and change its tiles, or null when it has no Tilemap component. Add one with <see cref="Scene.CreateTilemap"/>.</summary>
+    public Tilemap? GetTilemap(Node node) => node.Runtime.Tilemap?.Bind(_scene);
     /// <summary>The project's sorting layers, shared by the scenes of the running game. Changes last until the game ends.</summary>
     public SortingLayers SortingLayers => _scene.SortingLayers;
     /// <summary>The runtime textures of <paramref name="node"/>'s decal, or null when it has no Decal component.</summary>

@@ -112,7 +112,7 @@ public sealed unsafe class CharacterController
         var growth = Options.Height - Height;
         var upperCap = FootPosition + Vector3.UnitY * (Height - Options.Radius + _contactOffset);
         if (growth > 0 && _world.SweepSphere(upperCap, Vector3.UnitY, growth + _contactOffset,
-            Options.Radius, Actor, bodiesOnly: false, out _))
+            Options.Radius, Actor, bodiesOnly: false, out var ceiling) && !_world.IsOneWay(ceiling.shape))
             return false;
         Resize(Options.Height, crouching: false);
         return true;
@@ -185,7 +185,8 @@ public sealed unsafe class CharacterController
     private PxControllerCollisionFlags MoveCapsule(Vector3 displacement, float seconds)
     {
         PxVec3 delta = displacement;
-        var filters = PxControllerFilters_new(null, null, null);
+        using var oneWay = _world.OneWayColliders > 0 ? new PhysicsWorld.OneWayFilter(_world, FootPosition) : null;
+        var filters = PxControllerFilters_new(null, oneWay is null ? null : oneWay.Native, null);
         return PxController_move_mut(_native, &delta, 0.001f, seconds, &filters, null);
     }
 

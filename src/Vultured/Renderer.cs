@@ -26,7 +26,9 @@ public readonly record struct RenderStats(int Submitted, int Drawn, int ShadowCa
     public int TrailDraws { get; init; }
     /// <summary>Sprites in view.</summary>
     public int Sprites { get; init; }
-    /// <summary>Instanced draws the sprites took, already part of <see cref="DrawCalls"/>.</summary>
+    /// <summary>Tilemap chunks in view, over every layer.</summary>
+    public int TileChunks { get; init; }
+    /// <summary>Instanced draws the sprites and the tilemaps took, already part of <see cref="DrawCalls"/>.</summary>
     public int SpriteDraws { get; init; }
     public int VisibleDecals { get; init; }
     public int VisibleProjectors { get; init; }

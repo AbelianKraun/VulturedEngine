@@ -54,6 +54,28 @@ public sealed unsafe class PhysicsCollider
     public object? Tag { get; set; }
 
     /// <summary>
+    /// The outline, in the XY plane of the body, of a platform that characters pass through from below and from the sides.
+    /// Null for an ordinary shape. Bodies and queries meet both alike.
+    /// </summary>
+    internal Vector2[]? OneWay
+    {
+        get;
+        set
+        {
+            _world.OneWayColliders += (value is null ? 0 : 1) - (field is null ? 0 : 1);
+            field = value;
+        }
+    }
+
+    /// <summary>Whether a character with its feet at <paramref name="feet"/> stands on this one-way platform or above it.</summary>
+    internal bool Carries(Vector3 feet)
+    {
+        const float tolerance = 0.02f;
+        var local = Vector3.Transform(feet - Body.Position, Quaternion.Inverse(Body.Rotation));
+        return local.Y >= TileCollider.TopAt(OneWay, local.X) - tolerance;
+    }
+
+    /// <summary>
     /// The geometry. Assigning a new shape keeps the collider, its material and its trigger state; the native
     /// shape is edited in place when its geometry kind stays the same and replaced otherwise.
     /// </summary>
@@ -142,14 +164,18 @@ public sealed unsafe class PhysicsCollider
         if (IsDestroyed) return;
         _world.Unregister(this);
         PxRigidActor_detachShape_mut(Body.Actor, Native, true);
-        Native = null;
+        MarkDestroyed();
         Body.Forget(this);
     }
 
     private (Vector3 Position, Quaternion Rotation) LocalPose(Kind kind) =>
         (_offset, kind == Kind.Capsule ? _offsetRotation * AlongY : _offsetRotation);
 
-    internal void MarkDestroyed() => Native = null;
+    internal void MarkDestroyed()
+    {
+        Native = null;
+        OneWay = null;
+    }
 
     private static Kind KindOf(ColliderShape shape) => shape switch
     {

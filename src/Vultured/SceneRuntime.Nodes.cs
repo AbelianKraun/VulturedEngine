@@ -12,6 +12,7 @@ public sealed partial class SceneRuntime
     private readonly List<(Node Node, ITween Tween)> _authoredTweens = [];
     private readonly List<(Node Node, PhysicsJoint Joint)> _joints = [];
     private readonly List<(Node Node, PhysicsBody Body)> _pathBodies = [];
+    private readonly List<TilemapBodies> _tilemaps = [];
 
     /// <summary>
     /// Creates the runtime side of the nodes' components: once for the whole scene when it starts, and for each subtree a
@@ -39,6 +40,7 @@ public sealed partial class SceneRuntime
             if (components.Body is { } body) AddBody(node, body);
             if (components.Character is { } character) AddCharacter(node, character);
             if (components.Path is { Collision: true }) AddPathCollision(node);
+            if (components.Tilemap is not null) _tilemaps.Add(new(node));
             if (components.Follower is { } follower) AddFollower(node, follower);
             if (components.Widget is { } widget) AddWidget(node, widget, _assets);
             if (components.Tween is { } tween) AddTween(node, tween);
@@ -51,6 +53,7 @@ public sealed partial class SceneRuntime
                 if (_scripts is not null) player.Evaluate();
             }
         }
+        SyncTilemaps();
         AddMainViewForOffscreenCameras();
         // These refer to other nodes, which exist by now.
         foreach (var node in nodes)
@@ -118,6 +121,7 @@ public sealed partial class SceneRuntime
             item.Body.Destroy();
         }));
         _pathBodies.RemoveAll(item => Release(item.Node, item.Body.Destroy));
+        _tilemaps.RemoveAll(item => Release(item.Node, item.Destroy));
         _characters.RemoveAll(item => Release(item.Node, () =>
         {
             _characterJumpHeld.Remove(item.Controller);
@@ -141,6 +145,12 @@ public sealed partial class SceneRuntime
         }
     }
 
+    /// <summary>Gives the tiles that changed their colliders.</summary>
+    private void SyncTilemaps()
+    {
+        foreach (var map in _tilemaps) map.Sync(_scene, () => _services.Physics);
+    }
+
     /// <summary>Disposes <paramref name="resource"/> when <paramref name="node"/> leaves the scene, or with the scene.</summary>
     private T OwnBy<T>(Node node, T resource) where T : IDisposable
     {
@@ -158,5 +168,5 @@ public sealed partial class SceneRuntime
     internal int TrackedNodes => _particles.Count + _trails.Count + _flames.Count + _audio.Count + _bodies.Count + _characters.Count
         + _animators.Count + _ragdolls.Count + _followers.Count + _ownedModels.Count + _videos.Count + _vehicles.Count + _widgets.Count
         + _cameraViews.Count + _authoredTexts.Count + _monitorMaterials.Count + _deformables.Count + _nextRipple.Count + _splashes.Tracked
-        + _characterJumpHeld.Count + _nodeResources.Count + _authoredTweens.Count + _joints.Count + _pathBodies.Count + _kinematicPoses.Count;
+        + _characterJumpHeld.Count + _nodeResources.Count + _authoredTweens.Count + _joints.Count + _pathBodies.Count + _tilemaps.Count + _kinematicPoses.Count;
 }

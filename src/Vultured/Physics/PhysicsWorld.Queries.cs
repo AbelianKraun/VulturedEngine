@@ -399,6 +399,40 @@ public sealed unsafe partial class PhysicsWorld
         return Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(from, to)), MathF.Acos(dot)));
     }
 
+    /// <summary>Lets a character through the one-way platforms that it is not standing on.</summary>
+    internal sealed class OneWayFilter : IDisposable
+    {
+        private readonly PhysicsWorld _world;
+        private readonly Vector3 _feet;
+        private GCHandle _handle;
+
+        public OneWayFilter(PhysicsWorld world, Vector3 feet)
+        {
+            (_world, _feet) = (world, feet);
+            _handle = GCHandle.Alloc(this);
+            Native = create_raycast_filter_callback_func(&PreFilter, (void*)GCHandle.ToIntPtr(_handle));
+        }
+
+        public PxQueryFilterCallback* Native { get; private set; }
+
+        public void Dispose()
+        {
+            if (Native is not null) PxQueryFilterCallback_delete(Native);
+            Native = null;
+            if (_handle.IsAllocated) _handle.Free();
+        }
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static PxQueryHitType PreFilter(PxRigidActor* actor, PxFilterData* queryData, PxShape* shape, uint hitFlags, void* userData)
+        {
+            var filter = (OneWayFilter)GCHandle.FromIntPtr((nint)userData).Target!;
+            return filter._world.ColliderOf(shape) is { OneWay: not null } platform && !platform.Carries(filter._feet)
+                ? PxQueryHitType.None : PxQueryHitType.Touch;
+        }
+    }
+
+    internal bool IsOneWay(PxShape* shape) => ColliderOf(shape)?.OneWay is not null;
+
     /// <summary>
     /// Native pre-filter for one query. PhysX asks it about every shape its broad phase finds; it answers
     /// "no" for shapes on an unwanted layer, triggers when they are excluded, the ignored body and actors

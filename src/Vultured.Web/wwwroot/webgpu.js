@@ -532,15 +532,15 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "less" },
         })),
         // Sprites: one 96-byte SpriteInstance of six vec4 per quad, tested against depth but never writing it, unculled
-        // (SpriteRenderer).
+        // (SpriteRenderer). The second buffer has no stride: each draw binds the one space all its instances are in.
         ...["sprite_fragment", "sprite_lit_fragment"].map(entryPoint => pipeline({
             label: `Vultured Web sprites (${entryPoint})`,
             layout: pipelineLayout(frameLayout, spriteLayout),
             vertex: {
-                module: shader, entryPoint: "sprite_vertex", buffers: [{
-                    arrayStride: 96, stepMode: "instance",
-                    attributes: [0, 1, 2, 3, 4, 5].map(i => ({ format: "float32x4", offset: i * 16, shaderLocation: i })),
-                }],
+                module: shader, entryPoint: "sprite_vertex", buffers: [96, 0].map((arrayStride, slot) => ({
+                    arrayStride, stepMode: "instance",
+                    attributes: [0, 1, 2, 3, 4, 5].map(i => ({ format: "float32x4", offset: i * 16, shaderLocation: slot * 6 + i })),
+                })),
             },
             fragment: { module: shader, entryPoint, targets: [{ format: hdrFormat, blend }] },
             primitive: { cullMode: "none" },
@@ -878,7 +878,11 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     let trailDraw;
     // Keyed by colour texture, then by normal map.
     const spriteGroups = new Map();
+    // The tiles of a tilemap chunk by id, uploaded once.
+    const spriteChunks = new Map();
+    let nextSpriteChunk = 1;
     let spriteBuffer;
+    let spriteSpaces;
     let spriteDraw;
 
     function addTexture(width, height, srgb, rgba, mipmaps = true, id = nextResource++) {
@@ -1581,18 +1585,25 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     // The frame's sprites after the transparent meshes, as Renderer records them, in the order SpriteBatcher sorted them.
     function drawSprites(pass) {
         if (!spriteDraw) return;
-        const { instances, batches } = spriteDraw;
+        const { instances, batches, spaces } = spriteDraw;
         spriteDraw = undefined;
         if (!spriteBuffer || spriteBuffer.size < instances.byteLength) {
             spriteBuffer?.destroy();
             spriteBuffer = buffer("Vultured Web sprites", Math.max(65536, instances.byteLength * 2), GPUBufferUsage.VERTEX);
         }
-        device.queue.writeBuffer(spriteBuffer, 0, instances);
+        if (!spriteSpaces || spriteSpaces.size < spaces.byteLength) {
+            spriteSpaces?.destroy();
+            spriteSpaces = buffer("Vultured Web sprite spaces", Math.max(4096, spaces.byteLength * 2), GPUBufferUsage.VERTEX);
+        }
+        if (instances.byteLength) device.queue.writeBuffer(spriteBuffer, 0, instances);
+        device.queue.writeBuffer(spriteSpaces, 0, spaces);
         pass.setBindGroup(0, frameGroup);
-        pass.setVertexBuffer(0, spriteBuffer);
-        let bound;
-        for (let i = 0; i < batches.length; i += 5) {
-            const [texture, normal, lit, first, count] = batches.subarray(i, i + 5);
+        let bound, boundChunk, boundSpace;
+        for (let i = 0; i < batches.length; i += 7) {
+            const [texture, normal, lit, first, count, chunk, space] = batches.subarray(i, i + 7);
+            if (chunk !== boundChunk) pass.setVertexBuffer(0, chunk ? spriteChunks.get(chunk) : spriteBuffer);
+            if (space !== boundSpace) pass.setVertexBuffer(1, spriteSpaces, space * 96);
+            [boundChunk, boundSpace] = [chunk, space];
             if (lit !== bound) pass.setPipeline(lit ? spriteLit : spriteUnlit);
             bound = lit;
             pass.setBindGroup(1, spriteGroups.get(texture)?.get(normal) ?? spriteGroup(texture, normal));
@@ -2110,8 +2121,16 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             drawParticles(instances, batches, axes) {
                 particleDraw = { instances, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), axes };
             },
-            drawSprites(instances, batches) {
-                spriteDraw = { instances, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4) };
+            drawSprites(instances, batches, spaces) {
+                spriteDraw = { instances, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), spaces };
+            },
+            addSpriteChunk(instances) {
+                spriteChunks.set(nextSpriteChunk, upload(instances, GPUBufferUsage.VERTEX, "Vultured Web tilemap chunk"));
+                return nextSpriteChunk++;
+            },
+            releaseSpriteChunk(chunk) {
+                spriteChunks.get(chunk).destroy();
+                spriteChunks.delete(chunk);
             },
             drawTrails(vertices, batches) {
                 trailDraw = { vertices, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4) };

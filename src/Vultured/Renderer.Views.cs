@@ -231,6 +231,7 @@ public sealed unsafe partial class Renderer
                 TrailVertices = total.TrailVertices + Stats.TrailVertices,
                 TrailDraws = total.TrailDraws + Stats.TrailDraws,
                 Sprites = total.Sprites + Stats.Sprites,
+                TileChunks = total.TileChunks + Stats.TileChunks,
                 SpriteDraws = total.SpriteDraws + Stats.SpriteDraws,
                 VisibleDecals = total.VisibleDecals + Stats.VisibleDecals,
                 VisibleProjectors = total.VisibleProjectors + Stats.VisibleProjectors,
