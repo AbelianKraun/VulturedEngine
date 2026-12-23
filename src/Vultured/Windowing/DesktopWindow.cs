@@ -25,6 +25,8 @@ internal sealed unsafe class DesktopWindow : IWindowBackend, IDisposable
     /// <summary>The display a fullscreen window covers.</summary>
     private int _covered;
     private Vector2D<int> _windowedPosition;
+    /// <summary>The size to go back to from a maximized window; null when it was not maximized.</summary>
+    private Vector2D<int>? _unmaximized;
     private Vector2 _size;
     private bool _applying;
 
@@ -67,42 +69,65 @@ internal sealed unsafe class DesktopWindow : IWindowBackend, IDisposable
             // A display in exclusive mode reports that mode, not the desktop's.
             if (plugged || _applied.Mode != WindowMode.Exclusive) ReadDisplays();
             var next = Request;
+            // With every display off there is nowhere to go, and GLFW has freed the monitors: the rest waits for one.
+            var dark = !HasMonitor();
+            if (dark) next = next with { Mode = _applied.Mode, Resolution = _applied.Resolution, Display = _applied.Display };
             if (plugged && next.Display >= _displays.Length) next = next with { Display = WindowRequest.CurrentDisplay };
             if (next.Title != _applied.Title) _window.Title = next.Title;
             if (next.VSync != _applied.VSync) _renderer.VSync = next.VSync;
+            var minimum = Limits(next.MinimumSize);
             if (next.MinimumSize != _applied.MinimumSize)
-                _glfw.SetWindowSizeLimits(_handle, Limit(next.MinimumSize.Width), Limit(next.MinimumSize.Height), Glfw.DontCare, Glfw.DontCare);
+                _glfw.SetWindowSizeLimits(_handle, minimum.Width, minimum.Height, Glfw.DontCare, Glfw.DontCare);
             if (next.Mode != _applied.Mode || next.Resolution != _applied.Resolution || next.Display != _applied.Display
-                || plugged && next.Mode != WindowMode.Windowed) Place(next);
+                || plugged && next.Mode != WindowMode.Windowed) next = next with { Resolution = Place(next) };
             // The window stays where it is from here on, also when the player drags it to another display.
-            Request = _applied = next with { Display = WindowRequest.CurrentDisplay };
+            _applied = next with { Display = WindowRequest.CurrentDisplay };
+            if (!dark) Request = _applied;
         }
         finally { _applying = false; }
-
-        static int Limit(int size) => size > 0 ? size : Glfw.DontCare;
     }
 
-    private void Place(WindowRequest next)
+    /// <summary>The minimum as GLFW takes it. On Windows it ignores a pair with one half left open.</summary>
+    internal static (int Width, int Height) Limits(Resolution minimum) =>
+        minimum is { Width: <= 0, Height: <= 0 } ? (Glfw.DontCare, Glfw.DontCare) : (minimum.Width, minimum.Height);
+
+    private bool HasMonitor()
+    {
+        _glfw.GetMonitors(out var count);
+        return count > 0;
+    }
+
+    /// <returns>The resolution the window has now, which a maximized window takes from its display.</returns>
+    private Resolution Place(WindowRequest next)
     {
         var from = _applied.Mode == WindowMode.Windowed ? DisplayUnderWindow() : Math.Min(_covered, _displays.Length - 1);
         var to = next.Display is >= 0 and var chosen && chosen < _displays.Length ? chosen : from;
         if (_applied.Mode == WindowMode.Windowed)
         {
-            if (_glfw.GetWindowAttrib(_handle, WindowAttributeGetter.Maximized)) _glfw.RestoreWindow(_handle);
+            var maximized = _glfw.GetWindowAttrib(_handle, WindowAttributeGetter.Maximized);
+            if (maximized) _glfw.RestoreWindow(_handle);
+            _unmaximized = maximized ? _window.Size : null;
             _windowedPosition = _window.Position;
         }
         var monitor = (GlfwMonitor*)_monitors[to];
         var desktop = _displays[to].Desktop;
         var origin = _origins[to];
+        var resolution = next.Resolution;
         switch (next.Mode)
         {
             case WindowMode.Windowed:
                 _glfw.SetWindowAttrib(_handle, WindowAttributeSetter.Decorated, _decorated);
                 _glfw.GetMonitorWorkarea(monitor, out var x, out var y, out var width, out var height);
-                var size = next.Resolution;
-                if (to == from && size == _applied.Resolution && Contains(to, _windowedPosition)) (x, y) = (_windowedPosition.X, _windowedPosition.Y);
+                var same = resolution == _applied.Resolution;
+                var size = same && _unmaximized is { } normal ? new(normal.X, normal.Y) : resolution;
+                if (to == from && same && Contains(to, _windowedPosition)) (x, y) = (_windowedPosition.X, _windowedPosition.Y);
                 else (x, y) = (x + Math.Max(0, (width - size.Width) / 2), y + Math.Max(32, (height - size.Height) / 2));
                 _glfw.SetWindowMonitor(_handle, null, x, y, size.Width, size.Height, Glfw.DontCare);
+                if (same && _unmaximized is not null)
+                {
+                    _glfw.MaximizeWindow(_handle);
+                    resolution = new(_window.Size.X, _window.Size.Y);
+                }
                 break;
             // Only Windows lets a plain window cover the task bar. Elsewhere GLFW's fullscreen at the desktop's own mode does.
             case WindowMode.Borderless when OperatingSystem.IsWindows():
@@ -116,6 +141,7 @@ internal sealed unsafe class DesktopWindow : IWindowBackend, IDisposable
         }
         _covered = to;
         Log.Info($"Window: {next.Mode}, {_window.FramebufferSize.X} × {_window.FramebufferSize.Y} on display {to} ({_displays[to].Name}).");
+        return resolution;
     }
 
     /// <summary>The mode of <paramref name="display"/> closest in size, then in refresh rate; without a wanted rate, closest to the desktop's.</summary>
@@ -166,6 +192,9 @@ internal sealed unsafe class DesktopWindow : IWindowBackend, IDisposable
     {
         var monitors = _glfw.GetMonitors(out var count);
         if (count == 0 && _displays.Length > 0) return;
+        // The display in exclusive mode reports that mode, not the desktop's.
+        var (switched, before) = _displays.Length > 0 && _applied.Mode == WindowMode.Exclusive
+            ? (_monitors[_covered], _displays[_covered].Desktop) : default;
         _monitors.Clear();
         var displays = new List<Display>();
         var origins = new List<Vector2D<int>>();
@@ -178,7 +207,7 @@ internal sealed unsafe class DesktopWindow : IWindowBackend, IDisposable
             var modes = _glfw.GetVideoModes(monitor, out var modeCount);
             var resolutions = new List<Resolution>();
             for (var mode = 0; mode < modeCount; mode++) resolutions.Add(Mode(modes[mode]));
-            displays.Add(new(index, _glfw.GetMonitorName(monitor), Mode(*_glfw.GetVideoMode(monitor)),
+            displays.Add(new(index, _glfw.GetMonitorName(monitor), (nint)monitor == switched ? before : Mode(*_glfw.GetVideoMode(monitor)),
                 [.. resolutions.Distinct().OrderBy(mode => mode.Width).ThenBy(mode => mode.Height).ThenBy(mode => mode.RefreshRate)]));
         }
         if (displays.Count == 0) displays.Add(new(0, "None", Request.Resolution, []));

@@ -79,17 +79,17 @@ public sealed class LookAtConstraint(string name, string bone, int bones = 1) : 
         var holds = pose.Holds(Target);
         var target = holds ? Vector3.Transform(Target!.WorldMatrix.Translation, pose.FromWorld) : default;
         var step = _started ? Approach(seconds, Smoothing) : 1;
-        if (holds && Gaze(pose.Position(end)) is { } seen) _gaze = _presence < 1e-3f ? seen : Vector2.Lerp(_gaze, seen, step);
+        if (holds && Gaze(pose.Position(end)) is { } seen) _gaze = _presence < 1e-3f ? seen : Turn(_gaze + Turn(seen - _gaze) * step);
         _presence = float.Lerp(_presence, holds ? 1 : 0, step);
         _started = true;
         if (_presence < 1e-3f) return;
 
         // The end bone moves while the ones above it turn, so each aims again from where that left it.
-        var behind = holds && Gaze(pose.Position(end)) is { } start ? _gaze - start : default;
+        var behind = holds && Gaze(pose.Position(end)) is { } start ? Turn(_gaze - start) : default;
         var facing = Vector3.Transform(Forward, pose.Turn(end));
         for (var index = 0; index < _chain.Length; index++)
         {
-            var gaze = holds && Gaze(pose.Position(end)) is { } now ? Vector2.Clamp(now + behind, -limit, limit) : _gaze;
+            var gaze = holds && Gaze(pose.Position(end)) is { } now ? Vector2.Clamp(Turn(now + behind), -limit, limit) : _gaze;
             var (sine, cosine) = MathF.SinCos(gaze.X);
             var (rise, level) = MathF.SinCos(gaze.Y);
             var wanted = level * (cosine * ahead + sine * left) + rise * up;
@@ -97,6 +97,9 @@ public sealed class LookAtConstraint(string name, string bone, int bones = 1) : 
             var turn = ConstrainedPose.Frame(Vector3.Transform(Forward, pose.Turn(end)), up, Vector3.Transform(facing, part), up);
             pose.Rotate(_chain[index], Quaternion.Slerp(Quaternion.Identity, turn, 1f / (_chain.Length - index)));
         }
+
+        // A neck without a limit may turn through straight behind, the short way round.
+        Vector2 Turn(Vector2 gaze) => MaxYaw < 180 ? gaze : gaze with { X = MathF.IEEERemainder(gaze.X, MathF.Tau) };
 
         // Left and up of straight ahead, held to the limits; null when the target is at the eye.
         Vector2? Gaze(Vector3 eye)

@@ -55,6 +55,36 @@ public sealed class BuoyancyTests
         Assert.InRange(ball.Position.Y, 0.3f, 0.61f);
     }
 
+    [PhysXTheory]
+    [InlineData(1, -1)]
+    [InlineData(1, -20)]
+    [InlineData(100, -3)]
+    public void A_light_body_released_under_water_surfaces_without_being_thrown_out(float mass, float depth)
+    {
+        using var stage = new ForceStage();
+        stage.Add("Sea", new() { Water = new() });
+        var body = stage.Body(stage.Add("Crate", new() { Body = new() { Motion = BodyMotion.Dynamic, Mass = mass } }, new(0, depth, 0)));
+        var (top, fastest) = (depth, 0f);
+        stage.Run(8, () => (top, fastest) = (MathF.Max(top, body.Position.Y), MathF.Max(fastest, body.LinearVelocity.Length())));
+        Assert.InRange(top, 0, 3);
+        Assert.InRange(fastest, 0.5f, 10);
+        stage.Run(10);
+        Assert.InRange(body.Position.Y, 0.3f, 0.6f);
+        Assert.InRange(body.LinearVelocity.Length(), 0, 0.05f);
+    }
+
+    [PhysXFact]
+    public void A_crate_deep_in_a_raised_pool_floats_there_and_not_on_the_sea_below()
+    {
+        using var stage = new ForceStage();
+        stage.Floor();
+        stage.Add("Sea", new() { Water = new() });
+        Pool(stage, level: 3);
+        var body = stage.Body(Float(stage, new(0, 1, 0), Vector3.One, 500));
+        stage.Run(10);
+        Assert.Equal(3, body.Position.Y, 0.05f);
+    }
+
     [PhysXFact]
     public void Heavy_bodies_sink_and_a_script_refloats_them_by_density_or_denser_water()
     {

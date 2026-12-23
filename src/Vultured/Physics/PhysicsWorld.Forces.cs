@@ -59,9 +59,8 @@ public sealed unsafe partial class PhysicsWorld
             var (linear, angular) = waterAt is null ? default : Buoyancy.Lift(body, waterAt, gravity, seconds);
             if (zones.Count > 0)
             {
-                var layer = PhysicsLayers.Bit(body.Layer);
-                var push = ForceZones.Push(zones, zone => zone.AffectBodies && (zone.LayerMask & layer) != 0,
-                    body.CenterOfMass, body.LinearVelocity, gravity, seconds, body.GravityScale);
+                var push = ForceZones.Push(zones, ZoneTarget.Body, body.CenterOfMass, body.LinearVelocity, gravity, seconds,
+                    body.GravityScale, PhysicsLayers.Bit(body.Layer));
                 linear += push.Change;
                 if (push.Damping > 0) angular -= body.AngularVelocity * ForceZones.Slowed(push.Damping, seconds);
             }
@@ -177,8 +176,7 @@ public sealed unsafe partial class PhysicsWorld
             var layer = PhysicsLayers.Bit((firstIsSurface ? second : first).Layer);
             for (var contact = 0u; contact < pair->Count; contact++)
             {
-                var velocity = ForceZones.Belt(zones, zone => zone.AffectBodies && (zone.LayerMask & layer) != 0,
-                    *(Vector3*)PxContactSet_getPoint(&pair->Contacts, contact));
+                var velocity = ForceZones.Belt(zones, ZoneTarget.Body, *(Vector3*)PxContactSet_getPoint(&pair->Contacts, contact), layer);
                 if (velocity == Vector3.Zero) continue;
                 PxVec3 target = firstIsSurface ? -velocity : velocity;
                 PxContactSet_setTargetVelocity_mut(&pair->Contacts, contact, &target);

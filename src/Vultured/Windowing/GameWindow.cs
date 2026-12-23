@@ -99,6 +99,7 @@ public sealed class GameWindow
                 throw new ArgumentException($"The display '{value.Name}' is not connected.", nameof(value));
             _backend.Request = _backend.Request with { Display = value.Index };
             Save("display", value.Name);
+            Save("displayIndex", value.Index);
         }
     }
 
@@ -136,13 +137,14 @@ public sealed class GameWindow
         }
     }
 
-    /// <summary>The smallest size the player can give the window, or <c>default</c> for none. It is not kept with the settings and has no effect in the browser.</summary>
+    /// <summary>The smallest size the player can give the window. A width or height of 0 has no minimum. It is not kept with the settings and has no effect in the browser.</summary>
     public Resolution MinimumSize
     {
         get => _backend.Request.MinimumSize;
         set
         {
-            if (value != default && !IsUsable(value)) throw new ArgumentOutOfRangeException(nameof(value), value, $"A size goes from 1 to {MaxSize} pixels.");
+            if (value is not { Width: >= 0 and <= MaxSize, Height: >= 0 and <= MaxSize })
+                throw new ArgumentOutOfRangeException(nameof(value), value, $"A minimum size goes from 0 to {MaxSize} pixels.");
             _backend.Request = _backend.Request with { MinimumSize = value };
         }
     }
@@ -178,12 +180,14 @@ public sealed class GameWindow
                 return _defaults;
             }
             var resolution = new Resolution(saved.Get("width", 0), saved.Get("height", 0), saved.Get("refreshRate", 0));
-            var name = saved.Get("display", "");
+            // Windows calls most monitors by the same name, and their numbers change when one is unplugged.
+            var (name, index) = (saved.Get("display", ""), saved.Get("displayIndex", 0));
+            var named = Displays.Where(display => display.Name == name).ToArray();
             return _defaults with
             {
                 Mode = saved.Get("mode", _defaults.Mode),
                 Resolution = IsUsable(resolution) ? resolution : _defaults.Resolution,
-                Display = Displays.FirstOrDefault(display => display.Name == name)?.Index ?? _defaults.Display,
+                Display = (named.FirstOrDefault(display => display.Index == index) ?? named.FirstOrDefault())?.Index ?? _defaults.Display,
                 VSync = saved.Get("vsync", _defaults.VSync),
                 FrameRateCap = Math.Max(0, saved.Get("frameRateCap", _defaults.FrameRateCap)),
             };

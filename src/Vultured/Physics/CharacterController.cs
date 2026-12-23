@@ -164,6 +164,7 @@ public sealed unsafe class CharacterController
         var displacement = travel * seconds + PlatformCarry(before);
         displacement.Y = down;
         var flags = MoveCapsule(displacement, seconds);
+        if ((flags & PxControllerCollisionFlags.CollisionSides) != 0) _drift.Hold(displacement / seconds, (FootPosition - before) / seconds);
         if ((flags & PxControllerCollisionFlags.CollisionSides) != 0
             && Options.PushForce > 0 && Options.PushMassLimit > 0 && _horizontalVelocity.LengthSquared() > 0)
         {

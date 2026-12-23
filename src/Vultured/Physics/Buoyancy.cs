@@ -5,7 +5,8 @@ namespace Vultured.Physics;
 /// <summary>
 /// Floats a dynamic body on Water components. The box around its shapes is cut into 27 cells; each cell under the surface
 /// pushes up by the weight of the water it moves aside, at its own place, so the body bobs, tilts and rights itself. The
-/// surface is sampled in nine columns, waves and ripples included.
+/// surface is sampled in nine columns, waves and ripples included. The step is solved implicitly, because a light body
+/// moves so much more water than its own mass that taking the whole lift at once would throw it out of the water.
 /// </summary>
 internal static class Buoyancy
 {
@@ -19,7 +20,6 @@ internal static class Buoyancy
         if (volume <= 0 || gravity.Y >= 0) return default;
         var rotation = body.Rotation;
         var center = body.Position + Vector3.Transform(offset, rotation);
-        if (waterAt(center, out var surface) is not { Current.Buoyancy: true } water || center.Y - half.Length() * 2 > surface) return default;
 
         // The most upright axis stacks the cells; its three cells share one sample of the surface.
         var up = Vector3.Transform(Vector3.UnitX * half.X, rotation);
@@ -28,7 +28,9 @@ internal static class Buoyancy
         if (Upright(u) > Upright(up)) (u, up) = (up, u);
         if (Upright(v) > Upright(up)) (v, up) = (up, v);
         var reach = (MathF.Abs(up.Y) + MathF.Abs(u.Y) + MathF.Abs(v.Y)) / Side;
-        if (reach <= 0) return default;
+        var height = 2 * reach * Side;
+        if (reach <= 0 || waterAt(center - Vector3.UnitY * (height / 2), out var surface) is not { Current.Buoyancy: true } water
+            || center.Y - half.Length() * 2 > surface) return default;
 
         var centerOfMass = body.CenterOfMass;
         var under = 0f;
@@ -38,12 +40,12 @@ internal static class Buoyancy
         for (var j = -1; j <= 1; j++)
         {
             var column = center + (u * i + v * j) * (2f / Side);
-            var height = water.GetHeight(column.X, column.Z);
-            if (float.IsNaN(height)) continue;
+            var level = water.GetHeight(column.X, column.Z);
+            if (float.IsNaN(level)) continue;
             for (var k = -1; k <= 1; k++)
             {
                 var cell = column + up * (k * 2f / Side);
-                var share = Math.Clamp((height - cell.Y) / (2 * reach) + 0.5f, 0, 1);
+                var share = Math.Clamp((level - cell.Y) / (2 * reach) + 0.5f, 0, 1);
                 if (share <= 0) continue;
                 if (share < 1) crossing++;
                 under += share;
@@ -58,21 +60,19 @@ internal static class Buoyancy
         var (rise, turn) = ((IFluidBody)body).VelocityChange(Vector3.UnitY * (cellWeight * under * seconds),
             Vector3.Cross(arm, Vector3.UnitY) * (cellWeight * seconds));
 
-        // The lift grows with depth like a spring. A light body makes it stiffer than the step can follow, so the step is
-        // solved implicitly: for ordinary weights the share is almost 1.
+        // The lift grows with depth like a spring, stiffer the lighter the body.
         var stiffness = cellWeight * crossing / (2 * reach) * seconds * seconds / mass;
-        var implicitShare = 1 / (1 + stiffness);
-        var velocity = body.LinearVelocity;
-        var weight = gravity.Y * body.GravityScale * seconds;
-        var linear = new Vector3(0, (velocity.Y + rise.Y + weight) * implicitShare - velocity.Y - weight, 0);
-        var spin = body.AngularVelocity;
-        var angular = (spin + turn) * implicitShare - spin;
-
         // Water slows a light body more than a heavy one. At rest a floating body moves its own weight of water aside, so it
         // feels the whole drag whatever its density.
-        var wet = under / Cells * MathF.Max(1, settings.Density * body.DisplacedVolume / mass);
-        linear += (water.CurrentAt(center) - velocity) * ForceZones.Slowed(settings.LinearDrag * wet, seconds);
-        angular -= spin * ForceZones.Slowed(settings.AngularDrag * wet, seconds);
+        var wet = under / Cells * MathF.Max(1, settings.Density * body.DisplacedVolume / mass) * seconds;
+        var drag = settings.LinearDrag * wet;
+        var velocity = body.LinearVelocity;
+        var current = water.CurrentAt(center);
+        var linear = (current - velocity) * (drag / (1 + drag));
+        var weight = gravity.Y * body.GravityScale * seconds;
+        linear.Y = (velocity.Y + rise.Y + weight + current.Y * drag) / (1 + stiffness + drag) - velocity.Y - weight;
+        var spin = body.AngularVelocity;
+        var angular = (spin + turn) / (1 + stiffness + settings.AngularDrag * wet) - spin;
         return (linear, angular);
     }
 

@@ -104,6 +104,22 @@ public sealed partial class SceneRuntime
         return best;
     }
 
+    // The water a body whose lowest point is here floats in: the lowest surface above it, so a crate deep in a mountain lake
+    // is not on the sea, or the highest one below it.
+    private WaterBody? WaterOver(Vector3 position, out float height)
+    {
+        WaterBody? best = null;
+        height = float.NaN;
+        foreach (var water in _water)
+        {
+            var surface = water.GetHeight(position.X, position.Z);
+            if (float.IsNaN(surface)) continue;
+            var above = surface > position.Y;
+            if (best is null || (above != height > position.Y ? above : above == surface < height)) (best, height) = (water, surface);
+        }
+        return best;
+    }
+
     // Ripple components drop a ring every interval on their water: the referenced node's, or the water under them.
     private void EmitRipples(Node node, Time time)
     {
@@ -130,20 +146,34 @@ public sealed partial class SceneRuntime
     {
         (point, normal) = (origin with { Y = float.NegativeInfinity }, Vector3.UnitY);
         var ray = new Ray(origin, -Vector3.UnitY);
-        var filter = new QueryFilter { LayerMask = layers };
-        if (_physics?.Raycast(ray, distance, out var hit, filter) == true)
+        if (_groundFilter.LayerMask != layers) _groundFilter = new() { LayerMask = layers };
+        if (_physics?.Raycast(ray, distance, out var hit, _groundFilter) == true)
         {
-            // Rarely the character's own body, such as something in its hand, is in the way: look past all of it.
-            if (IsOwn(hit)) hit = _physics.RaycastAll(ray, distance, _groundHits, filter) > 0 ? _groundHits.Find(item => !IsOwn(item)) : default;
+            // Rarely a wall the foot swings into or the character's own body, such as something in its hand, is in the way:
+            // look past all of it.
+            if (!IsGround(hit, self))
+            {
+                hit = default;
+                _physics.RaycastAll(ray, distance, _groundHits, _groundFilter);
+                foreach (var item in _groundHits)
+                {
+                    if (!IsGround(item, self)) continue;
+                    hit = item;
+                    break;
+                }
+            }
             if (hit.Body is not null) (point, normal) = (hit.Point, hit.Normal);
         }
         if (_application?.Renderer.Terrain is { } terrain && terrain.Heightfield.FindBelow(origin, distance, out var land, out var slope) && land.Y > point.Y)
             (point, normal) = (land, slope);
         return float.IsFinite(point.Y);
 
-        bool IsOwn(RaycastHit item) => item.Body?.Tag is Node node && ConstrainedPose.IsWithin(node, self);
+        // A ray that starts inside a collider hits it at once, wherever its top is.
+        static bool IsGround(in RaycastHit item, Node self) =>
+            item.Distance > 0 && !(item.Body.Tag is Node node && ConstrainedPose.IsWithin(node, self));
     }
 
+    private QueryFilter _groundFilter = QueryFilter.Default;
     private readonly List<RaycastHit> _groundHits = [];
 
     private void DisposeSimulation()

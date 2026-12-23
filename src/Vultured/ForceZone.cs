@@ -82,8 +82,9 @@ public sealed class ForceZone
         if (!_valid) return false;
         var world = Node.WorldMatrix;
         if (!changed && world == _world) return true;
-        if (!Matrix4x4.Invert(world, out _inverse)) return false;
-        _world = world;
+        // A node scaled to nothing has no zone. Its next placement, even the one before, counts as a change.
+        _world = Matrix4x4.Invert(world, out _inverse) ? world : default;
+        if (_world == default) return false;
         Direction = Vector3.Normalize(Vector3.TransformNormal(settings.Direction, world));
         var half = Half(settings);
         Reach = Vector3.TransformNormal(Vector3.UnitX, world).Length() * half.X + Vector3.TransformNormal(Vector3.UnitY, world).Length() * half.Y
@@ -130,6 +131,9 @@ public sealed class ForceZone
     internal Vector3 Outward(Vector3 position) => ForceZones.Away(Core(position), position);
 }
 
+/// <summary>What a zone may act on; each kind has its own switch in the settings.</summary>
+internal enum ZoneTarget { Body, Character, Particle }
+
 /// <summary>What a step of the zones does to something: the change of its velocity, and the rate at which drag slows it.</summary>
 internal readonly record struct ZonePush(Vector3 Change, float Damping);
 
@@ -164,8 +168,9 @@ internal sealed class ForceZones
     /// The velocity <paramref name="zones"/> give in one step to something at <paramref name="position"/>, on top of the
     /// <paramref name="gravity"/> it already gets, times <paramref name="gravityScale"/>. Conveyors act through contacts instead, see <see cref="Belt"/>.
     /// </summary>
-    internal static ZonePush Push(IReadOnlyList<ForceZone> zones, Func<ForceZoneSettings, bool> affects, Vector3 position,
-        Vector3 velocity, Vector3 gravity, float seconds, float gravityScale = 1)
+    /// <param name="layer">The layer bit of a body.</param>
+    internal static ZonePush Push(IReadOnlyList<ForceZone> zones, ZoneTarget target, Vector3 position,
+        Vector3 velocity, Vector3 gravity, float seconds, float gravityScale = 1, uint layer = 0)
     {
         var pull = gravity;
         var change = Vector3.Zero;
@@ -174,7 +179,7 @@ internal sealed class ForceZones
         {
             var zone = zones[index];
             var settings = zone.Current;
-            if (settings.Mode == ForceZoneMode.Conveyor || !affects(settings)) continue;
+            if (settings.Mode == ForceZoneMode.Conveyor || !Affects(settings, target, layer)) continue;
             var weight = zone.Weight(position);
             if (weight == 0) continue;
             switch (settings.Mode)
@@ -202,6 +207,13 @@ internal sealed class ForceZones
         return new(change, damping);
     }
 
+    private static bool Affects(ForceZoneSettings settings, ZoneTarget target, uint layer) => target switch
+    {
+        ZoneTarget.Body => settings.AffectBodies && (settings.LayerMask & layer) != 0,
+        ZoneTarget.Character => settings.AffectCharacters,
+        _ => settings.AffectParticles,
+    };
+
     /// <summary>The direction from one point to another; straight up when they are the same.</summary>
     internal static Vector3 Away(Vector3 from, Vector3 to) =>
         (to - from) is var way && way.LengthSquared() > 1e-10f ? Vector3.Normalize(way) : Vector3.UnitY;
@@ -210,11 +222,11 @@ internal sealed class ForceZones
     internal static float Slowed(float rate, float seconds) => 1 - MathF.Exp(-rate * seconds);
 
     /// <summary>The velocity of the conveyors at a point of a surface.</summary>
-    internal static Vector3 Belt(IReadOnlyList<ForceZone> zones, Func<ForceZoneSettings, bool> affects, Vector3 point)
+    internal static Vector3 Belt(IReadOnlyList<ForceZone> zones, ZoneTarget target, Vector3 point, uint layer = 0)
     {
         var velocity = Vector3.Zero;
         for (var index = 0; index < zones.Count; index++)
-            if (zones[index] is { Current.Mode: ForceZoneMode.Conveyor } zone && affects(zone.Current))
+            if (zones[index] is { Current.Mode: ForceZoneMode.Conveyor } zone && Affects(zone.Current, target, layer))
                 velocity += zone.Direction * (zone.Current.Strength * zone.Weight(point));
         return velocity;
     }
@@ -230,7 +242,6 @@ internal sealed class CharacterDrift
     private const float Mass = 70;
     // How fast walking wins speed back on the ground, per second. Drag of the same rate halves the walking speed.
     private const float Footing = 4;
-    private static readonly Func<ForceZoneSettings, bool> Affects = static zone => zone.AffectCharacters;
 
     private Vector3 _velocity;
     private Vector3 _pending;
@@ -246,6 +257,18 @@ internal sealed class CharacterDrift
 
     internal void Reset() => _velocity = _pending = Vector3.Zero;
 
+    /// <summary>Takes out of the drift what an obstacle stopped, so a character held against a wall does not store the wind's speed.</summary>
+    /// <param name="asked">The velocity of the last move.</param>
+    /// <param name="made">The velocity it had in the end.</param>
+    internal void Hold(Vector3 asked, Vector3 made)
+    {
+        var lost = (asked - made) with { Y = 0 };
+        var speed = lost.Length();
+        if (speed < 1e-3f) return;
+        lost /= speed;
+        _velocity -= lost * Math.Clamp(Vector3.Dot(_velocity, lost), 0, speed);
+    }
+
     /// <returns>
     /// The horizontal velocity to add to the walking one, the change of the vertical speed on top of the world's gravity,
     /// and the share of the walking speed that drag leaves.
@@ -257,9 +280,9 @@ internal sealed class CharacterDrift
         var belt = Vector3.Zero;
         if (zones.Count > 0)
         {
-            push = ForceZones.Push(zones, Affects, foot + Vector3.UnitY * (height * 0.5f), _velocity with { Y = verticalSpeed },
+            push = ForceZones.Push(zones, ZoneTarget.Character, foot + Vector3.UnitY * (height * 0.5f), _velocity with { Y = verticalSpeed },
                 new Vector3(0, gravity, 0), seconds);
-            if (grounded) belt = ForceZones.Belt(zones, Affects, foot) with { Y = 0 };
+            if (grounded) belt = ForceZones.Belt(zones, ZoneTarget.Character, foot) with { Y = 0 };
         }
         var change = push.Change + _pending;
         _pending = Vector3.Zero;

@@ -430,7 +430,7 @@ public sealed partial class SceneRuntime : IDisposable
         _scripts.FixedUpdate(seconds);
         DriveKinematicBodies(onlyMoved: true);
         _scene.ForceZones.Refresh(_scene.Root);
-        _physics!.ApplyForces(_water.Count > 0 ? WaterAt : null, seconds);
+        _physics!.ApplyForces(_water.Count > 0 ? WaterOver : null, seconds);
         _physics.ReportTouches(_scripts);
     }
 

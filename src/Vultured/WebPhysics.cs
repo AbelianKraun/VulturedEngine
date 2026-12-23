@@ -89,7 +89,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
         return hit is not null;
     }
 
-    /// <param name="within">Colliders under this node are ignored too.</param>
+    /// <param name="within">Set for a ground probe: colliders under this node are ignored too, and so are the ones the ray starts in.</param>
     private WebRaycastHit? Raycast(Ray ray, float maxDistance, uint layers, bool includeTriggers, Node? ignore, Node? within)
     {
         if (!float.IsFinite(ray.Direction.LengthSquared()) || ray.Direction.LengthSquared() <= 0 ||
@@ -108,7 +108,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
                 if (ColliderMesh(node) is not { } data || !HitMesh(local, data, maxDistance, out distance, out normal, out uv)) continue;
             }
             else if (!HitPrimitive(local, body, out distance, out normal)) continue;
-            if (distance > maxDistance) continue;
+            if (distance > maxDistance || within is not null && distance <= 0) continue;
 
             normal = Vector3.TransformNormal(normal, Matrix4x4.Transpose(inverse));
             normal = normal.LengthSquared() > 0 ? Vector3.Normalize(normal) : -ray.Direction;
@@ -394,7 +394,8 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
     public void Move(Vector3 velocity, float seconds, bool jump = false)
     {
         if (node.Components?.Character is not { Radius: > 0, Height: > 0 } settings || !(seconds > 0)) return;
-        var world = node.WorldMatrix.Translation;
+        var start = node.WorldMatrix.Translation;
+        var world = start;
         var parent = node.Parent?.WorldMatrix ?? Matrix4x4.Identity;
         if (!Matrix4x4.Invert(parent, out var inverse)) return;
         var height = HeightOf(settings);
@@ -441,6 +442,7 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
             RecordHits(world + new Vector3(0, step.Y, 0), radius, top);
             _verticalSpeed = 0;
         }
+        _drift.Hold(motion / delta, (world - start) / delta);
         node.Transform.Position = _moved = Vector3.Transform(world, inverse);
 
         // Climbs a ledge up to the step offset, such as a curb: rises, moves, then settles until the capsule rests on it.

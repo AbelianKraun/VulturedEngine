@@ -43,7 +43,6 @@ internal sealed class WindowStation : KeyScript
         {
             // The mode the desktop already uses, so the monitor does not have to switch.
             if (window.Mode == WindowMode.Windowed) window.Resolution = window.Display.Desktop;
-            else window.Resolution = _opened;
             Toggle(WindowMode.Exclusive);
         }
         if (Pressed(Key.Y) && window.Mode == WindowMode.Windowed)
@@ -53,7 +52,11 @@ internal sealed class WindowStation : KeyScript
         if (Pressed(Key.O)) window.FrameRateCap = window.FrameRateCap == 0 ? 30 : 0;
     }
 
-    private void Toggle(WindowMode mode) => App.Window.Mode = App.Window.Mode == WindowMode.Windowed ? mode : WindowMode.Windowed;
+    private void Toggle(WindowMode mode)
+    {
+        if (App.Window.Mode == WindowMode.Exclusive) App.Window.Resolution = _opened;
+        App.Window.Mode = App.Window.Mode == WindowMode.Windowed ? mode : WindowMode.Windowed;
+    }
 
     /// <summary>Sizes the picture as the window is to its display.</summary>
     private void ShowPicture()

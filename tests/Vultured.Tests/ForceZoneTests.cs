@@ -338,6 +338,81 @@ public sealed class ForceZoneTests
     }
 
     [Fact]
+    public void A_zone_scaled_to_nothing_works_again_when_its_size_returns()
+    {
+        var node = new Node("Zone") { Components = new() { ForceZone = new() { Direction = Vector3.UnitX } } };
+        var zone = node.Runtime.ForceZone!;
+        Assert.Equal(1, zone.WeightAt(Vector3.Zero));
+        node.Transform.Scale = Vector3.Zero;
+        Assert.Equal(0, zone.WeightAt(Vector3.Zero));
+        zone.Settings = zone.Settings with { Direction = -Vector3.UnitZ };
+        Assert.Equal(0, zone.WeightAt(Vector3.Zero));
+        node.Transform.Scale = Vector3.One;
+        Assert.Equal(1, zone.WeightAt(Vector3.Zero));
+        Assert.Equal(-Vector3.UnitZ, zone.Direction);
+    }
+
+    [PhysXFact]
+    public void A_wall_stops_the_wind_from_building_up_speed_in_a_character()
+    {
+        using var stage = new ForceStage();
+        var wall = stage.Add("Wall", new() { Body = new() { BoxSize = new(1, 40, 40) } }, new(2, 0, 0));
+        var character = stage.App.GetCharacter(stage.Add("Walker", new() { Character = new() { Keyboard = false } }))!;
+        stage.Add("Weightless", new() { ForceZone = new() { Size = new(40), Mode = ForceZoneMode.Gravity, Strength = 0 } });
+        // Partly along the wall, so the character still slides.
+        stage.Add("Wind", new() { ForceZone = new() { Size = new(40), Direction = new(1, 0, 0.1f), Strength = 15 } });
+        stage.Run(3, () => character.Move(Vector3.Zero, ForceStage.Frame));
+        var held = character.FootPosition;
+        Assert.InRange(held.X, 0.5f, 1.5f);
+        Assert.True(held.Z > 2);
+        stage.App.Destroy(wall);
+        stage.Run(0.1f, () => character.Move(Vector3.Zero, ForceStage.Frame));
+        Assert.InRange(character.FootPosition.X - held.X, 0.01f, 0.3f);
+    }
+
+    [Fact]
+    public void In_the_browser_a_wall_stops_the_wind_too()
+    {
+        var scene = new Scene();
+        var wall = scene.Root.Add(new Node { Components = new() { Body = new() { BoxSize = new(1, 40, 40) } } });
+        wall.Transform.Position = new(2, 0, 0);
+        var node = scene.Root.Add(new Node { Components = new() { Character = new() { Keyboard = false } } });
+        scene.Root.Add(new Node { Components = new() { ForceZone = new() { Size = new(40), Mode = ForceZoneMode.Gravity, Strength = 0 } } });
+        scene.Root.Add(new Node { Components = new() { ForceZone = new() { Size = new(40), Direction = Vector3.UnitX, Strength = 15 } } });
+        var walker = new WebCharacter(node, new(() => [scene], _ => null));
+        void Run(int frames)
+        {
+            for (var frame = 0; frame < frames; frame++)
+            {
+                scene.UpdateEmitters(1f / 60);
+                walker.Move(Vector3.Zero, 1f / 60);
+            }
+        }
+        Run(180);
+        var held = node.Transform.Position.X;
+        Assert.InRange(held, 0.5f, 1.5f);
+        scene.Root.Remove(wall);
+        Run(6);
+        Assert.InRange(node.Transform.Position.X - held, 0.01f, 0.5f);
+    }
+
+    [PhysXFact]
+    public void A_distant_zone_costs_the_bodies_no_garbage()
+    {
+        using var world = new PhysicsWorld();
+        for (var i = 0; i < 100; i++) world.CreateDynamic(new ColliderShape.Sphere(0.4f), new(i, 0, 0));
+        var root = new Node("Root");
+        var node = root.Add(new Node("Far") { Components = new() { ForceZone = new() { Mode = ForceZoneMode.Drag } } });
+        node.Transform.Position = new(0, 1000, 0);
+        world.Zones = new();
+        world.Zones.Refresh(root);
+        world.ApplyForces(null, 1f / 60);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        world.ApplyForces(null, 1f / 60);
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1000);
+    }
+
+    [Fact]
     public void The_browsers_character_feels_the_same_zones_and_explosions()
     {
         var scene = new Scene();

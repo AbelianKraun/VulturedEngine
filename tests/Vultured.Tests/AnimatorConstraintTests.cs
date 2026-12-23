@@ -238,6 +238,22 @@ public sealed class AnimatorConstraintTests
     }
 
     [Fact]
+    public void A_head_free_to_turn_all_the_way_follows_a_target_behind_it_the_short_way()
+    {
+        var stage = new Stage();
+        var target = stage.Add("Target", new(0.2f, 1.6f, -3));
+        stage.Animator.AddConstraint(new LookAtConstraint("Look", "Head") { Target = target, MaxYaw = 180, Smoothing = 0.15f });
+        stage.Animator.SolveConstraints(1 / 60f);
+        target.Transform.Position = new(-0.2f, 1.6f, -3);
+        for (var frame = 0; frame < 60; frame++)
+        {
+            stage.Animator.SolveConstraints(1 / 60f);
+            Assert.True(stage.Facing("Head").Z < -0.9f, $"{stage.Facing("Head")} in frame {frame}");
+        }
+        Assert.True(Degrees(stage.Facing("Head"), target.Transform.Position - stage.At("Head")) < 1);
+    }
+
+    [Fact]
     public void A_hand_follows_a_grip_on_what_the_other_bones_carry()
     {
         // The grip hangs from the head, which the constraint before turns in the same frame.
@@ -348,6 +364,24 @@ public sealed class AnimatorConstraintTests
         run.Advance(1);
         Near(new(0.1f, 0.1f, 0), stage.At("Foot.L"));
         Near(new(0, 1, 0), stage.At("Hips"));
+    }
+
+    [PhysXFact]
+    public void A_foot_that_swings_into_a_wall_stays_on_the_floor()
+    {
+        (Vector3, Vector3)[] blocks = [(new(0, -0.5f, 0), new(4, 1, 4)), (new(1.05f, 1, 0), new(2, 2, 2))];
+        var stage = Standing(Feet(), blocks);
+        using var run = new Run(stage);
+        run.Advance(2);
+        Near(new(0.1f, 0.1f, 0), stage.At("Foot.L"));
+        Assert.Equal(2, run.Runtime.App.GetAnimator(stage.Root)!.FindConstraint<FootPlacement>("Feet")!.FeetOnGround);
+
+        var browser = Standing(Feet(), blocks);
+        var animator = Feet().Create(browser.Animator.Model);
+        animator.Ground = new WebPhysics(() => [browser.Scene]).ProbeGround;
+        animator.SolveConstraints(0.1f);
+        Near(new(0.1f, 0.1f, 0), browser.At("Foot.L"));
+        Near(browser.Facing("Foot.R"), browser.Facing("Foot.L"));
     }
 
     [PhysXFact]

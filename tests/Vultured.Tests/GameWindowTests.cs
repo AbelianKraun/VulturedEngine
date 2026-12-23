@@ -180,6 +180,29 @@ public sealed class GameWindowTests
     }
 
     [Fact]
+    public void The_chosen_one_of_two_monitors_with_the_same_name_comes_back()
+    {
+        var settings = new SaveSection([]);
+        Display[] twins = [Main with { Name = "Generic PnP Monitor" }, Side with { Name = "Generic PnP Monitor" }];
+        var backend = new FakeWindow { Displays = twins };
+        new GameWindow(backend, null, () => settings).Display = twins[1];
+        Assert.Equal(1, new GameWindow(new FakeWindow { Displays = twins }, null, () => settings).Saved.Display);
+        // Plugged in elsewhere, the name still finds it.
+        Assert.Equal(0, new GameWindow(new FakeWindow { Displays = [twins[1] with { Index = 0 }] }, null, () => settings).Saved.Display);
+    }
+
+    [Fact]
+    public void A_minimum_size_can_limit_one_dimension()
+    {
+        using var game = new Game(new SaveSection([]), new ProjectWindow { MinimumWidth = 640 });
+        Assert.Equal(new Resolution(640, 0), game.Window.MinimumSize);
+        game.Window.MinimumSize = game.Window.MinimumSize;
+        // GLFW on Windows ignores a limit whose other half is "don't care".
+        Assert.Equal((640, 0), DesktopWindow.Limits(new(640, 0)));
+        Assert.Equal((-1, -1), DesktopWindow.Limits(default));
+    }
+
+    [Fact]
     public void Damaged_settings_and_an_unplugged_display_fall_back()
     {
         var settings = new SaveSection([]);
