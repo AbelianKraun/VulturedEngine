@@ -286,13 +286,14 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 
 - [x] Shadows for spot and area lights, with contact-hardening softness (M)
 - [ ] Reflection probes with box projection (M)
-- [ ] Automatic exposure and a modern tone-mapping and colour-grading stack (M)
+- [x] Automatic exposure, and colour grading with tint, lift, gamma, gain and colour tables (M)
+- [ ] A modern tone-mapping curve beside ACES and neutral (S)
 - [ ] Quality tiers with an automatic frame-time budget (M)
 - [ ] Visual frame debugger and render debug views (L)
 - [ ] Temporal anti-aliasing with upscaling and dynamic resolution (XL)
 - [ ] Global illumination everywhere: scrolling probe cascades plus baked probes (XL)
 - [ ] GPU-driven rendering for meshes, with automatic LODs (XL)
-- [ ] Post-process volumes (M)
+- [x] Post-process volumes (M)
 - [ ] Cloud shadows and moving light on the landscape (M)
 - [ ] Shadowed light beams in volumetric fog: point and spot lights scatter in the fog through walls and objects
 - [ ] Light channels and IES profiles: let each point, spot and area light choose which layers it affects, as projectors and decals already do with ReceiveMask, and load real lamp photometric files to shape the beam
@@ -325,7 +326,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [ ] Humanoid retargeting and shared animation library (L)
 - [ ] Cinematic sequencer (XL)
 - [ ] Spring bones for hair, tails, straps and capes (M)
-- [ ] Camera director with virtual cameras and shake (M)
+- [x] Camera director with virtual cameras and shake (M)
 - [ ] Animation culling and update rate by distance: every Animator advances and resamples its skeleton every frame (SceneRuntime.Update), even off screen, so skipping or slowing distant characters would allow far more of them on desktop and web
 - [ ] Motion recorder: capture moving nodes, vehicles or ragdolls during Play and save them as a sequence or animation clip for replays and cutscenes
 - [ ] Bone hitboxes and posed picking: attach simple shapes to joints and return the bone name on a raycast
@@ -364,7 +365,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 ### Gameplay framework and runtime
 
 - [x] Input actions with gamepad, touch, rebinding and rumble (M)
-- [ ] Audio mixer, streaming music and acoustic zones (L)
+- [x] Audio mixer, streaming music and acoustic zones (L)
 - [ ] Time rewind and replay (L)
 - [ ] Accessibility and player settings menu (M)
 - [ ] Interactive GUI on objects in the world: put the game's buttons, sliders and text fields on a computer screen or door keypad and click them by looking at them
@@ -382,8 +383,8 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [ ] Prefab editing mode with per-property overrides (L)
 - [ ] Editor extensions in C# (L)
 - [x] Clickable errors and a Problems list (M)
-- [ ] Camera preview and game view while editing: selecting a camera shows its live picture in a corner of the Scene view, and the App view can be opened without Play at fixed resolutions such as 16:9, ultrawide or phone portrait (today the editor draws only the camera outline, and the game view exists only during Play)
-- [ ] Scene view display modes: switch the viewport to wireframe, unlit, normals, roughness, lightmap density, shadow cascades or overdraw to find lighting and performance problems (the View menu has only grid, overlays, collider handles and bookmarks, and the mesh pipeline has only a fill mode)
+- [x] Camera preview and game view while editing: selecting a camera shows its live picture in a corner of the Scene view, and the App view can be opened without Play at fixed resolutions such as 16:9, ultrawide or phone portrait (today the editor draws only the camera outline, and the game view exists only during Play)
+- [x] Scene view display modes: switch the viewport to wireframe, unlit, normals, roughness, lightmap density, shadow cascades or overdraw to find lighting and performance problems (the View menu has only grid, overlays, collider handles and bookmarks, and the mesh pipeline has only a fill mode)
 - [ ] Agent camera for captures: let render_capture take a camera position and target, a node to frame, or several angles in one call, with object names drawn on the image, so an AI agent can inspect its work from any side (today it accepts only scene, frame count and an editor flag, so the agent must move the main camera)
 
 ### Platforms, web and tooling
@@ -418,9 +419,10 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [x] Atlas padding for pixel art, with the sprite atlases (S)
 - [x] Neutral tone-mapping choice, so authored colours reach the screen unchanged (S)
 - [x] Sprite renderer with atlases, sorting layers and batching (L)
-- [ ] Sprite animation: flipbook first, then 2D bones (L)
-- [ ] Tilemaps with editor painter and auto-tiling (L)
-- [ ] 2D camera: pixel-perfect, follow, bounds and parallax (M)
+- [x] Sprite animation with flipbook clips (M)
+- [ ] 2D bones for sprites (L)
+- [x] Tilemaps with editor painter and auto-tiling (L)
+- [x] 2D camera: pixel-perfect, follow, bounds and parallax (M)
 - [ ] 2D lighting with soft shadows (L)
 - [ ] Optional 2D global illumination (radiance cascades) (L)
 - [ ] 2D physics world (Box2D v3 recommended) (XL)

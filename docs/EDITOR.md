@@ -432,7 +432,7 @@ The status bar shows how many problems the project has, and **Play blocked** whe
 | **Reported by scripts** | What scripts pass to `App.Problems` | The script clears it, you save the script, or you start Play again |
 | **Missing references** | Assets and behaviour types that a scene, prefab or material names but the project does not have | You restore the asset or remove the reference |
 | **Scenes** | Scenes that do not load and components with invalid settings | You save the corrected scene |
-| **Assets** | Files that do not import | The file imports |
+| **Assets** | Files that do not import, and tilesets, sounds and colour tables that cannot be read | The file imports or can be read |
 | **Shaders** | Shader errors by line, and surface graphs that do not compile | The shader or the graph compiles |
 | **Renderer** | Vulkan validation messages, with `--validation` | You clear it |
 
@@ -495,7 +495,7 @@ The console keeps the last 1000 messages.
 | Resolution, MSAA and VSync | **Project** | `project_configure` |
 | Sprite clips and the 2D camera, see [Sprites](SPRITES.md#animate-a-sprite) | **Sprite animator** and **Camera 2D** components, **Clips** in an image's import settings | `component_set` with `spriteAnimator` or `camera2D`, `sprite_clip_strip`, `asset_import_configure` with `sprites` |
 | Sprites, sprite atlases and sorting layers, see [Sprites](SPRITES.md) | **+ Add → Sprite**, **Sprite** component, **Scene → Sprites**, **Project → Layers, tags, collision matrix and sprite sorting** | `component_set` with `sprite`, `sprite_atlas_set`, `sprite_regions`, `project_layers_set` with `sortingLayers`, `presentation_set` with `spriteSort` |
-| Tilemaps, tilesets with auto-tiling and tile collision, see [Tilemaps](TILEMAPS.md) | **+ Add → Tilemap**, **Tilemap** component, **View → Tile palette**, **New asset → Tileset** | `component_set` with `tilemap`, `tileset_read`, `tileset_set`, `tileset_tile_set`, `tilemap_read`, `tilemap_set`, `tilemap_fill`, `tilemap_clear` |
+| Tilemaps, tilesets with auto-tiling and tile collision, see [Tilemaps](TILEMAPS.md) | **+ Add → Tilemap**, **Tilemap** component, **View → Tile palette**, **New asset → Tileset** | `component_set` with `tilemap`, `tileset_read`, `tileset_set`, `tileset_tile_set`, `tilemap_read`, `tilemap_set`, `tilemap_fill`, `tilemap_clear`, `tilemap_layer_set` |
 | A node's mesh and material | **Object → Add component → Mesh renderer** | `component_set` with `meshRenderer` |
 | Lit and Toon materials, textures and inverted hull outline | **Object → Add component → Surface material** | `component_set` with `material` |
 | Texture painting through UVs | **Paintable surface** and **Texture paint** | `component_set` with `paint`, `surface_paint`, `scene_raycast` |

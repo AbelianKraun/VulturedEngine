@@ -19,10 +19,11 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Chunked terrain with geomipmapping, height-blended splat layers and GPU-generated grass fields.
 - UV tiling, scrolling and triplanar projection, parallax occlusion mapping, adaptive tessellation, toon shading and custom shaders.
 - Dynamic layers: up to five mask-blended layers over any mesh, painted at runtime with world-space brushes that cross UV seams, on desktop and in the browser.
-- Post-processing: ACES or neutral tone mapping, bloom, FXAA, depth of field, motion blur, color grading.
+- Post-processing: ACES or neutral tone mapping, automatic exposure, bloom, FXAA, depth of field, motion blur, color grading with lookup tables, and volumes that blend them by place.
 - KTX2 and BC7 compressed textures, with a C# BC7 encoder, and point filtering for pixel art.
 - Orthographic cameras with full lighting, for 2D and isometric views.
 - Lit or unlit sprites with atlases, nine-slice and tiled modes, sorting layers and batching.
+- Tilemaps with auto-tiling, animated tiles and joined colliders, flipbook sprite clips with Aseprite import, and a pixel-perfect 2D camera with parallax.
 
 **Simulation and animation**
 - PhysX rigid bodies with continuous collision and axis locks, colliders, joints, queries and a character controller.
@@ -35,6 +36,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - glTF skinning and animation with crossfades, blend spaces, masked and additive layers, events and root motion.
 - Two-bone IK, look-at and foot placement on uneven ground.
 - Animation curves and easing, splines, trails and ribbons.
+- Virtual cameras that follow, orbit and ride on rails, with blends and camera shake.
 - Navigation mesh baking.
 
 **Content and scripting**
@@ -45,16 +47,18 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Save slots that keep scenes and spawned prefabs, and player settings.
 - Window control from scripts: fullscreen, resolution, monitor, VSync and frame-rate cap.
 - Scene serialization, shared assets and materials, runtime meshes.
-- Signed-distance-field text in the world, a 2D GUI with nine-slice panels, OpenAL audio and FFmpeg video.
+- Signed-distance-field text in the world, a 2D GUI with nine-slice panels, and FFmpeg video.
+- Audio mixer with buses, effects, ducking and snapshots, streaming music with crossfades, acoustic zones and occlusion.
 
 **Editor**
 - Scene editor with hierarchy, inspectors for every feature, transform and collider gizmos, play mode, and exports for Windows, Linux, macOS and the web.
 - Script fields edited per node, components edited on several objects at once, presets, and autosave with crash recovery.
+- Tile palette, audio mixer, live camera preview and debug views of the scene, from wireframe to overdraw.
 - Problems list that opens script errors in your code editor and selects the nodes and assets at fault.
 - Launcher with recent projects, project templates and automatic updates.
 
 **Web**
-- Browser player on .NET WebAssembly and WebGPU, with most of the desktop lighting, toon, layered and surface graph materials, parallax relief, weather, water, decals, sprites, particles, trails, cameras rendered into textures and post-processing.
+- Browser player on .NET WebAssembly and WebGPU, with most of the desktop lighting, toon, layered and surface graph materials, parallax relief, weather, water, decals, sprites, tilemaps, the audio mixer, particles, trails, cameras rendered into textures and post-processing.
 - Exported packs are split into verified parts and resume interrupted downloads.
 
 Every technique and its source is listed in [CREDITS.md](CREDITS.md).

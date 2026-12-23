@@ -4,6 +4,63 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Tilemaps, auto-tiling and the tile palette
+- The **Tilemap** component draws a grid of tiles in up to 32 layers, unlit or lit with a normal map, on desktop and in the browser. Its layers sort among the sprites. See [Tilemaps](docs/TILEMAPS.md).
+- A `.tileset` asset makes tiles from the regions of an image or atlas, with weighted variants, animation frames, a collision shape and properties of your own.
+- Rule tiles pick their image from their neighbours: 47 images with inner corners, or 16 for sides or corners.
+- `Scene.CreateTilemap` makes a map from a script, and `App.GetTilemap(node)` reads and changes it: `GetTile`, `SetTile`, `Fill`, `FloodFill`, `GetProperty`, `WorldToCell` and more.
+- Solid tiles join into a few static colliders that bodies, characters and raycasts meet. A character jumps through a one-way platform from below.
+- **View → Tile palette** paints in the scene view with a brush, rectangle, fill, eraser and picker.
+- Only the chunks in view draw. `RenderStats.TileChunks` counts them.
+- The CLI and MCP gain `tileset_read`, `tileset_set`, `tileset_tile_set`, `tilemap_read`, `tilemap_set`, `tilemap_fill`, `tilemap_clear` and `tilemap_layer_set`.
+- In the Sandbox `2d` scene, **T** opens a tile level and **M** adds a map of 512 by 512 tiles.
+
+### Sprite animation and the 2D camera
+- The **Sprite animator** component plays flipbook clips of atlas regions, once, in a loop or back and forth, with a time and an optional event per frame. Scripts use `App.GetSpriteAnimator(node)`, and events reach `OnAnimationEvent`. See [Sprites](docs/SPRITES.md#animate-a-sprite).
+- Image import reads the JSON that Aseprite exports: frames become regions, tags become clips and cel user data becomes events. `SpriteClip.FromStrip` and the inspector make clips from a strip.
+- The inspector builds clips frame by frame, with a preview.
+- The **Camera 2D** component follows a node with a dead zone, look-ahead and smoothing, stays inside bounds and shakes with `App.GetCamera2D(node).Shake`.
+- Its pixel-perfect mode enlarges the art by whole numbers, and **Draw at art resolution** renders at the size of the art first.
+- `Sprite.Parallax` moves a background layer slower or faster than the camera.
+- The CLI and MCP gain `sprite_clip_strip`, and `sprite_regions` also lists the clips.
+- In the Sandbox `2d` scene, **W** opens a side-scrolling level.
+
+### Audio mixer, streaming music and acoustic zones
+- Sounds play through buses: Master, Music, SFX, Voice, UI or your own. **View → Mixer** sets volume, mute, pitch, filters, reverb, compressor and ducking, with solo and live meters. See [Audio](docs/AUDIO.md).
+- `App.Mixer` changes the buses from a script. Snapshots fade the whole mix over a time you choose, and `UserVolume` is saved in `App.Settings`.
+- OGG, MP3, FLAC, Opus and M4A files stream. `App.Music` crossfades between tracks and loops after an intro.
+- An **Acoustic zone** gives a box or sphere its own echo and treble loss, blended at the border. **Occlusion** on an Audio source muffles it behind walls.
+- `App.GetAudioSource(node)` and `App.GetAcousticZone(node)` reach them from scripts. Sounds added at runtime with `Node.Add` now play.
+- The desktop now mixes in stereo itself, so OpenAL's HRTF and surround output no longer apply.
+- The CLI and MCP gain `project_audio` and `project_audio_set`. The Sandbox has a new `audio` scene.
+
+### Virtual cameras and camera shake
+- A **Virtual camera** has a lens, a priority, a way to move (still, follow, orbit, first person, or a dolly on a spline or between two points) and a look-at with dead and soft zones. Orbiting cameras stay out of walls. See [Cameras](docs/CAMERAS.md).
+- The one with the highest priority is shown, with a blend for each pair of cameras. Scripts use `App.Cameras`, `App.GetVirtualCamera(node)`, `Scene.CreateVirtualCamera` and `Scene.Cameras`.
+- `App.Shake` shakes the whole picture or from a point, and the **Camera shake source** component does it from a node. `App.ShakeScale` is a player setting, saved with the others.
+- While a virtual camera is live it owns the main camera. A **Camera 2D** on the main camera then only adds its shake and keeps the pixel grid, and moves back to its target smoothly when the virtual camera lets go.
+- The editor has inspectors, gizmos and **Scene → Cameras**, and the CLI and MCP gain `cameras_set`.
+- The browser looks for walls with five rays instead of a sphere.
+- In the Sandbox `actors` scene, **T** starts the station, **B** goes to the next camera and **N** sets off a blast.
+
+### Debug views and camera preview
+- The scene view can show unlit colour, wireframe, normals, roughness, metallic, ambient occlusion, depth, motion vectors, lighting only, shadow cascades, overdraw, mip level, texel density, lightmap density and lights per pixel. Choose one from the palette button. See [Debug views](docs/DEBUG_VIEWS.md).
+- Scripts set `Scene.Rendering.DebugView` or `View.DebugView`, which are not saved. `render_capture` takes `debugView`, and the Sandbox and the editor's `play` and `edit` take `--debug-view`.
+- A selected camera shows its live picture in a corner of the scene view. Resize it or pin it.
+- **App view while editing**, in the scene view's **View** menu, opens the game view without Play.
+- The CLI and MCP gain `scene_view`.
+- The browser draws eight of the views. For the others it keeps the lit picture and logs a warning.
+- In the Sandbox lighting scene, **U** and **Y** step through the views and **X** opens a lit view in the corner.
+
+### Post volumes and automatic exposure
+- A **Post volume** changes the image settings you tick in or near a box or sphere, or everywhere. Volumes blend by priority, weight and distance. See [the editor guide](docs/EDITOR.md).
+- `Scene.CreatePostVolume` makes one from a script, `App.GetPostVolume(node)` changes it and `App.GetBlendedPost()` reads the result.
+- **Automatic exposure** adapts to the picture, with centre-weighted or average metering, limits, compensation and a speed for each direction. It is off by default. `Scene.ExposureMeter` reads it, and `Reset()` adapts at once.
+- Colour grading gains tint, lift, gamma, gain and a colour table (LUT) from an image or `ColorLut.Create`.
+- `presentation_set` and `component_set` take the new settings.
+- The browser blends the same volumes and meters the main camera. Overrides of depth of field and motion blur do nothing there.
+- In the Sandbox post scene, **X** walks between two volumes, **J** changes a weight, **K** toggles automatic exposure and **L** the colour table.
+
 ### Sprites, atlases and sorting layers
 - The **Sprite** component draws an image or a region of an atlas with tint, flip, pivot, pixels per unit, nine-slice and tiled modes, unlit or lit with a normal map, on desktop and in the browser. See [Sprites](docs/SPRITES.md).
 - `Scene.CreateSprite` makes one from a script, and `App.GetSprite(node)` changes its region, texture and settings.
@@ -35,7 +92,7 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 - The Sandbox physics scene has a conveyor that **Z** reverses, a fan on **V** and an explosion on **B**. In the water scene the arrow keys drive a boat, **X** follows it and **V** starts a current.
 
 ### Problems list and clickable errors
-- **View → Problems**, or the count in the status bar, lists script errors, exceptions, missing assets and scripts, scenes that do not load, failed imports, shader errors and validation messages. Entries go away when their cause is fixed.
+- **View → Problems**, or the count in the status bar, lists script errors, exceptions, missing assets and scripts, scenes that do not load, failed imports, tilesets, sounds and colour tables that cannot be read, shader errors and validation messages. Entries go away when their cause is fixed.
 - A click opens the file at its line or selects the node or asset. The status bar says when a problem blocks Play.
 - **Preferences → General → Code editor** chooses Visual Studio, VS Code, Rider or a command of your own.
 - `App.Problems.Report` lists what only the game can notice.
