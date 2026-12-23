@@ -46,6 +46,10 @@ try {
         # then projects along the world axes (checked in the log below).
         'materials-mapping' = @('--scene', 'materials', '--frames', '90',
             '--input-script', '"wait 0.1;key Number6 down;wait 0.1;key Number6 up;key U down;wait 0.1;key U up;key J down;wait 0.1;key J up;wait 0.1;key J down;wait 0.1;key J up"')
+        # 7 flies to the material instances and V changes their parent, which the instances and overrides keep their own
+        # values over (checked in the log below).
+        'materials-instances' = @('--scene', 'materials', '--frames', '90',
+            '--input-script', '"wait 0.1;key Number7 down;wait 0.1;key Number7 up;wait 0.1;key V down;wait 0.1;key V up"')
         'surfaces' = @('--scene', 'surfaces', '--frames', '90',
             '--input-script', '"wait 0.1;key F down;wait 0.1;key F up"')
         'surfaces-heatmap' = @('--scene', 'surfaces', '--frames', '60',
@@ -82,6 +86,14 @@ try {
         'post-motion' = @('--scene', 'post', '--frames', '90', '--debug-view', 'motion-vectors')
         'post-overdraw' = @('--scene', 'post', '--frames', '90', '--debug-view', 'overdraw')
         'reflections' = @('--scene', 'reflections', '--frames', '120')
+        # X enters the rooms of the Reflection probes; J turns their box projection off, and in the last run K hides the
+        # probes, which shows the sky indoors (checked in the log below).
+        'reflections-probes' = @('--scene', 'reflections', '--frames', '90',
+            '--input-script', '"wait 0.1;key X down;wait 0.1;key X up"')
+        'reflections-probes-flat' = @('--scene', 'reflections', '--frames', '90',
+            '--input-script', '"wait 0.1;key X down;wait 0.1;key X up;wait 0.1;key J down;wait 0.1;key J up"')
+        'reflections-probes-off' = @('--scene', 'reflections', '--frames', '90',
+            '--input-script', '"wait 0.1;key X down;wait 0.1;key X up;wait 0.1;key K down;wait 0.1;key K up"')
         'terrain'     = @('--scene', 'terrain', '--frames', '120')
         'physics'     = @('--scene', 'physics', '--frames', '180')
         # C makes the bullet's collision detection continuous, P frees the box from its plane.
@@ -110,6 +122,13 @@ try {
         # The D-pad moves the cube right and A hops; N then listens for a new key, which H becomes and presses (checked in the log below).
         'ui-input'    = @('--scene', 'ui', '--frames', '150', '--input-script',
             '"wait 0.1;pad DPadRight down;wait 0.3;pad DPadRight up;pad A down;wait 0.1;pad A up;wait 0.7;key N down;wait 0.05;key N up;key H down;wait 0.05;key H up;wait 0.1;key H down;wait 0.05;key H up"')
+        # The settings menu: the pad turns the music down, the mouse and the keyboard cap the frame rate and put Hop on H, and
+        # Escape closes it. H then hops and I opens the menu again (checked in the log below).
+        'ui-settings' = @('--scene', 'ui', '--frames', '160', '--input-script',
+            '"wait 0.1;key I down;wait 0.05;key I up;wait 0.05;pad DPadRight down;wait 0.05;pad DPadRight up;wait 0.05;pad A down;wait 0.05;pad A up;wait 0.05;pad DPadDown down;wait 0.05;pad DPadDown up;wait 0.05;pad DPadDown down;wait 0.05;pad DPadDown up;wait 0.05;pad DPadLeft down;wait 0.05;pad DPadLeft up;wait 0.05;pad DPadLeft down;wait 0.05;pad DPadLeft up;wait 0.05;mouse 290 132;button left down;wait 0.05;button left up;wait 0.05;mouse 785 336;button left down;wait 0.05;button left up;wait 0.05;key Down down;wait 0.05;key Down up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;mouse 428 132;button left down;wait 0.05;button left up;wait 0.05;mouse 677 416;button left down;wait 0.05;button left up;wait 0.05;key H down;wait 0.05;key H up;wait 0.05;key Escape down;wait 0.05;key Escape up;wait 0.05;key H down;wait 0.05;key H up;wait 0.05;key I down;wait 0.05;key I up;wait 0.05"')
+        # The accessibility page after high contrast, a colour filter and larger text.
+        'ui-settings-contrast' = @('--scene', 'ui', '--frames', '120', '--input-script',
+            '"wait 0.1;key I down;wait 0.05;key I up;wait 0.05;mouse 515 132;button left down;wait 0.05;button left up;wait 0.05;mouse 592 216;button left down;wait 0.05;button left up;wait 0.05;key Down down;wait 0.05;key Down up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;key Down down;wait 0.05;key Down up;wait 0.05;key Down down;wait 0.05;key Down up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;key Up down;wait 0.05;key Up up;wait 0.05;key Up down;wait 0.05;key Up up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;key Down down;wait 0.05;key Down up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05"')
         'audio'       = @('--scene', 'audio', '--frames', '90')
         # O slides the pane over the radio and back, V talks over the music, P fades the snapshot in, C walks into the cave.
         # The meters in the log must follow (checked below). Deterministic runs mix without a device.
@@ -143,6 +162,21 @@ try {
             '--input-script', '"wait 0.1;key T down;wait 0.05;key T up"')
         '2d-level-overdraw' = @('--scene', '2d', '--frames', '90', '--debug-view', 'overdraw',
             '--input-script', '"wait 0.1;key W down;wait 0.05;key W up"')
+        # E opens the yard of 2D physics, K throws a ball at the crates, and the hero walks over the hinge bridge and jumps
+        # through a one-way platform to the coin. The second one cuts the bridge (both checked in the log below).
+        '2d-physics'  = @('--scene', '2d', '--frames', '250', '--input-script',
+            '"wait 0.1;key E down;wait 0.05;key E up;key K down;wait 0.05;key K up;key D down;wait 1.85;key D up;key Space down;wait 0.1;key Space up"')
+        '2d-physics-changed' = @('--scene', '2d', '--frames', '160', '--input-script',
+            '"wait 0.1;key E down;wait 0.05;key E up;wait 0.05;key F down;wait 0.05;key F up"')
+        # N opens the tile level at night: torches, a swinging lantern, a spot light, a window and soft shadows. The second one
+        # makes the shadows sharp (J), shades the statue itself (K) and puts the torches out (R); the third adds 64 lights and
+        # 2,000 casters (Y, counted in the log below).
+        '2d-night'    = @('--scene', '2d', '--frames', '90',
+            '--input-script', '"wait 0.1;key N down;wait 0.05;key N up"')
+        '2d-night-changed' = @('--scene', '2d', '--frames', '90', '--input-script',
+            '"wait 0.1;key N down;wait 0.05;key N up;wait 0.05;key J down;wait 0.05;key J up;key K down;wait 0.05;key K up;key R down;wait 0.05;key R up"')
+        '2d-night-crowd' = @('--scene', '2d', '--frames', '90', '--input-script',
+            '"wait 0.1;key N down;wait 0.05;key N up;wait 0.05;key Y down;wait 0.05;key Y up"')
         'atmosphere'  = @('--scene', 'atmosphere', '--frames', '90')
         'atmosphere-cumulus' = @('--scene', 'atmosphere', '--frames', '300',
             '--input-script', '"wait 0.1;key U down;wait 0.1;key U up"')
@@ -218,7 +252,7 @@ try {
         $sandboxArgs = @($scenes[$name]) + @('--deterministic', '--screenshot', $shot) + $ExtraArgs
 
         # These write a save slot or settings. Only they get a folder of their own, since the pipeline cache lives there too.
-        $saves = if ($name -in 'scripting-saves', 'ui-input') { Join-Path $OutDir 'saves' }
+        $saves = if ($name -in 'scripting-saves', 'ui-input', 'ui-settings', 'ui-settings-contrast') { Join-Path $OutDir 'saves' }
         if ($saves) { Remove-Item $saves -Recurse -Force -ErrorAction Ignore }
 
         # The Sandbox occasionally fails to start right after the previous one exited, so retry.
@@ -269,6 +303,12 @@ try {
             continue
         }
 
+        if (($name -eq 'reflections-probes-flat' -and $output -notmatch 'Reflection probe demo: Behaviour set box projection to False') -or
+                ($name -eq 'reflections-probes-off' -and $output -notmatch 'Reflection probe demo: Behaviour hid the probes')) {
+            Write-Host "FAIL $name : expected the script to change the probes"
+            $failed += $name
+            continue
+        }
         if ($name -eq 'physics' -and $output -notmatch 'Body settings demo: the bullet passed the wall \(Discrete\)') {
             Write-Host "FAIL $name : expected the bullet to pass the thin wall without continuous collision"
             $failed += $name
@@ -315,6 +355,11 @@ try {
         if ($name -eq 'materials-mapping' -and ($output -notmatch 'Texture mapping demo: wall 3 x 3, turned 30 degrees\.' -or
                 $output -notmatch 'Texture mapping demo: projection TriplanarWorld\.')) {
             Write-Host "FAIL $name : expected the Behaviour to change the wall's transform and the rocks' projection"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'materials-instances' -and $output -notmatch 'Material instance demo: parent roughness 0\.80, instance 0\.80, override 0\.90\.') {
+            Write-Host "FAIL $name : expected the instance to follow its parent's roughness and the override to keep its own"
             $failed += $name
             continue
         }
@@ -421,6 +466,17 @@ try {
             $failed += $name
             continue
         }
+        if ($name -eq '2d-physics' -and ($output -notmatch 'the hero stepped on the bridge\.' -or $output -notmatch 'the hero took the coin\.' -or
+                $output -notmatch 'the hero landed on a one-way platform\.' -or ([regex]::Matches($output, 'stepped on the bridge')).Count -ne 1)) {
+            Write-Host "FAIL $name : expected the hero to step on the bridge once, take the coin and land on the platform"
+            $failed += $name
+            continue
+        }
+        if ($name -eq '2d-physics-changed' -and $output -notmatch 'Behaviour cut the bridge\.') {
+            Write-Host "FAIL $name : the Behaviour did not cut the bridge"
+            $failed += $name
+            continue
+        }
         if ($name -eq '2d-tiles-changed' -and ($output -notmatch 'dug Earth, which sounds like earth, at 24, 12\.' -or
                 $output -notmatch "front layer's Visible to False")) {
             Write-Host "FAIL $name : expected the Behaviour's ray to hit the island's colliders, and the front layer to hide"
@@ -432,9 +488,26 @@ try {
             $failed += $name
             continue
         }
+        if ($name -eq '2d-night-changed' -and ($output -notmatch "set the lights' ShadowSoftness to 0\." -or
+                $output -notmatch "set the statue's SelfShadow to True\." -or $output -notmatch 'put the torches out\.')) {
+            Write-Host "FAIL $name : expected the Behaviour to change the shadows and the torches"
+            $failed += $name
+            continue
+        }
+        if ($name -eq '2d-night-crowd' -and $output -notmatch 'Last frame: .*Lights2D = 64, ShadowEdges2D = 1\d{4}\b') {
+            Write-Host "FAIL $name : expected 64 lights with the edges of 2,000 casters"
+            $failed += $name
+            continue
+        }
         if ($name -eq 'ui-input' -and
             $output -notmatch '(?s)hop 1 with Gamepad, cube at x 0\.5\d\..*rebind Bound, Hop is on Key/H, 0 conflicts\..*hop 2 with KeyboardMouse') {
             Write-Host "FAIL $name : expected the pad to move the cube and hop, and H to hop once it was bound"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'ui-settings' -and
+            $output -notmatch '(?s)closed with Settings menu: music 90 %, Amber lamp, 30 fps cap, contrast False, Hop on Key/H\..*hop 1 with KeyboardMouse') {
+            Write-Host "FAIL $name : expected the menu to change a volume, the frame-rate cap and a binding, and H to hop"
             $failed += $name
             continue
         }
