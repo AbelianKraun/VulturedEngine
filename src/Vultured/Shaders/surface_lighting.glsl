@@ -5,8 +5,8 @@ struct Light {
     vec4 colorOffset; // rgb = colour, w = spot angle offset
     vec4 directionScale; // xyz = direction the light travels (rect: its normal), w = spot angle scale (0 for point lights)
     vec4 extra; // x = kind (0 point or spot, 1 rectangle), y = image layer or -1, z = cube layer or -1, w = rect two-sided
-    vec4 axisA; // point: shadow slot + 1, resolution, bias, fade distance; spot: cookie x axis / tan(outer angle); rect: right half-extent
-    vec4 axisB; // spot: cookie y axis / tan(outer angle); rect: up half-extent
+    vec4 axisA; // spot: cookie x axis / tan(outer angle); rect: right half-extent
+    vec4 axisB; // xyz = spot: cookie y axis / tan(outer angle); rect: up half-extent; w = shadow slot + 1, 0 for none
 };
 
 layout(std430, set = 0, binding = 3) readonly buffer Lights { Light lights[]; };
@@ -188,9 +188,22 @@ float sunVisibility(vec3 worldPosition, vec3 N, float viewDepth) {
 // lights (with cookies and area-light images), all as functions of a world-space position so any fragment shader can
 // light its surface.
 
-layout(set = 0, binding = 29) uniform sampler2DArrayShadow pointShadowAtlas;
+// Shadow maps of point, spot and area lights. Every map is a square tile of one atlas; LocalShadowPlanner.cs decides
+// which lights have one and Renderer.LocalShadows.cs draws them.
+//
+// Soft shadows follow percentage-closer soft shadows: find how far the occluders near the line to the light are, derive
+// the width of the penumbra from that distance and the size of the light, and filter over that width. Every sample is
+// compared with the plane of the receiver, so wide filters do not make a tilted surface shadow itself.
 
-// Each slot has six consecutive 90 degree views in +X, -X, +Y, -Y, +Z, -Z order.
+layout(set = 0, binding = 29) uniform sampler2DArrayShadow localShadowAtlas;
+layout(set = 0, binding = 39) uniform sampler2DArray localShadowDepth;
+
+// The search assumes no occluder nearer the light than 40% of the way; closer ones get this softness too.
+const float SHADOW_SEARCH = 1.5;
+// Widest search and penumbra, as a fraction of the half-width of a map.
+const float SHADOW_MAX_WIDTH = 0.3;
+
+// A point light has six consecutive 90 degree views in +X, -X, +Y, -Y, +Z, -Z order.
 int pointShadowFace(vec3 direction) {
     vec3 a = abs(direction);
     if (a.x >= max(a.y, a.z)) return direction.x >= 0.0 ? 0 : 1;
@@ -198,47 +211,166 @@ int pointShadowFace(vec3 direction) {
     return direction.z >= 0.0 ? 4 : 5;
 }
 
-float pointShadowVisibility(Light light, vec3 position, vec3 normal, vec3 toLight) {
-    // Spot lights use axisA for their cookie and rectangles are handled by the caller.
-    if (light.directionScale.w != 0.0 || light.axisA.x == 0.0) return 1.0;
-    float shadowDistance = light.axisA.w;
+int localShadowTile(LocalShadow shadow, vec3 direction) {
+    return int(shadow.projection.x) + (shadow.projection.y > 0.5 ? pointShadowFace(direction) : 0);
+}
+
+// The rays from a light around the receiver, ray + x * axisX + y * axisY, projected into its map once: the clip
+// coordinates (x, y, w) and the facing of the receiver's plane are linear in the offset. Only a point light, whose rays
+// can cross to another face, projects every ray on its own.
+struct ShadowRays {
+    LocalShadow shadow;
+    vec3 ray, axisX, axisY;
+    vec3 clip, clipX, clipY;
+    vec4 rect;
+    vec3 facing; // dot with (1, x, y) gives dot(normal, direction)
+    float planeDistance;
+    float receiver;
+    bool cube;
+};
+
+ShadowRays shadowRays(LocalShadow shadow, vec3 ray, vec3 axisX, vec3 axisY, vec3 normal, float planeDistance, float receiver) {
+    ShadowTile tile = frame.shadowTiles[localShadowTile(shadow, ray)];
+    mat4 view = tile.viewProjection;
+    return ShadowRays(shadow, ray, axisX, axisY, (view * vec4(ray, 0.0)).xyw, (view * vec4(axisX, 0.0)).xyw,
+        (view * vec4(axisY, 0.0)).xyw, tile.rect, vec3(dot(normal, ray), dot(normal, axisX), dot(normal, axisY)),
+        planeDistance, receiver, shadow.projection.y > 0.5);
+}
+
+// Where a ray lands in the atlas. `axis` is its length along the map's axis.
+vec3 localShadowUv(ShadowRays rays, vec2 offset, out float axis) {
+    vec3 clip = rays.clip + offset.x * rays.clipX + offset.y * rays.clipY;
+    vec4 rect = rays.rect;
+    if (rays.cube) {
+        vec3 direction = rays.ray + offset.x * rays.axisX + offset.y * rays.axisY;
+        ShadowTile tile = frame.shadowTiles[localShadowTile(rays.shadow, direction)];
+        clip = (tile.viewProjection * vec4(direction, 0.0)).xyw;
+        rect = tile.rect;
+    }
+    axis = max(clip.z, 1e-5);
+    // Bilinear reads stay inside the tile.
+    float inset = 0.5 / rays.shadow.filterSize.x;
+    vec2 uv = clamp(clip.xy / axis * 0.5 + 0.5, inset, 1.0 - inset);
+    return vec3(rect.xy + uv * rect.z, rect.w);
+}
+
+// Length at which a ray from the light reaches the plane of the receiver. Occluders beyond the receiver cannot shade
+// it, so the length never exceeds the receiver's own.
+float receiverLength(ShadowRays rays, vec2 offset) {
+    float facing = dot(rays.facing, vec3(1.0, offset));
+    float hit = abs(facing) > 1e-4 ? rays.planeDistance / facing : rays.receiver;
+    return hit > 0.0 ? min(hit, rays.receiver) : rays.receiver;
+}
+
+float localShadowTap(ShadowRays rays, vec2 offset) {
+    float axis;
+    vec3 uv = localShadowUv(rays, offset, axis);
+    float depth = rays.shadow.projection.z + rays.shadow.projection.w / (receiverLength(rays, offset) * axis);
+    return textureGrad(localShadowAtlas, vec4(uv, min(depth, 1.0)), vec2(0), vec2(0));
+}
+
+vec3 anyPerpendicular(vec3 v) {
+    return normalize(cross(v, abs(v.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0)));
+}
+
+vec2 shadowDisk(int index, int count, float rotation) {
+    float angle = float(index) * 2.39996323 + rotation;
+    return sqrt((float(index) + 0.5) / float(count)) * vec2(cos(angle), sin(angle));
+}
+
+float localShadowVisibility(Light light, vec3 position, vec3 normal, vec3 toLight) {
+    int slot = int(light.axisB.w) - 1;
+    if (slot < 0) return 1.0;
+    LocalShadow shadow = frame.localShadows[slot];
+    float shadowDistance = shadow.sourceX.w;
     float eyeDistance = length(position - frame.cameraPosition.xyz);
     if (eyeDistance >= shadowDistance) return 1.0;
 
-    vec3 fromLight = position - light.positionRange.xyz;
-    vec3 a = abs(fromLight);
-    float faceDepth = max(a.x, max(a.y, a.z));
-    float texelWorld = 2.0 * faceDepth / light.axisA.y;
+    vec3 lightPosition = light.positionRange.xyz;
+    vec3 fromLight = position - lightPosition;
+    mat4 view = frame.shadowTiles[localShadowTile(shadow, fromLight)].viewProjection;
+    vec4 clip = view * vec4(fromLight, 0.0);
+    if (clip.w <= 0.0) return 1.0; // Behind a spot or area light.
+    float strength = 1.0 - smoothstep(0.8 * shadowDistance, shadowDistance, eyeDistance);
+    if (shadow.projection.y < 0.5) {
+        vec2 edge = abs(clip.xy) / clip.w;
+        strength *= 1.0 - smoothstep(0.95, 1.0, max(edge.x, edge.y));
+    }
+    if (strength <= 0.0) return 1.0;
+
+    // Move the receiver off its surface. Both offsets are in world units and stay bounded at grazing angles.
+    float texelWorld = 2.0 * clip.w * shadow.filterSize.w / shadow.filterSize.x;
     float cosine = clamp(dot(normal, toLight), -1.0, 1.0);
     float slope = sqrt(max(1.0 - cosine * cosine, 0.0));
-    // Both offsets are in world units. The slope term stays bounded at grazing angles.
-    vec3 receiver = position + light.axisA.z * texelWorld
-        * (normal * (cosine < 0.0 ? -1.0 : 1.0) * (0.25 + 0.75 * slope)
-           + toLight * (0.25 + 0.5 * slope));
+    vec3 receiverPosition = position + texelWorld
+        * (normal * ((cosine < 0.0 ? -1.0 : 1.0) * shadow.filterSize.z * (0.25 + 0.75 * slope))
+           + toLight * (shadow.filterSize.y * (0.25 + 0.5 * slope)));
+    vec3 ray = receiverPosition - lightPosition;
+    float receiver = max(length(ray), 1e-4);
+    float planeDistance = dot(normal, ray);
+    ray /= receiver;
+    float texel = texelWorld / receiver;
 
-    int firstLayer = (int(light.axisA.x) - 1) * 6;
-    mat4 center = frame.pointShadowViewProjection[firstLayer + pointShadowFace(fromLight)];
-    vec3 right = vec3(center[0].x, center[1].x, center[2].x);
-    vec3 down = vec3(center[0].y, center[1].y, center[2].y);
-    float size = float(textureSize(pointShadowAtlas, 0).x);
-    float inset = 0.5 / light.axisA.y;
-    float sum = 0.0;
-    for (int x = -1; x <= 1; x++) {
-        for (int y = -1; y <= 1; y++) {
-            vec3 tap = receiver + (float(x) * right + float(y) * down) * texelWorld;
-            // Reproject taps that cross cube edges. Clamp bilinear reads to the rendered viewport.
-            int layer = firstLayer + pointShadowFace(tap - light.positionRange.xyz);
-            vec4 clip = frame.pointShadowViewProjection[layer] * vec4(tap, 1.0);
-            if (clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w) {
-                sum += 1.0;
-                continue;
-            }
-            vec2 uv = clamp((clip.xy / clip.w) * 0.5 + 0.5, inset, 1.0 - inset) * (light.axisA.y / size);
-            sum += textureGrad(pointShadowAtlas, vec4(uv, float(layer), clip.z / clip.w), vec2(0), vec2(0));
+    bool sphere = shadow.sourceY.w > 0.5;
+    if (sphere ? shadow.sourceX.x <= 0.0 : dot(shadow.sourceX.xyz, shadow.sourceX.xyz) <= 0.0) {
+        vec3 right = normalize(vec3(view[0].x, view[1].x, view[2].x));
+        vec3 down = normalize(vec3(view[0].y, view[1].y, view[2].y));
+        ShadowRays rays = shadowRays(shadow, ray, right, down, normal, planeDistance, receiver);
+        float sum = 0.0;
+        for (int x = -1; x <= 1; x++)
+            for (int y = -1; y <= 1; y++) sum += localShadowTap(rays, vec2(x, y) * texel);
+        return mix(1.0, sum / 9.0, strength);
+    }
+
+    // The two half-axes of the light as the receiver sees them.
+    vec3 axisX, axisY;
+    float sizeX, sizeY;
+    if (sphere) {
+        axisX = anyPerpendicular(ray);
+        axisY = cross(ray, axisX);
+        sizeX = sizeY = shadow.sourceX.x;
+    } else {
+        axisX = shadow.sourceX.xyz - ray * dot(shadow.sourceX.xyz, ray);
+        axisY = shadow.sourceY.xyz - ray * dot(shadow.sourceY.xyz, ray);
+        sizeX = length(axisX);
+        sizeY = length(axisY);
+        axisX = sizeX > 1e-5 ? axisX / sizeX : anyPerpendicular(ray);
+        axisY = sizeY > 1e-5 ? axisY / sizeY : cross(ray, axisX);
+    }
+
+    ShadowRays rays = shadowRays(shadow, ray, axisX, axisY, normal, planeDistance, receiver);
+    // An occluder at distance d blurs by size * (1/d - 1/receiver) around the ray.
+    float search = min(SHADOW_SEARCH / receiver, SHADOW_MAX_WIDTH * shadow.filterSize.w / max(sizeX, sizeY));
+    int searchCount = int(frame.softShadows.x);
+    int filterCount = int(frame.softShadows.y);
+    // Interleaved gradient noise turns the disk at every pixel, which trades bands for fine grain.
+    float rotation = 6.28318531 * fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+    vec2 searchSize = max(vec2(sizeX, sizeY) * search, vec2(texel));
+    float inverseDistance = 0.0;
+    float blockers = 0.0;
+    for (int i = 0; i < searchCount; i++) {
+        // Denser towards the centre: a small occluder on the line to the light must not be missed.
+        vec2 offset = shadowDisk(i, searchCount, rotation) * sqrt((float(i) + 0.5) / float(searchCount)) * searchSize;
+        float axis;
+        vec3 uv = localShadowUv(rays, offset, axis);
+        float occluder = shadow.projection.w / ((textureLod(localShadowDepth, uv, 0.0).r - shadow.projection.z) * axis);
+        if (occluder < receiverLength(rays, offset)) {
+            inverseDistance += 1.0 / occluder;
+            blockers += 1.0;
         }
     }
-    float fade = 1.0 - smoothstep(0.8 * shadowDistance, shadowDistance, eyeDistance);
-    return mix(1.0, sum / 9.0, fade);
+    if (blockers == 0.0) return 1.0;
+    // The filter is never wider than the search, so a search that found only occluders is in full shadow.
+    if (blockers == float(searchCount)) return 1.0 - strength;
+
+    float width = clamp(inverseDistance / blockers - 1.0 / receiver, 0.0, search);
+    vec2 filterSize = max(vec2(sizeX, sizeY) * width, vec2(1.5 * texel));
+    float sum = 0.0;
+    for (int i = 0; i < filterCount; i++) {
+        vec2 offset = shadowDisk(i, filterCount, rotation) * filterSize;
+        sum += localShadowTap(rays, offset);
+    }
+    return mix(1.0, sum / float(filterCount), strength);
 }
 
 #ifdef WEATHER_DEPTH
@@ -390,29 +522,20 @@ int rayShadowChannel(uint index) {
     return 0;
 }
 
-float localVisibility(uint index, bool rayShadows) {
-#ifndef SCREEN_PREPASS
-    int channel = rayShadowChannel(index);
-    if (rayShadows && channel != 0)
-        return texelFetch(rayShadowVisibility, ivec2(gl_FragCoord.xy), 0)[channel];
-#endif
-    return 1.0;
-}
-
 float localSurfaceVisibility(uint index, Light light, vec3 position, vec3 normal, vec3 toLight, bool rayShadows) {
 #ifndef SCREEN_PREPASS
     int channel = rayShadowChannel(index);
     if (rayShadows && channel != 0) {
         float visibility = texelFetch(rayShadowVisibility, ivec2(gl_FragCoord.xy), 0)[channel];
-        if (light.directionScale.w == 0.0 && light.axisA.x > 0.0) {
-            float distance = light.axisA.w;
+        if (light.axisB.w > 0.0) {
+            float distance = frame.localShadows[int(light.axisB.w) - 1].sourceX.w;
             float eyeDistance = length(position - frame.cameraPosition.xyz);
             return mix(visibility, 1.0, smoothstep(0.8 * distance, distance, eyeDistance));
         }
         return visibility;
     }
 #endif
-    return pointShadowVisibility(light, position, normal, toLight);
+    return localShadowVisibility(light, position, normal, toLight);
 }
 
 layout(set = 0, binding = 28) uniform sampler2D rayReflection;
@@ -707,9 +830,12 @@ vec3 directLighting(vec3 worldPosition, vec3 N, vec3 shadowNormal, vec3 V, vec3 
     for (uint i = 0u; i < cluster.y; i++) {
         uint index = clusterIndices[cluster.x + i];
         Light light = lights[index];
-        float visibilityLocal = localVisibility(index, rayShadows);
         if (light.extra.x > 0.5) {
-            color += rectLight(light, worldPosition, N, V, albedo, metallic, roughness, toon, diffuse) * visibilityLocal;
+            vec3 reflected = rectLight(light, worldPosition, N, V, albedo, metallic, roughness, toon, diffuse);
+            if (all(lessThanEqual(reflected, vec3(0.0)))) continue;
+            float visibilityLocal = localSurfaceVisibility(index, light, worldPosition, shadowNormal,
+                normalize(light.positionRange.xyz - worldPosition), rayShadows);
+            color += reflected * visibilityLocal;
             diffuseLight += diffuse * visibilityLocal;
             continue;
         }
@@ -776,7 +902,7 @@ vec3 waterPointHighlights(vec3 position, vec3 normal, vec3 view, float roughness
             ? 0.35 * step(0.97, dot(normal, normalize(L + view)))
             : waterSpecular(normal, view, L, roughness);
         color += light.colorOffset.rgb * attenuation * lightCookie(light, position, dx, dy) * highlight
-            * pointShadowVisibility(light, position, normal, L);
+            * localShadowVisibility(light, position, normal, L);
     }
     return color;
 }
@@ -1189,8 +1315,9 @@ SurfaceLight lightLayeredSurface(LayeredSurface s, float occlusion) {
     for (uint i = 0u; i < cluster.y; i++) {
         uint index = clusterIndices[cluster.x + i];
         Light light = lights[index];
-        float visibilityLocal = localVisibility(index, rayShadows);
         if (light.extra.x > 0.5) {
+            float visibilityLocal = localSurfaceVisibility(index, light, surfacePosition, normal,
+                normalize(light.positionRange.xyz - surfacePosition), rayShadows);
             // Quadrature across the emitter so all active lobes see the same directions.
             float area = 4.0 * length(cross(light.axisA.xyz, light.axisB.xyz));
             for (int corner = 0; corner < 4; corner++) {

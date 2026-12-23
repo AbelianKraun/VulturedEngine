@@ -35,6 +35,20 @@ public sealed class BuildReportTests
     }
 
     [Fact]
+    public void WebCheckFlagsShadowedSpotAndAreaLightsWhileTheSceneHasABudgetForThem()
+    {
+        var scene = new Scene();
+        var spot = scene.CreateSpotLight("Spot", System.Numerics.Vector3.UnitY, -System.Numerics.Vector3.UnitY, new SpotLightSettings());
+        scene.CreateAreaLight("Panel", System.Numerics.Vector3.UnitY, System.Numerics.Quaternion.Identity, new AreaLightSettings { CastShadows = true });
+        var file = new SceneFile("Studio", scene, "");
+        Assert.Equal(("Panel", "Spot and area shadows"), Assert.Single(BuildReport.WebWarnings(file)) is var w ? (w.Node, w.Feature) : default);
+        spot.Components = new() { SpotLight = new() { CastShadows = true } };
+        Assert.Equal(2, BuildReport.WebWarnings(file).Count());
+        scene.Rendering.SpotShadowBudget = 0;
+        Assert.Empty(BuildReport.WebWarnings(file));
+    }
+
+    [Fact]
     public async Task CliChecksOnlyIncludedSavedScenesWithoutExporting()
     {
         var root = Directory.CreateTempSubdirectory();

@@ -262,11 +262,19 @@ internal static class ComponentEditing
         Range(range, "range", 0.01f);
     }
 
+    private static void CheckShadow(PointShadowResolution resolution, float bias, float normalBias, float softness, float nearPlane)
+    {
+        if (!Enum.IsDefined(resolution)) throw new ArgumentException("Choose a shadow resolution.");
+        Range(bias, "shadowBias", 0, 16);
+        Range(normalBias, "shadowNormalBias", 0, 16);
+        Range(softness, "shadowSoftness", 0, 10);
+        Range(nearPlane, "shadowNearPlane", 0.001f);
+    }
+
     private static void CheckPointLight(PointLightSettings settings, ProjectAssets assets)
     {
         CheckLight(settings.Color, settings.Intensity, settings.Range);
-        Range(settings.ShadowBias, "shadowBias", 0, 16);
-        if (!Enum.IsDefined(settings.ShadowResolution)) throw new ArgumentException("Choose a shadow resolution.");
+        CheckShadow(settings.ShadowResolution, settings.ShadowBias, settings.ShadowNormalBias, settings.ShadowSoftness, settings.ShadowNearPlane);
         if (settings.Cookie is not { Length: > 0 } cookie) return;
         var faces = cookie.Split(';');
         if (faces.Length != CubeTexture.FaceCount) throw new ArgumentException("A point cookie requires six square image files in Assets.");
@@ -278,6 +286,7 @@ internal static class ComponentEditing
         CheckLight(settings.Color, settings.Intensity, settings.Range);
         Range(settings.OuterAngle, "outerAngle", 0.001f, MathF.PI / 2 - 0.001f);
         Range(settings.InnerAngle, "innerAngle", 0, settings.OuterAngle);
+        CheckShadow(settings.ShadowResolution, settings.ShadowBias, settings.ShadowNormalBias, settings.ShadowSoftness, settings.ShadowNearPlane);
         if (settings.Cookie is { Length: > 0 } cookie) assets.ValidateImage(cookie);
     }
 
@@ -286,6 +295,7 @@ internal static class ComponentEditing
         CheckLight(settings.Color, settings.Intensity, settings.Range);
         Range(settings.Size.X, "size.x", 0.001f);
         Range(settings.Size.Y, "size.y", 0.001f);
+        CheckShadow(settings.ShadowResolution, settings.ShadowBias, settings.ShadowNormalBias, settings.ShadowSoftness, settings.ShadowNearPlane);
         if (settings.Image is { Length: > 0 } image) assets.ValidateImage(image);
     }
 

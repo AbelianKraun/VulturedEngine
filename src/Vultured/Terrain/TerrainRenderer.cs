@@ -45,7 +45,7 @@ internal sealed unsafe class TerrainRenderer : IDisposable
     private readonly VegetationRenderer _vegetation;
     private VegetationSet? _vegetationSet;
     private readonly List<Visible> _weather = [];
-    private readonly List<Visible> _pointShadow = [];
+    private readonly List<Visible> _localShadow = [];
     private readonly List<Visible> _visible = [];
     private readonly List<Visible>[] _shadow = new List<Visible>[ShadowCascades.Count];
     private readonly Func<DescriptorSet> _allocateMaterialSet;
@@ -249,7 +249,7 @@ internal sealed unsafe class TerrainRenderer : IDisposable
         _vegetation.RecordShadow(cmd, cascade, ref push);
     }
 
-    internal bool IntersectsPointShadow(Vector3 position, float range)
+    internal bool IntersectsLocalShadow(Vector3 position, float range)
     {
         if (_terrain is not { } terrain) return false;
         var field = terrain.Heightfield;
@@ -258,17 +258,17 @@ internal sealed unsafe class TerrainRenderer : IDisposable
         return Vector3.DistanceSquared(position, Vector3.Clamp(position, min, max)) <= range * range;
     }
 
-    internal void RecordPointShadow(CommandBuffer cmd, int projection, in Frustum view)
+    internal void RecordLocalShadow(CommandBuffer cmd, int projection, in Frustum view)
     {
         if (_terrain is not { } terrain) return;
-        _pointShadow.Clear();
+        _localShadow.Clear();
         for (var i = 0; i < _min.Length; i++)
             if (view.Intersects(new Aabb(_min[i], _max[i])))
-                _pointShadow.Add(new Visible(i, 0, 0));
+                _localShadow.Add(new Visible(i, 0, 0));
 
-        if (_pointShadow.Count == 0) return;
+        if (_localShadow.Count == 0) return;
         _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _shadowPipeline);
-        DrawChunks(cmd, terrain, _pointShadow, new Push { ShadowCascade = projection }, includeSkirts: false);
+        DrawChunks(cmd, terrain, _localShadow, new Push { ShadowCascade = projection }, includeSkirts: false);
     }
 
     internal void RecordWeatherDepth(CommandBuffer cmd)

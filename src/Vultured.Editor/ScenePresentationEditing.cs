@@ -39,6 +39,9 @@ internal static class ScenePresentationEditing
         InRange(post.ShutterAngle, "shutterAngle", 0, 360);
         InRange(post.MotionBlurMaxRadius, "motionBlurMaxRadius", 0, PostProcessMath.MaxMotionRadius);
         InRange(post.BackgroundBlurRadius, "backgroundBlurRadius", 0, 96);
+        InRange(value.SpotShadowBudget, "spotShadowBudget", 0, Renderer.MaxShadowedSpotLights);
+        InRange(value.SpotShadowDistance, "spotShadowDistance", 0);
+        if (!Enum.IsDefined(value.SoftShadowQuality)) throw new ArgumentException("Choose a soft shadow quality.");
         var outlines = value.Outlines;
         InRange(outlines.Thickness, "outlineThickness", 0, 12);
         InRange(outlines.DepthThreshold, "outlineDepthThreshold", 0.001f, 1);

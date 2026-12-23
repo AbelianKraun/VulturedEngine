@@ -59,6 +59,12 @@ try {
         # N switches to daylight, five V presses reach the sun-shadow yard.
         'lighting-day' = @('--scene', 'lighting', '--frames', '60', '--input-script',
             '"wait 0.1;key N down;wait 0.05;key N up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up"')
+        # Six V presses reach the studio with the shadowed spot and area light.
+        'lighting-soft-shadows' = @('--scene', 'lighting', '--frames', '60', '--input-script',
+            '"wait 0.1;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up"')
+        # O has the Behaviour set the softness of both lights to zero (checked in the log below).
+        'lighting-hard-shadows' = @('--scene', 'lighting', '--frames', '60', '--input-script',
+            '"wait 0.1;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key O down;wait 0.05;key O up"')
         'reflections' = @('--scene', 'reflections', '--frames', '120')
         'terrain'     = @('--scene', 'terrain', '--frames', '120')
         'physics'     = @('--scene', 'physics', '--frames', '180')
@@ -227,6 +233,11 @@ try {
         }
         if ($name -eq 'lighting-plane' -and $output -notmatch 'Area light demo: soft box plane hidden, intensity 14\.') {
             Write-Host "FAIL $name : expected the Behaviour to hide the soft box plane and keep its intensity"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'lighting-hard-shadows' -and $output -notmatch 'Soft shadow demo: shadows hard\.') {
+            Write-Host "FAIL $name : expected the Behaviour to switch both lights to hard shadows"
             $failed += $name
             continue
         }

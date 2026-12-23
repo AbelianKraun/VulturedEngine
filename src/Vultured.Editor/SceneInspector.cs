@@ -186,11 +186,22 @@ internal sealed partial class EditorApp
         Number("Temperature", post.Temperature, (r, value) => r.PostProcessing.Temperature = value, -1, 1);
         Number("Vignette", post.Vignette, (r, value) => r.PostProcessing.Vignette = value, 0, 1);
         Number("Film grain", post.FilmGrain, (r, value) => r.PostProcessing.FilmGrain = value, 0, 1);
-        EditorWidgets.Section(EditorIcon.Settings, "Point shadows");
+        EditorWidgets.Section(EditorIcon.Settings, "Point, spot and area shadows");
         var pointBudget = rendering.PointShadowBudget;
         DragEdit("Point shadow budget", EditorWidgets.DragInt("Point shadow budget", ref pointBudget, 1, 0, Renderer.MaxShadowedPointLights),
             () => _editScene.Rendering.PointShadowBudget = pointBudget);
         Number("Point shadow distance (m)", rendering.PointShadowDistance, (r, value) => r.PointShadowDistance = value, 0, 1000);
+        var spotBudget = rendering.SpotShadowBudget;
+        DragEdit("Spot shadow budget", EditorWidgets.DragInt("Spot and area shadow budget", ref spotBudget, 1, 0, Renderer.MaxShadowedSpotLights),
+            () => _editScene.Rendering.SpotShadowBudget = spotBudget);
+        Number("Spot and area shadow distance (m)", rendering.SpotShadowDistance, (r, value) => r.SpotShadowDistance = value, 0, 1000);
+        if (EditorWidgets.BeginCombo("Soft shadow quality", rendering.SoftShadowQuality.ToString()))
+        {
+            foreach (var quality in Enum.GetValues<SoftShadowQuality>())
+                if (EditorWidgets.SelectionRow(quality.ToString(), quality == rendering.SoftShadowQuality))
+                    Try(() => MutateSettings("Change soft shadow quality", () => Apply(r => r.SoftShadowQuality = quality)));
+            ImGui.EndCombo();
+        }
         EditorWidgets.Section(EditorIcon.Settings, "Outlines");
         var outlines = rendering.Outlines;
         Toggle("Inverted hull", outlines.InvertedHull, (r, value) => r.Outlines.InvertedHull = value);

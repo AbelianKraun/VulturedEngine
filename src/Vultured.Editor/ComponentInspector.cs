@@ -97,9 +97,9 @@ internal sealed partial class EditorApp
                 ? $"'{sun.Name}' comes first in the hierarchy and drives the sun; this light is ignored."
                 : "Shines along local −Z from infinitely far away; the node's position does not matter.");
         if (current.DataType == typeof(SpotLightSettings))
-            ImGui.TextWrapped("Shines along local −Z.");
+            ImGui.TextWrapped("Shines along local −Z. Shadow softness is the radius of the lamp in metres.");
         if (current.DataType == typeof(AreaLightSettings))
-            ImGui.TextWrapped("Shines along local −Z. Turn off Show plane to hide the rectangle while keeping its light and highlights.");
+            ImGui.TextWrapped("Shines along local −Z. Turn off Show plane to hide the rectangle while keeping its light and highlights. Shadow softness multiplies the size of the rectangle.");
         if (current.Name == "camera" && settings["main"]?.GetValue<bool>() == true && _editScene.MainCameraNode is { } main && main != node)
             ImGui.TextWrapped($"'{main.Name}' comes first in the hierarchy and is the main camera; this one is not used as the game view.");
         if (current.DataType == typeof(WaterSettings))
@@ -174,6 +174,8 @@ internal sealed partial class EditorApp
                 return !(name == "clipIndex" && settings["blendSpace"] is not null
                     || name is "rootMotionVertical" or "rootBone" && settings["rootMotion"]?.GetValue<string>() == nameof(RootMotionMode.Off)
                     || name is "rootMotionVertical" && settings["rootMotion"]?.GetValue<string>() == nameof(RootMotionMode.Character));
+            case "pointLight" or "spotLight" or "areaLight":
+                return !name.StartsWith("shadow", StringComparison.Ordinal) || settings["castShadows"]?.GetValue<bool>() == true;
             case "electricArc":
                 var path = settings["mode"]?.GetValue<string>() == nameof(ElectricArcMode.Path);
                 return !(path && name is "endNode" or "endOffset" or "endNodeOffset"

@@ -180,7 +180,7 @@ public sealed unsafe partial class Renderer
             var uniforms = BuildUniforms(view.Camera, area.Extent, slot, in frameLighting, viewLights, spotLights, rectLights);
             var terrainVisible = (view.LayerMask & TerrainLayerMask) != 0;
             var viewItems = ItemsInLayers(items, view.LayerMask);
-            PreparePointShadows(ref uniforms, frameSet, viewLights, viewItems, terrainVisible);
+            PrepareLocalShadows(ref uniforms, frameSet, viewItems, terrainVisible);
             SetAtmosphereUniforms(ref uniforms);
             PrepareWeather(ref uniforms, frameSet, view.Camera);
             PrepareElectricity(slot, electricArcs, view.LayerMask);
@@ -236,7 +236,7 @@ public sealed unsafe partial class Renderer
                 _profiler.End(cmd, iblScope);
             }
             else if (_needsSheen) _ibl.RecordBrdf(cmd, sheen: true);
-            RecordPointShadows(cmd);
+            RecordLocalShadows(cmd);
             RecordProjectorShadows(cmd, in data, in uniforms, terrainVisible);
             if (viewIndex == 0)
             {
@@ -328,7 +328,7 @@ public sealed unsafe partial class Renderer
             {
                 new(DescriptorType.UniformBuffer, FramesInFlight),
                 new(DescriptorType.StorageBuffer, FramesInFlight * 6),
-                new(DescriptorType.CombinedImageSampler, FramesInFlight * (28 + MaxVisibleProjectors)),
+                new(DescriptorType.CombinedImageSampler, FramesInFlight * (29 + MaxVisibleProjectors)),
             };
             var info = new DescriptorPoolCreateInfo
             {

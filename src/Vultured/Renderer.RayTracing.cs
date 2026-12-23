@@ -19,18 +19,26 @@ public sealed unsafe partial class Renderer
         && RayTracing.Probes is { IsValid: true };
     private bool UseRayReflections => SupportsRayMaterials && RayTracing.Reflections && RayTracing.ReflectionRoughness > 0;
 
-    private Vector4 SelectRayShadowLights(int pointCount, int lightCount)
+    private Vector4 SelectRayShadowLights(int pointCount, int spotCount, int lightCount)
     {
         Span<float> indices = stackalloc float[3];
         indices.Fill(-1);
         var count = 0;
-        foreach (var slot in _pointShadowSlots)
+        // Lights that ask for shadows come first, then the remaining spot and area lights.
+        foreach (var slot in _localShadows.Slots)
         {
             if (count == indices.Length) break;
-            if (slot.Active && slot.LightIndex < pointCount) indices[count++] = slot.LightIndex;
+            if (!slot.Active) continue;
+            var index = slot.LightIndex + slot.Kind switch
+            {
+                ShadowLightKind.Spot => pointCount,
+                ShadowLightKind.Area => pointCount + spotCount,
+                _ => 0,
+            };
+            if (index < lightCount) indices[count++] = index;
         }
         for (var index = pointCount; count < indices.Length && index < lightCount; index++)
-            indices[count++] = index;
+            if (!indices[..count].Contains(index)) indices[count++] = index;
         return new Vector4(indices[0], indices[1], indices[2], count);
     }
 

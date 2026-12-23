@@ -67,7 +67,7 @@ internal sealed unsafe class ClusteredLights : IDisposable
     /// <summary>Uploads the lights and their cluster assignment for a frame. Returns the number of lights used.</summary>
     public int Update(
         int frame, Camera camera, float aspect, ReadOnlySpan<PointLight> pointLights, ReadOnlySpan<SpotLight> spotLights,
-        ReadOnlySpan<RectLight> rectLights, ReadOnlySpan<Vector4> pointShadows = default)
+        ReadOnlySpan<RectLight> rectLights, LocalShadowPlanner shadows)
     {
         var total = pointLights.Length + spotLights.Length + rectLights.Length;
         var count = Math.Min(total, MaxLights);
@@ -85,13 +85,14 @@ internal sealed unsafe class ClusteredLights : IDisposable
         {
             if (n == count) break;
             _gpuLights[n] = LightPacking.Point(in light, _images.CubeLayer(light.Cookie),
-                n < pointShadows.Length ? pointShadows[n] : default);
+                light.Shadow.Casts ? shadows.SlotNumber(ShadowLightKind.Point, n) : 0);
             _volumes[n++] = new ViewSphere(Vector3.Transform(light.Position, view), light.Range);
         }
         foreach (var light in spotLights)
         {
             if (n == count) break;
-            _gpuLights[n] = LightPacking.Spot(in light, _images.ImageLayer(light.Cookie));
+            _gpuLights[n] = LightPacking.Spot(in light, _images.ImageLayer(light.Cookie),
+                light.Shadow.Casts ? shadows.SlotNumber(ShadowLightKind.Spot, n - pointLights.Length) : 0);
             var direction = _gpuLights[n].DirectionScale;
             var bounds = SpotCone.BoundingSphere(light.Position, new Vector3(direction.X, direction.Y, direction.Z), light.Range, light.OuterAngle);
             _volumes[n++] = bounds with { Center = Vector3.Transform(bounds.Center, view) };
@@ -99,7 +100,8 @@ internal sealed unsafe class ClusteredLights : IDisposable
         foreach (var light in rectLights)
         {
             if (n == count) break;
-            _gpuLights[n] = LightPacking.Rect(in light, _images.ImageLayer(light.Image));
+            _gpuLights[n] = LightPacking.Rect(in light, _images.ImageLayer(light.Image),
+                light.Shadow.Casts ? shadows.SlotNumber(ShadowLightKind.Area, n - pointLights.Length - spotLights.Length) : 0);
             var bounds = RectBounds.BoundingSphere(light.Position, light.Right, light.Up, light.Range);
             _volumes[n++] = bounds with { Center = Vector3.Transform(bounds.Center, view) };
         }

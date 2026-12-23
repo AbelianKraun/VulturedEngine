@@ -76,14 +76,17 @@ public class SceneSerializerTests
         scene.CreatePointLight("Lamp", new Vector3(1, 1, 1), new PointLightSettings
         {
             Color = new(0.5f, 0.6f, 0.7f), Range = 7f, CastShadows = true, ShadowResolution = PointShadowResolution.High, ShadowBias = 1.75f,
+            ShadowNormalBias = 0.5f, ShadowSoftness = 0.2f, ShadowNearPlane = 0.3f,
         });
         scene.CreateSpotLight("Spot", new Vector3(0, 4, 1), new Vector3(0, -1, 0.25f), new SpotLightSettings
         {
             Color = new(9, 8, 7), Intensity = 3, Range = 12f, InnerAngle = 0.2f, OuterAngle = 0.5f, Cookie = "gobo.png",
+            CastShadows = true, ShadowResolution = PointShadowResolution.Low, ShadowBias = 1.5f, ShadowNormalBias = 2, ShadowSoftness = 0.4f, ShadowNearPlane = 0.1f,
         });
         scene.CreateAreaLight("Panel", new Vector3(0, 2, 0), Quaternion.CreateFromYawPitchRoll(0.4f, 0, 0), new AreaLightSettings
         {
             Size = new(2, 0.5f), TwoSided = true, Image = "screen.png",
+            CastShadows = true, ShadowResolution = PointShadowResolution.High, ShadowBias = 0.5f, ShadowNormalBias = 3, ShadowSoftness = 0.7f, ShadowNearPlane = 0.2f,
         });
 
         var loaded = Load(SceneSerializer.Save(scene));

@@ -453,15 +453,25 @@ public abstract partial class Application : IDisposable
             if (ImGui.SliderFloat("Lens flare", ref flare, 0f, 2f)) rendering.LensFlareStrength = flare;
             DrawPostProcessing(rendering.PostProcessing);
             DrawFog(rendering.Fog);
-            if (ImGui.CollapsingHeader("Point shadows"))
+            if (ImGui.CollapsingHeader("Point, spot and area shadows"))
             {
                 var budget = rendering.PointShadowBudget;
-                if (ImGui.SliderInt("Light budget", ref budget, 0, Renderer.MaxShadowedPointLights))
+                if (ImGui.SliderInt("Point light budget", ref budget, 0, Renderer.MaxShadowedPointLights))
                     rendering.PointShadowBudget = budget;
                 var distance = rendering.PointShadowDistance;
                 if (ImGui.DragFloat("Point shadow distance (m)", ref distance, 0.5f, 0, 1000))
                     rendering.PointShadowDistance = distance;
-                ImGui.Text($"Selected lights: {Renderer.ShadowedPointLights} | Faces drawn: {Renderer.PointShadowFacesDrawn}");
+                var spotBudget = rendering.SpotShadowBudget;
+                if (ImGui.SliderInt("Spot and area light budget", ref spotBudget, 0, Renderer.MaxShadowedSpotLights))
+                    rendering.SpotShadowBudget = spotBudget;
+                var spotDistance = rendering.SpotShadowDistance;
+                if (ImGui.DragFloat("Spot and area shadow distance (m)", ref spotDistance, 0.5f, 0, 1000))
+                    rendering.SpotShadowDistance = spotDistance;
+                var quality = (int)rendering.SoftShadowQuality;
+                if (ImGui.Combo("Soft shadow quality", ref quality, "Low\0Medium\0High\0"))
+                    rendering.SoftShadowQuality = (SoftShadowQuality)quality;
+                ImGui.Text($"Point lights: {Renderer.ShadowedPointLights} | Faces drawn: {Renderer.PointShadowFacesDrawn}");
+                ImGui.Text($"Spot and area lights: {Renderer.ShadowedSpotLights} | Maps drawn: {Renderer.SpotShadowMapsDrawn}");
             }
             if (Scene.Weather is not null && ImGui.CollapsingHeader("Weather"))
             {

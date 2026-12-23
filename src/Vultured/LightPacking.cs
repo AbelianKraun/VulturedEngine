@@ -15,23 +15,23 @@ internal struct GpuLight
     public Vector4 ColorOffset; // rgb = colour, w = spot angle offset
     public Vector4 DirectionScale; // xyz = direction the light travels (rect: its normal), w = spot angle scale
     public Vector4 Extra; // x = kind, y = image layer or -1, z = cube layer or -1, w = rect two-sided
-    public Vector4 AxisA; // point: shadow slot + 1, resolution, bias, fade distance; spot: image x axis / tan(outer); rect: right half-extent
-    public Vector4 AxisB; // spot: image y axis / tan(outer); rect: up half-extent
+    public Vector4 AxisA; // spot: image x axis / tan(outer); rect: right half-extent
+    public Vector4 AxisB; // xyz = spot: image y axis / tan(outer); rect: up half-extent; w = shadow slot + 1, 0 without a shadow map
 }
 
 /// <summary>Turns light records into the GPU layout.</summary>
 internal static class LightPacking
 {
-    public static GpuLight Point(in PointLight light, int cubeLayer, Vector4 shadow = default) => new()
+    public static GpuLight Point(in PointLight light, int cubeLayer, int shadowSlot = 0) => new()
     {
         PositionRange = new Vector4(light.Position, light.Range),
         ColorOffset = new Vector4(light.Color, 1), // saturate(cos * 0 + 1) leaves a point light unchanged.
         DirectionScale = default,
         Extra = new Vector4(GpuLight.KindPoint, -1, cubeLayer, 0),
-        AxisA = shadow,
+        AxisB = new Vector4(0, 0, 0, shadowSlot),
     };
 
-    public static GpuLight Spot(in SpotLight light, int imageLayer)
+    public static GpuLight Spot(in SpotLight light, int imageLayer, int shadowSlot = 0)
     {
         var direction = light.Direction.LengthSquared() > 1e-12f ? Vector3.Normalize(light.Direction) : -Vector3.UnitY;
         var (scale, offset) = SpotCone.ScaleOffset(light.InnerAngle, light.OuterAngle);
@@ -43,11 +43,11 @@ internal static class LightPacking
             DirectionScale = new Vector4(direction, scale),
             Extra = new Vector4(GpuLight.KindPoint, imageLayer, -1, 0),
             AxisA = new Vector4(right, 0),
-            AxisB = new Vector4(up, 0),
+            AxisB = new Vector4(up, shadowSlot),
         };
     }
 
-    public static GpuLight Rect(in RectLight light, int imageLayer)
+    public static GpuLight Rect(in RectLight light, int imageLayer, int shadowSlot = 0)
     {
         var normal = Vector3.Cross(light.Right, light.Up);
         normal = normal.LengthSquared() > 1e-12f ? Vector3.Normalize(normal) : Vector3.UnitZ;
@@ -58,7 +58,7 @@ internal static class LightPacking
             DirectionScale = new Vector4(normal, 0),
             Extra = new Vector4(GpuLight.KindRect, imageLayer, -1, light.TwoSided ? 1 : 0),
             AxisA = new Vector4(light.Right, 0),
-            AxisB = new Vector4(light.Up, 0),
+            AxisB = new Vector4(light.Up, shadowSlot),
         };
     }
 }

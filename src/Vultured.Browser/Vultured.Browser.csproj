@@ -130,7 +130,7 @@
                       ../Vultured/PrefabService.cs;
                       ../Vultured/TrailBatcher.cs;
                       ../Vultured/AuthoredTrails.cs;
-                      ../Vultured/PointShadowMath.cs;
+                      ../Vultured/LocalShadowMath.cs;
                       ../Vultured/ProjectorSettings.cs;
                       ../Vultured/PostProcessMath.cs;
                       ../Vultured/PostProcessSettings.cs;

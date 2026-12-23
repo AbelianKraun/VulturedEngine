@@ -193,6 +193,17 @@ Three pairs of alternating runs. Each cell gives the median of the three medians
 
 Sky and cloud time drops by **7.1×** in the default scene and by **15.5×** on the terrain. Across the three runs the total ranges from 0.890 to 0.893 ms before and from 0.126 to 0.127 ms after in the default scene, and from 2.558 to 2.591 ms before and from 0.163 to 0.168 ms after on the terrain. The overlap between passes described above may explain part of the drop in `Vegetation`. The `Frame` time also includes the transitions added to read depth. IBL cubemap updates are sporadic and their cost falls outside the median and p95.
 
+## Spot and area light shadows
+
+The soft shadow station of the `lighting` scene (key **V** six times): one spot and one area light with 1024-texel maps, both lighting most of the picture. Release, RTX 3060, 1280×720, MSAA 4×, no vsync, six interleaved runs of 4000 frames. Each cell is the median of the six medians, in milliseconds. Other programs used the GPU during the runs.
+
+| GPU | Shadows off | Softness 0 | Low | Medium | High |
+|---|---:|---:|---:|---:|---:|
+| Opaque | 0.667 | 1.337 | 1.782 | 2.563 | 3.913 |
+| Frame | 1.314 | 2.322 | 2.646 | 3.373 | 4.728 |
+
+The cost is the sampling in the `Opaque` pass and grows with the pixels a shadowed light reaches. `Spot and area shadows`, the pass that draws the maps, takes 0.000 ms while nothing moves, because the maps are kept. The cost of redrawing a map was not measured. The atlas takes 32 MB, and 64 MB when many large maps are in use; the six-face point shadow maps it replaces took 24 MB.
+
 ## Other observations
 
 - `Transparent` costs 0.38 ms for two panes of glass, almost as much as all the opaque geometry (0.44 ms). Hypothesis: they cover many pixels near the camera, and every pixel runs full shading (100+ clustered lights, IBL) with blending on MSAA 4x. Not verified.

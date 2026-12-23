@@ -27,9 +27,20 @@ public sealed class SceneRendering
     /// <summary>Ground-truth ambient occlusion and screen-space reflections.</summary>
     public ScreenSpaceSettings ScreenSpace { get; set; } = new();
 
-    public int PointShadowBudget { get; set; } = PointShadowMath.Capacity;
+    /// <summary>Point lights with a shadow map at once, the strongest first. At most 4.</summary>
+    public int PointShadowBudget { get; set; } = LocalShadowMath.PointCapacity;
 
+    /// <summary>Distance from the camera in metres where point light shadows have faded out.</summary>
     public float PointShadowDistance { get; set; } = 60f;
+
+    /// <summary>Spot and area lights with a shadow map at once, the strongest first. At most 16.</summary>
+    public int SpotShadowBudget { get; set; } = LocalShadowMath.DefaultConeBudget;
+
+    /// <summary>Distance from the camera in metres where spot and area light shadows have faded out.</summary>
+    public float SpotShadowDistance { get; set; } = 60f;
+
+    /// <summary>Samples for the point, spot and area lights whose shadow softness is above zero.</summary>
+    public SoftShadowQuality SoftShadowQuality { get; set; } = SoftShadowQuality.Medium;
 
     public RayTracingSettings RayTracing { get; set; } = new();
 

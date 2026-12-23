@@ -103,7 +103,6 @@ public sealed unsafe partial class Renderer : IDisposable
         public Vector4 WeatherVolume;
         public Vector4 Lightning;
         public Vector4 WeatherDrift;
-        public PointShadowMatrices PointShadowViewProjection;
         public Vector4 ShadowViewDepth;
         public Vector4 ReflectionClipPlane;
         public Vector4 ReflectionDepth;
@@ -115,6 +114,10 @@ public sealed unsafe partial class Renderer : IDisposable
         public Vector4 DecalView;
         public Vector4 ProjectorView;
         public GpuProjectorArray Projectors;
+        /// <summary>Blocker samples, filter samples.</summary>
+        public Vector4 SoftShadows;
+        public GpuShadowTileArray ShadowTiles;
+        public GpuShadowArray LocalShadows;
 
         internal static FrameUniforms ForCamera(Camera camera, Extent2D extent)
         {
@@ -328,7 +331,7 @@ public sealed unsafe partial class Renderer : IDisposable
             (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 26: probe distance moments.
             (DescriptorType.CombinedImageSampler, AllStages),                     // 27: probe relocation and classification.
             (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 28: RT reflections.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 29: point shadow atlas.
+            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 29: point, spot and area shadow atlas.
             (DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),         // 30: visible decals.
             (DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),         // 31: decal tile lists.
             (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 32: decal albedo layers.
@@ -337,7 +340,8 @@ public sealed unsafe partial class Renderer : IDisposable
             (DescriptorType.CombinedImageSampler, FogLightStages),                 // 35–38: projector sources.
             (DescriptorType.CombinedImageSampler, FogLightStages),
             (DescriptorType.CombinedImageSampler, FogLightStages),
-            (DescriptorType.CombinedImageSampler, FogLightStages));
+            (DescriptorType.CombinedImageSampler, FogLightStages),
+            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit)); // 39: the shadow atlas as plain depth.
         var materialBindings = new (DescriptorType, ShaderStageFlags)[LayerDataBinding + 1];
         Array.Fill(materialBindings, (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit));
         for (var binding = 0; binding < 5; binding++)
@@ -529,7 +533,7 @@ public sealed unsafe partial class Renderer : IDisposable
         }
         Fog.ResetHistory();
         ResetCloudHistory();
-        ReleasePointShadows();
+        ReleaseLocalShadows();
         ReleaseProjectorShadows();
         ReleaseWeatherResources();
     }
@@ -588,7 +592,7 @@ public sealed unsafe partial class Renderer : IDisposable
             else PlanViews(views);
         }
         PrepareObjectMotion(items, views);
-        SelectPointShadows(WeatherLights(pointLights, default, uint.MaxValue), camera.Position);
+        PlanLocalShadows(WeatherLights(pointLights, default, uint.MaxValue), spotLights, rectLights, camera.Position);
         FrameUniforms uniforms = default;
         if (!useViews)
         {
@@ -597,7 +601,7 @@ public sealed unsafe partial class Renderer : IDisposable
             var frameLighting = ApplyWeather(PrepareAtmosphere(camera, in lighting, _swapchain.Extent));
             var viewLights = WeatherLights(pointLights, electricArcs, uint.MaxValue);
             uniforms = BuildUniforms(camera, _swapchain.Extent, _frameIndex, in frameLighting, viewLights, spotLights, rectLights);
-            PreparePointShadows(ref uniforms, frame.DescriptorSet, viewLights, items, terrainVisible: true);
+            PrepareLocalShadows(ref uniforms, frame.DescriptorSet, items, terrainVisible: true);
             SetAtmosphereUniforms(ref uniforms);
             PrepareWeather(ref uniforms, frame.DescriptorSet, camera);
             PrepareElectricity(_frameIndex, electricArcs);
@@ -762,9 +766,7 @@ public sealed unsafe partial class Renderer : IDisposable
         foreach (var (_, item) in _transparent) _transparentItems.Add(item);
         var total = _opaque.Count + _transparentItems.Count + _weatherOccluders.Count;
         foreach (var casters in _shadowCasters) total += casters.Count;
-        for (var layer = 0; layer < PointShadowLayerCount; layer++)
-            if (_pointShadowSlots[layer / PointShadowMath.Faces].Dirty)
-                total += _pointShadowFaces[layer].Casters.Count;
+        foreach (var pass in _localShadowPasses) total += pass.Casters.Count;
         foreach (var pass in _projectorShadows) total += pass.Casters.Count;
         EnsureObjectCapacity(ref frame, total);
 
@@ -774,12 +776,10 @@ public sealed unsafe partial class Renderer : IDisposable
             + AppendBatches(_transparentItems, _transparentBatches, data, ref next);
         for (var i = 0; i < _shadowCasters.Length; i++)
             drawCalls += AppendBatches(_shadowCasters[i], _shadowBatches[i], data, ref next);
-        for (var layer = 0; layer < PointShadowLayerCount; layer++)
+        foreach (var pass in _localShadowPasses)
         {
-            var face = _pointShadowFaces[layer];
-            if (_pointShadowSlots[layer / PointShadowMath.Faces].Dirty)
-                drawCalls += AppendBatches(face.Casters, face.Batches, data, ref next);
-            face.Casters.Clear();
+            drawCalls += AppendBatches(pass.Casters, pass.Batches, data, ref next);
+            pass.Casters.Clear();
         }
         foreach (var pass in _projectorShadows)
         {
@@ -867,14 +867,16 @@ public sealed unsafe partial class Renderer : IDisposable
             uniforms.LightViewProjection = source.LightViewProjection;
             uniforms.CascadeSplits = source.CascadeSplits;
             uniforms.CascadeTexels = source.CascadeTexels;
-            uniforms.PointShadowViewProjection = source.PointShadowViewProjection;
+            uniforms.SoftShadows = source.SoftShadows;
+            uniforms.ShadowTiles = source.ShadowTiles;
+            uniforms.LocalShadows = source.LocalShadows;
         }
         else FillShadowUniforms(ref uniforms, camera, extent, lighting.ShadowDistance, sunDirection);
 
-        var lightCount = _lights.Update(bufferSlot, camera, (float)extent.Width / extent.Height, pointLights, spotLights, rectLights, _pointShadowLightData);
+        var lightCount = _lights.Update(bufferSlot, camera, (float)extent.Width / extent.Height, pointLights, spotLights, rectLights, _localShadows);
         uniforms.LightGrid = new Vector4(LightClusters.TilesX, LightClusters.TilesY, LightClusters.Slices, lightCount);
         if (SupportsRayQuery && RayTracing.Shadows && sharedShadows is null)
-            uniforms.RayShadowLights = SelectRayShadowLights(pointLights.Length, lightCount);
+            uniforms.RayShadowLights = SelectRayShadowLights(pointLights.Length, spotLights.Length, lightCount);
         return uniforms;
     }
 
@@ -944,7 +946,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _skinning.Record(cmd, _frameIndex, _profiler);
         RecordRayGeometry(cmd, items);
         RecordDdgi(cmd, frame.DescriptorSet, _ddgi is not null);
-        RecordPointShadows(cmd);
+        RecordLocalShadows(cmd);
         RecordProjectorShadows(cmd, in frame, in uniforms, terrainVisible: true);
         RecordShadowPass(cmd);
         RecordWeatherDepth(cmd);
@@ -1008,7 +1010,7 @@ public sealed unsafe partial class Renderer : IDisposable
         for (var cascade = 0; cascade < ShadowCascades.Count; cascade++)
         {
             var scope = _profiler.Begin(cmd, ShadowScopes[cascade]);
-            BeginShadowFace(cmd, _shadowMap.LayerViews[cascade], _shadowMap.Extent);
+            BeginShadowFace(cmd, _shadowMap.LayerViews[cascade], new Rect2D(default, _shadowMap.Extent));
             DrawMeshBatches(cmd, _shadowBatches[cascade], MeshPass.Shadow, _shadowPipeline, cascade);
             DrawMeshBatches(cmd, _shadowBatches[cascade], MeshPass.ShadowMask, _shadowMaskPipeline, cascade);
             if (terrainVisible) _terrain.RecordShadow(cmd, cascade);
@@ -1018,7 +1020,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _shadowMap.BeginRead(cmd);
     }
 
-    private void BeginShadowFace(CommandBuffer cmd, ImageView view, Extent2D extent)
+    private void BeginShadowFace(CommandBuffer cmd, ImageView view, Rect2D area)
     {
         var depth = new RenderingAttachmentInfo
         {
@@ -1032,12 +1034,12 @@ public sealed unsafe partial class Renderer : IDisposable
         var renderingInfo = new RenderingInfo
         {
             SType = StructureType.RenderingInfo,
-            RenderArea = new Rect2D(new Offset2D(0, 0), extent),
+            RenderArea = area,
             LayerCount = 1,
             PDepthAttachment = &depth,
         };
         _vk.CmdBeginRendering(cmd, in renderingInfo);
-        SetViewport(cmd, extent);
+        SetViewport(cmd, area);
     }
 
     private void RecordScenePass(CommandBuffer cmd, DescriptorSet frameSet, Camera camera,
@@ -1359,12 +1361,13 @@ public sealed unsafe partial class Renderer : IDisposable
         _vk.CmdDrawIndexed(cmd, item.Mesh.IndexCount, (uint)batch.InstanceCount, 0, 0, (uint)batch.FirstInstance);
     }
 
-    private void SetViewport(CommandBuffer cmd, Extent2D extent)
+    private void SetViewport(CommandBuffer cmd, Extent2D extent) => SetViewport(cmd, new Rect2D(default, extent));
+
+    private void SetViewport(CommandBuffer cmd, Rect2D area)
     {
-        var viewport = new Viewport(0, 0, extent.Width, extent.Height, 0, 1);
-        var scissor = new Rect2D(new Offset2D(0, 0), extent);
+        var viewport = new Viewport(area.Offset.X, area.Offset.Y, area.Extent.Width, area.Extent.Height, 0, 1);
         _vk.CmdSetViewport(cmd, 0, 1, in viewport);
-        _vk.CmdSetScissor(cmd, 0, 1, in scissor);
+        _vk.CmdSetScissor(cmd, 0, 1, in area);
     }
 
     private Frame CreateFrame(int index)
@@ -1523,7 +1526,7 @@ public sealed unsafe partial class Renderer : IDisposable
         {
             new(DescriptorType.UniformBuffer, FramesInFlight),
             new(DescriptorType.StorageBuffer, FramesInFlight * 6 + (MaxMaterials + 2) * 2), // Frame storage, lightmap coordinates and dynamic layer data.
-            new(DescriptorType.CombinedImageSampler, FramesInFlight * (28 + MaxVisibleProjectors) + (MaxMaterials + 2) * (MaterialSamplerCount + LayerSamplerCount)),
+            new(DescriptorType.CombinedImageSampler, FramesInFlight * (29 + MaxVisibleProjectors) + (MaxMaterials + 2) * (MaterialSamplerCount + LayerSamplerCount)),
         };
         var info = new DescriptorPoolCreateInfo
         {
@@ -1671,7 +1674,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _vk.DestroySampler(_gd.Device, _shadowSampler, null);
         _vk.DestroySampler(_gd.Device, _sceneDepthSampler, null);
         _shadowMap.Dispose();
-        ReleasePointShadows();
+        ReleaseLocalShadows();
         _flatNormalMap.Dispose();
         ReleaseLightmaps();
         _emptyLightmapUvs.Dispose();

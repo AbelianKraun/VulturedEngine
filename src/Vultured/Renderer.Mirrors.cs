@@ -159,7 +159,7 @@ public sealed unsafe partial class Renderer
             PrepareMirrorTargets(capture, size);
             WriteSceneDepthDescriptor(set, capture.Depth!, capture.ResolvedDepth);
             WriteIblImages(set, prefiltered, irradiance);
-            WritePointShadowAtlas(set);
+            WriteLocalShadowAtlas(set);
             WriteImage(set, 20, _whiteTexture.Sampler, _whiteTexture.View);
             WriteImage(set, 21, _whiteTexture.Sampler, _whiteTexture.View);
             WriteImage(set, 22, _weatherDepth is null ? _whiteTexture.Sampler : _sceneDepthSampler,

@@ -11,6 +11,20 @@ struct Projector {
     uint volumetricBeam;
 };
 
+// One square of the shadow atlas: a cube face of a point light, or the map of a spot or area light.
+struct ShadowTile {
+    mat4 viewProjection;
+    vec4 rect; // xy = corner and z = size in atlas uv, w = layer
+};
+
+// The shadow of one light (LocalShadowPlanner.GpuShadow).
+struct LocalShadow {
+    vec4 projection; // x = first tile, y = 1 for a point light's six tiles, zw = A and B of depth = A + B / distance
+    vec4 filterSize; // x = texels along a tile, y = bias, z = normal bias, w = half-width of the map at one metre
+    vec4 sourceX; // xyz = half-width of the light source, w = eye distance where the shadow ends
+    vec4 sourceY; // xyz = half-height; w = 1 for a sphere with radius sourceX.x
+};
+
 layout(set = 0, binding = 0) uniform Frame {
     mat4 viewProjection;
     mat4 inverseViewProjection;
@@ -39,7 +53,6 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 weatherVolume; // map top Y and depth range
     vec4 lightning; // strike position, flash intensity
     vec4 weatherDrift; // xy = integrated wind, z = cloud noise scale (0 when inactive), w = cloud darkness
-    mat4 pointShadowViewProjection[24]; // Six faces per point shadow slot.
     vec4 shadowViewDepth; // Plane equation for the main camera's forward depth in reflected views
     vec4 reflectionClipPlane; // World plane, positive in the reflected scene
     vec4 reflectionDepth; // Dot with NDC gives 1/depth (perspective) or depth (orthographic)
@@ -51,13 +64,16 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 decalView; // x = visible decals, y = terrain receiver mask bits
     vec4 projectorView; // x = visible projectors, y = terrain receiver mask bits
     Projector projectors[4];
+    vec4 softShadows; // x = blocker samples, y = filter samples
+    ShadowTile shadowTiles[40];
+    LocalShadow localShadows[20];
 } frame;
 
 mat4 shadowPassProjection(int pass) {
     if (pass < 0) return frame.weatherProjection;
     if (pass < 4) return frame.lightViewProjection[pass];
-    if (pass < 28) return frame.pointShadowViewProjection[pass - 4];
-    return frame.projectors[pass - 28].viewProjection;
+    if (pass < 8) return frame.projectors[pass - 4].viewProjection;
+    return frame.shadowTiles[pass - 8].viewProjection;
 }
 
 vec2 screenVelocity(vec4 currentClip, vec4 previousClip) {

@@ -225,6 +225,7 @@ public static partial class SceneSerializer
     {
         Exposure = r.Exposure, BloomStrength = r.BloomStrength, GodRayStrength = r.GodRayStrength, LensFlareStrength = r.LensFlareStrength,
         PointShadowBudget = r.PointShadowBudget, PointShadowDistance = r.PointShadowDistance,
+        SpotShadowBudget = r.SpotShadowBudget, SpotShadowDistance = r.SpotShadowDistance, SoftShadowQuality = r.SoftShadowQuality,
         RayTracing = r.RayTracing,
         PostProcessing = r.PostProcessing, ScreenSpace = r.ScreenSpace, Outlines = r.Outlines,
         Fog = new FogDto
@@ -247,6 +248,7 @@ public static partial class SceneSerializer
         {
             Exposure = r.Exposure, BloomStrength = r.BloomStrength, GodRayStrength = r.GodRayStrength, LensFlareStrength = r.LensFlareStrength,
             PointShadowBudget = r.PointShadowBudget, PointShadowDistance = r.PointShadowDistance,
+            SpotShadowBudget = r.SpotShadowBudget, SpotShadowDistance = r.SpotShadowDistance, SoftShadowQuality = r.SoftShadowQuality,
             RayTracing = r.RayTracing ?? new(),
             PostProcessing = r.PostProcessing ?? new(), ScreenSpace = r.ScreenSpace ?? new(), Outlines = r.Outlines ?? new(),
             SubsurfaceRadius = r.SubsurfaceRadius, SubsurfaceStrength = r.SubsurfaceStrength, WorldTextFogDensity = r.WorldTextFogDensity,
@@ -328,6 +330,9 @@ public static partial class SceneSerializer
         public PostProcessSettings? PostProcessing { get; set; }
         public int PointShadowBudget { get; set; } = Defaults.PointShadowBudget;
         public float PointShadowDistance { get; set; } = Defaults.PointShadowDistance;
+        public int SpotShadowBudget { get; set; } = Defaults.SpotShadowBudget;
+        public float SpotShadowDistance { get; set; } = Defaults.SpotShadowDistance;
+        public SoftShadowQuality SoftShadowQuality { get; set; } = Defaults.SoftShadowQuality;
         public RayTracingSettings? RayTracing { get; set; }
         public FogDto? Fog { get; set; }
         public ScreenSpaceSettings? ScreenSpace { get; set; }

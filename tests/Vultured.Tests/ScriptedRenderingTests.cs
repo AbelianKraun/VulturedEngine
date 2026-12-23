@@ -29,20 +29,29 @@ public sealed class ScriptedRenderingTests
     }
 
     [Fact]
-    public void Script_configures_point_shadow_selection()
+    public void Script_configures_shadow_budgets_and_quality()
     {
         var scene = Run(s =>
         {
             s.Rendering.PointShadowBudget = 2;
             s.Rendering.PointShadowDistance = 32;
+            s.Rendering.SpotShadowBudget = 3;
+            s.Rendering.SpotShadowDistance = 25;
+            s.Rendering.SoftShadowQuality = SoftShadowQuality.High;
         });
 
         var settings = RoundTrip(scene).Rendering;
         Assert.Equal(2, settings.PointShadowBudget);
         Assert.Equal(32, settings.PointShadowDistance);
+        Assert.Equal(3, settings.SpotShadowBudget);
+        Assert.Equal(25, settings.SpotShadowDistance);
+        Assert.Equal(SoftShadowQuality.High, settings.SoftShadowQuality);
         scene.Clear();
-        Assert.Equal(PointShadowMath.Capacity, scene.Rendering.PointShadowBudget);
+        Assert.Equal(LocalShadowMath.PointCapacity, scene.Rendering.PointShadowBudget);
         Assert.Equal(60, scene.Rendering.PointShadowDistance);
+        Assert.Equal(LocalShadowMath.DefaultConeBudget, scene.Rendering.SpotShadowBudget);
+        Assert.Equal(60, scene.Rendering.SpotShadowDistance);
+        Assert.Equal(SoftShadowQuality.Medium, scene.Rendering.SoftShadowQuality);
     }
 
     [Fact]

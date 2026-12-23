@@ -76,11 +76,7 @@ public readonly record struct DirectionalLight(Vector3 Direction, Vector3 Color)
 /// <param name="Cookie">Optional cube map that tints the light by the direction it leaves in, e.g. a gobo; multiplies <paramref name="Color"/>.</param>
 public readonly record struct PointLight(Vector3 Position, Vector3 Color, float Range = 10f, CubeTexture? Cookie = null)
 {
-    public bool CastShadows { get; init; }
-    public PointShadowResolution ShadowResolution { get; init; } = PointShadowResolution.Medium;
-
-    /// <summary>Multiplier for receiver normal offset and slope bias. The default is 1.</summary>
-    public float ShadowBias { get; init; } = 1f;
+    public LightShadow Shadow { get; init; }
 }
 
 /// <summary>
@@ -98,7 +94,10 @@ public readonly record struct PointLight(Vector3 Position, Vector3 Color, float 
 /// </param>
 public readonly record struct SpotLight(
     Vector3 Position, Vector3 Direction, Vector3 Color, float Range = 10f, float InnerAngle = 0.35f, float OuterAngle = 0.6f,
-    Texture? Cookie = null);
+    Texture? Cookie = null)
+{
+    public LightShadow Shadow { get; init; }
+}
 
 /// <summary>
 /// An area light as the renderer draws it in one frame; scenes author it as a node with <see cref="AreaLightSettings"/>.
@@ -121,6 +120,7 @@ public readonly record struct RectLight(
 {
     /// <summary>Draw the emitting plane in addition to lighting the scene.</summary>
     public bool ShowPlane { get; init; } = true;
+    public LightShadow Shadow { get; init; }
 }
 
 /// <summary>A light that shines from the node's position in every direction. Colour and range are here; the position is the node's.</summary>
@@ -131,10 +131,17 @@ public sealed record PointLightSettings
     public float Intensity { get; init; } = 1;
     /// <summary>Distance in metres at which the light fades to zero.</summary>
     public float Range { get; init; } = 10;
+    /// <summary>Draw a shadow map while the light is among the strongest <see cref="SceneRendering.PointShadowBudget"/>.</summary>
     public bool CastShadows { get; init; }
     public PointShadowResolution ShadowResolution { get; init; } = PointShadowResolution.Medium;
     /// <summary>Multiplier for receiver normal offset and slope bias.</summary>
     public float ShadowBias { get; init; } = 1;
+    /// <summary>Extra multiplier for the part of the offset along the surface normal.</summary>
+    public float ShadowNormalBias { get; init; } = 1;
+    /// <summary>Radius of the light source in metres: shadows soften with the distance from the object that casts them. 0 keeps a narrow edge.</summary>
+    public float ShadowSoftness { get; init; }
+    /// <summary>Surfaces closer to the light than this cast no shadow, such as the lamp around it. At most a tenth of the range.</summary>
+    public float ShadowNearPlane { get; init; } = 0.05f;
     /// <summary>Optional cube map of six image keys (+X, -X, +Y, -Y, +Z, -Z) joined by ';' that tints the light by direction.</summary>
     public string? Cookie { get; init; }
 }
@@ -149,6 +156,18 @@ public sealed record SpotLightSettings
     public float InnerAngle { get; init; } = 0.35f;
     /// <summary>Half-angle in radians where the light ends, below pi/2.</summary>
     public float OuterAngle { get; init; } = 0.6f;
+    /// <summary>Draw a shadow map while the light is among the strongest <see cref="SceneRendering.SpotShadowBudget"/>.</summary>
+    public bool CastShadows { get; init; }
+    /// <summary>Largest size of the shadow map. It halves at two ranges from the camera and again at four.</summary>
+    public PointShadowResolution ShadowResolution { get; init; } = PointShadowResolution.Medium;
+    /// <summary>Multiplier for receiver normal offset and slope bias.</summary>
+    public float ShadowBias { get; init; } = 1;
+    /// <summary>Extra multiplier for the part of the offset along the surface normal.</summary>
+    public float ShadowNormalBias { get; init; } = 1;
+    /// <summary>Radius of the light source in metres: shadows soften with the distance from the object that casts them. 0 keeps a narrow edge.</summary>
+    public float ShadowSoftness { get; init; } = 0.05f;
+    /// <summary>Surfaces closer to the light than this cast no shadow, such as the lamp around it. At most a tenth of the range.</summary>
+    public float ShadowNearPlane { get; init; } = 0.05f;
     /// <summary>Optional image key projected through the cone like a slide projector.</summary>
     public string? Cookie { get; init; }
 }
@@ -168,6 +187,21 @@ public sealed record AreaLightSettings
     public bool TwoSided { get; init; }
     /// <summary>Draw the glowing rectangle. Hiding it preserves the light, highlights and image projection.</summary>
     public bool ShowPlane { get; init; } = true;
+    /// <summary>
+    /// Draw a shadow map from the centre of the rectangle while the light is among the strongest
+    /// <see cref="SceneRendering.SpotShadowBudget"/>. It covers 65 degrees to each side of the front face.
+    /// </summary>
+    public bool CastShadows { get; init; }
+    /// <summary>Largest size of the shadow map. It halves at two ranges from the camera and again at four.</summary>
+    public PointShadowResolution ShadowResolution { get; init; } = PointShadowResolution.Medium;
+    /// <summary>Multiplier for receiver normal offset and slope bias.</summary>
+    public float ShadowBias { get; init; } = 1;
+    /// <summary>Extra multiplier for the part of the offset along the surface normal.</summary>
+    public float ShadowNormalBias { get; init; } = 1;
+    /// <summary>Softness as a multiple of <see cref="Size"/>: 1 matches the rectangle, 0 keeps a narrow edge.</summary>
+    public float ShadowSoftness { get; init; } = 1;
+    /// <summary>Surfaces closer to the light than this cast no shadow, such as the lamp around it. At most a tenth of the range.</summary>
+    public float ShadowNearPlane { get; init; } = 0.05f;
     /// <summary>Optional image key the rectangle shows and emits.</summary>
     public string? Image { get; init; }
 }
@@ -247,6 +281,38 @@ public sealed class Light
             if (Node.Components is { AreaLight: { } area } components && area.ShowPlane != value)
                 Node.Components = components with { AreaLight = area with { ShowPlane = value } };
         }
+    }
+
+    /// <summary>Whether the light casts shadows from a shadow map. The sun always does and ignores writes.</summary>
+    public bool CastShadows
+    {
+        get => Node.Components switch
+        {
+            { DirectionalLight: not null } => true,
+            { PointLight: { } point } => point.CastShadows,
+            { SpotLight: { } spot } => spot.CastShadows,
+            { AreaLight: { } area } => area.CastShadows,
+            _ => false,
+        };
+        set => Update(sun => sun, point => point with { CastShadows = value },
+            spot => spot with { CastShadows = value }, area => area with { CastShadows = value });
+    }
+
+    /// <summary>
+    /// Shadow softness: the radius of a point or spot light's source in metres, or a multiple of an area light's size.
+    /// The sun has none and ignores writes.
+    /// </summary>
+    public float ShadowSoftness
+    {
+        get => Node.Components switch
+        {
+            { PointLight: { } point } => point.ShadowSoftness,
+            { SpotLight: { } spot } => spot.ShadowSoftness,
+            { AreaLight: { } area } => area.ShadowSoftness,
+            _ => 0,
+        };
+        set => Update(sun => sun, point => point with { ShadowSoftness = value },
+            spot => spot with { ShadowSoftness = value }, area => area with { ShadowSoftness = value });
     }
 
     /// <summary>World position of the light: the node's.</summary>
@@ -358,16 +424,26 @@ internal sealed class LightGather
             if (components.PointLight is { } point)
                 Points.Add(new PointLight(world.Translation, point.Color * point.Intensity, point.Range, runtime!.CubeCookie)
                 {
-                    CastShadows = point.CastShadows, ShadowResolution = point.ShadowResolution, ShadowBias = point.ShadowBias,
+                    Shadow = new(point.CastShadows, point.ShadowResolution, point.ShadowBias, point.ShadowNormalBias,
+                        point.ShadowSoftness, point.ShadowNearPlane),
                 });
             if (components.SpotLight is { } spot)
                 Spots.Add(new SpotLight(world.Translation, Forward(world), spot.Color * spot.Intensity, spot.Range,
-                    spot.InnerAngle, spot.OuterAngle, runtime!.Cookie));
+                    spot.InnerAngle, spot.OuterAngle, runtime!.Cookie)
+                {
+                    Shadow = new(spot.CastShadows, spot.ShadowResolution, spot.ShadowBias, spot.ShadowNormalBias,
+                        spot.ShadowSoftness, spot.ShadowNearPlane),
+                });
             if (components.AreaLight is { } area)
             {
                 var (right, up) = AreaAxes(world, area.Size);
                 Rects.Add(new RectLight(world.Translation, right, up, area.Color, area.Intensity, area.Range, area.TwoSided,
-                    runtime!.Cookie) { ShowPlane = area.ShowPlane });
+                    runtime!.Cookie)
+                {
+                    ShowPlane = area.ShowPlane,
+                    Shadow = new(area.CastShadows, area.ShadowResolution, area.ShadowBias, area.ShadowNormalBias,
+                        area.ShadowSoftness, area.ShadowNearPlane),
+                });
             }
         }
         foreach (var child in node.Children) Add(scene, child, sun);

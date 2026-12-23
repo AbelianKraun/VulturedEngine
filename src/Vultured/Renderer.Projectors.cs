@@ -13,7 +13,7 @@ public sealed unsafe partial class Renderer
     private const uint ProjectorShadowSize = 512;
     private const uint ProjectorShadowBinding = 34;
     private const uint ProjectorImageBinding = 35;
-    private const int ProjectorShadowPass = ShadowCascades.Count + PointShadowLayerCount;
+    private const int ProjectorShadowPass = ShadowCascades.Count;
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct GpuProjector
@@ -146,10 +146,10 @@ public sealed unsafe partial class Renderer
             if (uniforms.Projectors[layer].CastShadows == 0) continue;
             var pass = _projectorShadows[layer];
             var projection = ProjectorShadowPass + layer;
-            BeginShadowFace(cmd, atlas.LayerViews[layer], atlas.Extent);
+            BeginShadowFace(cmd, atlas.LayerViews[layer], new Rect2D(default, atlas.Extent));
             DrawMeshBatches(cmd, pass.Batches, MeshPass.Shadow, _shadowPipeline, projection);
             DrawMeshBatches(cmd, pass.Batches, MeshPass.ShadowMask, _shadowMaskPipeline, projection);
-            if (terrainVisible) _terrain.RecordPointShadow(cmd, projection, in pass.View);
+            if (terrainVisible) _terrain.RecordLocalShadow(cmd, projection, in pass.View);
             _vk.CmdEndRendering(cmd);
             pass.Batches.Clear();
         }
