@@ -6,17 +6,26 @@ namespace Vultured.Editor;
 
 internal static class ScriptProject
 {
+    /// <summary>The scripts assembly of a project that names no namespace of its own.</summary>
     public const string AssemblyName = "Vultured.Scripts";
+    public const string DefaultNamespace = "Scripts";
     public const string Framework = "net11.0";
     public const string DefaultConfiguration = "Debug";
 
     /// <summary>The compile glob for every script under <paramref name="project"/>, a path prefix ending in '/' or empty.</summary>
     public static string Includes(string project) => project + ScriptSources.Root + "/**/*.cs";
 
-    public static XElement Create(string project, string? sourceProject = null, string? pathMap = null) =>
+    /// <summary>The namespace of the project's scripts, which also names their assembly; null without one of its own.</summary>
+    public static string? NamespaceOf(Workspace project) =>
+        Directory.Exists(project.PathOnDisk) && Directory.EnumerateFiles(project.PathOnDisk, "*" + Workspace.ProjectExtension).Any()
+            ? project.Settings.ScriptNamespace : null;
+
+    /// <param name="scriptNamespace">See <see cref="NamespaceOf"/>.</param>
+    public static XElement Create(string project, string? scriptNamespace = null, string? sourceProject = null, string? pathMap = null) =>
         new("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
             new XElement("PropertyGroup",
-                new XElement("AssemblyName", AssemblyName),
+                new XElement("AssemblyName", scriptNamespace ?? AssemblyName),
+                new XElement("RootNamespace", scriptNamespace ?? DefaultNamespace),
                 new XElement("TargetFramework", Framework),
                 new XElement("LangVersion", "15.0"),
                 new XElement("ImplicitUsings", "enable"),

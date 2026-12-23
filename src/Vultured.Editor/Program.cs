@@ -12,15 +12,18 @@ try
 {
     switch (args.FirstOrDefault())
     {
-        case "init" when args.Length is 2 or 3:
+        case "init" when args.Length is 2 or 3 && args[^1] != "--template" || args.Length is 4 or 5 && args[^2] == "--template":
         {
-            var workspace = new Workspace(args[1]);
-            var settings = workspace.Initialize(args.Length == 3 ? args[2] : new DirectoryInfo(workspace.PathOnDisk).Name);
-            new ScriptSources(workspace).Create("Rotate");
+            var template = args.Length >= 4 ? args[^1] : ProjectTemplates.Default;
+            var workspace = ProjectTemplates.ForUser().Create(template, args[1],
+                args.Length is 3 or 5 ? args[2] : new DirectoryInfo(Path.GetFullPath(args[1])).Name);
             ProjectIde.Generate(workspace);
-            Output(settings);
+            Output(workspace.Settings);
             return 0;
         }
+        case "templates" when args.Length == 1:
+            Output(ProjectTemplates.ForUser().List().Select(TemplateTools.Describe).ToArray());
+            return 0;
         case "ide" when args.Length == 2:
         {
             var workspace = new Workspace(args[1]);
@@ -37,7 +40,7 @@ try
             Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancel.Cancel(); };
             using var json = JsonDocument.Parse(args.Length == 4 ? args[3] : "{}");
             var workspace = new Workspace(args[1]);
-            _ = workspace.Settings;
+            if (EditorTools.NeedsProject(args[2])) _ = workspace.Settings;
             Output(await new EditorTools(workspace).Execute(args[2], json.RootElement, cancel.Token));
             return 0;
         }
@@ -124,7 +127,8 @@ try
         default:
             Console.WriteLine("""
                 Vultured Editor
-                  init <project-directory> [name]
+                  init <project-directory> [name] [--template NAME]
+                  templates
                   launcher [--frames N] [--screenshot PATH] [--size WIDTHxHEIGHT] [--validation]
                   ide <project-directory>
                   edit <project-directory> [scene] [--additive Scene2,Scene3] [--play-on-start] [--input-script SCRIPT]

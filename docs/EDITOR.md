@@ -10,8 +10,8 @@ dotnet run --project src/Vultured.Editor
 
 With no arguments, Vultured Editor shows the launcher. The project editor always opens maximized, with its title bar; the width and height of the project window become its size when you restore it down. An automated run with `--frames` or `--size` uses the requested size instead, so captures stay the same on every monitor.
 - Press **Ctrl+F** to search recent projects by name or folder. Click a row to open it, or press **Enter** when the search has one result. A missing folder is marked in red. The **X** removes the entry from the list and leaves its files on disk.
-- **Open folder** accepts a project directory or a `.vulturedproj` path, including a quoted path copied from a file manager. If the file cannot be opened, the launcher shows the error and keeps the form available. **New project** asks for a name, template and destination.
-- **Templates:** **Starter 3D** creates a `Main` scene with a plane and a cube. **Empty scene** creates an empty `Main` scene.
+- **Open folder** accepts a project directory or a `.vulturedproj` path, including a quoted path copied from a file manager. If the file cannot be opened, the launcher shows the error and keeps the form available. **New project** asks for a template, a name and a destination.
+- **Templates:** each card shows a preview, a description, whether the project runs in the web player, and tags. See [Project templates](#project-templates).
 - **Suggested folder:** the one next to the last opened project, or Documents.
 - **First run:** with no recent projects, the launcher opens **New project** right away.
 - **Updates:** in the portable ZIP and in the Setup installation, the launcher checks GitHub Releases at startup and shows the result in the status bar at the bottom only when a newer stable version exists. The download shows a bar with MB, speed and time remaining; **Cancel** stops it and leaves the current editor as it is. In the portable ZIP, **Install and open** extracts the new version next to the current one and opens it. With Setup, **Install** verifies the new Setup, starts it and closes Vultured; the Setup waits for the editor to close and, when it finishes, offers to reopen it. The update icon repeats the check by hand.
@@ -24,13 +24,67 @@ To choose the folder of a new project, build the editor and use the executable:
 dotnet build src/Vultured.Editor
 $editor = ".\src\Vultured.Editor\bin\Debug\net11.0\Vultured.Editor.exe"
 $project = ".\artifacts\MyGame"
-& $editor init $project "My game"
+& $editor init $project "My game" --template first-person-walk
 & $editor edit $project Main
 ```
 
-The project contains a JSON file `<name>.vulturedproj`, the `Scenes/` folder for scenes and `Assets/` for assets and C# sources. A new project, created with `init` or from the launcher, has `Assets/Scripts/` with the sample behaviour `Rotate.cs`. As in Unity, a script can live in any folder under `Assets/`, even next to the model and materials it uses, for example `Assets/Enemies/Zombie/Zombie.cs`. A `.cs` file outside `Assets/` is not part of the game.
+Without `--template`, `init` uses `starter-3d`. The project contains a JSON file `<name>.vulturedproj`, the `Scenes/` folder for scenes and `Assets/` for assets and C# sources. A new project, created with `init` or from the launcher, has its template's scripts in `Assets/Scripts/`. As in Unity, a script can live in any folder under `Assets/`, even next to the model and materials it uses, for example `Assets/Enemies/Zombie/Zombie.cs`. A `.cs` file outside `Assets/` is not part of the game.
 
 Scenes use format version 4: a node's mesh, material and ray tracing mask live in the `meshRenderer` component, and lights and cameras are nodes with the `pointLight`, `spotLight`, `areaLight`, `directionalLight` and `camera` components. The editor does not open scenes in version 1 or 2. To convert a version 1 scene, run `dotnet run tools/migrate-mesh-renderer.cs -- <project folder>` from the engine folder; it updates prefabs too. Then, to go from version 2 to 3, run `dotnet run tools/migrate-entities.cs -- <project folder>`: the scene camera becomes the "Main Camera" node, the sun the "Sun" node, and the light lists the nodes "Point light 1", "Spot light 1", "Area light 1" and so on, with the same rendering. Prefabs do not change. Finally, to go from version 3 to 4, run `dotnet run tools/migrate-water.cs -- <project folder>`: the scene ocean becomes the "Ocean" node with an infinite **Water** component, every **River water** becomes **Water** with Mesh shape and Flow waves, and the **River node** of a Ripple emitter becomes **Water node**; it updates prefabs too. Convert a project with the old top-level `Scripts/` folder with `dotnet run tools/migrate-scripts-to-assets.cs -- <project folder>`: it moves the scripts to `Assets/Scripts/` keeping their subfolders (with `git mv` if the project is in a git repository), deletes `Scripts/` and updates `Scripts.csproj`, the solution and `.vscode`. Classes and namespaces do not change, so scenes stay valid. You can rerun every script with no effect. The `model` component (Linked glTF model) no longer exists: a scene that contains it does not open, and you must recreate it by instantiating the model, which becomes nodes with a Mesh Renderer and, if animated, an Animator.
+
+### Project templates
+
+| Template | What it contains | Web player |
+| --- | --- | --- |
+| **Empty** (`empty`) | A camera, a sun and a `Rotate` script to attach. | Yes |
+| **Starter 3D** (`starter-3d`) | A ground, three shapes and a cube turned by a script. | Yes |
+| **First-person walk** (`first-person-walk`) | A walking and jumping player, coins spawned from a prefab, a timer and a best time. | Yes |
+| **Third-person character** (`third-person-character`) | An animated character with an orbiting camera, a blend of idle, walk and run, and a save slot. | No |
+| **Driving** (`driving`) | A car on a circuit with a chase camera, checkpoints, lap times and a best lap. | No |
+| **Web toy** (`web-toy`) | A mouse game about popping bubbles, set to build for the web. | Yes |
+
+The third-person camera rig and the vehicle physics exist only on the desktop, so those two templates do not run in the browser.
+
+**To save a project as a template,** choose **File → Save project as template…**. The template goes to your templates and appears in **New project**. To share it, type the path of a new `.zip` file in **Save to**. The editor can render the startup scene for the card. It copies the files on disk, so save the open scenes first.
+
+**To add a template someone sent you,** open **New project**, press **+** next to **Template** and enter the path of the `.zip` file. The folder button opens your templates folder, `%LOCALAPPDATA%\Vultured Editor\Templates` on Windows. To delete a template, delete its folder there. A template contains C# scripts that run on your computer when you play the project, so add only templates you trust.
+
+A template is an ordinary project folder with a `template.json`:
+
+```json
+{
+  "name": "Puzzle",
+  "description": "A board, pieces to drag and a score.",
+  "preview": "preview.png",
+  "tags": ["Puzzle"],
+  "minimumEngine": "0.1.9",
+  "web": true,
+  "order": 100,
+  "version": 1
+}
+```
+
+Only `name` and `version` are required. `preview` is an image next to `template.json`, best at 16:9. An editor older than `minimumEngine` shows the card but does not create the project. Cards are sorted by `order`, then by name.
+
+A new project is a copy of the template with these changes:
+
+- The project and its `.vulturedproj` file take the new name. The version goes back to 1.0.0, and the product name and bundle ID of the build settings are cleared, so two games never share a save folder.
+- The scripts move to a namespace made from the name, such as `MyGame` for "My game". The scripts assembly has the same name. Scenes and prefabs follow. The project file keeps it as `scriptNamespace`; a project without that field uses `Scripts`.
+- Every asset gets a new GUID, and the references to it change with it.
+- Build outputs, caches, exported players, Git and IDE folders, the editor layout and the generated `Scripts.csproj` and `.slnx` stay out, both here and when you save a template. A saved template also forgets the paths its assets were imported from.
+
+The same operations from the command line, where `--template` and `template` accept an identifier, a display name, a template folder or a `.zip` file:
+
+```powershell
+& $editor templates
+& $editor init .\artifacts\Walk "My walk" --template first-person-walk
+& $editor call . project_create '{"name":"My walk","directory":"D:/Games/Walk","template":"first-person-walk"}'
+& $editor call .\artifacts\Walk project_save_template '{"name":"Walk base","tags":["3D"],"capture":true}'
+```
+
+MCP has the same `template_list`, `project_create` and `project_save_template` operations. `capture` renders the card and needs a Vulkan display; `preview` takes an image you already have, and `output` writes to another folder or `.zip`.
+
+The templates of the editor are in [`templates/`](../templates), and the build copies them next to the executable. You can open one in the editor to change it: what the editor generates there is ignored by Git. The character of the third-person template comes from `tools/gen-template-character.py`.
 
 Use **File → New project** or **File → Open project** to switch projects. If an open scene has changes, the editor asks whether to save or discard them. Use **File → Open scene** and **File → New scene** to work on the scenes of the current project.
 
@@ -386,9 +440,9 @@ For a point light cookie, assign six square images of the same size in the order
 
 ## Add a C# behaviour
 
-Scripts are `.cs` files in any folder under `Assets/`, and they appear in the **Assets** panel like the other files. In the **Assets** panel, open a folder, press **New** (or right-click an empty area), type `Rotate` and choose **C# behaviour**. The file `Rotate.cs` is created in the open folder and contains a `Scripts.Rotate` class that rotates the node it runs on. The editor compiles it right away. Double-click a script to open it in the IDE: Visual Studio if it is installed, otherwise VS Code with the project folder. The same command is in the script's right-click menu, together with **Rename**, **Delete** and **Source control history**. To move a script, drag it onto a folder in the tree: the class does not change, so the nodes that use it keep doing so. **Rename** also renames the class in the file and updates the nodes of the open scene; you must update other scenes that use the old name by hand. The file name is also the class name, so two scripts with the same name cannot exist in the project, not even in different folders. The CLI and MCP use paths relative to the project, such as `Assets/Scripts/Rotate.cs` or `Assets/Enemies/Zombie/Zombie.cs`: `script_create` accepts `folder` (for example `Assets/Enemies/Zombie`, default `Assets/Scripts`), `script_move` moves or renames and `script_delete` deletes.
+Scripts are `.cs` files in any folder under `Assets/`, and they appear in the **Assets** panel like the other files. In the **Assets** panel, open a folder, press **New** (or right-click an empty area), type `Rotate` and choose **C# behaviour**. The file `Rotate.cs` is created in the open folder and contains a `Rotate` class, in the [namespace of the project](#project-templates), that rotates the node it runs on. The editor compiles it right away. Double-click a script to open it in the IDE: Visual Studio if it is installed, otherwise VS Code with the project folder. The same command is in the script's right-click menu, together with **Rename**, **Delete** and **Source control history**. To move a script, drag it onto a folder in the tree: the class does not change, so the nodes that use it keep doing so. **Rename** also renames the class in the file and updates the nodes of the open scene; you must update other scenes that use the old name by hand. The file name is also the class name, so two scripts with the same name cannot exist in the project, not even in different folders. The CLI and MCP use paths relative to the project, such as `Assets/Scripts/Rotate.cs` or `Assets/Enemies/Zombie/Zombie.cs`: `script_create` accepts `folder` (for example `Assets/Enemies/Zombie`, default `Assets/Scripts`), `script_move` moves or renames and `script_delete` deletes.
 
-To attach a script to a node, drag it from the **Assets** panel onto the node in the hierarchy or onto the **Add behaviour** button in the inspector. Alternatively, select the node, press **Add behaviour** in the **C# behaviours** section and choose `Scripts.Rotate`: the menu lists the compiled types, with a search field, and disables those already on the node. You can also select the script and use **Attach to selection** in the **Asset** tab of the inspector or in the right-click menu. Dragging and **Attach to selection** use the class with the same name as the file, as in Unity. Each behaviour on the node is an accordion like the components: the class name, and below it the full type and the script file. The **⋯** menu offers **Edit script**, which opens the file in the IDE like double-clicking in the **Assets** panel, and **Remove behaviour**, which **Undo** reverts like **Remove component**. Double-clicking the header also opens the script. The editor finds the file from the class name; if no file under `Assets/` has that name, **Edit script** stays disabled. The collapsed or expanded state belongs to the type and applies to all nodes as long as the editor stays open. From a script or from MCP, `script_bind` with `attached: false` removes a behaviour with the same operation. **Compile**, at the bottom of the **Add behaviour** menu and in a script's **Asset** tab, shows the compilation errors or updates the available types. The editor also compiles when you save, rename or delete a C# file under `Assets/`. Changes to the other files in `Assets/` do not start a compilation. Turn off **Compile C# on save** in **Preferences** to compile only on demand. Errors and results appear in the console.
+To attach a script to a node, drag it from the **Assets** panel onto the node in the hierarchy or onto the **Add behaviour** button in the inspector. Alternatively, select the node, press **Add behaviour** in the **C# behaviours** section and choose `Rotate`: the menu lists the compiled types, with a search field, and disables those already on the node. You can also select the script and use **Attach to selection** in the **Asset** tab of the inspector or in the right-click menu. Dragging and **Attach to selection** use the class with the same name as the file, as in Unity. Each behaviour on the node is an accordion like the components: the class name, and below it the full type and the script file. The **⋯** menu offers **Edit script**, which opens the file in the IDE like double-clicking in the **Assets** panel, and **Remove behaviour**, which **Undo** reverts like **Remove component**. Double-clicking the header also opens the script. The editor finds the file from the class name; if no file under `Assets/` has that name, **Edit script** stays disabled. The collapsed or expanded state belongs to the type and applies to all nodes as long as the editor stays open. From a script or from MCP, `script_bind` with `attached: false` removes a behaviour with the same operation. **Compile**, at the bottom of the **Add behaviour** menu and in a script's **Asset** tab, shows the compilation errors or updates the available types. The editor also compiles when you save, rename or delete a C# file under `Assets/`. Changes to the other files in `Assets/` do not start a compilation. Turn off **Compile C# on save** in **Preferences** to compile only on demand. Errors and results appear in the console.
 
 Press **Play** or **Ctrl+P** to compile the sources and start a copy of the scene. The editor camera appears in **Scene**, and the game camera and its interface appear in **App**. Drag the divider to resize the two views. Click **App** to give focus to the game. A game can capture the cursor only while **App** has focus. Press **Shift+F1** to release the cursor and return to the editor interface without stopping Play. Scripts cannot intercept this key. Click **App** again to give the cursor back to the game. While the game holds the cursor, the status bar reminds you of the key, and a click outside **App** stays with the game. **Stop** always gives the normal cursor back to the editor, whatever the script asked for. You can change the key in **Preferences → Shortcuts → Release cursor**. **Pause** or **Ctrl+Shift+P** suspends the simulation. While paused, **Step** or **Ctrl+Alt+P** runs one 1/60 s frame. **Stop** or **Ctrl+P** returns to the scene being edited.
 

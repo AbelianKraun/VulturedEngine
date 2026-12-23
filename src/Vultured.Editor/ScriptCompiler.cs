@@ -31,11 +31,12 @@ internal sealed partial class ScriptSources(Workspace project)
             throw new ArgumentException("Use a PascalCase C# type name such as Rotate or PlayerMovement.");
         var file = ProjectAssets.InFolder(folder.Trim('/'), name + ".cs");
         CheckUniqueName(file);
+        var scriptNamespace = ScriptProject.NamespaceOf(project) ?? ScriptProject.DefaultNamespace;
         var source = $$"""
             using System.Numerics;
             using Vultured;
 
-            namespace Scripts;
+            namespace {{scriptNamespace}};
 
             public sealed class {{name}} : Behaviour
             {
@@ -50,7 +51,7 @@ internal sealed partial class ScriptSources(Workspace project)
             }
             """;
         Write(file, source, overwrite: false);
-        return new { file, type = $"Scripts.{name}" };
+        return new { file, type = $"{scriptNamespace}.{name}" };
     }
 
     /// <summary>
@@ -182,10 +183,12 @@ internal sealed partial class ScriptSources(Workspace project)
                 File.WriteAllBytes(path, source);
             }
 
-            var csproj = Path.Combine(directory, AssemblyName + ".csproj");
+            var scriptNamespace = ScriptProject.NamespaceOf(project);
+            var assemblyName = scriptNamespace ?? AssemblyName;
+            var csproj = Path.Combine(directory, assemblyName + ".csproj");
             var snapshot = Path.Combine(directory, "Sources");
             var pathMap = ScriptProject.Escape(snapshot) + "=" + ScriptProject.Escape(originalProject ?? project.PathOnDisk);
-            ScriptProject.Create("Sources/", pathMap: pathMap).Save(csproj);
+            ScriptProject.Create("Sources/", scriptNamespace, pathMap: pathMap).Save(csproj);
 
             var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
             {
@@ -213,9 +216,9 @@ internal sealed partial class ScriptSources(Workspace project)
             }
             var diagnostics = ((await stdout) + (await stderr)).Trim()
                 .Replace(Path.Combine(directory, "Sources"), originalProject ?? project.PathOnDisk)
-                .Replace(csproj, AssemblyName);
+                .Replace(csproj, assemblyName);
             if (process.ExitCode != 0) throw new InvalidOperationException(diagnostics);
-            var dll = Path.Combine(directory, "bin", configuration, ScriptProject.Framework, AssemblyName + ".dll");
+            var dll = Path.Combine(directory, "bin", configuration, ScriptProject.Framework, assemblyName + ".dll");
             return new(await File.ReadAllBytesAsync(dll, cancellationToken), diagnostics);
         }
         finally { Directory.Delete(directory, recursive: true); }

@@ -46,17 +46,57 @@ internal sealed class RecentProjects(string file)
     }
 }
 
-internal sealed class ProjectForm(bool create, string location)
+/// <param name="picker">The templates to create from, or null to open a project.</param>
+internal sealed class ProjectForm(TemplatePicker? picker, string location)
 {
+    /// <summary>The width from which the cards and the fields sit side by side, before the interface scale.</summary>
+    private const float SideBySide = 640;
+
+    private readonly bool create = picker is not null;
+    public bool Creates => create;
     private string _name = "My App";
-    private bool _demo = true;
     private string _error = "";
     private string _folder = location;
     private string[]? _directories;
 
     private bool _focus = true;
 
-    public Workspace? Draw()
+    /// <summary>Whether the user pressed Cancel.</summary>
+    public bool Cancelled { get; private set; }
+
+    /// <param name="height">Room for the cards beside the fields; 0 takes what is left of the window.</param>
+    /// <param name="cancel">Offers Cancel next to the button that opens the project.</param>
+    public Workspace? Draw(float height = 0, bool cancel = false)
+    {
+        if (picker is null) return DrawFields(cancel);
+        var scale = EditorStyle.Scale;
+        var available = ImGui.GetContentRegionAvail();
+        if (available.X < SideBySide * scale)
+        {
+            picker.Draw(new(0, 260 * scale));
+            return DrawFields(cancel);
+        }
+        var fields = Math.Clamp(available.X * .36f, 260 * scale, 380 * scale);
+        picker.Draw(new(available.X - fields - 16 * scale, height));
+        ImGui.SameLine(0, 16 * scale);
+        ImGui.BeginGroup();
+        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + fields);
+        if (ImGui.BeginChild("##projectFields", new Vector2(fields, height)))
+        {
+            picker.DrawSelected();
+            var project = DrawFields(cancel);
+            ImGui.EndChild();
+            ImGui.PopTextWrapPos();
+            ImGui.EndGroup();
+            return project;
+        }
+        ImGui.EndChild();
+        ImGui.PopTextWrapPos();
+        ImGui.EndGroup();
+        return null;
+    }
+
+    private Workspace? DrawFields(bool cancel)
     {
         var scale = EditorStyle.Scale;
         var enter = false;
@@ -68,15 +108,6 @@ internal sealed class ProjectForm(bool create, string location)
             enter = EditorWidgets.InputText("##name", ref _name, 128,
                 ImGuiInputTextFlags.AutoSelectAll | ImGuiInputTextFlags.EnterReturnsTrue);
             if (ImGui.IsItemEdited()) _error = "";
-            FieldLabel("Template");
-            ImGui.SetNextItemWidth(-1);
-            if (EditorWidgets.BeginCombo("##template", _demo ? "Starter 3D" : "Empty scene"))
-            {
-                if (EditorWidgets.SelectionRow("Starter 3D", _demo)) _demo = true;
-                if (EditorWidgets.SelectionRow("Empty scene", !_demo)) _demo = false;
-                ImGui.EndCombo();
-            }
-            EditorWidgets.EmptyState(_demo ? "Camera, sun, ground and a cube." : "Camera and sun only.");
         }
         FieldLabel(create ? "Location" : "Project folder or .vulturedproj file");
         if (!create && _focus) ImGui.SetKeyboardFocusHere();
@@ -103,7 +134,7 @@ internal sealed class ProjectForm(bool create, string location)
                 if (EditorWidgets.SelectionRow(EditorWidgets.Label(EditorIcon.Folder, Path.GetFileName(directory)))) Browse(directory);
             ImGui.EndListBox();
         }
-        var ready = !string.IsNullOrWhiteSpace(_folder) && (!create || !string.IsNullOrWhiteSpace(_name));
+        var ready = !string.IsNullOrWhiteSpace(_folder) && (!create || !string.IsNullOrWhiteSpace(_name) && picker?.Selected is { Problem: null });
         if (create && ready)
         {
             var destination = Path.Combine(CleanPath(_folder), Workspace.ProjectStem(_name));
@@ -112,14 +143,19 @@ internal sealed class ProjectForm(bool create, string location)
         if (_error.Length > 0) EditorWidgets.ErrorText(_error);
         ImGui.Dummy(new Vector2(0, 4 * scale));
         var submit = EditorWidgets.Dialog(create ? "Create project" : "Open project", EditorTone.Primary, ready);
+        if (cancel)
+        {
+            ImGui.SameLine();
+            Cancelled = EditorWidgets.CancelDialog();
+        }
         submit |= enter && !_focus && ready;
         _focus = false;
-        return submit ? Submit(_folder, out _error, create ? _name : null, _demo) : null;
+        return submit ? Submit(_folder, out _error, create ? _name : null, picker?.Selected?.Folder) : null;
     }
 
     private static string CleanPath(string path) => path.Trim().Trim('"');
 
-    internal static Workspace? Submit(string path, out string error, string? newProjectName = null, bool demo = true)
+    internal static Workspace? Submit(string path, out string error, string? newProjectName = null, string? template = null)
     {
         error = "";
         try
@@ -132,9 +168,7 @@ internal sealed class ProjectForm(bool create, string location)
                 var project = new Workspace(Path.Combine(folder, Workspace.ProjectStem(name)));
                 if (Directory.Exists(project.PathOnDisk) && Directory.EnumerateFileSystemEntries(project.PathOnDisk).Any())
                     throw new IOException("Choose a name and location that give a new or empty project folder.");
-                project.Initialize(name, demo);
-                new ScriptSources(project).Create("Rotate");
-                return Open(project.PathOnDisk);
+                return Open(ProjectTemplates.ForUser().Create(template ?? ProjectTemplates.Default, project.PathOnDisk, name).PathOnDisk);
             }
             if (folder.EndsWith(Workspace.ProjectExtension, StringComparison.OrdinalIgnoreCase) && File.Exists(folder))
                 folder = Path.GetDirectoryName(folder)!;
@@ -188,6 +222,7 @@ internal sealed class ProjectLauncher(ApplicationOptions options, RecentProjects
     private bool[] _missing = [];
     private Panel _panel;
     private ProjectForm? _form;
+    private TemplatePreviews? _previews;
     private string _filter = "";
     private string _error = "";
     private readonly PortableUpdatePanel? _updates = PortableUpdateInstaller.IsSupported ? new() : null;
@@ -230,7 +265,8 @@ internal sealed class ProjectLauncher(ApplicationOptions options, RecentProjects
         ImGui.Dummy(new Vector2(0, 10 * scale));
         var available = ImGui.GetContentRegionAvail();
         var setup = _panel != Panel.None;
-        var split = setup && available.X >= 720 * scale;
+        // The template cards need the room of the recent projects.
+        var split = _panel == Panel.Open && available.X >= 720 * scale;
         var listWidth = split ? available.X - Math.Clamp(available.X * .4f, 340 * scale, 468 * scale) - 16 * scale : 0;
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(16) * scale);
         if (!setup || split)
@@ -392,7 +428,8 @@ internal sealed class ProjectLauncher(ApplicationOptions options, RecentProjects
     {
         if (_panel == panel) return;
         _panel = panel;
-        _form = panel == Panel.None ? null : new ProjectForm(panel == Panel.Create, DefaultLocation(panel == Panel.Create));
+        _form = panel == Panel.None ? null : new ProjectForm(panel == Panel.Open ? null
+            : new TemplatePicker(ProjectTemplates.ForUser(), _previews ??= Own(new TemplatePreviews(Device, Ui))), DefaultLocation(panel == Panel.Create));
     }
 
     /// <summary>Where new projects usually go: next to the last project opened, else the user's documents.</summary>

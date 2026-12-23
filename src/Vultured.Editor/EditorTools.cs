@@ -22,6 +22,7 @@ internal sealed partial class EditorTools(Workspace project)
     [
         Sync("project_info", "Read project metadata and list scenes.", true, _ =>
             new { project = project.Settings, directory = project.PathOnDisk, scenes = project.ListScenes() }),
+        .. ProjectTemplateTools(),
         Sync("project_configure", "Save launch window size, MSAA and VSync for the editor and exported player.", false, a =>
             project.UpdateWindow(window => window with
             {

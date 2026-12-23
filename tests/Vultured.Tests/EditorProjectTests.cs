@@ -69,7 +69,7 @@ public sealed class EditorProjectTests : IDisposable
     [Fact]
     public void LauncherCreatesTheChosenTemplateInThePreviewedFolder()
     {
-        var result = ProjectForm.Submit(_root.FullName, out var error, "Demo 1", demo: false);
+        var result = ProjectForm.Submit(_root.FullName, out var error, "Demo 1", template: "empty");
         Assert.Empty(error);
         Assert.NotNull(result);
         Assert.Equal(Path.Combine(_root.FullName, "Demo-1"), result.PathOnDisk);

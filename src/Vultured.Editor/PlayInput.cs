@@ -69,6 +69,9 @@ internal sealed class PlayInput(IInputContext window) : IInputContext
         _applied = mode;
     }
 
+    /// <summary>Where the game view starts in the window. Scripts read the mouse from there, as in the exported player.</summary>
+    public Vector2 PointerOrigin { get; set; }
+
     public nint Handle => window.Handle;
     public IReadOnlyList<IGamepad> Gamepads => window.Gamepads;
     public IReadOnlyList<IJoystick> Joysticks => window.Joysticks;
@@ -96,7 +99,7 @@ internal sealed class PlayInput(IInputContext window) : IInputContext
         public IMouse Device => mouse;
         public ICursor Cursor { get; } = new PlayCursor(owner, mouse.Cursor);
         public bool IsButtonPressed(MouseButton button) => mouse.IsButtonPressed(button);
-        public Vector2 Position { get => mouse.Position; set => mouse.Position = value; }
+        public Vector2 Position { get => mouse.Position - owner.PointerOrigin; set => mouse.Position = value + owner.PointerOrigin; }
         public IReadOnlyList<MouseButton> SupportedButtons => mouse.SupportedButtons;
         public IReadOnlyList<ScrollWheel> ScrollWheels => mouse.ScrollWheels;
         public int DoubleClickTime { get => mouse.DoubleClickTime; set => mouse.DoubleClickTime = value; }

@@ -108,6 +108,7 @@ internal sealed partial class EditorApp
     private void DrawGameImage(Vector2 size)
     {
         _gameOrigin = ImGui.GetCursorScreenPos();
+        if (_playInput is not null) _playInput.PointerOrigin = _gameOrigin;
         ResizeView(_gameTexture, size);
         ImGui.Image(_gameImage, size);
         _gameHovered = ImGui.IsItemHovered();

@@ -1,0 +1,249 @@
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Vultured.Editor;
+
+/// <summary>Copies a project into a template and a template into a new project, without what belongs to one machine.</summary>
+internal static class TemplateProject
+{
+    private const int PreviewWidth = 640;
+    private const int PreviewHeight = 360;
+
+    // What the project's .gitignore leaves out, plus the files the editor generates again for each project.
+    private static readonly HashSet<string> LocalFolders = new(StringComparer.OrdinalIgnoreCase)
+        { "bin", "obj", ".git", ".vs", ".vscode", ".idea", ".cache", ".build-cache", "Library", "Build", "Builds", "artifacts", ".editor-views" };
+    private static readonly HashSet<string> LocalFiles = new(StringComparer.OrdinalIgnoreCase)
+        { ".editor.lock", ".editor-layout.ini", ".editor-preferences.json", ProjectTemplates.ManifestFile };
+    private static readonly JsonSerializerOptions Indented = new(Workspace.Json) { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    /// <summary>Creates a project called <paramref name="name"/> in <paramref name="destination"/>, which may hold unrelated files.</summary>
+    public static Workspace Create(ProjectTemplate template, string destination, string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        name = name.Trim();
+        if (template.Problem is { } problem) throw new NotSupportedException($"{template.Manifest.Name}: {problem}");
+        destination = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
+        if (Directory.Exists(destination) && Directory.EnumerateFiles(destination, "*" + Workspace.ProjectExtension).Any())
+            throw new IOException("This project already exists.");
+
+        var source = new Workspace(template.Folder);
+        var settings = source.Settings;
+        var scriptNamespace = NamespaceFor(name);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        var staging = destination + ".new-" + Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(staging);
+        try
+        {
+            CopyProject(source, staging);
+            if (template.Manifest.Preview is { } preview) File.Delete(Path.Combine(staging, preview));
+            var manifest = new Workspace(staging).ProjectFile;
+            NewAssetIds(staging);
+            RenameNamespace(staging, settings.ScriptNamespace ?? ScriptProject.DefaultNamespace, scriptNamespace);
+            // Read again: the asset references of the build settings may have changed.
+            settings = new Workspace(staging).Settings;
+            File.Delete(manifest);
+            // The product name also picks the folder of the save games, which two games must not share.
+            Workspace.Write(Path.Combine(staging, Workspace.ProjectStem(name) + Workspace.ProjectExtension), JsonSerializer.Serialize(settings with
+            {
+                Name = name, ProjectVersion = "1.0.0", ScriptNamespace = scriptNamespace,
+                Build = settings.Build is { } build ? build with { Name = null, BundleId = null, Version = "1.0.0" } : null,
+            }, Workspace.Json));
+            MoveInto(staging, destination);
+        }
+        finally { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); }
+        ProjectGitTemplates.Write(destination);
+        return new Workspace(destination);
+    }
+
+    /// <summary>Writes <paramref name="project"/>, as last saved, to the new folder <paramref name="destination"/> as a template.</summary>
+    public static void Save(Workspace project, string destination, TemplateManifest manifest, string? preview)
+    {
+        Directory.CreateDirectory(destination);
+        using (project.Lock())
+        {
+            _ = project.Settings;
+            CopyProject(project, destination);
+        }
+        foreach (var meta in Metadata(destination)) ForgetImportSource(meta);
+        if (preview is not null) WritePreview(preview, Path.Combine(destination, "preview.png"));
+        Workspace.Write(Path.Combine(destination, ProjectTemplates.ManifestFile), JsonSerializer.Serialize(
+            manifest with { Preview = preview is null ? null : "preview.png" }, Indented) + "\n");
+    }
+
+    private static void CopyProject(Workspace source, string destination)
+    {
+        var solution = Path.ChangeExtension(source.ProjectFile, ".slnx");
+        foreach (var file in Directory.EnumerateFiles(source.PathOnDisk).Where(file => !IsLink(file)))
+            if (!LocalFiles.Contains(Path.GetFileName(file)) && !file.EndsWith(".user", StringComparison.OrdinalIgnoreCase)
+                && !(ProjectIde.IsGenerated(file) && (file == solution || Path.GetFileName(file) == ProjectIde.Scripts)))
+                File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
+        foreach (var folder in Directory.EnumerateDirectories(source.PathOnDisk).Where(folder => !IsLink(folder)))
+        {
+            // An exported player has its manifest at its root.
+            if (LocalFolders.Contains(Path.GetFileName(folder)) || File.Exists(Path.Combine(folder, PlayerPackage.Manifest))) continue;
+            CopyFolder(folder, Path.Combine(destination, Path.GetFileName(folder)));
+        }
+
+        void CopyFolder(string from, string to)
+        {
+            Directory.CreateDirectory(to);
+            foreach (var file in Directory.EnumerateFiles(from).Where(file => !IsLink(file)))
+                File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
+            foreach (var folder in Directory.EnumerateDirectories(from).Where(folder => !IsLink(folder)))
+                if (Path.GetFileName(folder) is not (".cache" or ".git")) CopyFolder(folder, Path.Combine(to, Path.GetFileName(folder)));
+        }
+    }
+
+    private static bool IsLink(string path) => File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);
+
+    private static void MoveInto(string staging, string destination)
+    {
+        if (!Directory.Exists(destination))
+        {
+            Directory.Move(staging, destination);
+            return;
+        }
+        var entries = Directory.GetFileSystemEntries(staging);
+        // A repository made beforehand keeps its own Git files.
+        var kept = entries.Where(entry => Path.GetFileName(entry) is ".gitignore" or ".gitattributes" && Target(entry) is var target && Path.Exists(target)).ToHashSet();
+        if (entries.FirstOrDefault(entry => !kept.Contains(entry) && Path.Exists(Target(entry))) is { } clash)
+            throw new IOException($"'{Target(clash)}' already exists. Choose an empty folder.");
+        foreach (var entry in entries.Except(kept)) Directory.Move(entry, Target(entry));
+
+        string Target(string entry) => Path.Combine(destination, Path.GetFileName(entry));
+    }
+
+    private static IEnumerable<string> Metadata(string project) => Files(Path.Combine(project, "Assets"), "*" + ProjectAssets.MetaExtension);
+
+    private static IEnumerable<string> Documents(string project) =>
+        [.. Files(Path.Combine(project, "Scenes"), "*.json"), .. Files(Path.Combine(project, "Assets"), "*.json"),
+            .. Directory.EnumerateFiles(project, "*" + Workspace.ProjectExtension)];
+
+    private static IEnumerable<string> Files(string folder, string pattern) =>
+        Directory.Exists(folder) ? Directory.EnumerateFiles(folder, pattern, SearchOption.AllDirectories) : [];
+
+    /// <summary>Gives every asset its own GUID, so assets can later move between two projects made from one template.</summary>
+    private static void NewAssetIds(string project)
+    {
+        var ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var meta in Metadata(project).ToArray())
+        {
+            var data = JsonNode.Parse(Workspace.Read(meta))!.AsObject();
+            var id = Guid.NewGuid().ToString("D");
+            ids[(string)data["guid"]!] = id;
+            data["guid"] = id;
+            Workspace.Write(meta, data.ToJsonString(Indented));
+        }
+        if (ids.Count == 0) return;
+        foreach (var file in Documents(project).ToArray())
+            Rewrite(file, text => Regex.Replace(text, @"(?<=\bguid:)[0-9a-fA-F-]{36}", match => ids.GetValueOrDefault(match.Value, match.Value)));
+    }
+
+    /// <summary>The path an asset was imported from says nothing on another computer, except about its author.</summary>
+    private static void ForgetImportSource(string meta)
+    {
+        var data = JsonNode.Parse(Workspace.Read(meta))!.AsObject();
+        if (data["settings"] is JsonObject settings && settings.Remove("source")) Workspace.Write(meta, data.ToJsonString(Indented));
+    }
+
+    /// <summary>A C# namespace for a project name: My game becomes MyGame. It never hides a type or namespace that scripts use.</summary>
+    internal static string NamespaceFor(string name)
+    {
+        var words = Regex.Split(name, @"[^\p{L}\p{Nd}]+").Where(word => word.Length > 0);
+        var result = string.Concat(words.Select(word => char.ToUpperInvariant(word[0]) + word[1..]));
+        if (result.Length == 0) return ScriptProject.DefaultNamespace;
+        if (char.IsDigit(result[0])) result = "_" + result;
+        return KnownNames.Value.Contains(result) ? result + "Game" : result;
+    }
+
+    // Inside a namespace called Scene, the type Scene of a using directive is out of reach.
+    private static readonly Lazy<HashSet<string>> KnownNames = new(() =>
+        new[] { typeof(object), typeof(Enumerable), typeof(Stack<>), typeof(Console), typeof(Regex), typeof(System.Numerics.Vector3),
+                typeof(Behaviour), typeof(Silk.NET.Input.Key), typeof(Silk.NET.Maths.Vector2D<>), typeof(Silk.NET.Vulkan.Vk) }
+            .Select(type => type.Assembly).Distinct().SelectMany(assembly => assembly.GetExportedTypes())
+            .SelectMany(type => (type.Namespace ?? "").Split('.').Append(type.Name.Split('`')[0]))
+            .ToHashSet(StringComparer.Ordinal));
+
+    /// <summary>
+    /// Renames the namespace of the scripts, in their sources and where scenes and prefabs name a behaviour. Code outside a
+    /// declaration or a using directive changes only where it names a type or a namespace that the scripts declare.
+    /// </summary>
+    private static void RenameNamespace(string project, string from, string to)
+    {
+        if (from == to) return;
+        var old = Regex.Escape(from);
+        var scripts = Files(Path.Combine(project, "Assets"), "*.cs").ToArray();
+        var declared = scripts.Select(Workspace.Read).Where(text => Regex.IsMatch(text, $@"\bnamespace\s+{old}\b"))
+            .SelectMany(text => Regex.Matches(text, $@"\b(?:class|struct|record|interface|enum)\s+(?<name>\w+)|\bnamespace\s+{old}\.(?<name>\w+)"))
+            .Select(match => match.Groups["name"].Value).Distinct().ToArray();
+        var pattern = $@"(?<=\bnamespace\s+){old}(?=\s*[.;{{\r\n])|(?<=\busing\s+(?:static\s+)?(?:\w+\s*=\s*)?(?:global::)?){old}(?=\s*[.;])";
+        if (declared.Length > 0) pattern += $@"|(?<![\w.]){old}(?=\.(?:{string.Join('|', declared)})\b)";
+        foreach (var file in scripts) Rewrite(file, text => Regex.Replace(text, pattern, to.Replace("$", "$$")));
+
+        foreach (var file in Documents(project).ToArray())
+        {
+            if (!Workspace.Read(file).Contains(from + ".", StringComparison.Ordinal)) continue;
+            Rewrite(file, text =>
+            {
+                var root = JsonNode.Parse(text)!;
+                return RenameBehaviours(root, from + ".", to + ".") ? root.ToJsonString(Indented) : text;
+            });
+        }
+    }
+
+    private static bool RenameBehaviours(JsonNode? node, string from, string to)
+    {
+        var changed = false;
+        if (node is JsonArray items)
+        {
+            foreach (var item in items) changed |= RenameBehaviours(item, from, to);
+            return changed;
+        }
+        if (node is not JsonObject data) return false;
+        foreach (var (key, value) in data.ToArray())
+        {
+            if (key == "behaviours" && value is JsonArray types)
+            {
+                for (var index = 0; index < types.Count; index++)
+                    if (types[index] is JsonValue type && type.TryGetValue<string>(out var name) && Starts(name))
+                        (types[index], changed) = (to + name[from.Length..], true);
+            }
+            else if (key == "behaviourFields" && value is JsonObject fields)
+            {
+                foreach (var (name, values) in fields.ToArray())
+                {
+                    if (!Starts(name)) continue;
+                    fields.Remove(name);
+                    fields[to + name[from.Length..]] = values;
+                    changed = true;
+                }
+            }
+            else changed |= RenameBehaviours(value, from, to);
+        }
+        return changed;
+
+        bool Starts(string name) => name.StartsWith(from, StringComparison.Ordinal);
+    }
+
+    /// <summary>Writes the file only when its text changes, keeping its byte order mark.</summary>
+    private static void Rewrite(string file, Func<string, string> edit)
+    {
+        var bytes = File.ReadAllBytes(file);
+        var mark = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? Encoding.UTF8.Preamble.Length : 0;
+        var text = Encoding.UTF8.GetString(bytes, mark, bytes.Length - mark);
+        var edited = edit(text);
+        if (edited != text) File.WriteAllBytes(file, [.. bytes.AsSpan(0, mark), .. Encoding.UTF8.GetBytes(edited)]);
+    }
+
+    /// <summary>Crops an image to 16:9 and shrinks it to card size.</summary>
+    private static void WritePreview(string source, string destination)
+    {
+        using var input = File.OpenRead(source);
+        var image = CookedTexture.ReadImage(input);
+        var pixels = TemplatePreviews.Fit(image.Data, image.Width, image.Height, PreviewWidth, PreviewHeight);
+        PngEncoder.Save(destination, PreviewWidth, PreviewHeight, pixels);
+    }
+}

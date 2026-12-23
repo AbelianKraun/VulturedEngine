@@ -14,7 +14,7 @@ internal sealed record BuildSettings(string? Name = null, string Version = "1.0.
     Bc7Quality TextureQuality = Bc7Quality.Balanced);
 internal sealed record ProjectSettings(string Name, string StartupScene, int Version = 1,
     ProjectWindow? Window = null, BuildSettings? Build = null, ProjectLayers? Layers = null,
-    string? ProjectVersion = null, Dictionary<string, Key>? Input = null)
+    string? ProjectVersion = null, Dictionary<string, Key>? Input = null, string? ScriptNamespace = null)
 {
     [JsonIgnore]
     public string ReleaseVersion => ProjectVersion ?? Build?.Version ?? "1.0.0";
@@ -57,6 +57,8 @@ internal sealed partial class Workspace(string path)
         if (settings.Window is { } window) CheckWindow(window);
         settings.Layers?.Validate();
         ValidateInput(settings.Input);
+        if (settings.ScriptNamespace is { } name && !Regex.IsMatch(name, @"\A[\p{L}_][\p{L}\p{Nd}_]*(?:\.[\p{L}_][\p{L}\p{Nd}_]*)*\z", RegexOptions.CultureInvariant))
+            throw new InvalidDataException($"'{name}' is not a C# namespace.");
         return settings;
     }
 

@@ -53,6 +53,7 @@ internal sealed partial class EditorApp
             {
                 if (ImGui.MenuItem("New project...", "", false, Editing)) ShowProjectForm(create: true);
                 if (ImGui.MenuItem("Open project...", "", false, Editing)) ShowProjectForm(create: false);
+                if (ImGui.MenuItem("Save project as template…", "", false, Editing)) ShowTemplateDialog();
                 ImGui.Separator();
                 CommandMenuItem(EditorCommand.NewScene, "New scene…");
                 if (EditorWidgets.BeginMenu("Open scene", Editing))
@@ -89,9 +90,9 @@ internal sealed partial class EditorApp
             ImGui.OpenPopup(_projectFormTitle);
             _showProjectForm = false;
         }
-        if (_projectForm is not null && EditorWidgets.BeginDialog(_projectFormTitle, 540))
+        if (_projectForm is not null && EditorWidgets.BeginDialog(_projectFormTitle, _projectForm.Creates ? 900 : 540))
         {
-            if (_projectForm.Draw() is { } project)
+            if (_projectForm.Draw(380 * Scale, cancel: true) is { } project)
             {
                 NextProject = project;
                 ImGui.CloseCurrentPopup();
@@ -103,10 +104,10 @@ internal sealed partial class EditorApp
                     Window.Close();
                 }
             }
-            ImGui.SameLine();
-            if (EditorWidgets.CancelDialog()) ImGui.CloseCurrentPopup();
+            if (_projectForm.Cancelled) ImGui.CloseCurrentPopup();
             ImGui.EndPopup();
         }
+        DrawTemplateDialog();
         if (_showNewScene)
         {
             ImGui.OpenPopup("New scene");
@@ -144,7 +145,7 @@ internal sealed partial class EditorApp
 
     private void ShowProjectForm(bool create)
     {
-        _projectForm = new(create, create ? Directory.GetParent(_project.PathOnDisk)?.FullName ?? _project.PathOnDisk : _project.PathOnDisk);
+        _projectForm = new(create ? new TemplatePicker(_templates, TemplatePreviews) : null, create ? Directory.GetParent(_project.PathOnDisk)?.FullName ?? _project.PathOnDisk : _project.PathOnDisk);
         _projectFormTitle = create ? "New project" : "Open project";
         _showProjectForm = true;
     }
