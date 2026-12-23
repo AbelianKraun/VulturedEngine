@@ -244,10 +244,11 @@ public sealed class EnemySpawner : Behaviour
 ```
 
 - `App.Prefabs.Spawn(prefab, position, rotation, parent, configure)` returns the root node of a new instance. Its components are live and `Start` has run on its behaviours, with their script fields set. The name is the path under `Assets/`, with or without `.prefab.json`. Position and rotation are in world space; leave them out to keep the prefab's own. `configure` changes the instance before its components are created.
-- `App.Destroy(node)` removes a node and its children: `Stop` runs on their behaviours, and their bodies, lights, sounds, particles and widgets go with them.
-- `App.Prefabs.Despawn(instance)` does the same and keeps the nodes for the next `Spawn`, which gets them back as the prefab describes them, with new behaviour objects. `Prewarm(prefab, count)` reads the prefab and fills the pool ahead of time, and `Unload(prefab)` forgets both. `Count`, `Pooled` and `Instances` report what is live and what waits.
+- `App.Destroy(node)` removes a node and its children: `Stop` runs on their behaviours, and their bodies, lights, sounds, particles and widgets go with them. While they stop, nothing can be spawned under them: give debris another parent.
+- `App.Prefabs.Despawn(instance)` does the same and keeps the nodes for the next `Spawn`, which gets them back as the prefab describes them, with new behaviour objects. `Prewarm(prefab, count)` reads the prefab with its meshes and materials and fills the pool ahead of time; sounds and particle textures still load at the first `Spawn`. `Unload(prefab)` forgets both. `Count`, `Pooled` and `Instances` report what is live and what waits.
 - `App.Instantiate(node, position, rotation, parent)` copies a node of the scene with its children, components and script fields. Behaviours added with `App.AddBehaviour` are not copied.
 - `App.Spawn(node, parent)` makes a node built in code live. `App.Prefabs.Register(name, node)` lets `Spawn` copy such a node by name.
+- Spawning and destroying is safe inside any callback, collision and animation events included. A despawned instance gets new node IDs. To keep spawned instances in a save, see [Save games](SAVES.md#prefabs-spawned-at-runtime).
 - Adding a node with `Node.Add` alone draws its mesh and lights, but creates no body, sound, particles or behaviours. Use `App.Spawn` for those.
 - What a script creates with `App.CreateMesh`, `App.CreateMaterial` and similar calls lives until the scene ends, so share it between instances instead of creating it in each `Start`. Stop the tweens a behaviour started in its `Stop`.
 

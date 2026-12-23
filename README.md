@@ -29,11 +29,15 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - XPBD cloth and soft bodies.
 - Position Based Fluids liquid that pours, splashes and floats bodies, drawn as a smooth refracting surface (screen-space fluid rendering).
 - CPU particle emitters with cone or flat-fan emission, velocity-stretched streaks, sprites and soft fades near surfaces.
-- glTF skinning and animation, animation curves and easing, splines, trails and ribbons.
+- glTF skinning and animation with crossfades, blend spaces, masked and additive layers, events and root motion.
+- Animation curves and easing, splines, trails and ribbons.
 - Navigation mesh baking.
 
 **Content and scripting**
 - C# `Behaviour` scripts that drive every feature through `Scene` and `App`, plus an ECS.
+- Collision and trigger callbacks, fixed and late update, timers, `await` on game time and a time scale.
+- Prefabs and nodes spawned and pooled at runtime, on desktop and in the browser.
+- Save slots that keep scenes and spawned prefabs, and player settings.
 - Scene serialization, shared assets and materials, runtime meshes.
 - Signed-distance-field text in the world, a 2D GUI with nine-slice panels, OpenAL audio and FFmpeg video.
 

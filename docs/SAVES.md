@@ -48,13 +48,29 @@ A load applies everything in this order, before the first `Update`:
 
 1. `App.Saves.Data`, `PlayTime` and `Current` change to the saved ones.
 2. `Start()` runs on every script of the scene.
-3. Transforms and visibility return, then the bodies, characters and vehicles with their velocities.
-4. Script fields return.
-5. `ReadState` runs on every `ISaveable`.
+3. Prefab instances return, and nodes that were destroyed go.
+4. Transforms and visibility return, then the bodies, characters and vehicles with their velocities.
+5. Script fields return.
+6. `ReadState` runs on every `ISaveable`.
 
-Additive scenes follow the active one, each in the same order.
+Additive scenes follow the active one, each in the same order. One that a script loads in its own `Start` gets its saved state too.
 
-A node returns by its ID, which the scene file keeps. A saved node that the scene no longer has is skipped. Nodes created at runtime have a new ID in each run, so a save does not bring them back: keep what you need to create them again in `Data` or in `ISaveable`.
+The scenes the load replaces stop once the new one has started. Their scripts still see the `Data` from before the load, so what they write in `Stop` does not reach the loaded game. A `Save` from `Stop` keeps the scenes that are ending, not the new one. Call it from a script of the active scene, which stops first: after that a save fails.
+
+A node returns by its ID, which the scene file keeps. A saved node that the scene no longer has is skipped.
+
+### Prefabs spawned at runtime
+
+An instance from `App.Prefabs.Spawn` returns when its root has the **Saveable** component. The save keeps the prefab's name, the parent and the IDs of the nodes, so script fields that refer to the instance find it again. Put the component on the prefab's child nodes whose state matters.
+
+- A load first despawns the scene's live instances with a Saveable root, also those that `Start` has just spawned. In `ReadState`, ask `App.Prefabs.Instances(prefab)` for the current ones instead of keeping those from `Start`.
+- `Start` runs on the returned instances, then their fields and state come back. The `configure` action of the first `Spawn` does not run again.
+- Register prefabs built in code in `Start`, before the load needs them. A prefab the game no longer has is reported and left out, and so is an instance whose parent is gone.
+- Nodes from `App.Spawn` and `App.Instantiate` do not return. Keep what you need to create them again in `Data` or in `ISaveable`.
+
+A node with a Saveable component that the game destroyed, such as a collected coin, stays away after a load. A destroyed node without one comes back with its scene. A restore in place, without a scene catalog, cannot bring back a node of the scene that was destroyed after the save.
+
+Timers, waits, tweens and animation times are not saved. Start them again in `ReadState`.
 
 ## Keep the player's settings
 
@@ -104,6 +120,8 @@ App.Saves.Migrate = save =>
 
 A failed `Save` or `Load` logs an error and fails its task. The game goes on.
 
+- A slot goes by the name of its file, so a copied file is a slot of its own. A file whose name could not be a slot's is not listed.
+- When two loads follow each other quickly, the later one wins and the earlier one may be cancelled.
 - A damaged slot appears in `List()` with its `Error`. It does not load and stays on disk.
 - A write goes to a temporary file that then replaces the slot. If the write fails, the slot keeps its previous save.
 - Damaged settings are reported and the game starts with the defaults.
@@ -133,4 +151,4 @@ In the browser, a site has about 5 MB for all its saves and settings, so keep th
 
 `save_game_clear` without `slot` deletes every slot, and with `settings` also the player settings.
 
-The **Save games** station in the Sandbox `scripting` scene (`samples/Sandbox/Scenes/SaveStation.cs`) uses the scene state: **J** hits the crates, **9** saves and **0** loads.
+The **Save games** station in the Sandbox `scripting` scene (`samples/Sandbox/Scenes/SaveStation.cs`) uses the scene state: **J** hits the crates and spawns a chip from a prefab, **9** saves and **0** loads.

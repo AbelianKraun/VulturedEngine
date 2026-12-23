@@ -4,6 +4,41 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Spawn prefabs and nodes at runtime
+- `App.Prefabs.Spawn(name, position, rotation, parent)` adds a prefab to the running scene and returns its live root: bodies, sounds, particles, widgets and scripts work as if the scene had loaded with it, on desktop and in the browser. `configure` sets script fields before `Start()`.
+- `App.Destroy(node)` removes a node and its children: their scripts get `Stop()` and their bodies, sounds, effects and widgets are freed. It is safe inside any callback, collision and animation events included. Nothing can be spawned under a node that is being destroyed.
+- `App.Prefabs.Despawn` keeps an instance for reuse, and `Prewarm` fills the pool ahead of time, with the prefab's meshes and materials loaded.
+- `App.Instantiate` copies a node of the scene, and `App.Spawn` makes a node built in code live. `App.Prefabs.Register` names such a node as a prefab.
+- `[Asset(AssetKind.Prefab)]` gives a script field a prefab picker. Exports ship the prefabs named in string literals, script fields or `build.extraAssets`.
+- Copies of a prefab with an electric arc now connect to their own nodes instead of the original's.
+- The Sandbox physics scene has a crate spawner: **N** drops a crate and **X** takes them back.
+
+### Collision callbacks, fixed and late update, timers and time scale
+- Behaviours can override `OnCollisionEnter`, `OnCollisionStay`, `OnCollisionExit`, `OnTriggerEnter` and `OnTriggerExit`. In the browser, which simulates no bodies, only what a character touches is reported.
+- `FixedUpdate` runs before each physics step and `LateUpdate` after animation and physics.
+- `App.Time.Scale` slows down or pauses the game: physics, animation, particles, weather and timers follow it. `UnscaledDelta` and `UnscaledTotal` keep real time for menus.
+- `App.After` and `App.Every` plan calls, and scripts can `await App.Delay`, `App.NextFrame` and `App.Until`. Every `await` in a script continues on the game loop and ends with its behaviour.
+- `body.Tag` holds the node of a body that a component made.
+- Fixed `ContactImpulse` reading wrong data when two bodies touched with several pairs of colliders.
+- The Sandbox scripting scene has a launch pad run by one async method; **Y** switches between normal speed, slow motion and pause.
+
+### Save games and player settings
+- `App.Saves` keeps named slots: `Save`, `Load`, `Delete` and `List`, with a title, the time, the play time, the scene and an optional thumbnail. `App.Saves.Data` holds the game's own values.
+- The **Saveable** component keeps a node's transform, visibility, velocity and script fields. Scripts keep the rest with `ISaveable`. Prefab instances with a Saveable root come back where they were, and destroyed Saveable nodes stay away.
+- `App.Saves.Version` and `Migrate` bring older saves up to date.
+- `App.Settings` keeps the player's options apart from the slots and writes them by itself.
+- Saves go to the user's data folder on desktop and to `localStorage` in the browser. **File → Open save games folder** opens it, and the CLI and MCP gain `save_game_list`, `save_game_read` and `save_game_clear`.
+- In the Sandbox scripting scene, **J** hits a tower of crates, **9** saves and **0** loads. See [Save games and player settings](docs/SAVES.md).
+
+### Animation blending, events and root motion
+- `animator.Play(name, fade, sync)` crossfades between clips and can keep their steps together. Blend spaces mix clips by one or two parameters set with `SetFloat`. Layers play over a mask of bones or add to the pose below.
+- Mark moments of a clip in the inspector or with `AddEvent`, and behaviours receive them in `OnAnimationEvent`. The marks are kept in the model's import settings and survive a reimport.
+- Root motion can move the Animator's node, walk its character controller or go to a script.
+- The Animator inspector edits all of this and shows it in Play. The CLI and MCP gain `asset_animation_events`, and `asset_model_inspect` also lists bones and events.
+- `ModelInstance.Unbind()` also returns the nodes it moved to rest.
+- It works in the browser with the same code and allocates nothing per frame.
+- The Sandbox animation scene has a mannequin: **T** changes its pace and **G** waves. See [Animation](docs/ANIMATION.md).
+
 ### Script fields in the inspector
 - The inspector shows the public fields and properties of a behaviour, so nodes can share one script with different values. The scene saves the values that differ from the script's defaults and sets them before `Start()` in Play, in the desktop player and in the browser. Supported types: `bool`, `int`, `float`, `double`, `string`, enums, `Vector2`/`3`/`4`, `Quaternion` (in degrees), colours, assets and nodes.
 - `[Range]`, `[Tooltip]`, `[Header]`, `[HideInInspector]`, `[SerializeField]`, `[Color]` and `[Asset(AssetKind.Texture)]` control how a field is edited. The inspector and the CLI refuse new values outside `[Range]`; a value a scene already holds stays in use until you edit it. A dot marks a value saved on the node; right-click its label to go back to the script's default.

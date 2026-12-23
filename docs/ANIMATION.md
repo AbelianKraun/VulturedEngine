@@ -60,7 +60,7 @@ public override void OnAnimationEvent(AnimationEvent marker)
 ```
 
 - A marker is reported once each time playback passes it: on a long frame, when the clip loops and in reverse. `Seek` and `Select` skip what they jump over.
-- Clips that play in step, in a blend space or a synced fade, report only the markers of the heaviest one, so a walk half blended into a run does not sound two steps. In a plain fade both clips report.
+- Clips that play in step, in a blend space or a synced fade, report only the markers of one, so a walk half blended into a run does not sound two steps. It is the heaviest one as the pass begins, and it reports until that pass ends. In a plain fade both clips report.
 - `Weight` is how much of the clip was showing.
 
 Mark events in the editor, in the Animator's clip timeline. They are kept in the model's import settings, so they survive a reimport and apply to every Animator that plays the model. A script adds its own to one Animator with `AddEvent(clip, seconds, name)` and removes them with `RemoveEvents`. Code that is not a behaviour can use `animator.EventRaised`.
@@ -81,7 +81,7 @@ animator.UseRootMotion(RootMotionMode.Node);              // the topmost joint o
 animator.UseRootMotion(RootMotionMode.Script, "Hips", vertical: true);
 ```
 
-Bob and lean stay in the pose. Pass `vertical: true` for clips that climb. With `Character`, turn off the controller's **Keyboard** setting, which would walk it a second time. Only the base layer gives root motion.
+Bob and lean stay in the pose. Pass `vertical: true` for clips that climb; with `Character` it has no effect, since gravity moves the controller up and down. With `Character`, turn off the controller's **Keyboard** setting, which would walk it a second time. Only the base layer gives root motion.
 
 ## In the editor
 
