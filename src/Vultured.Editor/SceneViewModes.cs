@@ -22,8 +22,8 @@ internal sealed partial class EditorApp
         ("Cost and resolution", DebugView.Overdraw, "Overdraw", "Brighter pixels are shaded more times"),
         (null, DebugView.LightComplexity, "Light complexity", "Lights per pixel: dark 0, blue 1, red 8 or more"),
         (null, DebugView.ShadowCascades, "Shadow cascades", "Red, green, blue, yellow from near to far; grey without shadows"),
-        (null, DebugView.MipLevel, "Mip level", "Blue 0, red 8 or more, grey no texture"),
-        (null, DebugView.TexelDensity, "Texel density", "Texels per metre: blue 16, green 256, red 4096, grey no texture"),
+        (null, DebugView.MipLevel, "Mip level", "Blue 0, red 8 or more, grey no texture or a custom shader"),
+        (null, DebugView.TexelDensity, "Texel density", "Texels per metre: blue 16, green 256, red 4096, grey no texture or a custom shader"),
         (null, DebugView.LightmapDensity, "Lightmap density", "Texels per metre: blue 1, red 128, grey no lightmap"),
     ];
 
@@ -42,8 +42,7 @@ internal sealed partial class EditorApp
     {
         _sceneViewFile = new SceneViewFile(_project);
         _sceneViewStamp = _sceneViewFile.Stamp;
-        _sceneViewState = _sceneViewFile.Read();
-        if (_startupDebugView is { } mode) _sceneViewState = _sceneViewState with { DebugView = mode };
+        _sceneViewState = SceneViewState.AtStart(_sceneViewFile, _automated, _startupDebugView);
         _previewTexture = Own(Renderer.CreateViewTexture(1, 1, "Editor camera preview"));
         _previewView = new View(new Camera()) { Target = _previewTexture, ShowDebugLines = false };
         _previewImage = Ui.RegisterViewTexture(_previewTexture);
@@ -52,12 +51,13 @@ internal sealed partial class EditorApp
     /// <summary>Takes over what the command line wrote.</summary>
     private void SyncSceneViewState()
     {
-        if (Time.UnscaledTotal < _nextSceneViewSync) return;
+        if (_automated || Time.UnscaledTotal < _nextSceneViewSync) return;
         _nextSceneViewSync = Time.UnscaledTotal + .25;
         var stamp = _sceneViewFile.Stamp;
         if (stamp == _sceneViewStamp) return;
         _sceneViewStamp = stamp;
         _sceneViewState = _sceneViewFile.Read();
+        _startupDebugView = null;
         Log.Info($"Scene view: {_sceneViewState.DebugView}.");
     }
 
@@ -65,8 +65,9 @@ internal sealed partial class EditorApp
     {
         if (state == _sceneViewState) return;
         _sceneViewState = state;
+        if (state.DebugView != _startupDebugView) _startupDebugView = null;
         if (_automated) return;
-        Try(() => _sceneViewFile.Write(state));
+        Try(() => _sceneViewFile.Save(state, _startupDebugView));
         _sceneViewStamp = _sceneViewFile.Stamp;
     }
 

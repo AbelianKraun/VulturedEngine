@@ -188,17 +188,13 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     [JSImport("pixelPicture", "vulturedWeb")]
     private static partial void PixelPicture(int width, int height, int left, int top, int scale);
 
-    private static DebugView _warnedDebugView;
+    private static readonly HashSet<DebugView> _warnedDebugViews = [];
 
     /// <summary>The debug view the shaders draw: the lit picture for the ones the browser does not have.</summary>
     private static DebugView BrowserDebugView(DebugView asked)
     {
         var drawn = asked.ForBrowser();
-        if (drawn != asked && _warnedDebugView != asked)
-        {
-            _warnedDebugView = asked;
-            Log.Warning($"The browser has no {asked} debug view and draws the lit scene.");
-        }
+        if (drawn != asked && _warnedDebugViews.Add(asked)) Log.Warning($"The browser has no {asked} debug view and draws the lit scene.");
         return drawn;
     }
 

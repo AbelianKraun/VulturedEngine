@@ -33,6 +33,7 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
     private readonly DescriptorSetLayout _frameLayout, _sceneLayout, _bodyLayout;
     private readonly PipelineLayout _graphicsLayout, _computeLayout;
     private readonly Pipeline _graphicsPipeline, _computePipeline;
+    private readonly PipelineOptions _waterOptions, _oceanOptions;
     private Pipeline _prepassPipeline;
     private readonly GpuBuffer _waves;
     private readonly Dictionary<WaterBody, Surface> _surfaces = [];
@@ -57,7 +58,9 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
             (uint)sizeof(WaterSurfaceUniforms), frameLayout, _sceneLayout, _bodyLayout);
         _computeLayout = CreatePipelineLayout("Water ripple layout", ShaderStageFlags.ComputeBit,
             (uint)sizeof(StepConstants), _bodyLayout);
-        _graphicsPipeline = CreateSurfacePipeline(_graphicsLayout, "water");
+        _waterOptions = SurfaceOptions("water");
+        _oceanOptions = SurfaceOptions("ocean");
+        _graphicsPipeline = PipelineFactory.Create(gd, _graphicsLayout, _waterOptions);
         _computePipeline = PipelineFactory.CreateCompute(gd, _computeLayout, "water_ripple.comp");
         _waves = GpuBuffer.CreateWithData<Vector4>(gd, [.. WaterBody.GerstnerWaves, .. ToonWaves.Waves], BufferUsageFlags.UniformBufferBit, "Analytic ocean waves");
     }
@@ -206,7 +209,7 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
             {
                 if (_prepassPipeline.Handle == 0)
                     _prepassPipeline = PipelineFactory.Create(_gd, _graphicsLayout,
-                        ScreenSpacePasses.PrepassOptions(SurfaceOptions("water")));
+                        ScreenSpacePasses.PrepassOptions(_waterOptions));
                 Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _prepassPipeline);
                 Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _graphicsLayout, 0, 1, in frame, 0, null);
                 bound = true;
@@ -227,7 +230,7 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
             var fft = body.HasOceanWaves && settings.Preset == WaterPreset.Realistic && surface.Ocean is not null ? _fft : null;
             var layout = fft?.GraphicsLayout ?? _graphicsLayout;
             Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics,
-                _debug.Select(fft?.Graphics ?? _graphicsPipeline, layout, SurfaceOptions(fft is null ? "water" : "ocean")));
+                _debug.Select(fft?.Graphics ?? _graphicsPipeline, layout, fft is null ? _waterOptions : _oceanOptions));
             if (fft is not null)
             {
                 var maps = surface.Ocean!.Sample;

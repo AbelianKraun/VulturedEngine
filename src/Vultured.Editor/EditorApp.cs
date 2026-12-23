@@ -16,8 +16,8 @@ internal sealed partial class EditorApp : Application
     private EditHistory _history;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly bool _automated;
-    /// <summary>What <c>--debug-view</c> asked of the scene view. The App view keeps what the game sets.</summary>
-    private readonly DebugView? _startupDebugView;
+    /// <summary>What <c>--debug-view</c> asked of the scene view, until another is chosen. The App view keeps what the game sets.</summary>
+    private DebugView? _startupDebugView;
     private readonly string[] _startupAdditive;
     private Scene _editScene;
     private string _sceneName;

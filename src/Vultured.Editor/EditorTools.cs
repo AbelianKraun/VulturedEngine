@@ -339,10 +339,10 @@ internal sealed partial class EditorTools(Workspace project)
         Async("render_capture", "Capture a PNG from the game or the editor at a deterministic frame. Requires a Vulkan display.", false,
             (a, token) => RenderCapture.Run(project, a.TextOrNull("scene"), a.Text("output"), a.Index("frames") ?? 12,
                 a.Flag("editor") ?? false, a.Flag("validation") ?? false, token, a.Strings("additive"),
-                a.TextOrNull("debugView") is { } debugView ? DebugViews.Parse(debugView) : DebugView.Lit),
+                a.TextOrNull("debugView") is { } debugView ? DebugViews.Parse(debugView) : null),
             [Value("output", "New .png path, absolute or relative to this project."), Scene(required: false), Additive(),
                 new Parameter("frames", "integer", "Deterministic capture frame from 1 to 600.", false),
-                Value("debugView", $"What to show in place of the lit picture: {DebugViews.Names}. With editor, only the scene view shows it.", false),
+                Value("debugView", $"What to show in place of the lit picture: {DebugViews.Names}. Lit overrides one that a script sets. With editor, only the scene view shows it.", false),
                 Flag("editor", "Include the editor UI.", false), Flag("validation", "Enable Vulkan validation layers when available.", false),
                 Flag("includeImage", "Attach the PNG to the MCP reply when it is at most 8 MiB.", false)]),
     ];

@@ -235,7 +235,7 @@ The palette button of the scene view's toolbar lists the [debug views](DEBUG_VIE
 
 Select a camera to see its live picture in the bottom right corner of the scene view. Drag the picture's top left corner to resize it. The pin keeps that camera on screen when you select something else; with a pinned camera the preview does not follow the selection. The **View** menu (the eye) turns the preview off, and its **App view while editing** opens the main camera's picture beside the scene view, as in Play. While editing, the App view draws the main camera only, without the game's own views or its UI.
 
-These choices are saved in `Library/SceneView.json`, for each checkout. `scene_view` reads and changes them from the command line, and an open editor follows:
+These choices are saved in `Library/SceneView.json`, for each checkout. `scene_view` reads and changes them from the command line, and an open editor follows. Runs with `--frames`, such as `render_capture`, start from the defaults instead, and `--debug-view` is never saved:
 
 ```powershell
 & $editor call $project scene_view '{"debugView":"Overdraw","appView":true}'

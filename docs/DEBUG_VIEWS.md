@@ -21,7 +21,7 @@ A debug view shows one value of the scene in place of the lit picture. Use it to
 | `TexelDensity` | Texels of the base texture per metre: blue 16, green 256, red 4096 |
 | `LightmapDensity` | Texels of the baked lightmap per metre: blue 1, red 128 |
 
-Grey in the last three means that the surface has no texture or lightmap.
+Grey in the last three means that the surface has no texture or lightmap. A material with a shader of its own is grey in `MipLevel` and `TexelDensity` too, because no single texture stands for it.
 
 ## Turn one on
 
@@ -34,7 +34,7 @@ Scene.Views[1].DebugView = DebugView.Lit; // This view keeps its picture; null f
 
 Scenes do not save the setting, so a game never ships with one by accident. [`DebugViewDemo`](../samples/Sandbox/Scenes/DebugViewDemo.cs) in the Sandbox's lighting scene steps through all of them with **U** and **Y**, and **X** adds a corner view that stays lit.
 
-For a single run, `--debug-view overdraw` works for the Sandbox and for `play` and `edit` of the editor. It wins over the scene and its views, except in the editor, where it sets the scene view only. `render_capture` takes `"debugView"`. Upper and lower case and dashes do not matter: `lit-wireframe` is `LitWireframe`. For the scene view, see [Choose what the scene view shows](EDITOR.md#choose-what-the-scene-view-shows).
+For a single run, `--debug-view overdraw` works for the Sandbox and for `play` and `edit` of the editor. It wins over the scene and its views, except in the editor, where it sets the scene view only. `render_capture` takes `"debugView"`, where `Lit` overrides a view that a script sets. Upper and lower case and dashes do not matter: `lit-wireframe` is `LitWireframe`. For the scene view, see [Choose what the scene view shows](EDITOR.md#choose-what-the-scene-view-shows).
 
 ## What to know when you read them
 

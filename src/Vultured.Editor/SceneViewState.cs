@@ -17,6 +17,16 @@ internal sealed record SceneViewState
     /// <summary>Width of the camera preview in points.</summary>
     public float PreviewWidth { get; init; } = 320;
 
+    /// <summary>
+    /// What a session begins with: the saved state, with the debug view <c>--debug-view</c> asked for. An automated run
+    /// starts from the defaults, so that a capture does not depend on what someone left open.
+    /// </summary>
+    internal static SceneViewState AtStart(SceneViewFile file, bool automated, DebugView? asked)
+    {
+        var state = automated ? new() : file.Read();
+        return asked is { } view ? state with { DebugView = view } : state;
+    }
+
     /// <summary>The camera node to preview: the pinned one when this scene has it, or else the selected one.</summary>
     internal Node? PreviewNode(Node root, Guid? selected)
     {
@@ -64,6 +74,9 @@ internal sealed class SceneViewFile(Workspace project)
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return new(); }
     }
+
+    /// <summary>Saves what someone changed in the window. The debug view of <paramref name="asked"/> was for this session only.</summary>
+    public void Save(SceneViewState state, DebugView? asked) => Write(state.DebugView == asked ? state with { DebugView = Read().DebugView } : state);
 
     public void Write(SceneViewState state)
     {

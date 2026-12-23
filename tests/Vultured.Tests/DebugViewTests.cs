@@ -122,6 +122,31 @@ public sealed class DebugViewTests
     }
 
     [Fact]
+    public void A_run_with_a_debug_view_neither_saves_it_nor_takes_over_the_saved_one()
+    {
+        var folder = Directory.CreateTempSubdirectory("vultured-scene-view-");
+        try
+        {
+            var file = new SceneViewFile(new Workspace(folder.FullName));
+            file.Write(new() { DebugView = DebugView.Overdraw, AppView = true });
+            Assert.Equal(new SceneViewState(), SceneViewState.AtStart(file, automated: true, null));
+            Assert.Equal(DebugView.Overdraw, SceneViewState.AtStart(file, automated: false, null).DebugView);
+
+            var state = SceneViewState.AtStart(file, automated: false, DebugView.Normals);
+            Assert.Equal((DebugView.Normals, true), (state.DebugView, state.AppView));
+            file.Save(state with { AppView = false }, DebugView.Normals);
+            Assert.Equal(new SceneViewState { DebugView = DebugView.Overdraw }, file.Read());
+            file.Save(state with { DebugView = DebugView.Depth }, null);
+            Assert.Equal(DebugView.Depth, file.Read().DebugView);
+        }
+        finally { folder.Delete(recursive: true); }
+
+        // Lit is a request like any other: the scene may show another view by itself.
+        Assert.Equal(["--debug-view", "Lit"], RenderCapture.DebugViewArguments(DebugView.Lit));
+        Assert.Empty(RenderCapture.DebugViewArguments(null));
+    }
+
+    [Fact]
     public void A_damaged_scene_view_file_gives_the_defaults()
     {
         var folder = Directory.CreateTempSubdirectory("vultured-scene-view-");
