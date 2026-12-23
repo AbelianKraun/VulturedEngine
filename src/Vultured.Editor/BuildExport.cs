@@ -352,7 +352,8 @@ internal static partial class BuildExport
             }
         }
         var components = SceneEditing.Traverse(scene.Root).Select(node => node.Components).OfType<NodeComponents>().ToList();
-        foreach (var key in components.SelectMany(c => new[] { c.SpotLight?.Cookie, c.AreaLight?.Image }).OfType<string>())
+        foreach (var key in components.SelectMany(c => new[] { c.SpotLight?.Cookie, c.AreaLight?.Image, c.PostVolume?.Lut })
+            .Append(scene.Rendering.PostProcessing.Lut).Where(key => !string.IsNullOrEmpty(key)).OfType<string>())
             assets.ValidateImage(key);
         foreach (var key in components.Select(c => c.PointLight?.Cookie).OfType<string>().Distinct())
             assets.LoadCube(key);

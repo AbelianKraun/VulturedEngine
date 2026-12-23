@@ -171,6 +171,7 @@ internal sealed partial class ProjectAssets
                     ("particles" or "trail" or "layers", "texture") or ("decal", "albedoTexture" or "normalTexture") or
                     ("sprite", "texture" or "normalMap") or ("tilemap", "tileset") or ("", "texture") or
                     ("projector" or "areaLight", "image") or ("widget", "image" or "skin") or ("spotLight", "cookie") or
+                    ("postVolume" or "postProcessing", "lut") or
                     ("paint", "source") or ("rendering", "skybox" or "skyboxKey") or ("landscape", "heightmap") or
                     ("build", "icon" or "splash") or ("", "inputMap") => visit(key),
                     ("pointLight", "cookie") => string.Join(';', key.Split(';').Select(visit)),

@@ -44,6 +44,7 @@ internal static class BuildDependencies
             Add(c?.Widget?.Skin, BuildAssetKind.Color);
             Add(c?.SpotLight?.Cookie, BuildAssetKind.Color);
             Add(c?.AreaLight?.Image, BuildAssetKind.Color);
+            Add(c?.PostVolume?.Lut, BuildAssetKind.Color);
             foreach (var layer in c?.DynamicLayers?.Layers ?? []) Add(layer.Texture, BuildAssetKind.Color);
             foreach (var face in c?.PointLight?.Cookie?.Split(';') ?? []) Add(face, BuildAssetKind.Pixels);
             if (c?.Surface is { } surface) assets.UnionWith(SurfaceTextures(surface, source));
@@ -56,6 +57,7 @@ internal static class BuildDependencies
             }
         }
         Add(scene.Rendering.SkyboxKey);
+        Add(scene.Rendering.PostProcessing.Lut, BuildAssetKind.Color);
         Add(scene.Landscape?.Heightmap, BuildAssetKind.Heightmap);
         foreach (var layer in scene.Landscape?.Layers ?? []) Add(layer.Texture, BuildAssetKind.Pixels);
         if (source is not null)

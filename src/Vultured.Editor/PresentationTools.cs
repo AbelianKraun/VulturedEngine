@@ -45,6 +45,21 @@ internal sealed partial class EditorTools
             post.Contrast = args.Number("contrast") ?? post.Contrast;
             post.Saturation = args.Number("saturation") ?? post.Saturation;
             post.Temperature = args.Number("temperature") ?? post.Temperature;
+            post.Tint = args.Number("tint") ?? post.Tint;
+            post.Lift = Vec(args, "lift", post.Lift);
+            post.Gamma = Vec(args, "gamma", post.Gamma);
+            post.Gain = Vec(args, "gain", post.Gain);
+            var lut = AssetKey(args, "lut", post.Lut);
+            if (lut is not null && lut != post.Lut) Assets.ValidateImage(lut);
+            post.Lut = lut;
+            post.LutStrength = args.Number("lutStrength") ?? post.LutStrength;
+            post.AutoExposure = args.Flag("autoExposure") ?? post.AutoExposure;
+            post.Metering = Choice(args, "metering", post.Metering);
+            post.ExposureCompensation = args.Number("exposureCompensation") ?? post.ExposureCompensation;
+            post.MinEv = args.Number("minEv") ?? post.MinEv;
+            post.MaxEv = args.Number("maxEv") ?? post.MaxEv;
+            post.AdaptationSpeedUp = args.Number("adaptationSpeedUp") ?? post.AdaptationSpeedUp;
+            post.AdaptationSpeedDown = args.Number("adaptationSpeedDown") ?? post.AdaptationSpeedDown;
             post.Vignette = args.Number("vignette") ?? post.Vignette;
             post.FilmGrain = args.Number("filmGrain") ?? post.FilmGrain;
             post.DepthOfField = args.Flag("depthOfField") ?? post.DepthOfField;
@@ -62,7 +77,16 @@ internal sealed partial class EditorTools
             Number("exposure", "Exposure multiplier."), Number("bloom", "Bloom strength."), Number("godRays", "God ray strength."),
             Number("lensFlare", "Lens flare strength."), Flag("fxaa", "Enable FXAA.", false),
             Number("contrast", "Contrast from 0 to 2."), Number("saturation", "Saturation from 0 to 2."),
-            Number("temperature", "Temperature from -1 to 1."), Number("vignette", "Vignette from 0 to 1."),
+            Number("temperature", "Temperature from -1 to 1."), Number("tint", "Green (-1) to magenta (1) white balance."),
+            Vector("lift", "Added to the shadows per channel, -1 to 1.", false), Vector("gamma", "Midtones per channel, 0.1 to 5.", false),
+            Vector("gain", "Highlights per channel, 0 to 4.", false),
+            Value("lut", "Color table image asset, or an empty string for none.", false), Number("lutStrength", "Color table strength from 0 to 1."),
+            Flag("autoExposure", "Adapt the exposure to the picture's brightness.", false),
+            Value("metering", "CenterWeighted or Average.", false), Number("exposureCompensation", "Stops added to automatic exposure."),
+            Number("minEv", "Darkest metered brightness, in stops above middle grey."), Number("maxEv", "Brightest metered brightness, in stops above middle grey."),
+            Number("adaptationSpeedUp", "Adaptation rate to a brighter picture, per second."),
+            Number("adaptationSpeedDown", "Adaptation rate to a darker picture, per second."),
+            Number("vignette", "Vignette from 0 to 1."),
             Number("filmGrain", "Film grain from 0 to 1."), Flag("depthOfField", "Enable depth of field.", false),
             Flag("motionBlur", "Enable motion blur.", false), Flag("fog", "Enable volumetric fog.", false),
             Number("fogDensity", "Fog extinction at the base height, per metre."),
