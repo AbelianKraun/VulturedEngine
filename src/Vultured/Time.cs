@@ -1,16 +1,52 @@
 namespace Vultured;
 
-/// <summary>Frame timing, advanced once per frame by the application.</summary>
+/// <summary>
+/// The game clock, advanced once per frame by the application; scripts reach it as <see cref="AppServices.Time"/>. Everything
+/// the engine simulates reads <see cref="Delta"/> and <see cref="Total"/>, which <see cref="Scale"/> slows down or stops.
+/// </summary>
 public sealed class Time
 {
+    private readonly Time? _game;
+    private float _scale = 1;
+    private bool _scaled;
+
+    public Time() { }
+
+    /// <summary>The clock a FixedUpdate receives: it counts fixed steps, and its scale is that of <paramref name="game"/>.</summary>
+    internal Time(Time? game) => _game = game;
+
     private float _fpsWindowSeconds;
     private int _fpsWindowFrames;
 
-    /// <summary>Seconds since the previous frame.</summary>
+    /// <summary>Game seconds since the previous frame: <see cref="UnscaledDelta"/> times <see cref="Scale"/>. In FixedUpdate, the length of the step.</summary>
     public float Delta { get; private set; }
 
-    /// <summary>Seconds since the application started running.</summary>
+    /// <summary>Game seconds since the application started running, which slow down and stop with <see cref="Scale"/>.</summary>
     public double Total { get; private set; }
+
+    /// <summary>Seconds since the previous frame whatever the <see cref="Scale"/>, for menus and cameras that move while the game is paused.</summary>
+    public float UnscaledDelta { get; private set; }
+
+    /// <summary>Seconds since the application started running, whatever the <see cref="Scale"/>.</summary>
+    public double UnscaledTotal { get; private set; }
+
+    /// <summary>
+    /// How fast game time runs: 1 is normal, 0.25 slow motion, 0 pauses. A change applies from the next frame and stays
+    /// across scene loads. It scales physics, FixedUpdate, animation, tweens, particles, trails, water, fluids, cloth,
+    /// navigation, weather, the time of day and timers. Scripts' Update and LateUpdate, the GUI, input, sound and video
+    /// keep running at normal speed. Physics runs at most 8 steps a frame, so it falls behind at very high scales.
+    /// </summary>
+    public float Scale
+    {
+        get => _game?.Scale ?? _scale;
+        set
+        {
+            if (!float.IsFinite(value) || value < 0)
+                throw new ArgumentOutOfRangeException(nameof(value), value, "The time scale must be zero or a positive number.");
+            if (_game is null) _scale = value;
+            else _game.Scale = value;
+        }
+    }
 
     /// <summary>Frames presented so far.</summary>
     public long FrameCount { get; private set; }
@@ -19,32 +55,37 @@ public sealed class Time
     public float FramesPerSecond { get; private set; }
 
     /// <summary>
-    /// Longest step a single frame may report. A stall such as loading or dragging the window
+    /// Longest unscaled step a single frame may report. A stall such as loading or dragging the window
     /// would otherwise reach game code as one huge step and make things jump.
     /// </summary>
     public float MaxDelta { get; set; } = 0.1f;
 
     /// <summary>
-    /// When set, every frame lasts exactly this long and <see cref="Total"/> is the presented frame count times it,
+    /// When set, every frame lasts exactly this long before scaling and <see cref="UnscaledTotal"/> is the presented frame count times it,
     /// whatever the real frame rate. Gives reproducible runs.
     /// </summary>
     public float? FixedStep { get; set; }
 
     internal void Advance(double deltaSeconds)
     {
+        var previous = UnscaledTotal;
         if (FixedStep is { } step)
         {
-            Delta = step;
-            Total = FrameCount * (double)step;
+            UnscaledDelta = step;
+            UnscaledTotal = FrameCount * (double)step;
         }
         else
         {
             deltaSeconds = Math.Min(deltaSeconds, MaxDelta);
-            Delta = (float)deltaSeconds;
-            Total += deltaSeconds;
+            UnscaledDelta = (float)deltaSeconds;
+            UnscaledTotal += deltaSeconds;
         }
+        Delta = UnscaledDelta * _scale;
+        // Until the first change of scale both totals are the same number, so reproducible runs stay exact.
+        _scaled |= _scale != 1;
+        Total = _scaled ? Total + (UnscaledTotal - previous) * _scale : UnscaledTotal;
 
-        _fpsWindowSeconds += Delta;
+        _fpsWindowSeconds += UnscaledDelta;
         _fpsWindowFrames++;
         if (_fpsWindowSeconds >= 0.5f)
         {
@@ -55,4 +96,12 @@ public sealed class Time
     }
 
     internal void CountFrame() => FrameCount++;
+
+    /// <summary>Advances a FixedUpdate clock by one step.</summary>
+    internal void Step(float seconds)
+    {
+        FrameCount++;
+        Delta = UnscaledDelta = seconds;
+        Total = UnscaledTotal = FrameCount * (double)seconds;
+    }
 }

@@ -64,8 +64,10 @@ public sealed unsafe partial class PhysicsWorld
             PxShape_setQueryFilterData_mut(shape, &data);
             WriteSimulationLayer(shape, layer);
         }
-        PxScene_resetFiltering_mut(_scene, (PxActor*)body.Actor);
+        ResetFiltering(body);
     }
+
+    internal void ResetFiltering(PhysicsBody body) => PxScene_resetFiltering_mut(_scene, (PxActor*)body.Actor);
 
     internal void WriteSimulationLayer(PxShape* shape, int layer)
     {
@@ -360,7 +362,7 @@ public sealed unsafe partial class PhysicsWorld
 
     // ---- Helpers -----------------------------------------------------------------------------------------------
 
-    private PxShape*[] ShapesOf(PhysicsBody body)
+    internal PxShape*[] ShapesOf(PhysicsBody body)
     {
         var actor = body.Actor;
         if (actor is null) throw new ObjectDisposedException(nameof(PhysicsBody), "The body was destroyed.");

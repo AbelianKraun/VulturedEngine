@@ -45,7 +45,7 @@ internal sealed class Sandbox(ApplicationOptions appOptions, SandboxOptions opti
         _framesInScene++;
 
         if (ShowStats) DrawSceneList();
-        if (!options.Deterministic && _current!.FreeCamera) CameraController.Update(Time.Delta);
+        if (!options.Deterministic && _current!.FreeCamera) CameraController.Update(Time.UnscaledDelta);
         _current!.Update(Time.Delta);
     }
 
@@ -58,6 +58,7 @@ internal sealed class Sandbox(ApplicationOptions appOptions, SandboxOptions opti
     private void SwitchTo(int index)
     {
         UnloadCurrent();
+        Time.Scale = 1;
         var live = Device.Allocator.LiveAllocations;
 
         Scene.CreateCamera("Main Camera", new Vector3(0, 0, 3), new Vector3(0, 0, 2), new CameraSettings { Main = true });

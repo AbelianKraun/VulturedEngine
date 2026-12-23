@@ -87,6 +87,8 @@ public abstract partial class Application : IDisposable
     public Scene Scene { get; protected set; } = new();
     protected virtual Camera RenderCamera => Scene.MainCamera;
     internal virtual ReadOnlySpan<View> RenderViews => CollectionsMarshal.AsSpan(Scene.Views);
+    /// <summary>The clock scripts reach as <see cref="AppServices.Time"/>.</summary>
+    internal virtual Time GameTime => Time;
     internal virtual float? SimulationDelta => Time.Delta;
     internal virtual double SimulationSeconds => Time.Total;
     internal virtual void BeginCanvasFrame() => Canvas.BeginFrame();
@@ -259,7 +261,7 @@ public abstract partial class Application : IDisposable
             Time.Advance(deltaSeconds);
             if (AdvanceTimeOfDay) Scene.Rendering.TimeOfDay?.Advance(Time.Total - previousSimulationTime);
             previousSimulationTime = Time.Total;
-            if (_options.Deterministic) Renderer.SimulatedSeconds = Time.Total;
+            Renderer.SimulatedSeconds = Time.Total;
             if (_options.ScreenshotPath is { } shot && Time.FrameCount + 1 == _options.FrameLimit)
                 Renderer.RequestScreenshot(shot);
             if (_options.CaptureDirectory is { } frames)
@@ -271,12 +273,13 @@ public abstract partial class Application : IDisposable
             var simulationDelta = SimulationDelta;
             _guiDevices.Drain(_guiInput, pointerBlocked: _options.Deterministic || GuiPointerBlocked,
                 keyboardBlocked: _options.Deterministic || GuiKeyboardBlocked, GuiPointerOrigin);
-            if (simulationDelta is { } guiDelta) Gui.Update(_guiInput, Canvas.Size, guiDelta);
+            // Menus and videos keep their pace while Time.Scale slows or pauses the game.
+            if (simulationDelta is not null) Gui.Update(_guiInput, Canvas.Size, GameTime.UnscaledDelta);
             _guiInput.Clear();
             OnUpdate();
             var videoStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            if (simulationDelta is { } videoDelta)
-                UpdateVideos(UseSimulationDeltaForVideos ? videoDelta : deltaSeconds);
+            if (simulationDelta is not null)
+                UpdateVideos(UseSimulationDeltaForVideos ? GameTime.UnscaledDelta : deltaSeconds);
             if (_videoServices.Any(static service => service.HasPlayers))
                 Renderer.Timings.Lap("Video update (CPU)", videoStart);
             if (SimulationDelta is not null) Gui.Draw(Canvas);

@@ -14,6 +14,9 @@ public sealed class CharacterController
     private readonly WebCharacter _character;
     private bool _jump;
 
+    /// <summary>The query controller, which knows what the character touches.</summary>
+    internal WebCharacter Capsule => _character;
+
     internal CharacterController(Node node, WebPhysics physics)
     {
         _node = node;

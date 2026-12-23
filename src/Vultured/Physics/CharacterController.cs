@@ -41,6 +41,16 @@ public sealed unsafe class CharacterController
 
     public CharacterOptions Options { get; }
 
+    /// <summary>
+    /// Free slot for the caller. While it holds a <see cref="Node"/>, as it does for Character components, that node's
+    /// scripts get the character's collision and trigger callbacks.
+    /// </summary>
+    public object? Tag { get; set; }
+
+    /// <summary>The capsule grown by the gap PhysX keeps around it, so it reaches what the character rests against.</summary>
+    internal (Vector3 Center, float Radius, float HalfHeight) TouchCapsule =>
+        (FootPosition + Vector3.UnitY * (Height / 2 + _contactOffset), Options.Radius + _contactOffset + ContactTolerance, Height / 2 - Options.Radius);
+
     public bool IsDestroyed => _native is null;
     public bool IsCrouching { get; private set; }
     public float Height { get; private set; }
@@ -145,9 +155,8 @@ public sealed unsafe class CharacterController
         if ((flags & PxControllerCollisionFlags.CollisionSides) != 0
             && Options.PushForce > 0 && Options.PushMassLimit > 0 && _horizontalVelocity.LengthSquared() > 0)
         {
-            var center = FootPosition + Vector3.UnitY * (Height / 2 + _contactOffset);
-            _world.PushCharacterContacts(center, Options.Radius + _contactOffset + ContactTolerance,
-                Height / 2 - Options.Radius, _horizontalVelocity, Options.PushForce * seconds, Options.PushMassLimit);
+            var (center, radius, halfHeight) = TouchCapsule;
+            _world.PushCharacterContacts(center, radius, halfHeight, _horizontalVelocity, Options.PushForce * seconds, Options.PushMassLimit);
         }
 
         IsGrounded = (flags & PxControllerCollisionFlags.CollisionDown) != 0 && down <= 0;

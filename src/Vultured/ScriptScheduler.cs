@@ -1,0 +1,238 @@
+using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
+
+namespace Vultured;
+
+/// <summary>A call planned with <see cref="AppServices.After"/> or <see cref="AppServices.Every"/>. It goes away with the behaviour that made it.</summary>
+public sealed class GameTimer
+{
+    internal ScriptContext Owner { get; init; } = null!;
+    /// <summary>The synchronisation context <see cref="Run"/> runs in; null for a wait begun outside every script.</summary>
+    internal SynchronizationContext? Context { get; init; }
+    internal double Due { get; set; }
+    internal double? Interval { get; init; }
+    internal bool Unscaled { get; init; }
+    internal long Order { get; init; }
+    internal Func<bool>? Condition { get; init; }
+    internal Action Run { get; init; } = null!;
+    /// <summary>What a wait does when its behaviour stops; timers just end.</summary>
+    internal Action? Abandon { get; init; }
+
+    /// <summary>True until a one-off timer has run, the timer is cancelled or its behaviour stops.</summary>
+    public bool Active { get; internal set; }
+
+    /// <summary>Prevents the calls still to come. Harmless on a timer that already ended.</summary>
+    public void Cancel() => Active = false;
+}
+
+/// <summary>
+/// The synchronisation context of one behaviour. It is current while the behaviour's code runs, so whatever that code
+/// awaits resumes on the game loop, and timers know who made them. Once the behaviour stops nothing more runs in it.
+/// </summary>
+internal sealed class ScriptContext : SynchronizationContext
+{
+    private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _posted = new();
+
+    /// <summary>The behaviour is stopping or has stopped: it can plan nothing more.</summary>
+    public bool Ending { get; private set; }
+    private volatile bool _closed;
+    public bool Closed => _closed;
+
+    public override SynchronizationContext CreateCopy() => this;
+
+    /// <summary>Queues a continuation for the next frame. Any thread may call it.</summary>
+    public override void Post(SendOrPostCallback d, object? state)
+    {
+        if (!_closed) _posted.Enqueue((d, state));
+        else if (state is ExceptionDispatchInfo { SourceException: not OperationCanceledException } failure)
+            Log.Error(failure.SourceException.ToString());
+    }
+
+    public override void Send(SendOrPostCallback d, object? state) =>
+        throw new NotSupportedException("A script cannot block on the game loop. Use Post, or await.");
+
+    public static Scope Enter(SynchronizationContext? context)
+    {
+        var scope = new Scope(Current);
+        SetSynchronizationContext(context);
+        return scope;
+    }
+
+    public readonly struct Scope(SynchronizationContext? previous) : IDisposable
+    {
+        public void Dispose() => SetSynchronizationContext(previous);
+    }
+
+    /// <summary>
+    /// Runs what was queued before this call. An exception that escaped an async method arrives here and is thrown on,
+    /// like one from Update; a cancelled one ends quietly.
+    /// </summary>
+    public void Drain()
+    {
+        if (_posted.IsEmpty) return;
+        using var _ = Enter(this);
+        for (var count = _posted.Count; count > 0 && _posted.TryDequeue(out var item); count--)
+        {
+            try { item.Callback(item.State); }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    /// <summary>Stops accepting timers and drops the continuations still queued.</summary>
+    public void BeginEnd()
+    {
+        Ending = true;
+        _posted.Clear();
+    }
+
+    /// <summary>Lets the methods that <see cref="BeginEnd"/>'s cancellations unwound report their errors, then closes for good.</summary>
+    public void End()
+    {
+        while (!_posted.IsEmpty)
+        {
+            try { Drain(); break; }
+            catch (Exception error) { Log.Error(error.ToString()); }
+        }
+        _closed = true;
+        _posted.Clear();
+    }
+}
+
+/// <summary>The timers and waits of one scene's scripts, run on the game loop at the start of each frame.</summary>
+internal sealed class ScriptScheduler
+{
+    // Frame times add up to a whole number of seconds only to within float rounding.
+    private const double Epsilon = 1e-6;
+
+    private readonly List<GameTimer> _timers = [];
+    private readonly List<GameTimer> _due = [];
+    private readonly List<ScriptContext> _contexts = [];
+    private readonly ScriptContext _scene;
+    private double _now;
+    private double _unscaledNow;
+    private long _created;
+
+    public ScriptScheduler() => _scene = CreateContext();
+
+    public ScriptContext CreateContext()
+    {
+        var context = new ScriptContext();
+        _contexts.Add(context);
+        return context;
+    }
+
+    private double Now(bool unscaled) => unscaled ? _unscaledNow : _now;
+
+    /// <summary>A timer of the running behaviour, or of the scene when no behaviour is running, such as in a GUI event.</summary>
+    public GameTimer Call(double seconds, Action action, bool repeat, bool unscaled)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        CheckSeconds(seconds);
+        if (repeat) ArgumentOutOfRangeException.ThrowIfLessThan(seconds, 0.001);
+        var owner = SynchronizationContext.Current as ScriptContext ?? _scene;
+        return Add(new()
+        {
+            Owner = owner, Context = owner, Due = Now(unscaled) + seconds, Interval = repeat ? seconds : null, Unscaled = unscaled,
+            Order = _created++, Run = action,
+        });
+    }
+
+    /// <summary>A task that ends after <paramref name="seconds"/>, no earlier than the next frame, and once <paramref name="condition"/> holds.</summary>
+    public Task Wait(double seconds, bool unscaled, Func<bool>? condition = null)
+    {
+        CheckSeconds(seconds);
+        var context = SynchronizationContext.Current;
+        var script = context as ScriptContext;
+        var owner = script ?? _scene;
+        if (owner.Ending) return script is null ? new TaskCompletionSource().Task : Task.FromCanceled(new CancellationToken(canceled: true));
+        // Continuations run inside TrySetResult when the context is the one they were awaited in.
+        var completion = new TaskCompletionSource();
+        Add(new()
+        {
+            Owner = owner, Context = context, Due = Now(unscaled) + seconds, Unscaled = unscaled, Order = _created++, Condition = condition,
+            Run = () => completion.TrySetResult(),
+            // Outside a script nobody would catch the cancellation, so that wait never ends instead.
+            Abandon = script is null ? null : () => completion.TrySetCanceled(),
+        });
+        return completion.Task;
+    }
+
+    private static void CheckSeconds(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds < 0)
+            throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "The time to wait must be zero or a positive number of seconds.");
+    }
+
+    private GameTimer Add(GameTimer timer)
+    {
+        if (timer.Owner.Ending) return timer;
+        timer.Active = true;
+        _timers.Add(timer);
+        return timer;
+    }
+
+    /// <summary>Runs this frame's continuations and every timer that came due, the longest overdue first.</summary>
+    public void Advance(float delta, float unscaledDelta)
+    {
+        _now += delta;
+        _unscaledNow += unscaledDelta;
+        for (var index = 0; index < _contexts.Count; index++) _contexts[index].Drain();
+
+        _timers.RemoveAll(static timer => !timer.Active || timer.Owner.Ending);
+        foreach (var timer in _timers)
+            if (Late(timer) >= -Epsilon) _due.Add(timer);
+        if (_due.Count == 0) return;
+        _due.Sort((a, b) => Late(b).CompareTo(Late(a)) is not 0 and var order ? order : a.Order.CompareTo(b.Order));
+        try
+        {
+            foreach (var timer in _due)
+                if (timer.Active) Fire(timer);
+        }
+        finally { _due.Clear(); }
+    }
+
+    private double Late(GameTimer timer) => Now(timer.Unscaled) - timer.Due;
+
+    private void Fire(GameTimer timer)
+    {
+        using var _ = ScriptContext.Enter(timer.Context);
+        if (timer.Condition is { } holds && !holds()) return;
+        if (timer.Interval is not { } interval)
+        {
+            timer.Active = false;
+            timer.Run();
+            return;
+        }
+        // A frame longer than the interval makes every call it covers, so the count does not depend on the frame rate.
+        do
+        {
+            timer.Due += interval;
+            timer.Run();
+        }
+        while (timer.Active && Late(timer) >= -Epsilon);
+    }
+
+    /// <summary>Ends a behaviour's timers and cancels what it awaits, which runs its pending finally blocks now.</summary>
+    public void Close(ScriptContext context)
+    {
+        if (context.Ending) return;
+        context.BeginEnd();
+        foreach (var timer in _timers.ToArray())
+        {
+            if (timer.Owner != context || !timer.Active) continue;
+            timer.Active = false;
+            if (timer.Abandon is not { } abandon) continue;
+            using var _ = ScriptContext.Enter(context);
+            abandon();
+        }
+        context.End();
+        _contexts.Remove(context);
+    }
+
+    /// <summary>Ends what belongs to the scene rather than to one of its behaviours.</summary>
+    public void Close()
+    {
+        Close(_scene);
+        _timers.Clear();
+    }
+}
