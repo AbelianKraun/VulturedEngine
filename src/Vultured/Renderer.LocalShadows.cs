@@ -153,7 +153,8 @@ public sealed unsafe partial class Renderer
                 _shadowStamps.Add(new ShadowCaster(item.Mesh, item.Transform, item.Mesh.VertexVersion,
                     item.Skin, item.Skin?.Version ?? 0, mask, (mask as DynamicTexture)?.Version ?? 0,
                     masked ? material.BaseColor.W : 0, masked ? material.AlphaCutoff : 0,
-                    heightMap, (heightMap as DynamicTexture)?.Version ?? 0, relief.W == 3 ? relief : default));
+                    heightMap, (heightMap as DynamicTexture)?.Version ?? 0, relief.W == 3 ? relief : default,
+                    masked || relief.W == 3 ? Mapping(material, Now) : default));
             }
 
             slot.DrawTerrain = terrainVisible && _terrain.IntersectsLocalShadow(slot.Position, slot.Range);

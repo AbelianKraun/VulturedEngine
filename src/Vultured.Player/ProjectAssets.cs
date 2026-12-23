@@ -942,7 +942,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         try
         {
             foreach (var stroke in settings.Strokes ?? []) TexturePainting.Apply(texture, stroke);
-            created = new PaintBinding(settings, surface, texture, CreateSurface(surface, texture));
+            created = new PaintBinding(settings, surface, texture, CreateSurface(surface.AtMeshUvs(), texture));
         }
         catch
         {

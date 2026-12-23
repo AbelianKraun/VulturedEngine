@@ -84,6 +84,11 @@ public class LocalShadowTests
         Assert.True(cache.Update(projection, null, [caster with { MeshVersion = 2 }]));
         Assert.True(cache.Update(projection, null, [caster with { PoseVersion = 3 }]));
         Assert.True(cache.Update(projection, null, [caster with { MaskVersion = 4, Cutoff = 0.5f }]));
+        // A cutout whose texture scrolls casts a moving shadow; one that stands still keeps its map.
+        ShadowCaster[] Cutout(float offset) => [caster with { Cutoff = 0.5f, Mapping = TextureMapping.Pack(new UvTransform { Offset = new(offset, 0) }, null, TextureProjection.Uv, 1, 4, 0) }];
+        Assert.True(cache.Update(projection, null, Cutout(0)));
+        Assert.True(cache.Update(projection, null, Cutout(0.25f)));
+        Assert.False(cache.Update(projection, null, Cutout(0.25f)));
         Assert.True(cache.Update(projection, null, []));
         Assert.False(cache.Update(projection, null, []));
         Assert.True(cache.Update(projection, null, [], animatedShader: true));

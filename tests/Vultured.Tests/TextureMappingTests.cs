@@ -107,6 +107,16 @@ public sealed class TextureMappingTests
         }
     }
 
+    [Fact]
+    public void A_painted_surface_reads_its_paint_where_the_strokes_landed()
+    {
+        var painted = (Mapped with { Projection = TextureProjection.TriplanarWorld }).AtMeshUvs();
+        var packed = ShadingConstants.Mapping(painted, 3);
+        Assert.Equal((new Vector4(1, 0, 0, 1), Vector4.Zero), (packed.Uv, packed.Triplanar));
+        Assert.Equal(Vector2.Zero, new Vector2(packed.Offset.X, packed.Offset.Y));
+        Assert.Equal((Mapped.NormalUvTiling, Mapped.Roughness), (painted.NormalUvTiling, painted.Roughness));
+    }
+
     private static readonly SurfaceSettings Mapped = new()
     {
         Projection = TextureProjection.TriplanarObject, TriplanarScale = 2.5f, TriplanarSharpness = 12,

@@ -315,6 +315,11 @@ public sealed record SurfaceSettings
     internal UvTransform BaseUv => new() { Tiling = UvTiling, Offset = UvOffset, Rotation = UvRotation, Scroll = UvScroll };
     internal UvTransform? OwnNormalUv => !SeparateNormalUv ? null
         : new() { Tiling = NormalUvTiling, Offset = NormalUvOffset, Rotation = NormalUvRotation, Scroll = NormalUvScroll };
+    /// <summary>The surface under a texture paint, whose strokes land at the mesh's own UVs. A separate normal map keeps its transform.</summary>
+    internal SurfaceSettings AtMeshUvs() => this with
+    {
+        UvTiling = Vector2.One, UvOffset = default, UvRotation = 0, UvScroll = default, Projection = TextureProjection.Uv,
+    };
     public string? HeightMap { get; init; }
     public DisplacementMode DisplacementMode { get; init; }
     public float HeightScale { get; init; } = DisplacementSettings.Default.HeightScale;

@@ -163,7 +163,8 @@ internal readonly record struct LocalShadowProjection(Matrix4x4 View, int Resolu
 internal readonly record struct ShadowCaster(
     Mesh? Mesh, Matrix4x4 Transform, long MeshVersion = 0, SkinPose? Skin = null, long PoseVersion = 0,
     Texture? Mask = null, long MaskVersion = 0, float Alpha = 0, float Cutoff = 0,
-    Texture? HeightMap = null, long HeightVersion = 0, Vector4 Displacement = default);
+    Texture? HeightMap = null, long HeightVersion = 0, Vector4 Displacement = default,
+    TextureMapping Mapping = default);
 
 /// <summary>Snapshot of the projection and inputs that determined the depth a light has in the atlas.</summary>
 internal sealed class ShadowCache

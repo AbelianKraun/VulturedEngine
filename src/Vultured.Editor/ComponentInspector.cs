@@ -231,12 +231,12 @@ internal sealed partial class EditorApp
         }),
     ];
 
-    /// <summary>Whether the card shows <paramref name="name"/>: fields that the current mode or shape ignores stay hidden.</summary>
     private static bool ShowsMaterialField(string name, JsonObject settings) =>
         (!name.StartsWith("normalUv", StringComparison.Ordinal) || settings["separateNormalUv"]?.GetValue<bool>() == true)
         && (!name.StartsWith("triplanar", StringComparison.Ordinal)
             || settings["projection"]?.GetValue<string>() is not (null or nameof(TextureProjection.Uv)));
 
+    /// <summary>Whether the card shows <paramref name="name"/>: fields that the current mode or shape ignores stay hidden.</summary>
     internal static bool ShowsField(Node node, ComponentType type, string name, JsonObject settings)
     {
         switch (type.Name)
