@@ -391,8 +391,9 @@ public sealed class Light2DTests
         batcher.Prepare(Flat(), WebSceneRendering.ViewProjection(Flat(), 1), items.ToArray(), [], uint.MaxValue, SpriteSortMode.Depth, [5, 38]);
         Assert.Equal([5, 5, 4096 + 38], batcher.Instances.ToArray().Select(instance => (int)instance.Glow.W));
         Assert.Equal(new Vector4(3, 2, 1, 5), batcher.Instances[1].Glow);
-        Assert.Equal([null, map, null], batcher.Batches.Select(batch => batch.Emission));
-        Assert.Equal(SpriteBlend.Additive, batcher.Batches[2].Blend);
+        // The plain sprite shares the batch, since its glow is zero.
+        Assert.Equal([map, null], batcher.Batches.Select(batch => batch.Emission));
+        Assert.Equal(SpriteBlend.Additive, batcher.Batches[1].Blend);
     }
 
     [Theory]

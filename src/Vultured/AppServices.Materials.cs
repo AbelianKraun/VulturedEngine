@@ -39,7 +39,9 @@ public sealed partial class AppServices
     /// <exception cref="ArgumentException">The node has no Mesh Renderer component.</exception>
     public void SetMaterialOverrides(Node node, MaterialOverrides? overrides)
     {
-        var renderer = node.MeshRenderer ?? throw new ArgumentException($"Node '{node.Name}' has no Mesh Renderer component.", nameof(node));
+        var renderer = node.MeshRenderer ?? throw new ArgumentException(node.Runtime.Sprite is not null
+            ? $"Node '{node.Name}' draws a sprite, which has no material. Set the Tint and Emission of App.GetSprite(node)."
+            : $"Node '{node.Name}' has no Mesh Renderer component.", nameof(node));
         renderer.Overrides = overrides;
     }
 

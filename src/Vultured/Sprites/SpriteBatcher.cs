@@ -196,8 +196,11 @@ internal sealed class SpriteBatcher
 
     private void AddBatch(in SpriteBatch batch)
     {
-        if (_batches.Count > 0 && _batches[^1] is { Chunk: null } last && last with { First = 0, Count = 0 } == batch with { First = 0, Count = 0 })
-            _batches[^1] = last with { Count = InstanceCount - last.First };
+        // A sprite without emission multiplies the map of its neighbours by zero.
+        if (_batches.Count > 0 && _batches[^1] is { Chunk: null } last
+            && (last.Emission is null || batch.Emission is null || ReferenceEquals(last.Emission, batch.Emission))
+            && last with { First = 0, Count = 0, Emission = null } == batch with { First = 0, Count = 0, Emission = null })
+            _batches[^1] = last with { Count = InstanceCount - last.First, Emission = last.Emission ?? batch.Emission };
         else _batches.Add(batch);
     }
 
