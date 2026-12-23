@@ -69,6 +69,26 @@ public sealed class CameraEditingTests : IDisposable
     }
 
     [Fact]
+    public void A_deleted_node_does_not_block_the_other_settings()
+    {
+        var assets = new ProjectAssets(_project.Assets);
+        var type = ComponentEditing.Find("virtualCamera");
+        var scene = new Scene();
+        var hero = scene.Root.Add(new Node("Hero"));
+        var gone = scene.CreateVirtualCamera("Gone", default, new());
+        var shot = scene.CreateVirtualCamera("Shot", default, new() { FollowNode = hero.Id.ToString(), LookAtNode = hero.Id.ToString() });
+        CameraEditing.Set(scene, new() { Blends = [new() { ToNode = gone.Id.ToString(), Seconds = 2 }] });
+        scene.Root.Remove(hero);
+        scene.Root.Remove(gone);
+
+        type.Set(shot, new() { ["priority"] = 40 }, assets);
+        Assert.Equal((40, hero.Id.ToString()), (shot.Components!.VirtualCamera!.Priority, shot.Components.VirtualCamera.FollowNode));
+        Assert.Equal(0.3f, CameraEditing.Patch(scene, new() { ["blendSeconds"] = 0.3f }).BlendSeconds);
+        Assert.Single(scene.Cameras.Settings.Blends);
+        Assert.Empty(CameraEditing.Patch(scene, new() { ["blends"] = null }).Blends);
+    }
+
+    [Fact]
     public void The_card_shows_what_the_body_uses_and_the_editor_previews_the_ideal_shot()
     {
         var type = ComponentEditing.Find("virtualCamera");

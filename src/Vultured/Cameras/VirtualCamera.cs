@@ -109,7 +109,7 @@ public sealed class VirtualCamera
         }
         catch (ArgumentException error)
         {
-            Log.Warning($"Virtual camera on '{Node.Name}': {error.Message}");
+            Log.Write(LogLevel.Warning, $"Virtual camera on '{Node.Name}': {error.Message}", new(LogTopic.Game, Node));
             return _valid = false;
         }
     }

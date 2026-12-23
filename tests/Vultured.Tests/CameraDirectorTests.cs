@@ -321,6 +321,29 @@ public sealed class CameraDirectorTests
         Near(new(0, 1, 1.68f), stage.Main.Position, 0.01f);
     }
 
+    /// <summary>The limbs of a ragdoll carry no node for the scripts' callbacks, only an owner.</summary>
+    [PhysXFact]
+    public void A_third_person_camera_looks_past_the_limbs_of_its_target()
+    {
+        using var stage = new CameraStage();
+        stage.Director.Settings = new() { BlendSeconds = 0 };
+        var hero = stage.Add("Hero", Vector3.Zero);
+        stage.Run();
+        var limb = stage.App.Physics.CreateKinematic(new Physics.ColliderShape.Box(new(0.5f, 0.5f, 0.1f)), new(0, 1, 1), Quaternion.Identity);
+        stage.Scene.CreateVirtualCamera("Orbit", default, new()
+        {
+            Body = VirtualCameraBody.ThirdPerson, FollowNode = hero.Id.ToString(), FollowOffset = new(0, 1, 0), Pitch = 0, Shoulder = 0, Distance = 4,
+            CollisionRadius = 0.2f, CollisionReturn = 0, Damping = default,
+        });
+        stage.Run(2);
+        Assert.InRange(stage.Main.Position.Z, 0.5f, 0.95f);
+
+        limb.Owner = hero;
+        stage.Run(30);
+        Near(new(0, 1, 4), stage.Main.Position, 0.02f);
+        Assert.Null(limb.Tag);
+    }
+
     [Fact]
     public void The_browsers_rays_stop_a_third_person_camera_too()
     {
@@ -495,6 +518,7 @@ public sealed class CameraDirectorTests
         Assert.Contains("dead zone", Assert.Throws<ArgumentException>(() => stage.Camera(node).Settings = new() { DeadZone = new(1) }).Message);
         Assert.Throws<ArgumentException>(() => stage.Camera(node).Settings = new() { FollowNode = "nobody" });
         Assert.Throws<ArgumentOutOfRangeException>(() => stage.App.Shake(float.NaN));
+        Assert.Throws<ArgumentOutOfRangeException>(() => stage.App.Shake(Vector3.One, 1, float.PositiveInfinity));
         node.Components = node.Components! with { VirtualCamera = new() { FieldOfView = 0 } };
         stage.Run();
         Assert.Null(stage.Director.Live);

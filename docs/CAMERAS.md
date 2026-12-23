@@ -37,6 +37,8 @@ public sealed class Shots : Behaviour
 
 While a virtual camera is live, the director moves the main camera after the scripts' `LateUpdate`, so nothing else can. When no virtual camera is left, the main camera stays where it is and scripts own it again.
 
+If the main camera has a [Camera 2D](SPRITES.md#2d-camera), the rule is the same. A live virtual camera says where the picture is, and the Camera 2D neither follows nor confines it; its pixel grid, its `Upscale` and its own `Shake` still apply. When the last virtual camera goes, the Camera 2D moves back to its target with its own smoothing.
+
 Put the component on its own node, not on the main camera's: the director moves both. The editor refuses to add a Virtual camera to a node with a Camera.
 
 To take a camera out, clear `Enabled`, hide its node or remove the component. Between equal priorities the live camera stays. An additive scene has its own director for its own main camera.
@@ -85,6 +87,7 @@ Both cameras of a blend keep moving while it runs. A change in the middle of a b
 
 - `App.Shake(strength)` shakes the camera wherever it is.
 - `App.Shake(position, strength, radius)` fades with distance, for explosions.
+- Both reach a main camera with a Camera 2D too. They also turn the picture; for pixel art use `App.GetCamera2D(node).Shake`, which stays on the pixel grid.
 - A **Camera shake source** component keeps the strength, radii and time on a node. Call `App.GetShakeSource(node)!.Emit(scale)`, or turn on **Shake when it appears** for an explosion prefab.
 
 Shakes add up to a trauma between 0 and 1, which fades with game time. The camera moves by the square of the trauma, so 0.3 is a tap and 1 is the most the scene allows. `App.Cameras.Settings` sets that most: `ShakeOffset`, `ShakeAngle` and `ShakeFrequency`. The `ShakeGain` of a virtual camera scales what reaches it. Each call returns a `CameraShake`, whose `Position` you can move and which `Stop()` ends.

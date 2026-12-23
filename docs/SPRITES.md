@@ -149,6 +149,8 @@ camera.Shake(amplitude: 0.3f, seconds: 0.4f);
 
 `Shake` fades out, and a new one replaces a shake that has less left. For another motion, set `ShakeOffset` every frame. Neither moves the node, so following and confinement do not notice, and a shake can show past the bounds. `App.Shake` shakes any camera, and also turns the picture, which breaks up pixel art.
 
+A **Virtual camera** takes over the main camera, as [Virtual cameras](CAMERAS.md#blend-between-two-cameras) explains. While one is live the Camera 2D does not follow or confine, but it still keeps the picture on the pixel grid. Afterwards it moves back to its target with its own `Smoothing`.
+
 ### Pixel-perfect view
 
 With `PixelPerfect` every pixel of the art covers the same whole number of screen pixels: the largest number at which the reference resolution fits. The camera then sets its own orthographic size. A window that is not a multiple of the reference shows more of the world, without bars. `Camera2D.PixelScale` is the number in use.

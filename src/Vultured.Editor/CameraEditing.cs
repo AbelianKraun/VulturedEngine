@@ -12,13 +12,15 @@ internal static class CameraEditing
     {
         settings.Validate();
         if (node.Components?.Camera is not null) throw new ArgumentException("Put the Virtual camera on its own node: it drives the node with the main Camera.");
-        Target(settings.FollowNode, "follow", null);
-        Target(settings.LookAtNode, "look at", null);
-        Target(settings.PathNode, "ride", other => other.Components?.Path is not null);
+        var current = node.Components?.VirtualCamera;
+        Target(settings.FollowNode, current?.FollowNode, "follow", null);
+        Target(settings.LookAtNode, current?.LookAtNode, "look at", null);
+        Target(settings.PathNode, current?.PathNode, "ride", other => other.Components?.Path is not null);
 
-        void Target(string? id, string verb, Func<Node, bool>? fits)
+        // A target that was deleted since must not stand in the way of the other settings.
+        void Target(string? id, string? before, string verb, Func<Node, bool>? fits)
         {
-            if (id is null) return;
+            if (id is null || id == before) return;
             if (ComponentEditing.FindReference(node, id) is not { } other || fits?.Invoke(other) == false)
                 throw new ArgumentException(fits is null ? $"Choose a node of this scene to {verb}." : "Choose a node with a Spline path, or none for the two dolly points.");
             for (var above = other; above is not null; above = above.Parent)
@@ -79,10 +81,14 @@ internal static class CameraEditing
     public static CameraDirectorSettings Set(Scene scene, CameraDirectorSettings settings)
     {
         settings.Validate();
-        foreach (var id in settings.Blends.SelectMany(blend => new[] { blend.FromNode, blend.ToNode }))
-            if (id is not null && ComponentEditing.FindReference(scene.Root, id)?.Components?.VirtualCamera is null)
+        // A rule whose camera was deleted since stays, to work again when the deletion is undone.
+        foreach (var id in Named(settings).Except(Named(scene.Cameras.Settings)))
+            if (ComponentEditing.FindReference(scene.Root, id)?.Components?.VirtualCamera is null)
                 throw new ArgumentException($"Node {id} has no Virtual camera.");
         return scene.Cameras.Settings = settings;
+
+        static IEnumerable<string> Named(CameraDirectorSettings settings) =>
+            settings.Blends.SelectMany(blend => new[] { blend.FromNode, blend.ToNode }).OfType<string>();
     }
 
     private static readonly Vector4 ShotColor = new(0.45f, 0.95f, 0.85f, 0.9f);

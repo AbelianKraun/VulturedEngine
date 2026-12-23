@@ -12,12 +12,13 @@ public sealed partial class AppServices
     /// </summary>
     public Camera2D? GetCamera2D(Node node) => node.Runtime.Camera2D;
 
-    /// <summary>Moves the 2D cameras after their targets, once the scripts' LateUpdate has run and before the director shows a virtual camera or shakes.</summary>
+    /// <summary>Moves the 2D cameras after their targets, once the scripts' LateUpdate has run and before the director shows a virtual camera or shakes. While one is live, the main camera's follows nothing.</summary>
     internal void FollowCameras2D(float seconds)
     {
         _flatCameras.Clear();
         Collect(_scene.Root);
-        foreach (var (camera, screen) in _flatCameras) camera.Follow(seconds, screen);
+        var held = _scene.Cameras.Live is null ? null : _scene.MainCamera.Node?.Runtime.Camera2D;
+        foreach (var (camera, screen) in _flatCameras) camera.Follow(seconds, screen, camera == held);
 
         void Collect(Node node)
         {

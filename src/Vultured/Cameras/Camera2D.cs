@@ -101,16 +101,24 @@ public sealed class Camera2D
     /// Follows the target and keeps to the level, for a view of <paramref name="screen"/> pixels. It moves the node, and
     /// <see cref="Frame"/> then lays the picture out.
     /// </summary>
-    internal void Follow(float seconds, Vector2 screen)
+    /// <param name="held">
+    /// Whether a virtual camera moves the node. This one then only shakes and fits its pixels, and goes back to its target
+    /// smoothly from where the director leaves it.
+    /// </param>
+    internal void Follow(float seconds, Vector2 screen, bool held = false)
     {
         if (_node.Components?.Camera2D is not { Enabled: true } settings)
             return;
         Fit(settings, screen);
-        var target = Target;
-        var position = target is null ? Position : Step(settings, target, seconds);
+        if (held) (_followed, _ahead, _velocity) = (null, default, default);
+        else
+        {
+            var target = Target;
+            var position = target is null ? Position : Step(settings, target, seconds);
+            if (settings.Confine) position = Confine(position, settings.BoundsMin, settings.BoundsMax, HalfView(screen, target));
+            Position = position;
+        }
         _following = true;
-        if (settings.Confine) position = Confine(position, settings.BoundsMin, settings.BoundsMax, HalfView(screen, target));
-        Position = position;
 
         if (_shakeSeconds > 0)
         {
@@ -140,8 +148,8 @@ public sealed class Camera2D
             {
                 // Rounding may cross the edge of the level by less than a pixel: step back inside.
                 var half = HalfView(screen, Target);
-                shown.X = Inside(shown.X, settings.BoundsMin.X + half.X, settings.BoundsMax.X - half.X, pixel);
-                shown.Y = Inside(shown.Y, settings.BoundsMin.Y + half.Y, settings.BoundsMax.Y - half.Y, pixel);
+                shown.X = Inside(shown.X, position.X, settings.BoundsMin.X + half.X, settings.BoundsMax.X - half.X, pixel);
+                shown.Y = Inside(shown.Y, position.Y, settings.BoundsMin.Y + half.Y, settings.BoundsMax.Y - half.Y, pixel);
             }
             // An odd side has its centre in the middle of a screen pixel, where the edges of art pixels must not fall.
             if (!layout.Upscale) shown += new Vector2((int)screen.X & 1, -((int)screen.Y & 1)) * (pixel / layout.Scale / 2);
@@ -169,10 +177,11 @@ public sealed class Camera2D
         return small;
     }
 
-    private static float Inside(float value, float min, float max, float pixel)
+    private static float Inside(float value, float from, float min, float max, float pixel)
     {
         const float tolerance = 1e-4f;
-        if (max < min) return value;
+        // A level smaller than the view, or a virtual camera that looks out of it.
+        if (max < min || from < min - tolerance || from > max + tolerance) return value;
         return value > max + tolerance ? value - pixel : value < min - tolerance ? value + pixel : value;
     }
 

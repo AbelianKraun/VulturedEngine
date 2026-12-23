@@ -170,7 +170,7 @@ public sealed partial class SceneRuntime
 
         // A ray that starts inside a collider hits it at once, wherever its top is.
         static bool IsGround(in RaycastHit item, Node self) =>
-            item.Distance > 0 && !(item.Body.Tag is Node node && ConstrainedPose.IsWithin(node, self));
+            item.Distance > 0 && !(item.Body.Owner is { } node && ConstrainedPose.IsWithin(node, self));
     }
 
     /// <summary>
@@ -187,7 +187,7 @@ public sealed partial class SceneRuntime
             if (!IsTarget(item)) distance = MathF.Min(distance, item.Distance);
         return distance;
 
-        bool IsTarget(in RaycastHit item) => target is not null && item.Body.Tag is Node node && ConstrainedPose.IsWithin(node, target);
+        bool IsTarget(in RaycastHit item) => target is not null && item.Body.Owner is { } node && ConstrainedPose.IsWithin(node, target);
     }
 
     private QueryFilter _roomFilter = QueryFilter.Default;

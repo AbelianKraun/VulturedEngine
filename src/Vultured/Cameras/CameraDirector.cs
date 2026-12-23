@@ -6,8 +6,8 @@ namespace Vultured;
 /// <summary>
 /// Shows the scene's virtual cameras through its main camera: <see cref="Scene.Cameras"/>, or <c>App.Cameras</c>. After the
 /// scripts' LateUpdate it picks the live one by priority, blends when that changes, adds the shake and moves the main
-/// camera. While a virtual camera is live nothing else moves the main camera; without one scripts own it, and shakes still
-/// reach it.
+/// camera. While a virtual camera is live nothing else moves the main camera; without one its Camera 2D or the scripts do,
+/// and shakes still reach it.
 /// </summary>
 public sealed class CameraDirector
 {

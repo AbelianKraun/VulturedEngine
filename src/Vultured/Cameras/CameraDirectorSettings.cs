@@ -20,7 +20,7 @@ public sealed record CameraDirectorSettings
     /// <summary>Seconds of a blend no rule in <see cref="Blends"/> covers. Zero cuts.</summary>
     public float BlendSeconds { get; init; } = 1;
     public EaseType BlendEase { get; init; } = EaseType.SineInOut;
-    public CameraBlend[] Blends { get; init; } = [];
+    public CameraBlend[] Blends { get; init => field = value ?? []; } = [];
 
     /// <summary>Metres the strongest shake moves the camera sideways and up or down.</summary>
     public float ShakeOffset { get; init; } = 0.25f;

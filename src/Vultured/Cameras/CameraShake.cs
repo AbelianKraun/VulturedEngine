@@ -48,7 +48,7 @@ internal sealed class CameraShakes
         if (!(strength >= 0) || !float.IsFinite(strength)) throw new ArgumentOutOfRangeException(nameof(strength), strength, "A shake needs a strength of zero or more.");
         if (!(seconds > 0) || !float.IsFinite(seconds)) throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "A shake needs a positive length.");
         if (position is { } at && !float.IsFinite(at.LengthSquared())) throw new ArgumentOutOfRangeException(nameof(position), at, "A shake needs a finite position.");
-        if (!(innerRadius >= 0) || !(radius >= innerRadius)) throw new ArgumentOutOfRangeException(nameof(radius), radius, "A shake needs a radius no smaller than its inner radius.");
+        if (!(innerRadius >= 0) || !(radius >= innerRadius) || !float.IsFinite(radius)) throw new ArgumentOutOfRangeException(nameof(radius), radius, "A shake needs a finite radius no smaller than its inner radius.");
         var shake = new CameraShake { Position = position, Strength = strength, InnerRadius = innerRadius, Radius = radius, Seconds = seconds };
         _active.Add(shake);
         return shake;

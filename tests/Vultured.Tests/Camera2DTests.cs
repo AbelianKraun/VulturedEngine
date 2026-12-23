@@ -206,6 +206,48 @@ public sealed class Camera2DTests : IDisposable
         Assert.Equal(camera.Position, camera.Eye);
     }
 
+    /// <summary>One rule for the main camera: a live virtual camera has it, and the Camera 2D takes it back smoothly.</summary>
+    [Fact]
+    public void A_virtual_camera_takes_over_and_the_2D_camera_moves_back_to_its_target()
+    {
+        var runner = Run();
+        runner.Set(settings => settings with { Smoothing = 0.5f, PixelPerfect = true, ReferenceWidth = 400, ReferenceHeight = 200, PixelsPerUnit = 16, Confine = true, BoundsMin = new(-20, -20), BoundsMax = new(30, 20) });
+        _stage.App.Cameras.Settings = new() { BlendSeconds = 0 };
+        _stage.Run(0.1f);
+        Same(new(3, 1), Center);
+
+        // Outside the level's bounds, and between two pixels of the art.
+        var shot = _stage.Scene.CreateVirtualCamera("Vista", new(60.03f, 5, 10), new() { Priority = 1, Projection = ProjectionMode.Orthographic, OrthographicSize = 8 });
+        _stage.Run(1, () => Same(new(60.03f, 5), Center));
+        var camera = _stage.App.GetCamera(_eye)!;
+        Assert.Equal(60, camera.Eye.X, 1e-4f);
+        Assert.Equal(4, runner.Camera.PixelScale);
+
+        // Both shakes reach the picture and leave the node.
+        runner.Camera.ShakeOffset = new(0, 1);
+        _stage.Run(ForceStage.Frame);
+        Same(new(60.03f, 5), Center);
+        Assert.Equal(6, camera.Eye.Y, 1e-4f);
+        runner.Camera.ShakeOffset = default;
+        _stage.App.Shake(1);
+        _stage.Run(3 * ForceStage.Frame);
+        Assert.NotEqual(new Vector2(60.03f, 5), Center);
+        _stage.Run(1);
+        Same(new(60.03f, 5), Center);
+
+        runner.Set(settings => settings with { Confine = false });
+        _stage.App.GetVirtualCamera(shot)!.Enabled = false;
+        var before = 60.03f;
+        _stage.Run(0.25f, () =>
+        {
+            Assert.InRange(Center.X, 3, before);
+            Assert.True(before - Center.X < 4, $"The camera jumped from {before} to {Center.X}.");
+            before = Center.X;
+        });
+        _stage.Run(3);
+        Same(new(3, 1), Center, 0.05f);
+    }
+
     [Fact]
     public void Parallax_layers_move_by_their_share_of_the_camera_and_stay_on_the_pixel_grid()
     {

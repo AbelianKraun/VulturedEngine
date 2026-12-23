@@ -68,6 +68,13 @@ public sealed unsafe partial class PhysicsBody : IFluidBody
     }
     private object? _tag;
 
+    /// <summary>
+    /// The node whose body this is: the one in <see cref="Tag"/>, or for a part that brings its scripts no callbacks, such
+    /// as a limb of a ragdoll, the one assigned.
+    /// </summary>
+    internal Node? Owner { get => _owner ?? _tag as Node; set => _owner = value; }
+    private Node? _owner;
+
     /// <summary>Reports what this body touches to the scripts of its node and of the other's.</summary>
     internal bool ReportCollisions { get; private set; }
 

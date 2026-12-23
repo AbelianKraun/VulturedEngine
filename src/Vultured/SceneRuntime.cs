@@ -452,6 +452,7 @@ public sealed partial class SceneRuntime : IDisposable
         _ownedModels.Add((node, model.Root));
         var rig = OwnBy(node, RagdollBuilder.Build(_services.Physics, model.GetSkinPose(0), RagdollHumanoid.Description,
             model.Root.WorldMatrix));
+        foreach (var limb in rig.Bodies) limb.Owner = node;
         rig.ImpactThreshold = settings.ImpactThreshold;
         var clip = data.Animations[settings.Walk ? 1 : 0];
         rig.SetAnimation(clip, 0, model.Root.WorldMatrix, 0);

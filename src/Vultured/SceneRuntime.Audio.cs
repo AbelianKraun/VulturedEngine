@@ -38,7 +38,7 @@ public sealed partial class SceneRuntime
         if (!_physics.RaycastAny(ray, distance, _soundFilter)) return false;
         _physics.RaycastAll(ray, distance, _soundHits, _soundFilter);
         foreach (var hit in _soundHits)
-            if (hit.Distance > 0 && !(owner is not null && hit.Body.Tag is Node node
+            if (hit.Distance > 0 && !(owner is not null && hit.Body.Owner is { } node
                 && (ConstrainedPose.IsWithin(node, owner) || ConstrainedPose.IsWithin(owner, node)))) return true;
         return false;
     }
