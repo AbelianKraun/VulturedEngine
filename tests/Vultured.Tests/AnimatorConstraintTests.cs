@@ -4,6 +4,7 @@ using Vultured.Physics;
 namespace Vultured.Tests;
 
 /// <summary>Constraints over the animated pose, checked where the bones end up: on the scene nodes and in the skin.</summary>
+[Collection("Physics")]
 public sealed class AnimatorConstraintTests
 {
     private const float Close = 2e-3f;
@@ -329,7 +330,7 @@ public sealed class AnimatorConstraintTests
         return stage;
     }
 
-    [Fact]
+    [PhysXFact]
     public void Feet_stand_on_two_steps_with_the_hips_down_to_the_lower_one()
     {
         // The left foot is over a step 0.2 m up and the right one over a hole 0.15 m deep.
@@ -349,7 +350,7 @@ public sealed class AnimatorConstraintTests
         Near(new(0, 1, 0), stage.At("Hips"));
     }
 
-    [Fact]
+    [PhysXFact]
     public void Soles_follow_a_slope_up_to_the_limit()
     {
         var stage = Standing(Feet());
@@ -373,7 +374,7 @@ public sealed class AnimatorConstraintTests
         Near(new(-0.1f, 0.1f, 0), stage.At("Foot.R"));
     }
 
-    [Fact]
+    [PhysXFact]
     public void Feet_ignore_what_the_character_carries_other_layers_and_ground_out_of_reach()
     {
         var stage = Standing(Feet(), (new(0, -0.6f, 0), new(4, 1, 4)));
@@ -395,7 +396,7 @@ public sealed class AnimatorConstraintTests
         Near(new(0.1f, 0.1f, 0), stage.At("Foot.L"));
     }
 
-    [Fact]
+    [PhysXFact]
     public void A_step_up_of_the_node_does_not_jerk_the_feet_or_hips()
     {
         var stage = Standing(Feet(smoothing: 0.1f), (new(0, -0.5f, 0), new(4, 1, 4)));
@@ -408,7 +409,7 @@ public sealed class AnimatorConstraintTests
         Near(new(0, 1, 0), stage.At("Hips"));
     }
 
-    [Fact]
+    [PhysXFact]
     public void Feet_of_a_character_in_the_air_follow_the_animation()
     {
         var stage = Standing(Feet(), (new(0, -0.5f, 0), new(4, 1, 4)));
