@@ -81,7 +81,7 @@ if (rebind.Conflicts.Count > 0) rebind.Undo();
 - `binding` is a position in `Action(name).Bindings`; one past the end adds a binding. `part` names a part of a composite, such as `"up"`.
 - `Conflicts` lists the other places that use the control, in the same set or in sets that are on together. `Undo()` restores the previous control, and `share: false` refuses the new one from the start.
 - `Bind` sets a control without waiting, and `ResetBindings()` or `ResetBindings("Jump")` returns to the authored ones.
-- Only the differences are saved, in the `input` section of [`App.Settings`](SAVES.md), so a later change to the map reaches every binding the player did not touch.
+- Only the differences are saved, in the `vultured.input` section of [`App.Settings`](SAVES.md), so a later change to the map reaches every binding the player did not touch.
 
 For prompts, `Prompt("Jump")` gives the text and glyph ids for the device used last: `Space` and `key_space`, or `Cross` and `playstation_cross`. `ActiveDevice` and `ActiveDeviceChanged` tell when to refresh them. Vultured ships no glyph pictures.
 
@@ -100,7 +100,7 @@ The player reads pads through the Gamepad API. A pad appears after its first but
 & $editor call $project input_controls '{"device":"Gamepad"}'
 ```
 
-`input_binding_set` without `binding` adds one, and without `path` it removes one. `input_action_remove` removes an action. The same commands are MCP tools.
+`input_binding_set` without `binding` adds one. With `deadZone` or `scale` and no `path` it keeps the controls and changes those values. With none of the three it removes the binding, or only the named `part` of a composite. `input_action_remove` removes an action. The same commands are MCP tools.
 
 `--input-script` plays gamepads and fingers as well: `connect 1 Xbox`, `pad 1 A down`, `stick 1 left 0 -1`, `trigger 1 right 1`, `touch 1 down 640 360`, `touch 1 move 660 360`, `touch 1 up`, `disconnect 1`.
 

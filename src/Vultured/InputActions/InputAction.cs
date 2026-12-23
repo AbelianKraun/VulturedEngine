@@ -74,6 +74,19 @@ public sealed class InputAction
     /// <summary>Ignores a button that is down now until it is up: the press belonged to another set or to a rebind.</summary>
     internal void WaitForRelease() => _waitForRelease = Type == InputActionType.Button;
 
+    /// <summary>
+    /// Starts one player's part of <paramref name="shared"/> in the middle of a frame. What was down before counts as
+    /// held, not pressed, and waits for its release when the shared action does.
+    /// </summary>
+    internal void Join(InputAction shared, InputDevices devices, bool enabled)
+    {
+        _waitForRelease = shared._waitForRelease;
+        Update(devices, enabled, 0);
+        if (!Held || shared.Pressed) return;
+        Pressed = false;
+        HeldSeconds = shared.HeldSeconds;
+    }
+
     /// <summary>Takes the frame's value. Events come later, in <see cref="Raise"/>, when every action has its own.</summary>
     internal void Update(InputDevices devices, bool enabled, float seconds)
     {

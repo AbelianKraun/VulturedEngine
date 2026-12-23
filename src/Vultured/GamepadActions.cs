@@ -70,8 +70,8 @@ public readonly record struct GamepadActions(Vector2 Move, Vector2 Look, float V
 
     internal static bool Pressed(IGamepad pad, ButtonName name)
     {
-        foreach (var button in pad.Buttons)
-            if (button.Name == name) return button.Pressed;
+        for (var index = 0; index < pad.Buttons.Count; index++)
+            if (pad.Buttons[index].Name == name) return pad.Buttons[index].Pressed;
         return false;
     }
 }

@@ -52,7 +52,7 @@ internal sealed partial class EditorTools
         Sync("input_action_remove", "Remove an action from an input actions asset.", false, a =>
             EditInputMap(a, map => map.Find(a.Text("action")) is null ? throw new ArgumentException($"There is no action '{a.Text("action")}'.") : map.Without(a.Text("action"))),
             [Value("action", "Action name."), InputMapPath()], destructive: true),
-        Sync("input_binding_set", "Bind one control of an action, or remove a binding when 'path' is left out.", false, a =>
+        Sync("input_binding_set", "Bind one control of an action, or change its deadZone or scale. With neither these nor 'path', it removes the binding, or only its 'part'.", false, a =>
             EditInputMap(a, map =>
             {
                 var action = map.Find(a.Text("action")) ?? throw new ArgumentException($"There is no action '{a.Text("action")}'.");
@@ -61,9 +61,14 @@ internal sealed partial class EditorTools
                     throw new ArgumentException($"'{action.Name}' has {action.Bindings.Length} bindings, so {index} is not one of them.");
                 var part = a.TextOrNull("part");
                 var path = a.TextOrNull("path") is { } text ? InputControl.Parse(text).Path : null;
+                var (deadZone, scale) = (a.Number("deadZone"), a.Number("scale"));
+                var tune = deadZone is not null || scale is not null;
                 var bindings = action.Bindings.ToList();
-                var binding = (index < bindings.Count ? bindings[index] : new()).With(part, path);
-                binding = binding with { DeadZone = a.Number("deadZone") ?? binding.DeadZone, Scale = a.Number("scale") ?? binding.Scale };
+                if (path is null && index == bindings.Count) throw new ArgumentException("Give 'path' to add a binding, or 'binding' to change one.");
+                var binding = index < bindings.Count ? bindings[index] : new();
+                if (path is not null) binding = binding.With(part, path);
+                else if (!tune) binding = part is null ? new() : binding.With(part, null);
+                binding = binding with { DeadZone = deadZone ?? binding.DeadZone, Scale = scale ?? binding.Scale };
                 if (index < bindings.Count) bindings.RemoveAt(index);
                 if (binding.Path is not null || binding.IsComposite) bindings.Insert(index, binding);
                 return map.With(action with { Bindings = [.. bindings] });

@@ -164,7 +164,7 @@ public sealed class InputControl
         static InputControl Gesture(string name, InputControlKind kind, Func<InputDevices, Vector2> read, bool relative) =>
             new($"Touch/{name}", Words(name), InputDeviceKind.Touch, kind, (d, player, _) => player is null or 0 ? read(d) : default, relative, bindable: !relative);
         static InputControl Pad(string name, InputControlKind kind, Func<IGamepad, float?, Vector2> read) =>
-            new($"Pad/{name}", Words(name), InputDeviceKind.Gamepad, kind, (d, player, zone) => d.Pad(player, pad => read(pad, zone)));
+            new($"Pad/{name}", Words(name), InputDeviceKind.Gamepad, kind, (d, player, zone) => d.Pad(player, read, zone));
         static string Side(int side) => side == 0 ? "Left" : "Right";
         static float Held(IGamepad pad, ButtonName button) => GamepadActions.Pressed(pad, button) ? 1 : 0;
         static Vector2 On(bool down) => new(down ? 1 : 0, 0);

@@ -218,6 +218,7 @@ internal sealed partial class EditorApp : Application
                 ReportFailure(error);
             }
         }
+        else _play?.SkipInput();
         if (_play is null)
         {
             if (_assetWatcher?.TakeReady() == true)
@@ -477,25 +478,30 @@ internal sealed partial class EditorApp : Application
     private void EnterPlay(ScriptArtifact artifact, Dictionary<string, string> snapshots)
     {
         var settings = _project.Settings;
+        var actions = _project.ReadInputMap(settings);
         _playInput = new PlayInput(Input);
         // Before the scripts start: they read and set this clock as App.Time.
         _playClock = new PlayClock(Time.FixedStep);
-        var session = new ScenePlayer(this, _assets, _project.ListScenes(), name =>
+        ScenePlayer? session = null;
+        try
         {
-            var scene = snapshots.TryGetValue(name, out var saved)
-                ? _project.Prefabs.Resolve(Workspace.Decode(saved)) : _project.Load(name).Scene;
-            if (saved is not null) _project.LoadBakes(scene);
-            ComponentEditing.ValidateScene(scene, _assets);
-            return scene;
-        }, artifact.Assembly, scene =>
-        {
-            Scene = scene;
-            Renderer.ResetScreenSpaceHistory();
-        }, EditorTools.SaveStorage(settings), settings.Layers, settings.Input, _project.ReadInputMap(settings));
-        try { session.Start(_sceneName, AdditiveSceneFiles().Select(file => file.Name)); }
+            session = new ScenePlayer(this, _assets, _project.ListScenes(), name =>
+            {
+                var scene = snapshots.TryGetValue(name, out var saved)
+                    ? _project.Prefabs.Resolve(Workspace.Decode(saved)) : _project.Load(name).Scene;
+                if (saved is not null) _project.LoadBakes(scene);
+                ComponentEditing.ValidateScene(scene, _assets);
+                return scene;
+            }, artifact.Assembly, scene =>
+            {
+                Scene = scene;
+                Renderer.ResetScreenSpaceHistory();
+            }, EditorTools.SaveStorage(settings), settings.Layers, settings.Input, actions);
+            session.Start(_sceneName, AdditiveSceneFiles().Select(file => file.Name));
+        }
         catch
         {
-            session.Dispose();
+            session?.Dispose();
             _playInput.Dispose();
             _playInput = null;
             _playClock = null;

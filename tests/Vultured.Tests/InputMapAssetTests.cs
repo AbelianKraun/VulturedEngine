@@ -32,6 +32,12 @@ public class InputMapAssetTests
             Assert.Equal([new(Negative: "Key/Q", Positive: "Key/R"), new("Pad/RightStickX", DeadZone: 0.3f)], map.Find("Lean")!.Bindings);
             Assert.Equal("Pad/A", map.Find("Jump")!.Bindings[0].Path);
             Assert.True((await Call("input_controls", new { device = "Gamepad" })).GetProperty("controls").GetArrayLength() > 20);
+
+            // Without a path, a dead zone or scale tunes the binding, and nothing at all removes it.
+            await Call("input_binding_set", new { action = "Lean", binding = 1, scale = -1f });
+            await Call("input_binding_set", new { action = "Lean", binding = 0 });
+            Assert.Equal([new("Pad/RightStickX", DeadZone: 0.3f, Scale: -1)], project.ReadInputMap(project.Settings)!.Find("Lean")!.Bindings);
+            await Assert.ThrowsAsync<ArgumentException>(() => Call("input_binding_set", new { action = "Lean" }));
             await Call("input_action_remove", new { action = "Lean" });
             Assert.Null(project.ReadInputMap(project.Settings)!.Find("Lean"));
 

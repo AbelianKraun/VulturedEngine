@@ -69,7 +69,7 @@ internal sealed class PlayInput(IInputContext window) : IInputContext, ITouchInp
         _applied = mode;
     }
 
-    /// <summary>Where the game view starts in the window. Scripts read the mouse from there, as in the exported player.</summary>
+    /// <summary>Where the game view starts in the window. Scripts read the mouse and the fingers from there, as in the exported player.</summary>
     public Vector2 PointerOrigin { get; set; }
 
     public nint Handle => window.Handle;
@@ -90,9 +90,19 @@ internal sealed class PlayInput(IInputContext window) : IInputContext, ITouchInp
     bool ITouchInput.HasTouch => window is ITouchInput { HasTouch: true };
     event Action<int, TouchPhase, Vector2>? ITouchInput.Touched
     {
-        add { if (window is ITouchInput touch) touch.Touched += value; }
-        remove { if (window is ITouchInput touch) touch.Touched -= value; }
+        add
+        {
+            if (_touched is null && window is ITouchInput touch) touch.Touched += ForwardTouch;
+            _touched += value;
+        }
+        remove
+        {
+            _touched -= value;
+            if (_touched is null && window is ITouchInput touch) touch.Touched -= ForwardTouch;
+        }
     }
+    private Action<int, TouchPhase, Vector2>? _touched;
+    private void ForwardTouch(int finger, TouchPhase phase, Vector2 position) => _touched?.Invoke(finger, phase, position - PointerOrigin);
     public IReadOnlyList<IInputDevice> OtherDevices => window.OtherDevices;
     public event Action<IInputDevice, bool>? ConnectionChanged
     {

@@ -15,7 +15,7 @@ public sealed record InputPrompt(string Text, IReadOnlyList<string> Glyphs);
 public sealed class InputActions : IDisposable
 {
     /// <summary>The section of the player's settings that holds the bindings the player changed.</summary>
-    internal const string SettingsSection = "input";
+    internal const string SettingsSection = "vultured.input";
 
     private readonly Func<SaveSection>? _settings;
     private readonly SaveSection _unsaved = new([]);
@@ -26,6 +26,8 @@ public sealed class InputActions : IDisposable
     private InputRebind? _rebind;
     private InputGamepad? _lastPad;
     private bool _disposed;
+    private readonly List<InputGamepad> _arrived = [], _left = [];
+    private readonly List<InputAction> _raising = [];
 
     /// <param name="context">The devices, or null for none.</param>
     /// <param name="map">The actions to start with.</param>
@@ -68,7 +70,7 @@ public sealed class InputActions : IDisposable
         if (player is null || !_actions.TryGetValue((name, -1), out var shared) || shared.Set.Length == 0) return null;
         action = new(name, player);
         action.Configure(shared.Set, shared.Settings);
-        action.Update(Devices, IsActive(action), 0);
+        action.Join(shared, Devices, IsActive(action));
         _actions.Add((name, player.Value), action);
         return action;
     }
@@ -257,6 +259,7 @@ public sealed class InputActions : IDisposable
     /// <summary>Forgets the player's own bindings of one action, or of all when <paramref name="action"/> is null.</summary>
     public void ResetBindings(string? action = null)
     {
+        _rebind?.Cancel();
         if (action is null) Saved.Clear();
         else Saved.Remove(Action(action).Name);
         Refresh();
@@ -300,10 +303,10 @@ public sealed class InputActions : IDisposable
     private InputActionSettings WithSaved(InputActionSettings authored)
     {
         var settings = _settings?.Invoke() ?? _unsaved;
-        // Reading must not create the section, or every game would write settings it does not have.
-        if (!settings.Has(SettingsSection) || !Saved.Has(authored.Name)) return authored;
         try
         {
+            // Reading must not create the section, or every game would write settings it does not have.
+            if (!settings.Has(SettingsSection) || !Saved.Has(authored.Name)) return authored;
             var saved = Saved.Section(authored.Name);
             var bindings = authored.Bindings.ToList();
             foreach (var key in saved.Keys.OrderBy(key => int.TryParse(key.Split('.')[0], out var number) ? number : int.MaxValue))
@@ -351,16 +354,23 @@ public sealed class InputActions : IDisposable
         return null;
     }
 
+    /// <summary>
+    /// Forgets the taps, the wheel and the mouse movement since the last <see cref="Update"/>. A host calls it for each
+    /// frame of a paused game, so they do not all arrive in the first frame after the pause.
+    /// </summary>
+    public void Skip() => Devices.Skip();
+
     /// <summary>Reads the devices for a new frame, before the scripts. A host that runs scenes itself calls it once per frame.</summary>
     /// <param name="seconds">Real time since the last call.</param>
     public void Update(float seconds)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        List<InputGamepad>? arrived = null, left = null;
-        Devices.Update(seconds, pad => (arrived ??= []).Add(pad), pad => (left ??= []).Add(pad));
-        foreach (var pad in Devices.Pads)
+        _arrived.Clear();
+        _left.Clear();
+        Devices.Update(seconds, _arrived, _left);
+        for (var index = 0; index < Devices.Pads.Count; index++)
         {
-            if (pad is null) continue;
+            if (Devices.Pads[index] is not { } pad) continue;
             if (pad.RumbleSeconds > 0 && (pad.RumbleSeconds -= seconds) <= 0) pad.SetMotors(0, 0);
         }
         if (_lastPad is { IsConnected: false }) _lastPad = null;
@@ -372,10 +382,12 @@ public sealed class InputActions : IDisposable
         foreach (var action in _actions.Values) action.Update(Devices, IsActive(action), seconds);
 
         // Handlers may load another map or ask for a player's action, so they run over a copy.
-        foreach (var pad in left ?? []) _disconnected.Raise(pad);
-        foreach (var pad in arrived ?? []) _connected.Raise(pad);
+        foreach (var pad in _left) _disconnected.Raise(pad);
+        foreach (var pad in _arrived) _connected.Raise(pad);
         if (changed) _deviceChanged.Raise(ActiveDevice!.Value);
-        foreach (var action in _actions.Values.ToArray()) action.Raise();
+        _raising.Clear();
+        foreach (var action in _actions.Values) _raising.Add(action);
+        foreach (var action in _raising) action.Raise();
     }
 
     public void Dispose()

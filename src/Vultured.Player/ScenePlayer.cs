@@ -87,6 +87,9 @@ internal sealed class ScenePlayer : IDisposable
         foreach (var scene in _running.Values) scene.Runtime.LateUpdate(time);
     }
 
+    /// <summary>Tells the input actions about a frame in which the game is paused.</summary>
+    public void SkipInput() => _actions.Skip();
+
     public void DrawLoading()
     {
         if (Loading.Loading is not { } name) return;

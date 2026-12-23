@@ -21,7 +21,6 @@ internal sealed record InputHost
         KeyboardBlocked = () => application.Gui.WantsKeyboard || application.InputKeyboardBlocked,
         PointerBlocked = () => application.Gui.WantsPointer || application.InputPointerBlocked,
         Gui = application.Gui,
-        ToGui = position => position - application.GuiPointerOrigin,
     };
 #endif
 }
@@ -68,7 +67,7 @@ internal sealed class InputDevices : IDisposable
     private Vector2? _mousePosition;
     private CursorMode _cursorMode;
     private float _pinchDistance;
-    private bool _touched;
+    private bool _touched, _keyboardWasBlocked;
 
     public InputDevices(IInputContext? context, InputHost host)
     {
@@ -113,11 +112,11 @@ internal sealed class InputDevices : IDisposable
     public bool Mouse(int? player, MouseButton button) => player is null or 0 && _buttons.Contains(button);
 
     /// <summary>The strongest value of the player's pad, or of every pad when <paramref name="player"/> is null.</summary>
-    public Vector2 Pad(int? player, Func<IGamepad, Vector2> read)
+    public Vector2 Pad(int? player, Func<IGamepad, float?, Vector2> read, float? deadZone)
     {
         var best = Vector2.Zero;
         for (var index = 0; index < _pads.Count; index++)
-            if (_pads[index] is { } pad && (player is null || player == index) && read(pad.Device) is var value && value.LengthSquared() > best.LengthSquared())
+            if (_pads[index] is { } pad && (player is null || player == index) && read(pad.Device, deadZone) is var value && value.LengthSquared() > best.LengthSquared())
                 best = value;
         return best;
     }
@@ -131,9 +130,18 @@ internal sealed class InputDevices : IDisposable
         return default;
     }
 
-    /// <param name="connected">Called with a pad that appeared since the last frame.</param>
-    /// <param name="disconnected">Called with a pad that is gone, whose player number is free again.</param>
-    public void Update(float seconds, Action<InputGamepad> connected, Action<InputGamepad> disconnected)
+    /// <summary>Forgets what happened while nobody called <see cref="Update"/>, such as in a paused game.</summary>
+    public void Skip()
+    {
+        _tappedKeys.Clear();
+        _tappedButtons.Clear();
+        _scrolled = 0;
+        _mousePosition = null;
+    }
+
+    /// <param name="connected">Receives the pads that appeared since the last frame.</param>
+    /// <param name="disconnected">Receives the pads that are gone, whose player numbers are free again.</param>
+    public void Update(float seconds, List<InputGamepad> connected, List<InputGamepad> disconnected)
     {
         Activity = null;
         LastPad = null;
@@ -146,7 +154,10 @@ internal sealed class InputDevices : IDisposable
 
     private void UpdateKeys()
     {
-        var blocked = _host.KeyboardBlocked?.Invoke() == true;
+        // The GUI has read this frame's keys already: the Escape that closed a dialog finds the keyboard free here, but is still the dialog's.
+        var taken = _host.KeyboardBlocked?.Invoke() == true;
+        var blocked = taken || _keyboardWasBlocked;
+        _keyboardWasBlocked = taken;
         _keys.Clear();
         foreach (var key in AllKeys)
         {
@@ -259,43 +270,62 @@ internal sealed class InputDevices : IDisposable
     private void UpdateGestures()
     {
         (Tapped, Swipe, Drag, Pinch) = (false, default, default, 0);
-        var free = _fingers.Where(static finger => !finger.Taken).ToArray();
-        foreach (var finger in free)
+        Finger? first = null, second = null;
+        var free = 0;
+        foreach (var finger in _fingers)
         {
+            if (finger.Taken) continue;
+            free++;
+            if (first is null) first = finger;
+            else second ??= finger;
             if (!finger.Reported) continue;
             var travel = finger.Position - finger.Start;
             if (finger.Seconds <= TapSeconds && travel.Length() <= TapDistance) Tapped = true;
             else if (finger.Seconds <= SwipeSeconds && travel.Length() >= SwipeDistance)
                 Swipe = MathF.Abs(travel.X) > MathF.Abs(travel.Y) ? new(MathF.Sign(travel.X), 0) : new(0, -MathF.Sign(travel.Y));
         }
-        if (free.Length == 1) Drag = new(free[0].Position.X - free[0].Previous.X, free[0].Previous.Y - free[0].Position.Y);
-        var distance = free.Length == 2 ? Vector2.Distance(free[0].Position, free[1].Position) : 0;
+        if (free == 1) Drag = new(first!.Position.X - first.Previous.X, first.Previous.Y - first.Position.Y);
+        var distance = free == 2 ? Vector2.Distance(first!.Position, second!.Position) : 0;
         if (distance > 1 && _pinchDistance > 1) Pinch = distance / _pinchDistance - 1;
         _pinchDistance = distance;
     }
 
-    private void UpdatePads(Action<InputGamepad> connected, Action<InputGamepad> disconnected)
+    private void UpdatePads(List<InputGamepad> connected, List<InputGamepad> disconnected)
     {
         for (var index = 0; index < _pads.Count; index++)
         {
-            if (_pads[index] is not { } pad || pad.IsConnected && _context!.Gamepads.Contains(pad.Device)) continue;
+            if (_pads[index] is not { } pad || pad.IsConnected && IsPresent(pad.Device)) continue;
             _pads[index] = null;
-            disconnected(pad);
+            disconnected.Add(pad);
         }
         if (_context is not null)
-            foreach (var device in _context.Gamepads)
-                if (device.IsConnected && !_pads.Exists(pad => pad?.Device == device)) connected(Connect(device));
+            for (var index = 0; index < _context.Gamepads.Count; index++)
+                if (_context.Gamepads[index] is { IsConnected: true } device && !IsKnown(device)) connected.Add(Connect(device));
         foreach (var pad in _pads)
             if (pad is not null && Used(pad.Device)) (Activity, LastPad) = (InputDeviceKind.Gamepad, pad);
 
         static bool Used(IGamepad pad)
         {
-            foreach (var button in pad.Buttons)
-                if (button.Pressed) return true;
+            for (var index = 0; index < pad.Buttons.Count; index++)
+                if (pad.Buttons[index].Pressed) return true;
             for (var side = 0; side < 2; side++)
                 if (GamepadActions.Stick(pad, side).Length() > 0.5f || GamepadActions.Trigger(pad, side) > 0.5f) return true;
             return false;
         }
+    }
+
+    private bool IsPresent(IGamepad device)
+    {
+        for (var index = 0; index < _context!.Gamepads.Count; index++)
+            if (_context.Gamepads[index] == device) return true;
+        return false;
+    }
+
+    private bool IsKnown(IGamepad device)
+    {
+        foreach (var pad in _pads)
+            if (pad?.Device == device) return true;
+        return false;
     }
 
     private InputGamepad Connect(IGamepad device)

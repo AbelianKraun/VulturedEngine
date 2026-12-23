@@ -363,6 +363,125 @@ public class InputActionsTests
         InputActionMap.Starter().Validate();
     }
 
+    [Fact]
+    public void The_escape_that_closes_a_dialog_does_not_also_pause()
+    {
+        var devices = new ScriptedInput("");
+        var gui = new Gui(new MonospaceMetrics());
+        var keys = new SilkGuiInput(devices);
+        using var input = new InputActions(devices, new([new("Gameplay", true, [new("Pause", InputActionType.Button, [new("Key/Escape")])])]), null,
+            new InputHost { Gui = gui, KeyboardBlocked = () => gui.WantsKeyboard });
+        gui.ShowModal(new Dialog("Paused"));
+        Step();
+
+        Step("key Escape down");
+        Assert.Empty(gui.Modals);
+        Assert.False(input.Action("Pause").Held);
+        Step();
+        Assert.False(input.Action("Pause").Held);
+        Step("key Escape up");
+        Step("key Escape down");
+        Assert.True(input.Action("Pause").Pressed);
+
+        void Step(string script = "")
+        {
+            devices.Run(script);
+            var events = new GuiInput();
+            keys.Drain(events, pointerBlocked: false, keyboardBlocked: false);
+            gui.Update(events, new(800, 600), Frame);
+            input.Update(Frame);
+        }
+    }
+
+    [Fact]
+    public void In_the_editors_play_mouse_and_fingers_reach_the_control_under_them()
+    {
+        var window = new ScriptedInput("");
+        var play = new Vultured.Editor.PlayInput(window) { PointerOrigin = new(300, 200) };
+        var gui = new Gui(new MonospaceMetrics());
+        gui.Root.Add(new TouchButton { Control = "Jump", Width = 80, Height = 80, HorizontalAlign = Align.Start, VerticalAlign = Align.Start });
+        gui.Update(new GuiInput(), new(800, 600), 0);
+        using var input = new InputActions(play, Map, null, new InputHost { Gui = gui });
+
+        Assert.True(Holds("mouse 340 240;button Left down"));
+        Assert.False(Holds("button Left up"));
+        Assert.True(Holds("touch 1 down 340 240"));
+        Assert.Equal(new Vector2(40, 40), input.Touches[0].Position);
+
+        bool Holds(string script)
+        {
+            window.Run(script);
+            input.Update(Frame);
+            return input.Action("Jump").Held;
+        }
+    }
+
+    [Fact]
+    public void A_game_that_keeps_its_own_input_setting_still_starts()
+    {
+        var storage = new SaveSection([]);
+        storage.Set("input", "pad");
+        using (var rig = new Rig(settings: storage)) rig.Input.Bind("Jump", 0, "Key/J");
+        Assert.Equal("pad", storage.Get("input", ""));
+
+        // Even a value where the bindings belong is no reason not to start.
+        var damaged = new SaveSection([]);
+        damaged.Set(InputActions.SettingsSection, "pad");
+        using var start = new Rig(settings: damaged);
+        Assert.Equal("Key/Space", start["Jump"].Bindings[0].Path);
+    }
+
+    [Fact]
+    public void A_button_held_before_the_first_look_at_one_player_is_held_and_not_pressed()
+    {
+        using var rig = new Rig();
+        rig.Step("key Space down;pad 0 A down");
+        rig.Step();
+        Assert.True(rig.Input.Action("Jump", player: 0) is { Held: true, Pressed: false });
+        rig.Input.UseSet("Menu");
+        rig.Step();
+        Assert.False(rig.Input.Action("Submit", player: 0).Held);
+        rig.Step("pad 0 A up;key Space up");
+        rig.Step("pad 0 A down");
+        Assert.True(rig.Input.Action("Submit", player: 0).Pressed);
+    }
+
+    [Fact]
+    public void Resetting_the_bindings_ends_a_rebind_of_one_that_goes_away()
+    {
+        using var rig = new Rig();
+        rig.Input.Bind("Fire", 2, "Key/F");
+        var rebind = rig.Input.Rebind("Fire", 3, device: InputDeviceKind.KeyboardMouse);
+        rig.Input.ResetBindings();
+        Assert.Equal(InputRebindState.Canceled, rebind.State);
+        rig.Step("key G down");
+        Assert.Equal(2, rig["Fire"].Bindings.Count);
+    }
+
+    [Fact]
+    public void What_happens_in_a_pause_does_not_arrive_after_it()
+    {
+        var devices = new ScriptedInput("");
+        using var input = new InputActions(devices, new([new("Gameplay", true, [
+            new("Jump", InputActionType.Button, [new("Key/Space")]), new("Look", InputActionType.Vector, [new("Mouse/Delta")])])]));
+        input.Update(Frame);
+        devices.Run("key Space down;key Space up;mouse 900 0;scroll 3");
+        input.Skip();
+        input.Update(Frame);
+        Assert.False(input.Action("Jump").Pressed);
+        Assert.Equal(Vector2.Zero, input.Vector("Look"));
+    }
+
+    [Fact]
+    public void An_idle_frame_makes_no_garbage()
+    {
+        using var rig = new Rig(InputActionMap.Starter());
+        for (var frame = 0; frame < 100; frame++) rig.Input.Update(Frame);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var frame = 0; frame < 100; frame++) rig.Input.Update(Frame);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
     /// <summary>Makes its action, moves its node with it and drops the action again.</summary>
     private sealed class Mover : Behaviour
     {
