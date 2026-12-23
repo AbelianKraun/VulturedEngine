@@ -87,5 +87,5 @@ internal static class DrawBatching
 
     /// <summary>A custom shader's own code reads the values as push constants, one set per draw.</summary>
     private static bool SameValues(in RenderItem a, in RenderItem b) =>
-        ReferenceEquals(a.Source, b.Source) && ReferenceEquals(a.Overrides, b.Overrides) || a.Values == b.Values;
+        ReferenceEquals(a.Source, b.Source) && ReferenceEquals(a.Overrides, b.Overrides) || a.Values == b.Values && a.Toon == b.Toon && a.Outline == b.Outline;
 }

@@ -52,6 +52,23 @@ internal sealed partial class ProjectAssets
         return settings.Parent is null ? settings : settings.Over(ReadParent(key, settings.Parent, instances));
     }
 
+    /// <summary>
+    /// As <see cref="ReadMaterial(string)"/>, but an instance whose parent is missing or circular reads as its own file has it,
+    /// with what is wrong in <paramref name="problem"/>, so it can be given another parent.
+    /// </summary>
+    internal SurfaceSettings ReadMaterial(string key, out string? problem)
+    {
+        problem = null;
+        try { return ReadMaterial(key); }
+        catch (Exception error) when (error is InvalidDataException or FileNotFoundException && File.Exists(CheckedPath(key)))
+        {
+            using var stream = Open(key);
+            if (JsonNode.Parse(stream) is not JsonObject document || ParseMaterial(document) is not { Parent: not null } own) throw;
+            problem = error.Message;
+            return own;
+        }
+    }
+
     private SurfaceSettings ReadParent(string key, string parent, List<string> instances)
     {
         if (!IsMaterial(parent)) throw new InvalidDataException($"The parent of '{key}' must be a {MaterialExtension} file, not '{parent}'.");

@@ -504,6 +504,15 @@ public sealed unsafe partial class GraphicsDevice : IDisposable
         throw new VulkanException($"No memory type with properties {properties}.");
     }
 
+    /// <summary>Whether the GPU has memory with all of <paramref name="properties"/>.</summary>
+    internal bool HasMemoryType(MemoryPropertyFlags properties)
+    {
+        Vk.GetPhysicalDeviceMemoryProperties(PhysicalDevice, out var memory);
+        for (var i = 0; i < memory.MemoryTypeCount; i++)
+            if ((memory.MemoryTypes[i].PropertyFlags & properties) == properties) return true;
+        return false;
+    }
+
     /// <summary>Records commands, submits them and blocks until the GPU has run them.</summary>
     public void SubmitAndWait(Action<CommandBuffer> record)
     {

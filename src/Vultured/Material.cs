@@ -380,7 +380,14 @@ public readonly record struct RenderItem(Mesh Mesh, Material Material, Matrix4x4
     internal SwappedMaps? Swapped { get; init; }
     internal SwappedTextures? Textures { get; init; }
 
-    internal MaterialValues Values => MaterialValues.Of(Source ?? Material, Overrides);
+    /// <summary>Where the values come from.</summary>
+    private Material Look => Source ?? Material;
+    internal MaterialValues Values => MaterialValues.Of(Look, Overrides);
+    /// <summary>The toon shading as the shaders read it. An instance of a custom shader draws with its parent but has its own.</summary>
+    internal Vector4 Toon => new(ToonMath.Ramp(Look.ShadingModel, Look.ToonRamp is not null, Look.ToonBands),
+        Math.Clamp(Look.ToonShadowThreshold, 0, 1), Math.Max(0, Look.ToonSpecularStrength), Math.Max(0, Look.ToonRimStrength));
+    /// <summary>The colour of the outline, and its width in pixels.</summary>
+    internal Vector4 Outline => new(Look.OutlineColor, ToonMath.Width(Look.OutlineWidth));
     internal Texture Albedo => Textures is not null && Swapped is { Maps: { Albedo: { } own } } ? own : Material.Albedo;
     internal Texture? NormalMap => Textures is not null && Swapped!.Maps.Replaces(MaterialProperties.NormalMap) ? Swapped.Maps.Normal : Material.NormalMap;
     internal Texture? MetallicRoughnessMap => Textures is not null && Swapped!.Maps.Replaces(MaterialProperties.MetallicRoughnessMap)

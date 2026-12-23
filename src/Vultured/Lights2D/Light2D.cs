@@ -144,6 +144,7 @@ public sealed class ShadowCaster2D
     /// <summary>Reads the sprite's pixels again, after a script has drawn on its texture.</summary>
     public void Refresh()
     {
+        if (_source.Texture is { } texture) SpriteOutlines.Forget(texture);
         _source = default;
         _stale = true;
     }
@@ -226,16 +227,16 @@ public sealed class ShadowCaster2D
     private static Vector2[][] TraceSprite(Sprite sprite, SpriteSettings settings, ShadowCaster2DSettings caster)
     {
         var (min, size) = (sprite.Min, sprite.Size);
-        if (settings.Mode != SpriteDrawMode.Simple || sprite.DrawnTexture is not { } texture || texture.ReadAlpha() is not { } mask)
+        if (settings.Mode != SpriteDrawMode.Simple || sprite.DrawnTexture is not { } texture || SpriteOutlines.Of(texture) is not { } outlines)
             return [[min, new(min.X + size.X, min.Y), min + size, new(min.X, min.Y + size.Y)]];
         // Regions are measured in the imported size, which a web export may have reduced.
-        var sheet = texture.Sprites;
+        var (sheet, mask) = (texture.Sprites, outlines.Mask);
         var scale = sheet is null ? Vector2.One : new((float)mask.Width / sheet.Width, (float)mask.Height / sheet.Height);
         var region = settings.Region is { Length: > 0 } name ? sheet?.Find(name) : null;
         var (left, top, width, height) = region is null ? (0, 0, mask.Width, mask.Height)
             : ((int)MathF.Round(region.X * scale.X), (int)MathF.Round(region.Y * scale.Y),
                 Math.Max(1, (int)MathF.Round(region.Width * scale.X)), Math.Max(1, (int)MathF.Round(region.Height * scale.Y)));
-        var loops = SpriteOutline.Trace(mask, left, top, width, height, caster.AlphaThreshold, caster.Tolerance);
+        var loops = outlines.Trace(left, top, width, height, caster.AlphaThreshold, caster.Tolerance);
         var mirrored = settings.FlipX != settings.FlipY;
         return [.. loops.Select(loop =>
         {

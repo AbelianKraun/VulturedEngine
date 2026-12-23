@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace Vultured;
 
@@ -10,6 +11,45 @@ internal sealed record AlphaMask(int Width, int Height, byte[] Alpha)
         var alpha = new byte[width * height];
         for (var index = 0; index < alpha.Length; index++) alpha[index] = rgba[index * 4 + 3];
         return new(width, height, alpha);
+    }
+}
+
+/// <summary>
+/// The opacity of a texture and the outlines traced from it, kept while the texture lives, because reading the pixels
+/// waits for the GPU. Every caster of an atlas shares them, and the frames of an animation are traced once.
+/// </summary>
+internal sealed class SpriteOutlines
+{
+    /// <summary>Enough for the regions of a large atlas; a slider dragged in the editor makes a new outline per step.</summary>
+    private const int MaxOutlines = 4096;
+    private static readonly ConditionalWeakTable<Texture, SpriteOutlines> Known = [];
+
+    private readonly Dictionary<(int Left, int Top, int Width, int Height, float Threshold, float Tolerance), List<Vector2[]>> _traced = [];
+    private readonly long _version;
+
+    public AlphaMask Mask { get; }
+
+    private SpriteOutlines(AlphaMask mask, long version) => (Mask, _version) = (mask, version);
+
+    /// <summary>The outlines of a texture, or null while it has no pixels to read.</summary>
+    public static SpriteOutlines? Of(Texture texture)
+    {
+        var version = (texture as DynamicTexture)?.Version ?? 0;
+        if (Known.TryGetValue(texture, out var known) && known._version == version) return known;
+        if (texture.ReadAlpha() is not { } mask) return null;
+        Known.AddOrUpdate(texture, known = new(mask, version));
+        return known;
+    }
+
+    public static void Forget(Texture texture) => Known.Remove(texture);
+
+    /// <summary>As <see cref="SpriteOutline.Trace"/>. The caller must not change the result.</summary>
+    public List<Vector2[]> Trace(int left, int top, int width, int height, float threshold, float tolerance)
+    {
+        var key = (left, top, width, height, threshold, tolerance);
+        if (_traced.TryGetValue(key, out var loops)) return loops;
+        if (_traced.Count == MaxOutlines) _traced.Clear();
+        return _traced[key] = SpriteOutline.Trace(Mask, left, top, width, height, threshold, tolerance);
     }
 }
 

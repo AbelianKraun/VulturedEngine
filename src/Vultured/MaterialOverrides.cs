@@ -120,6 +120,12 @@ public sealed record MaterialOverrides
     internal bool HasMaps => (Albedo ?? NormalMap ?? MetallicRoughnessMap ?? OcclusionMap ?? EmissiveMap) is not null
         || (AlbedoTexture ?? NormalTexture ?? MetallicRoughnessTexture ?? OcclusionTexture ?? EmissiveTexture) is not null;
 
+    internal bool HasMapsOf(MaterialOverrides other) => ReferenceEquals(this, other)
+        || (Albedo, NormalMap, MetallicRoughnessMap, OcclusionMap, EmissiveMap) == (other.Albedo, other.NormalMap, other.MetallicRoughnessMap, other.OcclusionMap, other.EmissiveMap)
+        && ReferenceEquals(AlbedoTexture, other.AlbedoTexture) && ReferenceEquals(NormalTexture, other.NormalTexture)
+        && ReferenceEquals(MetallicRoughnessTexture, other.MetallicRoughnessTexture) && ReferenceEquals(OcclusionTexture, other.OcclusionTexture)
+        && ReferenceEquals(EmissiveTexture, other.EmissiveTexture);
+
     /// <summary>These overrides with <paramref name="texture"/> in <paramref name="map"/>; null goes back to the material's.</summary>
     public MaterialOverrides With(MaterialMap map, Texture? texture) => map switch
     {

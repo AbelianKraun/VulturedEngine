@@ -55,7 +55,10 @@ internal sealed class Light2DPacker
     private readonly List<Vector4> _points = [];
     private readonly List<ShadowEdge2D> _edges = [];
     private readonly Dictionary<(int, bool), int> _split = [];
-    private int[] _groups = [0], _codes = [0];
+    private readonly Dictionary<uint, int> _casterRows = [];
+    private readonly List<ShadowEdge2D> _kept = [];
+    private int[] _groups = [], _divided = [], _codes = [];
+    private int _layers;
     private bool _warned;
 
     public ReadOnlySpan<GpuLight2D> Lights => CollectionsMarshal.AsSpan(_lights);
@@ -65,7 +68,7 @@ internal sealed class Light2DPacker
     /// <summary>Rows of the shadow map in use.</summary>
     public int Rows { get; private set; }
     /// <summary>What a sprite of each sorting layer carries: its group, plus 32 times the number of its shadow row, from 1, or nothing.</summary>
-    public ReadOnlySpan<int> LayerCodes => _codes;
+    public ReadOnlySpan<int> LayerCodes => _codes.AsSpan(0, _layers);
 
     public void Clear()
     {
@@ -73,7 +76,7 @@ internal sealed class Light2DPacker
         _points.Clear();
         _edges.Clear();
         Rows = 0;
-        _codes = [0];
+        _layers = 0;
     }
 
     /// <param name="imageLayer">Where the image of a sprite light is among the light images, or -1.</param>
@@ -124,39 +127,39 @@ internal sealed class Light2DPacker
         foreach (var index in _seen)
             if (!_sets.Contains(frame.Lights[index].Layers)) _sets.Add(frame.Lights[index].Layers);
 
-        _groups = new int[frame.LayerCount];
+        _layers = frame.LayerCount;
+        if (_codes.Length < _layers) (_groups, _divided, _codes) = (new int[_layers], new int[_layers], new int[_layers]);
+        Array.Clear(_groups);
         var count = 1;
         foreach (var set in _sets)
         {
             _split.Clear();
             var next = 0;
-            var divided = new int[_groups.Length];
-            for (var layer = 0; layer < _groups.Length; layer++)
+            for (var layer = 0; layer < _layers; layer++)
             {
                 var key = (_groups[layer], set.Contains(layer));
                 if (!_split.TryGetValue(key, out var group)) _split.Add(key, group = next++);
-                divided[layer] = group;
+                _divided[layer] = group;
             }
             if (next > MaxGroups)
             {
                 Warn($"The 2D lights and shadow casters tell more than {MaxGroups} groups of sorting layers apart; some layers share their light.");
                 break;
             }
-            (_groups, count) = (divided, next);
+            (_groups, _divided, count) = (_divided, _groups, next);
         }
 
-        _codes = new int[_groups.Length];
-        var rows = new Dictionary<uint, int>();
-        for (var layer = 0; layer < _groups.Length; layer++)
+        _casterRows.Clear();
+        for (var layer = 0; layer < _layers; layer++)
         {
             var casters = 0u;
             for (var set = 0; set < _casterSets.Count; set++)
                 if (_casterSets[set].Contains(layer)) casters |= 1u << set;
             var row = 0;
-            if (casters != 0 && !rows.TryGetValue(casters, out row)) rows.Add(casters, row = rows.Count + 1);
+            if (casters != 0 && !_casterRows.TryGetValue(casters, out row)) _casterRows.Add(casters, row = _casterRows.Count + 1);
             _codes[layer] = _groups[layer] + 32 * row;
         }
-        return rows.Count;
+        return _casterRows.Count;
     }
 
     private void AddShadows(Lights2DFrame frame, uint layerMask, ref GpuLight2D light, float range, in SortingLayerSet lit, int shadowGroups, float strength)
@@ -212,7 +215,8 @@ internal sealed class Light2DPacker
             (turns[index * 2], turns[index * 2 + 1]) = (MathF.Atan2(sides[index].A.Y, sides[index].A.X), MathF.Atan2(sides[index].B.Y, sides[index].B.X));
         turns.Sort();
 
-        var (kept, range) = (new List<ShadowEdge2D>(sides.Length), sides[0].Range);
+        _kept.Clear();
+        var range = sides[0].Range;
         var last = -1;
         for (var step = 0; step < turns.Length; step++)
         {
@@ -225,13 +229,13 @@ internal sealed class Light2DPacker
             if (farthest >= 0)
             {
                 var end = Cut(sides[farthest], to);
-                if (farthest == last) kept[^1] = kept[^1] with { B = end };
-                else kept.Add(new() { A = Cut(sides[farthest], from), B = end, Range = range });
+                if (farthest == last) _kept[^1] = _kept[^1] with { B = end };
+                else _kept.Add(new() { A = Cut(sides[farthest], from), B = end, Range = range });
             }
             last = farthest;
         }
         _edges.RemoveRange(start, sides.Length);
-        _edges.AddRange(kept);
+        _edges.AddRange(_kept);
 
         // How far along a direction the side is, or null beside it.
         static float? Reach(in ShadowEdge2D side, Vector2 direction)
@@ -260,7 +264,7 @@ internal sealed class Light2DPacker
         var count = _edges.Count - start;
         if (count == 0) return;
         var rows = 0ul;
-        for (var layer = 0; layer < _codes.Length; layer++)
+        for (var layer = 0; layer < _layers; layer++)
             if (casts.Contains(layer) && lit.Contains(layer) && _codes[layer] >= 32) rows |= 1ul << _codes[layer] / 32 - 1;
         if (rows == 0)
         {

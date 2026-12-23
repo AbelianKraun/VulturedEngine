@@ -72,7 +72,7 @@ public class Texture : IDisposable
     internal byte[]? Pixels { get; }
     internal bool IsDisposed { get; private set; }
 
-    /// <summary>The opacity of the image, or null when its pixels are gone. A package image is decoded for it: read it once and keep it.</summary>
+    /// <summary>The opacity of the image, or null when its pixels are gone. A package image is decoded for it: <see cref="SpriteOutlines"/> reads it once and keeps it.</summary>
     internal AlphaMask? ReadAlpha()
     {
         if (IsDisposed) return null;

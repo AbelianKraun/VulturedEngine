@@ -217,7 +217,7 @@ public sealed unsafe partial class Renderer
                 defaultLayer ? flames : default);
             PrepareTrails(slot, camera, in uniforms.ViewProjection, defaultLayer ? trails : default);
             PrepareObjects(ref data, prepareSkin: false);
-            PrepareSprites(slot, camera, in uniforms.ViewProjection, view.LayerMask);
+            PrepareSprites(slot, camera, in uniforms.ViewProjection, view.LayerMask, debugView);
             var textDraws = _worldText.Prepare(slot, camera, in uniforms.ViewProjection, size.Height,
                 new Vector4(frameLighting.SkyHorizon, Math.Max(0, WorldTextFogDensity)), defaultLayer ? worldTexts : default);
             Stats = Stats with
@@ -237,6 +237,8 @@ public sealed unsafe partial class Renderer
                 Sprites = total.Sprites + Stats.Sprites,
                 TileChunks = total.TileChunks + Stats.TileChunks,
                 SpriteDraws = total.SpriteDraws + Stats.SpriteDraws,
+                Lights2D = total.Lights2D + Stats.Lights2D,
+                ShadowEdges2D = total.ShadowEdges2D + Stats.ShadowEdges2D,
                 VisibleDecals = total.VisibleDecals + Stats.VisibleDecals,
                 VisibleProjectors = total.VisibleProjectors + Stats.VisibleProjectors,
                 ProjectorShadowMaps = total.ProjectorShadowMaps + Stats.ProjectorShadowMaps,
@@ -287,7 +289,7 @@ public sealed unsafe partial class Renderer
                         defaultLayer ? flames : default);
                     PrepareTrails(slot, camera, in uniforms.ViewProjection, defaultLayer ? trails : default);
                     PrepareObjects(ref data, prepareSkin: false);
-                    PrepareSprites(slot, camera, in uniforms.ViewProjection, view.LayerMask);
+                    PrepareSprites(slot, camera, in uniforms.ViewProjection, view.LayerMask, debugView);
                     _worldText.Prepare(slot, camera, in uniforms.ViewProjection, size.Height,
                         new Vector4(frameLighting.SkyHorizon, Math.Max(0, WorldTextFogDensity)), defaultLayer ? worldTexts : default);
                     if (terrainVisible) _terrain.Prepare(slot, camera.Position, in frustum, _cascadeViews, _weatherFrustum);

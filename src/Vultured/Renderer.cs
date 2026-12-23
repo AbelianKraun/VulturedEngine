@@ -652,7 +652,8 @@ public sealed unsafe partial class Renderer : IDisposable
             else PlanViews(views);
         }
         PrepareObjectMotion(items, views);
-        PlanLocalShadows(WeatherLights(pointLights, default, uint.MaxValue), spotLights, rectLights, LocalShadowEye(camera));
+        PointShadowFacesDrawn = SpotShadowMapsDrawn = 0;
+        PlanLocalShadows(WeatherLights(pointLights, default, uint.MaxValue), spotLights, rectLights, camera.Position);
         FrameUniforms uniforms = default;
         if (!useViews)
         {
@@ -681,7 +682,7 @@ public sealed unsafe partial class Renderer : IDisposable
             PrepareParticles(_frameIndex, camera, uniforms.ViewProjection, emitters, flames);
             PrepareTrails(_frameIndex, camera, uniforms.ViewProjection, trails);
             PrepareObjects(ref frame, rayItems: UseRayGeometry ? items : default);
-            PrepareSprites(_frameIndex, camera, in uniforms.ViewProjection, uint.MaxValue);
+            PrepareSprites(_frameIndex, camera, in uniforms.ViewProjection, uint.MaxValue, debugView);
             var textDraws = _worldText.Prepare(_frameIndex, camera, uniforms.ViewProjection, _swapchain.Extent.Height,
                 new Vector4(frameLighting.SkyHorizon, Math.Max(0, WorldTextFogDensity)), worldTexts);
             Stats = Stats with
@@ -795,7 +796,7 @@ public sealed unsafe partial class Renderer : IDisposable
                 if (casts) casterCount++;
             }
             if (!cameraView.Intersects(bounds)
-                && (hullView is not { } padded || blended || ToonMath.Width(item.Material.OutlineWidth) == 0
+                && (hullView is not { } padded || blended || item.Outline.W == 0
                     || !padded.Intersects(bounds))) continue;
             if (item.MotionKey is Node node && _occludedNodes.Contains(node))
             {
@@ -1423,10 +1424,8 @@ public sealed unsafe partial class Renderer : IDisposable
             ShadowCascade = cascade,
             Features = item.NormalMap?.IsBc5 == true ? 512u : 0u,
             ReceiverMask = item.LayerMask,
-            Toon = new Vector4(ToonMath.Ramp(material.ShadingModel, material.ToonRamp is not null, material.ToonBands),
-                Math.Clamp(material.ToonShadowThreshold, 0, 1), Math.Max(0, material.ToonSpecularStrength),
-                Math.Max(0, material.ToonRimStrength)),
-            Outline = new Vector4(material.OutlineColor, ToonMath.Width(material.OutlineWidth)),
+            Toon = item.Toon,
+            Outline = item.Outline,
         };
         var size = ToonObjectPushBytes;
         if (layered)

@@ -13,6 +13,7 @@ internal sealed class MaterialInstanceScript : KeyScript
 {
     private const int Size = 64, Middle = 12;
     private readonly List<(Node Node, Material Material, MaterialOverrides? Overrides)> _balls = [];
+    private readonly Dictionary<Node, Material> _own = [];
     private Material _parent = null!, _instance = null!;
     private Texture _stripes = null!, _dots = null!;
     private Mesh _sphere = null!;
@@ -97,7 +98,10 @@ internal sealed class MaterialInstanceScript : KeyScript
                 continue;
             }
             var values = App.GetMaterialValues(node)!.Value;
-            var own = App.CreateMaterial(values.BaseColor, renderer.Overrides?.AlbedoTexture ?? material.Albedo);
+            // Materials live as long as the app, so each ball keeps the one it got the first time.
+            if (!_own.TryGetValue(node, out var own)) _own.Add(node, own = App.CreateMaterial(values.BaseColor, material.Albedo));
+            own.BaseColor = values.BaseColor;
+            App.SetMaterialAlbedo(own, renderer.Overrides?.AlbedoTexture ?? material.Albedo);
             (own.Metallic, own.Roughness, own.EmissiveColor) = (values.Metallic, values.Roughness, values.EmissiveColor);
             (own.Uv, own.ShadingModel) = (values.Uv, material.ShadingModel);
             renderer.Material = own;

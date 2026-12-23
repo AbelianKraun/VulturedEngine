@@ -150,11 +150,11 @@ internal struct GpuReflectionProbe
         // A mirrored or skewed node still gets a right-handed frame, which the capture cameras need.
         z = Vector3.Normalize(z);
         y = Vector3.Cross(z, x);
-        var center = settings.Offset * scale;
+        var center = Along(settings.Offset);
         var sphere = settings.Shape == ReflectionProbeShape.Sphere;
         var extent = sphere ? new Vector3(settings.Radius * MathF.Max(scale.X, MathF.Max(scale.Y, scale.Z))) : settings.Size * scale * 0.5f;
         var (boxCenter, half) = settings.ProjectionSize == Vector3.Zero
-            ? (center, extent) : (settings.ProjectionOffset * scale, settings.ProjectionSize * scale * 0.5f);
+            ? (center, extent) : (Along(settings.ProjectionOffset), settings.ProjectionSize * scale * 0.5f);
         var position = world.Translation;
         return new GpuReflectionProbe
         {
@@ -162,6 +162,13 @@ internal struct GpuReflectionProbe
             Center = new(center, settings.BlendDistance), Extent = new(extent, sphere ? 1 : 0),
             BoxMin = new(boxCenter - half, settings.BoxProjection ? 1 : 0), BoxMax = new(boxCenter + half, settings.Intensity),
         };
+
+        // An axis of a mirrored node may point away from the frame's.
+        Vector3 Along(Vector3 offset)
+        {
+            var placed = Vector3.TransformNormal(offset, world);
+            return new(Vector3.Dot(placed, x), Vector3.Dot(placed, y), Vector3.Dot(placed, z));
+        }
     }
 
     /// <summary>World to the probe's frame; probeLocal in the shaders.</summary>
@@ -212,7 +219,10 @@ internal sealed class ReflectionProbes
     private readonly HashSet<ReflectionProbe> _all = [];
 
     /// <summary>The visible probes with valid settings: priority down, then volume up, then hierarchy order.</summary>
-    internal IReadOnlyList<Item> Items => _items;
+    internal List<Item> Items => _items;
+
+    /// <summary>Whether a visible probe takes new pictures on its own.</summary>
+    internal bool AnyRealtime { get; private set; }
 
     /// <summary>Whether a loaded scene still has the probe, visible or not.</summary>
     internal bool Contains(ReflectionProbe probe) => _all.Contains(probe);
@@ -221,6 +231,7 @@ internal sealed class ReflectionProbes
     {
         _items.Clear();
         _all.Clear();
+        AnyRealtime = false;
         foreach (var scene in scenes) Visit(scene.Root, scene, true);
         return this;
     }
@@ -237,6 +248,7 @@ internal sealed class ReflectionProbes
                 var half = placed.Extent;
                 var volume = half.W > 0 ? MathF.PI * 4 / 3 * half.X * half.X * half.X : 8 * half.X * half.Y * half.Z;
                 var item = new Item(probe, settings, placed, volume);
+                AnyRealtime |= settings.Mode == ReflectionProbeMode.Realtime;
                 var index = _items.Count;
                 while (index > 0 && Before(item, _items[index - 1])) index--;
                 _items.Insert(index, item);
@@ -312,7 +324,7 @@ internal sealed class ReflectionProbeQueue
     /// </summary>
     internal int Plan(ReflectionProbes probes, double now, int budget, Func<ReflectionProbes.Item, bool> reaches)
     {
-        if (Current is { } current && !probes.Items.Any(item => item.Probe == current)) Drop();
+        if (Current is not null && !Shown(probes, Current)) Drop();
         if (Current is null)
         {
             Current = Next(probes, now, budget, reaches);
@@ -321,6 +333,13 @@ internal sealed class ReflectionProbeQueue
             Current.Requested = false;
         }
         return Current.HasPicture ? Math.Clamp(budget, 0, Faces - Face) : Faces - Face;
+    }
+
+    private static bool Shown(ReflectionProbes probes, ReflectionProbe probe)
+    {
+        foreach (var item in probes.Items)
+            if (item.Probe == probe) return true;
+        return false;
     }
 
     private static ReflectionProbe? Next(ReflectionProbes probes, double now, int budget, Func<ReflectionProbes.Item, bool> reaches)

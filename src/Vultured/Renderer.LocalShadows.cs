@@ -65,10 +65,9 @@ public sealed unsafe partial class Renderer
     private bool HasLocalShadows => _localShadows.Points + _localShadows.Cones > 0;
 
     private void PlanLocalShadows(ReadOnlySpan<PointLight> points, ReadOnlySpan<SpotLight> spots,
-        ReadOnlySpan<RectLight> rects, Vector3 cameraPosition)
+        ReadOnlySpan<RectLight> rects, Vector3 eye)
     {
-        PointShadowFacesDrawn = SpotShadowMapsDrawn = 0;
-        _localShadows.Plan(points, spots, rects, cameraPosition, _settings);
+        _localShadows.Plan(points, spots, rects, eye, _settings);
         // Two layers at least: a single one would get a 2D view, and the shaders sample an array.
         var layers = (uint)Math.Max(2, _localShadows.LayersUsed);
         if (!HasLocalShadows || (_localShadowAtlas is { } atlas && atlas.LayerViews.Length >= layers)) return;

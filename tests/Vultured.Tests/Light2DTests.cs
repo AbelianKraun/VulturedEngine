@@ -405,4 +405,56 @@ public sealed class Light2DTests
         "angle" => new Light2DSettings { InnerAngle = 1, OuterAngle = 0.5f },
         _ => new Light2DSettings { Points = [default, Vector2.One] },
     }).Validate());
+
+    [Fact]
+    public void The_frames_of_an_animated_sprite_read_the_pixels_once()
+    {
+        var scene = new Scene();
+        scene.CreateLight2D("Lamp", new(-4, 0, 0), new() { Radius = 20 });
+        using var atlas = new DynamicTexture(16, 8, Image(16, 8, (x, y) => x < 8 ? y < 4 : x < 12))
+        {
+            Sprites = new SpriteSheet(16, 8, [new("0", 0, 0, 8, 8), new("1", 8, 0, 8, 8)]),
+        };
+        var node = scene.CreateSprite("Runner", default, new() { Region = "0", PixelsPerUnit = 8 });
+        node.Runtime.Sprite!.Texture = atlas;
+        node.Components = node.Components! with { ShadowCaster2D = new() { Tolerance = 0 } };
+        Pack(scene);
+        var pixels = SpriteOutlines.Of(atlas);
+        var first = node.Runtime.ShadowCaster2D!.Outline[0].Order(Comparer<Vector2>.Create((a, b) => (a.X, a.Y).CompareTo((b.X, b.Y)))).ToArray();
+        Assert.Equal([new(-0.5f, 0), new(-0.5f, 0.5f), new(0.5f, 0), new(0.5f, 0.5f)], first);
+
+        // The second frame is another outline of the same pixels, and a new stroke on them is read when a frame needs it.
+        node.Components = node.Components with { Sprite = node.Components.Sprite! with { Region = "1" } };
+        Pack(scene);
+        Assert.Equal((-0.5f, 0f), (node.Runtime.ShadowCaster2D.Outline[0].Min(at => at.X), node.Runtime.ShadowCaster2D.Outline[0].Max(at => at.X)));
+        Assert.Same(pixels, SpriteOutlines.Of(atlas));
+        atlas.SetPixels(new(0, 0, 8, 8), Image(8, 8, (_, _) => true));
+        node.Components = node.Components with { Sprite = node.Components.Sprite! with { Region = "0" } };
+        Pack(scene);
+        Assert.Equal(-0.5f, node.Runtime.ShadowCaster2D.Outline[0].Min(at => at.Y));
+    }
+
+    [Fact]
+    public void Lights_among_concave_casters_make_no_garbage()
+    {
+        var scene = new Scene();
+        using var texture = new DynamicTexture(24, 8, Image(24, 8, (x, _) => x is < 8 or >= 16));
+        for (var index = 0; index < 8; index++)
+        {
+            scene.CreateLight2D("Lamp", new(index - 4, 2, 0), new() { Radius = 20 });
+            var node = scene.CreateSprite("Gate", new(index * 2 - 8, 0, 0), new() { PixelsPerUnit = 8, Lit = true });
+            node.Runtime.Sprite!.Texture = texture;
+            node.Components = node.Components! with { ShadowCaster2D = new() };
+        }
+        var frame = new Lights2DFrame();
+        scene.CollectLights2D(frame);
+        var (camera, packer) = (Flat(), new Light2DPacker());
+        var view = WebSceneRendering.ViewProjection(camera, 1);
+        Func<Texture, int> layer = _ => 0;
+        packer.Prepare(camera, view, frame, uint.MaxValue, layer);
+        Assert.True(packer.Edges.Length > 0);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var pass = 0; pass < 10; pass++) packer.Prepare(camera, view, frame, uint.MaxValue, layer);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
 }

@@ -27,9 +27,10 @@ public sealed unsafe partial class Renderer
     }
 
     /// <summary>Packs the view's sprites and adds them to <see cref="Stats"/>. Call it after the view's meshes are classified.</summary>
-    private void PrepareSprites(int slot, Camera camera, in Matrix4x4 viewProjection, uint layerMask)
+    private void PrepareSprites(int slot, Camera camera, in Matrix4x4 viewProjection, uint layerMask, DebugView debugView = DebugView.Lit)
     {
-        if (HasLitSprites()) _lights2D.Prepare(slot, camera, in viewProjection, Lights2D, layerMask, _settings.SpriteLighting, _imageLayer2D);
+        // The debug views draw unlit sprites with the lit shader too, which reads the lights.
+        if (HasLitSprites() || debugView != DebugView.Lit && Sprites.Count + Tilemaps.Count > 0) _lights2D.Prepare(slot, camera, in viewProjection, Lights2D, layerMask, _settings.SpriteLighting, _imageLayer2D);
         else _lights2D.Clear();
         var (sprites, chunks, draws) = _sprites.Prepare(slot, camera, in viewProjection, CollectionsMarshal.AsSpan(Sprites),
             CollectionsMarshal.AsSpan(Tilemaps), layerMask, _settings.SpriteSort, _lights2D.LayerCodes);

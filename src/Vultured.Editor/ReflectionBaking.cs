@@ -17,6 +17,7 @@ internal sealed partial class EditorApp
 
     private void StartReflectionBake()
     {
+        if (EditingPrefab) throw new InvalidOperationException("Close the prefab first: baked data belongs to a scene.");
         var probes = new ReflectionProbes().Refresh([_editScene]).Items.Select(item => (item.Probe, item.Probe.CaptureCount)).ToArray();
         if (probes.Length == 0) throw new InvalidOperationException("The scene has no visible Reflection probe. Add the component to an object first.");
         foreach (var (probe, _) in probes) probe.Retake();
@@ -59,7 +60,7 @@ internal sealed partial class EditorApp
             Window.Close();
             return;
         }
-        EndReflectionBake("Reflection probes saved. Save the scene to keep their asset reference.");
+        EndReflectionBake("The reflection probes could not be saved.");
         Try(() =>
         {
             var key = _project.SaveBake(run.Name, "probes", stream.ToArray());
@@ -68,6 +69,7 @@ internal sealed partial class EditorApp
                 _editScene.Reflections = bake;
                 _editScene.Baking = _editScene.Baking with { ReflectionAsset = key };
             });
+            _bakeStatus = "Reflection probes saved. Save the scene to keep their asset reference.";
         });
     }
 }

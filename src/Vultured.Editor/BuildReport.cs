@@ -29,6 +29,14 @@ internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, Bui
     internal static bool UsesPhysX(NodeComponents? c) => c is { Body: not null } or { Character: not null }
         or { Joint: not null } or { Path.Collision: true } or { Ragdoll: not null } or { Vehicle: not null };
 
+    /// <summary>A hidden probe is not baked.</summary>
+    private static bool Visible(Node? node)
+    {
+        for (; node is not null; node = node.Parent)
+            if (!node.Visible) return false;
+        return true;
+    }
+
     internal static IEnumerable<BuildWarning> WebWarnings(SceneFile file)
     {
         var scene = file.Scene;
@@ -66,8 +74,8 @@ internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, Bui
                 yield return Warning("Post volume", "The browser omits the volume's depth of field and motion blur.");
             if (c.ReflectionProbe is { Mode: ReflectionProbeMode.Realtime })
                 yield return Warning("Reflection probe", "The browser keeps the probe's baked picture: it takes none at runtime.");
-            if (c.ReflectionProbe is not null && scene.Baking.ReflectionAsset is null)
-                yield return Warning("Reflection probe", "The probe has no baked picture, so the browser reflects the sky here. Bake the reflection probes.");
+            if (c.ReflectionProbe is not null && Visible(node) && scene.Reflections?.Find(BakeIds.Of(node)) is null)
+                yield return Warning("Reflection probe", "The probe has no baked picture, so the browser reflects the sky here. Bake the reflection probes again.");
             if (c.PointLight is { CastShadows: true } && rendering.PointShadowBudget > 0)
                 yield return Warning("Point shadows", "Point lights illuminate objects without casting shadows.");
             if (c is { SpotLight.CastShadows: true } or { AreaLight.CastShadows: true } && rendering.SpotShadowBudget > 0)

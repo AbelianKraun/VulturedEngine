@@ -41,6 +41,7 @@ internal sealed class SpriteBatcher
     private const int Additive = 4096;
 
     private int[] _layerCodes = [];
+    private int _layerCodeCount;
     private Vector2? _parallaxEye;
     private float _pixelGrid;
     private readonly List<SpriteBatch> _batches = [];
@@ -65,7 +66,8 @@ internal sealed class SpriteBatcher
     public int Prepare(Camera camera, in Matrix4x4 viewProjection, ReadOnlySpan<SpriteItem> items, ReadOnlySpan<TilemapItem> maps, uint layerMask,
         SpriteSortMode sort, ReadOnlySpan<int> layerCodes = default)
     {
-        _layerCodes = layerCodes.ToArray();
+        Grow(ref _layerCodes, _layerCodeCount = layerCodes.Length);
+        layerCodes.CopyTo(_layerCodes);
         InstanceCount = ChunkCount = 0;
         _batches.Clear();
         _spaces.Clear();
@@ -115,7 +117,7 @@ internal sealed class SpriteBatcher
     /// <see cref="Light2DPacker.LayerCodes"/> has it, and whether it is additive.
     /// </summary>
     private float Code(int layer, SpriteBlend blend = SpriteBlend.Alpha) =>
-        (layer < _layerCodes.Length ? _layerCodes[layer] : 0) + (blend == SpriteBlend.Additive ? Additive : 0);
+        (layer < _layerCodeCount ? _layerCodes[layer] : 0) + (blend == SpriteBlend.Additive ? Additive : 0);
 
     /// <summary>Smaller keys draw first: 8 bits of sorting layer, 16 of order in layer and 32 of distance or height.</summary>
     internal static ulong SortKey(in SpriteItem item, Vector3 eye, Vector3 forward, SpriteSortMode sort)

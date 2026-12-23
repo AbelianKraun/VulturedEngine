@@ -132,8 +132,10 @@ public sealed class MeshRenderer
     internal SwappedMaps? SwappedFor(Material material, Scene scene)
     {
         var overrides = Overrides;
-        if (!ReferenceEquals(overrides, _mapsFrom) || scene.ResolveSceneTexture != _mapsResolver)
-            (_mapsFrom, _mapsResolver, _nodeMaps) = (overrides, scene.ResolveSceneTexture, Resolve(overrides, scene));
+        // A script may change the numbers every frame, and the textures stay as they were resolved.
+        if (!(overrides ?? MaterialOverrides.Empty).HasMapsOf(_mapsFrom ?? MaterialOverrides.Empty) || scene.ResolveSceneTexture != _mapsResolver)
+            (_mapsResolver, _nodeMaps) = (scene.ResolveSceneTexture, Resolve(overrides, scene));
+        _mapsFrom = overrides;
         var maps = _nodeMaps.Over(material.Maps);
         if (maps.Replaced == 0) return _swapped = null;
         return _swapped?.Maps == maps ? _swapped : _swapped = new(maps);

@@ -184,9 +184,15 @@ public sealed class ReflectionProbeTests : IDisposable
         var node = scene.CreateReflectionProbe("Room", default, new() { Mode = ReflectionProbeMode.Realtime });
         string[] Warnings() => [.. BuildReport.WebWarnings(new("Main", scene, "")).Where(item => item.NodeId == node.Id).Select(item => item.Message)];
         Assert.Equal(2, Warnings().Length);
-        scene.Baking = scene.Baking with { ReflectionAsset = "Main.0.probes" };
+        scene.Reflections = new([new(BakeIds.Of(node), 16, new uint[ReflectionPicture.TexelCount(16)])]);
         Assert.Contains("baked picture", Assert.Single(Warnings()));
         node.Components = new() { ReflectionProbe = new() };
+        Assert.Empty(Warnings());
+
+        // A probe added after the bake has no picture in it. A hidden one is never baked.
+        node = scene.CreateReflectionProbe("New", default, new());
+        Assert.Contains("Bake", Assert.Single(Warnings()));
+        node.Visible = false;
         Assert.Empty(Warnings());
     }
 
@@ -201,5 +207,27 @@ public sealed class ReflectionProbeTests : IDisposable
         var settings = type.Serialize(new ReflectionProbeSettings());
         settings["shape"] = shape;
         Assert.Equal(shown, EditorApp.ShowsField(new Node("Room"), type, field, settings));
+    }
+
+    [Theory]
+    [InlineData(1, 1, 1)]
+    [InlineData(-1, 1, 1)]
+    [InlineData(1, -1, 1)]
+    [InlineData(1, 1, -1)]
+    [InlineData(-2, 1, -3)]
+    public void The_volume_of_a_mirrored_object_stays_where_its_box_is(float x, float y, float z)
+    {
+        var world = Matrix4x4.CreateScale(x, y, z) * Matrix4x4.CreateRotationY(0.7f) * Matrix4x4.CreateTranslation(1, 2, 3);
+        var settings = new ReflectionProbeSettings { Size = new(4, 2, 4), Offset = new(3, 5, 1), ProjectionSize = new(4, 2, 4), ProjectionOffset = new(3, 5, 1), BlendDistance = 0 };
+        var probe = GpuReflectionProbe.Create(settings, world)!.Value;
+        Assert.Equal(1, probe.Weight(Vector3.Transform(settings.Offset, world)));
+        Assert.Equal(1, probe.Weight(Vector3.Transform(settings.Offset + new Vector3(1.9f, -0.9f, 1.9f), world)));
+        Assert.Equal(0, probe.Weight(Vector3.Transform(-settings.Offset, world)));
+
+        // From the centre straight up: the middle of the ceiling.
+        var centre = Vector3.Transform(settings.ProjectionOffset, world);
+        var hit = probe.Direction(centre, Vector3.UnitY);
+        var seen = world.Translation + hit.X * probe.AxisX.AsVector3() + hit.Y * probe.AxisY.AsVector3() + hit.Z * probe.AxisZ.AsVector3();
+        Assert.Equal(0, Vector3.Distance(centre + Vector3.UnitY, seen), 3);
     }
 }

@@ -17,11 +17,13 @@ public sealed unsafe partial class Renderer
     private DescriptorSet _probeInput;
     private int _probeFaces;
     private bool _capturingProbe;
+    private readonly List<Frustum> _probeFrusta = [];
+    private Func<ReflectionProbes.Item, bool>? _probeInView;
 
     /// <summary>The Reflection probes of the loaded scenes, up to date for the frame.</summary>
     internal ReflectionProbes ReflectionProbes { get; } = new();
 
-    /// <summary>Takes one whole picture per frame, whatever the scene's budget, and plans the lamps' shadows around it.</summary>
+    /// <summary>Takes one whole picture per frame, whatever the scene's budget.</summary>
     internal bool BakingReflections { get; set; }
 
     /// <summary>Faces of Reflection probe pictures drawn in the last frame.</summary>
@@ -30,33 +32,37 @@ public sealed unsafe partial class Renderer
     /// <summary>The probes' current pictures for a bake file. Call it between frames; it waits for the GPU.</summary>
     internal List<ReflectionPicture> ReadReflectionPictures(IReadOnlyList<ReflectionProbe> probes) => _probeMaps.Read(probes);
 
-    private Vector3 LocalShadowEye(Camera camera) =>
-        BakingReflections && _probeFaces > 0 ? _probeQueue.Current!.Node.WorldMatrix.Translation : camera.Position;
-
     /// <summary>Plans the frame's captures. The frame's fence has signaled, so its descriptor set can change.</summary>
     private void PrepareReflectionProbes(Camera camera, ReadOnlySpan<View> views)
     {
+        ReflectionProbeFacesDrawn = 0;
         _probeMaps.Refresh(ReflectionProbes);
-        List<Frustum> frusta = [];
+        _probeFrusta.Clear();
         var window = new Vector2(_swapchain.Extent.Width, _swapchain.Extent.Height);
-        if (views.IsEmpty) frusta.Add(new(camera.ViewProjection(window.X / window.Y)));
+        if (views.IsEmpty) _probeFrusta.Add(new(camera.ViewProjection(window.X / window.Y)));
         foreach (var view in views)
         {
             var size = view.Target is { } target ? new Vector2(target.Width, target.Height) : window;
             var area = view.Viewport.Resolve(new((uint)size.X, (uint)size.Y)).Extent;
-            if (area.Width > 0 && area.Height > 0) frusta.Add(new(view.Camera.ViewProjection((float)area.Width / area.Height)));
+            if (area.Width > 0 && area.Height > 0) _probeFrusta.Add(new(view.Camera.ViewProjection((float)area.Width / area.Height)));
         }
 
-        var previous = _probeQueue.Current;
         _probeFaces = _probeQueue.Plan(ReflectionProbes, Now, BakingReflections ? ReflectionProbeQueue.Faces : _settings.ReflectionProbeFaceBudget,
-            item => frusta.Exists(frustum => frustum.Intersects(new BoundingSphere(item.Probe.Node.WorldMatrix.Translation, item.Placed.Reach))));
+            _probeInView ??= item =>
+            {
+                var volume = new BoundingSphere(item.Probe.Node.WorldMatrix.Translation, item.Placed.Reach);
+                foreach (var frustum in _probeFrusta)
+                    if (frustum.Intersects(volume)) return true;
+                return false;
+            });
         if (_probeQueue.Current is { } probe && _probeFaces > 0)
         {
             // The resolution stays the same for all faces of a picture.
             if (_probeQueue.Face == 0) PrepareProbeCube(probe.Settings.Resolution);
             _probeMaps.Reserve(probe, (int)_probeCube!.Size);
         }
-        else if (_probeQueue.Current is null && previous is null) ReleaseProbeTargets();
+        // A realtime probe needs the targets again soon, however low its rate.
+        else if (_probeQueue.Current is null && _probeTargets is not null && !ReflectionProbes.AnyRealtime) ReleaseProbeTargets();
         WriteImage(_frames[_frameIndex].DescriptorSet, ReflectionProbeBinding, _ibl.Sampler, _probeMaps.View);
     }
 
@@ -143,6 +149,10 @@ public sealed unsafe partial class Renderer
         PrepareMirrorTargets(_probeTargets ??= new(), size, mipmaps: false);
         var targets = _probeTargets;
         _fog.Initialize(cmd);
+        // A whole picture gets the shadows of the lamps nearest to the probe: at the start of a scene the camera may be far
+        // away. One that takes several frames shares the camera's, or both would redraw their maps in every frame.
+        if (_probeFaces == ReflectionProbeQueue.Faces)
+            PlanLocalShadows(WeatherLights(pointLights, default, uint.MaxValue), spotLights, rectLights, probe.Node.WorldMatrix.Translation);
 
         var mask = settings.LayerMask;
         var terrainVisible = (mask & TerrainLayerMask) != 0;

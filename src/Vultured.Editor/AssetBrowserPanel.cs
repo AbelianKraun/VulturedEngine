@@ -611,7 +611,8 @@ internal sealed partial class EditorApp
             return;
         }
         var settings = ProjectAssets.CanImport(key) ? _assets.ImportSettings(key) : null;
-        var material = ProjectAssets.IsMaterial(key) ? ProjectAssets.DescribeMaterial(_assets.ReadMaterial(key)) : null;
+        string? broken = null;
+        var material = ProjectAssets.IsMaterial(key) ? ProjectAssets.DescribeMaterial(_assets.ReadMaterial(key, out broken)) : null;
         var inputMap = ProjectAssets.IsInputMap(key) ? _assets.ReadInputMap(key) : null;
         var atlas = ProjectAssets.IsAtlas(key) ? _assets.ReadAtlas(key) : null;
         var tileset = ProjectAssets.IsTileset(key) ? _assets.ReadTileset(key) : null;
@@ -624,6 +625,7 @@ internal sealed partial class EditorApp
         _atlasDraft = atlas;
         _tilesetDraft = tileset;
         _regionText = null;
+        if (broken is not null) Report($"{broken} Choose another parent.", error: true);
     }
 
     private void ImportDroppedFiles(string[] paths)

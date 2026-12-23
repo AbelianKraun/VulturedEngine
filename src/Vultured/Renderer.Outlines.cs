@@ -14,7 +14,7 @@ public sealed unsafe partial class Renderer
         _outlineBatches.Clear();
         if (Outlines.InvertedHull)
             foreach (var batch in _opaqueBatches)
-                if (ToonMath.Width(batch.Representative.Material.OutlineWidth) > 0)
+                if (batch.Representative.Outline.W > 0)
                     _outlineBatches.Add(batch);
         return _outlineBatches.Count;
     }

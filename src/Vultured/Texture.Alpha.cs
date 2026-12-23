@@ -7,7 +7,7 @@ public unsafe partial class Texture
     /// <summary>The largest side of <see cref="ReadAlpha"/>; a larger image is read from a smaller copy.</summary>
     private const int MaxAlphaSize = 1024;
 
-    /// <summary>The opacity of the image, or null while it has no pixels to read. Waits for the GPU: read it once and keep it.</summary>
+    /// <summary>The opacity of the image, or null while it has no pixels to read. Waits for the GPU: <see cref="SpriteOutlines"/> reads it once and keeps it.</summary>
     internal AlphaMask? ReadAlpha()
     {
         if (this is DynamicTexture painted) return AlphaMask.FromRgba(Width, Height, painted.Rgba);
@@ -17,8 +17,10 @@ public unsafe partial class Texture
         var shrink = Math.Max(1f, Math.Max(source.Width, source.Height) / (float)MaxAlphaSize);
         var (width, height) = (Math.Max(1, (int)(source.Width / shrink)), Math.Max(1, (int)(source.Height / shrink)));
         using var copy = new Texture(_gd, width, height, Format.R8G8B8A8Unorm, UploadUsage, ClampedLevel, "Alpha readback");
+        // The CPU reads every pixel back, which is very slow from memory it does not cache.
+        const MemoryPropertyFlags Visible = MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit;
         using var pixels = new GpuBuffer(_gd, (ulong)(width * height * 4), BufferUsageFlags.TransferDstBit,
-            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, "Alpha readback");
+            _gd.HasMemoryType(Visible | MemoryPropertyFlags.HostCachedBit) ? Visible | MemoryPropertyFlags.HostCachedBit : Visible, "Alpha readback");
         _gd.SubmitAndWait(cmd =>
         {
             var vk = _gd.Vk;

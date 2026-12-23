@@ -342,4 +342,60 @@ public sealed class MaterialInstanceTests : IDisposable
         app.SetMaterialOverrides(app.GetMaterialSlots(car)[1], new() { Roughness = 0 });
         Assert.Equal((0.5f, 0f), (app.GetMaterialValues(body)!.Value.Roughness, app.GetMaterialValues(glass)!.Value.Roughness));
     }
+
+    [Fact]
+    public void An_instance_of_a_custom_shader_keeps_its_own_toon_shading_and_outline()
+    {
+        var parent = Fake<CustomMaterial>();
+        var mesh = Fake<Mesh>();
+        var scene = new Scene();
+        var instance = new Material(parent) { ShadingModel = ShadingModel.Toon, ToonBands = 4, OutlineWidth = 4, OutlineColor = Vector3.UnitX };
+        scene.Root.Add(new Node("Parent", mesh, parent));
+        scene.Root.Add(new Node("Instance", mesh, instance));
+
+        var items = Items(scene);
+        Assert.Same(parent, items[1].Material);
+        Assert.Equal((-1f, 0f), (items[0].Toon.X, items[0].Outline.W));
+        Assert.Equal((4f, new Vector4(1, 0, 0, 4)), (items[1].Toon.X, items[1].Outline));
+        Assert.Equal(2, Draws(scene));
+        instance.Revert();
+        Assert.Equal(1, Draws(scene));
+    }
+
+    [Fact]
+    public void Overrides_that_change_every_frame_resolve_their_textures_once()
+    {
+        var resolved = new List<string>();
+        var scene = new Scene { ResolveSceneTexture = (key, _) => { resolved.Add(key); throw new InvalidDataException("Not an image."); } };
+        var renderer = scene.Root.Add(new Node("Ball", Fake<Mesh>(), Parent())).MeshRenderer!;
+        for (var frame = 0; frame < 5; frame++)
+        {
+            renderer.Overrides = (renderer.Overrides ?? new() { Albedo = "Broken.png" }) with { Roughness = frame / 5f };
+            Items(scene);
+        }
+        Assert.Equal(["Broken.png"], resolved);
+
+        renderer.Overrides = renderer.Overrides! with { Albedo = "Other.png" };
+        Items(scene);
+        Assert.Equal(["Broken.png", "Other.png"], resolved);
+    }
+
+    [Fact]
+    public void An_instance_without_its_parent_still_opens_and_takes_another()
+    {
+        var assets = new ProjectAssets(Project().Assets);
+        assets.WriteMaterial("Base.material.json", new() { Metallic = 1 }, overwrite: false);
+        assets.WriteMaterial("Other.material.json", new() { Metallic = 0.5f }, overwrite: false);
+        assets.WriteMaterial("Child.material.json", new() { Parent = "Base.material.json", Roughness = 0.9f, Overridden = MaterialProperties.Roughness }, false);
+        File.Delete(assets.TextureFile("Base.material.json"));
+
+        var settings = assets.ReadMaterial("Child.material.json", out var problem);
+        Assert.Contains("'Base.material.json'", problem);
+        Assert.Equal((0.9f, MaterialProperties.Roughness), (settings.Roughness, settings.Overridden));
+
+        assets.WriteMaterial("Child.material.json", assets.ChangeMaterialParent("Child.material.json", settings, "Other.material.json"), overwrite: true);
+        settings = assets.ReadMaterial("Child.material.json", out problem);
+        Assert.Null(problem);
+        Assert.Equal((0.9f, 0.5f), (settings.Roughness, settings.Metallic));
+    }
 }
