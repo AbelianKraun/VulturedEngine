@@ -460,11 +460,19 @@ internal static partial class EditorWidgets
         ImGui.PopFont();
     }
 
+    /// <summary>Text from outside the editor, wrapped to the panel. ImGui.TextWrapped would read a % in it as a format.</summary>
+    internal static void WrappedText(string text)
+    {
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextUnformatted(text);
+        ImGui.PopTextWrapPos();
+    }
+
     /// <summary>What a panel or list shows when it has nothing to list: muted, wrapped, and saying what to do next.</summary>
     internal static void EmptyState(string message)
     {
         ImGui.PushStyleColor(ImGuiCol.Text, EditorPalette.Muted);
-        ImGui.TextWrapped(message);
+        WrappedText(message);
         ImGui.PopStyleColor();
     }
 
@@ -477,7 +485,7 @@ internal static partial class EditorWidgets
     internal static void ErrorText(string message)
     {
         ImGui.PushStyleColor(ImGuiCol.Text, EditorPalette.Red);
-        ImGui.TextWrapped(message);
+        WrappedText(message);
         ImGui.PopStyleColor();
     }
 

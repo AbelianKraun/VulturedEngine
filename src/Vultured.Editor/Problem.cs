@@ -38,11 +38,15 @@ internal sealed partial record Problem(ProblemOrigin Origin, ProblemSource Sourc
     public bool BlocksPlay { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ProblemFrame[]? Frames { get; init; }
+    /// <summary>The report of a script it stands for, whose message can change, or 0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Report { get; init; }
     public int Count { get; init; } = 1;
     public DateTime Time { get; init; } = DateTime.UtcNow;
 
     /// <summary>Problems with one identity are one entry. Handles in validation messages change from frame to frame.</summary>
-    internal object Identity => (Origin, Source, Level, Code, File, (Line, Column, Scene, NodeId, Asset), Handle().Replace(Message, "0x"));
+    internal object Identity => Report != 0 ? (Origin, Report)
+        : (Origin, Source, Level, Code, File, (Line, Column, Scene, NodeId, Node, Asset), Handle().Replace(Message, "0x"));
 
     /// <summary>Where the problem is, for a list.</summary>
     internal string Place => File is not null ? Line > 0 ? $"{File}:{Line}" : File
@@ -177,6 +181,15 @@ internal sealed class ProblemFile(Workspace project)
     {
         try { return JsonSerializer.Deserialize<Problem[]>(Workspace.Read(Path), Workspace.Json) ?? []; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return []; }
+    }
+
+    /// <summary>Replaces what <paramref name="origins"/> found and keeps the rest, which another process may have written since.</summary>
+    public void Update(IEnumerable<Problem> problems, params ReadOnlySpan<ProblemOrigin> origins)
+    {
+        var list = new ProblemList();
+        list.Load(Read());
+        foreach (var origin in origins) list.Replace(origin, problems.Where(problem => problem.Origin == origin));
+        Write(list.Items());
     }
 
     public void Write(IEnumerable<Problem> problems)

@@ -140,7 +140,7 @@ internal sealed partial class EditorApp : Application
         RefreshLists();
         OfferRecovery();
         if (_playOnStart) StartPlayOnLoad();
-        else if (_preferences.AutoCompile && _scriptFiles.Length > 0) StartScriptCompile();
+        else if (_preferences.AutoCompile || _scriptFiles.Length == 0) CheckScripts();
         Try(ImportAssets);
         _scanProject = true;
         try

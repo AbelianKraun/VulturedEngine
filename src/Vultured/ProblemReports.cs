@@ -60,6 +60,8 @@ public sealed class ReportedProblem
     /// <summary>False once the problem is cleared.</summary>
     public bool Active { get; internal set; } = true;
 
+    /// <summary>Tells the reports of a game apart, from 1, whatever their messages become.</summary>
+    internal int Id { get; init; }
     internal string? Scene { get; init; }
     internal string File { get; }
     internal int Line { get; }
@@ -81,6 +83,7 @@ public sealed class ProblemReports
     private readonly Lock _lock = new();
     private readonly List<ReportedProblem> _problems = [];
     private int _version;
+    private int _lastId;
 
     /// <summary>The problems listed now, oldest first.</summary>
     public IReadOnlyList<ReportedProblem> All { get { lock (_lock) return [.. _problems]; } }
@@ -116,7 +119,7 @@ public sealed class ProblemReports
                 _problems[0].Active = false;
                 _problems.RemoveAt(0);
             }
-            problem = new(this, message, node, level, file, line) { Scene = node is null ? null : SceneOf?.Invoke(node) };
+            problem = new(this, message, node, level, file, line) { Id = ++_lastId, Scene = node is null ? null : SceneOf?.Invoke(node) };
             _problems.Add(problem);
         }
         Log.Write(level, node is null ? message : $"Node '{node.Name}': {message}");

@@ -112,7 +112,16 @@ try
             var workspace = new Workspace(args[1]);
             var settings = workspace.Settings;
             var (scene, flags) = ReadOptions(args, 2);
-            var artifact = await new ScriptSources(workspace).Compile(CancellationToken.None);
+            // The problems of the run stay in the project for problems_list and the editor.
+            var file = new ProblemFile(workspace);
+            ScriptArtifact artifact;
+            try { artifact = await new ScriptSources(workspace).Compile(CancellationToken.None); }
+            catch (ScriptCompileException error)
+            {
+                file.Update(error.Problems, ProblemOrigin.Compile);
+                throw;
+            }
+            file.Update(artifact.Problems, ProblemOrigin.Compile);
             var assets = new ProjectAssets(workspace.Assets);
             using var player = new PlayerApp(assets, scene ?? settings.StartupScene, workspace.ListScenes(), name =>
                 {
@@ -124,10 +133,7 @@ try
                 LaunchOptions.Create(settings.Name, flags, settings.Window), EditorTools.SaveStorage(settings), layers: settings.Layers, additive: AdditiveScenes(flags), input: settings.Input,
                 actions: workspace.ReadInputMap(settings),
                 window: flags.ContainsKey("--frames") || flags.ContainsKey("--size") ? null : settings.Window ?? new());
-            // The problems of the run stay in the project for problems_list and the editor.
-            var file = new ProblemFile(workspace);
             var problems = new ProblemList();
-            problems.Load(file.Read());
             using var watched = new PlayProblems(workspace, problems);
             watched.Begin(player.Player);
             try { return player.Run(); }
@@ -139,7 +145,7 @@ try
             finally
             {
                 watched.Collect();
-                file.Write(problems.Items());
+                file.Update(problems.Items(), ProblemOrigin.Play, ProblemOrigin.Report, ProblemOrigin.Renderer);
             }
         }
         default:

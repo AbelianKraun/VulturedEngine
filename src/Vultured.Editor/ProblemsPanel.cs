@@ -56,6 +56,13 @@ internal sealed partial class EditorApp
         }
     }
 
+    /// <summary>Compiles in the background, or forgets the last compile's problems when the project has no scripts left.</summary>
+    private void CheckScripts(bool force = false)
+    {
+        if (_scriptFiles.Length > 0) StartScriptCompile(force);
+        else _problems.Replace(ProblemOrigin.Compile, []);
+    }
+
     /// <summary>As <see cref="CompileScripts"/>, but a failure says that it stops Play.</summary>
     private async Task<ScriptArtifact> CompileForPlay()
     {
@@ -215,7 +222,7 @@ internal sealed partial class EditorApp
             {
                 ImportAssets();
                 _scanProject = true;
-                if (_scriptFiles.Length > 0) StartScriptCompile(force: true);
+                CheckScripts(force: true);
             });
         ImGui.SameLine();
         if (EditorWidgets.Toolbar(EditorIcon.Trash2, "Clear")) _problems.RemoveAll(_ => true);
@@ -257,7 +264,7 @@ internal sealed partial class EditorApp
         if (expanded)
         {
             ImGui.Indent();
-            if (problem.Message.Contains('\n')) ImGui.TextWrapped(problem.Message);
+            if (problem.Message.Contains('\n')) EditorWidgets.WrappedText(problem.Message);
             foreach (var (frame, index) in (problem.Frames ?? []).Select((frame, index) => (frame, index)))
                 if (EditorWidgets.TextButton($"{DisplayName(frame.Method)}  {DisplayName(frame.File)}:{frame.Line}##{index}", Accent, "Open in the code editor"))
                     Try(() => OpenSource(frame.File, frame.Line));
@@ -292,7 +299,13 @@ internal sealed partial class EditorApp
     {
         var id = problem.NodeId!.Value;
         if (FindNode() is null && _play is null && problem.Scene is { } scene) SwitchScene(scene, additive: false);
-        var node = FindNode() ?? throw new InvalidOperationException($"The node '{problem.Node}' is not in the open scene.");
+        if (FindNode() is not { } node)
+        {
+            // A script may have made the node, or its scene is not open: the code that reported it is still there.
+            if (problem.File is not { } file) throw new InvalidOperationException($"The node '{problem.Node}' is not in the open scene.");
+            OpenSource(file, problem.Line, problem.Column);
+            return;
+        }
         _selection.Replace(id);
         FrameNodes([node]);
 

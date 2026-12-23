@@ -153,6 +153,58 @@ public sealed class ProblemsTests : IDisposable
     }
 
     [Fact]
+    public void The_project_check_blames_only_the_prefab_node_that_names_the_missing_asset()
+    {
+        var project = NewProject();
+        Directory.CreateDirectory(Path.Combine(project.Assets, "old"));
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Assets", "AssetFormats", "swatch.png"), Path.Combine(project.Assets, "old", "wall.png"));
+        var root = AddNode(project, "Room", _ => { });
+        project.Edit("Main", null, scene =>
+        {
+            var room = SceneEditing.Find(scene, root.Id);
+            foreach (var (name, image) in new[] { ("Broken", "wall.png"), ("AlsoBroken", "wall.png"), ("Innocent", "old/wall.png") })
+                room.Add(new Node(name) { Components = new() { Sprite = new() { Texture = image } } });
+            return root.Id;
+        });
+        project.Prefabs.Create("Room.prefab.json", SceneEditing.Find(project.Load("Main").Scene, root.Id));
+
+        var list = new ProblemList();
+        list.ReplaceScan(ProjectScan.Run(project, []));
+
+        Assert.Equal(["AlsoBroken", "Broken"], list.Items().Where(problem => problem.Asset == "Room.prefab.json").Select(problem => problem.Node!).Order());
+        Assert.Equal(["AlsoBroken", "Broken"], list.Items().Where(problem => problem.Scene == "Main").Select(problem => problem.Node!).Order());
+    }
+
+    [Fact]
+    public void A_player_run_replaces_only_its_own_problems()
+    {
+        var file = new ProblemFile(NewProject());
+        Problem Of(ProblemOrigin origin, string message) => new(origin, ProblemSource.Play, LogLevel.Error, message);
+        file.Write([Of(ProblemOrigin.Compile, "old error"), Of(ProblemOrigin.Scan, "missing"), Of(ProblemOrigin.Play, "old crash"), Of(ProblemOrigin.Renderer, "old layout")]);
+
+        file.Update([], ProblemOrigin.Compile);
+        // The editor checks the project while the player runs.
+        file.Write([.. file.Read(), Of(ProblemOrigin.Import, "bad image")]);
+        file.Update([Of(ProblemOrigin.Play, "new crash")], ProblemOrigin.Play, ProblemOrigin.Report, ProblemOrigin.Renderer);
+
+        Assert.Equal(["bad image", "missing", "new crash"], file.Read().Select(problem => problem.Message).Order());
+    }
+
+    [Fact]
+    public void A_report_stays_the_same_entry_while_its_message_changes()
+    {
+        var reports = new ProblemReports();
+        var node = new Node("Generator");
+        var report = reports.Report("Fuel 10%", node);
+        var other = reports.Report("Fuel 5%", node);
+        var before = PlayProblems.Describe(report, _root.FullName);
+        report.Message = "Fuel 5%";
+        var after = PlayProblems.Describe(report, _root.FullName);
+        Assert.Equal(("Fuel 5%", before.Identity), (after.Message, after.Identity));
+        Assert.NotEqual(after.Identity, PlayProblems.Describe(other, _root.FullName).Identity);
+    }
+
+    [Fact]
     public async Task Clearing_from_the_command_line_forgets_what_the_editor_saved()
     {
         var project = NewProject();

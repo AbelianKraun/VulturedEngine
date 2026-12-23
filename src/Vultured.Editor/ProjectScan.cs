@@ -169,11 +169,17 @@ internal static class ProjectScan
     private static JsonObject[] Users(JsonObject root, string reference) =>
         [.. Nodes(root).Where(node => node.Any(entry => entry.Key is not ("children" or "name" or "tag") && Mentions(entry.Value, reference, entry.Key)))];
 
+    /// <summary>Whether a setting holds the asset key itself, a mesh or material inside it, a shared material, or a list with it.</summary>
+    private static bool Names(string setting, string reference) => setting == reference
+        || setting.StartsWith("glb:", StringComparison.Ordinal) && setting.IndexOf('#') is var end and > 4 && setting[4..end] == reference
+        || setting.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal) && setting[MaterialAssets.Prefix.Length..] == reference
+        || setting.Split(';').Contains(reference, StringComparer.Ordinal);
+
     private static bool Mentions(JsonNode? value, string reference, string field) => value switch
     {
         JsonObject nested => nested.Any(entry => !(field == "prefab" && entry.Key == "baseline") && Mentions(entry.Value, reference, entry.Key)),
         JsonArray list => list.Any(item => Mentions(item, reference, field)),
-        JsonValue text => text.TryGetValue<string>(out var content) && content.Contains(reference, StringComparison.Ordinal),
+        JsonValue text => text.TryGetValue<string>(out var content) && Names(content, reference),
         _ => false,
     };
 }

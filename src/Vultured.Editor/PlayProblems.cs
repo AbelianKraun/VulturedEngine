@@ -45,16 +45,19 @@ internal sealed partial class PlayProblems : IDisposable
     {
         if (Player?.Problems is not { } reports || reports.Version == _reports) return;
         _reports = reports.Version;
-        _problems.Replace(ProblemOrigin.Report, reports.All.Select(report => new Problem(ProblemOrigin.Report, ProblemSource.Reported, report.Level, report.Message)
-        {
-            File = report.File.Length > 0 ? ScriptDiagnostics.Relative(_project.PathOnDisk, report.File) : null,
-            Line = report.Line,
-            Scene = report.Scene,
-            NodeId = report.Node?.Id,
-            Node = report.Node?.Name,
-            Count = report.Count,
-        }));
+        _problems.Replace(ProblemOrigin.Report, reports.All.Select(report => Describe(report, _project.PathOnDisk)));
     }
+
+    internal static Problem Describe(ReportedProblem report, string root) => new(ProblemOrigin.Report, ProblemSource.Reported, report.Level, report.Message)
+    {
+        Report = report.Id,
+        File = report.File.Length > 0 ? ScriptDiagnostics.Relative(root, report.File) : null,
+        Line = report.Line,
+        Scene = report.Scene,
+        NodeId = report.Node?.Id,
+        Node = report.Node?.Name,
+        Count = report.Count,
+    };
 
     /// <summary>Lists an exception, once however many places report it.</summary>
     public void Fail(Exception error)
