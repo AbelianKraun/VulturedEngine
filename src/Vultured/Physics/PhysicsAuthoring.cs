@@ -8,10 +8,30 @@ internal static class PhysicsAuthoring
         var (scale, rotation, position) = Pose(node);
         var shape = Shape(node, settings, scale, geometry);
         var material = world.CreateMaterial(settings.StaticFriction, settings.DynamicFriction, settings.Restitution);
-        var body = settings.Motion == BodyMotion.Static
-            ? world.CreateStatic(shape, position, rotation, material)
-            : world.CreateDynamic(shape, position, rotation, material);
+        PhysicsBody body;
+        try
+        {
+            body = settings.Motion == BodyMotion.Static
+                ? world.CreateStatic(shape, position, rotation, material)
+                : world.CreateDynamic(shape, position, rotation, material);
+        }
+        catch
+        {
+            world.Destroy(material);
+            throw;
+        }
         body.OwnedMaterial = material;
+        try { Configure(body, node, settings, scale); }
+        catch
+        {
+            body.Destroy();
+            throw;
+        }
+        return body;
+    }
+
+    private static void Configure(PhysicsBody body, Node node, BodySettings settings, Vector3 scale)
+    {
         body.Tag = node;
         body.Layer = settings.Layer;
         var collider = body.Colliders[0];
@@ -36,7 +56,6 @@ internal static class PhysicsAuthoring
         body.IsTrigger = settings.IsTrigger;
         // Last: the edits above wake the body.
         if (settings.StartAsleep) body.Sleep();
-        return body;
     }
 
     internal static float RadiusScale(BodyShape shape, Vector3 extent) => shape == BodyShape.Capsule

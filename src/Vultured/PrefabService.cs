@@ -17,8 +17,9 @@ public sealed class PrefabService
 {
     internal const string Extension = ".prefab.json";
 
-    private sealed class Pool(Node template)
+    private sealed class Pool(string key, Node template)
     {
+        public string Key { get; } = key;
         public Node Template { get; } = template;
         public Stack<NodeCopy> Idle { get; } = [];
     }
@@ -50,9 +51,39 @@ public sealed class PrefabService
     {
         parent = Parent(parent);
         var pool = Load(prefab);
-        var copy = pool.Idle.TryPop(out var idle) ? idle : new NodeCopy(pool.Template);
+        var copy = Take(pool);
         Place(copy.Root, parent, position, rotation);
         configure?.Invoke(copy.Root);
+        return Start(pool, copy, parent);
+    }
+
+    /// <summary>The saved identity of a live instance, or null when <paramref name="node"/> is not the root of one.</summary>
+    internal SavedSpawn? Describe(Node node) => !_instances.TryGetValue(node, out var item) ? null
+        : new(item.Pool.Key, node.Parent == _scene.Root ? null : node.Parent?.Id, [.. item.Copy.Nodes.Select(member => member.Id)]);
+
+    /// <summary>The nodes that came with the live instance <paramref name="root"/>, also those destroyed or moved away since.</summary>
+    internal IEnumerable<Node> Members(Node root) => _instances.TryGetValue(root, out var item) ? item.Copy.Nodes : [];
+
+    /// <summary>Despawns the instances a save keeps, before a load brings back the ones it holds.</summary>
+    internal void DespawnSaveable()
+    {
+        foreach (var root in _instances.Keys.Where(root => root.Components?.Saveable is not null).ToArray()) Despawn(root);
+    }
+
+    /// <summary>Spawns a saved instance again under the IDs it had, so its state and the references to it find it.</summary>
+    internal Node Respawn(SavedSpawn saved, Node parent, Action<Node> configure)
+    {
+        var pool = Load(saved.Prefab);
+        var copy = Take(pool);
+        copy.Reset(saved.Nodes);
+        configure(copy.Root);
+        return Start(pool, copy, parent);
+    }
+
+    private static NodeCopy Take(Pool pool) => pool.Idle.TryPop(out var idle) ? idle : new(pool.Template);
+
+    private Node Start(Pool pool, NodeCopy copy, Node parent)
+    {
         _instances.Add(copy.Root, (pool, copy));
         return Start(copy.Root, parent);
     }
@@ -67,13 +98,16 @@ public sealed class PrefabService
         ArgumentNullException.ThrowIfNull(instance);
         if (!_instances.TryGetValue(instance, out var item)) return false;
         // A script can move a node of the instance elsewhere; it goes back to the pool too.
-        Release(Scene.AuthoredNodes(instance).Union(item.Copy.Nodes).ToArray());
+        Release(instance, Scene.AuthoredNodes(instance).Union(item.Copy.Nodes));
         item.Copy.Reset();
         item.Pool.Idle.Push(item.Copy);
         return true;
     }
 
-    /// <summary>Reads the prefab and fills its pool up to <paramref name="count"/> instances, so that later spawns do not load assets.</summary>
+    /// <summary>
+    /// Reads the prefab with its meshes and materials and fills its pool up to <paramref name="count"/> instances. What its
+    /// components load when they start, such as sounds and particle textures, still loads at the first <see cref="Spawn"/>.
+    /// </summary>
     public void Prewarm(string prefab, int count)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
@@ -88,7 +122,8 @@ public sealed class PrefabService
     public void Register(string name, Node template)
     {
         ArgumentNullException.ThrowIfNull(template);
-        _pools[Key(name)] = new(new NodeCopy(template).Root);
+        var key = Key(name);
+        _pools[key] = new(key, new NodeCopy(template).Root);
     }
 
     /// <summary>Forgets a prefab and its pool. Live instances stay; despawning one later drops it. The next spawn reads the prefab again.</summary>
@@ -133,8 +168,7 @@ public sealed class PrefabService
         ArgumentNullException.ThrowIfNull(node);
         if (node == _scene.Root) throw new ArgumentException("The scene's root cannot be destroyed.", nameof(node));
         if (!InScene(node)) return false;
-        Release(Scene.AuthoredNodes(node).ToArray());
-        node.Parent?.Remove(node);
+        Release(node, Scene.AuthoredNodes(node));
         return true;
     }
 
@@ -149,19 +183,28 @@ public sealed class PrefabService
         }
         catch
         {
-            Release(nodes);
-            node.Parent?.Remove(node);
+            // Again from the tree: a Start that ran may have spawned nodes under it, or moved some of its own away.
+            Release(node, Scene.AuthoredNodes(node).Union(nodes));
             throw;
         }
         return node;
     }
 
-    private void Release(Node[] nodes)
+    /// <summary>Stops and releases the nodes and takes <paramref name="root"/> out of the scene. Nothing can join them meanwhile.</summary>
+    private void Release(Node root, IEnumerable<Node> members)
     {
+        var nodes = members.ToArray();
+        var scripts = _scripts();
         // First, so that a Stop that despawns or destroys the same nodes again does nothing.
         foreach (var node in nodes) _instances.Remove(node);
-        _scripts().Stop(nodes);
-        _host.Remove(nodes);
+        scripts.Leaving.UnionWith(nodes);
+        try
+        {
+            scripts.Stop(nodes);
+            _host.Remove(nodes);
+            root.Parent?.Remove(root);
+        }
+        finally { scripts.Leaving.ExceptWith(nodes); }
     }
 
     private Pool Load(string prefab)
@@ -170,17 +213,13 @@ public sealed class PrefabService
         if (_pools.TryGetValue(key, out var pool)) return pool;
         if (_host.ReadPrefab is not { } read)
             throw new FileNotFoundException($"No prefab is registered as '{prefab}', and this host has no prefab assets. Call App.Prefabs.Register first.", key);
-        return _pools[key] = new(read(key));
+        return _pools[key] = new(key, read(key));
     }
 
     private Node Parent(Node? parent) => parent is null || InScene(parent) ? parent ?? _scene.Root
-        : throw new ArgumentException($"The parent '{parent.Name}' is not in this scene.", nameof(parent));
+        : throw new ArgumentException($"The parent '{parent.Name}' is not in this scene, or is being destroyed.", nameof(parent));
 
-    private bool InScene(Node node)
-    {
-        while (node.Parent is { } parent) node = parent;
-        return node == _scene.Root;
-    }
+    private bool InScene(Node node) => _scripts().InScene(node);
 
     private static void Place(Node node, Node parent, Vector3? position, Quaternion? rotation)
     {

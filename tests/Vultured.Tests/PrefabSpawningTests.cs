@@ -50,15 +50,26 @@ public sealed class PrefabSpawningTests
         public override void Stop() => App.Destroy(Node);
     }
 
+    /// <summary>Runs what a test hands it.</summary>
+    private sealed class Hook : Behaviour
+    {
+        public static Action<Behaviour>? Started, Stopped;
+        public static int Updates;
+        public override void Start() => Started?.Invoke(this);
+        public override void Update(Time time) => Updates++;
+        public override void Stop() => Stopped?.Invoke(this);
+    }
+
     private sealed class Game : IDisposable
     {
-        private readonly ScriptAssembly _scripts = new([typeof(CrateSpawner), typeof(Crate), typeof(Bomb), typeof(Fuse)]);
+        private readonly ScriptAssembly _scripts = new([typeof(CrateSpawner), typeof(Crate), typeof(Bomb), typeof(Fuse), typeof(Hook)]);
         private readonly Time _time = new();
 
         public Game(Action<Scene>? build = null, SceneRuntimeResources? assets = null)
         {
             build?.Invoke(Scene);
             Crate.Calls.Clear();
+            (Hook.Started, Hook.Stopped, Hook.Updates) = (null, null, 0);
             Runtime = new SceneRuntime(null!, Scene, null,
                 (assets ?? new()) with { Saves = new(new SaveGames(new FileSaveStorage(Path.Combine(Path.GetTempPath(), "vultured-spawn-tests")))) },
                 isolatedWidgets: true, sharedScripts: _scripts);
@@ -324,6 +335,66 @@ public sealed class PrefabSpawningTests
     }
 
     [Fact]
+    public void Nothing_joins_a_node_that_is_leaving_the_scene()
+    {
+        if (!PhysicsWorld.IsNativeAvailable) return;
+        using var game = new Game();
+        game.App.Prefabs.Register("crate", CratePrefab());
+        var parent = new Node("Barrel");
+        parent.Add(new Node("Core") { Behaviours = { typeof(Hook).FullName! } });
+        game.App.Spawn(parent);
+        var refused = 0;
+        Hook.Stopped = script =>
+        {
+            Assert.Throws<ArgumentException>(() => script.App.Prefabs.Spawn("crate", parent: script.Node.Parent));
+            Assert.Throws<ArgumentException>(() => script.App.AddBehaviour<Hook>(script.Node));
+            refused++;
+            // Debris belongs beside the barrel.
+            script.App.Prefabs.Spawn("crate");
+        };
+
+        game.App.Destroy(parent);
+
+        Assert.Equal((1, 1), (refused, game.App.Prefabs.Count("crate")));
+        game.App.Destroy(Assert.Single(game.Scene.Root.Children));
+        Hook.Updates = 0;
+        game.Frame(2);
+        Assert.Empty(game.App.Physics.Bodies);
+        Assert.Equal((0, 0), (game.Runtime.TrackedNodes, Hook.Updates));
+    }
+
+    [Fact]
+    public void A_failing_Start_also_removes_what_an_earlier_Start_spawned()
+    {
+        if (!PhysicsWorld.IsNativeAvailable) return;
+        using var game = new Game();
+        game.App.Prefabs.Register("crate", CratePrefab());
+        Hook.Started = script => script.App.Prefabs.Spawn("crate", parent: script.Node);
+
+        Assert.Throws<InvalidOperationException>(() => game.App.Spawn(new Node("Nest") { Behaviours = { typeof(Hook).FullName!, typeof(Bomb).FullName! } }));
+
+        Assert.Empty(game.Scene.Root.Children);
+        Assert.Empty(game.App.Physics.Bodies);
+        Assert.Equal((0, 0), (game.App.Prefabs.Count("crate"), game.Runtime.TrackedNodes));
+        Assert.Equal("stop Crate", Crate.Calls[^1]);
+    }
+
+    [Fact]
+    public void A_body_with_a_setting_PhysX_refuses_leaves_nothing_in_the_world()
+    {
+        if (!PhysicsWorld.IsNativeAvailable) return;
+        using var game = new Game();
+        var body = new BodySettings { Motion = BodyMotion.Dynamic, InertiaTensor = new(0, 1, 1) };
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => game.App.Spawn(new Node("Top") { Components = new() { Body = body } }));
+        // Fails one step earlier, once the material is there and the body is not.
+        Assert.ThrowsAny<Exception>(() => game.App.Spawn(new Node("Flat") { Components = new() { Body = body with { InertiaTensor = null, BoxSize = Vector3.Zero } } }));
+
+        Assert.Empty(game.App.Physics.Bodies);
+        Assert.Equal(1, game.App.Physics.MaterialCount);
+    }
+
+    [Fact]
     public void Scripts_spawn_and_remove_nodes_from_their_own_update()
     {
         if (!PhysicsWorld.IsNativeAvailable) return;
@@ -388,6 +459,7 @@ public sealed class PrefabSpawningTests
             enemy.SetBehaviourField<CrateSpawner>(nameof(CrateSpawner.Prefab), "Props/Shard.prefab.json");
             Save("enemy", enemy);
             Save("Props/Coin", new Node("Coin"));
+            Save("Props/Barrel", new Node("Barrel"));
             Save("Props/Extra", new Node("Extra"));
             Save("Props/Unused", new Node("Unused"));
             // A prefab made of another one: the export resolves the link, so the inner asset does not ship.
@@ -398,7 +470,7 @@ public sealed class PrefabSpawningTests
             File.WriteAllText(Path.Combine(project.Assets, "Scripts", "Waves.cs"), """
                 public sealed class Waves : Vultured.Behaviour
                 {
-                    public override void Start() { App.Prefabs.Spawn("enemy"); App.Prefabs.Spawn("Chest.prefab.json"); Vultured.Log.Info("no such thing"); }
+                    public override void Start() { App.Prefabs.Spawn("enemy"); App.Prefabs.Spawn("Props\\Barrel"); App.Prefabs.Spawn("Chest.prefab.json"); Vultured.Log.Info("no such thing"); }
                 }
                 """);
             var level = new Scene();
@@ -406,7 +478,7 @@ public sealed class PrefabSpawningTests
 
             var shipped = BuildExport.SpawnablePrefabs(project, assets, [new("Level", level, "")], ["Props/Extra.prefab.json", "music.wav"]);
 
-            Assert.Equal(["Chest.prefab.json", "Props/Coin.prefab.json", "Props/Extra.prefab.json", "Props/Shard.prefab.json", "enemy.prefab.json"],
+            Assert.Equal(["Chest.prefab.json", "Props/Barrel.prefab.json", "Props/Coin.prefab.json", "Props/Extra.prefab.json", "Props/Shard.prefab.json", "enemy.prefab.json"],
                 shipped.Select(file => file.Name).Order(StringComparer.Ordinal));
             using var cooked = new MemoryStream();
             CookedDocument.WriteScene(cooked, shipped.Single(file => file.Name == "Chest.prefab.json").Scene);

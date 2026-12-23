@@ -7,6 +7,9 @@ public sealed partial class AppServices
     private PrefabService? _prefabs;
     internal NodeHost? Nodes { get; init; }
 
+    /// <summary><see cref="Prefabs"/>, or null in a host that cannot spawn.</summary>
+    internal PrefabService? SpawnedPrefabs => Nodes is null ? null : Prefabs;
+
     /// <summary>Spawns, despawns and pools prefab instances while the game runs.</summary>
     public PrefabService Prefabs => _prefabs ??= new(_scene, _scripts, Nodes ?? throw new InvalidOperationException("This host cannot add nodes to a running scene."));
 

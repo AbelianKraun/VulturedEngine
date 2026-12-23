@@ -417,7 +417,11 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         _bodies.Remove(body);
         if (body.IsDynamic) _dynamicBodies.Remove(body);
         ReleaseActor(body);
-        if (body.OwnedMaterial is not { } material) return;
+        if (body.OwnedMaterial is { } material) Destroy(material);
+    }
+
+    internal void Destroy(PhysicsMaterial material)
+    {
         // PhysX counts references, so a shape of another body that a script gave this material keeps it alive.
         _materials.Remove(material);
         PxRefCounted_release_mut((PxRefCounted*)material.Native);

@@ -47,6 +47,12 @@ public sealed unsafe partial class Renderer
         foreach (var item in items)
         {
             if (item.MotionKey is not { } key) continue;
+            if (key is Node { MotionCut: true } node)
+            {
+                _previousModels.Remove(key);
+                _previousDisplacement.Remove(key);
+                node.MotionCut = false;
+            }
             _currentModels[key] = item.Transform;
             if (item.Material.HeightMap is { } map)
                 _currentDisplacement[key] = (map, EffectiveDisplacement(item.Material));

@@ -135,17 +135,21 @@ internal sealed class ScriptSession : IDisposable
         for (var index = scripts.Length - 1; index >= 0; index--) Remove(scripts[index]);
     }
 
-    private bool InScene(Node node)
+    /// <summary>The nodes being destroyed or despawned, which count as gone while their scripts stop.</summary>
+    internal HashSet<Node> Leaving { get; } = [];
+
+    internal bool InScene(Node node)
     {
-        while (node.Parent is { } parent) node = parent;
-        return node == _scene.Root;
+        for (; !Leaving.Contains(node); node = node.Parent)
+            if (node.Parent is null) return node == _scene.Root;
+        return false;
     }
 
     public T Add<T>(Node node, T script, Action<T>? configure = null) where T : Behaviour
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(node);
-        if (!InScene(node)) throw new ArgumentException("The node must belong to this session's scene.", nameof(node));
+        if (!InScene(node)) throw new ArgumentException("The node must belong to this session's scene and not be on its way out.", nameof(node));
         script.Scene = _scene;
         script.Node = node;
         script.Input = _input;
@@ -158,6 +162,7 @@ internal sealed class ScriptSession : IDisposable
         {
             _contactScripts[node] = [.. _contactScripts.GetValueOrDefault(node) ?? [], script];
             ContactScriptsVersion++;
+            NewContactNodes.Add(node);
         }
         try
         {
@@ -260,6 +265,8 @@ internal sealed class ScriptSession : IDisposable
     internal bool HasContactScripts => _contactScripts.Count > 0;
     /// <summary>Changes when a script that overrides one is attached.</summary>
     internal int ContactScriptsVersion { get; private set; }
+    /// <summary>The nodes that got such a script since the physics last looked.</summary>
+    internal HashSet<Node> NewContactNodes { get; } = [];
     internal bool ListensToContacts(Node node) => _contactScripts.ContainsKey(node);
 
     /// <summary>
@@ -299,7 +306,7 @@ internal sealed class ScriptSession : IDisposable
         Collision? collision = null;
         foreach (var script in scripts)
         {
-            if (script.Context.Ending) continue;
+            if (script.Context.Ending || !touch.IsTrigger && !script.ListensToCollisions) continue;
             var entering = !touch.Entered.Contains(script);
             if (!entering && touch.IsTrigger) continue;
             if (entering) touch.Entered.Add(script);

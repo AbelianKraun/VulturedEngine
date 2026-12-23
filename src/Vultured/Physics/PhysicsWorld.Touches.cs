@@ -24,7 +24,9 @@ public sealed unsafe partial class PhysicsWorld
         if (!scripts.HasContactScripts || (_listener == scripts && _reported == current)) return;
         (_listener, _reported) = (scripts, current);
         foreach (var body in _bodies)
-            if (body.Tag is Node node && scripts.ListensToContacts(node)) body.EnableCollisionReports();
+            if (body.Tag is Node node && scripts.ListensToContacts(node) && (!body.ReportCollisions || scripts.NewContactNodes.Contains(node)))
+                body.EnableCollisionReports();
+        scripts.NewContactNodes.Clear();
     }
 
     /// <summary>Changes when a body is created or its <see cref="PhysicsBody.Tag"/> is set.</summary>
@@ -134,18 +136,21 @@ public sealed unsafe partial class PhysicsWorld
         }
     }
 
-    private PxOverlapHit[] OverlapEverything(PxCapsuleGeometry* geometry, PxTransform* pose)
+    private PxOverlapHit[] _overlaps = new PxOverlapHit[32];
+
+    /// <summary>The shapes that overlap; valid until the next call.</summary>
+    private ReadOnlySpan<PxOverlapHit> OverlapEverything(PxCapsuleGeometry* geometry, PxTransform* pose)
     {
         // Every body shape has a layer bit; the shapes of the characters themselves have none.
         var data = new PxFilterData { word0 = uint.MaxValue };
         var filter = PxQueryFilterData_new_1(&data, PxQueryFlags.Static | PxQueryFlags.Dynamic);
-        for (var capacity = 32; ; capacity *= 2)
+        while (true)
         {
-            var hits = new PxOverlapHit[capacity];
             int count;
-            fixed (PxOverlapHit* buffer = hits)
-                count = PxSceneQueryExt_overlapMultiple(_scene, (PxGeometry*)geometry, pose, buffer, (uint)capacity, &filter, null);
-            if (count >= 0 && count < capacity) return hits[..count];
+            fixed (PxOverlapHit* buffer = _overlaps)
+                count = PxSceneQueryExt_overlapMultiple(_scene, (PxGeometry*)geometry, pose, buffer, (uint)_overlaps.Length, &filter, null);
+            if (count >= 0 && count < _overlaps.Length) return _overlaps.AsSpan(0, count);
+            _overlaps = new PxOverlapHit[_overlaps.Length * 2];
         }
     }
 }

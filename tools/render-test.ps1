@@ -133,14 +133,22 @@ try {
         Remove-Item $shot -ErrorAction Ignore
         $sandboxArgs = @($scenes[$name]) + @('--deterministic', '--screenshot', $shot) + $ExtraArgs
 
+        # The save station writes a slot. Only this scene gets a folder of its own, since the pipeline cache lives there too.
+        $saves = if ($name -eq 'scripting-saves') { Join-Path $OutDir 'saves' }
+        if ($saves) { Remove-Item $saves -Recurse -Force -ErrorAction Ignore }
+
         # The Sandbox occasionally fails to start right after the previous one exited, so retry.
         for ($try = 1; ; $try++) {
-            $p = Start-Process $exe -ArgumentList $sandboxArgs -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+            $localData = $env:VULTURED_LOCAL_APP_DATA
+            if ($saves) { $env:VULTURED_LOCAL_APP_DATA = $saves }
+            try { $p = Start-Process $exe -ArgumentList $sandboxArgs -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err" }
+            finally { $env:VULTURED_LOCAL_APP_DATA = $localData }
             if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "${name}: Sandbox did not exit within 120 s." }
             if (Test-Path $shot) { break }
             if ($try -ge 3) { Get-Content $log, "$log.err"; throw "${name}: Sandbox produced no screenshot (exit $($p.ExitCode))." }
             Start-Sleep -Seconds 2
         }
+        if ($saves) { Remove-Item $saves -Recurse -Force -ErrorAction Ignore }
         $output = Get-Content $log -Raw
         $validation = if ($output -match 'validation errors: (\d+)') { [int]$Matches[1] } else { -1 }
         if ($p.ExitCode -ne 0 -or $validation -ne 0) {
@@ -243,9 +251,9 @@ try {
             $failed += $name
             continue
         }
-        if ($name -eq 'scripting-saves' -and ($output -notmatch 'Save station saves 2 hits, crate 2 at (.+?)\.\s*(\r?\n)' -or
-                $output -notmatch ('Save station restored 2 hits, crate 2 at ' + [regex]::Escape($Matches[1]) + '\.'))) {
-            Write-Host "FAIL $name : expected the load to bring back the two hits and the crates in the air"
+        if ($name -eq 'scripting-saves' -and ($output -notmatch 'Save station saves 2 hits and 2 chips, crate 2 at (.+?)\.\s*(\r?\n)' -or
+                $output -notmatch ('Save station restored 2 hits and 2 chips, crate 2 at ' + [regex]::Escape($Matches[1]) + '\.'))) {
+            Write-Host "FAIL $name : expected the load to bring back the two hits, their two chips and the crates in the air"
             $failed += $name
             continue
         }

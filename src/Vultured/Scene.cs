@@ -77,6 +77,8 @@ public sealed class Node
 
     public string Name { get; set; }
     public Guid Id { get; internal set; } = Guid.NewGuid();
+    /// <summary>The node is a new object since the last frame drawn, so where it was then is not its motion.</summary>
+    internal bool MotionCut { get; set; }
     public List<string> Behaviours { get; } = [];
     /// <summary>Saved script field values by behaviour type and field name. See <see cref="Vultured.BehaviourFields"/>.</summary>
     internal Dictionary<string, System.Text.Json.Nodes.JsonObject>? BehaviourFields { get; set; }

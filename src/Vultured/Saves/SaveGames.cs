@@ -26,17 +26,21 @@ internal sealed record SaveHost(SaveGames Games, string? Scene = null, bool Addi
 /// <para>
 /// Loading a slot replaces <see cref="Data"/>, loads the saved scenes and runs Start of their scripts, so Start already
 /// reads the loaded data. Then the state applies, before the first Update: transforms and visibility of all nodes, their
-/// bodies, the fields of their scripts, and <see cref="ISaveable.ReadState"/> last.
+/// bodies, the fields of their scripts, and <see cref="ISaveable.ReadState"/> last. Prefab instances with a Saveable root
+/// come back too, under the IDs they had.
 /// </para>
 /// </summary>
 public sealed class SaveGames
 {
-    private const string Folder = "saves/";
+    internal const string Folder = "saves/";
     private const string SettingsName = "settings";
     /// <summary>Changed settings wait this long, so dragging a volume slider does not write a file every frame.</summary>
     private const double SettingsDelay = 0.5;
 
-    private sealed record Running(SaveHost Host, Scene Scene, AppServices App, ScriptSession Scripts);
+    /// <param name="Saveable">The nodes the scene file gives a Saveable component. One that is gone when the game saves stays gone.</param>
+    private sealed record Running(SaveHost Host, Scene Scene, AppServices App, ScriptSession Scripts, Guid[] Saveable);
+
+    private readonly record struct Session(SaveSection Data, double Played, string? Current);
 
     /// <summary>A load on its way through the scene loader.</summary>
     internal sealed class Restore(SaveFile file)
@@ -44,6 +48,8 @@ public sealed class SaveGames
         public SaveFile File { get; } = file;
         /// <summary>The additive scenes, queued once the active one runs.</summary>
         public List<Task> Additive { get; } = [];
+        /// <summary>Another scene replaced the active one since, so the additive ones still to come are not wanted.</summary>
+        public bool Superseded { get; set; }
         public TaskCompletionSource<SaveInfo> InPlace { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
@@ -59,6 +65,9 @@ public sealed class SaveGames
     private double? _clock;
     private double _played;
     private int _starting;
+    /// <summary>What a load took the place of, until the scenes it belongs to have stopped.</summary>
+    private (Scene Scene, Session Session)? _replaced;
+    private bool _replacing;
     private bool _closed;
 
     /// <param name="loader">The scene catalog a load goes through; null restores the running scene in place.</param>
@@ -156,8 +165,9 @@ public sealed class SaveGames
 
     private static async Task<SaveInfo> Finish(Restore restore, Task active)
     {
-        await active;
-        await Task.WhenAll(restore.Additive);
+        // Off the calling script, whose own scene the load ends.
+        await active.ConfigureAwait(false);
+        await Task.WhenAll(restore.Additive).ConfigureAwait(false);
         return restore.File.Info;
     }
 
@@ -181,7 +191,8 @@ public sealed class SaveGames
     public IReadOnlyList<SaveInfo> List()
     {
         Drain();
-        return [.. _storage.List(Folder).Select(name =>
+        // A file somebody put there under another kind of name is no slot: nothing could load it.
+        return [.. _storage.List(Folder).Where(IsSlot).Select(name =>
         {
             try { return ReadFile(name).Info; }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -199,7 +210,8 @@ public sealed class SaveGames
         if (_inPlace is { } restore && Leading() is { } running)
         {
             _inPlace = null;
-            var previous = Use(restore.File);
+            var previous = State;
+            Use(restore.File);
             try
             {
                 Apply(running, restore.File.Scenes[0]);
@@ -207,7 +219,7 @@ public sealed class SaveGames
             }
             catch (Exception error)
             {
-                (Data, _played, Current) = previous;
+                State = previous;
                 Log.Error($"Save '{restore.File.Info.Slot}' cannot be loaded. {error}");
                 restore.InPlace.SetException(error);
             }
@@ -219,13 +231,17 @@ public sealed class SaveGames
     /// <summary>
     /// Runs Start of a scene's scripts and lets the scene take part in saves from then on. During a load it also puts the
     /// saved data in place before Start and applies the saved state after it. When a script throws, the data goes back.
+    /// A host that replaces the active scene then ends the old ones inside <see cref="Replace"/>.
     /// </summary>
     internal void Start(SaveHost host, Scene scene, AppServices app, ScriptSession scripts)
     {
-        var restore = _loader?.Restoring;
-        var previous = (Data, _played, Current);
-        if (restore is not null && !host.Additive) Use(restore.File);
-        var running = new Running(host, scene, app, scripts);
+        // A script can bring an additive scene of the save in by itself, before the load gets to it.
+        var restore = _loader?.Restoring ?? (host.Additive && Restoring ? _restoring : null);
+        var previous = State;
+        var replaces = restore is not null && !host.Additive;
+        if (replaces) Use(restore!.File);
+        var running = new Running(host, scene, app, scripts,
+            [.. Scene.AuthoredNodes(scene.Root).Where(node => node.Components?.Saveable is not null).Select(node => node.Id)]);
         _starting++;
         try
         {
@@ -234,32 +250,76 @@ public sealed class SaveGames
         }
         catch
         {
-            if (!host.Additive) (Data, _played, Current) = previous;
+            if (replaces)
+            {
+                // While the loaded data is still in place, so what they write as they stop goes with it.
+                scripts.Dispose();
+                State = previous;
+            }
             throw;
         }
         finally { _starting--; }
         _running.Add(running);
-        if (restore is not null && !host.Additive)
+        if (!host.Additive)
         {
+            _restoring?.Superseded = true;
             _restoring = restore;
-            foreach (var additive in restore.File.Scenes.Skip(1))
+        }
+        if (replaces)
+        {
+            _replaced = (scene, previous);
+            foreach (var additive in restore!.File.Scenes.Skip(1))
                 restore.Additive.Add(_loader!.Load(additive.Name!, SceneLoadMode.Additive, restore));
         }
         SaveDeferred();
     }
 
-    /// <summary>Takes a scene out of later saves, after its scripts stopped.</summary>
-    internal void Remove(Scene scene) => _running.RemoveAll(running => running.Scene == scene);
-
-    private (SaveSection Data, double Played, string? Current) Use(SaveFile file)
+    /// <summary>
+    /// Ends the scenes that the one started last takes the place of, with <paramref name="end"/>. Until they are gone the
+    /// game is still theirs: their scripts see the data from before a load, and a save from Stop holds their scenes.
+    /// </summary>
+    internal void Replace(Action end)
     {
-        var previous = (Data, _played, Current);
-        (Data, _played, Current) = (file.Data, file.Info.PlayTime.TotalSeconds, file.Info.Slot);
-        return previous;
+        var incoming = _running[^1];
+        var loaded = State;
+        _running.RemoveAt(_running.Count - 1);
+        if (_replaced is { } replaced) State = replaced.Session;
+        _replacing = true;
+        try { end(); }
+        finally
+        {
+            _replacing = false;
+            if (_replaced is not null) State = loaded;
+            _replaced = null;
+            _running.Add(incoming);
+        }
     }
 
-    /// <summary>False while scripts start or a load still brings additive scenes back: a save would miss part of the game.</summary>
-    private bool Settled => _starting == 0 && _restoring?.Additive.TrueForAll(task => task.IsCompleted) != false;
+    /// <summary>Takes a scene out of later saves, after its scripts stopped.</summary>
+    internal void Remove(Scene scene)
+    {
+        _running.RemoveAll(running => running.Scene == scene);
+        // The host could not finish the scene that a load brought in, so the old game goes on.
+        if (_replaced is not { } replaced || replaced.Scene != scene) return;
+        State = replaced.Session;
+        _replaced = null;
+        _restoring!.Superseded = true;
+        _restoring = null;
+    }
+
+    private Session State
+    {
+        get => new(Data, _played, Current);
+        set => (Data, _played, Current) = value;
+    }
+
+    private void Use(SaveFile file) => State = new(file.Data, file.Info.PlayTime.TotalSeconds, file.Info.Slot);
+
+    /// <summary>A load still brings additive scenes back.</summary>
+    private bool Restoring => _restoring?.Additive.TrueForAll(task => task.IsCompleted) == false;
+
+    /// <summary>False while a save would miss part of the game.</summary>
+    private bool Settled => _replacing || _starting == 0 && !Restoring;
 
     private void SaveDeferred()
     {
@@ -270,7 +330,7 @@ public sealed class SaveGames
 
         static async Task Complete(Task<SaveInfo> save, TaskCompletionSource<SaveInfo> completion)
         {
-            try { completion.SetResult(await save); }
+            try { completion.SetResult(await save.ConfigureAwait(false)); }
             catch (Exception error) { completion.SetException(error); }
         }
     }
@@ -284,7 +344,7 @@ public sealed class SaveGames
         try
         {
             var first = _running.FindLastIndex(running => !running.Host.Additive);
-            if (first < 0) throw new InvalidOperationException("No scene is running.");
+            if (first < 0) throw new InvalidOperationException("The active scene has already ended. Save from the Stop of one of its own scripts.");
             var scenes = _running.Skip(first).Select(Capture).ToArray();
             info = info with { SavedAt = DateTimeOffset.UtcNow, PlayTime = PlayTime, Version = Version, Scene = scenes[0].Name };
             text = new SaveFile(info, Data, scenes).Write();
@@ -305,11 +365,19 @@ public sealed class SaveGames
     private static SavedScene Capture(Running running)
     {
         var nodes = new List<SavedNode>();
+        var prefabs = running.App.SpawnedPrefabs;
+        var expected = running.Saveable.ToList();
+        var present = new HashSet<Guid>();
         foreach (var node in Scene.AuthoredNodes(running.Scene.Root))
         {
+            present.Add(node.Id);
             if (node.Components?.Saveable is not { } settings) continue;
+            var spawn = prefabs?.Describe(node);
+            if (spawn is not null)
+                expected.AddRange(prefabs!.Members(node).Where(member => member.Components?.Saveable is not null).Select(member => member.Id));
             nodes.Add(new(node.Id, node.Name)
             {
+                Spawn = spawn,
                 Pose = settings.Transform ? new(node.Transform.Position, node.Transform.Rotation, node.Transform.Scale) : null,
                 Visible = settings.Visible ? node.Visible : null,
                 Motion = settings.Velocity ? running.App.ReadMotion(node) : null,
@@ -321,26 +389,69 @@ public sealed class SaveGames
                 })] : [],
             });
         }
-        return new(running.Host.Scene, [.. nodes]);
+        return new(running.Host.Scene, [.. nodes], [.. expected.Where(id => !present.Contains(id))]);
+    }
+
+    /// <summary>
+    /// Brings the scene's nodes to those the save knows: its spawned prefabs instead of the ones there now, which Start may
+    /// have made, and without the nodes that were gone. Returns them by ID.
+    /// </summary>
+    private static Dictionary<Guid, Node> Repopulate(Running running, SavedScene saved)
+    {
+        var nodes = new Dictionary<Guid, Node>();
+        if (running.App.SpawnedPrefabs is not { } prefabs)
+        {
+            Index(running.Scene.Root);
+            return nodes;
+        }
+        prefabs.DespawnSaveable();
+        Index(running.Scene.Root);
+        // A saved parent comes before its children, so an instance can stand under another one.
+        foreach (var item in saved.Nodes)
+        {
+            if (item.Spawn is not { } spawn) continue;
+            var parent = spawn.Parent is { } id ? nodes.GetValueOrDefault(id) : running.Scene.Root;
+            if (parent is null)
+            {
+                Log.Warning($"Saved instance '{item.Name}' of '{spawn.Prefab}' is left out because its parent is not in the scene.");
+                continue;
+            }
+            try { Index(prefabs.Respawn(spawn, parent, root => Place(root, item))); }
+            catch (FileNotFoundException error)
+            {
+                Log.Warning($"Saved instance '{item.Name}' is left out. {error.Message}");
+            }
+        }
+        foreach (var id in saved.Removed)
+            if (nodes.GetValueOrDefault(id) is { } node) running.App.Destroy(node);
+        nodes.Clear();
+        Index(running.Scene.Root);
+        return nodes;
+
+        void Index(Node root)
+        {
+            foreach (var node in Scene.AuthoredNodes(root)) nodes.TryAdd(node.Id, node);
+        }
+    }
+
+    private static void Place(Node node, SavedNode saved)
+    {
+        if (saved.Pose is { } pose)
+            (node.Transform.Position, node.Transform.Rotation, node.Transform.Scale) = (pose.Position, pose.Rotation, pose.Scale);
+        if (saved.Visible is { } visible) node.Visible = visible;
     }
 
     private static void Apply(Running running, SavedScene saved)
     {
-        var nodes = new Dictionary<Guid, Node>();
-        foreach (var node in Scene.AuthoredNodes(running.Scene.Root)) nodes.TryAdd(node.Id, node);
+        var nodes = Repopulate(running, saved);
         var found = new List<(Node Node, SavedNode Saved)>();
         foreach (var item in saved.Nodes)
         {
             if (nodes.TryGetValue(item.Id, out var node)) found.Add((node, item));
-            else Log.Warning($"Saved node '{item.Name}' is not in the scene, so its state is ignored.");
+            else if (item.Spawn is null) Log.Warning($"Saved node '{item.Name}' is not in the scene, so its state is ignored.");
         }
 
-        foreach (var (node, item) in found)
-        {
-            if (item.Pose is { } pose)
-                (node.Transform.Position, node.Transform.Rotation, node.Transform.Scale) = (pose.Position, pose.Rotation, pose.Scale);
-            if (item.Visible is { } visible) node.Visible = visible;
-        }
+        foreach (var (node, item) in found) Place(node, item);
         // World poses are right only now, once every parent is in place.
         foreach (var (node, item) in found) running.App.RestoreMotion(node, item.Pose is not null, item.Motion);
 
@@ -387,8 +498,12 @@ public sealed class SaveGames
         return _storage.Read(Key(slot));
     }
 
-    private SaveFile ReadFile(string name) =>
-        SaveFile.Read(_storage.Read(Folder + name) ?? throw new FileNotFoundException($"There is no save '{name}'."));
+    /// <summary>Reads a slot by its file's name, which decides over the name written inside: files get copied and renamed.</summary>
+    private SaveFile ReadFile(string name)
+    {
+        var file = SaveFile.Read(_storage.Read(Folder + name) ?? throw new FileNotFoundException($"There is no save '{name}'."));
+        return string.Equals(file.Info.Slot, name, StringComparison.OrdinalIgnoreCase) ? file : file with { Info = file.Info with { Slot = name } };
+    }
 
     private JsonObject ReadSettings()
     {
@@ -456,9 +571,12 @@ public sealed class SaveGames
     private static void CheckSlot(string slot)
     {
         ArgumentNullException.ThrowIfNull(slot);
-        if (slot.Length is 0 or > 64 || slot != slot.Trim() || !slot.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_'))
+        if (!IsSlot(slot))
             throw new ArgumentException("Name a slot with 1–64 letters, digits, spaces, hyphens or underscores.", nameof(slot));
     }
+
+    private static bool IsSlot(string name) =>
+        name.Length is > 0 and <= 64 && name == name.Trim() && name.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_');
 
     /// <summary>Writes pending settings and waits for the disk. The host calls it once its scenes are gone.</summary>
     internal void Close()

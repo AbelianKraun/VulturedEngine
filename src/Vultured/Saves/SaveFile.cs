@@ -61,22 +61,29 @@ internal readonly record struct SavedPose(Vector3 Position, Quaternion Rotation,
 
 internal readonly record struct SavedMotion(Vector3 Linear, Vector3 Angular);
 
-/// <summary>
-/// The saved state of one node. Readers skip members they do not know, so an object created at runtime can later add a
-/// "spawn" member with its prefab key and parent, and be created before the state applies, without a new file format.
-/// </summary>
+/// <summary>What makes a prefab instance again.</summary>
+/// <param name="Prefab">Its key in <see cref="PrefabService"/>.</param>
+/// <param name="Parent">The ID of the node it was under; null for the scene's root.</param>
+/// <param name="Nodes">The IDs of its nodes, in the prefab's order. The first is the root's.</param>
+internal sealed record SavedSpawn(string Prefab, Guid? Parent, Guid[] Nodes);
+
+/// <summary>The saved state of one node.</summary>
 internal sealed record SavedNode(Guid Id, string Name)
 {
+    /// <summary>Set on the root of a prefab instance, which the scene file does not hold.</summary>
+    public SavedSpawn? Spawn { get; init; }
     public SavedPose? Pose { get; init; }
     public bool? Visible { get; init; }
     public SavedMotion? Motion { get; init; }
     public SavedScript[] Scripts { get; init; } = [];
 }
 
-internal sealed class SavedScene(string? name, SavedNode[] nodes)
+internal sealed class SavedScene(string? name, SavedNode[] nodes, Guid[] removed)
 {
     public string? Name { get; set; } = name;
     public SavedNode[] Nodes { get; } = nodes;
+    /// <summary>The nodes with a Saveable component that the game had destroyed.</summary>
+    public Guid[] Removed { get; } = removed;
 }
 
 /// <summary>A save slot in memory. The first scene is the active one, the others were loaded additively.</summary>
@@ -106,6 +113,7 @@ internal sealed record SaveFile(SaveInfo Info, SaveSection Data, SavedScene[] Sc
                 try { return Write(node); }
                 catch (ArgumentException error) { throw new InvalidOperationException($"Node '{node.Name}' cannot be saved: {error.Message}", error); }
             })]),
+            ["removed"] = Ids(scene.Removed),
         })]);
         return file.ToJsonString();
     }
@@ -113,6 +121,12 @@ internal sealed record SaveFile(SaveInfo Info, SaveSection Data, SavedScene[] Sc
     private static JsonNode Write(SavedNode node)
     {
         var json = new JsonObject { ["id"] = node.Id.ToString(), ["name"] = node.Name };
+        if (node.Spawn is { } spawn)
+        {
+            var origin = new JsonObject { ["prefab"] = spawn.Prefab, ["nodes"] = Ids(spawn.Nodes) };
+            if (spawn.Parent is { } parent) origin["parent"] = parent.ToString();
+            json["spawn"] = origin;
+        }
         if (node.Pose is { } pose)
         {
             json["position"] = ScriptValue.Write(ScriptFieldKind.Vector3, pose.Position);
@@ -136,6 +150,8 @@ internal sealed record SaveFile(SaveInfo Info, SaveSection Data, SavedScene[] Sc
         return json;
     }
 
+    private static JsonArray Ids(Guid[] ids) => new([.. ids.Select(id => (JsonNode)id.ToString())]);
+
     /// <summary>Checks the whole file, so state never applies halfway because of a broken value further down.</summary>
     /// <exception cref="InvalidDataException">The text is not a save, or a newer Vultured wrote it.</exception>
     public static SaveFile Read(string text)
@@ -145,7 +161,8 @@ internal sealed record SaveFile(SaveInfo Info, SaveSection Data, SavedScene[] Sc
             var file = JsonNode.Parse(text) as JsonObject ?? throw new InvalidDataException("The file is not a save.");
             var format = Value<int>(ScriptFieldKind.Integer, file["format"]);
             if (format > Format) throw new InvalidDataException("A newer version of Vultured wrote this save.");
-            var scenes = Items(file["scenes"]).Select(scene => new SavedScene((string?)scene["name"], [.. Items(scene["nodes"]).Select(ReadNode)])).ToArray();
+            var scenes = Items(file["scenes"]).Select(scene => new SavedScene((string?)scene["name"], [.. Items(scene["nodes"]).Select(ReadNode)],
+                scene["removed"] is { } removed ? ReadIds(removed) : [])).ToArray();
             if (scenes.Length == 0) throw new InvalidDataException("The save has no scene.");
             var info = new SaveInfo(Value<string>(ScriptFieldKind.Text, file["slot"]))
             {
@@ -166,6 +183,7 @@ internal sealed record SaveFile(SaveInfo Info, SaveSection Data, SavedScene[] Sc
 
     private static SavedNode ReadNode(JsonObject node) => new(Value<Guid>(ScriptFieldKind.Node, node["id"]), (string?)node["name"] ?? "")
     {
+        Spawn = Optional(node["spawn"]) is { } spawn ? ReadSpawn(spawn) : null,
         Pose = node.ContainsKey("position") ? new(Value<Vector3>(ScriptFieldKind.Vector3, node["position"]),
             Value<Quaternion>(ScriptFieldKind.Rotation, node["rotation"]), Value<Vector3>(ScriptFieldKind.Vector3, node["scale"])) : null,
         Visible = node.ContainsKey("visible") ? Value<bool>(ScriptFieldKind.Boolean, node["visible"]) : null,
@@ -174,6 +192,16 @@ internal sealed record SaveFile(SaveInfo Info, SaveSection Data, SavedScene[] Sc
         Scripts = node["scripts"] is { } scripts ? [.. Items(scripts).Select(script => new SavedScript(
             Value<string>(ScriptFieldKind.Text, script["type"]), Optional(script["fields"]), Optional(script["state"])))] : [],
     };
+
+    private static SavedSpawn ReadSpawn(JsonObject spawn)
+    {
+        var nodes = ReadIds(spawn["nodes"]);
+        return new(Value<string>(ScriptFieldKind.Text, spawn["prefab"]), spawn["parent"] is { } parent ? Value<Guid>(ScriptFieldKind.Node, parent) : null,
+            nodes.Length > 0 ? nodes : throw new ArgumentException("a spawned prefab has no nodes"));
+    }
+
+    private static Guid[] ReadIds(JsonNode? json) => [.. (json as JsonArray ?? throw new ArgumentException("a list is missing"))
+        .Select(id => Value<Guid>(ScriptFieldKind.Node, id))];
 
     private static T Value<T>(ScriptFieldKind kind, JsonNode? json) => (T)ScriptValue.Read(kind, json);
 

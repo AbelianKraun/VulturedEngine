@@ -78,7 +78,7 @@ public sealed class SaveGamesTests : IDisposable
                     _ => { }, key => key, () => session, null!, _ => null) { SaveStore = Saves, SceneLoader = Loading };
                 session = ScriptSession.FromCompiled(scene, null!, services, type => type == typeof(Crate).FullName ? new Crate() : new Checkpoint());
                 Saves!.Start(new(Saves, name, mode == SceneLoadMode.Additive), scene, services, session);
-                if (mode == SceneLoadMode.Replace) foreach (var old in _running.Keys.ToArray()) Remove(old);
+                if (mode == SceneLoadMode.Replace) Saves!.Replace(() => { foreach (var old in _running.Keys.ToArray()) Remove(old); });
                 _running.Add(name, (scene, session));
             }, Remove);
             Saves = new(storage, Loading);
@@ -348,6 +348,22 @@ public sealed class SaveGamesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_slot_goes_by_the_name_of_its_file()
+    {
+        using var game = new Game(Files).Play();
+        await game.Saves.Save("Slot 1");
+        var folder = Path.Combine(Files.Location, "saves");
+        File.Copy(Path.Combine(folder, "slot 1.json"), Path.Combine(folder, "backup.json"));
+        File.Copy(Path.Combine(folder, "slot 1.json"), Path.Combine(folder, "slot.old.json"));
+
+        Assert.Equal(["Slot 1", "backup"], game.Saves.List().Select(save => save.Slot).Order(StringComparer.Ordinal));
+        var load = game.Saves.Load("backup");
+        game.Frames(1);
+        Assert.Equal("backup", (await load).Slot);
+        Assert.Equal("backup", game.Saves.Current);
+    }
+
+    [Fact]
     public async Task Slots_are_deleted_and_their_names_stay_inside_the_folder()
     {
         using var game = new Game(Files).Play();
@@ -436,6 +452,7 @@ public sealed class SaveGamesTests : IDisposable
             Assert.Equal("{", (await Call("save_game_read", new { slot = "two" })).GetProperty("text").GetString());
 
             Assert.Equal(1, (await Call("save_game_clear", new { slot = "One" })).GetProperty("deleted").GetArrayLength());
+            File.WriteAllText(Path.Combine(storage.Location, "saves", "two.old.json"), "{}");
             await Call("save_game_clear", new { settings = true });
             Assert.Empty(Directory.GetFiles(storage.Location, "*", SearchOption.AllDirectories));
         }

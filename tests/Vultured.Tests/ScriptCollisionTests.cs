@@ -230,6 +230,28 @@ public sealed class ScriptCollisionTests
     }
 
     [PhysXFact]
+    public void A_second_script_attached_to_a_sleeping_body_gets_its_own_enter()
+    {
+        using var stage = new Stage();
+        var (floor, ball) = (stage.Node("Floor"), stage.Node("Ball"));
+        stage.Floor(floor);
+        var body = stage.Ball(ball, new(0, 0.3f, 0));
+        var first = stage.Listen(ball);
+        stage.Run(300);
+        Assert.True(body.IsSleeping);
+
+        var second = stage.Listen(ball);
+        stage.Run(5);
+
+        Assert.Equal((1, 1, 0), (first.Count("enter"), second.Count("enter"), first.Count("exit")));
+        Assert.NotEmpty(second.Collisions[0].Contacts);
+        body.LinearVelocity = new(0, 5, 0);
+        stage.Run(10);
+        AssertBalanced(first);
+        AssertBalanced(second);
+    }
+
+    [PhysXFact]
     public void Turning_a_collider_into_a_trigger_ends_the_collision_and_begins_the_overlap()
     {
         using var stage = new Stage();
@@ -360,6 +382,32 @@ public sealed class ScriptCollisionTests
         stage.App.Time.Scale = 0.5f;
         stage.Run(60);
         Assert.Equal((60L, 60L), (recorder.Step, stage.World.StepCount));
+    }
+
+    /// <summary>A script-driven character in the browser may call Move only while there is input.</summary>
+    [Theory]
+    [InlineData("removed")]
+    [InlineData("bodiless")]
+    [InlineData("teleported")]
+    public void In_the_browser_a_character_that_stands_still_leaves_what_is_gone(string change)
+    {
+        using var game = new ScriptLifecycleTests.Game();
+        var floor = game.Scene.Root.Add(new Node("Floor") { Components = new() { Body = new() { BoxSize = new(20, 1, 20) } } });
+        floor.Transform.Position = new(0, -0.5f, 0);
+        var player = game.Scene.Root.Add(new Node("Player") { Components = new() { Character = new() } });
+        var walker = new WebCharacter(player, new(() => [game.Scene], _ => null));
+        var contacts = new WebContacts();
+        var body = game.Add(new Recorder(), player);
+        walker.Move(Vector3.Zero, 1 / 60f);
+        for (var step = 0; step < 10; step++) contacts.Step([walker], game.Session);
+        Assert.Equal((1, 9, 0), (body.Count("enter", floor), body.Count("stay", floor), body.Count("exit")));
+
+        if (change == "removed") floor.Parent!.Remove(floor);
+        else if (change == "bodiless") floor.Components = null;
+        else player.Transform.Position = new(0, 50, 0);
+        for (var step = 0; step < 10; step++) contacts.Step([walker], game.Session);
+
+        Assert.Equal((9, 1), (body.Count("stay", floor), body.Count("exit", floor)));
     }
 
     /// <summary>The player moves a character with Keyboard on once more after the script, and draws faster than the fixed steps.</summary>

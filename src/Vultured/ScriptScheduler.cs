@@ -144,7 +144,8 @@ internal sealed class ScriptScheduler
         var context = SynchronizationContext.Current;
         var script = context as ScriptContext;
         var owner = script ?? _scene;
-        if (owner.Ending) return script is null ? new TaskCompletionSource().Task : Task.FromCanceled(new CancellationToken(canceled: true));
+        // Never ends, instead of cancelling again: a loop that catches every exception would spin on it.
+        if (owner.Ending) return new TaskCompletionSource().Task;
         // Continuations run inside TrySetResult when the context is the one they were awaited in.
         var completion = new TaskCompletionSource();
         Add(new()
@@ -176,11 +177,13 @@ internal sealed class ScriptScheduler
     {
         _now += delta;
         _unscaledNow += unscaledDelta;
+        // What a continuation plans now belongs to the next frame, like what Update plans.
+        var created = _created;
         for (var index = 0; index < _contexts.Count; index++) _contexts[index].Drain();
 
         _timers.RemoveAll(static timer => !timer.Active || timer.Owner.Ending);
         foreach (var timer in _timers)
-            if (Late(timer) >= -Epsilon) _due.Add(timer);
+            if (timer.Order < created && Late(timer) >= -Epsilon) _due.Add(timer);
         if (_due.Count == 0) return;
         _due.Sort((a, b) => Late(b).CompareTo(Late(a)) is not 0 and var order ? order : a.Order.CompareTo(b.Order));
         try

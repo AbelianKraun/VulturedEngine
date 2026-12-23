@@ -126,6 +126,48 @@ public sealed class ScriptLifecycleTests
     }
 
     [Fact]
+    public async Task NextFrame_after_work_from_outside_the_loop_lets_one_Update_pass()
+    {
+        using var game = new Game();
+        var loaded = new TaskCompletionSource();
+        var log = new List<string>();
+        game.Add(new Script(async script =>
+        {
+            ((Script)script).OnUpdate = _ => log.Add("update");
+            await loaded.Task;
+            log.Add("loaded");
+            await script.App.NextFrame();
+            log.Add("resumed");
+        }));
+        await Task.Run(loaded.SetResult);
+
+        game.Frame(2);
+
+        Assert.Equal(["loaded", "update", "resumed", "update"], log);
+    }
+
+    [Fact]
+    public void A_loop_that_catches_everything_ends_with_its_behaviour()
+    {
+        using var game = new Game();
+        var caught = 0;
+        var poll = game.Add(new Script(async script =>
+        {
+            // The bound keeps a regression from hanging the tests; scripts write while (true).
+            while (caught < 1000)
+            {
+                try { await script.App.Delay(1); }
+                catch (Exception) { caught++; }
+            }
+        }));
+
+        game.App.RemoveBehaviour(poll);
+        game.Frame(3);
+
+        Assert.Equal(1, caught);
+    }
+
+    [Fact]
     public void Until_resumes_on_the_first_frame_the_condition_holds()
     {
         using var game = new Game();

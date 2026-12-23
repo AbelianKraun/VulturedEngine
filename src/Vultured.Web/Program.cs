@@ -250,6 +250,7 @@ internal sealed partial class BrowserSession : IDisposable
         catch
         {
             item.Dispose();
+            _saves.Remove(scene);
             throw;
         }
         finally
@@ -258,7 +259,10 @@ internal sealed partial class BrowserSession : IDisposable
         }
         if (mode == SceneLoadMode.Replace)
         {
-            foreach (var key in _running.Keys.ToArray()) Remove(key);
+            _saves.Replace(() =>
+            {
+                foreach (var key in _running.Keys.ToArray()) Remove(key);
+            });
             _gui.Theme = scene.LightUiTheme ? Theme.Light() : Theme.Dark();
         }
         _running.Add(name, item);

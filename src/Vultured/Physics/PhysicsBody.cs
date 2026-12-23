@@ -73,7 +73,12 @@ public sealed unsafe class PhysicsBody : IFluidBody
 
     internal void EnableCollisionReports()
     {
-        if (ReportCollisions) return;
+        if (ReportCollisions)
+        {
+            // A pair at rest reports nothing by itself; filtering it again tells the script attached last.
+            _world.ResetFiltering(this);
+            return;
+        }
         ReportCollisions = true;
         foreach (var shape in _world.ShapesOf(this)) PhysicsCollider.WriteFilterBit(shape, PhysicsWorld.CollisionReportBit, true);
         // Pairs that already touch were filtered without the bit.

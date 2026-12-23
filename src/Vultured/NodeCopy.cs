@@ -16,15 +16,23 @@ internal sealed class NodeCopy
     public NodeCopy(Node source)
     {
         _nodes = Scene.AuthoredNodes(source).Select(node => (node, new Node(node.Name))).ToArray();
-        foreach (var (from, to) in _nodes) _ids[from.Id] = to.Id;
         Reset();
     }
 
     public Node Root => _nodes[0].Copy;
     public IEnumerable<Node> Nodes => _nodes.Select(pair => pair.Copy);
 
-    public void Reset()
+    /// <summary>
+    /// Takes the copy back to the source under new IDs, or under <paramref name="ids"/> that an earlier copy had. When the
+    /// source has another number of nodes by now, only the root takes its old one.
+    /// </summary>
+    public void Reset(Guid[]? ids = null)
     {
+        for (var index = 0; index < _nodes.Length; index++)
+        {
+            var (source, copy) = _nodes[index];
+            _ids[source.Id] = copy.Id = ids is not null && (index == 0 || ids.Length == _nodes.Length) ? ids[index] : Guid.NewGuid();
+        }
         // Detach everything first: the copy's nodes may have been moved under each other or out of the subtree.
         foreach (var (_, copy) in _nodes)
         {
@@ -42,6 +50,7 @@ internal sealed class NodeCopy
 
     private void Write(Node source, Node copy)
     {
+        copy.MotionCut = true;
         copy.Name = source.Name;
         copy.Tag = source.Tag;
         copy.Visible = source.Visible;

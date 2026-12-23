@@ -65,7 +65,13 @@ public sealed class SceneLoading : IDisposable
     /// <summary>Applies at most one scheduled transition on the calling thread.</summary>
     public void Update()
     {
-        if (!_requests.TryPeek(out var request)) return;
+        Request? request;
+        while (_requests.TryPeek(out request) && request.Restore is { Superseded: true })
+        {
+            _requests.TryDequeue(out _);
+            request.Completion.SetCanceled();
+        }
+        if (request is null) return;
         try
         {
             if (request.Remove)

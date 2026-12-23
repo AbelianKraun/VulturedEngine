@@ -123,7 +123,10 @@ internal sealed class ScenePlayer : IDisposable
         if (additive) _additive.Add(scene);
         else
         {
-            foreach (var key in _running.Keys.ToArray()) Remove(key);
+            _saves.Replace(() =>
+            {
+                foreach (var key in _running.Keys.ToArray()) Remove(key);
+            });
             _setActive(scene);
             _app.Gui.Theme = scene.LightUiTheme ? Theme.Light() : Theme.Dark();
         }

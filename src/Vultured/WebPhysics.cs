@@ -22,6 +22,13 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
         return ColliderMesh(node) is not null;
     }
 
+    /// <summary>Whether a node belongs to one of the scenes.</summary>
+    internal bool Holds(Node node)
+    {
+        while (node.Parent is { } parent) node = parent;
+        return scenes().Any(scene => scene.Root == node);
+    }
+
     /// <summary>Drops the collider kept for a node that left its scene; a pooled node takes a new one when it returns.</summary>
     internal void Forget(Node node) => _colliders.Remove(node);
 
@@ -265,14 +272,18 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
 
     // A frame can move the character more than once, and several frames can pass between two fixed steps.
     private bool _hitsReported;
+    private Vector3 _moved;
 
     /// <summary>
     /// What stopped or carried the character since the previous fixed step, one contact per node. While nothing moves the
-    /// character the same contacts stay.
+    /// character the same contacts stay, except with what left the scene or lost its body; a teleport ends them all.
     /// </summary>
     internal IReadOnlyDictionary<Node, ContactPoint> ReportHits()
     {
         _hitsReported = true;
+        if (node.Transform.Position != _moved) _hits.Clear();
+        foreach (var other in _hits.Keys)
+            if (other.Components?.Body is not { IsTrigger: false } || !physics.Holds(other)) _hits.Remove(other);
         return _hits;
     }
 
@@ -371,7 +382,7 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
             RecordHits(world + new Vector3(0, step.Y, 0), radius, top);
             _verticalSpeed = 0;
         }
-        node.Transform.Position = Vector3.Transform(world, inverse);
+        node.Transform.Position = _moved = Vector3.Transform(world, inverse);
 
         // Climbs a ledge up to the step offset, such as a curb: rises, moves, then settles until the capsule rests on it.
         bool StepUp(Vector3 horizontal)

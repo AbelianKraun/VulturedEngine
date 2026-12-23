@@ -271,7 +271,7 @@ internal static partial class BuildExport
     internal static SceneFile[] SpawnablePrefabs(Workspace project, ProjectAssets assets, IEnumerable<SceneFile> scenes, IEnumerable<string> extraAssets)
     {
         var found = new Dictionary<string, SceneFile>(StringComparer.Ordinal);
-        var pending = new Queue<string>(ScriptLiterals(project).Where(text => !string.IsNullOrWhiteSpace(text)).Select(PrefabService.Key)
+        var pending = new Queue<string>(ScriptLiterals(project).Where(text => !string.IsNullOrWhiteSpace(text)).Select(text => PrefabService.Key(text.Replace(@"\\", "/")))
             .Concat(extraAssets.Where(ProjectAssets.IsPrefab).Select(PrefabService.Key))
             .Concat(scenes.SelectMany(file => PrefabFields(file.Scene))));
         while (pending.TryDequeue(out var key))

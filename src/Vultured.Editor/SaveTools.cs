@@ -39,10 +39,11 @@ internal sealed partial class EditorTools
         {
             var storage = SaveStorage(project.Settings);
             var saves = new SaveGames(storage);
-            var slots = a.TextOrNull("slot") is { } slot ? [slot] : saves.List().Select(save => save.Slot).ToArray();
             return new
             {
-                deleted = slots.Where(name => saves.Delete(name).GetAwaiter().GetResult()).ToArray(),
+                // Every slot goes by its file, so a stray one no game could load goes too.
+                deleted = a.TextOrNull("slot") is { } slot ? saves.Delete(slot).GetAwaiter().GetResult() ? [slot] : []
+                    : storage.List(SaveGames.Folder).Where(name => storage.Delete(SaveGames.Folder + name)).ToArray(),
                 settingsDeleted = (a.Flag("settings") ?? false) && saves.DeleteSettings(),
             };
         }, [Value("slot", "Slot name from save_game_list.", false), Flag("settings", "Also delete the player settings.", false)], destructive: true),

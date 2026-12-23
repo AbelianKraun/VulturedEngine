@@ -4,14 +4,16 @@ using Vultured;
 using Vultured.Physics;
 
 /// <summary>
-/// A tower of crates whose state a save slot keeps. J knocks it and counts the hit, 9 saves and 0 loads: the crates go
-/// back where they were, still falling if they fell, and the counter goes back with them. The node and the crates carry a
+/// A tower of crates whose state a save slot keeps. J knocks it, counts the hit and spawns a chip; 9 saves and 0 loads: the
+/// crates go back where they were, still falling if they fell, the counter goes back with them, and so do the chips there
+/// were, which are instances of a prefab and not nodes of the scene. The node, the crates and the chip carry a
 /// Saveable component. <see cref="Hits"/> is an ordinary field, so the save holds it without code; the colour each hit
 /// gave the crates is not, so the script writes it itself as <see cref="ISaveable"/>.
 /// </summary>
 internal sealed class SaveStation : KeyScript, ISaveable
 {
     private const string Slot = "station";
+    private const string ChipPrefab = "Saved chip";
     private static readonly Vector3 Knock = new(1.6f, 1.2f, -1.1f);
 
     public int Hits;
@@ -52,6 +54,10 @@ internal sealed class SaveStation : KeyScript, ISaveable
     {
         _crates.AddRange(Node.Children);
         Paint();
+        var chip = new Node("Saved chip", _crates[0].MeshRenderer!.Mesh, _crates[0].MeshRenderer!.Material);
+        chip.Transform.Scale = new(0.2f);
+        chip.Components = chip.Components! with { Body = new() { Motion = BodyMotion.Dynamic }, Saveable = new() };
+        App.Prefabs.Register(ChipPrefab, chip);
     }
 
     public override void Update(Time time)
@@ -61,6 +67,7 @@ internal sealed class SaveStation : KeyScript, ISaveable
             Hits++;
             _tint = (_tint + 5) % 12;
             Paint();
+            App.Prefabs.Spawn(ChipPrefab, Node.WorldMatrix.Translation + new Vector3(Hits % 5 * 0.3f - 0.6f, 2.2f, 0.7f));
             if (App.GetBody(_crates[Hits % _crates.Count]) is { } body) body.LinearVelocity = Knock * 2;
         }
         if (Pressed(Key.Number9)) _work = App.Saves.Save(Slot);
@@ -70,14 +77,14 @@ internal sealed class SaveStation : KeyScript, ISaveable
     public void WriteState(SaveSection state)
     {
         state.Set("tint", _tint);
-        Log.Info($"Save station saves {Hits} hits, crate 2 at {Describe(_crates[1])}.");
+        Log.Info($"Save station saves {Hits} hits and {App.Prefabs.Count(ChipPrefab)} chips, crate 2 at {Describe(_crates[1])}.");
     }
 
     public void ReadState(SaveSection state)
     {
         _tint = state.Get("tint", 0);
         Paint();
-        Log.Info($"Save station restored {Hits} hits, crate 2 at {Describe(_crates[1])}.");
+        Log.Info($"Save station restored {Hits} hits and {App.Prefabs.Count(ChipPrefab)} chips, crate 2 at {Describe(_crates[1])}.");
     }
 
     private static string Describe(Node node) => FormattableString.Invariant(

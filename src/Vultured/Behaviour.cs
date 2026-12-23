@@ -72,8 +72,11 @@ public abstract class Behaviour
     public virtual void OnTriggerExit(Node other) { }
 
     /// <summary>Whether the script overrides a collision or trigger callback. Physics reports contacts only for nodes that listen.</summary>
-    internal bool ListensToContacts => Overrides(nameof(OnCollisionEnter)) || Overrides(nameof(OnCollisionStay)) || Overrides(nameof(OnCollisionExit))
-        || Overrides(nameof(OnTriggerEnter)) || Overrides(nameof(OnTriggerExit));
+    internal bool ListensToContacts => ListensToCollisions || Overrides(nameof(OnTriggerEnter)) || Overrides(nameof(OnTriggerExit));
+
+    private bool? _listensToCollisions;
+    internal bool ListensToCollisions => _listensToCollisions ??=
+        Overrides(nameof(OnCollisionEnter)) || Overrides(nameof(OnCollisionStay)) || Overrides(nameof(OnCollisionExit));
 
     private bool Overrides(string callback)
     {
