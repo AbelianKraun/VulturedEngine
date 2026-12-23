@@ -1,0 +1,290 @@
+using System.Numerics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using ImGuiNET;
+
+namespace Vultured.Editor;
+
+internal sealed partial class EditorApp
+{
+    /// <summary>A gesture in the scene view: where it started and the last cell it reached.</summary>
+    private sealed record TileStroke(Guid Node, TileCell From, TileCell Last, bool Erase);
+
+    private static readonly (TileTool Tool, EditorIcon Icon, string Tooltip)[] TileTools =
+    [
+        (TileTool.Brush, EditorIcon.Paintbrush, "Brush. Hold Ctrl to erase."),
+        (TileTool.Rectangle, EditorIcon.Square, "Rectangle. Hold Ctrl to erase."),
+        (TileTool.Fill, EditorIcon.PaintBucket, "Fill the connected cells that hold the same tile"),
+        (TileTool.Eraser, EditorIcon.Eraser, "Eraser"),
+        (TileTool.Picker, EditorIcon.Pipette, "Pick the tile under the pointer"),
+    ];
+
+    private bool _tilePaletteOpen;
+    private TileTool? _tileTool;
+    private int _tileLayer;
+    private int _tile;
+    private string _tileSearch = "";
+    private TileStroke? _tileStroke;
+    private TilePalette TilePalette => field ??= Own(new TilePalette(Device, Ui));
+
+    /// <summary>The Tilemap fields that need more than their type.</summary>
+    private bool DrawTilemapField(JsonObject settings, string name)
+    {
+        switch (name)
+        {
+            case "tileset":
+                var key = settings[name]?.GetValue<string>();
+                if (PickAsset("Tileset", "None", ref key, _assetFiles.Where(ProjectAssets.IsTileset))) settings[name] = key;
+                if (EditorWidgets.Action("Open tile palette", EditorTone.Primary)) _tilePaletteOpen = true;
+                return true;
+            case "layers":
+                DrawTilemapLayers(settings);
+                return true;
+            case "collisionLayer":
+                var layer = settings[name]!.GetValue<int>();
+                if (SelectLayer("Collision layer", Layers, ref layer)) settings[name] = layer;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void DrawTilemapLayers(JsonObject settings)
+    {
+        var layers = settings["layers"].Deserialize<TilemapLayer[]>(Workspace.Json)!;
+        if (!EditorWidgets.TreeSection(EditorIcon.Layers, $"Layers ({layers.Length})")) return;
+        var next = layers;
+        for (var index = 0; index < layers.Length; index++)
+        {
+            ImGui.PushID(index);
+            if (EditorWidgets.TreeSection(EditorIcon.BrickWall, $"{index}. {layers[index].Name}###layer"))
+            {
+                if (DrawTilemapLayer(layers[index]) is var edited && edited != layers[index]) next = [.. layers[..index], edited, .. layers[(index + 1)..]];
+                if (index > 0 && EditorWidgets.Action("Move up")) next = Moved(index, index - 1);
+                if (index > 0) ImGui.SameLine();
+                if (index < layers.Length - 1 && EditorWidgets.Action("Move down")) next = Moved(index, index + 1);
+                if (index < layers.Length - 1) ImGui.SameLine();
+                if (EditorWidgets.Action("Remove layer", EditorTone.Danger)) next = [.. layers[..index], .. layers[(index + 1)..]];
+                ImGui.TreePop();
+            }
+            ImGui.PopID();
+        }
+        if (layers.Length < TilemapSettings.MaxLayers && EditorWidgets.Action("Add layer")) next = [.. layers, NewTilemapLayer(layers)];
+        if (next != layers) settings["layers"] = JsonSerializer.SerializeToNode(next, Workspace.Json);
+        ImGui.TreePop();
+
+        TilemapLayer[] Moved(int from, int to)
+        {
+            var copy = layers.ToArray();
+            (copy[from], copy[to]) = (copy[to], copy[from]);
+            return copy;
+        }
+    }
+
+    private static TilemapLayer NewTilemapLayer(TilemapLayer[] layers) => new()
+    {
+        Name = FreeName("Layer", layers.Select(layer => layer.Name)), OrderInLayer = (short)Math.Min(short.MaxValue, layers.Select(layer => layer.OrderInLayer + 1).DefaultIfEmpty().Max()),
+    };
+
+    private TilemapLayer DrawTilemapLayer(TilemapLayer layer)
+    {
+        var name = layer.Name;
+        if (EditorWidgets.InputText("Name", ref name, 65) && !string.IsNullOrWhiteSpace(name)) layer = layer with { Name = name };
+        var visible = layer.Visible;
+        if (EditorWidgets.CheckProperty("Visible", ref visible)) layer = layer with { Visible = visible };
+        if (EditorWidgets.BeginCombo("Sorting layer", SpriteLayers.Contains(layer.SortingLayer) ? layer.SortingLayer : $"Missing: {layer.SortingLayer}"))
+        {
+            foreach (var option in SpriteLayers.Names)
+                if (EditorWidgets.SelectionRow($"{option}##sorting", option == layer.SortingLayer)) layer = layer with { SortingLayer = option };
+            ImGui.EndCombo();
+        }
+        var order = (int)layer.OrderInLayer;
+        if (EditorWidgets.DragInt("Order in layer", ref order, 1)) layer = layer with { OrderInLayer = (short)Math.Clamp(order, short.MinValue, short.MaxValue) };
+        var tint = layer.Tint;
+        if (EditorWidgets.ColorEdit4("Tint", ref tint, ColorFlags)) layer = layer with { Tint = tint };
+        var lit = layer.Lit;
+        if (EditorWidgets.CheckProperty("Take scene lights", ref lit)) layer = layer with { Lit = lit };
+        var strength = layer.NormalStrength;
+        if (layer.Lit && EditorWidgets.DragFloat("Normal strength", ref strength, 0.01f, 0, 10)) layer = layer with { NormalStrength = strength };
+        var collision = layer.Collision;
+        if (EditorWidgets.CheckProperty("Collision", ref collision)) layer = layer with { Collision = collision };
+        return layer;
+    }
+
+    /// <summary>The tools, the layers and the tiles for painting the selected tilemap in the scene view.</summary>
+    private void DrawTilePalette()
+    {
+        if (!_tilePaletteOpen) return;
+        ImGui.SetNextWindowSize(new Vector2(320, 520) * Scale, ImGuiCond.FirstUseEver);
+        var visible = EditorWidgets.BeginPanel("Tile palette", ref _tilePaletteOpen);
+        try { if (visible) DrawTilePaletteContent(); }
+        finally { EditorWidgets.EndPanel(); }
+    }
+
+    private Node? SelectedTilemap => _selection.Ids.Count == 1 && _selection.Active is { } id
+        && SceneEditing.Traverse(_editScene.Root).FirstOrDefault(node => node.Id == id) is { Components.Tilemap: not null } node ? node : null;
+
+    private void DrawTilePaletteContent()
+    {
+        if (SelectedTilemap is not { } node)
+        {
+            EditorWidgets.EmptyState("Select an object with a Tilemap.");
+            return;
+        }
+        var settings = node.Components!.Tilemap!;
+        _tileLayer = Math.Clamp(_tileLayer, 0, Math.Max(0, settings.Layers.Length - 1));
+        if (EditorWidgets.Segment("##select", EditorIcon.MousePointerClick, "Select objects instead of painting", _tileTool is null)) _tileTool = null;
+        foreach (var (tool, icon, tooltip) in TileTools)
+        {
+            EditorWidgets.NextSegment();
+            if (EditorWidgets.Segment($"##{tool}", icon, tooltip, _tileTool == tool)) SetTileTool(tool);
+        }
+
+        EditorWidgets.Section(EditorIcon.Layers, "Layers");
+        for (var index = 0; index < settings.Layers.Length; index++)
+        {
+            ImGui.PushID(index);
+            var layer = settings.Layers[index];
+            var at = index;
+            if (EditorWidgets.IconButton(layer.Visible ? EditorIcon.Eye : EditorIcon.EyeOff, layer.Visible ? "Hide layer" : "Show layer"))
+                Try(() => MutateNode($"{(layer.Visible ? "Hide" : "Show")} layer {layer.Name}", node, () => node.Runtime.Tilemap!.EditLayer(at, old => old with { Visible = !old.Visible })));
+            ImGui.SameLine();
+            if (EditorWidgets.SelectionRow($"{layer.Name}##layer", _tileLayer == index)) _tileLayer = index;
+            ImGui.PopID();
+        }
+        if (settings.Layers.Length < TilemapSettings.MaxLayers && EditorWidgets.Action("Add layer"))
+        {
+            Try(() => MutateNode($"Add a layer to {node.Name}", node, () => node.Runtime.Tilemap!.AddLayer(NewTilemapLayer(settings.Layers))));
+            _tileLayer = node.Components.Tilemap!.Layers.Length - 1;
+        }
+
+        EditorWidgets.Section(EditorIcon.BrickWall, "Tiles");
+        if (node.Runtime.Tilemap!.Tileset is not { } tileset)
+        {
+            EditorWidgets.EmptyState("Choose a tileset in the Tilemap component. Create one from + in the Assets panel.");
+            return;
+        }
+        EditorWidgets.Search("##tileSearch", "Search tiles", ref _tileSearch, 64);
+        if (ImGui.BeginChild("##tiles")) DrawTiles(tileset);
+        ImGui.EndChild();
+    }
+
+    private void SetTileTool(TileTool tool)
+    {
+        _tileTool = tool;
+        _terrainPaint = _texturePaintEnabled = false;
+    }
+
+    private void DrawTiles(Tileset tileset)
+    {
+        var image = TilePalette.Show(tileset.Texture, _assets);
+        var side = 40 * Scale;
+        var gap = 4 * Scale;
+        var columns = Math.Max(1, (int)((ImGui.GetContentRegionAvail().X + gap) / (side + gap)));
+        var shown = 0;
+        foreach (var tile in tileset.Tiles)
+        {
+            if (_tileSearch.Trim() is { Length: > 0 } query && !tile.Name.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
+            if (shown++ % columns > 0) ImGui.SameLine(0, gap);
+            ImGui.PushID(tile.Id);
+            var start = ImGui.GetCursorScreenPos();
+            if (ImGui.InvisibleButton("##tile", new Vector2(side), ImGuiButtonFlags.EnableNav))
+            {
+                _tile = tile.Id;
+                if (_tileTool is null or TileTool.Eraser or TileTool.Picker) SetTileTool(TileTool.Brush);
+            }
+            if (ImGui.IsItemVisible()) DrawTile(ImGui.GetWindowDrawList(), tile, image, start, side, _tile == tile.Id);
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(DescribeTile(tile));
+            ImGui.PopID();
+        }
+        if (shown == 0) EditorWidgets.EmptyState(tileset.Tiles.Length == 0 ? "The tileset has no tiles." : "No tiles match.");
+    }
+
+    private void DrawTile(ImDrawListPtr draw, TileDefinition tile, bool image, Vector2 start, float side, bool selected)
+    {
+        var end = start + new Vector2(side);
+        draw.AddRectFilled(start, end, ImGui.GetColorU32(ImGuiCol.FrameBg));
+        if (image)
+        {
+            var (min, max) = TilePalette.Coordinates(TilemapEditing.Icon(tile));
+            draw.AddImage(TilePalette.Image, start, end, min, max);
+        }
+        else draw.AddText(start + new Vector2(4 * Scale), ImGui.GetColorU32(ImGuiCol.Text), tile.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (selected || ImGui.IsItemHovered()) draw.AddRect(start, end, Color(Accent with { W = selected ? 1 : 0.5f }), 0, ImDrawFlags.None, 2 * Scale);
+    }
+
+    private static string DescribeTile(TileDefinition tile)
+    {
+        var text = $"{tile.Name} ({tile.Id})";
+        if (tile.Rule is { } rule) text += $"\nRule: {ComponentEditing.FieldLabel(rule.Kind.ToString())}";
+        if (tile.Frames.Length > 0) text += $"\n{tile.Frames.Length} frames at {tile.FrameRate:0.#} per second";
+        if (tile.Collision != TileCollision.None) text += $"\nCollision: {tile.Collision.ToString().ToLowerInvariant()}{(tile.OneWay ? ", one way" : "")}";
+        return tile.Properties.Aggregate(text, (all, property) => $"{all}\n{property.Key} = {property.Value}");
+    }
+
+    /// <summary>Paints the selected tilemap with the palette's tool. True while the pointer belongs to it.</summary>
+    private bool HandleTileBrush(Node? selected, bool overView, Vector2 mouse, Vector2 size)
+    {
+        if (!Editing || !_tilePaletteOpen || _tileTool is not { } tool || selected?.Components?.Tilemap is not { } settings
+            || _tileLayer >= settings.Layers.Length || selected.Runtime.Tilemap is not { } map || !overView && _tileStroke is null)
+        {
+            _tileStroke = null;
+            return false;
+        }
+        var clicked = overView && ImGui.IsMouseClicked(ImGuiMouseButton.Left);
+        if (_tileStroke?.Node != selected.Id || ImGui.IsKeyPressed(ImGuiKey.Escape, repeat: false)) _tileStroke = null;
+        var cell = TilemapEditing.CellAt(selected, settings.CellSize, _viewCamera.ScreenPointToRay(mouse, size));
+        var layer = settings.Layers[_tileLayer].Name;
+        if (cell is { } at)
+        {
+            if (clicked)
+                switch (tool)
+                {
+                    case TileTool.Picker:
+                        if (TilemapEditing.Pick(settings, _tileLayer, at) is { } picked) (_tileLayer, _tile, _tileTool) = (picked.Layer, picked.Tile, TileTool.Brush);
+                        break;
+                    case TileTool.Fill:
+                        if (map.Bounds is not { } bounds || at.X < bounds.Min.X || at.Y < bounds.Min.Y || at.X > bounds.Max.X || at.Y > bounds.Max.Y)
+                            Report("Fill works inside the area that already has tiles. Use the rectangle to start one.");
+                        else Try(() => MutateNode($"Fill {layer} of {selected.Name}", selected, () => map.FloodFill(_tileLayer, at, _tile)));
+                        break;
+                    default:
+                        var erase = tool == TileTool.Eraser || ImGui.GetIO().KeyCtrl;
+                        _tileStroke = new(selected.Id, at, at, erase);
+                        if (tool != TileTool.Rectangle) Stroke(at, at, erase, continuing: false);
+                        break;
+                }
+            else if (_tileStroke is { } stroke && stroke.Last != at && ImGui.IsMouseDown(ImGuiMouseButton.Left))
+            {
+                if (tool != TileTool.Rectangle) Stroke(stroke.Last, at, stroke.Erase, continuing: true);
+                _tileStroke = stroke with { Last = at };
+            }
+            var from = tool == TileTool.Rectangle && _tileStroke is { } box ? box.From : at;
+            DrawCellOutline(selected, settings.CellSize, from, at, _tileStroke?.Erase ?? tool == TileTool.Eraser);
+        }
+        if (_tileStroke is not { } ended || ImGui.IsMouseDown(ImGuiMouseButton.Left)) return true;
+        _tileStroke = null;
+        if (tool == TileTool.Rectangle)
+            Try(() => MutateNode($"{(ended.Erase ? "Erase" : "Fill")} a rectangle of {selected.Name}", selected,
+                () => map.Fill(_tileLayer, ended.From, ended.Last, ended.Erase ? 0 : _tile)));
+        return true;
+
+        void Stroke(TileCell from, TileCell to, bool erase, bool continuing) =>
+            Try(() => MutateNode($"{(erase ? "Erase" : "Paint")} {layer} of {selected.Name}", selected,
+                () => map.SetTiles(_tileLayer, TilemapEditing.Line(from, to).Select(each => (each, erase ? 0 : _tile))), mergeUndo: continuing));
+    }
+
+    private void DrawCellOutline(Node node, Vector2 cellSize, TileCell a, TileCell b, bool erase)
+    {
+        var min = new Vector2(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y)) * cellSize;
+        var max = new Vector2(Math.Max(a.X, b.X) + 1, Math.Max(a.Y, b.Y) + 1) * cellSize;
+        DrawFlatBox(node, new(new(min, 0), new(max, 0)), erase ? Error : Accent);
+    }
+
+    private static void DrawFlatBox(Node node, Aabb box, Vector4 color)
+    {
+        ReadOnlySpan<Vector3> corners = [box.Min, new(box.Max.X, box.Min.Y, 0), box.Max, new(box.Min.X, box.Max.Y, 0)];
+        for (var i = 0; i < corners.Length; i++)
+            DebugDraw.Line(Vector3.Transform(corners[i], node.WorldMatrix), Vector3.Transform(corners[(i + 1) % corners.Length], node.WorldMatrix), color);
+    }
+}

@@ -277,6 +277,7 @@ internal sealed partial class EditorApp
                 ImGui.EndMenu();
             }
             AddObjectItem("Sprite", EditorWidgets.Label(EditorIcon.Image, "Sprite"));
+            AddObjectItem("Tilemap", EditorWidgets.Label(EditorIcon.BrickWall, "Tilemap"));
             AddObjectItem("Camera", EditorWidgets.Label(EditorIcon.Camera, "Camera"));
             ImGui.EndPopup();
         }
@@ -333,6 +334,7 @@ internal sealed partial class EditorApp
         { Projector: not null } => EditorIcon.Projector,
         { Decal: not null } => EditorIcon.Sticker,
         { Sprite: not null } => EditorIcon.Image,
+        { Tilemap: not null } => EditorIcon.BrickWall,
         { Audio: not null } => EditorIcon.Volume2,
         { Particles: not null } => EditorIcon.Sparkles,
         { Flame: not null } => EditorIcon.Flame,

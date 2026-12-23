@@ -227,7 +227,7 @@ internal sealed partial class EditorApp
         void Visit(Node node)
         {
             if (!node.Visible) return;
-            if ((node.MeshRenderer?.Mesh?.LocalBox ?? node.Runtime.Sprite?.LocalBox) is { } box)
+            if ((node.MeshRenderer?.Mesh?.LocalBox ?? node.Runtime.Sprite?.LocalBox ?? node.Runtime.Tilemap?.LocalBox) is { } box)
             {
                 var world = node.WorldMatrix;
                 for (var corner = 0; corner < 8; corner++)

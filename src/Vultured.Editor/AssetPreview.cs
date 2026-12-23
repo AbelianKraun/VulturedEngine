@@ -22,6 +22,7 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
             var map = assets.ReadInputMap(key);
             return new($"Input actions · {map.Sets.Sum(set => set.Actions.Length)} actions in {map.Sets.Length} sets");
         }
+        if (ProjectAssets.IsTileset(key)) return new($"Tileset · {assets.ReadTileset(key).Tiles.Length} tiles");
         if (ProjectAssets.IsImage(key) || ProjectAssets.IsSkybox(key))
         {
             if (ProjectAssets.IsSkybox(key))

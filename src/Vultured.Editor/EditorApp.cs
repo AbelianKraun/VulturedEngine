@@ -186,6 +186,7 @@ internal sealed partial class EditorApp : Application
         DrawBakePanel();
         DrawHistory();
         if (Editing) Try(DrawGuiLayout);
+        if (Editing) Try(DrawTilePalette);
         if (ImGui.IsMouseReleased(ImGuiMouseButton.Left))
         {
             _draggedAsset = null;

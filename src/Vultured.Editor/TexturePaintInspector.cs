@@ -16,7 +16,7 @@ internal sealed partial class EditorApp
     private void DrawTexturePaintControls(Node node)
     {
         if (node.Components?.Paint is not { } settings || !EditorWidgets.SectionCard(EditorIcon.Image, "Texture paint")) return;
-        if (EditorWidgets.CheckProperty("Paint texture in viewport", ref _texturePaintEnabled) && _texturePaintEnabled) _terrainPaint = false;
+        if (EditorWidgets.CheckProperty("Paint texture in viewport", ref _texturePaintEnabled) && _texturePaintEnabled) (_terrainPaint, _tileTool) = (false, null);
         EditorWidgets.ColorEdit4("Brush color", ref _textureColor);
         EnumCombo("Blend", ref _textureBlend);
         EditorWidgets.DragFloat("Radius in texels", ref _textureRadius, 0.25f, 1, settings.Resolution);

@@ -26,6 +26,7 @@ internal sealed class PhysicsQueries(ProjectAssets assets)
     public object Run(Scene scene, PhysicsQuery query)
     {
         Check(query);
+        scene.ResolveTileset ??= assets.ReadTileset;
         using var world = new PhysicsWorld();
         var geometry = new SceneRays(assets);
         if (scene.Landscape is { Collision: true } landscape)
@@ -35,6 +36,7 @@ internal sealed class PhysicsQueries(ProjectAssets assets)
             ComponentEditing.Find("body").Validate(node, assets);
             if (node.Components?.Body is { } body) PhysicsAuthoring.CreateBody(world, node, body, geometry.MeshFor);
             else if (node.Components?.Path is { Collision: true }) PhysicsAuthoring.CreatePath(world, node, geometry.MeshFor);
+            if (node.Components?.Tilemap is not null) new TilemapBodies(node).Sync(scene, () => world);
         }
         var filter = new QueryFilter
         {

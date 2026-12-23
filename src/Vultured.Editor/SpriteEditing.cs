@@ -31,8 +31,8 @@ internal static class SpriteEditing
     };
 
     /// <summary>
-    /// The node a click selects: the sprite drawn on top under <paramref name="ray"/>, unless a mesh stands in front of it,
-    /// or else the nearest mesh.
+    /// The node a click selects: the sprite or tilemap drawn on top under <paramref name="ray"/>, unless a mesh stands in
+    /// front of it, or else the nearest mesh.
     /// </summary>
     public static Node? Pick(Scene scene, Camera camera, Ray ray, float limit)
     {
@@ -47,6 +47,16 @@ internal static class SpriteEditing
             // Equal keys draw in tree order, so the later one is on top.
             var order = SpriteBatcher.SortKey(item, camera.Position, camera.Forward, scene.Rendering.SpriteSort);
             if (top is null || order >= key) (top, key) = (item.Sprite.Node, order);
+        }
+        var maps = new List<TilemapItem>();
+        scene.CollectTilemaps(maps);
+        foreach (ref readonly var item in CollectionsMarshal.AsSpan(maps))
+        {
+            var node = item.Map.Node;
+            var order = SpriteBatcher.SortKey(item.Layer, item.Settings.OrderInLayer);
+            if (top is not null && order < key) continue;
+            if (TilemapEditing.CellAt(node, item.Map.Settings.CellSize, ray, limit * 1.0001f) is not { } cell || item.Settings.Tiles[cell] == 0) continue;
+            (top, key) = (node, order);
         }
         return top ?? mesh;
     }

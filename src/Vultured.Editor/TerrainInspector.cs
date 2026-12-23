@@ -198,7 +198,7 @@ internal sealed partial class EditorApp
             _viewCamera.LookAt(new(0, current.BaseHeight + current.Height / 2, 0));
         }
         EditorWidgets.Section(EditorIcon.Image, "Paint layer");
-        if (EditorWidgets.CheckProperty("Paint with left mouse", ref _terrainPaint) && _terrainPaint) _texturePaintEnabled = false;
+        if (EditorWidgets.CheckProperty("Paint with left mouse", ref _terrainPaint) && _terrainPaint) (_texturePaintEnabled, _tileTool) = (false, null);
         ImGui.Combo("Paint layer", ref _paintLayer, LayerNames, LayerNames.Length);
         EditorWidgets.DragFloat("Brush radius (m)", ref _brushRadius, 0.1f, 0.01f, 1000);
         EditorWidgets.DragFloat("Brush strength", ref _brushStrength, 0.01f, 0, 1);

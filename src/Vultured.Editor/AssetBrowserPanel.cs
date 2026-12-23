@@ -447,6 +447,7 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsPrefab(asset)) return EditorIcon.Package;
         if (ProjectAssets.IsMaterial(asset)) return EditorIcon.Layers;
         if (ProjectAssets.IsInputMap(asset)) return EditorIcon.Keyboard;
+        if (ProjectAssets.IsTileset(asset)) return EditorIcon.BrickWall;
         if (ProjectAssets.IsPreset(asset)) return EditorIcon.Settings;
         if (ProjectAssets.IsSkybox(asset)) return EditorIcon.Mountain;
         if (ProjectAssets.IsImage(asset)) return EditorIcon.Image;
@@ -500,6 +501,13 @@ internal sealed partial class EditorApp
                 return key;
             });
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("Packs the images of this folder into one texture.");
+        if (EditorWidgets.Toolbar(EditorIcon.BrickWall, "Tileset", enabled: valid))
+            CreateAsset(name =>
+            {
+                var key = ProjectAssets.InFolder(_assetFolder, name + Tileset.Extension);
+                _assets.WriteTileset(key, new(), overwrite: false);
+                return key;
+            });
         var selected = _selection.Ids.Count == 1 && _selection.Active is { } id ? SceneEditing.Find(_editScene, id) : null;
         var label = selected?.Prefab is null ? "Prefab from selection" : "Variant from selection";
         if (EditorWidgets.Toolbar(EditorIcon.Package, label, enabled: valid && selected?.Parent is not null))
@@ -596,12 +604,14 @@ internal sealed partial class EditorApp
             _materialDraft = null;
             _inputMapDraft = null;
             _atlasDraft = null;
+            _tilesetDraft = null;
             return;
         }
         var settings = ProjectAssets.CanImport(key) ? _assets.ImportSettings(key) : null;
         var material = ProjectAssets.IsMaterial(key) ? JsonSerializer.SerializeToNode(_assets.ReadMaterial(key), Workspace.Json)!.AsObject() : null;
         var inputMap = ProjectAssets.IsInputMap(key) ? _assets.ReadInputMap(key) : null;
         var atlas = ProjectAssets.IsAtlas(key) ? _assets.ReadAtlas(key) : null;
+        var tileset = ProjectAssets.IsTileset(key) ? _assets.ReadTileset(key) : null;
         _selectedAssetGuid = _assets.Metadata(key).Guid;
         _selectedAsset = key;
         _importDraft = settings;
@@ -609,6 +619,7 @@ internal sealed partial class EditorApp
         _materialDraft = material;
         _inputMapDraft = inputMap;
         _atlasDraft = atlas;
+        _tilesetDraft = tileset;
         _regionText = null;
     }
 
@@ -736,6 +747,7 @@ internal sealed partial class EditorApp
         }
         if (_inputMapDraft is not null) DrawInputMap(key);
         if (_atlasDraft is not null) DrawAtlas(key);
+        if (_tilesetDraft is not null) DrawTileset(key);
         if (_importDraft is not { } settings) return;
         EditorWidgets.Section(EditorIcon.Settings, "Import settings");
         if (ProjectAssets.IsRasterImage(key))
@@ -856,6 +868,7 @@ internal sealed partial class EditorApp
 
     private void RebindAssets()
     {
+        TilePalette.Invalidate();
         RefreshLists();
         var snapshot = _project.Prefabs.Resolve(Workspace.Decode(SceneSerializer.Save(_editScene)));
         var replacement = new SceneGraphics(_assets, Device, Renderer);

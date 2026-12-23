@@ -148,6 +148,7 @@ internal sealed partial class EditorApp
         ImGui.MenuItem(EditorDock.SourceControl, "", ref _sourceControlOpen);
         ImGui.MenuItem("Profiler", "", ref _profilerOpen);
         ImGui.MenuItem("GUI layout", "", ref _guiLayoutOpen, Editing);
+        ImGui.MenuItem("Tile palette", "", ref _tilePaletteOpen, Editing);
         if (_play is not null) ImGui.MenuItem("Custom shaders", "", ref _shaderPanelOpen);
         ImGui.Separator();
         ImGui.MenuItem("Preferences", ShortcutLabel(EditorCommand.Preferences), ref _preferencesOpen);

@@ -30,6 +30,13 @@ internal static class BuildDependencies
             Add(c?.Trail?.Texture, BuildAssetKind.Color);
             Add(c?.Sprite?.Texture, BuildAssetKind.Color);
             Add(c?.Sprite?.NormalMap, BuildAssetKind.Normal);
+            if (c?.Tilemap?.Tileset is { Length: > 0 } tileset)
+            {
+                Add(tileset, BuildAssetKind.Raw);
+                var tiles = source?.ReadTileset(tileset);
+                Add(tiles?.Texture, BuildAssetKind.Color);
+                Add(tiles?.NormalMap, BuildAssetKind.Normal);
+            }
             Add(c?.Decal?.AlbedoTexture, BuildAssetKind.Color);
             Add(c?.Decal?.NormalTexture, BuildAssetKind.Normal);
             Add(c?.Projector?.Image, BuildAssetKind.Color);

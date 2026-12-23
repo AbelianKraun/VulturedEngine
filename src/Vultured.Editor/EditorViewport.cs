@@ -37,7 +37,7 @@ internal sealed partial class EditorApp
         if (Editing) DrawPhysicsProbe();
         _editScene.SortingLayers = SpriteLayers;
         var canBrush = Editing && overView && _transformDrag is null && _marquee is null;
-        var painting = HandleTextureBrush(single, canBrush, localMouse, size, min, draw)
+        var painting = HandleTileBrush(single, canBrush, localMouse, size) || HandleTextureBrush(single, canBrush, localMouse, size, min, draw)
             || HandleTerrainBrush(canBrush, localMouse, size, min, draw);
         UpdateTransformDrag(min, size);
 
@@ -63,6 +63,7 @@ internal sealed partial class EditorApp
             }
             if (target.Runtime.Sprite is { } sprite) DrawSpriteOutline(target, sprite);
             if (target.Components?.Camera2D is { } flat) DrawCamera2D(target, flat);
+            if (target.Runtime.Tilemap?.LocalBox is { } tiles) DrawFlatBox(target, tiles, new Vector4(0.37f, 0.82f, 1, 0.95f));
             if (target.MeshRenderer?.Mesh is { } mesh)
                 DebugDraw.Box(mesh.LocalBox.Transform(target.WorldMatrix), new Vector4(0.37f, 0.82f, 1, 0.95f));
         }
@@ -153,7 +154,7 @@ internal sealed partial class EditorApp
             if (!node.Visible) return;
             if (!node.Transient) owner = node;
             else if (_overlays.Any(overlay => ReferenceEquals(overlay.Root, node))) return;
-            var bounds = node.MeshRenderer?.Mesh?.LocalBox ?? node.Runtime.Sprite?.LocalBox ?? new Aabb(Vector3.Zero, Vector3.Zero);
+            var bounds = node.MeshRenderer?.Mesh?.LocalBox ?? node.Runtime.Sprite?.LocalBox ?? node.Runtime.Tilemap?.LocalBox ?? new Aabb(Vector3.Zero, Vector3.Zero);
             if (owner.Parent is not null && ViewportSelection.Intersects(_viewCamera, size, min, max, bounds, node.WorldMatrix))
                 found.Add(owner.Id);
             foreach (var child in node.Children) Visit(child, owner);
