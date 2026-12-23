@@ -172,7 +172,8 @@ internal sealed partial class EditorApp
         {
             case "animator":
                 return !(name == "clipIndex" && settings["blendSpace"] is not null
-                    || name is "rootMotionVertical" or "rootBone" && settings["rootMotion"]?.GetValue<string>() == nameof(RootMotionMode.Off));
+                    || name is "rootMotionVertical" or "rootBone" && settings["rootMotion"]?.GetValue<string>() == nameof(RootMotionMode.Off)
+                    || name is "rootMotionVertical" && settings["rootMotion"]?.GetValue<string>() == nameof(RootMotionMode.Character));
             case "electricArc":
                 var path = settings["mode"]?.GetValue<string>() == nameof(ElectricArcMode.Path);
                 return !(path && name is "endNode" or "endOffset" or "endNodeOffset"

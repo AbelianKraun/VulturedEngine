@@ -310,6 +310,75 @@ public class AnimationBlendingTests
         Assert.InRange(steps, Math.Floor(played / 1.5 - 0.51), Math.Ceiling(played / 1.5 + 0.51));
     }
 
+    [Theory]
+    [InlineData(0f, 1f)]
+    [InlineData(1f, 0f)]
+    public void A_change_of_pace_between_two_marks_of_one_step_sounds_it_once(float before, float after)
+    {
+        var animator = Play(Marked("Walk", 1, ("foot", 0.45f)), Marked("Run", 1, ("foot", 0.55f)));
+        animator.AddBlendSpace(new() { Points = [new() { Clip = "Walk" }, new() { Clip = "Run", X = 1 }] });
+        animator.Play("Locomotion");
+        var passes = new int[3];
+        for (var frame = 0; frame < 30; frame++)
+        {
+            animator.SetFloat("speed", frame % 10 < 5 ? before : after);
+            animator.Advance(0.1f);
+            passes[frame / 10] += animator.RaisedEvents.Count;
+        }
+        Assert.Equal([1, 1, 1], passes);
+    }
+
+    [Fact]
+    public void Leaving_a_clip_without_markers_is_heard_at_once()
+    {
+        var animator = Play(Marked("Idle", 1), Marked("Walk", 1, ("foot", 0.5f)));
+        animator.AddBlendSpace(new() { Points = [new() { Clip = "Idle" }, new() { Clip = "Walk", X = 1 }] });
+        animator.Play("Locomotion");
+        animator.Advance(0.2f);
+        animator.SetFloat("speed", 1);
+        animator.Advance(0.4f);
+        Assert.Single(animator.RaisedEvents);
+        animator.SetFloat("speed", 0);
+        animator.Advance(1);
+        Assert.Empty(animator.RaisedEvents);
+    }
+
+    [Fact]
+    public void A_marker_at_the_start_of_a_clip_survives_a_pause_during_its_fade()
+    {
+        var animator = Play(Marked("Idle", 1), Marked("Jump", 1, ("takeoff", 0)));
+        animator.Play("Jump", fade: 0.2f);
+        animator.Advance(0);
+        Assert.Empty(animator.RaisedEvents);
+        animator.Advance(0.1f);
+        Assert.Single(animator.RaisedEvents);
+        animator.Advance(0);
+        Assert.Empty(animator.RaisedEvents);
+    }
+
+    [Fact]
+    public void Blending_starts_from_where_the_scene_put_a_node()
+    {
+        var model = Rig(null, 1, new("Rise", [Moves(Leg, 1, Vector3.Zero, Vector3.UnitY)]), Marked("Still", 1));
+        var group = ModelHierarchy.CreateHierarchy(model, "rig.glb");
+        var leg = ModelHierarchy.Match(model, group)[Leg]!;
+        leg.Transform.Position = new(5, 0, 0);
+        var instance = ModelInstance.Bind(model, group);
+        var animator = new Animator(instance) { Playing = true };
+
+        animator.AddLayer("Breath", additive: true).Play("Rise");
+        animator.Advance(0.5f);
+        Near(new(5, 0.5f, 0), leg.Transform.Position);
+
+        animator.RemoveLayer(animator.Layers[1]);
+        // Nothing plays any more, so removing the layer itself puts the model back.
+        Near(new(5, 0, 0), leg.Transform.Position);
+
+        animator.Play("Rise", fade: 1);
+        animator.Advance(0.5f);
+        Near(new(2.5f, 0.25f, 0), leg.Transform.Position);
+    }
+
     [Fact]
     public void Both_clips_of_a_plain_crossfade_are_heard_even_when_one_frame_covers_it()
     {
@@ -494,6 +563,23 @@ public class AnimationBlendingTests
         for (var i = 0; i < 180; i++) services.AdvanceAnimators(1 / 60f, scripts);
         Assert.InRange(character.FootPosition.Z, 2, 3 - settings.Radius + 0.01f);
         Assert.Equal(Vector3.Zero, group.Transform.Position);
+    }
+
+    [Fact]
+    public void A_climb_stays_in_the_pose_when_the_motion_walks_a_character()
+    {
+        var climb = new AnimationClip("Climb", [Moves(Hips, 1, Vector3.UnitY, new(0, 3, 1))]);
+        var (animator, nodes) = Play(Rig(null, 1, climb), new() { ClipIndex = 0, RootMotion = RootMotionMode.Character, RootMotionVertical = true });
+        animator.Advance(0.5f);
+        Near(new(0, 0, 0.5f), animator.RootMotion.Translation);
+        Near(new(0, 2, 0), nodes[Hips].Transform.Position);
+    }
+
+    [Fact]
+    public void A_root_bone_under_a_flat_parent_is_left_out_like_a_missing_one()
+    {
+        var animator = Play(Rig(null, 0, Marked("Walk", 1)), new() { ClipIndex = 0, RootMotion = RootMotionMode.Node }).Animator;
+        Assert.Equal(RootMotionMode.Off, animator.RootMotionMode);
     }
 
     private static AppServices Services(Scene scene, Func<Node, CharacterController?>? character = null, Func<ScriptSession>? scripts = null) =>

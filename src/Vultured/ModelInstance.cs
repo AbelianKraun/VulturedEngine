@@ -27,6 +27,13 @@ public sealed class ModelInstance
         _skins = skins;
         _poses = animated.ToDictionary(entry => entry.Key, entry => new RestPose(entry.Value, entry.Value.Transform.Position,
             entry.Value.Transform.Rotation, entry.Value.Transform.Scale));
+        NodePose = Pose;
+        foreach (var (id, rest) in _poses)
+        {
+            if (rest.Position == Rig.Translation[id] && rest.Rotation == Rig.Rotation[id] && rest.Scale == Rig.Scale[id]) continue;
+            if (NodePose == Pose) NodePose = new AnimationPose(Rig);
+            NodePose.SetRest(id, rest.Position, rest.Rotation, rest.Scale);
+        }
     }
 
     /// <summary>
@@ -61,7 +68,16 @@ public sealed class ModelInstance
     public Node Root { get; }
     public IReadOnlyList<AnimationClip> Clips { get; }
     internal AnimationRig Rig { get; }
+    /// <summary>The pose of the skins, over the model's own rest.</summary>
     internal AnimationPose Pose { get; }
+    /// <summary>The pose of the nodes, over where the scene put them. The same object as <see cref="Pose"/> while the scene moved none.</summary>
+    internal AnimationPose NodePose { get; }
+
+    internal void ResetPose()
+    {
+        Pose.Reset();
+        if (NodePose != Pose) NodePose.Reset();
+    }
 
     /// <summary>The names of the model's nodes, which bone masks and the root bone refer to.</summary>
     public IReadOnlyList<string> Bones => Rig.Names;
@@ -87,8 +103,12 @@ public sealed class ModelInstance
     /// <summary>Poses the model with one clip, or with its rest pose when <paramref name="clip"/> is null.</summary>
     public void Sample(AnimationClip? clip, float seconds, bool loop = true)
     {
-        Pose.Reset();
-        if (clip is not null) Pose.Sample(clip, clip.Wrap(seconds, loop));
+        ResetPose();
+        if (clip is not null)
+        {
+            Pose.Sample(clip, clip.Wrap(seconds, loop));
+            if (NodePose != Pose) NodePose.Sample(clip, clip.Wrap(seconds, loop));
+        }
         ApplyPose();
     }
 
@@ -102,21 +122,21 @@ public sealed class ModelInstance
     }
 
     /// <summary>
-    /// Moves the nodes and the skins to <see cref="Pose"/>. A node part the pose does not animate goes back to rest once and
+    /// Moves the nodes to <see cref="NodePose"/> and the skins to <see cref="Pose"/>. A node part the pose does not animate goes back to rest once and
     /// is then left to scripts.
     /// </summary>
     internal void ApplyPose()
     {
         foreach (var (id, rest) in _poses)
         {
-            var (now, before) = (Pose.Animated[id], _applied[id]);
+            var (now, before) = (NodePose.Animated[id], _applied[id]);
             if ((now | before) == PoseParts.None) continue;
             var transform = rest.Node.Transform;
-            if ((now & PoseParts.Translation) != 0) transform.Position = Pose.Translation[id];
+            if ((now & PoseParts.Translation) != 0) transform.Position = NodePose.Translation[id];
             else if ((before & PoseParts.Translation) != 0) transform.Position = rest.Position;
-            if ((now & PoseParts.Rotation) != 0) transform.Rotation = Pose.Rotation[id];
+            if ((now & PoseParts.Rotation) != 0) transform.Rotation = NodePose.Rotation[id];
             else if ((before & PoseParts.Rotation) != 0) transform.Rotation = rest.Rotation;
-            if ((now & PoseParts.Scale) != 0) transform.Scale = Pose.Scale[id];
+            if ((now & PoseParts.Scale) != 0) transform.Scale = NodePose.Scale[id];
             else if ((before & PoseParts.Scale) != 0) transform.Scale = rest.Scale;
             _applied[id] = now;
         }

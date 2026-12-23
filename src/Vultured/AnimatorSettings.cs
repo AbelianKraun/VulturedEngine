@@ -40,7 +40,7 @@ public sealed record AnimatorSettings
     /// <summary>Layers over the clip or blend space, applied in order.</summary>
     public AnimatorLayerSettings[]? Layers { get; init; }
     public RootMotionMode RootMotion { get; init; }
-    /// <summary>Also takes the up and down motion of the root bone, for climbs and jumps.</summary>
+    /// <summary>Also takes the up and down motion of the root bone, for climbs and jumps. Has no effect with <see cref="RootMotionMode.Character"/>.</summary>
     public bool RootMotionVertical { get; init; }
     /// <summary>The bone whose motion is the root motion. Null is the topmost joint of the first skin.</summary>
     public string? RootBone { get; init; }

@@ -96,8 +96,8 @@ public sealed class Animator
     /// <summary>Poses the model as it stands, for example after a parameter or weight changed while paused.</summary>
     public void Evaluate()
     {
-        Model.Pose.Reset();
-        foreach (var layer in _layers) layer.Pose(Model.Pose, _blend, _root);
+        Model.ResetPose();
+        foreach (var layer in _layers) layer.Pose(Model, _blend, _root);
         Model.ApplyPose();
     }
 
@@ -168,9 +168,14 @@ public sealed class Animator
 
     public AnimatorLayer? FindLayer(string name) => _layers.Find(layer => layer.Name == name);
 
-    /// <summary>Removes a layer other than the base one. The model shows it from the next <see cref="Advance"/> or <see cref="Evaluate"/>.</summary>
-    public bool RemoveLayer(AnimatorLayer layer) =>
-        layer != Base ? _layers.Remove(layer) : throw new ArgumentException("The base layer stays.", nameof(layer));
+    /// <summary>Removes a layer other than the base one and poses the model without it.</summary>
+    public bool RemoveLayer(AnimatorLayer layer)
+    {
+        if (layer == Base) throw new ArgumentException("The base layer stays.", nameof(layer));
+        if (!_layers.Remove(layer)) return false;
+        Evaluate();
+        return true;
+    }
 
     /// <summary>The markers of a clip in order of time: those of its import settings and those added here.</summary>
     public IReadOnlyList<AnimationMarker> Events(int clip) => _events[clip];
@@ -195,7 +200,8 @@ public sealed class Animator
 
     /// <summary>
     /// The movement the base layer's root bone made in the last <see cref="Advance"/>, in the space of the Animator's node:
-    /// over the ground and about Y, and up and down when asked for.
+    /// over the ground and about Y, and up and down when asked for. A character's gravity moves it up and down, so with
+    /// <see cref="RootMotionMode.Character"/> a climb stays in the pose.
     /// </summary>
     public RootMotionDelta RootMotion { get; private set; } = RootMotionDelta.None;
 
@@ -205,7 +211,7 @@ public sealed class Animator
     /// Takes the motion of <paramref name="bone"/> out of the pose and uses it as <paramref name="mode"/> says. A null bone is
     /// the topmost joint of the first skin.
     /// </summary>
-    /// <exception cref="ArgumentException">The model has no such bone, or no skin to take the default from.</exception>
+    /// <exception cref="ArgumentException">The model has no such bone, or no skin to take the default from, or the bone's parent has a zero or skewed scale.</exception>
     public void UseRootMotion(RootMotionMode mode, string? bone = null, bool vertical = false)
     {
         RootTrack? track = null;
@@ -214,7 +220,7 @@ public sealed class Animator
             var index = string.IsNullOrEmpty(bone) ? Model.Rig.RootBone : Model.Rig.Find(bone);
             if (index < 0) throw new ArgumentException(string.IsNullOrEmpty(bone)
                 ? "The model has no skin, so name the root bone." : $"The model has no bone '{bone}'.", nameof(bone));
-            track = new RootTrack(Model.Rig, index, Model.Clips, vertical);
+            track = new RootTrack(Model.Rig, index, Model.Clips, vertical && mode != RootMotionMode.Character);
         }
         (_root, RootMotionMode, RootMotion) = (track, mode, RootMotionDelta.None);
         Evaluate();

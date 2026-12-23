@@ -59,7 +59,7 @@ internal sealed class RootTrack
         _restRotation = rig.Rotation[bone];
         _toModel = rig.ParentRest(bone);
         if (!Matrix4x4.Invert(_toModel, out _fromModel) || !Matrix4x4.Decompose(_toModel, out _, out _parentRotation, out _))
-            throw new InvalidOperationException($"Root bone '{rig.Names[bone]}' has a parent with a zero or skewed scale.");
+            throw new ArgumentException($"Root bone '{rig.Names[bone]}' has a parent with a zero or skewed scale.");
         foreach (var clip in clips)
         {
             var channels = clip.Channels.Where(channel => channel.TargetNode == bone && channel.Times.Length > 0).ToArray();

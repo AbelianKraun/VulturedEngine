@@ -721,7 +721,10 @@ internal sealed partial class EditorApp
         if (_importDraft != settings || ProjectAssets.IsModel(key) || ProjectAssets.IsRasterImage(key))
             if (EditorWidgets.Action("Save import settings")) Try(() =>
             {
-                using (_project.Lock()) _assets.SetImportSettings(key, _importDraft!);
+                // Only what is edited here: a clip's events and the source can have changed since the draft was read.
+                var saved = _assets.ImportSettings(key) with { Srgb = _importDraft!.Srgb, Lossless = _importDraft.Lossless, NormalMap = _importDraft.NormalMap };
+                using (_project.Lock()) _assets.SetImportSettings(key, saved);
+                _importDraft = saved;
                 RefreshAssetResources();
                 Report($"Saved import settings for {key}");
             });

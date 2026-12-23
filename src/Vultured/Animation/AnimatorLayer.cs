@@ -26,6 +26,8 @@ public sealed class AnimatorLayer
         public float FadeSeconds;
         public float Weight;
         public float EventWeight;
+        /// <summary>The clip whose markers the states of this pass report, or -1 before the first.</summary>
+        public int Speaker = -1;
 
         public bool Empty => Clip < 0 && Space is null;
     }
@@ -182,7 +184,7 @@ public sealed class AnimatorLayer
     {
         var state = _states[_count++];
         (state.Clip, state.Space, state.Time, state.Loop) = (clip, space, 0, _loop);
-        (state.Synced, state.Fresh, state.Fade, state.FadeSeconds, state.Weight) = (false, true, 1, 0, 0);
+        (state.Synced, state.Fresh, state.Fade, state.FadeSeconds, state.Weight, state.Speaker) = (false, true, 1, 0, 0, -1);
         return state;
     }
 
@@ -243,8 +245,10 @@ public sealed class AnimatorLayer
     }
 
     /// <summary>
-    /// Advances states that share a pass. Only the heaviest clip among them reports its markers: the others mark the same
-    /// steps, and a walk half blended into a run would otherwise sound every footfall twice.
+    /// Advances states that share a pass. Only one clip among them reports its markers: the others mark the same steps, and
+    /// a walk half blended into a run would otherwise sound every footfall twice. The heaviest one is chosen as a pass
+    /// begins and speaks to its end, since the marks of two clips are not quite at the same time and a change between them
+    /// would sound a step twice or not at all. A clip without markers gives way at once.
     /// </summary>
     private void AdvanceGroup(ReadOnlySpan<State> group, float playback, List<AnimationEvent> events, RootTrack? root,
         ref RootMotionDelta moved, ref float movedWeight)
@@ -258,8 +262,9 @@ public sealed class AnimatorLayer
             }
         var passSeconds = total > 0 ? seconds / total : Seconds(group[^1]);
 
-        State? speaker = null;
-        var (speakerClip, speakerWeight, speakerStep, groupWeight) = (-1, 0f, default(Step), 0f);
+        State? clock = null;
+        var clockStep = default(Step);
+        var (heaviest, heaviestWeight, groupWeight, speaker, fresh) = (-1, 0f, 0f, -1, true);
         foreach (var state in group)
         {
             if (state.Empty)
@@ -272,21 +277,31 @@ public sealed class AnimatorLayer
             var distance = group.Length == 1 && state.Space is null ? playback : passSeconds > 0 ? playback / passSeconds * length : 0;
             var step = Move(state, distance, length);
             groupWeight += state.EventWeight;
+            // They all pass the same fraction of their length; the one on top tells it.
+            if (clock is null || length > 0) (clock, clockStep) = (state, step);
+            if (speaker < 0) speaker = state.Speaker;
+            fresh &= state.Fresh;
             for (var point = 0; point < (state.Space?.Count ?? 1); point++)
             {
                 var clip = state.Space?.ClipAt(point) ?? state.Clip;
                 var share = state.Space?.Weights[point] ?? 1;
                 if (share <= 0) continue;
-                if (state.EventWeight * share > speakerWeight)
-                    (speaker, speakerClip, speakerWeight, speakerStep) = (state, clip, state.EventWeight * share, step);
+                if (state.EventWeight * share > heaviestWeight) (heaviest, heaviestWeight) = (clip, state.EventWeight * share);
                 if (root is null) continue;
                 var data = _animator.Model.Clips[clip];
                 var scale = state.Space is null ? 1 : data.Duration;
                 AddMotion(root.Between(data, step.From * scale, step.To * scale, step.Loops, step.Forward), state.Weight * share, ref moved, ref movedWeight);
             }
         }
-        if (speaker is not null && Weight > 0) Report(speakerClip, speaker, speakerStep, Weight * MathF.Min(1, groupWeight), events);
-        foreach (var state in group) state.Fresh = false;
+        // A frame that covers no time, as in a pause, passes nothing: a marker at the start of a clip stays due.
+        if (playback == 0 || clock is null) return;
+        if (heaviest >= 0)
+        {
+            if (speaker < 0 || _animator.Events(speaker).Count == 0) speaker = heaviest;
+            if (Weight > 0) Report(speaker, heaviest, clock, clockStep, fresh, Weight * MathF.Min(1, groupWeight), events);
+            if (clockStep.Loops > 0) speaker = heaviest;
+        }
+        foreach (var state in group) (state.Fresh, state.Speaker) = (false, speaker);
     }
 
     private static void AddMotion(RootMotionDelta motion, float weight, ref RootMotionDelta sum, ref float total)
@@ -311,25 +326,29 @@ public sealed class AnimatorLayer
         return new(from, state.Time, (int)MathF.Min(MathF.Abs(loops), MaxLoopsPerFrame), distance >= 0);
     }
 
-    /// <summary>Adds an event for each marker <paramref name="step"/> passed, in playback order. A stop on a marker counts for the frame that arrives there.</summary>
-    private void Report(int clip, State state, Step step, float weight, List<AnimationEvent> events)
+    /// <summary>
+    /// Adds an event for each marker <paramref name="step"/> passed, in playback order: those of <paramref name="clip"/> in
+    /// the pass it began in and those of <paramref name="next"/> after it. A stop on a marker counts for the frame that
+    /// arrives there.
+    /// </summary>
+    private void Report(int clip, int next, State state, Step step, bool fresh, float weight, List<AnimationEvent> events)
     {
-        var markers = _animator.Events(clip);
-        if (markers.Count == 0) return;
-        var data = _animator.Model.Clips[clip];
-        // Markers are in seconds; the times of a blend space are in passes.
-        var scale = state.Space is null ? 1 : data.Duration > 0 ? 1 / data.Duration : 0;
         var length = Length(state);
-        if (step.Loops == 0) Range(step.From, step.To, state.Fresh, true);
+        if (step.Loops == 0) Range(clip, step.From, step.To, fresh, true);
         else
         {
-            Range(step.From, step.Forward ? length : 0, state.Fresh, true);
-            for (var loop = 1; loop < step.Loops; loop++) Range(step.Forward ? 0 : length, step.Forward ? length : 0, true, true);
-            Range(step.Forward ? 0 : length, step.To, true, true);
+            Range(clip, step.From, step.Forward ? length : 0, fresh, true);
+            for (var loop = 1; loop < step.Loops; loop++) Range(next, step.Forward ? 0 : length, step.Forward ? length : 0, true, true);
+            Range(next, step.Forward ? 0 : length, step.To, true, true);
         }
 
-        void Range(float from, float to, bool includeFrom, bool includeTo)
+        void Range(int clip, float from, float to, bool includeFrom, bool includeTo)
         {
+            var markers = _animator.Events(clip);
+            if (markers.Count == 0) return;
+            var data = _animator.Model.Clips[clip];
+            // Markers are in seconds of their own clip.
+            var scale = state.Space is null && state.Clip == clip ? 1 : data.Duration > 0 ? length / data.Duration : 0;
             for (var index = 0; index < markers.Count; index++)
             {
                 var marker = markers[step.Forward ? index : markers.Count - 1 - index];
@@ -341,8 +360,8 @@ public sealed class AnimatorLayer
         }
     }
 
-    /// <summary>Adds this layer's blend to <paramref name="pose"/>.</summary>
-    internal void Pose(AnimationPose pose, PoseBlend blend, RootTrack? root)
+    /// <summary>Adds this layer's blend to the poses of <paramref name="model"/>.</summary>
+    internal void Pose(ModelInstance model, PoseBlend blend, RootTrack? root)
     {
         if (_count == 0 || Weight <= 0) return;
         blend.Clear();
@@ -363,7 +382,8 @@ public sealed class AnimatorLayer
                     blend.Add(clip, state.Time * clip.Duration, state.Weight * share, Additive ? 0 : null, Additive ? null : root);
                 }
         }
-        blend.Apply(pose, Weight, Mask?.Weights, Additive);
+        blend.Apply(model.Pose, Weight, Mask?.Weights, Additive);
+        if (model.NodePose != model.Pose) blend.Apply(model.NodePose, Weight, Mask?.Weights, Additive);
     }
 
     /// <summary>The end of a state's time: seconds of a clip, one pass of a blend space.</summary>

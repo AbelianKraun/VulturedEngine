@@ -81,7 +81,9 @@ internal enum PoseParts : byte { None = 0, Translation = 1, Rotation = 2, Scale 
 /// </summary>
 internal sealed class AnimationPose
 {
-    private readonly AnimationRig _rig;
+    private readonly Vector3[] _restTranslation;
+    private readonly Quaternion[] _restRotation;
+    private readonly Vector3[] _restScale;
     public readonly Vector3[] Translation;
     public readonly Quaternion[] Rotation;
     public readonly Vector3[] Scale;
@@ -89,7 +91,9 @@ internal sealed class AnimationPose
 
     public AnimationPose(AnimationRig rig)
     {
-        _rig = rig;
+        _restTranslation = [.. rig.Translation];
+        _restRotation = [.. rig.Rotation];
+        _restScale = [.. rig.Scale];
         Translation = new Vector3[rig.Count];
         Rotation = new Quaternion[rig.Count];
         Scale = new Vector3[rig.Count];
@@ -99,10 +103,17 @@ internal sealed class AnimationPose
 
     public void Reset()
     {
-        _rig.Translation.CopyTo(Translation, 0);
-        _rig.Rotation.CopyTo(Rotation, 0);
-        _rig.Scale.CopyTo(Scale, 0);
+        _restTranslation.CopyTo(Translation, 0);
+        _restRotation.CopyTo(Rotation, 0);
+        _restScale.CopyTo(Scale, 0);
         Array.Clear(Animated);
+    }
+
+    /// <summary>Gives a node another rest transform than the rig's.</summary>
+    public void SetRest(int node, Vector3 translation, Quaternion rotation, Vector3 scale)
+    {
+        (_restTranslation[node], _restRotation[node], _restScale[node]) = (translation, rotation, scale);
+        (Translation[node], Rotation[node], Scale[node]) = (translation, rotation, scale);
     }
 
     /// <summary>Writes the values of <paramref name="clip"/> at <paramref name="time"/>, already wrapped into the clip.</summary>
