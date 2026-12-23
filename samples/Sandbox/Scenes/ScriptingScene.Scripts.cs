@@ -182,6 +182,8 @@ internal sealed class WeatherOceanScript : KeyScript
                 Water = new WaterSettings
                 {
                     Shape = WaterShape.Infinite, Size = new(64, 64), Waves = WaterWaves.Ocean, Preset = WaterPreset.Gerstner, WindSpeed = 9,
+                    // Crests wash over the deck, where they would lift the light crates and lamps of the other stations.
+                    Buoyancy = false,
                 },
             },
         });
