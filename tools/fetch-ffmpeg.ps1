@@ -1,12 +1,13 @@
 # Downloads the FFmpeg 8.1 shared libraries (LGPL build, no GPL parts) and copies them to src/Vultured/native/win-x64/.
 # FFmpeg.AutoGen 8.1.0 binds exactly these library versions (avcodec-62, avformat-62, avutil-60, swscale-9,
 # swresample-6). Idempotent: skips the download when the DLLs are already in place, unless -Force.
-# BtbN's dated autobuilds are pruned after a while: when the pinned URL is gone, pass -Url with a newer
+# BtbN prunes its daily autobuilds after about two weeks and keeps the one from the last day of each month,
+# so pin a month-end build. When the pinned URL is gone, pass -Url with a newer
 # ffmpeg-n8.1-*-win64-lgpl-shared-8.1.zip from https://github.com/BtbN/FFmpeg-Builds/releases and -Sha256 ''.
 param(
     [switch]$Force,
-    [string]$Url = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-05-12-43/ffmpeg-n8.1.4-3-gdda796fddf-win64-lgpl-shared-8.1.zip',
-    [string]$Sha256 = 'C23B5BC8B4DA3F48779D358EA01F670D42AB00E13905CC439209C57B62017618'
+    [string]$Url = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-win64-lgpl-shared-8.1.zip',
+    [string]$Sha256 = 'EE25BBE9F737686B2184FF119CADA3F3DB3371E73D9A5839C63FEAEE84537D4E'
 )
 $ErrorActionPreference = 'Stop'
 
