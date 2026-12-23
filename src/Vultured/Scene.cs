@@ -283,6 +283,12 @@ public sealed partial class Scene
     public Camera MainCamera => MainCameraNode?.Runtime.Camera ?? _noCamera;
 
     /// <summary>
+    /// Shows the scene's Virtual camera components through <see cref="MainCamera"/>: which one is live, the blends between
+    /// them and the shake. Its <see cref="CameraDirector.Settings"/> are saved with the scene.
+    /// </summary>
+    public CameraDirector Cameras { get; } = new();
+
+    /// <summary>
     /// The node whose Directional light drives the sun: the first visible one in hierarchy order. Other directional
     /// lights are ignored, since the renderer draws one sun.
     /// </summary>
@@ -386,6 +392,7 @@ public sealed partial class Scene
         Rendering = new();
         Baking = new();
         Navigation.Clear();
+        Cameras.Clear();
         Occlusion = null;
         Lightmaps = null;
         OcclusionCulled = 0;
@@ -447,6 +454,16 @@ public sealed partial class Scene
     /// <summary>Adds a node with a Sprite under <see cref="Root"/>. Remove the node, or the component, to remove the sprite.</summary>
     public Node CreateSprite(string name, Vector3 position, SpriteSettings settings) =>
         Root.Add(Placed(name, position, Quaternion.Identity, new() { Sprite = settings }));
+
+    /// <summary>
+    /// Adds a node with a Virtual camera under <see cref="Root"/>, at <paramref name="position"/> and looking along the
+    /// world's -Z until its settings say otherwise. <see cref="Cameras"/> shows it while its priority is the highest.
+    /// </summary>
+    public Node CreateVirtualCamera(string name, Vector3 position, VirtualCameraSettings settings)
+    {
+        settings.Validate();
+        return Root.Add(Placed(name, position, Quaternion.Identity, new() { VirtualCamera = settings }));
+    }
 
     private static Node Placed(string name, Vector3 position, Quaternion rotation, NodeComponents components)
     {

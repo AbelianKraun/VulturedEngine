@@ -40,6 +40,7 @@ public static partial class SceneSerializer
             Landscape = scene.Landscape,
             Timeline = scene.Timeline,
             StreamingZones = scene.StreamingZones.Length == 0 ? null : scene.StreamingZones,
+            Cameras = scene.Cameras.Settings == new CameraDirectorSettings() ? null : scene.Cameras.Settings,
             Weather = scene.Weather is { } weather ? new(weather.Preset, weather.TransitionSeconds, weather.Seed) : null,
             Fluids = scene.Fluids == new FluidSceneSettings() ? null : scene.Fluids,
         };
@@ -101,6 +102,7 @@ public static partial class SceneSerializer
         scene.Landscape = document.Landscape;
         scene.Timeline = document.Timeline;
         scene.StreamingZones = document.StreamingZones ?? [];
+        if (document.Cameras is { } cameras) scene.Cameras.Settings = cameras;
         if (document.Weather is { } weather)
             scene.Weather = new WeatherSystem(weather.Preset, weather.Seed) { TransitionSeconds = weather.TransitionSeconds };
         scene.Fluids = document.Fluids ?? new();
@@ -403,6 +405,7 @@ public static partial class SceneSerializer
         public LandscapeSettings? Landscape { get; set; }
         public SceneSequence? Timeline { get; set; }
         public StreamingZone[]? StreamingZones { get; set; }
+        public CameraDirectorSettings? Cameras { get; set; }
         public WeatherDto? Weather { get; set; }
         public FluidSceneSettings? Fluids { get; set; }
         public List<ElectricArcDto>? ElectricArcs { get; set; }

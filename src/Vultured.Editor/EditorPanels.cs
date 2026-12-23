@@ -325,6 +325,7 @@ internal sealed partial class EditorApp
     {
         _ when node.Prefab is not null => EditorIcon.Package,
         { Camera: not null } => EditorIcon.Camera,
+        { VirtualCamera: not null } => EditorIcon.Film,
         { DirectionalLight: not null } => EditorIcon.Sun,
         { PointLight: not null } => EditorIcon.Lightbulb,
         { SpotLight: not null } => EditorIcon.Spotlight,

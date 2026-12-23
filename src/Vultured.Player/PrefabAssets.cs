@@ -280,6 +280,7 @@ internal sealed class PrefabAssets(ProjectAssets assets)
             Rewrite(components["joint"], "bodyB");
             Rewrite(components["follower"], "pathNode");
             Rewrite(components["camera"], "monitorNode");
+            foreach (var key in new[] { "followNode", "lookAtNode", "pathNode" }) Rewrite(components["virtualCamera"], key);
             Rewrite(components["ripple"], "waterNode");
             Rewrite(components["electricArc"], "endNode");
             Rewrite(components["electricArc"], "pathNode");

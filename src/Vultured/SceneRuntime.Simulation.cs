@@ -173,6 +173,26 @@ public sealed partial class SceneRuntime
             item.Distance > 0 && !(item.Body.Tag is Node node && ConstrainedPose.IsWithin(node, self));
     }
 
+    /// <summary>
+    /// How far a third-person camera can back away from its pivot: up to the first body that is not the target's own.
+    /// Like <see cref="ProbeGround"/> it asks only a physics world that exists.
+    /// </summary>
+    private float CameraRoom(Vector3 origin, Vector3 direction, float distance, float radius, uint layers, Node? target)
+    {
+        if (_roomFilter.LayerMask != layers) _roomFilter = new() { LayerMask = layers };
+        if (_physics?.SphereCast(origin, radius, direction, distance, out var hit, _roomFilter) != true) return distance;
+        if (!IsTarget(hit)) return hit.Distance;
+        _physics.SphereCastAll(origin, radius, direction, distance, _roomHits, _roomFilter);
+        foreach (var item in _roomHits)
+            if (!IsTarget(item)) distance = MathF.Min(distance, item.Distance);
+        return distance;
+
+        bool IsTarget(in RaycastHit item) => target is not null && item.Body.Tag is Node node && ConstrainedPose.IsWithin(node, target);
+    }
+
+    private QueryFilter _roomFilter = QueryFilter.Default;
+    private readonly List<RaycastHit> _roomHits = [];
+
     private QueryFilter _groundFilter = QueryFilter.Default;
     private readonly List<RaycastHit> _groundHits = [];
 

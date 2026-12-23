@@ -9,9 +9,9 @@ using Silk.NET.Input;
 /// <summary>
 /// One PhysX world with three stations: procedural mannequins that switch between animation and ragdoll, cloth and
 /// soft bodies in the wind, and a character course with a lift, a turntable, crates, a low beam and a ramp. C swaps
-/// the free camera for a third-person camera on the course's character.
+/// the free camera for a third-person camera on the course's character, and T for the camera director's virtual cameras.
 /// </summary>
-internal sealed class ActorsScene : DemoScene
+internal sealed partial class ActorsScene : DemoScene
 {
     private static readonly Vector3 RagdollOrigin = new(0, 0, 4);
     private static readonly Vector3 ClothOrigin = new(-8.5f, 0, -3);
@@ -46,14 +46,15 @@ internal sealed class ActorsScene : DemoScene
 
     public override string Name => "actors";
     public override string Description =>
-        "Ragdoll mannequins with powered joints and get-up, cloth and soft bodies in the wind, and a character course with a third-person camera.";
-    public override bool FreeCamera => !_play;
+        "Ragdoll mannequins with powered joints and get-up, cloth and soft bodies in the wind, a character course with a third-person camera, and virtual cameras that blend and shake.";
+    public override bool FreeCamera => !_play && !_cameras.Active;
 
     protected override void OnLoad()
     {
         Overview();
         SetSun(direction: new Vector3(.55f, -1, -.65f));
         AddGround(new(.30f, .36f, .42f, 1), checkered: false).Transform.Scale = new(2, 1, 2);
+        BuildCameraStation();
         if (!PhysicsWorld.IsNativeAvailable) return;
         _world = Own(new PhysicsWorld());
         _soft = Own(new SoftWorld(_world, new SoftWorldOptions { Substeps = 7 }));
@@ -196,10 +197,18 @@ internal sealed class ActorsScene : DemoScene
 
     public override void KeyDown(Key key)
     {
+        if (key == Key.T)
+        {
+            _play = false;
+            _cameras.Active = !_cameras.Active;
+            if (!_cameras.Active) Overview();
+            return;
+        }
         if (_world is null) return;
         switch (key)
         {
             case Key.C:
+                _cameras.Active = false;
                 _play = !_play;
                 if (_play) _rig.Update(Scene.MainCamera, CameraTarget(), 0, _world);
                 else Overview();
@@ -257,8 +266,14 @@ internal sealed class ActorsScene : DemoScene
 
     public override void Update(float deltaSeconds)
     {
-        DrawHint("C  " + (_play ? "free camera" : "play the character") +
-            "    F  throw sphere    R  toggle ragdoll    G  get up    P  powered joints    V  wind " + (_wind ? "off" : "on") + "\n" +
+        if (_cameras.Active)
+        {
+            _runtime.Update(Time);
+            DrawHint($"T  back to the overview    B  next camera ({_cameras.Shot})    N  blast");
+            DrawWorldLabel("CAMERA DIRECTOR", CameraOrigin + new Vector3(0, 2.6f, 0));
+        }
+        else DrawHint("C  " + (_play ? "free camera" : "play the character") +
+            "    F  throw sphere    R  toggle ragdoll    G  get up    P  powered joints    V  wind " + (_wind ? "off" : "on") + "    T  camera director\n" +
             (_play
                 ? "WASD / left stick  move    Space / A  jump    Shift / L3  run    Ctrl / B  crouch    RMB / right stick  look"
                 : "WASD + mouse  fly"));
