@@ -284,7 +284,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 
 ### Rendering and lighting
 
-- [ ] Shadows for spot and area lights, with contact-hardening softness (M)
+- [x] Shadows for spot and area lights, with contact-hardening softness (M)
 - [ ] Reflection probes with box projection (M)
 - [ ] Automatic exposure and a modern tone-mapping and colour-grading stack (M)
 - [ ] Quality tiers with an automatic frame-time budget (M)
@@ -363,7 +363,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 
 ### Gameplay framework and runtime
 
-- [ ] Input actions with gamepad, touch, rebinding and rumble (M)
+- [x] Input actions with gamepad, touch, rebinding and rumble (M)
 - [ ] Audio mixer, streaming music and acoustic zones (L)
 - [ ] Time rewind and replay (L)
 - [ ] Accessibility and player settings menu (M)
@@ -375,7 +375,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 
 ### Editor
 
-- [ ] Edit components on many objects, copy values and save presets (M)
+- [x] Edit components on many objects, copy values and save presets (M)
 - [ ] Inspect and tune the running game, then keep the changes (L)
 - [ ] Live agent session: MCP attached to the open editor (L)
 - [ ] Review agent and Git changes in the 3D view (L)
@@ -413,9 +413,10 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 
 ### 2D games
 
-- [ ] Orthographic lighting for the main game camera: clustered lights and sun cascades treat it as perspective today (S)
-- [ ] Texture import for pixel art: point filtering, no mipmaps, atlas padding, and no forced downsizing in web exports (M)
-- [ ] Neutral tone-mapping choice, so authored colours reach the screen unchanged (S)
+- [x] Orthographic lighting for the main game camera: clustered lights and sun cascades treat it as perspective today (S)
+- [x] Texture import for pixel art: point filtering, no mipmaps, and no forced downsizing in web exports (M)
+- [ ] Atlas padding for pixel art, with the sprite atlases (S)
+- [x] Neutral tone-mapping choice, so authored colours reach the screen unchanged (S)
 - [ ] Sprite renderer with atlases, sorting layers and batching (L)
 - [ ] Sprite animation: flipbook first, then 2D bones (L)
 - [ ] Tilemaps with editor painter and auto-tiling (L)
@@ -424,7 +425,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [ ] Optional 2D global illumination (radiance cascades) (L)
 - [ ] 2D physics world (Box2D v3 recommended) (XL)
 - [ ] 2D editor workflow (L)
-- [ ] Orthographic soft particles (S)
+- [x] Orthographic soft particles (S)
 - [ ] 2D starter template and demo scene (M)
 
 ### Android
@@ -443,7 +444,8 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 
 ### Project templates
 
-- [ ] Template format and "create from template" in the launcher, CLI and MCP (M)
-- [ ] Save the open project as a template (S)
-- [ ] Templates from a user folder, zip or Git URL (S)
-- [ ] First templates: first-person walk, third-person character, driving, web toy (L)
+- [x] Template format and "create from template" in the launcher, CLI and MCP (M)
+- [x] Save the open project as a template (S)
+- [x] Templates from a user folder or zip (S)
+- [ ] Templates from a Git URL (S)
+- [x] First templates: first-person walk, third-person character, driving, web toy (L)

@@ -10,7 +10,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 
 **Rendering (Vulkan 1.3)**
 - Clustered forward shading with PBR materials: GGX, clear coat, anisotropy, sheen, iridescence and skin subsurface scattering.
-- Cascaded and point-light shadow maps, rectangular area lights (LTC), light cookies, projected decals.
+- Cascaded sun shadows and contact-hardening shadows for point, spot and area lights, rectangular area lights (LTC), light cookies, projected decals.
 - Hardware ray tracing: ray-traced shadows and reflections, and DDGI global illumination with irradiance probes.
 - Physical sky and aerial perspective, volumetric clouds, froxel volumetric fog, image-based lighting and baked lightmaps.
 - GTAO ambient occlusion, screen-space reflections and god rays.
@@ -19,8 +19,9 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Chunked terrain with geomipmapping, height-blended splat layers and GPU-generated grass fields.
 - Parallax occlusion mapping, adaptive tessellation, toon shading and custom shaders.
 - Dynamic layers: up to five mask-blended layers over any mesh, painted at runtime with world-space brushes that cross UV seams, on desktop and in the browser.
-- Post-processing: ACES tone mapping, bloom, FXAA, depth of field, motion blur, color grading.
-- KTX2 and BC7 compressed textures, with a C# BC7 encoder.
+- Post-processing: ACES or neutral tone mapping, bloom, FXAA, depth of field, motion blur, color grading.
+- KTX2 and BC7 compressed textures, with a C# BC7 encoder, and point filtering for pixel art.
+- Orthographic cameras with full lighting, for 2D and isometric views.
 
 **Simulation and animation**
 - PhysX rigid bodies with continuous collision and axis locks, colliders, joints, queries and a character controller.
@@ -36,6 +37,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 **Content and scripting**
 - C# `Behaviour` scripts that drive every feature through `Scene` and `App`, plus an ECS.
 - Collision and trigger callbacks, fixed and late update, timers, `await` on game time and a time scale.
+- Input actions for keyboard, mouse, gamepads and touch, with runtime rebinding and on-screen controls.
 - Prefabs and nodes spawned and pooled at runtime, on desktop and in the browser.
 - Save slots that keep scenes and spawned prefabs, and player settings.
 - Scene serialization, shared assets and materials, runtime meshes.
@@ -43,8 +45,8 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 
 **Editor**
 - Scene editor with hierarchy, inspectors for every feature, transform and collider gizmos, play mode, and exports for Windows, Linux, macOS and the web.
-- Script fields edited per node, and autosave with crash recovery.
-- Launcher with recent projects, templates and automatic updates.
+- Script fields edited per node, components edited on several objects at once, presets, and autosave with crash recovery.
+- Launcher with recent projects, project templates and automatic updates.
 
 **Web**
 - Browser player on .NET WebAssembly and WebGPU, with most of the desktop lighting, toon, layered and surface graph materials, parallax relief, weather, water, decals, particles, trails, cameras rendered into textures and post-processing.

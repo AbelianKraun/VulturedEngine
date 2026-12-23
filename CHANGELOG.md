@@ -4,6 +4,46 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Input actions
+- `App.Input` reads named actions (buttons, axes and vectors) from the keyboard, mouse, gamepads and touch, on desktop and in the browser. Actions have composites, dead zones, events and sets you turn on and off. See [Input actions](docs/INPUT.md).
+- The actions live in an `.input.json` asset that you edit in the inspector. **Project settings** chooses the asset, and exports carry it.
+- Players can rebind at runtime: `Rebind` waits for a press and reports conflicts, and the changes are saved with `App.Settings`. `Prompt` gives the text and glyph ids for the device in use.
+- Several gamepads get player numbers, with events when they connect and disconnect. Rumble works in browsers that support it; the desktop window backend has none.
+- New `TouchStick` and `TouchButton` widgets, plus swipe, drag, pinch and tap gestures. A finger on the web canvas no longer scrolls or zooms the page.
+- The web player reads gamepads and reports the punctuation and numpad keys.
+- The CLI and MCP gain `input_controls`, `input_map_read`, `input_map_write`, `input_map_use`, `input_action_set`, `input_action_remove` and `input_binding_set`. `--input-script` plays gamepads and fingers.
+- The Sandbox ui scene has an input station that moves a cube, shows the device in use and rebinds a key.
+
+### Spot and area light shadows, soft at a distance
+- Turn on **Cast shadows** on a spot or area light in the inspector, or set `App.GetLight(node)!.CastShadows` from a script. Each light has its own resolution, bias, normal bias, softness and near plane.
+- Shadows of point, spot and area lights are sharp where objects touch and widen further away. `ShadowSoftness` is the radius of the lamp in metres for point and spot lights, and a multiple of the rectangle's size for area lights.
+- `Scene.Rendering.SpotShadowBudget`, `SpotShadowDistance` and `SoftShadowQuality` control the cost. Shadow maps get smaller with distance and are drawn again only when the light or an object near it changes.
+- An area light casts from the centre of its rectangle, up to 65 degrees to each side. The back of a two-sided light casts none.
+- The browser keeps these settings but draws no point, spot or area shadows yet, and the build report lists the lights affected.
+- The Sandbox lighting scene has a soft shadow studio: **O** switches between soft, hard and no shadows, and **M** changes the quality.
+
+### Project templates
+- **New project** shows a card for each template: Empty, Starter 3D, First-person walk, Third-person character, Driving and Web toy, with commented scripts.
+- **File → Save project as template…** saves the open project to your templates or to a `.zip`. The **+** button in **New project** adds a template from a `.zip`.
+- The CLI has `init --template` and `templates`, and MCP gains `template_list`, `project_create` and `project_save_template`.
+- A new project takes its script namespace and assembly name from its name, and its assets get their own GUIDs. Existing projects keep the `Scripts` namespace. A new project can go into a folder that already has files, as long as none has to be replaced.
+- During Play in the editor, scripts read the mouse from the corner of the game view, so `Camera.ScreenPointToRay` hits what is under the pointer.
+
+### Edit several objects at once, copy values and save presets
+- With several objects selected, the **Object** tab edits the components, scripts, script fields, transforms, tags, layers and bake flags they share. A dash marks a value that differs. Each edit or drag is one undo step, and **Esc** while typing gives every object its own value back.
+- Dragging a transform moves each object by the same amount. A typed number sets that axis on all of them.
+- Copy and paste the values of a component or script, a single field or a transform, also between editor windows. **Paste … as new** adds the component.
+- Presets in `Assets/Presets` keep the values of a component. Apply one to any number of objects, or make it the start of every new component of its type.
+- `component_set` and `component_remove` accept `nodeIds`, and the CLI and MCP gain `preset_list`, `preset_save`, `preset_apply` and `preset_default`.
+
+### Groundwork for 2D games
+- Orthographic main cameras light the scene correctly on desktop and in the browser: point, spot and area lights, sun shadows, volumetric fog, highlights and soft particles.
+- Textures have a filter (linear or point), a wrap mode (repeat, clamp or mirror) and optional mipmaps, in the import settings, in `asset_import_configure` and from scripts: `App.LoadTexture("hero.png", sampling: TextureSampling.PixelArt)`.
+- **Web size** sets the largest size of a texture in web exports or keeps it whole. Images with point filtering are no longer made smaller.
+- `Scene.Rendering.PostProcessing.ToneMapping` chooses `Aces` or `Neutral`, which shows authored colours unchanged. It is also in **Scene → Image and post-processing** and in `presentation_set`.
+- Fixed planar mirrors on the floor, which did not show the lights around them.
+- The Sandbox post scene has a pixel-art bay: **G** shows it, **H** changes the filter and **T** the tone mapping. The web sample shows one with **3**.
+
 ### Spawn prefabs and nodes at runtime
 - `App.Prefabs.Spawn(name, position, rotation, parent)` adds a prefab to the running scene and returns its live root: bodies, sounds, particles, widgets and scripts work as if the scene had loaded with it, on desktop and in the browser. `configure` sets script fields before `Start()`.
 - `App.Destroy(node)` removes a node and its children: their scripts get `Stop()` and their bodies, sounds, effects and widgets are freed. It is safe inside any callback, collision and animation events included. Nothing can be spawned under a node that is being destroyed.
