@@ -14,6 +14,10 @@ public sealed partial class AppServices
     public NavigationService Navigation => _scene.Navigation;
     /// <summary>The active scene's pool of temporary decals, such as impacts; <see cref="Scene.Decals"/>.</summary>
     public DecalPool Decals => _scene.Decals;
+    /// <summary>The sprite <paramref name="node"/> draws, or null when it has no Sprite component. Add one with <see cref="Scene.CreateSprite"/>.</summary>
+    public Sprite? GetSprite(Node node) => node.Runtime.Sprite;
+    /// <summary>The project's sorting layers, shared by the scenes of the running game. Changes last until the game ends.</summary>
+    public SortingLayers SortingLayers => _scene.SortingLayers;
     /// <summary>The runtime textures of <paramref name="node"/>'s decal, or null when it has no Decal component.</summary>
     public Decal? GetDecal(Node node) => node.Runtime.Decal;
     public World Entities { get; } = new();
@@ -62,6 +66,8 @@ public sealed partial class AppServices
     /// and touch, which the player can rebind. <see cref="Behaviour.Input"/> keeps the raw devices.
     /// </summary>
     public InputActions Input { get; internal init; } = new(null);
+    /// <summary>The game's window: fullscreen, resolution, monitor, VSync, frame-rate cap and title, and <see cref="GameWindow.Quit"/>.</summary>
+    public GameWindow Window { get; internal init; } = new(null);
     internal SaveGames? SaveStore { get; init; }
     /// <summary>The save slots of this game, shared by its scenes: their data, and the state of nodes with a Saveable component.</summary>
     public SaveGames Saves => SaveStore ?? throw new InvalidOperationException("This host keeps no saves.");
@@ -89,6 +95,12 @@ public sealed partial class AppServices
     /// Add, change or remove the component through <see cref="Node.Components"/>.
     /// </summary>
     public WaterBody? GetWater(Node node) => node.Runtime.Water;
+
+    /// <summary>
+    /// The Force zone component of <paramref name="node"/> at runtime, or null when it has none: its settings and how much
+    /// of it acts at a point. Add or remove the component through <see cref="Node.Components"/>.
+    /// </summary>
+    public ForceZone? GetForceZone(Node node) => node.Runtime.ForceZone;
 
     /// <summary>
     /// The Fluid component of <paramref name="node"/> at runtime, or null when it has none: its particles, and calls to

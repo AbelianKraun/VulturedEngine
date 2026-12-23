@@ -41,6 +41,11 @@ struct DrawData {
     coat: vec4f,    // clear coat amount and roughness, dielectric F0, 1 on the layered path (ShadingConstants.Coat)
     sheen: vec4f,   // sheen colour and roughness
     relief: vec4f,  // parallax height scale, mid level, unused, 1 when on (ShadingConstants.Relief)
+    // The texture mapping (TextureMapping.cs), as in the desktop's ObjectData.
+    uv_matrix: vec4f,        // rows of the 2x2 matrix for the mesh's or the projection's uv
+    uv_offset: vec4f,        // xy = offset after that matrix, zw = offset of the normal map's uv after normal_uv_matrix
+    normal_uv_matrix: vec4f, // rows of the 2x2 matrix from the transformed uv to the normal map's
+    triplanar: vec4f,        // projection (0 mesh uv, 1 world axes, 2 object axes), tiles per metre, blend sharpness
 };
 struct VertexData {
     @location(0) position: vec3f,
@@ -61,6 +66,8 @@ struct Varyings {
 struct ShadowVaryings {
     @builtin(position) clip: vec4f,
     @location(0) uv: vec2f,
+    @location(1) position: vec3f,
+    @location(2) normal: vec3f,
 };
 struct Screen {
     @builtin(position) clip: vec4f,
@@ -129,6 +136,115 @@ struct LayerData {
 
 const PI = 3.14159265;
 
+// Texture mapping (common.glsl and surface_mapping.glsl). A matrix holds its rows in xy and zw.
+fn mapping_linear(matrix: vec4f, uv: vec2f) -> vec2f {
+    return vec2f(dot(matrix.xy, uv), dot(matrix.zw, uv));
+}
+
+fn material_uv(uv: vec2f) -> vec2f {
+    return mapping_linear(instance.uv_matrix, uv) + instance.uv_offset.xy;
+}
+
+// The uv the maps are sampled at, already transformed and shifted by the relief, or the three planes of a triplanar
+// projection (X, Y and Z), each seen from the side the surface faces so that no side shows its texture mirrored.
+// right and up are the plane's directions towards +U and -V.
+struct SurfaceMapping {
+    uv: vec2f,
+    dx: vec2f,
+    dy: vec2f,
+    right: array<vec3f, 3>,
+    up: array<vec3f, 3>,
+    axis: array<vec3f, 3>,
+    plane_uv: array<vec2f, 3>,
+    plane_dx: array<vec2f, 3>,
+    plane_dy: array<vec2f, 3>,
+    weight: vec3f,
+};
+var<private> mapping: SurfaceMapping;
+
+fn plane_uv(i: i32, v: vec3f) -> vec2f {
+    return mapping_linear(instance.uv_matrix, vec2f(dot(v, mapping.right[i]), -dot(v, mapping.up[i])) * instance.triplanar.y);
+}
+
+// Fragment entry points call this before the first sample.
+fn map_surface(world: vec3f, normal: vec3f, uv: vec2f, dx: vec2f, dy: vec2f, dpdx_world: vec3f, dpdy_world: vec3f) {
+    mapping.uv = uv;
+    mapping.dx = dx;
+    mapping.dy = dy;
+    let settings = instance.triplanar;
+    if settings.x == 0.0 { return; }
+    var axes = mat3x3f(1, 0, 0, 0, 1, 0, 0, 0, 1);
+    var position = world;
+    if settings.x == 2.0 {
+        // Object axes keep metres under a scaled node: only its rotation and position count.
+        axes = mat3x3f(direction(instance.world[0].xyz), direction(instance.world[1].xyz), direction(instance.world[2].xyz));
+        position -= instance.world[3].xyz;
+    }
+    let facing = normal * axes;
+    let side = select(vec3f(-1), vec3f(1), facing >= vec3f(0));
+    mapping.right = array(-side.x * axes[2], side.y * axes[0], side.z * axes[0]);
+    mapping.up = array(axes[1], -axes[2], axes[1]);
+    mapping.axis = array(side.x * axes[0], side.y * axes[1], side.z * axes[2]);
+    for (var i = 0; i < 3; i++) {
+        mapping.plane_uv[i] = plane_uv(i, position) + instance.uv_offset.xy;
+        mapping.plane_dx[i] = plane_uv(i, dpdx_world);
+        mapping.plane_dy[i] = plane_uv(i, dpdy_world);
+    }
+    var weight = abs(facing);
+    weight = pow(weight / max(max_channel(weight), 1e-6), vec3f(settings.z));
+    weight = max(weight - 0.004, vec3f(0)); // A plane that adds nothing visible is not sampled.
+    mapping.weight = weight / max(weight.x + weight.y + weight.z, 1e-6);
+}
+
+fn sample_plane(map: texture_2d<f32>, map_sampler: sampler, i: i32, matrix: vec4f, offset: vec2f) -> vec4f {
+    return textureSampleGrad(map, map_sampler, mapping_linear(matrix, mapping.plane_uv[i]) + offset,
+        mapping_linear(matrix, mapping.plane_dx[i]), mapping_linear(matrix, mapping.plane_dy[i]));
+}
+
+fn sample_surface(map: texture_2d<f32>, map_sampler: sampler) -> vec4f {
+    if instance.triplanar.x == 0.0 { return textureSampleGrad(map, map_sampler, mapping.uv, mapping.dx, mapping.dy); }
+    var sum = vec4f(0);
+    for (var i = 0; i < 3; i++) {
+        if mapping.weight[i] > 0.0 { sum += mapping.weight[i] * sample_plane(map, map_sampler, i, vec4f(1, 0, 0, 1), vec2f(0)); }
+    }
+    return sum;
+}
+
+// Z comes from X and Y, so two-channel BC5 maps and RGB maps read alike, as on desktop. XY point towards +U and -V of
+// the normal map's uv; they turn into the frame of the uv before the transforms (mappingNormal in common.glsl).
+fn mapped_bump(texel: vec4f) -> vec3f {
+    let xy = texel.xy * 2.0 - 1.0;
+    let base = instance.uv_matrix;
+    let relative = instance.normal_uv_matrix;
+    let u_row = relative.x * base.xy + relative.y * base.zw;
+    let v_row = relative.z * base.xy + relative.w * base.zw;
+    let u = vec2f(u_row.x, -u_row.y) * inverseSqrt(max(dot(u_row, u_row), 1e-20));
+    let v = vec2f(-v_row.x, v_row.y) * inverseSqrt(max(dot(v_row, v_row), 1e-20));
+    return vec3f((u * xy.x + v * xy.y) * instance.surface.w, sqrt(max(0.0, 1.0 - dot(xy, xy))));
+}
+
+fn mapped_normal(n: vec3f, tangent: vec4f) -> vec3f {
+    if instance.surface.w == 0 { return n; }
+    let matrix = instance.normal_uv_matrix;
+    let offset = instance.uv_offset.zw;
+    if instance.triplanar.x != 0.0 {
+        // Whiteout blending: each plane's bump tilts the surface normal in that plane's frame, so no tangents are needed.
+        var sum = vec3f(0);
+        for (var i = 0; i < 3; i++) {
+            if mapping.weight[i] <= 0.0 { continue; }
+            let bump = mapped_bump(sample_plane(normal_map, normal_sampler, i, matrix, offset));
+            sum += mapping.weight[i] * (mapping.right[i] * (bump.x + dot(n, mapping.right[i]))
+                + mapping.up[i] * (bump.y + dot(n, mapping.up[i])) + mapping.axis[i] * (bump.z * dot(n, mapping.axis[i])));
+        }
+        return direction(sum);
+    }
+    if dot(tangent.xyz, tangent.xyz) <= 0.000001 { return n; }
+    let bump = mapped_bump(textureSampleGrad(normal_map, normal_sampler, mapping_linear(matrix, mapping.uv) + offset,
+        mapping_linear(matrix, mapping.dx), mapping_linear(matrix, mapping.dy)));
+    let t = direction(tangent.xyz - n * dot(tangent.xyz, n));
+    return direction(t * bump.x + cross(n, t) * tangent.w * bump.y + n * bump.z);
+}
+
 fn skinning(input: VertexData) -> mat4x4f {
     let total = dot(input.weights, vec4f(1));
     if total <= 0.00001 {
@@ -140,18 +256,23 @@ fn skinning(input: VertexData) -> mat4x4f {
     return skin * (1.0 / total);
 }
 
-@vertex fn vertex_main(input: VertexData, @builtin(vertex_index) vertex: u32) -> Varyings {
-    let skin = skinning(input);
-    let world = instance.world * skin * vec4f(input.position, 1);
+fn skinned_normal(skin: mat4x4f, normal: vec3f) -> vec3f {
     let basis = mat3x3f(skin[0].xyz, skin[1].xyz, skin[2].xyz);
     let cofactors = mat3x3f(cross(basis[1], basis[2]), cross(basis[2], basis[0]), cross(basis[0], basis[1]));
     let orientation = select(-1.0, 1.0, determinant(basis) >= 0);
-    let n = (instance.normals * vec4f(cofactors * input.normal * orientation, 0)).xyz;
+    return (instance.normals * vec4f(cofactors * normal * orientation, 0)).xyz;
+}
+
+@vertex fn vertex_main(input: VertexData, @builtin(vertex_index) vertex: u32) -> Varyings {
+    let skin = skinning(input);
+    let world = instance.world * skin * vec4f(input.position, 1);
+    let n = skinned_normal(skin, input.normal);
+    let orientation = select(-1.0, 1.0, determinant(mat3x3f(skin[0].xyz, skin[1].xyz, skin[2].xyz)) >= 0);
     let t = (instance.world * skin * vec4f(input.tangent.xyz, 0)).xyz;
     let sign = select(-1.0, 1.0, determinant(instance.world) >= 0);
     var layer_uv = vec2f(0);
     if instance.layers.x > 0.0 { layer_uv = layer_data.uvs[min(vertex, arrayLength(&layer_data.uvs) - 1u)]; }
-    return Varyings(frame.view_projection * world, world.xyz, n, input.uv, vec4f(t, input.tangent.w * sign * orientation), layer_uv);
+    return Varyings(frame.view_projection * world, world.xyz, n, material_uv(input.uv), vec4f(t, input.tangent.w * sign * orientation), layer_uv);
 }
 
 struct LayeredSurface {
@@ -216,19 +337,24 @@ fn surface_graph(base: LayeredSurface, uv: vec2f, uv_dx: vec2f, uv_dy: vec2f) ->
     return s;
 }
 
+fn shadow_varyings(input: VertexData, projection: mat4x4f) -> ShadowVaryings {
+    let skin = skinning(input);
+    let world = instance.world * skin * vec4f(input.position, 1);
+    return ShadowVaryings(projection * world, material_uv(input.uv), world.xyz, skinned_normal(skin, input.normal));
+}
+
 @vertex fn shadow_vertex(input: VertexData) -> ShadowVaryings {
-    let world = instance.world * skinning(input) * vec4f(input.position, 1);
-    return ShadowVaryings(frame.sun_projection * world, input.uv);
+    return shadow_varyings(input, frame.sun_projection);
 }
 
 // The precipitation occlusion map: opaque geometry seen from above the camera (RecordWeatherDepth in Renderer.Weather.cs).
 @vertex fn weather_vertex(input: VertexData) -> ShadowVaryings {
-    let world = instance.world * skinning(input) * vec4f(input.position, 1);
-    return ShadowVaryings(frame.weather_projection * world, input.uv);
+    return shadow_varyings(input, frame.weather_projection);
 }
 
 @fragment fn shadow_fragment(input: ShadowVaryings) {
-    let alpha = textureSample(albedo_map, albedo_sampler, input.uv).a * instance.base_color.a;
+    map_surface(input.position, input.normal, input.uv, dpdx(input.uv), dpdy(input.uv), dpdx(input.position), dpdy(input.position));
+    let alpha = sample_surface(albedo_map, albedo_sampler).a * instance.base_color.a;
     if alpha < instance.surface.z { discard; }
 }
 
@@ -238,15 +364,13 @@ struct HullVaryings {
     @builtin(position) clip: vec4f,
     @location(0) position: vec3f,
     @location(1) uv: vec2f,
+    @location(2) normal: vec3f,
 };
 
 @vertex fn hull_vertex(input: VertexData) -> HullVaryings {
     let skin = skinning(input);
     let world = instance.world * skin * vec4f(input.position, 1);
-    let basis = mat3x3f(skin[0].xyz, skin[1].xyz, skin[2].xyz);
-    let cofactors = mat3x3f(cross(basis[1], basis[2]), cross(basis[2], basis[0]), cross(basis[0], basis[1]));
-    let orientation = select(-1.0, 1.0, determinant(basis) >= 0);
-    let normal = (instance.normals * vec4f(cofactors * input.normal * orientation, 0)).xyz;
+    let normal = skinned_normal(skin, input.normal);
     var clip = frame.view_projection * world;
     let toward = frame.view_projection * vec4f(normal, 0);
     let projected = (toward.xy * clip.w - clip.xy * toward.w) * (0.5 * frame.view.xy);
@@ -255,11 +379,12 @@ struct HullVaryings {
     var distance = 0.0;
     if denominator > 1e-6 && clip.w > 0.0 { distance = width * clip.w * clip.w / denominator; }
     clip += distance * toward;
-    return HullVaryings(clip, world.xyz + distance * normal, input.uv);
+    return HullVaryings(clip, world.xyz + distance * normal, material_uv(input.uv), normal);
 }
 
 @fragment fn hull_fragment(input: HullVaryings) -> @location(0) vec4f {
-    let alpha = textureSample(albedo_map, albedo_sampler, input.uv).a * instance.base_color.a;
+    map_surface(input.position, input.normal, input.uv, dpdx(input.uv), dpdy(input.uv), dpdx(input.position), dpdy(input.position));
+    let alpha = sample_surface(albedo_map, albedo_sampler).a * instance.base_color.a;
     if alpha < instance.surface.z { discard; }
     let view_depth = clip_view_depth(frame.view_projection * vec4f(input.position, 1));
     return vec4f(apply_fog(instance.outline.rgb, input.clip.xy, view_depth), 1);
@@ -1227,13 +1352,11 @@ fn parallax(position: vec3f, normal: vec3f, uv: vec2f, dx: vec2f, dy: vec2f, dpd
     let uv_dy = dpdy(input.uv);
     let relief = parallax(input.position, input.normal, input.uv, uv_dx, uv_dy, dpdx_world, dpdy_world);
     let uv = relief.uv;
-    let albedo = textureSampleGrad(albedo_map, albedo_sampler, uv, uv_dx, uv_dy) * instance.base_color;
-    let mr = textureSampleGrad(metallic_roughness_map, metallic_roughness_sampler, uv, uv_dx, uv_dy).gb;
-    let ao = textureSampleGrad(occlusion_map, occlusion_sampler, uv, uv_dx, uv_dy).r;
-    let emissive = textureSampleGrad(emissive_map, emissive_sampler, uv, uv_dx, uv_dy).rgb * instance.emissive_occlusion.rgb;
-    // Z comes from X and Y, so two-channel BC5 maps and RGB maps read alike, as on desktop.
-    let mapped_xy = textureSampleGrad(normal_map, normal_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0;
-    let mapped_normal = vec3f(mapped_xy, sqrt(max(0.0, 1.0 - dot(mapped_xy, mapped_xy))));
+    map_surface(input.position, input.normal, uv, uv_dx, uv_dy, dpdx_world, dpdy_world);
+    let albedo = sample_surface(albedo_map, albedo_sampler) * instance.base_color;
+    let mr = sample_surface(metallic_roughness_map, metallic_roughness_sampler).gb;
+    let ao = sample_surface(occlusion_map, occlusion_sampler).r;
+    let emissive = sample_surface(emissive_map, emissive_sampler).rgb * instance.emissive_occlusion.rgb;
     // Layer textures sample with derivatives too.
     let layered = apply_layers(surface_graph(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
         clamp(instance.surface.y * mr.x, 0.045, 1.0)), uv, uv_dx, uv_dy), input.layer_uv);
@@ -1241,12 +1364,7 @@ fn parallax(position: vec3f, normal: vec3f, uv: vec2f, dx: vec2f, dy: vec2f, dpd
     if albedo.a < instance.surface.z { discard; }
 
     let geometric_normal = direction(input.normal);
-    var n = geometric_normal;
-    if instance.surface.w != 0 && dot(input.tangent.xyz, input.tangent.xyz) > 0.000001 {
-        let t = direction(input.tangent.xyz - n * dot(input.tangent.xyz, n));
-        let b = cross(n, t) * input.tangent.w;
-        n = direction(t * mapped_normal.x * instance.surface.w + b * mapped_normal.y * instance.surface.w + n * mapped_normal.z);
-    }
+    var n = mapped_normal(geometric_normal, input.tangent);
     let v = view_direction_from(input.position);
     let soaked = apply_decals(input.position, geometric_normal, bitcast<u32>(instance.layers.y), input.clip.xy,
         dpdx_world, dpdy_world, WeatheredSurface(n, layered.albedo, layered.metallic, max(layered.roughness, 0.045)));
@@ -1319,20 +1437,14 @@ fn parallax(position: vec3f, normal: vec3f, uv: vec2f, dx: vec2f, dy: vec2f, dpd
     let uv_dx = dpdx(input.uv);
     let uv_dy = dpdy(input.uv);
     let uv = parallax(input.position, input.normal, input.uv, uv_dx, uv_dy, dpdx_world, dpdy_world).uv;
-    let albedo = textureSampleGrad(albedo_map, albedo_sampler, uv, uv_dx, uv_dy) * instance.base_color;
-    let mr = textureSampleGrad(metallic_roughness_map, metallic_roughness_sampler, uv, uv_dx, uv_dy).gb;
-    let mapped_xy = textureSampleGrad(normal_map, normal_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0;
-    let mapped_normal = vec3f(mapped_xy, sqrt(max(0.0, 1.0 - dot(mapped_xy, mapped_xy))));
+    map_surface(input.position, input.normal, uv, uv_dx, uv_dy, dpdx_world, dpdy_world);
+    let albedo = sample_surface(albedo_map, albedo_sampler) * instance.base_color;
+    let mr = sample_surface(metallic_roughness_map, metallic_roughness_sampler).gb;
     let layered = apply_layers(surface_graph(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
         clamp(instance.surface.y * mr.x, 0.045, 1.0)), uv, uv_dx, uv_dy), input.layer_uv);
     if albedo.a < instance.surface.z { discard; }
     let geometric_normal = direction(input.normal);
-    var n = geometric_normal;
-    if instance.surface.w != 0 && dot(input.tangent.xyz, input.tangent.xyz) > 0.000001 {
-        let t = direction(input.tangent.xyz - n * dot(input.tangent.xyz, n));
-        let b = cross(n, t) * input.tangent.w;
-        n = direction(t * mapped_normal.x * instance.surface.w + b * mapped_normal.y * instance.surface.w + n * mapped_normal.z);
-    }
+    let n = mapped_normal(geometric_normal, input.tangent);
     let soaked = apply_decals(input.position, geometric_normal, bitcast<u32>(instance.layers.y), input.clip.xy,
         dpdx_world, dpdy_world, WeatheredSurface(n, layered.albedo, layered.metallic, max(layered.roughness, 0.045)));
     let weathered = weather_surface(input.position, geometric_normal, soaked);
@@ -1680,6 +1792,93 @@ struct TrailVaryings {
 @fragment fn trail_fragment(input: TrailVaryings) -> @location(0) vec4f {
     let texel = textureSample(particle_sprite, particle_sampler, input.uv) * input.color;
     return soft_blended(texel, input.clip.xy, input.view_depth, input.softness);
+}
+
+// Sprites (sprite.vert, sprite.frag and sprite_lit.frag): one quad per SpriteInstance, which SpriteBatcher packs. The lit
+// entry point takes the sun, the local lights and the environment like a rough mesh surface.
+struct SpriteInstance {
+    @location(0) origin: vec4f, // xyz = corner at the start of both axes, w = normal map strength
+    @location(1) axis_x: vec4f, // xyz = width, w = repetitions
+    @location(2) axis_y: vec4f, // xyz = height, w = repetitions
+    @location(3) uv: vec4f,     // left, bottom, right, top
+    @location(4) uv_clamp: vec4f,
+    @location(5) color: vec4f,
+};
+struct SpriteVaryings {
+    @builtin(position) clip: vec4f,
+    @location(0) position: vec3f,
+    @location(1) tile: vec2f,
+    @location(2) @interpolate(flat) uv: vec4f,
+    @location(3) @interpolate(flat) uv_clamp: vec4f,
+    @location(4) @interpolate(flat) color: vec4f,
+    @location(5) @interpolate(flat) axis_x: vec4f, // w = repetitions
+    @location(6) @interpolate(flat) axis_y: vec4f,
+    @location(7) @interpolate(flat) normal_strength: f32,
+    @location(8) view_depth: f32,
+};
+@group(1) @binding(134) var sprite_texture: texture_2d<f32>;
+@group(1) @binding(135) var sprite_sampler: sampler;
+@group(1) @binding(136) var sprite_normals: texture_2d<f32>;
+@group(1) @binding(137) var sprite_normal_sampler: sampler;
+
+@vertex fn sprite_vertex(@builtin(vertex_index) vertex: u32, sprite: SpriteInstance) -> SpriteVaryings {
+    const corners = array<vec2f, 6>(vec2f(0, 0), vec2f(1, 0), vec2f(1, 1), vec2f(0, 0), vec2f(1, 1), vec2f(0, 1));
+    let corner = corners[vertex];
+    let world = sprite.origin.xyz + sprite.axis_x.xyz * corner.x + sprite.axis_y.xyz * corner.y;
+    let clip = frame.view_projection * vec4f(world, 1.0);
+    return SpriteVaryings(clip, world, corner * vec2f(sprite.axis_x.w, sprite.axis_y.w), sprite.uv, sprite.uv_clamp, sprite.color,
+        sprite.axis_x, sprite.axis_y, sprite.origin.w, clip_view_depth(clip));
+}
+
+// The texture coordinate under the fragment. Interpolation may pass the last edge by a rounding error, which stays in the
+// last repetition.
+fn sprite_uv(input: SpriteVaryings) -> vec2f {
+    let last = ceil(vec2f(input.axis_x.w, input.axis_y.w)) - 1.0;
+    let local = input.tile - clamp(floor(input.tile), vec2f(0), last);
+    return clamp(input.uv.xy + (input.uv.zw - input.uv.xy) * local, input.uv_clamp.xy, input.uv_clamp.zw);
+}
+
+@fragment fn sprite_fragment(input: SpriteVaryings) -> @location(0) vec4f {
+    // The derivatives come from the unwrapped coordinate, which has no jump between repetitions.
+    let span = input.uv.zw - input.uv.xy;
+    let texel = textureSampleGrad(sprite_texture, sprite_sampler, sprite_uv(input), dpdx(input.tile) * span, dpdy(input.tile) * span) * input.color;
+    if texel.a <= 0.0 { discard; }
+    return vec4f(apply_fog(texel.rgb, input.clip.xy, input.view_depth), texel.a);
+}
+
+@fragment fn sprite_lit_fragment(input: SpriteVaryings) -> @location(0) vec4f {
+    let dpdx_world = dpdx(input.position);
+    let dpdy_world = dpdy(input.position);
+    let span = input.uv.zw - input.uv.xy;
+    let uv = sprite_uv(input);
+    let uv_dx = dpdx(input.tile) * span;
+    let uv_dy = dpdy(input.tile) * span;
+    let texel = textureSampleGrad(sprite_texture, sprite_sampler, uv, uv_dx, uv_dy) * input.color;
+    let slope = (textureSampleGrad(sprite_normals, sprite_normal_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0) * input.normal_strength;
+    if texel.a <= 0.0 { discard; }
+    let t = direction(input.axis_x.xyz);
+    let b = direction(input.axis_y.xyz);
+    let v = view_direction_from(input.position);
+    // Both faces show, so the normal turns to whoever looks.
+    var face = direction(cross(t, b));
+    face = select(face, -face, dot(face, v) < 0.0);
+    let n = direction(t * slope.x + b * slope.y + face * sqrt(max(1.0 - dot(slope, slope), 0.01)));
+    let sun = direction(-frame.sun_direction.xyz);
+    var result = environment(texel.rgb, 0.0, 1.0, n, v, input.clip.xy);
+    result += frame.sun_color.rgb * shadow(input.position, face, sun) * shade(n, v, sun, texel.rgb, 1.0, 0.0);
+    for (var i = 0u; i < u32(frame.eye_count.w); i++) {
+        let light = frame.lights[i];
+        if light.extra.x > 0.5 {
+            result += rect_light(light, input.position, n, v, texel.rgb, 0.0, 1.0, vec4f(-1));
+            continue;
+        }
+        var l: vec3f;
+        let attenuation = light_attenuation(light, input.position, &l);
+        if attenuation <= 0.0 { continue; }
+        result += light.color_offset.rgb * attenuation * light_cookie(light, input.position, dpdx_world, dpdy_world)
+            * shade(n, v, l, texel.rgb, 1.0, 0.0);
+    }
+    return vec4f(apply_fog(result, input.clip.xy, input.view_depth), texel.a);
 }
 
 // Water (water.glsl, water_vertex.glsl, water_fragment.glsl and water_ripple.comp): flowing and still surfaces with the

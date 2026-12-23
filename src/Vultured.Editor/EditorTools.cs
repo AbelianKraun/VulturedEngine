@@ -23,19 +23,29 @@ internal sealed partial class EditorTools(Workspace project)
         Sync("project_info", "Read project metadata and list scenes.", true, _ =>
             new { project = project.Settings, directory = project.PathOnDisk, scenes = project.ListScenes() }),
         .. ProjectTemplateTools(),
-        Sync("project_configure", "Save launch window size, MSAA and VSync for the editor and exported player.", false, a =>
+        Sync("project_configure", "Save the launch window size, MSAA and VSync of the editor and exported player, and the window mode, frame-rate cap and minimum size of the player.", false, a =>
             project.UpdateWindow(window => window with
             {
                 Width = a.Index("width") ?? window.Width, Height = a.Index("height") ?? window.Height,
                 Samples = a.Index("samples") ?? window.Samples, VSync = a.Flag("vsync") ?? window.VSync,
+                Mode = a.TextOrNull("mode") is { } mode ? Enum.Parse<WindowMode>(mode, ignoreCase: true) : window.Mode,
+                FrameRateCap = a.Index("frameRateCap") ?? window.FrameRateCap,
+                MinimumWidth = a.Index("minimumWidth") ?? window.MinimumWidth, MinimumHeight = a.Index("minimumHeight") ?? window.MinimumHeight,
             }), [new Parameter("width", "integer", "Window width in logical pixels.", false),
                 new Parameter("height", "integer", "Window height in logical pixels.", false),
                 new Parameter("samples", "integer", "MSAA sample count: 1, 2, 4 or 8.", false),
-                Flag("vsync", "Wait for the display before presenting.", false)]),
+                Flag("vsync", "Wait for the display before presenting.", false),
+                Value("mode", "How the player starts: Windowed, Borderless or Exclusive.", false),
+                new Parameter("frameRateCap", "integer", "Most frames per second, or 0 for no limit.", false),
+                new Parameter("minimumWidth", "integer", "Smallest window width the player can choose, or 0 for none.", false),
+                new Parameter("minimumHeight", "integer", "Smallest window height the player can choose, or 0 for none.", false)]),
         Sync("project_layers_set", "Set the names, tags and optional symmetrical collision masks for the 32 project layers.", false, a =>
-            project.UpdateLayers(a.GetProperty("settings").Deserialize<ProjectLayers>(Workspace.Json)
-                ?? throw new ArgumentException("Expected layer settings.")),
-            [new Parameter("settings", "object", "Layer names, tags, and optionally 32 unsigned collisionMasks.")]),
+        {
+            var layers = a.GetProperty("settings").Deserialize<ProjectLayers>(Workspace.Json) ?? throw new ArgumentException("Expected layer settings.");
+            return project.UpdateLayers(a.GetProperty("settings").TryGetProperty("sortingLayers", out _) ? layers
+                : layers with { SortingLayers = project.Settings.Layers?.SortingLayers });
+        }, [new Parameter("settings", "object", "Layer names, tags, and optionally 32 unsigned collisionMasks and the sortingLayers of sprites, from back to front.")]),
+        .. SpriteTools(),
         Change("node_labels_set", "Set the render layer mask or tag. Use an empty string to clear a tag.", (scene, a) =>
         {
             var node = SceneEditing.Find(scene, a.Id("nodeId"));
@@ -63,7 +73,7 @@ internal sealed partial class EditorTools(Workspace project)
             a => project.SetStartup(a.Text("scene")), [Scene()]),
         Change("node_add", "Add an empty object or a primitive beneath a parent.", (scene, a) =>
             SceneEditing.Describe(SceneEditing.Add(scene, a.IdOrNull("parentId"), a.TextOrNull("primitive") ?? "Empty", a.TextOrNull("name"))),
-            [Value("primitive", "Empty, Cube, Sphere, Plane, Cylinder, Cone, Capsule, Point light, Spot light, Area light, Directional light or Camera.", false),
+            [Value("primitive", "Empty, Cube, Sphere, Plane, Cylinder, Cone, Capsule, Point light, Spot light, Area light, Directional light, Camera or Sprite.", false),
              Parent(), Value("name", "Display name.", false)]),
         Change("node_update", "Change any combination of name, visibility and local transform.", (scene, a) =>
             SceneEditing.Describe(SceneEditing.Update(scene, a.Id("nodeId"), a.TextOrNull("name"), a.Flag("visible"),
@@ -259,6 +269,7 @@ internal sealed partial class EditorTools(Workspace project)
             finally { assembly.Unload(); }
         }),
         .. ScriptFieldTools(),
+        .. ProblemOperations(),
         Change("script_bind", "Attach or detach a compiled Behaviour type on a node.", (scene, a) =>
             SceneEditing.Describe(SceneEditing.Bind(scene, a.Id("nodeId"), a.Text("type"), a.Flag("attached") ?? true)),
             [NodeId(), Value("type", "Fully qualified C# type, e.g. MyGame.Rotate. The namespace is the scriptNamespace of the project settings, or Scripts without one."), Flag("attached", "False detaches the behaviour.", false)]),

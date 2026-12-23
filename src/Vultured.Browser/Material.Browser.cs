@@ -85,6 +85,32 @@ public class Material
         };
     }
 
+    /// <summary>Tiling, offset, rotation and scroll of every map's texture coordinates, or of the triplanar planes'.</summary>
+    public UvTransform Uv
+    {
+        get => Surface.BaseUv;
+        set => Surface = Surface with { UvTiling = value.Tiling, UvOffset = value.Offset, UvRotation = value.Rotation, UvScroll = value.Scroll };
+    }
+    /// <summary>A separate transform for the normal map, applied to the mesh's UVs instead of <see cref="Uv"/>; null shares <see cref="Uv"/>.</summary>
+    public UvTransform? NormalUv
+    {
+        get => Surface.OwnNormalUv;
+        set => Surface = value is { } own ? Surface with
+        {
+            SeparateNormalUv = true, NormalUvTiling = own.Tiling, NormalUvOffset = own.Offset,
+            NormalUvRotation = own.Rotation, NormalUvScroll = own.Scroll,
+        } : Surface with { SeparateNormalUv = false };
+    }
+    /// <summary>
+    /// Reads the maps at the mesh's UVs or projects them from three sides. A triplanar material takes no height relief,
+    /// and surface graphs keep the mesh's UVs, as on desktop.
+    /// </summary>
+    public TextureProjection Projection { get => Surface.Projection; set => Surface = Surface with { Projection = value }; }
+    /// <summary>Size in metres of one tile of a triplanar projection.</summary>
+    public float TriplanarScale { get => Surface.TriplanarScale; set => Surface = Surface with { TriplanarScale = value }; }
+    /// <summary>How narrow the blend between the triplanar planes is, from 1 (wide) to 64 (almost a hard edge).</summary>
+    public float TriplanarSharpness { get => Surface.TriplanarSharpness; set => Surface = Surface with { TriplanarSharpness = value }; }
+
     /// <summary>
     /// The PBR layers. The browser draws the clear coat, the sheen and the index of refraction; anisotropy, transmission,
     /// iridescence, subsurface and double-sided lighting are kept but not drawn.

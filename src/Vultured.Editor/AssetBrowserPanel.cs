@@ -492,6 +492,14 @@ internal sealed partial class EditorApp
                 _assets.WriteInputMap(key, InputActionMap.Starter(), overwrite: false);
                 return key;
             });
+        if (EditorWidgets.Toolbar(EditorIcon.Image, "Sprite atlas", enabled: valid))
+            CreateAsset(name =>
+            {
+                var key = ProjectAssets.InFolder(_assetFolder, name + SpriteAtlas.Extension);
+                _assets.WriteAtlas(key, new(), overwrite: false);
+                return key;
+            });
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("Packs the images of this folder into one texture.");
         var selected = _selection.Ids.Count == 1 && _selection.Active is { } id ? SceneEditing.Find(_editScene, id) : null;
         var label = selected?.Prefab is null ? "Prefab from selection" : "Variant from selection";
         if (EditorWidgets.Toolbar(EditorIcon.Package, label, enabled: valid && selected?.Parent is not null))
@@ -587,17 +595,21 @@ internal sealed partial class EditorApp
             _importDraft = null;
             _materialDraft = null;
             _inputMapDraft = null;
+            _atlasDraft = null;
             return;
         }
         var settings = ProjectAssets.CanImport(key) ? _assets.ImportSettings(key) : null;
         var material = ProjectAssets.IsMaterial(key) ? JsonSerializer.SerializeToNode(_assets.ReadMaterial(key), Workspace.Json)!.AsObject() : null;
         var inputMap = ProjectAssets.IsInputMap(key) ? _assets.ReadInputMap(key) : null;
+        var atlas = ProjectAssets.IsAtlas(key) ? _assets.ReadAtlas(key) : null;
         _selectedAssetGuid = _assets.Metadata(key).Guid;
         _selectedAsset = key;
         _importDraft = settings;
         _reimportSource = settings?.Source ?? "";
         _materialDraft = material;
         _inputMapDraft = inputMap;
+        _atlasDraft = atlas;
+        _regionText = null;
     }
 
     private void ImportDroppedFiles(string[] paths)
@@ -710,7 +722,8 @@ internal sealed partial class EditorApp
         {
             EditorWidgets.Section(EditorIcon.Settings, "Surface");
             var surface = ComponentEditing.Find("material");
-            foreach (var field in surface.Fields) DrawComponentField(null, surface, field, material);
+            foreach (var field in surface.Fields)
+                if (ShowsMaterialField(field.Name, material)) DrawComponentField(null, surface, field, material);
             DrawSurfaceGraph(material);
             if (EditorWidgets.Action("Save material")) Try(() =>
             {
@@ -722,6 +735,7 @@ internal sealed partial class EditorApp
             });
         }
         if (_inputMapDraft is not null) DrawInputMap(key);
+        if (_atlasDraft is not null) DrawAtlas(key);
         if (_importDraft is not { } settings) return;
         EditorWidgets.Section(EditorIcon.Settings, "Import settings");
         if (ProjectAssets.IsRasterImage(key))
@@ -744,6 +758,7 @@ internal sealed partial class EditorApp
             var mipmaps = settings.Mipmaps;
             if (EditorWidgets.CheckProperty("Mipmaps", ref mipmaps)) _importDraft = _importDraft! with { Mipmaps = mipmaps };
         }
+        if (ProjectAssets.IsRasterImage(key)) DrawSpriteImport(key);
         if (ProjectAssets.IsImage(key) || ProjectAssets.IsModel(key))
         {
             int[] sizes = [-1, 0, 64, 128, 256, 512, 1024, 2048, 4096];
@@ -766,6 +781,7 @@ internal sealed partial class EditorApp
                 {
                     Srgb = _importDraft!.Srgb, Lossless = _importDraft.Lossless, NormalMap = _importDraft.NormalMap,
                     Filter = _importDraft.Filter, Wrap = _importDraft.Wrap, Mipmaps = _importDraft.Mipmaps, WebMaxSize = _importDraft.WebMaxSize,
+                    Sprites = _importDraft.Sprites,
                 };
                 using (_project.Lock()) _assets.SetImportSettings(key, saved);
                 _importDraft = saved;

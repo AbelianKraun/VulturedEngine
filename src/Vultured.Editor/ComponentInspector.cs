@@ -135,6 +135,16 @@ internal sealed partial class EditorApp
             ImGui.NewLine();
             settings = card.Read(nodes) ?? settings;
         }
+        if (settings["mode"]?.GetValue<string>() is { } zoneMode && current.DataType == typeof(ForceZoneSettings))
+            ImGui.TextWrapped(zoneMode switch
+            {
+                nameof(ForceZoneMode.Wind) => "Accelerates along Direction by Strength in m/s².",
+                nameof(ForceZoneMode.Radial) => "Accelerates away from the centre by Strength in m/s²; a negative strength attracts.",
+                nameof(ForceZoneMode.Gravity) => "Replaces gravity with Strength in m/s² along Direction. 0 makes things weightless.",
+                nameof(ForceZoneMode.GravityWell) => "Replaces gravity with Strength in m/s² towards the centre.",
+                nameof(ForceZoneMode.Conveyor) => "Static and kinematic surfaces inside the zone carry what rests on them along Direction at Strength in m/s. The zone has to enclose the surface.",
+                _ => "Slows movement and spin; Strength is the share of speed lost per second.",
+            } + " Falloff scales the strength from the centre (0) to the edge (1); without keys it is full everywhere.");
         if (current.DataType == typeof(FluidSettings))
             ImGui.TextWrapped("Box fills Size with liquid at rest around the node; a positive emission rate pours along local −Z. Particles outside Bounds are removed. Play mode runs the simulation.");
         if (current.DataType == typeof(DynamicLayersSettings))
@@ -201,7 +211,7 @@ internal sealed partial class EditorApp
     {
         if (!_mixedFields.Contains(path) || field.Type == typeof(MaterialLayers)) return;
         var axes = Enumerable.Range(0, 4).Count(axis => _mixedFields.Contains($"{path}.{"xyzw"[axis]}"));
-        var parts = field.Type == typeof(Vector2) ? 2 : field.Type == typeof(Vector3) || field.Type == typeof(Vector3?) ? 3 : 4;
+        var parts = field.Type == typeof(Vector2) || field.Type == typeof(Vector2?) ? 2 : field.Type == typeof(Vector3) || field.Type == typeof(Vector3?) ? 3 : 4;
         if (!field.PerMember || axes == 0) EditorWidgets.MarkMixed();
         else EditorWidgets.MarkMixed(Enumerable.Range(0, parts).Where(axis => _mixedFields.Contains($"{path}.{"xyzw"[axis]}")).Sum(axis => 1 << axis), parts);
     }
@@ -222,10 +232,17 @@ internal sealed partial class EditorApp
     ];
 
     /// <summary>Whether the card shows <paramref name="name"/>: fields that the current mode or shape ignores stay hidden.</summary>
-    private static bool ShowsField(Node node, ComponentType type, string name, JsonObject settings)
+    private static bool ShowsMaterialField(string name, JsonObject settings) =>
+        (!name.StartsWith("normalUv", StringComparison.Ordinal) || settings["separateNormalUv"]?.GetValue<bool>() == true)
+        && (!name.StartsWith("triplanar", StringComparison.Ordinal)
+            || settings["projection"]?.GetValue<string>() is not (null or nameof(TextureProjection.Uv)));
+
+    internal static bool ShowsField(Node node, ComponentType type, string name, JsonObject settings)
     {
         switch (type.Name)
         {
+            case "material": return ShowsMaterialField(name, settings);
+            case "sprite": return SpriteEditing.Shows(name, settings);
             case "animator":
                 return !(name == "clipIndex" && settings["blendSpace"] is not null
                     || name is "rootMotionVertical" or "rootBone" && settings["rootMotion"]?.GetValue<string>() == nameof(RootMotionMode.Off)
@@ -244,7 +261,19 @@ internal sealed partial class EditorApp
                     || name is "preset" or "windSpeed" or "windDirectionDegrees" && waves != nameof(WaterWaves.Ocean)
                     || name is "flowMap" or "flowRate" or "flowDistance" && waves != nameof(WaterWaves.Flow)
                     || name is "normalMap" or "normalTiling" or "rainRipples" or "shoreBlend" or "wetShore" or "screenReflections"
-                        or "roughness" && waves == nameof(WaterWaves.Ocean));
+                        or "roughness" && waves == nameof(WaterWaves.Ocean)
+                    || name is "density" or "linearDrag" or "angularDrag" or "currentSpeed" or "currentDirectionDegrees"
+                        && settings["buoyancy"]?.GetValue<bool>() == false);
+            case "forceZone":
+                var zone = settings["shape"]?.GetValue<string>();
+                var push = settings["mode"]?.GetValue<string>();
+                return !(name == "size" && zone != nameof(ForceZoneShape.Box)
+                    || name == "radius" && zone == nameof(ForceZoneShape.Box)
+                    || name == "height" && zone != nameof(ForceZoneShape.Capsule)
+                    || name == "direction" && push is nameof(ForceZoneMode.Radial) or nameof(ForceZoneMode.GravityWell) or nameof(ForceZoneMode.Drag)
+                    || name == "maxSpeed" && push is not (nameof(ForceZoneMode.Wind) or nameof(ForceZoneMode.Radial))
+                    || name == "affectParticles" && push == nameof(ForceZoneMode.Conveyor)
+                    || name == "layerMask" && settings["affectBodies"]?.GetValue<bool>() == false);
             case "fluid":
                 var emits = settings["emissionRate"]?.GetValue<float>() > 0;
                 return !(name == "size" && settings["fill"]?.GetValue<string>() != nameof(FluidFill.Box)
@@ -256,7 +285,8 @@ internal sealed partial class EditorApp
                     || name == "height" && shape != nameof(BodyShape.Capsule)
                     || settings["motion"]?.GetValue<string>() == nameof(BodyMotion.Static) && name is "mass" or "linearDamping" or "angularDamping"
                         or "collisionDetection" or "lockedAxes" or "gravityScale" or "maxLinearVelocity" or "maxAngularVelocity" or "startAsleep"
-                        or "sleepThreshold" or "solverPositionIterations" or "solverVelocityIterations" or "centerOfMassOffset" or "inertiaTensor");
+                        or "sleepThreshold" or "solverPositionIterations" or "solverVelocityIterations" or "centerOfMassOffset" or "inertiaTensor"
+                        or "buoyancyDensity");
             default:
                 return true;
         }
@@ -265,6 +295,7 @@ internal sealed partial class EditorApp
     private void DrawCardField(IReadOnlyList<Node> nodes, ComponentType type, ComponentField field, JsonObject settings)
     {
         if (type.Name == "animator" && DrawAnimatorField(nodes, type, field.Name, settings)) return;
+        if (type.Name == "sprite" && DrawSpriteField(nodes[0], type, field, settings)) return;
         if (type.Name == "body" && field.Name == "layer")
         {
             var layer = settings["layer"]!.GetValue<int>();
@@ -299,6 +330,7 @@ internal sealed partial class EditorApp
     private static EditorIcon ComponentIcon(ComponentType type) => type.Name switch
     {
         "meshRenderer" => EditorIcon.Box,
+        "sprite" => EditorIcon.Image,
         "material" => EditorIcon.Palette,
         "camera" => EditorIcon.Camera,
         "directionalLight" => EditorIcon.Sun,
@@ -320,6 +352,7 @@ internal sealed partial class EditorApp
         "ripple" => EditorIcon.Droplets,
         "fluid" => EditorIcon.GlassWater,
         "body" => EditorIcon.Atom,
+        "forceZone" => EditorIcon.Magnet,
         "joint" => EditorIcon.Link,
         "character" => EditorIcon.PersonStanding,
         "ragdoll" => EditorIcon.Bone,

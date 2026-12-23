@@ -178,6 +178,8 @@ public sealed class Model : IDisposable
                     Linear(maps.SheenRoughness), Linear(maps.Anisotropy), Linear(maps.Transmission),
                     Linear(maps.Thickness), Linear(maps.Iridescence), Linear(maps.IridescenceThickness)) : null);
             material.Layers = source.Layers;
+            material.Uv = source.Uv;
+            material.NormalUv = source.NormalUv;
             if (source.OcclusionStrength is { } occlusion) material.OcclusionStrength = occlusion;
             if (source.EmissiveColor is { } emissive) material.EmissiveColor = emissive;
             if (source.Metallic is { } metallic) material.Metallic = metallic;

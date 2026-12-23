@@ -67,6 +67,7 @@ internal sealed class NodeCopy
         copy.Components = source.Components is { } components ? References(components) : null;
         if (source.MeshRenderer is { } renderer) copy.MeshRenderer!.CopyFrom(renderer);
         if (source.Runtime.Decal?.Material is { } decal) copy.Runtime.Decal!.Material = decal;
+        if (source.Runtime.Sprite is { } sprite) (copy.Runtime.Sprite!.Texture, copy.Runtime.Sprite.NormalMap) = (sprite.Texture, sprite.NormalMap);
         if (source.Runtime.Light is { } light)
         {
             if (light.Cookie is { } cookie) copy.Runtime.Light!.Cookie = cookie;
@@ -88,6 +89,8 @@ internal sealed class NodeCopy
 
     private NodeComponents References(NodeComponents components) => components with
     {
+        Animator = components.Animator is { Constraints: { } constraints } animator
+            ? animator with { Constraints = [.. constraints.Select(constraint => constraint.MapNodes(Reference))] } : components.Animator,
         Joint = components.Joint is { } joint ? joint with { BodyA = Reference(joint.BodyA), BodyB = Reference(joint.BodyB) } : null,
         Follower = components.Follower is { } follower ? follower with { PathNode = Reference(follower.PathNode) } : null,
         Camera = components.Camera is { } camera ? camera with { MonitorNode = Reference(camera.MonitorNode) } : null,

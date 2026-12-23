@@ -105,8 +105,11 @@ let worldText;
 let particles;
 let particleCalls = 0;
 let trails;
+let spriteDraws;
 let trailCalls = 0;
 const statuses = [];
+// What App.Window asked the page for.
+const windowRequests = [];
 let uploadedAudio = 0;
 let playedAudio = 0;
 function floats(bytes) {
@@ -148,6 +151,7 @@ const player = await startPlayer(await createRuntime(), {
         waterDraws = [];
         particles = undefined;
         trails = undefined;
+        spriteDraws = undefined;
     },
     surfaceGraphs(rows) {
         assert.ok(rows.byteLength >= 32 && rows.byteLength % 32 === 0);
@@ -220,8 +224,8 @@ const player = await startPlayer(await createRuntime(), {
     drawMesh(mesh, albedo, normal, mr, ao, emission, height, ramp, uniforms, skin, mirrored, blended, depth, video, occludes, layers, mask) {
         assert.equal(typeof occludes, "boolean");
         assert.ok(Number.isInteger(mask) && mask !== 0, "Every draw names the layers views see it on.");
-        // DrawData: the 192 bytes of the lit surface, then toon, outline, coat, sheen and relief (ShadingConstants).
-        assert.equal(uniforms.byteLength, 272);
+        // DrawData: the 192 bytes of the lit surface, then toon, outline, coat, sheen, relief (ShadingConstants) and TextureMapping.
+        assert.equal(uniforms.byteLength, 336);
         assert.ok(layers === 0 || layerSurfaces.has(layers));
         assert.equal(skin.byteLength % 64, 0);
         assert.ok(meshes.has(mesh));
@@ -235,6 +239,7 @@ const player = await startPlayer(await createRuntime(), {
             world: [...values.subarray(0, 16)], color: [...values.subarray(32, 36)],
             toon: [...values.subarray(48, 52)], outline: [...values.subarray(52, 56)], coat: [...values.subarray(56, 60)],
             sheen: [...values.subarray(60, 64)], relief: [...values.subarray(64, 68)],
+            uv: [...values.subarray(68, 72)].map(v => v + 0), // -0 reads as 0
         });
     },
     endFrame() { frames++; },
@@ -285,6 +290,8 @@ const player = await startPlayer(await createRuntime(), {
         decalImageLayers.push(layer);
     },
     loadingStatus(name) { statuses.push(name); },
+    windowApply(fullscreen, width, height, frameRateCap, title) { windowRequests.push({ fullscreen, width, height, frameRateCap, title }); },
+    windowMeasure: () => [960, 540, 1920, 1080],
     addSound(id, channels, rate, pcm) {
         assert.equal(channels, 1);
         assert.equal(rate, 22050);
@@ -351,6 +358,26 @@ const player = await startPlayer(await createRuntime(), {
         const instance = index => ({ position: [...values.subarray(index * 13, index * 13 + 3)], size: values[index * 13 + 3],
             color: [...values.subarray(index * 13 + 4, index * 13 + 8)], stretch: [...values.subarray(index * 13 + 10, index * 13 + 13)] });
         particles = { count, batches: list, axes: [...floats(axes)], instance };
+    },
+    drawSprites(instances, batches) {
+        // SpriteBatcher: 96-byte SpriteInstance of six vec4s; each batch is texture, normal map, lit, first instance and count.
+        assert.equal(instances.byteLength % 96, 0);
+        assert.equal(batches.byteLength % 20, 0);
+        assert.equal(spriteDraws, undefined, "One sprite upload per frame.");
+        const draws = new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4);
+        const list = [];
+        let next = 0;
+        for (let i = 0; i < draws.length; i += 5) {
+            const [texture, normal, lit, first, count] = draws.subarray(i, i + 5);
+            assert.ok(textures.has(texture) && textures.has(normal), "Sprites sample uploaded textures.");
+            assert.equal(first, next, "Batches cover the instances in order.");
+            assert.ok(count > 0);
+            next += count;
+            list.push({ texture, normal, lit: lit === 1, count });
+        }
+        assert.equal(next, instances.byteLength / 96);
+        const values = floats(instances);
+        spriteDraws = { batches: list, instance: i => ({ width: values[i * 24 + 4], uv: [...values.subarray(i * 24 + 12, i * 24 + 16)], color: [...values.subarray(i * 24 + 20, i * 24 + 24)] }) };
     },
     drawTrails(vertices, batches) {
         // TrailBatcher: 36-byte TrailVertex (position, colour, UV); each batch is texture, additive, first vertex, vertex
@@ -625,11 +652,13 @@ assert.equal(submissions[2].outline[3], 0, "The script turned the hulls off.");
 frame();
 key("Q");
 assert.deepEqual(submissions[2].relief.map(v => +v.toFixed(3)), [0.1, 0.5, 0, 1], "Parallax relief reaches the sphere.");
+assert.deepEqual(submissions[2].uv, [2, 0, 0, 2], "The script's tiling reaches the sphere.");
 assert.ok(submissions[2].height && textures.get(submissions[2].height) === false, "Its height map is linear.");
 frame();
 key("Q");
 assert.equal(submissions[2].albedo, sphereAlbedo, "The sphere gets its own surface back.");
 assert.equal(submissions[2].relief[3], 0, "Without relief.");
+assert.deepEqual(submissions[2].uv, [1, 0, 0, 1], "Nor tiling.");
 // 1 dresses the sphere in the script's surface graph: its seven nodes reach the node table once, and the sphere's draw
 // names their header row; the next press gives the sphere its own surface back.
 assert.ok(submissions.every(draw => draw.graph === 0), "No authored surface draws a graph.");
@@ -1142,6 +1171,24 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     assert.equal(postUniforms[3], exposure);
 }
 
+// 4 adds a nine-sliced panel and two discs from one sheet the script cut, then lights the panel, then removes them.
+{
+    assert.equal(spriteDraws, undefined);
+    key("Number4");
+    assert.deepEqual(spriteDraws.batches.map(batch => batch.count), [11], "Sprites that share a texture draw in one call.");
+    assert.equal(textureSamplers.get(spriteDraws.batches[0].texture), "point clamp-to-edge");
+    assert.deepEqual(spriteDraws.instance(0).uv, [0.5, 1, 0.625, 0.75], "The panel's lower left corner comes first.");
+    assert.ok(Math.abs(spriteDraws.instance(4).width - 2.15) < 1e-5, "The centre stretches between the borders.");
+    assert.deepEqual([spriteDraws.instance(9).width, spriteDraws.instance(10).width], [0.5, -0.5], "FlipX mirrors the width.");
+    frame();
+    key("Number4");
+    assert.deepEqual(spriteDraws.batches.map(batch => [batch.lit, batch.count]), [[true, 9], [false, 2]], "A lit sprite draws on its own.");
+    frame();
+    key("Number4");
+    frame();
+    assert.equal(spriteDraws, undefined, "Removing the nodes stops drawing their sprites.");
+}
+
 while (frames < 1400) frame();
 player.Unload();
 assert.equal(waters.size, 0, "Unloading releases the water.");
@@ -1162,7 +1209,7 @@ assert.equal(voices.size, 0);
 assert.equal(sounds.size, 0);
 
 const assemblies = (await readFile(new URL("_framework/assemblies.txt", site), "utf8")).trim().split(/\r?\n/);
-const startup = ["index.html", "vultured.js", "vultured-runtime.js", "webgpu.js", "media.js", "storage.js", "mesh.wgsl", "game.pack.json", "player.json",
+const startup = ["index.html", "vultured.js", "vultured-runtime.js", "webgpu.js", "media.js", "storage.js", "window.js", "mesh.wgsl", "game.pack.json", "player.json",
     "Inter-Regular.ttf",
     ...["assemblies.txt", "dotnet.js", "dotnet.native.js", "dotnet.runtime.js", "vultured.wasm", ...assemblies]
         .map(file => `_framework/${file}`)];

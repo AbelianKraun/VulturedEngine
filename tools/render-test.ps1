@@ -42,6 +42,10 @@ try {
             '--input-script', '"wait 0.1;key Number5 down;wait 0.1;key Number5 up"')
         'materials-crt' = @('--scene', 'materials', '--frames', '75',
             '--input-script', '"wait 0.1;key Number4 down;wait 0.1;key Number4 up;wait 0.1;key C down;wait 0.1;key C up"')
+        # 6 flies to the texture mapping yard, U tiles and turns the wall, J twice puts the rocks on the mesh's UVs and
+        # then projects along the world axes (checked in the log below).
+        'materials-mapping' = @('--scene', 'materials', '--frames', '90',
+            '--input-script', '"wait 0.1;key Number6 down;wait 0.1;key Number6 up;key U down;wait 0.1;key U up;key J down;wait 0.1;key J up;wait 0.1;key J down;wait 0.1;key J up"')
         'surfaces' = @('--scene', 'surfaces', '--frames', '90',
             '--input-script', '"wait 0.1;key F down;wait 0.1;key F up"')
         'surfaces-heatmap' = @('--scene', 'surfaces', '--frames', '60',
@@ -74,23 +78,42 @@ try {
         # N drops four crates onto the three at the start, one past the limit of six; X then despawns them and N drops one again.
         'physics-spawner' = @('--scene', 'physics', '--frames', '180', '--input-script',
             '"wait 0.1;key N down;wait 0.05;key N up;wait 0.05;key N down;wait 0.05;key N up;wait 0.05;key N down;wait 0.05;key N up;wait 0.05;key N down;wait 0.05;key N up;wait 0.3;key X down;wait 0.05;key X up;wait 0.05;key N down;wait 0.05;key N up"')
+        # B blows up the three crates in the tray, V stops the fan and Z reverses the belt (checked in the log below).
+        'physics-forces' = @('--scene', 'physics', '--frames', '180', '--input-script',
+            '"wait 1;key B down;key V down;key Z down;wait 0.05;key B up;key V up;key Z up"')
         'animation'   = @('--scene', 'animation', '--frames', '75')
         # T makes the mannequin run and G lets it wave with the upper body (checked in the log below).
         'animation-run' = @('--scene', 'animation', '--frames', '240', '--input-script',
             '"wait 1;key T down;wait 0.05;key T up;wait 1;key G down;wait 0.05;key G up"')
+        # C looks closer at the mannequin on the blocks and K adds the constraint that points its arm (checked in the log below).
+        'animation-constraints' = @('--scene', 'animation', '--frames', '200', '--input-script',
+            '"wait 0.1;key C down;wait 0.05;key C up;wait 0.5;key K down;wait 0.05;key K up"')
         'ui'          = @('--scene', 'ui', '--frames', '60')
         # The GUI widget gallery opened over the hall.
         'ui-gallery'  = @('--scene', 'ui', '--frames', '60',
             '--input-script', '"wait 0.1;key G down;wait 0.1;key G up"')
+        # The Behaviour steps through three window sizes, then covers the display and goes back (checked in the log below).
+        'ui-window'   = @('--scene', 'ui', '--frames', '90', '--input-script',
+            '"wait 0.1;key Y down;wait 0.1;key Y up;wait 0.05;key Y down;wait 0.1;key Y up;wait 0.05;key Y down;wait 0.1;key Y up;wait 0.05;key F down;wait 0.2;key F up;wait 0.05;key F down;wait 0.1;key F up"')
         # The D-pad moves the cube right and A hops; N then listens for a new key, which H becomes and presses (checked in the log below).
         'ui-input'    = @('--scene', 'ui', '--frames', '150', '--input-script',
             '"wait 0.1;pad DPadRight down;wait 0.3;pad DPadRight up;pad A down;wait 0.1;pad A up;wait 0.7;key N down;wait 0.05;key N up;key H down;wait 0.05;key H up;wait 0.1;key H down;wait 0.05;key H up"')
+        '2d'          = @('--scene', '2d', '--frames', '90')
+        # X flips the slimes, L turns the bricks' lighting off, P widens the panel and O sorts by depth.
+        '2d-changed'  = @('--scene', '2d', '--frames', '90', '--input-script',
+            '"wait 0.1;key X down;wait 0.05;key X up;key L down;wait 0.05;key L up;key P down;wait 0.05;key P up;key O down;wait 0.05;key O up"')
+        # B adds 10,000 sprites that share the atlas (their draws are checked in the log below).
+        '2d-crowd'    = @('--scene', '2d', '--frames', '90',
+            '--input-script', '"wait 0.1;key B down;wait 0.05;key B up"')
         'atmosphere'  = @('--scene', 'atmosphere', '--frames', '90')
         'atmosphere-cumulus' = @('--scene', 'atmosphere', '--frames', '300',
             '--input-script', '"wait 0.1;key U down;wait 0.1;key U up"')
         'water'       = @('--scene', 'water', '--frames', '240')
         'water-twilight' = @('--scene', 'water', '--frames', '300',
             '--input-script', '"wait 0.1;key J down;wait 0.1;key J up"')
+        # X watches the boat while the arrows drive it to the left and out to sea (checked in the log below).
+        'water-boat' = @('--scene', 'water', '--frames', '300', '--input-script',
+            '"wait 0.5;key X down;wait 0.05;key X up;key Up down;key Left down;wait 1.2;key Left up;wait 1.8;key X down;wait 0.05;key X up;wait 0.1;key X down;wait 0.05;key X up"')
         # The liquid tank: the dam break settles, then the Behaviour turns the tap off.
         'water-fluid' = @('--scene', 'water', '--frames', '150',
             '--input-script', '"wait 0.05;key T down;wait 0.05;key T up;wait 1;key Y down;wait 0.05;key Y up"')
@@ -184,6 +207,16 @@ try {
             $failed += $name
             continue
         }
+        if ($name -eq 'animation-constraints' -and $output -notmatch 'Animation demo: arm 0 and gaze [0-5] degrees off the lantern, 2 feet on the ground') {
+            Write-Host "FAIL $name : expected the arm and the gaze to follow the lantern and both feet to find the ground"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'water-boat' -and $output -notmatch 'Boat demo: back on the quay, [3-9]\.\d m/s, heading (2[7-9]|3[0-4])\d') {
+            Write-Host "FAIL $name : expected the arrow keys to drive the floating boat to the left"
+            $failed += $name
+            continue
+        }
         if ($name -eq 'water-fluid' -and $output -notmatch 'Fluid demo: tap off') {
             Write-Host "FAIL $name : the Behaviour did not turn the tap off"
             $failed += $name
@@ -195,10 +228,17 @@ try {
             $failed += $name
             continue
         }
-        if ($name -eq 'physics-spawner' -and ($output -notmatch 'dropped a crate, 6 live and 0 pooled, 16 bodies' -or
-                $output -notmatch 'despawned the crates, 0 live and 6 pooled, 10 bodies' -or
-                $output -notmatch 'dropped a crate, 1 live and 5 pooled, 11 bodies')) {
+        if ($name -eq 'physics-spawner' -and ($output -notmatch 'dropped a crate, 6 live and 0 pooled, 22 bodies' -or
+                $output -notmatch 'despawned the crates, 0 live and 6 pooled, 16 bodies' -or
+                $output -notmatch 'dropped a crate, 1 live and 5 pooled, 17 bodies')) {
             Write-Host "FAIL $name : expected the spawner to stop at six crates, free their bodies and reuse the pooled ones"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'physics-forces' -and ($output -notmatch 'Force zone demo: the belt now runs left, parcel at' -or
+                $output -notmatch 'Force zone demo: the belt now runs right, parcel at -1\.1 m' -or
+                $output -notmatch 'Force zone demo: fan off' -or $output -notmatch 'Force zone demo: the explosion pushed 3 crates')) {
+            Write-Host "FAIL $name : expected the reversed belt to carry the parcel to its left end and the explosion to push three crates"
             $failed += $name
             continue
         }
@@ -217,6 +257,12 @@ try {
 
         if ($name -eq 'materials' -and $output -notmatch 'Asset format demo: mesh swap completed') {
             Write-Host "FAIL $name : the Behaviour did not swap the mesh"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'materials-mapping' -and ($output -notmatch 'Texture mapping demo: wall 3 x 3, turned 30 degrees\.' -or
+                $output -notmatch 'Texture mapping demo: projection TriplanarWorld\.')) {
+            Write-Host "FAIL $name : expected the Behaviour to change the wall's transform and the rocks' projection"
             $failed += $name
             continue
         }
@@ -282,9 +328,26 @@ try {
             $failed += $name
             continue
         }
+        if ($name -eq '2d-changed' -and ($output -notmatch 'Sprite demo: Behaviour sorts by Depth' -or
+                $output -notmatch "Behaviour set the bricks' Lit to False" -or $output -notmatch 'Behaviour set the panel to 6\.4 units')) {
+            Write-Host "FAIL $name : expected the Behaviour to change the sort mode, the bricks and the panel"
+            $failed += $name
+            continue
+        }
+        if ($name -eq '2d-crowd' -and $output -notmatch 'Last frame: .*Sprites = 10017, SpriteDraws = [1-5]\b') {
+            Write-Host "FAIL $name : expected 10,000 more sprites in the draws the scene already had"
+            $failed += $name
+            continue
+        }
         if ($name -eq 'ui-input' -and
             $output -notmatch '(?s)hop 1 with Gamepad, cube at x 0\.5\d\..*rebind Bound, Hop is on Key/H, 0 conflicts\..*hop 2 with KeyboardMouse') {
             Write-Host "FAIL $name : expected the pad to move the cube and hop, and H to hop once it was bound"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'ui-window' -and
+            $output -notmatch '(?s)Windowed 1600 \S+ 900.*Windowed 960 \S+ 540.*Windowed 1280 \S+ 720.*Borderless \d+ \S+ \d+.*Windowed 1280 \S+ 720') {
+            Write-Host "FAIL $name : expected the Behaviour to resize the window three times and to enter and leave fullscreen"
             $failed += $name
             continue
         }

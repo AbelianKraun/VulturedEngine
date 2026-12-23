@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Vultured;
 
 /// <summary>
-/// The toon, layer and relief constants of a surface as the web player's mesh shader reads them, from the same settings
+/// The toon, layer, relief and texture mapping constants of a surface as the web player's mesh shader reads them, from the same settings
 /// and with the same limits as the desktop renderer's object constants.
 /// </summary>
 internal static class ShadingConstants
@@ -35,10 +35,15 @@ internal static class ShadingConstants
     /// </summary>
     internal static Vector4 Relief(SurfaceSettings surface, bool hasHeightMap)
     {
+        if (surface.Projection != TextureProjection.Uv) return default;
         var packed = new DisplacementSettings
         {
             Mode = surface.DisplacementMode, HeightScale = surface.HeightScale, MidLevel = surface.HeightMidLevel,
         }.Pack(hasHeightMap, supportsTessellation: false);
         return packed.W == 0 ? default : packed with { Z = 0, W = 1 };
     }
+
+    /// <summary>The surface's UV transform and projection after <paramref name="seconds"/> of the scene's time.</summary>
+    internal static TextureMapping Mapping(SurfaceSettings surface, double seconds) => TextureMapping.Pack(surface.BaseUv,
+        surface.OwnNormalUv, surface.Projection, surface.TriplanarScale, surface.TriplanarSharpness, seconds);
 }

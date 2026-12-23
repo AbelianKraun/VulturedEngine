@@ -42,8 +42,9 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
 
     [StructLayout(LayoutKind.Sequential)]
     private record struct DrawData(Matrix4x4 World, Matrix4x4 Normals, Vector4 BaseColor, Vector4 Surface, Vector4 Emissive, Vector4 Layers,
-        Vector4 Toon, Vector4 Outline, Vector4 Coat, Vector4 Sheen, Vector4 Relief);
+        Vector4 Toon, Vector4 Outline, Vector4 Coat, Vector4 Sheen, Vector4 Relief, TextureMapping Mapping);
 
+    private static double _seconds;
     private static readonly LightGather Gathered = new();
     private static readonly List<WebLight> Selected = [];
     private static readonly FogHistory Fog = new();
@@ -70,6 +71,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     internal static void BeginFrame(PackedAssets assets, Scene active, IEnumerable<Scene> scenes, int width, int height, double time)
     {
         var camera = active.MainCamera;
+        _seconds = time;
         _invertedHulls = active.Rendering.Outlines.InvertedHull;
         var aspect = (float)width / height;
         var projection = WebSceneRendering.ViewProjection(camera, aspect);
@@ -342,7 +344,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             ShadingConstants.Toon(appearance, ramp != 0),
             new(appearance.OutlineColor, _invertedHulls && !blended ? ToonMath.Width(appearance.OutlineWidth) : 0),
             ShadingConstants.Coat(appearance), ShadingConstants.Sheen(appearance),
-            ShadingConstants.Relief(appearance, height != 0));
+            ShadingConstants.Relief(appearance, height != 0), ShadingConstants.Mapping(appearance, _seconds));
         var distance = -Vector3.Transform(Vector3.Transform(bounds.Center, world), camera.ViewMatrix).Z;
         // Opaque surfaces inside the occlusion map's view keep rain and wetness off what lies beneath them, as on desktop.
         var occludes = WeatherView is { } weather && appearance.AlphaMode != AlphaMode.Blend
@@ -455,6 +457,9 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             BaseColor = material.BaseColor, Metallic = material.Metallic ?? 1, Roughness = material.Roughness ?? 1,
             AlphaMode = material.AlphaMode, AlphaCutoff = material.AlphaCutoff,
             OcclusionStrength = material.OcclusionStrength ?? 1, EmissiveColor = material.EmissiveColor ?? Vector3.Zero,
+            UvTiling = material.Uv.Tiling, UvOffset = material.Uv.Offset, UvRotation = material.Uv.Rotation,
+            SeparateNormalUv = material.NormalUv is not null, NormalUvTiling = material.NormalUv?.Tiling ?? Vector2.One,
+            NormalUvOffset = material.NormalUv?.Offset ?? default, NormalUvRotation = material.NormalUv?.Rotation ?? 0,
         };
         return new(primitive.Data, surface, model, material);
     }
@@ -556,6 +561,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         TextBatcher.Clear();
         ForgetParticleSprites();
         ForgetTrailTextures();
+        ForgetSprites();
         ForgetDecals();
         ForgetGraphs();
         ForgetScriptTextures();

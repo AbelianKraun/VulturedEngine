@@ -114,12 +114,13 @@ internal sealed partial class ProjectAssets
             Lossless = rgba8 || kind == BuildAssetKind.Pixels || settings.Lossless || defaults.Lossless,
             Quality = quality,
             Sampling = settings.Sampling == TextureSampling.Default ? null : settings.Sampling,
+            Sprites = settings.Sprites,
         };
         var cacheRoot = CacheDirectory(Path.GetDirectoryName(Path.GetFullPath(directory))!);
         cache ??= new CookCache(cacheRoot, quality);
         var signature = Fingerprint();
         using var input = new MemoryStream(signature, writable: false);
-        var cookRecipe = IsModel(key) ? $"ModelUv1-v{NativeAssetFile.Version}" : $"asset-{NativeAssetFile.Version}";
+        var cookRecipe = IsModel(key) ? $"ModelUv2-v{NativeAssetFile.Version}" : $"asset-{NativeAssetFile.Version}";
         return cache.Get(cookRecipe, input, (_, output) =>
         {
             NativeAsset asset = kind == BuildAssetKind.Heightmap
@@ -133,7 +134,7 @@ internal sealed partial class ProjectAssets
                 if (data.IsCompressed)
                 {
                     using var pixels = new MemoryStream();
-                    CookedTexture.Write(pixels, data.DecodeBase(), data.IsSrgb, normal: false, lossless: true, sampling: data.Sampling);
+                    CookedTexture.Write(pixels, data.DecodeBase(), data.IsSrgb, normal: false, lossless: true, sampling: data.Sampling, sprites: data.Sprites);
                     asset = new TextureAsset(pixels.ToArray());
                 }
             }
@@ -153,6 +154,7 @@ internal sealed partial class ProjectAssets
             writer.Write(kind == BuildAssetKind.Heightmap);
             writer.Write(settings.Heightmap);
             if (rgba8) writer.Write("web-rgba8");
+            if (settings.Sprites is { } sprites) writer.Write(JsonSerializer.Serialize(sprites, Workspace.Json));
             if (settings.Events is { Count: > 0 } events) writer.Write(JsonSerializer.Serialize(events));
             using (var source = File.OpenRead(path)) writer.Write(SHA256.HashData(source));
             foreach (var file in ImportDependencies(key).Select(CheckedPath).Order(StringComparer.Ordinal))
@@ -209,13 +211,17 @@ internal sealed partial class ProjectAssets
         }
     }
 
-    internal void WarmImportedAssets()
+    /// <summary>Cooks the assets that changed and returns the ones that do not import.</summary>
+    internal List<(string Asset, string Message)> WarmImportedAssets()
     {
+        var failures = new List<(string, string)>();
         foreach (var key in ListFiles().Where(HasNativeAsset))
             try { Cook(key); }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
+                failures.Add((key, error.Message));
                 Log.Warning($"Cannot import '{key}': {error.Message}");
             }
+        return failures;
     }
 }

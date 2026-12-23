@@ -31,6 +31,9 @@ public sealed class WebExample : Behaviour
     private bool _cookieWasDown;
     private int _cookieStep;
     private bool _frostWasDown;
+    private bool _spritesWereDown;
+    private Node? _sprites;
+    private Texture? _spriteSheet;
     private int _frostStep;
     private bool _guiWasDown;
     private int _guiClicks;
@@ -445,6 +448,7 @@ public sealed class WebExample : Behaviour
         UpdateDecals(keyboard.IsKeyPressed(Key.Y));
         UpdateSecurityCamera(keyboard.IsKeyPressed(Key.Z), (float)time.Total);
         if (App.Input.Action("Pixel art").Pressed) TogglePixelArt();
+        UpdateSprites(keyboard.IsKeyPressed(Key.Number4));
 
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
@@ -463,7 +467,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     U  frost     2  gui     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     3  2D view     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     2  gui     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     3  2D view     4  sprites     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         if (_frostStep > 0)
         {
@@ -838,7 +842,11 @@ public sealed class WebExample : Behaviour
                     ClearCoat = 1, ClearCoatRoughness = 0.05f, SheenColor = new Vector3(1, 0.7f, 0.9f), SheenRoughness = 0.5f,
                 };
             }
-            else material.Displacement = new DisplacementSettings { Mode = DisplacementMode.Parallax, HeightScale = 0.1f };
+            else
+            {
+                material.Displacement = new DisplacementSettings { Mode = DisplacementMode.Parallax, HeightScale = 0.1f };
+                material.Uv = new UvTransform { Tiling = new Vector2(2, 2) };
+            }
             App.Materials.Register(name, material);
         }
         App.Materials.Assign(sphere, name);
@@ -902,6 +910,54 @@ public sealed class WebExample : Behaviour
             camera.LookAt(_beforePixels.Target);
             (rendering.Exposure, rendering.BloomStrength, rendering.PostProcessing.Fxaa) = (_beforePixels.Exposure, _beforePixels.Bloom, _beforePixels.Fxaa);
             rendering.PostProcessing.ToneMapping = ToneMapping.Aces;
+        }
+    }
+
+    // 4 adds three sprites from one sheet the script cuts into regions, two plain and one nine-sliced, above the cube. The
+    // next press lights the panel and puts it behind on its own sorting layer; the third removes them.
+    private void UpdateSprites(bool down)
+    {
+        var pressed = down && !_spritesWereDown;
+        _spritesWereDown = down;
+        if (!pressed) return;
+        if (_sprites is null)
+        {
+            if (_spriteSheet is null)
+            {
+                // Two 8x8 cells: a disc, and a framed panel with borders of 2 pixels.
+                var pixels = new byte[16 * 8 * 4];
+                for (var i = 0; i < 128; i++)
+                {
+                    var (x, y) = (i % 16, i / 16);
+                    var edge = x is 8 or 15 || y is 0 or 7;
+                    byte[] color = x < 8 ? new Vector2(x - 3.5f, y - 3.5f).Length() < 4 ? [255, 255, 255, 255] : [0, 0, 0, 0]
+                        : edge ? [254, 231, 97, 255] : [58, 68, 102, 255];
+                    color.CopyTo(pixels, i * 4);
+                }
+                _spriteSheet = new Texture(App.Graphics, 16, 8, pixels, sampling: TextureSampling.PixelArt)
+                {
+                    Sprites = new SpriteSheet(16, 8, [new("disc", 0, 0, 8, 8), new("panel", 8, 0, 8, 8) { Borders = new(2) }]),
+                };
+                App.SortingLayers.Add("Back", 0);
+            }
+            _sprites = Scene.Root.Add(new Node("Sprites") { Transform = { Position = new(0, 2.6f, 0.5f) } });
+            Add("Panel", default, new() { Region = "panel", PixelsPerUnit = 16, Mode = SpriteDrawMode.Sliced, Size = new(2.4f, 0.8f) });
+            Add("Left disc", new(-0.6f, 0, 0.1f), new() { Region = "disc", PixelsPerUnit = 16, OrderInLayer = 1, Tint = new(1, 0.3f, 0.3f, 1) });
+            Add("Right disc", new(0.6f, 0, 0.1f), new() { Region = "disc", PixelsPerUnit = 16, OrderInLayer = 1, FlipX = true });
+        }
+        else if (App.GetSprite(_sprites.Find("Panel")!)! is { Settings.Lit: false } panel)
+            panel.Settings = panel.Settings with { Lit = true, SortingLayer = "Back" };
+        else
+        {
+            Scene.Root.Remove(_sprites);
+            _sprites = null;
+        }
+
+        void Add(string name, Vector3 position, SpriteSettings settings)
+        {
+            var node = _sprites!.Add(new Node(name) { Components = new() { Sprite = settings } });
+            node.Transform.Position = position;
+            App.GetSprite(node)!.Texture = _spriteSheet;
         }
     }
 

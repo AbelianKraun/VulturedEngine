@@ -134,6 +134,7 @@ public static class GltfImporter
             DoubleSided = source.DoubleSided,
             ObjectSpaceThickness = thickness.HasValue,
         };
+        var (uv, normalUv) = ReadTransforms(source);
         return new ImportedMaterial(
             source.Name ?? $"Material {source.LogicalIndex}",
             baseColor?.Color ?? Vector4.One,
@@ -155,6 +156,8 @@ public static class GltfImporter
             source.AlphaCutoff)
         {
             Layers = layers,
+            Uv = uv,
+            NormalUv = normalUv,
             LayerMaps = coat.HasValue || sheen.HasValue || anisotropy.HasValue || transmission.HasValue
                 || thickness.HasValue || film.HasValue ? new ImportedLayerMaps(
                 ImageOf(coat), ImageOf(coatRoughness), ImageOf(coatNormal),
@@ -163,6 +166,29 @@ public static class GltfImporter
         };
 
         static int ImageOf(Gltf.MaterialChannel? channel) => channel?.Texture?.PrimaryImage?.LogicalIndex ?? -1;
+    }
+
+    /// <summary>
+    /// The file has a transform per map; a Vultured material has one for every map and one for the normal map. The base
+    /// colour's wins, or the first textured map's without a base colour texture.
+    /// </summary>
+    private static (UvTransform Uv, UvTransform? NormalUv) ReadTransforms(Gltf.Material source)
+    {
+        var maps = source.Channels.Where(channel => channel.Texture is not null)
+            .Select(channel => (channel.Key, Transform: Transform(channel))).ToArray();
+        if (maps.Length == 0) return (UvTransform.Identity, null);
+        var shared = maps.OrderBy(map => map.Key switch { "BaseColor" => 0, "Normal" => 2, _ => 1 }).First().Transform;
+        UvTransform? normal = null;
+        foreach (var (key, transform) in maps)
+        {
+            if (transform == shared) continue;
+            if (key == "Normal") normal = transform;
+            else Log.Warning($"glTF material '{source.Name}': the {key} map has its own texture transform; using the material's.");
+        }
+        return (shared, normal);
+
+        static UvTransform Transform(Gltf.MaterialChannel channel) => channel.TextureTransform is { } source
+            ? new() { Tiling = source.Scale, Offset = source.Offset, Rotation = source.Rotation } : UvTransform.Identity;
     }
 
     private static ImportedSkin ReadSkin(Gltf.Skin source)

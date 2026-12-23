@@ -398,6 +398,7 @@ public sealed partial class Scene
         GrassInteractions.Clear();
         Weather = null;
         Fluids = new();
+        SortingLayers = new();
     }
     /// <summary>Text anchored to nodes, drawn after the other HDR scene content.</summary>
     public List<WorldText> WorldTexts { get; } = [];
@@ -410,8 +411,16 @@ public sealed partial class Scene
 
     public void UpdateEmitters(float deltaSeconds)
     {
-        foreach (var emitter in Emitters) emitter.Update(deltaSeconds);
+        ForceZones.Refresh(Root);
+        foreach (var emitter in Emitters)
+        {
+            emitter.Zones = ForceZones.AffectParticles ? ForceZones.Items : [];
+            emitter.Update(deltaSeconds);
+        }
     }
+
+    /// <summary>The visible Force zone components, collected each frame and before each physics step.</summary>
+    internal ForceZones ForceZones { get; } = new();
 
     /// <summary>Adds a node with a Point light under <see cref="Root"/>. Remove the node, or the component, to remove the light.</summary>
     public Node CreatePointLight(string name, Vector3 position, PointLightSettings settings) =>
@@ -435,6 +444,10 @@ public sealed partial class Scene
     /// </summary>
     public Node CreateCamera(string name, Vector3 position, Vector3 target, CameraSettings settings) =>
         Root.Add(Placed(name, position, Transform.LookRotation(target - position), new() { Camera = settings }));
+
+    /// <summary>Adds a node with a Sprite under <see cref="Root"/>. Remove the node, or the component, to remove the sprite.</summary>
+    public Node CreateSprite(string name, Vector3 position, SpriteSettings settings) =>
+        Root.Add(Placed(name, position, Quaternion.Identity, new() { Sprite = settings }));
 
     private static Node Placed(string name, Vector3 position, Quaternion rotation, NodeComponents components)
     {
@@ -493,6 +506,20 @@ public sealed partial class Scene
         });
     }
 #endif
+
+    /// <summary>The project's sorting layers for sprites, shared by the scenes of a running game.</summary>
+    public SortingLayers SortingLayers { get; internal set; } = new();
+
+    /// <summary>Appends the visible sprites in tree order, with their textures and geometry up to date.</summary>
+    internal void CollectSprites(List<SpriteItem> destination) => CollectSprites(Root, destination);
+
+    private void CollectSprites(Node node, List<SpriteItem> destination)
+    {
+        if (!node.Visible) return;
+        if (node.Components?.Sprite is { } settings && node.Runtime.Sprite is { } sprite && sprite.Refresh(ResolveSceneTexture))
+            destination.Add(new(sprite, settings, node.WorldMatrix, node.LayerMask, sprite.LayerIndex(SortingLayers)));
+        foreach (var child in node.Children) CollectSprites(child, destination);
+    }
 
     internal void CollectDecals(List<DecalInstance> destination)
     {

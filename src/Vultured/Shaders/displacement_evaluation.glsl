@@ -8,15 +8,13 @@ layout(location = 5) patch in ivec2 patchInstancePass;
 layout(location = 6) in vec3 patchPreviousNormal[];
 
 layout(set = 1, binding = 16) uniform sampler2D heightTexture;
-#ifdef DISPLACEMENT_SHADOW
-layout(location = 0) out vec2 texCoord;
-#else
 layout(location = 0) out vec3 worldPosition;
 layout(location = 1) out vec3 worldNormal;
 layout(location = 2) out vec2 texCoord;
+layout(location = 5) flat out int instanceIndex;
+#ifndef DISPLACEMENT_SHADOW
 layout(location = 3) out vec4 worldTangent;
 layout(location = 4) out vec4 previousClip;
-layout(location = 5) flat out int instanceIndex;
 #endif
 
 #define interpolatePatch(value) (value[0] * gl_TessCoord.x + value[1] * gl_TessCoord.y + value[2] * gl_TessCoord.z)
@@ -29,7 +27,7 @@ vec3 unitNormal(vec3 normal) {
 void main() {
     ObjectData instance = objects.data[patchInstancePass.x];
     mat3 normalMatrix = objectNormalMatrix(instance);
-    texCoord = interpolatePatch(patchUv);
+    texCoord = materialUv(instance, interpolatePatch(patchUv));
     vec3 localNormal = interpolatePatch(patchNormal);
     vec3 normal = unitNormal(normalMatrix * localNormal);
     // Mip zero is shared by adjacent patches and all passes, independently of their raster footprint.
@@ -37,12 +35,12 @@ void main() {
     vec3 world = (instance.model * vec4(interpolatePatch(patchPosition), 1.0)).xyz;
     world += normal * ((height - instance.displacement.y) * instance.displacement.x);
     gl_Position = displacementProjection(patchInstancePass.y) * vec4(world, 1.0);
-#ifndef DISPLACEMENT_SHADOW
     worldPosition = world;
     worldNormal = normal;
+    instanceIndex = patchInstancePass.x;
+#ifndef DISPLACEMENT_SHADOW
     vec4 tangent = interpolatePatch(patchTangent);
     worldTangent = vec4(mat3(instance.model) * tangent.xyz, tangent.w);
-    instanceIndex = patchInstancePass.x;
     if (frame.motionHistory.x == 0.0) {
         previousClip = gl_Position;
         return;

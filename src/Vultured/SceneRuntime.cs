@@ -49,6 +49,8 @@ public sealed partial class SceneRuntime : IDisposable
     private readonly bool _ownsSaves;
     /// <summary>The input actions when this runtime made them; a host updates and disposes its own.</summary>
     private readonly InputActions? _ownInput;
+    /// <summary>As <see cref="_ownInput"/>, for the window. It keeps nothing in the settings: only a player starts with them.</summary>
+    private readonly GameWindow? _ownWindow;
     private bool _disposed;
 
     public SceneRuntime(Application application, Scene scene, byte[]? assembly = null, SceneRuntimeResources? assets = null)
@@ -65,10 +67,11 @@ public sealed partial class SceneRuntime : IDisposable
         _boundLandscape = scene.Landscape;
         _isolatedWidgets = isolatedWidgets;
         _ownsSaves = assets.Saves is null;
-        _saves = assets.Saves ?? new(new SaveGames(FileSaveStorage.ForGame(null, application.Window.Title)));
+        _saves = assets.Saves ?? new(new SaveGames(FileSaveStorage.ForGame(null, application.Name)));
         if (assets.Input is null)
             _ownInput = application is null ? new(null)
                 : new(application.ScriptInput, null, () => _saves.Games.Settings, InputHost.Of(application));
+        if (assets.Window is null) _ownWindow = new(application?.WindowBackend);
         _previousWidgets = application?.Gui.Root.Children.ToArray() ?? [];
         _previousTheme = application?.Gui.Theme!;
         _previousTerrain = application?.Renderer.Terrain;
@@ -77,7 +80,7 @@ public sealed partial class SceneRuntime : IDisposable
         _scriptResources.Add(resources);
         PhysicsWorld CreatePhysics()
         {
-            var world = new PhysicsWorld();
+            var world = new PhysicsWorld { Zones = scene.ForceZones };
             if (assets.CollisionMatrix is { } matrix) world.SetCollisionMatrix(matrix);
             world.Stepped += scene.StepFluidsWithPhysics;
             world.Stepping += BeforePhysicsStep;
@@ -96,6 +99,8 @@ public sealed partial class SceneRuntime : IDisposable
             Time = application?.GameTime ?? new Time(),
             SaveStore = _saves.Games,
             Input = assets.Input ?? _ownInput!,
+            Problems = assets.Problems ?? new(),
+            Window = assets.Window ?? _ownWindow!,
             InputBindings = assets.InputBindings ?? new(key => application!.Input.Keyboards.Any(device => device.IsKeyPressed(key))),
             OpenAssetStream = assets.OpenAsset,
             OpenTextureStream = assets.OpenTextureAsset,
@@ -166,6 +171,7 @@ public sealed partial class SceneRuntime : IDisposable
     {
         _saves.Games.Update(time);
         _ownInput?.Update(time.UnscaledDelta);
+        _ownWindow?.Update();
         var animationDelta = (float)(time.Total - _lastAnimationTime);
         _lastAnimationTime = time.Total;
         _services.AdvanceAnimators(animationDelta, _scripts!);
@@ -423,7 +429,9 @@ public sealed partial class SceneRuntime : IDisposable
         if (_scripts is null || _disposed) return;
         _scripts.FixedUpdate(seconds);
         DriveKinematicBodies(onlyMoved: true);
-        _physics!.ReportTouches(_scripts);
+        _scene.ForceZones.Refresh(_scene.Root);
+        _physics!.ApplyForces(_water.Count > 0 ? WaterAt : null, seconds);
+        _physics.ReportTouches(_scripts);
     }
 
     private void AddRagdoll(Node node, HumanoidRagdollSettings settings)

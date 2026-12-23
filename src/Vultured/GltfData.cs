@@ -59,6 +59,10 @@ public sealed record ImportedMaterial(
 {
     public MaterialLayers Layers { get; init; } = MaterialLayers.Default;
     public ImportedLayerMaps? LayerMaps { get; init; }
+    /// <summary>KHR_texture_transform of the base colour map, or of the first map that has one; it applies to every map.</summary>
+    public UvTransform Uv { get; init; } = UvTransform.Identity;
+    /// <summary>The normal map's own transform when it differs from <see cref="Uv"/>.</summary>
+    public UvTransform? NormalUv { get; init; }
 }
 
 /// <summary>Indices into the imported images, or -1 for an absent map.</summary>

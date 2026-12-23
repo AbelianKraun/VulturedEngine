@@ -25,11 +25,15 @@ public static partial class BrowserPlayer
         _session?.Dispose();
         _session = null;
         _session = new BrowserSession(pack, settings, font, _touchScreen);
-        return settings.Name;
+        return _session.Window.Title;
     }
 
     [JSExport]
     public static void Frame(double seconds, int width, int height, float scale) => _session!.Frame(seconds, width, height, scale);
+
+    /// <summary>The canvas entered or left the browser's fullscreen.</summary>
+    [JSExport]
+    public static void FullscreenChanged(bool active) => _session?.FullscreenChanged(active);
 
     /// <summary>Whether a script captured the mouse (raw or disabled cursor): the page then holds a pointer lock on the canvas.</summary>
     [JSExport]
@@ -169,9 +173,15 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly GuiInput _guiInput = new();
     private readonly SceneLoading _loading;
     private readonly SaveGames _saves;
+    /// <summary>One list for every scene of the session, as on desktop.</summary>
+    private readonly SortingLayers _sorting;
     private readonly WebPhysics _physics;
     private readonly InputBindings _bindings;
+    private readonly ProblemReports _problems = new();
     private readonly InputActions _actions;
+    private readonly BrowserWindow _browserWindow;
+    /// <summary>The window the scripts of every scene drive.</summary>
+    internal GameWindow Window { get; }
     private float _guiScale = 1;
     private readonly Dictionary<string, RunningScene> _running = new(StringComparer.Ordinal);
     private readonly Time _time = new();
@@ -200,6 +210,7 @@ internal sealed partial class BrowserSession : IDisposable
         MeshRenderer.ResolveMesh = KeyMesh;
         MeshRenderer.ResolveMaterial = KeyMaterial;
         _loading = new SceneLoading(settings.Scenes, Read, Activate, Remove);
+        _sorting = (settings.Layers ?? ProjectLayers.Default).Sorting();
         _saves = new SaveGames(new WebSaveStorage(settings.Company, settings.Name), _loading);
         _ = _saves.Settings; // Read now, so damaged settings are reported at startup.
         _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene));
@@ -211,6 +222,11 @@ internal sealed partial class BrowserSession : IDisposable
             Gui = _gui,
             ToGui = position => position / _guiScale,
         });
+        _browserWindow = new BrowserWindow(settings.Name);
+        // The size and mode of the project are the desktop window's; here the canvas fills the page until a script says otherwise.
+        Window = new GameWindow(_browserWindow, _browserWindow.Request with { FrameRateCap = settings.Window?.FrameRateCap ?? 0 }, () => _saves.Settings);
+        _browserWindow.Begin(Window.Saved);
+        Window.Settle();
         // Light images and fog history keyed by the previous session's assets must not leak into this one.
         WebGpuRenderer.ResetSharedGpu();
         foreach (var (name, key) in settings.Input ?? []) _bindings.Set(name, key);
@@ -283,10 +299,12 @@ internal sealed partial class BrowserSession : IDisposable
             // Decal components their albedo and normal maps.
             scene.ResolveSceneTexture = (key, normal) => PackageImage(key, normal ? BuildAssetKind.Normal : BuildAssetKind.Color);
             scene.ResolveSceneCube = PackageCube;
+            scene.SortingLayers = _sorting;
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas, _gui,
                 item.Renderer.MaterialAsset, _project.Open, _project.OpenTexture)
             {
-                InputBindings = _bindings, Input = _actions, Scenes = _loading, Physics = _physics, Videos = item.Videos, Nodes = new(nodes => AddNodes(item, nodes), nodes => RemoveNodes(item, nodes), ReadPrefab), Time = _time, SaveStore = _saves,
+                Window = Window,
+                InputBindings = _bindings, Input = _actions, Problems = _problems, Scenes = _loading, Physics = _physics, Ground = _physics.ProbeGround, Videos = item.Videos, Nodes = new(nodes => AddNodes(item, nodes), nodes => RemoveNodes(item, nodes), ReadPrefab), Time = _time, SaveStore = _saves,
             };
             AddNodes(item, Scene.AuthoredNodes(scene.Root).ToArray());
             item.Scripts = ScriptSession.FromCompiled(scene, Input, item.App, BehaviourRegistry.Create);
@@ -462,6 +480,8 @@ internal sealed partial class BrowserSession : IDisposable
         _time.Advance(Math.Clamp(seconds, 0, 0.1));
         UpdateGui(scale);
         _actions.Update(_time.UnscaledDelta);
+        _browserWindow.Size = new(Math.Max(1, width), Math.Max(1, height));
+        Window.Update();
         _saves.Update(_time);
         var active = _running[_loading.Active!].Scene;
         foreach (var item in _running.Values)
@@ -484,6 +504,7 @@ internal sealed partial class BrowserSession : IDisposable
         // LateUpdate runs once every scene has updated; whatever follows a node then reads its final pose.
         foreach (var item in _running.Values)
         {
+            item.App.SolveConstraints(_time.Delta);
             item.Scripts!.LateUpdate(_time);
             item.Media.Update(item.Scene);
             item.Videos.Update();
@@ -511,6 +532,7 @@ internal sealed partial class BrowserSession : IDisposable
             item.Renderer.DrawWater(item.Scene, camera, _time.Delta, rain, point => shelter.Sheltered(active, point));
         }
         WebGpuRenderer.DrawDecals(_project, camera, _running.Values.Select(item => item.Scene), Math.Max(1, width), Math.Max(1, height));
+        WebGpuRenderer.DrawSprites(_project, camera, active.Rendering.SpriteSort, _running.Values.Select(item => item.Scene), Math.Max(1, width), Math.Max(1, height));
         WebGpuRenderer.DrawTrails(_project, camera, _running.Values.Select(item => item.Scene));
         WebGpuRenderer.DrawParticles(_project, camera, _running.Values.Select(item => item.Scene));
         WebGpuRenderer.DrawWorldText(active, _running.Values.Select(item => item.Scene), Math.Max(1, height));
@@ -568,6 +590,8 @@ internal sealed partial class BrowserSession : IDisposable
         int Down(Key key) => keyboard.IsKeyPressed(key) ? 1 : 0;
     }
 
+    internal void FullscreenChanged(bool active) => _browserWindow.FullscreenChanged(active);
+
     internal void ResetGpu()
     {
         foreach (var item in _running.Values) item.Renderer.ResetGpu();
@@ -581,6 +605,7 @@ internal sealed partial class BrowserSession : IDisposable
         WebGpuRenderer.ReleaseWorldText();
         WebGpuRenderer.ReleaseParticleSprites();
         WebGpuRenderer.ReleaseTrailTextures();
+        WebGpuRenderer.ReleaseSprites();
         WebGpuRenderer.ReleaseScriptTextures();
         WebGpuRenderer.ReleaseScriptMeshes();
         MeshRenderer.ResolveMesh = null;

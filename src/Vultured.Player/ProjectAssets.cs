@@ -14,6 +14,10 @@ internal sealed record AssetImportSettings(string? Source = null, bool? Srgb = n
     [JsonIgnore]
     public TextureSampling Sampling => new(Filter, Wrap, Mipmaps);
 
+    /// <summary>Cuts an image into named sprite regions.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SpriteImport? Sprites { get; init; }
+
     /// <summary>Animation events of a model's clips, by clip name.</summary>
     public Dictionary<string, AnimationMarker[]>? Events { get; init; }
 }
@@ -93,6 +97,16 @@ internal sealed partial class ProjectAssets
         Range(settings.AlphaCutoff, "alphaCutoff", 0, 1);
         Range(settings.NormalStrength, "normalStrength", 0);
         Range(settings.OcclusionStrength, "occlusionStrength", 0, 1);
+        if (!Enum.IsDefined(settings.Projection)) throw new ArgumentException("Unknown texture projection.");
+        Range(settings.TriplanarScale, "triplanarScale", 0.001f);
+        Range(settings.TriplanarSharpness, "triplanarSharpness", 1, TextureMapping.MaxSharpness);
+        foreach (var (name, uv) in new[] { ("uv", settings.BaseUv), ("normalUv", settings.OwnNormalUv ?? UvTransform.Identity) })
+        {
+            Finite(uv.Tiling, name + "Tiling");
+            Finite(uv.Offset, name + "Offset");
+            Finite(uv.Scroll, name + "Scroll");
+            Range(uv.Rotation, name + "Rotation", float.MinValue);
+        }
         if (settings.Layers is { } layers)
         {
             Range(layers.ClearCoat, "clear coat", 0, 1);
@@ -137,6 +151,12 @@ internal sealed partial class ProjectAssets
         Range(color.W, name, 0, 1);
     }
 
+    private static void Finite(Vector2 value, string name)
+    {
+        Range(value.X, name, float.MinValue);
+        Range(value.Y, name, float.MinValue);
+    }
+
     private static void Range(float value, string name, float minimum, float maximum = float.MaxValue)
     {
         if (!float.IsFinite(value) || value < minimum || value > maximum)
@@ -177,8 +197,13 @@ internal sealed partial class ProjectAssets
     public void SetImportSettings(string key, AssetImportSettings settings)
     {
         if (!CanImport(key) || !File.Exists(TextureFile(key))) throw new FileNotFoundException($"Imported asset '{key}' was not found.");
-        if ((settings.Srgb is not null || settings.Lossless || settings.NormalMap) && !IsRasterImage(key))
+        if ((settings.Srgb is not null || settings.Lossless || settings.NormalMap) && !IsRasterImage(key) && !IsAtlas(key))
             throw new ArgumentException("Color space and encoding are raster settings.");
+        if (settings.Sprites is { } sprites)
+        {
+            if (!IsRasterImage(key)) throw new ArgumentException("Sprite slicing is a setting of PNG, JPEG, TGA and BMP images.");
+            sprites.Validate();
+        }
         if (settings.Sampling != TextureSampling.Default && !IsImage(key))
             throw new ArgumentException("Filter, wrap and mipmaps are image settings.");
         if (!Enum.IsDefined(settings.Filter) || !Enum.IsDefined(settings.Wrap)) throw new ArgumentException("Choose a listed filter and wrap mode.");
@@ -399,7 +424,44 @@ internal sealed partial class ProjectAssets
 
     public static bool IsSkybox(string path) => Path.GetExtension(path).Equals(".hdr", StringComparison.OrdinalIgnoreCase);
 
-    public static bool IsImage(string path) => IsRasterImage(path) || IsKtx2(path);
+    /// <summary>Whether <paramref name="path"/> imports as a 2D texture.</summary>
+    public static bool IsImage(string path) => IsRasterImage(path) || IsKtx2(path) || IsAtlas(path);
+
+    public static bool IsAtlas(string path) => Path.GetExtension(path).Equals(SpriteAtlas.Extension, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Creates or replaces an atlas file and imports it. A new one starts with the settings of pixel art.</summary>
+    public void WriteAtlas(string key, SpriteAtlas atlas, bool overwrite)
+    {
+        if (!IsAtlas(key)) throw new ArgumentException($"Expected an Assets path ending in {SpriteAtlas.Extension}.");
+        atlas.Validate();
+        var path = CheckedPath(key);
+        var previous = File.Exists(path) ? File.ReadAllBytes(path) : null;
+        Workspace.Write(path, JsonSerializer.Serialize(atlas, SpriteAtlas.Json), overwrite);
+        try
+        {
+            SetImportSettings(key, previous is null && !File.Exists(path + MetaExtension)
+                ? new(Lossless: true, Filter: TextureFilter.Point, Wrap: TextureWrap.Clamp, Mipmaps: false) : ImportSettings(key));
+        }
+        catch
+        {
+            if (previous is not null) File.WriteAllBytes(path, previous);
+            else
+            {
+                File.Delete(path);
+                File.Delete(path + MetaExtension);
+            }
+            throw;
+        }
+    }
+
+    public SpriteAtlas ReadAtlas(string key) => SpriteAtlas.Read(CheckedPath(key));
+
+    /// <summary>The named regions of an image as it is imported now, or null when it has none.</summary>
+    public SpriteSheet? ReadSprites(string key)
+    {
+        using var stream = OpenTexture(key, PreferredSrgb(key));
+        return stream is null ? null : CookedTexture.ReadData(stream, out _)?.Sprites;
+    }
 
     public static bool IsRasterImage(string path) => Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".tga" or ".bmp";
 
@@ -407,7 +469,13 @@ internal sealed partial class ProjectAssets
 
     public void ValidateImage(string key, bool singleRow = false)
     {
-        if (!IsImage(key)) throw new ArgumentException("Expected a PNG, JPEG, TGA, BMP or KTX2 image in Assets.");
+        if (!IsImage(key)) throw new ArgumentException("Expected a PNG, JPEG, TGA, BMP or KTX2 image or an atlas in Assets.");
+        if (IsAtlas(key))
+        {
+            _ = LoadImported(key);
+            if (singleRow) throw new ArgumentException("A toon ramp must be a one-row image.");
+            return;
+        }
         using var stream = Open(key);
         int height = IsKtx2(key) ? CookedTexture.ReadData(stream).Height : CookedTexture.ReadImage(stream).Height;
         if (singleRow && height != 1) throw new ArgumentException("A toon ramp must be a one-row image.");
@@ -822,6 +890,11 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
             MaxTessellationFactor = surface.MaxTessellationFactor,
         };
         material.Layers = surface.Layers ?? MaterialLayers.Default;
+        material.Uv = surface.BaseUv;
+        material.NormalUv = surface.OwnNormalUv;
+        material.Projection = surface.Projection;
+        material.TriplanarScale = surface.TriplanarScale;
+        material.TriplanarSharpness = surface.TriplanarSharpness;
         material.Metallic = surface.Metallic;
         material.Roughness = surface.Roughness;
         material.AlphaMode = surface.AlphaMode;

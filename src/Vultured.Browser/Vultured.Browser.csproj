@@ -19,7 +19,9 @@
     <EmbeddedResource Include="../Vultured/Resources/ltc_ggx.bin" LogicalName="ltc_ggx.bin" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../Vultured/Animation/*.cs;../Vultured/Ecs/*.cs;../Vultured/Geometry/*.cs;../Vultured/InputActions/*.cs;../Vultured/Saves/*.cs;../Vultured/Splines/*.cs"
+    <Compile Include="../Vultured/Animation/*.cs;../Vultured/Ecs/*.cs;../Vultured/Geometry/*.cs;../Vultured/InputActions/*.cs;../Vultured/Saves/*.cs;../Vultured/Splines/*.cs;
+                      ../Vultured/Sprites/SpriteSheet.cs;../Vultured/Sprites/SortingLayers.cs;../Vultured/Sprites/SpriteSettings.cs;
+                      ../Vultured/Sprites/Sprite.cs;../Vultured/Sprites/SpriteBatcher.cs"
  />
     <Compile Include="../Vultured/Audio/WavFile.cs;
                       ../Vultured/Audio/AudioAttenuation.cs;
@@ -49,6 +51,8 @@
                       ../Vultured/SurfaceTexels.cs;
                       ../Vultured/SurfaceStamp.cs;
                       ../Vultured/TexturePaint.cs;
+                      ../Vultured/ForceZone.cs;
+                      ../Vultured/ForceZoneSettings.cs;
                       ../Vultured/Water/WaterSettings.cs;
                       ../Vultured/Water/WaterBody.cs;
                       ../Vultured/Water/WaterSurfaceUniforms.cs;
@@ -61,6 +65,7 @@
                       ../Vultured/Ui2D/Gui/*.cs;
                       ../Vultured/SceneWidgets.cs" />
     <Compile Include="../Vultured/NormalMatrix.cs;
+                      ../Vultured/TextureMapping.cs;
                       ../Vultured/DebugDraw.cs;
                       ../Vultured/Terrain/HeightmapGenerator.cs;
                       ../Vultured/AnimatorSettings.cs;
@@ -104,6 +109,7 @@
                       ../Vultured/LightSettings.cs;
                       ../Vultured/Ltc.cs;
                       ../Vultured/Log.cs;
+                      ../Vultured/ProblemReports.cs;
                       ../Vultured/MaterialLayers.cs;
                       ../Vultured/Mesh.cs;
                       ../Vultured/MeshRenderer.cs;
@@ -161,7 +167,9 @@
                       ../Vultured/VolumetricFogSettings.cs;
                       ../Vultured/WeatherSystem.cs;
                       ../Vultured/WeatherRendering.cs;
-                      ../Vultured/WebSceneRendering.cs" />
+                      ../Vultured/WebSceneRendering.cs;
+                      ../Vultured/Windowing/GameWindow.cs;
+                      ../Vultured/Windowing/WindowBackend.cs" />
     <Compile Include="../Vultured.Player/AssetPack.cs;
                       ../Vultured.Player/BuildAsset.cs;
                       ../Vultured.Player/PackageEntries.cs;

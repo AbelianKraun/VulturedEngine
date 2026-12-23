@@ -22,7 +22,8 @@ internal sealed record ComponentField(string Name, Type Type)
     /// A color or a rotation only makes sense whole.
     /// </summary>
     public bool PerMember => Type == typeof(MaterialLayers)
-        || !IsColor && (Type == typeof(Vector2) || Type == typeof(Vector3) || Type == typeof(Vector3?) || Type == typeof(Vector4));
+        || !IsColor && (Type == typeof(Vector2) || Type == typeof(Vector2?) || Type == typeof(Vector3) || Type == typeof(Vector3?)
+            || Type == typeof(Vector4) || Type == typeof(Vector4?));
 
     /// <summary>Whether the value is a list or a row of locks, whose editor cannot show several values at once.</summary>
     public bool IsList => Type.IsArray || Type == typeof(BodyAxes);
@@ -31,8 +32,8 @@ internal sealed record ComponentField(string Name, Type Type)
     {
         name = Name,
         type = Type == typeof(Vector3) || Type == typeof(Vector3?) ? "vector3"
-            : Type == typeof(Vector2) ? "vector2"
-            : Type == typeof(Vector4) || Type == typeof(Quaternion) ? "vector4"
+            : Type == typeof(Vector2) || Type == typeof(Vector2?) ? "vector2"
+            : Type == typeof(Vector4) || Type == typeof(Vector4?) || Type == typeof(Quaternion) ? "vector4"
             : Type == typeof(Vultured.Splines.SplinePoint[]) ? "splinePoints"
             : Type == typeof(Vultured.Animation.Keyframe[]) ? "keyframes"
             : Type == typeof(string[]) ? "strings"
@@ -41,10 +42,11 @@ internal sealed record ComponentField(string Name, Type Type)
             : Type == typeof(AnimatorParameter[]) ? "animatorParameters"
             : Type == typeof(BlendSpaceSettings[]) ? "blendSpaces"
             : Type == typeof(AnimatorLayerSettings[]) ? "animatorLayers"
+            : Type == typeof(AnimatorConstraintSettings[]) ? "animatorConstraints"
             : Type.IsDefined(typeof(FlagsAttribute)) ? "flags"
             : Type.IsEnum ? "enum"
             : Type == typeof(bool) ? "boolean"
-            : Type == typeof(int) || Type == typeof(uint) || Type == typeof(byte) ? "integer"
+            : Type == typeof(int) || Type == typeof(uint) || Type == typeof(byte) || Type == typeof(short) ? "integer"
             : Type == typeof(float) ? "number" : Type == typeof(MaterialLayers) ? "object" : "string",
         values = Type.IsEnum ? Enum.GetNames(Type) : null,
     };
@@ -148,6 +150,9 @@ internal static class ComponentEditing
         new("meshRenderer", "Mesh renderer", typeof(MeshRendererSettings), config => config.MeshRenderer,
             (config, value) => config with { MeshRenderer = (MeshRendererSettings?)value },
             (_, value, assets) => CheckMeshRenderer((MeshRendererSettings)value, assets)),
+        new("sprite", "Sprite", typeof(SpriteSettings), config => config.Sprite,
+            (config, value) => config with { Sprite = (SpriteSettings?)value },
+            (_, value, assets) => SpriteEditing.Check((SpriteSettings)value, assets)),
         new("particles", "Particle emitter", typeof(ParticleSettings), config => config.Particles,
             (config, value) => config with { Particles = (ParticleSettings?)value },
             (_, value, assets) => CheckParticles((ParticleSettings)value, assets)),
@@ -178,6 +183,9 @@ internal static class ComponentEditing
         new("worldText", "3D text", typeof(WorldTextSettings), config => config.WorldText,
             (config, value) => config with { WorldText = (WorldTextSettings?)value },
             (_, value, _) => CheckWorldText((WorldTextSettings)value)),
+        new("forceZone", "Force zone", typeof(ForceZoneSettings), config => config.ForceZone,
+            (config, value) => config with { ForceZone = (ForceZoneSettings?)value },
+            (_, value, _) => ((ForceZoneSettings)value).Validate()),
         new("water", "Water", typeof(WaterSettings), config => config.Water,
             (config, value) => config with { Water = (WaterSettings?)value },
             (node, value, assets) => CheckWater(node, (WaterSettings)value, assets)),
@@ -555,6 +563,7 @@ internal static class ComponentEditing
         Range(settings.MaxLinearVelocity, "maxLinearVelocity", 0);
         Range(settings.MaxAngularVelocity, "maxAngularVelocity", 0);
         Range(settings.SleepThreshold, "sleepThreshold", 0);
+        Range(settings.BuoyancyDensity, "buoyancyDensity", 0);
         Range(settings.SolverPositionIterations, "solverPositionIterations", 1, 255);
         Range(settings.SolverVelocityIterations, "solverVelocityIterations", 1, 255);
         if (settings.CenterOfMassOffset is { } center) Vector(center, "centerOfMassOffset");
@@ -645,6 +654,7 @@ internal static class ComponentEditing
         }
         else if (settings.ClipIndex != -1) throw new ArgumentException("Select a model before selecting a clip.");
         CheckAnimatorBlending(settings, settings.Asset is null ? null : assets.Read(settings.Asset));
+        AnimatorConstraintEditing.Check(settings, settings.Asset is null ? null : assets.Read(settings.Asset));
     }
 
     private static void CheckAnimatorBlending(AnimatorSettings settings, ImportedModel? model)
@@ -886,10 +896,10 @@ internal static class ComponentEditing
 
     public static string Category(ComponentType type) => type.Name switch
     {
-        "meshRenderer" or "material" or "decal" or "projector" or "mirror" or "camera" or "worldText" or "paint" or "dynamicLayers" => "Rendering",
+        "meshRenderer" or "sprite" or "material" or "decal" or "projector" or "mirror" or "camera" or "worldText" or "paint" or "dynamicLayers" => "Rendering",
         "directionalLight" or "pointLight" or "spotLight" or "areaLight" => "Lighting",
         "particles" or "trail" or "flame" or "electricArc" or "water" or "ripple" => "Effects",
-        "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" => "Physics",
+        "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" or "forceZone" => "Physics",
         "animator" or "tween" or "path" or "follower" => "Animation",
         "navAgent" => "Navigation",
         "audio" or "video" => "Audio and video",
@@ -993,6 +1003,9 @@ internal static class ComponentEditing
             "water.preset" => "Ocean model",
             "water.windDirectionDegrees" => "Wind direction",
             "water.flowRate" => "Flow cycles",
+            "water.density" => "Water density",
+            "water.currentDirectionDegrees" => "Current direction",
+            "forceZone.layerMask" => "Body layers",
             "fluid.color" => "Tint",
             "body.centerOfMassOffset" => "Centre of mass",
             "body.inertiaTensor" => "Inertia",
@@ -1001,6 +1014,21 @@ internal static class ComponentEditing
             "fluid.bounds" => "Kill box",
             "fluid.collisionLayers" => "Collides with layers",
             "dynamicLayers.uv" => "UV set",
+            "sprite.flipX" => "Flip X",
+            "sprite.flipY" => "Flip Y",
+            "sprite.lit" => "Take scene lights",
+            "sprite.borders" => "Borders left, top, right, bottom",
+            "material.projection" => "Texture projection",
+            "material.uvTiling" => "UV tiling",
+            "material.uvOffset" => "UV offset",
+            "material.uvRotation" => "UV rotation",
+            "material.uvScroll" => "UV scroll",
+            "material.separateNormalUv" => "Separate normal map UV",
+            "material.normalUvTiling" => "Normal UV tiling",
+            "material.normalUvOffset" => "Normal UV offset",
+            "material.normalUvRotation" => "Normal UV rotation",
+            "material.normalUvScroll" => "Normal UV scroll",
+            "material.triplanarScale" => "Triplanar tile size",
             _ => FieldLabel(name),
         };
         return InDegrees(type, name) || DegreeFields.Contains(key) ? $"{label} (°)"
@@ -1011,10 +1039,11 @@ internal static class ComponentEditing
     public static bool InDegrees(ComponentType type, string name) => RadianFields.Contains($"{type.Name}.{name}");
 
     private static readonly HashSet<string> RadianFields =
-        ["particles.coneAngle", "particles.fanAngle", "particles.fanThickness", "trail.cornerAngle", "camera.fieldOfView", "spotLight.innerAngle", "spotLight.outerAngle", "joint.swingY", "joint.swingZ"];
+        ["particles.coneAngle", "particles.fanAngle", "particles.fanThickness", "trail.cornerAngle", "camera.fieldOfView", "spotLight.innerAngle", "spotLight.outerAngle", "joint.swingY", "joint.swingZ",
+            "material.uvRotation", "material.normalUvRotation"];
 
     private static readonly HashSet<string> DegreeFields =
-        ["decal.angleStart", "decal.angleEnd", "projector.fieldOfView", "character.slopeLimit", "vehicle.maxSteerDegrees", "water.windDirectionDegrees"];
+        ["decal.angleStart", "decal.angleEnd", "projector.fieldOfView", "character.slopeLimit", "vehicle.maxSteerDegrees", "water.windDirectionDegrees", "water.currentDirectionDegrees"];
 
     /// <summary>The unit each dimensional setting names in its label, in the "Label (unit)" form the rest of the editor uses.</summary>
     private static readonly Dictionary<string, string> Units = new[]
@@ -1025,28 +1054,33 @@ internal static class ComponentEditing
             + "electricArc.width electricArc.lightRange vehicle.wheelRadius vehicle.wheelbase vehicle.track vehicle.suspensionTravel "
             + "worldText.size ripple.radius water.size water.shoreBlend water.wetShore path.width path.spacing follower.startDistance projector.near projector.far "
             + "projector.orthographicSize camera.near camera.far camera.orthographicSize decal.fadeStart decal.fadeEnd "
-            + "pointLight.range spotLight.range areaLight.range areaLight.size fluid.size fluid.emissionRadius fluid.particleRadius fluid.bounds"),
+            + "pointLight.range spotLight.range areaLight.range areaLight.size fluid.size fluid.emissionRadius fluid.particleRadius fluid.bounds "
+            + "forceZone.size forceZone.radius forceZone.height"),
         ("s", "particles.lifetimeMin particles.lifetimeMax particles.velocityStretch trail.maxAge tween.duration tween.delay ripple.interval "
             + "electricArc.refreshSeconds model.startTime animator.startTime fluid.lifetime"),
         ("m/s", "particles.speedMin particles.speedMax character.jumpSpeed character.moveSpeed follower.speed navAgent.speed "
-            + "water.windSpeed ripple.strength fluid.emissionSpeed body.maxLinearVelocity"),
+            + "water.windSpeed ripple.strength fluid.emissionSpeed body.maxLinearVelocity water.currentSpeed forceZone.maxSpeed"),
         ("rad/s", "body.maxAngularVelocity"),
         ("m²/s²", "body.sleepThreshold"),
         ("kg·m²", "body.inertiaTensor"),
-        ("1/s", "water.flowRate"),
+        ("1/s", "water.flowRate water.linearDrag water.angularDrag"),
+        ("kg/m³", "water.density body.buoyancyDensity"),
         ("1/m", "water.absorption fluid.absorption"),
         ("particles/s", "fluid.emissionRate"),
         ("kg", "body.mass vehicle.mass"),
         ("K", "flame.temperature"),
         ("N·m", "vehicle.peakTorque vehicle.brakeTorque vehicle.handbrakeTorque"),
         ("rpm", "vehicle.peakTorqueRpm vehicle.redlineRpm"),
-        ("px", "camera.outputWidth camera.outputHeight"),
+        ("px", "camera.outputWidth camera.outputHeight sprite.borders"),
         ("texels", "dynamicLayers.resolution"),
+        ("m", "material.triplanarScale"),
+        ("tiles/s", "material.uvScroll material.normalUvScroll"),
     }.SelectMany(group => group.Item2.Split(' ').Select(key => (key, unit: group.Item1))).ToDictionary(pair => pair.key, pair => pair.unit);
 
     public static string FieldLabel(string name)
     {
         if (name == "CatmullRom") return "Catmull-Rom";
+        if (name == nameof(TextureProjection.Uv)) return "UV";
         var words = System.Text.RegularExpressions.Regex.Split(name, "(?<=[a-z0-9])(?=[A-Z])");
         return string.Join(' ', words.Select((word, index) => index == 0 ? char.ToUpperInvariant(word[0]) + word[1..]
             : word.Length > 1 && word.All(char.IsUpper) ? word : word.ToLowerInvariant()));

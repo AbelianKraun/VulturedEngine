@@ -24,6 +24,10 @@ public readonly record struct RenderStats(int Submitted, int Drawn, int ShadowCa
     public ReadOnlyMemory<int> ParticlesPerEmitter { get; init; }
     public int TrailVertices { get; init; }
     public int TrailDraws { get; init; }
+    /// <summary>Sprites in view.</summary>
+    public int Sprites { get; init; }
+    /// <summary>Instanced draws the sprites took, already part of <see cref="DrawCalls"/>.</summary>
+    public int SpriteDraws { get; init; }
     public int VisibleDecals { get; init; }
     public int VisibleProjectors { get; init; }
     public int ProjectorShadowMaps { get; init; }
@@ -259,6 +263,20 @@ public sealed unsafe partial class Renderer : IDisposable
 
     internal Format OutputFormat => _swapchain.Format;
 
+    private bool _vsync;
+    /// <summary>Whether frames wait for the display. Set it between frames.</summary>
+    internal bool VSync
+    {
+        get => _vsync;
+        set
+        {
+            if (_vsync == value) return;
+            _vsync = value;
+            _swapchain.SetVSync(value);
+            _resized = true;
+        }
+    }
+
     /// <summary>GPU time per pass and CPU time per phase of recent frames.</summary>
     public FrameTimings Timings { get; } = new();
 
@@ -273,6 +291,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _vk = gd.Vk;
         _samples = ChooseSceneSamples(samples);
         _swapchain = new Swapchain(gd, window.FramebufferSize, vsync);
+        _vsync = vsync;
         _profiler = new GpuProfiler(gd, FramesInFlight, Timings);
         _post = new PostProcess(gd, _swapchain.Extent, _swapchain.Format, _profiler);
         CreateRenderTargets();
@@ -408,7 +427,7 @@ public sealed unsafe partial class Renderer : IDisposable
             CompareOp.Less, DepthWrite: true, CullModeFlags.BackBit, DepthBias: true);
         _shadowPipeline = PipelineFactory.Create(gd, _pipelineLayout, _shadowOptions);
         _shadowMaskOptions = new PipelineOptions(
-            "shadow_mask.vert", "shadow_mask.frag", VertexInput.PositionUv, ColorFormat: null, SampleCountFlags.Count1Bit,
+            "shadow_mask.vert", "shadow_mask.frag", VertexInput.PositionNormalUv, ColorFormat: null, SampleCountFlags.Count1Bit,
             CompareOp.Less, DepthWrite: true, CullModeFlags.BackBit, DepthBias: true);
         _shadowMaskPipeline = PipelineFactory.Create(gd, _pipelineLayout, _shadowMaskOptions);
         // The sky sits on the far plane, so it passes only where nothing was drawn.
@@ -421,6 +440,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _trails = new TrailRenderer(gd, _pipelineLayout, _samples, _whiteTexture,
             () => AllocateSet(_materialLayout), ReleaseSet,
             (set, texture) => WriteImage(set, 0, texture.Sampler, texture.View));
+        CreateSprites();
         _debugLines = new DebugLineRenderer(gd, _pipelineLayout, _samples);
         CreateIbl();
         CreateAtmosphere();
@@ -618,6 +638,7 @@ public sealed unsafe partial class Renderer : IDisposable
             PrepareParticles(_frameIndex, camera, uniforms.ViewProjection, emitters, flames);
             PrepareTrails(_frameIndex, camera, uniforms.ViewProjection, trails);
             PrepareObjects(ref frame, rayItems: UseRayGeometry ? items : default);
+            PrepareSprites(_frameIndex, camera, in uniforms.ViewProjection, uint.MaxValue);
             var textDraws = _worldText.Prepare(_frameIndex, camera, uniforms.ViewProjection, _swapchain.Extent.Height,
                 new Vector4(frameLighting.SkyHorizon, Math.Max(0, WorldTextFogDensity)), worldTexts);
             Stats = Stats with
@@ -812,6 +833,7 @@ public sealed unsafe partial class Renderer : IDisposable
             instance.NormalRow0.W = item.Lightmap is null ? 0 : 1;
             instance.NormalRow1.W = item.Layers is null ? 0 : 1;
             instance.Displacement = EffectiveDisplacement(item.Material);
+            instance.Mapping = Mapping(item.Material, Now);
             instance.PreviousDisplacement = item.MotionKey is { } motionKey
                 && _previousDisplacement.TryGetValue(motionKey, out var relief) && ReferenceEquals(relief.Map, item.Material.HeightMap)
                     ? relief.Parameters : instance.Displacement;
@@ -1191,6 +1213,7 @@ public sealed unsafe partial class Renderer : IDisposable
         scope = _profiler.Begin(cmd, "Transparent");
         DrawSurfaceBatches(cmd, _transparentBatches, transparent: true);
         _profiler.End(cmd, scope);
+        RecordSprites(cmd);
 
         if (!drawEffects)
         {
@@ -1638,6 +1661,7 @@ public sealed unsafe partial class Renderer : IDisposable
         DisposeClouds();
         _particles.Dispose();
         _trails.Dispose();
+        _sprites.Dispose();
         DisposeWeather();
         _debugLines.Dispose();
         _skinning.Dispose();

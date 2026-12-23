@@ -16,6 +16,8 @@ public sealed record NodeComponents
     public bool BakeOccluder { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MeshRendererSettings? MeshRenderer { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SpriteSettings? Sprite { get; init; }
     public NavAgentSettings? NavAgent { get; init; }
     public ParticleSettings? Particles { get; init; }
     public TrailSettings? Trail { get; init; }
@@ -27,6 +29,8 @@ public sealed record NodeComponents
     public AudioSourceSettings? Audio { get; init; }
     public VideoSettings? Video { get; init; }
     public BodySettings? Body { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ForceZoneSettings? ForceZone { get; init; }
     public SurfaceSettings? Surface { get; init; }
     public AnimatorSettings? Animator { get; init; }
     public JointSettings? Joint { get; init; }
@@ -295,6 +299,22 @@ public sealed record SurfaceSettings
     public string? MetallicRoughnessMap { get; init; }
     public string? OcclusionMap { get; init; }
     public string? EmissiveMap { get; init; }
+    public TextureProjection Projection { get; init; }
+    public float TriplanarScale { get; init; } = TextureMapping.DefaultScale;
+    public float TriplanarSharpness { get; init; } = TextureMapping.DefaultSharpness;
+    public Vector2 UvTiling { get; init; } = Vector2.One;
+    public Vector2 UvOffset { get; init; }
+    public float UvRotation { get; init; }
+    public Vector2 UvScroll { get; init; }
+    /// <summary>The normal map takes the NormalUv fields instead of the Uv ones.</summary>
+    public bool SeparateNormalUv { get; init; }
+    public Vector2 NormalUvTiling { get; init; } = Vector2.One;
+    public Vector2 NormalUvOffset { get; init; }
+    public float NormalUvRotation { get; init; }
+    public Vector2 NormalUvScroll { get; init; }
+    internal UvTransform BaseUv => new() { Tiling = UvTiling, Offset = UvOffset, Rotation = UvRotation, Scroll = UvScroll };
+    internal UvTransform? OwnNormalUv => !SeparateNormalUv ? null
+        : new() { Tiling = NormalUvTiling, Offset = NormalUvOffset, Rotation = NormalUvRotation, Scroll = NormalUvScroll };
     public string? HeightMap { get; init; }
     public DisplacementMode DisplacementMode { get; init; }
     public float HeightScale { get; init; } = DisplacementSettings.Default.HeightScale;
@@ -448,4 +468,8 @@ public sealed record BodySettings
 
     /// <summary>Moments of inertia in kg·m² about the body's axes; null derives them from the shape and mass.</summary>
     public Vector3? InertiaTensor { get; init; }
+
+    /// <summary>Density in kg/m³ that decides how deep the body floats in Water; 0 uses its mass over the volume of its shape. See <see cref="PhysicsBody.BuoyancyDensity"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float BuoyancyDensity { get; init; }
 }

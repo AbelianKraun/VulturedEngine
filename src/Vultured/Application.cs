@@ -79,6 +79,14 @@ public abstract partial class Application : IDisposable
     private readonly GuiInput _guiInput = new();
 
     public IWindow Window { get; }
+    /// <summary>The name the application started with, whatever its title bar says now.</summary>
+    internal string Name => _options.Title;
+    private readonly DesktopWindow _desktopWindow;
+    private readonly FramePacer _pacer = new();
+    /// <summary>The window scripts reach as <see cref="AppServices.Window"/>. The editor puts its App view here.</summary>
+    internal virtual IWindowBackend WindowBackend => _desktopWindow;
+    /// <summary>Applies what was asked of the window. Only between frames.</summary>
+    internal void FlushWindow() => _desktopWindow.Flush();
     public IInputContext Input { get; }
     /// <summary>The input behaviours receive as <see cref="Behaviour.Input"/>. The editor narrows it so Play cannot keep its cursor.</summary>
     internal virtual IInputContext ScriptInput => Input;
@@ -186,6 +194,7 @@ public abstract partial class Application : IDisposable
             : Window.CreateInput();
         Device = new GraphicsDevice(Window, options.Validation, enableRayQuery: options.EnableRayQuery);
         Renderer = new Renderer(Device, Window, options.Samples, options.VSync);
+        _desktopWindow = new DesktopWindow(Window, Renderer, options);
 #if !VULTURED_DISTRIBUTION
         if (options.DebugOverlay)
         {
@@ -340,6 +349,9 @@ public abstract partial class Application : IDisposable
             _renderDecals.Clear();
             Scene.CollectDecals(_renderDecals);
             foreach (var scene in AdditiveScenes) scene.CollectDecals(_renderDecals);
+            Renderer.Sprites.Clear();
+            Scene.CollectSprites(Renderer.Sprites);
+            foreach (var scene in AdditiveScenes) scene.CollectSprites(Renderer.Sprites);
             _renderProjectors.Clear();
             Scene.CollectProjectors(_renderProjectors);
             foreach (var scene in AdditiveScenes) scene.CollectProjectors(_renderProjectors);
@@ -373,6 +385,8 @@ public abstract partial class Application : IDisposable
             // handle to detach input callbacks in Dispose, including when a launcher opens an editor.
             Window.Run(() =>
             {
+                _desktopWindow.Flush();
+                if (!_options.Deterministic) _pacer.Wait(_desktopWindow.Request.FrameRateCap);
                 Window.DoEvents();
                 if (!Window.IsClosing) Window.DoUpdate();
                 if (!Window.IsClosing) Window.DoRender();
@@ -424,6 +438,7 @@ public abstract partial class Application : IDisposable
             var particleCounts = stats.ParticlesPerEmitter;
             ImGui.Text(particleCounts.IsEmpty ? $"Particles: {stats.LiveParticles}"
                 : $"Particles: {stats.LiveParticles} ({string.Join(", ", particleCounts.ToArray())})");
+            if (stats.Sprites > 0) ImGui.Text($"Sprites: {stats.Sprites:N0} in {stats.SpriteDraws} draws");
             if (Scene.Trails.Count > 0 && ImGui.CollapsingHeader("Trails"))
                 ImGui.Text($"{Scene.Trails.Count} emitters, {stats.TrailVertices} vertices, {stats.TrailDraws} draws");
             if (stats.VisibleProjectors > 0 && ImGui.CollapsingHeader("Projectors"))
@@ -660,6 +675,8 @@ public abstract partial class Application : IDisposable
 
     public void Dispose()
     {
+        _pacer.Dispose();
+        _desktopWindow.Dispose();
         foreach (var service in _videoServices) service.Dispose();
         _videoServices.Clear();
         Renderer.Dispose(); // Waits for the GPU, so the resources below are no longer in use.

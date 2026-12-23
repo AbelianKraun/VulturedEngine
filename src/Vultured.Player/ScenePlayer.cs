@@ -23,6 +23,8 @@ internal sealed class ScenePlayer : IDisposable
     private readonly ScriptAssembly _assembly;
     private readonly Action<Scene> _setActive;
     private readonly ProjectLayers? _layers;
+    /// <summary>One list for every scene of the session, so a script's change outlives the scene it ran in.</summary>
+    private readonly SortingLayers _sorting;
     private readonly InputBindings _input;
     private readonly InputActions _actions;
     private readonly SaveGames _saves;
@@ -31,10 +33,13 @@ internal sealed class ScenePlayer : IDisposable
     private readonly Theme _previousTheme;
     private readonly Terrain? _previousTerrain;
     private readonly Widget[] _previousWidgets;
+    /// <summary>The scene whose scripts are starting; it is not running yet.</summary>
+    private (string Name, Scene Scene)? _activating;
     private bool _disposed;
 
     public ScenePlayer(Application app, ProjectAssets assets, string[] names, Func<string, Scene> read,
-        byte[]? assembly, Action<Scene> setActive, ISaveStorage saves, ProjectLayers? layers = null, Dictionary<string, Key>? input = null, InputActionMap? actions = null)
+        byte[]? assembly, Action<Scene> setActive, ISaveStorage saves, ProjectLayers? layers = null, Dictionary<string, Key>? input = null, InputActionMap? actions = null,
+        ProjectWindow? window = null)
     {
         _app = app;
         _assets = assets;
@@ -42,6 +47,7 @@ internal sealed class ScenePlayer : IDisposable
         _sharedMaterials = new SceneGraphics(assets, app.Device, app.Renderer);
         _setActive = setActive;
         _layers = layers;
+        _sorting = (layers ?? ProjectLayers.Default).Sorting();
         _input = new(key => app.Input.Keyboards.Any(device => device.IsKeyPressed(key)));
         if (input is not null)
             foreach (var (name, key) in input) _input.Set(name, key);
@@ -52,10 +58,25 @@ internal sealed class ScenePlayer : IDisposable
         _saves = new SaveGames(saves, Loading);
         _ = _saves.Settings; // Read now, so a damaged file is reported at startup and not in the middle of the game.
         _actions = new(app.ScriptInput, actions, () => _saves.Settings, InputHost.Of(app));
+        Problems.SceneOf = SceneOf;
+        Window = new(app.WindowBackend, window?.Over(app.WindowBackend.Request), () => _saves.Settings);
     }
+
+    /// <summary>The window the scripts of every scene drive.</summary>
+    public GameWindow Window { get; }
 
     public SceneLoading Loading { get; }
     public IReadOnlyList<Scene> Additive => _additive;
+    /// <summary>What the scripts of every scene reported.</summary>
+    public ProblemReports Problems { get; } = new();
+
+    /// <summary>The running scene that holds <paramref name="node"/>, or null.</summary>
+    public string? SceneOf(Node node)
+    {
+        while (node.Parent is { } parent) node = parent;
+        return _activating is { } starting && starting.Scene.Root == node ? starting.Name
+            : _running.FirstOrDefault(entry => entry.Value.Scene.Root == node).Key;
+    }
 
     /// <summary>The Animator running for the node with this id, or null.</summary>
     public Animator? FindAnimator(Guid node) => _running.Values.SelectMany(scene => scene.Runtime.App.Animators)
@@ -80,9 +101,14 @@ internal sealed class ScenePlayer : IDisposable
         _app.Renderer.Timings.Lap("Scene transitions (CPU)", start);
     }
 
+    /// <summary>Whether the game has run a frame, so every scene it starts with has loaded.</summary>
+    public bool Started { get; private set; }
+
     public void Update(Time time)
     {
+        Started = true;
         _actions.Update(time.UnscaledDelta);
+        Window.Update();
         foreach (var scene in _running.Values) scene.Runtime.Simulate(time);
         foreach (var scene in _running.Values) scene.Runtime.LateUpdate(time);
     }
@@ -109,10 +135,12 @@ internal sealed class ScenePlayer : IDisposable
         SceneRuntime runtime;
         try
         {
+            scene.SortingLayers = _sorting;
+            _activating = (name, scene);
             graphics.Bind(scene);
             if (!additive) graphics.ApplyTerrain(scene);
             runtime = new SceneRuntime(_app, scene, assembly: null,
-                graphics.RuntimeResources with { Scenes = Loading, CollisionMatrix = _layers?.Matrix(), InputBindings = _input, Input = _actions,
+                graphics.RuntimeResources with { Scenes = Loading, CollisionMatrix = _layers?.Matrix(), InputBindings = _input, Input = _actions, Problems = Problems, Window = Window,
                     Saves = new(_saves, name, additive) },
                 isolatedWidgets: true, sharedScripts: _assembly, applyLandscape: additive
                     ? _ => throw new InvalidOperationException("Only the active scene can supply a landscape.")
@@ -125,6 +153,7 @@ internal sealed class ScenePlayer : IDisposable
             scene.Clear();
             throw;
         }
+        finally { _activating = null; }
 
         if (additive) _additive.Add(scene);
         else

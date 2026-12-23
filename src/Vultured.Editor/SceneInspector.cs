@@ -34,6 +34,12 @@ internal sealed partial class EditorApp
             DragEdit("dynamic decal budget", EditorWidgets.DragInt("Dynamic decal budget", ref budget, 1, 0, DecalPool.MaxBudget),
                 () => _editScene.Decals.Budget = Math.Clamp(budget, 0, DecalPool.MaxBudget));
         }
+        if (Section(EditorIcon.Image, "Sprites"))
+        {
+            var sort = _editScene.Rendering.SpriteSort;
+            if (EnumCombo("Sort by", ref sort)) Try(() => MutateSettings("Change sprite sorting", () => _editScene.Rendering.SpriteSort = sort));
+            ImGui.SetItemTooltip("Orders sprites of the same sorting layer and order: by distance from the camera, or by height for top-down games.");
+        }
         if (Section(EditorIcon.MirrorRectangular, "Planar reflections"))
         {
             var budget = _editScene.MirrorBudget;
@@ -74,7 +80,16 @@ internal sealed partial class EditorApp
             ImGui.EndCombo();
         }
         EditorWidgets.CheckProperty("VSync", ref vsync);
-        _windowDraft = new ProjectWindow(width, height, samples, vsync);
+        var (mode, cap) = (_windowDraft.Mode, _windowDraft.FrameRateCap);
+        var minimum = (Width: _windowDraft.MinimumWidth, Height: _windowDraft.MinimumHeight);
+        EnumCombo("Window mode", ref mode);
+        ImGui.SetItemTooltip("How the desktop player starts, until the player's own choice is saved through App.Window.");
+        EditorWidgets.InputInt("Frame-rate cap", ref cap);
+        ImGui.SetItemTooltip("Frames per second. 0 means no limit.");
+        EditorWidgets.InputInt("Minimum width", ref minimum.Width);
+        EditorWidgets.InputInt("Minimum height", ref minimum.Height);
+        _windowDraft = new ProjectWindow(width, height, samples, vsync)
+            { Mode = mode, FrameRateCap = cap, MinimumWidth = minimum.Width, MinimumHeight = minimum.Height };
         if (EditorWidgets.SectionCard(EditorIcon.Settings, "Input bindings"))
         {
             var maps = _assetFiles.Where(ProjectAssets.IsInputMap);

@@ -6,7 +6,8 @@ using Silk.NET.Input;
 /// The materials gallery. PBR basics stand in the middle: a metallic-roughness grid of spheres, a normal-mapped cube,
 /// glass, the round primitives, a squashed sphere for the normal matrix and the glTF pyramid from the asset manager.
 /// A material shared by three objects and changed by a Behaviour stands on the left, glTF and OBJ imports with PNG,
-/// JPEG, TGA and BMP swatches on the right, GLSL custom shaders behind, and the layered-material studio is the back wall.
+/// JPEG, TGA and BMP swatches on the right, GLSL custom shaders behind, and the layered-material studio is the back wall. Tiled, scrolling and
+/// triplanar textures stand in a yard of their own to the right, out of the overview.
 /// </summary>
 internal sealed partial class MaterialsScene : DemoScene
 {
@@ -19,8 +20,9 @@ internal sealed partial class MaterialsScene : DemoScene
     private static readonly Vector3 AssetsOrigin = new(6.3f, 0, -2.4f);
     private static readonly Vector3 ShadersOrigin = new(0, 0, -5);
     private static readonly Vector3 StudioOrigin = new(0, 4.4f, -11);
+    private static readonly Vector3 MappingOrigin = new(30, 0, 0);
 
-    /// <summary>Camera views: 0 the overview, then one per station (PBR, shared, imports, shaders, studio).</summary>
+    /// <summary>Camera views: 0 the overview, then one per station (PBR, shared, imports, shaders, studio, texture mapping).</summary>
     private static readonly (Vector3 Position, Vector3 Target, float? FieldOfView)[] Views =
     [
         (new(0, 4.6f, 8.6f), new(0, 1.9f, -4), null),
@@ -29,14 +31,16 @@ internal sealed partial class MaterialsScene : DemoScene
         (AssetsOrigin + new Vector3(0.9f, 2.85f, 6.7f), AssetsOrigin + new Vector3(0, 0.95f, 0.4f), null),
         (ShadersOrigin + new Vector3(0, 3.6f, 4.2f), ShadersOrigin + new Vector3(0, 0.9f, 0), null),
         (StudioOrigin + new Vector3(0, 0, 13), StudioOrigin, 0.64f),
+        (MappingOrigin + new Vector3(0, 3.4f, 8.2f), MappingOrigin + new Vector3(0, 0.8f, 0), null),
     ];
 
     private SceneRuntime _runtime = null!;
+    private TextureMappingScript _mapping = null!;
     private float _fieldOfView;
 
     public override string Name => "materials";
     public override string Description =>
-        "PBR grid, glass and primitives, a shared material, glTF/OBJ and image imports, GLSL shaders and layered materials.";
+        "PBR grid, glass and primitives, a shared material, glTF/OBJ and image imports, GLSL shaders, layered materials, and tiled, scrolling and triplanar textures.";
 
     protected override void OnLoad()
     {
@@ -52,6 +56,7 @@ internal sealed partial class MaterialsScene : DemoScene
         AddImports();
         AddShaders();
         AddStudio();
+        AddTextureMapping();
         ShowView(0);
     }
 
@@ -122,6 +127,15 @@ internal sealed partial class MaterialsScene : DemoScene
         _runtime.App.AddBehaviour<SharedMaterialScript>(group);
     }
 
+    private void AddTextureMapping()
+    {
+        var group = Scene.Root.Add(new Node("Texture mapping"));
+        group.Transform.Position = MappingOrigin;
+        _mapping = _runtime.App.AddBehaviour<TextureMappingScript>(group);
+        Add("Texture mapping floor", Shared.Cube, Paint(new Vector4(0.34f, 0.36f, 0.38f, 1), roughness: 0.9f),
+            MappingOrigin - new Vector3(0, 0.05f, 0), new Vector3(16, 0.1f, 10));
+    }
+
     /// <summary>Cooks the glTF and OBJ pyramids and the four image swatches to native assets the runtime loads.</summary>
     private static SceneRuntimeResources CookImports()
     {
@@ -176,8 +190,11 @@ internal sealed partial class MaterialsScene : DemoScene
         DrawWorldLabel("OBJ + MTL", AssetsOrigin + new Vector3(1.3f, 2.15f, 0));
         for (var i = 0; i < Swatches.Length; i++)
             DrawWorldLabel(Swatches[i].ToUpperInvariant(), AssetsOrigin + new Vector3((i - 1.5f) * 1.12f, 0.75f, 2.23f));
+        DrawWorldLabel("UV " + _mapping.WallLabel, MappingOrigin + new Vector3(-4.6f, 2.45f, -0.6f));
+        DrawWorldLabel(_mapping.RockLabel, MappingOrigin + new Vector3(0, 2.6f, -0.7f));
+        DrawWorldLabel("TILED CUTOUT", MappingOrigin + new Vector3(4.7f, 2.25f, 0.4f));
         DrawStudioLabels();
-        DrawHint($"0-5 Views   N Shared colour   M Swap meshes   L Layer sliders   K Skin SSS {(_sss ? "ON" : "OFF")}   " +
+        DrawHint($"0-6 Views   U Wall UV   J Triplanar   N Shared colour   M Swap meshes   L Layer sliders   K Skin SSS {(_sss ? "ON" : "OFF")}   " +
             $"C CRT {(_crt.Enabled ? "ON" : "OFF")}   H {(_crt.Stage == CustomPostStage.BeforeToneMapping ? "HDR" : "LDR")}   " +
             $"P Dissolve {(_animateDissolve ? "ON" : "PAUSED")}");
         DrawStudioControls();
@@ -185,7 +202,7 @@ internal sealed partial class MaterialsScene : DemoScene
 
     public override void KeyDown(Key key)
     {
-        if (key is >= Key.Number0 and <= Key.Number5) ShowView(key - Key.Number0);
+        if (key is >= Key.Number0 and <= Key.Number6) ShowView(key - Key.Number0);
         ShaderKeyDown(key);
         StudioKeyDown(key);
     }
