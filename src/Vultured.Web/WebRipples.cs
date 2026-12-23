@@ -5,6 +5,8 @@ internal sealed class WebRipples
 {
     private readonly Dictionary<Node, double> _next = [];
 
+    internal void Forget(Node node) => _next.Remove(node);
+
     internal void Update(Scene scene, double total)
     {
         Emit(scene.Root);

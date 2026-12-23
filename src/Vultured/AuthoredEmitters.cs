@@ -45,6 +45,14 @@ internal sealed class AuthoredEmitters
         }
     }
 
+    /// <summary>Takes the emitters of <paramref name="nodes"/> out of <paramref name="scene"/>.</summary>
+    public void Remove(Scene scene, IReadOnlySet<Node> nodes) => _items.RemoveAll(item =>
+    {
+        if (!nodes.Contains(item.Node)) return false;
+        scene.Emitters.Remove(item.Emitter);
+        return true;
+    });
+
     /// <summary>Takes the emitters out of <paramref name="scene"/>.</summary>
     public void Remove(Scene scene)
     {

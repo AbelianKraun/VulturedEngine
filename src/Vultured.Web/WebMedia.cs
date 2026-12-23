@@ -41,6 +41,12 @@ internal sealed class WebMedia(AudioDevice audio, Func<string, SoundBuffer> soun
             if (_sources.Remove(node, out var removed)) removed.Source.Dispose();
     }
 
+    /// <summary>Stops the sound of a node that left the scene, so a pooled node that returns at once starts it again.</summary>
+    internal void Forget(Node node)
+    {
+        if (_sources.Remove(node, out var removed)) removed.Source.Dispose();
+    }
+
     private static bool Visible(Node node)
     {
         for (var current = node; current is not null; current = current.Parent)

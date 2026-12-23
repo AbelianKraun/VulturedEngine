@@ -252,7 +252,7 @@ internal sealed unsafe class PhysXVehicleSimulation : VehicleSimulation
         var table = Vehicle.Surfaces;
         if (material != 0)
             foreach (var (key, surface) in table.Entries)
-                if ((nint)key.Native == material) return surface;
+                if (!key.IsReleased && (nint)key.Native == material) return surface;
         return table.Default;
     }
 
@@ -271,6 +271,7 @@ internal sealed unsafe class PhysXVehicleSimulation : VehicleSimulation
         foreach (var (material, surface) in table.Entries)
         {
             if (n == count) break;
+            if (material.IsReleased) continue;
             materials[n] = (nint)material.Native;
             grips[n++] = surface.Grip;
         }

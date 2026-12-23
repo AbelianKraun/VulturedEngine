@@ -33,6 +33,14 @@ internal sealed class PrefabAssets(ProjectAssets assets)
         };
     }
 
+    /// <summary>A prefab as the game spawns it: its linked prefabs merged in, and no links to assets left.</summary>
+    public Node ReadSpawnable(string key)
+    {
+        var root = InstanceFactory(key)();
+        foreach (var node in SceneEditing.Traverse(root)) node.Prefab = null;
+        return root;
+    }
+
     public Scene Resolve(Scene scene)
     {
         foreach (var child in scene.Root.Children.ToArray())
@@ -273,6 +281,8 @@ internal sealed class PrefabAssets(ProjectAssets assets)
             Rewrite(components["follower"], "pathNode");
             Rewrite(components["camera"], "monitorNode");
             Rewrite(components["ripple"], "waterNode");
+            Rewrite(components["electricArc"], "endNode");
+            Rewrite(components["electricArc"], "pathNode");
         }
         return copy;
 

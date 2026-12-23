@@ -68,6 +68,17 @@ public sealed class MeshRenderer
     public Material? Material { get; set; }
 #endif
 
+    /// <summary>Takes the mesh and material of another node's renderer, with the same settings on both.</summary>
+    internal void CopyFrom(MeshRenderer source)
+    {
+#if VULTURED_BROWSER
+        (_mesh, _meshKey, _meshResolved) = (source._mesh, source._meshKey, source._meshResolved);
+        (_material, _materialKey, _materialResolved) = (source._material, source._materialKey, source._materialResolved);
+#else
+        (Mesh, Material) = (source.Mesh, source.Material);
+#endif
+    }
+
     /// <summary>The component's serialized settings on the owning node.</summary>
     public MeshRendererSettings Settings
     {

@@ -45,13 +45,20 @@ public sealed unsafe class PhysicsMaterial
 
     internal PhysicsMaterial(PxMaterial* native, float staticFriction, float dynamicFriction, float restitution)
     {
-        Native = native;
+        _native = native;
         _staticFriction = staticFriction;
         _dynamicFriction = dynamicFriction;
         _restitution = restitution;
     }
 
-    internal PxMaterial* Native { get; }
+    private PxMaterial* _native;
+
+    internal PxMaterial* Native => IsReleased
+        ? throw new ObjectDisposedException(nameof(PhysicsMaterial), "The body this material was made for was destroyed.") : _native;
+    internal bool IsReleased => _native is null;
+
+    /// <summary>The world released the material together with the body it was made for.</summary>
+    internal void MarkReleased() => _native = null;
 
     public float StaticFriction
     {

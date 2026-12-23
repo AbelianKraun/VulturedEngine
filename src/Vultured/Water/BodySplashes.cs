@@ -17,6 +17,8 @@ internal sealed class BodySplashes
 
     internal void Clear() => _depths.Clear();
 
+    internal void Forget(PhysicsBody body) => _depths.Remove(body);
+
     internal void Update(IEnumerable<(Node Node, PhysicsBody Body, BodyMotion Motion)> bodies, WaterLookup waterAt)
     {
         foreach (var (node, body, motion) in bodies)

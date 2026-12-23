@@ -43,6 +43,14 @@ internal sealed class AuthoredTrails
         }
     }
 
+    /// <summary>Takes the trails of <paramref name="nodes"/> out of <paramref name="scene"/>.</summary>
+    public void Remove(Scene scene, IReadOnlySet<Node> nodes) => _items.RemoveAll(item =>
+    {
+        if (!nodes.Contains(item.Node)) return false;
+        scene.Trails.Remove(item.Trail);
+        return true;
+    });
+
     /// <summary>Takes the trails out of <paramref name="scene"/>.</summary>
     public void Remove(Scene scene)
     {
