@@ -1,10 +1,12 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using StbImageSharp;
 
 namespace Vultured;
 
 public sealed record ImportRecipe(bool Srgb = true, bool NormalMap = false, bool Lossless = false,
-    Bc7Quality Quality = Bc7Quality.Balanced);
+    Bc7Quality Quality = Bc7Quality.Balanced,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TextureSampling? Sampling = null);
 
 public interface IAssetImporter
 {
@@ -131,7 +133,7 @@ internal sealed class RasterImporter : IAssetImporter
         using var input = File.OpenRead(path);
         using var output = new MemoryStream();
         CookedTexture.Write(output, ImageResult.FromStream(input, ColorComponents.RedGreenBlueAlpha),
-            settings.Srgb, settings.NormalMap, settings.Lossless, settings.Quality);
+            settings.Srgb, settings.NormalMap, settings.Lossless, settings.Quality, settings.Sampling);
         return new TextureAsset(output.ToArray());
     }
 }
@@ -144,8 +146,10 @@ internal sealed class KtxImporter : IAssetImporter
     {
         var bytes = File.ReadAllBytes(path);
         using var input = new MemoryStream(bytes, writable: false);
-        _ = CookedTexture.ReadData(input);
-        return new TextureAsset(bytes);
+        var data = CookedTexture.ReadData(input);
+        // The file's own mip levels stay: only turning them off changes them.
+        return new TextureAsset(settings.Sampling is { } sampling
+            ? CookedTexture.Resample(bytes, sampling with { Mipmaps = sampling.Mipmaps && data.Levels.Length > 1 }) : bytes);
     }
 }
 

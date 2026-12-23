@@ -1,5 +1,17 @@
 namespace Vultured;
 
+/// <summary>How the HDR image becomes the 0..1 range of the screen.</summary>
+public enum ToneMapping
+{
+    /// <summary>The ACES filmic curve: a soft shoulder keeps detail in bright light, and shifts every colour a little.</summary>
+    Aces,
+    /// <summary>
+    /// No curve: values up to 1 reach the screen as authored and brighter ones clip, for 2D games and flat art. Exposure,
+    /// bloom and the grading values still apply; at 1, 0 and their defaults they leave the picture alone.
+    /// </summary>
+    Neutral,
+}
+
 /// <summary>
 /// Controls for the HDR lens effects, final image, and Canvas2D backdrop.
 /// The defaults leave the picture neutral apart from FXAA, which is on.
@@ -31,6 +43,8 @@ public sealed record PostProcessSettings
 
     /// <summary>Smooths the edges MSAA misses (alpha-tested leaves, specular highlights) after tone mapping.</summary>
     public bool Fxaa { get; set; } = true;
+
+    public ToneMapping ToneMapping { get; set; }
 
     /// <summary>Contrast around middle grey. 1 is neutral.</summary>
     public float Contrast { get; set; } = 1f;

@@ -29,8 +29,8 @@ internal sealed partial class WebGpuRenderer
                 DynamicTexture => AddDynamicTexture(texture.Width, texture.Height, texture.Srgb),
                 VideoTexture video => AddVideoTexture(video.VideoId),
                 ViewImage => AddViewTexture(texture.Width, texture.Height),
-                { AssetKey: { } key } => UploadAsset(assets, key, texture.Kind),
-                _ => AddTexture(texture.Width, texture.Height, texture.Srgb, texture.Pixels!),
+                { AssetKey: { } key } => UploadAsset(assets, key, texture.Kind, texture.Sampling),
+                _ => AddTexture(texture.Width, texture.Height, texture.Srgb, texture.Pixels!, texture.Sampling),
             };
             dynamic?.Dirty.Clear();
             dynamic?.Dirty.Add(new TexelRect(0, 0, texture.Width, texture.Height));
@@ -40,7 +40,7 @@ internal sealed partial class WebGpuRenderer
     }
 
     /// <summary>Uploads an image of the package, cooked as KTX2 or copied raw (PNG, JPEG); 0 with a warning when it is missing.</summary>
-    private static int UploadAsset(PackedAssets assets, string key, BuildAssetKind kind)
+    private static int UploadAsset(PackedAssets assets, string key, BuildAssetKind kind, TextureSampling sampling)
     {
         using var stream = assets.OpenTexture(key, kind);
         if (stream is null)
@@ -49,9 +49,9 @@ internal sealed partial class WebGpuRenderer
             return 0;
         }
         long position = stream.CanSeek ? stream.Position : 0;
-        if (CookedTexture.ReadData(stream, out var prefix) is { } data) return UploadCooked(data, kind);
+        if (CookedTexture.ReadData(stream, out var prefix) is { } data) return UploadCooked(data.WithSampling(sampling), kind);
         var image = CookedTexture.ReadRaster(stream, position, prefix);
-        return AddTexture(image.Width, image.Height, kind == BuildAssetKind.Color, image.Data);
+        return AddTexture(image.Width, image.Height, kind == BuildAssetKind.Color, image.Data, sampling);
     }
 
     /// <summary>Once a frame, after every pass: frees disposed textures and the dynamic textures no pass drew.</summary>

@@ -3,7 +3,8 @@ namespace Vultured.Player;
 /// <summary>
 /// Shrinks cooked textures for a browser download. Desktop cooking stores every mip level, so a web export keeps the
 /// block-compressed levels the desktop build ships and drops the larger ones: colour maps above
-/// <see cref="MaxColorSize"/>, normal, roughness and occlusion maps above <see cref="MaxDataSize"/>.
+/// <see cref="MaxColorSize"/>, normal, roughness and occlusion maps above <see cref="MaxDataSize"/>. Point-filtered images
+/// stay whole, because every texel shows. <see cref="AssetImportSettings.WebMaxSize"/> sets another limit for one asset.
 /// </summary>
 internal static class WebAssetSize
 {
@@ -11,20 +12,23 @@ internal static class WebAssetSize
     public const int MaxDataSize = 256;
 
     /// <summary>The cooked native asset at <paramref name="path"/>, or a reduced copy written to <paramref name="scratch"/>.</summary>
-    public static string Reduce(string path, string scratch, int maxColor = MaxColorSize, int maxData = MaxDataSize)
+    /// <param name="maxSize">The asset's <see cref="AssetImportSettings.WebMaxSize"/>.</param>
+    public static string Reduce(string path, string scratch, int? maxSize = null)
     {
+        if (maxSize == 0) return path;
         NativeAsset asset;
         using (var input = File.OpenRead(path)) asset = NativeAssetFile.Read(input);
-        var reduced = Reduce(asset, maxColor, maxData);
+        var reduced = maxSize is { } size ? Reduce(asset, size, size, explicitSize: true) : Reduce(asset, MaxColorSize, MaxDataSize);
         if (ReferenceEquals(reduced, asset)) return path;
         Directory.CreateDirectory(Path.GetDirectoryName(scratch)!);
         using (var output = File.Create(scratch)) NativeAssetFile.Write(output, reduced);
         return scratch;
     }
 
-    public static NativeAsset Reduce(NativeAsset asset, int maxColor, int maxData) => asset switch
+    public static NativeAsset Reduce(NativeAsset asset, int maxColor, int maxData, bool explicitSize = false) => asset switch
     {
-        TextureAsset texture when CookedTexture.Limit(texture.Ktx2, maxColor, maxData) is var bytes && !ReferenceEquals(bytes, texture.Ktx2) =>
+        TextureAsset texture when !explicitSize && texture.Sampling.Filter == TextureFilter.Point => asset,
+        TextureAsset texture when CookedTexture.Limit(texture.Ktx2, maxColor, maxData, resample: explicitSize) is var bytes && !ReferenceEquals(bytes, texture.Ktx2) =>
             new TextureAsset(bytes),
         ModelAsset model when model.Model.Images.Any(image => CookedTexture.IsKtx2(image.Content)) => new ModelAsset(model.Model with
         {

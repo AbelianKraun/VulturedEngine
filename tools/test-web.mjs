@@ -79,6 +79,8 @@ const meshes = new Map();
 const meshUpdates = new Map();
 const textures = new Map();
 const textureSizes = new Map();
+const textureSamplers = new Map();
+const textureMips = new Map();
 const layerSurfaces = new Map();
 const checkRects = (rects, rgba) => {
     let bytes = 0;
@@ -177,8 +179,9 @@ const player = await startPlayer(await createRuntime(), {
         meshes.set(id, vertices.byteLength);
         meshUpdates.set(id, (meshUpdates.get(id) ?? 0) + 1);
     },
-    addTexture(width, height, srgb, rgba) {
+    addTexture(width, height, srgb, rgba, mipmaps) {
         assert.equal(width * height * 4, rgba.byteLength);
+        textureMips.set(nextId, mipmaps);
         textures.set(nextId, srgb);
         textureSizes.set(nextId, `${width}x${height}`);
         return nextId++;
@@ -188,8 +191,13 @@ const player = await startPlayer(await createRuntime(), {
         assert.equal(lengths[0], width * height * 4);
         assert.equal(lengths.reduce((sum, length) => sum + length, 0), bytes.byteLength);
         textures.set(nextId, format.endsWith("-srgb"));
+        textureMips.set(nextId, lengths.length > 1);
         textureSizes.set(nextId, `${width}x${height}`);
         return nextId++;
+    },
+    textureSampler(id, point, wrap) {
+        assert.ok(textures.has(id));
+        textureSamplers.set(id, `${point ? "point" : "linear"} ${wrap}`);
     },
     releaseTexture(id) { assert.ok(textures.delete(id)); viewTextures.delete(id); },
     addDynamicTexture(width, height, srgb) {
@@ -1101,6 +1109,31 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     assert.equal(canvasBackdrop, undefined, "The next press hides the panel.");
     assert.ok(!canvasImages.some(id => videoTextures.has(id)), "Hiding the node hides its widgets.");
     player.ResetInput();
+}
+
+// 3 shows pixel art in 2D: an orthographic main camera, two textures sampled as pixel art and Neutral tone mapping.
+{
+    const drawn = new Set(submissions.map(draw => draw.albedo));
+    const [perspectiveFar, aces, exposure] = [frameValues[75], postUniforms[7], postUniforms[3]];
+    assert.equal(perspectiveFar, 0);
+    assert.equal(aces, 0);
+    key("Number3");
+    frame();
+    assert.ok(frameValues[75] > 0, "The frame carries the far plane of the orthographic camera.");
+    assert.equal(postUniforms[7], 1, "PostProcessing.ToneMapping reaches the tone mapping pass.");
+    assert.equal(postUniforms[3], 1);
+    const added = [...new Set(submissions.map(draw => draw.albedo))].filter(id => !drawn.has(id));
+    assert.equal(added.length, 2, "The bay draws the painted sprite and the loaded image.");
+    for (const id of added) {
+        assert.equal(textureSamplers.get(id), "point clamp-to-edge");
+        assert.equal(textureMips.get(id), false, "TextureSampling.PixelArt uploads no mip levels.");
+    }
+    frame();
+    key("Number3");
+    frame();
+    assert.equal(frameValues[75], 0);
+    assert.equal(postUniforms[7], 0);
+    assert.equal(postUniforms[3], exposure);
 }
 
 while (frames < 1400) frame();

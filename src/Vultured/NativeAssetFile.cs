@@ -30,6 +30,15 @@ public sealed record TextureAsset(byte[] Ktx2) : NativeAsset
         return (data.Width, data.Height, data.Levels.Length, data.Format, data.IsSrgb);
     }
 
+    internal TextureSampling Sampling
+    {
+        get
+        {
+            using var stream = Open();
+            return CookedTexture.ReadData(stream).Sampling;
+        }
+    }
+
     public Stream Open() => new MemoryStream(Ktx2, writable: false);
 }
 

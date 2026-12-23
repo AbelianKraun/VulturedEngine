@@ -79,7 +79,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
             Right = new Vector4(right, 0),
             Up = new Vector4(Vector3.Cross(right, camera.Forward), 0),
             Params = new Vector4(0, camera.Near, camera.Far, 0),
-            Eye = new Vector4(camera.Position, 1),
+            Eye = camera.Projection == ProjectionMode.Orthographic ? new Vector4(-camera.Forward, 0) : new Vector4(camera.Position, 1),
         };
 
         var written = _batcher.Prepare(camera.Position, emitters);

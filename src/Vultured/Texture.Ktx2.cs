@@ -21,7 +21,7 @@ public unsafe partial class Texture
         bool direct = data.IsCompressed && gd.SupportsBcTextures && (properties.OptimalTilingFeatures & required) == required;
         Format format = direct ? data.Format : RgbaFormat(data.IsSrgb);
         var texture = new Texture(gd, data.Width, data.Height, format, UploadUsage,
-            mipmapped: data.Levels.Length > 1, SamplerAddressMode.Repeat, name, storedMipLevels: (uint)data.Levels.Length)
+            data.Sampling, name, storedMipLevels: (uint)data.Levels.Length)
         {
             Key = key,
             IsBc5 = data.Format == Format.BC5UnormBlock,
@@ -93,6 +93,6 @@ public unsafe partial class Texture
         int level = 0;
         while (level + 1 < data.Levels.Length && Math.Max(Width, Height) >> (level + 1) >= preferredSize) level++;
         return new Texture(_gd, CookedTexture.Dimension(Width, level), CookedTexture.Dimension(Height, level),
-            data.DecodeLevel(level, reconstructNormal), data.IsSrgb, "KTX2 array blit source", mipmapped: false);
+            data.DecodeLevel(level, reconstructNormal), data.IsSrgb, "KTX2 array blit source", Sampling with { Mipmaps = false });
     }
 }

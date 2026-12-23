@@ -138,12 +138,13 @@ public sealed partial class AppServices
     /// when a pass first draws it. The caller owns the texture and disposes it after detaching it.
     /// </summary>
     /// <exception cref="FileNotFoundException">The image is not in the game package.</exception>
-    public Texture LoadTexture(string key, bool srgb = true, bool normal = false)
+    /// <param name="sampling">Replaces the filter, wrap mode and mipmaps of the import settings; null keeps them.</param>
+    public Texture LoadTexture(string key, bool srgb = true, bool normal = false, TextureSampling? sampling = null)
     {
         var kind = normal ? BuildAssetKind.Normal : srgb ? BuildAssetKind.Color : BuildAssetKind.Linear;
         using var stream = _openTexture(key, kind) ?? throw new FileNotFoundException(
             $"Texture '{key}' is not in the game package. Name it in a script string literal or a scene, or list it in build.extraAssets.", key);
-        return Texture.FromPackage(key, kind, stream);
+        return Texture.FromPackage(key, kind, stream, sampling);
     }
 
     /// <summary>

@@ -129,7 +129,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         else Screen.Reset();
         var frame = new Frame(projection, inverse, sun, new(camera.Position, Selected.Count), new(sunLight.Direction, enabled ? 1 : 0),
             new(lighting.SunColor, 0), new(lighting.SkyHorizon, 0), new(lighting.SkyZenith, 0), new(lighting.GroundColor, 0),
-            new(width, height, camera.Near, 0), fogGrid, weatherProjection, WeatherRendering.Intensities(state),
+            WebSceneRendering.Viewport(camera, width, height), fogGrid, weatherProjection, WeatherRendering.Intensities(state),
             reaches ? new(top, WeatherRendering.DepthRange, 0, 0) : default, drift, WeatherRendering.Lightning(weather),
             cloudShape, cloudWind, new(ambientOcclusion ? parameters.W : 0, reflections ? 1 : 0, ScreenSpaceMath.ReflectionFadeEnd, 0));
         // The half-resolution cloud march and its history, as Renderer.Clouds.cs prepares them.
@@ -501,8 +501,24 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             KtxFormat.BC1RgbSrgbBlock or KtxFormat.BC1RgbaSrgbBlock => "bc1-rgba-unorm-srgb",
             _ => throw new InvalidDataException($"Unsupported cooked texture format {data.Format}."),
         } : data.IsSrgb ? "rgba8unorm-srgb" : "rgba8unorm";
-        return AddTextureLevels(format, data.Width, data.Height, levels.SelectMany(level => level).ToArray(),
-            levels.Select(level => level.Length).ToArray());
+        return Sample(AddTextureLevels(format, data.Width, data.Height, levels.SelectMany(level => level).ToArray(),
+            levels.Select(level => level.Length).ToArray()), data.Sampling);
+    }
+
+    private static int AddTexture(int width, int height, bool srgb, byte[] rgba, TextureSampling? sampling = null) =>
+        Sample(AddTexture(width, height, srgb, rgba, sampling?.Mipmaps != false), sampling ?? TextureSampling.Default);
+
+    /// <summary>Gives the texture a sampler of its own unless each pass's default one already matches.</summary>
+    private static int Sample(int texture, TextureSampling sampling)
+    {
+        if (sampling.Filter != TextureFilter.Linear || sampling.Wrap != TextureWrap.Repeat)
+            TextureSampler(texture, sampling.Filter == TextureFilter.Point, sampling.Wrap switch
+            {
+                TextureWrap.Clamp => "clamp-to-edge",
+                TextureWrap.Mirror => "mirror-repeat",
+                _ => "repeat",
+            });
+        return texture;
     }
 
     public void Dispose()
@@ -564,7 +580,9 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     [JSImport("addMesh", "vulturedWeb")]
     private static partial int AddMesh(byte[] vertices, byte[] indices);
     [JSImport("addTexture", "vulturedWeb")]
-    private static partial int AddTexture(int width, int height, bool srgb, byte[] rgba);
+    private static partial int AddTexture(int width, int height, bool srgb, byte[] rgba, bool mipmaps);
+    [JSImport("textureSampler", "vulturedWeb")]
+    private static partial void TextureSampler(int texture, bool point, string wrap);
     [JSImport("drawMesh", "vulturedWeb")]
     private static partial void Draw(int mesh, int albedo, int normal, int mr, int occlusion, int emission, int height, int ramp,
         byte[] uniforms, byte[] palette, bool mirrored, bool blend, float distance, string video, bool occludes, int layers, int viewMask);

@@ -10,13 +10,60 @@ using StbImageSharp;
 
 namespace Vultured;
 
+public enum TextureFilter
+{
+    /// <summary>Blends neighbouring texels and mip levels.</summary>
+    Linear,
+    /// <summary>Shows the nearest texel as it is, for pixel art.</summary>
+    Point,
+}
+
+/// <summary>What a texture shows outside 0..1.</summary>
+public enum TextureWrap
+{
+    Repeat,
+    /// <summary>The edge texels.</summary>
+    Clamp,
+    /// <summary>The image again, mirrored every other time.</summary>
+    Mirror,
+}
+
+/// <summary>How a texture is sampled, from its import settings or from the script that creates or loads it.</summary>
+/// <param name="Mipmaps">Smaller copies for distant surfaces. Without them a minified texture shows its full-size texels.</param>
+public sealed record TextureSampling(TextureFilter Filter = TextureFilter.Linear, TextureWrap Wrap = TextureWrap.Repeat, bool Mipmaps = true)
+{
+    public static TextureSampling Default { get; } = new();
+
+    /// <summary>Hard-edged texels at every size, clamped at the borders.</summary>
+    public static TextureSampling PixelArt { get; } = new(TextureFilter.Point, TextureWrap.Clamp, Mipmaps: false);
+}
+
 /// <summary>Native, non-supercompressed KTX2 2D textures.</summary>
 internal static class CookedTexture
 {
     private static ReadOnlySpan<byte> Identifier => [0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A];
 
+    /// <summary>Key of the KTX2 metadata that holds a filter and wrap mode other than the defaults, as "Point Clamp".</summary>
+    private static ReadOnlySpan<byte> SamplingKey => "VulturedSampling\0"u8;
+
     internal sealed record Data(Format Format, int Width, int Height, byte[][] Levels)
     {
+        /// <summary>Its <see cref="TextureSampling.Mipmaps"/> says whether <see cref="Levels"/> is more than the base level.</summary>
+        public TextureSampling Sampling { get; init; } = TextureSampling.Default;
+
+        /// <summary>The texture sampled as <paramref name="sampling"/> says, which drops its mip levels or makes the missing ones.</summary>
+        public Data WithSampling(TextureSampling sampling)
+        {
+            var data = this with { Sampling = sampling };
+            if (!sampling.Mipmaps) return data with { Levels = Levels[..1] };
+            if (Levels.Length > 1 || Math.Max(Width, Height) == 1) return data;
+            return data with
+            {
+                Format = IsSrgb ? Format.R8G8B8A8Srgb : Format.R8G8B8A8Unorm,
+                Levels = MipChain(DecodeLevel(0), Width, Height, IsSrgb, sampling),
+            };
+        }
+
         public bool IsCompressed => BlockSize(Format) != 4;
         public bool IsSrgb => Format is Format.R8G8B8A8Srgb or Format.BC1RgbSrgbBlock or Format.BC1RgbaSrgbBlock
             or Format.BC3SrgbBlock or Format.BC7SrgbBlock;
@@ -46,17 +93,18 @@ internal static class CookedTexture
     public static bool IsKtx2(ReadOnlySpan<byte> bytes) => bytes.StartsWith(Identifier);
 
     public static void Write(Stream stream, ImageResult image, bool srgb, bool normal, bool lossless = false,
-        Bc7Quality quality = Bc7Quality.Balanced)
+        Bc7Quality quality = Bc7Quality.Balanced, TextureSampling? sampling = null)
     {
         // BC5 stores positive-Z, opaque tangent normals in two channels.
         for (int i = 3; normal && !lossless && i < image.Data.Length; i += 4)
             lossless = image.Data[i] != 255 || image.Data[i - 1] < 128;
         var format = lossless ? (srgb ? Format.R8G8B8A8Srgb : Format.R8G8B8A8Unorm)
             : normal ? Format.BC5UnormBlock : srgb ? Format.BC7SrgbBlock : Format.BC7UnormBlock;
-        Write(stream, image, format, quality);
+        Write(stream, image, format, quality, sampling);
     }
 
-    internal static void Write(Stream stream, ImageResult image, Format format, Bc7Quality quality = Bc7Quality.Balanced)
+    internal static void Write(Stream stream, ImageResult image, Format format, Bc7Quality quality = Bc7Quality.Balanced,
+        TextureSampling? sampling = null)
     {
         int blockSize = BlockSize(format);
         bool rgba = blockSize == 4;
@@ -64,26 +112,38 @@ internal static class CookedTexture
         if (image.Width <= 0 || image.Height <= 0 || (long)image.Width * image.Height * 4 != image.Data.Length)
             throw new ArgumentException("Expected a complete RGBA8 image.", nameof(image));
         if (!Enum.IsDefined(quality)) throw new ArgumentOutOfRangeException(nameof(quality));
-        int count = 1 + BitOperations.Log2((uint)Math.Max(image.Width, image.Height));
-        byte[] source = image.Data;
-        int width = image.Width, height = image.Height;
-        var levels = new byte[count][];
-        for (int level = 0; level < count; level++)
-        {
-            levels[level] = rgba ? source : EncodeBlocks(source, width, height, format, blockSize, quality);
-            if (level + 1 == count) break;
-            source = Downsample(source, width, height, srgb);
-            (width, height) = (Dimension(width, 1), Dimension(height, 1));
-        }
-        WriteLevels(stream, new Data(format, image.Width, image.Height, levels));
+        sampling ??= TextureSampling.Default;
+        var levels = MipChain(image.Data, image.Width, image.Height, srgb, sampling);
+        if (!rgba)
+            for (int level = 0; level < levels.Length; level++)
+                levels[level] = EncodeBlocks(levels[level], Dimension(image.Width, level), Dimension(image.Height, level), format, blockSize, quality);
+        WriteLevels(stream, new Data(format, image.Width, image.Height, levels) { Sampling = sampling });
+    }
+
+    private static byte[][] MipChain(byte[] source, int width, int height, bool srgb, TextureSampling sampling)
+    {
+        var levels = new byte[sampling.Mipmaps ? 1 + BitOperations.Log2((uint)Math.Max(width, height)) : 1][];
+        levels[0] = source;
+        for (int level = 1; level < levels.Length; level++)
+            levels[level] = Downsample(levels[level - 1], Dimension(width, level - 1), Dimension(height, level - 1), srgb);
+        return levels;
+    }
+
+    /// <summary>The same texture sampled another way (see <see cref="Data.WithSampling"/>).</summary>
+    public static byte[] Resample(byte[] ktx, TextureSampling sampling)
+    {
+        using var output = new MemoryStream();
+        WriteLevels(output, ReadData(new MemoryStream(ktx, writable: false)).WithSampling(sampling));
+        return output.ToArray();
     }
 
     /// <summary>
     /// The texture with its largest mip levels dropped until neither side exceeds <paramref name="maxColor"/> for an sRGB
     /// texture or <paramref name="maxData"/> for a linear one: the smaller levels are already in the file, so this costs no
-    /// resampling. A texture already within the size is returned as it is.
+    /// resampling. A texture already within the size is returned as it is, and so is one without mip levels unless
+    /// <paramref name="resample"/> is set.
     /// </summary>
-    public static byte[] Limit(byte[] ktx, int maxColor, int maxData)
+    public static byte[] Limit(byte[] ktx, int maxColor, int maxData, bool resample = false)
     {
         using var input = new MemoryStream(ktx, writable: false);
         var data = ReadData(input, out _);
@@ -91,9 +151,21 @@ internal static class CookedTexture
         var maxSize = data.IsSrgb ? maxColor : maxData;
         var skip = 0;
         while (skip + 1 < data.Levels.Length && Math.Max(Dimension(data.Width, skip), Dimension(data.Height, skip)) > maxSize) skip++;
-        if (skip == 0) return ktx;
         using var output = new MemoryStream();
-        WriteLevels(output, new Data(data.Format, Dimension(data.Width, skip), Dimension(data.Height, skip), data.Levels[skip..]));
+        if (resample && data.Levels.Length == 1 && Math.Max(data.Width, data.Height) > maxSize)
+        {
+            var (pixels, width, height) = (data.DecodeLevel(0), data.Width, data.Height);
+            while (Math.Max(width, height) > maxSize)
+            {
+                pixels = Downsample(pixels, width, height, data.IsSrgb);
+                (width, height) = (Dimension(width, 1), Dimension(height, 1));
+            }
+            Write(output, new ImageResult { Width = width, Height = height, Data = pixels, Comp = ColorComponents.RedGreenBlueAlpha },
+                data.IsSrgb, data.Format == Format.BC5UnormBlock, lossless: !data.IsCompressed, sampling: data.Sampling);
+            return output.ToArray();
+        }
+        if (skip == 0) return ktx;
+        WriteLevels(output, data with { Width = Dimension(data.Width, skip), Height = Dimension(data.Height, skip), Levels = data.Levels[skip..] });
         return output.ToArray();
     }
 
@@ -124,7 +196,12 @@ internal static class CookedTexture
         int count = levels.Length;
         int dfdOffset = 80 + count * 24;
         int dfdLength = 28 + samples.Length * 16;
-        int dataOffset = Align(dfdOffset + dfdLength, blockSize);
+        var sampling = texture.Sampling with { Mipmaps = true };
+        byte[] entry = sampling == TextureSampling.Default ? []
+            : [.. SamplingKey, .. Encoding.ASCII.GetBytes($"{sampling.Filter} {sampling.Wrap}\0")];
+        int metadataOffset = dfdOffset + dfdLength;
+        int metadataLength = entry.Length == 0 ? 0 : Align(4 + entry.Length, 4);
+        int dataOffset = Align(metadataOffset + metadataLength, blockSize);
         var offsets = new long[count];
         var lengths = new int[count];
         // KTX2 stores the smallest levels first, with the index in base-to-smallest order.
@@ -149,7 +226,8 @@ internal static class CookedTexture
         writer.Write(0); // supercompressionScheme
         writer.Write(dfdOffset);
         writer.Write(dfdLength);
-        writer.Write(0L); // no key/value data
+        writer.Write(metadataLength == 0 ? 0 : metadataOffset);
+        writer.Write(metadataLength);
         writer.Write(0L); // no supercompression global data
         writer.Write(0L);
         for (int level = 0; level < count; level++)
@@ -177,7 +255,13 @@ internal static class CookedTexture
             writer.Write(0); // sample lower
             writer.Write(rgba ? 255u : uint.MaxValue);
         }
-        writer.Write(new byte[dataOffset - dfdOffset - dfdLength]);
+        if (metadataLength > 0)
+        {
+            writer.Write(entry.Length);
+            writer.Write(entry);
+            writer.Write(new byte[metadataLength - 4 - entry.Length]);
+        }
+        writer.Write(new byte[dataOffset - metadataOffset - metadataLength]);
 
         for (int level = count - 1; level >= 0; level--) writer.Write(levels[level]);
     }
@@ -319,24 +403,56 @@ internal static class CookedTexture
         Array.Sort(index, (a, b) => a.Offset.CompareTo(b.Offset));
 
         var levels = new byte[count][];
-        Span<byte> skip = stackalloc byte[4096];
+        var skip = new byte[4096];
+        var sampling = TextureSampling.Default;
+        long metadataOffset = BinaryPrimitives.ReadUInt32LittleEndian(header[44..]);
+        int metadataLength = BinaryPrimitives.ReadInt32LittleEndian(header[48..]);
+        if (metadataLength is > 0 and <= 1 << 16 && metadataOffset >= position && metadataOffset + metadataLength <= index[0].Offset)
+        {
+            SkipTo(metadataOffset);
+            var metadata = new byte[metadataLength];
+            stream.ReadExactly(metadata);
+            position = metadataOffset + metadataLength;
+            sampling = ReadSampling(metadata);
+        }
         foreach (var (level, offset, length) in index)
         {
             if (offset < position) throw new InvalidDataException("Overlapping KTX2 levels.");
+            SkipTo(offset);
+            levels[level] = GC.AllocateUninitializedArray<byte>(length);
+            stream.ReadExactly(levels[level]);
+            position = offset + length;
+        }
+        return new Data(format, width, height, levels) { Sampling = sampling with { Mipmaps = count > 1 || Math.Max(width, height) == 1 } };
+
+        void SkipTo(long offset)
+        {
             if (stream.CanSeek) stream.Position = start + offset;
             else
                 for (long gap = offset - position; gap > 0;)
                 {
                     int bytes = (int)Math.Min(skip.Length, gap);
-                    stream.ReadExactly(skip[..bytes]);
+                    stream.ReadExactly(skip, 0, bytes);
                     gap -= bytes;
                 }
-
-            levels[level] = GC.AllocateUninitializedArray<byte>(length);
-            stream.ReadExactly(levels[level]);
-            position = offset + length;
         }
-        return new Data(format, width, height, levels);
+    }
+
+    // KTX2 key/value data: entries of a length, a null-terminated key and a value, padded to four bytes.
+    private static TextureSampling ReadSampling(ReadOnlySpan<byte> metadata)
+    {
+        while (metadata.Length >= 4)
+        {
+            int length = BinaryPrimitives.ReadInt32LittleEndian(metadata);
+            if (length < 0 || length > metadata.Length - 4) break;
+            var entry = metadata.Slice(4, length);
+            if (entry.StartsWith(SamplingKey)
+                && Encoding.ASCII.GetString(entry[SamplingKey.Length..].TrimEnd((byte)0)).Split(' ') is [var filter, var wrap]
+                && Enum.TryParse<TextureFilter>(filter, out var parsedFilter) && Enum.TryParse<TextureWrap>(wrap, out var parsedWrap))
+                return new(parsedFilter, parsedWrap);
+            metadata = metadata[Math.Min(metadata.Length, Align(4 + length, 4))..];
+        }
+        return TextureSampling.Default;
     }
 
     private static byte[] DecodeBlocks(byte[] source, int width, int height, Format format, bool reconstructNormal)

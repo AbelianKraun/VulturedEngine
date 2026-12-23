@@ -46,6 +46,18 @@ public sealed class ScriptedRenderingTests
     }
 
     [Fact]
+    public void Script_chooses_neutral_tone_mapping()
+    {
+        var scene = Run(s => s.Rendering.PostProcessing.ToneMapping = ToneMapping.Neutral);
+        Assert.Equal(1, Finish(scene).W);
+        Assert.Equal(ToneMapping.Neutral, RoundTrip(scene).Rendering.PostProcessing.ToneMapping);
+        scene.Clear();
+        Assert.Equal(0, Finish(scene).W);
+
+        static Vector4 Finish(Scene scene) => PostUniforms.Create(scene.Rendering.PostProcessing, 1, 0, 0).Finish;
+    }
+
+    [Fact]
     public void Script_configures_ray_effects_and_mirror_budget()
     {
         var grid = new ProbeGrid(new(1, 2, 3), 1.5f, 4, 5, 6);

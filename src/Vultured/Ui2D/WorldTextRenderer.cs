@@ -70,7 +70,7 @@ internal sealed unsafe class WorldTextRenderer : IDisposable
     {
         if (_atlases.TryGetValue(font, out var atlas)) return atlas;
         var texture = new Texture(_gd, WorldTextFont.AtlasWidth, font.AtlasHeight, font.Pixels,
-            srgb: false, "World text SDF atlas", mipmapped: false);
+            srgb: false, "World text SDF atlas", new TextureSampling(Mipmaps: false));
         try
         {
             atlas = new Atlas(texture, _createMaterial(texture));

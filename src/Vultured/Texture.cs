@@ -10,8 +10,8 @@ public unsafe partial class Texture : IDisposable
     private Image _image;
     private GpuAllocation _allocation;
     /// <summary>What a texture created without a device needs to create its image when a renderer first binds it.</summary>
-    private (ImageUsageFlags Usage, bool Mipmapped, SamplerAddressMode Address, string Name)? _deferred;
-    private (ImageUsageFlags Usage, bool Mipmapped, SamplerAddressMode Address, string Name) _creation;
+    private (ImageUsageFlags Usage, string Name)? _deferred;
+    private (ImageUsageFlags Usage, string Name) _creation;
 
     public ImageView View { get; private set; }
     public Sampler Sampler { get; private set; }
@@ -22,6 +22,8 @@ public unsafe partial class Texture : IDisposable
     public int Width { get; }
     public int Height { get; }
     public uint MipLevels { get; }
+    /// <summary>Its filter, wrap mode and mip levels, set when the texture was created or loaded.</summary>
+    public TextureSampling Sampling { get; }
     public Format PixelFormat { get; }
     /// <summary>Device-local bytes allocated for the image, including Vulkan padding.</summary>
     public ulong GpuBytes => _allocation.Size;
@@ -40,7 +42,7 @@ public unsafe partial class Texture : IDisposable
     {
         if (_deferred is not { } deferred || IsDisposed) return;
         _gd = device;
-        CreateImage(device, deferred.Usage, deferred.Mipmapped, deferred.Address, deferred.Name);
+        CreateImage(device, deferred.Usage, deferred.Name);
         _deferred = null;
         OnAttached();
     }
@@ -65,12 +67,10 @@ public unsafe partial class Texture : IDisposable
 
     /// <param name="srgb">True for colour images, false for data such as normal maps.</param>
     /// <param name="name">Debug name; defaults to the size.</param>
-    public Texture(GraphicsDevice gd, int width, int height, ReadOnlySpan<byte> rgba, bool srgb = true, string? name = null)
-        : this(gd, width, height, rgba, srgb, name, mipmapped: true) { }
-
-    internal Texture(GraphicsDevice gd, int width, int height, ReadOnlySpan<byte> rgba, bool srgb, string? name, bool mipmapped)
-        : this(gd, width, height, RgbaFormat(srgb), UploadUsage, mipmapped,
-            SamplerAddressMode.Repeat, name, rgba.Length)
+    /// <param name="sampling">Null filters linearly with mipmaps and repeats.</param>
+    public Texture(GraphicsDevice gd, int width, int height, ReadOnlySpan<byte> rgba, bool srgb = true, string? name = null,
+        TextureSampling? sampling = null)
+        : this(gd, width, height, RgbaFormat(srgb), UploadUsage, sampling ?? TextureSampling.Default, name, rgba.Length)
     {
         name ??= $"Texture {width}x{height}";
         try
@@ -91,8 +91,7 @@ public unsafe partial class Texture : IDisposable
     internal static Texture FromHdrHalf(GraphicsDevice gd, int width, int height, ReadOnlySpan<ushort> rgba, string name)
     {
         if (rgba.Length != (long)width * height * 4) throw new ArgumentException("Invalid HDR pixel count.", nameof(rgba));
-        var texture = new Texture(gd, width, height, Format.R16G16B16A16Sfloat, UploadUsage, false,
-            SamplerAddressMode.ClampToEdge, name);
+        var texture = new Texture(gd, width, height, Format.R16G16B16A16Sfloat, UploadUsage, ClampedLevel, name);
         try
         {
             var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(rgba);
@@ -112,11 +111,14 @@ public unsafe partial class Texture : IDisposable
     private protected const ImageUsageFlags UploadUsage =
         ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit | ImageUsageFlags.TransferSrcBit;
 
+    /// <summary>One linear, clamped level: images a pass draws each frame.</summary>
+    private protected static readonly TextureSampling ClampedLevel = new(Wrap: TextureWrap.Clamp, Mipmaps: false);
+
     private protected static Format RgbaFormat(bool srgb) => srgb ? Format.R8G8B8A8Srgb : Format.R8G8B8A8Unorm;
 
     /// <param name="gd">Null defers the image until a renderer binds the texture (see <see cref="Attach"/>).</param>
     private protected Texture(GraphicsDevice? gd, int width, int height, Format format, ImageUsageFlags usage,
-        bool mipmapped, SamplerAddressMode addressMode, string? name, int? rgbaLength = null, uint? storedMipLevels = null)
+        TextureSampling sampling, string? name, int? rgbaLength = null, uint? storedMipLevels = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
@@ -125,23 +127,24 @@ public unsafe partial class Texture : IDisposable
 
         Width = width;
         Height = height;
-        MipLevels = storedMipLevels ?? (mipmapped ? (uint)BitOperations.Log2((uint)Math.Max(width, height)) + 1 : 1);
+        Sampling = sampling;
+        MipLevels = storedMipLevels ?? (sampling.Mipmaps ? (uint)BitOperations.Log2((uint)Math.Max(width, height)) + 1 : 1);
         PixelFormat = format;
         name ??= $"Texture {width}x{height}";
         if (gd is null)
         {
             _gd = null!;
-            _deferred = (usage, mipmapped, addressMode, name);
+            _deferred = (usage, name);
             _detachable = true;
             return;
         }
         _gd = gd;
-        CreateImage(gd, usage, mipmapped, addressMode, name);
+        CreateImage(gd, usage, name);
     }
 
-    private void CreateImage(GraphicsDevice gd, ImageUsageFlags usage, bool mipmapped, SamplerAddressMode addressMode, string name)
+    private void CreateImage(GraphicsDevice gd, ImageUsageFlags usage, string name)
     {
-        _creation = (usage, mipmapped, addressMode, name);
+        _creation = (usage, name);
         var format = PixelFormat;
         var vk = gd.Vk;
         var imageInfo = new ImageCreateInfo
@@ -181,18 +184,25 @@ public unsafe partial class Texture : IDisposable
             View = view;
             gd.SetName(view, $"{name} view");
 
+            var filter = Sampling.Filter == TextureFilter.Point ? Filter.Nearest : Filter.Linear;
+            var addressMode = Sampling.Wrap switch
+            {
+                TextureWrap.Clamp => SamplerAddressMode.ClampToEdge,
+                TextureWrap.Mirror => SamplerAddressMode.MirroredRepeat,
+                _ => SamplerAddressMode.Repeat,
+            };
             var samplerInfo = new SamplerCreateInfo
             {
                 SType = StructureType.SamplerCreateInfo,
-                MagFilter = Filter.Linear,
-                MinFilter = Filter.Linear,
-                MipmapMode = SamplerMipmapMode.Linear,
+                MagFilter = filter,
+                MinFilter = filter,
+                MipmapMode = filter == Filter.Nearest ? SamplerMipmapMode.Nearest : SamplerMipmapMode.Linear,
                 AddressModeU = addressMode,
                 AddressModeV = addressMode,
                 AddressModeW = addressMode,
-                AnisotropyEnable = mipmapped && gd.MaxAnisotropy > 1,
+                AnisotropyEnable = MipLevels > 1 && filter == Filter.Linear && gd.MaxAnisotropy > 1,
                 MaxAnisotropy = gd.MaxAnisotropy,
-                MaxLod = mipmapped ? Vk.LodClampNone : 0,
+                MaxLod = MipLevels > 1 ? Vk.LodClampNone : 0,
             };
             vk.CreateSampler(gd.Device, in samplerInfo, null, out var sampler).ThrowOnError("vkCreateSampler");
             Sampler = sampler;
@@ -209,35 +219,39 @@ public unsafe partial class Texture : IDisposable
     }
 
     /// <param name="name">Debug name; defaults to the file name.</param>
-    public static Texture FromFile(GraphicsDevice gd, string path, bool srgb = true, string? name = null)
+    /// <param name="sampling">Null uses the sampling a KTX2 file stores, or else the default one.</param>
+    public static Texture FromFile(GraphicsDevice gd, string path, bool srgb = true, string? name = null, TextureSampling? sampling = null)
     {
         using var stream = File.OpenRead(path);
-        return FromStream(gd, stream, srgb, name ?? Path.GetFileName(path), path);
+        return FromStream(gd, stream, srgb, name ?? Path.GetFileName(path), path, sampling: sampling);
     }
 
-    public static Texture FromMemory(GraphicsDevice gd, ReadOnlySpan<byte> encoded, bool srgb = true, string? name = null)
+    public static Texture FromMemory(GraphicsDevice gd, ReadOnlySpan<byte> encoded, bool srgb = true, string? name = null,
+        TextureSampling? sampling = null)
     {
         using var stream = new MemoryStream(encoded.ToArray(), writable: false);
-        return FromStream(gd, stream, srgb, name);
+        return FromStream(gd, stream, srgb, name, sampling);
     }
 
-    /// <summary>Loads an encoded image. KTX2 provides its own colour space and mip levels.</summary>
-    public static Texture FromStream(GraphicsDevice gd, Stream stream, bool srgb = true, string? name = null) =>
-        FromStream(gd, stream, srgb, name, null);
+    /// <summary>Loads an encoded image. KTX2 provides its own colour space, mip levels and sampling.</summary>
+    /// <param name="sampling">Replaces the sampling a KTX2 file stores; null keeps it, or else uses the default one.</param>
+    public static Texture FromStream(GraphicsDevice gd, Stream stream, bool srgb = true, string? name = null, TextureSampling? sampling = null) =>
+        FromStream(gd, stream, srgb, name, null, sampling: sampling);
 
     internal static Texture FromStream(GraphicsDevice gd, Stream stream, bool srgb, string? name, string? key,
-        bool overrideKtxColorSpace = false)
+        bool overrideKtxColorSpace = false, TextureSampling? sampling = null)
     {
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         long position = stream.CanSeek ? stream.Position : 0;
         if (CookedTexture.ReadData(stream, out var prefix) is { } data)
         {
             if (overrideKtxColorSpace) data = data.WithColorSpace(srgb);
+            if (sampling is not null) data = data.WithSampling(sampling);
             return FromKtx2(gd, data, name, key, start);
         }
 
         var image = CookedTexture.ReadRaster(stream, position, prefix);
-        return new Texture(gd, image.Width, image.Height, image.Data, srgb, name) { Key = key };
+        return new Texture(gd, image.Width, image.Height, image.Data, srgb, name, sampling) { Key = key };
     }
 
 

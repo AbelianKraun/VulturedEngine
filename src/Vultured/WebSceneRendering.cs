@@ -11,6 +11,10 @@ internal static class WebSceneRendering
         return camera.ViewMatrix * projection;
     }
 
+    /// <summary>frame.view in mesh.wgsl. A far plane in W marks an orthographic camera, whose view depth is not clip W.</summary>
+    internal static Vector4 Viewport(Camera camera, int width, int height) =>
+        new(width, height, camera.Near, camera.Projection == ProjectionMode.Orthographic ? camera.Far : 0);
+
     internal static Matrix4x4 SunProjection(Camera camera, float aspect, Lighting lighting, Vector3 sun, int resolution)
     {
         var range = Math.Clamp(lighting.ShadowDistance, camera.Near, camera.Far);

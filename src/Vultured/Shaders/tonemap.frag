@@ -6,7 +6,7 @@ layout(location = 0) out vec4 outColor;
 layout(set = 0, binding = 0) uniform sampler2D source;
 layout(push_constant) uniform Params {
     vec4 grade;  // x = contrast, y = saturation, z = temperature (-1..1), w = exposure
-    vec4 finish; // x = vignette, y = film grain, z = frame number for the grain
+    vec4 finish; // x = vignette, y = film grain, z = frame number for the grain, w = 1 for neutral tone mapping
 } params;
 
 // Narkowicz's fit of the ACES filmic curve: maps unbounded light to 0..1 with a soft shoulder.
@@ -35,7 +35,7 @@ void main() {
     // Contrast: a power curve pivoting on middle grey (0.18), so it leaves mid tones where they are.
     color = 0.18 * pow(color / 0.18, vec3(params.grade.x));
 
-    vec3 mapped = aces(color);
+    vec3 mapped = params.finish.w > 0.5 ? min(color, 1.0) : aces(color);
 
     // Vignette: darken by distance from the centre, 0 at the middle, 1 at the corners.
     float corner = length(uv - 0.5) * 1.4142136;

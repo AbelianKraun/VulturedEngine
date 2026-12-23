@@ -13,8 +13,8 @@ namespace Vultured;
 public class Texture : IDisposable
 {
     /// <summary>An image of the game package; its pixels stay in the package.</summary>
-    internal Texture(string assetKey, BuildAssetKind kind, int width, int height, uint mipLevels)
-        : this(width, height, mipLevels, kind == BuildAssetKind.Color)
+    internal Texture(string assetKey, BuildAssetKind kind, int width, int height, uint mipLevels, TextureSampling sampling)
+        : this(width, height, mipLevels, kind == BuildAssetKind.Color, sampling)
     {
         AssetKey = assetKey;
         Kind = kind;
@@ -25,8 +25,10 @@ public class Texture : IDisposable
     /// <param name="gd">The value of <c>App.Graphics</c>; the browser has one device, so it is not read.</param>
     /// <param name="srgb">True for colour images, false for data such as normal maps.</param>
     /// <param name="name">Debug name; the browser does not use it.</param>
-    public Texture(GraphicsDevice gd, int width, int height, ReadOnlySpan<byte> rgba, bool srgb = true, string? name = null)
-        : this(width, height, FullMipLevels(width, height), srgb)
+    /// <param name="sampling">Null filters linearly with mipmaps and repeats.</param>
+    public Texture(GraphicsDevice gd, int width, int height, ReadOnlySpan<byte> rgba, bool srgb = true, string? name = null,
+        TextureSampling? sampling = null)
+        : this(width, height, sampling?.Mipmaps == false ? 1 : FullMipLevels(width, height), srgb, sampling)
     {
         if (rgba.Length != width * height * 4)
             throw new ArgumentException($"Expected {width * height * 4} bytes of RGBA8, got {rgba.Length}.", nameof(rgba));
@@ -34,7 +36,7 @@ public class Texture : IDisposable
         Kind = srgb ? BuildAssetKind.Color : BuildAssetKind.Linear;
     }
 
-    private protected Texture(int width, int height, uint mipLevels, bool srgb)
+    private protected Texture(int width, int height, uint mipLevels, bool srgb, TextureSampling? sampling = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
@@ -42,6 +44,7 @@ public class Texture : IDisposable
         Height = height;
         MipLevels = mipLevels;
         Srgb = srgb;
+        Sampling = sampling ?? new(Wrap: TextureWrap.Clamp, Mipmaps: mipLevels > 1);
     }
 
     /// <summary>Asset key scripts may set for their own bookkeeping, as on desktop. <c>App.LoadTexture</c> sets the key it loaded.</summary>
@@ -50,6 +53,8 @@ public class Texture : IDisposable
     public int Height { get; }
     /// <summary>The mip levels the player uploads: the package's for a loaded image, a full chain for pixels, 1 for a <see cref="DynamicTexture"/>.</summary>
     public uint MipLevels { get; }
+    /// <summary>Its filter, wrap mode and mip levels, set when the texture was created or loaded.</summary>
+    public TextureSampling Sampling { get; }
 
     /// <summary>The game-package key the player reads the pixels from; null for pixels and dynamic textures.</summary>
     internal string? AssetKey { get; }
@@ -64,24 +69,25 @@ public class Texture : IDisposable
     public virtual void Dispose() => IsDisposed = true;
 
     /// <summary>The browser has no file system: load project images with <c>App.LoadTexture</c> or read them with <c>App.OpenAsset</c> and <see cref="FromStream"/>.</summary>
-    public static Texture FromFile(GraphicsDevice gd, string path, bool srgb = true, string? name = null) =>
+    public static Texture FromFile(GraphicsDevice gd, string path, bool srgb = true, string? name = null, TextureSampling? sampling = null) =>
         throw new PlatformNotSupportedException("The browser player has no file system. Use App.LoadTexture with the asset key.");
 
     /// <summary>Decodes a PNG, JPEG or KTX2 image. KTX2 keeps its own colour space, as on desktop.</summary>
-    public static Texture FromMemory(GraphicsDevice gd, ReadOnlySpan<byte> encoded, bool srgb = true, string? name = null)
+    public static Texture FromMemory(GraphicsDevice gd, ReadOnlySpan<byte> encoded, bool srgb = true, string? name = null,
+        TextureSampling? sampling = null)
     {
         using var stream = new MemoryStream(encoded.ToArray(), writable: false);
-        return FromStream(gd, stream, srgb, name);
+        return FromStream(gd, stream, srgb, name, sampling);
     }
 
     /// <inheritdoc cref="FromMemory"/>
-    public static Texture FromStream(GraphicsDevice gd, Stream stream, bool srgb = true, string? name = null)
+    public static Texture FromStream(GraphicsDevice gd, Stream stream, bool srgb = true, string? name = null, TextureSampling? sampling = null)
     {
         long position = stream.CanSeek ? stream.Position : 0;
         if (CookedTexture.ReadData(stream, out var prefix) is { } data)
-            return new Texture(gd, data.Width, data.Height, data.DecodeLevel(0), data.IsSrgb, name);
+            return new Texture(gd, data.Width, data.Height, data.DecodeLevel(0), data.IsSrgb, name, sampling ?? data.Sampling);
         var image = CookedTexture.ReadRaster(stream, position, prefix);
-        return new Texture(gd, image.Width, image.Height, image.Data, srgb, name);
+        return new Texture(gd, image.Width, image.Height, image.Data, srgb, name, sampling);
     }
 
     /// <summary>1x1 texture of a single colour, given as linear RGBA in 0..1.</summary>
@@ -96,13 +102,17 @@ public class Texture : IDisposable
     /// The image <paramref name="key"/> of the game package, read from <paramref name="stream"/> only for its size: a
     /// cooked KTX2 texture or a raw PNG or JPEG copied by <c>build.extraAssets</c>.
     /// </summary>
-    internal static Texture FromPackage(string key, BuildAssetKind kind, Stream stream)
+    internal static Texture FromPackage(string key, BuildAssetKind kind, Stream stream, TextureSampling? sampling = null)
     {
         long position = stream.CanSeek ? stream.Position : 0;
         if (CookedTexture.ReadData(stream, out var prefix) is { } data)
-            return new Texture(key, kind, data.Width, data.Height, (uint)Math.Max(1, data.Levels.Length));
+        {
+            if (sampling is not null) data = data.WithSampling(sampling);
+            return new Texture(key, kind, data.Width, data.Height, (uint)data.Levels.Length, data.Sampling);
+        }
         var image = CookedTexture.ReadRaster(stream, position, prefix);
-        return new Texture(key, kind, image.Width, image.Height, FullMipLevels(image.Width, image.Height));
+        sampling ??= TextureSampling.Default;
+        return new Texture(key, kind, image.Width, image.Height, sampling.Mipmaps ? FullMipLevels(image.Width, image.Height) : 1, sampling);
     }
 
     private static uint FullMipLevels(int width, int height) => (uint)Math.Floor(Math.Log2(Math.Max(1, Math.Max(width, height)))) + 1;

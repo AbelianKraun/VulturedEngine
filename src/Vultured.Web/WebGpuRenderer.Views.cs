@@ -31,7 +31,7 @@ internal sealed partial class WebGpuRenderer
             var frame = _frame with
             {
                 ViewProjection = projection, InverseViewProjection = inverse, Eye = new(camera.Position, _frame.Eye.W),
-                View = new(width, height, camera.Near, 0), FogGrid = default, ScreenSpace = new(0, 0, 0, 1),
+                View = WebSceneRendering.Viewport(camera, width, height), FogGrid = default, ScreenSpace = new(0, 0, 0, 1),
             };
             var post = PostUniforms.Create(view.PostProcessing ?? rendering.PostProcessing, view.Exposure ?? rendering.Exposure,
                 view.BloomStrength ?? rendering.BloomStrength, (ulong)_frameNumber);

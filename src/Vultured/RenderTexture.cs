@@ -19,7 +19,7 @@ public sealed unsafe class RenderTexture : Texture
 
     public RenderTexture(GraphicsDevice gd, int width, int height, bool withDepth = false, string? name = null)
         : base(gd, width, height, AttachmentFormat, ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.SampledBit,
-            mipmapped: false, SamplerAddressMode.ClampToEdge, name ?? $"Render texture {width}x{height}")
+            ClampedLevel, name ?? $"Render texture {width}x{height}")
     {
         try
         {

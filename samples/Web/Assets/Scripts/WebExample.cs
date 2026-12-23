@@ -67,6 +67,11 @@ public sealed class WebExample : Behaviour
     private int _securityStep;
     private ViewTexture? _securityOutput;
     private View? _securityView;
+    private bool _pixelWasDown;
+    private Node? _pixelBay;
+    private Texture? _pixelSprite;
+    private Texture? _pixelChecker;
+    private (Vector3 Position, Vector3 Target, float Exposure, float Bloom, bool Fxaa) _beforePixels;
 #if VULTURED_BROWSER
     private bool _mouseWasDown;
 #endif
@@ -91,6 +96,8 @@ public sealed class WebExample : Behaviour
         _pulse?.Dispose();
         _window?.Dispose();
         _checker?.Dispose();
+        _pixelSprite?.Dispose();
+        _pixelChecker?.Dispose();
     }
 
     public override void Update(Vultured.Time time)
@@ -436,6 +443,7 @@ public sealed class WebExample : Behaviour
         UpdateMeshes(keyboard.IsKeyPressed(Key.X), (float)time.Total);
         UpdateDecals(keyboard.IsKeyPressed(Key.Y));
         UpdateSecurityCamera(keyboard.IsKeyPressed(Key.Z), (float)time.Total);
+        UpdatePixelArt(keyboard.IsKeyPressed(Key.Number3));
 
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
@@ -454,7 +462,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     U  frost     2  gui     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     2  gui     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     3  2D view     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         if (_frostStep > 0)
         {
@@ -834,6 +842,65 @@ public sealed class WebExample : Behaviour
         }
         App.Materials.Assign(sphere, name);
         Log.Info($"Shading: {name}.");
+    }
+
+    // 3 shows pixel art in 2D, above the scene: an orthographic main camera, a point light, a sprite the script draws and a
+    // project image it loads, both sampled as pixel art, and Neutral tone mapping with exposure 1 and no bloom, so the
+    // colours reach the screen as authored. The next press goes back.
+    private void UpdatePixelArt(bool down)
+    {
+        var pressed = down && !_pixelWasDown;
+        _pixelWasDown = down;
+        if (!pressed) return;
+        var camera = Scene.MainCamera;
+        var rendering = Scene.Rendering;
+        if (_pixelBay is null)
+        {
+            string[] heart = [".kk..kk.", "krrkkrrk", "krwrrrrk", "krrrrrrk", ".krrrrk.", "..krrk..", "...kk...", "........"];
+            var pixels = new byte[8 * 8 * 4];
+            for (var i = 0; i < 64; i++)
+            {
+                byte[] color = heart[i / 8][i % 8] switch { 'k' => [38, 20, 40, 255], 'r' => [228, 59, 68, 255], 'w' => [255, 255, 255, 255], _ => [0, 0, 0, 0] };
+                color.CopyTo(pixels, i * 4);
+            }
+            _pixelSprite = new Texture(App.Graphics, 8, 8, pixels, sampling: TextureSampling.PixelArt);
+            _pixelChecker = App.LoadTexture("checker.png", sampling: TextureSampling.PixelArt);
+
+            _pixelBay = Scene.Root.Add(new Node("Pixel art bay") { Visible = false, Transform = { Position = new(0, 60, 0) } });
+            var data = MeshData.Plane();
+            void Quad(string name, Texture image, Vector3 position, float size)
+            {
+                var material = App.CreateMaterial(Vector4.One, image);
+                material.AlphaMode = AlphaMode.Mask;
+                var quad = _pixelBay.Add(new Node(name, App.CreateMesh(data), material));
+                quad.Transform.Position = position;
+                quad.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, System.MathF.PI / 2);
+                quad.Transform.Scale = new(size);
+            }
+            Quad("Pixel wall", _pixelChecker, Vector3.Zero, 8);
+            Quad("Pixel heart", _pixelSprite, new(0, 0, 0.4f), 2);
+            var lamp = _pixelBay.Add(new Node("Pixel lamp") { Components = new() { PointLight = new() { Color = new(1, 0.8f, 0.5f), Intensity = 8, Range = 6 } } });
+            lamp.Transform.Position = new(-1.4f, 1, 1.6f);
+        }
+        _pixelBay.Visible = !_pixelBay.Visible;
+        if (_pixelBay.Visible)
+        {
+            _beforePixels = (camera.Position, camera.Position + camera.Forward, rendering.Exposure, rendering.BloomStrength, rendering.PostProcessing.Fxaa);
+            camera.Projection = ProjectionMode.Orthographic;
+            camera.OrthographicSize = 1.6f;
+            camera.Position = new(0, 60, 8);
+            camera.LookAt(new(0, 60, 0));
+            (rendering.Exposure, rendering.BloomStrength, rendering.PostProcessing.Fxaa) = (1, 0, false);
+            rendering.PostProcessing.ToneMapping = ToneMapping.Neutral;
+        }
+        else
+        {
+            camera.Projection = ProjectionMode.Perspective;
+            camera.Position = _beforePixels.Position;
+            camera.LookAt(_beforePixels.Target);
+            (rendering.Exposure, rendering.BloomStrength, rendering.PostProcessing.Fxaa) = (_beforePixels.Exposure, _beforePixels.Bloom, _beforePixels.Fxaa);
+            rendering.PostProcessing.ToneMapping = ToneMapping.Aces;
+        }
     }
 
     private void UpdateDecals(bool down)

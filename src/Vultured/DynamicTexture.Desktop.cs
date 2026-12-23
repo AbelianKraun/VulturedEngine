@@ -26,7 +26,7 @@ public sealed unsafe partial class DynamicTexture : Texture
     }
 
     private DynamicTexture(GraphicsDevice? gd, int width, int height, byte[] rgba, bool srgb, string name)
-        : base(gd, width, height, RgbaFormat(srgb), UploadUsage, mipmapped: true, SamplerAddressMode.ClampToEdge, name)
+        : base(gd, width, height, RgbaFormat(srgb), UploadUsage, new TextureSampling(Wrap: TextureWrap.Clamp), name)
     {
         _rgba = rgba;
         _srgb = srgb;

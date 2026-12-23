@@ -171,10 +171,11 @@ public sealed partial class AppServices
     public string AssetPath(string relativePath) => _assetPath(relativePath);
 
     /// <summary>Loads a texture from the game assets. The caller owns the texture and must dispose it after detaching it.</summary>
-    public Texture LoadTexture(string key, bool srgb = true, bool normal = false)
+    /// <param name="sampling">Replaces the filter, wrap mode and mipmaps of the import settings; null keeps them.</param>
+    public Texture LoadTexture(string key, bool srgb = true, bool normal = false, TextureSampling? sampling = null)
     {
         using var stream = OpenTextureStream?.Invoke(key, srgb && !normal, normal) ?? OpenAsset(key);
-        return Texture.FromStream(Graphics, stream, srgb && !normal, key, key);
+        return Texture.FromStream(Graphics, stream, srgb && !normal, key, key, sampling: sampling);
     }
 
     /// <summary>A paintable texture released on exit; the same call works in the browser player.</summary>

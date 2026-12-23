@@ -9,7 +9,7 @@ namespace Vultured;
 /// vectors to the matching passes in mesh.wgsl.
 /// </summary>
 /// <param name="Grade">Contrast, saturation, temperature, exposure.</param>
-/// <param name="Finish">Vignette, film grain, frame number for the grain, unused.</param>
+/// <param name="Finish">Vignette, film grain, frame number for the grain, <see cref="ToneMapping"/>.</param>
 /// <param name="Effects">Strength of each bloom level added to the HDR image, 1 with FXAA on, unused, unused.</param>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct PostUniforms(Vector4 Grade, Vector4 Finish, Vector4 Effects)
@@ -22,7 +22,7 @@ internal readonly record struct PostUniforms(Vector4 Grade, Vector4 Finish, Vect
 
     internal static PostUniforms Create(PostProcessSettings settings, float exposure, float bloomStrength, ulong frame) =>
         new(new Vector4(settings.Contrast, settings.Saturation, settings.Temperature, exposure),
-            new Vector4(settings.Vignette, settings.FilmGrain, frame % GrainPeriod, 0),
+            new Vector4(settings.Vignette, settings.FilmGrain, frame % GrainPeriod, (float)settings.ToneMapping),
             // Every level contributes, so dividing keeps the strength independent of the level count.
             new Vector4(bloomStrength / BloomLevels, settings.Fxaa ? 1 : 0, 0, 0));
 }

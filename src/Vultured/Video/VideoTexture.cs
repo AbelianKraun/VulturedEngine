@@ -12,7 +12,7 @@ public sealed unsafe class VideoTexture : Texture
 
     internal VideoTexture(GraphicsDevice gd, int width, int height)
         : base(gd, width, height, RgbaFormat(true), ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit,
-            mipmapped: false, SamplerAddressMode.ClampToEdge, $"Video {width}x{height}")
+            ClampedLevel, $"Video {width}x{height}")
     {
         _upload = RecordUpload;
     }

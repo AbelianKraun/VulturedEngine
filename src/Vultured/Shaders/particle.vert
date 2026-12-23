@@ -7,7 +7,7 @@ layout(push_constant) uniform Particles {
     vec4 right;
     vec4 up;
     vec4 params; // x = additive, y/z = camera near/far
-    vec4 eye;
+    vec4 eye; // xyz = camera position, w = 1; or the direction towards an orthographic camera, w = 0
 } particles;
 
 layout(location = 0) in vec4 inPositionSize; // xyz = centre, w = size
@@ -27,7 +27,7 @@ void main() {
     vec2 corner = corners[gl_VertexIndex];
     float size = inPositionSize.w;
     // The streak as seen from the eye: its part square to the view, so it shortens to a round quad when it points at the eye.
-    vec3 toEye = normalize(particles.eye.xyz - inPositionSize.xyz);
+    vec3 toEye = normalize(particles.eye.xyz - inPositionSize.xyz * particles.eye.w);
     vec3 streak = inStretch - toEye * dot(inStretch, toEye);
     float len = length(streak);
     vec3 world;

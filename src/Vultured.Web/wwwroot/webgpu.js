@@ -224,6 +224,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         uniform,
         ...[1, 2, 3, 4, 5].map(binding => ({ binding, visibility: fragment, texture: {} })),
         { binding: 6, visibility: fragment, sampler: {} },
+        // The sampler of each map above and of the height map, which follow their textures.
+        ...[140, 141, 142, 143, 144, 145].map(binding => ({ binding, visibility: fragment, sampler: {} })),
         // The height map of parallax relief and the toon ramp.
         { binding: 8, visibility: fragment, texture: {} },
         { binding: 9, visibility: fragment, texture: {} },
@@ -703,6 +705,16 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const sampler = device.createSampler({
         addressModeU: "repeat", addressModeV: "repeat", magFilter: "linear", minFilter: "linear", mipmapFilter: "linear",
     });
+    // Samplers of the textures whose import settings or script ask for point filtering or another wrap mode.
+    const textureSamplers = new Map();
+    function textureSampler(id, point, wrap) {
+        const key = `${point} ${wrap}`;
+        const filter = point ? "nearest" : "linear";
+        if (!textureSamplers.has(key)) textureSamplers.set(key, device.createSampler({
+            addressModeU: wrap, addressModeV: wrap, magFilter: filter, minFilter: filter, mipmapFilter: filter,
+        }));
+        textures.get(id).sampler = textureSamplers.get(key);
+    }
     const identityBuffer = upload(identity, GPUBufferUsage.STORAGE, "Vultured Web identity joint");
     const meshes = new Map();
     const textures = new Map();
@@ -817,7 +829,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const overlayImageGroup = id => overlayImageGroups.get(id) ?? overlayImageGroups.set(id, group(canvasLayout, [
         { binding: 0, resource: { buffer: overlayUniform } },
         { binding: 1, resource: textures.get(id).view },
-        { binding: 2, resource: particleSampler },
+        { binding: 2, resource: textures.get(id).sampler ?? particleSampler },
     ])).get(id);
     const worldTextUniform = buffer("Vultured Web world text", 16, GPUBufferUsage.UNIFORM);
     const worldTextSampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
@@ -839,8 +851,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     let trailSoftness;
     let trailDraw;
 
-    function addTexture(width, height, srgb, rgba, id = nextResource++) {
-        const mipLevelCount = Math.floor(Math.log2(Math.max(width, height))) + 1;
+    function addTexture(width, height, srgb, rgba, mipmaps = true, id = nextResource++) {
+        const mipLevelCount = mipmaps ? Math.floor(Math.log2(Math.max(width, height))) + 1 : 1;
         const texture = device.createTexture({
             label: "Vultured Web surface map", size: [width, height], mipLevelCount,
             format: srgb ? "rgba8unorm-srgb" : "rgba8unorm",
@@ -853,7 +865,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         textures.set(id, { texture, view: texture.createView() });
         return id;
     }
-    addTexture(1, 1, false, new Uint8Array([255, 255, 255, 255]), 0);
+    addTexture(1, 1, false, new Uint8Array([255, 255, 255, 255]), true, 0);
 
     // Runtime textures (DynamicTexture): one mip level, updated a rectangle at a time.
     function addDynamicTexture(width, height, srgb) {
@@ -900,7 +912,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         return { buffer: upload(new Float32Array(48), GPUBufferUsage.STORAGE, "Vultured Web no dynamic layer values"), mapsView: view, patternsView: view };
     })();
     // Still flow and a flat normal: the water maps when the settings name none.
-    addTexture(1, 1, false, new Uint8Array([128, 128, 255, 255]), -1);
+    addTexture(1, 1, false, new Uint8Array([128, 128, 255, 255]), true, -1);
 
     function addTextureLevels(format, width, height, bytes, lengths) {
         const blockBytes = format.startsWith("bc1") ? 8 : format.startsWith("bc") ? 16 : 0;
@@ -1295,9 +1307,11 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         }
         if (slot.palette) device.queue.writeBuffer(slot.palette, 0, palette);
         const views = maps.map(id => textures.get(id).view);
+        const samplers = maps.map(id => textures.get(id).sampler ?? sampler);
         const movie = video ? videoView(video) : null;
         if (movie) {
             views[0] = movie;
+            samplers[0] = sampler;
             // Keep the video colors independent of light and preserve the authored tint.
             new DataView(data.buffer, data.byteOffset).setFloat32(152, -2, true);
         }
@@ -1309,6 +1323,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 { binding: 0, resource: { buffer: slot.uniform } },
                 ...views.map((resource, i) => ({ binding: mapBindings[i], resource })),
                 { binding: 6, resource: sampler },
+                ...samplers.slice(0, 6).map((resource, i) => ({ binding: 140 + i, resource })),
                 { binding: 7, resource: { buffer: slot.palette ?? identityBuffer } },
                 { binding: 120, resource: { buffer: layers.buffer } },
                 { binding: 121, resource: layers.mapsView },
@@ -1559,7 +1574,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     function trailTextureGroup(texture) {
         const result = group(particleSpriteLayout, [
             { binding: 132, resource: textures.get(texture).view },
-            { binding: 133, resource: trailSampler },
+            { binding: 133, resource: textures.get(texture).sampler ?? trailSampler },
         ]);
         trailTextureGroups.set(texture, result);
         return result;
@@ -1568,7 +1583,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     function particleSpriteGroup(sprite) {
         const result = group(particleSpriteLayout, [
             { binding: 132, resource: textures.get(sprite).view },
-            { binding: 133, resource: particleSampler },
+            { binding: 133, resource: textures.get(sprite).sampler ?? particleSampler },
         ]);
         particleSpriteGroups.set(sprite, result);
         return result;
@@ -1919,6 +1934,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 meshes.delete(id);
             },
             addTexture,
+            textureSampler,
             addTextureLevels,
             releaseTexture(id) {
                 worldTextGroups.delete(id);

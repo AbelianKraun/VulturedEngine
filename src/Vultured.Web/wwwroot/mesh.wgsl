@@ -17,7 +17,7 @@ struct Frame {
     horizon: vec4f,
     zenith: vec4f,
     ground: vec4f,
-    view: vec4f,     // viewport width and height in pixels, near plane
+    view: vec4f,     // viewport width and height in pixels, near plane, far plane of an orthographic camera (0 in perspective)
     fog_grid: vec4f, // fog slices (0 without fog), log(far / near)
     weather_projection: mat4x4f, // the precipitation occlusion map, looking straight down
     weather: vec4f,         // rain, snow, wetness, snow cover
@@ -101,6 +101,12 @@ struct Fog {
 @group(1) @binding(4) var occlusion_map: texture_2d<f32>;
 @group(1) @binding(5) var emissive_map: texture_2d<f32>;
 @group(1) @binding(6) var surface_sampler: sampler;
+@group(1) @binding(140) var albedo_sampler: sampler;
+@group(1) @binding(141) var normal_sampler: sampler;
+@group(1) @binding(142) var metallic_roughness_sampler: sampler;
+@group(1) @binding(143) var occlusion_sampler: sampler;
+@group(1) @binding(144) var emissive_sampler: sampler;
+@group(1) @binding(145) var height_sampler: sampler;
 @group(1) @binding(7) var<storage, read> palette: array<mat4x4f>;
 @group(1) @binding(8) var height_map: texture_2d<f32>;
 @group(1) @binding(9) var toon_ramp: texture_2d<f32>;
@@ -186,7 +192,7 @@ fn surface_graph(base: LayeredSurface, uv: vec2f, uv_dx: vec2f, uv_dy: vec2f) ->
     if start == 0u { return base; }
     let header = surface_graphs[start].value;
     let count = min(u32(header.x), 64u);
-    let texel = textureSampleGrad(albedo_map, surface_sampler, uv, uv_dx, uv_dy).rgb;
+    let texel = textureSampleGrad(albedo_map, albedo_sampler, uv, uv_dx, uv_dy).rgb;
     var n: array<vec3f, 64>;
     for (var i = 0u; i < count; i++) {
         let row = surface_graphs[start + 1u + i];
@@ -222,7 +228,7 @@ fn surface_graph(base: LayeredSurface, uv: vec2f, uv_dx: vec2f, uv_dy: vec2f) ->
 }
 
 @fragment fn shadow_fragment(input: ShadowVaryings) {
-    let alpha = textureSample(albedo_map, surface_sampler, input.uv).a * instance.base_color.a;
+    let alpha = textureSample(albedo_map, albedo_sampler, input.uv).a * instance.base_color.a;
     if alpha < instance.surface.z { discard; }
 }
 
@@ -253,9 +259,9 @@ struct HullVaryings {
 }
 
 @fragment fn hull_fragment(input: HullVaryings) -> @location(0) vec4f {
-    let alpha = textureSample(albedo_map, surface_sampler, input.uv).a * instance.base_color.a;
+    let alpha = textureSample(albedo_map, albedo_sampler, input.uv).a * instance.base_color.a;
     if alpha < instance.surface.z { discard; }
-    let view_depth = (frame.view_projection * vec4f(input.position, 1)).w;
+    let view_depth = clip_view_depth(frame.view_projection * vec4f(input.position, 1));
     return vec4f(apply_fog(instance.outline.rgb, input.clip.xy, view_depth), 1);
 }
 
@@ -498,6 +504,23 @@ fn shadow(position: vec3f, normal: vec3f, light: vec3f) -> f32 {
     return mix(1.0, visibility / 9.0, smoothstep(0.0, 0.045, edge));
 }
 
+fn orthographic_view() -> bool { return frame.view.w > 0.0; }
+
+// View depth of a clip position: its w in perspective, linear in z for an orthographic camera, whose w is constant.
+fn clip_view_depth(clip: vec4f) -> f32 {
+    return select(clip.w, mix(frame.view.z, frame.view.w, clip.z), orthographic_view());
+}
+
+fn orthographic_forward() -> vec3f {
+    return normalize(vec3f(frame.view_projection[0].z, frame.view_projection[1].z, frame.view_projection[2].z));
+}
+
+// Towards the eye (viewDirectionFrom in common.glsl). An orthographic camera sees every point along the same direction.
+fn view_direction_from(position: vec3f) -> vec3f {
+    if orthographic_view() { return -orthographic_forward(); }
+    return direction(frame.eye_count.xyz - position);
+}
+
 // The froxel grid (fog_grid.glsl): exponential slices between the near and far planes.
 fn fog_slice_depth(slice: f32) -> f32 {
     return frame.view.z * exp(frame.fog_grid.y * slice / max(frame.fog_grid.x, 1.0));
@@ -508,9 +531,20 @@ fn fog_slice_coordinate(depth: f32, near: f32, log_depth_range: f32) -> f32 {
 }
 
 // Froxel and screen coordinates start at the top left, as fragment positions do; WebGPU NDC has Y up.
-fn fog_ray(uv: vec2f) -> vec3f {
+// A froxel column covers origin + direction * view depth.
+struct FogRay {
+    origin: vec3f,
+    direction: vec3f,
+};
+
+fn fog_ray(uv: vec2f) -> FogRay {
     let p = frame.inverse_view_projection * vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
-    return (p.xyz / p.w - frame.eye_count.xyz) / frame.view.z;
+    let near_point = p.xyz / p.w;
+    if orthographic_view() {
+        let forward = orthographic_forward();
+        return FogRay(near_point - forward * frame.view.z, forward);
+    }
+    return FogRay(frame.eye_count.xyz, (near_point - frame.eye_count.xyz) / frame.view.z);
 }
 
 // Light scattered towards the eye in front of a pixel at a view depth (fog_surface.glsl), and the transmittance.
@@ -1121,7 +1155,7 @@ struct Relief {
 };
 
 fn height_at(uv: vec2f, dx: vec2f, dy: vec2f) -> f32 {
-    return textureSampleGrad(height_map, surface_sampler, uv, dx, dy).r;
+    return textureSampleGrad(height_map, height_sampler, uv, dx, dy).r;
 }
 
 fn parallax(position: vec3f, normal: vec3f, uv: vec2f, dx: vec2f, dy: vec2f, dpdx_world: vec3f, dpdy_world: vec3f) -> Relief {
@@ -1141,7 +1175,7 @@ fn parallax(position: vec3f, normal: vec3f, uv: vec2f, dx: vec2f, dy: vec2f, dpd
     let distance_to_view = length(view_delta);
     var strength = 1.0 - smoothstep(25.0, 40.0, distance_to_view);
     if strength <= 0.0 { return result; }
-    let view_ray = view_delta / distance_to_view;
+    let view_ray = view_direction_from(position);
     let cosine = dot(n, view_ray);
     // Fade unreliable tangent rays out instead of displacing them an unbounded distance.
     strength *= smoothstep(0.025, 0.12, cosine);
@@ -1193,12 +1227,12 @@ fn parallax(position: vec3f, normal: vec3f, uv: vec2f, dx: vec2f, dy: vec2f, dpd
     let uv_dy = dpdy(input.uv);
     let relief = parallax(input.position, input.normal, input.uv, uv_dx, uv_dy, dpdx_world, dpdy_world);
     let uv = relief.uv;
-    let albedo = textureSampleGrad(albedo_map, surface_sampler, uv, uv_dx, uv_dy) * instance.base_color;
-    let mr = textureSampleGrad(metallic_roughness_map, surface_sampler, uv, uv_dx, uv_dy).gb;
-    let ao = textureSampleGrad(occlusion_map, surface_sampler, uv, uv_dx, uv_dy).r;
-    let emissive = textureSampleGrad(emissive_map, surface_sampler, uv, uv_dx, uv_dy).rgb * instance.emissive_occlusion.rgb;
+    let albedo = textureSampleGrad(albedo_map, albedo_sampler, uv, uv_dx, uv_dy) * instance.base_color;
+    let mr = textureSampleGrad(metallic_roughness_map, metallic_roughness_sampler, uv, uv_dx, uv_dy).gb;
+    let ao = textureSampleGrad(occlusion_map, occlusion_sampler, uv, uv_dx, uv_dy).r;
+    let emissive = textureSampleGrad(emissive_map, emissive_sampler, uv, uv_dx, uv_dy).rgb * instance.emissive_occlusion.rgb;
     // Z comes from X and Y, so two-channel BC5 maps and RGB maps read alike, as on desktop.
-    let mapped_xy = textureSampleGrad(normal_map, surface_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0;
+    let mapped_xy = textureSampleGrad(normal_map, normal_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0;
     let mapped_normal = vec3f(mapped_xy, sqrt(max(0.0, 1.0 - dot(mapped_xy, mapped_xy))));
     // Layer textures sample with derivatives too.
     let layered = apply_layers(surface_graph(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
@@ -1213,7 +1247,7 @@ fn parallax(position: vec3f, normal: vec3f, uv: vec2f, dx: vec2f, dy: vec2f, dpd
         let b = cross(n, t) * input.tangent.w;
         n = direction(t * mapped_normal.x * instance.surface.w + b * mapped_normal.y * instance.surface.w + n * mapped_normal.z);
     }
-    let v = direction(frame.eye_count.xyz - input.position);
+    let v = view_direction_from(input.position);
     let soaked = apply_decals(input.position, geometric_normal, bitcast<u32>(instance.layers.y), input.clip.xy,
         dpdx_world, dpdy_world, WeatheredSurface(n, layered.albedo, layered.metallic, max(layered.roughness, 0.045)));
     let weathered = weather_surface(input.position, geometric_normal, soaked);
@@ -1273,7 +1307,7 @@ fn parallax(position: vec3f, normal: vec3f, uv: vec2f, dx: vec2f, dy: vec2f, dpd
         result += light.color_offset.rgb * attenuation * light_cookie(light, input.position, dpdx_world, dpdy_world) *
             surface_light(n, coat_n, v, l, color, roughness, metallic, view_sheen);
     }
-    let view_depth = (frame.view_projection * vec4f(input.position, 1)).w;
+    let view_depth = clip_view_depth(frame.view_projection * vec4f(input.position, 1));
     return vec4f(apply_fog(result + emissive, input.clip.xy, view_depth), albedo.a);
 }
 
@@ -1285,9 +1319,9 @@ fn parallax(position: vec3f, normal: vec3f, uv: vec2f, dx: vec2f, dy: vec2f, dpd
     let uv_dx = dpdx(input.uv);
     let uv_dy = dpdy(input.uv);
     let uv = parallax(input.position, input.normal, input.uv, uv_dx, uv_dy, dpdx_world, dpdy_world).uv;
-    let albedo = textureSampleGrad(albedo_map, surface_sampler, uv, uv_dx, uv_dy) * instance.base_color;
-    let mr = textureSampleGrad(metallic_roughness_map, surface_sampler, uv, uv_dx, uv_dy).gb;
-    let mapped_xy = textureSampleGrad(normal_map, surface_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0;
+    let albedo = textureSampleGrad(albedo_map, albedo_sampler, uv, uv_dx, uv_dy) * instance.base_color;
+    let mr = textureSampleGrad(metallic_roughness_map, metallic_roughness_sampler, uv, uv_dx, uv_dy).gb;
+    let mapped_xy = textureSampleGrad(normal_map, normal_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0;
     let mapped_normal = vec3f(mapped_xy, sqrt(max(0.0, 1.0 - dot(mapped_xy, mapped_xy))));
     let layered = apply_layers(surface_graph(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
         clamp(instance.surface.y * mr.x, 0.045, 1.0)), uv, uv_dx, uv_dy), input.layer_uv);
@@ -1522,7 +1556,7 @@ fn glsl_mod1(x: f32, y: f32) -> f32 { return x - y * floor(x / y); }
     }
 
     let clip = frame.view_projection * vec4f(world_position, 1.0);
-    return PrecipitationVaryings(select(vec4f(0, 0, -1, 1), clip, effect.x > 0.0), uv, world_position, effect, clip.w);
+    return PrecipitationVaryings(select(vec4f(0, 0, -1, 1), clip, effect.x > 0.0), uv, world_position, effect, clip_view_depth(clip));
 }
 
 @fragment fn precipitation_fragment(input: PrecipitationVaryings) -> @location(0) vec4f {
@@ -1585,7 +1619,7 @@ override particle_additive: bool = false;
     let corner = corners[vertex];
     let size = position_size.w;
     // A velocity-stretched streak as particle.vert draws it: its part square to the view, head at the particle.
-    let to_eye = normalize(frame.eye_count.xyz - position_size.xyz);
+    let to_eye = view_direction_from(position_size.xyz);
     let streak = stretch - to_eye * dot(stretch, to_eye);
     let len = length(streak);
     var world: vec3f;
@@ -1600,7 +1634,7 @@ override particle_additive: bool = false;
         world = position_size.xyz + (particle_axes.right.xyz * rotated.x + particle_axes.up.xyz * rotated.y) * size;
     }
     let clip = frame.view_projection * vec4f(world, 1.0);
-    return ParticleVaryings(clip, vec2f(corner.x + 0.5, 0.5 - corner.y), color, rotation_softness.y, clip.w);
+    return ParticleVaryings(clip, vec2f(corner.x + 0.5, 0.5 - corner.y), color, rotation_softness.y, clip_view_depth(clip));
 }
 
 @fragment fn particle_fragment(input: ParticleVaryings) -> @location(0) vec4f {
@@ -1614,10 +1648,10 @@ fn soft_blended(color: vec4f, pixel_position: vec2f, view_depth: f32, softness: 
     if softness > 0.0 {
         let depth = textureLoad(particle_scene_depth, vec2u(pixel_position), 0);
         if depth < 1.0 {
-            // The view depth of the opaque surface behind the pixel: the w its world position projects to.
+            // The view depth of the opaque surface behind the pixel, from its world position.
             let pixel = pixel_position / frame.view.xy;
             let scene = frame.inverse_view_projection * vec4f(pixel.x * 2.0 - 1.0, 1.0 - pixel.y * 2.0, depth, 1.0);
-            let scene_depth = (frame.view_projection * vec4f(scene.xyz / scene.w, 1.0)).w;
+            let scene_depth = clip_view_depth(frame.view_projection * vec4f(scene.xyz / scene.w, 1.0));
             texel.a *= clamp((scene_depth - view_depth) / softness, 0.0, 1.0);
         }
     }
@@ -1640,7 +1674,7 @@ struct TrailVaryings {
 @vertex fn trail_vertex(@location(0) position: vec3f, @location(1) color: vec4f, @location(2) uv: vec2f,
     @location(3) softness: f32) -> TrailVaryings {
     let clip = frame.view_projection * vec4f(position, 1.0);
-    return TrailVaryings(clip, uv, color, softness, clip.w);
+    return TrailVaryings(clip, uv, color, softness, clip_view_depth(clip));
 }
 
 @fragment fn trail_fragment(input: TrailVaryings) -> @location(0) vec4f {
@@ -1954,7 +1988,7 @@ fn toon_water(position: vec3f, uv: vec2f, depth: f32, normal: vec3f, view: vec3f
     }
     normal = normalize(normal - vec3f(slope.x, 0, slope.y) * max(normal.y, 0.0));
 
-    let view = normalize(frame.eye_count.xyz - position);
+    let view = view_direction_from(position);
     if dot(normal, view) < 0.0 { normal = -normal; }
     let light = normalize(-frame.sun_direction.xyz);
     let pixel_uv = input.clip.xy / frame.view.xy;
@@ -2095,7 +2129,7 @@ fn grain_noise(pixel: vec2f, frame_number: f32) -> f32 {
     return fract((p.x + p.y) * p.z) - 0.5;
 }
 
-// values: contrast, saturation, temperature, exposure. extra: vignette, film grain, frame number.
+// values: contrast, saturation, temperature, exposure. extra: vignette, film grain, frame number, 1 for neutral tone mapping.
 @fragment fn tone_map(input: PostVaryings) -> @location(0) vec4f {
     let grade = post.values;
     let finish = post.extra;
@@ -2105,7 +2139,8 @@ fn grain_noise(pixel: vec2f, frame_number: f32) -> f32 {
     color = max(mix(vec3f(luminance(color)), color, grade.y), vec3f(0));
     color = 0.18 * pow(color / 0.18, vec3f(grade.x));
     // Narkowicz's fit of the ACES filmic curve.
-    var mapped = clamp((color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14), vec3f(0), vec3f(1));
+    let aces = clamp((color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14), vec3f(0), vec3f(1));
+    var mapped = select(aces, min(color, vec3f(1)), finish.w > 0.5);
     let corner = length(input.uv - 0.5) * 1.4142136;
     mapped *= 1.0 - finish.x * smoothstep(0.3, 1.0, corner);
     // Grain is strongest in mid tones, so black and white stay clean.
@@ -2293,14 +2328,13 @@ fn incident_sky(p: vec3f, ray_direction: vec3f) -> vec3f {
 }
 
 // Spot lights use fixed quadrature points on the froxel's centre ray, so a narrow cone never slips between samples.
-fn spot_scattering(light: Light, center_ray: vec3f, slice: f32) -> vec3f {
+fn spot_scattering(light: Light, center_ray: FogRay, slice: f32) -> vec3f {
     let start = fog_slice_depth(slice);
     let end = fog_slice_depth(slice + 1.0);
     let gauss_offset = 0.28867513459; // 1 / (2 * sqrt(3))
-    let eye = frame.eye_count.xyz;
-    let ray_direction = normalize(center_ray);
-    let near_position = eye + center_ray * mix(start, end, 0.5 - gauss_offset);
-    let far_position = eye + center_ray * mix(start, end, 0.5 + gauss_offset);
+    let ray_direction = normalize(center_ray.direction);
+    let near_position = center_ray.origin + center_ray.direction * mix(start, end, 0.5 - gauss_offset);
+    let far_position = center_ray.origin + center_ray.direction * mix(start, end, 0.5 + gauss_offset);
     let near_extinction = extinction_at(near_position);
     let far_extinction = extinction_at(far_position);
     var scatter = vec3f(0);
@@ -2309,7 +2343,7 @@ fn spot_scattering(light: Light, center_ray: vec3f, slice: f32) -> vec3f {
     return 0.5 * scatter;
 }
 
-fn scattering_at(p: vec3f, ray_direction: vec3f, extinction: f32, center_ray: vec3f, slice: f32) -> vec3f {
+fn scattering_at(p: vec3f, ray_direction: vec3f, extinction: f32, center_ray: FogRay, slice: f32) -> vec3f {
     var incident = vec3f(0);
     if extinction > 0.0 { incident = incident_sky(p, ray_direction); }
     var spots = vec3f(0);
@@ -2333,7 +2367,11 @@ fn reproject(current: vec4f, center: vec3f) -> vec4f {
     let uv = vec2f(0.5 + 0.5 * clip.x / clip.w, 0.5 - 0.5 * clip.y / clip.w);
     if any(uv < vec2f(0)) || any(uv > vec2f(1)) { return current; }
     // The history stores scattering and extinction at froxel centres, unlike the integrated volume.
-    let z = fog_slice_coordinate(clip.w, fog.previous_grid.x, fog.previous_grid.y) / frame.fog_grid.x;
+    // An orthographic view has a constant clip w and a clip z that is linear between the near and far planes.
+    let clip_w = vec3f(fog.previous_view_projection[0].w, fog.previous_view_projection[1].w, fog.previous_view_projection[2].w);
+    let previous_near = fog.previous_grid.x;
+    let previous_depth = select(clip.w, mix(previous_near, previous_near * exp(fog.previous_grid.y), clip.z), dot(clip_w, clip_w) == 0.0);
+    let z = fog_slice_coordinate(previous_depth, fog.previous_grid.x, fog.previous_grid.y) / frame.fog_grid.x;
     var history = textureSampleLevel(scattering_history, history_sampler, vec3f(uv, z), 0.0);
     let relative_change = abs(current.a - history.a) / max(max(current.a, history.a), 1e-4);
     // Reject disoccluded density, and limit how much a bright light can leave behind when it moves.
@@ -2347,18 +2385,18 @@ fn reproject(current: vec4f, center: vec3f) -> vec4f {
     let uv = (vec2f(cell.xy) + fog.jitter.xy) / vec2f(size.xy);
     let depth = fog_slice_depth(f32(cell.z) + fog.jitter.z);
     let ray = fog_ray(uv);
-    let p = frame.eye_count.xyz + ray * depth;
+    let p = ray.origin + ray.direction * depth;
     let extinction = extinction_at(p);
     let center_ray = fog_ray((vec2f(cell.xy) + 0.5) / vec2f(size.xy));
-    let scattering = scattering_at(p, normalize(ray), extinction, center_ray, f32(cell.z));
-    let center = frame.eye_count.xyz + center_ray * fog_slice_depth(f32(cell.z) + 0.5);
+    let scattering = scattering_at(p, normalize(ray.direction), extinction, center_ray, f32(cell.z));
+    let center = center_ray.origin + center_ray.direction * fog_slice_depth(f32(cell.z) + 0.5);
     textureStore(scattering_out, cell, reproject(vec4f(clamp(scattering, vec3f(0), vec3f(65504)), extinction), center));
 }
 
 @compute @workgroup_size(8, 8, 1) fn fog_integrate(@builtin(global_invocation_id) cell: vec3u) {
     let size = textureDimensions(scattering_in);
     if any(cell.xy >= size.xy) { return; }
-    let metres_per_depth = length(fog_ray((vec2f(cell.xy) + 0.5) / vec2f(size.xy)));
+    let metres_per_depth = length(fog_ray((vec2f(cell.xy) + 0.5) / vec2f(size.xy)).direction);
     var radiance = vec3f(0);
     var transmittance = 1.0;
     textureStore(integrated_out, vec3u(cell.xy, 0u), vec4f(radiance, transmittance));
