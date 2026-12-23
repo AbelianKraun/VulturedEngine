@@ -138,6 +138,11 @@ try {
         # M adds a map of 512 by 512 tiles and zooms out to all of it (its draws are checked in the log below).
         '2d-tiles-large' = @('--scene', '2d', '--frames', '80', '--input-script',
             '"wait 0.1;key T down;wait 0.05;key T up;wait 0.05;key M down;wait 0.05;key M up;wait 0.05;key M down;wait 0.05;key M up"')
+        # The debug views draw tiles and sprites too: the triangles of the tile level, and the layers of the side-scroller.
+        '2d-tiles-wireframe' = @('--scene', '2d', '--frames', '90', '--debug-view', 'lit-wireframe',
+            '--input-script', '"wait 0.1;key T down;wait 0.05;key T up"')
+        '2d-level-overdraw' = @('--scene', '2d', '--frames', '90', '--debug-view', 'overdraw',
+            '--input-script', '"wait 0.1;key W down;wait 0.05;key W up"')
         'atmosphere'  = @('--scene', 'atmosphere', '--frames', '90')
         'atmosphere-cumulus' = @('--scene', 'atmosphere', '--frames', '300',
             '--input-script', '"wait 0.1;key U down;wait 0.1;key U up"')
