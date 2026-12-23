@@ -72,7 +72,12 @@ public static class AsepriteSheet
         foreach (var layer in layers.EnumerateArray())
             if (layer.TryGetProperty("cels", out var cels))
                 foreach (var cel in cels.EnumerateArray())
-                    if (cel.TryGetProperty("data", out var data) && data.GetString() is { Length: > 0 } name) yield return (cel.GetProperty("frame").GetInt32(), name.Trim());
+                    if (cel.TryGetProperty("data", out var data) && data.GetString()?.Trim() is { Length: > 0 } name)
+                    {
+                        // User data is free text: a note is not an event.
+                        if (SpriteClip.IsName(name)) yield return (cel.GetProperty("frame").GetInt32(), name);
+                        else Log.Warning($"An Aseprite cel of frame {cel.GetProperty("frame").GetInt32()} has user data that is no event name, up to 200 characters on one line. It raises no event.");
+                    }
     }
 
     private static List<SpriteClip> Clips(JsonElement meta, SpriteFrame[] frames)
@@ -83,6 +88,13 @@ public static class AsepriteSheet
             {
                 var (from, to) = (tag.GetProperty("from").GetInt32(), tag.GetProperty("to").GetInt32());
                 var name = tag.GetProperty("name").GetString()!;
+                if (clips.Any(clip => clip.Name == name))
+                {
+                    var number = 2;
+                    while (clips.Any(clip => clip.Name == $"{name} {number}")) number++;
+                    Log.Warning($"Two Aseprite tags are named '{name}'. The second one becomes the clip '{name} {number}'.");
+                    name = $"{name} {number}";
+                }
                 if (from < 0 || to < from || to >= frames.Length) throw new InvalidDataException($"The tag '{name}' names frames the sheet does not have.");
                 var span = frames[from..(to + 1)];
                 var direction = tag.TryGetProperty("direction", out var way) ? way.GetString() : "forward";

@@ -86,8 +86,13 @@ public sealed class SpriteAnimator
     public void Play(string name, bool restart = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        _started = true;
         if (Playing && !restart && Clip == name) return;
+        if (Find(name) is null && !AwaitsTexture)
+        {
+            WarnMissing(name);
+            return;
+        }
+        _started = true;
         (Clip, Playing, Finished) = (name, true, false);
         (_clip, _frame, _elapsed, _entered, _backward) = (null, 0, 0, false, false);
         Show();
@@ -169,18 +174,28 @@ public sealed class SpriteAnimator
 
     private bool Resolve()
     {
-        _clip = null;
-        foreach (var clip in Settings.Clips)
-            if (clip.Name == Clip) _clip = clip;
-        if (_clip is null)
-            foreach (var clip in SheetClips)
-                if (clip.Name == Clip) _clip = clip;
-        if (_clip is null && _missing != Clip && Sprite is not { Texture: null, DrawnTexture: null, Settings.Texture: not null })
-        {
-            _missing = Clip;
-            Log.Write(LogLevel.Warning, $"The sprite animator of '{_node.Name}' has no clip '{Clip}'.", new(LogTopic.Game, _node));
-        }
+        _clip = Find(Clip!);
+        if (_clip is null && !AwaitsTexture) WarnMissing(Clip!);
         return _clip is not null;
+    }
+
+    private SpriteClip? Find(string name)
+    {
+        foreach (var clip in Settings.Clips)
+            if (clip.Name == name) return clip;
+        foreach (var clip in SheetClips)
+            if (clip.Name == name) return clip;
+        return null;
+    }
+
+    /// <summary>Whether the sprite's image, which may bring the clip, has not loaded yet.</summary>
+    private bool AwaitsTexture => Sprite is { Texture: null, DrawnTexture: null, Settings.Texture: not null };
+
+    private void WarnMissing(string name)
+    {
+        if (_missing == name) return;
+        _missing = name;
+        Log.Write(LogLevel.Warning, $"The sprite animator of '{_node.Name}' has no clip '{name}'.", new(LogTopic.Game, _node));
     }
 
     private void Show()

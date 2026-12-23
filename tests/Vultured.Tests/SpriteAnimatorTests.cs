@@ -119,6 +119,26 @@ public sealed class SpriteAnimatorTests : IDisposable
     }
 
     [Fact]
+    public void A_clip_that_does_not_exist_leaves_the_one_that_plays()
+    {
+        var player = Add(Hero with { Clip = "Walk" });
+        _stage.Run(0.05f);
+        player.Animator.Play("Wlak");
+        Assert.Equal(("Walk", true, false), (player.Animator.Clip, player.Animator.Playing, player.Animator.Finished));
+        _stage.Run(0.1f);
+        Assert.Equal(1, player.Animator.Frame);
+    }
+
+    [Fact]
+    public void A_note_and_a_repeated_tag_in_aseprite_do_not_stop_the_import()
+    {
+        var sheet = AsepriteSheet.Parse(Aseprite.Replace("\"step\"", "\"two\\nlines\"").Replace("\"Back\"", "\"Walk\""));
+
+        Assert.Equal(["Walk", "Walk 2", "Jump"], sheet.Clips.Select(clip => clip.Name));
+        Assert.All(sheet.Clips.SelectMany(clip => clip.Frames), frame => Assert.Null(frame.Event));
+    }
+
+    [Fact]
     public void A_long_step_ends_a_clip_and_skips_whole_turns_of_a_loop()
     {
         var node = new Node("Hero") { Components = new() { Sprite = new(), SpriteAnimator = Hero with { Clip = "Hit" } } };

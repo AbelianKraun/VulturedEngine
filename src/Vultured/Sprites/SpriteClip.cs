@@ -68,7 +68,7 @@ public sealed record SpriteClip
         }
     }
 
-    private static bool IsName(string? name) => !string.IsNullOrWhiteSpace(name) && name.Length <= 200 && !name.Any(char.IsControl);
+    internal static bool IsName(string? name) => !string.IsNullOrWhiteSpace(name) && name.Length <= 200 && !name.Any(char.IsControl);
 
     internal static void Validate(IReadOnlyList<SpriteClip> clips)
     {

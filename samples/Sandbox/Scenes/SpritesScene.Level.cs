@@ -13,7 +13,8 @@ internal sealed class SpriteLevel : KeyScript
     private const int Cell = 16;
     private const float Left = 100, Right = 140, Bottom = -5, Top = 9, Ground = -2;
 
-    private readonly List<Texture> _textures = [];
+    /// <summary>Drawn the first time the level opens and shared by every time after.</summary>
+    private readonly Dictionary<string, Texture> _textures = [];
     private Node? _level, _clearing;
     private Node _camera = null!, _knight = null!;
 
@@ -43,7 +44,7 @@ internal sealed class SpriteLevel : KeyScript
 
     public override void Stop()
     {
-        foreach (var texture in _textures) texture.Dispose();
+        foreach (var texture in _textures.Values) texture.Dispose();
     }
 
     private void Close()
@@ -66,12 +67,12 @@ internal sealed class SpriteLevel : KeyScript
             : y > 38 && x % 32 is > 13 and < 19 ? 'n' : y > 56 ? 'G' : ' ');
 
         static char Earth(int x, int y) => (x * 5 + y * 3) % 16 == 0 && (x + y) % 3 == 0 ? 'k' : 'n';
-        var turf = Draw(Cell, Cell, (x, y) => y < 3 + x * 7 % 3 ? 'g' : y < 5 ? 'G' : Earth(x, y), repeat: true);
+        var turf = Draw("Turf", Cell, Cell, (x, y) => y < 3 + x * 7 % 3 ? 'g' : y < 5 ? 'G' : Earth(x, y), repeat: true);
         Add("Turf", new((Left + Right) / 2, Ground - 0.5f, 0), turf, new() { Mode = SpriteDrawMode.Tiled, Size = new(Right - Left, 1) });
-        Add("Earth", new((Left + Right) / 2, Ground - 2, 0), Draw(Cell, Cell, Earth, repeat: true), new() { Mode = SpriteDrawMode.Tiled, Size = new(Right - Left, 2) });
+        Add("Earth", new((Left + Right) / 2, Ground - 2, 0), Draw("Earth", Cell, Cell, Earth, repeat: true), new() { Mode = SpriteDrawMode.Tiled, Size = new(Right - Left, 2) });
 
         // Its edges turn through every angle: drawn at art resolution they keep the art's pixels.
-        var saw = Draw(32, 32, (x, y) =>
+        var saw = Draw("Saw", 32, 32, (x, y) =>
         {
             var arm = new Vector2(x - 15.5f, y - 15.5f);
             var teeth = 12 + 3 * MathF.Abs(MathF.Sin(MathF.Atan2(arm.Y, arm.X) * 4));
@@ -135,7 +136,7 @@ internal sealed class SpriteLevel : KeyScript
 
     /// <summary>A band of repeated art behind the level. A layer that stands at a point times its factor covers that point when the camera is there.</summary>
     private void Layer(string name, short order, float factor, float y, int width, int height, Func<int, int, char> art) =>
-        Add(name, new((Left + Right) / 2 * factor, y * factor, -5), Draw(width, height, art, repeat: true), new()
+        Add(name, new((Left + Right) / 2 * factor, y * factor, -5), Draw(name, width, height, art, repeat: true), new()
         {
             SortingLayer = "Ground", OrderInLayer = order, Mode = SpriteDrawMode.Tiled, Size = new(Right - Left + 40, (float)height / Cell), Parallax = new(factor),
         });
@@ -161,7 +162,7 @@ internal sealed class SpriteLevel : KeyScript
         string[] stride = ["...kmmkkkmmk....", "..kmmk...kmmk...", ".kmmk.....kmmk..", ".kkk......kkkk.."];
         string[] pass = ["....kmmmmmmk....", ".....kmmmmk.....", ".....kmkkmk.....", ".....kkkkkkk...."];
         string[][] legs = [stand, stand, stride, pass, stand, stride];
-        var texture = Draw(width * legs.Length, Cell, (x, y) =>
+        var texture = Draw("Knight", width * legs.Length, Cell, (x, y) =>
         {
             var pose = x / width;
             x = x % width - 4;
@@ -181,13 +182,14 @@ internal sealed class SpriteLevel : KeyScript
         return texture;
     }
 
-    private Texture Draw(int width, int height, Func<int, int, char> art, bool repeat = false)
+    private Texture Draw(string name, int width, int height, Func<int, int, char> art, bool repeat = false)
     {
+        if (_textures.TryGetValue(name, out var drawn)) return drawn;
         var pixels = new byte[width * height * 4];
         for (var i = 0; i < width * height; i++)
             (pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2], pixels[i * 4 + 3]) = Texel(art(i % width, i / width));
         var texture = new Texture(App.Graphics, width, height, pixels, sampling: new(TextureFilter.Point, repeat ? TextureWrap.Repeat : TextureWrap.Clamp, Mipmaps: false));
-        _textures.Add(texture);
+        _textures.Add(name, texture);
         return texture;
 
         static (byte, byte, byte, byte) Texel(char letter) => letter switch
