@@ -3,7 +3,7 @@ namespace Vultured.Editor;
 internal sealed partial class EditorApp
 {
     private AudioSource? _audioPreview;
-    private SoundBuffer? _audioPreviewBuffer;
+    private AudioStream? _audioPreviewStream;
     private string? _audioPreviewKey;
 
     private void PlayAudioPreview(string key, float gain = 1, float pitch = 1)
@@ -12,8 +12,8 @@ internal sealed partial class EditorApp
         if (!Audio.IsAvailable) throw new InvalidOperationException("No audio output is available.");
         try
         {
-            _audioPreviewBuffer = SoundBuffer.Load(Audio, _assets.TextureFile(key));
-            _audioPreview = new AudioSource(Audio, _audioPreviewBuffer) { Gain = gain, Pitch = pitch };
+            _audioPreviewStream = _assets.OpenAudioStream(key);
+            _audioPreview = new AudioSource(Audio, _audioPreviewStream) { Gain = gain, Pitch = pitch, Bus = AudioMixer.MasterBus };
             _audioPreview.Play();
             _audioPreviewKey = key;
         }
@@ -27,9 +27,9 @@ internal sealed partial class EditorApp
     private void StopAudioPreview()
     {
         _audioPreview?.Dispose();
-        _audioPreviewBuffer?.Dispose();
+        _audioPreviewStream?.Dispose();
         _audioPreview = null;
-        _audioPreviewBuffer = null;
+        _audioPreviewStream = null;
         _audioPreviewKey = null;
     }
 }

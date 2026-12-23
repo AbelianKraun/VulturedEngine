@@ -51,7 +51,9 @@ public sealed partial class AppServices
     private Application Desktop => _application ?? throw Unsupported();
 
     public VideoService Videos => _videos ?? throw Unsupported();
-    public AudioDevice Audio => Desktop.Audio;
+    public AudioDevice Audio => AudioOverride ?? Desktop.Audio;
+    /// <summary>The output of a scene that runs without an application.</summary>
+    internal AudioDevice? AudioOverride { get; init; }
     public Canvas2D Canvas => Desktop.Canvas;
     public Gui Gui => Desktop.Gui;
     public GraphicsDevice Graphics => Desktop.Device;

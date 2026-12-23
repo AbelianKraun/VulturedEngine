@@ -68,7 +68,7 @@ internal readonly record struct AssetBrowserView(int Zoom, string Keyword, Asset
         if (ProjectAssets.IsSkybox(key) || ProjectAssets.IsImage(key)) return AssetType.Textures;
         return Path.GetExtension(key).ToLowerInvariant() switch
         {
-            ".wav" or ".ogg" or ".mp3" or ".flac" => AssetType.Audio,
+            ".wav" or ".ogg" or ".mp3" or ".flac" or ".opus" or ".m4a" => AssetType.Audio,
             ".mp4" or ".webm" or ".mov" or ".mkv" => AssetType.Video,
             ".cs" or ".glsl" or ".vert" or ".frag" or ".comp" or ".wgsl" => AssetType.Code,
             _ => AssetType.Other,

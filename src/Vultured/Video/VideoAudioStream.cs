@@ -1,100 +1,94 @@
-using Silk.NET.OpenAL;
-
 namespace Vultured;
 
-/// <summary>OpenAL streaming voice on the game thread. PCM and timestamps arrive from the decoder.</summary>
-internal sealed unsafe class VideoAudioStream : IDisposable
+/// <summary>The sound of a video: a voice in the mixer fed with the decoder's blocks and their timestamps, from the game thread.</summary>
+internal sealed class VideoAudioStream : IAudioInput, IDisposable
 {
-    private readonly AL _al;
-    private readonly uint _source;
-    private readonly uint[] _buffers = new uint[4];
-    private readonly Queue<uint> _free = new(4);
-    private readonly Queue<VideoAudioFrame> _queued = new(4);
+    private const int Capacity = 4;
+
+    private readonly AudioDevice _device;
+    private readonly AudioVoice _voice;
+    private readonly Queue<VideoAudioFrame> _queued = new(Capacity);
+    private int _offset;
 
     internal VideoAudioStream(AudioDevice device)
     {
-        _al = device.Al!;
-        _source = _al.GenSource();
-        for (int i = 0; i < _buffers.Length; i++)
+        _device = device;
+        _voice = new(this);
+        device.Renderer.Add(_voice);
+    }
+
+    internal string Bus { set => _voice.Bus = value; }
+
+    internal bool Empty
+    {
+        get
         {
-            _buffers[i] = _al.GenBuffer();
-            _free.Enqueue(_buffers[i]);
-        }
-        _al.SetSourceProperty(_source, SourceBoolean.SourceRelative, true);
-        _al.SetSourceProperty(_source, SourceFloat.RolloffFactor, 0);
-        if (!device.Check("create video voice"))
-        {
-            Dispose();
-            throw new InvalidOperationException("OpenAL could not create a video voice.");
+            lock (_device.Renderer.Sync) return _queued.Count == 0;
         }
     }
 
-    internal bool Empty => _queued.Count == 0;
     internal double? LastPlayed { get; private set; }
 
-    internal void Pause() => _al.SourcePause(_source);
+    int IAudioInput.SampleRate => VideoAudioFrame.SampleRate;
+    bool IAudioInput.Positioned => false;
+    bool IAudioInput.Ended => false;
+    void IAudioInput.Rewind() { }
+
+    int IAudioInput.Read(Span<float> stereo, bool loop)
+    {
+        var frames = stereo.Length / 2;
+        var written = 0;
+        while (written < frames && _queued.TryPeek(out var block))
+        {
+            var count = Math.Min(frames - written, block.Frames - _offset);
+            var samples = block.Samples.AsSpan(_offset * 2, count * 2);
+            var output = stereo.Slice(written * 2, count * 2);
+            for (var index = 0; index < samples.Length; index++) output[index] = samples[index] / 32768f;
+            written += count;
+            _offset += count;
+            if (_offset < block.Frames) continue;
+            LastPlayed = block.End;
+            _queued.Dequeue();
+            _offset = 0;
+        }
+        return written;
+    }
+
+    internal void Pause()
+    {
+        lock (_device.Renderer.Sync) _voice.Pause();
+    }
 
     internal double? Update(VideoDecodeQueue<VideoAudioFrame> decoder, double position, float rate, float volume)
     {
-        // Read state before removing buffers, then derive the clock from the new queue head.
-        _al.GetSourceProperty(_source, GetSourceInteger.SourceState, out int stateValue);
-        var state = (SourceState)stateValue;
-        _al.GetSourceProperty(_source, GetSourceInteger.BuffersProcessed, out int processed);
-        while (processed-- > 0 && _queued.TryDequeue(out var done))
+        lock (_device.Renderer.Sync)
         {
-            uint buffer;
-            _al.SourceUnqueueBuffers(_source, 1, &buffer);
-            _free.Enqueue(buffer);
-            LastPlayed = done.End;
+            // The voice ran dry: the next block waits for its time again, as the first one did.
+            if (_queued.Count == 0) _voice.Pause();
+            while (_queued.Count < Capacity && decoder.Take() is { } block) _queued.Enqueue(block);
+            if (!_queued.TryPeek(out var first)) return LastPlayed;
+            _voice.Pitch = rate;
+            _voice.Gain = volume;
+            if (_voice.State != VoiceState.Playing)
+            {
+                if (_offset == 0 && !VideoTiming.IsDue(first.Pts, position)) return null;
+                _voice.Play();
+            }
+            return first.Pts + (double)_offset / VideoAudioFrame.SampleRate;
         }
-
-        while (_free.Count > 0 && decoder.Take() is { } frame)
-        {
-            uint buffer = _free.Dequeue();
-            fixed (short* samples = frame.Samples)
-                _al.BufferData(buffer, BufferFormat.Stereo16, samples, checked(frame.Frames * 4), VideoAudioFrame.SampleRate);
-            _al.SourceQueueBuffers(_source, 1, &buffer);
-            _queued.Enqueue(frame);
-        }
-
-        if (!_queued.TryPeek(out var first)) return LastPlayed;
-        _al.SetSourceProperty(_source, SourceFloat.Pitch, rate);
-        _al.SetSourceProperty(_source, SourceFloat.Gain, volume);
-        if (state != SourceState.Playing)
-        {
-            if (!VideoTiming.IsDue(first.Pts, position)) return null;
-            _al.SourcePlay(_source);
-        }
-
-        _al.GetSourceProperty(_source, SourceFloat.SecOffset, out float seconds);
-        // The offset is measured in queued PCM, so map it back to the PTS of the containing block.
-        foreach (var frame in _queued)
-        {
-            var duration = (double)frame.Frames / VideoAudioFrame.SampleRate;
-            if (seconds < duration) return frame.Pts + seconds;
-            seconds -= (float)duration;
-        }
-        return _queued.Last().End;
     }
 
     internal void Reset()
     {
-        if (_queued.Count != 0)
+        lock (_device.Renderer.Sync)
         {
-            // Detaching with AL_BUFFER=0 also handles queues that never started playing.
-            _al.SourceStop(_source);
-            _al.SetSourceProperty(_source, SourceInteger.Buffer, 0);
+            _voice.Stop();
+            _voice.Flush();
             _queued.Clear();
-            _free.Clear();
-            foreach (var buffer in _buffers) _free.Enqueue(buffer);
+            _offset = 0;
+            LastPlayed = null;
         }
-        LastPlayed = null;
     }
 
-    public void Dispose()
-    {
-        if (_source != 0) _al.DeleteSource(_source);
-        foreach (var buffer in _buffers)
-            if (buffer != 0) _al.DeleteBuffer(buffer);
-    }
+    public void Dispose() => _device.Renderer.Remove(_voice);
 }

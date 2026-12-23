@@ -157,6 +157,7 @@ public sealed class WebPlayerApiTests
         public void Remove(string id) { }
         public void Control(string id, bool playing, bool loop, float volume, float rate) => LastControl = (playing, loop, volume, rate);
         public void Seek(string id, double seconds) => Seeked = seconds;
+        public void Route(string id, string bus) { }
         public double[] Read(string ids) => [];
     }
 

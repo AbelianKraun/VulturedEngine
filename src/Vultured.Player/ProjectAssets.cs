@@ -74,7 +74,7 @@ internal sealed partial class ProjectAssets
     public static bool IsShader(string key) => Path.GetExtension(key).ToLowerInvariant() is ".glsl" or ".vert" or ".frag" or ".comp" or ".wgsl";
     private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsInputMap(key);
     public static bool CanImport(string key) => IsModel(key) || IsImage(key) || IsSkybox(key) || IsVideo(key) || IsShader(key)
-        || Path.GetExtension(key).ToLowerInvariant() is ".raw" or ".wav";
+        || IsAudio(key) || Path.GetExtension(key).ToLowerInvariant() is ".raw";
 
     public SurfaceSettings ReadMaterial(string key)
     {
@@ -260,9 +260,14 @@ internal sealed partial class ProjectAssets
     {
         var extension = Path.GetExtension(key).ToLowerInvariant();
         if (!CanImport(key) || !extension.Equals(Path.GetExtension(source), StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Use a supported model, image, WAV, video, shader or RAW with the asset's extension.");
+            throw new ArgumentException("Use a supported model, image, sound, video, shader or RAW with the asset's extension.");
         var bytes = File.ReadAllBytes(source);
         if (heightmap || extension == ".raw") _ = DecodeHeightmap(bytes, extension, out _);
+        else if (IsCompressedAudio(key))
+        {
+            using var decoder = new VideoDecoder(source, audio: true);
+            if (!decoder.HasStream) throw new InvalidDataException("The file has no sound.");
+        }
         else if (!IsVideo(key) && !IsShader(key)) _ = Importers.Import(source, new ImportRecipe(Lossless: true));
         return bytes;
     }
@@ -303,7 +308,7 @@ internal sealed partial class ProjectAssets
         .Where(file => IsImage(file) || IsSkybox(file))
         .Order(StringComparer.Ordinal).ToArray();
 
-    public string[] ListAudio() => Directory.EnumerateFiles(directory, "*.wav", Recursive)
+    public string[] ListAudio() => Directory.EnumerateFiles(directory, "*", Recursive).Where(IsAudio)
         .Select(file => Path.GetRelativePath(directory, file).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();
 
     public string[] ListHeightmaps() => Directory.EnumerateFiles(directory, "*.raw", Recursive)
@@ -331,8 +336,7 @@ internal sealed partial class ProjectAssets
 
     public string ImportAudio(string source, string? name)
     {
-        if (!Path.GetExtension(source).Equals(".wav", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Expected a 16-bit PCM WAV file.");
+        if (!IsAudio(source)) throw new ArgumentException("Expected a 16-bit PCM WAV, OGG, MP3, FLAC, Opus or M4A file.");
         name ??= Path.GetFileNameWithoutExtension(source);
         Workspace.CheckName(name);
         return ImportFile(source, name: name);
@@ -340,8 +344,7 @@ internal sealed partial class ProjectAssets
 
     public PcmData ReadAudio(string key)
     {
-        if (!Path.GetExtension(key).Equals(".wav", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Expected a 16-bit PCM WAV file in Assets.");
+        if (!IsWav(key)) throw new ArgumentException($"'{key}' cannot be loaded whole; only a 16-bit PCM WAV can. Stream it instead.");
         return pack is null || HasPackedNative(key) ? ((AudioAsset)LoadImported(key)).Pcm : WavFile.Parse(ReadBytes(key));
     }
 
@@ -727,6 +730,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         OpenTextureAsset = (key, srgb, normal) => assets.OpenTexture(key, srgb, normal)
             ?? throw new FileNotFoundException($"Texture '{key}' was not found."),
         ReadPcm = assets.ReadAudio,
+        OpenAudioStream = assets.OpenAudioStream,
         LoadImported = assets.LoadImported,
         LoadImportedByGuid = assets.LoadImported,
         ResolveTexture = key => ResolveTexture(key),

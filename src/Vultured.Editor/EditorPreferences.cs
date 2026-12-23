@@ -46,6 +46,7 @@ internal sealed class EditorPreferences
     public bool BakeOpen { get; set; } = true;
     public bool ConsoleOpen { get; set; }
     public bool ProblemsOpen { get; set; }
+    public bool MixerOpen { get; set; }
     public bool ProfilerOpen { get; set; }
     public bool SourceControlOpen { get; set; } = true;
     internal const int MinimumAutosaveSeconds = 5;

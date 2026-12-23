@@ -35,7 +35,7 @@ public sealed partial class SceneRuntime
             if (components.Trail is { } trail)
                 _trails.Add(_scene, node, trail, trail.Texture is { } trailTexture ? ResolveTexture(trailTexture, _assets) : null);
             if (components.Flame is { } flame) AddFlame(_scene, node, flame);
-            if (components.Audio is { Clip: { } audioKey } audio) AddAudio(node, audioKey, audio, _assets, _application.Audio);
+            _audio.Add(node);
             if (components.Body is { } body) AddBody(node, body);
             if (components.Character is { } character) AddCharacter(node, character);
             if (components.Path is { Collision: true }) AddPathCollision(node);
@@ -73,6 +73,7 @@ public sealed partial class SceneRuntime
         var player = _services.Videos.Open(path);
         player.Loop = settings.Loop;
         player.Volume = settings.Volume;
+        player.Bus = settings.Bus;
         if (node.Runtime.Projector is { } projector) projector.Video = player;
         else player.BindMaterial(node);
         if (_widgets.GetValueOrDefault(node) is Image image) player.BindImage(image);
@@ -108,7 +109,7 @@ public sealed partial class SceneRuntime
         _particles.Remove(_scene, nodes);
         _trails.Remove(_scene, nodes);
         _flames.RemoveAll(item => Release(item.Node, () => _scene.Flames.Remove(item.Flame)));
-        _audio.RemoveAll(item => Release(item.Node, item.Source.Dispose));
+        foreach (var node in list) _audio.Remove(node);
         _joints.RemoveAll(item => item.Joint.IsDestroyed || Release(item.Node, item.Joint.Destroy));
         _bodies.RemoveAll(item => Release(item.Node, () =>
         {

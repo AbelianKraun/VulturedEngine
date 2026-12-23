@@ -15,7 +15,7 @@ internal enum AssetDropKind
     Material,
     /// <summary>A C# behaviour: attached to the node under the cursor.</summary>
     Script,
-    /// <summary>A WAV clip: an Audio Source on the node under the cursor, or a new node with one.</summary>
+    /// <summary>A sound: an Audio Source on the node under the cursor, or a new node with one.</summary>
     Audio,
     /// <summary>A texture: a material named after it (made once, in <c>Materials/</c>) with it as albedo, assigned to the mesh under the cursor.</summary>
     Texture,
@@ -35,7 +35,7 @@ internal static class AssetDrop
         if (ProjectAssets.IsModel(key)) return AssetDropKind.Model;
         if (ProjectAssets.IsMaterial(key)) return AssetDropKind.Material;
         if (ProjectAssets.IsImage(key)) return AssetDropKind.Texture;
-        return Path.GetExtension(key).Equals(".wav", StringComparison.OrdinalIgnoreCase) ? AssetDropKind.Audio : AssetDropKind.None;
+        return ProjectAssets.IsAudio(key) ? AssetDropKind.Audio : AssetDropKind.None;
     }
 
     /// <summary>Whether the drop makes a new node that follows the cursor while dragging.</summary>

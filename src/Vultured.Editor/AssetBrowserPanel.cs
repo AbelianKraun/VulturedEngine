@@ -452,7 +452,7 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsImage(asset)) return EditorIcon.Image;
         return Path.GetExtension(asset).ToLowerInvariant() switch
         {
-            ".wav" or ".ogg" or ".mp3" or ".flac" => EditorIcon.Volume2,
+            ".wav" or ".ogg" or ".mp3" or ".flac" or ".opus" or ".m4a" => EditorIcon.Volume2,
             ".mp4" or ".webm" or ".mov" or ".mkv" => EditorIcon.Film,
             ".cs" or ".glsl" or ".vert" or ".frag" or ".comp" => EditorIcon.FileCode,
             ".json" => EditorIcon.FileJson,
@@ -703,7 +703,7 @@ internal sealed partial class EditorApp
             if (users.Length == 0) ImGui.TextWrapped("No saved references found.");
             foreach (var user in users) ImGui.TextWrapped(user);
         }
-        if (key.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) && EditorWidgets.Action("Play audio preview"))
+        if (ProjectAssets.IsAudio(key) && EditorWidgets.Action("Play audio preview"))
             Try(() => PlayAudioPreview(key));
         if (_audioPreview is not null && EditorWidgets.Action("Stop audio preview")) StopAudioPreview();
         if (ProjectAssets.IsModel(key) || ProjectAssets.IsPrefab(key) || ProjectAssets.IsMaterial(key))

@@ -9,7 +9,7 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
 {
     public static AssetPreview Read(ProjectAssets assets, PrefabAssets prefabs, string key)
     {
-        if (ProjectAssets.IsVideo(key) || ProjectAssets.IsShader(key))
+        if (ProjectAssets.IsVideo(key) || ProjectAssets.IsShader(key) || ProjectAssets.IsCompressedAudio(key))
             return new($"{Path.GetExtension(key)[1..].ToUpperInvariant()} · {new FileInfo(assets.TextureFile(key)).Length:N0} bytes");
         if (ProjectAssets.IsPreset(key))
         {

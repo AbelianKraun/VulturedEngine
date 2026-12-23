@@ -111,6 +111,8 @@ let trailCalls = 0;
 const statuses = [];
 // What App.Window asked the page for.
 const windowRequests = [];
+// The mixer's buses, by name with their volume.
+const buses = new Map();
 let uploadedAudio = 0;
 let playedAudio = 0;
 function floats(bytes) {
@@ -304,19 +306,21 @@ const player = await startPlayer(await createRuntime(), {
         uploadedAudio++;
     },
     releaseSound(id) { assert.ok(sounds.delete(id)); },
-    createVoice(id, sound) {
+    createVoice(id, sound, streamed) {
         assert.ok(sounds.has(sound));
-        voices.set(id, { sound });
+        voices.set(id, { sound, streamed });
     },
-    updateVoice(id, gain, pitch, loop, spatial, x, y, z) {
+    updateVoice(id, bus, gain, pitch, loop, lowPass, send, spatial, x, y, z) {
         assert.ok(voices.has(id));
-        assert.ok(gain >= 0 && pitch > 0 && [x, y, z].every(Number.isFinite));
+        assert.ok(buses.has(bus), "A voice plays on a bus the page already has.");
+        assert.ok(gain >= 0 && pitch > 0 && lowPass >= 0 && send >= 0 && [x, y, z].every(Number.isFinite));
         Object.assign(voices.get(id), { gain, spatial });
     },
     playVoice(id) {
         const voice = voices.get(id);
         if (!voice.spatial) {
-            assert.ok(Math.abs(voice.gain - 0.35) < 1e-6);
+            // A mono sound that is not placed shares its power between the speakers.
+            assert.ok(Math.abs(voice.gain - 0.35 * Math.SQRT1_2) < 1e-6);
             playedAudio++;
         }
     },
@@ -324,7 +328,13 @@ const player = await startPlayer(await createRuntime(), {
     stopVoice(id) { assert.ok(voices.has(id)); },
     voicePlaying: id => voices.has(id),
     deleteVoice(id) { assert.ok(voices.delete(id)); },
-    masterGain() {},
+    updateBus(name, parent, volume) {
+        assert.ok(parent === "" || buses.has(parent), "Parents reach the page before their children.");
+        buses.set(name, volume);
+    },
+    deleteBus(name) { assert.ok(buses.delete(name)); },
+    readBuses: names => names.split("\n").flatMap(name => (assert.ok(buses.has(name)), [0, 0])),
+    setSurroundings() {},
     setListener() {},
     canvasAtlas(width, height, rgba) {
         assert.equal(width * height * 4, rgba.byteLength);
@@ -435,6 +445,7 @@ const player = await startPlayer(await createRuntime(), {
         assert.equal(Buffer.from(bytes.subarray(0, 4)).toString("hex"), "1a45dfa3");
         videos.set(id, { time: 0, endings: 0, playing: false, loop: false, volume: 1, rate: 1 });
     },
+    setVideoBus(id, bus) { assert.ok(videos.has(id) && buses.has(bus)); },
     setVideo(id, playing, loop, volume, rate) {
         assert.ok(volume >= 0 && volume <= 1 && rate >= 0.25 && rate <= 4);
         Object.assign(videos.get(id), { playing, loop, volume, rate });
@@ -534,6 +545,7 @@ assert.ok(Math.abs(submissions[1].rotation - firstRotation) > 0.03);
 assert.ok(submissions[1].emissive > 0, "Picking the cube changes the submitted surface.");
 assert.notDeepEqual(submissions.find(draw => draw.joints.length === 32).joints, firstPalette);
 assert.equal(uploadedAudio, 1);
+assert.deepEqual([...buses.keys()].sort(), ["Master", "Music", "SFX", "UI", "Voice"]);
 assert.equal(playedAudio, 1);
 player.ResetInput();
 for (let i = 0; i < 20; i++) frame();

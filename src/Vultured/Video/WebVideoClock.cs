@@ -9,6 +9,8 @@ internal interface IWebVideo
     /// <summary>Whether the element should play, restart at its end, its volume (0 to 1) and its rate.</summary>
     void Control(string id, bool playing, bool loop, float volume, float rate);
     void Seek(string id, double seconds);
+    /// <summary>Plays the element's sound on a mixer bus.</summary>
+    void Route(string id, string bus);
     /// <summary>One snapshot of <see cref="WebVideoClock.Stride"/> values per element, in the order of <paramref name="ids"/> (separated by '\n').</summary>
     double[] Read(string ids);
 }

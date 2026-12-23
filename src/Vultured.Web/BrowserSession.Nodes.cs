@@ -66,7 +66,7 @@ internal sealed partial class BrowserSession
             }
             item.Scene.Navigation.RemoveAgent(node);
             item.Scene.GrassInteractions.Remove(node);
-            item.Media.Forget(node);
+            item.Sounds.Remove(node);
             item.Ripples.Forget(node);
             item.App.Forget(node);
         }

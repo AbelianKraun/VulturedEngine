@@ -142,8 +142,8 @@ public sealed partial class AppServices
     public bool SplashWater(System.Numerics.Vector3 position, float radius, float strength) =>
         WaterAt(position) is { } water && water.Splash(position, radius, strength);
 
-    /// <summary>Plays an imported PCM WAV as a non-spatial effect. Retriggering restarts that clip.</summary>
-    public void PlaySoundEffect(string key, float gain = 1)
+    /// <summary>Plays an imported PCM WAV as a non-spatial effect on a bus of the mixer. Retriggering restarts that clip.</summary>
+    public void PlaySoundEffect(string key, float gain = 1, string bus = AudioMixer.SfxBus)
     {
         if (!_effects.TryGetValue(key, out var source))
         {
@@ -152,13 +152,14 @@ public sealed partial class AppServices
             _effects.Add(key, source);
         }
         source.Gain = gain;
+        source.Bus = bus;
         source.Play();
     }
 
-    /// <summary>Plays <paramref name="sound"/> once, or in a loop, at <paramref name="position"/> or without attenuation when null.</summary>
-    public AudioSource PlaySound(SoundBuffer sound, System.Numerics.Vector3? position = null, float gain = 1, bool loop = false)
+    /// <summary>Plays <paramref name="sound"/> once, or in a loop, at <paramref name="position"/> or without attenuation when null, on a bus of the mixer.</summary>
+    public AudioSource PlaySound(SoundBuffer sound, System.Numerics.Vector3? position = null, float gain = 1, bool loop = false, string bus = AudioMixer.SfxBus)
     {
-        var source = Own(new AudioSource(Audio, sound) { Gain = gain, Loop = loop, Position = position });
+        var source = Own(new AudioSource(Audio, sound) { Gain = gain, Loop = loop, Position = position, Bus = bus });
         source.Play();
         return source;
     }

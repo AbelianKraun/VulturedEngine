@@ -35,6 +35,9 @@ internal sealed class PackedAssets(AssetPack pack)
         return NativeDocument.ReadModel(stream) with { Name = Path.GetFileNameWithoutExtension(key) };
     }
 
+    /// <summary>Whether the build ships the sound as samples: a WAV, unlike the compressed formats, which the browser decodes.</summary>
+    internal bool IsDecodedAudio(string key) => HasNative(key) || Path.GetExtension(key).Equals(".wav", StringComparison.OrdinalIgnoreCase);
+
     internal PcmData ReadAudio(string key)
     {
         if (HasNative(key)) return ((AudioAsset)LoadImported(key)).Pcm;

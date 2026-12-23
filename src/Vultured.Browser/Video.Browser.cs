@@ -136,6 +136,18 @@ public sealed class VideoPlayer : IDisposable
     /// <summary>The element's volume, from 0 to 1.</summary>
     public float Volume { get => _clock.Volume; set => _clock.Volume = value; }
 
+    /// <summary>The mixer bus the sound plays on, <see cref="AudioMixer.MasterBus"/> unless set.</summary>
+    public string Bus
+    {
+        get;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            field = value;
+            if (!IsDisposed) _backend.Route(Id, value);
+        }
+    } = AudioMixer.MasterBus;
+
     /// <summary>Completes on the frame the element has a picture after opening or seeking.</summary>
     public Task PrepareAsync(CancellationToken cancellationToken = default) => _clock.PrepareAsync(cancellationToken);
 

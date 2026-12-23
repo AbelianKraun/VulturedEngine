@@ -199,6 +199,7 @@ internal sealed partial class EditorApp : Application
         Renderer.Timings.Lap("Editor source control", sourceControlStart);
         DrawConsole();
         DrawProblems();
+        DrawMixer();
         DrawStatus();
         DrawPreferences();
         DrawConfirmations();
@@ -527,7 +528,7 @@ internal sealed partial class EditorApp : Application
             {
                 Scene = scene;
                 Renderer.ResetScreenSpaceHistory();
-            }, EditorTools.SaveStorage(settings), settings.Layers, settings.Input, actions, window);
+            }, EditorTools.SaveStorage(settings), settings.Layers, settings.Input, actions, window, settings.Audio);
             _playWindow.Begin(session.Window.Saved);
             _playProblems.Begin(session);
             session.Start(_sceneName, AdditiveSceneFiles().Select(file => file.Name));

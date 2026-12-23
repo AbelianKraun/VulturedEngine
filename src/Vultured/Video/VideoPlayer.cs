@@ -23,6 +23,7 @@ public sealed class VideoPlayer : IDisposable
     private Exception? _audioError;
     private float _rate = 1;
     private float _volume = 1;
+    private string _bus = AudioMixer.MasterBus;
 
     internal VideoPlayer(string path, GraphicsDevice? graphics, Renderer? renderer, AudioDevice? audio)
     {
@@ -31,8 +32,7 @@ public sealed class VideoPlayer : IDisposable
         _renderer = renderer;
         if (audio?.IsAvailable == true)
         {
-            try { _voice = new VideoAudioStream(audio); }
-            catch (InvalidOperationException error) { Log.Warning(error.Message); }
+            _voice = new VideoAudioStream(audio) { Bus = _bus };
         }
         _video = new VideoDecodeQueue<VideoFrame>(path, audio: false, 4, static decoder => decoder.ReadVideo());
         if (_voice is not null)
@@ -64,7 +64,19 @@ public sealed class VideoPlayer : IDisposable
             throw new ArgumentOutOfRangeException(nameof(value));
     }
 
-    /// <summary>OpenAL source gain, from 0 to 1.</summary>
+    /// <summary>The mixer bus the sound plays on, <see cref="AudioMixer.MasterBus"/> unless set.</summary>
+    public string Bus
+    {
+        get => _bus;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _bus = value;
+            if (_voice is not null) _voice.Bus = value;
+        }
+    }
+
+    /// <summary>Volume of the sound before its bus, from 0 to 1.</summary>
     public float Volume
     {
         get => _volume;

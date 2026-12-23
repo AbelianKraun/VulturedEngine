@@ -1,121 +1,88 @@
 using System.Numerics;
-using Silk.NET.OpenAL;
 
 namespace Vultured;
 
 /// <summary>
-/// The OpenAL output device and context, plus the listener. When no device can be opened Vultured
-/// runs silent: <see cref="IsAvailable"/> is false and every buffer and source becomes a no-op.
+/// The sound output: the <see cref="Mixer"/>, the listener and the voices. When no device can be opened Vultured runs
+/// silent: <see cref="IsAvailable"/> is false, and sounds still play, end and move the meters.
 /// </summary>
-public sealed unsafe class AudioDevice : IDisposable
+public sealed partial class AudioDevice : IDisposable
 {
-    private readonly ALContext? _alc;
-    private Device* _device;
-    private Context* _context;
-    private float _masterGain = 1f;
-    private bool _paused;
+    private readonly AudioOutput? _output;
 
-    internal AL? Al { get; }
+    internal AudioRenderer Renderer { get; }
 
-    public bool IsAvailable { get; private set; }
+    public bool IsAvailable => _output?.DeviceName is not null;
 
     /// <summary>Name of the opened output device, or null when running silent.</summary>
-    public string? DeviceName { get; }
+    public string? DeviceName => _output?.DeviceName;
 
-    public AudioDevice()
+    public AudioDevice() : this(output: true) { }
+
+    /// <param name="output">False opens no device and mixes only when <see cref="Render"/> asks for it, as tests and deterministic runs do.</param>
+    internal AudioDevice(bool output)
     {
-        try
-        {
-            _alc = ALContext.GetApi(soft: true);
-            Al = AL.GetApi(soft: true);
-            _device = _alc.OpenDevice(null);
-            if (_device == null)
-            {
-                Log.Warning("Audio: no output device found, running silent.");
-                return;
-            }
-            _context = _alc.CreateContext(_device, null);
-            if (_context == null || !_alc.MakeContextCurrent(_context))
-            {
-                Log.Warning("Audio: could not create an OpenAL context, running silent.");
-                Release();
-                return;
-            }
-            Al.DistanceModel(DistanceModel.InverseDistanceClamped);
-            DeviceName = _alc.GetContextProperty(_device, GetContextString.DeviceSpecifier);
-            IsAvailable = true;
-            Log.Info($"Audio: {DeviceName}");
-        }
-        catch (Exception e) when (e is DllNotFoundException or FileNotFoundException or EntryPointNotFoundException or BadImageFormatException
-                                      or InvalidOperationException or TypeInitializationException)
-        {
-            Log.Warning($"Audio: OpenAL is unavailable ({e.GetType().Name}: {e.Message}), running silent.");
-            Release();
-        }
+        Renderer = new(Mixer);
+        if (!output) return;
+        _output = new AudioOutput(Renderer);
+        // For automated runs: everything plays and the meters move, but the speakers stay silent.
+        Muted = Environment.GetEnvironmentVariable("VULTURED_MUTE") is "1" or "true";
     }
 
-    /// <summary>Overall volume, 0 and up. 1 leaves sources unchanged.</summary>
-    public float MasterGain
+    /// <summary>Silences the speakers after the mixer, so meters and playback go on as if it were heard.</summary>
+    public bool Muted
     {
-        get => _masterGain;
+        get;
         set
         {
-            _masterGain = Math.Max(value, 0f);
-            if (IsAvailable) Al!.SetListenerProperty(ListenerFloat.Gain, _masterGain);
+            field = value;
+            _output?.SetMuted(value);
         }
     }
 
-    /// <summary>Moves the listener, in world space. <paramref name="forward"/> and <paramref name="up"/> need not be normalized.</summary>
-    public void SetListener(Vector3 position, Vector3 forward, Vector3 up)
+    /// <summary>Mixes the next <paramref name="seconds"/> without a device: interleaved stereo at <see cref="AudioRenderer.SampleRate"/>.</summary>
+    internal float[] Render(double seconds)
     {
-        if (!IsAvailable) return;
-        Al!.SetListenerProperty(ListenerVector3.Position, position.X, position.Y, position.Z);
-        var orientation = stackalloc float[] { forward.X, forward.Y, forward.Z, up.X, up.Y, up.Z };
-        Al.SetListenerProperty(ListenerFloatArray.Orientation, orientation);
+        var stereo = new float[(int)Math.Round(seconds * AudioRenderer.SampleRate) * 2];
+        Renderer.Render(stereo);
+        return stereo;
     }
 
-    // OpenAL Soft suspends its mixer clock, including streams, while the editor steps the simulation.
-    internal void SetPaused(bool paused)
-    {
-        if (!IsAvailable || paused == _paused || !_alc!.IsExtensionPresent(_device, "ALC_SOFT_pause_device")) return;
-        var name = paused ? "alcDevicePauseSOFT" : "alcDeviceResumeSOFT";
-        var address = _alc.GetProcAddress(_device, name);
-        if (address == null) return;
-        ((delegate* unmanaged[Cdecl]<Device*, void>)address)(_device);
-        _paused = paused;
-    }
+    /// <summary>Whether nothing drives the mixer but <see cref="Render"/>.</summary>
+    internal bool IsOffline => _output is null;
+
+    internal void SetPaused(bool paused) => _output?.SetPaused(paused);
 
     /// <summary>Logs and returns false when the last OpenAL call failed.</summary>
-    internal bool Check(string operation)
+    internal bool Check(string operation) => _output?.Check(operation) ?? true;
+
+    internal void Add(AudioSource source, AudioVoice voice)
     {
-        var error = Al!.GetError();
-        if (error == AudioError.NoError) return true;
-        Log.Warning($"Audio: {operation} failed with {error}.");
-        return false;
+        _sources.Add(source);
+        Renderer.Add(voice);
     }
 
-    private void Release()
+    internal void Remove(AudioSource source, AudioVoice voice)
     {
-        IsAvailable = false;
-        if (_alc is null) return;
-        if (_context != null)
-        {
-            _alc.MakeContextCurrent(null);
-            _alc.DestroyContext(_context);
-            _context = null;
-        }
-        if (_device != null)
-        {
-            _alc.CloseDevice(_device);
-            _device = null;
-        }
+        _sources.Remove(source);
+        Renderer.Remove(voice);
     }
 
-    /// <summary>Sources and buffers must be disposed first.</summary>
+    internal AudioStream CreateStream(PcmData pcm) => new(pcm);
+
+    private void Listen(Vector3 forward, Vector3 up)
+    {
+        var right = Vector3.Cross(forward, up);
+        Renderer.Listener = new(ListenerPosition, right.LengthSquared() > 1e-12f ? Vector3.Normalize(right) : Vector3.UnitX)
+        {
+            LowPass = Surroundings.LowPass, ReverbMix = Surroundings.ReverbMix,
+            ReverbDecay = Surroundings.ReverbDecay, ReverbDamping = Surroundings.ReverbDamping,
+        };
+    }
+
     public void Dispose()
     {
-        Release();
-        Al?.Dispose();
-        _alc?.Dispose();
+        Music.Stop(0);
+        _output?.Dispose();
     }
 }

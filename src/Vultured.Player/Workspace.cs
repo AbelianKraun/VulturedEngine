@@ -19,6 +19,9 @@ internal sealed record ProjectSettings(string Name, string StartupScene, int Ver
     /// <summary>The input actions asset the game starts with, relative to Assets/.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? InputMap { get; init; }
+    /// <summary>The buses and snapshots of the audio mixer. Null uses the default ones.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AudioMixerSettings? Audio { get; init; }
     [JsonIgnore]
     public string ReleaseVersion => ProjectVersion ?? Build?.Version ?? "1.0.0";
 }
@@ -59,6 +62,7 @@ internal sealed partial class Workspace(string path)
         if (settings.ProjectVersion is { } version) CheckVersion(version);
         if (settings.Window is { } window) CheckWindow(window);
         settings.Layers?.Validate();
+        settings.Audio?.Validate();
         ValidateInput(settings.Input);
         if (settings.ScriptNamespace is { } name && !Regex.IsMatch(name, @"\A[\p{L}_][\p{L}\p{Nd}_]*(?:\.[\p{L}_][\p{L}\p{Nd}_]*)*\z", RegexOptions.CultureInvariant))
             throw new InvalidDataException($"'{name}' is not a C# namespace.");

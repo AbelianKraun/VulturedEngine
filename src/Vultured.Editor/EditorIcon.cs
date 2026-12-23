@@ -5,6 +5,7 @@ internal enum EditorIcon : ushort
 {
     ArrowUp = 0xe04a,
     Atom = 0xe3d7,
+    AudioWaveform = 0xe55b,
     Bone = 0xe358,
     Box = 0xe061,
     Camera = 0xe064,
@@ -81,6 +82,7 @@ internal enum EditorIcon : ushort
     Square = 0xe167,
     SquareDot = 0xe16e,
     Sticker = 0xe302,
+    SlidersVertical = 0xe162,
     Sun = 0xe178,
     Terminal = 0xe181,
     Trash2 = 0xe18e,

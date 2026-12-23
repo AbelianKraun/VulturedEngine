@@ -90,7 +90,7 @@ internal static partial class BuildExport
 
             var assets = new ProjectAssets(snapshot.Assets);
             var usesPhysX = false;
-            var usesVideo = false;
+            var usesVideo = dependencies.Any(asset => ProjectAssets.IsCompressedAudio(asset.Key));
             foreach (var scene in content)
             {
                 ValidateReferences(scene.Scene, assets);
@@ -186,7 +186,7 @@ internal static partial class BuildExport
             if (!web && usesPhysX && !File.Exists(Path.Combine(payload, "runtimes", rid, "native", PhysXLibrary(rid))))
                 throw new InvalidOperationException($"A build scene uses PhysX. Build the native library for {rid} before exporting.");
             if (!web && usesVideo && !Directory.Exists(Path.Combine(payload, "ffmpeg")))
-                throw new InvalidOperationException($"A build scene uses video. Stage FFmpeg for {rid} before exporting.");
+                throw new InvalidOperationException($"A build scene uses video or compressed audio. Stage FFmpeg for {rid} before exporting.");
 
             if (!web) WriteManifest();
             var player = web ? "index.html" : branding.Package(rid, staged, target, payload, icons);
@@ -206,7 +206,7 @@ internal static partial class BuildExport
 
             void WriteManifest() => File.WriteAllText(Path.Combine(payload, PlayerPackage.Manifest),
                 JsonSerializer.Serialize(new PlayerSettings(branding.Name, startup, scenes.Select(scene => scene.Name).ToArray(),
-                    options.Version, settings.Window, icon, options.Configuration, settings.Layers, additive, splash, settings.Input, options.Company, inputActions), Workspace.Json));
+                    options.Version, settings.Window, icon, options.Configuration, settings.Layers, additive, splash, settings.Input, options.Company, inputActions, settings.Audio), Workspace.Json));
         }
         finally
         {

@@ -41,6 +41,9 @@ internal static class ProjectGitTemplates
             *.wav binary
             *.ogg binary
             *.mp3 binary
+            *.flac binary
+            *.opus binary
+            *.m4a binary
             *.mp4 binary
             *.avi binary
             *.ttf binary

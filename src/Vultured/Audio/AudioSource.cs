@@ -1,13 +1,31 @@
 using System.Numerics;
-using Silk.NET.OpenAL;
 
 namespace Vultured;
 
-/// <summary>One playing voice. Dispose it before its <see cref="SoundBuffer"/> and the <see cref="AudioDevice"/>.</summary>
-public sealed class AudioSource : IDisposable
+/// <summary>What solid objects between a source and the listener do to it, when <see cref="AudioSource.Occlusion"/> has one.</summary>
+public sealed record AudioOcclusion
 {
+    /// <summary>What remains of the volume behind an obstacle, as a factor.</summary>
+    public float Volume { get; init; } = 0.4f;
+    /// <summary>Cuts what lies above this frequency in Hz behind an obstacle. 0 is off.</summary>
+    public float LowPass { get; init; } = 900;
+    /// <summary>Physics layers of the bodies that block sound.</summary>
+    public uint LayerMask { get; init; } = uint.MaxValue;
+
+    public void Validate()
+    {
+        AudioMixerSettings.Range(Volume, "The occluded volume", 0, 1);
+        AudioBusSettings.CheckCutoff(LowPass, "The occlusion cutoff");
+    }
+}
+
+/// <summary>One playing voice. Dispose it before its <see cref="SoundBuffer"/> or <see cref="AudioStream"/>.</summary>
+public sealed partial class AudioSource : IDisposable
+{
+    // Seconds in which a sound fades behind an obstacle, so that a thin pole does not chop it.
+    private const float OcclusionFade = 0.15f;
+
     private readonly AudioDevice _device;
-    private readonly uint _handle;
     private bool _loop;
     private float _gain = 1f;
     private float _pitch = 1f;
@@ -15,128 +33,94 @@ public sealed class AudioSource : IDisposable
     private float _referenceDistance = 1f;
     private float _maxDistance = 50f;
     private float _rolloff = 1f;
-
-    public AudioSource(AudioDevice device, SoundBuffer buffer)
-    {
-        _device = device;
-        if (!device.IsAvailable) return;
-
-        _handle = device.Al!.GenSource();
-        device.Al.SetSourceProperty(_handle, SourceInteger.Buffer, (int)buffer.Handle);
-        device.Check("create source");
-        Apply();
-    }
-
-    public bool Loop
-    {
-        get => _loop;
-        set { _loop = value; if (Live) _device.Al!.SetSourceProperty(_handle, SourceBoolean.Looping, value); }
-    }
-
-    /// <summary>Volume, 0 and up. Distance attenuation applies on top of it.</summary>
-    public float Gain
-    {
-        get => _gain;
-        set { _gain = Math.Max(value, 0f); if (Live) _device.Al!.SetSourceProperty(_handle, SourceFloat.Gain, _gain); }
-    }
-
-    /// <summary>Playback speed and pitch multiplier. 1 is unchanged.</summary>
-    public float Pitch
-    {
-        get => _pitch;
-        set { _pitch = Math.Max(value, 0.01f); if (Live) _device.Al!.SetSourceProperty(_handle, SourceFloat.Pitch, _pitch); }
-    }
+    private float _lowPass;
+    private string _bus = AudioMixer.SfxBus;
+    private AudioOcclusion? _occlusion;
+    private bool _heard;
 
     /// <summary>
-    /// World position of a 3D sound, heard relative to the listener. Null plays the sound flat,
-    /// at full volume in the head. Only mono buffers are positioned.
+    /// The mixer bus the sound plays on, <see cref="AudioMixer.SfxBus"/> unless set. A name the mixer does not have plays
+    /// on the master until a bus of that name appears.
     /// </summary>
-    public Vector3? Position
+    public string Bus
     {
-        get => _position;
-        set { _position = value; if (Live) ApplyPosition(); }
-    }
-
-    /// <summary>Distance up to which the sound is not attenuated.</summary>
-    public float ReferenceDistance
-    {
-        get => _referenceDistance;
-        set { _referenceDistance = Math.Max(value, 0.001f); if (Live) _device.Al!.SetSourceProperty(_handle, SourceFloat.ReferenceDistance, _referenceDistance); }
-    }
-
-    /// <summary>Distance beyond which the sound stops getting quieter.</summary>
-    public float MaxDistance
-    {
-        get => _maxDistance;
-        set { _maxDistance = Math.Max(value, 0f); if (Live) _device.Al!.SetSourceProperty(_handle, SourceFloat.MaxDistance, _maxDistance); }
-    }
-
-    /// <summary>How quickly volume falls with distance. 0 disables attenuation, 1 is the inverse-distance law.</summary>
-    public float RolloffFactor
-    {
-        get => _rolloff;
-        set { _rolloff = Math.Max(value, 0f); if (Live) _device.Al!.SetSourceProperty(_handle, SourceFloat.RolloffFactor, _rolloff); }
-    }
-
-    public bool IsPlaying => State == SourceState.Playing;
-
-    internal SourceState State
-    {
-        get
+        get => _bus;
+        set
         {
-            if (!Live) return SourceState.Initial;
-            _device.Al!.GetSourceProperty(_handle, GetSourceInteger.SourceState, out var state);
-            return (SourceState)state;
+            ArgumentNullException.ThrowIfNull(value);
+            _bus = value;
+            Apply();
         }
     }
 
-    private bool Live => _device.IsAvailable && _handle != 0;
+    public bool Loop { get => _loop; set { _loop = value; Apply(); } }
 
-    /// <summary>Starts from the beginning, restarting the sound when it is already playing.</summary>
-    public void Play()
+    /// <summary>Volume, 0 and up. Distance attenuation and the bus apply on top of it.</summary>
+    public float Gain { get => _gain; set { _gain = Math.Max(value, 0f); Apply(); } }
+
+    /// <summary>Playback speed and pitch multiplier. 1 is unchanged.</summary>
+    public float Pitch { get => _pitch; set { _pitch = Math.Max(value, 0.01f); Apply(); } }
+
+    /// <summary>Cuts what lies above this frequency in Hz, for this sound alone. 0 is off.</summary>
+    public float LowPass { get => _lowPass; set { _lowPass = Math.Max(value, 0f); Apply(); } }
+
+    /// <summary>
+    /// World position of a 3D sound, heard relative to the listener. Null plays the sound flat, at full volume in the
+    /// head. Only mono buffers are positioned; a stream is mixed down to mono when it has a position.
+    /// </summary>
+    public Vector3? Position { get => _position; set { _position = value; Apply(); } }
+
+    /// <summary>Distance up to which the sound is not attenuated.</summary>
+    public float ReferenceDistance { get => _referenceDistance; set { _referenceDistance = Math.Max(value, 0.001f); Apply(); } }
+
+    /// <summary>Distance beyond which the sound stops getting quieter.</summary>
+    public float MaxDistance { get => _maxDistance; set { _maxDistance = Math.Max(value, 0f); Apply(); } }
+
+    /// <summary>How quickly volume falls with distance. 0 disables attenuation, 1 is the inverse-distance law.</summary>
+    public float RolloffFactor { get => _rolloff; set { _rolloff = Math.Max(value, 0f); Apply(); } }
+
+    /// <summary>
+    /// Muffles a positioned sound while a physics body stands between it and the listener. Null, the default, casts no
+    /// rays. Triggers, the bodies of <see cref="Owner"/> and a body around the listener never block.
+    /// </summary>
+    public AudioOcclusion? Occlusion
     {
-        if (!Live) return;
-        _device.Al!.SourcePlay(_handle);
-        _device.Check("play");
+        get => _occlusion;
+        set
+        {
+            value?.Validate();
+            _occlusion = value;
+            if (value is null) Obstruction = 0;
+            Apply();
+        }
     }
 
-    public void Pause()
-    {
-        if (Live) _device.Al!.SourcePause(_handle);
-    }
+    /// <summary>The node that makes the sound, whose own bodies do not occlude it.</summary>
+    public Node? Owner { get; set; }
 
-    public void Stop()
-    {
-        if (Live) _device.Al!.SourceStop(_handle);
-    }
+    /// <summary>How far the sound is behind an obstacle now, from 0 in the open to 1.</summary>
+    public float Obstruction { get; private set; }
 
-    private void Apply()
-    {
-        var al = _device.Al!;
-        al.SetSourceProperty(_handle, SourceBoolean.Looping, _loop);
-        al.SetSourceProperty(_handle, SourceFloat.Gain, _gain);
-        al.SetSourceProperty(_handle, SourceFloat.Pitch, _pitch);
-        al.SetSourceProperty(_handle, SourceFloat.ReferenceDistance, _referenceDistance);
-        al.SetSourceProperty(_handle, SourceFloat.MaxDistance, _maxDistance);
-        al.SetSourceProperty(_handle, SourceFloat.RolloffFactor, _rolloff);
-        ApplyPosition();
-        _device.Check("configure source");
-    }
+    /// <summary>
+    /// The gain the voice plays at before its bus: <see cref="Gain"/> attenuated by the distance to the listener and by
+    /// what stands between them.
+    /// </summary>
+    public float EffectiveGain => _gain * OcclusionState.Gain * (_position is { } position
+        ? AudioAttenuation.InverseClamped(Vector3.Distance(position, _device.ListenerPosition), _referenceDistance, _maxDistance, _rolloff) : 1);
 
-    private void ApplyPosition()
-    {
-        var al = _device.Al!;
-        var relative = _position is null;
-        var position = _position ?? Vector3.Zero;
-        al.SetSourceProperty(_handle, SourceBoolean.SourceRelative, relative);
-        al.SetSourceProperty(_handle, SourceVector3.Position, position.X, position.Y, position.Z);
-    }
+    private (float Gain, float LowPass) OcclusionState => _occlusion is { } occlusion && Obstruction > 0
+        ? (float.Lerp(1, occlusion.Volume, Obstruction), AudioFilter.LerpLowPass(0, occlusion.LowPass, Obstruction)) : (1, 0);
 
-    public void Dispose()
+    /// <summary>Follows whether an obstacle blocks the sound now.</summary>
+    internal void Occlude(Func<AudioSource, bool> blocked, float seconds)
     {
-        if (!Live) return;
-        _device.Al!.SourceStop(_handle);
-        _device.Al.DeleteSource(_handle);
-        _device.Check("delete source");
+        if (_occlusion is null || _position is null || !IsPlaying) return;
+        var target = blocked(this) ? 1f : 0f;
+        // A sound that has just started has nothing to fade from.
+        var next = _heard ? Math.Clamp(Obstruction + MathF.CopySign(seconds / OcclusionFade, target - Obstruction), 0, 1) : target;
+        _heard = true;
+        if (Obstruction == target) return;
+        Obstruction = next;
+        Apply();
     }
 }

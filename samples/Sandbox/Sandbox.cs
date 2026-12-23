@@ -80,6 +80,7 @@ internal sealed class Sandbox(ApplicationOptions appOptions, SandboxOptions opti
         if (_current is null) return;
         Scene.Clear();
         Scene.SortingLayers = new(); // Each demo sets its own, as a project would.
+        Audio.Reset();
         DebugDraw.Lines.Clear();
         Renderer.Terrain = null;
         _current.Unload();
