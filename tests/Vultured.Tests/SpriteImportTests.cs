@@ -135,6 +135,30 @@ public sealed class SpriteImportTests : IDisposable
         Assert.False(File.Exists(_assets.TextureFile("empty.atlas")));
     }
 
+    /// <summary>A sprite reads a region the way a material's identity mapping reads a mesh: U to the right, V down the image.</summary>
+    [Fact]
+    public void A_sprite_follows_the_import_settings_and_the_uv_direction_of_materials()
+    {
+        var key = Png("sheet.png", Cells(4, 2, 16));
+        _assets.SetImportSettings(key, new(Lossless: true, Filter: TextureFilter.Point, Wrap: TextureWrap.Clamp, Mipmaps: false)
+        {
+            Sprites = new() { CellWidth = 16, CellHeight = 16 },
+        });
+        var data = Cooked(key);
+        Assert.Equal(TextureSampling.PixelArt, data.Sampling);
+        using var texture = new DynamicTexture(data.Width, data.Height) { Sprites = data.Sprites };
+        var node = new Scene().CreateSprite("Cell", default, new() { Region = "6", PixelsPerUnit = 16 });
+        node.Runtime.Sprite!.Texture = texture;
+        Assert.True(node.Runtime.Sprite.Refresh(null));
+
+        var quad = Assert.Single(node.Runtime.Sprite.Quads.ToArray());
+        var identity = TextureMapping.Identity.Uv;
+        Assert.Equal(new Vector4(1, 0, 0, 1), identity);
+        var (left, bottom, right, top) = (quad.Uv.X, quad.Uv.Y, quad.Uv.Z, quad.Uv.W);
+        Assert.Equal((0.5f, 1f, 0.75f, 0.5f), (left, bottom, right, top));
+        Assert.Equal((120, 80, 255), Texel(data, (int)((left + right) / 2 * data.Width), (int)((top + bottom) / 2 * data.Height)));
+    }
+
     [Fact]
     public void A_moved_atlas_still_packs_its_folder_and_an_image_lists_its_atlas()
     {

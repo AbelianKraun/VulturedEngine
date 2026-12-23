@@ -176,6 +176,28 @@ public sealed class ProblemsTests : IDisposable
     }
 
     [Fact]
+    public async Task An_atlas_or_a_cut_image_that_does_not_import_is_listed_until_it_is_fixed()
+    {
+        var project = NewProject();
+        var assets = new ProjectAssets(project.Assets);
+        File.WriteAllText(Path.Combine(project.Assets, "Units.atlas"), "{ \"folder\": \"Units\" }");
+        PngEncoder.Save(Path.Combine(project.Assets, "sheet.png"), 8, 8, new byte[256]);
+        var meta = assets.Metadata("sheet.png");
+        Workspace.Write(Path.Combine(project.Assets, "sheet.png.meta"), JsonSerializer.Serialize(
+            meta with { Settings = meta.Settings with { Sprites = new() { CellWidth = 64, CellHeight = 64 } } }, Workspace.Json));
+
+        Assert.Equal(["Units.atlas", "sheet.png"], (await Failures()).Order(StringComparer.Ordinal));
+
+        Directory.CreateDirectory(Path.Combine(project.Assets, "Units"));
+        PngEncoder.Save(Path.Combine(project.Assets, "Units", "knight.png"), 4, 4, Enumerable.Repeat((byte)255, 64).ToArray());
+        assets.SetImportSettings("sheet.png", new());
+        Assert.Empty(await Failures());
+
+        async Task<string[]> Failures() => [.. (await Call(project, "problems_list", "{}")).Problems
+            .Where(problem => problem.GetProperty("source").GetString() == "Assets").Select(problem => problem.GetProperty("asset").GetString()!)];
+    }
+
+    [Fact]
     public void A_player_run_replaces_only_its_own_problems()
     {
         var file = new ProblemFile(NewProject());

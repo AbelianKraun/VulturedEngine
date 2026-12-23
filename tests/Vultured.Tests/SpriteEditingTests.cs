@@ -61,6 +61,37 @@ public sealed class SpriteEditingTests : IDisposable
         Assert.Contains(BuildDependencies.ForScene(scene), asset => asset.Key == "Units.atlas");
     }
 
+    /// <summary>What <see cref="BuildExport"/> puts beside the player, read back the way the player reads it.</summary>
+    [Fact]
+    public void A_build_carries_the_atlas_the_sorting_layers_and_the_window()
+    {
+        var assets = new ProjectAssets(_project.Assets);
+        Directory.CreateDirectory(Path.Combine(_project.Assets, "Units"));
+        PngEncoder.Save(Path.Combine(_project.Assets, "Units", "knight.png"), 4, 4, Enumerable.Repeat((byte)255, 64).ToArray());
+        assets.WriteAtlas("Units.atlas", new() { Folder = "Units" }, overwrite: false);
+        assets.SetImportSettings("Units.atlas", assets.ImportSettings("Units.atlas") with { Wrap = TextureWrap.Mirror });
+        _project.UpdateLayers(ProjectLayers.Default with { SortingLayers = ["Back", "Default"] });
+        _project.UpdateWindow(window => window with { Mode = WindowMode.Borderless, FrameRateCap = 90 });
+        var scene = new Scene();
+        scene.CreateSprite("Knight", Vector3.Zero, new() { Texture = "Units.atlas", Region = "knight", SortingLayer = "Back" });
+
+        var cache = new CookCache(Path.Combine(_path, "cook"));
+        var pack = Path.Combine(_path, "game.pack");
+        AssetPack.Write(pack, BuildDependencies.ForScene(scene, assets).ToDictionary(asset => asset.Entry, asset => cache.Asset(asset, assets)), default);
+        var project = new Workspace(_path).Settings;
+        var manifest = JsonSerializer.Deserialize<PlayerSettings>(JsonSerializer.Serialize(
+            new PlayerSettings("Sprites", "Main", ["Main"], "1.0", project.Window, Layers: project.Layers), Workspace.Json), Workspace.Json)!;
+
+        using var opened = new AssetPack(pack);
+        var shipped = new ProjectAssets(Path.Combine(_path, "nothing"), opened);
+        using var stream = shipped.OpenTexture("Units.atlas", srgb: true)!;
+        var texture = CookedTexture.ReadData(stream);
+        Assert.Equal("knight", Assert.Single(texture.Sprites!.Regions).Name);
+        Assert.Equal(new TextureSampling(TextureFilter.Point, TextureWrap.Mirror, false), texture.Sampling);
+        Assert.Equal((0, 1), (manifest.Layers!.Sorting().IndexOf("Back"), manifest.Layers.Sorting().IndexOf("Default")));
+        Assert.Equal((WindowMode.Borderless, 90), (manifest.Window!.Mode, manifest.Window.FrameRateCap));
+    }
+
     private async Task<JsonElement> Call(string operation, object arguments) => JsonSerializer.SerializeToElement(
         await new EditorTools(_project).Execute(operation, JsonSerializer.SerializeToElement(arguments), CancellationToken.None), Workspace.Json);
 }

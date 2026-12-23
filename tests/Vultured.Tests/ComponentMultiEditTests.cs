@@ -242,6 +242,59 @@ public sealed class ComponentMultiEditTests : IDisposable
         Assert.Empty(ScriptFieldEditing.Mixed(nodes, type, offset));
     }
 
+    /// <summary>Sprites and force zones are ordinary cards; a constraint names nodes inside a list, which a preset must not carry.</summary>
+    [Fact]
+    public void Sprites_force_zones_and_constraints_are_edited_together_and_kept_by_presets()
+    {
+        var scene = SceneEditing.NewScene(demo: false);
+        var history = new EditHistory(scene);
+        Node[] sprites =
+        [
+            Add(new() { Sprite = new() { Pivot = new(0.5f, 0), Borders = new(1, 2, 3, 4), Mode = SpriteDrawMode.Sliced, Region = "a" } }),
+            Add(new() { Sprite = new() { Pivot = new(0.5f, 1), Borders = new(1, 9, 3, 4), Mode = SpriteDrawMode.Sliced, Region = "b" } }),
+            Add(new() { Sprite = new() { Mode = SpriteDrawMode.Sliced } }),
+        ];
+        var sprite = Card("sprite", sprites);
+        Assert.Contains("pivot", sprite.Mixed(sprites));
+        Assert.True(sprite.Edit(sprites[..2], "borders", JsonSerializer.SerializeToNode(new Vector4(5, 2, 3, 4), Workspace.Json), _assets, history));
+        Assert.True(sprite.Edit(sprites, "pivot", JsonSerializer.SerializeToNode(new Vector2(0.25f, 0), Workspace.Json), _assets, history));
+        Assert.True(sprite.Edit(sprites, "sortingLayer", "Front", _assets, history));
+        Assert.False(sprite.Edit(sprites, "pixelsPerUnit", -1f, _assets, history));
+        // A sprite without a pivot of its own takes the whole value; the others keep their Y.
+        Assert.Equal([new(0.25f, 0), new(0.25f, 1), new(0.25f, 0)], sprites.Select(node => node.Components!.Sprite!.Pivot!.Value));
+        Assert.Equal([new Vector4(5, 2, 3, 4), new Vector4(5, 9, 3, 4), null], sprites.Select(node => node.Components!.Sprite!.Borders));
+        Assert.Equal(["a", "b", null], sprites.Select(node => node.Components!.Sprite!.Region));
+        Assert.All(sprites, node => Assert.Equal(("Front", 100f), (node.Components!.Sprite!.SortingLayer, node.Components.Sprite.PixelsPerUnit)));
+        Assert.Equal(sprites[1].Components!.Sprite, Preset("Card", sprite.Type, sprites[1].Components!.Sprite!).Sprite);
+
+        Node[] zones = [Add(new() { ForceZone = new() { Size = new(1, 2, 3) } }), Add(new() { ForceZone = new() { Size = new(4, 5, 6) } })];
+        var zone = Card("forceZone", zones);
+        Assert.True(zone.Edit(zones, "size", JsonSerializer.SerializeToNode(new Vector3(9, 2, 3), Workspace.Json), _assets, history));
+        Assert.True(zone.Edit(zones, "mode", nameof(ForceZoneMode.Conveyor), _assets, history));
+        Assert.Equal([new(9, 2, 3), new(9, 5, 6)], zones.Select(node => node.Components!.ForceZone!.Size));
+        Assert.All(zones, node => Assert.Equal(ForceZoneMode.Conveyor, node.Components!.ForceZone!.Mode));
+        Assert.Equal(JsonSerializer.Serialize(zones[1].Components!.ForceZone, Workspace.Json),
+            JsonSerializer.Serialize(Preset("Belt", zone.Type, zones[1].Components!.ForceZone!).ForceZone, Workspace.Json));
+
+        var grip = Add(new());
+        var animator = ComponentEditing.Find("animator");
+        var copy = Preset("Reach", animator, new AnimatorSettings
+        {
+            Constraints = [new() { Name = "Hand", Bone = "hand", Weight = 0.5f, TargetNode = grip.Id.ToString(), PoleNode = grip.Id.ToString() }],
+        }).Animator!;
+        Assert.Equal(("Hand", 0.5f, null, null), Assert.Single(copy.Constraints!) is var hand ? (hand.Name, hand.Weight, hand.TargetNode, hand.PoleNode) : default);
+
+        Node Add(NodeComponents components) => scene.Root.Add(new Node("Node") { Components = components });
+        ComponentCard Card(string type, Node[] nodes) => new([.. nodes.Select(node => node.Id)], ComponentEditing.Find(type));
+        NodeComponents Preset(string name, ComponentType type, object settings)
+        {
+            ComponentPresets.Save(_assets, name, type, settings, overwrite: false);
+            var node = new Node("New");
+            type.Set(node, ComponentPresets.Find(_assets, name).Values, _assets);
+            return node.Components!;
+        }
+    }
+
     [Fact]
     public void A_preset_survives_the_disk_and_leaves_node_references_out()
     {
