@@ -265,3 +265,185 @@ Current state: ImGui shell with docking (hierarchy, Object/Scene/Project inspect
 - [x] Puddles with `Water`: `ShoreBlend` from opaque depth, `WetShore` as a wet decal, `ScreenReflections`, `Roughness`, procedural rain rings and a sun reflection in shadow.
 - [x] Water reflections with the quality of material SSR: water with `ScreenReflections` enters the prepass and the SSR pass traces it (Hi-Z, mips of the previous HDR frame, temporal history); ripples bend the lookup. The AfterTheStorm puddles are `Water` components, without `puddle.glsl`, `soaked-ground.glsl` and `basin-map.png`.
 - [x] Fog volumes that thin out: `FogVolume.ClearBox`/`ClearSphere` remove a fraction of all fog inside them (`FogVolumeBlend.Clear`), with public read access to the volumes, editor editing, saving and a `fog-clearing` scene. Used in the Vesper Lane interiors.
+
+## Feature backlog
+
+Candidates from a read of the code at v0.1.8, each checked against the code by a second reader. Effort in brackets is an estimate: S is days, M is one to two weeks, L is about a month, XL is more. Items are ordered by impact, then effort, within each group.
+
+### Build first: gameplay foundations
+
+- [ ] Script fields in the inspector (L)
+- [ ] Spawn prefabs and full nodes at runtime (L)
+- [ ] Collision and trigger callbacks on scripts (M)
+- [ ] Async gameplay code: waits, timers, time scale, late and fixed update (M)
+- [ ] Save games and checkpoints (M)
+- [ ] Pose layer with crossfades, blend spaces, masks and additive clips (M)
+- [ ] Animation events and root motion (M)
+- [ ] Autosave and crash recovery (S)
+- [ ] Continuous collision, axis locks and the missing body settings (S)
+
+### Rendering and lighting
+
+- [ ] Shadows for spot and area lights, with contact-hardening softness (M)
+- [ ] Reflection probes with box projection (M)
+- [ ] Automatic exposure and a modern tone-mapping and colour-grading stack (M)
+- [ ] Quality tiers with an automatic frame-time budget (M)
+- [ ] Visual frame debugger and render debug views (L)
+- [ ] Temporal anti-aliasing with upscaling and dynamic resolution (XL)
+- [ ] Global illumination everywhere: scrolling probe cascades plus baked probes (XL)
+- [ ] GPU-driven rendering for meshes, with automatic LODs (XL)
+- [ ] Post-process volumes (M)
+- [ ] Cloud shadows and moving light on the landscape (M)
+- [ ] Shadowed light beams in volumetric fog: point and spot lights scatter in the fog through walls and objects
+- [ ] Light channels and IES profiles: let each point, spot and area light choose which layers it affects, as projectors and decals already do with ReceiveMask, and load real lamp photometric files to shape the beam
+- [ ] Order-independent transparency: transparent objects are sorted only by the distance of their bounding centre (Renderer.cs line 750), so intersecting or large glass panes can blend in the wrong order
+- [ ] Path-traced reference view and final-quality render (XL)
+- [ ] Ray tracing that sees leaves, glass and terrain foliage (XL)
+
+### Materials, shaders and assets
+
+- [ ] Custom GLSL shaders as material assets (M)
+- [ ] UV tiling, texture transforms and triplanar mapping (M)
+- [ ] Model import settings and pre-import report (M)
+- [ ] Material instances and per-object overrides (L)
+- [ ] Automatic mesh LODs at import (L)
+- [ ] Texture streaming with a memory budget (L)
+- [ ] Visual shader graph on a node canvas (XL)
+- [ ] Compressed glTF import: read Draco and meshopt geometry and KTX2 or WebP textures inside .glb files, which many downloaded models use
+- [ ] Shader cooking for exports: compile surface graphs and custom GLSL to SPIR-V during the build, so shader errors stop the export and the shipped game does not compile them at load
+- [ ] Export a selection or scene as glTF: write nodes, materials, textures and skins to a .glb for Blender or other tools
+- [ ] Vertex colors and wider glTF material support (L)
+- [ ] Compressed HDR and mobile texture formats (L)
+- [ ] High-poly to low-poly map baker (L)
+- [ ] Gaussian splat import and rendering (XL)
+
+### Animation and characters
+
+- [ ] IK and procedural constraints: feet, hands, look-at (M)
+- [ ] Visual animation state machine with live debugging (L)
+- [ ] Morph targets and a face panel (L)
+- [ ] Humanoid retargeting and shared animation library (L)
+- [ ] Cinematic sequencer (XL)
+- [ ] Spring bones for hair, tails, straps and capes (M)
+- [ ] Camera director with virtual cameras and shake (M)
+- [ ] Animation culling and update rate by distance: every Animator advances and resamples its skeleton every frame (SceneRuntime.Update), even off screen, so skipping or slowing distant characters would allow far more of them on desktop and web
+- [ ] Motion recorder: capture moving nodes, vehicles or ragdolls during Play and save them as a sequence or animation clip for replays and cutscenes
+- [ ] Bone hitboxes and posed picking: attach simple shapes to joints and return the bone name on a raycast
+- [ ] GPU animated crowds (L)
+
+### Physics and simulation
+
+- [ ] Buoyancy and boats on the Water component (M)
+- [ ] Cables and ropes as a component (M)
+- [ ] Force zones: wind, explosions, gravity wells and conveyors (M)
+- [ ] Breakable objects: pre-fractured meshes that shatter on impact (L)
+- [ ] Several colliders per object, with automatic convex decomposition (L)
+- [ ] Ragdoll wizard for imported characters, with hit reactions (L)
+- [ ] Surface types that link physics, sound and effects (L)
+- [ ] Navigation upgrade: crowd avoidance, moving obstacles, area costs and jump links (XL)
+- [ ] Physics placement in the editor: select props and let them fall and settle onto the scene in Edit mode, then keep the resting poses as one undo step
+- [ ] Cloth for real garments: any mesh, painted pins, tearing (XL)
+- [ ] Liquid on the GPU, plus sand and snow (XL)
+
+### World and environment
+
+- [ ] Underwater view and caustics (M)
+- [ ] Persistent ground marks in snow, mud and sand (M)
+- [ ] One wind field with local wind zones (M)
+- [ ] Terrain sculpting in the viewport and from script (L)
+- [ ] Non-destructive terrain layers with spline roads and rivers (L)
+- [ ] Custom foliage, automatic mesh LODs and octahedral impostors (XL)
+- [ ] Large worlds: tiled terrain, distant proxies and origin shifting (XL)
+- [ ] GPU particle effects with a visual effect editor (XL)
+- [ ] Weather profiles, local weather regions and forecasts (M)
+- [ ] Terrain in ray tracing, global illumination and baking: ray-traced shadows, reflections and DDGI are built only from mesh render items (Renderer.RayTracing.cs), and the navmesh and lightmap bakers have no terrain input, so adding the landscape would let outdoor scenes use the engine's best lighting and let AI characters walk on the ground
+- [ ] Full PBR terrain materials with more than four layers: terrain is limited to exactly four layers (LandscapeEditing.cs), each with one colour-plus-height image and a single roughness number, so adding normal and roughness maps and eight or more layers would bring the ground up to the quality of ordinary materials
+- [ ] Terrain holes for caves, tunnels and cellars: a paintable hole mask that removes ground from drawing, shadows, raycasts and the PhysX heightfield would let interiors and cave meshes open into the landscape, which the solid heightfield cannot do today
+- [ ] Spreading fire that burns the world (L)
+
+### Gameplay framework and runtime
+
+- [ ] Input actions with gamepad, touch, rebinding and rumble (M)
+- [ ] Audio mixer, streaming music and acoustic zones (L)
+- [ ] Time rewind and replay (L)
+- [ ] Accessibility and player settings menu (M)
+- [ ] Interactive GUI on objects in the world: put the game's buttons, sliders and text fields on a computer screen or door keypad and click them by looking at them
+- [ ] State machine and behaviour tree graphs with a live debugger (L)
+- [ ] Localization with wide font support (L)
+- [ ] Dialogue and cutscene kit with subtitles (L)
+- [ ] Multiplayer sessions with replicated nodes (XL)
+
+### Editor
+
+- [ ] Edit components on many objects, copy values and save presets (M)
+- [ ] Inspect and tune the running game, then keep the changes (L)
+- [ ] Live agent session: MCP attached to the open editor (L)
+- [ ] Review agent and Git changes in the 3D view (L)
+- [ ] Prefab editing mode with per-property overrides (L)
+- [ ] Editor extensions in C# (L)
+- [ ] Clickable errors and a Problems list (M)
+- [ ] Camera preview and game view while editing: selecting a camera shows its live picture in a corner of the Scene view, and the App view can be opened without Play at fixed resolutions such as 16:9, ultrawide or phone portrait (today the editor draws only the camera outline, and the game view exists only during Play)
+- [ ] Scene view display modes: switch the viewport to wireframe, unlit, normals, roughness, lightmap density, shadow cascades or overdraw to find lighting and performance problems (the View menu has only grid, overlays, collider handles and bookmarks, and the mesh pipeline has only a fill mode)
+- [ ] Agent camera for captures: let render_capture take a camera position and target, a node to frame, or several angles in one call, with object names drawn on the image, so an AI agent can inspect its work from any side (today it accepts only scene, frame count and an editor flag, so the agent must move the main camera)
+
+### Platforms, web and tooling
+
+- [ ] Phone and gamepad support in the web player (M)
+- [ ] Play in browser and on phone from the editor (M)
+- [ ] Self-contained builds and one-click publishing to itch.io and Steam (M)
+- [ ] Crash and bug reports from shipped games (M)
+- [ ] Session recorder: replay any play session exactly (L)
+- [ ] Profile the real game: remote connection, script timings and trace export (L)
+- [ ] Extension packages: share components, editor panels and shaders between projects (XL)
+- [ ] Game test runner for user projects (M)
+- [ ] Window and display API for games: let scripts switch fullscreen, resolution, monitor and VSync, and quit the game
+- [ ] VR and AR: OpenXR on desktop, WebXR in the browser (XL)
+
+### Cross-cutting
+
+- [ ] AI playtester: let MCP play the game, not just edit it (M)
+- [ ] Photo mode and in-game clip capture as a drop-in component (M)
+- [ ] CC0 asset library inside the editor (M)
+- [ ] Live agent co-editing with ghost preview and accept or reject (L)
+- [ ] Bug replay: record a play session and turn it into a test (L)
+- [ ] Playable templates and interactive lessons (L)
+- [ ] Hot reload during Play that keeps the game state (L)
+- [ ] Procedural building kit: rules that stay editable (XL)
+- [ ] Share a playable link in one click (M)
+
+### 2D games
+
+- [ ] Orthographic lighting for the main game camera: clustered lights and sun cascades treat it as perspective today (S)
+- [ ] Texture import for pixel art: point filtering, no mipmaps, atlas padding, and no forced downsizing in web exports (M)
+- [ ] Neutral tone-mapping choice, so authored colours reach the screen unchanged (S)
+- [ ] Sprite renderer with atlases, sorting layers and batching (L)
+- [ ] Sprite animation: flipbook first, then 2D bones (L)
+- [ ] Tilemaps with editor painter and auto-tiling (L)
+- [ ] 2D camera: pixel-perfect, follow, bounds and parallax (M)
+- [ ] 2D lighting with soft shadows (L)
+- [ ] Optional 2D global illumination (radiance cascades) (L)
+- [ ] 2D physics world (Box2D v3 recommended) (XL)
+- [ ] 2D editor workflow (L)
+- [ ] Orthographic soft particles (S)
+- [ ] 2D starter template and demo scene (M)
+
+### Android
+
+- [ ] Stopgap: web export on Android Chrome (M)
+- [ ] Android host, first frame and lifecycle (L)
+- [ ] Native libraries for android-arm64 (L)
+- [ ] Packaging, scripts and files (M)
+- [ ] Touch, on-screen controls and mobile input (M)
+- [ ] Mobile render tier (XL)
+- [ ] ASTC textures (M)
+- [ ] Editor: build, sign, deploy, logcat (L)
+- [ ] Swapchain on Android: query composite alpha and pre-transform, no recreate loop on SUBOPTIMAL (S)
+- [ ] Startup limit checks with a clear message on unsupported devices (S)
+- [ ] Move the player's asset pack and app types into a library shared with the Android host (M)
+
+### Project templates
+
+- [ ] Template format and "create from template" in the launcher, CLI and MCP (M)
+- [ ] Save the open project as a template (S)
+- [ ] Templates from a user folder, zip or Git URL (S)
+- [ ] First templates: first-person walk, third-person character, driving, web toy (L)
