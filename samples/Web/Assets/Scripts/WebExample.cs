@@ -35,6 +35,9 @@ public sealed class WebExample : Behaviour
     private Node? _sprites;
     private bool _tilesWereDown;
     private Node? _tiles;
+    private bool _cratesWereDown;
+    private Node? _crates;
+    private bool _ballThrown;
     private Texture? _spriteSheet;
     private int _frostStep;
     private bool _guiWasDown;
@@ -453,6 +456,7 @@ public sealed class WebExample : Behaviour
         UpdateSprites(keyboard.IsKeyPressed(Key.Number4));
         UpdateRunner(keyboard.IsKeyPressed(Key.Number5), time.Delta);
         UpdateTiles(keyboard.IsKeyPressed(Key.Number6));
+        UpdateCrates(keyboard.IsKeyPressed(Key.Number7));
 
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
@@ -471,7 +475,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     U  frost     2  gui     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     3  2D view     4  sprites     5  2D level     6  tiles     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     2  gui     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     3  2D view     4  sprites     5  2D level     6  tiles     7  2D physics     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         if (_frostStep > 0)
         {
@@ -1096,6 +1100,57 @@ public sealed class WebExample : Behaviour
         }
     }
 
+    // 7 simulates 2D physics in front of the scene: crates that fall on a static line and turn green where they land, a disc that
+    // swings on a hinge, and a character that walks to a wall. The next press throws a disc at the crates, and the third
+    // removes it all.
+    private void UpdateCrates(bool down)
+    {
+        var pressed = down && !_cratesWereDown;
+        _cratesWereDown = down;
+        if (!pressed) return;
+        if (_crates is null)
+        {
+            _spriteSheet ??= CutSheet();
+            _ballThrown = false;
+            _crates = Scene.Root.Add(new Node("2D physics") { Transform = { Position = new(0, 1.5f, 1.4f) } });
+            Add("Floor", new(0, -0.05f), "panel", new(6, 0.1f), Body(Shape(new(6, 0.1f))) with { Motion = BodyMotion.Static });
+            Add("Wall", new(2.95f, 0.3f), "panel", new(0.1f, 0.6f), Body(Shape(new(0.1f, 0.6f))) with { Motion = BodyMotion.Static });
+            for (var i = 0; i < 4; i++)
+                App.AddBehaviour<LandingCrate>(Add($"Crate {i}", new(-1.2f, 0.4f + i * 0.4f), "panel", new(0.3f), Body(Shape(new(0.3f)))));
+            var swing = Add("Swing", new(0.8f, 1), "disc", new(0.3f), Body(new Collider2DSettings { Shape = Collider2DShape.Circle, Radius = 0.15f }));
+            swing.Components = swing.Components! with { Joint2D = new() { Anchor = new(-0.5f, 0) } };
+            var walker = _crates.Add(new Node("Walker") { Components = new()
+            {
+                Sprite = new() { Region = "disc", Mode = SpriteDrawMode.Sliced, Size = new(0.3f, 0.6f), Pivot = new(0.5f, 0) },
+                Character2D = new() { Radius = 0.15f, Height = 0.6f, MoveSpeed = 2, Keyboard = false },
+            } });
+            App.GetSprite(walker)!.Texture = _spriteSheet;
+            App.GetCharacter2D(walker)!.Move(2);
+        }
+        else if (!_ballThrown)
+        {
+            _ballThrown = true;
+            var ball = Add("Ball", new(-2.8f, 0.5f), "disc", new(0.3f), Body(new Collider2DSettings { Shape = Collider2DShape.Circle, Radius = 0.15f }) with { Mass = 4 });
+            App.GetBody2D(ball)!.LinearVelocity = new(9, 1);
+        }
+        else
+        {
+            Scene.Root.Remove(_crates);
+            _crates = null;
+        }
+
+        static Collider2DSettings Shape(Vector2 size) => new() { Size = size };
+        static RigidBody2DSettings Body(Collider2DSettings shape) => new() { Colliders = [shape] };
+
+        Node Add(string name, Vector2 position, string region, Vector2 size, RigidBody2DSettings body)
+        {
+            var node = _crates!.Add(new Node(name) { Components = new() { RigidBody2D = body, Sprite = new() { Region = region, Mode = SpriteDrawMode.Sliced, Size = size } } });
+            node.Transform.Position = new(position, 0);
+            App.GetSprite(node)!.Texture = _spriteSheet;
+            return node;
+        }
+    }
+
     private void UpdateDecals(bool down)
     {
         if (!down || _decalWasDown || Scene.Root.Find("Paint mark") is not { Components.Decal: { } look } paint)
@@ -1134,5 +1189,15 @@ public sealed class WebExample : Behaviour
             if (_paintLook is not null) paint.Components = paint.Components with { Decal = _paintLook };
         }
         Log.Info($"Decal step {_decalStep}: {App.Decals.Count} impacts");
+    }
+}
+
+/// <summary>Turns its sprite green when its 2D body first lands on something.</summary>
+public sealed class LandingCrate : Behaviour
+{
+    public override void OnCollisionEnter(Collision collision)
+    {
+        var sprite = App.GetSprite(Node)!;
+        sprite.Settings = sprite.Settings with { Tint = new(0.4f, 1, 0.4f, 1) };
     }
 }

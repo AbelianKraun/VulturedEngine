@@ -412,7 +412,7 @@ const player = await startPlayer(await createRuntime(), {
         }
         assert.equal(next, instances.byteLength / 96);
         const values = floats(instances);
-        spriteDraws = { batches: list, instance: i => ({ width: values[i * 24 + 4], uv: [...values.subarray(i * 24 + 12, i * 24 + 16)], color: [...values.subarray(i * 24 + 20, i * 24 + 24)] }) };
+        spriteDraws = { batches: list, instance: i => ({ x: values[i * 24], y: values[i * 24 + 1], width: values[i * 24 + 4], uv: [...values.subarray(i * 24 + 12, i * 24 + 16)], color: [...values.subarray(i * 24 + 20, i * 24 + 24)] }) };
     },
     drawTrails(vertices, batches) {
         // TrailBatcher: 36-byte TrailVertex (position, colour, UV); each batch is texture, additive, first vertex, vertex
@@ -1280,10 +1280,31 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     assert.equal(spriteDraws, undefined, "Removing the node stops drawing its tiles.");
 }
 
-while (frames < 1700) frame();
+// 7 simulates 2D physics: crates land on a static body and hear of it, a disc swings on its hinge, and a character walks to
+// a wall. Then a thrown disc knocks the crates over.
+{
+    key("Number7");
+    const all = () => Array.from({ length: spriteDraws.batches.reduce((sum, batch) => sum + batch.count, 0) }, (_, i) => spriteDraws.instance(i));
+    // The nine pieces of each crate that turned green.
+    const crates = () => all().filter(item => Math.abs(item.color[0] - 0.4) < 0.01);
+    assert.equal(crates().length, 0, "The crates start in the air.");
+    for (let step = 0; step < 90; step++) frame();
+    assert.equal(crates().length, 4 * 9, "OnCollisionEnter reached the crates that landed.");
+    const stack = crates().map(item => item.y);
+    frame();
+    assert.deepEqual(crates().map(item => item.y), stack, "The stack stands still.");
+    key("Number7");
+    for (let step = 0; step < 60; step++) frame();
+    assert.notDeepEqual(crates().map(item => item.y), stack, "The thrown disc moved the stack.");
+    key("Number7");
+    frame();
+    assert.equal(spriteDraws, undefined, "Removing the node removes its bodies and sprites.");
+}
+
+while (frames < 2000) frame();
 player.Unload();
 assert.equal(waters.size, 0, "Unloading releases the water.");
-assert.equal(frames, 1700);
+assert.equal(frames, 2000);
 assert.equal(meshes.size, 0);
 assert.equal(textures.size, 0);
 assert.equal(spriteChunks.size, 0, "Unloading releases the tilemap chunks.");
