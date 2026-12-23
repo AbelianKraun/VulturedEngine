@@ -28,7 +28,7 @@ public class Texture : IDisposable
     /// <param name="sampling">Null filters linearly with mipmaps and repeats.</param>
     public Texture(GraphicsDevice gd, int width, int height, ReadOnlySpan<byte> rgba, bool srgb = true, string? name = null,
         TextureSampling? sampling = null)
-        : this(width, height, sampling?.Mipmaps == false ? 1 : FullMipLevels(width, height), srgb, sampling)
+        : this(width, height, sampling?.Mipmaps == false ? 1 : FullMipLevels(width, height), srgb, sampling ?? TextureSampling.Default)
     {
         if (rgba.Length != width * height * 4)
             throw new ArgumentException($"Expected {width * height * 4} bytes of RGBA8, got {rgba.Length}.", nameof(rgba));

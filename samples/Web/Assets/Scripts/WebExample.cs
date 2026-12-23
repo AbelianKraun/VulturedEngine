@@ -67,10 +67,10 @@ public sealed class WebExample : Behaviour
     private int _securityStep;
     private ViewTexture? _securityOutput;
     private View? _securityView;
-    private bool _pixelWasDown;
     private Node? _pixelBay;
     private Texture? _pixelSprite;
     private Texture? _pixelChecker;
+    private Texture? _pixelStripes;
     private (Vector3 Position, Vector3 Target, float Exposure, float Bloom, bool Fxaa) _beforePixels;
 #if VULTURED_BROWSER
     private bool _mouseWasDown;
@@ -98,6 +98,7 @@ public sealed class WebExample : Behaviour
         _checker?.Dispose();
         _pixelSprite?.Dispose();
         _pixelChecker?.Dispose();
+        _pixelStripes?.Dispose();
     }
 
     public override void Update(Vultured.Time time)
@@ -443,7 +444,7 @@ public sealed class WebExample : Behaviour
         UpdateMeshes(keyboard.IsKeyPressed(Key.X), (float)time.Total);
         UpdateDecals(keyboard.IsKeyPressed(Key.Y));
         UpdateSecurityCamera(keyboard.IsKeyPressed(Key.Z), (float)time.Total);
-        UpdatePixelArt(keyboard.IsKeyPressed(Key.Number3));
+        if (App.Input.Action("Pixel art").Pressed) TogglePixelArt();
 
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
@@ -844,14 +845,11 @@ public sealed class WebExample : Behaviour
         Log.Info($"Shading: {name}.");
     }
 
-    // 3 shows pixel art in 2D, above the scene: an orthographic main camera, a point light, a sprite the script draws and a
+    // The action Pixel art of Controls.input.json, on 3 and a pad's Y, shows pixel art in 2D, above the scene: an orthographic main camera, a point light, a sprite the script draws and a
     // project image it loads, both sampled as pixel art, and Neutral tone mapping with exposure 1 and no bloom, so the
     // colours reach the screen as authored. The next press goes back.
-    private void UpdatePixelArt(bool down)
+    private void TogglePixelArt()
     {
-        var pressed = down && !_pixelWasDown;
-        _pixelWasDown = down;
-        if (!pressed) return;
         var camera = Scene.MainCamera;
         var rendering = Scene.Rendering;
         if (_pixelBay is null)
@@ -865,20 +863,24 @@ public sealed class WebExample : Behaviour
             }
             _pixelSprite = new Texture(App.Graphics, 8, 8, pixels, sampling: TextureSampling.PixelArt);
             _pixelChecker = App.LoadTexture("checker.png", sampling: TextureSampling.PixelArt);
+            // Without a sampling argument a texture repeats, so one small image tiles the strip.
+            _pixelStripes = new Texture(App.Graphics, 2, 1, [228, 59, 68, 255, 255, 255, 255, 255]);
 
             _pixelBay = Scene.Root.Add(new Node("Pixel art bay") { Visible = false, Transform = { Position = new(0, 60, 0) } });
             var data = MeshData.Plane();
-            void Quad(string name, Texture image, Vector3 position, float size)
+            var tiled = MeshData.Plane(uvRepeat: 12);
+            void Quad(string name, Texture image, Vector3 position, float size, float height = 1)
             {
                 var material = App.CreateMaterial(Vector4.One, image);
                 material.AlphaMode = AlphaMode.Mask;
-                var quad = _pixelBay.Add(new Node(name, App.CreateMesh(data), material));
+                var quad = _pixelBay.Add(new Node(name, App.CreateMesh(image == _pixelStripes ? tiled : data), material));
                 quad.Transform.Position = position;
                 quad.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, System.MathF.PI / 2);
-                quad.Transform.Scale = new(size);
+                quad.Transform.Scale = new(size, 1, size * height);
             }
             Quad("Pixel wall", _pixelChecker, Vector3.Zero, 8);
             Quad("Pixel heart", _pixelSprite, new(0, 0, 0.4f), 2);
+            Quad("Pixel stripes", _pixelStripes, new(0, -1.35f, 0.4f), 6, 0.04f);
             var lamp = _pixelBay.Add(new Node("Pixel lamp") { Components = new() { PointLight = new() { Color = new(1, 0.8f, 0.5f), Intensity = 8, Range = 6 } } });
             lamp.Transform.Position = new(-1.4f, 1, 1.6f);
         }

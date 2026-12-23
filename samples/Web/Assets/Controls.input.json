@@ -1,0 +1,24 @@
+{
+  "sets": [
+    {
+      "name": "Demo",
+      "enabled": true,
+      "actions": [
+        {
+          "name": "Pixel art",
+          "type": "Button",
+          "bindings": [
+            {
+              "path": "Key/Number3",
+              "scale": 1
+            },
+            {
+              "path": "Pad/Y",
+              "scale": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

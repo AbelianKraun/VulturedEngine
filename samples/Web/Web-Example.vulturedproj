@@ -11,5 +11,6 @@
   },
   "input": {
     "Beep": "Space"
-  }
+  },
+  "inputMap": "Controls.input.json"
 }

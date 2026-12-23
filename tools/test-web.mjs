@@ -441,6 +441,10 @@ assert.ok(index.parts.every(part => part.length <= 16 << 20), "Parts hold at mos
 assert.equal(index.parts.reduce((sum, part) => sum + part.length, 0), index.size);
 assert.deepEqual([...pack.subarray(0, 4)], [0x50, 0x4b, 0x03, 0x04], "The assembled pack is the ZIP the exporter wrote.");
 const manifest = await (await fetchFile("./player.json")).text();
+assert.deepEqual(JSON.parse(manifest).inputActions.sets[0].actions[0].bindings.map(binding => binding.path), ["Key/Number3", "Pad/Y"],
+    "The input map of the project settings travels in the manifest.");
+assert.ok([".input.json", ".preset.json", "template.json"].every(name => !Buffer.from(pack).includes(name)),
+    "Files that only the editor reads stay out of the package.");
 const font = new Uint8Array(await readFile(new URL("Inter-Regular.ttf", site)));
 assert.equal(player.Load(pack, manifest, font, false), "Vultured Web example");
 const frame = (seconds = 1 / 60) => player.Frame(seconds, 800, 600, 1);
@@ -1111,7 +1115,7 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     player.ResetInput();
 }
 
-// 3 shows pixel art in 2D: an orthographic main camera, two textures sampled as pixel art and Neutral tone mapping.
+// The action on 3 shows pixel art in 2D: an orthographic main camera, two textures sampled as pixel art and Neutral tone mapping.
 {
     const drawn = new Set(submissions.map(draw => draw.albedo));
     const [perspectiveFar, aces, exposure] = [frameValues[75], postUniforms[7], postUniforms[3]];
@@ -1123,8 +1127,10 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     assert.equal(postUniforms[7], 1, "PostProcessing.ToneMapping reaches the tone mapping pass.");
     assert.equal(postUniforms[3], 1);
     const added = [...new Set(submissions.map(draw => draw.albedo))].filter(id => !drawn.has(id));
-    assert.equal(added.length, 2, "The bay draws the painted sprite and the loaded image.");
-    for (const id of added) {
+    assert.equal(added.length, 3, "The bay draws the painted sprite, the loaded image and the striped strip.");
+    const plain = added.filter(id => !textureSamplers.has(id));
+    assert.equal(plain.length, 1, "A script texture made without sampling keeps the default sampler, which repeats.");
+    for (const id of added.filter(id => !plain.includes(id))) {
         assert.equal(textureSamplers.get(id), "point clamp-to-edge");
         assert.equal(textureMips.get(id), false, "TextureSampling.PixelArt uploads no mip levels.");
     }

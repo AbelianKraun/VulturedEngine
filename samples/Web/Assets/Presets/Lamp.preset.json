@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "component": "pointLight",
+  "default": false,
+  "components": {
+    "pointLight": {
+      "color": {
+        "x": 12,
+        "y": 4.32,
+        "z": 1.44
+      },
+      "intensity": 1,
+      "range": 7,
+      "castShadows": false,
+      "shadowResolution": "Medium",
+      "shadowBias": 1,
+      "shadowNormalBias": 1,
+      "shadowSoftness": 0,
+      "shadowNearPlane": 0.05,
+      "cookie": null
+    }
+  }
+}
