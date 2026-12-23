@@ -2,6 +2,7 @@ import { createRuntime, fetchFile, fetchPack, startPlayer } from "./vultured-run
 import { createRenderer } from "./webgpu.js";
 import { createMedia } from "./media.js";
 import { createStorage } from "./storage.js";
+import { createWindow } from "./window.js";
 
 const canvas = document.querySelector("canvas");
 const status = document.querySelector("[role=status]");
@@ -183,6 +184,13 @@ async function start() {
     // Milliseconds spent in player.Frame (scripts, simulation and the frame's WebGPU calls) since stats() last read them.
     let cpu = { frames: 0, total: 0, max: 0 };
     const media = createMedia(audioButton, canvas, id => renderer?.removeVideo(id));
+    const gameWindow = createWindow(canvas, {
+        titled(title) {
+            document.title = title;
+            if (status.dataset.state === "running") setStatus(title, "running");
+        },
+        changed: active => player?.FullscreenChanged(active),
+    });
     const downloads = { retry: retryDownload };
     const code = fetchFile("./mesh.wgsl", downloads).then(response => response.text());
     const makeRenderer = async () => {
@@ -209,6 +217,7 @@ async function start() {
         ...imports,
         ...media.imports,
         ...createStorage(),
+        ...gameWindow.imports,
         rumble,
         loadingStatus(name) {
             setStatus(name ? `Loading ${name}…` : document.title, name ? "loading" : "running");
@@ -230,6 +239,10 @@ async function start() {
 
     function frame(now) {
         if (!running || restoring) return;
+        if (!gameWindow.due(now, previous)) {
+            animation = requestAnimationFrame(frame);
+            return;
+        }
         try {
             renderer.resize();
             readGamepads();
@@ -240,6 +253,7 @@ async function start() {
             // A script captures the mouse by setting a raw cursor; a recent click still counts as the gesture.
             if (player.WantsPointerLock()) { if (navigator.userActivation?.isActive) capture(); }
             else if (locked()) document.exitPointerLock();
+            gameWindow.sync();
             if (previous === undefined) {
                 setStatus(document.title, "running");
                 loading.hidden = true;

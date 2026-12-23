@@ -122,7 +122,8 @@ try
                     return loaded;
                 }, artifact.Assembly,
                 LaunchOptions.Create(settings.Name, flags, settings.Window), EditorTools.SaveStorage(settings), layers: settings.Layers, additive: AdditiveScenes(flags), input: settings.Input,
-                actions: workspace.ReadInputMap(settings));
+                actions: workspace.ReadInputMap(settings),
+                window: flags.ContainsKey("--frames") || flags.ContainsKey("--size") ? null : settings.Window ?? new());
             return player.Run();
         }
         default:

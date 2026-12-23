@@ -237,6 +237,11 @@ internal sealed partial class Workspace(string path)
             throw new ArgumentException("Window size must be from 480×320 to 7680×4320.");
         if (window.Samples is not (1 or 2 or 4 or 8))
             throw new ArgumentException("MSAA samples must be 1, 2, 4 or 8.");
+        if (!Enum.IsDefined(window.Mode)) throw new ArgumentException("Window mode must be Windowed, Borderless or Exclusive.");
+        if (window.FrameRateCap is < 0 or > 1000)
+            throw new ArgumentException("The frame-rate cap must be from 1 to 1000, or 0 for no limit.");
+        if (window.MinimumWidth < 0 || window.MinimumWidth > window.Width || window.MinimumHeight < 0 || window.MinimumHeight > window.Height)
+            throw new ArgumentException("The minimum window size must be from 0 to the window size.");
     }
 
     public string GetRevision(string name) => Revision(Read(ScenePath(name)));

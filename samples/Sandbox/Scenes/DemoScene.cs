@@ -72,11 +72,12 @@ internal abstract class DemoScene
         return true;
     }
 
-    protected void DrawHint(string text)
+    /// <summary>A line of keys at the bottom of the window, <paramref name="line"/> lines up from the last one.</summary>
+    protected void DrawHint(string text, int line = 0)
     {
         var canvas = App.Canvas;
         var size = canvas.MeasureText(text, 17);
-        var position = new Vector2(18, canvas.Size.Y - size.Y - 16);
+        var position = new Vector2(18, canvas.Size.Y - 16 - size.Y - line * (size.Y + 14));
         canvas.DrawRect(position - new Vector2(8, 5), size + new Vector2(16, 10), new(0.035f, 0.055f, 0.08f, 0.88f));
         canvas.DrawText(text, position, 17, new(0.95f, 0.98f, 1, 1));
     }

@@ -9,6 +9,8 @@ public sealed record SceneRuntimeResources
     public InputBindings? InputBindings { get; init; }
     /// <summary>The session's input actions, which the host updates. Without them the runtime makes its own, with no actions until a script adds some.</summary>
     public InputActions? Input { get; init; }
+    /// <summary>The session's window, which the host updates. Without it the runtime drives the application's window and keeps nothing in the settings.</summary>
+    internal GameWindow? Window { get; init; }
     public Func<string, PcmData>? ReadPcm { get; init; }
     public Func<string, Stream>? OpenAsset { get; init; }
     public Func<string, bool, bool, Stream>? OpenTextureAsset { get; init; }

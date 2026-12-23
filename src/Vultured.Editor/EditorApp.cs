@@ -31,6 +31,7 @@ internal sealed partial class EditorApp : Application
     private ScenePlayer? _play;
     private PlayInput? _playInput;
     private PlayClock? _playClock;
+    private PlayWindow? _playWindow;
     /// <summary>Escape gave up the typing in a field of several nodes; the panels are drawn before it is taken back.</summary>
     private bool _cancelEdit;
     private bool _advancePlay;
@@ -77,6 +78,7 @@ internal sealed partial class EditorApp : Application
         if (_advancePlay) _play?.DrawLoading();
     }
     protected override bool AdvanceTimeOfDay => false;
+    internal override IWindowBackend WindowBackend => (IWindowBackend?)_playWindow ?? base.WindowBackend;
     internal override Time GameTime => _playClock?.Time ?? Time;
     internal override float? SimulationDelta => _advancePlay ? _playClock?.Time.Delta : null;
     internal override double SimulationSeconds => _playClock?.Time.Total ?? Time.Total;
@@ -218,6 +220,11 @@ internal sealed partial class EditorApp : Application
                 play.AdvanceLoading();
                 play.Update(clock.Time);
                 clock.CompleteFrame();
+                if (_playWindow?.QuitRequested == true)
+                {
+                    StopPlay();
+                    Report("The game quit");
+                }
             }
             catch (Exception error)
             {
@@ -489,6 +496,9 @@ internal sealed partial class EditorApp : Application
         _playInput = new PlayInput(Input);
         // Before the scripts start: they read and set this clock as App.Time.
         _playClock = new PlayClock(Time.FixedStep);
+        var window = settings.Window ?? new();
+        _playWindow = new PlayWindow(new() { Title = settings.Name, Resolution = new(window.Width, window.Height), VSync = window.VSync },
+            _gameFullscreen, () => new(_gameTexture.Width, _gameTexture.Height), base.WindowBackend, message => Report(message));
         ScenePlayer? session = null;
         try
         {
@@ -503,7 +513,8 @@ internal sealed partial class EditorApp : Application
             {
                 Scene = scene;
                 Renderer.ResetScreenSpaceHistory();
-            }, EditorTools.SaveStorage(settings), settings.Layers, settings.Input, actions);
+            }, EditorTools.SaveStorage(settings), settings.Layers, settings.Input, actions, window);
+            _playWindow.Begin(session.Window.Saved);
             session.Start(_sceneName, AdditiveSceneFiles().Select(file => file.Name));
         }
         catch
@@ -512,6 +523,7 @@ internal sealed partial class EditorApp : Application
             _playInput.Dispose();
             _playInput = null;
             _playClock = null;
+            _playWindow = null;
             Scene = _editScene;
             throw;
         }
@@ -531,6 +543,7 @@ internal sealed partial class EditorApp : Application
         _playInput?.Dispose();
         _playInput = null;
         _playClock = null;
+        _playWindow = null;
         Audio.SetPaused(false);
         _advancePlay = false;
         Scene = _editScene;

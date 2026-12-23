@@ -18,7 +18,7 @@ public sealed unsafe class Swapchain : IDisposable
     public ImageView[] Views { get; private set; } = [];
 
     private readonly ColorSpaceKHR _colorSpace;
-    private readonly PresentModeKHR _presentMode;
+    private PresentModeKHR _presentMode;
 
     /// <param name="vsync">False presents as soon as a frame is ready (immediate, else mailbox), so frame rate is not capped.</param>
     public Swapchain(GraphicsDevice gd, Vector2D<int> framebufferSize, bool vsync = true)
@@ -30,9 +30,15 @@ public sealed unsafe class Swapchain : IDisposable
         var surfaceFormat = ChooseFormat();
         Format = surfaceFormat.Format;
         _colorSpace = surfaceFormat.ColorSpace;
+        SetVSync(vsync);
+        Create(framebufferSize);
+    }
+
+    /// <summary>Chooses the present mode, from the next <see cref="Recreate"/> on.</summary>
+    public void SetVSync(bool vsync)
+    {
         _presentMode = vsync ? PresentModeKHR.FifoKhr : ChooseUncappedPresentMode();
         Log.Info($"Present mode: {_presentMode}");
-        Create(framebufferSize);
     }
 
     private PresentModeKHR ChooseUncappedPresentMode()

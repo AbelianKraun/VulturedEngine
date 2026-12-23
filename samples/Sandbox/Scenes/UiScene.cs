@@ -9,7 +9,7 @@ using MouseButton = Silk.NET.Input.MouseButton;
 /// Screens, text, sound and 2D overlays in one hall. Along the back wall: a TV playing a video (with its GUI player
 /// panel), three paintable surfaces under a 3D text sign, and a monitor fed by an inspection camera. In front: a spark
 /// fountain with a positional hum, the 3D text exhibits and the inspected model. The canvas draws a HUD title, a
-/// crosshair and the inspection feed. A cube in front moves with input actions. G opens the GUI widget gallery and V cycles split-screen layouts.
+/// crosshair and the inspection feed. A cube in front moves with input actions, and a model of a monitor shows the window that scripts resize. G opens the GUI widget gallery and V cycles split-screen layouts.
 /// </summary>
 internal sealed class UiScene : DemoScene
 {
@@ -20,6 +20,7 @@ internal sealed class UiScene : DemoScene
     private static readonly Vector3 SparkFountain = new(-4.6f, 0.05f, 3.4f);
     private static readonly Vector3 Exhibits = new(0, 0, 3.4f);
     private static readonly Vector3 Actions = new(2.6f, 0, 6.8f);
+    private static readonly Vector3 MonitorModel = new(0.2f, 0, 7.4f);
     private const int PaintSize = 256;
     private static readonly PaintBrush[] Brushes =
         Enum.GetValues<PaintBlendMode>().Select(mode => new PaintBrush(13, 0.6f, 0.45f, new(0.13f, 0.75f, 1, 0.92f), mode)).ToArray();
@@ -28,6 +29,7 @@ internal sealed class UiScene : DemoScene
     private SceneRuntime _runtime = null!;
     private VideoScreenBehaviour _video = null!;
     private InputStation _input = null!;
+    private WindowStation _window = null!;
     private AudioSource _beep = null!;
     private readonly List<WorldText> _styled = [];
     private bool _textEffects = true;
@@ -65,6 +67,7 @@ internal sealed class UiScene : DemoScene
         AddCamerasStation();
         AddAudioStation();
         AddInputStation();
+        AddWindowStation();
 
         _previousTheme = App.Gui.Theme;
         _gallery = GuiGallery.Build(App.Gui);
@@ -77,6 +80,7 @@ internal sealed class UiScene : DemoScene
         }));
         _video = _runtime.App.AddBehaviour<VideoScreenBehaviour>(Scene.Root.Find("TV screen")!);
         _input = _runtime.App.AddBehaviour<InputStation>(Scene.Root.Find("Input cube")!);
+        _window = _runtime.App.AddBehaviour<WindowStation>(Scene.Root.Find("Window station")!, station => station.Picture = Scene.Root.Find("Window picture"));
         if (Options.Deterministic)
         {
             // Fixed playback position for the image comparison. Decode still runs on the worker.
@@ -332,6 +336,26 @@ internal sealed class UiScene : DemoScene
         cube.Transform.Scale = new(0.6f);
     }
 
+    private void AddWindowStation()
+    {
+        var station = Scene.Root.Add(new Node("Window station"));
+        station.Transform.Position = MonitorModel;
+        var dark = Paint(new(0.05f, 0.09f, 0.13f, 1), roughness: 0.5f);
+        var picture = Paint(new(0.1f, 0.55f, 0.95f, 1), roughness: 0.4f);
+        picture.EmissiveColor = new(0.05f, 0.3f, 0.6f);
+        Part("Window stand", new(0, 0.03f, 0), new(0.8f, 0.06f, 0.5f), dark);
+        Part("Window neck", new(0, 0.2f, 0), new(0.12f, 0.34f, 0.1f), dark);
+        Part("Window bezel", new(0, 0.82f, 0), new(1.7f, 1, 0.08f), dark);
+        Part("Window picture", new(0, 0.82f, 0.05f), new(1, 0.6f, 0.02f), picture);
+
+        void Part(string name, Vector3 position, Vector3 scale, Material material)
+        {
+            var node = station.Add(new Node(name, Shared.Cube, material));
+            node.Transform.Position = position;
+            node.Transform.Scale = scale;
+        }
+    }
+
     private void ToggleGallery()
     {
         if (_gallery.Parent is null)
@@ -378,7 +402,9 @@ internal sealed class UiScene : DemoScene
         DrawWorldLabel("Inspection camera monitor", Cameras + new Vector3(0, 2.6f, -1));
         DrawWorldLabel("3D hum", SparkFountain + new Vector3(0, 0.25f, 0.6f));
         DrawWorldLabel(_input.Status, Actions + new Vector3(0, 1.5f, 0));
+        DrawWorldLabel(_window.Status, MonitorModel + new Vector3(0, 1.55f, 0));
         DrawHud();
+        DrawHint("F  Borderless   X  Exclusive   Y  Window size   U  Next display   C  VSync   O  30 fps cap", 1);
         DrawHint($"G  Gallery   P  Play/Pause   J/K  Seek   L  Loop   R  Speed   Left mouse  Paint   1-4  {_mode}   " +
             $"T  Text FX {(_textEffects ? "ON" : "OFF")}   B  Beep   V  Views {Layouts[_layout]}   Arrows  Move   N  Rebind   M  Touch controls");
     }
