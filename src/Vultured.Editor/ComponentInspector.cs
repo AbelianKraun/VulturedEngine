@@ -191,7 +191,10 @@ internal sealed partial class EditorApp
                 var shape = settings["shape"]?.GetValue<string>();
                 return !(name == "boxSize" && shape != nameof(BodyShape.Box)
                     || name == "radius" && shape is not (nameof(BodyShape.Sphere) or nameof(BodyShape.Capsule))
-                    || name == "height" && shape != nameof(BodyShape.Capsule));
+                    || name == "height" && shape != nameof(BodyShape.Capsule)
+                    || settings["motion"]?.GetValue<string>() == nameof(BodyMotion.Static) && name is "mass" or "linearDamping" or "angularDamping"
+                        or "collisionDetection" or "lockedAxes" or "gravityScale" or "maxLinearVelocity" or "maxAngularVelocity" or "startAsleep"
+                        or "sleepThreshold" or "solverPositionIterations" or "solverVelocityIterations" or "centerOfMassOffset" or "inertiaTensor");
             default:
                 return true;
         }
@@ -206,7 +209,29 @@ internal sealed partial class EditorApp
             if (SelectLayer("Collision layer", Layers, ref layer)) settings["layer"] = layer;
             return;
         }
+        if (type.Name == "body" && field.Name == "lockedAxes")
+        {
+            var axes = settings["lockedAxes"].Deserialize<BodyAxes>(Workspace.Json);
+            var before = axes;
+            DrawAxisLocks("Lock position", BodyAxes.PositionX, ref axes);
+            DrawAxisLocks("Lock rotation", BodyAxes.RotationX, ref axes);
+            if (axes != before) settings["lockedAxes"] = JsonSerializer.SerializeToNode(axes, Workspace.Json);
+            return;
+        }
         DrawComponentField(node, type, field, settings);
+    }
+
+    /// <summary>One checkbox for each of X, Y and Z on a row; <paramref name="first"/> is the X flag.</summary>
+    private static void DrawAxisLocks(string label, BodyAxes first, ref BodyAxes axes)
+    {
+        EditorWidgets.PropertyValue(label);
+        for (var axis = 0; axis < 3; axis++)
+        {
+            var flag = (BodyAxes)((int)first << axis);
+            var on = axes.HasFlag(flag);
+            if (axis > 0) ImGui.SameLine();
+            if (EditorWidgets.Toggle($"{"XYZ"[axis]}##{label}", ref on)) axes ^= flag;
+        }
     }
 
     private static EditorIcon ComponentIcon(ComponentType type) => type.Name switch
@@ -355,6 +380,16 @@ internal sealed partial class EditorApp
         {
             var value = current.Deserialize<Vector3>(Workspace.Json);
             if (EditorWidgets.DragFloat3(label, ref value, 0.025f)) settings[name] = JsonSerializer.SerializeToNode(value, Workspace.Json);
+        }
+        else if (type == typeof(Vector3?))
+        {
+            var value = current.Deserialize<Vector3?>(Workspace.Json);
+            var custom = value is not null;
+            var plain = label.Split(" (")[0];
+            if (EditorWidgets.CheckProperty($"Override {char.ToLowerInvariant(plain[0])}{plain[1..]}", ref custom))
+                settings[name] = custom ? JsonSerializer.SerializeToNode(name == "inertiaTensor" ? Vector3.One : Vector3.Zero, Workspace.Json) : null;
+            else if (value is { } vector && EditorWidgets.DragFloat3(label, ref vector, 0.025f))
+                settings[name] = JsonSerializer.SerializeToNode(vector, Workspace.Json);
         }
         else if (type == typeof(Vector2))
         {

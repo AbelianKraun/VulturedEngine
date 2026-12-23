@@ -194,7 +194,8 @@ public sealed unsafe class PhysicsCollider
         var filter = new PxFilterData { word0 = PhysicsLayers.Bit(Body.Layer) };
         PxShape_setQueryFilterData_mut(native, &filter);
         _world.WriteSimulationLayer(native, Body.Layer);
-        WriteContactReporting(native, Body.ReportContactImpulses);
+        WriteFilterBit(native, PhysicsWorld.ContactReportBit, Body.ReportContactImpulses);
+        WriteFilterBit(native, PhysicsWorld.SweptBit, Body.IsSwept);
         var attached = PxRigidActor_attachShape_mut(Body.Actor, native);
         // The actor keeps its own reference; dropping ours lets the shape die with the actor.
         PxShape_release_mut(native);
@@ -202,10 +203,10 @@ public sealed unsafe class PhysicsCollider
         return native;
     }
 
-    internal static void WriteContactReporting(PxShape* shape, bool enabled)
+    internal static void WriteFilterBit(PxShape* shape, uint bit, bool enabled)
     {
         var filter = PxShape_getSimulationFilterData(shape);
-        filter.word1 = enabled ? filter.word1 | PhysicsWorld.ContactReportBit : filter.word1 & ~PhysicsWorld.ContactReportBit;
+        filter.word1 = enabled ? filter.word1 | bit : filter.word1 & ~bit;
         PxShape_setSimulationFilterData_mut(shape, &filter);
     }
 

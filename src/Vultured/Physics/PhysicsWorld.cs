@@ -82,6 +82,8 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
             sceneDesc.solverType = PxSolverType.Tgs;
             // Same inputs give the same poses whatever the thread timing, so render tests can compare frames.
             sceneDesc.flags |= PxSceneFlags.EnableEnhancedDeterminism;
+            // Fixed at creation; the sweeps cost nothing until a body asks for them (PhysicsBody.CollisionDetection).
+            sceneDesc.flags |= PxSceneFlags.EnableCcd;
             _scene = PxPhysics_createScene_mut(s_physics, &sceneDesc);
             if (_scene is null) throw new InvalidOperationException("PhysX could not create the scene.");
             Interlocked.Increment(ref LiveNativeObjects);
@@ -388,7 +390,8 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         };
         // Limits and motors yield visibly at the default 4 solver passes; jointed bodies get more.
         foreach (var body in new[] { a, b })
-            if (body is { IsDynamic: true }) body.SetSolverIterations(JointSolverIterations, 4);
+            if (body is { IsDynamic: true })
+                body.SetSolverIterations(Math.Max(body.SolverPositionIterations, JointSolverIterations), Math.Max(body.SolverVelocityIterations, 4));
         joint.Frames = frames;
         _joints.Add(joint);
         return joint;
@@ -527,6 +530,8 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
     private void Step()
     {
         Stepping?.Invoke(_timestep.StepSeconds);
+        var gravity = Gravity;
+        foreach (var body in _dynamicBodies) body.ApplyScaledGravity(gravity);
         PxScene_simulate_mut(_scene, _timestep.StepSeconds, null, null, 0, true);
         uint error = 0;
         PxScene_fetchResults_mut(_scene, true, &error);

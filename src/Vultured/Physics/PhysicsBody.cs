@@ -14,6 +14,8 @@ public sealed unsafe class PhysicsBody : IFluidBody
     private readonly List<PhysicsCollider> _colliders = [];
     private int _layer;
     private bool _reportContactImpulses;
+    private CollisionDetection _collisionDetection;
+    private float _gravityScale = 1;
     private float _density = 500f;
     private float? _fixedMass;
     private Vector3 _previousPosition;
@@ -60,7 +62,7 @@ public sealed unsafe class PhysicsBody : IFluidBody
             RequireActor();
             if (value == _reportContactImpulses) return;
             _reportContactImpulses = value;
-            foreach (var collider in _colliders) PhysicsCollider.WriteContactReporting(collider.Native, value);
+            foreach (var collider in _colliders) PhysicsCollider.WriteFilterBit(collider.Native, PhysicsWorld.ContactReportBit, value);
         }
     }
 
@@ -85,8 +87,114 @@ public sealed unsafe class PhysicsBody : IFluidBody
     public float AngularDamping
     {
         get => PxRigidBody_getAngularDamping((PxRigidBody*)RequireDynamic());
-        set => PxRigidBody_setAngularDamping_mut((PxRigidBody*)RequireDynamic(), value);
+        set => PxRigidBody_setAngularDamping_mut((PxRigidBody*)RequireDynamic(), NotNegative(value));
     }
+
+    /// <summary>Rate at which speed decays (per second), like air drag; 0 by default.</summary>
+    public float LinearDamping
+    {
+        get => PxRigidBody_getLinearDamping((PxRigidBody*)RequireDynamic());
+        set => PxRigidBody_setLinearDamping_mut((PxRigidBody*)RequireDynamic(), NotNegative(value));
+    }
+
+    /// <summary>
+    /// How the body finds what it hits between steps. Choose <see cref="CollisionDetection.Continuous"/> for bullets and
+    /// thrown props that would pass through a thin wall; only the bodies that ask for it cost more. A kinematic body
+    /// keeps the setting but is not swept until it is dynamic again.
+    /// </summary>
+    public CollisionDetection CollisionDetection
+    {
+        get { RequireDynamic(); return _collisionDetection; }
+        set
+        {
+            RequireDynamic();
+            if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value));
+            if (value == _collisionDetection) return;
+            _collisionDetection = value;
+            WriteCollisionDetection(IsKinematic);
+            foreach (var collider in _colliders) PhysicsCollider.WriteFilterBit(collider.Native, PhysicsWorld.SweptBit, IsSwept);
+        }
+    }
+
+    internal bool IsSwept => _collisionDetection == CollisionDetection.Continuous;
+
+    // PhysX refuses swept detection on a kinematic body.
+    private void WriteCollisionDetection(bool kinematic)
+    {
+        var body = (PxRigidBody*)Actor;
+        PxRigidBody_setRigidBodyFlag_mut(body, PxRigidBodyFlag.EnableCcd, IsSwept && !kinematic);
+        PxRigidBody_setRigidBodyFlag_mut(body, PxRigidBodyFlag.EnableSpeculativeCcd, _collisionDetection == CollisionDetection.Speculative);
+    }
+
+    /// <summary>
+    /// World axes the simulation neither moves the body along nor turns it about, whatever pushes it. Lock
+    /// <c>PositionZ | RotationX | RotationY</c> to keep a body in the XY plane. <see cref="SetPose"/> and kinematic
+    /// targets ignore the locks.
+    /// </summary>
+    public BodyAxes LockedAxes
+    {
+        get => (BodyAxes)PxRigidDynamic_getRigidDynamicLockFlags((PxRigidDynamic*)RequireDynamic());
+        set
+        {
+            RequireDynamic();
+            if ((value & ~BodyAxes.All) != 0) throw new ArgumentOutOfRangeException(nameof(value));
+            if (value == LockedAxes) return;
+            // BodyAxes has the bits of PxRigidDynamicLockFlags.
+            PxRigidDynamic_setRigidDynamicLockFlags_mut((PxRigidDynamic*)Actor, (PxRigidDynamicLockFlags)value);
+            WakeUp();
+        }
+    }
+
+    /// <summary>Share of <see cref="PhysicsWorld.Gravity"/> the body feels: 1 by default, 0 turns gravity off, a negative value pulls the other way.</summary>
+    public float GravityScale
+    {
+        get { RequireDynamic(); return _gravityScale; }
+        set
+        {
+            RequireDynamic();
+            if (!float.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(value));
+            if (value == _gravityScale) return;
+            _gravityScale = value;
+            PxActor_setActorFlag_mut((PxActor*)Actor, PxActorFlag.DisableGravity, value != 1);
+            WakeUp();
+        }
+    }
+
+    // PhysX has gravity on or off per body; any other share is an acceleration given before each step.
+    internal void ApplyScaledGravity(Vector3 gravity)
+    {
+        if (_gravityScale is 0 or 1 || IsKinematic || IsSleeping) return;
+        PxVec3 acceleration = gravity * _gravityScale;
+        PxRigidBody_addForce_mut((PxRigidBody*)Actor, &acceleration, PxForceMode.Acceleration, false);
+    }
+
+    /// <summary>Speed limit in m/s; 0, the default, means no limit.</summary>
+    public float MaxLinearVelocity
+    {
+        get => FromNativeLimit(PxRigidBody_getMaxLinearVelocity((PxRigidBody*)RequireDynamic()));
+        set => PxRigidBody_setMaxLinearVelocity_mut((PxRigidBody*)RequireDynamic(), ToNativeLimit(value));
+    }
+
+    /// <summary>Spin limit in rad/s, 100 by default; 0 means no limit. Raise it for fast wheels and rotors.</summary>
+    public float MaxAngularVelocity
+    {
+        get => FromNativeLimit(PxRigidBody_getMaxAngularVelocity((PxRigidBody*)RequireDynamic()));
+        set => PxRigidBody_setMaxAngularVelocity_mut((PxRigidBody*)RequireDynamic(), ToNativeLimit(value));
+    }
+
+    private const float NoLimit = 1e16f; // PhysX's own default for the linear limit.
+    private static float FromNativeLimit(float value) => value >= NoLimit ? 0 : value;
+    private static float ToNativeLimit(float value) => NotNegative(value) == 0 ? NoLimit : value;
+
+    /// <summary>Kinetic energy per kilogram (m²/s²) under which the body may fall asleep, 0.005 by default; 0 keeps it awake.</summary>
+    public float SleepThreshold
+    {
+        get => PxRigidDynamic_getSleepThreshold((PxRigidDynamic*)RequireDynamic());
+        set => PxRigidDynamic_setSleepThreshold_mut((PxRigidDynamic*)RequireDynamic(), NotNegative(value));
+    }
+
+    private static float NotNegative(float value) =>
+        float.IsFinite(value) && value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(value), "The value must be finite and not negative.");
 
     /// <summary>The shapes on this body, in the order they were added.</summary>
     public IReadOnlyList<PhysicsCollider> Colliders => _colliders;
@@ -132,9 +240,11 @@ public sealed unsafe class PhysicsBody : IFluidBody
         {
             RequireDynamic();
             if (value == IsKinematic) return;
+            if (value) WriteCollisionDetection(kinematic: true);
             PxRigidBody_setRigidBodyFlag_mut((PxRigidBody*)Actor, PxRigidBodyFlag.Kinematic, value);
             if (!value)
             {
+                WriteCollisionDetection(kinematic: false);
                 RecomputeMass();
                 PxRigidDynamic_wakeUp_mut((PxRigidDynamic*)Actor);
             }
@@ -142,14 +252,26 @@ public sealed unsafe class PhysicsBody : IFluidBody
     }
 
     /// <summary>
-    /// Solver passes for this body per step (PhysX default is 4 and 1). Raise them for heavy joint chains and
-    /// stiff limits; each pass costs time on every body connected to this one.
+    /// Solver passes for this body per step, 1 to 255 (PhysX default is 4 and 1). Raise them for heavy joint chains and
+    /// stiff limits; each pass costs time on every body connected to this one. Creating a joint raises them to at least 16 and 4.
     /// </summary>
     public void SetSolverIterations(int positionIterations, int velocityIterations)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(positionIterations, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(velocityIterations, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(positionIterations, 255);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(velocityIterations, 255);
         PxRigidDynamic_setSolverIterationCounts_mut((PxRigidDynamic*)RequireDynamic(), (uint)positionIterations, (uint)velocityIterations);
+    }
+
+    public int SolverPositionIterations => SolverIterations().Position;
+    public int SolverVelocityIterations => SolverIterations().Velocity;
+
+    private (int Position, int Velocity) SolverIterations()
+    {
+        uint position, velocity;
+        PxRigidDynamic_getSolverIterationCounts((PxRigidDynamic*)RequireDynamic(), &position, &velocity);
+        return ((int)position, (int)velocity);
     }
 
     /// <summary>Moves a kinematic body to the pose by the end of the next step, pushing what is in the way.</summary>
@@ -226,16 +348,28 @@ public sealed unsafe class PhysicsBody : IFluidBody
         }
     }
 
-    internal void WakeUp()
+    /// <summary>Makes a sleeping body simulate again. Static and kinematic bodies ignore it.</summary>
+    public void WakeUp()
     {
-        if (IsDynamic && Actor is not null && !IsKinematic) PxRigidDynamic_wakeUp_mut((PxRigidDynamic*)Actor);
+        if (CanSleep) PxRigidDynamic_wakeUp_mut((PxRigidDynamic*)Actor);
     }
+
+    /// <summary>
+    /// Stops the body where it is, with zero velocity, until something touches it, a script moves it or
+    /// <see cref="WakeUp"/> is called. Static and kinematic bodies ignore it.
+    /// </summary>
+    public void Sleep()
+    {
+        if (CanSleep) PxRigidDynamic_putToSleep_mut((PxRigidDynamic*)Actor);
+    }
+
+    // PhysX rejects both calls on an actor that is not in the scene yet (still being built).
+    private bool CanSleep => IsDynamic && Actor is not null && !IsKinematic && PxActor_getScene((PxActor*)Actor) is not null;
 
     internal void OnShapesChanged()
     {
         RecomputeMass();
-        // Waking an actor that is not in the scene yet (still being built) is invalid.
-        if (IsDynamic && !IsKinematic && PxActor_getScene((PxActor*)Actor) is not null) PxRigidDynamic_wakeUp_mut((PxRigidDynamic*)Actor);
+        WakeUp();
     }
 
     internal void Forget(PhysicsCollider collider)
@@ -271,7 +405,7 @@ public sealed unsafe class PhysicsBody : IFluidBody
     public Vector3 CenterOfMass =>
         IsDynamic ? _position + Vector3.Transform(PxRigidBody_getCMassLocalPose((PxRigidBody*)RequireActor()).p, _rotation) : _position;
 
-    Vector3 IFluidBody.Gravity => _world.Gravity;
+    Vector3 IFluidBody.Gravity => _world.Gravity * _gravityScale;
 
     (Vector3 Linear, Vector3 Angular) IFluidBody.VelocityChange(Vector3 impulse, Vector3 angularImpulse)
     {

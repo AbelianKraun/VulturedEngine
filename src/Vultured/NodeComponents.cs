@@ -363,6 +363,36 @@ public sealed record AudioSourceSettings
 public enum BodyMotion { Static, Dynamic, Kinematic }
 public enum BodyShape { Box, Sphere, Capsule, ConvexMesh, TriangleMesh }
 
+/// <summary>How a moving body finds what it hits between two fixed steps.</summary>
+public enum CollisionDetection
+{
+    /// <summary>Tests the pose at each step only: the cheapest, but a fast or small body can pass through a thin one.</summary>
+    Discrete,
+    /// <summary>Sweeps the body along its path and stops it at the first contact. Kinematic bodies fall back to Discrete.</summary>
+    Continuous,
+    /// <summary>
+    /// Looks for contacts ahead along the current velocity. Cheaper than <see cref="Continuous"/> and works on kinematic
+    /// bodies, but a body can react to a surface it would only have passed close to.
+    /// </summary>
+    Speculative,
+}
+
+/// <summary>World axes a body can be stopped from moving along or turning about.</summary>
+[Flags]
+public enum BodyAxes
+{
+    None = 0,
+    PositionX = 1,
+    PositionY = 2,
+    PositionZ = 4,
+    RotationX = 8,
+    RotationY = 16,
+    RotationZ = 32,
+    Position = PositionX | PositionY | PositionZ,
+    Rotation = RotationX | RotationY | RotationZ,
+    All = Position | Rotation,
+}
+
 public sealed record BodySettings
 {
     public BodyMotion Motion { get; init; }
@@ -378,5 +408,35 @@ public sealed record BodySettings
     public float StaticFriction { get; init; } = 0.6f;
     public float DynamicFriction { get; init; } = 0.5f;
     public float Restitution { get; init; } = 0.1f;
+    public float LinearDamping { get; init; }
     public float AngularDamping { get; init; } = 0.05f;
+    public CollisionDetection CollisionDetection { get; init; }
+
+    /// <summary>World axes the simulation neither moves the body along nor turns it about.</summary>
+    public BodyAxes LockedAxes { get; init; }
+
+    /// <summary>Share of the world's gravity the body feels: 0 turns it off, a negative value pulls the other way.</summary>
+    public float GravityScale { get; init; } = 1;
+
+    /// <summary>Speed limit in m/s; 0 means no limit.</summary>
+    public float MaxLinearVelocity { get; init; }
+
+    /// <summary>Spin limit in rad/s; 0 means no limit.</summary>
+    public float MaxAngularVelocity { get; init; } = 100;
+
+    /// <summary>Starts at rest and stays there until something touches the body or a script wakes it.</summary>
+    public bool StartAsleep { get; init; }
+
+    /// <summary>Kinetic energy per kilogram (m²/s²) under which a body may fall asleep; 0 keeps it awake.</summary>
+    public float SleepThreshold { get; init; } = 0.005f;
+
+    /// <summary>Solver passes per step, 1 to 255. A joint raises them to at least 16 and 4 on the bodies it connects.</summary>
+    public int SolverPositionIterations { get; init; } = 4;
+    public int SolverVelocityIterations { get; init; } = 1;
+
+    /// <summary>Centre of mass from the node's origin, scaled with the node like <see cref="Offset"/>; null uses the shape's centroid.</summary>
+    public Vector3? CenterOfMassOffset { get; init; }
+
+    /// <summary>Moments of inertia in kg·m² about the body's axes; null derives them from the shape and mass.</summary>
+    public Vector3? InertiaTensor { get; init; }
 }

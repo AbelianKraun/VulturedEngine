@@ -12,6 +12,7 @@ public readonly record struct ContactImpulseEvent(PhysicsBody A, PhysicsBody B, 
 public sealed unsafe partial class PhysicsWorld
 {
     internal const uint ContactReportBit = 1u << 31;
+    internal const uint SweptBit = 1u << 30;
     private readonly List<ContactImpulseEvent> _pendingContactImpulses = [];
 
     /// <summary>Raised after a fixed step for body pairs with <see cref="PhysicsBody.ReportContactImpulses"/> enabled on either side.</summary>
@@ -28,9 +29,14 @@ public sealed unsafe partial class PhysicsWorld
         if ((a.word3 != 0 && (a.word2 & (b.word3 == 0 ? 1u : b.word3)) == 0) ||
             (b.word3 != 0 && (b.word2 & (a.word3 == 0 ? 1u : a.word3)) == 0))
             return PxFilterFlags.Suppress;
-        if ((*info->pairFlags & PxPairFlags.SolveContact) != 0 &&
-            ((info->filterData0.word1 | info->filterData1.word1) & ContactReportBit) != 0)
-            *info->pairFlags |= PxPairFlags.NotifyTouchFound | PxPairFlags.NotifyTouchPersists | PxPairFlags.NotifyContactPoints;
+        if ((*info->pairFlags & PxPairFlags.SolveContact) != 0)
+        {
+            var bits = a.word1 | b.word1;
+            if ((bits & SweptBit) != 0) *info->pairFlags |= PxPairFlags.DetectCcdContact;
+            if ((bits & ContactReportBit) != 0)
+                *info->pairFlags |= PxPairFlags.NotifyTouchFound | PxPairFlags.NotifyTouchPersists | PxPairFlags.NotifyContactPoints
+                    | ((bits & SweptBit) != 0 ? PxPairFlags.NotifyTouchCcd : 0);
+        }
         return default;
     }
 

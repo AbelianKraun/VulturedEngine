@@ -143,7 +143,7 @@ internal sealed class RaycastVehicleSimulation : VehicleSimulation
         for (var s = 0; s < Substeps; s++) Substep(description, wheels, h);
 
         // ---- Tyre forces on the chassis ------------------------------------------------------------------------
-        var gravity = vehicle.World.Gravity;
+        var gravity = vehicle.World.Gravity * vehicle.Body.GravityScale;
         var heldWheels = 0;
         for (var i = 0; i < wheels.Length; i++)
             if (_runtime[i] is { Grounded: true, Held: true } && wheels[i].AngularVelocity == 0) heldWheels++;

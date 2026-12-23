@@ -62,6 +62,9 @@ try {
         'reflections' = @('--scene', 'reflections', '--frames', '120')
         'terrain'     = @('--scene', 'terrain', '--frames', '120')
         'physics'     = @('--scene', 'physics', '--frames', '180')
+        # C makes the bullet's collision detection continuous, P frees the box from its plane.
+        'physics-bodies' = @('--scene', 'physics', '--frames', '180',
+            '--input-script', '"wait 0.1;key C down;key P down;wait 0.1;key C up;key P up"')
         'animation'   = @('--scene', 'animation', '--frames', '75')
         'ui'          = @('--scene', 'ui', '--frames', '60')
         # The GUI widget gallery opened over the hall.
@@ -142,6 +145,18 @@ try {
 
         if ($name -eq 'water-fluid' -and $output -notmatch 'Fluid demo: tap off') {
             Write-Host "FAIL $name : the Behaviour did not turn the tap off"
+            $failed += $name
+            continue
+        }
+
+        if ($name -eq 'physics' -and $output -notmatch 'Body settings demo: the bullet passed the wall \(Discrete\)') {
+            Write-Host "FAIL $name : expected the bullet to pass the thin wall without continuous collision"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'physics-bodies' -and ($output -notmatch 'Body settings demo: the bullet stopped at the wall \(Continuous\)' -or
+                $output -match 'passed the wall \(Continuous\)' -or $output -notmatch 'Behaviour set the locked axes to None')) {
+            Write-Host "FAIL $name : expected continuous collision to stop every bullet and the Behaviour to free the box"
             $failed += $name
             continue
         }

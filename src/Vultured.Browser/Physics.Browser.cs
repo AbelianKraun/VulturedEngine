@@ -97,7 +97,9 @@ public sealed class CharacterController
 
 /// <summary>
 /// A node's Body component in the browser player, which has no rigid body simulation: the collider the CPU queries and
-/// the character controller see. Changes write the component settings.
+/// the character controller see. Changes write the component settings. The motion settings (<see cref="CollisionDetection"/>,
+/// <see cref="LockedAxes"/>, <see cref="GravityScale"/>, damping, limits, sleep, solver passes, centre of mass and inertia)
+/// keep their values so the same script runs here, but nothing simulates them: they have no effect in the browser.
 /// </summary>
 public sealed class PhysicsBody
 {
@@ -114,14 +116,41 @@ public sealed class PhysicsBody
     public bool IsTrigger
     {
         get => Settings.IsTrigger;
-        set => Node.Components = Node.Components! with { Body = Settings with { IsTrigger = value } };
+        set => Write(Settings with { IsTrigger = value });
     }
 
     public int Layer
     {
         get => Settings.Layer;
-        set => Node.Components = Node.Components! with { Body = Settings with { Layer = value } };
+        set => Write(Settings with { Layer = value });
     }
+
+    public CollisionDetection CollisionDetection { get => Settings.CollisionDetection; set => Write(Settings with { CollisionDetection = value }); }
+    public BodyAxes LockedAxes { get => Settings.LockedAxes; set => Write(Settings with { LockedAxes = value }); }
+    public float GravityScale { get => Settings.GravityScale; set => Write(Settings with { GravityScale = value }); }
+    public float LinearDamping { get => Settings.LinearDamping; set => Write(Settings with { LinearDamping = value }); }
+    public float AngularDamping { get => Settings.AngularDamping; set => Write(Settings with { AngularDamping = value }); }
+    public float MaxLinearVelocity { get => Settings.MaxLinearVelocity; set => Write(Settings with { MaxLinearVelocity = value }); }
+    public float MaxAngularVelocity { get => Settings.MaxAngularVelocity; set => Write(Settings with { MaxAngularVelocity = value }); }
+    public float SleepThreshold { get => Settings.SleepThreshold; set => Write(Settings with { SleepThreshold = value }); }
+    public int SolverPositionIterations => Settings.SolverPositionIterations;
+    public int SolverVelocityIterations => Settings.SolverVelocityIterations;
+    public void SetSolverIterations(int positionIterations, int velocityIterations) =>
+        Write(Settings with { SolverPositionIterations = positionIterations, SolverVelocityIterations = velocityIterations });
+
+    /// <summary>The component's value, not scaled with the node as the desktop's is.</summary>
+    public Vector3? CenterOfMassOffset { get => Settings.CenterOfMassOffset; set => Write(Settings with { CenterOfMassOffset = value }); }
+    /// <summary>Null when the component does not override it; the browser derives no inertia from the shape.</summary>
+    public Vector3? InertiaTensor { get => Settings.InertiaTensor; set => Write(Settings with { InertiaTensor = value }); }
+
+    /// <summary>True for a dynamic body: nothing moves it in the browser.</summary>
+    public bool IsSleeping => IsDynamic;
+    /// <summary>Does nothing in the browser.</summary>
+    public void WakeUp() { }
+    /// <summary>Does nothing in the browser.</summary>
+    public void Sleep() { }
+
+    private void Write(BodySettings settings) => Node.Components = Node.Components! with { Body = settings };
 
     public Vector3 Position => Node.WorldMatrix.Translation;
     public Quaternion Rotation => Matrix4x4.Decompose(Node.WorldMatrix, out _, out var rotation, out _) ? rotation : Quaternion.Identity;

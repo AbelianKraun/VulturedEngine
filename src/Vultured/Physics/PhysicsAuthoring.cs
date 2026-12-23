@@ -20,9 +20,21 @@ internal static class PhysicsAuthoring
         {
             body.Mass = settings.Mass;
             body.IsKinematic = settings.Motion == BodyMotion.Kinematic;
+            body.LinearDamping = settings.LinearDamping;
             body.AngularDamping = settings.AngularDamping;
+            body.CollisionDetection = settings.CollisionDetection;
+            body.LockedAxes = settings.LockedAxes;
+            body.GravityScale = settings.GravityScale;
+            body.MaxLinearVelocity = settings.MaxLinearVelocity;
+            body.MaxAngularVelocity = settings.MaxAngularVelocity;
+            body.SleepThreshold = settings.SleepThreshold;
+            body.SetSolverIterations(settings.SolverPositionIterations, settings.SolverVelocityIterations);
+            if (settings.CenterOfMassOffset is { } center) body.CenterOfMassOffset = center * scale;
+            if (settings.InertiaTensor is { } inertia) body.InertiaTensor = inertia;
         }
         body.IsTrigger = settings.IsTrigger;
+        // Last: the edits above wake the body.
+        if (settings.StartAsleep) body.Sleep();
         return body;
     }
 

@@ -10,6 +10,7 @@ namespace Vultured.Physics;
 /// </summary>
 public static class PhysicsInspector
 {
+    private static readonly string[] DetectionNames = Enum.GetNames<CollisionDetection>();
     private static readonly string[] ShapeNames = ["Box", "Sphere", "Capsule", "Convex (read only)"];
 
     /// <summary>Body type, mass, and one section per collider: shape, size, offset, trigger flag and material.</summary>
@@ -37,6 +38,7 @@ public static class PhysicsInspector
 
             var damping = body.AngularDamping;
             if (ImGui.DragFloat("Angular damping", ref damping, 0.01f, 0f, 100f)) { body.AngularDamping = damping; changed = true; }
+            changed |= DrawMotion(body);
         }
 
         var colliders = body.Colliders.ToArray();
@@ -54,6 +56,64 @@ public static class PhysicsInspector
 
         if (ImGui.Button("Add box collider")) { body.AddCollider(new ColliderShape.Box(Vector3.One)); changed = true; }
         return changed;
+    }
+
+    private static bool DrawMotion(PhysicsBody body)
+    {
+        var changed = false;
+        var linearDamping = body.LinearDamping;
+        if (ImGui.DragFloat("Linear damping", ref linearDamping, 0.01f, 0f, 100f)) { body.LinearDamping = linearDamping; changed = true; }
+
+        var gravityScale = body.GravityScale;
+        if (ImGui.DragFloat("Gravity scale", ref gravityScale, 0.01f, -10f, 10f)) { body.GravityScale = gravityScale; changed = true; }
+
+        var detection = (int)body.CollisionDetection;
+        if (ImGui.Combo("Collision detection", ref detection, DetectionNames, DetectionNames.Length))
+        {
+            body.CollisionDetection = (CollisionDetection)detection;
+            changed = true;
+        }
+
+        var locked = (int)body.LockedAxes;
+        var before = locked;
+        DrawAxes("Lock position", 0);
+        DrawAxes("Lock rotation", 3);
+        if (locked != before) { body.LockedAxes = (BodyAxes)locked; changed = true; }
+
+        var maxLinear = body.MaxLinearVelocity;
+        if (ImGui.DragFloat("Max speed (m/s, 0 = none)", ref maxLinear, 0.5f, 0f, 10000f)) { body.MaxLinearVelocity = maxLinear; changed = true; }
+        var maxAngular = body.MaxAngularVelocity;
+        if (ImGui.DragFloat("Max spin (rad/s, 0 = none)", ref maxAngular, 0.5f, 0f, 10000f)) { body.MaxAngularVelocity = maxAngular; changed = true; }
+        var sleepThreshold = body.SleepThreshold;
+        if (ImGui.DragFloat("Sleep threshold (m2/s2)", ref sleepThreshold, 0.001f, 0f, 10f)) { body.SleepThreshold = sleepThreshold; changed = true; }
+
+        int position = body.SolverPositionIterations, velocity = body.SolverVelocityIterations;
+        var iterations = ImGui.SliderInt("Position iterations", ref position, 1, 255);
+        iterations |= ImGui.SliderInt("Velocity iterations", ref velocity, 1, 255);
+        if (iterations) { body.SetSolverIterations(Math.Clamp(position, 1, 255), Math.Clamp(velocity, 1, 255)); changed = true; }
+
+        var customCenter = body.CenterOfMassOffset is not null;
+        var center = body.CenterOfMassOffset ?? Vector3.Zero;
+        if (ImGui.Checkbox("Override centre of mass", ref customCenter)) { body.CenterOfMassOffset = customCenter ? center : null; changed = true; }
+        if (customCenter && ImGui.DragFloat3("Centre of mass (m)", ref center, 0.01f)) { body.CenterOfMassOffset = center; changed = true; }
+
+        if (!body.IsKinematic && ImGui.Button(body.IsSleeping ? "Wake up" : "Put to sleep"))
+        {
+            if (body.IsSleeping) body.WakeUp();
+            else body.Sleep();
+            changed = true;
+        }
+        return changed;
+
+        void DrawAxes(string label, int firstBit)
+        {
+            for (var axis = 0; axis < 3; axis++)
+            {
+                ImGui.CheckboxFlags($"{"XYZ"[axis]}##{label}", ref locked, 1 << (firstBit + axis));
+                ImGui.SameLine();
+            }
+            ImGui.TextUnformatted(label);
+        }
     }
 
     /// <summary>Shape type and dimensions, local offset and rotation, trigger toggle and the shared material.</summary>

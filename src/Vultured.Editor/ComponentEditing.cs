@@ -14,7 +14,7 @@ internal sealed record ComponentField(string Name, Type Type)
     public object Describe() => new
     {
         name = Name,
-        type = Type == typeof(Vector3) ? "vector3"
+        type = Type == typeof(Vector3) || Type == typeof(Vector3?) ? "vector3"
             : Type == typeof(Vector2) ? "vector2"
             : Type == typeof(Vector4) || Type == typeof(Quaternion) ? "vector4"
             : Type == typeof(Vultured.Splines.SplinePoint[]) ? "splinePoints"
@@ -22,6 +22,7 @@ internal sealed record ComponentField(string Name, Type Type)
             : Type == typeof(string[]) ? "strings"
             : Type == typeof(TextureStroke[]) ? "textureStrokes"
             : Type == typeof(DynamicLayer[]) ? "dynamicLayers"
+            : Type.IsDefined(typeof(FlagsAttribute)) ? "flags"
             : Type.IsEnum ? "enum"
             : Type == typeof(bool) ? "boolean"
             : Type == typeof(int) || Type == typeof(uint) || Type == typeof(byte) ? "integer"
@@ -499,7 +500,23 @@ internal static class ComponentEditing
         Range(settings.StaticFriction, "staticFriction", 0);
         Range(settings.DynamicFriction, "dynamicFriction", 0);
         Range(settings.Restitution, "restitution", 0, 1);
+        Range(settings.LinearDamping, "linearDamping", 0);
         Range(settings.AngularDamping, "angularDamping", 0);
+        if (!Enum.IsDefined(settings.CollisionDetection)) throw new ArgumentException("Unknown collision detection.");
+        if ((settings.LockedAxes & ~BodyAxes.All) != 0) throw new ArgumentException("Unknown locked axis.");
+        Range(settings.GravityScale, "gravityScale", -float.MaxValue);
+        Range(settings.MaxLinearVelocity, "maxLinearVelocity", 0);
+        Range(settings.MaxAngularVelocity, "maxAngularVelocity", 0);
+        Range(settings.SleepThreshold, "sleepThreshold", 0);
+        Range(settings.SolverPositionIterations, "solverPositionIterations", 1, 255);
+        Range(settings.SolverVelocityIterations, "solverVelocityIterations", 1, 255);
+        if (settings.CenterOfMassOffset is { } center) Vector(center, "centerOfMassOffset");
+        if (settings.InertiaTensor is { } inertia)
+        {
+            Range(inertia.X, "inertiaTensor.x", 0.000001f);
+            Range(inertia.Y, "inertiaTensor.y", 0.000001f);
+            Range(inertia.Z, "inertiaTensor.z", 0.000001f);
+        }
         if (settings.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh && !HasMesh(node))
             throw new ArgumentException("A mesh collider requires a node with a mesh.");
         if (settings.Shape == BodyShape.TriangleMesh && (settings.Motion != BodyMotion.Static || settings.IsTrigger))
@@ -808,6 +825,10 @@ internal static class ComponentEditing
             "water.windDirectionDegrees" => "Wind direction",
             "water.flowRate" => "Flow cycles",
             "fluid.color" => "Tint",
+            "body.centerOfMassOffset" => "Centre of mass",
+            "body.inertiaTensor" => "Inertia",
+            "body.maxLinearVelocity" => "Max speed",
+            "body.maxAngularVelocity" => "Max spin",
             "fluid.bounds" => "Kill box",
             "fluid.collisionLayers" => "Collides with layers",
             "dynamicLayers.uv" => "UV set",
@@ -830,7 +851,7 @@ internal static class ComponentEditing
     private static readonly Dictionary<string, string> Units = new[]
     {
         ("m", "cloth.width cloth.length flame.radius flame.height flame.lightRange flame.softnessDistance audio.referenceDistance "
-            + "audio.maxDistance body.radius body.height character.radius character.height character.stepOffset trail.minDistance "
+            + "audio.maxDistance body.radius body.height body.centerOfMassOffset character.radius character.height character.stepOffset trail.minDistance "
             + "trail.maxLength trail.width trail.softnessDistance particles.softnessDistance particles.startSize particles.endSize particles.maxStretch "
             + "electricArc.width electricArc.lightRange vehicle.wheelRadius vehicle.wheelbase vehicle.track vehicle.suspensionTravel "
             + "worldText.size ripple.radius water.size water.shoreBlend water.wetShore path.width path.spacing follower.startDistance projector.near projector.far "
@@ -839,7 +860,10 @@ internal static class ComponentEditing
         ("s", "particles.lifetimeMin particles.lifetimeMax particles.velocityStretch trail.maxAge tween.duration tween.delay ripple.interval "
             + "electricArc.refreshSeconds model.startTime animator.startTime fluid.lifetime"),
         ("m/s", "particles.speedMin particles.speedMax character.jumpSpeed character.moveSpeed follower.speed navAgent.speed "
-            + "water.windSpeed ripple.strength fluid.emissionSpeed"),
+            + "water.windSpeed ripple.strength fluid.emissionSpeed body.maxLinearVelocity"),
+        ("rad/s", "body.maxAngularVelocity"),
+        ("m²/s²", "body.sleepThreshold"),
+        ("kg·m²", "body.inertiaTensor"),
         ("1/s", "water.flowRate"),
         ("1/m", "water.absorption fluid.absorption"),
         ("particles/s", "fluid.emissionRate"),

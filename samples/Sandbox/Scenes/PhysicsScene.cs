@@ -5,11 +5,11 @@ using ImGuiNET;
 using Silk.NET.Input;
 
 /// <summary>
-/// One PhysX world with five stations: a pile of rigid bodies, colliders edited while they simulate, a joint bench
-/// (hinge, rope, motor, slider, spring, D6 door, breakable joint, trigger), scene and PhysX queries, and the web
-/// player's CPU queries driving a character from a Behaviour.
+/// Six stations: a pile of rigid bodies, colliders edited while they simulate, a joint bench (hinge, rope, motor, slider,
+/// spring, D6 door, breakable joint, trigger), scene and PhysX queries, the web player's CPU queries driving a character
+/// from a Behaviour, and continuous collision and axis locks switched from a Behaviour. The last has its own PhysX world.
 /// </summary>
-internal sealed class PhysicsScene : DemoScene
+internal sealed partial class PhysicsScene : DemoScene
 {
     private static readonly Vector3 PileOrigin = new(-6, 0, 3.5f);
     private static readonly Vector3 CollidersOrigin = new(2.5f, 0, 3.5f);
@@ -42,7 +42,7 @@ internal sealed class PhysicsScene : DemoScene
 
     public override string Name => "physics";
     public override string Description =>
-        "PhysX rigid bodies, live collider editing, joints, triggers, raycasts, sweeps and overlaps, and the web player's CPU queries.";
+        "PhysX rigid bodies, live collider editing, joints, triggers, raycasts, sweeps and overlaps, continuous collision, axis locks, and the web player's CPU queries.";
 
     protected override void OnLoad()
     {
@@ -64,6 +64,7 @@ internal sealed class PhysicsScene : DemoScene
         BuildJoints();
         BuildQueries();
         BuildWebQueries();
+        BuildBodySettings();
     }
 
     private void BuildPile()
@@ -325,7 +326,7 @@ internal sealed class PhysicsScene : DemoScene
         DrawQueries();
         DrawLabels();
         DrawHint("F  throw sphere    Left click  select / drag collider    4 / 5 / 6  move / resize / rotate    1 / 2 / 3  motor -2 / 0 / +2 rad/s    L  add 7 kg\n" +
-            "Q  sphere cast    E  overlap    Mouse  inspect surface    Arrows  move the CPU character    Space  jump");
+            "Q  sphere cast    E  overlap    Mouse  inspect surface    Arrows  move the CPU character    Space  jump    C  continuous collision    P  plane lock");
     }
 
     private void DrawOutlines()
@@ -410,6 +411,7 @@ internal sealed class PhysicsScene : DemoScene
         DrawWorldLabel("COLLIDER EDITING", CollidersOrigin + new Vector3(0, 0.2f, 1.6f));
         DrawWorldLabel("SCENE AND PHYSX QUERIES", QueriesOrigin + new Vector3(0, 0.2f, 1.9f));
         DrawWorldLabel($"WEB CPU QUERIES  {(_webCharacter.Grounded ? "grounded" : "in air")}", WebOrigin + new Vector3(0, 0.2f, 1.9f));
+        DrawBodySettingsLabels();
         DrawWorldLabel("Hinge", o + new Vector3(-5, 3.12f, 1.6f));
         DrawWorldLabel("Spherical rope", o + new Vector3(-1.85f, 3.57f, 1.55f));
         DrawWorldLabel("Motor", o + new Vector3(1.4f, 2.62f, 1.65f));
