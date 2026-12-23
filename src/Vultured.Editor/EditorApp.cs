@@ -96,6 +96,7 @@ internal sealed partial class EditorApp : Application
         Window.FileDrop += ImportDroppedFiles;
         ResetView();
         LoadEditorSettings();
+        OpenRecovery();
 
         LoadViewBookmarks();
         StyleEditor();
@@ -123,10 +124,13 @@ internal sealed partial class EditorApp : Application
                 {
                     Window.IsClosing = false;
                     _confirmClose = true;
+                    return;
                 }
             }
+            _cleanClose = true;
         };
         RefreshLists();
+        OfferRecovery();
         if (_playOnStart) StartPlayOnLoad();
         else if (_preferences.AutoCompile && _scriptFiles.Length > 0) StartScriptCompile();
         Try(_assets.WarmImportedAssets);
@@ -149,6 +153,7 @@ internal sealed partial class EditorApp : Application
         UpdateScriptCompile();
         UpdateSourceControl();
         CheckDisk();
+        UpdateAutosave();
 
         StyleEditor();
         // Floating dock groups are laid out during NewFrame, before the editor draws its panels.
@@ -234,6 +239,8 @@ internal sealed partial class EditorApp : Application
             Log.Info($"Game cursor: {(input.Captured ? "captured" : "free")}, fullscreen: {(_gameFullscreen.Active ? "on" : "off")}");
         _playInput?.Dispose();
         SaveEditorSettings();
+        // This also runs while an exception unwinds, and then the copies must stay.
+        CloseRecovery(_cleanClose);
         _bakeJob?.Cancel.Cancel();
         SaveDock();
         _scriptWatcher?.Dispose();
@@ -281,8 +288,9 @@ internal sealed partial class EditorApp : Application
             {
                 var artifact = completed.GetAwaiter().GetResult();
                 var assembly = new ScriptAssembly(artifact.Assembly);
-                try { _scriptTypes = assembly.Types; }
+                try { (_scriptTypes, _scriptFields) = (assembly.Types, assembly.DescribeFields()); }
                 finally { assembly.Unload(); }
+                ReportUnusedScriptValues();
                 Report($"Compiled {_scriptTypes.Length} behaviour types. {artifact.Diagnostics}");
             });
         }
@@ -452,6 +460,7 @@ internal sealed partial class EditorApp : Application
     {
         ResetAnimationPreview();
         StopAudioPreview();
+        UpdateAutosave(force: true);
         var snapshots = CapturePlayScenes();
         BeginJob(() => _sources.CompileForEditor(_shutdown.Token), artifact => EnterPlay(artifact, snapshots), "Preparing scripts for Play…");
     }

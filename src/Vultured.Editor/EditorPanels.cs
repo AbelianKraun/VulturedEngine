@@ -612,6 +612,8 @@ internal sealed partial class EditorApp
             if (ImGui.MenuItem("Edit script", "", false, file is not null)) EditBehaviourScript(type);
             if (file is null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                 EditorWidgets.SetTooltip($"No script under Assets is named {name}.cs.");
+            if (ImGui.MenuItem("Reset fields to script defaults", "", false, node.BehaviourFields?.ContainsKey(type) == true))
+                Try(() => MutateNode($"Reset fields of {type} on {node.Name}", node, () => node.ClearBehaviourFields(type)));
             if (ImGui.MenuItem("Remove behaviour"))
                 Try(() => MutateNode($"Remove {type} from {node.Name}", node, () => SceneEditing.Bind(_editScene, node.Id, type, false)));
             ImGui.EndPopup();
@@ -623,6 +625,7 @@ internal sealed partial class EditorApp
         EditorWidgets.PropertyValue("Script");
         if (file is null) ImGui.TextColored(EditorPalette.Muted, "Not found under Assets");
         else ImGui.TextUnformatted(file);
+        DrawScriptFields(node, type);
         ImGui.Spacing();
     }
 
@@ -941,6 +944,7 @@ internal sealed partial class EditorApp
 
     private void DrawConfirmations()
     {
+        DrawRecovery();
         if (_reloadTarget is not null) ImGui.OpenPopup("Unsaved scene");
         if (EditorWidgets.BeginDialog("Unsaved scene", 368))
         {

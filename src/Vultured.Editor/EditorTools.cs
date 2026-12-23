@@ -120,6 +120,7 @@ internal sealed partial class EditorTools(Workspace project)
                 SceneEditing.Vector(a.Vector("target")!, "target"));
             return CameraInfo(scene.MainCamera);
         }, [Vector("position", "World position [x,y,z]."), Vector("target", "World target [x,y,z].")]),
+        .. RecoveryTools(),
         .. PresentationTools(),
         .. ComponentTools(),
         .. TerrainTools(),
@@ -255,6 +256,7 @@ internal sealed partial class EditorTools(Workspace project)
             try { return new { assembly.Types, artifact.Diagnostics }; }
             finally { assembly.Unload(); }
         }),
+        .. ScriptFieldTools(),
         Change("script_bind", "Attach or detach a compiled Behaviour type on a node.", (scene, a) =>
             SceneEditing.Describe(SceneEditing.Bind(scene, a.Id("nodeId"), a.Text("type"), a.Flag("attached") ?? true)),
             [NodeId(), Value("type", "Fully qualified C# type, e.g. Scripts.Rotate."), Flag("attached", "False detaches the behaviour.", false)]),
