@@ -2432,18 +2432,67 @@ fn grain_noise(pixel: vec2f, frame_number: f32) -> f32 {
     return fract((p.x + p.y) * p.z) - 0.5;
 }
 
-// values: contrast, saturation, temperature, exposure. extra: vignette, film grain, frame number, 1 for neutral tone mapping.
+// PostUniforms, all of it.
+struct TonePass {
+    grade: vec4f,   // contrast, saturation, temperature, exposure
+    finish: vec4f,  // vignette, film grain, frame number, 1 for neutral tone mapping
+    effects: vec4f, // read by the other passes
+    lift: vec4f,    // w: green-magenta tint
+    gamma: vec4f,   // w: levels per channel of the colour table, 0 without one
+    gain: vec4f,    // w: strength of the colour table
+};
+@group(0) @binding(23) var color_table: texture_2d<f32>;
+@group(0) @binding(25) var<uniform> tone: TonePass;
+
+fn to_screen(c: vec3f) -> vec3f {
+    return select(c * 12.92, 1.055 * pow(max(c, vec3f(0.0031308)), vec3f(1.0 / 2.4)) - 0.055, c > vec3f(0.0031308));
+}
+
+fn to_linear(c: vec3f) -> vec3f {
+    return select(c / 12.92, pow((c + 0.055) / 1.055, vec3f(2.4)), c > vec3f(0.04045));
+}
+
+fn table_entry(cell: vec3f, levels: f32) -> vec3f {
+    return to_screen(textureLoad(color_table, vec2i(vec2f(cell.r + cell.b * levels, cell.g)), 0).rgb);
+}
+
+// The strip of ColorLut: one tile per level of blue, red to the right and green downwards. The image is sRGB, so it reads
+// linear; the four entries around the colour blend as screen values, which keeps a neutral table neutral.
+fn look_up(screen: vec3f, levels: f32) -> vec3f {
+    let cell = clamp(screen, vec3f(0), vec3f(1)) * (levels - 1.0);
+    let low = min(floor(cell), vec3f(levels - 2.0));
+    let f = cell - low;
+    // The tetrahedron that holds the colour: its corners step along the channels from the largest fraction to the smallest.
+    let larger = step(f.yzx, f);
+    let smaller = 1.0 - larger;
+    let high = max(f.r, max(f.g, f.b));
+    let least = min(f.r, min(f.g, f.b));
+    let middle = f.r + f.g + f.b - high - least;
+    return table_entry(low, levels) * (1.0 - high) + table_entry(low + min(larger, smaller.zxy), levels) * (high - middle) +
+        table_entry(low + max(larger, smaller.zxy), levels) * (middle - least) + table_entry(low + 1.0, levels) * least;
+}
+
 @fragment fn tone_map(input: PostVaryings) -> @location(0) vec4f {
-    let grade = post.values;
-    let finish = post.extra;
+    let grade = tone.grade;
+    let finish = tone.finish;
     var color = post_texel(input.uv) * grade.w;
     // White balance tilts red against blue, saturation blends with the pixel's grey, contrast pivots on middle grey.
     color *= vec3f(1.0 + 0.25 * grade.z, 1.0, 1.0 - 0.25 * grade.z);
+    color *= vec3f(1.0 + 0.1 * tone.lift.w, 1.0 - 0.2 * tone.lift.w, 1.0 + 0.1 * tone.lift.w);
     color = max(mix(vec3f(luminance(color)), color, grade.y), vec3f(0));
     color = 0.18 * pow(color / 0.18, vec3f(grade.x));
     // Narkowicz's fit of the ACES filmic curve.
     let aces = clamp((color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14), vec3f(0), vec3f(1));
     var mapped = select(aces, min(color, vec3f(1)), finish.w > 0.5);
+    // Lift, gamma and gain shape the shadows, midtones and highlights as they look on screen. Neutral values skip it.
+    if (any(tone.lift.rgb != vec3f(0)) || any(tone.gamma.rgb != vec3f(1)) || any(tone.gain.rgb != vec3f(1))) {
+        var shown = to_screen(mapped);
+        shown = shown * tone.gain.rgb + tone.lift.rgb * (1.0 - shown);
+        mapped = to_linear(pow(clamp(shown, vec3f(0), vec3f(1)), 1.0 / tone.gamma.rgb));
+    }
+    if (tone.gamma.w > 0.0) {
+        mapped = mix(mapped, to_linear(look_up(to_screen(mapped), tone.gamma.w)), tone.gain.w);
+    }
     let corner = length(input.uv - 0.5) * 1.4142136;
     mapped *= 1.0 - finish.x * smoothstep(0.3, 1.0, corner);
     // Grain is strongest in mid tones, so black and white stay clean.

@@ -167,6 +167,7 @@ public sealed unsafe partial class Renderer
             var pixels = small is null ? null : view.Camera.Flat!.Layout;
             var camera = small ?? view.Camera;
             var size = pixels is { } layout ? new Extent2D((uint)layout.Width, (uint)layout.Height) : area.Extent;
+            _blended = PostVolumes.Blend(_settings, view.Camera.Position);
 
             var slot = viewIndex * FramesInFlight + _frameIndex;
             ref var data = ref GetViewFrame(viewIndex);
@@ -194,7 +195,7 @@ public sealed unsafe partial class Renderer
             var debugView = DebugViewOf(view);
             var settings = debugView.ShowsData() ? DebugViews.DataPicture : view.PostProcessing ?? PostProcessing;
             PrepareScreenSpace(view, camera, frameSet, post.Hdr, settings, debugView, ref uniforms);
-            var exposure = debugView.ShowsData() ? 1f : (view.Exposure ?? Exposure) * _exposureMultiplier;
+            var exposure = debugView.ShowsData() ? 1f : AppliedExposure(view, settings);
             uniforms.ScreenSpace.W = 1f / MathF.Max(exposure, 1e-4f);
             PrepareDdgi(frameSet, ref uniforms, view.LayerMask == uint.MaxValue);
             if (targets is not null) targets.Screen = _screenPasses;
@@ -309,9 +310,14 @@ public sealed unsafe partial class Renderer
             }
             var sun = debugView.ShowsData() ? default : ProjectSun(in uniforms, size, view.GodRayStrength ?? GodRayStrength,
                 view.LensFlareStrength ?? LensFlareStrength);
-            post.Record(cmd, target?.View ?? windowView, extent, exposure,
-                debugView.ShowsData() ? 0f : view.BloomStrength ?? BloomStrength, settings, in sun, area, target?.Image ?? windowImage,
-                debugView.ShowsData() ? null : GetCustomPostFrame(depthResolve ?? depth), pixels);
+            var lut = view.PostProcessing is { } own ? PostVolumes.Lut(own) : _blended.Lut;
+            if (debugView.ShowsData())
+                post.Record(cmd, target?.View ?? windowView, extent, 1f, 1f, 0f, settings, in sun, area, target?.Image ?? windowImage,
+                    pixels: pixels, metering: MeterFor(view) with { Meter = null });
+            else
+                post.Record(cmd, target?.View ?? windowView, extent, view.Exposure ?? Exposure, _exposureMultiplier,
+                    view.BloomStrength ?? BloomStrength, settings, in sun, area, target?.Image ?? windowImage,
+                    GetCustomPostFrame(depthResolve ?? depth), pixels, lut, MeterFor(view));
             target?.BeginRead(cmd);
             if (view.ShowCanvas) canvasTarget = target;
         }

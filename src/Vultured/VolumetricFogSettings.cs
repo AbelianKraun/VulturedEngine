@@ -37,6 +37,17 @@ public sealed class VolumetricFogSettings
         ResetHistory();
     }
 
+    /// <summary>Whether Post volumes made these settings, which then change a little every frame while a camera moves.</summary>
+    internal bool IsBlended { get; private init; }
+
+    /// <summary>These settings with the density and albedo a camera gets from Post volumes; no density is no fog.</summary>
+    internal VolumetricFogSettings Blended(float density, Vector3 albedo) => new()
+    {
+        Enabled = density > 0, Density = density, HeightFalloff = HeightFalloff, BaseHeight = BaseHeight, Albedo = albedo,
+        Anisotropy = Anisotropy, Wind = Wind, NoiseStrength = NoiseStrength, _volumes = _volumes, HistoryVersion = HistoryVersion,
+        IsBlended = true,
+    };
+
     /// <summary>Discards temporal fog history on the next draw, for example after a camera cut.</summary>
     public void ResetHistory() => HistoryVersion++;
 }

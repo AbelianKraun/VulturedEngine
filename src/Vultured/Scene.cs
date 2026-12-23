@@ -390,6 +390,7 @@ public sealed partial class Scene
         MirrorBudget = 3;
         Lighting = Lighting.Default;
         Rendering = new();
+        ExposureMeter.Reset();
         Baking = new();
         Navigation.Clear();
         Cameras.Clear();
@@ -427,6 +428,22 @@ public sealed partial class Scene
 
     /// <summary>The visible Force zone components, collected each frame and before each physics step.</summary>
     internal ForceZones ForceZones { get; } = new();
+
+    /// <summary>
+    /// Adds a node with a Post volume under <see cref="Root"/>. Remove the node, or the component, to remove it;
+    /// <c>App.GetPostVolume(node)</c> changes it.
+    /// </summary>
+    public Node CreatePostVolume(string name, Vector3 position, PostVolumeSettings settings)
+    {
+        settings.Validate();
+        return Root.Add(Placed(name, position, Quaternion.Identity, new() { PostVolume = settings }));
+    }
+
+    /// <summary>What automatic exposure measured and adapted to for the main camera.</summary>
+    public ExposureMeter ExposureMeter { get; } = new();
+
+    /// <summary>The scenes drawn together with this one and itself, the active one first; the host sets it each frame.</summary>
+    internal IReadOnlyList<Scene>? LoadedWith { get; set; }
 
     /// <summary>Adds a node with a Point light under <see cref="Root"/>. Remove the node, or the component, to remove the light.</summary>
     public Node CreatePointLight(string name, Vector3 position, PointLightSettings settings) =>

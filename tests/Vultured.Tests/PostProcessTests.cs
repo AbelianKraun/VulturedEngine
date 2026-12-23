@@ -32,8 +32,8 @@ public sealed class PostProcessTests
         packed = PostUniforms.Create(post, rendering.Exposure, rendering.BloomStrength, 4);
         Assert.Equal(new Vector4(1.12f, 0.1f, 0.3f, 1), packed.Grade);
         Assert.Equal(Vector4.Zero, packed.Effects);
-        // webgpu.js reads the three vectors as 12 floats.
-        Assert.Equal(48, Marshal.SizeOf<PostUniforms>());
+        // webgpu.js reads the six vectors as 24 floats, and mesh.wgsl's TonePass has their layout.
+        Assert.Equal(96, Marshal.SizeOf<PostUniforms>());
     }
 
     [Fact]

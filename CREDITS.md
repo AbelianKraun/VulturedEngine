@@ -48,6 +48,7 @@ Algorithms implemented from public descriptions, without copying code:
 - Thin-film iridescence with an Airy series and an XYZ spectral response (Belcour and Barla, 2017). [A Practical Extension to Microfacet Theory for the Modeling of Varying Iridescence](https://belcour.github.io/blog/research/publication/2017/05/01/brdf-thin-film.html)
 - Subsurface scattering with a separable filter on the diffuse contribution and an RGB profile for skin (Jimenez et al., 2015). [Separable Subsurface Scattering](https://www.iryoku.com/separable-sss/)
 - ACES tone mapping in the desktop renderer and in the web player. [Krzysztof Narkowicz's approximation](https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/).
+- Automatic exposure from a histogram of log luminance without its darkest and brightest samples, and colour tables (LUT) sampled with tetrahedral interpolation, in the desktop renderer and in the web player. Written from the general techniques, with no article or code as a source.
 - Downsample and upsample chain bloom in the desktop renderer and in the web player (Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare", 2014)
 - FXAA in the desktop renderer and in the web player, based on Lottes's description ("FXAA", NVIDIA, 2009): luma contrast, edge direction, edge end search and sample offset
 - Color grading (white balance, saturation, power contrast around 0.18 middle gray), vignetting and film grain with hash noise written from scratch

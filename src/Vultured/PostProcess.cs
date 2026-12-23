@@ -17,6 +17,8 @@ internal sealed unsafe partial class PostProcess : IDisposable
     private readonly DescriptorSetLayout _setLayout;
     private readonly DescriptorPool _descriptorPool;
     private readonly PipelineLayout _pipelineLayout;
+    // Set 0 is the picture as for every pass, set 1 the colour table.
+    private readonly PipelineLayout _toneLayout;
     private readonly Sampler _sampler;
     internal Sampler Sampler => _sampler;
     private readonly Pipeline _downsample;
@@ -27,6 +29,8 @@ internal sealed unsafe partial class PostProcess : IDisposable
     private readonly Format _outputFormat;
     private readonly bool _ownsPipelines;
     private readonly DescriptorSet _ldrSet;
+    // One per frame in flight: the colour table may change while an earlier frame still reads the last one.
+    private readonly DescriptorSet[] _lutSets = new DescriptorSet[Renderer.FramesInFlight];
     private RenderTarget _ldr = null!;
     private ulong _frame;
     private LensEffects? _lensEffects;
@@ -94,6 +98,13 @@ internal sealed unsafe partial class PostProcess : IDisposable
         _vk.CreatePipelineLayout(gd.Device, in layoutInfo, null, out _pipelineLayout)
             .ThrowOnError("vkCreatePipelineLayout");
 
+        var toneConstants = new PushConstantRange(ShaderStageFlags.FragmentBit, 0, (uint)sizeof(ToneValues));
+        var toneSets = stackalloc DescriptorSetLayout[] { _setLayout, _setLayout };
+        layoutInfo.SetLayoutCount = 2;
+        layoutInfo.PSetLayouts = toneSets;
+        layoutInfo.PPushConstantRanges = &toneConstants;
+        _vk.CreatePipelineLayout(gd.Device, in layoutInfo, null, out _toneLayout).ThrowOnError("vkCreatePipelineLayout");
+
         var samplerInfo = new SamplerCreateInfo
         {
             SType = StructureType.SamplerCreateInfo,
@@ -110,7 +121,7 @@ internal sealed unsafe partial class PostProcess : IDisposable
             "fullscreen.vert", "bloom_down.frag", VertexInput.None, RenderTarget.HdrFormat));
         _upsample = PipelineFactory.Create(gd, _pipelineLayout, new PipelineOptions(
             "fullscreen.vert", "bloom_up.frag", VertexInput.None, RenderTarget.HdrFormat, Blend: BlendMode.Additive));
-        _toneMap = PipelineFactory.Create(gd, _pipelineLayout, new PipelineOptions(
+        _toneMap = PipelineFactory.Create(gd, _toneLayout, new PipelineOptions(
             "fullscreen.vert", "tonemap.frag", VertexInput.None, outputFormat));
         _fxaa = PipelineFactory.Create(gd, _pipelineLayout, new PipelineOptions(
             "fullscreen.vert", "fxaa.frag", VertexInput.None, outputFormat));
@@ -136,6 +147,7 @@ internal sealed unsafe partial class PostProcess : IDisposable
         _profiler = shared._profiler;
         _setLayout = shared._setLayout;
         _pipelineLayout = shared._pipelineLayout;
+        _toneLayout = shared._toneLayout;
         _sampler = shared._sampler;
         _outputFormat = shared._outputFormat;
         _downsample = shared._downsample;
@@ -155,11 +167,11 @@ internal sealed unsafe partial class PostProcess : IDisposable
 
     private DescriptorPool CreateDescriptorPool()
     {
-        var poolSize = new DescriptorPoolSize(DescriptorType.CombinedImageSampler, BloomLevels + 3);
+        var poolSize = new DescriptorPoolSize(DescriptorType.CombinedImageSampler, BloomLevels + 3 + Renderer.FramesInFlight);
         var poolInfo = new DescriptorPoolCreateInfo
         {
             SType = StructureType.DescriptorPoolCreateInfo,
-            MaxSets = BloomLevels + 3,
+            MaxSets = BloomLevels + 3 + Renderer.FramesInFlight,
             PoolSizeCount = 1,
             PPoolSizes = &poolSize,
         };
@@ -172,11 +184,15 @@ internal sealed unsafe partial class PostProcess : IDisposable
     {
         var hdr = AllocateSet();
         for (var i = 0; i < BloomLevels; i++) _bloomSets[i] = AllocateSet();
+        for (var i = 0; i < _lutSets.Length; i++) _lutSets[i] = AllocateSet();
         return (hdr, AllocateSet(), AllocateSet());
     }
 
     /// <summary>Push constant block shared by every pass: the first vector is the pass's main input, the second extra data.</summary>
     private readonly record struct PushValues(Vector4 Values, Vector4 Extra);
+
+    /// <summary>Push constants of the tone map pass, as tonemap.frag declares them.</summary>
+    private readonly record struct ToneValues(Vector4 Grade, Vector4 Finish, Vector4 Lift, Vector4 Gamma, Vector4 Gain);
 
     /// <summary>Recreates the images for a new output size. The GPU must be idle.</summary>
     public void Resize(Extent2D extent)
@@ -191,11 +207,17 @@ internal sealed unsafe partial class PostProcess : IDisposable
     /// <paramref name="outputArea"/>, and enlarging it to whole pixels takes the place of FXAA.
     /// </summary>
     public void Record(
-        CommandBuffer cmd, ImageView output, Extent2D outputExtent, float exposure, float bloomStrength,
+        CommandBuffer cmd, ImageView output, Extent2D outputExtent, float exposure, float nightExposure, float bloomStrength,
         PostProcessSettings settings, in SunScreen sun, Rect2D? outputArea = null, Image outputImage = default,
-        CustomPostFrame? custom = null, PixelLayout? pixels = null)
+        CustomPostFrame? custom = null, PixelLayout? pixels = null, Texture? lut = null, Metering metering = default)
     {
-        var post = PostUniforms.Create(settings, exposure, bloomStrength, _frame++);
+        var automatic = Meter(in metering, settings);
+        // The picture's brightness takes the place of the sun's height, which nightExposure follows.
+        exposure *= settings.AutoExposure ? automatic : automatic * nightExposure;
+        var lutSize = lut is { IsDisposed: false } && lut.CanBind(_gd) ? ColorLut.Size(lut.Width, lut.Height) : 0;
+        var post = PostUniforms.Create(settings, exposure, bloomStrength, _frame++, lutSize);
+        var lutSet = _lutSets[metering.Slot];
+        WriteSet(lutSet, lutSize > 0 ? lut!.View : Hdr.View);
         Hdr.BeginRead(cmd);
         if (sun.GodRays > 0 || sun.LensFlare > 0) RecordSunEffects(cmd, in sun);
 
@@ -211,6 +233,7 @@ internal sealed unsafe partial class PostProcess : IDisposable
             source = _bloom[i];
             sourceSet = _bloomSets[i];
         }
+        if (settings.AutoExposure && metering.Meter is not null) CopyForMeter(cmd, in metering);
 
         // Walk back up, adding each blurred level onto the sharper one above it.
         _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _upsample);
@@ -243,17 +266,19 @@ internal sealed unsafe partial class PostProcess : IDisposable
         // so with FXAA on the tone map goes to an intermediate image first.
         var toneMapScope = _profiler.Begin(cmd, "Tone map");
         _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _toneMap);
-        var (grade, finish, _) = post;
+        var tone = new ToneValues(post.Grade, post.Finish, post.Lift, post.Gamma, post.Gain);
         var customLdr = custom is { After.Count: > 0 };
         var second = settings.Fxaa || pixels is not null;
         if (!second && !customLdr)
         {
-            DrawOutput(cmd, output, outputExtent, outputArea, outputImage, toneInput, grade, finish);
+            if (outputArea.HasValue) ImageCommands.ContinueColor(_vk, cmd, outputImage);
+            DrawToneMap(cmd, output, outputExtent, outputArea.HasValue ? AttachmentLoadOp.Load : AttachmentLoadOp.DontCare,
+                toneInput, lutSet, in tone, outputArea);
             _profiler.End(cmd, toneMapScope);
             return;
         }
         _ldr.BeginWrite(cmd);
-        Draw(cmd, _ldr.View, _ldr.Extent, AttachmentLoadOp.DontCare, toneInput, grade, finish);
+        DrawToneMap(cmd, _ldr.View, _ldr.Extent, AttachmentLoadOp.DontCare, toneInput, lutSet, in tone);
         _ldr.BeginRead(cmd);
         _profiler.End(cmd, toneMapScope);
         var fxaaInput = _ldrSet;
@@ -336,6 +361,32 @@ internal sealed unsafe partial class PostProcess : IDisposable
         Vector4 values, Vector4 extra = default, Rect2D? rect = null,
         PipelineLayout? layoutOverride = null, DescriptorSet parameters = default)
     {
+        var layout = layoutOverride ?? _pipelineLayout;
+        BeginDraw(cmd, target, extent, loadOp, rect);
+        _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, layout, 0, 1, in source, 0, null);
+        if (parameters.Handle != 0)
+            _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, layout, 2, 1, in parameters, 0, null);
+        var push = new PushValues(values, extra);
+        _vk.CmdPushConstants(cmd, layout, ShaderStageFlags.FragmentBit, 0, (uint)sizeof(PushValues), &push);
+        _vk.CmdDraw(cmd, 3, 1, 0, 0);
+        _vk.CmdEndRendering(cmd);
+    }
+
+    private void DrawToneMap(CommandBuffer cmd, ImageView target, Extent2D extent, AttachmentLoadOp loadOp, DescriptorSet source,
+        DescriptorSet lut, in ToneValues values, Rect2D? rect = null)
+    {
+        BeginDraw(cmd, target, extent, loadOp, rect);
+        var sets = stackalloc DescriptorSet[] { source, lut };
+        _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _toneLayout, 0, 2, sets, 0, null);
+        var push = values;
+        _vk.CmdPushConstants(cmd, _toneLayout, ShaderStageFlags.FragmentBit, 0, (uint)sizeof(ToneValues), &push);
+        _vk.CmdDraw(cmd, 3, 1, 0, 0);
+        _vk.CmdEndRendering(cmd);
+    }
+
+    /// <summary>Starts rendering into <paramref name="target"/>, over <paramref name="rect"/> or all of it.</summary>
+    private void BeginDraw(CommandBuffer cmd, ImageView target, Extent2D extent, AttachmentLoadOp loadOp, Rect2D? rect)
+    {
         var color = new RenderingAttachmentInfo
         {
             SType = StructureType.RenderingAttachmentInfo,
@@ -357,14 +408,6 @@ internal sealed unsafe partial class PostProcess : IDisposable
         var viewport = new Viewport(area.Offset.X, area.Offset.Y, area.Extent.Width, area.Extent.Height, 0, 1);
         _vk.CmdSetViewport(cmd, 0, 1, in viewport);
         _vk.CmdSetScissor(cmd, 0, 1, in area);
-        var layout = layoutOverride ?? _pipelineLayout;
-        _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, layout, 0, 1, in source, 0, null);
-        if (parameters.Handle != 0)
-            _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, layout, 2, 1, in parameters, 0, null);
-        var push = new PushValues(values, extra);
-        _vk.CmdPushConstants(cmd, layout, ShaderStageFlags.FragmentBit, 0, (uint)sizeof(PushValues), &push);
-        _vk.CmdDraw(cmd, 3, 1, 0, 0);
-        _vk.CmdEndRendering(cmd);
     }
 
     private void CreateTargets(Extent2D extent)
@@ -380,7 +423,7 @@ internal sealed unsafe partial class PostProcess : IDisposable
         {
             var levelExtent = new Extent2D(
                 Math.Max(1, extent.Width >> (i + 1)), Math.Max(1, extent.Height >> (i + 1)));
-            _bloom[i] = RenderTarget.SampledColor(_gd, levelExtent, RenderTarget.HdrFormat);
+            _bloom[i] = RenderTarget.SampledColor(_gd, levelExtent, RenderTarget.HdrFormat, copySource: i == BloomLevels - 1);
             WriteSet(_bloomSets[i], _bloom[i].View);
         }
     }
@@ -389,6 +432,7 @@ internal sealed unsafe partial class PostProcess : IDisposable
     {
         ReleaseLensEffects();
         ReleaseCustomTargets();
+        ReleaseReadings();
         Hdr.Dispose();
         _ldr.Dispose();
         _mask.Dispose();
@@ -441,6 +485,7 @@ internal sealed unsafe partial class PostProcess : IDisposable
         _vk.DestroyPipeline(_gd.Device, _godRays, null);
         _vk.DestroyPipeline(_gd.Device, _lensFlare, null);
         _vk.DestroyPipelineLayout(_gd.Device, _pipelineLayout, null);
+        _vk.DestroyPipelineLayout(_gd.Device, _toneLayout, null);
         _vk.DestroyDescriptorPool(_gd.Device, _descriptorPool, null);
         _vk.DestroyDescriptorSetLayout(_gd.Device, _setLayout, null);
         _vk.DestroySampler(_gd.Device, _sampler, null);

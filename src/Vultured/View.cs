@@ -71,6 +71,7 @@ public sealed class View(Camera camera)
         copy.GodRayStrength = GodRayStrength;
         copy.LensFlareStrength = LensFlareStrength;
         copy.DebugView = DebugView;
+        copy.ExposureMeter = ExposureMeter;
         copy.LayerMask = LayerMask;
         copy.Order = Order;
         copy.CaptureMirrors = false;
@@ -80,6 +81,7 @@ public sealed class View(Camera camera)
     public ViewportRect Viewport { get; set; } = ViewportRect.Full;
     /// <summary>The texture the view renders into; null draws into the window. The browser player draws only target views besides its main camera.</summary>
     public ViewTexture? Target { get; set; }
+    /// <summary>Replaces the scene's settings, and what Post volumes make of them, for this view; so do the values below.</summary>
     public PostProcessSettings? PostProcessing { get; set; }
     public float? Exposure { get; set; }
     public float? BloomStrength { get; set; }
@@ -87,6 +89,8 @@ public sealed class View(Camera camera)
     public float? LensFlareStrength { get; set; }
     /// <summary>What this view shows in place of the lit picture; null follows <see cref="SceneRendering.DebugView"/>.</summary>
     public DebugView? DebugView { get; set; }
+    /// <summary>What automatic exposure measured for this view. A view of the main camera uses <see cref="Scene.ExposureMeter"/>.</summary>
+    public ExposureMeter ExposureMeter { get; private set; } = new();
     public uint LayerMask { get; set; } = uint.MaxValue;
     /// <summary>Lower values draw first. Ties follow registration order.</summary>
     public int Order { get; set; }

@@ -17,7 +17,6 @@ internal sealed partial class WebGpuRenderer
     internal static void DrawViews(PackedAssets assets, Scene active)
     {
         WebSceneRendering.TargetViews(active.Views, TargetViews);
-        var rendering = active.Rendering;
         foreach (var view in TargetViews)
         {
             var target = view.Target!;
@@ -25,7 +24,7 @@ internal sealed partial class WebGpuRenderer
             var (left, top, width, height) = view.Viewport.PixelArea(target.Width, target.Height);
             if (width == 0 || height == 0) continue;
             var camera = view.Camera;
-            var debugView = BrowserDebugView(DebugViews.Resolve(forced: null, view, rendering));
+            var debugView = BrowserDebugView(DebugViews.Resolve(forced: null, view, active.Rendering));
             var projection = WebSceneRendering.ViewProjection(camera, (float)width / height);
             System.Numerics.Matrix4x4.Invert(projection, out var inverse);
             // No froxel fog or screen-space passes of its own; the w flag marches the clouds per pixel in the sky pass.
@@ -35,13 +34,16 @@ internal sealed partial class WebGpuRenderer
                 View = WebSceneRendering.Viewport(camera, width, height), FogGrid = default, ScreenSpace = new(0, 0, 0, 1),
                 SunColor = _frame.SunColor with { W = (float)debugView },
             };
-            var post = debugView.ShowsData() ? DataPost() : PostUniforms.Create(view.PostProcessing ?? rendering.PostProcessing, view.Exposure ?? rendering.Exposure,
-                view.BloomStrength ?? rendering.BloomStrength, (ulong)_frameNumber);
-            DrawView(TextureId(assets, target.Image), left, top, width, height, Bytes(frame), Bytes(post), (int)view.LayerMask);
+            // A view is not metered: automatic exposure leaves it at its fixed one.
+            var look = Volumes.Blend(active.Rendering, camera.Position);
+            var (lut, lutSize) = LutTexture(assets, view.PostProcessing is { } own ? Volumes.Lut(own) : look.Lut);
+            var post = debugView.ShowsData() ? DataPost() : PostUniforms.Create(view.PostProcessing ?? look.PostProcessing, view.Exposure ?? look.Exposure,
+                view.BloomStrength ?? look.BloomStrength, (ulong)_frameNumber, lutSize);
+            DrawView(TextureId(assets, target.Image), left, top, width, height, Bytes(frame), Bytes(post), (int)view.LayerMask, lut);
         }
     }
 
-    /// <summary>Renders a view into its texture this frame: its area in pixels, frame and post values, and layer mask.</summary>
+    /// <summary>Renders a view into its texture this frame: its area in pixels, frame and post values, layer mask and colour table (0 for none).</summary>
     [JSImport("drawView", "vulturedWeb")]
-    private static partial void DrawView(int texture, int left, int top, int width, int height, byte[] frame, byte[] post, int layerMask);
+    private static partial void DrawView(int texture, int left, int top, int width, int height, byte[] frame, byte[] post, int layerMask, int lut);
 }

@@ -27,8 +27,8 @@ const bloomLevels = 5;
 // Uniform slots of the post chain, one per pass, at WebGPU's uniform offset alignment.
 const postSlot = 256;
 // Bloom down and up, the bloom added to HDR, tone mapping, FXAA, then the sun mask, god rays and lens flare.
-const postPasses = 2 * bloomLevels + 5;
-const sunPostSlot = 2 * bloomLevels + 2;
+const postPasses = 2 * bloomLevels + 4;
+const sunPostSlot = 2 * bloomLevels + 1;
 const depthFormat = "depth32float";
 // WaterDraw in WebGpuRenderer.Water.cs, the 128 x 128 ripple grid of water_ripple.comp.
 const waterUniformBytes = 96;
@@ -220,6 +220,13 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 21, visibility: fragment, texture: {} },
         { binding: 22, visibility: fragment, sampler: {} },
     ]);
+    // The tone map pass reads all of PostUniforms and the colour table.
+    const toneLayout = makeLayout([
+        { binding: 21, visibility: fragment, texture: {} },
+        { binding: 22, visibility: fragment, sampler: {} },
+        { binding: 23, visibility: fragment, texture: {} },
+        { binding: 25, visibility: fragment, buffer: { type: "uniform" } },
+    ]);
     const drawLayout = makeLayout([
         uniform,
         ...[1, 2, 3, 4, 5].map(binding => ({ binding, visibility: fragment, texture: {} })),
@@ -344,8 +351,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 2, visibility: fragment, sampler: {} },
     ]);
     const additive = { color: { srcFactor: "one", dstFactor: "one" }, alpha: { srcFactor: "one", dstFactor: "one" } };
-    const postPipeline = (entryPoint, targetFormat, targetBlend) => pipeline({
-        label: `Vultured Web ${entryPoint}`, layout: pipelineLayout(postLayout),
+    const postPipeline = (entryPoint, targetFormat, targetBlend, layout = postLayout) => pipeline({
+        label: `Vultured Web ${entryPoint}`, layout: pipelineLayout(layout),
         vertex: { module: shader, entryPoint: "post_vertex" },
         fragment: { module: shader, entryPoint, targets: [{ format: targetFormat, blend: targetBlend }] },
     });
@@ -419,7 +426,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         postPipeline("bloom_down", hdrFormat),
         postPipeline("bloom_up", hdrFormat, additive),
         // The tone-mapped picture is written through sRGB views, as desktop writes its sRGB swapchain.
-        postPipeline("tone_map", overlayFormat),
+        postPipeline("tone_map", overlayFormat, undefined, toneLayout),
         postPipeline("fxaa", overlayFormat),
         postPipeline("pixel_upscale", overlayFormat),
         postPipeline("sun_mask", hdrFormat),
@@ -757,11 +764,50 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     let ldr;
     let postGroups;
     let postTexels;
-    // PostUniforms from C#: grade, finish and effects.
-    let postValues = new Float32Array(12);
+    // PostUniforms from C#: grade, finish, effects, lift, gamma and gain, and the id of the colour table.
+    const postFloats = 24;
+    const colorTableFloat = 19;
+    let postValues = new Float32Array(postFloats);
+    let postLut = 0;
+    // The last picture the GPU returned for automatic exposure: key, width, height and RGBA half floats, taken by C#.
+    let meteredPicture = new Uint8Array();
+    const meterBuffers = [];
     const postSlots = new Float32Array(postSlot * postPasses / 4);
     const postBuffer = buffer("Vultured Web post chain", postSlot * postPasses, GPUBufferUsage.UNIFORM);
     const postSampler = device.createSampler(clamped);
+    const toneBuffer = buffer("Vultured Web tone mapping", postFloats * 4, GPUBufferUsage.UNIFORM);
+    // The group of a tone map pass over a picture. Without its colour table the values lose the table's size.
+    const toneMapGroup = (values, uniformBuffer, source, table) => {
+        if (!table) values[colorTableFloat] = 0;
+        device.queue.writeBuffer(uniformBuffer, 0, values);
+        return group(toneLayout, [
+            { binding: 21, resource: source }, { binding: 22, resource: postSampler }, { binding: 23, resource: table ?? source },
+            { binding: 25, resource: { buffer: uniformBuffer } },
+        ]);
+    };
+    // Copies the smallest bloom level, the picture at a 32nd of its size, for C# to measure once the GPU is done with it.
+    function copyForMeter(encoder, level, key) {
+        if (meterBuffers.length > 2 && meterBuffers.every(entry => entry.busy)) return undefined;
+        const { width, height } = level;
+        const bytesPerRow = Math.ceil(width * 8 / 256) * 256;
+        const size = bytesPerRow * height;
+        let entry = meterBuffers.find(item => !item.busy);
+        if (!entry) meterBuffers.push(entry = {});
+        if (entry.buffer?.size !== size) {
+            entry.buffer?.destroy();
+            entry.buffer = buffer("Vultured Web exposure metering", size, GPUBufferUsage.MAP_READ);
+        }
+        entry.busy = true;
+        encoder.copyTextureToBuffer({ texture: level }, { buffer: entry.buffer, bytesPerRow }, [width, height]);
+        return () => entry.buffer.mapAsync(GPUMapMode.READ).then(() => {
+            const picture = new Uint8Array(12 + width * height * 8);
+            new Int32Array(picture.buffer, 0, 3).set([key, width, height]);
+            const rows = new Uint8Array(entry.buffer.getMappedRange());
+            for (let y = 0; y < height; y++) picture.set(rows.subarray(y * bytesPerRow, y * bytesPerRow + width * 8), 12 + y * width * 8);
+            entry.buffer.unmap();
+            meteredPicture = picture;
+        }).catch(() => {}).finally(() => { entry.busy = false; });
+    }
     let castShadow;
     let disposed = false;
     let capture;
@@ -1063,8 +1109,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             label, size, format: colorFormat, viewFormats,
             usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
         });
-        bloom = Array.from({ length: bloomLevels }, (_, i) =>
-            color(`Vultured Web bloom ${i}`, [Math.max(1, width >> (i + 1)), Math.max(1, height >> (i + 1))], hdrFormat));
+        bloom = Array.from({ length: bloomLevels }, (_, i) => device.createTexture({
+            label: `Vultured Web bloom ${i}`, size: [Math.max(1, width >> (i + 1)), Math.max(1, height >> (i + 1))], format: hdrFormat,
+            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
+        }));
         ldr = color("Vultured Web tone mapped colour", [width, height], format, [overlayFormat]);
         const ldrView = ldr.createView({ format: overlayFormat });
         // CloudHistory.HalfExtent rounds up; the sun mask, as PostProcess makes it, rounds down.
@@ -1106,13 +1154,13 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         // One uniform slot per pass, in pass order. Each group reads the pass's source; texel sizes follow the source.
         const down = levels.map((_, i) => ({ source: i ? levels[i - 1] : hdrView, size: i ? sizes[i - 1] : [width, height] }));
         const up = levels.slice(1).reverse().map((source, i) => ({ source, size: sizes[bloomLevels - 1 - i] }));
-        const passes = [...down, ...up, { source: levels[0], size: sizes[0] }, { source: hdrView }, { source: ldrView, size: [width, height] },
+        const passes = [...down, ...up, { source: levels[0], size: sizes[0] }, { source: ldrView, size: [width, height] },
             { source: hdrView }, { source: sunMaskView }, { source: sunMaskView }];
         postTexels = passes.map(pass => pass.size ? [1 / pass.size[0], 1 / pass.size[1]] : [0, 0]);
         const groups = passes.map((pass, slot) => postGroup(slot, pass.source));
         postGroups = {
             down: groups.slice(0, bloomLevels), up: groups.slice(bloomLevels, 2 * bloomLevels - 1),
-            add: groups[2 * bloomLevels - 1], tone: groups[2 * bloomLevels], fxaa: groups[2 * bloomLevels + 1],
+            add: groups[2 * bloomLevels - 1], fxaa: groups[2 * bloomLevels],
             sunMask: groups[sunPostSlot], godRays: groups[sunPostSlot + 1], lensFlare: groups[sunPostSlot + 2],
             targets: levels, ldrView, sunMaskView,
         };
@@ -1176,15 +1224,14 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         viewDraws.forEach((view, index) => {
             const output = textures.get(view.texture);
             if (!output) return;
-            const { left, top, width, height, frame, post, mask } = view;
+            const { left, top, width, height, frame, post, mask, lut } = view;
             const target = viewTarget(width, height);
             const slot = viewSlots[index] ??= {
                 frame: buffer("Vultured Web target view and lights", frameBytes, GPUBufferUsage.UNIFORM),
-                tone: buffer("Vultured Web target view tone mapping", 32, GPUBufferUsage.UNIFORM),
+                tone: buffer("Vultured Web target view tone mapping", postFloats * 4, GPUBufferUsage.UNIFORM),
             };
             device.queue.writeBuffer(slot.frame, 0, frame);
             if (lastLights) device.queue.writeBuffer(slot.frame, frame.byteLength, lastLights);
-            device.queue.writeBuffer(slot.tone, 0, post, 0, 32);
             const frameGroupOfView = group(frameLayout, [
                 ...frameResources.map(entry => entry === frameEntry ? { binding: 0, resource: { buffer: slot.frame } }
                     : entry === decalTileEntry ? { binding: decalTileEntry.binding, resource: { buffer: noDecalTiles } } : entry),
@@ -1232,11 +1279,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             written.add(output);
             tone.setViewport(left, top, width, height, 0, 1);
             tone.setPipeline(toneMap);
-            tone.setBindGroup(0, group(postLayout, [
-                { binding: 20, resource: { buffer: slot.tone } },
-                { binding: 21, resource: target.hdrView },
-                { binding: 22, resource: postSampler },
-            ]));
+            tone.setBindGroup(0, toneMapGroup(new Float32Array(post.buffer), slot.tone, target.hdrView, textures.get(lut)?.view));
             tone.draw(3);
             tone.end();
             encoder.copyTextureToTexture({ texture: output.scratch }, { texture: output.texture }, [output.texture.width, output.texture.height]);
@@ -1834,13 +1877,12 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         const target = context.getCurrentTexture();
         const output = target.createView({ format: overlayFormat });
         // PostProcess.Record: bloom, tone mapping with grading, then FXAA, which needs the finished picture as input.
-        const [grade, finish, effects] = [0, 4, 8].map(i => postValues.subarray(i, i + 4));
+        const effects = postValues.subarray(8, 12);
         const withFxaa = effects[1] > 0;
         postTexels.forEach(([x, y], slot) => postSlots.set([x, y, slot === 2 * bloomLevels - 1 ? effects[0] : 1, 0], slot * postSlot / 4));
-        postSlots.set(grade, 2 * bloomLevels * postSlot / 4);
-        postSlots.set(finish, 2 * bloomLevels * postSlot / 4 + 4);
         // The upscale reads the tone-mapped picture through FXAA's group, with values of its own after the texel size.
-        if (picture) postSlots.set([picture.left, picture.top, picture.scale, 0], (2 * bloomLevels + 1) * postSlot / 4 + 4);
+        if (picture) postSlots.set([picture.left, picture.top, picture.scale, 0], 2 * bloomLevels * postSlot / 4 + 4);
+        const toneGroup = toneMapGroup(postValues, toneBuffer, hdrView, textures.get(postLut)?.view);
         // PostProcess.RecordSunEffects: the sun mask, then shafts and flare added to the HDR image before bloom.
         const [sunU, sunV, aspect, rays, flare] = sunValues;
         [0, rays, flare].forEach((strength, i) =>
@@ -1870,11 +1912,12 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             if (flare > 0) postPass("Lens flare", hdrView, true, lensFlare, postGroups.lensFlare);
         }
         postGroups.down.forEach((bindGroup, i) => postPass("Bloom down", levels[i], false, bloomDown, bindGroup));
+        const readMeter = effects[2] > 0 ? copyForMeter(encoder, bloom.at(-1), effects[3]) : undefined;
         // Walk back up, adding each blurred level onto the sharper one above it, and finally onto the HDR image.
         postGroups.up.forEach((bindGroup, i) => postPass("Bloom up", levels[bloomLevels - 2 - i], true, bloomUp, bindGroup));
         postPass("Bloom", hdrView, true, bloomUp, postGroups.add);
         const direct = !withFxaa && !picture;
-        postPass("Tone mapping", direct ? output : postGroups.ldrView, false, toneMap, postGroups.tone, direct);
+        postPass("Tone mapping", direct ? output : postGroups.ldrView, false, toneMap, toneGroup, direct);
         if (picture) postPass("Pixel upscale", output, false, pixelUpscale, postGroups.fxaa, true);
         else if (withFxaa) postPass("FXAA", output, false, fxaa, postGroups.fxaa, true);
         if (overlayDraw?.batches.length && overlayGroup) {
@@ -1911,6 +1954,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         capture = undefined;
         if (readback) readback.copy(encoder, target);
         device.queue.submit([encoder.finish()]);
+        readMeter?.();
         if (measure) timer.read(castShadow, fogEnabled, weatherActive, backdropRadius > 0, viewCount > 0);
         readback?.read();
         frameCount++;
@@ -1956,7 +2000,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 picture = width > 0 ? { width, height, left, top, scale } : undefined;
                 fitTargets();
             },
-            beginFrame(frame, lights, shadow, fog, post, precipitation, clouds, write, sun, environment, screenSpace) {
+            beginFrame(frame, lights, shadow, fog, post, precipitation, clouds, write, sun, environment, screenSpace, lut) {
                 screenValues = screenSpace.byteLength ? screenSpace.slice() : undefined;
                 frameScreenSpace = new Float32Array(frame.slice().buffer, frameScreenSpaceFloat * 4, 2);
                 bakeEnvironmentNow = environment;
@@ -1965,7 +2009,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 cloudWrite = write;
                 sunValues = new Float32Array(sun.slice().buffer, 0, 5);
                 waterDraws = [];
-                postValues = new Float32Array(post.slice().buffer, 0, 12);
+                postValues = new Float32Array(post.slice().buffer);
+                postLut = lut;
                 weatherActive = new Float32Array(frame.slice().buffer)[weatherRangeFloat] > 0;
                 device.queue.writeBuffer(frameBuffer, 0, frame);
                 device.queue.writeBuffer(frameBuffer, frame.byteLength, lights);
@@ -2056,9 +2101,15 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 statements.push({ mesh, maps: [albedo, normal, mr, occlusion, emission, height, ramp], data, palette, mirrored, blended, distance, video, occludes, layers, hull, mask });
             },
             addViewTexture,
-            // A target view this frame: its texture, its area in pixels, its frame and post values and its layer mask.
-            drawView(texture, left, top, width, height, frame, post, mask) {
-                viewDraws.push({ texture, left, top, width, height, frame: frame.slice(), post: post.slice(), mask });
+            // The picture automatic exposure measures next, once; empty until the GPU has returned a new one.
+            meteredPicture() {
+                const picture = meteredPicture;
+                meteredPicture = new Uint8Array();
+                return picture;
+            },
+            // A target view this frame: its texture, its area in pixels, its frame and post values, its layer mask and colour table.
+            drawView(texture, left, top, width, height, frame, post, mask, lut) {
+                viewDraws.push({ texture, left, top, width, height, frame: frame.slice(), post: post.slice(), mask, lut });
             },
             addDynamicTexture,
             writeDynamicTexture(id, rects, rgba) {

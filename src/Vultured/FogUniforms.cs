@@ -60,7 +60,7 @@ internal sealed class FogHistory
         if (weather is { } state) wind = new Vector3(state.Wind.X, 0, state.Wind.Y);
         var volumes = settings.Volumes;
         var reuse = _historyValid && settings.HistoryVersion == _previousVersion
-            && height == _previousHeight && albedoPhase == _previousAlbedoPhase && wind == _previousWind;
+            && (settings.IsBlended || height == _previousHeight && albedoPhase == _previousAlbedoPhase) && wind == _previousWind;
         uniforms = new FogUniforms
         {
             PreviousViewProjection = _previousViewProjection,

@@ -7,7 +7,7 @@ public sealed unsafe partial class Renderer
     private const ShaderStageFlags FogLightStages = ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit;
     private readonly VolumetricFogPass _fog;
 
-    private VolumetricFogSettings Fog => _settings.Fog;
+    private VolumetricFogSettings Fog => _blended.Fog;
 
     private System.Numerics.Vector4 PrepareFog(Camera camera, in FrameUniforms uniforms) =>
         _fog.Prepare(_frameIndex, Fog, in uniforms.ViewProjection, camera.Near, camera.Far, uniforms.CloudWind.Z, _weather?.Current);

@@ -126,7 +126,7 @@ const start = performance.now();
 const player = await startPlayer(await createRuntime(), {
     // Node has no localStorage, so this is the page's fallback for a browser that blocks it.
     ...createStorage(),
-    beginFrame(view, lights, shadow, fog, post, precipitation, clouds, write, sun, environment, screenSpace) {
+    beginFrame(view, lights, shadow, fog, post, precipitation, clouds, write, sun, environment, screenSpace, lut) {
         assert.equal(view.byteLength, 496);
         // ScreenSpaceHistory.Uniforms while the scene asks for screen-space AO or reflections.
         assert.ok(screenSpace.byteLength === 0 || screenSpace.byteLength === 240);
@@ -140,7 +140,8 @@ const player = await startPlayer(await createRuntime(), {
         cloudSlot = write;
         assert.equal(sun.byteLength, 20);
         sunScreen = [...floats(sun)];
-        assert.equal(post.byteLength, 48);
+        assert.equal(post.byteLength, 96);
+        assert.equal(lut, 0, "The example has no colour table.");
         postUniforms = [...floats(post)];
         frameValues = [...floats(view)];
         assert.equal(lights.byteLength, 16 * 96);
@@ -158,6 +159,8 @@ const player = await startPlayer(await createRuntime(), {
         trails = undefined;
         spriteDraws = undefined;
     },
+    // Nothing is drawn, so there is no picture for automatic exposure to measure.
+    meteredPicture: () => new Uint8Array(),
     pixelPicture(...values) {
         picture = values;
     },
@@ -256,10 +259,11 @@ const player = await startPlayer(await createRuntime(), {
         viewTextures.set(nextId, `${width}x${height}`);
         return nextId++;
     },
-    drawView(texture, left, top, width, height, view, post, mask) {
+    drawView(texture, left, top, width, height, view, post, mask, lut) {
         assert.ok(viewTextures.has(texture) && textures.has(texture), "A view renders into a live view texture.");
         assert.equal(view.byteLength, 496);
-        assert.equal(post.byteLength, 48);
+        assert.equal(post.byteLength, 96);
+        assert.equal(lut, 0);
         const [outputWidth, outputHeight] = viewTextures.get(texture).split("x").map(Number);
         assert.ok(left >= 0 && top >= 0 && width > 0 && height > 0 && left + width <= outputWidth && top + height <= outputHeight);
         viewDraws.push({ texture, area: [left, top, width, height], frame: [...floats(view)], post: [...floats(post)], mask });

@@ -35,10 +35,10 @@ public sealed unsafe partial class Renderer
         var now = Now;
         _motionSeconds = FrameDeltaSeconds ?? (float)(now - (_lastMotionTime ?? now - PostProcessMath.MotionReferenceSeconds));
         _lastMotionTime = now;
-        var enabled = LensEffects.NeedsMotion(PostProcessing) || (SupportsRayQuery && RayTracing.Shadows);
+        var enabled = LensEffects.NeedsMotion(PostProcessing) || PostVolumes.MayBlurMotion || (SupportsRayQuery && RayTracing.Shadows);
         enabled |= views.IsEmpty && DebugViewOf(null) == DebugView.MotionVectors;
         foreach (var view in views)
-            enabled |= LensEffects.NeedsMotion(view.PostProcessing ?? PostProcessing) || DebugViewOf(view) == DebugView.MotionVectors;
+            enabled |= LensEffects.NeedsMotion(view.PostProcessing ?? _settings.PostProcessing) || DebugViewOf(view) == DebugView.MotionVectors;
 
         (_previousModels, _currentModels) = (_currentModels, _previousModels);
         _currentModels.Clear();

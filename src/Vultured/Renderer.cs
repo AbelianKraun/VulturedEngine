@@ -236,11 +236,31 @@ public sealed unsafe partial class Renderer : IDisposable
 
     /// <summary>The settings of the scene being drawn. <see cref="DrawFrame"/> takes them every frame.</summary>
     private SceneRendering _settings = new();
-    private float Exposure => _settings.Exposure;
-    private float BloomStrength => _settings.BloomStrength;
-    private float GodRayStrength => _settings.GodRayStrength;
-    private float LensFlareStrength => _settings.LensFlareStrength;
-    private PostProcessSettings PostProcessing => _settings.PostProcessing;
+    /// <summary>What the Post volumes make of <see cref="_settings"/> for the camera of the view being drawn.</summary>
+    private BlendedPost _blended = new();
+    private float Exposure => _blended.Exposure;
+    private float BloomStrength => _blended.BloomStrength;
+    private float GodRayStrength => _blended.GodRayStrength;
+    private float LensFlareStrength => _blended.LensFlareStrength;
+    private PostProcessSettings PostProcessing => _blended.PostProcessing;
+
+    /// <summary>The Post volumes of the loaded scenes, up to date for the frame.</summary>
+    internal PostVolumes PostVolumes { get; } = new();
+
+    /// <summary>The meter of every view through <see cref="MeterCamera"/>, the scene's main camera; other views have their own.</summary>
+    internal ExposureMeter MainMeter { get; set; } = new();
+    internal Camera? MeterCamera { get; set; }
+
+    /// <summary>Seconds automatic exposure adapts over this frame.</summary>
+    internal float AdaptationSeconds { get; set; } = 1 / 60f;
+    private ulong _meterFrame;
+
+    private Metering MeterFor(View? view) =>
+        new(view is null || ReferenceEquals(view.Camera, MeterCamera) ? MainMeter : view.ExposureMeter, _frameIndex, AdaptationSeconds, _meterFrame);
+
+    /// <summary>The exposure a view is drawn with, as far as automatic exposure had adapted by the last frame.</summary>
+    private float AppliedExposure(View? view, PostProcessSettings settings) =>
+        (view?.Exposure ?? Exposure) * MeterFor(view).Meter!.Multiplier * (settings.AutoExposure ? 1f : _exposureMultiplier);
 
     public RenderStats Stats { get; private set; }
 
@@ -576,6 +596,8 @@ public sealed unsafe partial class Renderer : IDisposable
         ReadOnlySpan<DecalInstance> decals = default, ReadOnlySpan<ProjectorInstance> projectors = default)
     {
         UseSettings(rendering);
+        _blended = PostVolumes.Blend(rendering, camera.Position);
+        _meterFrame++;
         var lighting = FrameLighting.From(environment, sun);
         var size = _window.FramebufferSize;
         if (size.X == 0 || size.Y == 0) return false;
@@ -632,7 +654,7 @@ public sealed unsafe partial class Renderer : IDisposable
             var debugView = DebugViewOf(null);
             PrepareScreenSpace(camera, camera, frame.DescriptorSet, _post.Hdr,
                 debugView.ShowsData() ? DebugViews.DataPicture : PostProcessing, debugView, ref uniforms);
-            uniforms.ScreenSpace.W = 1f / MathF.Max(Exposure * _exposureMultiplier, 1e-4f);
+            uniforms.ScreenSpace.W = 1f / MathF.Max(AppliedExposure(null, PostProcessing), 1e-4f);
             PrepareDdgi(frame.DescriptorSet, ref uniforms);
             uniforms.FogGrid = PrepareFog(camera, in uniforms);
             _sun = ProjectSun(in uniforms, _swapchain.Extent, GodRayStrength, LensFlareStrength);
@@ -996,10 +1018,11 @@ public sealed unsafe partial class Renderer : IDisposable
             PipelineStageFlags2.ColorAttachmentOutputBit, AccessFlags2.None,
             PipelineStageFlags2.ColorAttachmentOutputBit, AccessFlags2.ColorAttachmentWriteBit);
         if (debugView.ShowsData())
-            _post.Record(cmd, _swapchain.Views[imageIndex], _swapchain.Extent, exposure: 1f, bloomStrength: 0f, DebugViews.DataPicture, default);
+            _post.Record(cmd, _swapchain.Views[imageIndex], _swapchain.Extent, 1f, 1f, 0f, DebugViews.DataPicture, default,
+                metering: MeterFor(null) with { Meter = null });
         else
-            _post.Record(cmd, _swapchain.Views[imageIndex], _swapchain.Extent, Exposure * _exposureMultiplier, BloomStrength,
-                PostProcessing, in _sun, custom: GetCustomPostFrame(_resolvedDepth ?? _depth));
+            _post.Record(cmd, _swapchain.Views[imageIndex], _swapchain.Extent, Exposure, _exposureMultiplier, BloomStrength,
+                PostProcessing, in _sun, custom: GetCustomPostFrame(_resolvedDepth ?? _depth), lut: _blended.Lut, metering: MeterFor(null));
         FinishRecording(cmd, imageIndex, capture);
     }
 

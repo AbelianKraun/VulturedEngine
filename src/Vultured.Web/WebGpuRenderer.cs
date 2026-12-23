@@ -71,7 +71,10 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     /// <param name="camera">The main camera, or the one <see cref="FitPicture"/> gives in its place.</param>
     internal static void BeginFrame(PackedAssets assets, Scene active, IEnumerable<Scene> scenes, Camera camera, int width, int height, double time)
     {
+        var elapsed = (float)Math.Clamp(time - _seconds, 0, 0.1);
         _seconds = time;
+        RefreshVolumes(active, scenes);
+        var look = Volumes.Blend(active.Rendering, camera.Position);
         _invertedHulls = active.Rendering.Outlines.InvertedHull;
         var aspect = (float)width / height;
         var projection = WebSceneRendering.ViewProjection(camera, aspect);
@@ -109,7 +112,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         }
 
         var seconds = (float)(time % 100000);
-        var fogGrid = Fog.Prepare(active.Rendering.Fog, projection, camera.Near, camera.Far, seconds, weather?.Current, out var fog);
+        var fogGrid = Fog.Prepare(look.Fog, projection, camera.Near, camera.Far, seconds, weather?.Current, out var fog);
         var enabled = sun != default && lighting.SunColor.LengthSquared() > 0;
         var state = weather?.Current ?? default;
         var reaches = WeatherRendering.Reaches(state);
@@ -144,11 +147,13 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             clouds = Bytes(constants);
         }
         else Clouds.Reset();
-        var rendering = active.Rendering;
         var data = debugView.ShowsData();
-        var post = data ? DataPost() : PostUniforms.Create(rendering.PostProcessing, rendering.Exposure, rendering.BloomStrength, (ulong)_frameNumber);
-        var sunScreen = SunScreen.Project(projection, -sunLight.Direction, 1, aspect, data ? 0 : rendering.GodRayStrength,
-            data ? 0 : rendering.LensFlareStrength, yUp: true);
+        var (lut, lutSize) = LutTexture(assets, look.Lut);
+        var post = data ? DataPost() : PostUniforms.Create(look.PostProcessing, look.Exposure * AdaptExposure(active.ExposureMeter, look.PostProcessing, elapsed),
+            look.BloomStrength, (ulong)_frameNumber, lutSize);
+        post = post with { Effects = post.Effects with { W = _meterKey } };
+        var sunScreen = SunScreen.Project(projection, -sunLight.Direction, 1, aspect, data ? 0 : look.GodRayStrength,
+            data ? 0 : look.LensFlareStrength, yUp: true);
         // The environment cube, its prefiltered copy and the irradiance follow the weathered lighting, as IblMaps does.
         var bakeEnvironment = _environmentFor is not { } built
             || IblSchedule.Due(!built.Equals(lighting), time - _environmentAt, lighting.CloudCoverage);
@@ -159,7 +164,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         }
         _frame = frame;
         Begin(Bytes(frame), MemoryMarshal.AsBytes(lights.AsSpan()).ToArray(), enabled, fogGrid == default ? [] : Bytes(fog), Bytes(post),
-            WeatherRendering.PrecipitationCounts(state), clouds, cloudWrite, Bytes(sunScreen), bakeEnvironment, screen);
+            WeatherRendering.PrecipitationCounts(state), clouds, cloudWrite, Bytes(sunScreen), bakeEnvironment, screen, lut);
     }
 
     /// <summary>
@@ -616,7 +621,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
 
     [JSImport("beginFrame", "vulturedWeb")]
     private static partial void Begin(byte[] frame, byte[] lights, bool shadow, byte[] fog, byte[] post, int[] precipitation,
-        byte[] clouds, int cloudWrite, byte[] sun, bool environment, byte[] screen);
+        byte[] clouds, int cloudWrite, byte[] sun, bool environment, byte[] screen, int lut);
     [JSImport("lightImage", "vulturedWeb")]
     private static partial void LightImage(int layer, byte[] rgba);
     [JSImport("ltcTable", "vulturedWeb")]

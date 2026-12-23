@@ -105,6 +105,22 @@ public sealed partial class AppServices
     public ForceZone? GetForceZone(Node node) => node.Runtime.ForceZone;
 
     /// <summary>
+    /// The Post volume component of <paramref name="node"/> at runtime, or null when it has none: its overrides, weight and
+    /// colour table. Add one with <see cref="Scene.CreatePostVolume"/> or through <see cref="Node.Components"/>.
+    /// </summary>
+    public PostVolume? GetPostVolume(Node node) => node.Runtime.PostVolume;
+
+    /// <summary>
+    /// The exposure, grading, lens and fog values a camera at <paramref name="position"/>, or the main camera without one,
+    /// draws with: the active scene's settings blended through the Post volumes of every loaded scene.
+    /// </summary>
+    public BlendedPost GetBlendedPost(System.Numerics.Vector3? position = null)
+    {
+        var scenes = _scene.LoadedWith ?? [_scene];
+        return new PostVolumes().Refresh(scenes).Blend(scenes[0].Rendering, position ?? scenes[0].MainCamera.Position);
+    }
+
+    /// <summary>
     /// The Fluid component of <paramref name="node"/> at runtime, or null when it has none: its particles, and calls to
     /// pour, splash and drain them. Add, change or remove the component through <see cref="Node.Components"/>.
     /// </summary>
