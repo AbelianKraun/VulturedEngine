@@ -275,7 +275,11 @@ internal sealed partial class Workspace(string path)
             throw new ArgumentException("Use 1–64 letters, digits, underscores or hyphens, beginning with a letter or digit.");
     }
 
-    public static void Write(string path, string contents, bool overwrite = true)
+    /// <param name="durable">
+    /// Wait until the contents are on the disk, so a power cut after the rename cannot leave an empty file. It takes
+    /// milliseconds per file, so it is for the user's work and not for files the editor can write again.
+    /// </param>
+    public static void Write(string path, string contents, bool overwrite = true, bool durable = false)
     {
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -283,8 +287,7 @@ internal sealed partial class Workspace(string path)
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
             {
                 stream.Write(Encoding.UTF8.GetBytes(contents));
-                // Without this a power cut after the rename can leave an empty file.
-                stream.Flush(flushToDisk: true);
+                if (durable) stream.Flush(flushToDisk: true);
             }
             File.Move(temporary, path, overwrite);
         }
@@ -339,7 +342,7 @@ internal sealed partial class Workspace(string path)
     private string SaveCore(string name, Scene scene)
     {
         var json = new ProjectAssets(Assets).SaveReferences(SceneSerializer.Save(scene));
-        Write(ScenePath(name), json);
+        Write(ScenePath(name), json, durable: true);
         return Revision(json);
     }
 

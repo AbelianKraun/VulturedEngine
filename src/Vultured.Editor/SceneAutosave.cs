@@ -54,19 +54,37 @@ internal sealed class SceneAutosave(SceneRecovery recovery, EditorPreferences pr
             }
             if (!preferences.Autosave) continue;
             if (!force && now - track.Since < preferences.AutosaveSeconds && history.Edits - track.Edits < preferences.AutosaveEdits) continue;
-            track.Write = recovery.Write(document.Name, SceneSerializer.Save(document.Scene), document.Revision);
-            track.HasCopy = true;
-            MarkStored(track, now);
+            WriteCopy(track, document, now);
         }
     }
 
-    /// <summary>Takes over a crashed editor's copy whose edits <paramref name="document"/> now holds.</summary>
+    /// <summary>
+    /// Takes over a crashed editor's copy whose edits <paramref name="document"/> now holds, and replaces it: the old one may
+    /// predate the scene file, and then no editor would offer it after another crash.
+    /// </summary>
     public void Adopt(RecoveryCopy copy, AutosaveDocument document, double now)
     {
         recovery.Adopt(copy);
         var track = TrackOf(document, now);
         track.HasCopy = true;
+        WriteCopy(track, document, now);
+    }
+
+    /// <summary>A scene that cannot be saved keeps its previous copy and is tried again after the next interval.</summary>
+    private void WriteCopy(Track track, AutosaveDocument document, double now)
+    {
         MarkStored(track, now);
+        try
+        {
+            track.Write = recovery.Write(document.Name, SceneSerializer.Save(document.Scene), document.Revision);
+            track.HasCopy = true;
+        }
+        // Whatever is wrong with one scene must not leave the others without a copy.
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Log.Error($"Could not write the recovery copy of {document.Name}: {error.Message}");
+            track.Version = -1;
+        }
     }
 
     private Track TrackOf(AutosaveDocument document, double now)

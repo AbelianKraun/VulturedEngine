@@ -180,6 +180,59 @@ public sealed class EditorRecoveryTests : IDisposable
         Assert.Empty(await Copies());
     }
 
+    [Fact]
+    public async Task An_older_copy_restored_in_the_editor_is_offered_again_after_another_crash()
+    {
+        CrashWithEdit("Restored");
+        File.SetLastWriteTimeUtc(_project.ScenePath("Main"), DateTime.UtcNow);
+        Assert.False(Assert.Single(await Copies()).GetProperty("offered").GetBoolean());
+
+        var (recovery, autosave) = StartEditor();
+        autosave.Adopt(Assert.Single(recovery.List()), Document, 0);
+        recovery.Dispose();
+        var copy = Assert.Single(await Copies());
+        Assert.True(copy.GetProperty("offered").GetBoolean());
+        Assert.Equal("Restored", Assert.Single(copy.GetProperty("changes").GetProperty("added").EnumerateArray()).GetString());
+    }
+
+    [Fact]
+    public async Task A_scene_that_cannot_be_copied_does_not_stop_the_others_and_waits_for_the_next_interval()
+    {
+        // Deeper than the JSON writer goes.
+        var deep = new Scene();
+        var deepHistory = new EditHistory(deep);
+        var before = SceneEditState.Capture(deep);
+        var parent = deep.Root;
+        for (var level = 0; level < 40; level++) parent = parent.Add(new Node($"Level {level}"));
+        for (var edit = 0; edit < 5; edit++)
+        {
+            deep.Root.Children[0].Name = $"Edit {edit}";
+            var after = SceneEditState.Capture(deep);
+            deepHistory.Record("Edit", before, after);
+            before = after;
+        }
+        Assert.ThrowsAny<Exception>(() => SceneSerializer.Save(deep));
+        AddNode("Healthy");
+        var (recovery, autosave) = StartEditor();
+        var errors = new List<string>();
+        var sink = Log.Sink;
+        Log.Sink = (level, message) =>
+        {
+            if (level == LogLevel.Error && message.Contains("Deep")) errors.Add(message);
+        };
+        try
+        {
+            void Update(double now) => autosave.Update(now, true, [new("Deep", deep, _revision, deepHistory), Document]);
+            foreach (var now in new[] { 0, 0.5, 1, 59 }) Update(now);
+            Assert.Single(errors);
+            Update(60);
+            Assert.Equal(2, errors.Count);
+        }
+        finally { Log.Sink = sink; }
+        recovery.Dispose();
+        Assert.Equal("Main", Assert.Single(await Copies()).GetProperty("scene").GetString());
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("Backups/Scenes")]

@@ -155,7 +155,7 @@ internal sealed class SceneRecovery(Workspace project, string folder) : IDisposa
             OpenSession();
             using var content = JsonDocument.Parse(json);
             Workspace.Write(SessionPath(scene), JsonSerializer.Serialize(
-                new Document(1, scene, savedAt, baseRevision, content.RootElement), Workspace.Json));
+                new Document(1, scene, savedAt, baseRevision, content.RootElement), Workspace.Json), durable: true);
         });
     }
 
