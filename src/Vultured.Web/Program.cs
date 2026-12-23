@@ -434,10 +434,7 @@ internal sealed partial class BrowserSession : IDisposable
                 item.Trails.Add(item.Scene, node, settings, settings.Texture is { } key ? PackageImage(key) : null);
     }
 
-    /// <summary>
-    /// The image a component names (a particle sprite, a trail image, a light cookie or image, a decal's maps), loaded
-    /// once per session so its users share one upload; null, with a warning, when it is not in the package.
-    /// </summary>
+    /// <summary>The tileset a Tilemap names, read once per session.</summary>
     private Tileset PackageTileset(string key)
     {
         if (_tilesets.TryGetValue(key, out var tileset)) return tileset;
@@ -445,6 +442,10 @@ internal sealed partial class BrowserSession : IDisposable
         return _tilesets[key] = Tileset.Parse(reader.ReadToEnd());
     }
 
+    /// <summary>
+    /// The image a component names (a particle sprite, a trail image, a light cookie or image, a decal's maps), loaded
+    /// once per session so its users share one upload; null, with a warning, when it is not in the package.
+    /// </summary>
     private Texture? PackageImage(string key, BuildAssetKind kind = BuildAssetKind.Color)
     {
         if (_images.TryGetValue((key, kind), out var image)) return image;

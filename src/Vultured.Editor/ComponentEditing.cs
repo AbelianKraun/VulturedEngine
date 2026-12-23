@@ -876,6 +876,7 @@ internal static class ComponentEditing
     /// </summary>
     public static object Set(Node node, ComponentType type, JsonObject patch, ProjectAssets assets)
     {
+        if (type.Get(node) is TilemapSettings map) patch = TilemapEditing.KeepTiles(map, patch);
         if (type.Get(node) is not null || ComponentPresets.DefaultFor(type, assets) is not { } preset) return type.Set(node, patch, assets);
         try { return type.Set(node, Over(preset.Values, patch), assets); }
         catch (Exception error) when (error is not OutOfMemoryException)

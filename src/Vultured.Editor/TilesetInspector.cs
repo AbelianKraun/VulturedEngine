@@ -25,8 +25,8 @@ internal sealed partial class EditorApp
         if (AssetCombo("Texture", "None", ref texture, hdr: false)) tileset = tileset with { Texture = texture };
         var normal = tileset.NormalMap;
         if (AssetCombo("Normal map", "None", ref normal, hdr: false)) tileset = tileset with { NormalMap = normal };
-        var image = TilePalette.Show(tileset.Texture, _assets);
-        var sheet = image ? TilePalette.Sheet : null;
+        var image = TilesetImage.Show(tileset.Texture, _assets);
+        var sheet = image ? TilesetImage.Sheet : null;
         if (sheet is null) ImGui.TextWrapped("Choose a texture that is cut into regions: set Sprites in its import settings, or use a sprite atlas.");
         else if (EditorWidgets.Action("Add tiles from the texture")) tileset = TilemapEditing.WithRegions(tileset, sheet);
         if (sheet is not null) ImGui.SetItemTooltip("Adds one tile for each region that no tile shows yet.");
@@ -36,7 +36,7 @@ internal sealed partial class EditorApp
             ImGui.PushID(index);
             var tile = tileset.Tiles[index];
             var side = ImGui.GetFrameHeight();
-            DrawTile(ImGui.GetWindowDrawList(), tile, image, ImGui.GetCursorScreenPos(), side, selected: false);
+            DrawTile(ImGui.GetWindowDrawList(), tile, image ? TilesetImage : null, ImGui.GetCursorScreenPos(), side, selected: false);
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + side + 4 * Scale);
             if (EditorWidgets.TreeRow(EditorIcon.BrickWall, $"{tile.Id}. {tile.Name}###tile", ImGuiTreeNodeFlags.SpanAvailWidth))
             {

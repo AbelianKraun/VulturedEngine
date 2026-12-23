@@ -44,7 +44,8 @@ internal sealed class TilemapShapes
     /// <summary>The chunks the last <see cref="Update"/> made again or emptied.</summary>
     public List<TileCell> Changed { get; } = [];
     public IEnumerable<TileCell> Chunks => _chunks.Keys;
-    public int Count => _chunks.Count;
+    /// <summary>Whether any chunk has a piece.</summary>
+    public bool Solid { get; private set; }
     public IReadOnlyList<TileCollider> Pieces(TileCell chunk) => _chunks.TryGetValue(chunk, out var found) ? found.Pieces : [];
 
     /// <summary>Follows the map's tiles. A map that is off has no pieces.</summary>
@@ -74,6 +75,7 @@ internal sealed class TilemapShapes
                 _chunks.Remove(at);
                 Changed.Add(at);
             }
+        if (Changed.Count > 0) Solid = _chunks.Values.Any(chunk => chunk.Pieces.Count > 0);
     }
 
     private static bool Same(TileChunk?[] sources, TilemapLayer[] layers, TileCell at)

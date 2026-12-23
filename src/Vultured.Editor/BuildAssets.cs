@@ -30,13 +30,7 @@ internal static class BuildDependencies
             Add(c?.Trail?.Texture, BuildAssetKind.Color);
             Add(c?.Sprite?.Texture, BuildAssetKind.Color);
             Add(c?.Sprite?.NormalMap, BuildAssetKind.Normal);
-            if (c?.Tilemap?.Tileset is { Length: > 0 } tileset)
-            {
-                Add(tileset, BuildAssetKind.Raw);
-                var tiles = source?.ReadTileset(tileset);
-                Add(tiles?.Texture, BuildAssetKind.Color);
-                Add(tiles?.NormalMap, BuildAssetKind.Normal);
-            }
+            if (c?.Tilemap?.Tileset is { Length: > 0 } tileset) assets.UnionWith(ForTileset(tileset, source));
             Add(c?.Decal?.AlbedoTexture, BuildAssetKind.Color);
             Add(c?.Decal?.NormalTexture, BuildAssetKind.Normal);
             Add(c?.Projector?.Image, BuildAssetKind.Color);
@@ -74,6 +68,15 @@ internal static class BuildDependencies
     {
         yield return Reference(key, BuildAssetKind.Native, source);
         foreach (var asset in SurfaceTextures(source.ReadMaterial(key), source)) yield return asset;
+    }
+
+    /// <summary>A tileset and the images its tiles show, however the game names it.</summary>
+    public static IEnumerable<BuildAsset> ForTileset(string key, ProjectAssets? source)
+    {
+        yield return Reference(key, BuildAssetKind.Raw, source);
+        if (source?.ReadTileset(key) is not { } tiles) yield break;
+        if (tiles.Texture is { Length: > 0 } texture) yield return Reference(texture, BuildAssetKind.Color, source);
+        if (tiles.NormalMap is { Length: > 0 } normal) yield return Reference(normal, BuildAssetKind.Normal, source);
     }
 
     private static IEnumerable<BuildAsset> SurfaceTextures(SurfaceSettings surface, ProjectAssets? source)

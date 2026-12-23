@@ -356,6 +356,78 @@ public sealed class TilemapTests : IDisposable
         Assert.DoesNotContain(stage.App.Physics.Bodies, body => body.Tag == node);
     }
 
+    /// <summary>A map that pops in from nothing: no colliders while its scale is 0 or its transform sheared, and no exception.</summary>
+    [Fact]
+    public void A_map_without_a_usable_pose_waits_for_one()
+    {
+        var scene = new Scene();
+        var node = scene.CreateTilemap("Map", default, Map((new(0, 0), new(3, 0), Ground)));
+        node.Runtime.Tilemap!.Tileset = Tiles;
+        using var world = new PhysicsWorld();
+        var bodies = new TilemapBodies(node);
+
+        node.Transform.Scale = Vector3.Zero;
+        bodies.Sync(scene, () => world);
+        Assert.Empty(bodies.Bodies);
+        node.Transform.Scale = Vector3.One;
+        bodies.Sync(scene, () => world);
+        Assert.Single(bodies.Bodies);
+        node.Transform.Scale = new(1, 0, 1);
+        bodies.Sync(scene, () => world);
+        Assert.Empty(bodies.Bodies);
+
+        node.Transform.Scale = Vector3.One;
+        scene.Root.Transform.Scale = new(3, 1, 1);
+        node.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.6f);
+        bodies.Sync(scene, () => world);
+        Assert.Empty(bodies.Bodies);
+        node.Transform.Rotation = Quaternion.Identity;
+        bodies.Sync(scene, () => world);
+        Assert.Single(bodies.Bodies);
+    }
+
+    [Fact]
+    public void A_crouching_character_stays_down_when_a_platform_hides_a_solid_ceiling()
+    {
+        var scene = new Scene();
+        var node = scene.CreateTilemap("Map", default, Map((new(-5, -1), new(5, -1), Ground), (new(-5, 2), new(5, 2), Platform), (new(-5, 3), new(5, 3), Ground)));
+        node.Runtime.Tilemap!.Tileset = Tiles;
+        node.Transform.Scale = new(1, 0.6f, 1);
+        using var world = new PhysicsWorld();
+        var bodies = new TilemapBodies(node);
+        bodies.Sync(scene, () => world);
+        var character = world.CreateCharacter(new CharacterOptions { Radius = 0.3f, Height = 2, CrouchingHeight = 1 }, new(0, 0.05f, 0));
+        character.Crouch();
+        for (var step = 0; step < 30; step++) character.Move(default, 1 / 60f);
+
+        Assert.False(character.TryStand());
+        node.Runtime.Tilemap.Fill(0, new(-5, 3), new(5, 3), 0);
+        bodies.Sync(scene, () => world);
+        Assert.True(character.TryStand());
+    }
+
+    [Theory]
+    [InlineData(TileGrid.MaxCoordinate)]
+    [InlineData(-TileGrid.MaxCoordinate)]
+    public void Tiles_at_the_edge_of_the_grid_load_again(int edge)
+    {
+        var grid = TileGrid.Empty.With(new(edge, edge), 7);
+        Assert.Equal(7, JsonSerializer.Deserialize<TileGrid>(JsonSerializer.Serialize(grid))![edge, edge]);
+    }
+
+    [Fact]
+    public void Only_a_neighbour_tile_that_rules_read_rebuilds_a_chunk()
+    {
+        var images = new TileImages(new() { Tiles = [new() { Id = 1, Rule = new() { Kind = TileRuleKind.Edge16, Regions = [.. Enumerable.Range(0, 16).Select(slot => $"{slot}")] } }] }, _atlas, _ => { });
+        var grid = TileGrid.Empty.WithRectangle(new(0, 0), new(63, 31), 1);
+        var mesh = new TileChunkMesh(grid, new(0, 0), images, Vector2.One, 0);
+
+        grid = grid.With(new(40, 9), 0);
+        Assert.True(mesh.Matches(grid, new(0, 0)));
+        Assert.False(mesh.Matches(grid.With(new(32, 9), 0), new(0, 0)));
+        Assert.False(mesh.Matches(grid.With(new(9, 9), 0), new(0, 0)));
+    }
+
     /// <summary>A character that jumps under a one-way platform two cells up, walks off a floor, and climbs a slope.</summary>
     [Theory]
     [InlineData(false)]

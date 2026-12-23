@@ -26,6 +26,8 @@ internal sealed partial class EditorApp
     private string _tileSearch = "";
     private TileStroke? _tileStroke;
     private TilePalette TilePalette => field ??= Own(new TilePalette(Device, Ui));
+    /// <summary>The image of the tileset in the Inspector, which can be another than the palette's in the same frame.</summary>
+    private TilePalette TilesetImage => field ??= Own(new TilePalette(Device, Ui));
 
     /// <summary>The Tilemap fields that need more than their type.</summary>
     private bool DrawTilemapField(JsonObject settings, string name)
@@ -69,7 +71,7 @@ internal sealed partial class EditorApp
             }
             ImGui.PopID();
         }
-        if (layers.Length < TilemapSettings.MaxLayers && EditorWidgets.Action("Add layer")) next = [.. layers, NewTilemapLayer(layers)];
+        if (layers.Length < TilemapSettings.MaxLayers && EditorWidgets.Action("Add layer")) next = [.. layers, TilemapEditing.NewLayer(layers)];
         if (next != layers) settings["layers"] = JsonSerializer.SerializeToNode(next, Workspace.Json);
         ImGui.TreePop();
 
@@ -80,11 +82,6 @@ internal sealed partial class EditorApp
             return copy;
         }
     }
-
-    private static TilemapLayer NewTilemapLayer(TilemapLayer[] layers) => new()
-    {
-        Name = FreeName("Layer", layers.Select(layer => layer.Name)), OrderInLayer = (short)Math.Min(short.MaxValue, layers.Select(layer => layer.OrderInLayer + 1).DefaultIfEmpty().Max()),
-    };
 
     private TilemapLayer DrawTilemapLayer(TilemapLayer layer)
     {
@@ -154,7 +151,7 @@ internal sealed partial class EditorApp
         }
         if (settings.Layers.Length < TilemapSettings.MaxLayers && EditorWidgets.Action("Add layer"))
         {
-            Try(() => MutateNode($"Add a layer to {node.Name}", node, () => node.Runtime.Tilemap!.AddLayer(NewTilemapLayer(settings.Layers))));
+            Try(() => MutateNode($"Add a layer to {node.Name}", node, () => node.Runtime.Tilemap!.AddLayer(TilemapEditing.NewLayer(settings.Layers))));
             _tileLayer = node.Components.Tilemap!.Layers.Length - 1;
         }
 
@@ -193,21 +190,21 @@ internal sealed partial class EditorApp
                 _tile = tile.Id;
                 if (_tileTool is null or TileTool.Eraser or TileTool.Picker) SetTileTool(TileTool.Brush);
             }
-            if (ImGui.IsItemVisible()) DrawTile(ImGui.GetWindowDrawList(), tile, image, start, side, _tile == tile.Id);
+            if (ImGui.IsItemVisible()) DrawTile(ImGui.GetWindowDrawList(), tile, image ? TilePalette : null, start, side, _tile == tile.Id);
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(DescribeTile(tile));
             ImGui.PopID();
         }
         if (shown == 0) EditorWidgets.EmptyState(tileset.Tiles.Length == 0 ? "The tileset has no tiles." : "No tiles match.");
     }
 
-    private void DrawTile(ImDrawListPtr draw, TileDefinition tile, bool image, Vector2 start, float side, bool selected)
+    private void DrawTile(ImDrawListPtr draw, TileDefinition tile, TilePalette? image, Vector2 start, float side, bool selected)
     {
         var end = start + new Vector2(side);
         draw.AddRectFilled(start, end, ImGui.GetColorU32(ImGuiCol.FrameBg));
-        if (image)
+        if (image is not null)
         {
-            var (min, max) = TilePalette.Coordinates(TilemapEditing.Icon(tile));
-            draw.AddImage(TilePalette.Image, start, end, min, max);
+            var (min, max) = image.Coordinates(TilemapEditing.Icon(tile));
+            draw.AddImage(image.Image, start, end, min, max);
         }
         else draw.AddText(start + new Vector2(4 * Scale), ImGui.GetColorU32(ImGuiCol.Text), tile.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (selected || ImGui.IsItemHovered()) draw.AddRect(start, end, Color(Accent with { W = selected ? 1 : 0.5f }), 0, ImDrawFlags.None, 2 * Scale);
@@ -237,7 +234,8 @@ internal sealed partial class EditorApp
         var layer = settings.Layers[_tileLayer].Name;
         if (cell is { } at)
         {
-            if (clicked)
+            if (clicked && !TilemapEditing.CanPaint(tool, ImGui.GetIO().KeyCtrl, map.Tileset, _tile)) Report("Choose a tile of this map's tileset in the palette first.");
+            else if (clicked)
                 switch (tool)
                 {
                     case TileTool.Picker:

@@ -295,7 +295,7 @@ internal sealed class TileGridConverter : JsonConverter<TileGrid>
             foreach (var item in document.RootElement.EnumerateArray())
             {
                 var at = new TileCell(item.GetProperty("x").GetInt32(), item.GetProperty("y").GetInt32());
-                if (at.X is < -limit or >= limit || at.Y is < -limit or >= limit) throw new FormatException("A tilemap chunk is out of range.");
+                if (at.X is < -limit or > limit || at.Y is < -limit or > limit) throw new FormatException("A tilemap chunk is out of range.");
                 var chunk = TileChunk.Decode(item.GetProperty("tiles").GetString() ?? "");
                 if (chunk.Count > 0) chunks.Add(at, chunk);
             }

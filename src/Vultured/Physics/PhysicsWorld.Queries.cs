@@ -404,11 +404,14 @@ public sealed unsafe partial class PhysicsWorld
     {
         private readonly PhysicsWorld _world;
         private readonly Vector3 _feet;
+        private readonly nint _ignored;
+        private readonly PxQueryHitType _answer;
         private GCHandle _handle;
 
-        public OneWayFilter(PhysicsWorld world, Vector3 feet)
+        /// <param name="answer">What a shape that counts is: a touch for the controller's own filter, a block for a single sweep.</param>
+        public OneWayFilter(PhysicsWorld world, Vector3 feet, PxRigidActor* ignored = null, PxQueryHitType answer = PxQueryHitType.Touch)
         {
-            (_world, _feet) = (world, feet);
+            (_world, _feet, _ignored, _answer) = (world, feet, (nint)ignored, answer);
             _handle = GCHandle.Alloc(this);
             Native = create_raycast_filter_callback_func(&PreFilter, (void*)GCHandle.ToIntPtr(_handle));
         }
@@ -426,12 +429,11 @@ public sealed unsafe partial class PhysicsWorld
         private static PxQueryHitType PreFilter(PxRigidActor* actor, PxFilterData* queryData, PxShape* shape, uint hitFlags, void* userData)
         {
             var filter = (OneWayFilter)GCHandle.FromIntPtr((nint)userData).Target!;
+            if (filter._ignored != 0 && (nint)actor == filter._ignored) return PxQueryHitType.None;
             return filter._world.ColliderOf(shape) is { OneWay: not null } platform && !platform.Carries(filter._feet)
-                ? PxQueryHitType.None : PxQueryHitType.Touch;
+                ? PxQueryHitType.None : filter._answer;
         }
     }
-
-    internal bool IsOneWay(PxShape* shape) => ColliderOf(shape)?.OneWay is not null;
 
     /// <summary>
     /// Native pre-filter for one query. PhysX asks it about every shape its broad phase finds; it answers

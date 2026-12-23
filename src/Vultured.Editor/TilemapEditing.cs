@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Vultured.Editor;
 
@@ -14,6 +15,31 @@ internal static class TilemapEditing
         if (settings.Tileset is not { Length: > 0 } key) return;
         if (!ProjectAssets.IsTileset(key)) throw new ArgumentException($"Choose a {Tileset.Extension} file in Assets.");
         if (!File.Exists(assets.TextureFile(key))) throw new FileNotFoundException($"The tileset '{key}' was not found.");
+    }
+
+    /// <summary>A layer with a free name in front of the others.</summary>
+    public static TilemapLayer NewLayer(TilemapLayer[] layers)
+    {
+        var number = 1;
+        while (layers.Any(layer => layer.Name == Name(number))) number++;
+        return new() { Name = Name(number), OrderInLayer = (short)Math.Min(short.MaxValue, layers.Select(layer => layer.OrderInLayer + 1).DefaultIfEmpty().Max()) };
+
+        static string Name(int number) => $"Layer {number}";
+    }
+
+    /// <summary>Whether a tool has what it needs: the brush, the rectangle and the fill write <paramref name="tile"/>, unless they erase.</summary>
+    public static bool CanPaint(TileTool tool, bool erasing, Tileset? tileset, int tile) =>
+        tool is TileTool.Eraser or TileTool.Picker || erasing && tool != TileTool.Fill || tileset?.Find(tile) is not null;
+
+    /// <summary>A change of the component whose layers say nothing about their tiles keeps the ones painted in the layers of the same names.</summary>
+    public static JsonObject KeepTiles(TilemapSettings current, JsonObject patch)
+    {
+        if (patch["layers"] is not JsonArray) return patch;
+        patch = patch.DeepClone().AsObject();
+        foreach (var layer in patch["layers"]!.AsArray().OfType<JsonObject>())
+            if (!layer.ContainsKey("tiles") && current.Layers.FirstOrDefault(old => old.Name == (layer["name"]?.GetValue<string>() ?? new TilemapLayer().Name)) is { } painted)
+                layer["tiles"] = JsonSerializer.SerializeToNode(painted.Tiles, Workspace.Json);
+        return patch;
     }
 
     /// <summary>The cell of the map's plane under a ray, or null when the ray does not meet the plane within <paramref name="limit"/>.</summary>

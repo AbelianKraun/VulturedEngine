@@ -111,8 +111,9 @@ public sealed unsafe class CharacterController
         if (!IsCrouching) return true;
         var growth = Options.Height - Height;
         var upperCap = FootPosition + Vector3.UnitY * (Height - Options.Radius + _contactOffset);
+        using var oneWay = _world.OneWayColliders > 0 ? new PhysicsWorld.OneWayFilter(_world, FootPosition, Actor, PxQueryHitType.Block) : null;
         if (growth > 0 && _world.SweepSphere(upperCap, Vector3.UnitY, growth + _contactOffset,
-            Options.Radius, Actor, bodiesOnly: false, out var ceiling) && !_world.IsOneWay(ceiling.shape))
+            Options.Radius, Actor, bodiesOnly: false, out _, oneWay))
             return false;
         Resize(Options.Height, crouching: false);
         return true;

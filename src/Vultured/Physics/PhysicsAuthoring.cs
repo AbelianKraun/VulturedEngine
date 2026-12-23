@@ -103,14 +103,17 @@ internal static class PhysicsAuthoring
             ? body : throw new ArgumentException($"No physics body for node '{id}'.");
     }
 
-    internal static (Vector3 Scale, Quaternion Rotation, Vector3 Position) Pose(Node node)
+    internal static (Vector3 Scale, Quaternion Rotation, Vector3 Position) Pose(Node node) =>
+        TryPose(node, out var pose) is { } problem ? throw new InvalidOperationException(problem) : pose;
+
+    /// <summary>What is wrong with the node's transform for a collider, or null and its <paramref name="pose"/>.</summary>
+    internal static string? TryPose(Node node, out (Vector3 Scale, Quaternion Rotation, Vector3 Position) pose)
     {
-        if (!Matrix4x4.Decompose(node.WorldMatrix, out var scale, out var rotation, out var position))
-            throw new InvalidOperationException($"Collider '{node.Name}' needs a decomposable world transform.");
+        var decomposed = Matrix4x4.Decompose(node.WorldMatrix, out var scale, out var rotation, out var position);
+        pose = (scale, rotation, position);
+        if (!decomposed) return $"Collider '{node.Name}' needs a decomposable world transform.";
         var extent = Vector3.Abs(scale);
-        if (extent.X < 0.0001f || extent.Y < 0.0001f || extent.Z < 0.0001f)
-            throw new InvalidOperationException($"Collider '{node.Name}' needs nonzero scale.");
-        return (scale, rotation, position);
+        return extent.X < 0.0001f || extent.Y < 0.0001f || extent.Z < 0.0001f ? $"Collider '{node.Name}' needs nonzero scale." : null;
     }
 
     private static MeshData ScaleMesh(Node node, Vector3 scale, Func<Node, MeshData?> geometry)

@@ -106,6 +106,55 @@ public sealed class TilemapEditingTests : IDisposable
         Assert.Equal(24, CookedTexture.ReadData(stream).Sprites!.Regions.Count);
     }
 
+    /// <summary>Only a script names the tileset, as in the guide's App.Spawn example.</summary>
+    [Fact]
+    public async Task An_export_carries_the_image_of_a_tileset_that_only_a_script_names()
+    {
+        await Map(new { });
+        _project.SetStartup("Level");
+        File.WriteAllText(Path.Combine(_project.Assets, "Spawner.cs"), "public sealed class Spawner : Behaviour { public override void Start() => App.Spawn(new Node(\"Map\") { Components = new() { Tilemap = new() { Tileset = \"World.tileset\" } } }); }");
+
+        var assets = BuildExport.Requested(_project, _assets, [_project.Load("Level")], [], []);
+
+        Assert.Contains(assets, asset => asset is { Key: "World.tileset", Kind: BuildAssetKind.Raw });
+        Assert.Contains(assets, asset => asset is { Key: "Tiles.png", Kind: BuildAssetKind.Color });
+    }
+
+    [Fact]
+    public async Task Layer_settings_change_without_losing_the_tiles()
+    {
+        var id = await Map(new { tileset = "World.tileset", layers = new object[] { new { name = "Ground" }, new { name = "Front" } } });
+        await Call("tilemap_fill", new { scene = "Level", nodeId = id, from = new[] { 0, 0 }, to = new[] { 3, 0 }, tile = 1 });
+
+        await Call("component_set", new { scene = "Level", nodeId = id, component = "tilemap", settings = new { layers = new object[] { new { name = "Ground", lit = true } } } });
+        Assert.Equal((4, true), (Layers()[0].Tiles.Count, Layers()[0].Lit));
+
+        await Call("tilemap_layer_set", new { scene = "Level", nodeId = id, layer = "Ground", settings = new { collision = false, tint = new { x = 1, y = 0, z = 0, w = 1 } } });
+        await Call("tilemap_layer_set", new { scene = "Level", nodeId = id, add = true, index = 0, settings = new { name = "Back", orderInLayer = -1 } });
+        Assert.Equal(["Back", "Ground"], Layers().Select(layer => layer.Name));
+        Assert.Equal((4, true, false, new Vector4(1, 0, 0, 1)), (Layers()[1].Tiles.Count, Layers()[1].Lit, Layers()[1].Collision, Layers()[1].Tint));
+
+        await Call("tilemap_layer_set", new { scene = "Level", nodeId = id, layer = "Ground", index = 0 });
+        await Call("tilemap_layer_set", new { scene = "Level", nodeId = id, layer = "Back", remove = true });
+        Assert.Equal([("Ground", 4)], Layers().Select(layer => (layer.Name, layer.Tiles.Count)));
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => Call("tilemap_layer_set", new { scene = "Level", nodeId = id, settings = new { colour = 1 } }));
+
+        TilemapLayer[] Layers() => _project.Load("Level").Scene.Root.Find("Map")!.Components!.Tilemap!.Layers;
+    }
+
+    [Fact]
+    public void A_tool_paints_only_with_a_tile_of_the_map()
+    {
+        var tileset = new Tileset { Tiles = [new() { Id = 5 }] };
+
+        Assert.True(TilemapEditing.CanPaint(TileTool.Brush, erasing: false, tileset, 5));
+        Assert.False(TilemapEditing.CanPaint(TileTool.Brush, erasing: false, tileset, 0));
+        Assert.False(TilemapEditing.CanPaint(TileTool.Rectangle, erasing: false, tileset, 12));
+        Assert.False(TilemapEditing.CanPaint(TileTool.Fill, erasing: true, tileset, 0));
+        Assert.True(TilemapEditing.CanPaint(TileTool.Rectangle, erasing: true, tileset, 0));
+        Assert.True(TilemapEditing.CanPaint(TileTool.Eraser, erasing: false, null, 0));
+    }
+
     [Fact]
     public async Task The_physics_query_meets_the_solid_tiles()
     {

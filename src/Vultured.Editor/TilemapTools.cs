@@ -76,6 +76,27 @@ internal sealed partial class EditorTools
             return settings.Bounds() is { } bounds ? grid.WithFlood(from, tile, bounds.Min, bounds.Max) : grid;
         }), [NodeId(), Cell("from", "First cell [x, y]."), Cell("to", "Opposite corner [x, y] of the rectangle.", false), TileParameter(), Layer(),
             Flag("flood", "Fill the connected area instead. It stays inside the rectangle around the tiles of all layers.", false)]),
+        Change("tilemap_layer_set", "Add, change, move or remove a layer of a tilemap. The tiles stay.", (scene, a) =>
+        {
+            var node = MapNode(scene, a);
+            var settings = node.Components!.Tilemap!;
+            var layers = settings.Layers.ToList();
+            var at = a.Flag("add") == true ? layers.Count : TilemapEditing.Layer(settings, a.TryGetProperty("layer", out var named) ? named : null);
+            if (a.Flag("remove") == true) layers.RemoveAt(at);
+            else
+            {
+                if (a.TryGetProperty("settings", out var change) && change.TryGetProperty("tiles", out _)) throw new ArgumentException("Change tiles with tilemap_set and tilemap_fill.");
+                var layer = Merge(at < layers.Count ? layers[at] : TilemapEditing.NewLayer(settings.Layers), a.TryGetProperty("settings", out change) ? change : null);
+                if (at < layers.Count) layers.RemoveAt(at);
+                layers.Insert(Math.Clamp(a.Index("index") ?? at, 0, layers.Count), layer);
+            }
+            settings = settings with { Layers = [.. layers] };
+            TilemapEditing.Check(settings, Assets);
+            node.Components = node.Components with { Tilemap = settings };
+            return SceneEditing.Describe(node);
+        }, [NodeId(), Layer(), new Parameter("settings", "object", "name, visible, sortingLayer, orderInLayer, tint, lit, normalStrength and collision; what you leave out stays.", false),
+            Flag("add", "Add a layer instead of changing one.", false), new Parameter("index", "integer", "Position of the layer afterwards, from 0.", false),
+            Flag("remove", "Remove the layer with its tiles.", false)]),
         Change("tilemap_clear", "Empty one layer of a tilemap, or all of them.", (scene, a) =>
         {
             var node = MapNode(scene, a);

@@ -467,13 +467,13 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
             bodiesOnly: true, out var hit) ? hit.distance : distance;
 
     internal bool SweepSphere(Vector3 origin, Vector3 unitDirection, float distance, float radius,
-        PxRigidActor* ignoredActor, bool bodiesOnly, out PxSweepHit hit)
+        PxRigidActor* ignoredActor, bool bodiesOnly, out PxSweepHit hit, OneWayFilter? oneWay = null)
     {
         ThrowIfDisposed();
         var flags = PxQueryFlags.Static | PxQueryFlags.Dynamic;
-        if (ignoredActor is not null) flags |= PxQueryFlags.Prefilter;
+        if (ignoredActor is not null || oneWay is not null) flags |= PxQueryFlags.Prefilter;
         var filter = bodiesOnly ? BodyQuery(flags) : PxQueryFilterData_new_2(flags);
-        var callback = ignoredActor is null ? null : create_raycast_filter_callback(ignoredActor);
+        var callback = ignoredActor is null || oneWay is not null ? null : create_raycast_filter_callback(ignoredActor);
         try
         {
             var geometry = PxSphereGeometry_new(radius);
@@ -481,7 +481,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
             PxVec3 direction = unitDirection;
             PxSweepHit raw = default;
             var found = PxSceneQueryExt_sweepSingle(_scene, (PxGeometry*)&geometry, &pose, &direction,
-                distance, PxHitFlags.Default, &raw, &filter, callback, null, 0);
+                distance, PxHitFlags.Default, &raw, &filter, oneWay is null ? callback : oneWay.Native, null, 0);
             hit = raw;
             return found;
         }

@@ -91,10 +91,37 @@ internal sealed class TileChunkMesh
     /// <summary>Whether <paramref name="grid"/> still has the tiles this was made from.</summary>
     public bool Matches(TileGrid grid, TileCell at)
     {
-        if (!_rules) return ReferenceEquals(grid.Chunk(at), _sources[4]);
+        if (!ReferenceEquals(grid.Chunk(at), _sources[4])) return false;
+        if (!_rules) return true;
         for (var index = 0; index < 9; index++)
-            if (!ReferenceEquals(grid.Chunk(Around(at, index)), _sources[index])) return false;
+        {
+            var chunk = grid.Chunk(Around(at, index));
+            if (ReferenceEquals(chunk, _sources[index])) continue;
+            if (!SameBorder(chunk, _sources[index], index % 3 - 1, index / 3 - 1)) return false;
+            _sources[index] = chunk;
+        }
         return true;
+    }
+
+    /// <summary>Whether two versions of the neighbour at (<paramref name="dx"/>, <paramref name="dy"/>) have the same tiles where the rules of this chunk look.</summary>
+    private static bool SameBorder(TileChunk? a, TileChunk? b, int dx, int dy)
+    {
+        var (left, right) = Side(dx);
+        var (bottom, top) = Side(dy);
+        for (var y = bottom; y <= top; y++)
+        for (var x = left; x <= right; x++)
+        {
+            var index = TileGrid.IndexOf(x, y);
+            if ((a?.Tiles[index] ?? 0) != (b?.Tiles[index] ?? 0)) return false;
+        }
+        return true;
+
+        static (int First, int Last) Side(int step) => step switch
+        {
+            < 0 => (TileChunk.Size - 1, TileChunk.Size - 1),
+            > 0 => (0, 0),
+            _ => (0, TileChunk.Size - 1),
+        };
     }
 
     private static TileCell Around(TileCell at, int index) => new(at.X + index % 3 - 1, at.Y + index / 3 - 1);

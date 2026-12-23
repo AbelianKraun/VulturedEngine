@@ -55,7 +55,7 @@ Tiles with a collision shape get static bodies when the scene runs. Whole cells 
 
 A character lands on a tile with `OneWay` from above and passes through it from below and from the sides. Rigid bodies and queries meet it as solid.
 
-`CollisionLayer`, `CollisionDepth` (the thickness along Z), `Friction` and `Restitution` belong to the map. A map that moves takes its colliders along. A map added to a running scene gets them only through `App.Spawn`: with `Scene.CreateTilemap`, or on a node that is already running, it is drawn without them.
+`CollisionLayer`, `CollisionDepth` (the thickness along Z), `Friction` and `Restitution` belong to the map. A map that moves takes its colliders along. While its scale is 0 or its transform is sheared it has none. A map added to a running scene gets them only through `App.Spawn`: with `Scene.CreateTilemap`, or on a node that is already running, it is drawn without them.
 
 ## From a script
 
@@ -88,7 +88,7 @@ Each call makes new settings, so change many cells with one `SetTiles` or `Fill`
 
 ## Cost
 
-A chunk in view is one instanced draw, plus one for each kind of animated tile in it. Its tiles stay on the GPU until they change. `RenderStats.TileChunks` counts the chunks, and `RenderStats.SpriteDraws` includes their draws.
+A chunk in view is one instanced draw, plus one for each kind of animated tile in it. Its tiles stay on the GPU until they change, or until a tile next to its border does when it has rules. `RenderStats.TileChunks` counts the chunks, and `RenderStats.SpriteDraws` includes their draws.
 
 A map of 512 x 512 tiles, 262,144 in all with some of them animated, in the Sandbox `2d` scene on an Intel Core i5-13600KF with an RTX 3060, in a Release build at 1280 x 720 without VSync:
 
@@ -113,8 +113,9 @@ In the editor, a map of that size with random tiles, which do not compress, adde
 | CLI and MCP | Use |
 | --- | --- |
 | `tileset_read`, `tileset_set`, `tileset_tile_set` | Read a tileset, create or change it, and add or change one tile. `addRegions` adds the missing regions, `ruleFrom` fills a rule |
-| `node_add` with `primitive` `Tilemap`, `component_set` with `tilemap` | Add a map, and set its tileset, cell size and layers |
+| `node_add` with `primitive` `Tilemap`, `component_set` with `tilemap` | Add a map, and set its tileset, cell size and layers. A layer sent without `tiles` keeps those of the layer with the same name |
 | `tilemap_set`, `tilemap_fill`, `tilemap_clear` | Put tiles in cells, fill a rectangle or a connected area with `flood`, empty a layer |
+| `tilemap_layer_set` | Change a layer's settings, add, move or remove one. The tiles stay |
 | `tilemap_read` | The layers, and the IDs of a rectangle in rows from top to bottom |
 
 In the Sandbox `2d` scene **T** opens a level built from script (`samples/Sandbox/Scenes/TilesStation.cs`): **G** digs, **V** hides the front layer and **M** adds the large map, zooms out to it and removes it.

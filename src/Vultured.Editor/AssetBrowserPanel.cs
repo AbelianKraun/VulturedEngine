@@ -869,6 +869,7 @@ internal sealed partial class EditorApp
     private void RebindAssets()
     {
         TilePalette.Invalidate();
+        TilesetImage.Invalidate();
         RefreshLists();
         var snapshot = _project.Prefabs.Resolve(Workspace.Decode(SceneSerializer.Save(_editScene)));
         var replacement = new SceneGraphics(_assets, Device, Renderer);

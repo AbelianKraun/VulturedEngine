@@ -11,6 +11,9 @@ internal sealed class TilemapBodies(Node node)
     private readonly TilemapShapes _shapes = new();
     private readonly Dictionary<TileCell, PhysicsBody> _bodies = [];
     private Matrix4x4? _world;
+    /// <summary>The transform that cannot carry colliders, until it changes.</summary>
+    private Matrix4x4? _refused;
+    private bool _warned;
     private Build _build;
 
     public Node Node => node;
@@ -27,8 +30,18 @@ internal sealed class TilemapBodies(Node node)
         _shapes.Update(map.Bind(scene));
         var settings = map.Settings;
         if (_world is { } last && _shapes.Changed.Count == 0 && last == node.WorldMatrix && _build == From(settings, _build.Scale)) return;
-        if (_shapes.Count == 0 && _bodies.Count == 0) return;
-        var (scale, rotation, position) = PhysicsAuthoring.Pose(node);
+        if (!_shapes.Solid && _bodies.Count == 0 || _refused == node.WorldMatrix) return;
+        // A map may scale through zero or turn under a stretched parent while it plays: it is solid again once the pose is.
+        if (PhysicsAuthoring.TryPose(node, out var pose) is { } problem)
+        {
+            Destroy();
+            _refused = node.WorldMatrix;
+            if (!_warned) Log.Write(LogLevel.Warning, $"{problem} The tilemap has no colliders until then.", new(LogTopic.Game, node));
+            _warned = true;
+            return;
+        }
+        _refused = null;
+        var (scale, rotation, position) = pose;
         var build = From(settings, scale);
         if (build != _build || _world is null)
         {

@@ -60,13 +60,8 @@ internal static partial class BuildExport
                 var source = new ProjectAssets(project.Assets);
                 prefabs = SpawnablePrefabs(project, source, scenes, options.ExtraAssets ?? []);
                 content = [.. scenes, .. prefabs];
-                var graph = content.SelectMany(entry => BuildDependencies.ForScene(entry.Scene, source));
-                var extra = (options.ExtraAssets ?? []).Select(path => path.Replace((char)92, '/')).Concat(ScriptAssetKeys(project, source))
-                    .Select(key => new BuildAsset(key, ProjectAssets.HasNativeAsset(key) ? BuildAssetKind.Native : BuildAssetKind.Raw));
-                var materialAssets = source.ListMaterials().SelectMany(key => BuildDependencies.ForMaterial(key, source));
-                var brandingAssets = new[] { icon, splash }.OfType<string>().Select(key => new BuildAsset(key, BuildAssetKind.Pixels));
-                // A spawnable prefab ships cooked, below, not as the JSON its name points at.
-                var requested = graph.Concat(extra).Concat(materialAssets).Concat(brandingAssets).Distinct()
+                var requested = Requested(project, source, content, options.ExtraAssets ?? [], new[] { icon, splash }.OfType<string>())
+                    // A spawnable prefab ships cooked, below, not as the JSON its name points at.
                     .Where(asset => !prefabs.Any(prefab => prefab.Name == asset.Key)).ToArray();
                 var native = requested.Select(asset => asset.Key).Where(ProjectAssets.HasNativeAsset);
                 dependencies = requested.Concat(native.Select(key => new BuildAsset(key, BuildAssetKind.Native))).Distinct().ToArray();
@@ -253,6 +248,17 @@ internal static partial class BuildExport
         "osx" => "libmagicphysx.dylib",
         _ => "libmagicphysx.so",
     };
+
+    /// <summary>What a build carries: the assets its scenes, scripts, materials and options name, with the files those need.</summary>
+    internal static IEnumerable<BuildAsset> Requested(Workspace project, ProjectAssets source, IEnumerable<SceneFile> content, IEnumerable<string> extraAssets, IEnumerable<string> branding)
+    {
+        var graph = content.SelectMany(entry => BuildDependencies.ForScene(entry.Scene, source));
+        var extra = extraAssets.Select(path => path.Replace((char)92, '/')).Concat(ScriptAssetKeys(project, source))
+            .Select(key => new BuildAsset(key, ProjectAssets.HasNativeAsset(key) ? BuildAssetKind.Native : BuildAssetKind.Raw));
+        var materials = source.ListMaterials().SelectMany(key => BuildDependencies.ForMaterial(key, source));
+        return graph.Concat(extra).Concat(materials).Concat(branding.Select(key => new BuildAsset(key, BuildAssetKind.Pixels)))
+            .SelectMany(asset => ProjectAssets.IsTileset(asset.Key) ? BuildDependencies.ForTileset(asset.Key, source) : [asset]).Distinct();
+    }
 
     /// <summary>Copies every script under Assets/ to the same project-relative path in <paramref name="snapshot"/>.</summary>
     /// <summary>
