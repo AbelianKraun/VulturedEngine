@@ -11,9 +11,12 @@ internal static class ProjectScan
 {
     private const string SceneExtension = ".scene.json";
 
-    /// <summary>The assets that do not import. It cooks the ones that changed, like the editor when it opens.</summary>
+    /// <summary>
+    /// The assets that do not import. It cooks the ones that changed, like the editor when it opens, and reads the tilesets
+    /// and compressed sounds, which ship as they are.
+    /// </summary>
     public static Problem[] Import(ProjectAssets assets) =>
-        [.. assets.WarmImportedAssets().Select(failure => new Problem(ProblemOrigin.Import, ProblemSource.Assets, LogLevel.Error, $"Cannot import: {failure.Message}") { Asset = failure.Asset })];
+        [.. assets.WarmImportedAssets().Concat(assets.UnreadableAssets()).Select(failure => new Problem(ProblemOrigin.Import, ProblemSource.Assets, LogLevel.Error, $"Cannot import: {failure.Message}") { Asset = failure.Asset })];
 
     /// <param name="scriptTypes">The compiled behaviours, or null when the scripts do not compile and nothing can tell which are missing.</param>
     public static Problem[] Run(Workspace project, IReadOnlyCollection<string>? scriptTypes)
@@ -111,6 +114,13 @@ internal static class ProjectScan
 
         // The components that refuse their settings, by node.
         var invalid = new Dictionary<Guid, Problem>();
+        // The game runs without its colour table, so this does not stop Play.
+        if (scene?.Rendering.PostProcessing.Lut is { Length: > 0 } table && !missing.Contains(table))
+            try { assets.ValidateColorTable(table); }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                problems.Add(new(ProblemOrigin.Scan, ProblemSource.Scenes, LogLevel.Error, $"Color grading: {error.Message}") { Scene = name });
+            }
         foreach (var node in scene is null ? [] : SceneEditing.Traverse(scene.Root))
         {
             foreach (var type in ComponentEditing.Types)

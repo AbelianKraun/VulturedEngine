@@ -51,7 +51,7 @@ internal sealed class ComponentCard(IReadOnlyList<Guid> nodes, ComponentType typ
     /// </summary>
     public bool Edit(IReadOnlyList<Node> nodes, string field, JsonNode? value, ProjectAssets assets, EditHistory history, bool whole = false)
     {
-        var shown = Type.Get(nodes[0]) is { } first ? Type.Comparable(first)[field] : null;
+        var shown = Type.Get(nodes[0]) is { } active ? Type.Comparable(active)[field] : null;
         var perMember = !whole && nodes.Count > 1 && Array.Find(Type.Fields, candidate => candidate.Name == field) is { PerMember: true };
         var settings = new object[nodes.Count];
         for (var index = 0; index < settings.Length; index++)
@@ -60,7 +60,9 @@ internal sealed class ComponentCard(IReadOnlyList<Guid> nodes, ComponentType typ
             try
             {
                 var own = perMember && Type.Get(node) is { } mine ? Type.Comparable(mine)[field] : null;
-                settings[index] = Type.Validated(node, new JsonObject { [field] = MixedValues.Patch(own, shown, value) }, assets);
+                var written = index > 0 && field == "layers" && Type.Get(nodes[0]) is TilemapSettings first && Type.Get(node) is TilemapSettings map
+                    ? TilemapEditing.LayersFor(map, first, value) : MixedValues.Patch(own, shown, value);
+                settings[index] = Type.Validated(node, new JsonObject { [field] = written }, assets);
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {

@@ -95,7 +95,7 @@ public sealed class AcousticZone
         }
         catch (ArgumentException error)
         {
-            Log.Warning($"Acoustic zone on '{Node.Name}': {error.Message}");
+            Log.Write(LogLevel.Warning, $"Acoustic zone on '{Node.Name}': {error.Message}", new(LogTopic.Game, Node));
             return _valid = false;
         }
     }

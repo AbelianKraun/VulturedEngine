@@ -69,8 +69,8 @@ internal static class ComponentPresets
     public static string KeyFor(string name) => ProjectAssets.InFolder(Folder, name + ProjectAssets.PresetExtension);
 
     /// <summary>
-    /// Saves <paramref name="settings"/> as <c>Presets/name.preset.json</c>. References to other nodes stay out: they mean
-    /// nothing in another scene, and applying the preset keeps the ones a node has.
+    /// Saves <paramref name="settings"/> as <c>Presets/name.preset.json</c>. References to other nodes and
+    /// the painted cells of a tilemap stay out: they belong to one place, and applying the preset keeps the ones a node has.
     /// </summary>
     public static ComponentPreset Save(ProjectAssets assets, string name, ComponentType type, object settings, bool overwrite)
     {
@@ -88,6 +88,7 @@ internal static class ComponentPresets
             if (field.IsNodeReference) values.Remove(field.Name);
         foreach (var constraint in values["constraints"] as JsonArray ?? [])
             (constraint!["targetNode"], constraint["poleNode"]) = (null, null);
+        if (settings is TilemapSettings) TilemapEditing.WithoutTiles(values["layers"]);
         Directory.CreateDirectory(assets.TextureFile(Folder));
         var preset = new ComponentPreset(key, type, previous?.Default == true, values);
         Write(assets, preset);

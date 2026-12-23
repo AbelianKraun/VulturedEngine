@@ -175,6 +175,40 @@ public sealed class ProblemsTests : IDisposable
         Assert.Equal(["AlsoBroken", "Broken"], list.Items().Where(problem => problem.Scene == "Main").Select(problem => problem.Node!).Order());
     }
 
+    /// <summary>The assets the 2D, audio and post features added. None of them stops the project from opening.</summary>
+    [Fact]
+    public async Task Sheets_tilesets_sounds_and_colour_tables_that_cannot_be_read_are_listed_until_they_are_fixed()
+    {
+        var project = NewProject();
+        var assets = new ProjectAssets(project.Assets);
+        string At(string key) => Path.Combine(project.Assets, key);
+        PngEncoder.Save(At("knight.png"), 8, 8, Enumerable.Repeat((byte)255, 256).ToArray());
+        File.WriteAllText(At("knight.json"), "{ \"frames\": 3 }");
+        var meta = assets.Metadata("knight.png");
+        Workspace.Write(At("knight.png.meta"), JsonSerializer.Serialize(
+            meta with { Settings = meta.Settings with { Sprites = new() { Aseprite = "knight.json" } } }, Workspace.Json));
+        File.WriteAllText(At("World.tileset"), "{ \"tiles\": 3 }");
+        File.WriteAllText(At("theme.ogg"), "not a sound");
+        PngEncoder.Save(At("photo.png"), 8, 8, new byte[256]);
+        var scene = project.Load("Main");
+        scene.Scene.Rendering.PostProcessing.Lut = "photo.png";
+        project.Save(scene.Name, scene.Scene, scene.Revision);
+
+        var (_, problems) = await Call(project, "problems_list", "{}");
+        Assert.Equal(["World.tileset", "knight.png", "theme.ogg"], problems.Where(problem => problem.TryGetProperty("asset", out _))
+            .Select(problem => problem.GetProperty("asset").GetString()!).Order(StringComparer.Ordinal));
+        var table = Assert.Single(problems, problem => problem.GetProperty("message").GetString()!.StartsWith("Color grading", StringComparison.Ordinal));
+        Assert.Equal(("Main", false), (table.GetProperty("scene").GetString(), table.GetProperty("blocksPlay").GetBoolean()));
+
+        assets.SetImportSettings("knight.png", new());
+        File.WriteAllText(At("World.tileset"), new Tileset().ToJson());
+        File.Delete(At("theme.ogg"));
+        scene = project.Load("Main");
+        scene.Scene.Rendering.PostProcessing.Lut = null;
+        project.Save(scene.Name, scene.Scene, scene.Revision);
+        Assert.Empty((await Call(project, "problems_list", "{}")).Problems);
+    }
+
     [Fact]
     public async Task An_atlas_or_a_cut_image_that_does_not_import_is_listed_until_it_is_fixed()
     {

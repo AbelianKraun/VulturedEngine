@@ -33,6 +33,35 @@ public sealed class TilemapEditingTests : IDisposable
         return id;
     }
 
+    /// <summary>A map is painted once: neither an edit on several maps nor a preset may replace its cells.</summary>
+    [Fact]
+    public void Several_maps_and_presets_share_settings_and_not_their_tiles()
+    {
+        var scene = new Scene();
+        var type = ComponentEditing.Find("tilemap");
+        Node[] maps = [.. new[] { 1, 2 }.Select(tile => scene.Root.Add(new Node($"Map {tile}")
+        {
+            Components = new() { Tilemap = new() { Layers = [new() { Name = "Ground", Tiles = TileGrid.Empty.With([(new TileCell(tile, 0), tile)]) }] } },
+        }))];
+        TilemapSettings Of(int index) => maps[index].Components!.Tilemap!;
+
+        var card = new ComponentCard([.. maps.Select(map => map.Id)], type);
+        TilemapLayer[] edited = [Of(0).Layers[0] with { Name = "Floor", OrderInLayer = 4 }];
+        Assert.True(card.Edit(maps, "layers", JsonSerializer.SerializeToNode(edited, Workspace.Json), _assets, new EditHistory(scene)));
+        for (var index = 0; index < 2; index++)
+        {
+            var layer = Assert.Single(Of(index).Layers);
+            Assert.Equal(("Floor", (short)4, index + 1), (layer.Name, layer.OrderInLayer, layer.Tiles[new(index + 1, 0)]));
+        }
+
+        ComponentPresets.Save(_assets, "Cave", type, Of(0) with { CellSize = new(2, 2) }, overwrite: false);
+        ComponentEditing.Apply([maps[1]], type, ComponentPresets.Find(_assets, "Cave").Values, _assets);
+        Assert.Equal((new System.Numerics.Vector2(2, 2), 2, 0), (Of(1).CellSize, Of(1).Layers[0].Tiles[new(2, 0)], Of(1).Layers[0].Tiles[new(1, 0)]));
+        var fresh = scene.Root.Add(new Node("New"));
+        ComponentEditing.Apply([fresh], type, ComponentPresets.Find(_assets, "Cave").Values, _assets);
+        Assert.Equal(("Floor", 0), (fresh.Components!.Tilemap!.Layers[0].Name, fresh.Components.Tilemap.Layers[0].Tiles[new(1, 0)]));
+    }
+
     [Fact]
     public async Task The_tools_paint_fill_and_read_a_map()
     {

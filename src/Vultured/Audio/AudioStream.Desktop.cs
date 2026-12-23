@@ -275,7 +275,7 @@ public sealed class AudioStream : IAudioInput, IDisposable
         }
         catch (Exception error)
         {
-            Log.Warning($"Audio stream '{Path.GetFileName(path)}': {error.Message}");
+            Log.Write(LogLevel.Warning, $"Audio stream '{Path.GetFileName(path)}': {error.Message}", new(LogTopic.Game));
             lock (_gate)
             {
                 Error = error.Message;
