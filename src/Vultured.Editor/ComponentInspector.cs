@@ -209,6 +209,9 @@ internal sealed partial class EditorApp
             }
         }
         if (single && current.Name == "body") DrawColliderTools();
+        if (single && current.Name == "rigidBody2D") EditorWidgets.CheckProperty("Collider gizmo", ref _showColliderHandles);
+        if (single && node.Components is { Joint2D: { BodyA: null, BodyB: null }, RigidBody2D: null } && current.Name == "joint2D")
+            ImGui.TextWrapped("Choose the bodies to join. One body alone is held to the world.");
         ImGui.Spacing();
     }
 
@@ -305,6 +308,17 @@ internal sealed partial class EditorApp
                 var emits = settings["emissionRate"]?.GetValue<float>() > 0;
                 return !(name == "size" && settings["fill"]?.GetValue<string>() != nameof(FluidFill.Box)
                     || name is "emissionRadius" or "emissionSpeed" && !emits);
+            case "rigidBody2D":
+                return settings["motion"]?.GetValue<string>() == nameof(BodyMotion.Dynamic) || name is "motion" or "layer" or "collidesWith" or "colliders";
+            case "joint2D":
+                var kind = Enum.Parse<Joint2DKind>(settings["kind"]!.GetValue<string>());
+                return !(name is "connectedAnchor" or "length" && kind is not (Joint2DKind.Distance or Joint2DKind.Spring)
+                    || name == "axis" && kind is not (Joint2DKind.Slider or Joint2DKind.Wheel)
+                    || name is "limit" or "lower" or "upper" && kind == Joint2DKind.Fixed
+                    || name is "lower" or "upper" && settings["limit"]?.GetValue<bool>() != true
+                    || name is "motor" or "motorSpeed" or "maxMotorForce" && kind is not (Joint2DKind.Hinge or Joint2DKind.Slider or Joint2DKind.Wheel)
+                    || name is "motorSpeed" or "maxMotorForce" && settings["motor"]?.GetValue<bool>() != true
+                    || name is "frequency" or "dampingRatio" && kind is not (Joint2DKind.Spring or Joint2DKind.Wheel));
             case "body":
                 var shape = settings["shape"]?.GetValue<string>();
                 return !(name == "boxSize" && shape != nameof(BodyShape.Box)
@@ -326,6 +340,7 @@ internal sealed partial class EditorApp
         if (type.Name == "sprite" && DrawSpriteField(nodes[0], type, field, settings)) return;
         if (type.Name == "spriteAnimator" && DrawSpriteAnimatorField(nodes[0], type, field.Name, settings)) return;
         if (type.Name == "tilemap" && DrawTilemapField(settings, field.Name)) return;
+        if (type.Name is "rigidBody2D" or "joint2D" or "character2D" && DrawPhysics2DField(type, field.Name, settings)) return;
         if (type.Name == "body" && field.Name == "layer")
         {
             var layer = settings["layer"]!.GetValue<int>();
@@ -388,6 +403,9 @@ internal sealed partial class EditorApp
         "ripple" => EditorIcon.Droplets,
         "fluid" => EditorIcon.GlassWater,
         "body" => EditorIcon.Atom,
+        "rigidBody2D" => EditorIcon.Square,
+        "joint2D" => EditorIcon.Link,
+        "character2D" => EditorIcon.PersonStanding,
         "forceZone" => EditorIcon.Magnet,
         "postVolume" => EditorIcon.Eye,
         "joint" => EditorIcon.Link,

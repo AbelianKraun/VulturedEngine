@@ -44,9 +44,11 @@ internal sealed partial class EditorApp
         if (!Editing || !ImGui.IsMouseDown(ImGuiMouseButton.Left) || single?.Id != _colliderEdit?.Node
             || single?.Components?.Body is null || !_showColliderHandles)
             _colliderEdit = null;
+        if (!Editing || !ImGui.IsMouseDown(ImGuiMouseButton.Left) || single?.Id != _collider2DEdit?.Node
+            || single?.Components?.RigidBody2D is null || !_showColliderHandles)
+            _collider2DEdit = null;
 
-
-        var colliderMode = single?.Components?.Body is not null && _showColliderHandles && _transformDrag is null;
+        var colliderMode = HasCollider(single) && _showColliderHandles && _transformDrag is null;
         var iconHit = DrawComponentGizmos(draw, min, size, mouse, colliderMode ? single : null);
         foreach (var target in selected)
         {
@@ -71,7 +73,8 @@ internal sealed partial class EditorApp
         // The gizmo also starts with Ctrl or Ctrl+Shift held, which snap; elsewhere those keys change the selection.
         var canGrab = Editing && overView && !painting && _marquee is null;
         var canStart = canGrab && MouseSelectionMode() == SelectionMode.Replace;
-        var colliderCaptured = colliderMode && DrawCollider(single!, localMouse, size, canStart, handles: true);
+        var colliderCaptured = colliderMode && (DrawCollider(single!, localMouse, size, canStart, handles: true)
+            | DrawColliders2D(single!, draw, min, localMouse, size, canGrab, handles: true));
         if (active is not null && !colliderMode && _transformTool != TransformTool.View)
             DrawTransformGizmo(selected, active, min, size, canGrab, draw);
 

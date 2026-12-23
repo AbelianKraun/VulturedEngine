@@ -162,6 +162,15 @@ internal sealed partial class EditorTools(Workspace project)
         .. CameraTools(),
         .. ComponentTools(),
         .. TerrainTools(),
+        Change("physics_2d_set", "Set the scene's gravity for Rigid body 2D and Character 2D objects, and return it.", (scene, args) =>
+        {
+            if (args.Vector("gravity") is { } gravity)
+            {
+                if (gravity.Length != 2 || !gravity.All(float.IsFinite)) throw new ArgumentException("gravity needs two finite values.");
+                scene.Gravity2D = new(gravity[0], gravity[1]);
+            }
+            return new { gravity = new[] { scene.Gravity2D.X, scene.Gravity2D.Y } };
+        }, [Vector("gravity", "Acceleration [x,y] in m/s²; [0,0] for games seen from above.", false, 2)]),
         Sync("physics_query_defaults", "Read defaults for a PhysX ray, sweep, overlap or closest-point query.", true, _ =>
             new { query = new PhysicsQuery(), kinds = Enum.GetNames<PhysicsQueryKind>() }),
         Sync("physics_query", "Query the authored PhysX colliders without rendering or advancing simulation.", true, args =>

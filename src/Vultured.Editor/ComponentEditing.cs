@@ -43,6 +43,7 @@ internal sealed record ComponentField(string Name, Type Type)
             : Type == typeof(TextureStroke[]) ? "textureStrokes"
             : Type == typeof(DynamicLayer[]) ? "dynamicLayers"
             : Type == typeof(TilemapLayer[]) ? "tilemapLayers"
+            : Type == typeof(Collider2DSettings[]) ? "colliders2D"
             : Type == typeof(AnimatorParameter[]) ? "animatorParameters"
             : Type == typeof(BlendSpaceSettings[]) ? "blendSpaces"
             : Type == typeof(AnimatorLayerSettings[]) ? "animatorLayers"
@@ -247,6 +248,15 @@ internal static class ComponentEditing
         new("body", "Physics body", typeof(BodySettings), config => config.Body,
             (config, value) => config with { Body = (BodySettings?)value },
             (node, value, _) => CheckBody(node, (BodySettings)value)),
+        new("rigidBody2D", "Rigid body 2D", typeof(RigidBody2DSettings), config => config.RigidBody2D,
+            (config, value) => config with { RigidBody2D = (RigidBody2DSettings?)value },
+            (node, value, _) => Check2D(node, "rigidBody2D", ((RigidBody2DSettings)value).Problem)),
+        new("joint2D", "Joint 2D", typeof(Joint2DSettings), config => config.Joint2D,
+            (config, value) => config with { Joint2D = (Joint2DSettings?)value },
+            (node, value, _) => Check2D(node, "joint2D", ((Joint2DSettings)value).Problem)),
+        new("character2D", "Character 2D", typeof(Character2DSettings), config => config.Character2D,
+            (config, value) => config with { Character2D = (Character2DSettings?)value },
+            (node, value, _) => Check2D(node, "character2D", ((Character2DSettings)value).Problem)),
         new("material", "Surface material", typeof(SurfaceSettings), config => config.Surface,
             (config, value) => config with { Surface = (SurfaceSettings?)value },
             (node, value, assets) => CheckMaterial(node, (SurfaceSettings)value, assets)),
@@ -584,6 +594,33 @@ internal static class ComponentEditing
     {
         if (value != 0) Range(value, name, AudioBusSettings.MinCutoff, AudioBusSettings.MaxCutoff);
     }
+
+    /// <summary>What on the node also moves it, so that it cannot have the 2D component <paramref name="type"/>.</summary>
+    private static string? Conflict2D(NodeComponents components, string type) => components switch
+    {
+        { Body: not null } or { Character: not null } or { Vehicle: not null } or { Ragdoll: not null } when type != "joint2D" =>
+            "A 3D body moves this node; use another node.",
+        { Character2D: not null } when type == "rigidBody2D" => "Character 2D has its own collider.",
+        { RigidBody2D: not null } when type == "character2D" => "Rigid body 2D is on this node; use another node.",
+        _ => null,
+    };
+
+    private static void Check2D(Node node, string type, string? problem)
+    {
+        if ((node.Components is { } components ? Conflict2D(components, type) : null) is { } conflict) throw new ArgumentException(conflict);
+        if (problem is not null) throw new ArgumentException(problem);
+    }
+
+    /// <summary>The unit of a Joint 2D setting, which depends on what the joint does.</summary>
+    internal static string Joint2DUnit(string name, string kind) => (name, kind) switch
+    {
+        ("lower" or "upper", nameof(Joint2DKind.Hinge)) => "°",
+        ("lower" or "upper", _) => "m",
+        ("motorSpeed", nameof(Joint2DKind.Slider)) => "m/s",
+        ("motorSpeed", _) => "°/s",
+        (_, nameof(Joint2DKind.Slider)) => "N",
+        _ => "N·m",
+    };
 
     private static void CheckBody(Node node, BodySettings settings)
     {
@@ -947,7 +984,7 @@ internal static class ComponentEditing
         "meshRenderer" or "sprite" or "tilemap" or "material" or "decal" or "projector" or "mirror" or "camera" or "camera2D" or "virtualCamera" or "cameraShakeSource" or "worldText" or "paint" or "dynamicLayers" or "postVolume" => "Rendering",
         "directionalLight" or "pointLight" or "spotLight" or "areaLight" => "Lighting",
         "particles" or "trail" or "flame" or "electricArc" or "water" or "ripple" => "Effects",
-        "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" or "forceZone" => "Physics",
+        "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" or "forceZone" or "rigidBody2D" or "joint2D" or "character2D" => "Physics",
         "animator" or "spriteAnimator" or "tween" or "path" or "follower" => "Animation",
         "navAgent" => "Navigation",
         "audio" or "acousticZone" or "video" => "Audio and video",
@@ -999,6 +1036,9 @@ internal static class ComponentEditing
             "directionalLight" or "pointLight" or "spotLight" or "areaLight" when LightKind(components) is { } light =>
                 $"{light} is on this node; a node holds one light.",
             "material" or "paint" or "dynamicLayers" when !HasMesh(node) => "Needs a Mesh renderer with a mesh.",
+            "body" or "character" or "vehicle" or "ragdoll" when components is { RigidBody2D: not null } or { Character2D: not null } =>
+                "This node moves in 2D; use another node.",
+            "rigidBody2D" or "character2D" => Conflict2D(components, type.Name),
             "body" when components.Character is not null => "Character controller has its own collider.",
             "character" when components.Body is not null => "Physics body is on this node; use a child node.",
             "vehicle" when components is { Body: not null } or { Character: not null } or { Ragdoll: not null } =>
@@ -1094,6 +1134,12 @@ internal static class ComponentEditing
             "body.inertiaTensor" => "Inertia",
             "body.maxLinearVelocity" => "Max speed",
             "body.maxAngularVelocity" => "Max spin",
+            "rigidBody2D.collidesWith" or "character2D.collidesWith" => "Collides with layers",
+            "rigidBody2D.continuous" => "Continuous collision",
+            "joint2D.bodyA" => "First body",
+            "joint2D.bodyB" => "Second body",
+            "joint2D.collideConnected" => "Bodies collide",
+            "character2D.coyoteTime" => "Coyote time",
             "fluid.bounds" => "Kill box",
             "fluid.collisionLayers" => "Collides with layers",
             "dynamicLayers.uv" => "UV set",
@@ -1126,14 +1172,15 @@ internal static class ComponentEditing
             "material.uvRotation", "material.normalUvRotation"];
 
     private static readonly HashSet<string> DegreeFields =
-        ["decal.angleStart", "decal.angleEnd", "projector.fieldOfView", "character.slopeLimit", "vehicle.maxSteerDegrees", "water.windDirectionDegrees", "water.currentDirectionDegrees",
+        ["decal.angleStart", "decal.angleEnd", "projector.fieldOfView", "character.slopeLimit", "character2D.slopeLimit", "vehicle.maxSteerDegrees", "water.windDirectionDegrees", "water.currentDirectionDegrees",
             "postVolume.shutterAngle"];
 
     /// <summary>The unit each dimensional setting names in its label, in the "Label (unit)" form the rest of the editor uses.</summary>
     private static readonly Dictionary<string, string> Units = new[]
     {
         ("m", "cloth.width cloth.length flame.radius flame.height flame.lightRange flame.softnessDistance audio.referenceDistance "
-            + "audio.maxDistance body.radius body.height body.centerOfMassOffset character.radius character.height character.stepOffset trail.minDistance "
+            + "audio.maxDistance body.radius body.height body.centerOfMassOffset "
+            + "joint2D.anchor joint2D.connectedAnchor joint2D.length character2D.radius character2D.height character2D.stepOffset character2D.groundSnap character.radius character.height character.stepOffset trail.minDistance "
             + "trail.maxLength trail.width trail.softnessDistance particles.softnessDistance particles.startSize particles.endSize particles.maxStretch "
             + "electricArc.width electricArc.lightRange vehicle.wheelRadius vehicle.wheelbase vehicle.track vehicle.suspensionTravel "
             + "worldText.size ripple.radius water.size water.shoreBlend water.wetShore path.width path.spacing follower.startDistance projector.near projector.far "
@@ -1146,11 +1193,11 @@ internal static class ComponentEditing
         ("mm", "postVolume.focalLength"),
         ("f-stop", "postVolume.aperture"),
         ("stops", "postVolume.exposureCompensation"),
-        ("s", "particles.lifetimeMin particles.lifetimeMax particles.velocityStretch trail.maxAge tween.duration tween.delay ripple.interval "
+        ("s", "character2D.coyoteTime character2D.jumpBuffer particles.lifetimeMin particles.lifetimeMax particles.velocityStretch trail.maxAge tween.duration tween.delay ripple.interval "
             + "electricArc.refreshSeconds model.startTime animator.startTime fluid.lifetime acousticZone.reverbDecay "
             + "virtualCamera.damping virtualCamera.headingDamping virtualCamera.collisionReturn virtualCamera.aimDamping cameraShakeSource.seconds "
             + "camera2D.lookAhead camera2D.lookAheadSmoothing camera2D.smoothing"),
-        ("m/s", "particles.speedMin particles.speedMax character.jumpSpeed character.moveSpeed follower.speed navAgent.speed "
+        ("m/s", "character2D.moveSpeed character2D.jumpSpeed character2D.maxFallSpeed particles.speedMin particles.speedMax character.jumpSpeed character.moveSpeed follower.speed navAgent.speed "
             + "virtualCamera.dollySpeed water.windSpeed ripple.strength fluid.emissionSpeed body.maxLinearVelocity water.currentSpeed forceZone.maxSpeed"),
         ("rad/s", "body.maxAngularVelocity"),
         ("m²/s²", "body.sleepThreshold"),
@@ -1159,11 +1206,13 @@ internal static class ComponentEditing
         ("kg/m³", "water.density body.buoyancyDensity"),
         ("1/m", "water.absorption fluid.absorption"),
         ("particles/s", "fluid.emissionRate"),
-        ("kg", "body.mass vehicle.mass"),
+        ("m/s²", "character2D.acceleration character2D.airAcceleration"),
+        ("N", "character2D.pushForce joint2D.breakForce"),
+        ("kg", "rigidBody2D.mass character2D.mass body.mass vehicle.mass"),
         ("K", "flame.temperature"),
         ("N·m", "vehicle.peakTorque vehicle.brakeTorque vehicle.handbrakeTorque"),
         ("rpm", "vehicle.peakTorqueRpm vehicle.redlineRpm"),
-        ("Hz", "audio.lowPass audio.occlusionLowPass acousticZone.lowPass"),
+        ("Hz", "joint2D.frequency audio.lowPass audio.occlusionLowPass acousticZone.lowPass"),
         ("px", "postVolume.motionBlurMaxRadius camera.outputWidth camera.outputHeight sprite.borders camera2D.referenceWidth camera2D.referenceHeight"),
         ("texels", "dynamicLayers.resolution"),
         ("m", "material.triplanarScale"),

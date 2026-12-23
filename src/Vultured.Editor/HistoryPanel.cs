@@ -19,7 +19,7 @@ internal sealed partial class EditorApp
             var target = position;
             var reveal = _shownHistory != (_history, position);
             _shownHistory = (_history, position);
-            ImGui.BeginDisabled(!Editing || _transformDrag is not null || _colliderEdit is not null);
+            ImGui.BeginDisabled(!Editing || _transformDrag is not null || _colliderEdit is not null || _collider2DEdit is not null);
             if (EditorWidgets.SelectionRow(_history.Trimmed ? "Oldest retained state" : "Opened scene", position == 0)) target = 0;
             if (reveal && position == 0) ImGui.SetScrollHereY(0.5f);
             for (var index = 0; index < _history.Steps.Count; index++)

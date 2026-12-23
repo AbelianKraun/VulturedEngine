@@ -1,5 +1,6 @@
 using System.Numerics;
 using ImGuiNET;
+using Vultured.Physics2D;
 
 namespace Vultured.Editor;
 
@@ -77,6 +78,17 @@ internal sealed partial class EditorApp
                 Icon(Vector3.Transform(body.Offset, world), OverlayIcon.Collider, ColliderColor, node.Id, -18);
                 if (node != colliderWithHandles) DrawCollider(node, mouse - origin, size, overView: false, handles: false);
             }
+            if (node.Components?.RigidBody2D is not null)
+            {
+                Icon(world.Translation, OverlayIcon.Collider, ColliderColor, node.Id, -18);
+                if (node != colliderWithHandles) DrawColliders2D(node, draw, origin, mouse - origin, size, overView: false, handles: false);
+            }
+            if (node.Components?.Character2D is { } hero)
+            {
+                Icon(world.Translation, OverlayIcon.Collider, ColliderColor, node.Id, -18);
+                CharacterOutline2D(hero, world);
+            }
+            if (node.Components?.Joint2D is { } flat) DrawJoint2D(node, flat, world);
             if (node.Components?.Water is { } water)
             {
                 Icon(world.Translation, OverlayIcon.Water, WaterColor, node.Id, node.Components.Body is null ? 0 : 18);
@@ -121,10 +133,48 @@ internal sealed partial class EditorApp
 
         void Connect(string? id, Vector3 anchor)
         {
-            if (!Guid.TryParse(id, out var guid)) return;
+            if (Target(id) is { } node) DebugDraw.Line(anchor, node.WorldMatrix.Translation, JointColor);
+        }
+
+        Node? Target(string? id)
+        {
+            if (!Guid.TryParse(id, out var guid)) return null;
             targets ??= SceneEditing.Traverse(_editScene.Root).ToDictionary(node => node.Id);
-            if (targets.TryGetValue(guid, out var node))
-                DebugDraw.Line(anchor, node.WorldMatrix.Translation, JointColor);
+            return targets.GetValueOrDefault(guid);
+        }
+
+        void DrawJoint2D(Node node, Joint2DSettings joint, Matrix4x4 world)
+        {
+            var anchor = Vector3.Transform(new Vector3(joint.Anchor, 0), world);
+            Icon(anchor, OverlayIcon.Joint, JointColor, node.Id, 18);
+            var (first, second) = (Target(joint.BodyA) ?? (node.Components!.RigidBody2D is null ? null : node), Target(joint.BodyB));
+            var end = anchor;
+            if (joint.Kind is Joint2DKind.Distance or Joint2DKind.Spring)
+            {
+                end = second is null ? new(joint.ConnectedAnchor, anchor.Z) : Vector3.Transform(new Vector3(joint.ConnectedAnchor, 0), second.WorldMatrix);
+                Line(anchor, end);
+                DebugDraw.OverlayLine(end - new Vector3(0.08f, 0, 0), end + new Vector3(0.08f, 0, 0), JointColor);
+                DebugDraw.OverlayLine(end - new Vector3(0, 0.08f, 0), end + new Vector3(0, 0.08f, 0), JointColor);
+            }
+            else if (joint.Kind is Joint2DKind.Slider or Joint2DKind.Wheel)
+            {
+                var axis = Vector3.TransformNormal(new Vector3(joint.Axis, 0), world) with { Z = 0 };
+                if (axis.LengthSquared() < 1e-8f) return;
+                var way = Vector3.Normalize(axis);
+                var (lower, upper) = joint.Limit ? (joint.Lower, joint.Upper) : (-0.5f, 0.5f);
+                Line(anchor + way * lower, anchor + way * upper);
+            }
+            if (first is not null) Line(anchor, first.WorldMatrix.Translation);
+            if (second is not null) Line(end, second.WorldMatrix.Translation);
+
+            static void Line(Vector3 from, Vector3 to) => DebugDraw.OverlayLine(from, to, JointColor);
+        }
+
+        void CharacterOutline2D(Character2DSettings settings, Matrix4x4 world)
+        {
+            _collider2DLines.Clear();
+            PhysicsDebugDraw2D.AddShape(new Shape2D.Capsule(settings.Radius, settings.Height), new(world.M41, world.M42 + settings.Height / 2), 0, _collider2DLines);
+            foreach (var line in _collider2DLines) DebugDraw.OverlayLine(new(line.From, world.M43), new(line.To, world.M43), ColliderColor);
         }
 
         // Every light shows its icon; only a selected light draws its range, so lit interiors stay readable.

@@ -47,6 +47,12 @@ internal sealed partial class EditorApp
             DragEdit("mirror budget", EditorWidgets.DragInt("Mirrors per frame", ref budget, 1, 0, int.MaxValue),
                 () => _editScene.MirrorBudget = Math.Max(0, budget));
         }
+        if (Section(EditorIcon.Atom, "2D physics"))
+        {
+            var gravity = _editScene.Gravity2D;
+            DragEdit("2D gravity", EditorWidgets.DragFloat2("Gravity (m/s²)", ref gravity, 0.05f, -1000, 1000), () => _editScene.Gravity2D = gravity);
+            ImGui.SetItemTooltip("Pulls Rigid body 2D and Character 2D objects. Set both to 0 for games seen from above.");
+        }
         if (Section(EditorIcon.Atom, "PhysX queries")) DrawPhysicsQuery();
         if (!any) EditorWidgets.EmptyState("No matching sections. Try sky, weather or terrain.");
 
