@@ -181,7 +181,7 @@ void main() {
 #endif
     normal = normalize(normal - vec3(slope.x, 0, slope.y) * max(normal.y, 0.0));
 
-    vec3 view = normalize(frame.cameraPosition.xyz - worldPosition);
+    vec3 view = viewDirectionFrom(worldPosition);
     if (dot(normal, view) < 0.0) normal = -normal;
     vec3 light = normalize(-frame.sunDirection.xyz);
     vec2 uv = gl_FragCoord.xy / frame.lightView.xy;

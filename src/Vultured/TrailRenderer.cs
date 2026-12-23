@@ -15,7 +15,7 @@ internal sealed unsafe class TrailRenderer(
     private struct Constants
     {
         public Matrix4x4 ViewProjection;
-        public Vector4 Params; // near, far, orthographic, softness distance
+        public Vector4 Params; // near, far, unused, softness distance
         public int Additive;
     }
 
@@ -71,7 +71,7 @@ internal sealed unsafe class TrailRenderer(
         }
 
         _constants.ViewProjection = viewProjection;
-        _constants.Params = new Vector4(camera.Near, camera.Far, camera.Projection == ProjectionMode.Orthographic ? 1 : 0, 0);
+        _constants.Params = new Vector4(camera.Near, camera.Far, 0, 0);
         var options = new PipelineOptions("trail.vert", "trail.frag", VertexInput.Trail, RenderTarget.HdrFormat,
             samples, CompareOp.Less, Blend: BlendMode.Alpha, Topology: PrimitiveTopology.TriangleStrip);
         if (_alpha.Handle == 0) _alpha = PipelineFactory.Create(gd, layout, options, "Alpha trail ribbons");

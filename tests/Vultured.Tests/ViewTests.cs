@@ -52,7 +52,7 @@ public class ViewTests
         var first = Renderer.FrameUniforms.ForCamera(camera, new Extent2D(640, 360));
         var orthographic = new Camera
         {
-            Position = Vector3.One, Projection = ProjectionMode.Orthographic, UseProjectionForLighting = true,
+            Position = Vector3.One, Projection = ProjectionMode.Orthographic,
         };
         var second = Renderer.FrameUniforms.ForCamera(orthographic, new Extent2D(160, 320));
         Assert.Equal(camera.ViewProjection(640f / 360), first.ViewProjection);

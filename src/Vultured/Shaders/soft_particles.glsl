@@ -1,3 +1,4 @@
+// Include common.glsl first.
 layout(set = 0, binding = 13) uniform sampler2D opaqueDepth;
 
 float sceneDeviceDepth() {
@@ -7,6 +8,21 @@ float sceneDeviceDepth() {
 // Standard Vulkan Z: near maps to 0 and far maps to 1. Matches SoftParticleDepth.Linearize.
 float linearDepth(float depth, vec2 nearFar) {
     return nearFar.x / ((1.0 - depth) + depth * (nearFar.x / nearFar.y));
+}
+
+// View depth of a depth value at this pixel. A mirror's oblique projection has its own depth equation.
+float viewDepthAt(float deviceDepth, vec2 nearFar) {
+    bool mirrored = dot(frame.reflectionDepth, frame.reflectionDepth) > 0.0;
+    if (!mirrored && !orthographicView()) return linearDepth(deviceDepth, nearFar);
+    vec4 ndc = vec4(gl_FragCoord.xy / frame.lightView.xy * 2.0 - 1.0, deviceDepth, 1.0);
+    if (!mirrored) return dot(frame.orthographicViewDepth, frame.inverseViewProjection * ndc);
+    float depth = dot(frame.reflectionDepth, ndc);
+    return orthographicView() ? depth : 1.0 / max(depth, 1e-6);
+}
+
+// The fragment's own view depth, which is 1/gl_FragCoord.w only in perspective.
+float fragmentViewDepth() {
+    return orthographicView() ? viewDepthAt(gl_FragCoord.z, vec2(0.0)) : 1.0 / gl_FragCoord.w;
 }
 
 float softFade(float sceneDepth, float effectDepth, float softnessDistance) {

@@ -64,11 +64,9 @@ bool projectorLight(int index, vec3 position, vec3 dx, vec3 dy, out vec3 L, out 
     return true;
 }
 
-// The orthographic lighting pass uses world-space depth because clip W is constant.
+// Clip W is constant for an orthographic camera, so its view depth comes from the position.
 float surfaceViewDepth(vec3 position, float clipDepth) {
-    vec4 plane = frame.orthographicViewDepth;
-    if (all(equal(plane.xyz, vec3(0.0)))) return clipDepth;
-    return dot(vec4(position, 1.0), plane);
+    return orthographicView() ? dot(vec4(position, 1.0), frame.orthographicViewDepth) : clipDepth;
 }
 
 // The cluster holding the fragment: screen tile from gl_FragCoord, depth slice from view depth (exponential).
@@ -923,7 +921,7 @@ vec3 applyAerialPerspective(vec3 color, vec3 worldPosition) {
 // Everything above for one surface point: sky light dimmed by occlusion, plus the direct lights.
 vec3 lightSurface(vec3 worldPosition, vec3 N, vec3 shadowNormal, vec3 albedo, float metallic, float roughness,
                   float occlusion, vec4 toon) {
-    vec3 V = normalize(frame.cameraPosition.xyz - worldPosition);
+    vec3 V = viewDirectionFrom(worldPosition);
     vec3 diffuse;
     vec3 ambient;
     if (toon.x >= 0.0) {
@@ -974,7 +972,7 @@ vec3 planarMirror(vec3 pbr, vec3 worldPosition, vec3 normal, vec2 texCoord, samp
         return object.mirrorFallback.rgb;
     float lod = object.outline.w * float(textureQueryLevels(mirrorTexture) - 1);
     vec3 reflected = textureLod(mirrorTexture, uv, lod).rgb * object.mirrorTint.rgb;
-    vec3 viewDirection = normalize(frame.cameraPosition.xyz - worldPosition);
+    vec3 viewDirection = viewDirectionFrom(worldPosition);
     float cosine = clamp(dot(normal, viewDirection), 0.0, 1.0);
     return mix(pbr, reflected, fresnel(vec3(object.mirrorTint.w), cosine));
 }

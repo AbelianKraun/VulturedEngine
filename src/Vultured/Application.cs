@@ -544,6 +544,8 @@ public abstract partial class Application : IDisposable
     private static void DrawPostProcessing(PostProcessSettings post)
     {
         if (!ImGui.CollapsingHeader("Post-processing")) return;
+        var neutral = post.ToneMapping == ToneMapping.Neutral;
+        if (ImGui.Checkbox("Neutral tone mapping", ref neutral)) post.ToneMapping = neutral ? ToneMapping.Neutral : ToneMapping.Aces;
         var fxaa = post.Fxaa;
         if (ImGui.Checkbox("FXAA", ref fxaa)) post.Fxaa = fxaa;
         var contrast = post.Contrast;

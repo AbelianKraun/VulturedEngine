@@ -12,7 +12,7 @@ void main() {
     ivec3 size = imageSize(scatteringVolume);
     if (any(greaterThanEqual(cell, size.xy))) return;
     vec2 uv = (vec2(cell) + 0.5) / vec2(size.xy);
-    float metresPerDepth = length(fogRay(uv));
+    float metresPerDepth = length(fogRay(uv).direction);
     vec3 radiance = vec3(0.0);
     float transmittance = 1.0;
     imageStore(integratedVolume, ivec3(cell, 0), vec4(radiance, transmittance));

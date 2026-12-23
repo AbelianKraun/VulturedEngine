@@ -53,7 +53,6 @@ internal static class PlanarReflection
             OrthographicSize = source.OrthographicSize,
             Near = source.Near,
             Far = source.Far,
-            UseProjectionForLighting = source.UseProjectionForLighting,
             // Reflecting all three axes reverses winding. Reconstruct the right axis from
             // the reflected forward and up instead, and project samples in this same basis.
             ViewBasis = (Vector3.TransformNormal(source.Forward, reflection),

@@ -113,6 +113,7 @@ internal sealed partial class ProjectAssets
             NormalMap = kind == BuildAssetKind.Normal || kind is BuildAssetKind.Native or BuildAssetKind.Linear && settings.NormalMap,
             Lossless = rgba8 || kind == BuildAssetKind.Pixels || settings.Lossless || defaults.Lossless,
             Quality = quality,
+            Sampling = settings.Sampling == TextureSampling.Default ? null : settings.Sampling,
         };
         var cacheRoot = CacheDirectory(Path.GetDirectoryName(Path.GetFullPath(directory))!);
         cache ??= new CookCache(cacheRoot, quality);
@@ -132,7 +133,7 @@ internal sealed partial class ProjectAssets
                 if (data.IsCompressed)
                 {
                     using var pixels = new MemoryStream();
-                    CookedTexture.Write(pixels, data.DecodeBase(), data.IsSrgb, normal: false, lossless: true);
+                    CookedTexture.Write(pixels, data.DecodeBase(), data.IsSrgb, normal: false, lossless: true, sampling: data.Sampling);
                     asset = new TextureAsset(pixels.ToArray());
                 }
             }

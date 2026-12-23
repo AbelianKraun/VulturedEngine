@@ -1,11 +1,19 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Vultured.Player;
 
-internal sealed record AssetImportSettings(string? Source = null, bool? Srgb = null, bool Heightmap = false, bool Lossless = false, bool NormalMap = false)
+/// <param name="WebMaxSize">The longest side a web export keeps, in texels: null for the automatic limits of
+/// <see cref="WebAssetSize"/>, 0 for the full size.</param>
+internal sealed record AssetImportSettings(string? Source = null, bool? Srgb = null, bool Heightmap = false, bool Lossless = false,
+    bool NormalMap = false, TextureFilter Filter = TextureFilter.Linear, TextureWrap Wrap = TextureWrap.Repeat, bool Mipmaps = true,
+    int? WebMaxSize = null)
 {
+    [JsonIgnore]
+    public TextureSampling Sampling => new(Filter, Wrap, Mipmaps);
+
     /// <summary>Animation events of a model's clips, by clip name.</summary>
     public Dictionary<string, AnimationMarker[]>? Events { get; init; }
 }
@@ -168,6 +176,11 @@ internal sealed partial class ProjectAssets
         if (!CanImport(key) || !File.Exists(TextureFile(key))) throw new FileNotFoundException($"Imported asset '{key}' was not found.");
         if ((settings.Srgb is not null || settings.Lossless || settings.NormalMap) && !IsRasterImage(key))
             throw new ArgumentException("Color space and encoding are raster settings.");
+        if (settings.Sampling != TextureSampling.Default && !IsImage(key))
+            throw new ArgumentException("Filter, wrap and mipmaps are image settings.");
+        if (!Enum.IsDefined(settings.Filter) || !Enum.IsDefined(settings.Wrap)) throw new ArgumentException("Choose a listed filter and wrap mode.");
+        if (settings.WebMaxSize is { } size && (size is < 0 or > 16384 || !IsImage(key) && !IsModel(key)))
+            throw new ArgumentException("The web size is an image or model setting from 0 (full size) to 16384 texels.");
         lock (_metadataLock)
         {
             var meta = Metadata(key);

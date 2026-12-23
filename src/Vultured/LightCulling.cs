@@ -9,7 +9,11 @@ internal readonly record struct ViewSphere(Vector3 Center, float Radius);
 internal readonly record struct ClusterRange(uint Offset, uint Count);
 
 /// <summary>Camera parameters the cluster grid is built from.</summary>
-internal readonly record struct ClusterView(float TanHalfFovY, float Aspect, float Near, float Far, float OrthographicSize = 0);
+internal readonly record struct ClusterView(float TanHalfFovY, float Aspect, float Near, float Far, float OrthographicSize = 0)
+{
+    public static ClusterView For(Camera camera, float aspect) => new(MathF.Tan(camera.FieldOfView * 0.5f), aspect, camera.Near, camera.Far,
+        camera.Projection == ProjectionMode.Orthographic ? camera.OrthographicSize : 0);
+}
 
 /// <summary>Cone maths shared by the CPU packing code and mirrored in mesh.frag.</summary>
 internal static class SpotCone

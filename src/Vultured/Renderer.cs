@@ -128,7 +128,7 @@ public sealed unsafe partial class Renderer : IDisposable
                 ViewProjection = projection,
                 InverseViewProjection = inverse,
                 CameraPosition = new Vector4(camera.Position, 1),
-                OrthographicViewDepth = camera.UseProjectionForLighting && camera.Projection == ProjectionMode.Orthographic
+                OrthographicViewDepth = camera.Projection == ProjectionMode.Orthographic
                     ? new Vector4(camera.Forward, -Vector3.Dot(camera.Position, camera.Forward)) : Vector4.Zero,
                 LightView = new Vector4(extent.Width, extent.Height, camera.Near,
                     LightClusters.Slices / FogMath.LogDepthRange(camera.Near, camera.Far)),
@@ -880,7 +880,7 @@ public sealed unsafe partial class Renderer : IDisposable
         return uniforms;
     }
 
-    private static void FillShadowUniforms(ref FrameUniforms uniforms, Camera camera, Extent2D extent,
+    internal static void FillShadowUniforms(ref FrameUniforms uniforms, Camera camera, Extent2D extent,
         float distance, Vector3 sunDirection)
     {
         var shadowDistance = Math.Clamp(distance, camera.Near * 2, camera.Far);
@@ -891,8 +891,7 @@ public sealed unsafe partial class Renderer : IDisposable
         for (var i = 0; i < splits.Length; i++)
         {
             var cascade = ShadowCascades.Fit(
-                camera, aspect, sliceNear, splits[i], sunDirection, ShadowMapSize, casterReach: shadowDistance,
-                useOrthographicExtents: camera.UseProjectionForLighting);
+                camera, aspect, sliceNear, splits[i], sunDirection, ShadowMapSize, casterReach: shadowDistance);
             uniforms.LightViewProjection[i] = cascade.ViewProjection;
             uniforms.CascadeSplits[i] = splits[i];
             uniforms.CascadeTexels[i] = cascade.TexelSize;

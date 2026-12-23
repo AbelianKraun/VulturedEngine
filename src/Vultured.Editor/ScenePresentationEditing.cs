@@ -28,6 +28,7 @@ internal static class ScenePresentationEditing
         InRange(value.GodRayStrength, "godRays", 0);
         InRange(value.LensFlareStrength, "lensFlare", 0);
         var post = value.PostProcessing;
+        if (!Enum.IsDefined(post.ToneMapping)) throw new ArgumentException("Set toneMapping to Aces or Neutral.");
         InRange(post.Contrast, "contrast", 0, 2);
         InRange(post.Saturation, "saturation", 0, 2);
         InRange(post.Temperature, "temperature", -1, 1);

@@ -18,7 +18,7 @@ internal sealed partial class EditorTools
         }, [Value("source", "Local source path."), Value("folder", "Folder relative to Assets.", false), Value("name", "Asset name without extension.", false)]),
         Sync("asset_import_settings", "Read the recorded import source and settings.", true, a =>
             Assets.ImportSettings(a.Text("asset")), [AssetPath()]),
-        Sync("asset_import_configure", "Set raster import settings.", false, a =>
+        Sync("asset_import_configure", "Set texture import settings.", false, a =>
         {
             using var locked = project.Lock();
             var key = a.Text("asset");
@@ -34,12 +34,17 @@ internal sealed partial class EditorTools
             var settings = current with
             {
                 Srgb = color, Lossless = a.Flag("lossless") ?? current.Lossless, NormalMap = a.Flag("normalMap") ?? current.NormalMap,
+                Filter = Choice(a, "filter", current.Filter), Wrap = Choice(a, "wrap", current.Wrap), Mipmaps = a.Flag("mipmaps") ?? current.Mipmaps,
+                WebMaxSize = a.Index("webMaxSize") switch { null => current.WebMaxSize, -1 => null, var size => size },
             };
             Assets.SetImportSettings(key, settings);
             return settings;
         }, [AssetPath(), Value("colorSpace", "Raster color space: Automatic, sRGB or Linear.", false),
             Flag("lossless", "Store raster textures as RGBA8.", false),
-            Flag("normalMap", "Import as a tangent-space normal map.", false)]),
+            Flag("normalMap", "Import as a tangent-space normal map.", false),
+            Value("filter", "Linear, or Point for pixel art.", false), Value("wrap", "Repeat, Clamp or Mirror.", false),
+            Flag("mipmaps", "Store smaller copies for distant surfaces.", false),
+            new("webMaxSize", "integer", "Longest side in a web export, in texels: 0 keeps the full size, -1 restores the automatic limit. Images and models.", false)]),
         Sync("asset_animation_events", "Replace the events of a model's clip. Behaviours on an Animator's node receive them in OnAnimationEvent.", false, a =>
         {
             using var locked = project.Lock();

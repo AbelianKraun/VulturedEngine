@@ -30,12 +30,12 @@ internal static class ShadowCascades
     }
 
     /// <summary>The eight corners of the camera frustum between two view depths.</summary>
-    public static void SliceCorners(Camera camera, float aspectRatio, float near, float far, Span<Vector3> corners, bool useOrthographicExtents = true)
+    public static void SliceCorners(Camera camera, float aspectRatio, float near, float far, Span<Vector3> corners)
     {
         var forward = camera.Forward;
         var right = camera.Right;
         var up = Vector3.Cross(right, forward);
-        var orthographic = useOrthographicExtents && camera.Projection == ProjectionMode.Orthographic;
+        var orthographic = camera.Projection == ProjectionMode.Orthographic;
         var halfHeight = orthographic ? camera.OrthographicSize : MathF.Tan(camera.FieldOfView / 2);
         var halfWidth = halfHeight * aspectRatio;
         var i = 0;
@@ -58,10 +58,10 @@ internal static class ShadowCascades
     /// </summary>
     /// <param name="casterReach">How far towards the sun to extend the depth range, to catch shadow casters outside the slice.</param>
     public static ShadowCascade Fit(
-        Camera camera, float aspectRatio, float near, float far, Vector3 sunDirection, uint mapSize, float casterReach, bool useOrthographicExtents = true)
+        Camera camera, float aspectRatio, float near, float far, Vector3 sunDirection, uint mapSize, float casterReach)
     {
         Span<Vector3> corners = stackalloc Vector3[8];
-        SliceCorners(camera, aspectRatio, near, far, corners, useOrthographicExtents);
+        SliceCorners(camera, aspectRatio, near, far, corners);
         var center = Vector3.Zero;
         foreach (var corner in corners) center += corner;
         center /= corners.Length;

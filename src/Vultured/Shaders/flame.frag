@@ -1,7 +1,7 @@
 #version 450
-#include "soft_particles.glsl"
 #define FRAME_ONLY
 #include "common.glsl"
+#include "soft_particles.glsl"
 #include "fog_grid.glsl"
 #include "fog_surface.glsl"
 // Raymarches a procedural fire density inside the proxy box. The box's back faces are rasterized, so
@@ -91,6 +91,11 @@ float flameDensity(vec3 q, float time) {
 void main() {
     vec3 origin = flame.cameraTime.xyz;
     vec3 direction = normalize(worldPosition - origin);
+    if (orthographicView()) {
+        // Parallel rays, each starting on the camera plane, so the distance along one is the view depth.
+        direction = frame.orthographicViewDepth.xyz;
+        origin = worldPosition - direction * dot(frame.orthographicViewDepth, vec4(worldPosition, 1.0));
+    }
     float time = flame.cameraTime.w;
     float extent = flame.positionRadius.w * BOUNDS_SCALE;
     vec3 base = flame.positionRadius.xyz;
@@ -106,13 +111,13 @@ void main() {
     float tFar = min(min(tFarAxes.x, tFarAxes.y), tFarAxes.z);
 
     // Clip the march at the opaque surface and fade the visible density towards that surface.
-    float depthPerMetre = (flame.viewProjection * vec4(direction, 0.0)).w;
+    float depthPerMetre = orthographicView() ? 1.0 : (flame.viewProjection * vec4(direction, 0.0)).w;
     float softness = flame.softDepth.z;
     float surfaceDepth = 0.0;
     if (softness > 0.0) {
         float sceneDepth = sceneDeviceDepth();
         if (sceneDepth < 1.0) {
-            surfaceDepth = linearDepth(sceneDepth, flame.softDepth.xy);
+            surfaceDepth = viewDepthAt(sceneDepth, flame.softDepth.xy);
             tFar = min(tFar, surfaceDepth / depthPerMetre);
         } else {
             softness = 0.0;

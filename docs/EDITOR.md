@@ -260,7 +260,7 @@ Drag an asset from the **Assets** panel into the 3D view or the hierarchy, as in
 | Type | Sources and settings |
 | --- | --- |
 | Model | glTF, GLB, OBJ and MTL. |
-| LDR texture | PNG, JPEG, TGA and BMP. **Color space** sets sRGB or linear. **Normal map** uses BC5 when the samples allow it. **Store RGBA8** keeps the channels without block compression. |
+| LDR texture | PNG, JPEG, TGA and BMP. **Color space** sets sRGB or linear. **Normal map** uses BC5 when the samples allow it. **Store RGBA8** keeps the channels without block compression. **Filter**, **Wrap**, **Mipmaps** and **Web size**: see [Pixel art and web size](#pixel-art-and-web-size). |
 | Processed texture | KTX2 with formats the engine supports. Keeps mips, format and color space. |
 | Environment | Radiance HDR with linear floating-point components. |
 | Audio and terrain | 16-bit PCM WAV, mono or stereo. 16-bit PNG or RAW heightmap. |
@@ -268,6 +268,15 @@ Drag an asset from the **Assets** panel into the 3D view or the hierarchy, as in
 OBJ supports simple polygonal faces, relative indices, UV coordinates, normals and smoothing groups. The MTL parser reads `Kd`, `d`, `Tr`, `Ns` and `map_Kd` with a relative path. FBX and EXR are future importers. They will need a native FBX reader and an OpenEXR library respectively.
 
 Select a file to open **Inspector → Asset** with its preview, GUID and settings. Apply changes with **Save import settings**. The editor reprocesses the changed assets in `Assets/` when you return to edit mode. Use **Reimport** to copy a new version from the source path.
+
+### Pixel art and web size
+
+- **Filter** sets how the renderer reads between texels: **Linear** blends them, **Point** keeps each one sharp. **Wrap** (**Repeat**, **Clamp**, **Mirror**) sets what lies outside the 0..1 UV range. Clear **Mipmaps** for images drawn at or above their own size.
+- For pixel art choose **Point** and **Clamp**, clear **Mipmaps** and turn **Store RGBA8** on, because block compression changes the colours of small texels.
+- **Web size** limits the image in a web export. **Automatic** keeps up to 512 px for colour images and 256 px for normal maps and linear data, and leaves images with the **Point** filter whole. **Full size** never shrinks the image, and a number is the longest side in texels.
+- From the CLI and MCP: `asset_import_configure` with `filter`, `wrap`, `mipmaps` and `webMaxSize` (`-1` automatic, `0` full size).
+- A script passes a `TextureSampling` to `App.LoadTexture(key, sampling: TextureSampling.PixelArt)` or to a `Texture` constructor. It replaces the import settings, and `Texture.Sampling` returns the one in use. `PixelArt` is point, clamp and no mipmaps.
+- The settings apply to image assets. Images inside a model file stay linear. Light cookies, decals and Dynamic layers are copied into shared arrays, so they keep the sampling of the array.
 
 The project saves a JSON file `<source>.meta` next to every imported asset. The migration creates the missing files and reads the settings of the old `.import.json` files. Existing scenes keep using their own paths. Keep the `.meta` files in version control. Move an asset together with its `.meta`, or use `asset_move` from the CLI or MCP. The GUID stays stable. If a scene uses the old path, update it after the move. Move the relative dependencies together with the models too.
 
@@ -395,6 +404,7 @@ The console keeps the last 1000 messages.
 | Shadows of point, spot and area lights | **Cast shadows** in the light's tab, then resolution, bias, normal bias, softness and near plane. Softness is the radius of the lamp in metres for point and spot lights, where 0 keeps a narrow edge, and a multiple of the rectangle's size for area lights. The scene's **Point, spot and area shadows** section sets how many lights have a shadow map, the distance and the sample quality. An area light casts its shadow from the centre of the rectangle, up to 65° from its axis; the back of a two-sided one has none | `component_set` with `castShadows`, `shadowResolution`, `shadowBias`, `shadowNormalBias`, `shadowSoftness` and `shadowNearPlane` |
 | Main camera and secondary cameras | **+ Add → Camera**, **Camera** component (`Main`) | `node_add` with `primitive` `Camera`, `component_set` with `camera`, `camera_set` |
 | HDR skybox, exposure, bloom, god rays, lens flare, post-processing, volumetric fog, GTAO and SSR | **Scene → Image and post-processing** | `presentation_set` |
+| Tone mapping: **ACES** compresses bright light, **Neutral** shows colours from 0 to 1 as authored and clips brighter ones. For unchanged colours set exposure to 1 and bloom to 0 too. From script, `Scene.Rendering.PostProcessing.ToneMapping` | **Scene → Image and post-processing → Tone mapping** | `presentation_set` with `toneMapping` |
 | Outlines, subsurface scattering and 3D text fog | **Scene → Image and post-processing** | Not available, `scene_inspect` shows them in `rendering` |
 | Resolution, MSAA and VSync | **Project** | `project_configure` |
 | A node's mesh and material | **Object → Add component → Mesh renderer** | `component_set` with `meshRenderer` |

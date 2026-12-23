@@ -43,5 +43,5 @@ void main() {
     // the precipitation dims with the sky instead of glowing.
     float sky = dot(0.5 * (frame.skyZenith.rgb + frame.skyHorizon.rgb), vec3(0.2126, 0.7152, 0.0722));
     color *= sky / 0.3525;
-    outColor = vec4(applyFog(color, 1.0 / gl_FragCoord.w), alpha * effect.x);
+    outColor = vec4(applyFog(color, fragmentViewDepth()), alpha * effect.x);
 }

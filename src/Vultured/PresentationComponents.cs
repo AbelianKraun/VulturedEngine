@@ -37,7 +37,7 @@ public sealed record CameraSettings
         return new View(new Camera
         {
             Projection = Projection, FieldOfView = FieldOfView, OrthographicSize = OrthographicSize,
-            Near = Near, Far = Far, Viewport = viewport, UseProjectionForLighting = true,
+            Near = Near, Far = Far, Viewport = viewport,
         }) { Viewport = viewport, Target = target, Order = Order, LayerMask = LayerMask };
     }
 

@@ -176,6 +176,9 @@ internal sealed partial class EditorApp
                 _graphics.BindSkybox(_editScene);
             }));
         var post = rendering.PostProcessing;
+        var toneMapping = post.ToneMapping;
+        if (EnumCombo("Tone mapping", ref toneMapping)) Apply(r => r.PostProcessing.ToneMapping = toneMapping);
+        ImGui.SetItemTooltip("ACES rolls off bright light. Neutral shows colours up to 1 as authored.");
         Toggle("FXAA", post.Fxaa, (r, value) => r.PostProcessing.Fxaa = value);
         Number("Exposure", rendering.Exposure, (r, value) => r.Exposure = value, 0.001f, 4);
         Number("Bloom", rendering.BloomStrength, (r, value) => r.BloomStrength = value, 0, 2);

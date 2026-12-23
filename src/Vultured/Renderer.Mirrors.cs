@@ -176,7 +176,6 @@ public sealed unsafe partial class Renderer
                     uniforms.PhysicalSunColor.W);
             var regularProjection = uniforms.ViewProjection;
             uniforms.ViewProjection = viewProjection;
-            if (camera.Projection == ProjectionMode.Orthographic) uniforms.CameraPosition.W = 2;
             uniforms.Weather = primary.Weather;
             uniforms.WeatherProjection = primary.WeatherProjection;
             uniforms.WeatherVolume = primary.WeatherVolume;

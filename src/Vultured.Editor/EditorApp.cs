@@ -12,7 +12,7 @@ internal sealed partial class EditorApp : Application
     private readonly GraphicsOwner _graphicsOwner;
     private SceneGraphics _graphics => _graphicsOwner.Current;
     private readonly ScriptSources _sources;
-    private readonly Camera _viewCamera = new() { UseProjectionForLighting = true };
+    private readonly Camera _viewCamera = new();
     private EditHistory _history;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly bool _automated;

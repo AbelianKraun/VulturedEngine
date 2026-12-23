@@ -100,6 +100,12 @@ try {
         # P looks at the pressure washer; N has its Behaviour widen the fan of velocity-stretched streaks.
         'post-washer' = @('--scene', 'post', '--frames', '90',
             '--input-script', '"wait 0.1;key P down;wait 0.05;key P up;key N down;wait 0.05;key N up"')
+        # G shows the pixel-art bay: an orthographic camera, a point light and neutral tone mapping, set by its Behaviour.
+        'post-2d'     = @('--scene', 'post', '--frames', '90',
+            '--input-script', '"wait 0.1;key G down;wait 0.05;key G up"')
+        # H filters the sprite linearly and T returns to the ACES curve.
+        'post-2d-linear' = @('--scene', 'post', '--frames', '90', '--input-script',
+            '"wait 0.1;key G down;wait 0.05;key G up;key H down;wait 0.05;key H up;key T down;wait 0.05;key T up"')
         'actors'      = @('--scene', 'actors', '--frames', '180')
         # C puts the camera behind the course's character.
         'actors-play' = @('--scene', 'actors', '--frames', '90',
@@ -248,6 +254,17 @@ try {
         }
         if ($name -eq 'post-washer' -and $output -notmatch 'Pressure washer demo: Behaviour set the fan half-angle to 0\.38 rad\.') {
             Write-Host "FAIL $name : expected the Behaviour to widen the washer's fan"
+            $failed += $name
+            continue
+        }
+        if ($name -like 'post-2d*' -and $output -notmatch 'Pixel art demo: Orthographic view, Neutral tone mapping, Point filter\.') {
+            Write-Host "FAIL $name : expected the Behaviour to open the orthographic view with point-filtered textures"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'post-2d-linear' -and ($output -notmatch 'Behaviour set the sprite filter to Linear\.' -or
+                $output -notmatch 'Behaviour set tone mapping to Aces\.')) {
+            Write-Host "FAIL $name : expected the Behaviour to change the sprite's filter and the tone mapping"
             $failed += $name
             continue
         }

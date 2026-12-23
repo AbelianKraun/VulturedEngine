@@ -161,8 +161,6 @@ public sealed class Camera
         set => _node!.Components = (_node.Components ?? new()) with { Camera = value };
     }
 
-    // Scene cameras created through the original API keep their existing light and shadow coverage.
-    internal bool UseProjectionForLighting { get; init; }
     private (Vector3 Forward, Vector3 Up)? _viewBasis;
 
     internal (Vector3 Forward, Vector3 Up)? ViewBasis

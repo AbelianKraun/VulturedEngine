@@ -718,11 +718,39 @@ internal sealed partial class EditorApp
             var normal = settings.NormalMap;
             if (EditorWidgets.CheckProperty("Normal map", ref normal)) _importDraft = _importDraft! with { NormalMap = normal };
         }
-        if (_importDraft != settings || ProjectAssets.IsModel(key) || ProjectAssets.IsRasterImage(key))
+        if (ProjectAssets.IsImage(key))
+        {
+            var filter = settings.Filter;
+            if (EnumCombo("Filter", ref filter)) _importDraft = _importDraft! with { Filter = filter };
+            ImGui.SetItemTooltip("Point shows hard-edged texels, for pixel art.");
+            var wrap = settings.Wrap;
+            if (EnumCombo("Wrap", ref wrap)) _importDraft = _importDraft! with { Wrap = wrap };
+            var mipmaps = settings.Mipmaps;
+            if (EditorWidgets.CheckProperty("Mipmaps", ref mipmaps)) _importDraft = _importDraft! with { Mipmaps = mipmaps };
+        }
+        if (ProjectAssets.IsImage(key) || ProjectAssets.IsModel(key))
+        {
+            int[] sizes = [-1, 0, 64, 128, 256, 512, 1024, 2048, 4096];
+            string Label(int size) => size switch { -1 => "Automatic", 0 => "Full size", _ => $"{size} px" };
+            var current = settings.WebMaxSize ?? -1;
+            if (EditorWidgets.BeginCombo("Web size", Label(current)))
+            {
+                foreach (var size in sizes)
+                    if (EditorWidgets.SelectionRow(Label(size), size == current))
+                        _importDraft = _importDraft! with { WebMaxSize = size < 0 ? null : size };
+                ImGui.EndCombo();
+            }
+            ImGui.SetItemTooltip("Longest side in a web export. Automatic keeps 512 px of colour, 256 px of data and all of a point-filtered image.");
+        }
+        if (_importDraft != settings || ProjectAssets.IsModel(key) || ProjectAssets.IsImage(key))
             if (EditorWidgets.Action("Save import settings")) Try(() =>
             {
                 // Only what is edited here: a clip's events and the source can have changed since the draft was read.
-                var saved = _assets.ImportSettings(key) with { Srgb = _importDraft!.Srgb, Lossless = _importDraft.Lossless, NormalMap = _importDraft.NormalMap };
+                var saved = _assets.ImportSettings(key) with
+                {
+                    Srgb = _importDraft!.Srgb, Lossless = _importDraft.Lossless, NormalMap = _importDraft.NormalMap,
+                    Filter = _importDraft.Filter, Wrap = _importDraft.Wrap, Mipmaps = _importDraft.Mipmaps, WebMaxSize = _importDraft.WebMaxSize,
+                };
                 using (_project.Lock()) _assets.SetImportSettings(key, saved);
                 _importDraft = saved;
                 RefreshAssetResources();

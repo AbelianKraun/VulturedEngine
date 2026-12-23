@@ -60,7 +60,7 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 probeOriginSpacing; // xyz = first probe, w = spacing
     vec4 probeCountsDistance; // xyz = probe dimensions, w = ray distance
     vec4 rayShadowLights; // xyz = clustered light indices, w = number of selected lights
-    vec4 orthographicViewDepth; // View depth plane for projection-aware orthographic lighting
+    vec4 orthographicViewDepth; // View depth plane of an orthographic camera (xyz = forward), zero for a perspective one
     vec4 decalView; // x = visible decals, y = terrain receiver mask bits
     vec4 projectorView; // x = visible projectors, y = terrain receiver mask bits
     Projector projectors[4];
@@ -68,6 +68,13 @@ layout(set = 0, binding = 0) uniform Frame {
     ShadowTile shadowTiles[40];
     LocalShadow localShadows[20];
 } frame;
+
+bool orthographicView() { return any(notEqual(frame.orthographicViewDepth.xyz, vec3(0.0))); }
+
+// Towards the eye. An orthographic camera sees every point along the same direction.
+vec3 viewDirectionFrom(vec3 position) {
+    return orthographicView() ? -frame.orthographicViewDepth.xyz : normalize(frame.cameraPosition.xyz - position);
+}
 
 mat4 shadowPassProjection(int pass) {
     if (pass < 0) return frame.weatherProjection;

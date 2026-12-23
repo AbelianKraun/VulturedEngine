@@ -78,8 +78,7 @@ internal sealed unsafe class ClusteredLights : IDisposable
         }
 
         _images.BeginFrame();
-        var view = camera.UseProjectionForLighting ? camera.ViewMatrix
-            : Matrix4x4.CreateLookAt(camera.Position, camera.Position + camera.Forward, Vector3.UnitY);
+        var view = camera.ViewMatrix;
         var n = 0;
         foreach (var light in pointLights)
         {
@@ -106,8 +105,7 @@ internal sealed unsafe class ClusteredLights : IDisposable
             _volumes[n++] = bounds with { Center = Vector3.Transform(bounds.Center, view) };
         }
 
-        var clusterView = new ClusterView(MathF.Tan(camera.FieldOfView * 0.5f), aspect, camera.Near, camera.Far,
-            camera.UseProjectionForLighting && camera.Projection == ProjectionMode.Orthographic ? camera.OrthographicSize : 0);
+        var clusterView = ClusterView.For(camera, aspect);
         var used = _assigner.Assign(in clusterView, _volumes.AsSpan(0, count), _ranges, _indices);
         if (_assigner.Dropped > 0 && !_warnedIndices)
         {

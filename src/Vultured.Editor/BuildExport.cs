@@ -141,7 +141,8 @@ internal static partial class BuildExport
                 token.ThrowIfCancellationRequested();
                 var cooked = cache.Asset(asset, assets);
                 if (web && asset.Kind != BuildAssetKind.Raw)
-                    cooked = WebAssetSize.Reduce(cooked, Path.Combine(reducedAssets, $"{entries.Count}.easset"));
+                    cooked = WebAssetSize.Reduce(cooked, Path.Combine(reducedAssets, $"{entries.Count}.easset"),
+                        assets.ImportSettings(asset.Key).WebMaxSize);
                 entries.Add(asset.Entry, cooked);
             }
             var assetIndex = Path.Combine(snapshot.PathOnDisk, ProjectAssets.NativeIndexEntry);

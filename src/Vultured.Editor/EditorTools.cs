@@ -397,6 +397,10 @@ internal sealed partial class EditorTools(Workspace project)
     }
 
     private static Parameter Value(string name, string description, bool required = true) => new(name, "string", description, required);
+    private static T Choice<T>(JsonElement args, string name, T current) where T : struct, Enum =>
+        args.TextOrNull(name) is not { } text ? current
+        : Enum.GetNames<T>().Contains(text, StringComparer.OrdinalIgnoreCase) ? Enum.Parse<T>(text, ignoreCase: true)
+        : throw new ArgumentException($"Set {name} to {string.Join(", ", Enum.GetNames<T>())}.");
     private static Parameter Flag(string name, string description, bool required) => new(name, "boolean", description, required);
     private static Parameter Vector(string name, string description, bool required = true, int length = 3) =>
         new(name, "array", description, required, length, "number");

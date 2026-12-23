@@ -35,7 +35,7 @@ SurfaceOutput evaluateSurface() {
         normal.xy *= object.surface.z;
     }
     SurfaceInput i = SurfaceInput(texCoord, worldPosition, normalize(worldNormal), worldTangent,
-        normalize(frame.cameraPosition.xyz - worldPosition));
+        viewDirectionFrom(worldPosition));
     SurfaceOutput o = SurfaceOutput(base.rgb, normal, object.surface.x * mr.b, object.surface.y * mr.g,
         mix(1.0, texture(occlusionTexture, texCoord).r, object.emissive.a),
         object.emissive.rgb * texture(emissiveTexture, texCoord).rgb, base.a);
