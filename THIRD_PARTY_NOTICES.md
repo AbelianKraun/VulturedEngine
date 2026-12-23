@@ -39,7 +39,7 @@ edit `tools/native-notices.md` for native code and assets, then rerun the script
 
 | Package | Version | License | Authors | Source |
 |---|---|---|---|---|
-| Microsoft.NET.ILLink.Tasks | 11.0.0 | MIT | Microsoft | https://github.com/dotnet/dotnet |
+| Microsoft.NET.ILLink.Tasks | 11.0.1 | MIT | Microsoft | https://github.com/dotnet/dotnet |
 
 ## NuGet packages used only by the tests
 
