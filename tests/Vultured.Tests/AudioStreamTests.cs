@@ -123,6 +123,39 @@ public sealed class AudioStreamTests : IDisposable
         Assert.InRange(track.Position, 1, 1.5);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_seek_behind_the_loop_turns_back_into_it(bool memory)
+    {
+        var path = Write("loop.wav", 1, (0.1f, 1), (0.3f, 1));
+        using var stream = memory ? new AudioStream(WavFile.Parse(File.ReadAllBytes(path))) : new AudioStream(path);
+        (stream.LoopStart, stream.LoopEnd) = (0.2, 0.6);
+        using var source = new AudioSource(_device, stream) { Loop = true };
+        source.Play();
+        stream.Seek(1.5);
+
+        var heard = 0f;
+        for (var deadline = DateTime.UtcNow.AddSeconds(10); DateTime.UtcNow < deadline && heard < 0.05f; Thread.Sleep(1)) heard = _device.Render(0.05)[^1];
+
+        Assert.Equal(0.1f * AudioListener.Center, heard, 0.002f);
+        Assert.True(source.IsPlaying);
+    }
+
+    /// <summary>A pause menu whose exit opens a scene with music of its own.</summary>
+    [Fact]
+    public void Music_that_starts_while_the_old_one_is_paused_is_heard()
+    {
+        var music = _device.Music;
+        music.Play(AudioMixerTests.Level(0.4f, 2));
+        music.Pause();
+        var menu = music.Play(AudioMixerTests.Level(0.6f, 2), new() { Crossfade = 1 });
+
+        Assert.False(music.IsPaused);
+        Assert.Same(menu, music.Current);
+        Assert.Equal(0.6f, _device.Render(0.1)[^2], 0.002f);
+    }
+
     [Fact]
     public void A_missing_or_broken_file_ends_with_an_error()
     {

@@ -106,6 +106,8 @@ export function createAudio(onEnabled) {
 
     function applyBus(name) {
         const state = settings.get(name);
+        // A bus that a script moved under a newer one comes first in the settings.
+        if (state.parent && !buses.has(state.parent)) applyBus(state.parent);
         let bus = buses.get(name);
         const created = !bus;
         if (created) buses.set(name, bus = createBus(name));
@@ -246,6 +248,7 @@ export function createAudio(onEnabled) {
 
     /** Seconds into the sound; also makes it the place a voice goes on from. */
     function place(voice) {
+        if (voice.sought) return voice.at;
         if (voice.decks) return voice.at = voice.decks[voice.deck].element.currentTime;
         if (!voice.node) return voice.at;
         voice.at += (context.currentTime - voice.startedAt) * voice.node.playbackRate.value;

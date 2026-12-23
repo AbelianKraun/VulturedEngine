@@ -73,8 +73,10 @@ internal sealed class SceneAudio(AudioDevice device, Func<string, SoundBuffer> s
             if (!ReferenceEquals(entry.Settings, settings) && (entry.Settings.Clip != settings.Clip || entry.Settings.Streams != settings.Streams)) Remove(node);
             else
             {
-                if (!ReferenceEquals(entry.Settings, settings)) Configure(node, entry, settings);
-                else Place(node, entry.Source, settings);
+                if (ReferenceEquals(entry.Settings, settings)) Place(node, entry.Source, settings);
+                else
+                    try { Configure(node, entry, settings); }
+                    catch (ArgumentException error) { Report(node, error); }
                 return;
             }
         }
@@ -83,9 +85,12 @@ internal sealed class SceneAudio(AudioDevice device, Func<string, SoundBuffer> s
         catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or KeyNotFoundException or UnauthorizedAccessException)
         {
             _failed[node] = settings;
-            Log.Warning($"Audio source on '{node.Name}': {error.Message}");
+            Report(node, error);
         }
     }
+
+    private static void Report(Node node, Exception error) =>
+        Log.Write(LogLevel.Warning, $"Audio source on '{node.Name}': {error.Message}", new(LogTopic.Game, node));
 
     private static void Configure(Node node, Entry entry, AudioSourceSettings settings)
     {

@@ -225,6 +225,8 @@ public sealed class AudioStream : IAudioInput, IDisposable
             lock (_gate) _duration = decoder.Duration;
             var active = 0;
             var decoded = false;
+            // Whether this pass began at the loop's start, and not at a place someone chose.
+            var turned = false;
             while (true)
             {
                 double target, start, end;
@@ -240,7 +242,7 @@ public sealed class AudioStream : IAudioInput, IDisposable
                 if (target >= 0)
                 {
                     decoder.Seek(target);
-                    decoded = false;
+                    decoded = turned = false;
                 }
                 var block = decoder.ReadAudio();
                 var turns = loop && (block is null || end > 0 && block.End >= end);
@@ -252,10 +254,10 @@ public sealed class AudioStream : IAudioInput, IDisposable
                         var frames = (int)Math.Round((end - block.Pts) * VideoAudioFrame.SampleRate);
                         block = frames > 0 ? block with { Frames = frames } : null;
                     }
-                    // A loop that holds no sound would turn for ever.
-                    turns = decoded || block is not null;
+                    // A loop that holds no sound would turn for ever. A start behind the loop's end turns back into it once.
+                    turns = decoded || block is not null || !turned;
                     if (turns) decoder.Seek(start);
-                    decoded = false;
+                    (decoded, turned) = (false, true);
                 }
                 lock (_gate)
                 {

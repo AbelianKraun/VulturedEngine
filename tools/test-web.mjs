@@ -44,6 +44,7 @@ globalThis.fetch = (input, init) => {
 const { createRuntime, fetchFile, fetchPack, startPlayer } = await import(new URL("vultured-runtime.js", site));
 
 const { nextMip } = await import(new URL("webgpu.js", site));
+await checkAudioGraph();
 const texels = new Uint8Array([0, 0, 0, 10, 255, 255, 255, 210, 0, 0, 0, 80]);
 assert.deepEqual([...nextMip(texels, 3, 1, false).rgba], [85, 85, 85, 100]);
 assert.deepEqual([...nextMip(texels, 3, 1, true).rgba], [156, 156, 156, 100]);
@@ -1319,3 +1320,58 @@ if (compression === "--precompressed") {
 assert.ok(particleCalls > 700, "Particles reach the GPU every frame.");
 assert.ok(trailCalls > 700, "Trails reach the GPU every frame.");
 console.log(`Vultured Web: ${frames - 1} WASM frames plus an additive startup. Input, skinned palette, scene lifecycle, media, device reset and HTTP passed. First simulated frame: ${firstFrameMilliseconds.toFixed(1)} ms.`);
+
+/** The mixer's graph over a stub of Web Audio: what scripts do before the first click must still sound after it. */
+async function checkAudioGraph() {
+    const { createAudio } = await import(new URL("audio.js", site));
+    const saved = [globalThis.AudioContext, globalThis.Audio];
+    const started = [];
+    const param = value => ({ value, setTargetAtTime(next) { this.value = next; }, setValueAtTime(next) { this.value = next; }, linearRampToValueAtTime(next) { this.value = next; }, cancelScheduledValues() { } });
+    const node = extra => new Proxy({
+        outputs: new Set(),
+        connect(target) { this.outputs.add(target); return target; },
+        disconnect(target) { target ? this.outputs.delete(target) : this.outputs.clear(); },
+        start() { started.push(this); }, stop() { }, ...extra,
+    }, { get: (target, key, self) => key in target ? target[key] : target[key] = param(0) });
+    const destination = node();
+    globalThis.AudioContext = class {
+        currentTime = 0; sampleRate = 48000; destination = destination; listener = node();
+        resume() { return Promise.resolve(); }
+        createBuffer(channels, length, rate) { return { duration: length / rate, getChannelData: () => new Float32Array(length) }; }
+        createMediaElementSource(element) { started.push(element); return node(); }
+        constructor() { for (const kind of ["Gain", "BiquadFilter", "Convolver", "ChannelSplitter", "Analyser", "BufferSource", "DynamicsCompressor", "Panner"]) this[`create${kind}`] = () => node(); }
+    };
+    globalThis.Audio = class { currentTime = 0; addEventListener() { } play() { return Promise.resolve(); } pause() { } };
+    try {
+        let enabled = 0;
+        const audio = createAudio(() => enabled++);
+        const { imports } = audio;
+        const bus = (name, parent) => imports.updateBus(name, parent, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0);
+        const reaches = (from, seen = new Set()) => from === destination || [...from.outputs ?? []].some(next => !seen.has(next) && reaches(next, seen.add(next)));
+        bus("Master", "");
+        bus("SFX", "Master");
+        bus("Group", "Master");
+        bus("SFX", "Group");
+        imports.addSound(1, 1, 48000, new Uint8Array(96000));
+        imports.createVoice(1, 1, false);
+        imports.updateVoice(1, "SFX", 1, 1, true, 0, 0, false, 0, 0, 0);
+        imports.playVoice(1);
+        await audio.enable();
+        assert.equal(enabled, 1);
+        assert.equal(started.length, 1);
+        assert(reaches(started[0]), "a bus moved under a newer one before the first click is silent");
+
+        // A label that shows the position each frame must not undo a seek made while the music is paused.
+        imports.addFile(2, "theme.ogg", new Uint8Array(8));
+        imports.createVoice(2, 2, true);
+        imports.updateVoice(2, "Group", 1, 1, true, 0, 0, false, 0, 0, 0);
+        imports.playVoice(2);
+        const element = started[1];
+        imports.pauseVoice(2);
+        imports.seekVoice(2, 30);
+        assert.equal(imports.voicePosition(2), 30);
+        imports.playVoice(2);
+        assert.equal(element.currentTime, 30);
+        assert.equal(imports.voicePosition(2), 30);
+    } finally { [globalThis.AudioContext, globalThis.Audio] = saved; }
+}

@@ -48,7 +48,7 @@ public sealed class MusicPlayer
 
     /// <summary>
     /// Plays <paramref name="key"/>, a file under Assets, and fades out what played before. A track that already plays goes
-    /// on without a break, so every scene can ask for its music.
+    /// on without a break, so every scene can ask for its music. Either way the music is no longer paused.
     /// </summary>
     /// <exception cref="FileNotFoundException">There is no such file.</exception>
     public MusicTrack Play(string key, MusicOptions? options = null)
@@ -76,9 +76,11 @@ public sealed class MusicPlayer
 
     private MusicTrack Add(MusicTrack track)
     {
-        foreach (var other in _tracks) other.Leave(track.Options.Crossfade);
-        // Nothing to cross with: the first track starts at its volume.
-        track.Enter(_tracks.Count == 0 ? 0 : track.Options.Crossfade);
+        // Nothing to cross with: the first track, and one that takes over from paused music, starts at its volume.
+        var fade = _tracks.Count == 0 || IsPaused ? 0 : track.Options.Crossfade;
+        IsPaused = false;
+        foreach (var other in _tracks) other.Leave(fade);
+        track.Enter(fade);
         _tracks.Add(track);
         Update(0);
         return track;

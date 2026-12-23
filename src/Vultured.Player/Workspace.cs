@@ -44,6 +44,8 @@ internal sealed partial class Workspace(string path)
         ?? throw new FileNotFoundException($"No {ProjectExtension} file in '{PathOnDisk}'.");
 
     public ProjectSettings Settings => ParseSettings(Read(ProjectFile));
+    /// <summary>When the settings were last written, by this process or another.</summary>
+    internal DateTime SettingsStamp => File.GetLastWriteTimeUtc(ProjectFile);
 
     private string? FindProjectFile()
     {

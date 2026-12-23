@@ -17,9 +17,28 @@ internal sealed partial class EditorApp
     private string? _mixerSnapshot;
     private (string Field, string Text)? _mixerName;
     private bool _mixerUnsaved;
+    private DateTime _projectMixerStamp;
+    private double _nextMixerSync;
 
     /// <summary>The project's mixer, with changes of the panel that are not written yet.</summary>
-    private AudioMixerSettings ProjectMixer => _projectMixer ??= _project.Settings.Audio ?? new();
+    private AudioMixerSettings ProjectMixer
+    {
+        get
+        {
+            if (_projectMixer is not null) return _projectMixer;
+            _projectMixerStamp = _project.SettingsStamp;
+            return _projectMixer = _project.Settings.Audio ?? new();
+        }
+    }
+
+    /// <summary>Takes over a mixer that the command line wrote, so that a save here does not undo it.</summary>
+    private void SyncProjectMixer()
+    {
+        if (_projectMixer is null || _mixerUnsaved || Time.UnscaledTotal < _nextMixerSync) return;
+        _nextMixerSync = Time.UnscaledTotal + .25;
+        if (_project.SettingsStamp != _projectMixerStamp) _projectMixer = null;
+        if (_projectMixer is null) _mixerBuses = null;
+    }
 
     private string[] MixerBuses => _mixerBuses ??= [.. ProjectMixer.Buses.Select(bus => bus.Name)];
 
@@ -27,6 +46,7 @@ internal sealed partial class EditorApp
     {
         // The file is written once the pointer lets go, not for each step of a drag.
         if (_mixerUnsaved && !ImGui.IsAnyItemActive()) Try(SaveMixer);
+        SyncProjectMixer();
         if (!_mixerOpen) return;
         if (_assetsDockId != 0) ImGui.SetNextWindowDockID(_assetsDockId, ImGuiCond.FirstUseEver);
         else ImGui.SetNextWindowSize(new Vector2(760, 320) * Scale, ImGuiCond.FirstUseEver);
@@ -68,6 +88,7 @@ internal sealed partial class EditorApp
     {
         _mixerUnsaved = false;
         _projectMixer = _project.UpdateAudio(ProjectMixer).Audio;
+        _projectMixerStamp = _project.SettingsStamp;
         _mixerBuses = null;
     }
 

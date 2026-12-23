@@ -115,6 +115,11 @@ public sealed class SceneAudioTests : IDisposable
         Assert.Null(App.GetAudioSource(node));
         node.Components = node.Components with { Audio = Tone };
         Assert.Equal(Flat, Run(0.1f), 0.002f);
+
+        node.Components = node.Components with { Audio = Tone with { Occlusion = true, OcclusionVolume = 1.5f } };
+        Assert.Equal(Flat, Run(0.1f), 0.002f);
+        node.Components = node.Components with { Audio = Tone with { Gain = 0.5f } };
+        Assert.Equal(Flat / 2, Run(0.1f), 0.002f);
     }
 
     [Fact]

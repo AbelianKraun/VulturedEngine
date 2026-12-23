@@ -80,7 +80,7 @@ App.Mixer[AudioMixer.MusicBus].Ducking = [new() { By = AudioMixer.VoiceBus, Volu
 
 ## Music
 
-`App.Music` plays one file at a time and crossfades to the next. It belongs to the game, so the music goes on while scenes change; asking for the track that already plays changes nothing.
+`App.Music` plays one file at a time and crossfades to the next. It belongs to the game, so the music goes on while scenes change; asking for the track that already plays changes nothing. `Play` also ends a pause.
 
 ```csharp
 var theme = App.Music.Play("Audio/theme.ogg", new() { LoopStart = 2, LoopEnd = 58, Crossfade = 1.5f });
@@ -91,7 +91,7 @@ App.Music.Resume();
 App.Music.Stop(2);                            // fades out in two seconds
 ```
 
-What lies before `LoopStart` is an intro that plays once. `LoopEnd` 0 is the end of the file. `App.Music.Current` gives the position, the duration and the `Error` of a file that does not play. `App.OpenAudioStream(key)` streams a file for an `AudioSource` of your own; dispose the source and then the stream.
+What lies before `LoopStart` is an intro that plays once. `LoopEnd` 0 is the end of the file. `App.Music.Current` gives the position and the duration. A file that does not play ends, so read its `Error` on the track that `Play` returned. `App.OpenAudioStream(key)` streams a file for an `AudioSource` of your own; dispose the source and then the stream.
 
 ## Acoustic zones
 
