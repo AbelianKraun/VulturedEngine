@@ -114,6 +114,14 @@ internal sealed class EditHistory
         }
     }
 
+    /// <summary>Takes back the gesture recorded last, as if it had not happened: it leaves nothing to redo.</summary>
+    public void CancelGesture(Scene scene, Action<string> restore)
+    {
+        if (_mergeKey is null || Position == 0 || Position != _steps.Count) return;
+        Jump(Position - 1, scene, restore);
+        DiscardAfterPosition();
+    }
+
     public void EndGesture() => (_mergeKey, _oversizedGesture) = (null, false);
 
     public void MarkSaved(Scene scene)

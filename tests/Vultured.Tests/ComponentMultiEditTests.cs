@@ -46,6 +46,29 @@ public sealed class ComponentMultiEditTests : IDisposable
     }
 
     [Fact]
+    public void Giving_up_what_was_typed_returns_each_node_to_its_own_value()
+    {
+        var (scene, lamps, history, card) = Lamps(4, 9, 4);
+        card.Edit(lamps, "range", 5f, _assets, history);
+        card.EndGesture();
+        card.Edit(lamps, "intensity", 7f, _assets, history);
+        card.Edit(lamps, "intensity", 70f, _assets, history);
+
+        Assert.True(card.Cancel("intensity"));
+        history.CancelGesture(scene, json => scene = Workspace.Decode(json));
+
+        Assert.Equal([4f, 9f, 4f], Read(light => light.Intensity));
+        Assert.Equal([5f, 5f, 5f], Read(light => light.Range));
+        Assert.Single(history.Steps);
+        Assert.False(history.CanRedo);
+
+        // Nothing typed, nothing to give up: the earlier edit stays.
+        Assert.False(card.Cancel("range"));
+
+        float[] Read(Func<PointLightSettings, float> value) => [.. lamps.Select(lamp => value(SceneEditing.Find(scene, lamp.Id).Components!.PointLight!))];
+    }
+
+    [Fact]
     public void A_value_one_node_refuses_is_written_to_none_and_names_that_node()
     {
         var scene = SceneEditing.NewScene(demo: false);

@@ -380,6 +380,11 @@ internal sealed partial class EditorApp
     /// <summary>Writes one field of a component to every node, or leaves them as they are and flags the field.</summary>
     private void EditComponentField(IReadOnlyList<Node> nodes, ComponentCard card, string field, JsonNode? value, bool whole = false)
     {
+        if (Escaped(nodes))
+        {
+            _cancelEdit |= card.Cancel(field);
+            return;
+        }
         var start = Stopwatch.GetTimestamp();
         try
         {

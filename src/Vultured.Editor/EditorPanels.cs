@@ -683,7 +683,8 @@ internal sealed partial class EditorApp
     private void DragEdit(string field, bool changed, Action change, IReadOnlyList<Node>? nodes = null, string? name = null)
     {
         if (ImGui.IsItemActivated()) _activeField = null;
-        if (changed)
+        if (changed && nodes is not null && Escaped(nodes)) _cancelEdit |= _activeField == field;
+        else if (changed)
         {
             Try(() => Mutate(name ?? $"Change {char.ToLowerInvariant(field[0])}{field[1..]}", change,
                 _activeField == field, nodes, settingsOnly: nodes is null));
@@ -691,6 +692,13 @@ internal sealed partial class EditorApp
         }
         if (ImGui.IsItemDeactivated() && _activeField == field) _activeField = null;
     }
+
+    /// <summary>
+    /// Whether Escape just ended the typing in a field that writes to several nodes. ImGui reports that as one more change,
+    /// back to the value of the first node, which must not reach the others.
+    /// </summary>
+    private static bool Escaped(IReadOnlyList<Node> nodes) =>
+        nodes.Count > 1 && ImGui.GetIO().WantTextInput && ImGui.IsKeyPressed(ImGuiKey.Escape);
 
     private void DrawStatus()
     {

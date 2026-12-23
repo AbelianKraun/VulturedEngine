@@ -86,6 +86,12 @@ internal sealed partial class EditorApp
         void Write(JsonNode? next, bool whole)
         {
             var gesture = $"{string.Join(',', nodes.Select(node => node.Id))}:{type}.{field.Name}";
+            if (Escaped(nodes))
+            {
+                _cancelEdit |= _scriptFieldGesture == gesture;
+                _scriptFieldGesture = null;
+                return;
+            }
             Try(() => Mutate($"Change {label.ToLowerInvariant()} of {MixedValues.Subject(nodes)}",
                 () => ScriptFieldEditing.Set(_editScene, nodes, type, field, next, _assets, whole), _scriptFieldGesture == gesture, nodes));
             _scriptFieldGesture = gesture;

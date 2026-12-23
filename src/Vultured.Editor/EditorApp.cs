@@ -31,6 +31,8 @@ internal sealed partial class EditorApp : Application
     private ScenePlayer? _play;
     private PlayInput? _playInput;
     private PlayClock? _playClock;
+    /// <summary>Escape gave up the typing in a field of several nodes; the panels are drawn before it is taken back.</summary>
+    private bool _cancelEdit;
     private bool _advancePlay;
     private readonly bool _playOnStart;
     private ScriptChangeWatcher? _scriptWatcher;
@@ -177,6 +179,11 @@ internal sealed partial class EditorApp : Application
         {
             _draggedAsset = null;
             _draggedScript = null;
+        }
+        if (_cancelEdit)
+        {
+            _cancelEdit = false;
+            Try(() => _history.CancelGesture(_editScene, Restore));
         }
         if (_play is not null) DrawPlayShaders();
         var sourceControlStart = Stopwatch.GetTimestamp();

@@ -80,6 +80,17 @@ internal sealed class ComponentCard(IReadOnlyList<Guid> nodes, ComponentType typ
         return true;
     }
 
+    /// <summary>
+    /// Ends the typing in <paramref name="field"/> because the user gave it up, and forgets a refused value. True when it had
+    /// written to the nodes, which <see cref="EditHistory.CancelGesture"/> takes back.
+    /// </summary>
+    public bool Cancel(string field)
+    {
+        var written = _gesture == field;
+        (_gesture, Rejected) = (null, null);
+        return written;
+    }
+
     /// <summary>Ends the drag or typing in progress, so the next change starts a new undo step.</summary>
     public void EndGesture() => _gesture = null;
 
