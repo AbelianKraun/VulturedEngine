@@ -17,7 +17,7 @@ public sealed class ProjectTemplateTests : IDisposable
 
     public void Dispose() => _root.Delete(recursive: true);
 
-    private static readonly string[] Names = ["empty", "starter-3d", "first-person-walk", "third-person-character", "driving", "web-toy"];
+    private static readonly string[] Names = ["empty", "2d-empty", "2d-platformer", "starter-3d", "first-person-walk", "third-person-character", "driving", "web-toy"];
 
     public static TheoryData<string> ShippedTemplates => [.. Names];
 

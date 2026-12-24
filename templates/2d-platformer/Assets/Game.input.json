@@ -1,0 +1,46 @@
+{
+  "sets": [
+    {
+      "name": "Gameplay",
+      "enabled": true,
+      "actions": [
+        {
+          "name": "Move",
+          "type": "Vector",
+          "bindings": [
+            {
+              "up": "Key/W",
+              "down": "Key/S",
+              "left": "Key/A",
+              "right": "Key/D"
+            },
+            {
+              "up": "Key/Up",
+              "down": "Key/Down",
+              "left": "Key/Left",
+              "right": "Key/Right"
+            },
+            {
+              "path": "Pad/LeftStick"
+            },
+            {
+              "path": "Pad/DPad"
+            }
+          ]
+        },
+        {
+          "name": "Jump",
+          "type": "Button",
+          "bindings": [
+            {
+              "path": "Key/Space"
+            },
+            {
+              "path": "Pad/A"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

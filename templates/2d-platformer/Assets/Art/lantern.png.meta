@@ -1,0 +1,234 @@
+{
+  "guid": "fb092f98-7de7-58a4-8ccd-e7d4a5fcb58f",
+  "settings": {
+    "lossless": true,
+    "filter": "Point",
+    "wrap": "Clamp",
+    "mipmaps": false,
+    "sprites": {
+      "regions": [
+        {
+          "name": "idle/0",
+          "x": 0,
+          "y": 0,
+          "width": 24,
+          "height": 28,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        },
+        {
+          "name": "idle/1",
+          "x": 24,
+          "y": 0,
+          "width": 24,
+          "height": 28,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        },
+        {
+          "name": "idle/blink",
+          "x": 48,
+          "y": 0,
+          "width": 24,
+          "height": 28,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        },
+        {
+          "name": "run/0",
+          "x": 72,
+          "y": 0,
+          "width": 24,
+          "height": 28,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        },
+        {
+          "name": "run/1",
+          "x": 96,
+          "y": 0,
+          "width": 24,
+          "height": 28,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        },
+        {
+          "name": "run/2",
+          "x": 120,
+          "y": 0,
+          "width": 24,
+          "height": 28,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        },
+        {
+          "name": "run/3",
+          "x": 144,
+          "y": 0,
+          "width": 24,
+          "height": 28,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        },
+        {
+          "name": "run/4",
+          "x": 168,
+          "y": 0,
+          "width": 24,
+          "height": 28,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        },
+        {
+          "name": "run/5",
+          "x": 192,
+          "y": 0,
+          "width": 24,
+          "height": 28,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        },
+        {
+          "name": "jump",
+          "x": 216,
+          "y": 0,
+          "width": 24,
+          "height": 28,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        },
+        {
+          "name": "fall",
+          "x": 0,
+          "y": 28,
+          "width": 24,
+          "height": 28,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        }
+      ],
+      "extrude": 1,
+      "padding": 1,
+      "clips": [
+        {
+          "name": "Idle",
+          "loop": "Loop",
+          "frames": [
+            {
+              "region": "idle/0",
+              "duration": 0.32
+            },
+            {
+              "region": "idle/1",
+              "duration": 0.32
+            },
+            {
+              "region": "idle/0",
+              "duration": 0.32
+            },
+            {
+              "region": "idle/1",
+              "duration": 0.32
+            },
+            {
+              "region": "idle/0",
+              "duration": 0.32
+            },
+            {
+              "region": "idle/1",
+              "duration": 0.32
+            },
+            {
+              "region": "idle/0",
+              "duration": 0.32
+            },
+            {
+              "region": "idle/1",
+              "duration": 0.32
+            },
+            {
+              "region": "idle/0",
+              "duration": 0.32
+            },
+            {
+              "region": "idle/blink",
+              "duration": 0.12
+            }
+          ]
+        },
+        {
+          "name": "Run",
+          "loop": "Loop",
+          "frames": [
+            {
+              "region": "run/0",
+              "duration": 0.07
+            },
+            {
+              "region": "run/1",
+              "duration": 0.07
+            },
+            {
+              "region": "run/2",
+              "duration": 0.07
+            },
+            {
+              "region": "run/3",
+              "duration": 0.07
+            },
+            {
+              "region": "run/4",
+              "duration": 0.07
+            },
+            {
+              "region": "run/5",
+              "duration": 0.07
+            }
+          ]
+        },
+        {
+          "name": "Jump",
+          "loop": "Once",
+          "frames": [
+            {
+              "region": "jump",
+              "duration": 0.1
+            }
+          ]
+        },
+        {
+          "name": "Fall",
+          "loop": "Once",
+          "frames": [
+            {
+              "region": "fall",
+              "duration": 0.1
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

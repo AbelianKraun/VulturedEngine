@@ -1,0 +1,13 @@
+{
+  "name": "2D empty",
+  "description": "A pixel-perfect 2D camera, a sprite and four sorting layers. Start here to build a 2D game yourself.",
+  "preview": "preview.png",
+  "tags": [
+    "2D",
+    "Basics"
+  ],
+  "minimumEngine": "0.1.9",
+  "web": true,
+  "order": 12,
+  "version": 1
+}

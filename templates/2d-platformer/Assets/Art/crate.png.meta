@@ -1,0 +1,9 @@
+{
+  "guid": "c5cb650a-6ef2-5c6a-9807-f66874ecc76d",
+  "settings": {
+    "lossless": true,
+    "filter": "Point",
+    "wrap": "Clamp",
+    "mipmaps": false
+  }
+}

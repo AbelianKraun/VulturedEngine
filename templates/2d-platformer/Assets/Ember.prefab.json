@@ -1,0 +1,35 @@
+{
+  "name": "Ember",
+  "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+  "behaviours": [
+    "Scripts.Ember"
+  ],
+  "components": {
+    "sprite": {
+      "texture": "Art/ember.png",
+      "region": "glow/0",
+      "pixelsPerUnit": 16,
+      "sortingLayer": "Default",
+      "orderInLayer": 6
+    },
+    "spriteAnimator": {
+      "clip": "Glow"
+    },
+    "rigidBody2D": {
+      "motion": 0,
+      "colliders": [
+        {
+          "shape": 1,
+          "radius": 0.45,
+          "isTrigger": true
+        }
+      ]
+    }
+  },
+  "position": {
+    "x": 0,
+    "y": 0,
+    "z": 0
+  },
+  "children": []
+}

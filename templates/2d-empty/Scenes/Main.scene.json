@@ -1,0 +1,96 @@
+{
+  "version": 4,
+  "root": {
+    "name": "Root",
+    "id": "75b1dc07-c9c5-5df2-b1f4-ac6effdcf323",
+    "children": [
+      {
+        "name": "Main Camera",
+        "id": "b48b5a92-6300-5023-9201-110dcdfa3ddb",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 10
+        },
+        "components": {
+          "camera": {
+            "main": true,
+            "projection": 1,
+            "orthographicSize": 5.625,
+            "near": 0.1,
+            "far": 100
+          },
+          "camera2D": {
+            "pixelPerfect": true,
+            "referenceWidth": 320,
+            "referenceHeight": 180,
+            "pixelsPerUnit": 16
+          }
+        }
+      },
+      {
+        "name": "Crate",
+        "id": "c081c108-3a6c-5ced-981a-179d019dac82",
+        "scale": {
+          "x": 3,
+          "y": 3,
+          "z": 1
+        },
+        "components": {
+          "sprite": {
+            "texture": "guid:95e692c2-58bf-5e8b-9a18-06075c601c97",
+            "pixelsPerUnit": 16,
+            "sortingLayer": "Default"
+          }
+        },
+        "behaviours": [
+          "Scripts.Sway"
+        ],
+        "behaviourFields": {
+          "Scripts.Sway": {
+            "Angle": 12
+          }
+        }
+      },
+      {
+        "name": "Backdrop",
+        "id": "977cfb13-a597-5d29-9daf-51e024fcb3af",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": -1
+        },
+        "components": {
+          "sprite": {
+            "pixelsPerUnit": 1,
+            "tint": {
+              "x": 0.022,
+              "y": 0.025,
+              "z": 0.06,
+              "w": 1
+            },
+            "mode": 2,
+            "size": {
+              "x": 100,
+              "y": 100
+            },
+            "sortingLayer": "Background"
+          }
+        }
+      }
+    ]
+  },
+  "rendering": {
+    "exposure": 1,
+    "bloomStrength": 0.0,
+    "godRayStrength": 0,
+    "lensFlareStrength": 0,
+    "spriteLighting": 0,
+    "postProcessing": {
+      "toneMapping": 1,
+      "fxaa": false,
+      "vignette": 0,
+      "filmGrain": 0
+    }
+  }
+}

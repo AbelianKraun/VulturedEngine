@@ -1,0 +1,11 @@
+{
+  "name": "2D empty",
+  "startupScene": "Main",
+  "version": 1,
+  "projectVersion": "1.0.0",
+  "layers": {
+    "names": ["Default"],
+    "tags": [],
+    "sortingLayers": ["Background", "Scenery", "Default", "Foreground"]
+  }
+}

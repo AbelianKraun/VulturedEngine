@@ -1,0 +1,123 @@
+{
+  "guid": "de087863-31eb-51af-8690-c53a9c85614e",
+  "settings": {
+    "lossless": true,
+    "filter": "Point",
+    "wrap": "Clamp",
+    "mipmaps": false,
+    "sprites": {
+      "regions": [
+        {
+          "name": "glow/0",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 16,
+          "pivot": {
+            "x": 0.5,
+            "y": 0.5
+          }
+        },
+        {
+          "name": "glow/1",
+          "x": 16,
+          "y": 0,
+          "width": 16,
+          "height": 16,
+          "pivot": {
+            "x": 0.5,
+            "y": 0.5
+          }
+        },
+        {
+          "name": "glow/2",
+          "x": 32,
+          "y": 0,
+          "width": 16,
+          "height": 16,
+          "pivot": {
+            "x": 0.5,
+            "y": 0.5
+          }
+        },
+        {
+          "name": "spark/0",
+          "x": 48,
+          "y": 0,
+          "width": 16,
+          "height": 16,
+          "pivot": {
+            "x": 0.5,
+            "y": 0.5
+          }
+        },
+        {
+          "name": "spark/1",
+          "x": 64,
+          "y": 0,
+          "width": 16,
+          "height": 16,
+          "pivot": {
+            "x": 0.5,
+            "y": 0.5
+          }
+        },
+        {
+          "name": "spark/2",
+          "x": 80,
+          "y": 0,
+          "width": 16,
+          "height": 16,
+          "pivot": {
+            "x": 0.5,
+            "y": 0.5
+          }
+        }
+      ],
+      "extrude": 1,
+      "padding": 1,
+      "clips": [
+        {
+          "name": "Glow",
+          "loop": "Loop",
+          "frames": [
+            {
+              "region": "glow/0",
+              "duration": 0.12
+            },
+            {
+              "region": "glow/1",
+              "duration": 0.12
+            },
+            {
+              "region": "glow/0",
+              "duration": 0.12
+            },
+            {
+              "region": "glow/2",
+              "duration": 0.12
+            }
+          ]
+        },
+        {
+          "name": "Collect",
+          "loop": "Once",
+          "frames": [
+            {
+              "region": "spark/0",
+              "duration": 0.06
+            },
+            {
+              "region": "spark/1",
+              "duration": 0.06
+            },
+            {
+              "region": "spark/2",
+              "duration": 0.06
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

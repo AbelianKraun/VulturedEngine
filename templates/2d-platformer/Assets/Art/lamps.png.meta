@@ -1,0 +1,110 @@
+{
+  "guid": "1b2bff54-df8d-5fc2-aff8-0df12db13ecc",
+  "settings": {
+    "lossless": true,
+    "filter": "Point",
+    "wrap": "Clamp",
+    "mipmaps": false,
+    "sprites": {
+      "regions": [
+        {
+          "name": "post/off",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 44,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        },
+        {
+          "name": "post/0",
+          "x": 16,
+          "y": 0,
+          "width": 16,
+          "height": 44,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        },
+        {
+          "name": "post/1",
+          "x": 32,
+          "y": 0,
+          "width": 16,
+          "height": 44,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        },
+        {
+          "name": "hang/0",
+          "x": 48,
+          "y": 0,
+          "width": 16,
+          "height": 28,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        },
+        {
+          "name": "hang/1",
+          "x": 64,
+          "y": 0,
+          "width": 16,
+          "height": 28,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        }
+      ],
+      "extrude": 1,
+      "padding": 1,
+      "clips": [
+        {
+          "name": "Off",
+          "loop": "Loop",
+          "frames": [
+            {
+              "region": "post/off",
+              "duration": 1
+            }
+          ]
+        },
+        {
+          "name": "Lit",
+          "loop": "Loop",
+          "frames": [
+            {
+              "region": "post/0",
+              "duration": 0.18
+            },
+            {
+              "region": "post/1",
+              "duration": 0.18
+            }
+          ]
+        },
+        {
+          "name": "Hanging",
+          "loop": "Loop",
+          "frames": [
+            {
+              "region": "hang/0",
+              "duration": 0.21
+            },
+            {
+              "region": "hang/1",
+              "duration": 0.21
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

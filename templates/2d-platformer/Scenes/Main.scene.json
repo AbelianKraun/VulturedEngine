@@ -1,0 +1,2889 @@
+{
+  "version": 4,
+  "root": {
+    "name": "Root",
+    "id": "e548e8cf-4d87-5235-bb8e-524843a677b8",
+    "children": [
+      {
+        "name": "Main Camera",
+        "id": "40b7cba9-2c84-5173-afae-f22a228bdbd8",
+        "components": {
+          "camera": {
+            "main": true,
+            "projection": 1,
+            "orthographicSize": 5.625,
+            "near": 0.1,
+            "far": 100
+          },
+          "camera2D": {
+            "pixelPerfect": true,
+            "referenceWidth": 320,
+            "referenceHeight": 180,
+            "pixelsPerUnit": 16,
+            "upscale": true,
+            "targetNode": "e015fe57-564f-580a-85df-c014259086d8",
+            "offset": {
+              "x": 0,
+              "y": 2
+            },
+            "deadZone": {
+              "x": 1,
+              "y": 1.5
+            },
+            "lookAhead": {
+              "x": 0.4,
+              "y": 0
+            },
+            "smoothing": 0.15,
+            "confine": true,
+            "boundsMin": {
+              "x": 0,
+              "y": 0
+            },
+            "boundsMax": {
+              "x": 92,
+              "y": 18
+            }
+          }
+        },
+        "position": {
+          "x": 10,
+          "y": 5.625,
+          "z": 10
+        },
+        "children": []
+      },
+      {
+        "name": "Backdrops",
+        "id": "73c073a4-09cb-58ec-b55c-9effc5a908dc",
+        "components": {},
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": [
+          {
+            "name": "Sky",
+            "id": "fa6b5d7b-59d4-53b0-b836-d665f81c598e",
+            "components": {
+              "sprite": {
+                "texture": "guid:4ed0c4e3-d6ab-5b64-bc5d-d4ca9d84f5ce",
+                "region": null,
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Background",
+                "orderInLayer": 0,
+                "parallax": {
+                  "x": 0,
+                  "y": 0
+                },
+                "mode": 2,
+                "size": {
+                  "x": 200,
+                  "y": 25
+                }
+              }
+            },
+            "position": {
+              "x": 0,
+              "y": 0.0,
+              "z": -2
+            },
+            "children": []
+          },
+          {
+            "name": "Moon",
+            "id": "68d66388-9d1d-5da1-a906-d1d501544f06",
+            "components": {
+              "sprite": {
+                "texture": "guid:cc75033f-ca30-5d50-8f85-368858814662",
+                "region": null,
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Background",
+                "orderInLayer": 1,
+                "parallax": {
+                  "x": 0.02,
+                  "y": 0.05
+                }
+              }
+            },
+            "position": {
+              "x": 5.699999999999999,
+              "y": 3.4562500000000007,
+              "z": -2
+            },
+            "children": []
+          },
+          {
+            "name": "Clouds",
+            "id": "18623031-cc4d-52fc-922d-b8ae92ae326d",
+            "components": {
+              "sprite": {
+                "texture": "guid:bce94586-e1ff-56c5-b793-4fcd1d956dcf",
+                "region": null,
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Background",
+                "orderInLayer": 2,
+                "parallax": {
+                  "x": 0.08,
+                  "y": 0.1
+                },
+                "mode": 2,
+                "size": {
+                  "x": 260,
+                  "y": 3
+                }
+              }
+            },
+            "position": {
+              "x": 0.7999999999999989,
+              "y": 3.1374999999999993,
+              "z": -2
+            },
+            "children": []
+          },
+          {
+            "name": "Mountains",
+            "id": "129c18fe-cb4e-5b41-ab10-c2fc248c7e71",
+            "components": {
+              "sprite": {
+                "texture": "guid:d9057c16-c743-5d6c-9bb9-f63526ccefc3",
+                "region": null,
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Background",
+                "orderInLayer": 3,
+                "parallax": {
+                  "x": 0.16,
+                  "y": 0.2
+                },
+                "mode": 2,
+                "size": {
+                  "x": 260,
+                  "y": 12.5
+                }
+              }
+            },
+            "position": {
+              "x": 1.5999999999999996,
+              "y": -3.1,
+              "z": -2
+            },
+            "children": []
+          },
+          {
+            "name": "Hills",
+            "id": "87764a23-af68-5488-aaeb-d62b7b6e05ae",
+            "components": {
+              "sprite": {
+                "texture": "guid:50a1e4c8-051e-515e-a225-cf32d51ca866",
+                "region": null,
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Background",
+                "orderInLayer": 4,
+                "parallax": {
+                  "x": 0.32,
+                  "y": 0.4
+                },
+                "mode": 2,
+                "size": {
+                  "x": 260,
+                  "y": 12.5
+                }
+              }
+            },
+            "position": {
+              "x": 3.200000000000001,
+              "y": -3.775,
+              "z": -2
+            },
+            "children": []
+          },
+          {
+            "name": "Woods",
+            "id": "ee9f67a5-9a8f-5826-aa7c-8a1827b5f890",
+            "components": {
+              "sprite": {
+                "texture": "guid:38658dab-20f2-53a1-8b1d-a406d3628455",
+                "region": null,
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Background",
+                "orderInLayer": 5,
+                "parallax": {
+                  "x": 0.55,
+                  "y": 0.65
+                },
+                "mode": 2,
+                "size": {
+                  "x": 260,
+                  "y": 12.5
+                }
+              }
+            },
+            "position": {
+              "x": 5.5,
+              "y": -1.7687499999999998,
+              "z": -2
+            },
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "Level tiles",
+        "id": "95004e2f-ff21-5201-a183-225792446605",
+        "components": {
+          "shadowCaster2D": {
+            "shape": 1
+          },
+          "tilemap": {
+            "tileset": "guid:d08a811e-d9cf-533d-8cb6-e20c115d165e",
+            "cellSize": {
+              "x": 1,
+              "y": 1
+            },
+            "layers": [
+              {
+                "name": "Wall",
+                "sortingLayer": "Scenery",
+                "orderInLayer": 0,
+                "lit": true,
+                "collision": false,
+                "tiles": [
+                  {
+                    "x": 1,
+                    "y": 0,
+                    "tiles": "KwASBQ4AEgUOABIFDgASBQ4AEgUOABIFDgASBQ4AEgUOABIFwwUA"
+                  }
+                ]
+              },
+              {
+                "name": "Ground",
+                "sortingLayer": "Default",
+                "orderInLayer": 0,
+                "lit": true,
+                "collision": true,
+                "tiles": [
+                  {
+                    "x": -1,
+                    "y": -1,
+                    "tiles": "1AUADAEUAAwBFAAMARQADAEUAAwBFAAMARQADAEUAAwBFAAMARQADAE="
+                  },
+                  {
+                    "x": 0,
+                    "y": -1,
+                    "tiles": "wAUAwAIB"
+                  },
+                  {
+                    "x": 1,
+                    "y": -1,
+                    "tiles": "wAUAwAIB"
+                  },
+                  {
+                    "x": 2,
+                    "y": -1,
+                    "tiles": "wAUAwAIB"
+                  },
+                  {
+                    "x": 3,
+                    "y": -1,
+                    "tiles": "wAUACQEXAAkBFwAJARcACQEXAAkBFwAJARcACQEXAAkBFwAJARcACQEXAA=="
+                  },
+                  {
+                    "x": -1,
+                    "y": 0,
+                    "tiles": "FAAMARQADAEUAAwBFAAMARQADAEUAAwBFAAMARQADAEUAAwBFAAMARQADAEUAAwBFAAMARQADAEUAAwBFAAMARQADAEUAAwBFAAMARQADAEUAAwBFAAMARQADAEUAAwBFAAMAeABAA=="
+                  },
+                  {
+                    "x": 0,
+                    "y": 0,
+                    "tiles": "OAEDAB0BAwAFAQoAAQIIAQEDEQAEBAIAAQIGAQEDLAABAcAGAA=="
+                  },
+                  {
+                    "x": 1,
+                    "y": 0,
+                    "tiles": "MAEEABwBBAAMAQgAAQEOAAMBFwACBAQAAwEGAAMBhwEAFAEMABQBogUA"
+                  },
+                  {
+                    "x": 2,
+                    "y": 0,
+                    "tiles": "KAEGABoBBgASAQEAAQIGAQYAEgECAAECBQEGABIBAwABAgQBBgASAQkAAgQRAAQBDAACBA4ABAEcAAQBHAAEARwABAEcAAQBHAAEARwABAEcAAQBHAAEARwABAEcAAQBHAAEARwABAEcAAQBHAAEARwABAEcAAQBHAAEAeABAA=="
+                  },
+                  {
+                    "x": 3,
+                    "y": 0,
+                    "tiles": "CQEXAAkBFwAJARcACQEXAAkBFwAJARcACQEXAAkBFwAJARcACQEXAAkBFwAJARcACQEXAAkBFwAJARcACQEXAAkBFwAJARcACQEXAAkBFwAJARcACQEXAAkBFwAJARcACQH3AQA="
+                  }
+                ]
+              },
+              {
+                "name": "Plants",
+                "sortingLayer": "Default",
+                "orderInLayer": 8,
+                "lit": true,
+                "collision": false,
+                "tiles": [
+                  {
+                    "x": 0,
+                    "y": 0,
+                    "tiles": "YAACBgEAAQcBAAEGAQgBAAIGDAABBgEIAwABBgEHAgYuAAQGzwYA"
+                  },
+                  {
+                    "x": 1,
+                    "y": 0,
+                    "tiles": "YAACBgIAAQcBAAIHAQACBhQAAQZAAAEGqgEAAQYBCAEAAQYBAAEGAQcDAAEGAgABBgEIBAaCBQA="
+                  },
+                  {
+                    "x": 2,
+                    "y": 0,
+                    "tiles": "YAABCWQAAgYIAAIJAQABBgEJAQABBgEAAwYBB6UGAA=="
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": []
+      },
+      {
+        "name": "Scenery",
+        "id": "503e6aac-5803-5013-840e-dd41f99c2f32",
+        "components": {},
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": [
+          {
+            "name": "Tall tree",
+            "id": "ade55e32-4221-52fc-bcac-8e102059bfff",
+            "components": {
+              "sprite": {
+                "texture": "guid:b5bdb853-d727-5cff-b2b5-da7041414161",
+                "region": "tree/tall",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": -8,
+                "lit": true,
+                "flipX": false
+              }
+            },
+            "position": {
+              "x": 1.5,
+              "y": 2.94,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Sign",
+            "id": "b93453f0-bb59-5c4b-800e-bd7b6d8edbad",
+            "components": {
+              "sprite": {
+                "texture": "guid:b5bdb853-d727-5cff-b2b5-da7041414161",
+                "region": "sign",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": -6,
+                "lit": true,
+                "flipX": false
+              }
+            },
+            "position": {
+              "x": 4.4,
+              "y": 2.94,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Bush",
+            "id": "60feae45-0509-5777-a346-41e151f36f95",
+            "components": {
+              "sprite": {
+                "texture": "guid:b5bdb853-d727-5cff-b2b5-da7041414161",
+                "region": "bush",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": -7,
+                "lit": true,
+                "flipX": false
+              }
+            },
+            "position": {
+              "x": 8.8,
+              "y": 2.94,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Small tree",
+            "id": "7ef6dd78-c1d6-5d3d-ba8f-55a44d7049b6",
+            "components": {
+              "sprite": {
+                "texture": "guid:b5bdb853-d727-5cff-b2b5-da7041414161",
+                "region": "tree/small",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": -8,
+                "lit": true,
+                "flipX": true
+              }
+            },
+            "position": {
+              "x": 13.5,
+              "y": 4.94,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Bush",
+            "id": "84a73ecd-8c4b-5569-a404-90a1251aa3c1",
+            "components": {
+              "sprite": {
+                "texture": "guid:b5bdb853-d727-5cff-b2b5-da7041414161",
+                "region": "bush",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": -7,
+                "lit": true,
+                "flipX": true
+              }
+            },
+            "position": {
+              "x": 16.4,
+              "y": 4.94,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Tall tree",
+            "id": "bffdc490-85b0-53ec-abab-9746f95feece",
+            "components": {
+              "sprite": {
+                "texture": "guid:b5bdb853-d727-5cff-b2b5-da7041414161",
+                "region": "tree/tall",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": -9,
+                "lit": true,
+                "flipX": true
+              }
+            },
+            "position": {
+              "x": 21.5,
+              "y": 2.94,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Sign",
+            "id": "a4acf960-dddf-52d3-bfa0-f74a69cf9636",
+            "components": {
+              "sprite": {
+                "texture": "guid:b5bdb853-d727-5cff-b2b5-da7041414161",
+                "region": "sign",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": -6,
+                "lit": true,
+                "flipX": false
+              }
+            },
+            "position": {
+              "x": 28,
+              "y": 2.94,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Small tree",
+            "id": "7d60faee-af81-5c7e-a84b-88527ad134bb",
+            "components": {
+              "sprite": {
+                "texture": "guid:b5bdb853-d727-5cff-b2b5-da7041414161",
+                "region": "tree/small",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": -8,
+                "lit": true,
+                "flipX": false
+              }
+            },
+            "position": {
+              "x": 36.8,
+              "y": 2.94,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Bush",
+            "id": "5a422c44-324f-5195-9bb3-6ddf1a8d22c8",
+            "components": {
+              "sprite": {
+                "texture": "guid:b5bdb853-d727-5cff-b2b5-da7041414161",
+                "region": "bush",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": -7,
+                "lit": true,
+                "flipX": true
+              }
+            },
+            "position": {
+              "x": 39,
+              "y": 2.94,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Bush",
+            "id": "273a1251-074a-59b1-95f5-da138b77a2ec",
+            "components": {
+              "sprite": {
+                "texture": "guid:b5bdb853-d727-5cff-b2b5-da7041414161",
+                "region": "bush",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": -7,
+                "lit": true,
+                "flipX": false
+              }
+            },
+            "position": {
+              "x": 45,
+              "y": 10.94,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Small tree",
+            "id": "e2a8c478-be4e-5a44-8cbb-cfd5a8db765e",
+            "components": {
+              "sprite": {
+                "texture": "guid:b5bdb853-d727-5cff-b2b5-da7041414161",
+                "region": "tree/small",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": -8,
+                "lit": true,
+                "flipX": false
+              }
+            },
+            "position": {
+              "x": 57,
+              "y": 10.94,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Bush",
+            "id": "f75a2f87-8022-59f7-99e5-49548f043482",
+            "components": {
+              "sprite": {
+                "texture": "guid:b5bdb853-d727-5cff-b2b5-da7041414161",
+                "region": "bush",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": -7,
+                "lit": true,
+                "flipX": true
+              }
+            },
+            "position": {
+              "x": 63.6,
+              "y": 2.94,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Tall tree",
+            "id": "9e4864ce-1a80-5d4c-8461-64a7bfe44b27",
+            "components": {
+              "sprite": {
+                "texture": "guid:b5bdb853-d727-5cff-b2b5-da7041414161",
+                "region": "tree/tall",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": -9,
+                "lit": true,
+                "flipX": false
+              }
+            },
+            "position": {
+              "x": 70,
+              "y": 5.94,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Sign",
+            "id": "c6915f49-c283-5540-bec5-e6a65b78a0c9",
+            "components": {
+              "sprite": {
+                "texture": "guid:b5bdb853-d727-5cff-b2b5-da7041414161",
+                "region": "sign",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": -6,
+                "lit": true,
+                "flipX": false
+              }
+            },
+            "position": {
+              "x": 79,
+              "y": 5.94,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Bush",
+            "id": "8098b714-265b-50c8-bd19-9f49d0ca9619",
+            "components": {
+              "sprite": {
+                "texture": "guid:b5bdb853-d727-5cff-b2b5-da7041414161",
+                "region": "bush",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": -7,
+                "lit": true,
+                "flipX": false
+              }
+            },
+            "position": {
+              "x": 81,
+              "y": 5.94,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Tall tree",
+            "id": "7ffe3253-9bc6-5f05-a452-622864a7fab8",
+            "components": {
+              "sprite": {
+                "texture": "guid:b5bdb853-d727-5cff-b2b5-da7041414161",
+                "region": "tree/tall",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": -9,
+                "lit": true,
+                "flipX": true
+              }
+            },
+            "position": {
+              "x": 90,
+              "y": 5.94,
+              "z": 0
+            },
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "Lights",
+        "id": "7ec5764a-de58-5bb2-b74b-1375b57115c5",
+        "components": {},
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": [
+          {
+            "name": "Dusk",
+            "id": "f5e07a27-b471-5120-a1c4-ea2f927fd6b1",
+            "components": {
+              "light2D": {
+                "type": 2,
+                "color": {
+                  "x": 0.62,
+                  "y": 0.62,
+                  "z": 1.0
+                },
+                "intensity": 0.7,
+                "sortingLayers": [
+                  "Default",
+                  "Foreground"
+                ]
+              }
+            },
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Dusk behind",
+            "id": "d0d89279-fc93-5b50-8597-8772d1653c1a",
+            "components": {
+              "light2D": {
+                "type": 2,
+                "color": {
+                  "x": 0.62,
+                  "y": 0.62,
+                  "z": 1.0
+                },
+                "intensity": 0.34,
+                "sortingLayers": [
+                  "Scenery"
+                ]
+              }
+            },
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Hanging lamp",
+            "id": "b7903035-1e16-5cb4-9454-17b72c4851a0",
+            "components": {
+              "sprite": {
+                "texture": "guid:1b2bff54-df8d-5fc2-aff8-0df12db13ecc",
+                "region": "hang/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Scenery",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Hanging"
+              }
+            },
+            "position": {
+              "x": 47,
+              "y": 7.25,
+              "z": 0
+            },
+            "children": [
+              {
+                "name": "Light",
+                "id": "a515f768-cc14-59bc-bcb0-34e5d319aed9",
+                "behaviours": [
+                  "Scripts.Flicker"
+                ],
+                "components": {
+                  "light2D": {
+                    "type": 0,
+                    "color": {
+                      "x": 1,
+                      "y": 0.72,
+                      "z": 0.4
+                    },
+                    "intensity": 1.3,
+                    "radius": 6.5,
+                    "innerRadius": 0.4,
+                    "falloff": 1.6,
+                    "shadowSoftness": 0.25
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0.45,
+                  "z": 0
+                },
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "Hanging lamp",
+            "id": "8e8f96b7-5e7a-557b-8c36-4d76f1938748",
+            "components": {
+              "sprite": {
+                "texture": "guid:1b2bff54-df8d-5fc2-aff8-0df12db13ecc",
+                "region": "hang/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Scenery",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Hanging"
+              }
+            },
+            "position": {
+              "x": 53,
+              "y": 7.25,
+              "z": 0
+            },
+            "children": [
+              {
+                "name": "Light",
+                "id": "be435e16-5af0-5d4f-b2a6-0036b3efe1c4",
+                "behaviours": [
+                  "Scripts.Flicker"
+                ],
+                "components": {
+                  "light2D": {
+                    "type": 0,
+                    "color": {
+                      "x": 1,
+                      "y": 0.72,
+                      "z": 0.4
+                    },
+                    "intensity": 1.3,
+                    "radius": 6.5,
+                    "innerRadius": 0.4,
+                    "falloff": 1.6,
+                    "shadowSoftness": 0.25
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0.45,
+                  "z": 0
+                },
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "Hanging lamp",
+            "id": "0f8c1315-f53a-5052-971c-24338b734675",
+            "components": {
+              "sprite": {
+                "texture": "guid:1b2bff54-df8d-5fc2-aff8-0df12db13ecc",
+                "region": "hang/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Scenery",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Hanging"
+              }
+            },
+            "position": {
+              "x": 59,
+              "y": 7.25,
+              "z": 0
+            },
+            "children": [
+              {
+                "name": "Light",
+                "id": "7b7dffec-0bd9-5b8d-b616-ff9db081919a",
+                "behaviours": [
+                  "Scripts.Flicker"
+                ],
+                "components": {
+                  "light2D": {
+                    "type": 0,
+                    "color": {
+                      "x": 1,
+                      "y": 0.72,
+                      "z": 0.4
+                    },
+                    "intensity": 1.3,
+                    "radius": 6.5,
+                    "innerRadius": 0.4,
+                    "falloff": 1.6,
+                    "shadowSoftness": 0.25
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0.45,
+                  "z": 0
+                },
+                "children": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Thorns",
+        "id": "3301c531-4670-58e8-981d-51a836e1e081",
+        "components": {},
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": [
+          {
+            "name": "Thorns",
+            "id": "abd31b2b-52af-5271-84f2-b4d95aeadfb7",
+            "behaviours": [
+              "Scripts.Hazard"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:94c43dc8-f4a5-5f66-ae6e-3bd368f83659",
+                "region": null,
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 4,
+                "lit": true,
+                "mode": 2,
+                "size": {
+                  "x": 3,
+                  "y": 1
+                }
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 0,
+                    "size": {
+                      "x": 3,
+                      "y": 0.6
+                    },
+                    "offset": {
+                      "x": 0,
+                      "y": -0.15
+                    },
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 25.5,
+              "y": 1.45,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Thorns",
+            "id": "0bef929c-15dc-51c3-8f1e-7d2c16e90bc7",
+            "behaviours": [
+              "Scripts.Hazard"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:94c43dc8-f4a5-5f66-ae6e-3bd368f83659",
+                "region": null,
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 4,
+                "lit": true,
+                "mode": 2,
+                "size": {
+                  "x": 4,
+                  "y": 1
+                }
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 0,
+                    "size": {
+                      "x": 4,
+                      "y": 0.6
+                    },
+                    "offset": {
+                      "x": 0,
+                      "y": -0.15
+                    },
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 50.0,
+              "y": 1.45,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Thorns",
+            "id": "16717733-8ede-54a7-934c-0bdd1625a1a9",
+            "behaviours": [
+              "Scripts.Hazard"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:94c43dc8-f4a5-5f66-ae6e-3bd368f83659",
+                "region": null,
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 4,
+                "lit": true,
+                "mode": 2,
+                "size": {
+                  "x": 6,
+                  "y": 1
+                }
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 0,
+                    "size": {
+                      "x": 6,
+                      "y": 0.6
+                    },
+                    "offset": {
+                      "x": 0,
+                      "y": -0.15
+                    },
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 75.0,
+              "y": 1.45,
+              "z": 0
+            },
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "Crates",
+        "id": "ebd08495-142d-5382-a906-abceb059b5c5",
+        "components": {},
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": [
+          {
+            "name": "Crate",
+            "id": "cec8f2ad-9c34-54fa-a7b6-8c42e2689f36",
+            "components": {
+              "sprite": {
+                "texture": "guid:c5cb650a-6ef2-5c6a-9807-f66874ecc76d",
+                "region": null,
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 3,
+                "lit": true
+              },
+              "shadowCaster2D": {
+                "shape": 0
+              },
+              "rigidBody2D": {
+                "motion": 1,
+                "colliders": [
+                  {
+                    "shape": 0,
+                    "size": {
+                      "x": 0.98,
+                      "y": 0.98
+                    },
+                    "friction": 0.4
+                  }
+                ],
+                "mass": 6,
+                "startAsleep": true
+              }
+            },
+            "position": {
+              "x": 28.9,
+              "y": 3.5,
+              "z": 0
+            },
+            "children": []
+          },
+          {
+            "name": "Crate",
+            "id": "225cd526-0e3f-5ad2-b190-22d55e92aeec",
+            "components": {
+              "sprite": {
+                "texture": "guid:c5cb650a-6ef2-5c6a-9807-f66874ecc76d",
+                "region": null,
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 3,
+                "lit": true
+              },
+              "shadowCaster2D": {
+                "shape": 0
+              },
+              "rigidBody2D": {
+                "motion": 1,
+                "colliders": [
+                  {
+                    "shape": 0,
+                    "size": {
+                      "x": 0.98,
+                      "y": 0.98
+                    },
+                    "friction": 0.4
+                  }
+                ],
+                "mass": 6,
+                "startAsleep": true
+              }
+            },
+            "position": {
+              "x": 53.6,
+              "y": 3.5,
+              "z": 0
+            },
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "Checkpoint",
+        "id": "a4ef7e5a-a35f-561e-af9b-e99e3e40fc90",
+        "behaviours": [
+          "Scripts.Checkpoint"
+        ],
+        "components": {
+          "sprite": {
+            "texture": "guid:1b2bff54-df8d-5fc2-aff8-0df12db13ecc",
+            "region": "post/off",
+            "pixelsPerUnit": 16,
+            "sortingLayer": "Default",
+            "orderInLayer": 2
+          },
+          "spriteAnimator": {
+            "clip": "Off"
+          },
+          "rigidBody2D": {
+            "motion": 0,
+            "colliders": [
+              {
+                "shape": 0,
+                "size": {
+                  "x": 1,
+                  "y": 3
+                },
+                "offset": {
+                  "x": 0,
+                  "y": 1.5
+                },
+                "isTrigger": true
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 44,
+          "y": 2.94,
+          "z": 0
+        },
+        "children": [
+          {
+            "name": "Light",
+            "id": "66d83b20-e9f2-5679-802e-cde9c5a357a8",
+            "behaviours": [
+              "Scripts.Flicker"
+            ],
+            "components": {
+              "light2D": {
+                "type": 0,
+                "color": {
+                  "x": 1,
+                  "y": 0.72,
+                  "z": 0.4
+                },
+                "intensity": 1.1,
+                "radius": 6,
+                "innerRadius": 0.4,
+                "falloff": 1.6,
+                "shadowSoftness": 0.25,
+                "enabled": false
+              }
+            },
+            "position": {
+              "x": 0,
+              "y": 2.25,
+              "z": 0
+            },
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "Checkpoint",
+        "id": "28a9a2dc-f601-5657-83f5-03193c1fa63c",
+        "behaviours": [
+          "Scripts.Checkpoint"
+        ],
+        "components": {
+          "sprite": {
+            "texture": "guid:1b2bff54-df8d-5fc2-aff8-0df12db13ecc",
+            "region": "post/off",
+            "pixelsPerUnit": 16,
+            "sortingLayer": "Default",
+            "orderInLayer": 2
+          },
+          "spriteAnimator": {
+            "clip": "Off"
+          },
+          "rigidBody2D": {
+            "motion": 0,
+            "colliders": [
+              {
+                "shape": 0,
+                "size": {
+                  "x": 1,
+                  "y": 3
+                },
+                "offset": {
+                  "x": 0,
+                  "y": 1.5
+                },
+                "isTrigger": true
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 69,
+          "y": 5.94,
+          "z": 0
+        },
+        "children": [
+          {
+            "name": "Light",
+            "id": "25fb37d2-7d3f-50a6-9353-18b09e2b29ce",
+            "behaviours": [
+              "Scripts.Flicker"
+            ],
+            "components": {
+              "light2D": {
+                "type": 0,
+                "color": {
+                  "x": 1,
+                  "y": 0.72,
+                  "z": 0.4
+                },
+                "intensity": 1.1,
+                "radius": 6,
+                "innerRadius": 0.4,
+                "falloff": 1.6,
+                "shadowSoftness": 0.25,
+                "enabled": false
+              }
+            },
+            "position": {
+              "x": 0,
+              "y": 2.25,
+              "z": 0
+            },
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "Beacon",
+        "id": "7f8fda84-2b05-5d20-b4ce-7165376ca7c4",
+        "behaviours": [
+          "Scripts.Goal"
+        ],
+        "behaviourFields": {
+          "Scripts.Goal": {
+            "Level": {
+              "node": "88cb938e-d4c2-5884-bb34-9bf95383ea0c"
+            }
+          }
+        },
+        "components": {
+          "sprite": {
+            "texture": "guid:1bee7cdd-6e1f-5a01-a80d-e0779b51adaf",
+            "region": "dark",
+            "pixelsPerUnit": 16,
+            "sortingLayer": "Default",
+            "orderInLayer": 2
+          },
+          "spriteAnimator": {
+            "clip": "Dark"
+          },
+          "rigidBody2D": {
+            "motion": 0,
+            "colliders": [
+              {
+                "shape": 0,
+                "size": {
+                  "x": 1.6,
+                  "y": 4
+                },
+                "offset": {
+                  "x": 0,
+                  "y": 2
+                },
+                "isTrigger": true
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 86,
+          "y": 5.94,
+          "z": 0
+        },
+        "children": [
+          {
+            "name": "Light",
+            "id": "ded5ef69-c57a-5f21-932c-d43fd4a71e2d",
+            "behaviours": [
+              "Scripts.Flicker"
+            ],
+            "components": {
+              "light2D": {
+                "type": 0,
+                "color": {
+                  "x": 1,
+                  "y": 0.72,
+                  "z": 0.4
+                },
+                "intensity": 1.5,
+                "radius": 11,
+                "innerRadius": 0.4,
+                "falloff": 1.6,
+                "shadowSoftness": 0.25,
+                "enabled": false
+              }
+            },
+            "position": {
+              "x": 0,
+              "y": 3.6,
+              "z": 0
+            },
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "Level",
+        "id": "88cb938e-d4c2-5884-bb34-9bf95383ea0c",
+        "behaviours": [
+          "Scripts.Level"
+        ],
+        "behaviourFields": {
+          "Scripts.Level": {
+            "Counter": {
+              "node": "7de3f97c-f14a-512e-830a-28a8525ab6e8"
+            },
+            "Message": {
+              "node": "c062d5af-fafd-5ad0-8435-aba0e5df7f4d"
+            }
+          }
+        },
+        "components": {},
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": [
+          {
+            "name": "Ember",
+            "id": "52c0ef79-d19e-58f9-a12a-414b1bf76041",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 6,
+              "y": 5.6,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "52c0ef79-d19e-58f9-a12a-414b1bf76041"
+              }
+            }
+          },
+          {
+            "name": "Ember",
+            "id": "bbb0c573-a9f5-5892-ae76-2afa0da66b14",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 7,
+              "y": 5.6,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "bbb0c573-a9f5-5892-ae76-2afa0da66b14"
+              }
+            }
+          },
+          {
+            "name": "Ember",
+            "id": "7ad7f96c-0406-5089-8c92-8bf8a7bad2da",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 13,
+              "y": 5.7,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "7ad7f96c-0406-5089-8c92-8bf8a7bad2da"
+              }
+            }
+          },
+          {
+            "name": "Ember",
+            "id": "97271dd5-2047-5fba-9664-a33f0341a28a",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 14.5,
+              "y": 6.4,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "97271dd5-2047-5fba-9664-a33f0341a28a"
+              }
+            }
+          },
+          {
+            "name": "Ember",
+            "id": "fac28faf-ab81-5f40-981b-15643903bae4",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 16,
+              "y": 5.7,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "fac28faf-ab81-5f40-981b-15643903bae4"
+              }
+            }
+          },
+          {
+            "name": "Ember",
+            "id": "9773ad88-1338-5760-9599-1752cf5523ca",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 24,
+              "y": 6.0,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "9773ad88-1338-5760-9599-1752cf5523ca"
+              }
+            }
+          },
+          {
+            "name": "Ember",
+            "id": "53b7ca1f-7f7e-51e0-912a-4d30bfe213e8",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 25.5,
+              "y": 6.6,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "53b7ca1f-7f7e-51e0-912a-4d30bfe213e8"
+              }
+            }
+          },
+          {
+            "name": "Ember",
+            "id": "6bf2dc71-e7af-50aa-8672-7ad52f76dba3",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 27,
+              "y": 6.0,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "6bf2dc71-e7af-50aa-8672-7ad52f76dba3"
+              }
+            }
+          },
+          {
+            "name": "Ember",
+            "id": "98f9bdbc-2558-5563-a86e-ad243b578cfd",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 31.7,
+              "y": 6.7,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "98f9bdbc-2558-5563-a86e-ad243b578cfd"
+              }
+            }
+          },
+          {
+            "name": "Ember",
+            "id": "1fd257c6-5cfe-5beb-8ebd-3656e4a6343f",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 33,
+              "y": 6.7,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "1fd257c6-5cfe-5beb-8ebd-3656e4a6343f"
+              }
+            }
+          },
+          {
+            "name": "Ember",
+            "id": "123da70c-e2fe-54a1-8f45-3dbd2508f655",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 34.3,
+              "y": 6.7,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "123da70c-e2fe-54a1-8f45-3dbd2508f655"
+              }
+            }
+          },
+          {
+            "name": "Ember",
+            "id": "0aca4150-2efa-5c2a-b2b4-fd11c980d6b1",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 46,
+              "y": 3.7,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "0aca4150-2efa-5c2a-b2b4-fd11c980d6b1"
+              }
+            }
+          },
+          {
+            "name": "Ember",
+            "id": "bd7e13d6-3b07-5724-9988-fad62c16ea7f",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 50,
+              "y": 6.0,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "bd7e13d6-3b07-5724-9988-fad62c16ea7f"
+              }
+            }
+          },
+          {
+            "name": "Ember",
+            "id": "d43dd2fa-a6c6-5809-b844-f319c45b9d97",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 56,
+              "y": 5.8,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "d43dd2fa-a6c6-5809-b844-f319c45b9d97"
+              }
+            }
+          },
+          {
+            "name": "Ember",
+            "id": "08da4b5b-d464-5d8a-bf92-2f6d347cf975",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 60,
+              "y": 3.7,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "08da4b5b-d464-5d8a-bf92-2f6d347cf975"
+              }
+            }
+          },
+          {
+            "name": "Ember",
+            "id": "6771bc31-294c-57f7-bb7a-f4f575e56255",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 69.5,
+              "y": 6.8,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "6771bc31-294c-57f7-bb7a-f4f575e56255"
+              }
+            }
+          },
+          {
+            "name": "Ember",
+            "id": "17d4892a-37ad-5049-9074-e678496235b3",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 74,
+              "y": 8.0,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "17d4892a-37ad-5049-9074-e678496235b3"
+              }
+            }
+          },
+          {
+            "name": "Ember",
+            "id": "954e685f-f264-5622-b13b-47d2f254ba8c",
+            "behaviours": [
+              "Scripts.Ember"
+            ],
+            "components": {
+              "sprite": {
+                "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                "region": "glow/0",
+                "pixelsPerUnit": 16,
+                "sortingLayer": "Default",
+                "orderInLayer": 6
+              },
+              "spriteAnimator": {
+                "clip": "Glow"
+              },
+              "rigidBody2D": {
+                "motion": 0,
+                "colliders": [
+                  {
+                    "shape": 1,
+                    "radius": 0.45,
+                    "isTrigger": true
+                  }
+                ]
+              }
+            },
+            "position": {
+              "x": 76.5,
+              "y": 9.0,
+              "z": 0
+            },
+            "children": [],
+            "prefab": {
+              "asset": "guid:266256b5-5435-5d1e-9f80-fbbc3db3adf3",
+              "baseline": {
+                "name": "Ember",
+                "id": "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2",
+                "behaviours": [
+                  "Scripts.Ember"
+                ],
+                "components": {
+                  "sprite": {
+                    "texture": "guid:de087863-31eb-51af-8690-c53a9c85614e",
+                    "region": "glow/0",
+                    "pixelsPerUnit": 16,
+                    "sortingLayer": "Default",
+                    "orderInLayer": 6
+                  },
+                  "spriteAnimator": {
+                    "clip": "Glow"
+                  },
+                  "rigidBody2D": {
+                    "motion": 0,
+                    "colliders": [
+                      {
+                        "shape": 1,
+                        "radius": 0.45,
+                        "isTrigger": true
+                      }
+                    ]
+                  }
+                },
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "children": []
+              },
+              "ids": {
+                "53a0f6fd-4047-50dc-8fb0-7cd76f3645f2": "954e685f-f264-5622-b13b-47d2f254ba8c"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "Lantern",
+        "id": "e015fe57-564f-580a-85df-c014259086d8",
+        "behaviours": [
+          "Scripts.Player"
+        ],
+        "components": {
+          "sprite": {
+            "texture": "guid:fb092f98-7de7-58a4-8ccd-e7d4a5fcb58f",
+            "region": "idle/0",
+            "pixelsPerUnit": 16,
+            "sortingLayer": "Default",
+            "orderInLayer": 5
+          },
+          "spriteAnimator": {
+            "clip": "Idle"
+          },
+          "character2D": {
+            "radius": 0.36,
+            "height": 1.3,
+            "moveSpeed": 6,
+            "keyboard": false,
+            "jumpSpeed": 12.6,
+            "gravityScale": 3,
+            "maxFallSpeed": 16,
+            "pushForce": 150,
+            "mass": 30
+          }
+        },
+        "position": {
+          "x": 3,
+          "y": 3,
+          "z": 0
+        },
+        "children": [
+          {
+            "name": "Light",
+            "id": "28ed42c7-c090-5ea8-b961-98e5a383ba9a",
+            "components": {
+              "light2D": {
+                "type": 0,
+                "color": {
+                  "x": 1,
+                  "y": 0.72,
+                  "z": 0.4
+                },
+                "intensity": 0.75,
+                "radius": 4.5,
+                "innerRadius": 0.4,
+                "falloff": 1.6,
+                "shadowSoftness": 0.25
+              }
+            },
+            "position": {
+              "x": 0,
+              "y": 0.75,
+              "z": 0
+            },
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "Ember counter",
+        "id": "7de3f97c-f14a-512e-830a-28a8525ab6e8",
+        "components": {
+          "widget": {
+            "kind": 4,
+            "text": "",
+            "labelStyle": 2,
+            "margin": {
+              "x": 24,
+              "y": 18,
+              "z": 0,
+              "w": 0
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": []
+      },
+      {
+        "name": "Message",
+        "id": "c062d5af-fafd-5ad0-8435-aba0e5df7f4d",
+        "components": {
+          "widget": {
+            "kind": 4,
+            "text": "",
+            "labelStyle": 2,
+            "horizontal": 2,
+            "margin": {
+              "x": 0,
+              "y": 84,
+              "z": 0,
+              "w": 0
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": []
+      }
+    ]
+  },
+  "rendering": {
+    "exposure": 1,
+    "bloomStrength": 0.04,
+    "godRayStrength": 0,
+    "lensFlareStrength": 0,
+    "spriteLighting": 1,
+    "postProcessing": {
+      "toneMapping": 1,
+      "fxaa": false,
+      "vignette": 0,
+      "filmGrain": 0
+    }
+  }
+}

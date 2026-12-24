@@ -1,0 +1,59 @@
+{
+  "guid": "b5bdb853-d727-5cff-b2b5-da7041414161",
+  "settings": {
+    "lossless": true,
+    "filter": "Point",
+    "wrap": "Clamp",
+    "mipmaps": false,
+    "sprites": {
+      "regions": [
+        {
+          "name": "tree/tall",
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 88,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        },
+        {
+          "name": "tree/small",
+          "x": 64,
+          "y": 0,
+          "width": 44,
+          "height": 56,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        },
+        {
+          "name": "bush",
+          "x": 108,
+          "y": 0,
+          "width": 36,
+          "height": 20,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        },
+        {
+          "name": "sign",
+          "x": 144,
+          "y": 0,
+          "width": 20,
+          "height": 22,
+          "pivot": {
+            "x": 0.5,
+            "y": 0
+          }
+        }
+      ],
+      "extrude": 1,
+      "padding": 1
+    }
+  }
+}

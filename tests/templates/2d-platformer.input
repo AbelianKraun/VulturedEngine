@@ -1,0 +1,20 @@
+# Plays templates/2d-platformer from the start to the beacon and gathers every ember, at 60 frames a second:
+#   Vultured.Editor play <project> --frames 1000 --input-script tests/templates/2d-platformer.input
+# Platformer2DTemplateTests and tools/template-test.ps1 use it. A change of the level or of the player's speeds needs new times.
+
+# On to the plank, over the hill and over the thorns.
+wait 0.1;  key D down
+wait 0.15; key Space down; wait 0.5; key Space up
+wait 2.93; key Space down; wait 0.5; key Space up
+wait 0.35; key D up
+# From the crate to the ledge.
+wait 0.3;  key Space down; key D down; wait 0.18; key D up; wait 0.3; key Space up
+wait 0.4;  key D down; key Space down; wait 0.5; key Space up
+# Over the bump, the plank and the step in the lamp house.
+wait 0.93; key Space down; wait 0.5; key Space up
+wait 0.9;  key Space down; wait 0.5; key Space up
+wait 0.45; key Space down; wait 0.5; key Space up
+# Up the slopes and over the last thorns.
+wait 1.5;  key Space down; wait 0.5; key Space up
+wait 0.4;  key Space down; wait 0.5; key Space up
+wait 0.35; key Space down; wait 0.5; key Space up
