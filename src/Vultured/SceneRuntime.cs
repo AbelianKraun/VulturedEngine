@@ -29,6 +29,7 @@ public sealed partial class SceneRuntime : IDisposable
     private readonly Dictionary<string, Texture> _resolvedDecalNormals = new(StringComparer.Ordinal);
     private readonly Func<string, bool, Texture?>? _sceneTextureResolver;
     private readonly Func<string, Tileset?>? _tilesetResolver;
+    private readonly Func<string, SurfaceType?>? _surfaceResolver;
     private readonly Func<string, Texture?>? _linearTextureResolver;
     private readonly Application _application;
     private readonly AppServices _services;
@@ -97,7 +98,8 @@ public sealed partial class SceneRuntime : IDisposable
         _audio = new(_audioDevice, ReadSound, OpenAudioStream);
         PhysicsWorld CreatePhysics()
         {
-            var world = new PhysicsWorld { Zones = scene.ForceZones };
+            var surfaces = _services!.Surfaces;
+            var world = new PhysicsWorld { Zones = scene.ForceZones, Surfaces = surfaces.Types, SurfaceContacts = surfaces.Contacts };
             if (assets.CollisionMatrix is { } matrix) world.SetCollisionMatrix(matrix);
             world.Stepped += scene.StepFluidsWithPhysics;
             world.Stepping += BeforePhysicsStep;
@@ -131,6 +133,7 @@ public sealed partial class SceneRuntime : IDisposable
             Animators = _animators,
             AudioOverride = _audioDevice,
             SceneAudio = _audio,
+            SurfaceProbe = ProbeSurface,
             OpenStream = OpenAudioStream,
             Ground = ProbeGround,
             Clearance = CameraRoom,
@@ -150,14 +153,22 @@ public sealed partial class SceneRuntime : IDisposable
                     using var reader = new StreamReader(open(key));
                     return Tileset.Parse(reader.ReadToEnd());
                 };
+            if (scene.ResolveSurfaceType is null && assets.OpenAsset is { } openType)
+                scene.ResolveSurfaceType = _surfaceResolver = key =>
+                {
+                    using var reader = new StreamReader(openType(key));
+                    return SurfaceType.Parse(reader.ReadToEnd());
+                };
             if (scene.ResolveLinearSceneTexture is null)
                 scene.ResolveLinearSceneTexture = _linearTextureResolver = key => ResolveLinear(key, assets);
             if (scene.Landscape?.Collision == true)
                 _terrainBody = _services.Physics.CreateHeightfield(application?.Renderer.Terrain?.Heightfield
                     ?? throw new InvalidOperationException("Bind the landscape to Renderer.Terrain before starting a scene with terrain collision."));
+            NameTerrain();
             AddNodes(Scene.AuthoredNodes(scene.Root).ToArray());
             if (!_isolatedWidgets) application!.Gui.Theme = scene.LightUiTheme ? Theme.Light() : Theme.Dark();
             scene.FluidBodies = _services.GetBody;
+            ConnectCables();
             _scripts = new ScriptSession(scene, application?.ScriptInput!, _services, assembly, sharedScripts);
             _saves.Games.Start(_saves, scene, _services, _scripts);
             RefreshLandscape();
@@ -185,6 +196,7 @@ public sealed partial class SceneRuntime : IDisposable
             _terrainBody = body;
         }
         _boundLandscape = _scene.Landscape;
+        NameTerrain();
     }
 
     /// <summary>The player created from a node's authored video component.</summary>
@@ -231,10 +243,13 @@ public sealed partial class SceneRuntime : IDisposable
             for (var steps = _fixedStep.Advance(time.Delta); steps > 0; steps--)
             {
                 _scripts.FixedUpdate(_fixedStep.StepSeconds);
+                _scene.Cables.Step(_fixedStep.StepSeconds);
                 _services.Scene2D.Step(_fixedStep.StepSeconds, _scripts);
             }
         }
         _services.Scene2D.Present(_physics?.Alpha ?? _fixedStep.Alpha);
+        _scene.Cables.Alpha = _physics?.Alpha ?? _fixedStep.Alpha;
+        _services.Surfaces.Update(time.Delta);
     }
 
     /// <summary>The scripts' LateUpdate, then what follows the nodes to where they ended up this frame.</summary>
@@ -458,10 +473,12 @@ public sealed partial class SceneRuntime : IDisposable
     {
         if (_scripts is null || _disposed) return;
         _scripts.FixedUpdate(seconds);
+        _scene.Cables.Step(seconds);
         _services.Scene2D.Step(seconds, _scripts);
         SyncTilemaps();
         DriveKinematicBodies(onlyMoved: true);
-        _scene.ForceZones.Refresh(_scene.Root);
+        _scene.ForceZones.Refresh(_scene.Root, _scene.Wind);
+        _scene.Wind.Refresh();
         _physics!.ApplyForces(_water.Count > 0 ? WaterOver : null, seconds);
         _physics.ReportTouches(_scripts);
     }
@@ -522,9 +539,11 @@ public sealed partial class SceneRuntime : IDisposable
         _saves.Games.Remove(_scene);
         if (_ownsSaves) _saves.Games.Close();
         if (ReferenceEquals(_scene.ResolveTileset, _tilesetResolver)) _scene.ResolveTileset = null;
+        if (ReferenceEquals(_scene.ResolveSurfaceType, _surfaceResolver)) _scene.ResolveSurfaceType = null;
         if (ReferenceEquals(_scene.ResolveSceneTexture, _sceneTextureResolver)) _scene.ResolveSceneTexture = null;
         if (ReferenceEquals(_scene.ResolveLinearSceneTexture, _linearTextureResolver)) _scene.ResolveLinearSceneTexture = null;
         _scene.FluidBodies = null;
+        _scene.Cables.Disconnect();
         _scene.FluidsFollowPhysics = false;
         if (_physics is not null) _physics.Stepped -= _scene.StepFluidsWithPhysics;
         DisposeSimulation();
@@ -562,6 +581,7 @@ public sealed partial class SceneRuntime : IDisposable
         DisposeReversed(_scriptResources);
         foreach (var resources in _nodeResources.Values) DisposeReversed(resources);
         _audioDevice.RemoveObstacles(BlocksSound);
+        _services.Surfaces.Dispose();
         _audio.Dispose();
         foreach (var buffer in _sounds.Values) buffer.Dispose();
         _physics?.Dispose();

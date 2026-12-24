@@ -31,13 +31,85 @@ public class EditorComponentMenuTests
         var component = ComponentEditing.Find("forceZone");
         var node = new Node("Fan");
         ComponentEditing.AddDefault(node, component, Assets);
-        Assert.Equal(["shape", "size", "mode", "direction", "strength", "maxSpeed", "falloff", "layerMask", "affectBodies",
+        Assert.Equal(["shape", "size", "mode", "direction", "strength", "followWind", "maxSpeed", "falloff", "layerMask", "affectBodies",
             "affectCharacters", "affectParticles"], Shown());
+        component.Set(node, new JsonObject { ["followWind"] = true }, Assets);
+        Assert.DoesNotContain("direction", Shown());
 
         component.Set(node, new JsonObject { ["shape"] = "Capsule", ["mode"] = "GravityWell", ["affectBodies"] = false }, Assets);
         Assert.Equal(["shape", "radius", "height", "mode", "strength", "falloff", "affectBodies", "affectCharacters", "affectParticles"], Shown());
         Assert.Throws<ArgumentException>(() => component.Set(node, new JsonObject { ["radius"] = -1 }, Assets));
         Assert.Equal(ForceZoneMode.GravityWell, node.Components!.ForceZone!.Mode);
+
+        string[] Shown()
+        {
+            var settings = component.Serialize(component.Get(node)!);
+            return [.. component.Fields.Select(field => field.Name).Where(name => EditorApp.ShowsField(node, component, name, settings))];
+        }
+    }
+
+    [Fact]
+    public void The_cable_inspector_brings_a_mesh_renderer_and_shows_only_what_its_mode_uses()
+    {
+        var component = ComponentEditing.Find("cable");
+        var (scene, hook, node) = (new Scene(), new Node("Hook"), new Node("Wire"));
+        scene.Root.Add(hook);
+        scene.Root.Add(node);
+        ComponentEditing.AddDefault(node, component, Assets);
+        Assert.NotNull(node.Components!.MeshRenderer);
+        Assert.Contains("breakTension", Shown());
+        Assert.Contains("endOffset", Shown());
+        Assert.DoesNotContain("endNodeOffset", Shown());
+
+        component.Set(node, new JsonObject { ["mode"] = "Static", ["endNode"] = hook.Id.ToString(), ["length"] = 4 }, Assets);
+        Assert.Equal(["mode", "startNode", "startOffset", "startFree", "endNode", "endNodeOffset", "endFree", "length", "segments", "radius", "sides", "smoothness", "metersPerV"],
+            Shown().Order(Comparer<string>.Create((a, b) => Index(a).CompareTo(Index(b)))));
+        Assert.Throws<ArgumentException>(() => component.Set(node, new JsonObject { ["endNode"] = Guid.NewGuid().ToString() }, Assets));
+        Assert.Throws<ArgumentException>(() => component.Set(node, new JsonObject { ["radius"] = 0 }, Assets));
+
+        int Index(string name) => component.Fields.Select(field => field.Name).ToList().IndexOf(name);
+        string[] Shown()
+        {
+            var settings = component.Serialize(component.Get(node)!);
+            return [.. component.Fields.Select(field => field.Name).Where(name => EditorApp.ShowsField(node, component, name, settings))];
+        }
+    }
+
+    [Fact]
+    public void Dragging_the_end_of_a_cable_moves_its_anchor_on_the_node_that_holds_it()
+    {
+        var (scene, hook) = (new Scene(), new Node("Hook"));
+        hook.Transform.Position = new(4, 1, 0);
+        hook.Transform.Scale = new(2);
+        scene.Root.Add(hook);
+        var node = scene.CreateCable("Wire", new(0, 2, 0), new(3, 2, 0), new());
+
+        node.Components = node.Components! with { Cable = CableEditing.Move(node, CableEnd.End, new(5, 2, 0)) };
+        Assert.Equal(new(5, 0, 0), node.Components.Cable!.EndOffset);
+        node.Components = node.Components with { Cable = node.Components.Cable with { EndNode = hook.Id.ToString() } };
+        node.Components = node.Components with { Cable = CableEditing.Move(node, CableEnd.End, new(4, 3, 0)) };
+        Assert.Equal(new(0, 1, 0), node.Components.Cable!.EndNodeOffset);
+        // The resting shape in Edit mode, which the picking ray also meets.
+        Assert.Equal(new(4, 3, 0), node.Runtime.Cable!.Points[^1]);
+        node.AddMeshRenderer(null, null!);
+        var hits = JsonSerializer.SerializeToNode(new SceneRays(Assets).Cast(scene, new(new(0, 2, 5), -Vector3.UnitZ), RaycastPrecision.Triangles, 20, false, false))!["hits"]!.AsArray();
+        Assert.Equal(node.Id.ToString(), Assert.Single(hits)!["nodeId"]!.ToString());
+    }
+
+    [Fact]
+    public void The_wind_zone_inspector_shows_only_what_its_mode_uses()
+    {
+        var component = ComponentEditing.Find("windZone");
+        var node = new Node("Fan");
+        ComponentEditing.AddDefault(node, component, Assets);
+        string[] gusts = ["gustiness", "gustFrequency", "turbulence", "layerMask"];
+        Assert.Equal(["mode", "size", "direction", "strength", "falloff", .. gusts], Shown());
+        component.Set(node, new JsonObject { ["mode"] = "Radial" }, Assets);
+        Assert.Equal(["mode", "radius", "strength", "falloff", .. gusts], Shown());
+        component.Set(node, new JsonObject { ["mode"] = "Vortex", ["lift"] = 2 }, Assets);
+        Assert.Equal(["mode", "radius", "height", "strength", "falloff", "lift", "pull", .. gusts], Shown());
+        Assert.Equal(2, node.Components!.WindZone!.Lift);
+        Assert.Throws<ArgumentException>(() => component.Set(node, new JsonObject { ["falloff"] = 2 }, Assets));
 
         string[] Shown()
         {

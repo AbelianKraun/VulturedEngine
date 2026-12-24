@@ -6,6 +6,7 @@ public sealed partial class AppServices
 {
     private readonly List<(Node Node, Animator Animator)> _advancing = [];
     private readonly List<(Node Node, SpriteAnimator Animator)> _flipping = [];
+    private List<SpringBones> _springs = [], _lastSprings = [];
 
     /// <summary>
     /// The Sprite animator of <paramref name="node"/>, or null when it has none: its clips, the one that plays, the speed
@@ -43,6 +44,7 @@ public sealed partial class AppServices
         void Raise(Node node, IReadOnlyList<AnimationEvent> events)
         {
             if (events.Count == 0) return;
+            for (var index = 0; index < events.Count; index++) Surfaces.OnAnimationEvent(node, events[index]);
             foreach (var script in scripts.On(node).ToArray())
                 for (var index = 0; index < events.Count && !script.Context.Ending; index++)
                 {
@@ -62,18 +64,54 @@ public sealed partial class AppServices
     internal GroundProbe? Ground { get; init; }
 
     /// <summary>
+    /// The Spring bones component of <paramref name="node"/> at runtime, or null when it has none: its settings, the bones
+    /// that swing and <see cref="SpringBones.Reset"/>. Add or remove the component through <see cref="Node.Components"/>.
+    /// </summary>
+    public SpringBones? GetSpringBones(Node node) => node.Runtime.SpringBones;
+
+    /// <summary>
     /// Applies the constraints of every animator, once physics, tweens and the characters have moved the nodes they follow
-    /// and before the scripts' LateUpdate, which so reads the final pose.
+    /// and before the scripts' LateUpdate, which so reads the final pose. The spring bones swing last, over that pose.
     /// </summary>
     internal void SolveConstraints(float seconds)
     {
+        GatherSprings();
         foreach (var (node, animator) in Animators)
         {
-            if (animator.Constraints.Count == 0) continue;
-            animator.Ground = CharacterAbove(node)?.Character is { IsGrounded: false } ? null : Ground;
+            if (animator.Constraints.Count > 0) animator.Ground = CharacterAbove(node)?.Character is { IsGrounded: false } ? null : Ground;
             animator.SolveConstraints(seconds);
         }
+        // Nodes without an Animator may hang from the bones of one.
+        foreach (var springs in _springs)
+            if (springs.OnNodes) springs.SolveNodes(seconds);
     }
+
+    private void GatherSprings()
+    {
+        (_springs, _lastSprings) = (_lastSprings, _springs);
+        _springs.Clear();
+        Collect(_scene.Root);
+        // One that was removed or hidden leaves its bones as animated, and starts over when it comes back.
+        foreach (var springs in _lastSprings)
+            if (!_springs.Contains(springs)) springs.Release();
+        foreach (var animator in Animators.Values) animator.Springs.Clear();
+        foreach (var springs in _springs)
+        {
+            springs.Attach(Animators);
+            springs.Blow(AirAt(springs.Node, springs.Settings.GlobalWind));
+            springs.Host?.Springs.Add(springs);
+        }
+
+        void Collect(Node node)
+        {
+            if (!node.Visible) return;
+            if (node.Components?.SpringBones is not null && node.Runtime.SpringBones is { } springs && springs.Refresh()) _springs.Add(springs);
+            foreach (var child in node.Children) Collect(child);
+        }
+    }
+
+    /// <summary>The scene's wind where <paramref name="node"/> is, in m/s.</summary>
+    private Vector3 AirAt(Node node, bool global) => _scene.Wind.At(node.WorldMatrix.Translation, node.LayerMask, global);
 
     private (Node Node, Physics.CharacterController Character)? CharacterAbove(Node node)
     {

@@ -39,6 +39,8 @@ public static partial class SceneSerializer
             DecalsEnabled = scene.DecalsEnabled ? null : false,
             Landscape = scene.Landscape,
             Gravity2D = scene.Gravity2D == Scene.DefaultGravity2D ? null : scene.Gravity2D,
+            SurfaceEffects = scene.SurfaceEffects.IsDefault ? null : scene.SurfaceEffects,
+            Wind = scene.Wind.Settings == new WindSettings() ? null : scene.Wind.Settings,
             Timeline = scene.Timeline,
             StreamingZones = scene.StreamingZones.Length == 0 ? null : scene.StreamingZones,
             Cameras = scene.Cameras.Settings == new CameraDirectorSettings() ? null : scene.Cameras.Settings,
@@ -102,6 +104,8 @@ public static partial class SceneSerializer
         scene.DecalsEnabled = document.DecalsEnabled ?? true;
         scene.Landscape = document.Landscape;
         scene.Gravity2D = document.Gravity2D ?? Scene.DefaultGravity2D;
+        if (document.SurfaceEffects is { } surfaces) scene.SurfaceEffects = surfaces;
+        if (document.Wind is { } wind) scene.Wind.Settings = wind;
         scene.Timeline = document.Timeline;
         scene.StreamingZones = document.StreamingZones ?? [];
         if (document.Cameras is { } cameras) scene.Cameras.Settings = cameras;
@@ -238,6 +242,7 @@ public static partial class SceneSerializer
         {
             Enabled = r.Fog.Enabled, Density = r.Fog.Density, HeightFalloff = r.Fog.HeightFalloff, BaseHeight = r.Fog.BaseHeight,
             Albedo = Vec(r.Fog.Albedo), Anisotropy = r.Fog.Anisotropy, Wind = Vec(r.Fog.Wind), NoiseStrength = r.Fog.NoiseStrength,
+            FollowWind = r.Fog.FollowWind,
             Volumes = r.Fog.Volumes.IsEmpty ? null : [.. r.Fog.Volumes.ToArray().Select(v => v.Blend == FogVolumeBlend.Clear
                 ? new FogVolumeDto(Vec(v.Center), Vec(v.HalfExtents), 0, v.IsSphere, v.Amount)
                 : new FogVolumeDto(Vec(v.Center), Vec(v.HalfExtents), v.Amount, v.IsSphere))],
@@ -273,6 +278,7 @@ public static partial class SceneSerializer
             target.Anisotropy = fog.Anisotropy;
             target.Wind = Vec(fog.Wind);
             target.NoiseStrength = fog.NoiseStrength;
+            target.FollowWind = fog.FollowWind;
             target.SetVolumes([.. (fog.Volumes ?? []).Select(v => (v.Sphere, v.Clearing) switch
             {
                 (true, { } clearing) => FogVolume.ClearSphere(Vec(v.Center), v.HalfExtents.X, clearing),
@@ -365,6 +371,8 @@ public static partial class SceneSerializer
         public float Anisotropy { get; set; } = Defaults.Anisotropy;
         public Vec3Dto Wind { get; set; } = Vec(Defaults.Wind);
         public float NoiseStrength { get; set; } = Defaults.NoiseStrength;
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool FollowWind { get; set; }
         public List<FogVolumeDto>? Volumes { get; set; }
     }
 
@@ -412,6 +420,9 @@ public static partial class SceneSerializer
         public bool? DecalsEnabled { get; set; }
         public LandscapeSettings? Landscape { get; set; }
         public Vector2? Gravity2D { get; set; }
+        public SurfaceEffectSettings? SurfaceEffects { get; set; }
+        /// <summary>Gusts of the global wind; its velocity is in the lighting, where scenes always had it.</summary>
+        public WindSettings? Wind { get; set; }
         public SceneSequence? Timeline { get; set; }
         public StreamingZone[]? StreamingZones { get; set; }
         public CameraDirectorSettings? Cameras { get; set; }

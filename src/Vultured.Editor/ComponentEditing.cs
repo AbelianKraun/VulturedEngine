@@ -56,6 +56,8 @@ internal sealed record ComponentField(string Name, Type Type)
             : Type == typeof(BlendSpaceSettings[]) ? "blendSpaces"
             : Type == typeof(AnimatorLayerSettings[]) ? "animatorLayers"
             : Type == typeof(AnimatorConstraintSettings[]) ? "animatorConstraints"
+            : Type == typeof(SpringChainSettings[]) ? "springChains"
+            : Type == typeof(SpringColliderSettings[]) ? "springColliders"
             : Type == typeof(SpriteClip[]) ? "spriteClips"
             : Value.IsDefined(typeof(FlagsAttribute)) ? "flags"
             : Value.IsEnum ? "enum"
@@ -226,6 +228,13 @@ internal static class ComponentEditing
         new("forceZone", "Force zone", typeof(ForceZoneSettings), config => config.ForceZone,
             (config, value) => config with { ForceZone = (ForceZoneSettings?)value },
             (_, value, _) => ((ForceZoneSettings)value).Validate()),
+        new("cable", "Cable", typeof(CableSettings), config => config.Cable,
+            // The tube is drawn through a Mesh Renderer.
+            (config, value) => config with { Cable = (CableSettings?)value, MeshRenderer = value is null ? config.MeshRenderer : config.MeshRenderer ?? new() },
+            (node, value, _) => CheckCable(node, (CableSettings)value)),
+        new("windZone", "Wind zone", typeof(WindZoneSettings), config => config.WindZone,
+            (config, value) => config with { WindZone = (WindZoneSettings?)value },
+            (_, value, _) => ((WindZoneSettings)value).Validate()),
         new("postVolume", "Post volume", typeof(PostVolumeSettings), config => config.PostVolume,
             (config, value) => config with { PostVolume = (PostVolumeSettings?)value },
             (_, value, assets) => CheckPostVolume((PostVolumeSettings)value, assets)),
@@ -284,6 +293,9 @@ internal static class ComponentEditing
         new("mirror", "Planar mirror", typeof(MirrorPlane), config => config.Mirror,
             (config, value) => config with { Mirror = (MirrorPlane?)value },
             (_, value, _) => CheckMirror((MirrorPlane)value)),
+        new("springBones", "Spring bones", typeof(SpringBonesSettings), config => config.SpringBones,
+            (config, value) => config with { SpringBones = (SpringBonesSettings?)value },
+            (_, value, _) => ((SpringBonesSettings)value).Validate()),
         new("animator", "Animator", typeof(AnimatorSettings), config => config.Animator,
             (config, value) => config with { Animator = (AnimatorSettings?)value },
             (_, value, assets) => CheckAnimator((AnimatorSettings)value, assets)),
@@ -905,8 +917,15 @@ internal static class ComponentEditing
         Range(color.W, name, 0, 1);
     }
 
+    private static void CheckCable(Node node, CableSettings settings)
+    {
+        settings.Validate();
+        foreach (var id in new[] { settings.StartNode, settings.EndNode })
+            if (id is not null && FindReference(node, id) is null) throw new ArgumentException("The cable hangs on a node that is not in the scene.");
+    }
+
     private static bool HasMesh(Node node) => node.Components is { MeshRenderer: { } renderer } components
-        && (renderer.Mesh is not null || components.Path is { Geometry: not PathGeometry.None });
+        && (renderer.Mesh is not null || components.Path is { Geometry: not PathGeometry.None } || components.Cable is not null);
 
     /// <summary>The component that replaces the node's Mesh Renderer mesh, or null when the authored mesh is drawn.</summary>
     public static string? MeshDriver(NodeComponents? components) => components switch
@@ -915,6 +934,7 @@ internal static class ComponentEditing
         { SoftBody: not null } => "Soft body",
         { Water.Shape: WaterShape.Mesh } => "Water",
         { Path.Geometry: not PathGeometry.None } => "Spline path",
+        { Cable: not null } => "Cable",
         _ => null,
     };
 
@@ -1006,8 +1026,8 @@ internal static class ComponentEditing
         "meshRenderer" or "sprite" or "tilemap" or "material" or "decal" or "projector" or "mirror" or "camera" or "camera2D" or "virtualCamera" or "cameraShakeSource" or "worldText" or "paint" or "dynamicLayers" or "postVolume" or "reflectionProbe" => "Rendering",
         "directionalLight" or "pointLight" or "spotLight" or "areaLight" or "light2D" or "shadowCaster2D" => "Lighting",
         "particles" or "trail" or "flame" or "electricArc" or "water" or "ripple" => "Effects",
-        "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" or "forceZone" or "rigidBody2D" or "joint2D" or "character2D" => "Physics",
-        "animator" or "spriteAnimator" or "tween" or "path" or "follower" => "Animation",
+        "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" or "forceZone" or "cable" or "windZone" or "rigidBody2D" or "joint2D" or "character2D" => "Physics",
+        "animator" or "springBones" or "spriteAnimator" or "tween" or "path" or "follower" => "Animation",
         "navAgent" => "Navigation",
         "audio" or "acousticZone" or "video" => "Audio and video",
         "widget" => "UI",
@@ -1109,6 +1129,8 @@ internal static class ComponentEditing
             "vehicle.maxSteerDegrees" => "Max steer",
             "animator.play" => "Play on start",
             "spriteAnimator.play" => "Play on start",
+            "springBones.ground" => "Stay above ground",
+            "springBones.windInfluence" => "Scene wind",
             "spriteAnimator.clip" => "Start clip",
             "camera2D.targetNode" => "Follow",
             "camera2D.pixelPerfect" => "Pixel perfect",
@@ -1135,6 +1157,20 @@ internal static class ComponentEditing
             "virtualCamera.dollyPosition" => "Dolly position (0–1)",
             "cameraShakeSource.onAppear" => "Shake when it appears",
             "forceZone.layerMask" => "Body layers",
+            "cable.startNode" => "Start held by",
+            "cable.startFree" => "Start hangs free",
+            "cable.endNode" => "End held by",
+            "cable.endNodeOffset" => "End offset",
+            "cable.endFree" => "End hangs free",
+            "cable.length" => "Length, 0 fits the ends",
+            "cable.layerMask" => "Collides with layers",
+            "cable.breakTension" => "Breaks at, 0 never",
+            "cable.in2D" => "Simulate in 2D",
+            "cable.metersPerV" => "Texture repeat",
+            "forceZone.followWind" or "water.followWind" => "Follow the scene's wind",
+            "windZone.layerMask" => "Layers it moves",
+            "windZone.gustFrequency" => "Gusts per second",
+            "cloth.globalWind" or "particles.globalWind" => "Feel the global wind",
             "reflectionProbe.layerMask" => "Layers in the picture",
             "reflectionProbe.resolution" => "Resolution (px)",
             "reflectionProbe.updateRate" => "Pictures per second",
@@ -1220,7 +1256,7 @@ internal static class ComponentEditing
             + "light2D.radius light2D.innerRadius light2D.height light2D.shadowSoftness pointLight.range spotLight.range areaLight.range areaLight.size fluid.size fluid.emissionRadius fluid.particleRadius fluid.bounds "
             + "virtualCamera.near virtualCamera.far virtualCamera.orthographicSize virtualCamera.followOffset virtualCamera.distance virtualCamera.shoulder "
             + "virtualCamera.collisionRadius virtualCamera.dollyStart virtualCamera.dollyEnd virtualCamera.lookAtOffset cameraShakeSource.innerRadius cameraShakeSource.radius "
-            + "forceZone.size forceZone.radius forceZone.height acousticZone.size acousticZone.radius acousticZone.blend "
+            + "springBones.groundHeight springBones.teleportDistance forceZone.size forceZone.radius forceZone.height cable.startOffset cable.endOffset cable.endNodeOffset cable.length cable.radius cable.metersPerV windZone.size windZone.radius windZone.height acousticZone.size acousticZone.radius acousticZone.blend "
             + "camera2D.offset camera2D.deadZone camera2D.lookAheadLimit camera2D.boundsMin camera2D.boundsMax postVolume.size postVolume.radius postVolume.blendDistance postVolume.focusDistance "
             + "reflectionProbe.size reflectionProbe.radius reflectionProbe.offset reflectionProbe.blendDistance reflectionProbe.projectionSize "
             + "reflectionProbe.projectionOffset reflectionProbe.nearDistance reflectionProbe.farDistance"),
@@ -1232,7 +1268,7 @@ internal static class ComponentEditing
             + "virtualCamera.damping virtualCamera.headingDamping virtualCamera.collisionReturn virtualCamera.aimDamping cameraShakeSource.seconds "
             + "camera2D.lookAhead camera2D.lookAheadSmoothing camera2D.smoothing"),
         ("m/s", "character2D.moveSpeed character2D.jumpSpeed character2D.maxFallSpeed particles.speedMin particles.speedMax character.jumpSpeed character.moveSpeed follower.speed navAgent.speed "
-            + "virtualCamera.dollySpeed water.windSpeed ripple.strength fluid.emissionSpeed body.maxLinearVelocity water.currentSpeed forceZone.maxSpeed"),
+            + "virtualCamera.dollySpeed water.windSpeed ripple.strength fluid.emissionSpeed body.maxLinearVelocity water.currentSpeed springBones.wind forceZone.maxSpeed cable.wind windZone.strength windZone.lift windZone.pull"),
         ("rad/s", "body.maxAngularVelocity"),
         ("m²/s²", "body.sleepThreshold"),
         ("kg·m²", "body.inertiaTensor"),
@@ -1241,7 +1277,8 @@ internal static class ComponentEditing
         ("1/m", "water.absorption fluid.absorption"),
         ("particles/s", "fluid.emissionRate"),
         ("m/s²", "character2D.acceleration character2D.airAcceleration"),
-        ("N", "character2D.pushForce joint2D.breakForce"),
+        ("N", "character2D.pushForce joint2D.breakForce cable.stiffness cable.breakTension"),
+        ("kg/m", "cable.massPerMeter"),
         ("kg", "rigidBody2D.mass character2D.mass body.mass vehicle.mass"),
         ("K", "flame.temperature"),
         ("N·m", "vehicle.peakTorque vehicle.brakeTorque vehicle.handbrakeTorque"),

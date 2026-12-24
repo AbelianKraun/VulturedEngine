@@ -32,7 +32,7 @@
                       ../Vultured/Audio/MusicPlayer.cs;
                       ../Vultured/Audio/SceneAudio.cs;
                       ../Vultured/Audio/AppServices.Audio.cs" />
-    <Compile Include="../Vultured/Tilemaps/*.cs;../Vultured/Physics2D/*.cs;../Vultured/Lights2D/*.cs;../Vultured/Physics/CharacterJumpWindow.cs" />
+    <Compile Include="../Vultured/Tilemaps/*.cs;../Vultured/Surfaces/*.cs;../Vultured/Physics2D/*.cs;../Vultured/Lights2D/*.cs;../Vultured/Physics/CharacterJumpWindow.cs" />
     <Compile Include="../Vultured/Audio/WavFile.cs;
                       ../Vultured/Audio/AudioAttenuation.cs;
                       ../Vultured/Audio/WeatherThunder.cs;
@@ -63,6 +63,8 @@
                       ../Vultured/TexturePaint.cs;
                       ../Vultured/ForceZone.cs;
                       ../Vultured/ForceZoneSettings.cs;
+                      ../Vultured/Wind/*.cs;
+                      ../Vultured/Cables/*.cs;
                       ../Vultured/Water/WaterSettings.cs;
                       ../Vultured/Water/WaterBody.cs;
                       ../Vultured/Water/WaterSurfaceUniforms.cs;

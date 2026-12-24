@@ -105,6 +105,12 @@ try {
         # B blows up the three crates in the tray, V stops the fan and Z reverses the belt (checked in the log below).
         'physics-forces' = @('--scene', 'physics', '--frames', '180', '--input-script',
             '"wait 1;key B down;key V down;key Z down;wait 0.05;key B up;key V up;key Z up"')
+        # U opens the walk over four surfaces, H shoots at the wood and the metal, O freezes the water and I drops more (checked in the log below).
+        'physics-surfaces' = @('--scene', 'physics', '--frames', '300', '--input-script',
+            '"wait 0.1;key U down;wait 0.05;key U up;wait 2;key H down;wait 0.05;key H up;wait 0.1;key H down;wait 0.05;key H up;wait 0.1;key O down;wait 0.05;key O up;wait 0.1;key I down;wait 0.05;key I up"')
+        # Y opens the cable yard, G winds the winch in and J cuts the rope that lies over the bar (checked in the log below).
+        'physics-cables' = @('--scene', 'physics', '--frames', '300', '--input-script',
+            '"wait 0.1;key Y down;wait 0.05;key Y up;wait 2;key G down;wait 0.05;key G up;wait 1;key J down;wait 0.05;key J up"')
         'animation'   = @('--scene', 'animation', '--frames', '75')
         # T makes the mannequin run and G lets it wave with the upper body (checked in the log below).
         'animation-run' = @('--scene', 'animation', '--frames', '240', '--input-script',
@@ -112,6 +118,9 @@ try {
         # C looks closer at the mannequin on the blocks and K adds the constraint that points its arm (checked in the log below).
         'animation-constraints' = @('--scene', 'animation', '--frames', '200', '--input-script',
             '"wait 0.1;key C down;wait 0.05;key C up;wait 0.5;key K down;wait 0.05;key K up"')
+        # C twice looks closer at the caped mannequin and B blows a wind that its spring bones feel (checked in the log below).
+        'animation-springs' = @('--scene', 'animation', '--frames', '200', '--input-script',
+            '"wait 0.1;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.75;key B down;wait 0.05;key B up"')
         'ui'          = @('--scene', 'ui', '--frames', '60')
         # The GUI widget gallery opened over the hall.
         'ui-gallery'  = @('--scene', 'ui', '--frames', '60',
@@ -122,6 +131,10 @@ try {
         # The D-pad moves the cube right and A hops; N then listens for a new key, which H becomes and presses (checked in the log below).
         'ui-input'    = @('--scene', 'ui', '--frames', '150', '--input-script',
             '"wait 0.1;pad DPadRight down;wait 0.3;pad DPadRight up;pad A down;wait 0.1;pad A up;wait 0.7;key N down;wait 0.05;key N up;key H down;wait 0.05;key H up;wait 0.1;key H down;wait 0.05;key H up"')
+        # Z shows the safe area of a phone. A finger dragged beside the widgets looks around, and its button logs where to (checked
+        # in the log below).
+        'ui-phone'    = @('--scene', 'ui', '--frames', '80', '--input-script',
+            '"wait 0.1;key Z down;wait 0.1;key Z up;touch 1 down 640 420;wait 0.05;touch 1 move 740 370;wait 0.05;touch 1 up;wait 0.05;touch 2 down 1160 60;wait 0.05;touch 2 up;wait 0.05;touch 1 down 640 420;wait 0.05;touch 1 move 700 400;wait 0.05;touch 1 up"')
         # The settings menu: the pad turns the music down, the mouse and the keyboard cap the frame rate and put Hop on H, and
         # Escape closes it. H then hops and I opens the menu again (checked in the log below).
         'ui-settings' = @('--scene', 'ui', '--frames', '160', '--input-script',
@@ -212,6 +225,12 @@ try {
             '--input-script', '"wait 0.1;key X down;wait 0.05;key X up"')
         'post-volumes-hall' = @('--scene', 'post', '--frames', '300',
             '--input-script', '"wait 0.1;key X down;wait 0.05;key X up"')
+        # U three times steps from High over Ultra and the script's own Minimal tier to Low: 75 % resolution, no lens effects.
+        'post-low'    = @('--scene', 'post', '--frames', '90', '--input-script',
+            '"wait 0.1;key U down;wait 0.05;key U up;wait 0.05;key U down;wait 0.05;key U up;wait 0.05;key U down;wait 0.05;key U up"')
+        # B draws a wall of saturated glowing swatches once through each tone curve.
+        'post-curves' = @('--scene', 'post', '--frames', '60',
+            '--input-script', '"wait 0.1;key B down;wait 0.05;key B up"')
         'actors'      = @('--scene', 'actors', '--frames', '180')
         # C puts the camera behind the course's character.
         'actors-play' = @('--scene', 'actors', '--frames', '90',
@@ -225,6 +244,12 @@ try {
         # Snow settled (the preset blends over 3 s) under the thin cable: no dotted line of bare squares beneath it.
         'weather-snow' = @('--scene', 'weather', '--frames', '240',
             '--input-script', '"wait 0.1;key Number3 down;wait 0.1;key Number3 up"')
+        # 5 flies to the wind field, where a rolling fan's Wind zone bends the grass, a flag and seeds.
+        'weather-wind' = @('--scene', 'weather', '--frames', '240',
+            '--input-script', '"wait 0.1;key Number5 down;wait 0.1;key Number5 up"')
+        # N has the Behaviour turn the stream into a whirlwind, and G draws the wind as arrows.
+        'weather-wind-vortex' = @('--scene', 'weather', '--frames', '240', '--input-script',
+            '"wait 0.1;key Number5 down;wait 0.1;key Number5 up;key N down;wait 0.1;key N up;key G down;wait 0.1;key G up"')
         'vehicles'    = @('--scene', 'vehicles', '--frames', '120')
         # C puts the chase camera behind the player car.
         'vehicles-chase' = @('--scene', 'vehicles', '--frames', '90',
@@ -295,6 +320,11 @@ try {
             $failed += $name
             continue
         }
+        if ($name -eq 'animation-springs' -and $output -notmatch 'Animation demo: wind 10 m/s, the cape hangs ([3-9]|1\d)\d degrees off the vertical') {
+            Write-Host "FAIL $name : expected the Behaviour's wind in the springs and the cape off the vertical"
+            $failed += $name
+            continue
+        }
         if ($name -eq 'water-boat' -and $output -notmatch 'Boat demo: back on the quay, [3-9]\.\d m/s, heading (2[7-9]|3[0-4])\d') {
             Write-Host "FAIL $name : expected the arrow keys to drive the floating boat to the left"
             $failed += $name
@@ -334,6 +364,19 @@ try {
                 $output -notmatch 'Force zone demo: the belt now runs right, parcel at -1\.1 m' -or
                 $output -notmatch 'Force zone demo: fan off' -or $output -notmatch 'Force zone demo: the explosion pushed 3 crates')) {
             Write-Host "FAIL $name : expected the reversed belt to carry the parcel to its left end and the explosion to push three crates"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'physics-surfaces' -and ($output -notmatch 'the walker steps on wood, wood-step-\d' -or $output -notmatch 'the walker steps on metal, metal-step-\d' -or
+                $output -notmatch 'Metal hit Wood at \d\.\d m/s, wood-crash-\d' -or $output -notmatch 'Metal hit Grass at \d\.\d m/s, metal-hit-\d' -or
+                $output -notmatch 'Behaviour shot Wood\.' -or $output -notmatch 'the walker steps on ice, ice-step-\d')) {
+            Write-Host "FAIL $name : expected steps that follow the floor, the sound of each pair, a shot at the wood and steps on the frozen water"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'physics-cables' -and ($output -notmatch 'Cable demo: Behaviour hung 12 cables' -or
+                $output -notmatch 'Cable demo: the winch goes to 1\.0 m, the rope pulls \d\d\d N' -or $output -notmatch 'Cable demo: cut the rope into 2\.\d m and 2\.\d m')) {
+            Write-Host "FAIL $name : expected twelve cables, a winch with its load on the rope and a rope cut in two"
             $failed += $name
             continue
         }
@@ -422,6 +465,16 @@ try {
             $failed += $name
             continue
         }
+        if ($name -eq 'post-low' -and $output -notmatch 'Quality demo: Low at 75 % \(chosen\)\.') {
+            Write-Host "FAIL $name : expected the Behaviour to step to the Low tier"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'post-curves' -and $output -notmatch 'Tone curve demo: Behaviour shows Aces, Neutral, AgX, AgXPunchy, AgXGolden side by side\.') {
+            Write-Host "FAIL $name : expected the Behaviour to show the tone curves"
+            $failed += $name
+            continue
+        }
         if ($name -eq 'post-volumes-hall' -and $output -notmatch 'Post volume demo: in the hall\. Hall weight 1\.00 .*saturation 0\.75 .*fog 0\.010 .*exposure \+') {
             Write-Host "FAIL $name : expected the hall's overrides at full weight and a brighter automatic exposure"
             $failed += $name
@@ -429,6 +482,11 @@ try {
         }
         if ($name -eq 'weather' -and $output -notmatch 'Electric arc demo: 144 rendered segments\.') {
             Write-Host "FAIL $name : expected three arcs with branches after the Behaviour disabled sparks"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'weather-wind-vortex' -and $output -notmatch 'Fan: Vortex on, wind at the flag was \d+\.\d m/s') {
+            Write-Host "FAIL $name : the Behaviour did not turn the fan's stream into a whirlwind"
             $failed += $name
             continue
         }
@@ -469,7 +527,7 @@ try {
             $failed += $name
             continue
         }
-        if ($name -eq '2d-physics' -and ($output -notmatch 'the hero stepped on the bridge\.' -or $output -notmatch 'the hero took the coin\.' -or
+        if ($name -eq '2d-physics' -and ($output -notmatch 'the hero stepped on the bridge\.' -or $output -notmatch 'the hero steps on grass\.' -or $output -notmatch 'the hero steps on wood\.' -or $output -notmatch 'the hero took the coin\.' -or
                 $output -notmatch 'the hero landed on a one-way platform\.' -or ([regex]::Matches($output, 'stepped on the bridge')).Count -ne 1)) {
             Write-Host "FAIL $name : expected the hero to step on the bridge once, take the coin and land on the platform"
             $failed += $name
@@ -505,6 +563,11 @@ try {
         if ($name -eq 'ui-input' -and
             $output -notmatch '(?s)hop 1 with Gamepad, cube at x 0\.5\d\..*rebind Bound, Hop is on Key/H, 0 conflicts\..*hop 2 with KeyboardMouse') {
             Write-Host "FAIL $name : expected the pad to move the cube and hop, and H to hop once it was bound"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'ui-phone' -and $output -notmatch 'looked 0\.40 right and 0\.20 up with Touch') {
+            Write-Host "FAIL $name : expected a dragged finger to look around and the on-screen button to center the view"
             $failed += $name
             continue
         }

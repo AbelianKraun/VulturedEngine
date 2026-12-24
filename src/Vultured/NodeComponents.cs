@@ -52,14 +52,20 @@ public sealed record NodeComponents
     public Character2DSettings? Character2D { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ForceZoneSettings? ForceZone { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WindZoneSettings? WindZone { get; init; }
     public SurfaceSettings? Surface { get; init; }
     public AnimatorSettings? Animator { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SpringBonesSettings? SpringBones { get; init; }
     public JointSettings? Joint { get; init; }
     public CharacterSettings? Character { get; init; }
     public PathSettings? Path { get; init; }
     public PathFollowerSettings? Follower { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ElectricArcSettings? ElectricArc { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CableSettings? Cable { get; init; }
     public TweenSettings? Tween { get; init; }
     public UiWidgetSettings? Widget { get; init; }
     public SurfacePaintSettings? Paint { get; init; }
@@ -455,6 +461,10 @@ public sealed record ParticleSettings
     public float MaxStretch { get; init; } = 1;
     public float SoftnessDistance { get; init; } = 0.1f;
     public string? Texture { get; init; }
+    /// <inheritdoc cref="ParticleEmitter.WindInfluence"/>
+    public float WindInfluence { get; init; } = 1;
+    /// <inheritdoc cref="ParticleEmitter.GlobalWind"/>
+    public bool GlobalWind { get; init; }
 }
 
 public sealed record FlameSettings
@@ -552,6 +562,9 @@ public sealed record BodySettings
     public float StaticFriction { get; init; } = 0.6f;
     public float DynamicFriction { get; init; } = 0.5f;
     public float Restitution { get; init; } = 0.1f;
+    /// <summary>What the body is made of: the asset key of a <see cref="SurfaceType"/>, or a name a script registered.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Surface { get; init; }
     public float LinearDamping { get; init; }
     public float AngularDamping { get; init; } = 0.05f;
     public CollisionDetection CollisionDetection { get; init; }

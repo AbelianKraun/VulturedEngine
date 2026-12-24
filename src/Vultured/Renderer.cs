@@ -130,6 +130,7 @@ public sealed unsafe partial class Renderer : IDisposable
         public GpuShadowArray LocalShadows;
         public Vector4 ReflectionProbeCount;
         public ReflectionProbeArray ReflectionProbes;
+        public WindField Wind;
 
         internal static FrameUniforms ForCamera(Camera camera, Extent2D extent)
         {
@@ -215,7 +216,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly FlameRenderer _flames;
     private readonly WorldTextRenderer _worldText;
     private readonly TerrainRenderer _terrain;
-    private readonly RenderTarget _shadowMap;
+    private RenderTarget _shadowMap;
     private readonly Sampler _shadowSampler;
     private readonly Sampler _sceneDepthSampler;
     private readonly Texture _flatNormalMap;
@@ -327,7 +328,8 @@ public sealed unsafe partial class Renderer : IDisposable
         _swapchain = new Swapchain(gd, window.FramebufferSize, vsync);
         _vsync = vsync;
         _profiler = new GpuProfiler(gd, FramesInFlight, Timings);
-        _post = new PostProcess(gd, _swapchain.Extent, _swapchain.Format, _profiler);
+        _pictureExtent = _swapchain.Extent;
+        _post = new PostProcess(gd, _pictureExtent, _swapchain.Format, _profiler);
         CreateRenderTargets();
         _window.FramebufferResize += _ => _resized = true;
 
@@ -615,9 +617,11 @@ public sealed unsafe partial class Renderer : IDisposable
         var lighting = FrameLighting.From(environment, sun);
         var size = _window.FramebufferSize;
         if (size.X == 0 || size.Y == 0) return false;
+        UseTier(camera);
 
         _weather = weather;
         _weatherState = weather?.Current ?? default;
+        PrepareWind(in environment, camera.Position);
         items = _rectQuads.Compose(items, rectLights);
 
         ref var frame = ref _frames[_frameIndex];
@@ -659,9 +663,9 @@ public sealed unsafe partial class Renderer : IDisposable
         {
             WriteSceneDepthDescriptor(frame.DescriptorSet, _depth, _resolvedDepth);
             WriteImage(frame.DescriptorSet, 19, _fog.Sampler, _fog.View);
-            var frameLighting = ApplyWeather(PrepareAtmosphere(camera, in lighting, _swapchain.Extent));
+            var frameLighting = ApplyWeather(PrepareAtmosphere(camera, in lighting, _pictureExtent));
             var viewLights = WeatherLights(pointLights, electricArcs, uint.MaxValue);
-            uniforms = BuildUniforms(camera, _swapchain.Extent, _frameIndex, in frameLighting, viewLights, spotLights, rectLights);
+            uniforms = BuildUniforms(camera, _pictureExtent, _frameIndex, in frameLighting, viewLights, spotLights, rectLights);
             PrepareLocalShadows(ref uniforms, frame.DescriptorSet, items, terrainVisible: true);
             SetAtmosphereUniforms(ref uniforms);
             PrepareWeather(ref uniforms, frame.DescriptorSet, camera);
@@ -673,17 +677,17 @@ public sealed unsafe partial class Renderer : IDisposable
             uniforms.ScreenSpace.W = 1f / MathF.Max(AppliedExposure(null, PostProcessing), 1e-4f);
             PrepareDdgi(frame.DescriptorSet, ref uniforms);
             uniforms.FogGrid = PrepareFog(camera, in uniforms);
-            _sun = ProjectSun(in uniforms, _swapchain.Extent, GodRayStrength, LensFlareStrength);
+            _sun = ProjectSun(in uniforms, _pictureExtent, GodRayStrength, LensFlareStrength);
             var visibleDecals = PrepareDecals(ref frame, ref uniforms, camera.Position, uint.MaxValue);
             var projectorsInView = PrepareProjectors(ref frame, ref uniforms, items, uint.MaxValue);
             UploadViewUniforms(in frame, in uniforms);
             lap = Timings.Lap("Uniforms, light clusters", lap);
-            Classify(items, camera, uniforms.ViewProjection, _swapchain.Extent);
+            Classify(items, camera, uniforms.ViewProjection, _pictureExtent);
             PrepareParticles(_frameIndex, camera, uniforms.ViewProjection, emitters, flames);
             PrepareTrails(_frameIndex, camera, uniforms.ViewProjection, trails);
             PrepareObjects(ref frame, rayItems: UseRayGeometry ? items : default);
             PrepareSprites(_frameIndex, camera, in uniforms.ViewProjection, uint.MaxValue, debugView);
-            var textDraws = _worldText.Prepare(_frameIndex, camera, uniforms.ViewProjection, _swapchain.Extent.Height,
+            var textDraws = _worldText.Prepare(_frameIndex, camera, uniforms.ViewProjection, _pictureExtent.Height,
                 new Vector4(frameLighting.SkyHorizon, Math.Max(0, WorldTextFogDensity)), worldTexts);
             Stats = Stats with
             {
@@ -697,7 +701,7 @@ public sealed unsafe partial class Renderer : IDisposable
         }
         else
         {
-            var frameLighting = ApplyWeather(PrepareAtmosphere(camera, in lighting, _swapchain.Extent));
+            var frameLighting = ApplyWeather(PrepareAtmosphere(camera, in lighting, _pictureExtent));
             PrepareIbl(in frameLighting);
             _skinning.Packing.Clear();
             foreach (var item in items) _skinning.Packing.Add(item);
@@ -938,18 +942,19 @@ public sealed unsafe partial class Renderer : IDisposable
             uniforms.ShadowTiles = source.ShadowTiles;
             uniforms.LocalShadows = source.LocalShadows;
         }
-        else FillShadowUniforms(ref uniforms, camera, extent, lighting.ShadowDistance, sunDirection);
+        else FillShadowUniforms(ref uniforms, camera, extent, lighting.ShadowDistance * Tier.ShadowDistance, sunDirection, _shadowMap.Extent.Width);
 
         var lightCount = _lights.Update(bufferSlot, camera, (float)extent.Width / extent.Height, pointLights, spotLights, rectLights, _localShadows);
         uniforms.LightGrid = new Vector4(LightClusters.TilesX, LightClusters.TilesY, LightClusters.Slices, lightCount);
         if (SupportsRayQuery && RayTracing.Shadows && sharedShadows is null)
             uniforms.RayShadowLights = SelectRayShadowLights(pointLights.Length, spotLights.Length, lightCount);
         uniforms.ReflectionProbeCount.X = ReflectionProbes.Fill(camera.Position, _probeMaps.Mips, _capturingProbe, uniforms.ReflectionProbes);
+        uniforms.Wind = _wind;
         return uniforms;
     }
 
     internal static void FillShadowUniforms(ref FrameUniforms uniforms, Camera camera, Extent2D extent,
-        float distance, Vector3 sunDirection)
+        float distance, Vector3 sunDirection, uint resolution = ShadowMapSize)
     {
         var shadowDistance = Math.Clamp(distance, camera.Near * 2, camera.Far);
         Span<float> splits = stackalloc float[ShadowCascades.Count];
@@ -959,7 +964,7 @@ public sealed unsafe partial class Renderer : IDisposable
         for (var i = 0; i < splits.Length; i++)
         {
             var cascade = ShadowCascades.Fit(
-                camera, aspect, sliceNear, splits[i], sunDirection, ShadowMapSize, casterReach: shadowDistance);
+                camera, aspect, sliceNear, splits[i], sunDirection, resolution, casterReach: shadowDistance);
             uniforms.LightViewProjection[i] = cascade.ViewProjection;
             uniforms.CascadeSplits[i] = splits[i];
             uniforms.CascadeTexels[i] = cascade.TexelSize;
@@ -993,7 +998,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _vk.BeginCommandBuffer(cmd, in beginInfo).ThrowOnError("vkBeginCommandBuffer");
         _profiler.BeginFrame(cmd, _frameIndex);
         _terrain.RecordUploads(cmd, _frameIndex);
-        _terrain.RecordGrassInteraction(cmd, _frameIndex, _motionSeconds, _profiler);
+        _terrain.RecordGrassInteraction(cmd, _frameIndex, _motionSeconds, in _wind, _profiler);
         if (_gd.HasTextureUpdates)
         {
             var uploads = _profiler.Begin(cmd, "Texture uploads");
@@ -1020,7 +1025,7 @@ public sealed unsafe partial class Renderer : IDisposable
         RecordWeatherDepth(cmd);
         InitializeCloudTargets(cmd);
         _fog.Record(cmd, _frameIndex, frameSet, _profiler);
-        RecordScreenSpace(cmd, frameSet, _swapchain.Extent, in uniforms);
+        RecordScreenSpace(cmd, frameSet, _pictureExtent, in uniforms);
         var debugView = DebugViewOf(null);
         RecordScenePass(cmd, frameSet, camera, _post.Hdr, _depth, _multisampledColor, _resolvedDepth, refraction, debugView: debugView);
         if (_screenSsr) _screenPasses!.CaptureHdr(cmd, _post.Hdr, _profiler);
@@ -1647,11 +1652,11 @@ public sealed unsafe partial class Renderer : IDisposable
     [MemberNotNull(nameof(_depth))]
     private void CreateRenderTargets()
     {
-        _depth = RenderTarget.Depth(_gd, _swapchain.Extent, _samples);
-        _resolvedDepth = _samples == SampleCountFlags.Count1Bit ? null : RenderTarget.DepthResolve(_gd, _swapchain.Extent);
+        _depth = RenderTarget.Depth(_gd, _pictureExtent, _samples);
+        _resolvedDepth = _samples == SampleCountFlags.Count1Bit ? null : RenderTarget.DepthResolve(_gd, _pictureExtent);
         _multisampledColor = _samples == SampleCountFlags.Count1Bit
             ? null
-            : RenderTarget.MultisampledColor(_gd, _swapchain.Extent, RenderTarget.HdrFormat, _samples);
+            : RenderTarget.MultisampledColor(_gd, _pictureExtent, RenderTarget.HdrFormat, _samples);
     }
 
     private void DestroyRenderTargets()
@@ -1668,14 +1673,9 @@ public sealed unsafe partial class Renderer : IDisposable
         if (size.X == 0 || size.Y == 0) return;
 
         _swapchain.Recreate(size);
-        DestroyCloudTargets();
-        Fog.ResetHistory();
-        DestroyRenderTargets();
-        CreateRenderTargets();
-        WriteSceneDepthDescriptors();
-        CreateCloudTargets();
-        _screenPasses?.Resize();
-        _post.Resize(_swapchain.Extent);
+        // The next frame draws the picture at the size its tier asks for.
+        _pictureExtent = _swapchain.Extent;
+        ResizePicture();
         ReleaseBackdrop();
         DestroyRenderFinishedSemaphores();
         CreateRenderFinishedSemaphores();
@@ -1768,6 +1768,7 @@ public sealed unsafe partial class Renderer : IDisposable
         ReleaseLightmaps();
         _emptyLightmapUvs.Dispose();
         ReleaseLayerSurfaces();
+        foreach (var mesh in _hostedMeshes) mesh.ReleaseCopies();
         _emptyLayerData.Dispose();
         _whiteTexture.Dispose();
         _lights.Dispose();

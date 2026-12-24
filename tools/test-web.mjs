@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { checkPhonePage } from "./web-phone-checks.mjs";
 
 const [directory, url = "http://localhost:8080/", compression] = process.argv.slice(2);
 if (!directory) throw new Error("Usage: node tools/test-web.mjs <published Web example directory> [server URL] [--precompressed]");
@@ -45,6 +46,7 @@ const { createRuntime, fetchFile, fetchPack, startPlayer } = await import(new UR
 
 const { nextMip } = await import(new URL("webgpu.js", site));
 await checkAudioGraph();
+await checkPhonePage(site);
 const texels = new Uint8Array([0, 0, 0, 10, 255, 255, 255, 210, 0, 0, 0, 80]);
 assert.deepEqual([...nextMip(texels, 3, 1, false).rgba], [85, 85, 85, 100]);
 assert.deepEqual([...nextMip(texels, 3, 1, true).rgba], [156, 156, 156, 100]);
@@ -108,6 +110,7 @@ let particleCalls = 0;
 let trails;
 let spriteDraws;
 let picture;
+let detail;
 const spriteChunks = new Map();
 let nextSpriteChunk = 1;
 let trailCalls = 0;
@@ -164,6 +167,9 @@ const player = await startPlayer(await createRuntime(), {
     meteredPicture: () => new Uint8Array(),
     pixelPicture(...values) {
         picture = values;
+    },
+    pictureDetail(...values) {
+        detail = values;
     },
     surfaceGraphs(rows) {
         assert.ok(rows.byteLength >= 32 && rows.byteLength % 32 === 0);
@@ -311,8 +317,8 @@ const player = await startPlayer(await createRuntime(), {
         decalImageLayers.push(layer);
     },
     loadingStatus(name) { statuses.push(name); },
-    windowApply(fullscreen, width, height, frameRateCap, title) { windowRequests.push({ fullscreen, width, height, frameRateCap, title }); },
-    windowMeasure: () => [960, 540, 1920, 1080],
+    windowApply(fullscreen, width, height, frameRateCap, title, maxPixelRatio, orientation) { windowRequests.push({ fullscreen, width, height, frameRateCap, title, maxPixelRatio, orientation }); },
+    windowMeasure: () => [960, 540, 1920, 1080, 0, 0, 0, 0],
     addSound(id, channels, rate, pcm) {
         assert.equal(channels, 1);
         assert.equal(rate, 22050);
@@ -430,7 +436,8 @@ const player = await startPlayer(await createRuntime(), {
         spriteDraws = {
             batches: list, only2D: only2D === 1, shadowEdges: edges.byteLength / 32,
             lights: Array.from({ length: count2D }, (_, i) => ({ type: lightValues[i * 36 + 3], x: lightValues[i * 36], softness: lightValues[i * 36 + 11], row: lightValues[i * 36 + 16], image: lightValues[i * 36 + 22] })),
-            instance: i => ({ x: values[i * 28], y: values[i * 28 + 1], width: values[i * 28 + 4], uv: [...values.subarray(i * 28 + 12, i * 28 + 16)], color: [...values.subarray(i * 28 + 20, i * 28 + 24)] }),
+            instance: i => ({ x: values[i * 28], y: values[i * 28 + 1], width: values[i * 28 + 4],
+                center: [0, 1].map(k => values[i * 28 + k] + (values[i * 28 + 4 + k] + values[i * 28 + 8 + k]) / 2), uv: [...values.subarray(i * 28 + 12, i * 28 + 16)], color: [...values.subarray(i * 28 + 20, i * 28 + 24)] }),
         };
     },
     drawTrails(vertices, batches) {
@@ -1320,6 +1327,27 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     assert.equal(spriteDraws, undefined, "Removing the node removes its bodies and sprites.");
 }
 
+// 9 hangs a static wire and a simulated rope over a beam; the next press cuts the rope and the third removes them.
+{
+    const before = new Set(meshes.keys());
+    key("Number9");
+    const added = () => [...meshes.keys()].filter(id => !before.has(id));
+    const drawn = () => submissions.filter(draw => added().includes(draw.mesh));
+    assert.equal(drawn().length, 3, "The beam, the wire and the rope draw.");
+    const moved = () => new Map(added().map(id => [id, meshUpdates.get(id) ?? 0]));
+    const start = moved();
+    for (let step = 0; step < 20; step++) frame();
+    const busy = [...moved()].filter(([id, updates]) => updates > start.get(id));
+    assert.equal(busy.length, 1, "Only the simulated rope uploads its tube.");
+    assert.ok(busy[0][1] - start.get(busy[0][0]) >= 19, "It uploads once a frame.");
+    key("Number9");
+    frame();
+    assert.equal(drawn().length, 4, "Cut makes two ropes of one.");
+    key("Number9");
+    frame();
+    assert.equal(drawn().length, 0, "Removing the node removes its cables.");
+}
+
 // 8 hangs a wall lit by 2D lights alone, with shadows from two discs; the next press sharpens them and lets the scene's
 // lights in, and the third removes the wall.
 {
@@ -1343,10 +1371,54 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     assert.equal(spriteDraws, undefined, "Removing the node removes its lights.");
 }
 
-while (frames < 2000) frame();
+// 0 swings a tail of six discs on spring bones from a peg that moves a metre and stops; the ball beside it holds it off.
+// The next press blows a wind at it, and the third removes it.
+{
+    key("Number0");
+    const tail = () => Array.from({ length: spriteDraws.batches.reduce((sum, batch) => sum + batch.count, 0) }, (_, i) => spriteDraws.instance(i).center)
+        .sort((a, b) => b[1] - a[1]);
+    for (let step = 0; step < 20; step++) frame();
+    let discs = tail();
+    assert.equal(discs.length, 6);
+    assert.ok(discs[0][0] - discs[5][0] > 0.1, "The end of the tail is late.");
+    for (let step = 0; step < 240; step++) frame();
+    discs = tail();
+    assert.ok(Math.hypot(discs[0][0], discs[0][1] - 3) < 1e-4, "The first disc stays on the peg.");
+    for (const [x, y] of discs) assert.ok(Math.hypot(x - 0.25, y - 2.2) > 0.29, "The tail rests outside the ball.");
+    const rest = discs[5][0];
+    frame();
+    assert.ok(Math.abs(tail()[5][0] - rest) < 1e-4, "The tail comes to rest.");
+    key("Number0");
+    for (let step = 0; step < 120; step++) frame();
+    assert.ok(tail()[5][0] < rest - 0.2, "The wind a script sets blows the tail.");
+    key("Number0");
+    frame();
+    assert.equal(spriteDraws, undefined, "Removing the node removes its springs.");
+}
+
+// The comma steps from High to Ultra and on to Low, whose settings reach the picture, the shadow map, the fog grid and the post pass.
+{
+    const size = () => frameValues.slice(72, 74);
+    assert.deepEqual([detail, picture], [[1024, 160, 90], [0, 0, 0, 0, 0]], "High draws the scene as authored.");
+    key("Comma");
+    assert.deepEqual([detail, picture], [[1536, 160, 90], [0, 0, 0, 0, 0]], "Ultra sharpens the shadows.");
+    frame();
+    key("Comma");
+    assert.deepEqual([detail, picture], [[512, 80, 45], [600, 450, 0, 0, 0]], "Low draws less and stretches it over the canvas.");
+    assert.deepEqual(size(), [600, 450]);
+    frame();
+    key("Comma");
+    assert.deepEqual(detail.slice(1), [160, 90], "Medium keeps the fog grid.");
+    frame();
+    key("Comma");
+    assert.deepEqual([detail, size()], [[1024, 160, 90], [800, 600]]);
+    frame();
+}
+
+while (frames < 2400) frame();
 player.Unload();
 assert.equal(waters.size, 0, "Unloading releases the water.");
-assert.equal(frames, 2000);
+assert.equal(frames, 2400);
 assert.equal(meshes.size, 0);
 assert.equal(textures.size, 0);
 assert.equal(spriteChunks.size, 0, "Unloading releases the tilemap chunks.");
@@ -1354,8 +1426,42 @@ assert.equal(videos.size, 0);
 assert.equal(playedAudio, 1);
 
 const settings = JSON.parse(manifest);
+// On a phone: fullscreen with the first tap, the preset's sharpness, and the on-screen stick beside the notch.
+player.Device(true, true, true);
 player.Load(pack, JSON.stringify({ ...settings, additive: ["Accent"] }), font, false);
 frame(0);
+assert.deepEqual([windowRequests.at(-1).fullscreen, windowRequests.at(-1).maxPixelRatio], [true, 1.5]);
+player.SafeArea(60, 0, 60, 20);
+frame();
+const phoneEye = () => { frame(); return frameValues.slice(48, 51); };
+const phoneView = () => { frame(); return frameValues.slice(0, 16); };
+const rested = phoneEye();
+// One finger on the stick, 16 units in from the notch and 72 up from the home bar, and one that looks around beside it.
+player.Touch(1, 0, 146, 438);
+frame();
+player.Touch(1, 1, 146, 380);
+assert.notDeepEqual(phoneEye(), rested, "The stick walks.");
+player.Touch(1, 2, 146, 380);
+frame();
+const arrived = [phoneEye(), phoneView()];
+assert.deepEqual(phoneEye(), arrived[0]);
+player.Touch(2, 0, 420, 200);
+frame();
+player.Touch(2, 1, 460, 190);
+frame();
+player.Touch(2, 2, 460, 190);
+assert.notDeepEqual(phoneView(), arrived[1], "A drag stands for the mouse in an action with the role Look.");
+assert.deepEqual(phoneEye(), arrived[0]);
+// A pad works beside the fingers, and is gone when it leaves.
+player.GamepadConnected(0, "Test pad", true);
+player.GamepadState(0, 0, 1, 0, 0, 0, 0, 0);
+frame();
+assert.notDeepEqual(phoneEye(), arrived[0], "The left stick walks as the finger does.");
+player.GamepadDisconnected(0);
+frame();
+assert.deepEqual(phoneEye(), phoneEye());
+player.Suspend();
+player.Device(false, false, false);
 assert.equal(meshes.size, baseMeshes + 2);
 assert.equal(voices.size, 1);
 player.Unload();
@@ -1364,7 +1470,7 @@ assert.equal(voices.size, 0);
 assert.equal(sounds.size, 0);
 
 const assemblies = (await readFile(new URL("_framework/assemblies.txt", site), "utf8")).trim().split(/\r?\n/);
-const startup = ["index.html", "vultured.js", "vultured-runtime.js", "webgpu.js", "media.js", "storage.js", "window.js", "mesh.wgsl", "game.pack.json", "player.json",
+const startup = ["index.html", "vultured.js", "vultured-runtime.js", "webgpu.js", "media.js", "storage.js", "window.js", "input.js", "page.js", "mesh.wgsl", "game.pack.json", "player.json",
     "Inter-Regular.ttf",
     ...["assemblies.txt", "dotnet.js", "dotnet.native.js", "dotnet.runtime.js", "vultured.wasm", ...assemblies]
         .map(file => `_framework/${file}`)];

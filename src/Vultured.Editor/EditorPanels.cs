@@ -344,7 +344,8 @@ internal sealed partial class EditorApp
         { Flame: not null } => EditorIcon.Flame,
         { ElectricArc: not null } => EditorIcon.Zap,
         { Fluid: not null } => EditorIcon.GlassWater,
-        { Path: not null } or { Follower: not null } => EditorIcon.Spline,
+        { WindZone: not null } => EditorIcon.Wind,
+        { Path: not null } or { Follower: not null } or { Cable: not null } => EditorIcon.Spline,
         { Widget: not null } => EditorIcon.PanelsTopLeft,
         { WorldText: not null } => EditorIcon.Type,
         { Animator: not null } => EditorIcon.Box,
@@ -809,6 +810,7 @@ internal sealed partial class EditorApp
         _buildIcon = build.Icon ?? "";
         _buildConfiguration = build.Configuration;
         _buildTextureQuality = build.TextureQuality.ToString();
+        _buildWeb = build.Web ?? new();
         _buildRuntime = build.Runtime ?? PlayerPublish.DefaultRid;
         _buildScenes.Clear();
         _buildScenes.UnionWith((build.Scenes ?? [settings.StartupScene]).Where(_scenes.Contains));
@@ -890,7 +892,7 @@ internal sealed partial class EditorApp
             _project.Settings.Build?.ExtraAssets,
             Company: Optional(_buildCompany), BundleId: Optional(_buildBundleId), Copyright: Optional(_buildCopyright),
             Description: Optional(_buildDescription), Splash: Optional(_buildSplash),
-            TextureQuality: Enum.Parse<Bc7Quality>(_buildTextureQuality));
+            TextureQuality: Enum.Parse<Bc7Quality>(_buildTextureQuality), Web: WebBuildOptions());
 
         static string? Optional(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
@@ -912,7 +914,10 @@ internal sealed partial class EditorApp
         EditorWidgets.PropertyValue("Target platform", 156);
         Choice("##Target platform", ref _buildRuntime, PlayerPublish.Rids, value => value == PlayerPublish.WebRid ? "Web" : value);
         if (_buildRuntime == PlayerPublish.WebRid)
+        {
             ImGui.TextWrapped("WebGPU with RGBA8 textures and additive scenes");
+            DrawWebBuildForm();
+        }
         else
         {
             EditorWidgets.TextProperty("Application icon (Assets/)", ref _buildIcon, 512, width: 156);

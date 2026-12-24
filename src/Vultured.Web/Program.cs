@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices.JavaScript;
 using System.Text.Json;
 using Vultured.Physics;
@@ -12,7 +13,7 @@ namespace Vultured.Web;
 public static partial class BrowserPlayer
 {
     private static BrowserSession? _session;
-    private static bool _touchScreen;
+    private static DeviceTraits _device;
 
     public static void Main() { }
 
@@ -24,7 +25,7 @@ public static partial class BrowserPlayer
             ?? throw new InvalidDataException("Missing player settings.");
         _session?.Dispose();
         _session = null;
-        _session = new BrowserSession(pack, settings, font, _touchScreen);
+        _session = new BrowserSession(pack, settings, font, _device);
         return _session.Window.Title;
     }
 
@@ -76,9 +77,20 @@ public static partial class BrowserPlayer
     [JSExport]
     public static void Touch(int finger, int phase, float x, float y) => _session!.Input.Touch(finger, (TouchPhase)phase, new(x, y));
 
-    /// <summary>Whether the device has a touch screen. The page says so before Load, for the scripts' Start.</summary>
+    /// <summary>What the page found out about the device. It says so before Load, for the scripts' Start.</summary>
+    /// <param name="touch">It has a touch screen.</param>
+    /// <param name="handheld">It is a phone or a tablet.</param>
+    /// <param name="mobile">The export's mobile preset applies.</param>
     [JSExport]
-    public static void TouchScreen(bool available) => _touchScreen = available;
+    public static void Device(bool touch, bool handheld, bool mobile) => _device = new(touch, handheld, mobile);
+
+    /// <summary>The notch or the system bars moved: how far they reach into the canvas, in CSS pixels.</summary>
+    [JSExport]
+    public static void SafeArea(float left, float top, float right, float bottom) => _session!.SetSafeArea(new(left, top, right, bottom));
+
+    /// <summary>The page went out of sight, maybe for good.</summary>
+    [JSExport]
+    public static void Suspend() => _session?.Suspend();
 
     /// <param name="motors">Whether the browser can shake this pad.</param>
     [JSExport]
@@ -120,6 +132,8 @@ public static partial class BrowserPlayer
     }
 }
 
+internal readonly record struct DeviceTraits(bool Touch, bool Handheld, bool Mobile);
+
 internal sealed partial class BrowserSession : IDisposable
 {
     private sealed class RunningScene(Scene scene, PackedAssets project, SceneAudio sounds) : IDisposable
@@ -154,6 +168,7 @@ internal sealed partial class BrowserSession : IDisposable
                 foreach (var widget in App.ComponentWidgets.Values)
                     if (widget.Parent is Container parent) parent.Remove(widget);
             foreach (var view in CameraViews.Values) view.Target?.Dispose();
+            App?.Surfaces.Dispose();
             Sounds.Dispose();
             Videos.Dispose();
             Renderer.Dispose();
@@ -199,9 +214,10 @@ internal sealed partial class BrowserSession : IDisposable
     private RunningScene? _activating;
     internal ScriptedInput Input { get; } = new();
 
-    internal BrowserSession(byte[] pack, PlayerSettings settings, byte[] font, bool touchScreen)
+    internal BrowserSession(byte[] pack, PlayerSettings settings, byte[] font, DeviceTraits device)
     {
-        Input.HasTouch = touchScreen;
+        Input.HasTouch = device.Touch;
+        var web = settings.Web ?? new();
         _pack = new AssetPack(new MemoryStream(pack, writable: false));
         _project = new PackedAssets(_pack);
         _font = font;
@@ -232,13 +248,13 @@ internal sealed partial class BrowserSession : IDisposable
             Gui = _gui,
             ToGui = position => position / _guiScale,
         });
-        _browserWindow = new BrowserWindow(settings.Name);
+        _browserWindow = new BrowserWindow(settings.Name, device.Handheld, _gui);
         // The size and mode of the project are the desktop window's; here the canvas fills the page until a script says otherwise.
-        Window = new GameWindow(_browserWindow, _browserWindow.Request with { FrameRateCap = settings.Window?.FrameRateCap ?? 0 }, () => _saves.Settings);
+        Window = new GameWindow(_browserWindow, web.Over(_browserWindow.Request, device.Handheld, device.Mobile) with { FrameRateCap = settings.Window?.FrameRateCap ?? 0 }, () => _saves.Settings);
         _browserWindow.Begin(Window.Saved);
         Window.Settle();
         _options.Attach(_gui);
-        _options.Start(settings.Options, () => _saves.Settings);
+        _options.Start(web.Over(settings.Options ?? new(), settings.QualityTiers, device.Mobile), () => _saves.Settings, settings.QualityTiers);
         _actions.Options = _options;
         _menu = new SettingsMenu(_gui, _options, Window, _audio.Mixer, _actions, () => _saves.Settings, browser: true);
         // Light images and fog history keyed by the previous session's assets must not leak into this one.
@@ -315,6 +331,7 @@ internal sealed partial class BrowserSession : IDisposable
             scene.ResolveSceneTexture = (key, normal) => PackageImage(key, normal ? BuildAssetKind.Normal : BuildAssetKind.Color);
             scene.ResolveSceneCube = PackageCube;
             scene.ResolveTileset = PackageTileset;
+            scene.ResolveSurfaceType = PackageSurfaceType;
             WebGpuRenderer.LoadReflections(scene, key => _pack.Open(PlayerPackage.BakeEntry(key)));
             scene.SortingLayers = _sorting;
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas, _gui,
@@ -322,9 +339,10 @@ internal sealed partial class BrowserSession : IDisposable
             {
                 Window = Window, Options = _options, SettingsMenu = _menu,
                 InputBindings = _bindings, Input = _actions, Problems = _problems, Scenes = _loading, Physics = _physics, Ground = _physics.ProbeGround, Clearance = _physics.CameraRoom, Shakes = _shakes, Videos = item.Videos, Nodes = new(nodes => AddNodes(item, nodes), nodes => RemoveNodes(item, nodes), ReadPrefab), Time = _time, SaveStore = _saves,
-                SceneAudio = item.Sounds, OpenStream = OpenAudioStream,
+                SceneAudio = item.Sounds, OpenStream = OpenAudioStream, SharedSurfaces = _physics.Surfaces, SurfaceProbe = _physics.ProbeSurface,
                 CollisionMatrix2D = _collisions,
             };
+            scene.Cables.ConnectToNodes(item.App);
             AddNodes(item, Scene.AuthoredNodes(scene.Root).ToArray());
             item.Scripts = ScriptSession.FromCompiled(scene, Input, item.App, BehaviourRegistry.Create);
             _saves.Start(new(_saves, name, mode == SceneLoadMode.Additive), scene, item.App, item.Scripts);
@@ -453,6 +471,12 @@ internal sealed partial class BrowserSession : IDisposable
         return _tilesets[key] = Tileset.Parse(reader.ReadToEnd());
     }
 
+    private SurfaceType PackageSurfaceType(string key)
+    {
+        using var reader = new StreamReader(_project.Open(key));
+        return SurfaceType.Parse(reader.ReadToEnd());
+    }
+
     /// <summary>
     /// The image a component names (a particle sprite, a trail image, a light cookie or image, a decal's maps), loaded
     /// once per session so its users share one upload; null, with a warning, when it is not in the package.
@@ -507,8 +531,15 @@ internal sealed partial class BrowserSession : IDisposable
         return new(_audio, key, bytes.ToArray());
     }
 
+    /// <summary>Seconds the last frame spent in C# and in recording its draws.</summary>
+    private float _frameWork;
+
     internal void Frame(double seconds, int width, int height, float scale)
     {
+        var started = Stopwatch.GetTimestamp();
+        // The browser does not say when the graphics card finished, so a frame's time comes from its interval. The work of the
+        // previous frame here tells the automatic quality when the scripts are what is slow.
+        _options.Graphics.Advance(new((float)seconds, _frameWork, null), hold: _loading.HasPending);
         _canvas.Geometry.BeginFrame(new(Math.Max(1, width), Math.Max(1, height)), scale);
         _loading.Update();
         if (_loadingName != _loading.Loading)
@@ -523,6 +554,7 @@ internal sealed partial class BrowserSession : IDisposable
         Window.Update();
         _saves.Update(_time);
         var active = _running[_loading.Active!].Scene;
+        active.Wind.Advance(_time.Delta);
         foreach (var item in _running.Values)
         {
             item.Scene.Cameras.Restore();
@@ -539,10 +571,13 @@ internal sealed partial class BrowserSession : IDisposable
             for (var steps = item.Steps.Advance(_time.Delta); steps > 0; steps--)
             {
                 item.Scripts!.FixedUpdate(item.Steps.StepSeconds);
+                item.Scene.Cables.Step(item.Steps.StepSeconds);
                 item.App.Scene2D.Step(item.Steps.StepSeconds, item.Scripts);
                 item.Contacts.Step(Characters(item), item.Scripts);
             }
             item.App.Scene2D.Present(item.Steps.Alpha);
+            item.Scene.Cables.Alpha = item.Steps.Alpha;
+            item.App.Surfaces.Update((float)_time.Delta);
         }
         // LateUpdate runs once every scene has updated; whatever follows a node then reads its final pose.
         foreach (var item in _running.Values)
@@ -582,7 +617,7 @@ internal sealed partial class BrowserSession : IDisposable
             item.Renderer.DrawWater(item.Scene, camera, _time.Delta, rain, point => shelter.Sheltered(active, point));
         }
         WebGpuRenderer.DrawDecals(_project, camera, _running.Values.Select(item => item.Scene), sceneWidth, sceneHeight);
-        WebGpuRenderer.DrawSprites(_project, camera, active.Rendering, _running.Values.Select(item => item.Scene), sceneWidth, sceneHeight);
+        WebGpuRenderer.DrawSprites(_project, camera, _options.Reduce(active.Rendering), _running.Values.Select(item => item.Scene), sceneWidth, sceneHeight);
         WebGpuRenderer.DrawTrails(_project, camera, _running.Values.Select(item => item.Scene));
         WebGpuRenderer.DrawParticles(_project, camera, _running.Values.Select(item => item.Scene));
         WebGpuRenderer.DrawWorldText(active, _running.Values.Select(item => item.Scene), camera, sceneHeight);
@@ -590,6 +625,7 @@ internal sealed partial class BrowserSession : IDisposable
         WebGpuRenderer.DrawCanvas(_project, _canvas.Geometry, active.Rendering.PostProcessing);
         WebGpuRenderer.EndFrame();
         _time.CountFrame();
+        _frameWork = (float)Stopwatch.GetElapsedTime(started).TotalSeconds;
     }
 
     /// <summary>
@@ -602,6 +638,7 @@ internal sealed partial class BrowserSession : IDisposable
         scale = scale > 0 && float.IsFinite(scale) ? scale : 1;
         _guiScale = scale;
         _gui.Font = _canvas.Font;
+        _gui.PointerIsFinger = Input.HasFinger;
         _guiDevices.PollGamepads(_gui.WantsGamepad, _time.UnscaledDelta);
         _guiDevices.Drain(_guiInput, pointerBlocked: Input.Mice[0].Cursor.CursorMode is CursorMode.Raw or CursorMode.Disabled,
             keyboardBlocked: false);
@@ -639,6 +676,15 @@ internal sealed partial class BrowserSession : IDisposable
             if (config.FollowCamera) item.Scene.MainCamera.Position = node.WorldMatrix.Translation + config.CameraOffset;
         }
         int Down(Key key) => keyboard.IsKeyPressed(key) ? 1 : 0;
+    }
+
+    internal void SetSafeArea(Thickness area) => _browserWindow.SafeArea = area;
+
+    /// <summary>Lets go of every key and finger, whose release the page will not hear, and writes changed settings.</summary>
+    internal void Suspend()
+    {
+        Input.ResetPointerAndKeys();
+        _saves.Flush();
     }
 
     internal void FullscreenChanged(bool active) => _browserWindow.FullscreenChanged(active);

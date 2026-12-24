@@ -37,9 +37,14 @@ public sealed class WebExample : Behaviour
     private Node? _tiles;
     private bool _cratesWereDown;
     private Node? _crates;
+    private bool _cablesWereDown;
+    private Node? _cables;
     private bool _ballThrown;
+    private bool _qualityWasDown;
     private bool _lights2DWereDown;
     private Node? _lights2D;
+    private bool _tailWasDown;
+    private Node? _tail;
     private Texture? _spriteSheet;
     private int _frostStep;
     private bool _guiWasDown;
@@ -459,7 +464,10 @@ public sealed class WebExample : Behaviour
         UpdateRunner(keyboard.IsKeyPressed(Key.Number5), time.Delta);
         UpdateTiles(keyboard.IsKeyPressed(Key.Number6));
         UpdateCrates(keyboard.IsKeyPressed(Key.Number7));
+        UpdateCables(keyboard.IsKeyPressed(Key.Number9));
         UpdateLights2D(keyboard.IsKeyPressed(Key.Number8), (float)time.Total);
+        UpdateTail(keyboard.IsKeyPressed(Key.Number0), time.Delta);
+        UpdateQuality(keyboard.IsKeyPressed(Key.Comma));
 
         var additiveDown = keyboard.IsKeyPressed(Key.A);
         var replaceDown = keyboard.IsKeyPressed(Key.R);
@@ -478,7 +486,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     U  frost     2  gui     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     3  2D view     4  sprites     5  2D level     6  tiles     7  2D physics     8  2D lights     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     2  gui     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     3  2D view     4  sprites     5  2D level     6  tiles     7  2D physics     8  2D lights     9  cables     0  springs     ,  quality     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         if (_frostStep > 0)
         {
@@ -490,6 +498,8 @@ public sealed class WebExample : Behaviour
                 20, new Vector4(1, 1, 1, 1), maxWidth: panel.X - 32);
         }
         if (_crouchNote.Length > 0) canvas.DrawText(_crouchNote, new Vector2(16, 16), 20, new Vector4(1, 0.8f, 0.55f, 1));
+        if (App.Quality.Active != App.Quality.Find("High"))
+            canvas.DrawText($"{App.Quality.Active.Name} quality at {App.Quality.ResolutionScale * 100:0} %", new Vector2(16, 72), 20, new Vector4(0.75f, 1, 0.75f, 1));
         if (_waveNote.Length > 0) canvas.DrawText(_waveNote, new Vector2(16, 44), 20, new Vector4(0.6f, 0.9f, 1, 1));
         if (_videoStep > 0 && video is not null)
         {
@@ -1152,6 +1162,89 @@ public sealed class WebExample : Behaviour
             App.GetSprite(node)!.Texture = _spriteSheet;
             return node;
         }
+    }
+
+    // 9 hangs a static wire and a simulated rope that falls over a beam. The next press cuts the rope where it lies on the beam,
+    // and the third removes it all.
+    private void UpdateCables(bool down)
+    {
+        var pressed = down && !_cablesWereDown;
+        _cablesWereDown = down;
+        if (!pressed) return;
+        if (_cables is null)
+        {
+            var paint = App.Materials.Get("Checker.material.json");
+            _cables = Scene.Root.Add(new Node("Cables"));
+            var beam = _cables.Add(new Node("Beam", App.CreateMesh(MeshData.Cube(1)), paint) { Transform = { Position = new(0, 1.6f, 1.6f), Scale = new(0.3f, 0.3f, 1) } });
+            beam.Components = beam.Components! with { Body = new() };
+            _cables.Add(Scene.CreateCable("Wire", new(-2, 2.6f, 1.6f), new(2, 2.6f, 1.6f), new() { Mode = CableMode.Static, Slack = 0.05f, Radius = 0.02f }, paint));
+            // Tight at first, then let out until it lies on the beam.
+            var tight = _cables.Add(Scene.CreateCable("Rope", new(-1.2f, 2.3f, 1.6f), new(1.2f, 2.3f, 1.6f), new() { Slack = 0, Segments = 24, Radius = 0.04f }, paint));
+            App.GetCable(tight)!.Length = 3.6f;
+        }
+        else if (_cables.Find("Rope") is { } rope && App.GetCable(rope) is { Settings.EndFree: false } cable) cable.Cut();
+        else
+        {
+            Scene.Root.Remove(_cables);
+            _cables = null;
+        }
+    }
+
+    // 0 pulls a tail of discs on spring bones out to one side, and it swings until it hangs from the peg, held off the ball
+    // beside it. The next press blows a wind at it, and the third removes it.
+    private void UpdateTail(bool down, float seconds)
+    {
+        var pressed = down && !_tailWasDown;
+        _tailWasDown = down;
+        if (_tail is not null)
+        {
+            var x = _tail.Transform.Position.X;
+            _tail.Transform.Position = new(System.MathF.Min(0, x + 1.5f * seconds), 3, 0.6f);
+        }
+        if (!pressed) return;
+        if (_tail is null)
+        {
+            _spriteSheet ??= CutSheet();
+            _tail = Scene.Root.Add(new Node("Tail") { Transform = { Position = new(-1, 3, 0.6f) } });
+            var bone = _tail;
+            for (var index = 0; index < 6; index++)
+            {
+                bone = bone.Add(new Node($"Tail {index}") { Components = new() { Sprite = new() { Region = "disc", PixelsPerUnit = 80 - 8 * index } } });
+                if (index > 0) bone.Transform.Position = new(0, -0.2f, 0);
+                App.GetSprite(bone)!.Texture = _spriteSheet;
+            }
+            _tail.Components = new()
+            {
+                SpringBones = new()
+                {
+                    Chains = [new() { Root = "Tail 0", Stiffness = 1, Damping = 0.6f, Gravity = 9.81f, Radius = 0.05f }],
+                    Colliders = [new() { Offset = new(0.25f, -0.8f, 0), Radius = 0.25f }],
+                },
+            };
+        }
+        else if (App.GetSpringBones(_tail) is { Settings.Wind.X: 0 } springs)
+            springs.Settings = springs.Settings with { Wind = new(-12, 0, 0) };
+        else
+        {
+            Scene.Root.Remove(_tail);
+            _tail = null;
+        }
+    }
+
+    /// <summary>Comma steps through the project's quality tiers, as the settings menu's Quality row does.</summary>
+    private void UpdateQuality(bool down)
+    {
+        if (down && !_qualityWasDown)
+        {
+            var tiers = App.Quality.Tiers;
+            for (var i = 0; i < tiers.Count; i++)
+            {
+                if (tiers[i] != App.Quality.Chosen) continue;
+                App.Quality.Set(tiers[(i + 1) % tiers.Count].Name);
+                break;
+            }
+        }
+        _qualityWasDown = down;
     }
 
     // 8 hangs a dark wall over the scene, lit by 2D lights alone: a torch that sways behind two discs, whose shadows soften

@@ -5,10 +5,10 @@ using ImGuiNET;
 using Silk.NET.Input;
 
 /// <summary>
-/// Eight stations: a pile of rigid bodies, colliders edited while they simulate, a joint bench (hinge, rope, motor, slider,
+/// Ten stations: a pile of rigid bodies, colliders edited while they simulate, a joint bench (hinge, rope, motor, slider,
 /// spring, D6 door, breakable joint, trigger), scene and PhysX queries, the web player's CPU queries driving a character
-/// from a Behaviour, continuous collision and axis locks switched from a Behaviour, a prefab spawner, and force zones. The last
-/// three use the scene runtime's own PhysX world.
+/// from a Behaviour, continuous collision and axis locks switched from a Behaviour, a prefab spawner, force zones, a walk
+/// over floors of several surfaces, and a yard of cables. The last five use the scene runtime's own PhysX world.
 /// </summary>
 internal sealed partial class PhysicsScene : DemoScene
 {
@@ -43,13 +43,13 @@ internal sealed partial class PhysicsScene : DemoScene
 
     public override string Name => "physics";
     public override string Description =>
-        "PhysX rigid bodies, live collider editing, joints, triggers, raycasts, sweeps and overlaps, continuous collision, axis locks, prefabs spawned at runtime, force zones and explosions, and the web player's CPU queries.";
+        "PhysX rigid bodies, live collider editing, joints, triggers, raycasts, sweeps and overlaps, continuous collision, axis locks, prefabs spawned at runtime, force zones and explosions, surface types with their footsteps and impacts, cables and ropes, and the web player's CPU queries.";
 
     protected override void OnLoad()
     {
         // Created before the nodes, so it runs only what is added to it below. The spawner's prefab names its behaviours, as a
         // project's nodes do, so they need a script assembly to come from.
-        _runtime = Own(new SceneRuntime(App, Scene, null, null, isolatedWidgets: true, sharedScripts: new([typeof(CrateSpawner), typeof(SpawnedCrate)])));
+        _runtime = Own(new SceneRuntime(App, Scene, null, new() { ReadPcm = SurfaceSounds.Read }, isolatedWidgets: true, sharedScripts: new([typeof(CrateSpawner), typeof(SpawnedCrate)])));
         PlaceCamera(new(0, 9, 12.5f), new(0, 0.6f, -1.8f));
         var ground = _ground = AddGround(new(0.42f, 0.47f, 0.52f, 1), checkered: false);
         ground.Transform.Scale = new(2, 1, 2);
@@ -69,6 +69,8 @@ internal sealed partial class PhysicsScene : DemoScene
         BuildBodySettings();
         BuildSpawner();
         BuildForceZones();
+        BuildSurfaces();
+        BuildCables();
     }
 
     private void BuildPile()
@@ -331,7 +333,7 @@ internal sealed partial class PhysicsScene : DemoScene
         DrawLabels();
         DrawHint("F  throw sphere    Left click  select / drag collider    4 / 5 / 6  move / resize / rotate    1 / 2 / 3  motor -2 / 0 / +2 rad/s    L  add 7 kg\n" +
             "Q  sphere cast    E  overlap    Mouse  inspect surface    Arrows  move the CPU character    Space  jump    C  continuous collision    P  plane lock    N  drop a crate    X  despawn\n" +
-            "Z  reverse the belt    V  fan    B  explosion in the tray");
+            "Z  reverse the belt    V  fan    B  explosion in the tray    U  surface walk, there  I  drop    H  shoot    O  freeze the water    Y  cable yard, there  G  winch    J  cut");
     }
 
     private void DrawOutlines()
@@ -352,7 +354,7 @@ internal sealed partial class PhysicsScene : DemoScene
     private void DrawInspector()
     {
         // Reproducible runs show the inspector only when an input script can click.
-        if (_tool.SelectedBody is not { } selected || (Options.Deterministic && Options.InputScript is null)) return;
+        if (_surfaces.IsOpen || _cables.IsOpen || _tool.SelectedBody is not { } selected || (Options.Deterministic && Options.InputScript is null)) return;
         ImGui.SetNextWindowPos(new(MathF.Max(12, App.Canvas.Size.X - 360), 12), ImGuiCond.FirstUseEver);
         ImGui.SetNextWindowSize(new(340, 365), ImGuiCond.FirstUseEver);
         if (ImGui.Begin("Physics inspector"))
@@ -381,7 +383,7 @@ internal sealed partial class PhysicsScene : DemoScene
             DebugDraw.Line(start, end, new(1, 0.65f, 0.1f, 1), sweepSeconds);
         }
 
-        if (!TryPointerRay(out var ray)) return;
+        if (_cables.IsOpen || !TryPointerRay(out var ray)) return;
         if (Scene.Raycast(ray, out var hitResult, precision: RaycastPrecision.Triangles))
         {
             DebugDraw.Point(hitResult.Point, 0.21f, new(1, 0.92f, 0.3f, 1));
@@ -418,6 +420,8 @@ internal sealed partial class PhysicsScene : DemoScene
         DrawWorldLabel($"WEB CPU QUERIES  {(_webCharacter.Grounded ? "grounded" : "in air")}", WebOrigin + new Vector3(0, 0.2f, 1.9f));
         DrawBodySettingsLabels();
         DrawSpawnerLabel();
+        DrawSurfaceLabels();
+        DrawCableLabels();
         DrawForceZoneLabels();
         DrawWorldLabel("Hinge", o + new Vector3(-5, 3.12f, 1.6f));
         DrawWorldLabel("Spherical rope", o + new Vector3(-1.85f, 3.57f, 1.55f));

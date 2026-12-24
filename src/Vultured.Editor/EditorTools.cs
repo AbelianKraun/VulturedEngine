@@ -47,6 +47,8 @@ internal sealed partial class EditorTools(Workspace project)
         }, [new Parameter("settings", "object", "Layer names, tags, and optionally 32 unsigned collisionMasks and the sortingLayers of sprites, from back to front.")]),
         .. MixerTools(),
         .. PlayerOptionTools(),
+        .. QualityTools(),
+        .. WebTools(),
         .. SpriteTools(),
         .. TilemapTools(),
         Change("node_labels_set", "Set the render layer mask or tag. Use an empty string to clear a tag.", (scene, a) =>
@@ -163,6 +165,7 @@ internal sealed partial class EditorTools(Workspace project)
         .. CameraTools(),
         .. ComponentTools(),
         .. TerrainTools(),
+        .. SurfaceTools(),
         Change("physics_2d_set", "Set the scene's gravity for Rigid body 2D and Character 2D objects, and return it.", (scene, args) =>
         {
             if (args.Vector("gravity") is { } gravity)
@@ -476,7 +479,7 @@ internal sealed partial class EditorTools(Workspace project)
     {
         scene = file.Name, file.Revision, camera = CameraInfo(file.Scene.MainCamera),
         nodes = SceneEditing.Traverse(file.Scene.Root).Select(SceneEditing.Describe).ToArray(),
-        environment = EnvironmentInfo(file.Scene.Lighting),
+        environment = EnvironmentInfo(file.Scene),
         rendering = RenderingInfo(file.Scene),
         cameras = file.Scene.Cameras.Settings,
         terrain = file.Scene.Landscape,

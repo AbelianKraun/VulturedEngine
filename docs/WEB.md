@@ -33,6 +33,9 @@ Open `http://localhost:8080/` in a browser with WebGPU. You should see the check
 | **6** | Builds a tilemap from script, a wall of 40x2 tiles with a second layer in front. The next press digs the tile a ray from above hits; the third removes the map |
 | **7** | Simulates 2D physics in front of the scene: crates that turn green where they land, a disc on a hinge and a character that walks to a wall. The next press throws a disc at the crates; the third removes it all |
 | **8** | Hangs a wall lit by [2D lights](LIGHTS2D.md) alone: a swaying torch behind two discs that cast soft shadows, a spot light, a window from an image a script painted, a freeform puddle and an additive ember. The next press sharpens the shadows and lets the scene's lights in; the third removes the wall |
+| **9** | Hangs a static wire and a simulated rope that falls over a beam. The next press cuts the rope in two; the third removes them |
+| **0** | Swings a tail of discs on [spring bones](ANIMATION.md#spring-bones) from a peg, off the ball beside it. The next press blows a wind at it; the third removes it |
+| **,** | Steps through the [quality tiers](QUALITY.md): Ultra, Low, Medium and back to High |
 | **M** | Dresses the sphere in a material the script builds with `App.CreateMaterial` from two loaded images, a colour map and a normal map, and gives back its own surface on the next press |
 | **Q** | Steps the sphere through the shading models a script sets on a `Material`: toon bands with an inverted hull outline, a clear coat over a pink sheen, then parallax relief from `checker.png` as a height map, tiled twice each way with `Material.Uv`. The fourth press gives the sphere its own surface back |
 | **B** | Reads the maps of the `Checker.material.json` asset as textures (`Material.Albedo`, `NormalMap`, `HeightMap`), dresses the sphere in a green copy built from them, and gives back its own surface on the next press |
@@ -260,7 +263,7 @@ Each particle costs about 0.4 µs of CPU per frame. At that rate this machine ke
 
 ### Input actions, gamepads and touch
 
-`App.Input` works as on desktop, with gamepads through the Gamepad API and fingers through pointer events. See [Input actions](INPUT.md#in-the-browser).
+`App.Input` works as on desktop, with gamepads through the Gamepad API and fingers through pointer events. See [Input actions](INPUT.md#in-the-browser) and [Phones and gamepads](#phones-and-gamepads).
 
 ### Window and fullscreen
 
@@ -269,6 +272,8 @@ Each particle costs about 0.4 µs of CPU per frame. At that rate this machine ke
 ### Settings menu and player options
 
 `App.SettingsMenu` and `App.Options` work as on desktop. Rows for the resolution, the monitor, VSync and motion blur are faded with the reason. See [Settings menu and accessibility](PLAYER_SETTINGS.md#in-the-browser).
+
+`App.Quality` has the project's [quality tiers](QUALITY.md#in-the-browser) and the automatic mode, which times frames by their interval because the browser does not time the graphics card for a page. A tier sizes the picture, the sun's shadow map and the fog grid. The web sample's comma key steps through the tiers.
 
 ### Save games and player settings
 
@@ -336,6 +341,18 @@ The backend uses boxes, spheres, capsules and the triangles of the mesh the node
 
 Force zones push characters and particles in the browser as on desktop, and `App.GetForceZone` changes them. `App.Explode` pushes characters, with its line of sight blocked by the Body components, and returns how many it reached. Nothing simulates the bodies, so zones and explosions leave them where they are, a conveyor carries only characters and `PhysicsBody.BuoyancyDensity` has no effect.
 
+`Scene.Wind` and [Wind zones](WIND.md) work as on desktop: `Scene.Wind.At` gives the same wind, and particles, force zones that follow the wind, fog, clouds, rain and snow take it. There is no grass or cloth to bend, and `Scene.Wind.ShowArrows` draws nothing.
+
+[Cables](CABLES.md) hang, swing and draw as on desktop, with the same `Scene.CreateCable` and `App.GetCable`. In a 2D world they pull the bodies that hold them. In 3D nothing simulates the bodies, so a body that holds an end stands still and is not pulled, and cables meet only the boxes, spheres and capsules of Body components: they pass through mesh colliders.
+
+### Surface types
+
+[Surface types](SURFACES.md) load from the package, and `App.Surfaces` has the same names. `Footstep`, `Under`, `Impact`, `Resolve`, `Types`, the animation event and the `Surface` of query hits and collisions work, with sounds, prefabs and decals. The 2D world also plays its impacts and slides by itself and takes friction and bounce from the types. In 3D nothing simulates the bodies, so no impact or slide plays by itself and friction and bounce have no effect. There is no terrain, so painted layers name nothing.
+
+### Spring bones
+
+`App.GetSpringBones` and the **Spring bones** component work as in [Animation](ANIMATION.md#spring-bones), with the desktop's solver: the same movement gives the same swing.
+
 ### Virtual cameras and camera shake
 
 `App.Cameras`, `App.GetVirtualCamera`, `App.GetShakeSource`, `App.Shake` and `App.ShakeScale` work as in [Virtual cameras](CAMERAS.md). The third-person camera stays out of walls with five rays against the Body components, where the desktop sweeps a sphere.
@@ -354,6 +371,85 @@ Force zones push characters and particles in the browser as on desktop, and `App
 - Differences from desktop: projectors do not take videos. `UsesAudioClock` is always false, because the element times picture and sound together. `PresentedFrames` counts the pictures the browser presented and `DroppedFrames` comes from `getVideoPlaybackQuality`. `Duration` is 0 and `Texture` null until the element has loaded the video's metadata and first picture, a frame or more after `Open`. A looping element restarts by itself at its end and raises `EndOfStream` once per loop.
 - The web sample's **V** key pauses the panel's video at 1.5 s, plays it at double speed and draws its texture on the HUD, then opens a second player of the clip from script and binds it to the metal sphere, and last removes it. Cost, as the median frame CPU time over 80 samples in headless Chrome on a desktop CPU: 1.80 ms with the panel's player, 2.30 ms with the second player bound to the sphere and its texture on the HUD, and 2.27 ms once the second player was removed. A player's per-frame work is under that drift of about 0.3 ms.
 
+## Phones and gamepads
+
+The same export runs on a phone. The page tells a phone or tablet by its browser or by a finger being the main pointer, and `App.Window.IsHandheld` says so to scripts. A laptop with a touch screen counts as a computer.
+
+**Nothing here has run on a real phone yet.** The checks use desktop Chrome in the shape of a phone; see [what Android Chrome needs](#what-android-chrome-needs).
+
+### Settings of the export
+
+Set them under **Phones and sharp screens** in the build settings of a web build, or with `project_web` and `project_web_set`:
+
+```powershell
+& $editor call $project project_web_set '{"orientation":"landscape","installable":true,"mobileMaxPixelRatio":1.25}'
+```
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `maxPixelRatio` | 2 | The most pixels drawn to a CSS pixel, so a screen with a ratio of 3 does not cost nine times the pixels. 0 draws all the screen has |
+| `orientation` | `Any` | `Landscape` or `Portrait` holds the screen while the game is in fullscreen or installed, where the browser can |
+| `fullscreenOnTap` | true | On a phone or tablet the first tap asks for fullscreen, unless the player chose the page before |
+| `installable` | false | Writes `manifest.webmanifest`, `icon-192.png` and `icon-512.png` from the project's icon, or a plain play sign, so the browser can install the game |
+| `mobilePreset` | `Auto` | When the mobile preset applies: `Auto` on phones and tablets, `Always` or `Never` |
+| `mobileMaxPixelRatio` | 1.5 | Replaces `maxPixelRatio` |
+| `mobileQuality` | `Low` | The quality tier a new player starts with, in place of the project's. The [tier](QUALITY.md) decides on shadows, post-processing and a resolution scale on top of the pixel ratio. A name the project does not have keeps the project's tier |
+
+Add `?mobile` to the address to try the preset on a computer, or `?mobile=off` to leave it out on a phone. The player's own choices in the [settings menu](PLAYER_SETTINGS.md) win over all of them.
+
+### Screen
+
+- The canvas fills what the browser's bars leave free and follows them and every turn of the phone. A script can change `App.Window.MaxPixelRatio` and `App.Window.Orientation` at any time.
+- `App.Window.SafeArea` is how far a notch, rounded corners and system bars reach into the picture, in the units of `App.Gui` and `App.Canvas`. The GUI keeps clear of it by itself through `App.Gui.SafeArea`. What you draw on `App.Canvas` does not, so add it there. `App.Window.Changed` tells when it changes.
+- An iPhone gives a web page neither fullscreen nor a held screen. An installed game starts without the browser's bars there.
+
+### Touch
+
+- Every finger reaches the [input actions](INPUT.md#touch) and the on-screen controls. The first finger also moves the mouse and holds its left button.
+- An action with the role **Look** that is bound to the mouse also follows a finger dragged beside the widgets, unless it has a touch binding of its own.
+- A finger drags the pages of the settings menu and any `ScrollView`.
+- Over the canvas the page does not scroll, zoom, select text or open a long-press menu.
+- A script that captures the mouse gets a free cursor on a phone.
+- A text field does not open the on-screen keyboard. Ask for names and numbers with buttons, or expect a Bluetooth keyboard.
+
+### Gamepads
+
+Pads feed the same actions as on desktop, dead zones, several players and rebinding in the settings menu included. The browser shows a pad after its first button press, only over HTTPS or on localhost, and the player reads only pads with the browser's standard layout. Rumble depends on the browser and the pad: `App.Input.Rumble` returns false where there is none.
+
+### Sound and the background
+
+The first touch turns the sound on. When the player leaves the tab or locks the phone, the game stops, sounds and videos pause, held keys and fingers are let go, and changed settings are saved. Back in the tab it goes on from the same moment.
+
+A browser without WebGPU, an insecure address and a graphics chip below the player's needs each show a message in place of the game.
+
+### What Android Chrome needs
+
+- [x] A canvas of the right size and shape on a sharp screen, through turns and sliding bars
+- [x] Several fingers, on-screen controls and a look by drag, with the page's own gestures off
+- [x] Safe area in the GUI and in scripts
+- [x] Gamepads with rebinding
+- [x] Sound from the first touch, and a pause in the background
+- [x] A lighter start through the mobile preset
+- [x] A manifest and icons that desktop Chrome accepts for installing
+- [x] A message where WebGPU is missing
+- [ ] Fullscreen and the held screen granted by a browser. Headless Chrome refuses fullscreen to every page, so only the request and a simulated grant are tested
+- [ ] A run on a real phone: frame rate, heat, memory and the touch screen itself
+- [ ] A check that phone graphics chips offer the 23 textures per shader stage the player needs. WebGPU guarantees 16, and the player shows a message below 23
+- [ ] ASTC or ETC2 textures. Chips without BC formats get uncompressed textures, which take four times the memory
+- [ ] The on-screen keyboard for text fields
+- [ ] Safari on iOS
+
+### Check it without a phone
+
+```powershell
+node tools/web-phone-checks.mjs
+node tools/phone-web-test.mjs http://localhost:8080/ --example --shots artifacts/phone
+```
+
+The first runs the input mapping, canvas size, safe area and window logic under Node, with simulated fingers, pads and browser objects; the smoke test below includes it. The second drives headless, muted Chrome in the shape of a phone against a served export: the screen and a turn, a notch, the first tap, two fingers, a gamepad, a hidden tab and a browser without WebGPU. `--example` also plays `samples/Web`: walking and looking with two thumbs, and a pad's button rebound in the settings menu.
+
+`samples/Web/Assets/Scripts/PhoneControls.cs` is the example script. On desktop, **Z** in the Sandbox `ui` scene shows the safe area of a phone (`PhoneStation.cs`).
+
 ## Verify the site
 
 The export uses .NET 11 with the local `wasm-tools` and `wasm-experimental` workloads. To publish the runtime without a project's content, run `dotnet publish src/Vultured.Web -c Release -warnaserror`. The output is in `src/Vultured.Web/bin/Release/net11.0/browser-wasm/publish/site`. To include the manifest, scenes and package, use `build_export`.
@@ -364,7 +460,7 @@ With the server running, run the Node smoke test again.
 node tools/test-web.mjs artifacts/web-ext http://localhost:8080/ --precompressed
 ```
 
-The test runs Mono WASM and the `Behaviour` scripts for 2,000 frames. It checks uploads, fog, grading, ambient occlusion, rain, the authored and script-created particle emitters with their sort, batches and sprites (a loaded texture, a painted dynamic texture and the default), the authored and script-created trails with their width, colour, blend and texture, the sprites a script adds with their batches, nine-slice, flip and lighting, the 2D level with its animated sprite, its camera and the enlarged picture, the tilemap a script builds and digs with its chunk uploads, the 2D bodies, hinge and character a script simulates, the authored decal and the decals a script spawns, repaints, recolours and hides with their image layers and screen tiles, the material built from loaded textures, the material built from a material asset's map getters, the light cookies a script assigns (a painted window, a loaded image and a cube cookie), the Canvas2D image, the puddle with reflections and the clouds toggled from script, the ambient lighting bake, the world text rewritten from script, the meshes a script makes, edits once a frame and draws, picking, the animated palette, scene transitions, the media components, resource recreation and additive startup. With `--precompressed` it checks the HTTP representations and sums the Brotli bytes of the startup resources.
+The test runs Mono WASM and the `Behaviour` scripts for 2,400 frames. It checks uploads, fog, grading, ambient occlusion, rain, the authored and script-created particle emitters with their sort, batches and sprites (a loaded texture, a painted dynamic texture and the default), the authored and script-created trails with their width, colour, blend and texture, the sprites a script adds with their batches, nine-slice, flip and lighting, the 2D level with its animated sprite, its camera and the enlarged picture, the tilemap a script builds and digs with its chunk uploads, the 2D bodies, hinge and character a script simulates, the spring bones a script hangs, blows at and removes, the authored decal and the decals a script spawns, repaints, recolours and hides with their image layers and screen tiles, the material built from loaded textures, the material built from a material asset's map getters, the light cookies a script assigns (a painted window, a loaded image and a cube cookie), the Canvas2D image, the puddle with reflections and the clouds toggled from script, the ambient lighting bake, the world text rewritten from script, the meshes a script makes, edits once a frame and draws, picking, the animated palette, scene transitions, the media components, resource recreation and additive startup. With `--precompressed` it checks the HTTP representations and sums the Brotli bytes of the startup resources.
 
 To test the download on a slow, unstable network, serve the export with `tools/serve-web-flaky.mjs` and run the test again without `--precompressed`. With `--gzip-encoding` the server sends the parts like the itch.io CDN, with `Content-Encoding: gzip` and no partial requests. With `--gzip-twice` it compresses every file again, like GitHub Pages.
 

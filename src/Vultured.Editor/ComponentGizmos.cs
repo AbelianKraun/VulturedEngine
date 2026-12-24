@@ -96,10 +96,16 @@ internal sealed partial class EditorApp
                 Icon(world.Translation, OverlayIcon.Water, WaterColor, node.Id, node.Components.Body is null ? 0 : 18);
                 WaterOutline(water, world, _selection.Ids.Contains(node.Id) ? WaterColor : WaterColor with { W = 0.45f });
             }
+            if (_selection.Ids.Contains(node.Id)) node.Runtime.SpringBones?.Draw(JointColor, ColliderColor);
             if (node.Components?.ForceZone is { } zone)
             {
                 Icon(world.Translation, OverlayIcon.Force, ForceColor, node.Id, node.Components.Body is null ? 0 : 18);
                 ForceZoneOutline(zone, world, _selection.Ids.Contains(node.Id) ? ForceColor : ForceColor with { W = 0.45f });
+            }
+            if (node.Components?.WindZone is { } gust)
+            {
+                Icon(world.Translation, OverlayIcon.Force, WindColor, node.Id, node.Components.Body is null ? 0 : 18);
+                WindZoneOutline(gust, world, _selection.Ids.Contains(node.Id) ? WindColor : WindColor with { W = 0.45f });
             }
             if (node.Components?.PostVolume is { } post)
             {

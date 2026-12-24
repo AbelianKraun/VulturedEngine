@@ -294,6 +294,7 @@ public abstract partial class Application : IDisposable
             if (previousFrame != 0) Renderer.Timings.Lap("Frame (wall)", previousFrame);
             previousFrame = lap;
             Time.Advance(deltaSeconds);
+            AdvanceQuality(deltaSeconds);
             if (AdvanceTimeOfDay) Scene.Rendering.TimeOfDay?.Advance(Time.Total - previousSimulationTime);
             previousSimulationTime = Time.Total;
             Renderer.SimulatedSeconds = Time.Total;
@@ -314,6 +315,7 @@ public abstract partial class Application : IDisposable
             // Menus and videos keep their pace while Time.Scale slows or pauses the game.
             if (simulationDelta is not null) Gui.Update(_guiInput, Canvas.Size, GameTime.UnscaledDelta);
             _guiInput.Clear();
+            if (simulationDelta is { } windDelta) Scene.Wind.Advance(windDelta);
             OnUpdate();
             var videoStart = System.Diagnostics.Stopwatch.GetTimestamp();
             if (simulationDelta is not null)
@@ -380,6 +382,7 @@ public abstract partial class Application : IDisposable
                 scene.OcclusionCulled = 0;
                 if (scene.Baking.ShowNavigation) scene.Navigation.Mesh?.DrawDebug();
             }
+            if (Scene.Wind.ShowArrows) Scene.Wind.DrawArrows(camera);
             Scene.CollectRenderItems(_renderItems, AdditiveScenes);
             _renderDecals.Clear();
             Scene.CollectDecals(_renderDecals);
@@ -400,7 +403,10 @@ public abstract partial class Application : IDisposable
             Renderer.PrepareMaterialMaps(_renderItems);
             Renderer.PrepareBakes(Scene, AdditiveScenes, _renderItems);
             Renderer.PrepareDynamicLayers(_renderItems);
+            Renderer.PrepareHostedMeshes(_renderItems);
             if (Scene.ActiveLightmaps is not null) Renderer.Timings.Lap("Baked lightmaps (CPU)", lap);
+            Scene.Wind.Refresh();
+            Renderer.Wind = Scene.Wind;
             Renderer.FrameDeltaSeconds = SimulationDelta ?? 0;
             RefreshPostVolumes((float)deltaSeconds);
             _lights.Clear();
@@ -604,8 +610,8 @@ public abstract partial class Application : IDisposable
     private static void DrawPostProcessing(PostProcessSettings post)
     {
         if (!ImGui.CollapsingHeader("Post-processing")) return;
-        var neutral = post.ToneMapping == ToneMapping.Neutral;
-        if (ImGui.Checkbox("Neutral tone mapping", ref neutral)) post.ToneMapping = neutral ? ToneMapping.Neutral : ToneMapping.Aces;
+        var curve = (int)post.ToneMapping;
+        if (ImGui.Combo("Tone mapping", ref curve, string.Join('\0', Enum.GetNames<ToneMapping>()) + "\0")) post.ToneMapping = (ToneMapping)curve;
         var fxaa = post.Fxaa;
         if (ImGui.Checkbox("FXAA", ref fxaa)) post.Fxaa = fxaa;
         var automatic = post.AutoExposure;

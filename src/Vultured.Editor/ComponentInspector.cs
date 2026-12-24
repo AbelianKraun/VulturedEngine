@@ -106,6 +106,7 @@ internal sealed partial class EditorApp
             {
                 "Spline path" => "The Spline path generates this mesh; the material below still applies.",
                 "Water" => "Water draws this mesh as its surface, so the material below is not used.",
+                "Cable" => "The Cable draws its tube here in place of a mesh, with the material below.",
                 _ => $"{driver} replaces this mesh with its simulated surface in Play mode. The material below still applies.",
             });
         if (single && current.DataType == typeof(MeshRendererSettings) && node.MeshRenderer?.Mesh is { IsEditable: true } runtimeMesh)
@@ -152,6 +153,8 @@ internal sealed partial class EditorApp
                 nameof(ForceZoneMode.Conveyor) => "Static and kinematic surfaces inside the zone carry what rests on them along Direction at Strength in m/s. The zone has to enclose the surface.",
                 _ => "Slows movement and spin; Strength is the share of speed lost per second.",
             } + " Falloff scales the strength from the centre (0) to the edge (1); without keys it is full everywhere.");
+        if (current.DataType == typeof(WindZoneSettings)) ImGui.TextWrapped(WindZoneHelp(settings["mode"]?.GetValue<string>()));
+        if (current.DataType == typeof(CableSettings)) ImGui.TextWrapped(CableEditing.Help(settings));
         if (current.DataType == typeof(VirtualCameraSettings)) ImGui.TextWrapped(CameraEditing.Help(settings));
         if (current.DataType == typeof(CameraShakeSourceSettings))
             ImGui.TextWrapped("Shakes the cameras within Radius, in full within Inner radius. Scripts set it off with App.GetShakeSource(node).Emit().");
@@ -284,6 +287,7 @@ internal sealed partial class EditorApp
                     || name is "rootMotionVertical" && settings["rootMotion"]?.GetValue<string>() == nameof(RootMotionMode.Character));
             case "pointLight" or "spotLight" or "areaLight":
                 return !name.StartsWith("shadow", StringComparison.Ordinal) || settings["castShadows"]?.GetValue<bool>() == true;
+            case "cable": return CableEditing.Shows(name, settings);
             case "electricArc":
                 var path = settings["mode"]?.GetValue<string>() == nameof(ElectricArcMode.Path);
                 return !(path && name is "endNode" or "endOffset" or "endNodeOffset"
@@ -293,13 +297,19 @@ internal sealed partial class EditorApp
             case "water":
                 var waves = settings["waves"]?.GetValue<string>();
                 return !(name == "size" && settings["shape"]?.GetValue<string>() == nameof(WaterShape.Mesh)
-                    || name is "preset" or "windSpeed" or "windDirectionDegrees" && waves != nameof(WaterWaves.Ocean)
+                    || name is "preset" or "windSpeed" or "windDirectionDegrees" or "followWind" && waves != nameof(WaterWaves.Ocean)
+                    || name is "windSpeed" or "windDirectionDegrees" && settings["followWind"]?.GetValue<bool>() == true
                     || name is "flowMap" or "flowRate" or "flowDistance" && waves != nameof(WaterWaves.Flow)
                     || name is "normalMap" or "normalTiling" or "rainRipples" or "shoreBlend" or "wetShore" or "screenReflections"
                         or "roughness" && waves == nameof(WaterWaves.Ocean)
                     || name is "density" or "linearDrag" or "angularDrag" or "currentSpeed" or "currentDirectionDegrees"
                         && settings["buoyancy"]?.GetValue<bool>() == false);
             case "virtualCamera": return CameraEditing.Shows(name, settings);
+            case "windZone":
+                var blows = settings["mode"]?.GetValue<string>();
+                return !(name is "size" or "direction" && blows != nameof(WindZoneMode.Directional)
+                    || name == "radius" && blows == nameof(WindZoneMode.Directional)
+                    || name is "height" or "lift" or "pull" && blows != nameof(WindZoneMode.Vortex));
             case "forceZone":
                 var zone = settings["shape"]?.GetValue<string>();
                 var push = settings["mode"]?.GetValue<string>();
@@ -309,7 +319,11 @@ internal sealed partial class EditorApp
                     || name == "direction" && push is nameof(ForceZoneMode.Radial) or nameof(ForceZoneMode.GravityWell) or nameof(ForceZoneMode.Drag)
                     || name == "maxSpeed" && push is not (nameof(ForceZoneMode.Wind) or nameof(ForceZoneMode.Radial))
                     || name == "affectParticles" && push == nameof(ForceZoneMode.Conveyor)
+                    || name == "followWind" && push != nameof(ForceZoneMode.Wind)
+                    || name == "direction" && push == nameof(ForceZoneMode.Wind) && settings["followWind"]?.GetValue<bool>() == true
                     || name == "layerMask" && settings["affectBodies"]?.GetValue<bool>() == false);
+            case "springBones":
+                return !(name == "groundHeight" && settings["ground"]?.GetValue<bool>() == false);
             case "audio":
                 return !(name is "referenceDistance" or "maxDistance" or "rolloff" or "occlusion" && settings["spatial"]?.GetValue<bool>() == false
                     || name is "occlusionVolume" or "occlusionLowPass" or "occlusionLayers"
@@ -363,6 +377,7 @@ internal sealed partial class EditorApp
         if (type.Name == "sprite" && DrawSpriteField(nodes[0], type, field, settings)) return;
         if (type.Name is "light2D" or "shadowCaster2D" && DrawLight2DField(nodes[0], type, field, settings)) return;
         if (type.Name == "spriteAnimator" && DrawSpriteAnimatorField(nodes[0], type, field.Name, settings)) return;
+        if (type.Name == "springBones" && DrawSpringBonesField(nodes[0], field.Name, settings)) return;
         if (type.Name == "tilemap" && DrawTilemapField(settings, field.Name)) return;
         if (type.Name is "rigidBody2D" or "joint2D" or "character2D" && DrawPhysics2DField(type, field.Name, settings)) return;
         if (type.Name == "body" && field.Name == "layer")
@@ -433,6 +448,8 @@ internal sealed partial class EditorApp
         "joint2D" => EditorIcon.Link,
         "character2D" => EditorIcon.PersonStanding,
         "forceZone" => EditorIcon.Magnet,
+        "cable" => EditorIcon.Spline,
+        "windZone" => EditorIcon.Wind,
         "postVolume" => EditorIcon.Eye,
         "joint" => EditorIcon.Link,
         "character" => EditorIcon.PersonStanding,
@@ -441,6 +458,7 @@ internal sealed partial class EditorApp
         "cloth" => EditorIcon.Shirt,
         "softBody" => EditorIcon.CircleBounce,
         "animator" => EditorIcon.Play,
+        "springBones" => EditorIcon.Bone,
         "tween" => EditorIcon.Move3d,
         "path" => EditorIcon.Spline,
         "follower" => EditorIcon.Route,
@@ -628,6 +646,10 @@ internal sealed partial class EditorApp
             {
                 if (PickAsset(label, "None", ref value, name == "clip" ? _audioClips : _models)) settings[name] = value;
             }
+            else if (name == "surface")
+            {
+                if (PickSurface(ref value)) settings[name] = value;
+            }
             else if (name == "bus")
             {
                 if (!EditorWidgets.BeginCombo(label, MixerBuses.Contains(value) ? value! : $"{value} (missing: plays on {AudioMixer.MasterBus})")) return;
@@ -655,10 +677,10 @@ internal sealed partial class EditorApp
                     if (EditorWidgets.SelectionRow($"{other.Name}##{other.Id}", value == other.Id.ToString())) settings[name] = other.Id.ToString();
                 ImGui.EndCombo();
             }
-            else if (component.Name == "electricArc" && name is ("endNode" or "pathNode"))
+            else if (component.Name is "electricArc" or "cable" && name is ("startNode" or "endNode" or "pathNode"))
             {
                 var path = name == "pathNode";
-                var fallback = path ? "This node" : "Local offset";
+                var fallback = path || name == "startNode" ? "This node" : "Local offset";
                 var target = value is null ? null : ElectricArcState.ResolveNode(_editScene.Root, value);
                 if (!EditorWidgets.BeginCombo(label, target?.Name ?? (value is null ? fallback : $"Missing: {value}"))) return;
                 if (EditorWidgets.SelectionRow(fallback, value is null)) settings[name] = null;

@@ -28,6 +28,7 @@ internal sealed partial class EditorApp
         if (Section(EditorIcon.Camera, "Cameras")) DrawCamerasInspector();
         if (Section(EditorIcon.Sparkles, "Ray tracing")) DrawRayPresentation();
         if (Section(EditorIcon.Zap, "Weather and electricity")) DrawWeatherInspector();
+        if (Section(EditorIcon.Wind, "Wind")) DrawWindInspector();
         if (Section(EditorIcon.Layers, "Timeline and streaming")) DrawSequenceInspector();
         if (Section(EditorIcon.Mountain, "Terrain")) DrawTerrainInspector();
         if (Section(EditorIcon.GlassWater, "Fluids")) DrawFluidInspector();
@@ -40,6 +41,7 @@ internal sealed partial class EditorApp
             DragEdit("dynamic decal budget", EditorWidgets.DragInt("Dynamic decal budget", ref budget, 1, 0, DecalPool.MaxBudget),
                 () => _editScene.Decals.Budget = Math.Clamp(budget, 0, DecalPool.MaxBudget));
         }
+        if (Section(EditorIcon.Layers, "Surface effects")) DrawSurfaceEffects();
         if (Section(EditorIcon.Image, "Sprites"))
         {
             var sort = _editScene.Rendering.SpriteSort;
@@ -122,12 +124,15 @@ internal sealed partial class EditorApp
             EditorWidgets.InputTextMultiline("##actionBindings", ref _projectInput, 8192, new(-1, 84 * Scale));
         }
         DrawPlayerOptions();
+        DrawQuality();
         if (EditorWidgets.Action("Save project settings")) Try(() =>
         {
             _optionsDraft.Validate();
+            _qualityDraft.Validate();
             _projectHeader = _project.UpdateProject(_projectName.Trim(), _projectVersion.Trim(), _projectStartup, _windowDraft, ParseBindings(_projectInput));
             _projectHeader = _project.SetInputMap(_projectInputMap);
             _projectHeader = _project.UpdateOptions(_ => _optionsDraft);
+            _projectHeader = _project.UpdateQuality(_ => _qualityDraft);
             Report("Saved project settings");
         });
         ImGui.SameLine();
@@ -142,6 +147,7 @@ internal sealed partial class EditorApp
         var settings = _project.Settings;
         _windowDraft = settings.Window ?? new();
         _optionsDraft = settings.Options ?? new();
+        _qualityDraft = settings.Quality ?? new();
         _projectName = settings.Name;
         _projectVersion = settings.ReleaseVersion;
         _projectStartup = settings.StartupScene;
@@ -191,9 +197,6 @@ internal sealed partial class EditorApp
         if (EditorWidgets.CheckProperty("Cumulus clouds", ref cumulus))
             Try(() => MutateSettings("Cloud shape", () => ScenePresentationEditing.SetEnvironment(
                 _editScene, _editScene.Lighting with { CumulusClouds = cumulus })));
-        var wind = light.WindVelocity;
-        DragEdit("Cloud wind", EditorWidgets.DragFloat2("Cloud wind XZ (m/s)", ref wind, 0.1f), () =>
-            ScenePresentationEditing.SetEnvironment(_editScene, _editScene.Lighting with { WindVelocity = wind }));
 
         var clock = _editScene.Rendering.TimeOfDay;
         var physical = clock is not null;
@@ -321,8 +324,9 @@ internal sealed partial class EditorApp
         Number("Fog noise strength", fog.NoiseStrength, (r, value) => r.Fog.NoiseStrength = value, 0, 1);
         var albedo = fog.Albedo;
         DragEdit("Fog albedo", EditorWidgets.ColorEdit3("Fog albedo (linear)", ref albedo), () => Apply(r => r.Fog.Albedo = albedo));
+        Toggle("Fog follows the global wind", fog.FollowWind, (r, value) => r.Fog.FollowWind = value);
         var fogWind = fog.Wind;
-        DragEdit("Fog wind", EditorWidgets.DragFloat3("Fog wind (m/s)", ref fogWind, 0.05f), () => Apply(r => r.Fog.Wind = fogWind));
+        if (!fog.FollowWind) DragEdit("Fog wind", EditorWidgets.DragFloat3("Fog wind (m/s)", ref fogWind, 0.05f), () => Apply(r => r.Fog.Wind = fogWind));
 
         DrawFogVolumes(fog);
 

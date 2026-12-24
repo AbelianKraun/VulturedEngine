@@ -72,7 +72,7 @@ internal sealed partial class ProjectAssets
     public static bool IsModel(string key) => Importers.Find(key) is ModelImporter;
     public static bool IsVideo(string key) => Path.GetExtension(key).ToLowerInvariant() is ".mp4" or ".webm" or ".mov" or ".mkv";
     public static bool IsShader(string key) => Path.GetExtension(key).ToLowerInvariant() is ".glsl" or ".vert" or ".frag" or ".comp" or ".wgsl";
-    private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsInputMap(key) || IsTileset(key);
+    private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsInputMap(key) || IsTileset(key) || IsSurfaceType(key);
     public static bool CanImport(string key) => IsModel(key) || IsImage(key) || IsSkybox(key) || IsVideo(key) || IsShader(key)
         || IsAudio(key) || Path.GetExtension(key).ToLowerInvariant() is ".raw";
 
@@ -684,6 +684,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         scene.ResolveLinearSceneTexture = key => ResolveTexture(key, srgb: false);
         scene.ResolveSceneCube = ResolveCube;
         scene.ResolveTileset = ResolveTileset;
+        scene.ResolveSurfaceType = assets.ReadSurfaceType;
         foreach (var node in SceneEditing.Traverse(scene.Root))
         {
             if (node.MeshRenderer is { } renderer) (renderer.Mesh, renderer.Material) = (MeshOf(node), MaterialOf(node));
@@ -713,9 +714,9 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         }
     }
 
-    private static bool GeneratesMesh(Node node) => node.Components?.Path is { Geometry: not PathGeometry.None };
+    private static bool GeneratesMesh(Node node) => node.Components is { Path.Geometry: not PathGeometry.None } or { Cable: not null };
 
-    private Mesh? MeshOf(Node node) => GeneratesMesh(node) ? ResolveSpline(node.Components!.Path!)
+    private Mesh? MeshOf(Node node) => node.Components?.Path is { Geometry: not PathGeometry.None } path ? ResolveSpline(path)
         : node.Components!.MeshRenderer!.Mesh is { } key ? ResolveMesh(key) : null;
 
     private Material? MaterialOf(Node node) => node.Components!.Surface is { } surface ? ResolveSurface(surface)

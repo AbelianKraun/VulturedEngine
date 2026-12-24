@@ -8,6 +8,7 @@ namespace Vultured.Web;
 
 internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
 {
+    /// <summary>Texels along the sun's shadow map before a quality tier scales it.</summary>
     internal const int ShadowSize = 1024;
     private const int MaxLights = 16;
     /// <summary>
@@ -55,6 +56,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private static readonly LightGather Gathered = new();
     private static readonly List<WebLight> Selected = [];
     private static readonly FogHistory Fog = new();
+    private static FogDetail _fogDetail;
     private static readonly CloudHistory Clouds = new();
     private static readonly ScreenSpaceHistory Screen = new();
     private static readonly WorldTextBatcher TextBatcher = new();
@@ -96,7 +98,15 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         var sunLight = Gathered.Sun ?? DirectionalLight.None;
         var lighting = FrameLighting.From(active.Lighting, sunLight);
         if (weather is not null) lighting = WeatherRendering.Apply(in lighting, weather.Current);
-        var sun = WebSceneRendering.SunProjection(camera, aspect, active.Lighting, sunLight.Direction, ShadowSize);
+        var tier = Options.Graphics.Active;
+        var shadowSide = tier.SunShadowSize(ShadowSize);
+        var (fogWidth, fogHeight) = FogMath.Size(tier.Fog);
+        PictureDetail(shadowSide, (int)fogWidth, (int)fogHeight);
+        // The new grid starts empty.
+        if (_fogDetail != tier.Fog) Fog.Invalidate();
+        _fogDetail = tier.Fog;
+        var sun = WebSceneRendering.SunProjection(camera, aspect,
+            active.Lighting with { ShadowDistance = active.Lighting.ShadowDistance * tier.ShadowDistance }, sunLight.Direction, shadowSide);
         if (!_ltcUploaded)
         {
             UploadLtc(MemoryMarshal.AsBytes([.. LtcTable.Texels(0), .. LtcTable.Texels(1)]).ToArray());
@@ -120,7 +130,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         }
 
         var seconds = (float)(time % 100000);
-        var fogGrid = Fog.Prepare(look.Fog, projection, camera.Near, camera.Far, seconds, weather?.Current, out var fog);
+        var fogGrid = Fog.Prepare(look.Fog, projection, camera.Near, camera.Far, seconds, weather?.Current, out var fog, lighting.WindVelocity);
         var enabled = sun != default && lighting.SunColor.LengthSquared() > 0;
         var state = weather?.Current ?? default;
         var reaches = WeatherRendering.Reaches(state);
@@ -178,23 +188,35 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     /// <summary>
     /// The camera and size in pixels of the frame's picture on a canvas of <paramref name="width"/> by <paramref name="height"/>.
     /// A 2D camera that upscales draws one pixel per art pixel, and the end of the post chain enlarges that, as
-    /// Renderer.RecordViews does on desktop.
+    /// Renderer.RecordViews does on desktop. Any other picture takes the resolution scale of the quality tier.
     /// </summary>
     internal static (Camera Camera, int Width, int Height) FitPicture(Camera camera, int width, int height)
     {
         if (camera.Flat is not { Layout: { } layout } flat || flat.Small(camera) is not { } small)
         {
-            PixelPicture(0, 0, 0, 0, 0);
-            return (camera, width, height);
+            var (scaledWidth, scaledHeight) = Options.Graphics.Active.PictureSize(width, height);
+            // Every WebGPU device has textures of this size.
+            var fit = Math.Min(1, 8192f / Math.Max(scaledWidth, scaledHeight));
+            if (Math.Max(width, height) < 8192 && fit < 1) (scaledWidth, scaledHeight) = ((int)(scaledWidth * fit), (int)(scaledHeight * fit));
+            var full = (scaledWidth, scaledHeight) == (width, height);
+            PixelPicture(full ? 0 : scaledWidth, full ? 0 : scaledHeight, 0, 0, 0);
+            return (camera, scaledWidth, scaledHeight);
         }
         var (left, top) = layout.Origin(width, height);
         PixelPicture(layout.Width, layout.Height, left, top, layout.Scale);
         return (small, layout.Width, layout.Height);
     }
 
-    /// <summary>Sizes the scene's targets: a small picture, where it starts on the canvas and its scale, or zeros for the canvas itself.</summary>
+    /// <summary>
+    /// Sizes the scene's targets: a small picture, where it starts on the canvas and its scale, which is zero for one that
+    /// stretches over the canvas, or all zeros for the canvas itself.
+    /// </summary>
     [JSImport("pixelPicture", "vulturedWeb")]
     private static partial void PixelPicture(int width, int height, int left, int top, int scale);
+
+    /// <summary>Sizes the sun's shadow map and the fog grid.</summary>
+    [JSImport("pictureDetail", "vulturedWeb")]
+    private static partial void PictureDetail(int shadowSide, int fogWidth, int fogHeight);
 
     private static readonly HashSet<DebugView> _warnedDebugViews = [];
 
@@ -308,7 +330,9 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     {
         foreach (var node in WebSceneRendering.VisibleNodes(scene.Root))
         {
-            if (node.MeshRenderer is not { Mesh: { IsDisposed: false, IndexCount: > 0 } mesh } renderer) continue;
+            if (node.MeshRenderer is not { } renderer) continue;
+            var cable = node.Runtime.Cable;
+            if ((cable is null ? renderer.Mesh : cable.Draw(scene.Cables.Alpha)) is not { IsDisposed: false, IndexCount: > 0 } mesh) continue;
             var material = renderer.Material;
             var part = mesh.AssetKey is { } key ? ResolvePart(key) : null;
             var authored = node.Components!.Surface;
@@ -331,7 +355,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             var video = videos.ScreenId(node);
             if (part is null)
             {
-                DrawPart(ScriptMesh(mesh), mesh.LocalBox, false, imported, surface, node.WorldMatrix, [], camera, video, runtime, node.LayerMask);
+                DrawPart(ScriptMesh(mesh), mesh.LocalBox, false, imported, surface, cable is null ? node.WorldMatrix : Matrix4x4.Identity, [], camera, video, runtime, node.LayerMask);
                 continue;
             }
             if (part.Mesh == 0) part.Mesh = Upload(part.Data);

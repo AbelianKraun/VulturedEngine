@@ -266,13 +266,14 @@ public sealed class Node
         if (MeshRenderer is { } renderer && Components?.Water is not { Shape: WaterShape.Mesh })
         {
             var simulation = renderer.Simulation;
-            var mesh = simulation is null ? renderer.Mesh : simulation.WorldMesh;
+            var cable = simulation is null && Components?.Cable is not null ? Runtime.Cable : null;
+            var mesh = cable is not null ? cable.Draw(scene.Cables.Alpha) : simulation is null ? renderer.Mesh : simulation.WorldMesh;
             var material = renderer.Material ?? simulation?.Fallback;
             // A script may swap in a mesh the skin does not fit; that mesh draws unskinned at the node.
             var skin = simulation is null && renderer.Skin is { } pose && mesh?.Skin is { } geometry
                 && geometry.Bounds.RequiredJoints <= pose.JointMatrices.Length ? pose : null;
             if (mesh is not null && material is not null)
-                items.Add(new RenderItem(mesh, material.DrawMaterial, simulation is not null ? Matrix4x4.Identity
+                items.Add(new RenderItem(mesh, material.DrawMaterial, simulation is not null || cable is not null ? Matrix4x4.Identity
                     : skin is not null ? renderer.SkinSpace?.WorldMatrix ?? WorldMatrix : WorldMatrix)
                 {
                     Source = material, Overrides = renderer.Overrides, Swapped = renderer.SwappedFor(material, scene),
@@ -355,6 +356,18 @@ public sealed partial class Scene
     internal static readonly Vector2 DefaultGravity2D = new(0, -9.81f);
     /// <summary>Acceleration of the scene's 2D bodies in m/s². A change takes effect in the next step. Zero suits games seen from above.</summary>
     public Vector2 Gravity2D { get; set; } = DefaultGravity2D;
+    /// <summary>What plays when bodies with a <see cref="SurfaceType"/> meet. Scripts reach the sounds and types through <c>App.Surfaces</c>.</summary>
+    /// <exception cref="ArgumentException">A value is out of range.</exception>
+    public SurfaceEffectSettings SurfaceEffects
+    {
+        get;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            value.Validate();
+            field = value;
+        }
+    } = SurfaceEffectSettings.Default;
     private GrassSettings? _proceduralGrass;
     internal bool OverridesProceduralGrass { get; private set; }
 
@@ -433,6 +446,8 @@ public sealed partial class Scene
         LightUiTheme = false;
         Landscape = null;
         Gravity2D = DefaultGravity2D;
+        SurfaceEffects = SurfaceEffectSettings.Default;
+        Wind.Clear();
         Timeline = null;
         StreamingZones = [];
         _proceduralGrass = null;
@@ -452,9 +467,11 @@ public sealed partial class Scene
 
     public void UpdateEmitters(float deltaSeconds)
     {
-        ForceZones.Refresh(Root);
+        ForceZones.Refresh(Root, Wind);
+        Wind.Refresh();
         foreach (var emitter in Emitters)
         {
+            emitter.Wind = Wind;
             emitter.Zones = ForceZones.AffectParticles ? ForceZones.Items : [];
             emitter.Update(deltaSeconds);
         }
@@ -559,6 +576,8 @@ public sealed partial class Scene
     internal Func<string, bool, Texture?>? ResolveSceneTexture { get; set; }
     /// <summary>Loads the tileset of a tilemap by its asset key.</summary>
     internal Func<string, Tileset?>? ResolveTileset { get; set; }
+    /// <summary>Loads a surface type by its asset key.</summary>
+    internal Func<string, SurfaceType?>? ResolveSurfaceType { get; set; }
     /// <summary>Loads a point light's cube cookie by its six image keys joined by ';'.</summary>
     internal Func<string, CubeTexture?>? ResolveSceneCube { get; set; }
 #if !VULTURED_BROWSER
