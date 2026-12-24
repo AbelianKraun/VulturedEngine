@@ -12,6 +12,8 @@ internal sealed record PlacementOptions
     public int Seed { get; init; } = 1;
     /// <summary>Lands on what is drawn too, where a mesh has no collider.</summary>
     public bool Meshes { get; init; }
+    /// <summary>Goes on past <see cref="Seconds"/>, up to a minute, while an object is still in the air above something to land on.</summary>
+    public bool WaitForLanding { get; init; }
 
     public string? Problem =>
         !(Seconds is >= 0.1f and <= 60) ? "The time is between 0.1 and 60 seconds."
@@ -55,7 +57,7 @@ internal static class EditorPhysics
 /// </summary>
 internal sealed class PhysicsPlacement : IDisposable
 {
-    private const float Step = 1f / 60, FallSpeed = 3;
+    private const float Step = 1f / 60, FallSpeed = 3, LongestWait = 60;
 
     private sealed class Prop(Node node, PhysicsBody body)
     {
@@ -172,18 +174,24 @@ internal sealed class PhysicsPlacement : IDisposable
     {
         _world.Advance(Step);
         Elapsed += Step;
-        Finished = Elapsed >= _options.Seconds || _props.TrueForAll(prop => prop.Body.IsSleeping || Falls(prop) && Lost(prop));
+        Finished = _props.TrueForAll(prop => prop.Body.IsSleeping || Falls(prop) && Lost(prop))
+            || Elapsed >= _options.Seconds && !(_options.WaitForLanding && Elapsed < LongestWait && _props.Exists(prop => Falls(prop) && HasGroundBelow(prop)));
     }
 
     private static bool Falls(Prop prop) => prop.Body.LinearVelocity.Y < -FallSpeed;
     /// <summary>So far down that nothing is coming any more.</summary>
     private static bool Lost(Prop prop) => prop.Body.Position.Y < prop.Before.World.Y - 200;
 
-    /// <summary>Keeps the poses. An object that is still falling found nothing below it and goes back.</summary>
+    /// <summary>Whether the scene, and not only another object that falls, is under it.</summary>
+    private bool HasGroundBelow(Prop prop) => !Lost(prop) && _world.RaycastAll(new Ray(prop.Body.Position, -Vector3.UnitY), 10_000, _below) > 0
+        && _below.Exists(hit => !_props.Exists(other => ReferenceEquals(other.Body, hit.Body)));
+    private readonly List<RaycastHit> _below = [];
+
+    /// <summary>Keeps the poses. An object that is falling with nothing below it goes back.</summary>
     public (Node Node, PlacementOutcome Outcome)[] Keep() => [.. _props.Select(prop =>
     {
         if (prop.Body.IsSleeping) return (prop.Node, PlacementOutcome.Settled);
-        if (!Falls(prop)) return (prop.Node, PlacementOutcome.Moving);
+        if (!Lost(prop) && (!Falls(prop) || HasGroundBelow(prop))) return (prop.Node, PlacementOutcome.Moving);
         Restore(prop);
         return (prop.Node, PlacementOutcome.Fell);
     })];

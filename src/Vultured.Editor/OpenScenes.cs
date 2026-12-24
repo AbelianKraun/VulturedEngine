@@ -20,6 +20,8 @@ internal sealed partial class EditorApp
     private void SwitchScene(string name, bool additive)
     {
         if (name.Equals(_sceneName, StringComparison.OrdinalIgnoreCase)) return;
+        // The scene that stays open in memory keeps its objects where they were.
+        FinishDrop(keep: false);
         var document = _openScenes.TryGetValue(name, out var saved) ? saved : ReadDocument(name);
         if (!document.Dirty && _project.GetRevision(name) != document.Revision) document = ReadDocument(name);
         _project.LoadBakes(document.Scene);

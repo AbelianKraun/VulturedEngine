@@ -41,7 +41,7 @@ internal sealed partial class EditorTools
 
     private static Parameter[] PlacementParameters() =>
     [
-        Number("seconds", "Longest simulated time, 0.1 to 60. Defaults to 6."), Number("spin", "Fastest random turn the objects start with, in degrees per second. Defaults to 0."),
+        Number("seconds", "Longest simulated time, 0.1 to 60. Defaults to 6. Scattered copies that are still in the air above something get up to 60."), Number("spin", "Fastest random turn the objects start with, in degrees per second. Defaults to 0."),
         new Parameter("seed", "integer", "Picks another random result. Defaults to 1.", false), Flag("meshes", "Also land on drawn meshes and terrain that have no collider.", false),
     ];
 
@@ -51,7 +51,7 @@ internal sealed partial class EditorTools
         using var placement = new PhysicsPlacement(scene, nodes, Assets, new SceneRays(Assets).MeshFor, new()
         {
             Seconds = args.Number("seconds") ?? defaults.Seconds, Spin = args.Number("spin") ?? defaults.Spin, Seed = args.Index("seed") ?? defaults.Seed,
-            Meshes = args.Flag("meshes") ?? defaults.Meshes,
+            Meshes = args.Flag("meshes") ?? defaults.Meshes, WaitForLanding = remove,
         });
         placement.Complete();
         var results = placement.Keep();

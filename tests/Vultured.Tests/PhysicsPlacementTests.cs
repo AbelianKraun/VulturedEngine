@@ -215,4 +215,60 @@ public sealed class PhysicsPlacementTests : IDisposable
 
         Assert.Equal(before, SceneSerializer.Save(scene));
     }
+
+    [PhysXTheory]
+    [InlineData(6, 0.5f)]
+    [InlineData(170, 6)]
+    public async Task An_object_still_above_the_ground_when_the_time_is_over_stays_there(float height, float seconds)
+    {
+        Guid crate = default;
+        Author(scene => { Floor(scene); crate = Add(scene.Root, "Crate", "builtin:Cube", new(0, height, 0), new()).Id; });
+        var result = await Call("nodes_settle", new { scene = "Main", nodeIds = new[] { crate }, seconds });
+        Assert.Equal("Moving", Outcome(result));
+        Assert.InRange(Find(crate).Transform.Position.Y, 0.5f, height - 1);
+    }
+
+    [PhysXFact]
+    public async Task A_tall_pile_of_copies_waits_until_all_of_them_have_landed()
+    {
+        Guid id = default;
+        Author(scene =>
+        {
+            Floor(scene);
+            scene.Root.Find("Floor")!.Transform.Scale = new(200, 1, 200);
+            id = Add(scene.Root, "Crate", "builtin:Cube", new(30, 1, 0), new() { Motion = BodyMotion.Dynamic }).Id;
+        });
+        await Call("prefab_create", new { scene = "Main", nodeId = id, asset = "Crate.prefab.json" });
+        var before = _project.Load("Main").Scene.Root.Children.Count;
+
+        var result = await Call("nodes_scatter", new { scene = "Main", asset = _assets.ListPrefabs()[0], radius = 1.5, count = 150, seconds = 1 });
+
+        Assert.DoesNotContain("Fell", result.GetProperty("nodes").EnumerateArray().Select(node => node.GetProperty("outcome").GetString()));
+        Assert.Equal(before + 150, _project.Load("Main").Scene.Root.Children.Count);
+    }
+
+    [PhysXFact]
+    public async Task Props_land_on_terrain_and_fall_through_a_hole_only_to_what_is_below()
+    {
+        Guid rock = default, over = default, lost = default;
+        LandscapeSettings land = new() { Height = 0, Collision = true, Holes = [new(new(20, 0), 6), new(new(-20, 0), 6)] };
+        var ground = 0f;
+        Author(scene =>
+        {
+            scene.Landscape = land;
+            ground = new LandscapeEditing(_assets).Field(land).GetHeight(0, 0);
+            rock = Add(scene.Root, "Rock", "builtin:Cube", new(0, ground + 4, 0), new()).Id;
+            // A tunnel floor five metres down is under one hole and nothing is under the other.
+            Add(scene.Root, "Tunnel", "builtin:Cube", new(20, ground - 5.5f, 0), new() { BoxSize = Vector3.One }).Transform.Scale = new(20, 1, 20);
+            over = Add(scene.Root, "Barrel", "builtin:Cube", new(20, ground + 4, 0), new()).Id;
+            lost = Add(scene.Root, "Lost", "builtin:Cube", new(-20, ground + 4, 0), new()).Id;
+        });
+
+        var result = await Call("nodes_settle", new { scene = "Main", nodeIds = new[] { rock, over, lost } });
+
+        Assert.Equal(("Settled", "Settled", "Fell"), (Outcome(result, 0), Outcome(result, 1), Outcome(result, 2)));
+        Assert.Equal(ground + 0.5f, Find(rock).Transform.Position.Y, 0.1f);
+        Assert.Equal(ground - 4.5f, Find(over).Transform.Position.Y, 0.05f);
+        Assert.Equal(ground + 4, Find(lost).Transform.Position.Y, 0.001f);
+    }
 }

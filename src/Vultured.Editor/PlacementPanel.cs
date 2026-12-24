@@ -26,7 +26,7 @@ internal sealed partial class EditorApp
 
     private void StartDrop(Node[] nodes, bool copies)
     {
-        _drop = new(new(_editScene, nodes, _assets, new SceneRays(_assets).MeshFor, _placeOptions), _editScene, nodes, copies);
+        _drop = new(new(_editScene, nodes, _assets, new SceneRays(_assets).MeshFor, _placeOptions with { WaitForLanding = copies }), _editScene, nodes, copies);
         Report(copies ? $"Dropping {nodes.Length} copies" : nodes.Length == 1 ? $"Dropping {nodes[0].Name}" : $"Dropping {nodes.Length} objects");
     }
 
