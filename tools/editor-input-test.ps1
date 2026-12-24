@@ -105,6 +105,13 @@ try {
         throw 'The compact build form did not persist the product name.'
     }
 
+    # The window shows a new layer in the frame that adds it.
+    $controller = "$project/Assets/Hero.animator"
+    '{}' | Set-Content -LiteralPath $controller
+    Test-EditorInput 'animator-layer' @('click 377 750', 'click 377 750', 'wait 0.2', 'click 204 273', 'wait 0.2') 'undo steps: 0'
+    if (@((Get-Content -LiteralPath $controller -Raw | ConvertFrom-Json).layers).Count -ne 1) { throw 'The animator controller has no new layer.' }
+    Remove-Item -LiteralPath $controller
+
     $broken = [IO.Directory]::CreateDirectory("$work/Broken").FullName
     '{"name":"Broken","startupScene":"Main","version":999}' | Set-Content -LiteralPath "$broken/Broken.vulturedproj"
     @(@{ name = 'Broken'; folder = $broken }, @{ name = 'Editor Test'; folder = $project }) |
@@ -113,7 +120,7 @@ try {
         'ControlLeft+F', 'type Broken', 'Enter', 'ControlLeft+F', 'ControlLeft+A', 'type Editor Test', 'Enter'
     ) 'Nodes: 7, undo steps: 0' -Size 1100x680 -Launcher
 
-    Test-EditorInput 'material' @('click 32 690', 'type Sapphire', 'click 79 819') 'Created Assets/Sapphire.material.json'
+    Test-EditorInput 'material' @('click 32 690', 'type Sapphire', 'click 94 585') 'Created Assets/Sapphire.material.json'
     if (!(Test-Path -LiteralPath "$project/Assets/Sapphire.material.json")) { throw 'Material missing on disk.' }
     Test-EditorInput 'drag-undo' @(
         'ControlLeft+L', 'type Sapphire', 'mouse 283 751', 'wait 0.04', 'button Left down', 'wait 0.06',
@@ -129,7 +136,7 @@ try {
         throw 'The saved scene does not contain the new terrain resolution.'
     }
     $count = (Get-ChildItem -LiteralPath $work -Filter '*.input').Count
-    if ($count -ne 17) { throw "Expected 17 input scenarios, ran $count." }
+    if ($count -ne 18) { throw "Expected 18 input scenarios, ran $count." }
     Write-Host "PASS $count editor input scenarios"
 }
 finally {

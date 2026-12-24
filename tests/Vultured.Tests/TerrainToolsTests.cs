@@ -104,7 +104,9 @@ public sealed class TerrainToolsTests : IDisposable
         Assert.Equal([31, 31, 3, 3], (await Call("terrain_heights_get", new { scene = "Hill", center = new[] { 0, 0 }, radius = 1 })).GetProperty("samples").EnumerateArray().Select(value => value.GetInt32()));
 
         // Other settings leave the sculpting alone.
-        await Call("terrain_set", new { scene = "Hill", settings = new { baseHeight = 10 } });
+        var set = await Call("terrain_set", new { scene = "Hill", settings = new { baseHeight = 10 } });
+        // The answer counts the sculpted tiles and leaves their data out.
+        Assert.True(set.GetRawText().Contains("\"sculptedTiles\"") && set.GetRawText().Length < 4000 && !set.GetRawText().Contains("\"data\""), set.GetRawText());
         Assert.Equal(13, (await Call("terrain_sample", new { scene = "Hill", x = 10, z = 0 })).GetProperty("height").GetSingle());
         await Call("terrain_heights_reset", new { scene = "Hill" });
         Assert.Null(_project.Load("Hill").Scene.Landscape!.Sculpt);
