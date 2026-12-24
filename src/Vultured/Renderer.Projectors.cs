@@ -131,7 +131,7 @@ public sealed unsafe partial class Renderer
             var padding = relief.W == 3 ? relief.X * Math.Max(relief.Y, 1 - relief.Y) : 0;
             if (item.Material is CustomMaterial custom) padding += Math.Max(0, custom.VertexBoundsPadding);
             if (pass.View.Intersects(bounds with { Radius = bounds.Radius + padding }))
-                pass.Casters.Add(item);
+                pass.Casters.Add(item.Shadow);
         }
     }
 

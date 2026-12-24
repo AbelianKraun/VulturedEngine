@@ -13,6 +13,11 @@ internal sealed partial record ShaderAsset(string Name, string Source, ShaderLay
 {
     public const string Extension = ".shader.glsl", WebExtension = ".shader.wgsl";
 
+    /// <summary>Whether the shader has a <c>vertexOffset</c> function.</summary>
+    public bool MovesVertices { get; } = Declares(Source, @"vec3\s+vertexOffset");
+
+    internal static bool Declares(string source, string function) => Regex.IsMatch(Comments().Replace(source, " "), $@"\b{function}\s*\(");
+
     public static bool Is(string key) => key.EndsWith(Extension, StringComparison.OrdinalIgnoreCase);
     public static string WebTwin(string key) => key[..^Extension.Length] + WebExtension;
 

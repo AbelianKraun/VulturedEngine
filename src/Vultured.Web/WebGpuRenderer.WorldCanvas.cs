@@ -32,7 +32,7 @@ internal sealed partial class WebGpuRenderer
         var part = mesh.AssetKey is { } key ? ResolvePart(key) : null;
         if (part is { Mesh: 0 }) part.Mesh = Upload(part.Data);
         DrawPart(part?.Mesh ?? ScriptMesh(mesh), part?.Bounds ?? mesh.LocalBox, false, null, material.Surface, node.WorldMatrix, [], camera, "",
-            maps, node.LayerMask, LightChannels.Of(node));
+            maps, node.LayerMask, LightChannels.Of(node), lod: onMesh ? LodRanges.Of(node.MeshRenderer!, mesh) : default);
         return onMesh;
     }
 

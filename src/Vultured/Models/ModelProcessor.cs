@@ -34,7 +34,7 @@ internal static class ModelProcessor
     {
         if (settings.Normals == ModelVectors.Calculate) mesh = MeshProcessing.CalculateNormals(mesh, settings.SmoothingAngle);
         var tangents = settings.Normals == ModelVectors.Calculate || settings.Tangents == ModelVectors.Calculate;
-        return mesh with
+        mesh = mesh with
         {
             Primitives = [.. mesh.Primitives.Select(primitive =>
             {
@@ -44,6 +44,17 @@ internal static class ModelProcessor
                 return settings.OptimizeOrder ? MeshProcessing.OptimizeOrder(primitive) : primitive;
             })],
         };
+        if (settings.LodLevels == 0) return mesh;
+        // The levels of two parts switch at sizes of their own, so the line where the parts meet stays in every level.
+        var (seen, shared) = (new HashSet<Vector3>(), new HashSet<Vector3>());
+        foreach (var primitive in mesh.Primitives.Skip(mesh.Primitives.Count > 1 ? 0 : 1))
+        {
+            var own = primitive.Data.Vertices.Select(vertex => vertex.Position).ToHashSet();
+            shared.UnionWith(own.Where(seen.Contains));
+            seen.UnionWith(own);
+        }
+        foreach (var primitive in mesh.Primitives) primitive.Data.GenerateLods(settings.Lods, shared);
+        return mesh;
     }
 
     private static ImportedModel Animations(ImportedModel model, ModelImportSettings settings, List<ModelNote> notes)

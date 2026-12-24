@@ -48,6 +48,9 @@ public sealed record ModelClip(string Name, string? Source = null, float Start =
 /// <summary>How a glTF or OBJ file becomes a model asset. The defaults keep the file as it is.</summary>
 public sealed record ModelImportSettings
 {
+    /// <summary>What a file imported without settings gets: levels of detail, and the rest as the file has it.</summary>
+    public static ModelImportSettings ForNewFiles { get; } = new() { LodLevels = 3 };
+
     /// <summary>Multiplies the size, after <see cref="Unit"/>.</summary>
     public float Scale { get; init; } = 1;
     public ModelUnit Unit { get; init; }
@@ -69,6 +72,13 @@ public sealed record ModelImportSettings
     /// <summary>Unwraps the second UV set, which the lightmap baker uses, instead of taking the file's.</summary>
     public bool GenerateLightmapUvs { get; init; }
 
+    /// <summary>The most simplified levels made of each mesh, for the renderer to draw it from afar. 0 makes none.</summary>
+    public int LodLevels { get; init; }
+    /// <summary>The share of its triangles that each level keeps of the one before it.</summary>
+    public float LodReduction { get; init; } = 0.5f;
+    /// <summary>The furthest a level's surface may be from the full mesh, as a share of the mesh's size. No further levels are made past it.</summary>
+    public float LodMaxDeviation { get; init; } = 0.02f;
+
     public bool ImportAnimations { get; init; } = true;
     /// <summary>The clips to import. Null imports every animation of the file.</summary>
     public ModelClip[]? Clips { get; init; }
@@ -88,6 +98,8 @@ public sealed record ModelImportSettings
     public bool OneBody { get; init; }
     public bool ImportCameras { get; init; }
     public bool ImportLights { get; init; }
+
+    internal MeshLodSettings Lods => new() { Levels = LodLevels, Reduction = LodReduction, MaxDeviation = LodMaxDeviation };
 
     /// <summary>Meters per unit of the file.</summary>
     [JsonIgnore]
@@ -135,6 +147,7 @@ public sealed record ModelImportSettings
         if (Vector3.Cross(Direction(Up), Direction(Forward)) == Vector3.Zero)
             throw new ArgumentException("The up and forward axes of a model must be different axes.");
         if (!float.IsFinite(SmoothingAngle) || SmoothingAngle is < 0 or > 180) throw new ArgumentException("The smoothing angle must be between 0 and 180 degrees.");
+        Lods.Validate();
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var clip in Clips ?? [])
         {

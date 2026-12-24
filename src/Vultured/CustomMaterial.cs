@@ -15,6 +15,8 @@ internal sealed class CustomMeshPipelines
     internal required Func<ShaderModule> CompileWeighted;
     /// <summary>What a shader asset declares; null for a shader whose creator declares the parameters.</summary>
     internal ShaderAsset? Asset;
+    /// <summary>The shader has a <c>vertexOffset</c> function, which needs the vertices of the full mesh.</summary>
+    internal bool MovesVertices;
 }
 
 /// <summary>A PBR material whose surface and optional vertex displacement are evaluated by a GLSL file.</summary>
@@ -48,6 +50,7 @@ public sealed class CustomMaterial : Material
 
     internal Pipeline Pipeline(MeshPass pass) => _shader.Current.Passes[(int)pass];
     internal CustomMeshPipelines Pipelines => _shader.Current;
+    internal bool MovesVertices => _shader.Current.MovesVertices;
 
     /// <summary>Takes a new version of the file.</summary>
     internal void Prepare()

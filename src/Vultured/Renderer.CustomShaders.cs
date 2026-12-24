@@ -51,7 +51,12 @@ public sealed unsafe partial class Renderer
     {
         var layout = new ShaderParameters(parameters);
         var path = Path.GetFullPath(shaderPath);
-        var shader = new WatchedShader<CustomMeshPipelines>(path, source => BuildCustomMeshPipelines(path, CustomShaderTemplate.Stages(source, layout.Layout, unlit: false)), RetireCustomPipelines);
+        var shader = new WatchedShader<CustomMeshPipelines>(path, source =>
+        {
+            var pipelines = BuildCustomMeshPipelines(path, CustomShaderTemplate.Stages(source, layout.Layout, unlit: false));
+            pipelines.MovesVertices = CustomShaderTemplate.HasVertexOffset(source);
+            return pipelines;
+        }, RetireCustomPipelines);
         return CreateCustomMaterial(shader, layout, albedo, baseColor, normalMap, metallicRoughness, occlusion, emissive);
     }
 
@@ -112,6 +117,7 @@ public sealed unsafe partial class Renderer
     {
         var pipelines = BuildCustomMeshPipelines(path, CustomShaderTemplate.Stages(path, asset));
         pipelines.Asset = asset;
+        pipelines.MovesVertices = asset.MovesVertices;
         return pipelines;
     }
 

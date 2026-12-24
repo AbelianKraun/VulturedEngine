@@ -14,12 +14,9 @@ internal static class CustomShaderTemplate
 
     internal static readonly string ErrorSurface = ShaderCompiler.ReadResource("error_surface.glsl");
 
-    public static bool HasVertexOffset(string source) => Declares(source, @"vec3\s+vertexOffset");
-    public static bool HasVertexUv(string source) => Declares(source, @"vec2\s+vertexUv");
-    public static bool HasSurface(string source) => Declares(source, @"void\s+surface");
-
-    private static bool Declares(string source, string function) =>
-        Regex.IsMatch(ShaderAsset.Comments().Replace(source, " "), $@"\b{function}\s*\(");
+    public static bool HasVertexOffset(string source) => ShaderAsset.Declares(source, @"vec3\s+vertexOffset");
+    public static bool HasVertexUv(string source) => ShaderAsset.Declares(source, @"vec2\s+vertexUv");
+    public static bool HasSurface(string source) => ShaderAsset.Declares(source, @"void\s+surface");
 
     // GLSL source number 1 is reserved for the file provided by the caller.
     private static string UserSource(string source) => $"#line 1 1\n{source}\n#line 1 0\n";
