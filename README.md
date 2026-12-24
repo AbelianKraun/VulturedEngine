@@ -12,11 +12,11 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Clustered forward shading with PBR materials: GGX, clear coat, anisotropy, sheen, iridescence and skin subsurface scattering.
 - Cascaded sun shadows and contact-hardening shadows for point, spot and area lights, rectangular area lights (LTC), light cookies, IES lamp profiles, light channels, projected decals.
 - Hardware ray tracing: ray-traced shadows and reflections, and DDGI global illumination with irradiance probes.
-- Physical sky and aerial perspective, volumetric clouds, froxel volumetric fog, image-based lighting, baked lightmaps, and reflection probes with box projection.
+- Physical sky and aerial perspective, volumetric clouds with moving shadows, froxel volumetric fog, image-based lighting, baked lightmaps, and reflection probes with box projection.
 - GTAO ambient occlusion, screen-space reflections and god rays.
 - Spectral ocean (Tessendorf FFT with JONSWAP), Gerstner waves, rivers with flow maps and planar mirrors, and an underwater view with caustics, god rays and a waterline.
-- Rain, snow, puddles and wet surfaces, with shelter maps; lightning and electric arcs.
-- Chunked terrain with geomipmapping, height-blended splat layers and GPU-generated grass fields.
+- Rain, snow, puddles and wet surfaces, with shelter maps; weather profiles, local weather regions, forecasts, lightning and electric arcs.
+- Chunked terrain with geomipmapping, up to 16 height-blended PBR layers, holes for caves and tunnels, and GPU-generated grass fields.
 - UV tiling, scrolling and triplanar projection, parallax occlusion mapping, adaptive tessellation, toon shading, and custom shaders as assets with parameters in the inspector and live reload.
 - Material instances that follow a parent, and per-object overrides that keep instanced drawing.
 - Dynamic layers: up to five mask-blended layers over any mesh, painted at runtime with world-space brushes that cross UV seams, on desktop and in the browser.
@@ -43,6 +43,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - CPU particle emitters with cone or flat-fan emission, velocity-stretched streaks, sprites and soft fades near surfaces.
 - glTF skinning and animation with crossfades, blend spaces, masked and additive layers, events and root motion.
 - Two-bone IK, look-at and foot placement on uneven ground.
+- Characters out of view stop posing and far ones pose less often, and bone hitboxes tell which part a shot hit.
 - Animation curves and easing, splines, trails and ribbons.
 - Virtual cameras that follow, orbit and ride on rails, with blends and camera shake.
 - Navigation mesh baking.
@@ -57,12 +58,15 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Window control from scripts: fullscreen, resolution, monitor, VSync and frame-rate cap.
 - Scene serialization, shared assets and materials, runtime meshes.
 - Signed-distance-field text in the world, a 2D GUI with nine-slice panels, and FFmpeg video.
+- The same GUI on objects in the world, such as a computer screen or a keypad, used by looking, pointing or touching.
+- Photo mode with filters, frames and large pictures, and video clips of the game with its sound.
 - Audio mixer with buses, effects, ducking and snapshots, streaming music with crossfades, acoustic zones and occlusion.
 
 **Editor**
 - Scene editor with hierarchy, inspectors for every feature, transform and collider gizmos, play mode, and exports for Windows, Linux, macOS and the web.
 - 2D scene view with pixel and tile snapping, a rect tool, sorting layers, a sprite slicer and a clip timeline.
-- glTF import with a report before you import, settings per model, vertex colors and material variants.
+- glTF import with a report before you import, settings per model, vertex colors and material variants, and glTF export of a scene, a selection or a prefab.
+- Physics placement: drop objects until they settle, scatter copies and snap to surfaces.
 - Prefabs edited on their own, with nested prefabs, variants and overrides to apply or revert one by one.
 - Script fields edited per node, components edited on several objects at once, presets, and autosave with crash recovery.
 - Tile palette, audio mixer, live camera preview and debug views of the scene, from wireframe to overdraw.

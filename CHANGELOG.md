@@ -4,6 +4,82 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Terrain layers and holes
+- A terrain has up to **16 painted layers** instead of four. Each is a full material: colour, normal, roughness, occlusion and height maps, tint, tiling, triplanar mapping on slopes and a surface type. Where layers mix, the higher one shows first. A layer you add shows only where you paint it. See [Terrain layers and holes](docs/TERRAIN.md).
+- **Holes** take ground away for caves, tunnel mouths and cellars. Drawing, shadows, raycasts, sweeps, collision, grass, plants and the navigation bake leave them out, and filling a hole restores the ground. Rain and snow fall through a hole and stop at the roof below it.
+- **Scene > Terrain** lists the layers with thumbnails and the share of the ground each covers, with buttons to add, move and remove them. The brush paints any layer, and **Cut holes** cuts with the left mouse button and fills with Ctrl.
+- Scripts read and change the ground at run time with `App.Terrain`: `Paint`, `CutHole`, `FillHole`, `GetWeights`, `GetCoverage` and `HasGround`.
+- The browser draws the terrain with its layers and holes, and characters, raycasts, foot placement and surface types use it. Grass, trees and bushes stay on desktop.
+- **Bake > Navigation > Walk on the terrain** includes the terrain in the navigation grid.
+- The glTF export of a scene includes the holes and all layers of its terrain.
+- The CLI and MCP gain `terrain_hole`, `terrain_layers`, `terrain_layer_add`, `terrain_layer_replace`, `terrain_layer_move` and `terrain_layer_remove`. `terrain_sample` also returns the layer weights and whether there is ground.
+- Terrains saved before load without a conversion. For code that uses the types directly, `SplatMap.Sample(x, z)` returns `LayerWeights`.
+- In the Sandbox `terrain` scene, **2** opens a hillside with sixteen layers and a ball that rolls through a hole into a tunnel.
+
+### Weather profiles, regions and cloud shadows
+- A **Weather profile** (`.weather`) holds a whole weather: clouds, rain, snow, wetness, puddles, snow cover, fog, wind and gusts, sunlight, sky tint, exposure, lightning and looping sounds on a mixer bus. Clear, Rain, Snow and Storm are built in. See [Weather](docs/WEATHER.md).
+- The weather can **change over time**: in sequence, at random by weight, or by the hour of the day. The same seed brings the same weather, so scripts can read the forecast ahead.
+- Add a **Weather region** to a node for a place with a weather of its own, such as snow on a peak above a rainy valley. Rain, snow, wet ground and lying snow follow the region where they are. Sky, light, fog, wind, sounds and exposure change as the camera comes in.
+- **Cloud shadow strength** in **Scene → Sky and clouds** lets the clouds overhead throw moving shadows on terrain, meshes, vegetation, water and fog. They match the clouds in the sky and move with the same wind. They are off until you raise the setting.
+- Scripts use `Scene.Weather` (`SetProfile`, `Queue`, `Schedule`, `Forecast`, `Upcoming`, `ResumeSchedule`, `At`, `Changing`, `Changed`, `RegionChanged`), `Scene.CreateWeatherRegion`, `App.GetWeatherRegion` and `Scene.Lighting.CloudShadowStrength`.
+- The CLI and MCP gain `weather_profile_read`, `weather_profile_set`, `weather_read`, `weather_set` and `weather_forecast`.
+- Scenes saved before keep the weather they had. The browser draws the same profiles, regions and shadows.
+- In the Sandbox `weather` scene, **6** opens a valley with rain and a peak with snow. **7** swaps them, **8** starts a schedule, **9** switches the cloud shadows and **0** brings a storm.
+
+### GUI on objects in the world
+- The **World canvas** component draws a game GUI on a flat or curved rectangle or on a mesh: a computer screen, a keypad, a sign. It uses the same widgets as the screen, settings menu included, and glows or takes the scene's light. See [GUI on objects in the world](docs/WORLD_CANVAS.md).
+- The player uses it with the crosshair, the mouse cursor, a finger or a pointer moved by a gamepad: hover, press, drag, scroll and text entry, within a reach and with nothing in between. A character in front of it is in the way where its pose is. A locked canvas has the keyboard and the gamepad until Escape or B.
+- Add **UI widget** nodes below a canvas to put them on it. The viewport shows them while you edit.
+- Scripts use `Scene.CreateWorldCanvas`, `App.GetWorldCanvas` and `App.WorldUi`, which also points at canvases along any ray, for a hand or a tool.
+- A canvas draws its texture only when its GUI changes, and does nothing while it is far away or out of view.
+- The browser has the same component and interaction.
+- In the Sandbox `ui` scene, **5** opens a corner with a keypad that opens a door and a monitor with a menu.
+
+### Animation culling and bone hitboxes
+- An animated character that no camera sees stops moving its bones, while its time, events and root motion go on. Its shadow and its reflection count as seen, and it is in the right pose in the frame that shows it. This is on by default; a character with a light, a collider, a sound or a script on a bone keeps posing. **When not seen** on the Animator, or `Animator.Culling`, chooses. See [Animation](docs/ANIMATION.md#characters-that-are-far-away-or-not-seen).
+- **Update rates** give far characters fewer poses a second, blended or held. Constraints and spring bones follow. Scripts use `Animator.UpdateRates`, `HoldPose`, `UpdateState` and `RefreshPose`.
+- Quality tiers have **Animated poses per frame**, a budget that gives near characters their turn first. `Scene.Animation` counts who was posed, slowed and culled.
+- With 500 characters that have layers, IK and springs, a frame takes 3.3 ms of CPU instead of 10.3 when they are out of view, and 6.0 instead of 8.9 in view with update rates.
+- The **Hitboxes** component puts capsules, spheres and boxes on the bones of a character. **Make from the skeleton** or `App.Hitboxes.Fit` makes them from the skin, and the scene view has handles to edit them. See [Hitboxes](docs/HITBOXES.md).
+- `App.Hitboxes` casts rays, spheres, capsules and boxes and finds overlaps. A hit names the bone, the hitbox and its damage group. A character out of view is posed before it is tested, and hitboxes cost the physics simulation nothing.
+- Clicking in the scene view and `Scene.Raycast` hit skinned models in the pose they show.
+- The CLI and MCP gain `hitbox_fit`, and `component_set` takes `hitboxes`, `culling`, `updateRates` and `holdPose`.
+- The browser runs the same culling and the same hitbox queries.
+- In the Sandbox `animation` scene, **C** three times opens a crowd coloured by its update rate and a target that names the bone you click.
+
+### glTF export
+- **File > Export as glTF…** writes the scene, the selection or a prefab to a `.glb`, or to a `.gltf` with its buffer and images beside it: the node tree, meshes with both UV sets and vertex colours, materials with the glTF extensions the importer reads, skeletons, clips, cameras and lights. Nodes that draw the same mesh share its data. See [Models](docs/MODELS.md#export).
+- Options set the scale and axes, convert and shrink the textures, and turn splines, cables and the terrain into meshes. The console lists what glTF could not hold, and a custom shader material becomes its closest PBR values.
+- A **World canvas** becomes a rectangle with the picture it shows.
+- Scripts export what a player built with `App.ExportGltf` and `App.ExportSceneGltf`. In the browser `GltfExport.Save` downloads the files.
+- Importing a glTF keeps the filter and wrap of its textures and the strength of its normal maps.
+- The CLI and MCP gain `model_export`. In the Sandbox `materials` scene, **G** exports the imported model as you changed it.
+
+### Physics placement in the editor
+- **Drop with physics** (**Shift+End**) lets the selected objects fall and settle onto the scene with their real colliders, while everything else stands still. You watch it happen, **Enter** keeps the poses, **Esc** puts the objects back, and the result is one undo step. See [Drop, scatter and snap](docs/EDITOR.md#drop-scatter-and-snap-objects-onto-surfaces).
+- **Edit > Physics placement…** adds a random spin, lands objects on meshes without a collider, and scatters copies of a prefab or model inside a circle with a click.
+- **Snap to surface** (**End**) puts an object on the surface under the pointer, turned to its normal.
+- The CLI and MCP gain `nodes_settle`, `nodes_scatter` and `node_snap_surface`.
+
+### Photo mode and video clips
+- A **Photo mode** component, or `App.PhotoMode.Enable()`, gives the player a camera of their own: the game stands still or slows down, and the camera flies or orbits, with roll, field of view, collision and a maximum distance. See [Photo mode](docs/PHOTO_MODE.md).
+- Its panel has exposure, colour filters, vignette, depth of field with a click to focus, frames, a logo, hiding the player and stepping their pose. It works with keyboard, mouse and gamepad, and a game adds, removes and restyles its rows as in the settings menu.
+- `App.Captures.TakePicture` saves a PNG at the size of the screen or larger, supersampled if you like, with or without the HUD, to the player's pictures, the save folder or a folder of your choice.
+- `App.Captures.StartClip` and `StopClip` record the game with its sound to MP4 or WebM at a chosen size and frame rate, and `KeepLast` and `SaveLast` save the last seconds. The encoder runs on a thread of its own, and `Stats` tells what recording costs. No new library: it uses the FFmpeg that plays the videos.
+- `PictureSaved`, `ClipSaved` and `Failed` tell the path of each file or what went wrong.
+- The web player has the same photo mode and offers pictures and clips as downloads. It also passes the function keys to the game now.
+- The Sandbox's `post` scene shows it: **O** opens the photo mode, **Y** records a clip, and **R** holds the last seconds and then saves them.
+
+### Android groundwork
+- Vultured does not run on Android yet, but the parts of the port that need no phone are done. [Android status](docs/ANDROID.md) lists them, what is left and what the next step needs.
+- The game checks the graphics card when it starts. If the card or its driver lacks something the renderer needs, or there is no Vulkan driver, the game stops with one message that names it, instead of failing later. See [GPU requirements](docs/ANDROID.md#gpu-requirements).
+- `VULTURED_ALLOW_UNSUPPORTED_GPU=1` starts the game anyway, to try a card that is not supported.
+- The window's swapchain follows what the display supports for transparency, rotation and color format, and is no longer created again on every frame when the driver calls it suboptimal.
+- The desktop player's asset pack and app are in a library, `Vultured.PlayerCore`, that a player for another platform can use. Exports contain one more file, `Vultured.PlayerCore.dll`.
+
+### Faster starts
+- The cache of compiled pipelines starts over when it passes 64 MB. It kept the pipelines of every shader that had changed since and slowed each start down. A run that compiles nothing new no longer writes it.
+
 ### 2D editor workflow
 - The scene view has a **2D mode** (key **2**), on by default in projects made from a 2D template: an orthographic view of the XY plane with zoom steps on whole pixels, a pixel grid, a tile grid, and snapping to either. See [Work in 2D](docs/EDITOR.md#work-in-2d).
 - A click selects the sprite drawn on top, and another click the one below. The **Rect** tool resizes, moves and turns a sprite, and moves its pivot without moving the picture.

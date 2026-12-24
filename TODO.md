@@ -294,7 +294,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [ ] Global illumination everywhere: scrolling probe cascades plus baked probes (XL)
 - [ ] GPU-driven rendering for meshes, with automatic LODs (XL)
 - [x] Post-process volumes (M)
-- [ ] Cloud shadows and moving light on the landscape (M)
+- [x] Cloud shadows and moving light on the landscape (M)
 - [ ] Shadowed light beams in volumetric fog: point and spot lights scatter in the fog through walls and objects
 - [x] Light channels and IES profiles: let each point, spot and area light choose which layers it affects, as projectors and decals already do with ReceiveMask, and load real lamp photometric files to shape the beam
 - [ ] Order-independent transparency: transparent objects are sorted only by the distance of their bounding centre (Renderer.cs line 750), so intersecting or large glass panes can blend in the wrong order
@@ -312,7 +312,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [ ] Visual shader graph on a node canvas (XL)
 - [ ] Compressed glTF import: read Draco and meshopt geometry and KTX2 or WebP textures inside .glb files, which many downloaded models use
 - [x] Shader cooking for exports: compile surface graphs and custom GLSL to SPIR-V during the build, so shader errors stop the export and the shipped game does not compile them at load
-- [ ] Export a selection or scene as glTF: write nodes, materials, textures and skins to a .glb for Blender or other tools
+- [x] Export a selection or scene as glTF: write nodes, materials, textures and skins to a .glb for Blender or other tools
 - [x] Vertex colors and wider glTF material support (L)
 - [ ] Compressed HDR and mobile texture formats (L)
 - [ ] High-poly to low-poly map baker (L)
@@ -327,9 +327,9 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [ ] Cinematic sequencer (XL)
 - [x] Spring bones for hair, tails, straps and capes (M)
 - [x] Camera director with virtual cameras and shake (M)
-- [ ] Animation culling and update rate by distance: every Animator advances and resamples its skeleton every frame (SceneRuntime.Update), even off screen, so skipping or slowing distant characters would allow far more of them on desktop and web
+- [x] Animation culling and update rate by distance: every Animator advances and resamples its skeleton every frame (SceneRuntime.Update), even off screen, so skipping or slowing distant characters would allow far more of them on desktop and web
 - [ ] Motion recorder: capture moving nodes, vehicles or ragdolls during Play and save them as a sequence or animation clip for replays and cutscenes
-- [ ] Bone hitboxes and posed picking: attach simple shapes to joints and return the bone name on a raycast
+- [x] Bone hitboxes and posed picking: attach simple shapes to joints and return the bone name on a raycast
 - [ ] GPU animated crowds (L)
 
 ### Physics and simulation
@@ -342,7 +342,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [ ] Ragdoll wizard for imported characters, with hit reactions (L)
 - [x] Surface types that link physics, sound and effects (L)
 - [ ] Navigation upgrade: crowd avoidance, moving obstacles, area costs and jump links (XL)
-- [ ] Physics placement in the editor: select props and let them fall and settle onto the scene in Edit mode, then keep the resting poses as one undo step
+- [x] Physics placement in the editor: select props and let them fall and settle onto the scene in Edit mode, then keep the resting poses as one undo step
 - [ ] Cloth for real garments: any mesh, painted pins, tearing (XL)
 - [ ] Liquid on the GPU, plus sand and snow (XL)
 
@@ -356,10 +356,10 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [ ] Custom foliage, automatic mesh LODs and octahedral impostors (XL)
 - [ ] Large worlds: tiled terrain, distant proxies and origin shifting (XL)
 - [ ] GPU particle effects with a visual effect editor (XL)
-- [ ] Weather profiles, local weather regions and forecasts (M)
+- [x] Weather profiles, local weather regions and forecasts (M)
 - [ ] Terrain in ray tracing, global illumination and baking: ray-traced shadows, reflections and DDGI are built only from mesh render items (Renderer.RayTracing.cs), and the navmesh and lightmap bakers have no terrain input, so adding the landscape would let outdoor scenes use the engine's best lighting and let AI characters walk on the ground
-- [ ] Full PBR terrain materials with more than four layers: terrain is limited to exactly four layers (LandscapeEditing.cs), each with one colour-plus-height image and a single roughness number, so adding normal and roughness maps and eight or more layers would bring the ground up to the quality of ordinary materials
-- [ ] Terrain holes for caves, tunnels and cellars: a paintable hole mask that removes ground from drawing, shadows, raycasts and the PhysX heightfield would let interiors and cave meshes open into the landscape, which the solid heightfield cannot do today
+- [x] Full PBR terrain materials with more than four layers: terrain is limited to exactly four layers (LandscapeEditing.cs), each with one colour-plus-height image and a single roughness number, so adding normal and roughness maps and eight or more layers would bring the ground up to the quality of ordinary materials
+- [x] Terrain holes for caves, tunnels and cellars: a paintable hole mask that removes ground from drawing, shadows, raycasts and the PhysX heightfield would let interiors and cave meshes open into the landscape, which the solid heightfield cannot do today
 - [ ] Spreading fire that burns the world (L)
 
 ### Gameplay framework and runtime
@@ -368,7 +368,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [x] Audio mixer, streaming music and acoustic zones (L)
 - [ ] Time rewind and replay (L)
 - [x] Accessibility and player settings menu (M)
-- [ ] Interactive GUI on objects in the world: put the game's buttons, sliders and text fields on a computer screen or door keypad and click them by looking at them
+- [x] Interactive GUI on objects in the world: put the game's buttons, sliders and text fields on a computer screen or door keypad and click them by looking at them
 - [ ] State machine and behaviour tree graphs with a live debugger (L)
 - [ ] Localization with wide font support (L)
 - [ ] Dialogue and cutscene kit with subtitles (L)
@@ -403,7 +403,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 ### Cross-cutting
 
 - [ ] AI playtester: let MCP play the game, not just edit it (M)
-- [ ] Photo mode and in-game clip capture as a drop-in component (M)
+- [x] Photo mode and in-game clip capture as a drop-in component (M)
 - [ ] CC0 asset library inside the editor (M)
 - [ ] Live agent co-editing with ghost preview and accept or reject (L)
 - [ ] Bug replay: record a play session and turn it into a test (L)
@@ -440,9 +440,9 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [ ] Mobile render tier (XL)
 - [ ] ASTC textures (M)
 - [ ] Editor: build, sign, deploy, logcat (L)
-- [ ] Swapchain on Android: query composite alpha and pre-transform, no recreate loop on SUBOPTIMAL (S)
-- [ ] Startup limit checks with a clear message on unsupported devices (S)
-- [ ] Move the player's asset pack and app types into a library shared with the Android host (M)
+- [x] Swapchain on Android: query composite alpha and pre-transform, no recreate loop on SUBOPTIMAL (S)
+- [x] Startup limit checks with a clear message on unsupported devices (S)
+- [x] Move the player's asset pack and app types into a library shared with the Android host (M)
 
 ### Project templates
 
