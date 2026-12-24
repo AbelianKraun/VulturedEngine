@@ -295,9 +295,9 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [ ] GPU-driven rendering for meshes, with automatic LODs (XL)
 - [x] Post-process volumes (M)
 - [x] Cloud shadows and moving light on the landscape (M)
-- [ ] Shadowed light beams in volumetric fog: point and spot lights scatter in the fog through walls and objects
+- [x] Shadowed light beams in volumetric fog: point and spot lights scatter in the fog through walls and objects
 - [x] Light channels and IES profiles: let each point, spot and area light choose which layers it affects, as projectors and decals already do with ReceiveMask, and load real lamp photometric files to shape the beam
-- [ ] Order-independent transparency: transparent objects are sorted only by the distance of their bounding centre (Renderer.cs line 750), so intersecting or large glass panes can blend in the wrong order
+- [x] Order-independent transparency: transparent objects are sorted only by the distance of their bounding centre (Renderer.cs line 750), so intersecting or large glass panes can blend in the wrong order
 - [ ] Path-traced reference view and final-quality render (XL)
 - [ ] Ray tracing that sees leaves, glass and terrain foliage (XL)
 
@@ -307,10 +307,10 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [x] UV tiling, texture transforms and triplanar mapping (M)
 - [x] Model import settings and pre-import report (M)
 - [x] Material instances and per-object overrides (L)
-- [ ] Automatic mesh LODs at import (L)
+- [x] Automatic mesh LODs at import (L)
 - [ ] Texture streaming with a memory budget (L)
 - [ ] Visual shader graph on a node canvas (XL)
-- [ ] Compressed glTF import: read Draco and meshopt geometry and KTX2 or WebP textures inside .glb files, which many downloaded models use
+- [x] Compressed glTF import: read Draco and meshopt geometry and KTX2 or WebP textures inside .glb files, which many downloaded models use
 - [x] Shader cooking for exports: compile surface graphs and custom GLSL to SPIR-V during the build, so shader errors stop the export and the shipped game does not compile them at load
 - [x] Export a selection or scene as glTF: write nodes, materials, textures and skins to a .glb for Blender or other tools
 - [x] Vertex colors and wider glTF material support (L)
@@ -322,7 +322,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 
 - [x] IK and procedural constraints: feet, hands, look-at (M)
 - [ ] Visual animation state machine with live debugging (L)
-- [ ] Morph targets and a face panel (L)
+- [x] Morph targets and a face panel (L)
 - [ ] Humanoid retargeting and shared animation library (L)
 - [ ] Cinematic sequencer (XL)
 - [x] Spring bones for hair, tails, straps and capes (M)
@@ -337,7 +337,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [x] Buoyancy and boats on the Water component (M)
 - [x] Cables and ropes as a component (M)
 - [x] Force zones: wind, explosions, gravity wells and conveyors (M)
-- [ ] Breakable objects: pre-fractured meshes that shatter on impact (L)
+- [x] Breakable objects: pre-fractured meshes that shatter on impact (L)
 - [x] Several colliders per object, with automatic convex decomposition (L)
 - [ ] Ragdoll wizard for imported characters, with hit reactions (L)
 - [x] Surface types that link physics, sound and effects (L)
@@ -349,7 +349,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 ### World and environment
 
 - [x] Underwater view and caustics (M)
-- [ ] Persistent ground marks in snow, mud and sand (M)
+- [x] Persistent ground marks in snow, mud and sand (M)
 - [x] One wind field with local wind zones (M)
 - [ ] Terrain sculpting in the viewport and from script (L)
 - [ ] Non-destructive terrain layers with spline roads and rivers (L)

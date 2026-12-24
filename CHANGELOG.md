@@ -4,6 +4,68 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Compressed glTF files
+- Models with Draco or meshopt geometry (`KHR_draco_mesh_compression`, `EXT_meshopt_compression`, `KHR_meshopt_compression`) and with KTX2 or WebP textures (`KHR_texture_basisu` with ETC1S or UASTC, `EXT_texture_webp`) import like any other. They are decoded in the editor and at export, so games and the web player load the same cooked data as before.
+- The import report names what a file is compressed with, also as `ModelReport.Compression` and in `asset_model_report`.
+- A mesh whose data is in an extension that is not read stops the import with the extension's name instead of importing empty, and damaged data names the mesh or image. Both are in the Problems list.
+- A texture with a second format that is not read, such as DDS or AVIF, uses its PNG or JPEG.
+- `.ktx2` files with ETC1S or UASTC work as texture assets.
+- Models are imported again once after the update.
+
+### Order-independent transparency
+- **Scene > Transparency > Blending** chooses how transparent meshes blend. **Sorted**, the default, draws them by distance as before. **Weighted blended** averages the layers of each pixel, so panes that cross, long panes and glass inside glass no longer blend in the wrong order. See [Transparency](docs/TRANSPARENCY.md).
+- A **Post volume** can change the mode for one place with its **Blending** setting.
+- Scripts set it with `Scene.Rendering.Transparency`, and the CLI and MCP with `transparency` in `presentation_set`. It works the same in the browser.
+- One layer looks the same in both modes. Several are an approximation, weakest for surfaces that are nearly opaque. Refracting materials stay sorted.
+- In the Sandbox `materials` scene, **T** flies to crossing glass and **O** switches the mode. In the web example, **W** does the same.
+
+### Light beams in volumetric fog
+- Point and spot lights that cast shadows now cast them in **volumetric fog** too: light through a barred window splits into shafts, and walls and pillars stop it. Cookies and IES profiles shape the beam. See [Light beams](docs/LIGHT_BEAMS.md).
+- **Scattering in fog** of a point or spot light sets how much of it the fog shows, from none to many times the physical amount, without changing the light on surfaces.
+- **Scene > Image and post-processing > Fog light beams** sets the quality: Off, Low, Medium or High. It starts at Medium, also in scenes saved before. **Off** brings back lights that shine through walls in the fog. A Post volume can change it for one place.
+- Scripts use `App.GetLight(node).FogScattering` and `Scene.Rendering.Fog.BeamQuality`. In the CLI and MCP, `component_set` takes `fogScattering` and `presentation_set` takes `fogBeams`.
+- The browser follows `FogScattering`. It has no shadow maps for these lights, so their beams still shine through walls there.
+- In the Sandbox `lighting` scene, **6** opens a foggy hall with a barred window and a lamp behind a pillar. **7** changes the quality, **0** the shape, **Comma** the scattering and **Z** adds six lights.
+
+### Levels of detail for meshes
+- Importing a model makes **simplified versions of each mesh**, and the renderer draws the simplest one that looks the same at its size in the picture. Outlines, texture seams, bone weights and the borders between parts are kept. See [Levels of detail](docs/MODELS.md#levels-of-detail).
+- The import settings have **Levels of detail**, **Triangles per level** and **Largest deviation**, and the report shows the triangles of each level before you import. New files get three levels. Models already in a project look as before until you set the levels or reimport them.
+- **Level of detail bias** and **Forced level of detail** on a Mesh Renderer, and **Scene > Levels of detail** for the whole scene, with an option for simpler shadows. The `lodBias` of a quality tier now counts for meshes too.
+- Scripts read `Mesh.Lods` and `MeshRenderer.Lod`, set `MeshRenderer.ForcedLod`, `MeshRenderer.LodBias`, `Scene.Rendering.LodBias` and `Scene.Rendering.ShadowLodOffset`, and make levels for their own meshes with `MeshData.GenerateLods`.
+- Shadows, skinned characters, ray tracing and the browser use the same level as the picture. A mesh whose morph targets have a weight, and the pieces of a broken object, draw in full.
+- The `MeshLod` debug view colours each mesh by its level.
+- The CLI and MCP take `lodLevels`, `lodReduction` and `lodMaxDeviation` in `asset_model_report`, `asset_model_configure` and `asset_import_file`, and `lodBias` and `shadowLodOffset` in `presentation_set`.
+- In the Sandbox `surfaces` scene, **L** shows one model at seven distances with its level and triangles.
+
+### Morph targets and a face panel
+- Models draw their morph targets (blend shapes), together with skinning, on the desktop and in the browser. The importer keeps their names, starting weights and weight animation, and the glTF export writes them back.
+- `App.GetMorphTargets(node)` reads the target names and gets and sets weights by name or number. Clips, crossfades and animation layers move them too.
+- The Morph targets component keeps weights and named expressions, which scripts play with a blend time: `face.Play("Surprised", 0.3f)`.
+- `EyeBlink` blinks by itself, and `Visemes` shapes the mouth from a value.
+- The editor's Face panel (**Edit > Face…**) lists the targets with sliders, search and reset, saves expressions and keys weights on the scene's timeline. `face_targets`, `face_set`, `face_expression_save` and `face_key` do the same from the command line.
+- `MeshData.AddMorphTarget` makes a target in code.
+- A mesh blends up to 32 targets at a time. Shadows and ray-traced effects follow the shape; baked lighting uses the shape without weights.
+- The Sandbox `animation` scene has two heads that show it.
+
+### Breakable objects
+- The **Breakable** component makes an object shatter when a body, an explosion or a script hits it hard enough. The pieces near the hit come off, and the rest stands for as long as it hangs on an anchored piece. What only lies on an object does it no damage. See [Breakable objects](docs/BREAKABLES.md).
+- **Fracture mesh** cuts a mesh into Voronoi pieces ahead of time and saves them beside the model. Number of pieces, seed and chunks are settings, and the faces inside have UVs and a material of their own.
+- Damage adds up over several hits. Pieces fade after a while, and **Scene > Debris** limits how many lie around. Saved games keep what is broken.
+- Scripts call `App.GetBreakable(node)` to `Hit`, `Break`, `Shatter` or `Repair`, get `OnBreak` with the point and the impulse, and cut meshes at run time with `App.Breakables.Fracture`.
+- Surface types have **Breaks** sounds and a **Break prefab**.
+- The inspector shows the pieces with an exploded view and has a brush to anchor them. The CLI and MCP gain `mesh_fracture`, `fracture_info` and `debris_budget_set`.
+- In the browser scripts and explosions break objects and the pieces fall; bodies do not move there, so none breaks an object by hitting it.
+- In the Sandbox `physics` scene, **R** opens a yard with a pane, a brick wall and a crate. **7** throws a ball, **8** sets off an explosion, **9** shatters the crate and **0** puts everything together again.
+
+### Marks in snow, mud and sand
+- Feet, wheels, bodies and debris press **marks into soft ground**: footprints, tyre tracks and grooves with raised rims and darker floors. They stay when the camera leaves and comes back, fill in over time and under falling snow, and save games keep them. Turn them on in **Scene > Ground marks**. See [Marks in snow, mud and sand](docs/GROUND_MARKS.md).
+- A surface type says how soft its ground is with **Takes ground marks**, with presets for snow, mud and sand. The snow of the weather is as deep as its cover. Rock takes no marks, and marks stop at the holes of a terrain.
+- Terrain sinks for real on desktop. A mesh shows marks after you turn on **Ground marks** in its Mesh renderer; its marks are shading only.
+- Scripts use `Scene.GroundMarks`: `Stamp`, `Track`, `Clear`, `DepthAt`, `Read`, `SoftnessAt`, `Save` and `Load`.
+- The `GroundMarks` debug view shows how deep the marks are. The CLI and MCP gain `ground_marks_set`, and `surface_type_set` takes `marks`.
+- The browser shades the marks of characters and scripts without moving the ground. The web player now needs 25 textures per shader stage instead of 24.
+- In the Sandbox `weather` scene, **T** opens a snow field with a car, a walker, a ball and a crate, and **T** again a mud floor. **C** smooths the snow, **R** presses a ring and **X** lets heavy snow fill the tracks.
+
 ### Terrain layers and holes
 - A terrain has up to **16 painted layers** instead of four. Each is a full material: colour, normal, roughness, occlusion and height maps, tint, tiling, triplanar mapping on slopes and a surface type. Where layers mix, the higher one shows first. A layer you add shows only where you paint it. See [Terrain layers and holes](docs/TERRAIN.md).
 - **Holes** take ground away for caves, tunnel mouths and cellars. Drawing, shadows, raycasts, sweeps, collision, grass, plants and the navigation bake leave them out, and filling a hole restores the ground. Rain and snow fall through a hole and stop at the roof below it.

@@ -12,11 +12,14 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Clustered forward shading with PBR materials: GGX, clear coat, anisotropy, sheen, iridescence and skin subsurface scattering.
 - Cascaded sun shadows and contact-hardening shadows for point, spot and area lights, rectangular area lights (LTC), light cookies, IES lamp profiles, light channels, projected decals.
 - Hardware ray tracing: ray-traced shadows and reflections, and DDGI global illumination with irradiance probes.
-- Physical sky and aerial perspective, volumetric clouds with moving shadows, froxel volumetric fog, image-based lighting, baked lightmaps, and reflection probes with box projection.
+- Physical sky and aerial perspective, volumetric clouds with moving shadows, froxel volumetric fog with shadowed light beams, image-based lighting, baked lightmaps, and reflection probes with box projection.
 - GTAO ambient occlusion, screen-space reflections and god rays.
 - Spectral ocean (Tessendorf FFT with JONSWAP), Gerstner waves, rivers with flow maps and planar mirrors, and an underwater view with caustics, god rays and a waterline.
 - Rain, snow, puddles and wet surfaces, with shelter maps; weather profiles, local weather regions, forecasts, lightning and electric arcs.
 - Chunked terrain with geomipmapping, up to 16 height-blended PBR layers, holes for caves and tunnels, and GPU-generated grass fields.
+- Footprints, tyre tracks and grooves pressed into snow, mud and sand, which stay, fill in and are saved.
+- Levels of detail for meshes, made at import and chosen by size in the picture.
+- Order-independent transparency for panes that cross, beside sorting by distance.
 - UV tiling, scrolling and triplanar projection, parallax occlusion mapping, adaptive tessellation, toon shading, and custom shaders as assets with parameters in the inspector and live reload.
 - Material instances that follow a parent, and per-object overrides that keep instanced drawing.
 - Dynamic layers: up to five mask-blended layers over any mesh, painted at runtime with world-space brushes that cross UV seams, on desktop and in the browser.
@@ -31,6 +34,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 **Simulation and animation**
 - PhysX rigid bodies with continuous collision and axis locks, several shapes per body, automatic convex decomposition, joints, queries and a character controller.
 - 2D physics: rigid bodies, joints, triggers and a platformer character, which also meet tilemaps, on desktop and in the browser.
+- Breakable objects cut into pieces ahead of time, which shatter where they are hit and stand while something holds them.
 - Force zones (wind, gravity wells, conveyors and drag), explosions, and bodies that float and drift on water.
 - Raycast vehicles with Pacejka tyres, suspension, gearbox and limited-slip differential.
 - Active ragdolls that blend between physics and animation.
@@ -42,6 +46,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Position Based Fluids liquid that pours, splashes and floats bodies, drawn as a smooth refracting surface (screen-space fluid rendering).
 - CPU particle emitters with cone or flat-fan emission, velocity-stretched streaks, sprites and soft fades near surfaces.
 - glTF skinning and animation with crossfades, blend spaces, masked and additive layers, events and root motion.
+- Morph targets with expressions, blinking and visemes, together with skinning.
 - Two-bone IK, look-at and foot placement on uneven ground.
 - Characters out of view stop posing and far ones pose less often, and bone hitboxes tell which part a shot hit.
 - Animation curves and easing, splines, trails and ribbons.
@@ -65,11 +70,11 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 **Editor**
 - Scene editor with hierarchy, inspectors for every feature, transform and collider gizmos, play mode, and exports for Windows, Linux, macOS and the web.
 - 2D scene view with pixel and tile snapping, a rect tool, sorting layers, a sprite slicer and a clip timeline.
-- glTF import with a report before you import, settings per model, vertex colors and material variants, and glTF export of a scene, a selection or a prefab.
+- glTF import with a report before you import, settings per model, vertex colors and material variants, Draco, meshopt, KTX2 and WebP files, and glTF export of a scene, a selection or a prefab.
 - Physics placement: drop objects until they settle, scatter copies and snap to surfaces.
 - Prefabs edited on their own, with nested prefabs, variants and overrides to apply or revert one by one.
 - Script fields edited per node, components edited on several objects at once, presets, and autosave with crash recovery.
-- Tile palette, audio mixer, live camera preview and debug views of the scene, from wireframe to overdraw.
+- Tile palette, audio mixer, a face panel for morph targets, live camera preview and debug views of the scene, from wireframe to overdraw.
 - Problems list that opens script errors in your code editor and selects the nodes and assets at fault.
 - Tests that play your game without a window, compare pictures and run in CI, and captures of a scene from any side for people and AI agents.
 - Launcher with recent projects, project templates in 3D and 2D, and automatic updates.
