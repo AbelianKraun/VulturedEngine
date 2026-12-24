@@ -370,12 +370,13 @@ public sealed class HitboxTests : IDisposable
         Assert.False(Hitboxes.Raycast(Vector3.UnitY, -Vector3.UnitZ, 10, out _));
         var gone = _scene.Root.Add(new Node("Bullet"));
         var allocated = long.MaxValue;
-        for (var shot = 0; shot < 5; shot++)
+        // Tests that edit nodes beside this one make some of the shots look again.
+        for (var shot = 0; shot < 101; shot++)
         {
             if (shot % 2 == 0) _scene.Root.Remove(gone); else _scene.Root.Add(gone);
-            var before = GC.GetAllocatedBytesForCurrentThread();
+            var before = Garbage.Mark();
             Hitboxes.Raycast(Vector3.UnitY, -Vector3.UnitZ, 10, out _);
-            allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+            allocated = Math.Min(allocated, Garbage.Since(before));
         }
         // The bones of twelve hitboxes would be several kilobytes.
         Assert.InRange(allocated, 0, 1000);

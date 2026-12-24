@@ -454,8 +454,8 @@ public sealed class Light2DTests
         Func<Texture, int> layer = _ => 0;
         packer.Prepare(camera, view, frame, uint.MaxValue, layer);
         Assert.True(packer.Edges.Length > 0);
-        var before = GC.GetAllocatedBytesForCurrentThread();
+        var before = Garbage.Mark();
         for (var pass = 0; pass < 10; pass++) packer.Prepare(camera, view, frame, uint.MaxValue, layer);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, Garbage.Since(before));
     }
 }

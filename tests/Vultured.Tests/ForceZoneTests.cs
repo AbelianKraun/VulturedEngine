@@ -414,9 +414,9 @@ public sealed class ForceZoneTests
         world.Zones = new();
         world.Zones.Refresh(root);
         world.ApplyForces(null, 1f / 60);
-        var before = GC.GetAllocatedBytesForCurrentThread();
+        var before = Garbage.Mark();
         world.ApplyForces(null, 1f / 60);
-        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1000);
+        Assert.InRange(Garbage.Since(before), 0, 1000);
     }
 
     [Fact]

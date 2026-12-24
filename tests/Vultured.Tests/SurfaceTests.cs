@@ -308,13 +308,13 @@ public sealed class SurfaceTests : IDisposable
         Floor("Wood");
         for (var index = 0; index < 16; index++) App.GetBody(Crate("Metal", new(index % 4 * 2 - 3, 0.5f, index / 4 * 2 - 3)))!.SleepThreshold = 0;
         Run(1);
-        var before = GC.GetAllocatedBytesForCurrentThread();
+        var before = Garbage.Mark();
         for (var contact = 0; contact < 100; contact++) App.Surfaces.Contacts.Add(new(this, _scene, null, null, Wood, Metal, default, Vector3.UnitY, 0, default, false, false));
         App.Surfaces.Update(Frame);
-        before = GC.GetAllocatedBytesForCurrentThread();
+        before = Garbage.Mark();
         for (var contact = 0; contact < 100; contact++) App.Surfaces.Contacts.Add(new(this, _scene, null, null, Wood, Metal, default, Vector3.UnitY, 0, default, false, false));
         App.Surfaces.Update(Frame);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, Garbage.Since(before));
     }
 
     [PhysXFact]

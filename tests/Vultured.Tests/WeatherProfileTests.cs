@@ -399,9 +399,9 @@ public class WeatherProfileTests
             weather.SetPreset(frame % 2 == 0 ? WeatherPreset.Rain : WeatherPreset.Storm, 1);
             weather.Update(Frame, Vector3.Zero);
         }
-        var before = GC.GetAllocatedBytesForCurrentThread();
+        var before = Garbage.Mark();
         weather.SetPreset(WeatherPreset.Rain, 1);
-        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 8_000);
+        Assert.InRange(Garbage.Since(before), 0, 8_000);
         weather.Sounds(sounds);
         Assert.InRange(sounds.Count, 0, 16);
         weather.Update(1, Vector3.Zero);
@@ -417,9 +417,9 @@ public class WeatherProfileTests
         var regions = new GpuWeatherRegion[WeatherRendering.MaxRegions];
         var sounds = new List<(WeatherSound, float)>();
         for (var frame = 0; frame < 30; frame++) Step();
-        var before = GC.GetAllocatedBytesForCurrentThread();
+        var before = Garbage.Mark();
         for (var frame = 0; frame < 100; frame++) Step();
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, Garbage.Since(before));
 
         void Step()
         {

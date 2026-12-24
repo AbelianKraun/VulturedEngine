@@ -480,9 +480,9 @@ public class AnimationBlendingTests
             }
         }
         Run();
-        var before = GC.GetAllocatedBytesForCurrentThread();
+        var before = Garbage.Mark();
         Run();
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, Garbage.Since(before));
     }
 
     [Fact]

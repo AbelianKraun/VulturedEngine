@@ -562,8 +562,8 @@ public sealed class Physics2DTests
         var world = new PhysicsWorld2D();
         for (var index = 0; index < 20; index++) world.CreateBody(BodyMotion.Static, new(index * 2, 0)).AddCollider(new Shape2D.Box(Vector2.One));
         world.Raycast(new(-5, 0), Vector2.UnitX, 100, out _);
-        var before = GC.GetAllocatedBytesForCurrentThread();
+        var before = Garbage.Mark();
         for (var ray = 0; ray < 50; ray++) world.Raycast(new(-5, 0), Vector2.UnitX, 100, out _);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, Garbage.Since(before));
     }
 }
