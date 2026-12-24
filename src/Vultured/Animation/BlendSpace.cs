@@ -75,7 +75,7 @@ public sealed class BlendSpace
 
     internal void Update(Animator animator) => Update(animator.GetFloat(ParameterX), ParameterY is { } y ? animator.GetFloat(y) : 0);
 
-    private void Update(float x, float y)
+    internal void Update(float x, float y)
     {
         if (ParameterY is null) Line(x);
         else Plane(x, y);
