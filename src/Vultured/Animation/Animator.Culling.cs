@@ -91,6 +91,8 @@ public sealed partial class Animator
     // Seconds since the last pose, and until the next one is due.
     private float _waited, _next;
     private (long Edits, bool Free, float Reach) _hanging = (-1, false, 0);
+    /// <summary>The <see cref="Node.Edits"/> from which scripts that are gathered may change <see cref="_hanging"/>, or none.</summary>
+    private long? _hangingAwaits;
     private readonly Dictionary<AnimationClip, BoundingSphere> _reach = new(ReferenceEqualityComparer.Instance);
     private RootTrack? _reachRoot;
 
@@ -207,12 +209,13 @@ public sealed partial class Animator
         get
         {
             // Only what changed on this model counts, or a game that spawns something every frame would look at every model again.
-            if (_hanging.Edits != Model.Root.BranchEdits)
+            if (_hanging.Edits != Model.Root.BranchEdits || _hangingAwaits <= ScriptedAt)
             {
                 var (free, reach) = (true, 0f);
                 foreach (var child in Model.Root.Children) Look(child, 1, -1, ref free, ref reach);
-                // A script that came since the scripts were gathered is not known yet, so this answer is not one to keep.
-                _hanging = (Scripted is null || ScriptedAt == Node.Edits ? Model.Root.BranchEdits : -1, free, reach);
+                _hanging = (Model.Root.BranchEdits, free, reach);
+                // A script that came since the scripts were gathered is not known yet, so the next gathering is worth another look.
+                _hangingAwaits = Scripted is null || ScriptedAt == Node.Edits ? null : Node.Edits;
             }
             return _hanging;
         }
