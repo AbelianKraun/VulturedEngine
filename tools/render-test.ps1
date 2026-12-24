@@ -197,9 +197,15 @@ try {
         '2d-night-crowd' = @('--scene', '2d', '--frames', '90', '--input-script',
             '"wait 0.1;key N down;wait 0.05;key N up;wait 0.05;key Y down;wait 0.05;key Y up"')
         'atmosphere'  = @('--scene', 'atmosphere', '--frames', '90')
+        # G starts a breeze that the fog drifts with.
+        'atmosphere-wind' = @('--scene', 'atmosphere', '--frames', '150',
+            '--input-script', '"wait 0.1;key G down;wait 0.1;key G up"')
         'atmosphere-cumulus' = @('--scene', 'atmosphere', '--frames', '300',
             '--input-script', '"wait 0.1;key U down;wait 0.1;key U up"')
         'water'       = @('--scene', 'water', '--frames', '240')
+        # H makes the ocean take the weather's wind.
+        'water-wind' = @('--scene', 'water', '--frames', '120',
+            '--input-script', '"wait 0.1;key H down;wait 0.1;key H up"')
         'water-twilight' = @('--scene', 'water', '--frames', '300',
             '--input-script', '"wait 0.1;key J down;wait 0.1;key J up"')
         # X watches the boat while the arrows drive it to the left and out to sea (checked in the log below).
@@ -253,6 +259,9 @@ try {
         # N has the Behaviour turn the stream into a whirlwind, and G draws the wind as arrows.
         'weather-wind-vortex' = @('--scene', 'weather', '--frames', '240', '--input-script',
             '"wait 0.1;key Number5 down;wait 0.1;key Number5 up;key N down;wait 0.1;key N up;key G down;wait 0.1;key G up"')
+        # H has the Behaviour put paper boxes in a force zone that follows the wind, so the fan's stream pushes them.
+        'weather-wind-boxes' = @('--scene', 'weather', '--frames', '180', '--input-script',
+            '"wait 0.1;key Number5 down;wait 0.1;key Number5 up;key H down;wait 0.1;key H up"')
         'vehicles'    = @('--scene', 'vehicles', '--frames', '120')
         # C puts the chase camera behind the player car.
         'vehicles-chase' = @('--scene', 'vehicles', '--frames', '90',
@@ -491,6 +500,13 @@ try {
         }
         if ($name -eq 'weather' -and $output -notmatch 'Electric arc demo: 144 rendered segments\.') {
             Write-Host "FAIL $name : expected three arcs with branches after the Behaviour disabled sparks"
+            $failed += $name
+            continue
+        }
+        if (($name -eq 'weather-wind-boxes' -and $output -notmatch 'Wind demo: boxes follow the wind on') -or
+            ($name -eq 'water-wind' -and $output -notmatch 'Water demo: sea follows the wind on, \d+\.\d m/s') -or
+            ($name -eq 'atmosphere-wind' -and $output -notmatch 'Atmosphere demo: fog follows the wind on')) {
+            Write-Host "FAIL $name : the Behaviour did not make it follow the wind"
             $failed += $name
             continue
         }

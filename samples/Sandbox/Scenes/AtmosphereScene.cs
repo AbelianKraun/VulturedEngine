@@ -46,6 +46,7 @@ internal sealed class AtmosphereScene : DemoScene
 
         _runtime = Own(new SceneRuntime(App, Scene));
         _runtime.App.AddBehaviour<CumulusCloudControls>(Scene.Root.Add(new Node("Cloud profile controls")));
+        _runtime.App.AddBehaviour<WindyFog>(Scene.Root.Add(new Node("Fog wind")));
         var clearing = _runtime.App.AddBehaviour<FogClearingScript>(Scene.Root.Add(new Node("Fog clearing")));
         // The hut's inside, slightly larger than the room so the soft edge sits at the walls and the doorway.
         clearing.Center = HutOrigin + new Vector3(-3, 1.5f, 0);
@@ -145,7 +146,7 @@ internal sealed class AtmosphereScene : DemoScene
         }
         var script = _runtime.App.GetBehaviour<FogClearingScript>(Scene.Root.Find("Fog clearing")!)!;
         var clearing = script.Active ? $"on, clears {script.Clearing:P0}" : "off";
-        DrawHint($"[ / ]  Solar time ({_clock.Hour:00.00})    N  Run the clock    V  Volumetric fog    C  Hut clearing ({clearing})    1–3  Clearing strength    WASD + mouse  Explore");
+        DrawHint($"[ / ]  Solar time ({_clock.Hour:00.00})    N  Run the clock    V  Volumetric fog    C  Hut clearing ({clearing})    1–3  Clearing strength    G  Breeze    WASD + mouse  Explore");
     }
 }
 

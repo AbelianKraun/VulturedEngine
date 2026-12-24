@@ -188,7 +188,7 @@ internal sealed partial class WeatherScene : DemoScene
         DrawWorldLabel("PYLON RING", PylonsOrigin + new Vector3(4.6f, 2.9f, -4));
         DrawWorldLabel("CABLE", CableOrigin + new Vector3(0, 0.65f, 4));
         DrawWorldLabel("FAN", _fan.Node.Transform.Position + new Vector3(0, 3, 0));
-        DrawHint("5  Wind field    F  Fan    N  Stream / whirl / blast    G  Wind arrows", line: 1);
+        DrawHint("5  Wind field    F  Fan    N  Stream / whirl / blast    G  Wind arrows    H  Paper boxes", line: 1);
         DrawHint("1  Clear    2  Rain    3  Snow    4  Storm    L  Lightning    V  Shelter    K  Sparks    B  Branches    M  Segment / spline    WASD + mouse  Explore");
     }
 

@@ -72,7 +72,7 @@ The shaders read the 16 zones nearest to the main camera. Scripts, physics and p
 
 `Scene.Wind.ShowArrows` draws arrows through the zones and on a level grid ahead of the camera, longer and redder as the wind gets faster. In the editor, turn on **Scene → Wind → Show wind arrows**.
 
-The `weather` Sandbox scene has a wind field on key 5: the `MovingFan` script rolls a fan past a meadow, a flag and seeds. F switches the fan, N changes the zone's mode and G shows the arrows.
+The `weather` Sandbox scene has a wind field on key 5: the `MovingFan` script rolls a fan past a meadow, a flag and seeds. F switches the fan, N changes the zone's mode, G shows the arrows and H brings paper boxes in a force zone that follows the wind. In the `water` scene H makes the ocean follow the weather's wind, and in the `atmosphere` scene G starts a breeze that the fog drifts with. Their scripts are in [WindFollowers.cs](../samples/Sandbox/Scenes/WindFollowers.cs).
 
 ## On the web
 

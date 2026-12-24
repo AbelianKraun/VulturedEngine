@@ -102,6 +102,7 @@ internal sealed partial class WaterScene : DemoScene
         LoadBoat();
         _runtime.App.AddBehaviour<RainyQuay>(Scene.Root.Add(new Node("Quay script")));
         _runtime.App.AddBehaviour<FluidTankDemo>(Scene.Root.Add(new Node("Tank script")));
+        _runtime.App.AddBehaviour<WindySea>(Scene.Root.Add(new Node("Wind script")));
     }
 
     /// <summary>
@@ -406,7 +407,7 @@ internal sealed partial class WaterScene : DemoScene
         DrawHint(_tankView
             ? $"T  Back to the quay    Y  Tap on / off    U  Splash    I  Water / syrup    O  Reset the tank    |    {FluidTankDemo.Describe(Scene)}"
             : _boat.Watched ? $"Arrows  Throttle and rudder    X  Back to the quay    V  Sea current    |    {_boat.Status}"
-            : $"1–3  Sea waves    F  Drop a sphere    G  Splash the buoy    B  Pool dive    P  Drain / fill the puddle    M  Mirror puddles    R  Rain    T  Liquid tank    X  Boat    V  Sea current    |    {_sea.Settings.Preset}, {Scene.Weather!.Preset}");
+            : $"1–3  Sea waves    F  Drop a sphere    G  Splash the buoy    B  Pool dive    P  Drain / fill the puddle    M  Mirror puddles    R  Rain    T  Liquid tank    X  Boat    V  Sea current    H  Sea follows the wind    |    {_sea.Settings.Preset}, {Scene.Weather!.Preset}");
     }
 }
 

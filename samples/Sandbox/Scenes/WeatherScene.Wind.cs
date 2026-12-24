@@ -75,6 +75,10 @@ internal sealed partial class WeatherScene
 
         _fan = _runtime.App.AddBehaviour<MovingFan>(fan);
         _fan.Center = OnField(1, 0, 5);
+        var boxes = Scene.Root.Add(new Node("Paper boxes"));
+        boxes.Transform.Position = OnField(1, 0, -1);
+        var script = _runtime.App.AddBehaviour<WindyBoxes>(boxes);
+        (script.Mesh, script.Paper) = (Shared.Cube, paint);
 
         void Part(string name, Mesh mesh, Material material, Vector3 position, Vector3 scale)
         {
