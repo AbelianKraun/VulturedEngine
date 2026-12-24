@@ -1807,7 +1807,7 @@ fn mirrored_caustics(position: vec3f, normal: vec3f, sun: vec3f) -> f32 {
     return light;
 }
 
-@fragment fn fragment_main(input: Varyings) -> @location(0) vec4f {
+fn shade_surface(input: Varyings) -> vec4f {
     // Cookies pick their mip from these; derivatives need uniform control flow, so they come before the light loop.
     let dpdx_world = dpdx(input.position);
     let dpdy_world = dpdy(input.position);
@@ -1912,6 +1912,24 @@ fn mirrored_caustics(position: vec3f, normal: vec3f, sun: vec3f) -> f32 {
     }
     let view_depth = clip_view_depth(frame.view_projection * vec4f(input.position, 1));
     return vec4f(apply_fog(result + select(emissive, vec3f(0), lighting_only), input.clip.xy, view_depth), albedo.a);
+}
+
+@fragment fn fragment_main(input: Varyings) -> @location(0) vec4f { return shade_surface(input); }
+
+// Weighted blended transparency (weighted_transparency.glsl): the sums weightedComposite in webgpu.js puts over the scene.
+struct WeightedLayer {
+    @location(0) color: vec4f,
+    @location(1) weight: vec4f,
+};
+@fragment fn weighted_fragment(input: Varyings) -> WeightedLayer {
+    let surface = shade_surface(input);
+    let alpha = saturate(surface.a);
+    let depth = abs(clip_view_depth(frame.view_projection * vec4f(input.position, 1)));
+    var weight = alpha * clamp(1.0 / (1e-6 + pow(depth / 10.0, 3.0) + pow(depth / 200.0, 6.0)), 1e-3, 300.0);
+    // Half floats end at 65504: a very bright surface counts less instead of overflowing the sum.
+    let color = surface.rgb * alpha;
+    weight = min(weight, 4096.0 / max(max(color.r, max(color.g, color.b)), 1e-4));
+    return WeightedLayer(vec4f(color * weight, alpha), vec4f(alpha * weight, 0, 0, alpha));
 }
 
 // The screen prepass (mesh_prepass.frag): the weathered roughness and the mapped normal of each opaque surface, which

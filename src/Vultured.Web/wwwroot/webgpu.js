@@ -91,6 +91,21 @@ export function nextMip(source, width, height, srgb) {
     return { width: w, height: h, rgba };
 }
 
+// The average colour of the transparent layers over the scene, by how much of it they cover (weighted_transparency.frag).
+const weightedComposite = `
+@group(0) @binding(0) var layer_colors: texture_2d<f32>;
+@group(0) @binding(1) var layer_weights: texture_2d<f32>;
+@vertex fn corner(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    return vec4f(select(-1.0, 3.0, i == 1u), select(-1.0, 3.0, i == 2u), 0, 1);
+}
+@fragment fn average(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    let pixel = vec2i(position.xy);
+    let sum = textureLoad(layer_colors, pixel, 0);
+    if sum.a >= 1.0 { discard; }
+    return vec4f(sum.rgb / max(textureLoad(layer_weights, pixel, 0).r, 1e-7), 1.0 - sum.a);
+}
+`;
+
 // Canvas2D: logical units from the top left to clip space; sRGB vertex colours become linear for blending.
 const canvasCode = `
 struct Transform { scale: vec2f, translate: vec2f };
@@ -459,6 +474,19 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
         primitive: { frontFace, cullMode: "back" },
         depthStencil: { format: depthFormat, depthWriteEnabled: !blended, depthCompare: "less" },
     })));
+    // Transparent surfaces that add to the weighted sums: colour adds up, alpha keeps what still shows of the scene.
+    const weightedPipelines = (module = shader, layout = geometryLayout, faces = bothFaces) => Promise.all(faces.map(frontFace => pipeline({
+        label: "Vultured Web weighted transparency", layout,
+        vertex: { module, entryPoint: "vertex_main", buffers },
+        fragment: { module, entryPoint: "weighted_fragment", constants: { opaque_pass: 0 }, targets: [
+            { format: hdrFormat, blend: { color: additive.color, alpha: { srcFactor: "zero", dstFactor: "one-minus-src-alpha" } } },
+            { format: "r16float", blend: additive },
+        ] },
+        primitive: { frontFace, cullMode: "back" },
+        depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "less" },
+    })));
+    const weightedLayout = makeLayout([0, 1].map(binding => ({ binding, visibility: fragment, texture: { sampleType: "unfilterable-float" } })));
+    const weightedShader = device.createShaderModule({ label: "Vultured Web weighted transparency composite", code: weightedComposite });
     const hullPipelines = (module = shader, layout = geometryLayout, faces = bothFaces) => Promise.all(faces.map(frontFace => pipeline({
         label: "Vultured Web inverted hull outlines", layout,
         vertex: { module, entryPoint: "hull_vertex", buffers },
@@ -474,7 +502,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
         primitive: { frontFace, cullMode: "back" },
         depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less" },
     })));
-    const [water, underwater, waterRipple, opaque, transparent, hulls, shadows, weatherShadows, precipitation, sky, cloudMarch, cloudTemporal,
+    const [water, underwater, waterRipple, opaque, transparent, weighted, weightedOver, hulls, shadows, weatherShadows, precipitation, sky, cloudMarch, cloudTemporal,
         cloudShadowPipeline, bakeNoise,
         bloomDown, bloomUp, toneMap, fxaa, pixelUpscale, sunMask, godRays, lensFlare, overlay, fogInject, fogIntegrate,
         environmentSky, environmentDownsample, prefilter, irradiance, brdf, prepass, waterPrepass,
@@ -500,6 +528,12 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
         }),
         surfacePipelines(false),
         surfacePipelines(true),
+        weightedPipelines(),
+        pipeline({
+            label: "Vultured Web weighted transparency composite", layout: pipelineLayout(weightedLayout),
+            vertex: { module: weightedShader, entryPoint: "corner" },
+            fragment: { module: weightedShader, entryPoint: "average", targets: [{ format: hdrFormat, blend }] },
+        }),
         hullPipelines(),
         depthPipelines("Vultured Web sun shadow", "shadow_vertex"),
         depthPipelines("Vultured Web precipitation occlusion", "weather_vertex"),
@@ -1348,6 +1382,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
     let lastLights;
     let sunShadowChannels = 0;
     const viewTargets = new Map();
+    // The sums of weighted transparency for each picture size, kept while a frame uses that size.
+    const weightedTargets = new Map();
+    // Whether the main view averages its transparent layers (TransparencyMode.WeightedBlended).
+    let weightedMain = false;
     const viewSlots = [];
     const noDecalTiles = buffer("Vultured Web view decal tiles", decalTileHeaderBytes, GPUBufferUsage.STORAGE);
     const noScreen = device.createTexture({
@@ -1462,12 +1500,50 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
         target.frame = frameCount;
         return target;
     }
+    // Averages the transparent layers of one picture and puts them over it (WeightedTransparencyPass).
+    function drawWeighted(encoder, list, bindGroup, colorView, depthTarget, width, height) {
+        if (!list.length) return;
+        const key = `${width}x${height}`;
+        let target = weightedTargets.get(key);
+        if (!target) {
+            const sums = [hdrFormat, "r16float"].map(sumFormat => device.createTexture({
+                label: "Vultured Web weighted transparency", size: [width, height], format: sumFormat,
+                usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+            }));
+            const views = sums.map(sum => sum.createView());
+            target = { sums, views, group: group(weightedLayout, views.map((resource, binding) => ({ binding, resource }))) };
+            weightedTargets.set(key, target);
+        }
+        target.frame = frameCount;
+        const layers = encoder.beginRenderPass({
+            label: "Weighted transparency",
+            colorAttachments: target.views.map((view, i) => ({ view, clearValue: [0, 0, 0, i ? 0 : 1], loadOp: "clear", storeOp: "store" })),
+            depthStencilAttachment: { view: depthTarget, depthReadOnly: true },
+        });
+        layers.setBindGroup(0, bindGroup);
+        draw(layers, list, weighted);
+        layers.end();
+        const over = encoder.beginRenderPass({
+            label: "Weighted transparency composite", colorAttachments: [{ view: colorView, loadOp: "load", storeOp: "store" }],
+        });
+        over.setPipeline(weightedOver);
+        over.setBindGroup(0, target.group);
+        over.draw(3);
+        over.end();
+    }
+    function freeWeightedTargets() {
+        for (const [key, target] of weightedTargets)
+            if (target.frame !== frameCount) {
+                target.sums.forEach(sum => sum.destroy());
+                weightedTargets.delete(key);
+            }
+    }
     function recordViews(encoder, solid, alpha, timing) {
         const written = new Set();
         viewDraws.forEach((view, index) => {
             const output = textures.get(view.texture);
             if (!output) return;
-            const { left, top, width, height, frame, post, mask, lut } = view;
+            const { left, top, width, height, frame, post, mask, lut, weighted: averages } = view;
             const target = viewTarget(width, height);
             const slot = viewSlots[index] ??= {
                 frame: buffer("Vultured Web target view and lights", frameBytes, GPUBufferUsage.UNIFORM),
@@ -1498,7 +1574,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
             scene.setBindGroup(0, frameGroupOfView);
             scene.setBindGroup(1, cloudGroups[0].sky);
             scene.draw(3);
-            // Blended surfaces back to front from this view's eye.
+            // Blended surfaces back to front from this view's eye, or averaged.
             const eye = new Float32Array(frame.buffer, frame.byteOffset + eyeFloat * 4, 3);
             const away = item => {
                 const world = new Float32Array(item.data.buffer, item.data.byteOffset + 48, 3);
@@ -1506,8 +1582,9 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
             };
             const blendedItems = alpha.filter(inView).map(item => [away(item), item]).sort((a, b) => b[0] - a[0]).map(([, item]) => item);
             scene.setBindGroup(0, frameGroupOfView);
-            draw(scene, blendedItems, transparent);
+            if (!averages) draw(scene, blendedItems, transparent);
             scene.end();
+            if (averages) drawWeighted(encoder, blendedItems, frameGroupOfView, target.hdrView, target.depthView, width, height);
             output.scratch ??= device.createTexture({
                 label: "Vultured Web view texture scratch", size: [output.texture.width, output.texture.height], format: overlayFormat,
                 usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
@@ -1654,7 +1731,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
     async function compileCustom(entry, name, source, marker, blended, mirrored, outlined) {
         const module = await customModule(name, source, marker);
         const faces = [mirrored ? "cw" : "ccw"];
-        const compiled = blended ? [[transparent, surfacePipelines(true, module, customGeometryLayout, faces)]] : [
+        const compiled = blended ? [
+            [transparent, surfacePipelines(true, module, customGeometryLayout, faces)],
+            [weighted, weightedPipelines(module, customGeometryLayout, faces)],
+        ] : [
             [opaque, surfacePipelines(false, module, customGeometryLayout, faces)],
             [prepass, prepassPipelines(module, customGeometryLayout, faces)],
             [shadows, depthPipelines("Vultured Web sun shadow", "shadow_vertex", module, customShadowLayout, faces)],
@@ -2306,6 +2386,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
         skyPass.end();
         drawWater(encoder);
         prepareLights2D(encoder);
+        if (weightedMain) drawWeighted(encoder, alpha, frameGroup, hdrView, depthView, hdr.width, hdr.height);
+        freeWeightedTargets();
         // Transparent surfaces, then rain, snow and particles, which fade where they meet the depth the opaque pass left.
         const blended = encoder.beginRenderPass({
             label: "Transparent, precipitation and particles",
@@ -2314,7 +2396,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
             depthStencilAttachment: { view: depthView, depthReadOnly: true },
         });
         blended.setBindGroup(0, frameGroup);
-        draw(blended, alpha, transparent);
+        if (!weightedMain) draw(blended, alpha, transparent);
         drawSprites(blended);
         if (precipitationCounts.some(count => count > 0)) {
             blended.setPipeline(precipitation);
@@ -2468,6 +2550,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
                 picture = width > 0 ? { width, height, left, top, scale } : undefined;
                 fitTargets();
             },
+            weightedTransparency(on) { weightedMain = on; },
             pictureDetail(shadowSide, fogWidth, fogHeight) {
                 if (fitDetail(shadowSide, fogWidth, fogHeight) && screen) buildFrameGroup();
             },
@@ -2662,8 +2745,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
                 return picture;
             },
             // A target view this frame: its texture, its area in pixels, its frame and post values, its layer mask and colour table.
-            drawView(texture, left, top, width, height, frame, post, mask, lut) {
-                viewDraws.push({ texture, left, top, width, height, frame: frame.slice(), post: post.slice(), mask, lut });
+            drawView(texture, left, top, width, height, frame, post, mask, lut, weighted) {
+                viewDraws.push({ texture, left, top, width, height, frame: frame.slice(), post: post.slice(), mask, lut, weighted });
             },
             addDynamicTexture,
             writeDynamicTexture(id, rects, rgba) {

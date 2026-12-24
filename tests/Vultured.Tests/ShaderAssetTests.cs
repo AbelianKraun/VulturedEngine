@@ -37,13 +37,13 @@ public sealed class ShaderAssetTests : IDisposable
     private static CustomMaterial Material(string source, string? path = null)
     {
         var shader = new WatchedShader<CustomMeshPipelines>(path ?? "Glow.shader.glsl", Build, _ => { },
-            text => new() { Asset = ShaderAsset.Parse("Glow.shader.glsl", text) }, path is null ? () => source : null);
+            text => new() { Asset = ShaderAsset.Parse("Glow.shader.glsl", text), CompileWeighted = null! }, path is null ? () => source : null);
         return new(Fake<Texture>(), null, Vector4.One, default, null!, shader, new ShaderParameters(new ShaderLayout([]), editable: true), _ => { });
 
         static CustomMeshPipelines Build(string text)
         {
             var asset = ShaderAsset.Parse("Glow.shader.glsl", text);
-            return asset.Problems.Length > 0 ? throw new VulkanException(string.Join('\n', asset.Problems)) : new() { Asset = asset };
+            return asset.Problems.Length > 0 ? throw new VulkanException(string.Join('\n', asset.Problems)) : new() { Asset = asset, CompileWeighted = null! };
         }
     }
 

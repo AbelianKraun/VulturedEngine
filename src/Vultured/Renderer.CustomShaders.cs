@@ -227,7 +227,8 @@ public sealed unsafe partial class Renderer
 
     private CustomMeshPipelines BuildCustomMeshPipelines(string path, (string Name, ShaderKind Kind, string Glsl)[] stages)
     {
-        var pipelines = new CustomMeshPipelines();
+        var (weightedName, weightedKind, weightedGlsl) = stages[(int)CustomStage.WeightedSurface];
+        var pipelines = new CustomMeshPipelines { CompileWeighted = () => CompileCustom(weightedGlsl, weightedKind, path, weightedName) };
         var modules = new List<ShaderModule>(5);
         ShaderModule Compile(CustomStage stage, bool keep = false)
         {

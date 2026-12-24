@@ -4,7 +4,7 @@ using Silk.NET.Shaderc;
 namespace Vultured;
 
 /// <summary>The place of each stage in <see cref="CustomShaderTemplate.Stages(string, ShaderLayout, bool)"/>.</summary>
-internal enum CustomStage { Vertex, Surface, PrepassSurface, ShadowVertex, MaskVertex, ShadowSurface, SkinnedVertex }
+internal enum CustomStage { Vertex, Surface, PrepassSurface, ShadowVertex, MaskVertex, ShadowSurface, SkinnedVertex, WeightedSurface }
 
 internal static class CustomShaderTemplate
 {
@@ -43,12 +43,13 @@ internal static class CustomShaderTemplate
             hasOffset || hasUv ? parameters.Declarations() + "#define shaderTime (frame.cloudWind.z)\n" + Surface + "\n" + UserSource(source) : "");
     }
 
-    public static string MeshFragment(string source, ShaderLayout parameters, bool shadow = false, bool prepass = false, bool unlit = false)
+    public static string MeshFragment(string source, ShaderLayout parameters, bool shadow = false, bool prepass = false, bool unlit = false, bool weighted = false)
     {
         var defines = "#define CUSTOM_SURFACE 1\n#define CUSTOM_FRAGMENT 1\n";
         if (shadow) defines += "#define CUSTOM_SHADOW 1\n";
         if (unlit) defines += "#define CUSTOM_UNLIT 1\n";
         if (prepass) defines += "#define SCREEN_PREPASS 1\n";
+        if (weighted) defines += "#define WEIGHTED_TRANSPARENCY 1\n";
         return WithDefines(Fragment, defines).Replace("// CUSTOM_SURFACE_SOURCE",
             parameters.Declarations() + "#define shaderTime (frame.cloudWind.z)\n" + Surface + "\n" + UserSource(source));
     }
@@ -66,6 +67,7 @@ internal static class CustomShaderTemplate
         ("mask vertex", ShaderKind.VertexShader, MeshVertex(source, parameters, shadow: true)),
         ("shadow surface", ShaderKind.FragmentShader, MeshFragment(source, parameters, shadow: true)),
         ("skinned vertex", ShaderKind.VertexShader, MeshVertex(source, parameters, skinned: true)),
+        ("weighted surface", ShaderKind.FragmentShader, MeshFragment(source, parameters, unlit: unlit, weighted: true)),
     ];
 
     /// <summary>What an asset draws with. <paramref name="path"/> names the file in the errors.</summary>

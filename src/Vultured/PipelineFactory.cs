@@ -12,6 +12,8 @@ internal enum BlendMode
     Alpha,
     /// <summary>Source is added to destination.</summary>
     Additive,
+    /// <summary>Colour is added and alpha multiplied by 1 - source alpha (weighted_transparency.glsl).</summary>
+    WeightedTransparency,
 }
 
 /// <summary>What the vertex shader reads from the mesh vertex buffer.</summary>
@@ -427,8 +429,9 @@ internal static unsafe class PipelineFactory
                 AlphaBlendOp = BlendOp.Add,
                 SrcColorBlendFactor = options.Blend == BlendMode.Alpha ? BlendFactor.SrcAlpha : BlendFactor.One,
                 DstColorBlendFactor = options.Blend == BlendMode.Alpha ? BlendFactor.OneMinusSrcAlpha : BlendFactor.One,
-                SrcAlphaBlendFactor = BlendFactor.One,
-                DstAlphaBlendFactor = options.Blend == BlendMode.Alpha ? BlendFactor.OneMinusSrcAlpha : BlendFactor.One,
+                SrcAlphaBlendFactor = options.Blend == BlendMode.WeightedTransparency ? BlendFactor.Zero : BlendFactor.One,
+                DstAlphaBlendFactor = options.Blend is BlendMode.Alpha or BlendMode.WeightedTransparency
+                    ? BlendFactor.OneMinusSrcAlpha : BlendFactor.One,
             };
             var colorCount = options.SecondaryColorFormat is not null ? 2u : options.ColorFormat is not null ? 1u : 0u;
             var attachments = stackalloc PipelineColorBlendAttachmentState[] { blendAttachment, blendAttachment };

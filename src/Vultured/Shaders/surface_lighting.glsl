@@ -1176,6 +1176,9 @@ layout(location = 2) in vec2 surfaceUv;
 #endif
 layout(location = 3) in vec4 worldTangent;
 layout(location = 0) out vec4 outColor;
+#ifdef WEIGHTED_TRANSPARENCY
+#include "weighted_transparency.glsl"
+#endif
 
 layout(set = 1, binding = 0) uniform sampler2D albedoTexture;
 layout(set = 1, binding = 1) uniform sampler2D normalTexture;
@@ -1604,5 +1607,8 @@ void main() {
     color += refractedScene(s);
 #endif
     outColor = vec4(color, base.a);
+#ifdef WEIGHTED_TRANSPARENCY
+    weightTransparency(surfacePosition);
+#endif
 }
 #endif

@@ -16,6 +16,9 @@ layout(location = 0) out vec4 outColor;
 layout(location = 4) in vec4 previousClip;
 layout(location = 1) out vec2 outVelocity;
 #endif
+#ifdef WEIGHTED_TRANSPARENCY
+#include "weighted_transparency.glsl"
+#endif
 #endif
 
 layout(set = 1, binding = 0) uniform sampler2D albedoTexture;
@@ -77,6 +80,9 @@ void main() {
     color = lightSurface(worldPosition, N, geometric, result.albedo, metallic, roughness,
         clamp(result.occlusion, 0.0, 1.0), object.toon);
     outColor = vec4(applySurfaceAtmosphere(color + result.emissive, worldPosition), result.alpha);
+#ifdef WEIGHTED_TRANSPARENCY
+    weightTransparency(worldPosition);
+#endif
 #endif
 #else
 #ifdef DISPLACEMENT_FRAGMENT
@@ -127,5 +133,8 @@ void main() {
 #endif
 
     outColor = vec4(applySurfaceAtmosphere(color, surfacePosition), base.a);
+#ifdef WEIGHTED_TRANSPARENCY
+    weightTransparency(surfacePosition);
+#endif
 #endif
 }

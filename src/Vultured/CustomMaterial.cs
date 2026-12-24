@@ -3,14 +3,16 @@ using Silk.NET.Vulkan;
 
 namespace Vultured;
 
-internal enum MeshPass { Forward, Transparent, Prepass, Shadow, ShadowMask, SkinnedPrepass }
+internal enum MeshPass { Forward, Transparent, Prepass, Shadow, ShadowMask, SkinnedPrepass, Weighted }
 
 /// <summary>The pipelines of one version of a custom shader, and the modules its debug views are built from.</summary>
 internal sealed class CustomMeshPipelines
 {
-    internal readonly Pipeline[] Passes = new Pipeline[(int)MeshPass.SkinnedPrepass + 1];
+    internal readonly Pipeline[] Passes = new Pipeline[(int)MeshPass.Weighted + 1];
     internal readonly Dictionary<PipelineOptions, Pipeline> Debug = [];
     internal ShaderModule Vertex, Fragment;
+    /// <summary>Compiles the fragment shader of <see cref="MeshPass.Weighted"/>, whose pipeline is built when first drawn.</summary>
+    internal required Func<ShaderModule> CompileWeighted;
     /// <summary>What a shader asset declares; null for a shader whose creator declares the parameters.</summary>
     internal ShaderAsset? Asset;
 }
