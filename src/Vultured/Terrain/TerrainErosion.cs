@@ -94,6 +94,8 @@ public static class TerrainErosion
             }
             for (var i = 0; i < heights.Length; i++) heights[i] += delta[i];
         }
-        return new Heightfield(heights, side, field.CellSize, field.Origin);
+        var eroded = new Heightfield(heights, side, field.CellSize, field.Origin);
+        eroded.Holes.CopyFrom(field.Holes);
+        return eroded;
     }
 }

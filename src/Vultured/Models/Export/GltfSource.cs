@@ -38,7 +38,22 @@ internal sealed record GltfMaps
 internal sealed record GltfSurface(string Name, SurfaceSettings Values, GltfMaps Maps, TextureSampling Sampling);
 
 /// <param name="Rgba">Color in sRGB and height in alpha.</param>
-internal readonly record struct GltfGroundLayer(byte[] Rgba, int Size, float Tiling, float Roughness);
+/// <param name="Tint">Linear color that multiplies the image.</param>
+internal readonly record struct GltfGroundLayer(byte[] Rgba, int Size, float Tiling, float Roughness, Vector3 Tint)
+{
+    /// <summary>The roughness is the layer's times the average of its map, since the exported terrain has one value.</summary>
+    public static GltfGroundLayer Of(TerrainLayer layer)
+    {
+        var roughness = layer.Roughness;
+        if (layer.RoughnessMap is { } map)
+        {
+            var sum = 0L;
+            for (var green = 1; green < map.Length; green += 4) sum += map[green];
+            roughness *= sum / (map.Length / 4 * 255f);
+        }
+        return new(layer.Rgba, layer.Size, layer.Tiling, roughness, layer.Tint);
+    }
+}
 
 internal sealed record GltfGround(Heightfield Field, SplatMap Splat, IReadOnlyList<GltfGroundLayer> Layers);
 

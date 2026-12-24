@@ -2,7 +2,7 @@
 #include "grass_field_buffers.glsl"
 
 layout(local_size_x = 64) in;
-layout(set = 0, binding = 5) uniform sampler2D splatMap;
+layout(set = 0, binding = 5) uniform sampler2DArray splatMap; // four layers to a slice
 layout(set = 0, binding = 6) uniform sampler2D depthBounds;
 
 #define WIND grass.wind
@@ -114,14 +114,25 @@ vec2 readTrampling(vec2 uv) {
         mix(unpackSnorm2x16(trampling[b.y * size + a.x]), unpackSnorm2x16(trampling[b.y * size + b.x]), f.x), f.y);
 }
 
+// One bit a cell after the maps, present only when the terrain has holes.
+bool overHole(vec2 local) {
+    if (grass.species[0].w == 0.0) return false;
+    uint cells = uint(grass.sizes.x) - 1u, maps = uint(grass.sizes.z);
+    uvec2 cell = min(uvec2(local / grass.ground.w), uvec2(cells - 1u));
+    uint index = cell.y * cells + cell.x;
+    uint start = heightCount() + 2u * (cachedTileCount() + maps * maps);
+    return (terrain[start + (index >> 5u)] & (1u << (index & 31u))) != 0u;
+}
+
 int makeBlade(uint index, uint grid, vec2 tile, uint seed, out Blade blade) {
     uint key = hash(seed ^ index);
     vec2 jitter = vec2(random01(key), random01(key + 1u));
     vec2 local = tile + (vec2(index % grid, index / grid) + jitter) * (tileSize / float(grid));
     if (any(greaterThanEqual(local, vec2(grass.ground.z)))) return -1;
     vec2 uv = local / grass.ground.z;
-    float weight = textureLod(splatMap, uv, 0.0)[int(grass.placement.y)];
-    if (weight < grass.placement.z) return -1;
+    int layer = int(grass.placement.y);
+    float weight = textureLod(splatMap, vec3(uv, layer >> 2), 0.0)[layer & 3];
+    if (weight < grass.placement.z || overHole(local)) return -1;
     uint side = uint(grass.sizes.z);
     uvec2 sampleCell = min(uvec2(uv * float(side)), uvec2(side - 1u));
     uint sampleIndex = heightCount() + 2u * (cachedTileCount() + sampleCell.y * side + sampleCell.x);

@@ -62,7 +62,7 @@ public class VegetationTests
 
         var plants = VegetationScatter.Scatter(field, splat, [kind], seed: 1)[0];
         Assert.NotEmpty(plants);
-        Assert.All(plants, p => Assert.True(splat.Sample(p.PositionYaw.X, p.PositionYaw.Z).X >= 0.9f));
+        Assert.All(plants, p => Assert.True(splat.Sample(p.PositionYaw.X, p.PositionYaw.Z)[0] >= 0.9f));
 
         var tooHigh = kind with { MaxHeight = -10f };
         Assert.Empty(VegetationScatter.Scatter(field, splat, [tooHigh], 1)[0]);

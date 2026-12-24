@@ -171,16 +171,19 @@ internal sealed class ShadowCache
 {
     private LocalShadowProjection? _projection;
     private Terrain? _terrain;
+    private int _holes;
     private readonly List<ShadowCaster> _casters = [];
 
     public bool Update(LocalShadowProjection projection, Terrain? terrain, ReadOnlySpan<ShadowCaster> casters,
         bool animatedShader = false)
     {
-        if (!animatedShader && _projection == projection && ReferenceEquals(_terrain, terrain)
+        var holes = terrain?.Heightfield.Holes.Version ?? 0;
+        if (!animatedShader && _projection == projection && ReferenceEquals(_terrain, terrain) && _holes == holes
             && casters.SequenceEqual(CollectionsMarshal.AsSpan(_casters))) return false;
 
         _projection = projection;
         _terrain = terrain;
+        _holes = holes;
         _casters.Clear();
         _casters.AddRange(casters);
         return true;

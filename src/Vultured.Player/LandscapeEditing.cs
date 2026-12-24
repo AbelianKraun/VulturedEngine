@@ -9,7 +9,9 @@ internal sealed class LandscapeEditing(ProjectAssets assets)
         var (samples, heights) = Source(settings);
         heights ??= settings.Height == 0 ? new float[samples * samples] : HeightmapGenerator.Fbm(samples, settings.Seed);
         var field = Heightfield.FromNormalized(heights, samples, settings.Size, settings.Height, settings.BaseHeight);
-        return settings.Erosion is { } erosion ? TerrainErosion.Apply(field, erosion) : field;
+        if (settings.Erosion is { } erosion) field = TerrainErosion.Apply(field, erosion);
+        field.Holes.Replace(settings.Holes ?? []);
+        return field;
     }
 
     private (int Samples, float[]? Heights) Source(LandscapeSettings settings)
@@ -24,6 +26,7 @@ internal sealed class LandscapeEditing(ProjectAssets assets)
         InRange(settings.SnowMaxSlopeDegrees, "snowMaxSlopeDegrees", 0, 90);
         InRange(options.LodDistance, "lodDistance", 0.1f, 100000);
         InRange(options.SplatResolution, "splatResolution", 8, 2048);
+        InRange(options.LayerResolution, "layerResolution", 0, TerrainLayerImages.MaxSide);
         if (options.ChunkCells is < 8 or > 128 || !System.Numerics.BitOperations.IsPow2(options.ChunkCells))
             throw new ArgumentException("chunkCells must be a power of two from 8 to 128.");
         var samples = settings.Samples;
@@ -39,7 +42,7 @@ internal sealed class LandscapeEditing(ProjectAssets assets)
         if (settings.Grass is { } grass)
         {
             InRange(grass.Density, "grass density", 0, 128);
-            InRange(grass.Layer, "grass layer", 0, 3);
+            InRange(grass.Layer, "grass layer", 0, settings.ActiveLayers.Count - 1);
             InRange(grass.MinWeight, "grass minimum weight", 0, 1);
             InRange(grass.MaxSlopeDegrees, "grass max slope", 0, 90);
             InRange(grass.MinBladeHeight, "grass min height", 0, 10);
@@ -69,37 +72,40 @@ internal sealed class LandscapeEditing(ProjectAssets assets)
         }
         if (settings.Layers is { } layers)
         {
-            if (layers.Length != 4) throw new ArgumentException("Terrain must have exactly four layers.");
-            foreach (var layer in layers)
+            if (layers.Length is 0 or > SplatMap.MaxLayers) throw new ArgumentException($"Terrain must have 1 to {SplatMap.MaxLayers} layers.");
+            for (var index = 0; index < layers.Length; index++)
             {
-                if (layer is null) throw new ArgumentException("Terrain layers cannot be null.");
+                if (layers[index] is not { } layer) throw new ArgumentException("Terrain layers cannot be null.");
                 InRange(layer.Tiling, "layer tiling", 0.001f, 100);
                 InRange(layer.Roughness, "layer roughness", 0, 1);
-                if (layer.Texture is { } key) assets.ReadLayer(key, layer.Tiling, layer.Roughness);
+                InRange(layer.NormalScale ?? 1, "layer normal scale", 0, 8);
+                var tint = layer.Tint ?? Vector3.One;
+                foreach (var channel in new[] { tint.X, tint.Y, tint.Z }) InRange(channel, "layer tint", 0, 8);
+                if (layer.Role is { } role && !Enum.IsDefined(role)) throw new ArgumentException($"Unknown layer role {role}.");
+                assets.ReadLayer(layer, index);
             }
         }
         if (settings.Brushes is { } brushes)
-            foreach (var brush in brushes) CheckBrush(brush);
+            foreach (var brush in brushes) CheckBrush(brush, settings.ActiveLayers.Count);
+        foreach (var hole in settings.Holes ?? []) CheckHole(hole);
     }
 
     public Terrain Create(GraphicsDevice device, LandscapeSettings settings)
     {
         var field = Field(settings);
-        var defaults = TerrainLayer.Defaults();
-        var layers = settings.Layers is { } authored ? authored.Select((layer, index) => layer.Texture is { } texture
-            ? assets.ReadLayer(texture, layer.Tiling, layer.Roughness)
-            : defaults[index] with { Tiling = layer.Tiling, Roughness = layer.Roughness }).ToArray() : defaults;
+        var layers = settings.ActiveLayers.Select(assets.ReadLayer).ToArray();
         var terrain = new Terrain(device, field, settings.Options, layers);
         try
         {
-            terrain.AutoPaint(LayerRules(settings));
+            terrain.AutoPaint(settings.LayerRules(), settings.FallbackLayer);
             terrain.Grass = settings.Grass;
             foreach (var brush in settings.Brushes ?? []) Paint(terrain, brush);
             var kinds = new List<VegetationKind>();
             if (settings.Conifers) kinds.Add(VegetationMeshes.ConiferKind());
             if (settings.Broadleaves) kinds.Add(VegetationMeshes.BroadleafKind());
             if (settings.Bushes) kinds.Add(VegetationMeshes.BushKind());
-            if (kinds.Count > 0) terrain.ScatterVegetation(kinds, settings.Seed);
+            var ground = settings.LayerWith(TerrainLayerRole.Ground);
+            if (kinds.Count > 0 && ground >= 0) terrain.ScatterVegetation([.. kinds.Select(kind => kind with { Layer = ground })], settings.Seed);
             return terrain;
         }
         catch
@@ -109,25 +115,17 @@ internal sealed class LandscapeEditing(ProjectAssets assets)
         }
     }
 
-    internal static SplatRule[] LayerRules(LandscapeSettings settings)
+    public static void CheckHole(LandscapeHole hole)
     {
-        if (settings.Options.AlpineMaterials)
-            return SplatRule.Alpine(settings.SnowLine ?? settings.BaseHeight + settings.Height * 0.75f,
-                settings.SnowMaxSlopeDegrees, settings.Height);
-        return
-        [
-            new(0, MaxSlopeDegrees: 28, SlopeBlend: 8),
-            new(1, MinSlopeDegrees: 12, MaxSlopeDegrees: 34, Weight: 0.35f),
-            new(2, MinSlopeDegrees: 25, SlopeBlend: 8, Weight: 1.5f),
-            new(3, MinHeight: settings.SnowLine ?? settings.BaseHeight + settings.Height * 0.75f,
-                MaxSlopeDegrees: settings.SnowMaxSlopeDegrees, HeightBlend: settings.Height * 0.07f,
-                Weight: settings.Height > 0 || settings.SnowLine is not null ? 2 : 0),
-        ];
+        if (hole is null) throw new ArgumentException("Terrain holes cannot be null.");
+        InRange(hole.Center.X, "hole x", -100000, 100000);
+        InRange(hole.Center.Y, "hole z", -100000, 100000);
+        InRange(hole.Radius, "hole radius", 0.01f, 10000);
     }
 
-    public static void CheckBrush(LandscapeBrush brush)
+    public static void CheckBrush(LandscapeBrush brush, int layers)
     {
-        InRange(brush.Layer, "layer", 0, 3);
+        InRange(brush.Layer, "layer", 0, layers - 1);
         InRange(brush.Center.X, "brush x", -100000, 100000);
         InRange(brush.Center.Y, "brush z", -100000, 100000);
         InRange(brush.Radius, "radius", 0.01f, 10000);

@@ -80,6 +80,9 @@ internal readonly struct FluidCollider
         if (Shape == FluidColliderShape.Heightfield)
         {
             normal = Terrain!.GetNormal(point.X, point.Z);
+            // Water runs down a hole, and under the ground of a field with holes there may be a cave.
+            if (Terrain.Holes.Count > 0 && (Terrain.Holes.Contains(point.X, point.Z)
+                || point.Y < Terrain.GetHeight(point.X, point.Z) - Terrain.CellSize)) return float.MaxValue;
             return (point.Y - Terrain.GetHeight(point.X, point.Z)) * normal.Y;
         }
         var local = Vector3.Transform(point - Position, Quaternion.Conjugate(Rotation));

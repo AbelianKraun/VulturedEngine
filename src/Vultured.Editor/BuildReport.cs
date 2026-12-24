@@ -43,10 +43,8 @@ internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, Bui
     {
         var scene = file.Scene;
         var rendering = scene.Rendering;
-        if (scene.Landscape is not null)
-            yield return new(file.Name, "Landscape", "The browser does not draw terrain. Bake a mesh for the web scene.");
-        if (scene.Landscape?.Collision == true)
-            yield return new(file.Name, "PhysX", "Terrain collision requires the desktop physics backend.");
+        if (scene.Landscape is { } land && (land.Grass is not null || land.Conifers || land.Broadleaves || land.Bushes))
+            yield return new(file.Name, "Landscape", "The browser draws the terrain without its grass, trees and bushes.");
         if (scene.Lighting.CumulusClouds)
             yield return new(file.Name, "Cumulus clouds", "The browser uses the regular volumetric cloud shape.");
         if (rendering.SkyboxKey is { Length: > 0 })

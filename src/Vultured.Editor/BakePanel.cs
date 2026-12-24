@@ -53,6 +53,8 @@ internal sealed partial class EditorApp
         Float("Agent height (m)", navigation.AgentHeight, 0.05f, 20, v => Edit(s => s with { Navigation = s.Navigation with { AgentHeight = v } }));
         Float("Maximum step (m)", navigation.MaxStep, 0, 10, v => Edit(s => s with { Navigation = s.Navigation with { MaxStep = v } }));
         Float("Max slope (°)", navigation.MaxSlope, 0, 89, v => Edit(s => s with { Navigation = s.Navigation with { MaxSlope = v } }));
+        Toggle("Walk on the terrain", navigation.Terrain, v => Edit(s => s with { Navigation = s.Navigation with { Terrain = v } }, merge: false));
+        ImGui.SetItemTooltip("Includes the landscape without its holes. A large terrain needs a coarser cell size.");
         Toggle("Show navmesh", settings.ShowNavigation, v => Edit(s => s with { ShowNavigation = v }, merge: false));
         if (EditorWidgets.Toolbar(EditorIcon.Flame, "Bake navmesh", EditorTone.Primary)) Try(() => StartBake(BakeKind.Navigation));
         if (_editScene.Navigation.Mesh is { } nav)
@@ -138,7 +140,7 @@ internal sealed partial class EditorApp
         if (EditingPrefab) throw new InvalidOperationException("Close the prefab first: baked data belongs to a scene.");
         var scene = _editScene;
         var settings = scene.Baking;
-        var geometry = BakeGeometry.Capture(scene);
+        var geometry = BakeGeometry.Capture(scene, Renderer.Terrain?.Heightfield);
         var cameraPosition = scene.MainCamera.Position;
         var cancel = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
         var token = cancel.Token;

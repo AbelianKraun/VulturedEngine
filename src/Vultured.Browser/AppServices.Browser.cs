@@ -47,6 +47,11 @@ public sealed partial class AppServices
     public GraphicsDevice Graphics => GraphicsDevice.Browser;
     public System.Numerics.Vector2 ViewportSize { get; internal set; }
 
+    internal Func<ITerrainGround?>? TerrainGround { get; init; }
+    private ITerrainGround? FindGround() => TerrainGround?.Invoke();
+    /// <inheritdoc cref="SceneTerrain.Heightfield"/>
+    public Heightfield? TerrainHeightfield => Terrain.Heightfield;
+
     /// <summary>The node's Character component as a walking controller, or null when it has none.</summary>
     public CharacterController? GetCharacter(Node node) => node.Components?.Character is null
         ? null : _characters.GetValue(node, target => new(target, Physics));

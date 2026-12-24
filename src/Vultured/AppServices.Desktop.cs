@@ -59,6 +59,7 @@ public sealed partial class AppServices
     public GraphicsDevice Graphics => Desktop.Device;
     /// <summary>Current ground surface, including any erosion applied to the source heightmap.</summary>
     public Heightfield? TerrainHeightfield => Desktop.Renderer.Terrain?.Heightfield;
+    private ITerrainGround? FindGround() => _application?.Renderer.Terrain;
     public Renderer Renderer => Desktop.Renderer;
     /// <summary>Frame timings and independent GPU pass captures for this application.</summary>
     public FrameTimings Profiler { get; }

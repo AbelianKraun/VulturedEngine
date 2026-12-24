@@ -110,6 +110,13 @@
                       ../Vultured/Terrain/Vegetation.cs;
                       ../Vultured/Terrain/PoissonDisk.cs;
                       ../Vultured/Terrain/SplatMap.cs;
+                      ../Vultured/Terrain/LayerWeights.cs;
+                      ../Vultured/Terrain/TerrainHoles.cs;
+                      ../Vultured/Terrain/TerrainLayer.cs;
+                      ../Vultured/Terrain/TerrainLayerImages.cs;
+                      ../Vultured/Terrain/TerrainGeometry.cs;
+                      ../Vultured/Terrain/GpuTerrainLayer.cs;
+                      ../Vultured/Terrain/SceneTerrain.cs;
                       ../Vultured/AnimationClip.cs;
                       ../Vultured/AssetManager.cs;
                       ../Vultured/Behaviour.cs;

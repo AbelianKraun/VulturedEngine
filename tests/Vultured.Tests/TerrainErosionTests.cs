@@ -54,9 +54,9 @@ public sealed class TerrainErosionTests
         var ridge = new Heightfield(Enumerable.Range(0, 81).Select(i => 50f + Math.Max(0, i % 9 - 4) * 2).ToArray(),
             9, 1, Vector2.Zero);
         var map = new SplatMap(8, ridge.Origin, ridge.WorldSize);
-        map.AutoPaint(ridge, LandscapeEditing.LayerRules(saved));
-        Assert.True(map.Weights(1, 4).W > 0.5f);
-        Assert.Equal(0, map.Weights(6, 4).W);
+        map.AutoPaint(ridge, saved.LayerRules());
+        Assert.True(map.Weights(1, 4)[3] > 0.5f);
+        Assert.Equal(0, map.Weights(6, 4)[3]);
         script.Stop();
         Assert.Equal(baseline.Heights.ToArray(), editing.Field(scene.Landscape).Heights.ToArray());
     }

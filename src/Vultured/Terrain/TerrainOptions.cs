@@ -16,4 +16,11 @@ public sealed record TerrainOptions
 
     /// <summary>Blend talus and sheltered snow, with broad triplanar texture detail on exposed rock.</summary>
     public bool AlpineMaterials { get; init; }
+
+    /// <summary>
+    /// Pixels per side of the layers' images on the GPU, 1 to 4096, which all layers share. 0 takes the largest image's
+    /// side; smaller images are enlarged. Lower it when many layers have large images.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int LayerResolution { get; init; }
 }

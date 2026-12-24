@@ -90,6 +90,35 @@ public sealed class WebPhysicsTests
     }
 
     [Fact]
+    public void A_character_stands_on_the_terrain_and_falls_into_a_hole()
+    {
+        var scene = new Scene();
+        var field = new Heightfield([.. Enumerable.Range(0, 33 * 33).Select(i => i % 33 * 0.2f)], 33, 1, new(-16));
+        var physics = new WebPhysics(() => [scene]) { Terrain = () => new(scene.Root, field, (x, _) => x > 0 ? "Stone" : null), Surfaces = { Resolve = _ => new SurfaceType { Tag = "Hard" } } };
+        var down = new Ray(new(2, 10, 0), -Vector3.UnitY);
+        var hit = Assert.IsType<WebRaycastHit>(physics.Raycast(down));
+        Assert.Same(scene.Root, hit.Node);
+        Assert.Equal(3.6f, hit.Point.Y, 3);
+        Assert.Equal("Hard", hit.Surface?.Tag);
+        Assert.Null(physics.Raycast(down, layers: 2));
+        Assert.Empty(physics.OverlapSphere(hit.Point, 1)); // Its node is the whole scene, which a script must not take for a thing it hit.
+
+        var player = scene.Root.Add(new Node { Components = new() { Character = new() } });
+        player.Transform.Position = new(-4, 6, 0);
+        var controller = new WebCharacter(player, physics);
+        for (var frame = 0; frame < 120; frame++) controller.Move(Vector3.UnitX * 3, 1f / 60);
+        Assert.True(controller.Grounded);
+        Assert.InRange(player.Transform.Position.X, 1, 2.1f);
+        Assert.Equal(field.GetHeight(player.Transform.Position.X, 0), player.Transform.Position.Y, 0.1f);
+
+        field.Holes.Cut(new(player.Transform.Position.X, 0), 2);
+        Assert.Null(physics.Raycast(down));
+        for (var frame = 0; frame < 60; frame++) controller.Move(Vector3.Zero, 1f / 60);
+        Assert.False(controller.Grounded);
+        Assert.True(player.Transform.Position.Y < 0);
+    }
+
+    [Fact]
     public void CharacterLandsAndStopsAtWallWithoutPhysX()
     {
         var scene = new Scene();

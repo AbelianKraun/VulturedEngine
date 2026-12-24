@@ -6,16 +6,18 @@ public class SplatMapTests
 {
     private static SplatMap Map() => new(64, new Vector2(-32), 64f); // One texel per metre.
 
+    private static float[] First(LayerWeights weights) => [weights[0], weights[1], weights[2], weights[3]];
+
     private static void AssertNormalised(SplatMap map)
     {
         for (var y = 0; y < map.Resolution; y++)
         for (var x = 0; x < map.Resolution; x++)
         {
             var w = map.Weights(x, y);
-            Assert.Equal(1f, w.X + w.Y + w.Z + w.W, 1e-4f);
-            Assert.True(w.X >= 0 && w.Y >= 0 && w.Z >= 0 && w.W >= 0);
+            Assert.Equal(1f, w[0] + w[1] + w[2] + w[3], 1e-4f);
+            Assert.True(w[0] >= 0 && w[1] >= 0 && w[2] >= 0 && w[3] >= 0);
             var i = (y * map.Resolution + x) * 4;
-            Assert.Equal(255, map.Rgba[i] + map.Rgba[i + 1] + map.Rgba[i + 2] + map.Rgba[i + 3]);
+            Assert.Equal(255, map.Slice(0)[i] + map.Slice(0)[i + 1] + map.Slice(0)[i + 2] + map.Slice(0)[i + 3]);
         }
     }
 
@@ -23,7 +25,7 @@ public class SplatMapTests
     public void New_map_is_all_layer_zero()
     {
         var map = Map();
-        Assert.Equal(new Vector4(1, 0, 0, 0), map.Sample(3, 4));
+        Assert.Equal([1, 0, 0, 0], First(map.Sample(3, 4)));
         AssertNormalised(map);
     }
 
@@ -44,8 +46,8 @@ public class SplatMapTests
         var map = Map();
         map.Paint(1, new Vector2(0.5f, 0.5f), radius: 4, strength: 1f, falloff: 0.5f);
         var w = map.Sample(0.5f, 0.5f);
-        Assert.Equal(1f, w.Y, 1e-4f);
-        Assert.Equal(0f, w.X, 1e-4f);
+        Assert.Equal(1f, w[1], 1e-4f);
+        Assert.Equal(0f, w[0], 1e-4f);
     }
 
     [Fact]
@@ -56,9 +58,9 @@ public class SplatMapTests
         var hard = Map();
         hard.Paint(1, Vector2.Zero, radius: 10, strength: 1f, falloff: 0f);
 
-        Assert.True(soft.Sample(8, 0).Y < soft.Sample(1, 0).Y);
-        Assert.Equal(1f, hard.Sample(8, 0).Y, 1e-4f);
-        Assert.Equal(0f, hard.Sample(11, 0).Y, 1e-4f); // Outside the radius nothing changes.
+        Assert.True(soft.Sample(8, 0)[1] < soft.Sample(1, 0)[1]);
+        Assert.Equal(1f, hard.Sample(8, 0)[1], 1e-4f);
+        Assert.Equal(0f, hard.Sample(11, 0)[1], 1e-4f); // Outside the radius nothing changes.
     }
 
     [Fact]
@@ -69,7 +71,7 @@ public class SplatMapTests
         for (var i = 0; i < 10; i++)
         {
             map.Paint(2, Vector2.Zero, 5, 0.3f, 0f);
-            var weight = map.Sample(0.5f, 0.5f).Z;
+            var weight = map.Sample(0.5f, 0.5f)[2];
             Assert.True(weight > previous && weight <= 1f);
             previous = weight;
         }
@@ -109,9 +111,9 @@ public class SplatMapTests
         var map = new SplatMap(8, Vector2.Zero, 8f);
         map.TakeDirty();
         Assert.Equal(new TexelRect(1, 2, 1, 1), map.Paint(2, new Vector2(1.5f, 2.5f), 0.4f, 0.5f, 0f));
-        Assert.Equal(new Vector4(0.5f, 0f, 0.5f, 0f), map.Weights(1, 2));
-        Assert.Equal(new byte[] { 128, 0, 127, 0 }, map.Rgba.Slice((2 * 8 + 1) * 4, 4).ToArray());
-        Assert.Equal(new byte[] { 255, 0, 0, 0 }, map.Rgba.Slice((2 * 8 + 2) * 4, 4).ToArray());
+        Assert.Equal([0.5f, 0f, 0.5f, 0f], First(map.Weights(1, 2)));
+        Assert.Equal(new byte[] { 128, 0, 127, 0 }, map.Slice(0).Slice((2 * 8 + 1) * 4, 4).ToArray());
+        Assert.Equal(new byte[] { 255, 0, 0, 0 }, map.Slice(0).Slice((2 * 8 + 2) * 4, 4).ToArray());
         Assert.Equal(new TexelRect(7, 0, 1, 1), map.Paint(3, new Vector2(7.5f, 0.5f), 0.4f, 1f, 0f));
         Assert.Equal(new TexelRect(1, 0, 7, 3), map.TakeDirty());
         Assert.True(map.TakeDirty().IsEmpty);
@@ -149,8 +151,8 @@ public class SplatMapTests
             new SplatRule(2, MinSlopeDegrees: 35f, Weight: 2f),
         ]);
 
-        Assert.True(map.Sample(-20, 0).X > 0.99f, "flat ground is grass");
-        Assert.True(map.Sample(20, 0).Z > 0.99f, "the 45 degree ramp is rock");
+        Assert.True(map.Sample(-20, 0)[0] > 0.99f, "flat ground is grass");
+        Assert.True(map.Sample(20, 0)[2] > 0.99f, "the 45 degree ramp is rock");
         AssertNormalised(map);
     }
 
@@ -166,10 +168,10 @@ public class SplatMapTests
 
         map.AutoPaint(field, [new SplatRule(0, MaxHeight: 6f, HeightBlend: 4f), new SplatRule(3, MinHeight: 6f, HeightBlend: 4f)]);
 
-        Assert.True(map.Sample(-30, 0).X > 0.95f); // Low end: grass.
-        Assert.True(map.Sample(30, 0).W > 0.95f); // High end: snow.
+        Assert.True(map.Sample(-30, 0)[0] > 0.95f); // Low end: grass.
+        Assert.True(map.Sample(30, 0)[3] > 0.95f); // High end: snow.
         var middle = map.Sample(map.Origin.X + 6f * 4f, 0); // Height 6: both rules claim.
-        Assert.InRange(middle.X, 0.2f, 0.8f);
+        Assert.InRange(middle[0], 0.2f, 0.8f);
         AssertNormalised(map);
     }
 

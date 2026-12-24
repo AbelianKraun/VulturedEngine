@@ -9,16 +9,20 @@ namespace Vultured;
 /// 2^L-th vertex, and skirts hanging below the chunk edges hide the cracks between levels).
 /// Give it to <see cref="Renderer.Terrain"/> to draw it; the terrain must outlive every frame drawn with it.
 /// </summary>
-public sealed class Terrain : IDisposable
+public sealed class Terrain : ITerrainGround, IDisposable
 {
     private readonly GpuBuffer _vertices;
     private readonly GpuBuffer _indices;
-    private readonly Texture[] _layerTextures;
     private readonly GraphicsDevice _gd;
     private readonly List<VegetationSet> _vegetationSets = [];
 
     public Heightfield Heightfield { get; }
     public TerrainOptions Options { get; }
+
+    /// <summary>Chunks touched by a hole, drawn at full detail from an index list without the missing cells.</summary>
+    internal readonly record struct CutChunk(GpuBuffer? Indices, int GridCount, int TotalCount);
+    private readonly Dictionary<int, CutChunk> _cutChunks = [];
+    private int _holesVersion;
 
     /// <summary>Layer weights over the terrain. Change them through <see cref="Paint"/> and <see cref="AutoPaint"/> so the GPU copy follows.</summary>
     public SplatMap Splat { get; }
@@ -29,10 +33,18 @@ public sealed class Terrain : IDisposable
     public GrassSettings? Grass { get; set; }
 
     internal SplatTexture SplatTexture { get; }
-    internal IReadOnlyList<Texture> LayerTextures => _layerTextures;
+    /// <summary>The layers each patch of the splat map holds, one bit each: the shader reads only those.</summary>
+    internal SplatTexture PatchTexture { get; }
+    internal TerrainMaterial Material { get; }
 
     /// <summary>Raised with the texels that changed whenever the splat map is painted.</summary>
     internal event Action<TexelRect>? SplatChanged;
+
+    /// <summary>Raised with the cells that changed once the drawn terrain has followed <see cref="Vultured.Heightfield.Holes"/>.</summary>
+    internal event Action<TexelRect>? HolesChanged;
+    private TexelRect _changedCells;
+
+    IReadOnlyList<string> ITerrainGround.LayerNames => [.. Layers.Select(layer => layer.Name)];
 
     internal TerrainGeometry Geometry { get; }
 
@@ -46,7 +58,7 @@ public sealed class Terrain : IDisposable
 
     public int ChunkCount => Geometry.Chunks.Length;
 
-    /// <param name="layers">Exactly four layers; defaults to grass, dirt, rock and snow.</param>
+    /// <param name="layers">One to <see cref="SplatMap.MaxLayers"/> layers; defaults to grass, dirt, rock and snow.</param>
     public Terrain(GraphicsDevice gd, Heightfield heightfield, TerrainOptions? options = null,
         IReadOnlyList<TerrainLayer>? layers = null)
     {
@@ -58,13 +70,46 @@ public sealed class Terrain : IDisposable
         _indices = GpuBuffer.CreateWithData<ushort>(gd, Geometry.Indices, BufferUsageFlags.IndexBufferBit);
 
         Layers = layers ?? TerrainLayer.Defaults();
-        if (Layers.Count != SplatMap.LayerCount)
-            throw new ArgumentException($"A terrain needs exactly {SplatMap.LayerCount} layers.", nameof(layers));
-        _layerTextures = [.. Layers.Select(l => new Texture(gd, l.Size, l.Size, l.Rgba, srgb: true))];
-        Splat = new SplatMap(Options.SplatResolution, heightfield.Origin, heightfield.WorldSize);
-        SplatTexture = new SplatTexture(gd, Options.SplatResolution);
+        if (Layers.Count is 0 or > SplatMap.MaxLayers)
+            throw new ArgumentException($"A terrain needs 1 to {SplatMap.MaxLayers} layers, not {Layers.Count}.", nameof(layers));
+        Material = new TerrainMaterial(gd, Layers, Options);
+        Splat = new SplatMap(Options.SplatResolution, heightfield.Origin, heightfield.WorldSize, Layers.Count);
+        SplatTexture = new SplatTexture(gd, Options.SplatResolution, Splat.SliceCount, Format.R8G8B8A8Unorm, 4, Filter.Linear, "Terrain splat map");
+        PatchTexture = new SplatTexture(gd, Splat.PatchesPerSide, null, Format.R16Uint, 2, Filter.Nearest, "Terrain layer patches");
         Splat.TakeDirty();
+        heightfield.Holes.Changed += OnHolesChanged;
+        _changedCells = new(0, 0, heightfield.Samples - 1, heightfield.Samples - 1);
     }
+
+    private void OnHolesChanged(TexelRect cells) => _changedCells = _changedCells.Union(cells);
+
+    /// <summary>Makes what is drawn follow the holes. The renderer calls it before it uses the terrain in a frame.</summary>
+    internal void RefreshHoles()
+    {
+        if (_holesVersion == Heightfield.Holes.Version) return;
+        _holesVersion = Heightfield.Holes.Version;
+        var changed = _changedCells;
+        _changedCells = default;
+        var size = Geometry.ChunkCells;
+        var last = Geometry.ChunksPerSide - 1;
+        // A cut chunk also decides which skirts its neighbours need, so the ring around the change is made again as well.
+        int x0 = Math.Max(changed.X / size - 2, 0), x1 = Math.Min((changed.X + changed.Width) / size + 2, last);
+        int z0 = Math.Max(changed.Y / size - 2, 0), z1 = Math.Min((changed.Y + changed.Height) / size + 2, last);
+        for (var z = z0; z <= z1; z++)
+        for (var x = x0; x <= x1; x++)
+        {
+            var chunk = z * Geometry.ChunksPerSide + x;
+            if (_cutChunks.Remove(chunk, out var old)) old.Indices?.Dispose();
+            if (!Geometry.IsCut(Heightfield.Holes, x, z)) continue;
+            var (indices, grid) = Geometry.CutIndices(Heightfield.Holes, x, z);
+            _cutChunks[chunk] = new(indices.Length == 0 ? null
+                : GpuBuffer.CreateWithData<ushort>(_gd, indices, BufferUsageFlags.IndexBufferBit, "Terrain chunk with a hole"), grid, indices.Length);
+        }
+        Vegetation?.HideInHoles(Heightfield.Holes);
+        HolesChanged?.Invoke(changed);
+    }
+
+    internal bool TryGetCut(int chunk, out CutChunk cut) => _cutChunks.TryGetValue(chunk, out cut);
 
     public float GetHeight(float x, float z) => Heightfield.GetHeight(x, z);
 
@@ -82,6 +127,7 @@ public sealed class Terrain : IDisposable
         // The previous set may still be in flight on the GPU, so it lives until the terrain is disposed.
         Vegetation = new VegetationSet(_gd, Heightfield, Splat, kinds, seed);
         _vegetationSets.Add(Vegetation);
+        Vegetation.HideInHoles(Heightfield.Holes);
     }
 
     /// <summary>
@@ -106,14 +152,18 @@ public sealed class Terrain : IDisposable
         var dirty = Splat.TakeDirty();
         if (dirty.IsEmpty) return;
         SplatTexture.MarkDirty(dirty);
+        PatchTexture.MarkDirty(Splat.PatchesOf(dirty));
         SplatChanged?.Invoke(dirty);
     }
 
     public void Dispose()
     {
+        Heightfield.Holes.Changed -= OnHolesChanged;
+        foreach (var cut in _cutChunks.Values) cut.Indices?.Dispose();
         foreach (var set in _vegetationSets) set.Dispose();
         SplatTexture.Dispose();
-        foreach (var texture in _layerTextures) texture.Dispose();
+        PatchTexture.Dispose();
+        Material.Dispose();
         _vertices.Dispose();
         _indices.Dispose();
     }

@@ -40,7 +40,7 @@ public sealed class AlpineMaterialsTests
     private static float Snow(Heightfield field, LandscapeSettings settings)
     {
         var map = new SplatMap(9, field.Origin, field.WorldSize);
-        map.AutoPaint(field, LandscapeEditing.LayerRules(settings));
-        return map.Weights(4, 4).W;
+        map.AutoPaint(field, settings.LayerRules());
+        return map.Weights(4, 4)[3];
     }
 }

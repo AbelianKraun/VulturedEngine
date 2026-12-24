@@ -68,6 +68,27 @@ internal sealed unsafe class SampledImageArray : IDisposable
         _gd.SubmitAndWait(cmd => BlitTexture(cmd, decoded ?? texture, layer, size));
     }
 
+    /// <summary>Fills one layer with RGBA8 pixels of the array's own size and builds its mips.</summary>
+    public void Upload(ReadOnlySpan<byte> rgba, int layer, uint size)
+    {
+        using var staging = new GpuBuffer(_gd, (ulong)rgba.Length, BufferUsageFlags.TransferSrcBit,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, "Image array staging");
+        staging.Write(rgba);
+        var source = staging.Handle;
+        _gd.SubmitAndWait(cmd =>
+        {
+            ImageCommands.Transition(Vk, cmd, Image, LayerRange(layer, 1), ImageLayout.Undefined, ImageLayout.TransferDstOptimal,
+                ReadStages, AccessFlags2.None, PipelineStageFlags2.AllTransferBit, AccessFlags2.TransferWriteBit);
+            var copy = new BufferImageCopy
+            {
+                ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, (uint)layer, 1),
+                ImageExtent = new Extent3D(size, size, 1),
+            };
+            Vk.CmdCopyBufferToImage(cmd, source, Image, ImageLayout.TransferDstOptimal, 1, in copy);
+            GenerateMips(cmd, (uint)layer, 1, size);
+        });
+    }
+
     /// <summary>Scales a texture into one layer from the smallest mip that is still large enough, then builds the layer's mips.</summary>
     private void BlitTexture(CommandBuffer cmd, Texture source, int layer, uint size)
     {

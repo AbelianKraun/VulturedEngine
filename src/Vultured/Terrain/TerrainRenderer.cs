@@ -55,7 +55,6 @@ internal sealed unsafe class TerrainRenderer : IDisposable
     private readonly PipelineOptions _options;
     private Terrain? _terrain;
     private DescriptorSet _materialSet;
-    private Push _terrainPush;
     private Vector3[] _min = [], _max = [];
     private TerrainStats _stats;
 
@@ -150,21 +149,21 @@ internal sealed unsafe class TerrainRenderer : IDisposable
     }
 
     /// <summary>
-    /// Binding 0 is the splat map and bindings 1 to 4 the layer images. The layer settings travel in the
-    /// push constants: A = tiling, B = roughness, C.x = blend sharpness, with a negative sign selecting the alpine shading.
+    /// Bindings 0 to 3 are the weights, the layers' colours, their other maps and the layers of each patch; the last one holds
+    /// their settings. The push constants keep C.y = morph factor, C.z = grid stride, C.w = vertices per chunk side.
     /// </summary>
     private void BuildMaterial(Terrain terrain)
     {
         _materialSet = _allocateMaterialSet();
+        var material = terrain.Material;
         _writeImage(_materialSet, 0, terrain.SplatTexture.Sampler, terrain.SplatTexture.View);
-        var push = new Push { C = new Vector4(terrain.Options.AlpineMaterials ? -0.32f : 0.6f, 0, 0, 0) };
-        for (var i = 0; i < SplatMap.LayerCount; i++)
-        {
-            _writeImage(_materialSet, (uint)i + 1, terrain.LayerTextures[i].Sampler, terrain.LayerTextures[i].View);
-            push.A[i] = terrain.Layers[i].Tiling;
-            push.B[i] = terrain.Layers[i].Roughness;
-        }
-        _terrainPush = push;
+        _writeImage(_materialSet, 1, material.Sampler, material.Colors.View);
+        _writeImage(_materialSet, 2, material.Sampler, material.Details.View);
+        _writeImage(_materialSet, 3, terrain.PatchTexture.Sampler, terrain.PatchTexture.View);
+        var buffer = new DescriptorBufferInfo(material.Settings.Handle, 0, material.Settings.Size);
+        var write = new WriteDescriptorSet(StructureType.WriteDescriptorSet, dstSet: _materialSet, dstBinding: Renderer.LayerDataBinding,
+            descriptorCount: 1, descriptorType: DescriptorType.StorageBuffer, pBufferInfo: &buffer);
+        _vk.UpdateDescriptorSets(_gd.Device, 1, in write, 0, null);
     }
 
     /// <summary>Chooses each chunk's level of detail and which chunks the camera and each sun cascade can see.</summary>
@@ -176,6 +175,7 @@ internal sealed unsafe class TerrainRenderer : IDisposable
         _stats = default;
         if (_terrain is not { } terrain) return;
 
+        terrain.RefreshHoles();
         var geometry = terrain.Geometry;
         var triangles = 0;
         for (var i = 0; i < geometry.Chunks.Length; i++)
@@ -189,7 +189,7 @@ internal sealed unsafe class TerrainRenderer : IDisposable
             if (cameraView.Intersects(bounds))
             {
                 _visible.Add(entry);
-                triangles += geometry.Lods[lod].TotalIndexCount / 3;
+                triangles += (terrain.TryGetCut(i, out var cut) ? cut.TotalCount : geometry.Lods[lod].TotalIndexCount) / 3;
             }
             for (var c = 0; c < cascadeViews.Length; c++)
                 if (cascadeViews[c].Intersects(bounds)) _shadow[c].Add(entry);
@@ -207,8 +207,9 @@ internal sealed unsafe class TerrainRenderer : IDisposable
 
     internal void RecordUploads(CommandBuffer cmd, int frameIndex)
     {
-        if (_terrain is { } terrain)
-            terrain.SplatTexture.RecordUpload(cmd, frameIndex, terrain.Splat.Rgba);
+        if (_terrain is not { } terrain) return;
+        terrain.SplatTexture.RecordUpload(cmd, frameIndex, terrain.Splat.Texels);
+        terrain.PatchTexture.RecordUpload(cmd, frameIndex, MemoryMarshal.AsBytes(terrain.Splat.Patches));
     }
 
     internal void RecordGrassInteraction(CommandBuffer cmd, int frameIndex, float delta, in WindField wind, GpuProfiler profiler)
@@ -243,7 +244,7 @@ internal sealed unsafe class TerrainRenderer : IDisposable
         _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, prepass ? _prepass : _debug.Select(_pipeline, _layout, _options));
         var set = _materialSet;
         _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _layout, 1, 1, in set, 0, null);
-        var push = _terrainPush;
+        var push = new Push();
         DrawChunks(cmd, terrain, _visible, push, includeSkirts: true);
         profiler?.End(cmd, scope);
         scope = profiler?.Begin(cmd, "Grass") ?? -1;
@@ -313,6 +314,18 @@ internal sealed unsafe class TerrainRenderer : IDisposable
         push.C.W = geometry.ChunkCells + 1;
         foreach (var (chunk, lod, morph) in chunks)
         {
+            // Full detail, whatever the distance: a coarser grid could not follow the edge of the hole.
+            if (terrain.TryGetCut(chunk, out var cut))
+            {
+                if (cut.Indices is null) continue;
+                push.C.Y = 0;
+                push.C.Z = 1;
+                _vk.CmdPushConstants(cmd, _layout, AllStages, 0, (uint)sizeof(Push), &push);
+                _vk.CmdBindIndexBuffer(cmd, cut.Indices.Handle, 0, IndexType.Uint16);
+                _vk.CmdDrawIndexed(cmd, (uint)(includeSkirts ? cut.TotalCount : cut.GridCount), 1, 0, geometry.Chunks[chunk].VertexOffset, 0);
+                _vk.CmdBindIndexBuffer(cmd, terrain.IndexBuffer, 0, IndexType.Uint16);
+                continue;
+            }
             push.C.Y = morph;
             push.C.Z = 1 << lod;
             _vk.CmdPushConstants(cmd, _layout, AllStages, 0, (uint)sizeof(Push), &push);

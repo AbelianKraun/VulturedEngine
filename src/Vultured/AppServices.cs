@@ -11,6 +11,14 @@ public sealed partial class AppServices
     private readonly Func<ScriptSession> _scripts;
     private readonly Dictionary<string, AudioSource> _effects = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The scene's terrain at runtime: read and paint its layers, cut and fill holes. <see cref="Scene.Landscape"/> creates,
+    /// changes and removes it.
+    /// </summary>
+    public SceneTerrain Terrain => field ??= new(_scene, FindGround, ApplyLandscape);
+    /// <summary>Makes the host follow the scene's landscape at once; null where the host draws a terrain of its own.</summary>
+    internal Action? ApplyLandscape { get; init; }
+
     public NavigationService Navigation => _scene.Navigation;
     /// <summary>The active scene's pool of temporary decals, such as impacts; <see cref="Scene.Decals"/>.</summary>
     public DecalPool Decals => _scene.Decals;

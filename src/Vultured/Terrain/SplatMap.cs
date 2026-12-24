@@ -32,7 +32,7 @@ public readonly record struct TexelRect(int X, int Y, int Width, int Height)
 /// Auto-paint rule: a layer wants to cover ground whose height and slope fall in a range. Outside the
 /// range its claim fades out over the blend distances.
 /// </summary>
-/// <param name="Layer">Splat layer, 0 to <see cref="SplatMap.LayerCount"/> - 1.</param>
+/// <param name="Layer">Layer of the terrain, from 0.</param>
 /// <param name="MinSlopeDegrees">Slope is the angle between the ground and the horizontal.</param>
 /// <param name="HeightBlend">World units over which the height range fades out.</param>
 /// <param name="SlopeBlend">Degrees over which the slope range fades out.</param>
@@ -61,19 +61,28 @@ public readonly record struct SplatRule(
 }
 
 /// <summary>
-/// Weights of up to four material layers over the terrain, one RGBA texel per sample, no GPU state.
-/// Layer weights always sum to 1: painting one layer takes weight from the others in proportion.
-/// The bytes <see cref="Rgba"/> are what the GPU texture holds; they too always sum to 255.
+/// Weights of up to sixteen material layers over the terrain, no GPU state. Layer weights always sum to 1: painting one
+/// layer takes weight from the others in proportion. A texel holds at most <see cref="MaxPerTexel"/> layers, so shading a
+/// point costs the same however many layers the terrain has; painting one more gives up the weakest.
 /// </summary>
 public sealed class SplatMap
 {
-    public const int LayerCount = 4;
+    /// <summary>Layers one terrain can have.</summary>
+    public const int MaxLayers = 16;
+    /// <summary>Layers one texel can mix.</summary>
+    public const int MaxPerTexel = 4;
+    /// <summary>Texels along each side of a patch, the square of ground that lists which layers it holds.</summary>
+    public const int PatchSize = 8;
 
     private readonly float[] _weights;
-    private readonly byte[] _rgba;
+    private readonly byte[] _texels;
+    private readonly ushort[] _present;
+    private readonly ushort[] _patches;
+    private readonly double[] _sums;
     private TexelRect _dirty;
 
     public int Resolution { get; }
+    public int LayerCount { get; }
 
     /// <summary>World X and Z of the map's minimum corner.</summary>
     public Vector2 Origin { get; }
@@ -81,41 +90,92 @@ public sealed class SplatMap
     /// <summary>Side length in world units.</summary>
     public float WorldSize { get; }
 
-    /// <summary>Texel data, row-major, R G B A = weights of layers 0..3, each 0..255.</summary>
-    public ReadOnlySpan<byte> Rgba => _rgba;
+    /// <summary>RGBA images the weights take, four layers each.</summary>
+    public int SliceCount => (LayerCount + 3) / 4;
+
+    /// <summary>
+    /// The weights of layers 4 * <paramref name="slice"/> to 4 * <paramref name="slice"/> + 3 as the GPU holds them:
+    /// row-major RGBA, 0 to 255. The bytes of all slices sum to 255 in every texel.
+    /// </summary>
+    public ReadOnlySpan<byte> Slice(int slice)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(slice);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(slice, SliceCount);
+        return _texels.AsSpan(slice * Resolution * Resolution * 4, Resolution * Resolution * 4);
+    }
+
+    /// <summary>Every slice, one after the other.</summary>
+    internal ReadOnlySpan<byte> Texels => _texels;
+
+    /// <summary>Patches along each side.</summary>
+    public int PatchesPerSide => (Resolution + PatchSize - 1) / PatchSize;
+
+    /// <summary>One bit for each layer with weight in or right next to a patch, row-major.</summary>
+    internal ReadOnlySpan<ushort> Patches => _patches;
 
     /// <summary>Starts with every texel fully on layer 0.</summary>
-    public SplatMap(int resolution, Vector2 origin, float worldSize)
+    public SplatMap(int resolution, Vector2 origin, float worldSize, int layerCount = 4)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(resolution, 2);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(worldSize, 0f);
+        ArgumentOutOfRangeException.ThrowIfLessThan(layerCount, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(layerCount, MaxLayers);
         Resolution = resolution;
+        LayerCount = layerCount;
         Origin = origin;
         WorldSize = worldSize;
-        _weights = new float[resolution * resolution * LayerCount];
-        _rgba = new byte[resolution * resolution * 4];
-        for (var i = 0; i < resolution * resolution; i++) _weights[i * LayerCount] = 1f;
-        Requantize(new TexelRect(0, 0, resolution, resolution));
-        _dirty = new TexelRect(0, 0, resolution, resolution);
+        var texels = resolution * resolution;
+        _weights = new float[texels * layerCount];
+        _texels = new byte[texels * 4 * SliceCount];
+        _present = new ushort[texels];
+        _patches = new ushort[PatchesPerSide * PatchesPerSide];
+        _sums = new double[layerCount];
+        Fill(0);
     }
 
-    /// <summary>Weights of the four layers at a world position, bilinearly filtered like the GPU does.</summary>
-    public Vector4 Sample(float x, float z)
+    /// <summary>Weights of the layers at a world position, bilinearly filtered like the GPU does.</summary>
+    public LayerWeights Sample(float x, float z)
+    {
+        var (i00, i10, i01, i11, fx, fy) = Corners(x, z);
+        var weights = new LayerWeights();
+        for (var l = 0; l < LayerCount; l++)
+            weights[l] = Bilinear(_weights[i00 + l], _weights[i10 + l], _weights[i01 + l], _weights[i11 + l], fx, fy);
+        return weights;
+    }
+
+    /// <summary>Weight of one layer at a world position; 0 for a layer the terrain does not have.</summary>
+    public float Sample(int layer, float x, float z)
+    {
+        if ((uint)layer >= (uint)LayerCount) return 0;
+        var (i00, i10, i01, i11, fx, fy) = Corners(x, z);
+        return Bilinear(_weights[i00 + layer], _weights[i10 + layer], _weights[i01 + layer], _weights[i11 + layer], fx, fy);
+    }
+
+    private (int I00, int I10, int I01, int I11, float Fx, float Fy) Corners(float x, float z)
     {
         var u = Math.Clamp((x - Origin.X) / WorldSize * Resolution - 0.5f, 0f, Resolution - 1);
         var v = Math.Clamp((z - Origin.Y) / WorldSize * Resolution - 0.5f, 0f, Resolution - 1);
         int x0 = Math.Min((int)u, Resolution - 2), y0 = Math.Min((int)v, Resolution - 2);
-        float fx = u - x0, fy = v - y0;
-        var top = Vector4.Lerp(Weights(x0, y0), Weights(x0 + 1, y0), fx);
-        var bottom = Vector4.Lerp(Weights(x0, y0 + 1), Weights(x0 + 1, y0 + 1), fx);
-        return Vector4.Lerp(top, bottom, fy);
+        var first = (y0 * Resolution + x0) * LayerCount;
+        return (first, first + LayerCount, first + Resolution * LayerCount, first + (Resolution + 1) * LayerCount, u - x0, v - y0);
     }
 
+    private static float Bilinear(float w00, float w10, float w01, float w11, float fx, float fy) =>
+        float.Lerp(float.Lerp(w00, w10, fx), float.Lerp(w01, w11, fx), fy);
+
     /// <summary>The exact weights of one texel.</summary>
-    public Vector4 Weights(int x, int y)
+    public LayerWeights Weights(int x, int y)
     {
-        var i = (y * Resolution + x) * LayerCount;
-        return new Vector4(_weights[i], _weights[i + 1], _weights[i + 2], _weights[i + 3]);
+        var weights = new LayerWeights();
+        _weights.AsSpan((y * Resolution + x) * LayerCount, LayerCount).CopyTo(weights);
+        return weights;
+    }
+
+    /// <summary>Share of the map a layer covers, from 0 to 1. The shares of all layers sum to 1.</summary>
+    public float Coverage(int layer)
+    {
+        ValidateLayer(layer);
+        return (float)Math.Clamp(_sums[layer] / (Resolution * Resolution), 0, 1);
     }
 
     /// <summary>Takes the texels changed since the last call, or an empty rectangle.</summary>
@@ -132,9 +192,7 @@ public sealed class SplatMap
         ValidateLayer(layer);
         Array.Clear(_weights);
         for (var i = 0; i < Resolution * Resolution; i++) _weights[i * LayerCount + layer] = 1f;
-        var all = new TexelRect(0, 0, Resolution, Resolution);
-        Requantize(all);
-        _dirty = all;
+        ReplaceAll();
     }
 
     /// <summary>
@@ -172,8 +230,12 @@ public sealed class SplatMap
             var amount = strength * profile;
             var i = (y * Resolution + x) * LayerCount;
             if (amount <= 0f || _weights[i + layer] == 1f) continue;
-            for (var l = 0; l < LayerCount; l++)
-                _weights[i + l] = l == layer ? _weights[i + l] + amount * (1f - _weights[i + l]) : _weights[i + l] * (1f - amount);
+            var texelWeights = _weights.AsSpan(i, LayerCount);
+            Count(texelWeights, -1);
+            for (var l = 0; l < texelWeights.Length; l++)
+                texelWeights[l] = l == layer ? texelWeights[l] + amount * (1f - texelWeights[l]) : texelWeights[l] * (1f - amount);
+            Limit(texelWeights, keep: layer);
+            Count(texelWeights, 1);
             left = Math.Min(left, x);
             top = Math.Min(top, y);
             right = Math.Max(right, x);
@@ -229,7 +291,8 @@ public sealed class SplatMap
                 claim[rule.Layer] += rule.Weight * heightWindow * slopeWindow;
             }
 
-            var total = claim[0] + claim[1] + claim[2] + claim[3];
+            var total = 0f;
+            foreach (var value in claim) total += value;
             var i = (y * Resolution + x) * LayerCount;
             if (total < 1e-4f)
             {
@@ -237,10 +300,43 @@ public sealed class SplatMap
                 continue;
             }
             for (var l = 0; l < LayerCount; l++) _weights[i + l] = claim[l] / total;
+            Limit(_weights.AsSpan(i, LayerCount));
         }
-        var all = new TexelRect(0, 0, Resolution, Resolution);
-        Requantize(all);
-        _dirty = all;
+        ReplaceAll();
+    }
+
+    private void ReplaceAll()
+    {
+        Array.Clear(_sums);
+        for (var i = 0; i < _weights.Length; i += LayerCount) Count(_weights.AsSpan(i, LayerCount), 1);
+        _dirty = new TexelRect(0, 0, Resolution, Resolution);
+        Requantize(_dirty);
+    }
+
+    private void Count(ReadOnlySpan<float> weights, int sign)
+    {
+        for (var l = 0; l < weights.Length; l++) _sums[l] += sign * weights[l];
+    }
+
+    /// <summary>Drops the weakest layers of a texel past <see cref="MaxPerTexel"/> and shares their weight among the rest.</summary>
+    /// <param name="keep">A layer that stays however weak it is: the one being painted.</param>
+    private static void Limit(Span<float> weights, int keep = -1)
+    {
+        if (weights.Length <= MaxPerTexel) return;
+        var present = 0;
+        foreach (var weight in weights)
+            if (weight > 0) present++;
+        if (present <= MaxPerTexel) return;
+        for (; present > MaxPerTexel; present--)
+        {
+            var weakest = -1;
+            for (var l = 0; l < weights.Length; l++)
+                if (l != keep && weights[l] > 0 && (weakest < 0 || weights[l] < weights[weakest])) weakest = l;
+            weights[weakest] = 0;
+        }
+        var total = 0f;
+        foreach (var weight in weights) total += weight;
+        foreach (ref var weight in weights) weight /= total;
     }
 
     /// <summary>1 inside [min, max], fading to 0 over <paramref name="blend"/> outside it.</summary>
@@ -260,9 +356,9 @@ public sealed class SplatMap
     /// <summary>Rounds weights to bytes that sum to exactly 255, giving the remainder to the largest fractions.</summary>
     internal static void Quantize(ReadOnlySpan<float> weights, Span<byte> bytes)
     {
-        Span<float> fraction = stackalloc float[LayerCount];
+        Span<float> fraction = stackalloc float[MaxLayers];
         var sum = 0;
-        for (var l = 0; l < LayerCount; l++)
+        for (var l = 0; l < weights.Length; l++)
         {
             var scaled = Math.Max(weights[l], 0f) * 255f;
             var whole = (int)scaled;
@@ -273,7 +369,7 @@ public sealed class SplatMap
         for (; sum < 255; sum++)
         {
             var best = 0;
-            for (var l = 1; l < LayerCount; l++)
+            for (var l = 1; l < weights.Length; l++)
                 if (fraction[l] > fraction[best]) best = l;
             bytes[best]++;
             fraction[best] = -1f;
@@ -282,15 +378,44 @@ public sealed class SplatMap
 
     private void Requantize(TexelRect rect)
     {
+        Span<byte> bytes = stackalloc byte[MaxLayers];
         for (var y = rect.Y; y < rect.Y + rect.Height; y++)
         for (var x = rect.X; x < rect.X + rect.Width; x++)
         {
-            var i = (y * Resolution + x) * LayerCount;
-            Quantize(_weights.AsSpan(i, LayerCount), _rgba.AsSpan(i, LayerCount));
+            var texel = y * Resolution + x;
+            Quantize(_weights.AsSpan(texel * LayerCount, LayerCount), bytes);
+            var present = 0;
+            for (var l = 0; l < LayerCount; l++)
+            {
+                _texels[((l >> 2) * Resolution * Resolution + texel) * 4 + (l & 3)] = bytes[l];
+                if (bytes[l] > 0) present |= 1 << l;
+            }
+            _present[texel] = (ushort)present;
+        }
+
+        var patches = PatchesOf(rect);
+        for (var py = patches.Y; py < patches.Y + patches.Height; py++)
+        for (var px = patches.X; px < patches.X + patches.Width; px++)
+        {
+            // Filtering at the patch's edge also reads the texels just outside it.
+            var reach = new TexelRect(px * PatchSize - 1, py * PatchSize - 1, PatchSize + 2, PatchSize + 2).Clamp(Resolution, Resolution);
+            var present = 0;
+            for (var y = reach.Y; y < reach.Y + reach.Height; y++)
+                foreach (var texel in _present.AsSpan(y * Resolution + reach.X, reach.Width)) present |= texel;
+            _patches[py * PatchesPerSide + px] = (ushort)present;
         }
     }
 
-    private static void ValidateLayer(int layer)
+    /// <summary>The patches whose layers can change with the texels of <paramref name="rect"/>.</summary>
+    internal TexelRect PatchesOf(TexelRect rect)
+    {
+        if (rect.IsEmpty) return default;
+        int x0 = Math.Max(rect.X - 1, 0) / PatchSize, y0 = Math.Max(rect.Y - 1, 0) / PatchSize;
+        int x1 = Math.Min(rect.X + rect.Width, Resolution - 1) / PatchSize, y1 = Math.Min(rect.Y + rect.Height, Resolution - 1) / PatchSize;
+        return new(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    }
+
+    private void ValidateLayer(int layer)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(layer);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(layer, LayerCount);

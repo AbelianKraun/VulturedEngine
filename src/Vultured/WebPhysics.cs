@@ -3,7 +3,10 @@ using Vultured.Physics;
 
 namespace Vultured;
 
-/// <summary>Hit on a scene-authored collider in the browser's CPU query backend.</summary>
+/// <summary>
+/// Hit on a scene-authored collider or the terrain in the browser's CPU query backend. The terrain has no node of its own:
+/// its hits name the root of its scene.
+/// </summary>
 public readonly record struct WebRaycastHit(Node Node, Vector3 Point, Vector3 Normal, float Distance, Vector2? UV)
 {
     /// <summary>What was hit is made of, as on desktop, or null.</summary>
@@ -38,6 +41,19 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
 
     /// <summary>Splits a mesh into hulls, or finds the ones the build has.</summary>
     internal Func<MeshData, ConvexDecompositionSettings?, IReadOnlyList<MeshData>> Decompose { get; init; } = ConvexDecomposition.Cached;
+
+    /// <param name="Root">The root of the terrain's scene.</param>
+    /// <param name="SurfaceAt">The surface type a world X and Z names, or null.</param>
+    internal sealed record Ground(Node Root, Heightfield Field, Func<float, float, string?> SurfaceAt);
+
+    /// <summary>The terrain that collides, or null without one.</summary>
+    internal Func<Ground?>? Terrain { get; init; }
+
+    internal bool IsTerrain(Node node) => Terrain?.Invoke() is { } terrain && terrain.Root == node;
+
+    /// <summary>The terrain, which lies on layer 0, if a query with this mask meets it.</summary>
+    private Ground? GroundFor(uint layers, Node? ignore) =>
+        (layers & 1) != 0 && Terrain?.Invoke() is { } ground && ground.Root != ignore ? ground : null;
 
     /// <summary>The surface types that bodies and tiles name.</summary>
     internal SurfaceTypes Surfaces { get; } = new();
@@ -132,11 +148,11 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
     internal WebRaycastHit? ProbeFloor(Vector3 origin, float distance, Node self) =>
         Raycast(new Ray(origin, -Vector3.UnitY), distance, uint.MaxValue, includeTriggers: false, ignore: self, within: null, feet: true);
 
-    /// <summary>What lies under a point, past the colliders of <paramref name="self"/>: authored colliders and tiles only, since there is no terrain here.</summary>
+    /// <summary>What lies under a point, past the colliders of <paramref name="self"/>.</summary>
     internal SurfaceHit? ProbeSurface(Vector3 origin, float distance, Node self) =>
         Raycast(new Ray(origin, -Vector3.UnitY), distance, uint.MaxValue, includeTriggers: false, ignore: null, within: self) is { } hit ? (SurfaceHit)hit : null;
 
-    /// <summary>The ground under a foot, for <see cref="FootPlacement"/>: authored colliders only, since there is no terrain here.</summary>
+    /// <summary>The ground under a foot, for <see cref="FootPlacement"/>.</summary>
     internal bool ProbeGround(Vector3 origin, float distance, uint layers, Node self, out Vector3 point, out Vector3 normal)
     {
         var hit = Raycast(new Ray(origin, -Vector3.UnitY), distance, layers, includeTriggers: false, ignore: null, within: self);
@@ -210,6 +226,12 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
             maxDistance = distance;
             best = new(node, ray.GetPoint(distance), normal, distance, null) { Surface = Surfaces.Get(surface) };
         }
+        if (GroundFor(layers, ignore) is { } ground
+            && ground.Field.Raycast(ray.Origin, ray.Direction, maxDistance, out var reached) && (within is null || reached > 0))
+        {
+            var point = ray.GetPoint(reached);
+            best = new(ground.Root, point, ground.Field.GetNormal(point.X, point.Z), reached, null) { Surface = Surfaces.Get(ground.SurfaceAt(point.X, point.Z)) };
+        }
         return best;
     }
 
@@ -217,8 +239,15 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
     public IReadOnlyList<Node> OverlapSphere(Vector3 center, float radius, uint layers = uint.MaxValue,
         bool includeTriggers = false, Node? ignore = null) => OverlapSphere(center, radius, layers, includeTriggers, ignore, oneWay: true);
 
-    /// <param name="oneWay">Whether one-way platforms of tilemaps count. They do not stop characters.</param>
-    internal IReadOnlyList<Node> OverlapSphere(Vector3 center, float radius, uint layers, bool includeTriggers, Node? ignore, bool oneWay)
+    /// <summary>What stops the sphere of a character: the terrain too, and one-way platforms of tilemaps never.</summary>
+    internal IReadOnlyList<Node> Solids(Vector3 center, float radius, Node self)
+    {
+        var solids = OverlapSphere(center, radius, uint.MaxValue, includeTriggers: false, self, oneWay: false);
+        return GroundFor(uint.MaxValue, self) is { } ground && ground.Field.ClosestPoint(center, radius) is not null
+            ? [.. solids, ground.Root] : solids;
+    }
+
+    private IReadOnlyList<Node> OverlapSphere(Vector3 center, float radius, uint layers, bool includeTriggers, Node? ignore, bool oneWay)
     {
         if (!float.IsFinite(radius) || radius < 0) return [];
         var hits = new List<Node>();
@@ -240,7 +269,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
         ShapesAt(center, radius, uint.MaxValue, triggers: true, ignore).Where(hit => hit.Part.Settings.IsTrigger).Select(hit => hit.Body);
 
     /// <summary>Whether a node still has what can stop a character.</summary>
-    internal bool IsSolid(Node node) => node.Components is { Tilemap.Enabled: true }
+    internal bool IsSolid(Node node) => IsTerrain(node) || node.Components is { Tilemap.Enabled: true }
         || node.Components?.Body is not null && CompoundShapes.Of(node).Any(part => part.Settings is { Enabled: true, IsTrigger: false });
 
     private IEnumerable<(Node Body, CompoundShapes.Part Part)> ShapesAt(Vector3 center, float radius, uint layers, bool triggers, Node? ignore)
@@ -311,6 +340,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
     internal Vector3 ClosestPoint(Node node, Vector3 point, float reach, out CompoundShapes.Part? shape)
     {
         shape = null;
+        if (Terrain?.Invoke() is { } terrain && terrain.Root == node) return terrain.Field.ClosestPoint(point, reach) ?? point;
         if (node.Components is { Body: null, Tilemap: not null })
         {
             var map = node.WorldMatrix;
@@ -481,6 +511,8 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
     private readonly CharacterDrift _drift = new();
 
     internal Node Node => node;
+
+    internal bool IsTerrain(Node other) => physics.IsTerrain(other);
 
     // A frame can move the character more than once, and several frames can pass between two fixed steps.
     private bool _hitsReported;
@@ -668,7 +700,7 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
 
     /// <summary>What stops the character: a one-way platform never does, it only carries.</summary>
     private IReadOnlyList<Node> Solids(Vector3 center, float radius) =>
-        physics.OverlapSphere(center, radius, uint.MaxValue, includeTriggers: false, node, oneWay: false);
+        physics.Solids(center, radius, node);
 
     /// <summary>Centres of the spheres of <paramref name="radius"/> that fill the capsule from <paramref name="bottom"/> to
     /// <paramref name="top"/> above the feet, at most a radius apart.</summary>
@@ -702,7 +734,7 @@ internal sealed class WebContacts
         }
         foreach (var character in characters)
         {
-            foreach (var (other, contact) in character.ReportHits()) Add(character.Node, other, isTrigger: false).Contacts.Add(contact);
+            foreach (var (other, contact) in character.ReportHits()) Add(character.Node, other, isTrigger: false, character.IsTerrain(other)).Contacts.Add(contact);
             foreach (var trigger in character.Triggers()) Add(character.Node, trigger, isTrigger: true);
         }
         var touches = _touches.Values.ToArray();
@@ -711,10 +743,10 @@ internal sealed class WebContacts
         session.Dispatch(touches);
     }
 
-    private Touch Add(Node character, Node other, bool isTrigger)
+    private Touch Add(Node character, Node other, bool isTrigger, bool isTerrain = false)
     {
         if (!_touches.TryGetValue((character, other, isTrigger), out var touch))
-            _touches[(character, other, isTrigger)] = touch = new(character, other, isTrigger) { NodeA = character, NodeB = other };
+            _touches[(character, other, isTrigger)] = touch = new(character, other, isTrigger) { NodeA = character, NodeB = isTerrain ? null : other };
         touch.Shapes.Add((1, 1));
         touch.Reported = true;
         return touch;

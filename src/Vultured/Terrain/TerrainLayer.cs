@@ -12,6 +12,26 @@ namespace Vultured;
 /// <param name="Roughness">0 mirror-like, 1 matte.</param>
 public sealed record TerrainLayer(string Name, byte[] Rgba, int Size, float Tiling, float Roughness)
 {
+    /// <summary>Tangent-space normals, green up: RGBA of the same size. Null bumps the layer by its height.</summary>
+    public byte[]? NormalMap { get; init; }
+
+    /// <summary>Roughness in the green channel, RGBA of the same size. It multiplies <see cref="Roughness"/>.</summary>
+    public byte[]? RoughnessMap { get; init; }
+
+    /// <summary>Ambient occlusion in the red channel, RGBA of the same size.</summary>
+    public byte[]? OcclusionMap { get; init; }
+
+    public float NormalScale { get; init; } = 1;
+
+    /// <summary>Linear colour that multiplies the image.</summary>
+    public Vector3 Tint { get; init; } = Vector3.One;
+
+    /// <summary>Maps the layer from the sides too, so that it does not stretch on steep ground. Null does so for a <see cref="TerrainLayerRole.Cliff"/>.</summary>
+    public bool? Triplanar { get; init; }
+
+    /// <summary>Null goes by the position in the terrain's list: ground, slope, cliff, peak, then none.</summary>
+    public TerrainLayerRole? Role { get; init; }
+
     public static TerrainLayer Grass(int seed = 1, int size = 256) =>
         new("Grass", TerrainTextures.Grass(size, seed), size, 0.25f, 0.95f);
 
@@ -23,6 +43,20 @@ public sealed record TerrainLayer(string Name, byte[] Rgba, int Size, float Tili
 
     public static TerrainLayer Snow(int seed = 4, int size = 256) =>
         new("Snow", TerrainTextures.Snow(size, seed), size, 0.2f, 0.6f);
+
+    /// <summary>White at half height, for a layer that only has a <see cref="Tint"/>.</summary>
+    public static TerrainLayer Plain(float tiling = 0.25f, float roughness = 0.9f) =>
+        new("Plain", [255, 255, 255, 128], 1, tiling, roughness);
+
+    /// <summary>The built-in image of a role, or a plain one.</summary>
+    internal static TerrainLayer BuiltIn(TerrainLayerRole role) => role switch
+    {
+        TerrainLayerRole.Ground => Grass(),
+        TerrainLayerRole.Slope => Dirt(),
+        TerrainLayerRole.Cliff => Rock(),
+        TerrainLayerRole.Peak => Snow(),
+        _ => Plain(),
+    };
 
     /// <summary>Grass, dirt, rock and snow: the layer order the default auto-paint rules assume.</summary>
     public static TerrainLayer[] Defaults() => [Grass(), Dirt(), Rock(), Snow()];

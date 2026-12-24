@@ -561,15 +561,18 @@ float debugDensity(vec2 dx, vec2 dy, vec2 size, vec3 position) {
 }
 
 // Records the mip and the texels per metre of the base texture. dx and dy are the derivatives of its coordinate.
-void debugTexture(sampler2D map, vec2 dx, vec2 dy, vec3 position) {
+void debugTextureSize(vec2 size, int levels, vec2 dx, vec2 dy, vec3 position) {
     if (debugView != DEBUG_MIP_LEVEL && debugView != DEBUG_TEXEL_DENSITY) return;
-    vec2 size = vec2(textureSize(map, 0));
     if (max(size.x, size.y) <= 1.0) return; // The white texel of a material without a texture.
     float x = length(dx * size), y = length(dy * size);
     // Anisotropic filtering picks the mip of the shorter axis, up to 16 samples along the longer one.
     float footprint = max(min(x, y), max(x, y) / 16.0);
-    debugMip = clamp(log2(max(footprint, 1e-6)), 0.0, float(textureQueryLevels(map) - 1));
+    debugMip = clamp(log2(max(footprint, 1e-6)), 0.0, float(levels - 1));
     debugTexels = debugDensity(dx, dy, size, position);
+}
+
+void debugTexture(sampler2D map, vec2 dx, vec2 dy, vec3 position) {
+    debugTextureSize(vec2(textureSize(map, 0)), textureQueryLevels(map), dx, dy, position);
 }
 
 layout(set = 0, binding = 23) uniform sampler2D rayShadowVisibility;

@@ -80,6 +80,15 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
         }
     }
 
+    /// <summary>The colour of a terrain layer with its tint.</summary>
+    public static AssetPreview Layer(TerrainLayer layer)
+    {
+        var pixels = TerrainLayerImages.Resize(layer.Rgba, layer.Size, Math.Min(layer.Size, 48), srgb: true);
+        var size = Math.Min(layer.Size, 48);
+        return Sample(size, size, index => Pack(new(ToSrgb(layer.Tint * new Vector3(MathF.Pow(pixels[index] / 255f, 2.2f),
+            MathF.Pow(pixels[index + 1] / 255f, 2.2f), MathF.Pow(pixels[index + 2] / 255f, 2.2f))), 1)));
+    }
+
     private static AssetPreview Raster(int width, int height, byte[] rgba) =>
         Sample(width, height, index =>
             (uint)(rgba[index] | rgba[index + 1] << 8 | rgba[index + 2] << 16 | rgba[index + 3] << 24));

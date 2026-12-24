@@ -7,7 +7,7 @@ layout(std140, set = 0, binding = 0) uniform GrassField {
     vec4 lod;         // first and second LOD boundaries, blend width, max distance
     vec4 blade;       // fade start, min height, max height, width
     vec4 budget;      // draw limit, allocated capacity, seed bits, source count
-    vec4 species[3];  // packed linear colour, height scale, weight
+    vec4 species[3];  // packed linear colour, height scale, weight; the first one's w is 1 when the terrain has holes
     vec4 interaction; // recovery multiplier, largest height, wind multiplier, gust amplitude
     vec4 sources[128]; // pairs of current XYZ + radius and previous XYZ + strength
     WindField wind;

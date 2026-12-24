@@ -10,7 +10,7 @@ public sealed unsafe partial class Renderer
 {
     private const uint LayerTextureBinding = LightmapUvsBindingSlot + 1;
     private const uint LayerPatternBinding = LayerTextureBinding + DynamicLayersSettings.MaxLayers;
-    private const uint LayerDataBinding = LayerPatternBinding + DynamicLayersSettings.MaxLayers;
+    internal const uint LayerDataBinding = LayerPatternBinding + DynamicLayersSettings.MaxLayers;
     private const int LayerSamplerCount = 2 * DynamicLayersSettings.MaxLayers;
     private const int LayerParameterCount = 1 + 2 * DynamicLayersSettings.MaxLayers;
     private readonly GpuBuffer _emptyLayerData;

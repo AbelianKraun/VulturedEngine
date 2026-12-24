@@ -184,7 +184,8 @@ internal sealed partial class ProjectAssets
                         "metallicRoughnessMap" or "occlusionMap" or "heightMap" or "toonRamp") or
                     ("water", "flowMap" or "normalMap") or ("animator" or "prefab", "asset") or
                     ("path", "module") or ("audio", "clip") or ("video", "file") or
-                    ("particles" or "trail" or "layers", "texture") or ("decal" or "impactDecal", "albedoTexture" or "normalTexture") or
+                    ("particles" or "trail" or "layers", "texture") or
+                    ("layers", "normalMap" or "roughnessMap" or "occlusionMap" or "heightMap") or ("decal" or "impactDecal", "albedoTexture" or "normalTexture") or
                     ("sprite", "texture" or "normalMap" or "emissionMap") or ("light2D", "cookie") or ("tilemap", "tileset") or ("", "texture") or
                     ("projector" or "areaLight", "image") or ("widget", "image" or "skin") or ("spotLight", "cookie") or
                     ("postVolume" or "postProcessing", "lut") or ("photoMode", "logo") or

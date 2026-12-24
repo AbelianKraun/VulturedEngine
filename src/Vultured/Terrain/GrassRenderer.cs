@@ -60,11 +60,12 @@ internal sealed unsafe class GrassRenderer : IDisposable
 
     public void SetTerrain(Terrain? terrain)
     {
-        if (_terrain is not null) _terrain.SplatChanged -= OnSplatChanged;
+        Unsubscribe();
         _terrain = terrain;
         ClearTiles();
         if (terrain is null) return;
         terrain.SplatChanged += OnSplatChanged;
+        terrain.HolesChanged += OnHolesChanged;
         _tilesPerSide = (int)MathF.Ceiling(terrain.Heightfield.WorldSize / TileSize);
         _tiles = new Tile?[_tilesPerSide * _tilesPerSide];
     }
@@ -168,17 +169,34 @@ internal sealed unsafe class GrassRenderer : IDisposable
     /// <summary>Rebuilds the tiles a paint stroke touched the next time they are needed.</summary>
     private void OnSplatChanged(TexelRect rect)
     {
-        if (_terrain is null || _tiles.Length == 0) return;
+        if (_terrain is null) return;
         var splat = _terrain.Splat;
-        var texel = splat.WorldSize / splat.Resolution;
         // Bilinear sampling can use an edited texel up to half a texel beyond its rectangle.
-        int tx0 = Math.Max((int)MathF.Floor((rect.X - 0.5f) * texel / TileSize), 0);
-        int tz0 = Math.Max((int)MathF.Floor((rect.Y - 0.5f) * texel / TileSize), 0);
-        int tx1 = Math.Min((int)MathF.Floor((rect.X + rect.Width + 0.5f) * texel / TileSize), _tilesPerSide - 1);
-        int tz1 = Math.Min((int)MathF.Floor((rect.Y + rect.Height + 0.5f) * texel / TileSize), _tilesPerSide - 1);
+        Rebuild(rect, splat.WorldSize / splat.Resolution, margin: 0.5f);
+    }
+
+    private void OnHolesChanged(TexelRect cells)
+    {
+        if (_terrain is not null) Rebuild(cells, _terrain.Heightfield.CellSize, margin: 0);
+    }
+
+    private void Rebuild(TexelRect rect, float unit, float margin)
+    {
+        if (_tiles.Length == 0) return;
+        int tx0 = Math.Max((int)MathF.Floor((rect.X - margin) * unit / TileSize), 0);
+        int tz0 = Math.Max((int)MathF.Floor((rect.Y - margin) * unit / TileSize), 0);
+        int tx1 = Math.Min((int)MathF.Floor((rect.X + rect.Width + margin) * unit / TileSize), _tilesPerSide - 1);
+        int tz1 = Math.Min((int)MathF.Floor((rect.Y + rect.Height + margin) * unit / TileSize), _tilesPerSide - 1);
         for (var tz = tz0; tz <= tz1; tz++)
         for (var tx = tx0; tx <= tx1; tx++)
             if (_tiles[tz * _tilesPerSide + tx] is { } tile) tile.Built = false;
+    }
+
+    private void Unsubscribe()
+    {
+        if (_terrain is null) return;
+        _terrain.SplatChanged -= OnSplatChanged;
+        _terrain.HolesChanged -= OnHolesChanged;
     }
 
     private void ClearTiles()
@@ -200,7 +218,7 @@ internal sealed unsafe class GrassRenderer : IDisposable
 
     public void Dispose()
     {
-        if (_terrain is not null) _terrain.SplatChanged -= OnSplatChanged;
+        Unsubscribe();
         _vk.DestroyPipeline(_gd.Device, _pipeline, null);
         _vk.DestroyPipeline(_gd.Device, _prepass, null);
         foreach (var tile in _tiles) tile?.Buffer?.Dispose();

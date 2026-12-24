@@ -241,7 +241,19 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
     /// range / 65535 (0.2 mm for a 10 m range).
     /// </summary>
     public PhysicsBody CreateHeightfield(ReadOnlySpan<float> heights, int columns, int rows, float spacing,
-        float heightScale = 1f, Vector3 position = default, PhysicsMaterial? material = null)
+        float heightScale = 1f, Vector3 position = default, PhysicsMaterial? material = null) =>
+        CreateHeightfield(heights, columns, rows, spacing, heightScale, position, material, source: null);
+
+    /// <summary>
+    /// Static terrain from a <see cref="Heightfield"/>, in the same place, spacing and orientation as the rendered one.
+    /// It follows the field's <see cref="Heightfield.Holes"/>: bodies fall through, and rays and shape casts pass.
+    /// </summary>
+    public PhysicsBody CreateHeightfield(Heightfield field, PhysicsMaterial? material = null) =>
+        CreateHeightfield(field.Heights, field.Samples, field.Samples, field.CellSize, 1f,
+            new Vector3(field.Origin.X, 0, field.Origin.Y), material, field);
+
+    private PhysicsBody CreateHeightfield(ReadOnlySpan<float> heights, int columns, int rows, float spacing,
+        float heightScale, Vector3 position, PhysicsMaterial? material, Heightfield? source)
     {
         ThrowIfDisposed();
         ArgumentOutOfRangeException.ThrowIfLessThan(columns, 2);
@@ -253,12 +265,8 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         var maxHeight = 0f;
         foreach (var h in heights) maxHeight = MathF.Max(maxHeight, MathF.Abs(h * heightScale));
         var quantum = maxHeight > 0 ? maxHeight / short.MaxValue : 1f;
-
         // PhysX rows run along X and columns along Z, with column fastest in memory.
-        var samples = new HeightSample[columns * rows];
-        for (var x = 0; x < columns; x++)
-        for (var z = 0; z < rows; z++)
-            samples[x * rows + z].Height = (short)MathF.Round(heights[z * columns + x] * heightScale / quantum);
+        var samples = Quantize(heights, columns, rows, heightScale, quantum, source?.Holes, new(0, 0, columns, rows));
 
         var pose = MakePose(position, null);
         var actor = (PxRigidActor*)PxPhysics_createRigidStatic_mut(s_physics, &pose);
@@ -267,30 +275,25 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
             PxHeightField* field;
             fixed (HeightSample* data = samples)
             {
-                var desc = PxHeightFieldDesc_new();
-                desc.nbRows = (uint)columns;
-                desc.nbColumns = (uint)rows;
-                desc.format = PxHeightFieldFormat.S16Tm;
-                desc.samples.data = data;
-                desc.samples.stride = (uint)sizeof(HeightSample);
+                var desc = Describe(data, columns, rows);
                 field = phys_PxCreateHeightField(&desc, PxPhysics_getPhysicsInsertionCallback_mut(s_physics));
             }
             if (field is null) throw new InvalidOperationException("PhysX could not cook the heightfield.");
+            var kept = false;
             try
             {
                 var geometry = PxHeightFieldGeometry_new(field, default, quantum, spacing, spacing);
                 var ground = material ?? DefaultMaterial;
                 AttachGeometry(actor, (PxGeometry*)&geometry, ground, PxTransform_new_2(PxIDENTITY.PxIdentity));
                 body.BaseMaterial = ground;
+                if (source is null) return;
+                var follower = _grounds[body] = new Ground(this, source, body, field, quantum);
+                follower.Attach();
+                kept = true;
             }
-            finally { PxHeightField_release_mut(field); }
+            finally { if (!kept) PxHeightField_release_mut(field); }
         });
     }
-
-    /// <summary>Static terrain from a <see cref="Heightfield"/>, in the same place, spacing and orientation as the rendered one.</summary>
-    public PhysicsBody CreateHeightfield(Heightfield field, PhysicsMaterial? material = null) =>
-        CreateHeightfield(field.Heights, field.Samples, field.Samples, field.CellSize, 1f,
-            new Vector3(field.Origin.X, 0, field.Origin.Y), material);
 
     /// <summary>
     /// A walking capsule standing with its feet at <paramref name="footPosition"/>. It moves only when
@@ -440,6 +443,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         if (body.IsDynamic) _dynamicBodies.Remove(body);
         var owned = body.Colliders.Select(collider => collider.OwnedMaterial).ToArray();
         ReleaseActor(body);
+        ReleaseGround(body);
         if (body.OwnedMaterial is { } material) Destroy(material);
         foreach (var extra in body.ExtraMaterials) Destroy(extra);
         foreach (var own in owned)
@@ -779,6 +783,8 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         foreach (var body in _bodies) ReleaseActor(body);
         _bodies.Clear();
         _dynamicBodies.Clear();
+        foreach (var ground in _grounds.Values) ground.Release();
+        _grounds.Clear();
         if (_scene is not null)
         {
             PxScene_release_mut(_scene);

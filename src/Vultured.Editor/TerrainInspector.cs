@@ -30,7 +30,7 @@ internal sealed class TerrainEdit(Scene scene)
     {
         if (!Changed || _pending is null || Owner.Landscape is not { } current) return;
         Changed = false;
-        var settings = _pending with { Brushes = current.Brushes, Scatter = current.Scatter };
+        var settings = _pending with { Brushes = current.Brushes, Holes = current.Holes, Scatter = current.Scatter };
         if (settings != current)
         {
             try { new LandscapeEditing(assets).Validate(settings); }
@@ -47,13 +47,12 @@ internal sealed class TerrainEdit(Scene scene)
 
 internal sealed partial class EditorApp
 {
-    private static readonly string[] LayerNames = ["Grass", "Dirt", "Rock", "Snow"];
-    private static readonly LandscapeLayer[] DefaultLayers = [new(null, 0.25f, 0.95f), new(null, 0.3f, 0.9f),
-        new(null, 0.12f, 0.75f), new(null, 0.2f, 0.6f)];
     private TerrainEdit? _terrainEdit;
     private bool _terrainPaint;
     private int _paintLayer;
     private bool _scatterMode;
+    private bool _holeMode;
+    private bool _squareHole;
     private string _scatterSource = "Bush";
     private float _brushRadius = 3;
     private float _brushStrength = 0.45f;
@@ -127,12 +126,14 @@ internal sealed partial class EditorApp
         EditorWidgets.CheckProperty("Override snow line", ref overrideSnow);
         if (overrideSnow) EditorWidgets.DragFloat("Snow altitude (m)", ref snowLine, 0.5f, -100000, 200000);
         EditorWidgets.DragFloat("Snow max slope (°)", ref snowSlope, 0.5f, 0, 90);
-        var (chunk, splat, lod) = (draft.Options.ChunkCells, draft.Options.SplatResolution, draft.Options.LodDistance);
+        var (chunk, splat, lod, layerSide) = (draft.Options.ChunkCells, draft.Options.SplatResolution, draft.Options.LodDistance, draft.Options.LayerResolution);
         if (EditorWidgets.TreeSection(EditorIcon.Mountain, "Terrain resolution"))
         {
             EditorWidgets.InputInt("Cells per chunk", ref chunk);
             EditorWidgets.InputInt("Splat resolution", ref splat);
             EditorWidgets.DragFloat("LOD distance (m)", ref lod, 1, 0.1f, 100000);
+            EditorWidgets.InputInt("Layer image size", ref layerSide);
+            ImGui.SetItemTooltip("Pixels per side that all layers share on the GPU. 0 takes the largest image.");
             ImGui.TreePop();
         }
         var (collision, conifers, broadleaves, bushes) = (draft.Collision, draft.Conifers, draft.Broadleaves, draft.Bushes);
@@ -152,7 +153,7 @@ internal sealed partial class EditorApp
             var (density, distance, layer) = (grass.Density, grass.MaxDistance, grass.Layer);
             EditorWidgets.DragFloat("Grass density", ref density, 0.2f, 0, 128);
             EditorWidgets.DragFloat("Grass distance (m)", ref distance, 1, 25, 1000);
-            ImGui.Combo("Grass layer", ref layer, LayerNames, LayerNames.Length);
+            LayerCombo("Grass layer", ref layer, draft);
             grass = grass with { Density = density, MaxDistance = distance, Layer = layer };
             if (EditorWidgets.TreeSection(EditorIcon.Mountain, "Grass field settings"))
             {
@@ -160,35 +161,23 @@ internal sealed partial class EditorApp
                 ImGui.TreePop();
             }
         }
-        var layers = draft.Layers;
-        if (EditorWidgets.TreeSection(EditorIcon.Mountain, "Layer textures"))
+        if (EditorWidgets.TreeSection(EditorIcon.Mountain, "Layers"))
         {
-            var sourceLayers = layers ?? DefaultLayers;
-            for (var index = 0; index < sourceLayers.Length; index++)
-            {
-                ImGui.PushID(index);
-                var (texture, tiling, roughness) = sourceLayers[index];
-                AssetCombo(LayerNames[index], "Procedural", ref texture, hdr: false);
-                EditorWidgets.DragFloat("Tiling per metre", ref tiling, 0.01f, 0.001f, 100);
-                EditorWidgets.DragFloat("Roughness", ref roughness, 0.01f, 0, 1);
-                var surface = sourceLayers[index].Surface;
-                PickSurface(ref surface);
-                var updated = new LandscapeLayer(texture, tiling, roughness) { Surface = surface };
-                if (updated != sourceLayers[index])
-                {
-                    if (layers == draft.Layers) layers = [.. sourceLayers];
-                    layers![index] = updated;
-                }
-                ImGui.PopID();
-            }
+            var arranged = DrawTerrainLayers(draft);
             ImGui.TreePop();
+            if (ReferenceEquals(arranged, _editScene.Landscape) && !ReferenceEquals(arranged, draft))
+            {
+                ImGui.EndGroup();
+                return;
+            }
+            draft = arranged;
         }
         edit.Update(draft with
         {
             Heightmap = heightmap, Samples = samples, Seed = seed, Size = size, Height = height, BaseHeight = baseHeight,
             Erosion = erosion, SnowLine = overrideSnow ? snowLine : null, SnowMaxSlopeDegrees = snowSlope,
-            Options = draft.Options with { ChunkCells = chunk, SplatResolution = splat, LodDistance = lod, AlpineMaterials = alpine },
-            Collision = collision, Conifers = conifers, Broadleaves = broadleaves, Bushes = bushes, Grass = grass, Layers = layers,
+            Options = draft.Options with { ChunkCells = chunk, SplatResolution = splat, LodDistance = lod, AlpineMaterials = alpine, LayerResolution = layerSide },
+            Collision = collision, Conifers = conifers, Broadleaves = broadleaves, Bushes = bushes, Grass = grass,
         });
         ImGui.EndGroup();
         FinishTerrainEdit(ImGui.IsItemActive());
@@ -199,13 +188,8 @@ internal sealed partial class EditorApp
             _viewCamera.Position = new(offset, current.BaseHeight + current.Height + offset * 0.55f, offset);
             _viewCamera.LookAt(new(0, current.BaseHeight + current.Height / 2, 0));
         }
-        EditorWidgets.Section(EditorIcon.Image, "Paint layer");
-        if (EditorWidgets.CheckProperty("Paint with left mouse", ref _terrainPaint) && _terrainPaint) (_texturePaintEnabled, _tileTool) = (false, null);
-        ImGui.Combo("Paint layer", ref _paintLayer, LayerNames, LayerNames.Length);
-        EditorWidgets.DragFloat("Brush radius (m)", ref _brushRadius, 0.1f, 0.01f, 1000);
-        EditorWidgets.DragFloat("Brush strength", ref _brushStrength, 0.01f, 0, 1);
-        EditorWidgets.DragFloat("Brush falloff", ref _brushFalloff, 0.01f, 0, 1);
-        EditorWidgets.CheckProperty("Scatter foliage or prefab", ref _scatterMode);
+        DrawTerrainBrush(current);
+        if (EditorWidgets.CheckProperty("Scatter foliage or prefab", ref _scatterMode) && _scatterMode) _holeMode = false;
         if (_scatterMode)
         {
             string? source = ProjectAssets.IsPrefab(_scatterSource) ? _scatterSource : $"builtin:{_scatterSource}";
@@ -303,13 +287,19 @@ internal sealed partial class EditorApp
             _editScene.Landscape is not { } settings || Renderer.Terrain is not { } terrain)
             return false;
         var ray = _viewCamera.ScreenPointToRay(mouse, screenSize);
-        if (!terrain.Raycast(ray.Origin, ray.Direction, _viewCamera.Far, out var distance)) return true;
+        // The hole brush also aims at the ground a hole had, to give it back.
+        if (!terrain.Heightfield.Raycast(ray.Origin, ray.Direction, _viewCamera.Far, out var distance, throughHoles: !_holeMode)) return true;
         var world = ray.GetPoint(distance);
         var point = new Vector2(world.X, world.Z);
         var edge = _viewCamera.WorldToScreenPoint(world + _viewCamera.Right * _brushRadius, screenSize);
         if (!edge.Behind) draw.AddCircle(origin + mouse, MathF.Max(4, Vector2.Distance(mouse, edge.Position)), Color(Accent), 32);
         if (held && (_lastPaint is not { } previous || Vector2.Distance(previous, point) > MathF.Max(_brushRadius * 0.3f, 0.03f)))
         {
+            if (_holeMode)
+            {
+                StrokeHole(settings, point);
+                return true;
+            }
             if (_scatterMode)
             {
                 var erase = ImGui.GetIO().KeyCtrl;
@@ -330,7 +320,7 @@ internal sealed partial class EditorApp
             var brush = new LandscapeBrush(_paintLayer, point, _brushRadius, _brushStrength, _brushFalloff);
             Try(() => MutateSettings("Paint terrain", () =>
             {
-                LandscapeEditing.CheckBrush(brush);
+                LandscapeEditing.CheckBrush(brush, settings.ActiveLayers.Count);
                 _editScene.Landscape = settings with { Brushes = [.. settings.Brushes ?? [], brush] };
                 _graphics.ApplyTerrain(_editScene);
             }, mergeUndo: _lastPaint is not null));

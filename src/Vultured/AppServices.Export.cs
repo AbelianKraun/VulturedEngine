@@ -132,7 +132,7 @@ public sealed partial class AppServices
         }
 
         public override GltfGround? Ground(Scene scene) => app._application?.Renderer.Terrain is not { } terrain ? null
-            : new(terrain.Heightfield, terrain.Splat, [.. terrain.Layers.Select(layer => new GltfGroundLayer(layer.Rgba, layer.Size, layer.Tiling, layer.Roughness))]);
+            : new(terrain.Heightfield, terrain.Splat, [.. terrain.Layers.Select(GltfGroundLayer.Of)]);
 #endif
 
         /// <summary>The surface under the node's own overrides, with the textures a script gave them.</summary>

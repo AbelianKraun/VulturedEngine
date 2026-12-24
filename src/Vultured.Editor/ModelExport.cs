@@ -59,13 +59,7 @@ internal sealed class ProjectGltfSource(ProjectAssets assets) : GltfSource
     {
         if (scene.Landscape is not { } settings) return null;
         var field = new LandscapeEditing(assets).Field(settings);
-        var splat = new SplatMap(settings.Options.SplatResolution, field.Origin, field.WorldSize);
-        splat.AutoPaint(field, LandscapeEditing.LayerRules(settings));
-        foreach (var brush in settings.Brushes ?? []) splat.Paint(brush.Layer, brush.Center, brush.Radius, brush.Strength, brush.Falloff);
-        var defaults = TerrainLayer.Defaults();
-        var layers = settings.Layers?.Select((layer, index) => layer.Texture is { } texture ? assets.ReadLayer(texture, layer.Tiling, layer.Roughness)
-            : defaults[index] with { Tiling = layer.Tiling, Roughness = layer.Roughness }) ?? defaults;
-        return new(field, splat, [.. layers.Select(layer => new GltfGroundLayer(layer.Rgba, layer.Size, layer.Tiling, layer.Roughness))]);
+        return new(field, settings.BuildSplat(field), [.. settings.ActiveLayers.Select((layer, index) => GltfGroundLayer.Of(assets.ReadLayer(layer, index)))]);
     }
 }
 

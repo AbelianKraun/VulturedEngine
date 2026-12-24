@@ -432,9 +432,16 @@ public sealed class SurfaceTests : IDisposable
     public void The_ground_takes_the_surface_of_the_layer_that_covers_most_of_it()
     {
         LandscapeLayer[] layers = [new(null, 1, 1) { Surface = "Grass" }, new(null, 1, 1), new(null, 1, 1) { Surface = "Rock" }, new(null, 1, 1) { Surface = "Snow" }];
-        Assert.Equal("Rock", LandscapeLayer.SurfaceOf(layers, new(0.2f, 0.1f, 0.6f, 0.1f)));
-        Assert.Equal("Grass", LandscapeLayer.SurfaceOf(layers, new(0.6f, 0.2f, 0.1f, 0.1f)));
-        Assert.Null(LandscapeLayer.SurfaceOf(layers, new(0.1f, 0.7f, 0.1f, 0.1f)));
+        Assert.Equal("Rock", LandscapeLayer.SurfaceOf(layers, Weights(0.2f, 0.1f, 0.6f, 0.1f)));
+        Assert.Equal("Grass", LandscapeLayer.SurfaceOf(layers, Weights(0.6f, 0.2f, 0.1f, 0.1f)));
+        Assert.Null(LandscapeLayer.SurfaceOf(layers, Weights(0.1f, 0.7f, 0.1f, 0.1f)));
+
+        static LayerWeights Weights(params ReadOnlySpan<float> values)
+        {
+            var weights = new LayerWeights();
+            values.CopyTo(weights);
+            return weights;
+        }
 
         var ground = App.Physics.CreateHeightfield(new Heightfield(new float[17 * 17], 17, 1, new(-8, -8)));
         ground.SurfaceAt = point => point.X < 0 ? "Wood" : "Metal";

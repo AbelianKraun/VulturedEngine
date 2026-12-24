@@ -394,12 +394,15 @@ internal sealed partial class ProjectAssets
         }
     }
 
-    public TerrainLayer ReadLayer(string key, float tiling, float roughness)
+    /// <summary>The images of a terrain layer, all at the size of the largest.</summary>
+    public TerrainLayer ReadLayer(LandscapeLayer layer, int index)
     {
-        using var stream = OpenPixels(key);
-        var image = CookedTexture.ReadImage(stream);
-        if (image.Width != image.Height) throw new ArgumentException($"Terrain texture '{key}' must be square.");
-        return new TerrainLayer(key, image.Data, image.Width, tiling, roughness);
+        return TerrainLayerImages.Read(layer, index, key =>
+        {
+            using var stream = OpenPixels(key);
+            var image = CookedTexture.ReadImage(stream);
+            return (image.Data, image.Width, image.Height);
+        });
     }
 
     public byte[] PaintPixels(SurfacePaintSettings settings, string? defaultSource)
@@ -822,13 +825,19 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
             return;
         }
         if (ReferenceEquals(_terrainOwner, scene) && _terrain is { } terrain && _landscape is { } previous && settings is { } next
-            && previous with { Brushes = null, Grass = null, Scatter = null } == next with { Brushes = null, Grass = null, Scatter = null })
+            && previous with { Brushes = null, Holes = null, Grass = null, Scatter = null } == next with { Brushes = null, Holes = null, Grass = null, Scatter = null })
         {
             var oldBrushes = previous.Brushes ?? [];
             var brushList = next.Brushes ?? [];
             if (brushList.AsSpan().StartsWith(oldBrushes))
             {
                 foreach (var brush in brushList.AsSpan(oldBrushes.Length)) LandscapeEditing.Paint(terrain, brush);
+                var holes = terrain.Heightfield.Holes;
+                var oldHoles = previous.Holes ?? [];
+                var holeList = next.Holes ?? [];
+                if (holeList.AsSpan().StartsWith(oldHoles))
+                    foreach (var hole in holeList.AsSpan(oldHoles.Length)) holes.Apply(hole);
+                else holes.Replace(holeList);
                 terrain.Grass = next.Grass;
                 _landscape = next;
                 renderer.Terrain = terrain;

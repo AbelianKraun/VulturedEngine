@@ -13,7 +13,9 @@ internal sealed class VegetationSet : IDisposable
     public sealed class Cell
     {
         public required BoundingSphere Bounds { get; init; }
-        public required List<VegetationInstance>[] PerKind { get; init; }
+        public required List<VegetationInstance>[] PerKind { get; set; }
+        /// <summary>Every plant of the cell while some of them stand over a hole.</summary>
+        public List<VegetationInstance>[]? Planted { get; set; }
     }
 
     public VegetationKind[] Kinds { get; }
@@ -21,7 +23,7 @@ internal sealed class VegetationSet : IDisposable
     public Mesh[] FarMeshes { get; }
     public Cell[] Cells { get; }
     public int CellsPerSide { get; }
-    public int Count { get; }
+    public int Count { get; private set; }
 
     public VegetationSet(GraphicsDevice gd, Heightfield field, SplatMap splat, IReadOnlyList<VegetationKind> kinds, int seed)
     {
@@ -66,6 +68,22 @@ internal sealed class VegetationSet : IDisposable
                     : [.. kinds.Select(_ => new List<VegetationInstance>())],
             };
         }
+    }
+
+    /// <summary>Takes away the plants over holes and brings back those whose ground has returned.</summary>
+    public void HideInHoles(TerrainHoles holes)
+    {
+        Count = 0;
+        foreach (var cell in Cells)
+        {
+            var planted = cell.Planted ?? cell.PerKind;
+            var hidden = holes.Count > 0 && planted.Any(kind => kind.Any(OverHole));
+            cell.PerKind = hidden ? [.. planted.Select(kind => kind.Where(plant => !OverHole(plant)).ToList())] : planted;
+            cell.Planted = hidden ? planted : null;
+            foreach (var kind in cell.PerKind) Count += kind.Count;
+        }
+
+        bool OverHole(VegetationInstance plant) => holes.Contains(plant.PositionYaw.X, plant.PositionYaw.Z);
     }
 
     public void Dispose()

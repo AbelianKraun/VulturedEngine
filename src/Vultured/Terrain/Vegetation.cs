@@ -84,7 +84,7 @@ internal static class VegetationScatter
                 var height = field.GetHeight(p.X, p.Y);
                 if (height < kind.MinHeight || height > kind.MaxHeight) return false;
                 if (field.GetNormal(p.X, p.Y).Y < cosSlope) return false;
-                if (splat.Sample(p.X, p.Y)[kind.Layer] < kind.MinLayerWeight) return false;
+                if (splat.Sample(kind.Layer, p.X, p.Y) < kind.MinLayerWeight) return false;
                 return random.NextSingle() < kind.Density;
             }
 

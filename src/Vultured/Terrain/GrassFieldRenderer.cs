@@ -45,10 +45,12 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
     private readonly Pipeline _generate, _trample, _graphics, _prepass, _cards, _cardsPrepass;
     private readonly FrameSlot[] _slots;
     private readonly GpuBuffer _commands;
+    private readonly Texture _white;
     private readonly Dictionary<Node, Vector3> _lastContacts = [];
     private readonly HashSet<Node> _activeContacts = [];
     private Terrain? _terrain;
     private GrassFieldMap? _map;
+    private int _holesVersion;
     private GpuBuffer? _terrainData, _trail, _blades;
     private FrameSlot? _frame;
     private int _tileSide, _trailSide, _capacity;
@@ -92,6 +94,7 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         _cards = PipelineFactory.Create(gd, graphicsLayout, cards, "Grass cards");
         _cardsPrepass = PipelineFactory.Create(gd, graphicsLayout, ScreenSpacePasses.PrepassOptions(cards), "Grass cards prepass");
         _slots = Enumerable.Range(0, Renderer.FramesInFlight).Select(_ => new FrameSlot(gd)).ToArray();
+        _white = new Texture(gd, 1, 1, [255, 255, 255, 255], srgb: false, "Grass depth stand-in");
         _commands = new GpuBuffer(gd, CommandWords * 4,
             Storage | BufferUsageFlags.IndirectBufferBit | BufferUsageFlags.TransferSrcBit | BufferUsageFlags.TransferDstBit,
             Local, "Grass indirect commands");
@@ -138,7 +141,7 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         var field = terrain.Heightfield;
         _tileSide = (int)MathF.Ceiling(field.WorldSize / GrassFieldMath.TileSize);
         _trailSide = (int)Math.Clamp(MathF.Ceiling(field.WorldSize * 2), 32, 1024);
-        if (_terrainData is null || !ReferenceEquals(_map, settings.FieldMap))
+        if (_terrainData is null || !ReferenceEquals(_map, settings.FieldMap) || _holesVersion != field.Holes.Version)
         {
             UploadTerrainData(field, settings.FieldMap);
             Barrier(cmd, PipelineStageFlags2.TransferBit, AccessFlags2.TransferWriteBit,
@@ -165,13 +168,13 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         var width = Math.Clamp(settings.BladeWidth, 0.001f, 1);
         config[0] = new(field.Origin.X, field.Origin.Y, field.WorldSize, field.CellSize);
         config[1] = new(field.Samples, _tileSide, _map?.Resolution ?? 1, _trailSide);
-        config[2] = new(Math.Min(settings.Density, 128), Math.Clamp(settings.Layer, 0, 3),
+        config[2] = new(Math.Min(settings.Density, 128), Math.Clamp(settings.Layer, 0, terrain.Splat.LayerCount - 1),
             Math.Clamp(settings.MinWeight, 0, 1), MathF.Tan(Math.Clamp(settings.MaxSlopeDegrees, 0, 89.9f) * MathF.PI / 180));
         config[3] = new(near, far, Math.Clamp(settings.LodTransition, 0.01f, MathF.Max(far - near, 0.01f)), maxDistance);
         config[4] = new(Math.Clamp(settings.FullDensityDistance, 0, maxDistance), Math.Clamp(settings.MinBladeHeight, 0, height),
             height, width);
         config[5] = new(limit, _capacity, BitConverter.Int32BitsToSingle(settings.Seed), sourceCount);
-        config[6] = Species(settings.ShortGrass);
+        config[6] = Species(settings.ShortGrass) with { W = field.Holes.Count > 0 ? 1 : 0 };
         config[7] = Species(settings.TallGrass);
         config[8] = Species(settings.Flowers);
         config[9] = new(GrassFieldMath.Recovery(delta, settings.RecoveryHalfLife), 2 * height * maxScale,
@@ -237,7 +240,12 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         var heights = MemoryMarshal.Cast<float, uint>(field.Heights);
         var tiles = _tileSide <= CachedTileSideLimit ? _tileSide * _tileSide : 0;
         var texels = (map?.Resolution ?? 1) * (map?.Resolution ?? 1);
-        var data = new uint[heights.Length + 2 * tiles + 2 * texels];
+        var holes = field.Holes;
+        var holeStart = heights.Length + 2 * (tiles + texels);
+        var data = new uint[holeStart + (holes.Count > 0 ? (holes.CellsPerSide * holes.CellsPerSide + 31) / 32 : 0)];
+        for (var z = 0; holes.Count > 0 && z < holes.CellsPerSide; z++)
+        for (var x = 0; x < holes.CellsPerSide; x++)
+            if (holes[x, z]) data[holeStart + (z * holes.CellsPerSide + x >> 5)] |= 1u << (z * holes.CellsPerSide + x & 31);
         heights.CopyTo(data);
         for (var i = 0; i < tiles; i++)
         {
@@ -259,6 +267,7 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         _terrainData?.Dispose();
         _terrainData = buffer;
         _map = map;
+        _holesVersion = holes.Version;
     }
 
     public void RecordGeneration(CommandBuffer cmd, in Matrix4x4 projection, Vector3 eye, Vector4 wind, float distance,
@@ -313,8 +322,9 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         var images = stackalloc DescriptorImageInfo[]
         {
             new(splat.Sampler, splat.View, ImageLayout.ShaderReadOnlyOptimal),
+            // Any 2D image does where the shader is told not to read it.
             hiZ.Handle != 0 ? new(sampler, hiZ, ImageLayout.ShaderReadOnlyOptimal)
-                : new(splat.Sampler, splat.View, ImageLayout.ShaderReadOnlyOptimal),
+                : new(_white.Sampler, _white.View, ImageLayout.ShaderReadOnlyOptimal),
         };
         var writes = stackalloc WriteDescriptorSet[7];
         for (uint i = 0; i < 7; i++)
@@ -377,6 +387,7 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         SetTerrain(null);
         foreach (var slot in _slots) slot.Dispose();
         _commands.Dispose();
+        _white.Dispose();
         _vk.DestroyPipeline(_gd.Device, _generate, null);
         _vk.DestroyPipeline(_gd.Device, _trample, null);
         _vk.DestroyPipeline(_gd.Device, _graphics, null);

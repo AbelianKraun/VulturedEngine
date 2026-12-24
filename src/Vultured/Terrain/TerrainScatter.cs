@@ -57,7 +57,7 @@ public sealed partial class Scene
             if (random.NextSingle() >= brush.Density) continue;
             var p = field.Origin + new Vector2(x + random.NextSingle(), z + random.NextSingle()) * step;
             if (p.X > field.Origin.X + field.WorldSize || p.Y > field.Origin.Y + field.WorldSize ||
-                Vector2.DistanceSquared(p, center) > radius * radius || occupied.AnyWithin(p, step)) continue;
+                Vector2.DistanceSquared(p, center) > radius * radius || field.Holes.Contains(p.X, p.Y) || occupied.AnyWithin(p, step)) continue;
             var normal = field.GetNormal(p.X, p.Y);
             if (normal.Y < normalLimit) continue;
             var node = create();

@@ -377,6 +377,7 @@ internal sealed class GltfScene
         for (var z = 0; z < side; z++)
         for (var x = 0; x < side; x++)
         {
+            if (InHole(x, z)) continue;
             var corner = (uint)(z * (side + 1) + x);
             var below = corner + (uint)side + 1;
             data.Indices.AddRange([corner, below, corner + 1, corner + 1, below, below + 1]);
@@ -396,6 +397,14 @@ internal sealed class GltfScene
         if (scene.Grass is not null || scene.Landscape is { } land && (land.Conifers || land.Broadleaves || land.Bushes))
             Info("The grass, trees and bushes that grow on the terrain are not exported.");
         return _nodes.Count - 1;
+
+        // A coarser quad goes when any cell under it is cut, so that no hole closes.
+        bool InHole(int x, int z)
+        {
+            var cells = field.Samples - 1;
+            var (left, top) = (x * cells / side, z * cells / side);
+            return field.Holes.AnyIn(new(left, top, ((x + 1) * cells + side - 1) / side - left, ((z + 1) * cells + side - 1) / side - top));
+        }
     }
 }
 
@@ -409,7 +418,7 @@ internal static class GltfGroundTexture
         var layers = ground.Layers.Select(layer =>
         {
             var wanted = Math.Clamp((int)MathF.Ceiling(1 / (layer.Tiling * texel)), 1, layer.Size);
-            return (Pixels: wanted == layer.Size ? layer.Rgba : GltfImages.Shrink(layer.Rgba, layer.Size, layer.Size, wanted, wanted, srgb: true), Size: wanted, layer.Tiling, layer.Roughness);
+            return (Pixels: wanted == layer.Size ? layer.Rgba : GltfImages.Shrink(layer.Rgba, layer.Size, layer.Size, wanted, wanted, srgb: true), Size: wanted, layer.Tiling, layer.Roughness, layer.Tint);
         }).ToArray();
         var pixels = new byte[size * size * 4];
         var total = 0.0;
@@ -426,7 +435,7 @@ internal static class GltfGroundTexture
                 var (tone, height) = Sample(layer.Pixels, layer.Size, at * layer.Tiling);
                 // The higher layer wins where two meet, as on screen, only less sharply.
                 var weight = weights[index] * (0.3f + height);
-                color += tone * weight;
+                color += tone * layer.Tint * weight;
                 rough += layer.Roughness * weight;
                 sum += weight;
             }

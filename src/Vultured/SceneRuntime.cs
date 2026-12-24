@@ -154,6 +154,7 @@ public sealed partial class SceneRuntime : IDisposable
             ModelReader = key => ReadModel(key, assets),
             KeyMaterial = assets.ResolveMaterialKey,
             CollisionMatrix2D = assets.CollisionMatrix,
+            ApplyLandscape = applyLandscape is null ? null : RefreshLandscape,
         };
 
         try

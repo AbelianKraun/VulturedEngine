@@ -60,7 +60,9 @@ internal static class BuildDependencies
         Add(scene.Rendering.PostProcessing.Lut, BuildAssetKind.Color);
         Add(scene.Landscape?.Heightmap, BuildAssetKind.Heightmap);
         foreach (var response in scene.SurfaceEffects.Responses) assets.UnionWith(SurfaceEffectAssets(response.Decal, source, response.Sounds));
-        foreach (var layer in scene.Landscape?.Layers ?? []) Add(layer.Texture, BuildAssetKind.Pixels);
+        foreach (var layer in scene.Landscape?.Layers ?? [])
+            foreach (var image in new[] { layer.Texture, layer.NormalMap, layer.RoughnessMap, layer.OcclusionMap, layer.HeightMap })
+                Add(image, BuildAssetKind.Pixels);
         if (source is not null)
             foreach (var key in new PrefabAssets(source).Dependencies(prefabs)) Add(key, BuildAssetKind.Raw);
         return assets;

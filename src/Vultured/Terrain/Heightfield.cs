@@ -6,6 +6,7 @@ namespace Vultured;
 /// Square grid of terrain heights in world units, with no GPU state. Sample (x, z) sits at world
 /// position <see cref="Origin"/> + (x, z) * <see cref="CellSize"/>. Heights are stored row by row,
 /// index = z * <see cref="Samples"/> + x, which is also the layout a physics heightfield expects.
+/// The heights never change; <see cref="Holes"/> says where there is no ground.
 /// </summary>
 public sealed class Heightfield
 {
@@ -43,7 +44,18 @@ public sealed class Heightfield
         Origin = origin;
         MinHeight = _heights.Min();
         MaxHeight = _heights.Max();
+        Holes = new TerrainHoles(samples - 1, cellSize, origin);
     }
+
+    /// <summary>
+    /// The cells without ground. Cut and fill them at any time: the drawn terrain, its shadows, the physics bodies made from
+    /// this field, its grass and plants follow.
+    /// </summary>
+    public TerrainHoles Holes { get; }
+
+    /// <summary>Whether a world position lies on the field and not in a hole.</summary>
+    public bool HasGround(float x, float z) => x >= Origin.X && x <= Origin.X + WorldSize && z >= Origin.Y && z <= Origin.Y + WorldSize
+        && !Holes.Contains(x, z);
 
     /// <summary>Builds a field from heights in 0..1, scaled to <paramref name="heightScale"/> and centred on the world origin in X and Z.</summary>
     public static Heightfield FromNormalized(ReadOnlySpan<float> normalized, int samples, float worldSize, float heightScale,
@@ -57,7 +69,10 @@ public sealed class Heightfield
 
     public float this[int x, int z] => _heights[z * Samples + x];
 
-    /// <summary>Height at a world position, bilinearly interpolated. Positions outside clamp to the nearest edge.</summary>
+    /// <summary>
+    /// Height at a world position, bilinearly interpolated. Positions outside clamp to the nearest edge. Over a hole it is
+    /// the height the ground would have; see <see cref="HasGround"/>.
+    /// </summary>
     public float GetHeight(float x, float z)
     {
         var gx = Math.Clamp((x - Origin.X) / CellSize, 0f, Samples - 1);
@@ -82,38 +97,70 @@ public sealed class Heightfield
         return Vector3.Normalize(new Vector3(-dx, 1, -dz));
     }
 
-    /// <summary>The surface straight below <paramref name="origin"/> and at most <paramref name="distance"/> away; false outside the field.</summary>
+    /// <summary>The surface straight below <paramref name="origin"/> and at most <paramref name="distance"/> away; false outside the field and over a hole.</summary>
     internal bool FindBelow(Vector3 origin, float distance, out Vector3 point, out Vector3 normal)
     {
         (point, normal) = (default, default);
-        if (origin.X < Origin.X || origin.X > Origin.X + WorldSize || origin.Z < Origin.Y || origin.Z > Origin.Y + WorldSize) return false;
+        if (!HasGround(origin.X, origin.Z)) return false;
         var height = GetHeight(origin.X, origin.Z);
         if (height > origin.Y || height < origin.Y - distance) return false;
         (point, normal) = (origin with { Y = height }, GetNormal(origin.X, origin.Z));
         return true;
     }
 
+    /// <summary>The point of the ground nearest to <paramref name="point"/> and at most <paramref name="reach"/> away, or null.</summary>
+    internal Vector3? ClosestPoint(Vector3 point, float reach)
+    {
+        int Cell(float world, float origin) => (int)Math.Clamp(MathF.Floor((world - origin) / CellSize), -1, Samples - 1);
+        Vector3? best = null;
+        var nearest = reach * reach;
+        for (var z = Math.Max(0, Cell(point.Z - reach, Origin.Y)); z <= Math.Min(Samples - 2, Cell(point.Z + reach, Origin.Y)); z++)
+        for (var x = Math.Max(0, Cell(point.X - reach, Origin.X)); x <= Math.Min(Samples - 2, Cell(point.X + reach, Origin.X)); x++)
+        {
+            if (Holes[x, z]) continue;
+            var (b, c) = (Corner(x, z + 1), Corner(x + 1, z));
+            Try(Geometry.ClosestPointOnTriangle(point, Corner(x, z), b, c));
+            Try(Geometry.ClosestPointOnTriangle(point, c, b, Corner(x + 1, z + 1)));
+        }
+        return best;
+
+        Vector3 Corner(int x, int z) => new(Origin.X + x * CellSize, this[x, z], Origin.Y + z * CellSize);
+
+        void Try(Vector3 candidate)
+        {
+            if (Vector3.DistanceSquared(candidate, point) is var squared && squared <= nearest) (best, nearest) = (candidate, squared);
+        }
+    }
+
     /// <summary>Slope angle in radians at a world position: 0 on flat ground, towards pi/2 on cliffs.</summary>
     public float GetSlope(float x, float z) => MathF.Acos(Math.Clamp(GetNormal(x, z).Y, -1f, 1f));
 
     /// <summary>
-    /// Finds where a ray first meets the surface: marches in steps of half a cell, then bisects the
-    /// step that crossed it. A ray that starts below the surface hits at distance zero.
+    /// Finds where a ray first meets the surface: marches in steps of half a cell, then bisects the step that crossed it.
+    /// The ray passes through holes and, once under the ground, goes on until it comes down on the surface from above again.
+    /// In a field without holes a ray that starts below the surface hits at distance zero.
     /// </summary>
     /// <param name="direction">Need not be normalised; <paramref name="distance"/> is along the normalised direction.</param>
-    public bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out float distance)
+    public bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out float distance) =>
+        Raycast(origin, direction, maxDistance, out distance, throughHoles: true);
+
+    /// <param name="throughHoles">False meets the ground a hole would have, which is how a brush aims at a hole to fill it.</param>
+    internal bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out float distance, bool throughHoles)
     {
         distance = 0;
         if (direction.LengthSquared() < 1e-12f) return false;
         direction = Vector3.Normalize(direction);
+        var open = throughHoles && Holes.Count > 0;
 
         var local = origin - new Vector3(Origin.X, 0, Origin.Y);
-        if (local.X >= 0 && local.X <= WorldSize && local.Z >= 0 && local.Z <= WorldSize
+        if (!open && local.X >= 0 && local.X <= WorldSize && local.Z >= 0 && local.Z <= WorldSize
             && origin.Y <= GetHeight(origin.X, origin.Z))
             return true; // Starts underground.
 
-        var min = new Vector3(Origin.X, MinHeight, Origin.Y);
-        var max = new Vector3(Origin.X + WorldSize, MaxHeight, Origin.Y + WorldSize);
+        // The margin gives flat ground a box with a volume, which the steps below can cross.
+        var margin = CellSize * 0.01f;
+        var min = new Vector3(Origin.X, MinHeight - margin, Origin.Y);
+        var max = new Vector3(Origin.X + WorldSize, MaxHeight + margin, Origin.Y + WorldSize);
         if (!IntersectBox(origin, direction, min, max, out var enter, out var exit)) return false;
         var start = MathF.Max(enter, 0f);
         var end = MathF.Min(exit, maxDistance);
@@ -125,7 +172,15 @@ public sealed class Heightfield
             return p.Y - GetHeight(p.X, p.Z);
         }
 
-        if (Above(start) <= 0)
+        bool Solid(float t)
+        {
+            var p = origin + direction * t;
+            return !open || !Holes.Contains(p.X, p.Z);
+        }
+
+        // With holes a ray can start under the ground or come up from under all of it. Entering the field's side still hits.
+        var below = Above(start) <= 0;
+        if (below && (!open || enter > 0 && origin.Y >= min.Y && Solid(start)))
         {
             distance = start;
             return true;
@@ -137,7 +192,8 @@ public sealed class Heightfield
         for (var t = start + step; ; t += step)
         {
             var current = MathF.Min(t, end);
-            if (Above(current) <= 0)
+            var under = Above(current) <= 0;
+            if (under && !below)
             {
                 var low = previous;
                 var high = current;
@@ -146,10 +202,14 @@ public sealed class Heightfield
                     var mid = (low + high) * 0.5f;
                     if (Above(mid) <= 0) high = mid; else low = mid;
                 }
-                distance = high;
-                return true;
+                if (Solid(high))
+                {
+                    distance = high;
+                    return true;
+                }
             }
             if (current >= end) return false;
+            below = under;
             previous = current;
         }
     }

@@ -183,12 +183,13 @@ internal sealed class TerrainGeometry
         };
     }
 
-    private void AddGrid(List<ushort> indices, int stride)
+    private void AddGrid(List<ushort> indices, int stride, Func<int, int, bool>? hasCell = null)
     {
         var side = ChunkCells + 1;
         for (var z = 0; z < ChunkCells; z += stride)
         for (var x = 0; x < ChunkCells; x += stride)
         {
+            if (hasCell?.Invoke(x, z) == false) continue;
             var a = (ushort)(z * side + x);
             var b = (ushort)((z + stride) * side + x);
             var c = (ushort)(z * side + x + stride);
@@ -197,7 +198,37 @@ internal sealed class TerrainGeometry
         }
     }
 
-    private void AddSkirts(List<ushort> indices, int stride)
+    /// <summary>Whether a chunk has a hole in it or right next to it.</summary>
+    internal bool IsCut(TerrainHoles holes, int cx, int cz) =>
+        holes.AnyIn(new TexelRect(cx * ChunkCells - 1, cz * ChunkCells - 1, ChunkCells + 2, ChunkCells + 2));
+
+    /// <summary>
+    /// Triangles of a cut chunk at full detail: the grid without the missing cells, then the skirts. No skirt hangs beside a
+    /// hole, where it would show, nor towards another cut chunk, which has the same detail and leaves no crack to hide.
+    /// </summary>
+    internal (ushort[] Indices, int GridCount) CutIndices(TerrainHoles holes, int cx, int cz)
+    {
+        var (left, top) = (cx * ChunkCells, cz * ChunkCells);
+        var indices = new List<ushort>(ChunkCells * ChunkCells * 6);
+        AddGrid(indices, 1, (x, z) => !holes[left + x, top + z]);
+        var grid = indices.Count;
+        AddSkirts(indices, 1, side => side switch
+        {
+            0 => cz == 0 || !IsCut(holes, cx, cz - 1),
+            1 => cz == ChunksPerSide - 1 || !IsCut(holes, cx, cz + 1),
+            2 => cx == 0 || !IsCut(holes, cx - 1, cz),
+            _ => cx == ChunksPerSide - 1 || !IsCut(holes, cx + 1, cz),
+        }, (side, k) => side switch
+        {
+            0 => !holes[left + k, top],
+            1 => !holes[left + k, top + ChunkCells - 1],
+            2 => !holes[left, top + k],
+            _ => !holes[left + ChunkCells - 1, top + k],
+        });
+        return ([.. indices], grid);
+    }
+
+    private void AddSkirts(List<ushort> indices, int stride, Func<int, bool>? hasSide = null, Func<int, int, bool>? hasCell = null)
     {
         var side = ChunkCells + 1;
         var skirt = side * side;
@@ -205,6 +236,7 @@ internal sealed class TerrainGeometry
         for (var k = 0; k < ChunkCells; k += stride)
         {
             int EdgeVertex(int i) => s switch { 0 => i, 1 => ChunkCells * side + i, 2 => i * side, _ => i * side + ChunkCells };
+            if (hasSide?.Invoke(s) == false || hasCell?.Invoke(s, k) == false) continue;
             var t0 = (ushort)EdgeVertex(k);
             var t1 = (ushort)EdgeVertex(k + stride);
             var b0 = (ushort)(skirt + s * side + k);

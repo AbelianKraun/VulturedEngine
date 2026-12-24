@@ -3,7 +3,15 @@ using System.Numerics;
 namespace Vultured;
 
 public sealed record NavigationBakeSettings(float CellSize = 0.3f, float AgentRadius = 0.3f,
-    float AgentHeight = 1.8f, float MaxStep = 0.35f, float MaxSlope = 45f);
+    float AgentHeight = 1.8f, float MaxStep = 0.35f, float MaxSlope = 45f)
+{
+    /// <summary>
+    /// Walks on the scene's landscape too, except over its holes. Off by default: a large terrain needs a coarse
+    /// <see cref="CellSize"/> to stay under the limit of two million columns.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Terrain { get; init; }
+}
 public sealed record OcclusionBakeSettings(float CellSize = 2f);
 public sealed record LightmapBakeSettings(int AtlasSize = 256, int TexelsPerMeter = 8, int Samples = 16);
 public sealed record SceneBakeSettings
@@ -92,6 +100,22 @@ public sealed record BakeMesh(Guid Id, Matrix4x4 Transform, Vertex[] Vertices, u
 public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, Lighting Lighting, DirectionalLight Sun,
     PointLight[] PointLights, SpotLight[] SpotLights, RectLight[] RectLights)
 {
+    /// <summary>The triangles of a heightfield, split like the drawn ones, without its holes.</summary>
+    internal static IEnumerable<BakeTriangle> Ground(Heightfield field)
+    {
+        var cells = field.Samples - 1;
+        for (var z = 0; z < cells; z++)
+        for (var x = 0; x < cells; x++)
+        {
+            if (field.Holes[x, z]) continue;
+            var (a, b, c, d) = (At(x, z), At(x, z + 1), At(x + 1, z), At(x + 1, z + 1));
+            yield return new(a, b, c);
+            yield return new(c, b, d);
+        }
+
+        Vector3 At(int x, int z) => new(field.Origin.X + x * field.CellSize, field.Heights[z * field.Samples + x], field.Origin.Y + z * field.CellSize);
+    }
+
     internal static bool IsStatic(Node node)
     {
         if (node.Components is { BakeStatic: true } or { Body: { Motion: BodyMotion.Static, IsTrigger: false } }) return true;
@@ -101,10 +125,12 @@ public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, 
     }
 
     /// <summary>Take a CPU snapshot on the scene thread before starting a background job.</summary>
-    public static BakeGeometry Capture(Scene scene)
+    /// <param name="terrain">The ground of the scene's landscape, used when <see cref="NavigationBakeSettings.Terrain"/> is on.</param>
+    public static BakeGeometry Capture(Scene scene, Heightfield? terrain = null)
     {
         List<BakeTriangle> navigation = [];
         List<BakeMesh> meshes = [];
+        if (terrain is not null && scene.Baking.Navigation.Terrain) navigation.AddRange(Ground(terrain));
         Visit(scene.Root, false);
         var lights = new LightGather();
         lights.Add(scene, sun: true);

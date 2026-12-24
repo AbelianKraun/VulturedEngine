@@ -138,6 +138,23 @@ public sealed class ModelExportToolTests : IDisposable
     }
 
     [Fact]
+    public async Task Holes_and_layers_past_the_fourth_export_too()
+    {
+        var land = new LandscapeSettings { Height = 0, Samples = 65, Size = 64, Holes = [new(new(16, 16), 4, Square: true)] }
+            .AddLayer(new(null, 0.25f, 0.9f) { Tint = new(1, 0, 0) });
+        Author("Pit", scene => scene.Landscape = land with { Brushes = [new(4, new(-16, -16), 12, 1, 0)] });
+
+        var (model, _) = await Export("pit.glb", new { scene = "Pit", path = "pit.glb", terrainResolution = 32, terrainTextureSize = 64 });
+
+        var mesh = Assert.Single(model.Meshes).Primitives[0].Data;
+        Assert.Equal((32 * 32 - 4 * 4) * 6, mesh.Indices.Count); // 8 m of ground, in quads of 2 m.
+        Assert.DoesNotContain(mesh.Indices, index => Vector3.Distance(mesh.Vertices[(int)index].Position, new(16, 0, 16)) < 3);
+        var ground = ImageResult.FromMemory(Assert.Single(model.Images).Content, ColorComponents.RedGreenBlueAlpha);
+        var painted = (16 * 64 + 16) * 4;
+        Assert.True(ground.Data[painted] > 250 && ground.Data[painted + 1] < 5, "the fifth layer is red");
+    }
+
+    [Fact]
     public async Task A_prefab_exports_without_the_light_of_its_preview()
     {
         Guid id = default;
