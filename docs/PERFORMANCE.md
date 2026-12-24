@@ -206,14 +206,14 @@ The cost is the sampling in the `Opaque` pass and grows with the pixels a shadow
 
 ## Animated characters
 
-500 mannequins of 20 bones that walk, in rows from 3 to 170 m from the camera, on the CPU alone: one call of `SceneRuntime.Update` without a window, on an Intel Core i5-13600KF in Release, 24 December 2026. The time is the thread's own processor cycles at 3.45 GHz, so that other programs on the machine count less. Each number is the best of 30 blocks of 30 frames over two to four runs; between runs the best varied by up to a quarter. About 2 ms of each number is the rest of the frame, with 500 characters that nothing animates.
+500 mannequins of 12 bones that walk, in rows from 3 to 170 m from the camera, on the CPU alone: one call of `SceneRuntime.Update` without a window, on an Intel Core i5-13600KF in Release, 24 December 2026. The time is the thread's own processor cycles at 3.45 GHz, so that other programs on the machine count less. Each number is the best of 30 blocks of 30 frames over two to eight runs. Between runs the best varied by up to 40 %, so read small differences as none. About 2 ms of each number is the rest of the frame, with 500 characters that nothing animates.
 
 The second row gives each character two layers, a look-at, a two-bone IK and a chain of spring bones.
 
 | ms per frame | Out of view, before culling | Out of view | In view, before culling | In view | In view, with update rates | In view, rates and `HoldPose` |
 |---|---:|---:|---:|---:|---:|---:|
 | One clip | 4.3 | 2.6 | 3.6 | 3.2 | 3.7 | 3.3 |
-| Layers, constraints, springs | 10.3 | 3.3 | 9.6 | 9.8 | 6.0 | 5.0 |
+| Layers, constraints, springs | 10.3 | 3.3 | 8.4 | 8.9 | 6.0 | 5.0 |
 
 The rates were 20 poses a second from 20 m and 8 from 60 m, which leaves 111 poses in a frame and 468 characters at a lower rate. Blending two poses costs about as much as sampling one clip, so update rates save time only for characters with more to do than that. Culling helps both.
 

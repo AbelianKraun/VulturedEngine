@@ -196,7 +196,7 @@ animator.HoldPose = false;                        // blend between them; true ho
 
 Blended poses show the movement one interval late. Constraints and spring bones run with the poses. When a model comes back into view its springs first swing for half a second unseen, which settles all but very loose chains. The distance is measured as the picture shows it: a narrow lens brings the character closer, and the tier's `lodBias` moves every distance.
 
-The `animationPoses` of a [quality tier](QUALITY.md) limits the poses of one frame for the whole game. When more are due, those that wait longest for their size in the picture go first.
+The `animationPoses` of a [quality tier](QUALITY.md) limits how many characters of a scene take a new pose in one frame. When more are due, those that wait longest for their size in the picture go first.
 
 `UpdateState`, `ViewDistance`, `Visible` and `PoseIsCurrent` tell what an animator did in the last frame, and `Scene.Animation` counts them: `Posed`, `Reduced`, `Culled`, `Stopped`. `Scene.Animation.Enabled = false` poses everyone every frame. Before a script reads the bones of a character that may be out of sight, call `animator.RefreshPose()`. A script on the character's node finds them right in `OnAnimationEvent` without that.
 
