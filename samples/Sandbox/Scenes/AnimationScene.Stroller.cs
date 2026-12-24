@@ -77,7 +77,7 @@ internal sealed partial class AnimationScene
         return material;
     }
 
-    private static void DressMannequin(Node node, Model model)
+    internal static void DressMannequin(Node node, Model model)
     {
         if (node.Components?.MeshRenderer?.Mesh is { } key && model.FindPart(key[(key.IndexOf('#') + 1)..])?.MeshRenderer is { } part)
             (node.MeshRenderer!.Mesh, node.MeshRenderer.Material) = (part.Mesh, NoInk(part.Material!));

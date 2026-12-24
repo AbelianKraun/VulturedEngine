@@ -428,7 +428,7 @@ public sealed class SceneHitboxes
         _ => new(0.85f, 0.45f, 1, 1),
     };
 
-    private static void Draw(in RoundedBox shape, Vector4 color)
+    internal static void Draw(in RoundedBox shape, Vector4 color)
     {
         if (shape.Radius == 0)
         {

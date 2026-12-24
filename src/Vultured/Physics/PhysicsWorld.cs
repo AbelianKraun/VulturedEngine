@@ -869,6 +869,8 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         return PxTransform_new_5((PxVec3*)&position, (PxQuat*)&q);
     }
 
+    internal bool IsDisposed => _disposed;
+
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 
     [StructLayout(LayoutKind.Sequential)]

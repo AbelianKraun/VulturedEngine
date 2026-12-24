@@ -91,7 +91,7 @@ public sealed unsafe partial class PhysicsWorld
         {
             if (!body.IsDynamic || body.IsKinematic || !ClosestPoint(body, position, out var point, out var distance) || distance >= radius) continue;
             if (lineOfSight && Covered(position, point) && Covered(position, body.CenterOfMass)) continue;
-            body.ApplyImpulseAt(ForceZones.Away(position, body.CenterOfMass) * (impulse * (1 - distance / radius)), point);
+            body.ApplyImpulseAt(ForceZones.Away(position, body.CenterOfMass) * (impulse * (1 - distance / radius) * body.BlastShare), point);
             pushed++;
         }
         foreach (var character in _characters)

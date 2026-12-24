@@ -396,11 +396,14 @@ public sealed unsafe class D6Joint : PhysicsJoint
         PxD6Joint_setSwingLimit_mut(Joint, &limit);
     }
 
-    /// <summary>Spring (<paramref name="stiffness"/>) and damper (<paramref name="damping"/>) toward the drive target and velocity on one axis.</summary>
-    public void SetDrive(D6Drive drive, float stiffness, float damping, float forceLimit = float.MaxValue)
+    /// <summary>
+    /// Spring (<paramref name="stiffness"/>) and damper (<paramref name="damping"/>) toward the drive target and velocity on one
+    /// axis. With <paramref name="acceleration"/> they count per kilogram, so light and heavy bodies follow alike.
+    /// </summary>
+    public void SetDrive(D6Drive drive, float stiffness, float damping, float forceLimit = float.MaxValue, bool acceleration = false)
     {
         Modify();
-        var native = PxD6JointDrive_new_1(stiffness, damping, forceLimit, false);
+        var native = PxD6JointDrive_new_1(stiffness, damping, forceLimit, acceleration);
         PxD6Joint_setDrive_mut(Joint, (PxD6Drive)(int)drive, &native);
     }
 

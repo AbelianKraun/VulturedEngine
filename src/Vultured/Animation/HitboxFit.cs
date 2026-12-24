@@ -14,8 +14,8 @@ public static class HitboxFit
     /// <summary>Share of the skin of a limb that its capsule is as thick as.</summary>
     private const float LimbShare = 0.9f;
 
-    private static readonly string[] Details = ["finger", "thumb", "index", "middle", "ring", "pinky", "little", "toe", "eye", "jaw", "brow", "lip", "tongue", "teeth", "twist", "roll"];
-    private static readonly string[] Loose = ["hair", "cape", "cloth", "skirt", "ponytail", "strap", "ribbon", "scarf"];
+    internal static readonly string[] Details = ["finger", "thumb", "index", "middle", "ring", "pinky", "little", "toe", "eye", "jaw", "brow", "lip", "tongue", "teeth", "twist", "roll"];
+    internal static readonly string[] Loose = ["hair", "cape", "cloth", "skirt", "ponytail", "strap", "ribbon", "scarf"];
 
     /// <summary>
     /// The hitboxes of <paramref name="model"/> at rest: a sphere for the head, boxes for the trunk and capsules for the
@@ -156,7 +156,7 @@ public static class HitboxFit
         new Vector3(matrix.M21, matrix.M22, matrix.M23).Length(), new Vector3(matrix.M31, matrix.M32, matrix.M33).Length());
 
     /// <summary>The turn that takes Y to <paramref name="axis"/>.</summary>
-    private static Quaternion Turn(Vector3 axis)
+    internal static Quaternion Turn(Vector3 axis)
     {
         var dot = Vector3.Dot(Vector3.UnitY, axis);
         if (dot < -0.9999f) return Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI);
@@ -164,7 +164,7 @@ public static class HitboxFit
         return Quaternion.Normalize(new Quaternion(cross, 1 + dot));
     }
 
-    private static Aabb Trimmed(IReadOnlyCollection<Vector3> points)
+    internal static Aabb Trimmed(IReadOnlyCollection<Vector3> points)
     {
         var (min, max) = (Vector3.Zero, Vector3.Zero);
         for (var axis = 0; axis < 3; axis++)
@@ -180,7 +180,7 @@ public static class HitboxFit
     /// The points without the outliers along the axes of <paramref name="turn"/>. Those of a <paramref name="limb"/> that
     /// stand out from it, such as a boot or a spike, come in to where most of the skin is.
     /// </summary>
-    private static MeshData Mesh(List<Vector3> points, Quaternion turn, bool limb = false)
+    internal static MeshData Mesh(List<Vector3> points, Quaternion turn, bool limb = false)
     {
         var back = Quaternion.Conjugate(turn);
         var turned = points.Select(point => Vector3.Transform(point, back)).ToArray();
