@@ -81,7 +81,7 @@ internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, Bui
             if (c.PointLight is { CastShadows: true } && rendering.PointShadowBudget > 0)
                 yield return Warning("Point shadows", "Point lights illuminate objects and fog without casting shadows.");
             if (c is { SpotLight.CastShadows: true } or { AreaLight.CastShadows: true } && rendering.SpotShadowBudget > 0)
-                yield return Warning("Spot and area shadows", "Spot and area lights illuminate objects and fog without casting shadows.");
+                yield return Warning("Spot and area shadows", "Spot and area lights illuminate objects, and spot lights fog, without casting shadows.");
             if (c.ElectricArc is not null)
                 yield return Warning("Electric arc", "The browser omits the arc ribbon.");
             if (c.Camera is { Main: false, OutputWidth: 0 })
