@@ -6,7 +6,7 @@ namespace Vultured.Editor;
 
 internal sealed partial class EditorApp
 {
-    private enum OverlayIcon { Light, Camera, Audio, Collider, Joint, Water, Force, Shake, Post, Probe }
+    private enum OverlayIcon { Light, Camera, Audio, Collider, Joint, Water, Force, Shake, Post, Probe, Canvas }
 
     private static readonly Vector4 LightColor = new(1, 0.83f, 0.36f, 0.85f);
     private static readonly Vector4 CameraColor = new(0.39f, 0.76f, 1, 0.85f);
@@ -107,6 +107,11 @@ internal sealed partial class EditorApp
             {
                 Icon(world.Translation, OverlayIcon.Force, WindColor, node.Id, node.Components.Body is null ? 0 : 18);
                 WindZoneOutline(gust, world, _selection.Ids.Contains(node.Id) ? WindColor : WindColor with { W = 0.45f });
+            }
+            if (node.Runtime.WorldCanvas is { } canvas)
+            {
+                Icon(world.Translation, OverlayIcon.Canvas, CanvasColor, node.Id, node.Components!.Body is null ? 0 : 18);
+                WorldCanvasOutline(canvas, world, _selection.Ids.Contains(node.Id));
             }
             if (node.Components?.PostVolume is { } post)
             {
@@ -330,6 +335,12 @@ internal sealed partial class EditorApp
                 draw.AddCircle(At(0, 0), 4.5f * scale, ink, 16, scale);
                 draw.PathArcTo(At(0, 0), 4.5f * scale, -MathF.PI / 2, MathF.PI / 2, 10);
                 draw.PathFillConvex(ink);
+                break;
+            case OverlayIcon.Canvas:
+                // A monitor on its stand.
+                draw.AddRect(At(-5, -4), At(5, 2.5f), ink, 0, ImDrawFlags.None, scale);
+                Line(0, 2.5f, 0, 5);
+                Line(-2.5f, 5, 2.5f, 5);
                 break;
             case OverlayIcon.Probe:
                 // A shiny ball.

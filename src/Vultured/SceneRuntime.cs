@@ -59,6 +59,9 @@ public sealed partial class SceneRuntime : IDisposable
     private readonly PlayerOptions? _ownOptions;
     private bool _disposed;
     private readonly bool _ownsMenu;
+    private readonly WorldUi _worldUi;
+    /// <summary>Lays out the World canvases of scenes that run without a window.</summary>
+    private static readonly Lazy<BakedFont> HeadlessFont = new(static () => new(File.ReadAllBytes(SystemFonts.FindDefault())));
 
     public SceneRuntime(Application application, Scene scene, byte[]? assembly = null, SceneRuntimeResources? assets = null)
         : this(application, scene, assembly, assets, isolatedWidgets: false, sharedScripts: null) { }
@@ -123,6 +126,7 @@ public sealed partial class SceneRuntime : IDisposable
             Problems = assets.Problems ?? new(),
             Window = assets.Window ?? _ownWindow!,
             Options = options,
+            WorldUi = _worldUi = application?.WorldUi ?? new(null, static () => HeadlessFont.Value),
             SettingsMenu = assets.SettingsMenu ?? new(application?.Gui, options, assets.Window ?? _ownWindow!, _audioDevice.Mixer, assets.Input ?? _ownInput!, () => _saves.Games.Settings),
             InputBindings = assets.InputBindings ?? new(key => application!.Input.Keyboards.Any(device => device.IsKeyPressed(key))),
             OpenAssetStream = assets.OpenAsset,
@@ -171,6 +175,7 @@ public sealed partial class SceneRuntime : IDisposable
                 _terrainBody = _services.Physics.CreateHeightfield(application?.Renderer.Terrain?.Heightfield
                     ?? throw new InvalidOperationException("Bind the landscape to Renderer.Terrain before starting a scene with terrain collision."));
             NameTerrain();
+            _worldUi.Add(scene, _services);
             AddNodes(Scene.AuthoredNodes(scene.Root).ToArray());
             if (!_isolatedWidgets) application!.Gui.Theme = scene.LightUiTheme ? Theme.Light() : Theme.Dark();
             scene.FluidBodies = _services.GetBody;
@@ -187,6 +192,7 @@ public sealed partial class SceneRuntime : IDisposable
     }
 
     public AppServices App => _services;
+    private static readonly Vector2 HeadlessSize = new(1280, 720);
 
     // A script can replace the settings during Start or Update. Keep the collider on the same field as the draw.
     private void RefreshLandscape()
@@ -224,6 +230,11 @@ public sealed partial class SceneRuntime : IDisposable
         _saves.Games.Update(time);
         _ownInput?.Update(time.UnscaledDelta);
         _ownWindow?.Update();
+        if (_application is null)
+        {
+            _worldUi.Route(new(), HeadlessSize, captured: true, _scene.MainCamera);
+            _worldUi.Update(time.UnscaledDelta);
+        }
         var animationDelta = (float)(time.Total - _lastAnimationTime);
         _lastAnimationTime = time.Total;
         _services.AdvanceAnimators(animationDelta, _scripts!);
@@ -281,6 +292,7 @@ public sealed partial class SceneRuntime : IDisposable
         _audio.Update(_scene);
         if (_application is not null) return;
         var camera = _scene.MainCamera;
+        _worldUi.Draw([camera, .. _scene.Views.Select(static view => view.Camera)], HeadlessSize);
         _audioDevice.SetListener(camera.Position, camera.Forward, camera.Up);
         _audioDevice.Update([_scene], time.UnscaledDelta);
     }
@@ -541,6 +553,7 @@ public sealed partial class SceneRuntime : IDisposable
         if (_disposed) return;
         _disposed = true;
         _scripts?.Dispose();
+        _worldUi?.Remove(_scene);
         _ownInput?.Dispose();
         if (_ownsMenu) _services.SettingsMenu.Detach();
         _saves.Games.Remove(_scene);

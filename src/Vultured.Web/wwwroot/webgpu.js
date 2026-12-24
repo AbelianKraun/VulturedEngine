@@ -140,7 +140,14 @@ fn blur_tap(uv: vec2f) -> vec4f { return textureSampleLevel(blur_source, blur_sa
     let axial = blur_tap(uv + vec2f(2 * d.x, 0)) + blur_tap(uv - vec2f(2 * d.x, 0))
               + blur_tap(uv + vec2f(0, 2 * d.y)) + blur_tap(uv - vec2f(0, 2 * d.y));
     return (axial + 2 * diagonal) / 12;
-}`;
+}
+// canvas_straight.frag: blending leaves the colour multiplied by the alpha, and materials take it without.
+@fragment fn straight_fragment(input: BlurOut) -> @location(0) vec4f {
+    let color = blur_tap(input.uv);
+    return vec4f(select(vec3f(0), min(color.rgb / color.a, vec3f(1)), color.a > 0), color.a);
+}
+// One mip level from the one above it.
+@fragment fn half_fragment(input: BlurOut) -> @location(0) vec4f { return blur_tap(input.uv); }`;
 
 export async function createRenderer(canvas, code, videos, reportError, profile) {
     const adapter = await navigator.gpu?.requestAdapter();
@@ -380,6 +387,15 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 1, visibility: fragment, texture: {} },
         { binding: 2, visibility: fragment, sampler: {} },
     ]);
+    const canvasVertex = {
+        module: canvasShader, entryPoint: "canvas_vertex", buffers: [{
+            arrayStride: 20, attributes: [
+                { format: "float32x2", offset: 0, shaderLocation: 0 },
+                { format: "float32x2", offset: 8, shaderLocation: 1 },
+                { format: "unorm8x4", offset: 16, shaderLocation: 2 },
+            ],
+        }],
+    };
     const blurLayout = makeLayout([
         { binding: 0, visibility: fragment, buffer: { type: "uniform" } },
         { binding: 1, visibility: fragment, texture: {} },
@@ -486,15 +502,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         postPipeline("lens_flare", hdrFormat, additive),
         pipeline({
             label: "Vultured Web Canvas2D", layout: pipelineLayout(canvasLayout),
-            vertex: {
-                module: canvasShader, entryPoint: "canvas_vertex", buffers: [{
-                    arrayStride: 20, attributes: [
-                        { format: "float32x2", offset: 0, shaderLocation: 0 },
-                        { format: "float32x2", offset: 8, shaderLocation: 1 },
-                        { format: "unorm8x4", offset: 16, shaderLocation: 2 },
-                    ],
-                }],
-            },
+            vertex: canvasVertex,
             fragment: { module: canvasShader, entryPoint: "canvas_fragment", targets: [{ format: overlayFormat, blend }] },
         }),
         ...[["fog_inject", injectLayout], ["fog_integrate", integrateLayout]].map(([entryPoint, layout]) =>
@@ -1310,6 +1318,83 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         const id = nextResource++;
         textures.set(id, { texture, view: texture.createView() });
         return id;
+    }
+    // The textures of World canvases: the overlay's triangles over a background, then the mip levels. They are drawn when
+    // their GUI changes, each in a submission of its own ahead of the frame's.
+    let canvasPainter;
+    function addCanvasTexture(width, height) {
+        const texture = device.createTexture({
+            label: "Vultured Web world canvas", size: [width, height], format: "rgba8unorm-srgb",
+            mipLevelCount: Math.floor(Math.log2(Math.max(width, height))) + 1, usage: viewColorUsage,
+        });
+        const id = nextResource++;
+        textures.set(id, { texture, view: texture.createView() });
+        textureSampler(id, false, "clamp-to-edge");
+        return id;
+    }
+    function canvasPipelines() {
+        const make = (entryPoint, layout, vertexState, targetBlend) => device.createRenderPipeline({
+            label: `Vultured Web world canvas ${entryPoint}`, layout: pipelineLayout(layout), vertex: vertexState,
+            fragment: { module: canvasShader, entryPoint, targets: [{ format: "rgba8unorm-srgb", blend: targetBlend }] },
+        });
+        const cover = { module: canvasShader, entryPoint: "blur_vertex" };
+        return {
+            draw: make("canvas_fragment", canvasLayout, canvasVertex, blend),
+            straight: make("straight_fragment", blurLayout, cover),
+            half: make("half_fragment", blurLayout, cover),
+            uniform: buffer("Vultured Web world canvas transform", 16, GPUBufferUsage.UNIFORM),
+        };
+    }
+    function drawCanvasTexture(id, vertices, batches, scale, background, translucent) {
+        canvasPainter ??= canvasPipelines();
+        const { draw, straight, half, uniform } = canvasPainter;
+        const { texture } = textures.get(id);
+        const { width, height, mipLevelCount } = texture;
+        const level = baseMipLevel => texture.createView({ baseMipLevel, mipLevelCount: 1 });
+        const bind = (layout, view) => group(layout, [
+            { binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: view }, { binding: 2, resource: overlaySampler },
+        ]);
+        if (!canvasPainter.vertices || canvasPainter.vertices.size < vertices.byteLength) {
+            canvasPainter.vertices?.destroy();
+            canvasPainter.vertices = buffer("Vultured Web world canvas vertices", Math.max(65536, vertices.byteLength * 2), GPUBufferUsage.VERTEX);
+        }
+        device.queue.writeBuffer(canvasPainter.vertices, 0, vertices);
+        device.queue.writeBuffer(uniform, 0, new Float32Array([2 * scale / width, -2 * scale / height, -1, 1]));
+        const scratch = translucent ? device.createTexture({
+            label: "Vultured Web world canvas blending", size: [width, height], format: texture.format, usage: viewColorUsage }) : undefined;
+        const [red, green, blue, alpha] = new Float32Array(background.slice().buffer);
+        // A trace of the background keeps its colour in the texels around the widgets, which filtering mixes in.
+        const weight = translucent ? Math.max(alpha, 1 / 255) : 1;
+        const linear = c => weight * (c <= 0.04045 ? Math.max(c, 0) / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+        const encoder = device.createCommandEncoder({ label: "Vultured Web world canvas" });
+        const begin = (view, clearValue = [0, 0, 0, 0]) => encoder.beginRenderPass({
+            label: "World canvas", colorAttachments: [{ view, clearValue, loadOp: "clear", storeOp: "store" }] });
+        const pass = begin(scratch?.createView() ?? level(0), [linear(red), linear(green), linear(blue), weight]);
+        pass.setPipeline(draw);
+        pass.setVertexBuffer(0, canvasPainter.vertices);
+        const items = new Int32Array(batches.slice().buffer);
+        const groups = new Map();
+        for (let i = 0; i < items.length; i += 7) {
+            const [first, count, x, y, w, h, image] = items.subarray(i, i + 7);
+            // There is no scene behind a canvas in the world to blur.
+            if (!count || w <= 0 || h <= 0 || image === -2) continue;
+            if (!groups.has(image)) groups.set(image, bind(canvasLayout, image < 0 ? overlayAtlas.createView() : textures.get(image).view));
+            pass.setBindGroup(0, groups.get(image));
+            pass.setScissorRect(x, y, w, h);
+            pass.draw(count, 1, first);
+        }
+        pass.end();
+        const cover = (pipelineState, view, source) => {
+            const covering = begin(view);
+            covering.setPipeline(pipelineState);
+            covering.setBindGroup(0, bind(blurLayout, source));
+            covering.draw(3);
+            covering.end();
+        };
+        if (scratch) cover(straight, level(0), scratch.createView());
+        for (let i = 1; i < mipLevelCount; i++) cover(half, level(i), level(i - 1));
+        device.queue.submit([encoder.finish()]);
+        scratch?.destroy();
     }
     // The HDR colour and depth of one view size, kept while a frame draws a view of that size.
     function viewTarget(width, height) {
@@ -2368,6 +2453,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 nextShaderDraw = null;
             },
             addViewTexture,
+            addCanvasTexture,
+            drawCanvasTexture,
             // The picture automatic exposure measures next, once; empty until the GPU has returned a new one.
             meteredPicture() {
                 const picture = meteredPicture;

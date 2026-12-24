@@ -37,6 +37,8 @@ public sealed class ComponentCoverageTests : IDisposable
     {
         { "cable", "length", "3", "5" },
         { "cable", "mode", "\"Static\"", "\"Simulated\"" },
+        { "worldCanvas", "pixelWidth", "640", "800" },
+        { "worldCanvas", "surface", "\"Mesh\"", "\"Quad\"" },
         { "windZone", "strength", "4", "9" },
         { "windZone", "mode", "\"Vortex\"", "\"Radial\"" },
         { "springBones", "weight", "0.25", "0.75" },

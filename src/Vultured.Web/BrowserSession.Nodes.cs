@@ -69,6 +69,7 @@ internal sealed partial class BrowserSession
             item.Scene.GrassInteractions.Remove(node);
             item.Sounds.Remove(node);
             item.Ripples.Forget(node);
+            if (node.Components?.WorldCanvas is not null) node.Runtime.WorldCanvas!.Disconnect();
             item.App.Forget(node);
         }
     }

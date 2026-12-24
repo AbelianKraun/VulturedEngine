@@ -73,6 +73,10 @@
                       ../Vultured/ForceZoneSettings.cs;
                       ../Vultured/Wind/*.cs;
                       ../Vultured/Cables/*.cs;
+                      ../Vultured/WorldUi/WorldCanvas.cs;
+                      ../Vultured/WorldUi/WorldCanvasQuad.cs;
+                      ../Vultured/WorldUi/WorldCanvasSettings.cs;
+                      ../Vultured/WorldUi/WorldUi.cs;
                       ../Vultured/Water/WaterSettings.cs;
                       ../Vultured/Water/WaterBody.cs;
                       ../Vultured/Water/UnderwaterSettings.cs;

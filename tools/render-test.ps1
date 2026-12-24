@@ -158,6 +158,15 @@ try {
             '"wait 0.1;key Z down;wait 0.1;key Z up;touch 1 down 640 420;wait 0.05;touch 1 move 740 370;wait 0.05;touch 1 up;wait 0.05;touch 2 down 1160 60;wait 0.05;touch 2 up;wait 0.05;touch 1 down 640 420;wait 0.05;touch 1 move 700 400;wait 0.05;touch 1 up"')
         # The settings menu: the pad turns the music down, the mouse and the keyboard cap the frame rate and put Hop on H, and
         # Escape closes it. H then hops and I opens the menu again (checked in the log below).
+        # Two World canvases: clicks on a keypad open a door, whose sign and the corner's other canvases are then in view.
+        'ui-terminal' = @('--scene', 'ui', '--frames', '150', '--input-script',
+            '"wait 0.1;key Number5 down;wait 0.05;key Number5 up;wait 0.05;key Number5 down;wait 0.05;key Number5 up;wait 0.05;mouse 549 246;button left down;wait 0.05;button left up;wait 0.05;mouse 549 315;button left down;wait 0.05;button left up;wait 0.05;mouse 549 383;button left down;wait 0.05;button left up;wait 0.05;mouse 549 452;button left down;wait 0.05;button left up;wait 0.05;mouse 645 452;button left down;wait 0.05;button left up;wait 0.05;key Number5 down;wait 0.05;key Number5 up;wait 0.05;key Number5 down;wait 0.05;key Number5 up;wait 0.05;key Number5 down;wait 0.05;key Number5 up;wait 0.05"')
+        # The stick moves a pointer over the curved monitor, X presses the switch and locks it, the D-pad sets the slider,
+        # a name is typed, B releases it, and the Settings button opens the game's menu on the monitor.
+        'ui-terminal-monitor' = @('--scene', 'ui', '--frames', '270', '--input-script',
+            ('"wait 0.1;key Number5 down;wait 0.05;key Number5 up;wait 0.05;key Number5 down;wait 0.05;key Number5 up;wait 0.05;key Number5 down;wait 0.05;key Number5 up;wait 0.05;stick right -1 0;wait 0.52;stick right 0 0;wait 0.05;stick right 0 -1;wait 0.15;stick right 0 0;wait 0.05;pad X down;wait 0.05;pad X up;wait 0.05;' +
+            'pad DPadDown down;wait 0.05;pad DPadDown up;wait 0.05;pad DPadRight down;wait 0.05;pad DPadRight up;wait 0.05;pad DPadRight down;wait 0.05;pad DPadRight up;wait 0.05;pad DPadDown down;wait 0.05;pad DPadDown up;wait 0.05;type Ada;wait 0.05;pad B down;wait 0.05;pad B up;wait 0.05;' +
+            'stick right 1 0;wait 0.2;stick right 0 0;wait 0.05;stick right 0 1;wait 0.2;stick right 0 0;wait 0.05;pad X down;wait 0.05;pad X up;wait 0.05;pad DPadRight down;wait 0.05;pad DPadRight up;wait 0.05;pad A down;wait 0.05;pad A up;wait 0.05"'))
         'ui-settings' = @('--scene', 'ui', '--frames', '160', '--input-script',
             '"wait 0.1;key I down;wait 0.05;key I up;wait 0.05;pad DPadRight down;wait 0.05;pad DPadRight up;wait 0.05;pad A down;wait 0.05;pad A up;wait 0.05;pad DPadDown down;wait 0.05;pad DPadDown up;wait 0.05;pad DPadDown down;wait 0.05;pad DPadDown up;wait 0.05;pad DPadLeft down;wait 0.05;pad DPadLeft up;wait 0.05;pad DPadLeft down;wait 0.05;pad DPadLeft up;wait 0.05;mouse 290 132;button left down;wait 0.05;button left up;wait 0.05;mouse 785 336;button left down;wait 0.05;button left up;wait 0.05;key Down down;wait 0.05;key Down up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;mouse 428 132;button left down;wait 0.05;button left up;wait 0.05;mouse 677 416;button left down;wait 0.05;button left up;wait 0.05;key H down;wait 0.05;key H up;wait 0.05;key Escape down;wait 0.05;key Escape up;wait 0.05;key H down;wait 0.05;key H up;wait 0.05;key I down;wait 0.05;key I up;wait 0.05"')
         # The accessibility page after high contrast, a colour filter and larger text.
@@ -316,7 +325,7 @@ try {
         $sandboxArgs = @($scenes[$name]) + @('--deterministic', '--screenshot', $shot) + $ExtraArgs
 
         # These write a save slot or settings. Only they get a folder of their own, since the pipeline cache lives there too.
-        $saves = if ($name -in 'scripting-saves', 'ui-input', 'ui-settings', 'ui-settings-contrast') { Join-Path $OutDir 'saves' }
+        $saves = if ($name -in 'scripting-saves', 'ui-input', 'ui-settings', 'ui-settings-contrast', 'ui-terminal-monitor') { Join-Path $OutDir 'saves' }
         if ($saves) { Remove-Item $saves -Recurse -Force -ErrorAction Ignore }
 
         # The Sandbox occasionally fails to start right after the previous one exited, so retry.
@@ -653,6 +662,17 @@ try {
         if ($name -eq 'ui-settings' -and
             $output -notmatch '(?s)closed with Settings menu: music 90 %, Amber lamp, 30 fps cap, contrast False, Hop on Key/H\..*hop 1 with KeyboardMouse') {
             Write-Host "FAIL $name : expected the menu to change a volume, the frame-rate cap and a binding, and H to hop"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'ui-terminal' -and $output -notmatch 'Keypad: code 2580 is right\.') {
+            Write-Host "FAIL $name : expected the clicks on the keypad in the scene to enter the code"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'ui-terminal-monitor' -and
+            $output -notmatch "(?s)monitor locked, light True, brightness 0\.5.*monitor released, light False, brightness 0\.6, operator 'Ada'\..*monitor locked") {
+            Write-Host "FAIL $name : expected the gamepad to switch the light off, move the slider and leave the monitor, and the name to be typed"
             $failed += $name
             continue
         }

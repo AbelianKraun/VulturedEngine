@@ -97,6 +97,32 @@ public class EditorComponentMenuTests
     }
 
     [Fact]
+    public void A_world_canvas_is_edited_by_its_surface_and_picked_by_its_quad()
+    {
+        var component = ComponentEditing.Find("worldCanvas");
+        Assert.Equal("UI", ComponentEditing.Category(component));
+        var scene = new Scene();
+        var node = scene.Root.Add(new Node("Screen"));
+        ComponentEditing.AddDefault(node, component, Assets);
+        Assert.Superset(new HashSet<string> { "width", "height", "curvature", "brightness", "reach" }, Shown());
+        // Half a metre right of the middle, on the quad and nothing else.
+        Assert.Equal("Screen", Pick(new(0.5f, 0, 3)));
+        Assert.Null(Pick(new(1, 0, 3)));
+
+        component.Set(node, new JsonObject { ["surface"] = "Mesh", ["shading"] = "Lit", ["interactive"] = false }, Assets);
+        Assert.Empty(Shown().Intersect(["width", "height", "curvature", "brightness", "reach", "blockedBy", "pressAction", "lockOnPress", "showPointer"]));
+        Assert.Throws<ArgumentException>(() => component.Set(node, new JsonObject { ["pixelWidth"] = 9000 }, Assets));
+
+        HashSet<string> Shown()
+        {
+            var settings = component.Serialize(component.Get(node)!);
+            return [.. component.Fields.Select(field => field.Name).Where(name => EditorApp.ShowsField(node, component, name, settings))];
+        }
+        string? Pick(Vector3 from) => JsonSerializer.SerializeToNode(new SceneRays(Assets).Cast(scene, new(from, -Vector3.UnitZ), RaycastPrecision.Triangles, 20, false, false))!
+            ["hits"]!.AsArray().SingleOrDefault()?["Name"]?.ToString();
+    }
+
+    [Fact]
     public void The_wind_zone_inspector_shows_only_what_its_mode_uses()
     {
         var component = ComponentEditing.Find("windZone");

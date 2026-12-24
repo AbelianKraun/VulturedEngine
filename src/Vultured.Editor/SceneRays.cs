@@ -29,7 +29,8 @@ internal sealed class SceneRays(ProjectAssets assets)
     private SceneQueries.RayGeometry? Geometry(Node node)
     {
         if (node.Components?.Cable is not null) return CableGeometry(node);
-        if (!node.Transient && node.Components?.MeshRenderer?.Material is null && node.Components?.Path is not { Geometry: not PathGeometry.None }
+        if (node.Runtime.WorldCanvas?.Quad is { Source: { } screen } quad && node.Components?.MeshRenderer is null) return new(quad.Bounds, quad.LocalBox, screen);
+        if (!node.Transient && node.Components?.WorldCanvas is null && node.Components?.MeshRenderer?.Material is null && node.Components?.Path is not { Geometry: not PathGeometry.None }
             && node.Components?.Surface is null) return null;
         var mesh = MeshFor(node);
         if (mesh is null || mesh.Vertices.Count == 0) return null;

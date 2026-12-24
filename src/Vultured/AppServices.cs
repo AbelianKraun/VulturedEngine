@@ -120,6 +120,15 @@ public sealed partial class AppServices
     public WindZone? GetWindZone(Node node) => node.Runtime.WindZone;
 
     /// <summary>
+    /// The World canvas component of <paramref name="node"/> at runtime, or null when it has none: the GUI on it, the pointer
+    /// and the lock. Add one with <see cref="Scene.CreateWorldCanvas"/> or through <see cref="Node.Components"/>.
+    /// </summary>
+    public WorldCanvas? GetWorldCanvas(Node node) => WorldUi.Get(node, _scene, this);
+
+    /// <summary>Which World canvas the player points at or has locked, and rays from anything else.</summary>
+    public WorldUi WorldUi { get; internal init; } = null!;
+
+    /// <summary>
     /// The Post volume component of <paramref name="node"/> at runtime, or null when it has none: its overrides, weight and
     /// colour table. Add one with <see cref="Scene.CreatePostVolume"/> or through <see cref="Node.Components"/>.
     /// </summary>

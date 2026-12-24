@@ -9,7 +9,7 @@ using MouseButton = Silk.NET.Input.MouseButton;
 /// Screens, text, sound and 2D overlays in one hall. Along the back wall: a TV playing a video (with its GUI player
 /// panel), three paintable surfaces under a 3D text sign, and a monitor fed by an inspection camera. In front: a spark
 /// fountain with a positional hum, the 3D text exhibits and the inspected model. The canvas draws a HUD title, a
-/// crosshair and the inspection feed. A cube in front moves with input actions, and a model of a monitor shows the window that scripts resize. Z tries out the screen of a phone. G opens the GUI widget gallery and V cycles split-screen layouts.
+/// crosshair and the inspection feed. A cube in front moves with input actions, and a model of a monitor shows the window that scripts resize. Z tries out the screen of a phone. To the right of where the camera starts, GUIs on objects open a door; 5 steps up to them. G opens the GUI widget gallery and V cycles split-screen layouts.
 /// </summary>
 internal sealed class UiScene : DemoScene
 {
@@ -22,6 +22,7 @@ internal sealed class UiScene : DemoScene
     private static readonly Vector3 Actions = new(2.6f, 0, 6.8f);
     private static readonly Vector3 MonitorModel = new(0.2f, 0, 7.4f);
     private static readonly Vector3 SettingsConsole = new(-2.2f, 0, 7.6f);
+    private static readonly Vector3 Terminal = new(13.5f, 0, 9);
     private const int PaintSize = 256;
     private static readonly PaintBrush[] Brushes =
         Enum.GetValues<PaintBlendMode>().Select(mode => new PaintBrush(13, 0.6f, 0.45f, new(0.13f, 0.75f, 1, 0.92f), mode)).ToArray();
@@ -52,7 +53,7 @@ internal sealed class UiScene : DemoScene
 
     public override string Name => "ui";
     public override string Description =>
-        "Video on a TV and a GUI panel, the GUI widget gallery, UV painting and GPU stamps, 3D text, positional audio, a 2D HUD, a monitor camera, split-screen views, input actions, a phone's screen and a settings menu.";
+        "Video on a TV and a GUI panel, the GUI widget gallery, UV painting and GPU stamps, 3D text, positional audio, a 2D HUD, a monitor camera, split-screen views, input actions, a phone's screen, a settings menu and GUIs on a keypad and a monitor.";
 
     protected override void OnLoad()
     {
@@ -71,6 +72,7 @@ internal sealed class UiScene : DemoScene
         AddInputStation();
         AddWindowStation();
         AddMenuStation();
+        AddTerminalStation(trim);
 
         _previousTheme = App.Gui.Theme;
         _gallery = GuiGallery.Build(App.Gui);
@@ -85,6 +87,7 @@ internal sealed class UiScene : DemoScene
         _input = _runtime.App.AddBehaviour<InputStation>(Scene.Root.Find("Input cube")!);
         _window = _runtime.App.AddBehaviour<WindowStation>(Scene.Root.Find("Window station")!, station => station.Picture = Scene.Root.Find("Window picture"));
         _menu = _runtime.App.AddBehaviour<MenuStation>(Scene.Root.Find("Menu station")!);
+        _runtime.App.AddBehaviour<TerminalStation>(Scene.Root.Find("Terminal station")!);
         _runtime.App.AddBehaviour<PhoneStation>(Scene.Root.Add(new Node("Phone station")));
         if (Options.Deterministic)
         {
@@ -382,6 +385,44 @@ internal sealed class UiScene : DemoScene
         }
     }
 
+    private void AddTerminalStation(Material trim)
+    {
+        var station = Scene.Root.Add(new Node("Terminal station"));
+        station.Transform.Position = Terminal;
+        station.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.PI / 2);
+        var plaster = Paint(new(0.32f, 0.36f, 0.4f, 1), roughness: 0.9f);
+        var glow = Paint(new(0.02f, 0.02f, 0.02f, 1));
+        glow.EmissiveColor = new(0.25f, 0.7f, 0.9f);
+        Part("Terminal wall", new(0, 1.4f, -0.1f), new(4.6f, 2.8f, 0.16f), plaster);
+        Part("Terminal doorway", new(-0.95f, 1.05f, -0.01f), new(1, 2.1f, 0.04f), glow);
+        Part("Terminal door", new(-0.95f, 1.05f, 0.05f), new(1.04f, 2.1f, 0.06f), trim);
+        Part("Keypad housing", new(0, 1.35f, 0.02f), new(0.4f, 0.52f, 0.08f), trim);
+        Part("Terminal desk", new(1.4f, 0.45f, 0.35f), new(1.5f, 0.9f, 0.7f), plaster);
+        Part("Monitor stand", new(1.4f, 1, 0.16f), new(0.3f, 0.24f, 0.16f), trim);
+        var cube = Part("Label cube", new(1.4f, 2.15f, 0.3f), new(0.36f), plaster);
+        cube.Components = cube.Components! with { WorldCanvas = new()
+        {
+            Surface = WorldCanvasSurface.Mesh, PixelWidth = 256, PixelHeight = 256, Scale = 4, Shading = WorldCanvasShading.Lit,
+            Background = new(0.12f, 0.3f, 0.55f, 1), Interactive = false,
+        } };
+        Canvas("Keypad", new(0, 1.35f, 0.063f), new() { Width = 0.36f, Height = 0.48f, PixelWidth = 480, PixelHeight = 640, Scale = 2 });
+        Canvas("Terminal monitor", new(1.4f, 1.42f, 0.3f), new() { Width = 1.2f, Height = 0.675f, Curvature = 40, PixelWidth = 1280, PixelHeight = 720, Scale = 2, ShowPointer = true });
+        Canvas("Door sign", new(-0.95f, 2.4f, 0.2f), new() { Height = 0.3f, Width = 1, PixelWidth = 400, PixelHeight = 120, Scale = 2,
+            Background = new(0.1f, 0.5f, 0.9f, 0.3f), Brightness = 1.5f, Interactive = false });
+        var lamp = station.Add(AddPointLight(default, Vector3.One, 6, "Terminal lamp"));
+        lamp.Transform.Position = new(0.4f, 2.6f, 1.4f);
+
+        void Canvas(string name, Vector3 position, WorldCanvasSettings settings) => station.Add(Scene.CreateWorldCanvas(name, position, settings));
+
+        Node Part(string name, Vector3 position, Vector3 scale, Material material)
+        {
+            var node = station.Add(new Node(name, Shared.Cube, material));
+            node.Transform.Position = position;
+            node.Transform.Scale = scale;
+            return node;
+        }
+    }
+
     private void ToggleGallery()
     {
         if (_gallery.Parent is null)
@@ -433,7 +474,7 @@ internal sealed class UiScene : DemoScene
         DrawHud();
         DrawHint("F  Borderless   X  Exclusive   Y  Window size   U  Next display   C  VSync   O  30 fps cap   I  Settings menu", 1);
         DrawHint($"G  Gallery   P  Play/Pause   J/K  Seek   L  Loop   R  Speed   Left mouse  Paint   1-4  {_mode}   " +
-            $"T  Text FX {(_textEffects ? "ON" : "OFF")}   B  Beep   V  Views {Layouts[_layout]}   Arrows  Move   N  Rebind   M  Touch controls   Z  Phone");
+            $"T  Text FX {(_textEffects ? "ON" : "OFF")}   B  Beep   V  Views {Layouts[_layout]}   Arrows  Move   N  Rebind   M  Touch controls   Z  Phone   5  Terminal");
     }
 
     private void PaintUnderPointer()

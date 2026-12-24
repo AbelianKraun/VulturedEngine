@@ -346,7 +346,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     {
         foreach (var node in WebSceneRendering.VisibleNodes(scene.Root))
         {
-            if (node.MeshRenderer is not { } renderer) continue;
+            if (DrawWorldCanvas(node, camera) || node.MeshRenderer is not { } renderer) continue;
             var cable = node.Runtime.Cable;
             if ((cable is null ? renderer.Mesh : cable.Draw(scene.Cables.Alpha)) is not { IsDisposed: false, IndexCount: > 0 } mesh) continue;
             var material = renderer.Material;
@@ -493,23 +493,30 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     /// </summary>
     internal static void DrawCanvas(PackedAssets assets, CanvasGeometry canvas, PostProcessSettings post)
     {
-        if (_canvasAtlas != canvas.AtlasVersion)
-        {
-            CanvasAtlas(canvas.Font.Width, canvas.Font.Height, canvas.Font.Pixels);
-            _canvasAtlas = canvas.AtlasVersion;
-        }
+        UploadCanvasAtlas(canvas);
+        var batches = PackBatches(assets, canvas, (int)MathF.Round(canvas.Size.X * canvas.Scale), (int)MathF.Round(canvas.Size.Y * canvas.Scale));
+        var backdrop = canvas.WantsBackdrop ? PostProcessMath.Clamp(post.BackgroundBlurRadius, 0, 96, 0) : 0;
+        Canvas(MemoryMarshal.AsBytes(canvas.VertexSpan).ToArray(), batches, canvas.Scale, backdrop);
+    }
+
+    private static void UploadCanvasAtlas(CanvasGeometry canvas)
+    {
+        if (_canvasAtlas == canvas.AtlasVersion) return;
+        CanvasAtlas(canvas.Font.Width, canvas.Font.Height, canvas.Font.Pixels);
+        _canvasAtlas = canvas.AtlasVersion;
+    }
+
+    private static byte[] PackBatches(PackedAssets assets, CanvasGeometry canvas, int targetWidth, int targetHeight)
+    {
         var batches = new int[canvas.Batches.Count * 7];
         for (var i = 0; i < canvas.Batches.Count; i++)
         {
             var batch = canvas.Batches[i];
-            var (x, y, width, height) = canvas.Scissor(batch, (int)MathF.Round(canvas.Size.X * canvas.Scale),
-                (int)MathF.Round(canvas.Size.Y * canvas.Scale));
+            var (x, y, width, height) = canvas.Scissor(batch, targetWidth, targetHeight);
             var image = batch.Backdrop ? -2 : batch.Image is { } texture ? TextureId(assets, texture) : -1;
             ((ReadOnlySpan<int>)[batch.FirstVertex, batch.VertexCount, x, y, width, height, image]).CopyTo(batches.AsSpan(i * 7));
         }
-        var backdrop = canvas.WantsBackdrop ? PostProcessMath.Clamp(post.BackgroundBlurRadius, 0, 96, 0) : 0;
-        Canvas(MemoryMarshal.AsBytes(canvas.VertexSpan).ToArray(), MemoryMarshal.AsBytes(batches.AsSpan()).ToArray(), canvas.Scale,
-            backdrop);
+        return MemoryMarshal.AsBytes(batches.AsSpan()).ToArray();
     }
 
     internal static void ForgetCanvasAtlas() => _canvasAtlas = 0;

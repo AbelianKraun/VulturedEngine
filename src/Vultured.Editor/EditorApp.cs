@@ -267,6 +267,7 @@ internal sealed partial class EditorApp : Application
             }
         }
         else _play?.SkipInput();
+        Try(() => UpdateCanvasPreview(_play is null ? _editScene : null));
         if (_play is null)
         {
             ShowWind(_editScene);

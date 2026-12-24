@@ -29,6 +29,7 @@ internal sealed partial class WebGpuRenderer
                 DynamicTexture => AddDynamicTexture(texture.Width, texture.Height, texture.Srgb),
                 VideoTexture video => AddVideoTexture(video.VideoId),
                 ViewImage => AddViewTexture(texture.Width, texture.Height),
+                CanvasTexture => AddCanvasTexture(texture.Width, texture.Height),
                 { AssetKey: { } key } => UploadAsset(assets, key, texture.Kind, texture.Sampling),
                 _ => AddTexture(texture.Width, texture.Height, texture.Srgb, texture.Pixels!, texture.Sampling),
             };

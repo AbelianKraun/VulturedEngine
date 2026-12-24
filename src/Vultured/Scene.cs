@@ -297,12 +297,16 @@ public sealed class Node
     {
         if (!Visible) return;
         // A Water component with the Mesh shape draws this mesh as water instead.
+        var canvas = Components?.WorldCanvas is null ? null : Runtime.WorldCanvas;
+        if (canvas is { Material: { } picture, Quad: { } quad })
+            items.Add(new RenderItem(quad, picture, WorldMatrix) { LayerMask = LayerMask, LightChannels = LightChannels.Of(this), MotionKey = canvas });
         if (MeshRenderer is { } renderer && Components?.Water is not { Shape: WaterShape.Mesh })
         {
             var simulation = renderer.Simulation;
             var cable = simulation is null && Components?.Cable is not null ? Runtime.Cable : null;
             var mesh = cable is not null ? cable.Draw(scene.Cables.Alpha) : simulation is null ? renderer.Mesh : simulation.WorldMesh;
-            var material = renderer.Material ?? simulation?.Fallback;
+            var screen = canvas?.MeshMaterial;
+            var material = screen ?? renderer.Material ?? simulation?.Fallback;
             // A script may swap in a mesh the skin does not fit; that mesh draws unskinned at the node.
             var skin = simulation is null && renderer.Skin is { } pose && mesh?.Skin is { } geometry
                 && geometry.Bounds.RequiredJoints <= pose.JointMatrices.Length ? pose : null;
@@ -310,8 +314,9 @@ public sealed class Node
                 items.Add(new RenderItem(mesh, material.DrawMaterial, simulation is not null || cable is not null ? Matrix4x4.Identity
                     : skin is not null ? renderer.SkinSpace?.WorldMatrix ?? WorldMatrix : WorldMatrix)
                 {
-                    Source = material, Overrides = renderer.Overrides, Swapped = renderer.SwappedFor(material, scene),
-                    Parameters = renderer.ParametersFor(scene),
+                    Source = material, Overrides = screen is null ? renderer.Overrides : null,
+                    Swapped = screen is null ? renderer.SwappedFor(material, scene) : null,
+                    Parameters = screen is null ? renderer.ParametersFor(scene) : null,
                     Skin = skin, LayerMask = LayerMask, LightChannels = LightChannels.Of(this), MotionKey = this,
                     RayMask = renderer.Settings.RayMask, BakeScene = scene,
                     LayerSurface = simulation is null && Components?.DynamicLayers is not null ? Runtime.DynamicLayers : null,

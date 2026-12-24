@@ -16,6 +16,8 @@ internal sealed record InputHost
     public Gui? Gui { get; init; }
     /// <summary>From the units of the context's mouse to those of the GUI.</summary>
     public Func<Vector2, Vector2>? ToGui { get; init; }
+    /// <summary>The World canvases, where a finger does not play the game either.</summary>
+    public WorldUi? WorldUi { get; init; }
 
 #if !VULTURED_BROWSER
     public static InputHost Of(Application application) => new()
@@ -23,6 +25,7 @@ internal sealed record InputHost
         KeyboardBlocked = () => application.Gui.WantsKeyboard || application.InputKeyboardBlocked,
         PointerBlocked = () => application.Gui.WantsPointer || application.InputPointerBlocked,
         Gui = application.Gui,
+        WorldUi = application.WorldUi,
     };
 #endif
 }
@@ -374,7 +377,8 @@ internal sealed class InputDevices : IDisposable
 
     private TouchControl? ControlAt(Vector2 position) => _host.Gui is { Modals.Count: 0 } gui ? gui.HitTest(position) as TouchControl : null;
 
-    private bool OnGui(Vector2 position) => _host.Gui is { } gui && (gui.Modals.Count > 0 || gui.HitTest(position) is not null);
+    private bool OnGui(Vector2 position) => _host.Gui is { } gui && (gui.Modals.Count > 0 || gui.HitTest(position) is not null)
+        || _host.WorldUi?.Covers(position) == true;
 
     private void KeyDown(IKeyboard keyboard, Key key, int scancode) => _tappedKeys.Add(key);
     private void MouseDown(IMouse mouse, MouseButton button) => _tappedButtons.Add(button);

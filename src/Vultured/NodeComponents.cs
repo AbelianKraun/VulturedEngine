@@ -71,6 +71,8 @@ public sealed record NodeComponents
     public CableSettings? Cable { get; init; }
     public TweenSettings? Tween { get; init; }
     public UiWidgetSettings? Widget { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorldCanvasSettings? WorldCanvas { get; init; }
     public SurfacePaintSettings? Paint { get; init; }
     public HumanoidRagdollSettings? Ragdoll { get; init; }
     public MirrorPlane? Mirror { get; init; }

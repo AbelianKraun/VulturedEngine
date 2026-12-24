@@ -191,6 +191,10 @@ public abstract partial class Application : IDisposable
     /// </summary>
     public Gui Gui { get; }
 
+    /// <summary>The GUIs on objects of the scenes, and what the player's pointer does on them.</summary>
+    internal WorldUi WorldUi { get; }
+    private readonly WorldCanvasPainter _worldPainter;
+
     /// <summary>The player's options, which scripts reach as <see cref="AppServices.Options"/>. A player starts them with its settings.</summary>
     internal PlayerOptions PlayerOptions { get; } = new();
 
@@ -245,6 +249,7 @@ public abstract partial class Application : IDisposable
                 srgb: false, name: "GUI rounded mask")),
         };
         PlayerOptions.Attach(Gui);
+        WorldUi = new(Gui, () => Canvas.BakedFont) { Painter = _worldPainter = new(Device, Renderer, Canvas, Renderer.FramesInFlight) };
         Renderer.Options = PlayerOptions;
         Log.Info($"GPU: {Device.AdapterName}");
     }
@@ -321,7 +326,12 @@ public abstract partial class Application : IDisposable
             _guiDevices.Drain(_guiInput, pointerBlocked: unrepeatable || GuiPointerBlocked,
                 keyboardBlocked: unrepeatable || GuiKeyboardBlocked, GuiPointerOrigin);
             // Menus and videos keep their pace while Time.Scale slows or pauses the game.
-            if (simulationDelta is not null) Gui.Update(_guiInput, Canvas.Size, GameTime.UnscaledDelta);
+            if (simulationDelta is not null)
+            {
+                RouteWorldUi();
+                Gui.Update(_guiInput, Canvas.Size, GameTime.UnscaledDelta);
+                UpdateWorldUi();
+            }
             _guiInput.Clear();
             if (simulationDelta is { } windDelta) Scene.Wind.Advance(windDelta);
             OnUpdate();
@@ -333,6 +343,7 @@ public abstract partial class Application : IDisposable
             if (SimulationDelta is not null) Gui.Draw(Canvas);
             OnDrawOverlay();
             var camera = RenderCamera;
+            DrawWorldUi(camera);
             Audio.SetListener(camera.Position, camera.Forward, camera.Up);
             _waterScenes.Clear();
             _waterScenes.Add(Scene);
@@ -741,8 +752,10 @@ public abstract partial class Application : IDisposable
         _desktopWindow.Dispose();
         foreach (var service in _videoServices) service.Dispose();
         _videoServices.Clear();
+        WorldUi.Close();
         Renderer.Dispose(); // Waits for the GPU, so the resources below are no longer in use.
         _debugUi?.Dispose();
+        _worldPainter.Dispose();
         Canvas.Dispose();
         for (var i = _resources.Count - 1; i >= 0; i--) _resources[i].Dispose();
         _weatherThunder.Dispose();

@@ -136,7 +136,7 @@ public class Texture : IDisposable
         return new Texture(key, kind, image.Width, image.Height, sampling.Mipmaps ? FullMipLevels(image.Width, image.Height) : 1, sampling) { Open = open };
     }
 
-    private static uint FullMipLevels(int width, int height) => (uint)Math.Floor(Math.Log2(Math.Max(1, Math.Max(width, height)))) + 1;
+    private protected static uint FullMipLevels(int width, int height) => (uint)Math.Floor(Math.Log2(Math.Max(1, Math.Max(width, height)))) + 1;
 }
 
 /// <summary>

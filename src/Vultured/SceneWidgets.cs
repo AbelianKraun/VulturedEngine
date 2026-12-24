@@ -46,17 +46,25 @@ internal static class SceneWidgets
         static Thickness Thickness(Vector4 v) => new(v.X, v.Y, v.Z, v.W);
     }
 
-    /// <summary>Adds the widget to the widget of its nearest ancestor node that is a container, else to <paramref name="root"/>.</summary>
-    internal static void Attach(Node node, Widget widget, Container root, Dictionary<Node, Widget> widgets)
+    /// <summary>
+    /// Adds the widget to the widget of its nearest ancestor node that is a container, or to the World canvas it comes to
+    /// first, else to <paramref name="root"/>, which is null for a scene without a screen. A node with both is a widget on its own canvas.
+    /// </summary>
+    internal static void Attach(Node node, Widget widget, Container? root, Dictionary<Node, Widget> widgets)
     {
         var container = root;
-        for (var parent = node.Parent; parent is not null; parent = parent.Parent)
-            if (widgets.TryGetValue(parent, out var ancestor) && ancestor is Container group)
+        for (var parent = node; parent is not null; parent = parent.Parent)
+        {
+            if (parent != node && widgets.TryGetValue(parent, out var ancestor) && ancestor is Container group)
             {
                 container = group;
                 break;
             }
-        container.Add(widget);
+            if (parent.Runtime.WorldCanvas is not { } canvas) continue;
+            container = canvas.Gui.Root;
+            break;
+        }
+        container?.Add(widget);
         widgets.Add(node, widget);
     }
 }

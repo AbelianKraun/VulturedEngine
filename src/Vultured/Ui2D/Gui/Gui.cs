@@ -101,7 +101,7 @@ public sealed class Gui
     public bool GamepadNavigation { get; set; }
 
     /// <summary>The gamepads work the GUI now: the game's input actions read them as untouched.</summary>
-    public bool WantsGamepad => GamepadNavigation || _popup is not null || _modals.Count > 0;
+    public bool WantsGamepad => WorldClaims.Gamepad || GamepadNavigation || _popup is not null || _modals.Count > 0;
 
     /// <summary>A rebind waits for the next key or button, which must not also press a widget or close a dialog.</summary>
     internal bool KeysTaken { get; set; }
@@ -132,12 +132,25 @@ public sealed class Gui
 
     /// <summary>
     /// The GUI used the pointer this frame: it is over a widget or open popup, a modal dialog is up, or a drag that
-    /// started on the GUI is going on. The game should then ignore mouse buttons and wheel.
+    /// started on the GUI is going on. The game should then ignore mouse buttons and wheel. On the screen's GUI it also
+    /// says so while the pointer is on a <see cref="WorldCanvas"/>, and <see cref="WantsKeyboard"/> and
+    /// <see cref="WantsGamepad"/> while one of them has the keys.
     /// </summary>
-    public bool WantsPointer { get; private set; }
+    public bool WantsPointer => WorldClaims.Pointer || _wantsPointer;
+    private bool _wantsPointer;
 
     /// <summary>A text field has focus, a list is open or a modal is up: the game should ignore the keyboard.</summary>
-    public bool WantsKeyboard { get; private set; }
+    public bool WantsKeyboard => WorldClaims.Keyboard || OwnsKeyboard;
+    /// <summary><see cref="WantsKeyboard"/> without the canvases in the world.</summary>
+    internal bool OwnsKeyboard { get; private set; }
+
+    /// <summary>What the canvases in the world use, on the GUI of the screen; <see cref="WorldUi"/> sets it.</summary>
+    internal (bool Pointer, bool Keyboard, bool Gamepad) WorldClaims { get; set; }
+
+    /// <summary>Whether a press at a point of the screen is for this GUI, as it was laid out last.</summary>
+    internal bool Covers(Vector2 point) => _popup is not null || _modals.Count > 0 || Captured is not null || HitTest(point) is not null;
+    /// <summary>A dialog or a list is open, which takes every press.</summary>
+    internal bool HoldsPointer => _popup is not null || _modals.Count > 0 || Captured is not null;
 
     /// <summary>Lays out, routes the queued events in order, and lays out again so the frame draws the result.</summary>
     /// <param name="screenSize">Window size in logical units.</param>
@@ -151,9 +164,9 @@ public sealed class Gui
         if (Focused is not null && !IsInTree(Focused)) SetFocus(null);
         Hovered = _pointerInside ? HitTest(_pointer) : null;
         UpdateTooltip(deltaSeconds);
-        WantsPointer = Captured is not null || _popup is not null || _modals.Count > 0
+        _wantsPointer = Captured is not null || _popup is not null || _modals.Count > 0
             || (_pointerInside && Hovered is not null);
-        WantsKeyboard = _popup is not null || _modals.Count > 0 || Focused is TextInput;
+        OwnsKeyboard = _popup is not null || _modals.Count > 0 || Focused is TextInput;
     }
 
     private void Layout()

@@ -71,6 +71,11 @@ public sealed unsafe class Canvas2D : IGuiCanvas, IDisposable
     /// <summary>Metrics of the text font, in units of the text size.</summary>
     public IFontMetrics Font => _font;
 
+    // World canvases draw with the same font and layouts.
+    internal BakedFont BakedFont => _font;
+    internal Texture Atlas => _atlas;
+    internal PipelineLayout PipelineLayout => _pipelineLayout;
+
     /// <param name="fontPath">TrueType file to bake, or null to use the first font found in the system font folder.</param>
     internal Canvas2D(GraphicsDevice gd, IWindow window, Format outputFormat, int framesInFlight, string? fontPath = null)
     {
@@ -425,7 +430,7 @@ public sealed unsafe class Canvas2D : IGuiCanvas, IDisposable
         return set;
     }
 
-    private DescriptorSet AllocateSet(DescriptorPool pool)
+    internal DescriptorSet AllocateSet(DescriptorPool pool)
     {
         var setLayout = _setLayout;
         var allocInfo = new DescriptorSetAllocateInfo
@@ -439,7 +444,7 @@ public sealed unsafe class Canvas2D : IGuiCanvas, IDisposable
         return set;
     }
 
-    private void WriteSet(DescriptorSet set, Texture texture) => WriteSet(set, texture.Sampler, texture.View);
+    internal void WriteSet(DescriptorSet set, Texture texture) => WriteSet(set, texture.Sampler, texture.View);
 
     private void WriteSet(DescriptorSet set, Sampler sampler, ImageView view)
     {

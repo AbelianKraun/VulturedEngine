@@ -3,7 +3,7 @@ namespace Vultured;
 /// <summary>
 /// The runtime halves of a node's components: objects that exist while the matching settings do and hold what settings
 /// cannot, such as GPU resources, textures resolved from keys and simulation state. Scripts reach each one through
-/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetSprite</c>, <c>GetTilemap</c>, <c>GetSpriteAnimator</c>, <c>GetLight2D</c>, <c>GetShadowCaster2D</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetVirtualCamera</c>, <c>GetShakeSource</c>, <c>GetCamera2D</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>, <c>GetForceZone</c>, <c>GetWindZone</c>, <c>GetCable</c>, <c>GetSpringBones</c>, <c>GetPostVolume</c>, <c>GetReflectionProbe</c>, <c>GetAcousticZone</c>, <c>GetFluid</c>, <c>GetDynamicLayers</c>).
+/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetSprite</c>, <c>GetTilemap</c>, <c>GetSpriteAnimator</c>, <c>GetLight2D</c>, <c>GetShadowCaster2D</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetVirtualCamera</c>, <c>GetShakeSource</c>, <c>GetCamera2D</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>, <c>GetForceZone</c>, <c>GetWindZone</c>, <c>GetWorldCanvas</c>, <c>GetCable</c>, <c>GetSpringBones</c>, <c>GetPostVolume</c>, <c>GetReflectionProbe</c>, <c>GetAcousticZone</c>, <c>GetFluid</c>, <c>GetDynamicLayers</c>).
 /// </summary>
 internal sealed class NodeRuntime(Node node)
 {
@@ -33,6 +33,7 @@ internal sealed class NodeRuntime(Node node)
     private Camera2D? _camera2D;
     private ElectricArcState? _electricArc;
     private Cable? _cable;
+    private WorldCanvas? _worldCanvas;
 
     public MeshRenderer? MeshRenderer => node.Components?.MeshRenderer is null ? null : _meshRenderer ??= new(node);
     public Sprite? Sprite => node.Components?.Sprite is null ? null : _sprite ??= new(node);
@@ -61,6 +62,7 @@ internal sealed class NodeRuntime(Node node)
     public Camera2D? Camera2D => node.Components?.Camera2D is null ? null : _camera2D ??= new(node);
     public ElectricArcState? ElectricArc => node.Components?.ElectricArc is null ? null : _electricArc ??= new();
     public Cable? Cable => node.Components?.Cable is null ? null : _cable ??= new(node);
+    public WorldCanvas? WorldCanvas => node.Components?.WorldCanvas is null ? null : _worldCanvas ??= new(node);
 
     /// <summary>Drops the halves whose settings are gone, so a component added again starts fresh.</summary>
     public void Prune(NodeComponents? components)
@@ -98,6 +100,11 @@ internal sealed class NodeRuntime(Node node)
         {
             _cable?.Release();
             _cable = null;
+        }
+        if (components?.WorldCanvas is null)
+        {
+            _worldCanvas?.Disconnect();
+            _worldCanvas = null;
         }
     }
 

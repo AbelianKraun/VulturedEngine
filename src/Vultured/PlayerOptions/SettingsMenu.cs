@@ -70,6 +70,17 @@ public sealed partial class SettingsMenu
         window.Changed += WindowChanged;
     }
 
+    /// <summary>Another menu over the same options, on the GUI of a <see cref="WorldCanvas"/>.</summary>
+    internal SettingsMenu On(Gui gui)
+    {
+        var menu = new SettingsMenu(gui, _options, _window, _mixer, _input, _settings, _browser) { Text = Text, KeepsCursor = true };
+        menu.HiddenActions.UnionWith(HiddenActions);
+        return menu;
+    }
+
+    /// <summary>Leaves the mouse cursor as it is, also while the menu is open.</summary>
+    private bool KeepsCursor { get; init; }
+
     private void OptionsChanged(PlayerOptions options) => Refresh();
     private void WindowChanged(GameWindow window) => Refresh();
 
@@ -155,7 +166,7 @@ public sealed partial class SettingsMenu
             Rebuild();
             return;
         }
-        if (_input.Devices.Mouse is { } mouse && mouse.Cursor.CursorMode != CursorMode.Normal)
+        if (!KeepsCursor && _input.Devices.Mouse is { } mouse && mouse.Cursor.CursorMode != CursorMode.Normal)
         {
             _cursor = mouse.Cursor.CursorMode;
             mouse.Cursor.CursorMode = CursorMode.Normal;

@@ -273,7 +273,6 @@ public unsafe partial class Texture : IDisposable
     {
         var vk = _gd.Vk;
         var sampling = PipelineStageFlags2.AllGraphicsBit | PipelineStageFlags2.ComputeShaderBit;
-        ImageSubresourceRange Level(uint level) => new(ImageAspectFlags.ColorBit, level, 1, 0, 1);
 
         ImageCommands.Transition(vk, cmd, _image,
             new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, MipLevels, 0, 1),
@@ -289,6 +288,15 @@ public unsafe partial class Texture : IDisposable
             ImageExtent = new Extent3D((uint)rect.Width, (uint)rect.Height, 1),
         };
         vk.CmdCopyBufferToImage(cmd, source, _image, ImageLayout.TransferDstOptimal, 1, in copy);
+        GenerateMips(cmd);
+    }
+
+    /// <summary>Fills the levels after the first from it and makes them all readable. They must be in the transfer destination layout.</summary>
+    private protected void GenerateMips(CommandBuffer cmd)
+    {
+        var vk = _gd.Vk;
+        var sampling = PipelineStageFlags2.AllGraphicsBit | PipelineStageFlags2.ComputeShaderBit;
+        ImageSubresourceRange Level(uint level) => new(ImageAspectFlags.ColorBit, level, 1, 0, 1);
 
         int width = Width, height = Height;
         for (uint level = 1; level < MipLevels; level++)

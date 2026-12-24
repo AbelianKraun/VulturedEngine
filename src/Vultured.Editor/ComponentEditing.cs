@@ -242,6 +242,9 @@ internal static class ComponentEditing
             // The tube is drawn through a Mesh Renderer.
             (config, value) => config with { Cable = (CableSettings?)value, MeshRenderer = value is null ? config.MeshRenderer : config.MeshRenderer ?? new() },
             (node, value, _) => CheckCable(node, (CableSettings)value)),
+        new("worldCanvas", "World canvas", typeof(WorldCanvasSettings), config => config.WorldCanvas,
+            (config, value) => config with { WorldCanvas = (WorldCanvasSettings?)value },
+            (_, value, _) => ((WorldCanvasSettings)value).Validate()),
         new("windZone", "Wind zone", typeof(WindZoneSettings), config => config.WindZone,
             (config, value) => config with { WindZone = (WindZoneSettings?)value },
             (_, value, _) => ((WindZoneSettings)value).Validate()),
@@ -1056,7 +1059,7 @@ internal static class ComponentEditing
         "animator" or "springBones" or "spriteAnimator" or "tween" or "path" or "follower" => "Animation",
         "navAgent" => "Navigation",
         "audio" or "acousticZone" or "video" => "Audio and video",
-        "widget" => "UI",
+        "widget" or "worldCanvas" => "UI",
         "saveable" => "Gameplay",
         _ => throw new ArgumentException($"Component '{type.Name}' has no Add component group."),
     };
@@ -1199,6 +1202,13 @@ internal static class ComponentEditing
             "cable.in2D" => "Simulate in 2D",
             "cable.metersPerV" => "Texture repeat",
             "forceZone.followWind" or "water.followWind" => "Follow the scene's wind",
+            "worldCanvas.blockedBy" => "Blocked by layers",
+            "worldCanvas.pixelWidth" => "Resolution X (px)",
+            "worldCanvas.pixelHeight" => "Resolution Y (px)",
+            "worldCanvas.scale" => "Pixels per unit",
+            "worldCanvas.pressAction" => "Press with action",
+            "worldCanvas.lockOnPress" => "Lock when pressed",
+            "worldCanvas.showPointer" => "Draw the pointer",
             "windZone.layerMask" => "Layers it moves",
             "windZone.gustFrequency" => "Gusts per second",
             "cloth.globalWind" or "particles.globalWind" => "Feel the global wind",
@@ -1272,7 +1282,7 @@ internal static class ComponentEditing
             "material.uvRotation", "material.normalUvRotation"];
 
     private static readonly HashSet<string> DegreeFields =
-        ["decal.angleStart", "decal.angleEnd", "projector.fieldOfView", "character.slopeLimit", "character2D.slopeLimit", "vehicle.maxSteerDegrees", "water.windDirectionDegrees", "water.currentDirectionDegrees",
+        ["worldCanvas.curvature", "decal.angleStart", "decal.angleEnd", "projector.fieldOfView", "character.slopeLimit", "character2D.slopeLimit", "vehicle.maxSteerDegrees", "water.windDirectionDegrees", "water.currentDirectionDegrees",
             "postVolume.shutterAngle"];
 
     /// <summary>The unit each dimensional setting names in its label, in the "Label (unit)" form the rest of the editor uses.</summary>
@@ -1288,7 +1298,7 @@ internal static class ComponentEditing
             + "light2D.radius light2D.innerRadius light2D.height light2D.shadowSoftness pointLight.range spotLight.range areaLight.range areaLight.size fluid.size fluid.emissionRadius fluid.particleRadius fluid.bounds "
             + "virtualCamera.near virtualCamera.far virtualCamera.orthographicSize virtualCamera.followOffset virtualCamera.distance virtualCamera.shoulder "
             + "virtualCamera.collisionRadius virtualCamera.dollyStart virtualCamera.dollyEnd virtualCamera.lookAtOffset cameraShakeSource.innerRadius cameraShakeSource.radius "
-            + "springBones.groundHeight springBones.teleportDistance forceZone.size forceZone.radius forceZone.height cable.startOffset cable.endOffset cable.endNodeOffset cable.length cable.radius cable.metersPerV windZone.size windZone.radius windZone.height acousticZone.size acousticZone.radius acousticZone.blend "
+            + "springBones.groundHeight springBones.teleportDistance forceZone.size forceZone.radius forceZone.height cable.startOffset cable.endOffset cable.endNodeOffset cable.length cable.radius cable.metersPerV windZone.size windZone.radius windZone.height worldCanvas.width worldCanvas.height worldCanvas.reach worldCanvas.updateDistance acousticZone.size acousticZone.radius acousticZone.blend "
             + "camera2D.offset camera2D.deadZone camera2D.lookAheadLimit camera2D.boundsMin camera2D.boundsMax postVolume.size postVolume.radius postVolume.blendDistance postVolume.focusDistance "
             + "reflectionProbe.size reflectionProbe.radius reflectionProbe.offset reflectionProbe.blendDistance reflectionProbe.projectionSize "
             + "reflectionProbe.projectionOffset reflectionProbe.nearDistance reflectionProbe.farDistance"),

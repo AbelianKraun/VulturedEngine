@@ -154,6 +154,7 @@ internal sealed partial class EditorApp
                 _ => "Slows movement and spin; Strength is the share of speed lost per second.",
             } + " Falloff scales the strength from the centre (0) to the edge (1); without keys it is full everywhere.");
         if (current.DataType == typeof(WindZoneSettings)) ImGui.TextWrapped(WindZoneHelp(settings["mode"]?.GetValue<string>()));
+        if (current.DataType == typeof(WorldCanvasSettings)) ImGui.TextWrapped(WorldCanvasHelp(settings));
         if (current.DataType == typeof(CableSettings)) ImGui.TextWrapped(CableEditing.Help(settings));
         if (current.DataType == typeof(VirtualCameraSettings)) ImGui.TextWrapped(CameraEditing.Help(settings));
         if (current.DataType == typeof(CameraShakeSourceSettings))
@@ -308,6 +309,7 @@ internal sealed partial class EditorApp
                         or "roughness" && waves == nameof(WaterWaves.Ocean)
                     || name is "density" or "linearDrag" or "angularDrag" or "currentSpeed" or "currentDirectionDegrees"
                         && settings["buoyancy"]?.GetValue<bool>() == false);
+            case "worldCanvas": return ShowsWorldCanvasField(name, settings);
             case "virtualCamera": return CameraEditing.Shows(name, settings);
             case "windZone":
                 var blows = settings["mode"]?.GetValue<string>();
@@ -450,6 +452,7 @@ internal sealed partial class EditorApp
         "decal" => EditorIcon.Sticker,
         "mirror" => EditorIcon.MirrorRectangular,
         "worldText" => EditorIcon.Type,
+        "worldCanvas" => EditorIcon.PanelsTopLeft,
         "paint" => EditorIcon.Paintbrush,
         "dynamicLayers" => EditorIcon.Layers,
         "audio" => EditorIcon.Volume2,

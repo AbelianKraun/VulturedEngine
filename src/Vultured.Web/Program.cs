@@ -186,6 +186,7 @@ internal sealed partial class BrowserSession : IDisposable
     private Func<string, LightProfile>? _profiles;
     private readonly Canvas2D _canvas;
     private readonly Gui _gui;
+    private readonly WorldUi _worldUi;
     private readonly SilkGuiInput _guiDevices;
     private readonly GuiInput _guiInput = new();
     private readonly SceneLoading _loading;
@@ -229,6 +230,7 @@ internal sealed partial class BrowserSession : IDisposable
             RoundedMaskTexture = new Texture(GraphicsDevice.Browser, RoundedMask.Size, RoundedMask.Size, RoundedMask.Generate(),
                 srgb: false, name: "GUI rounded mask"),
         };
+        _worldUi = new WorldUi(_gui, () => _canvas.Geometry.Font) { Painter = new WebWorldCanvasPainter(_project, _canvas.Geometry) };
         _thunder = new Vultured.Audio.WeatherThunder(_audio);
         MeshRenderer.ResolveMesh = KeyMesh;
         MeshRenderer.ResolveMaterial = KeyMaterial;
@@ -250,6 +252,7 @@ internal sealed partial class BrowserSession : IDisposable
             PointerBlocked = () => _gui.WantsPointer,
             Gui = _gui,
             ToGui = position => position / _guiScale,
+            WorldUi = _worldUi,
         });
         _browserWindow = new BrowserWindow(settings.Name, device.Handheld, _gui);
         // The size and mode of the project are the desktop window's; here the canvas fills the page until a script says otherwise.
@@ -342,11 +345,12 @@ internal sealed partial class BrowserSession : IDisposable
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas, _gui,
                 item.Renderer.MaterialAsset, _project.Open, _project.OpenTexture)
             {
-                Window = Window, Options = _options, SettingsMenu = _menu,
+                Window = Window, Options = _options, SettingsMenu = _menu, WorldUi = _worldUi,
                 InputBindings = _bindings, Input = _actions, Problems = _problems, Scenes = _loading, Physics = _physics, Ground = _physics.ProbeGround, Clearance = _physics.CameraRoom, Shakes = _shakes, Videos = item.Videos, Nodes = new(nodes => AddNodes(item, nodes), nodes => RemoveNodes(item, nodes), ReadPrefab), Time = _time, SaveStore = _saves,
                 SceneAudio = item.Sounds, OpenStream = OpenAudioStream, SharedSurfaces = _physics.Surfaces, SurfaceProbe = _physics.ProbeSurface,
                 CollisionMatrix2D = _collisions, ModelReader = item.Renderer.Model,
             };
+            _worldUi.Add(scene, item.App);
             scene.Cables.ConnectToNodes(item.App);
             AddNodes(item, Scene.AuthoredNodes(scene.Root).ToArray());
             item.Scripts = ScriptSession.FromCompiled(scene, Input, item.App, BehaviourRegistry.Create);
@@ -354,6 +358,7 @@ internal sealed partial class BrowserSession : IDisposable
         }
         catch
         {
+            _worldUi.Remove(scene);
             item.Dispose();
             _saves.Remove(scene);
             throw;
@@ -381,7 +386,12 @@ internal sealed partial class BrowserSession : IDisposable
     {
         foreach (var node in nodes)
             if (node.Components?.Widget is { } settings)
-                SceneWidgets.Attach(node, SceneWidgets.Create(node, settings, key => PackageImage(key), _menu), _gui.Root, item.App.ComponentWidgets);
+            {
+                // A canvas in the world opens a menu of its own, on itself.
+                var canvas = _worldUi.CanvasOf(node, item.Scene, item.App);
+                var menu = canvas is null || settings.Kind != WidgetKind.SettingsButton ? _menu : canvas.SettingsMenu;
+                SceneWidgets.Attach(node, SceneWidgets.Create(node, settings, key => PackageImage(key), menu), _gui.Root, item.App.ComponentWidgets);
+            }
     }
 
     /// <summary>The scene's Video components, each a player bound to its node's mesh, as SceneRuntime creates them.</summary>
@@ -514,6 +524,7 @@ internal sealed partial class BrowserSession : IDisposable
     private void Remove(string name)
     {
         if (!_running.Remove(name, out var item)) return;
+        _worldUi.Remove(item.Scene);
         item.Dispose();
         _saves.Remove(item.Scene);
     }
@@ -616,6 +627,7 @@ internal sealed partial class BrowserSession : IDisposable
         (camera, var sceneWidth, var sceneHeight) = WebGpuRenderer.FitPicture(camera, Math.Max(1, width), Math.Max(1, height));
         WebGpuRenderer.BeginFrame(_project, active, _running.Values.Select(item => item.Scene), camera, sceneWidth,
             sceneHeight, _time.Total);
+        _worldUi.Draw([camera, .. _running.Values.SelectMany(item => item.Scene.Views).Select(view => view.Camera)], _canvas.Size);
         var shelter = _running[_loading.Active!].Renderer;
         var rain = active.Weather?.Current.Rain ?? 0;
         foreach (var item in _running.Values)
@@ -638,7 +650,7 @@ internal sealed partial class BrowserSession : IDisposable
     /// <summary>
     /// Routes the frame's mouse, wheel and key events to the GUI before the scripts run, as Application does. The page
     /// reports the pointer in framebuffer pixels and the GUI works in the canvas's logical units. Under a pointer lock
-    /// the cursor is hidden, so the GUI sees no pointer.
+    /// the cursor is hidden, so the screen's GUI sees no pointer and the World canvases have the middle of the screen.
     /// </summary>
     private void UpdateGui(float scale)
     {
@@ -647,15 +659,22 @@ internal sealed partial class BrowserSession : IDisposable
         _gui.Font = _canvas.Font;
         _gui.PointerIsFinger = Input.HasFinger;
         _guiDevices.PollGamepads(_gui.WantsGamepad, _time.UnscaledDelta);
-        _guiDevices.Drain(_guiInput, pointerBlocked: Input.Mice[0].Cursor.CursorMode is CursorMode.Raw or CursorMode.Disabled,
-            keyboardBlocked: false);
+        _guiDevices.Drain(_guiInput, pointerBlocked: false, keyboardBlocked: false);
         var events = _guiInput.Events;
         for (var index = 0; index < events.Count; index++)
             if (events[index].Kind is GuiEventKind.PointerMove or GuiEventKind.PointerDown or GuiEventKind.PointerUp)
                 events[index] = events[index] with { Position = events[index].Position / scale };
+        var captured = Input.Mice[0].Cursor.CursorMode is CursorMode.Raw or CursorMode.Disabled;
+        _worldUi.Route(_guiInput, _canvas.Size, captured, _running[_loading.Active!].Scene.MainCamera);
+        if (captured)
+        {
+            events.RemoveAll(static e => e.Kind is GuiEventKind.PointerMove or GuiEventKind.PointerDown or GuiEventKind.Wheel);
+            _guiInput.PointerLeave();
+        }
         // Menus keep their pace while Time.Scale slows or pauses the game.
         _gui.Update(_guiInput, _canvas.Size, _time.UnscaledDelta);
         _guiInput.Clear();
+        _worldUi.Update(_time.UnscaledDelta);
     }
 
     private static IEnumerable<WebCharacter> Characters(RunningScene item)
@@ -701,6 +720,7 @@ internal sealed partial class BrowserSession : IDisposable
         foreach (var item in _running.Values) item.Renderer.ResetGpu();
         WebGpuRenderer.ResetSharedGpu();
         WebGpuRenderer.ForgetCanvasAtlas();
+        _worldUi.Invalidate();
     }
 
     public void Dispose()

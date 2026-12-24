@@ -100,6 +100,7 @@ public sealed partial class SceneRuntime
             _animators.Remove(node);
             _nextRipple.Remove(node);
             RemoveDeformable(node);
+            if (node.Components?.WorldCanvas is not null) node.Runtime.WorldCanvas!.Disconnect();
             if (_videos.Remove(node, out var player))
             {
                 if (node.Runtime.Projector is { } projector && ReferenceEquals(projector.Video, player)) projector.Video = null;

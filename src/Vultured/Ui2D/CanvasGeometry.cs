@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
+using Vultured.Ui;
 
 namespace Vultured;
 
@@ -18,10 +19,10 @@ public readonly record struct CanvasBatch(int FirstVertex, int VertexCount, Vect
 /// The shapes, images and text of one Canvas2D frame as triangles over a baked font atlas or an image, laid out exactly
 /// as the desktop canvas lays them out. The browser player draws them in a WebGPU overlay pass.
 /// </summary>
-public sealed class CanvasGeometry
+public sealed class CanvasGeometry : IGuiCanvas
 {
     private static readonly Vector4 NoClip = new(float.NegativeInfinity, float.NegativeInfinity, float.PositiveInfinity, float.PositiveInfinity);
-    private readonly byte[] _fontData;
+    private readonly byte[] _fontData = [];
     private readonly TextBlock _block = new();
     private readonly List<CanvasVertex> _vertices = [];
     private readonly List<CanvasBatch> _batches = [];
@@ -35,6 +36,9 @@ public sealed class CanvasGeometry
         Font = Bake();
     }
 
+    /// <summary>Lays text out with a font baked for another canvas, whose atlas the renderer has already.</summary>
+    internal CanvasGeometry(BakedFont font) => (Font, Scale) = (font, 1);
+
     /// <summary>Size of the drawing surface in logical units.</summary>
     public Vector2 Size { get; private set; }
 
@@ -42,6 +46,7 @@ public sealed class CanvasGeometry
     public float Scale { get; private set; }
 
     public BakedFont Font { get; private set; }
+    IFontMetrics IGuiCanvas.Font => Font;
 
     /// <summary>Counts the atlas bakes, so the renderer uploads the atlas again when it changes.</summary>
     public int AtlasVersion { get; private set; } = 1;
@@ -49,14 +54,12 @@ public sealed class CanvasGeometry
     public IReadOnlyList<CanvasVertex> Vertices => _vertices;
     public IReadOnlyList<CanvasBatch> Batches => _batches;
     public ReadOnlySpan<CanvasVertex> VertexSpan => CollectionsMarshal.AsSpan(_vertices);
+    internal ReadOnlySpan<CanvasBatch> BatchSpan => CollectionsMarshal.AsSpan(_batches);
 
     /// <summary>Starts a frame: forgets last frame's shapes and clips, and bakes the font again when the scale changed.</summary>
     public void BeginFrame(Vector2 pixels, float scale)
     {
-        _vertices.Clear();
-        _batches.Clear();
-        _clips.Clear();
-        _clip = NoClip;
+        Clear();
         scale = scale > 0 && float.IsFinite(scale) ? scale : 1;
         if (Math.Abs(scale - Scale) >= 1e-3f)
         {
@@ -65,6 +68,21 @@ public sealed class CanvasGeometry
             AtlasVersion++;
         }
         Size = pixels / Scale;
+    }
+
+    /// <summary>As <see cref="BeginFrame(Vector2, float)"/> with a font baked elsewhere, whose nearest size any scale draws with.</summary>
+    internal void BeginFrame(Vector2 pixels, float scale, BakedFont font)
+    {
+        Clear();
+        (Scale, Font, Size) = (scale, font, pixels / scale);
+    }
+
+    private void Clear()
+    {
+        _vertices.Clear();
+        _batches.Clear();
+        _clips.Clear();
+        _clip = NoClip;
     }
 
     private BakedFont Bake() => new(_fontData, [.. BakedFont.DefaultSizes.Select(s => Math.Max(4, (int)MathF.Round(s * Scale)))]);

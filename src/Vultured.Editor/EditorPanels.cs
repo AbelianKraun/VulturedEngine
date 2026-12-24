@@ -349,7 +349,7 @@ internal sealed partial class EditorApp
         { Fluid: not null } => EditorIcon.GlassWater,
         { WindZone: not null } => EditorIcon.Wind,
         { Path: not null } or { Follower: not null } or { Cable: not null } => EditorIcon.Spline,
-        { Widget: not null } => EditorIcon.PanelsTopLeft,
+        { Widget: not null } or { WorldCanvas: not null } => EditorIcon.PanelsTopLeft,
         { WorldText: not null } => EditorIcon.Type,
         { Animator: not null } => EditorIcon.Box,
         _ when node.Components?.MeshRenderer is not null => EditorIcon.Box,
