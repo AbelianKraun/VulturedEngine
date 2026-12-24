@@ -505,4 +505,27 @@ public sealed class GltfExportTests : IDisposable
         Assert.Equal(["Tower", "Block 0", "Block 1", "Block 2"], back.Nodes.Select(node => node.Name));
         Assert.Equal((new Vector3(0.5f, 2, 0), 1f), (back.Nodes[3].Translation, back.Materials[back.Meshes[back.Nodes[3].Mesh].Primitives[0].Material].BaseColor.X));
     }
+
+    [Fact]
+    public void The_sample_script_writes_the_node_as_the_player_left_it()
+    {
+        var scene = new Scene();
+        var app = Run(scene);
+        var tower = scene.Root.Add(new Node("Tower"));
+        app.AddBehaviour<Builder>(tower);
+        var time = new Time();
+        time.Advance(1f / 60);
+        ((SceneRuntime)_open[^1]).Update(time);
+        var script = app.AddBehaviour<ModelExportScript>(tower);
+        script.File = Path.Combine(_folder.FullName, "tower.glb");
+        Assert.Equal((4, 3), (script.Export().Nodes, script.Export().Meshes));
+
+        tower.Children[1].Visible = false;
+        script.Settings = script.Settings with { Scale = 100 };
+        script.Export();
+
+        var back = GltfImporter.Import(script.File);
+        // The scale is a node of its own above the exported one.
+        Assert.Equal(["Tower", "Tower", "Block 0", "Block 2"], back.Nodes.Select(node => node.Name));
+    }
 }

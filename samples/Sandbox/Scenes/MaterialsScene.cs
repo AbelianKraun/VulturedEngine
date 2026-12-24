@@ -167,6 +167,7 @@ internal sealed partial class MaterialsScene : DemoScene
         var group = Scene.Root.Add(new Node("Model import"));
         group.Transform.Position = ModelOrigin;
         _model = _runtime.App.AddBehaviour<ModelImportScript>(group);
+        _runtime.App.AddBehaviour<ModelExportScript>(group);
         Add("Model import floor", Shared.Cube, Paint(new Vector4(0.34f, 0.36f, 0.38f, 1), roughness: 0.9f),
             ModelOrigin - new Vector3(0, 0.05f, 0), new Vector3(16, 0.1f, 10));
     }
