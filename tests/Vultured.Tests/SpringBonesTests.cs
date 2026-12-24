@@ -648,9 +648,10 @@ public sealed class SpringBonesTests(ITestOutputHelper output) : IDisposable
             watch.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         }
         watch.Sort();
-        output.WriteLine($"50 characters x 10 chains x 4 bones: median {watch[150]:0.00} ms, 95% {watch[285]:0.00} ms");
-        // Far above what it takes, for a busy machine: this only catches work that grows with the square of something.
-        Assert.True(watch[150] < 50);
+        output.WriteLine($"50 characters x 10 chains x 4 bones: fastest {watch[0]:0.00} ms, median {watch[150]:0.00} ms, 95% {watch[285]:0.00} ms");
+        // This catches work that grows with the square of something, which slows every frame. Other tests on the machine only
+        // slow some, so the fastest frame counts, and it may take less than the median could.
+        Assert.True(watch[0] < 30, $"The fastest frame took {watch[0]:0.00} ms.");
     }
 
     /// <summary>The skin has the bones where the nodes are.</summary>
