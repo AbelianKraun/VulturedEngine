@@ -38,10 +38,11 @@ internal sealed partial class WaterScene : DemoScene
     private SceneRuntime _runtime = null!;
     private bool _drop;
     private bool _tankView;
+    private Diver _diver = null!;
 
     public override string Name => "water";
     public override string Description =>
-        "One sea with FFT, stylized and Gerstner waves, floating bodies, a boat to drive, buoys, a flowing river, a quay with a pool and puddles rippled by rain, scripts and physics, and a tank of simulated liquid. J switches to physical twilight, T looks at the tank.";
+        "One sea with FFT, stylized and Gerstner waves, floating bodies, a boat to drive, buoys, a flowing river, a quay with a pool and puddles rippled by rain, scripts and physics, and a tank of simulated liquid. J switches to physical twilight, T looks at the tank, K dives to a sunken colonnade.";
 
     protected override void OnLoad()
     {
@@ -103,6 +104,7 @@ internal sealed partial class WaterScene : DemoScene
         _runtime.App.AddBehaviour<RainyQuay>(Scene.Root.Add(new Node("Quay script")));
         _runtime.App.AddBehaviour<FluidTankDemo>(Scene.Root.Add(new Node("Tank script")));
         _runtime.App.AddBehaviour<WindySea>(Scene.Root.Add(new Node("Wind script")));
+        _diver = _runtime.App.AddBehaviour<Diver>(Scene.Root.Add(new Node("Dive script")));
     }
 
     /// <summary>
@@ -406,8 +408,9 @@ internal sealed partial class WaterScene : DemoScene
         }
         DrawHint(_tankView
             ? $"T  Back to the quay    Y  Tap on / off    U  Splash    I  Water / syrup    O  Reset the tank    |    {FluidTankDemo.Describe(Scene)}"
+            : _diver.At != Diver.Station.Quay ? $"K  Dive on    L  Caustics    C  Clear / murky    N  Muffled sound    |    {_diver.Status}"
             : _boat.Watched ? $"Arrows  Throttle and rudder    X  Back to the quay    V  Sea current    |    {_boat.Status}"
-            : $"1–3  Sea waves    F  Drop a sphere    G  Splash the buoy    B  Pool dive    P  Drain / fill the puddle    M  Mirror puddles    R  Rain    T  Liquid tank    X  Boat    V  Sea current    H  Sea follows the wind    |    {_sea.Settings.Preset}, {Scene.Weather!.Preset}");
+            : $"1–3  Sea waves    F  Drop a sphere    G  Splash the buoy    B  Pool dive    P  Drain / fill the puddle    M  Mirror puddles    R  Rain    T  Liquid tank    X  Boat    V  Sea current    H  Sea follows the wind    K  Dive    |    {_sea.Settings.Preset}, {Scene.Weather!.Preset}");
     }
 }
 

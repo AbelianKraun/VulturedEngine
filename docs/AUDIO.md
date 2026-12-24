@@ -70,6 +70,8 @@ App.Mixer.TransitionTo("Paused", 0.4f);       // seconds
 App.Mixer.TransitionTo(null, 0.4f);           // back to the buses
 ```
 
+While the listener is under water, the snapshot named `Underwater`, or a built-in one that muffles the sound, comes on top of the one you chose. See [Underwater](UNDERWATER.md#sound).
+
 Transitions run in real time, so they work while `App.Time.Scale` is 0. The panel makes snapshots too, and tries them during Play.
 
 ### Ducking
