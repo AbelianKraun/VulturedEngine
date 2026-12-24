@@ -66,7 +66,9 @@ These always use the full mesh:
 
 - ray casts, picking, colliders taken from the mesh, lightmap baking and glTF export
 - a material that moves vertices, with `vertexOffset` in its [shader](SHADERS.md) or with tessellation, unless a level is forced
+- a mesh whose [morph targets](ANIMATION.md#morph-targets) have a weight, unless a level is forced. It takes levels again when every weight is 0
 - a mesh that a simulation moves, such as cloth
+- a mesh with baked light, or with dynamic layers that have to unwrap it: it draws from a copy without levels, also when one is forced
 
 A mesh whose triangles share no vertices, as in many flat-shaded files, has nothing to simplify: turn on **Weld vertices**, or **Calculate** its normals with a wide **Smoothing angle**. The report shows a mesh that got no level.
 

@@ -156,7 +156,7 @@ internal sealed class MorphState(MorphGeometry geometry)
     private readonly float[] _weights = new float[geometry.Count];
     private readonly float[] _next = new float[geometry.Count];
     private readonly float[] _clip = new float[geometry.Count];
-    private readonly List<ActiveMorph> _active = [];
+    private readonly List<ActiveMorph> _active = [], _before = [];
     private readonly List<MorphTargets> _controls = [];
     private float _under = 1;
 
@@ -166,7 +166,7 @@ internal sealed class MorphState(MorphGeometry geometry)
     /// <summary>The targets that count, <see cref="MorphTargets.MaxActive"/> at most: those that move the mesh farthest.</summary>
     public ReadOnlySpan<ActiveMorph> Active => CollectionsMarshal.AsSpan(_active);
 
-    /// <summary>Changes with every weight.</summary>
+    /// <summary>Changes with what is drawn: the <see cref="Active"/> targets and their weights.</summary>
     public long Version { get; private set; }
 
     /// <summary>How far the active targets move a vertex at most.</summary>
@@ -187,8 +187,17 @@ internal sealed class MorphState(MorphGeometry geometry)
         for (var target = 0; target < _next.Length; target++) _next[target] = Evaluate(target, scripts: true);
         if (_next.AsSpan().SequenceEqual(_weights)) return;
         _next.CopyTo(_weights, 0);
-        Version++;
         Select();
+    }
+
+    /// <summary>Takes the weights of the same targets on another copy of the mesh.</summary>
+    /// <returns>This, for the copy to draw with.</returns>
+    public MorphState Follow(MorphState other)
+    {
+        if (other._weights.AsSpan().SequenceEqual(_weights)) return this;
+        other._weights.CopyTo(_weights, 0);
+        Select();
+        return this;
     }
 
     /// <summary>The weights of the file and the components, without what plays over them.</summary>
@@ -196,6 +205,13 @@ internal sealed class MorphState(MorphGeometry geometry)
     {
         Gather(node);
         return [.. Enumerable.Range(0, _weights.Length).Select(Authored)];
+    }
+
+    /// <summary>The weight of a target that an expression shows over: that of the file, the components and the clips.</summary>
+    public float Under(Node node, int target)
+    {
+        Gather(node);
+        return Authored(target) * _under + _clip[target];
     }
 
     /// <summary>The weight a target would have without what scripts set.</summary>
@@ -234,6 +250,8 @@ internal sealed class MorphState(MorphGeometry geometry)
 
     private void Select()
     {
+        _before.Clear();
+        _before.AddRange(_active);
         _active.Clear();
         for (var target = 0; target < _weights.Length; target++)
             if (MathF.Abs(_weights[target]) > 1e-4f && geometry.Range(target).Count > 0) _active.Add(new(target, _weights[target]));
@@ -242,6 +260,8 @@ internal sealed class MorphState(MorphGeometry geometry)
             _active.Sort((a, b) => Pull(b).CompareTo(Pull(a)) is not 0 and var order ? order : a.Target.CompareTo(b.Target));
             _active.RemoveRange(MorphTargets.MaxActive, _active.Count - MorphTargets.MaxActive);
         }
+        if (CollectionsMarshal.AsSpan(_active).SequenceEqual(CollectionsMarshal.AsSpan(_before))) return;
+        Version++;
         Reach = 0;
         foreach (var active in _active) Reach += Pull(active);
 

@@ -326,6 +326,7 @@ public sealed class SurfaceTexels
         var lightmap = mesh.LightmapUvs is { } uv1 && uv1.Length == vertices.Count ? uv1 : null;
         List<Vector2> uvs = [];
         List<Vector2> lightmapUvs = [];
+        List<int> sources = [];
         var split = new Dictionary<long, uint>();
         for (var t = 0; t < triangles; t++)
         for (var k = 0; k < 3; k++)
@@ -337,6 +338,7 @@ public sealed class SurfaceTexels
             {
                 split.Add(key, index = (uint)result.Vertices.Count);
                 result.Vertices.Add(vertices[source]);
+                sources.Add(source);
                 if (skinned) result.SkinWeights.Add(mesh.SkinWeights[source]);
                 if (lightmap is not null) lightmapUvs.Add(lightmap[source]);
                 var q = Project(vertices[source].Position, axis[t]);
@@ -345,7 +347,10 @@ public sealed class SurfaceTexels
             result.Indices.Add(index);
         }
         if (lightmap is not null) result.LightmapUvs = [.. lightmapUvs];
+        result.MorphTargets = [.. mesh.MorphTargets.Select(target => new ImportedMorphTarget(Split(target.Positions), Split(target.Normals), Split(target.Tangents)) { Name = target.Name })];
         return (result, [.. uvs]);
+
+        Vector3[] Split(Vector3[] offsets) => offsets.Length == 0 ? [] : [.. sources.Select(source => offsets[source])];
     }
 
     /// <summary>Which texels each triangle covers in layer space, and what lies there.</summary>

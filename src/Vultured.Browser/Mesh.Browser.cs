@@ -27,7 +27,7 @@ public sealed partial class Mesh
         LocalBox = vertices.IsEmpty ? default : Aabb.FromVertices(vertices);
         VertexCount = vertices.Length;
         IndexCount = (uint)data.Indices.Count;
-        Lods = data.Lods;
+        Lods = [.. data.Lods];
     }
 
     /// <summary>A read-only mesh over <paramref name="data"/>, kept as <see cref="Source"/> for ray queries, as on desktop.</summary>

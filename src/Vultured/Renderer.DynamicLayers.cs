@@ -24,6 +24,8 @@ public sealed unsafe partial class Renderer
         public GpuBuffer Data { get; } = data;
         /// <summary>The unwrapped copy of the node's mesh, when the layers split its vertices.</summary>
         public Mesh? Mesh { get; } = mesh;
+        /// <summary>The weights of the node's mesh on <see cref="Mesh"/>.</summary>
+        public MorphState? Morph { get; } = mesh?.Morphs is { } morphs ? new(morphs) : null;
         public Texture?[] Patterns { get; } = patterns;
         public (object, int) Textures { get; set; }
         public DynamicLayersDraw? Draw { get; set; }
@@ -58,7 +60,11 @@ public sealed unsafe partial class Renderer
                 gpu.Draw = new(set);
                 gpu.Textures = item.TextureSource;
             }
-            items[i] = item with { Mesh = gpu.Mesh ?? item.Mesh, Layers = gpu.Draw, Morph = gpu.Mesh is null ? item.Morph : null };
+            items[i] = item with { Layers = gpu.Draw };
+            if (gpu.Mesh is not { } unwrapped) continue;
+            // The copy has vertices of its own, and no levels of detail refer to them.
+            surface.Node.MeshRenderer?.DrawFull();
+            items[i] = items[i] with { Mesh = unwrapped, Morph = item.Morph is { } morph ? gpu.Morph?.Follow(morph) : null, Lod = 0, ShadowLod = 0 };
         }
         if (_layerSurfaces.Count == _usedLayerSurfaces.Count) return;
         foreach (var stale in _layerSurfaces.Keys.Where(surface => !_usedLayerSurfaces.Contains(surface)).ToArray())

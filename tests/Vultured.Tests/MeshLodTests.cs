@@ -194,6 +194,37 @@ public sealed class MeshLodTests
     }
 
     [Fact]
+    public void Coordinates_that_are_not_numbers_do_not_spoil_the_levels()
+    {
+        var ball = Ball();
+        for (var index = 0; index < ball.Vertices.Count; index += 5)
+            ball.Vertices[index] = ball.Vertices[index] with { TexCoord = new(float.NaN), Tangent = new(float.NaN) };
+        ball.GenerateLods();
+        Assert.InRange(ball.Lods.Count, 2, 3);
+        Assert.All(ball.Lods, lod =>
+        {
+            Assert.InRange(lod.Error, 0, 0.1f);
+            Assert.InRange(lod.ScreenSize, 0, 100);
+            Assert.InRange(Deviation(ball, lod.Indices, point => MathF.Abs(point.Length() - 1)), 0, 0.2f);
+        });
+        using var cooked = new MemoryStream();
+        var model = new ImportedModel("Ball", [new("Ball", default, Quaternion.Identity, Vector3.One, 0, [], -1, -1)], [0], [new("Ball", [new(ball, -1)])], [], [], [], []);
+        NativeAssetFile.Write(cooked, new ModelAsset(model));
+        cooked.Position = 0;
+        Assert.Equal(ball.Lods.Count, ((ModelAsset)NativeAssetFile.Read(cooked)).Model.Meshes[0].Primitives[0].Data.Lods.Count);
+    }
+
+    [Fact]
+    public void A_mesh_does_not_change_with_the_data_it_was_made_from()
+    {
+        var ball = Ball();
+        ball.GenerateLods();
+        using var mesh = new Mesh(null, ball, MeshUsage.Static);
+        ball.GenerateLods(new() { Levels = 1 });
+        Assert.Equal(3, mesh.Lods.Count);
+    }
+
+    [Fact]
     public void An_editable_mesh_keeps_its_levels_until_its_triangles_change()
     {
         var ball = Ball();

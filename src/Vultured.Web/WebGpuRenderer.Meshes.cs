@@ -47,16 +47,20 @@ internal sealed partial class WebGpuRenderer
     }
 
     /// <summary>The WebGPU mesh of one renderer in the shape its morph targets give it now.</summary>
-    private static int MorphedMesh(MorphState morph, Mesh mesh, MeshData data)
+    private static int MorphedMesh(MorphState morph, long meshVersion, MeshData data)
     {
-        if (!MorphedMeshes.TryGetValue(morph, out var drawn) || drawn.MeshVersion != mesh.VertexVersion || drawn.Gpu.Version != morph.Version)
+        if (!MorphedMeshes.TryGetValue(morph, out var drawn) || drawn.MeshVersion != meshVersion)
         {
             var (vertices, indices) = Pack(data, morph);
-            var gpu = drawn.Gpu;
-            if (gpu is null) gpu = new GpuMesh(AddMesh(vertices, indices), morph.Version);
-            else UpdateMesh(gpu.Id, vertices, indices);
+            var gpu = drawn.Gpu ?? new GpuMesh(AddMesh(vertices, indices), morph.Version);
+            if (drawn.Gpu is not null) UpdateMesh(gpu.Id, vertices, indices);
             gpu.Version = morph.Version;
-            MorphedMeshes[morph] = drawn = (gpu, mesh.VertexVersion);
+            MorphedMeshes[morph] = drawn = (gpu, meshVersion);
+        }
+        else if (drawn.Gpu.Version != morph.Version)
+        {
+            UpdateMeshVertices(drawn.Gpu.Id, PackVertices(data, morph));
+            drawn.Gpu.Version = morph.Version;
         }
         drawn.Gpu.Idle = 0;
         return drawn.Gpu.Id;
@@ -96,7 +100,10 @@ internal sealed partial class WebGpuRenderer
     }
 
     /// <summary>The vertex and index bytes the mesh shader reads: glTF ushort joint indices and float32 weights fill the last 24 bytes of each vertex.</summary>
-    private static (byte[] Vertices, byte[] Indices) Pack(MeshData mesh, MorphState? morph = null)
+    private static (byte[] Vertices, byte[] Indices) Pack(MeshData mesh, MorphState? morph = null) =>
+        (PackVertices(mesh, morph), MemoryMarshal.AsBytes(Mesh.WithLods(mesh)).ToArray());
+
+    private static byte[] PackVertices(MeshData mesh, MorphState? morph)
     {
         var shaped = CollectionsMarshal.AsSpan(mesh.Vertices);
         if (morph is not null)
@@ -108,7 +115,7 @@ internal sealed partial class WebGpuRenderer
         var skinned = mesh.SkinWeights.Count == vertices.Length;
         for (var i = 0; i < vertices.Length; i++)
             vertices[i] = new(shaped[i], skinned ? mesh.SkinWeights[i] : default);
-        return (MemoryMarshal.AsBytes(vertices.AsSpan()).ToArray(), MemoryMarshal.AsBytes(Mesh.WithLods(mesh)).ToArray());
+        return MemoryMarshal.AsBytes(vertices.AsSpan()).ToArray();
     }
 
     /// <summary>The indices of a mesh's level of detail that a draw takes, and those of its shadows. An empty range is the whole mesh.</summary>
@@ -122,6 +129,9 @@ internal sealed partial class WebGpuRenderer
             return new((int)drawn.First, (int)drawn.Count, (int)shadow.First, (int)shadow.Count, renderer.Lod + 1);
         }
     }
+
+    [JSImport("updateMeshVertices", "vulturedWeb")]
+    private static partial void UpdateMeshVertices(int mesh, byte[] vertices);
 
     [JSImport("updateMesh", "vulturedWeb")]
     private static partial void UpdateMesh(int mesh, byte[] vertices, byte[] indices);

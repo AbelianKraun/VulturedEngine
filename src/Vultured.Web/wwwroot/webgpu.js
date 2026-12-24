@@ -2676,6 +2676,9 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
                 write("index", indices, GPUBufferUsage.INDEX, "Vultured Web indices");
                 mesh.indexCount = indices.byteLength / 4;
             },
+            updateMeshVertices(id, vertices) {
+                device.queue.writeBuffer(meshes.get(id).vertex, 0, vertices);
+            },
             releaseMesh(id) {
                 const mesh = meshes.get(id);
                 mesh.vertex.destroy();

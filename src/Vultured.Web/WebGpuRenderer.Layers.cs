@@ -19,12 +19,17 @@ internal sealed partial class WebGpuRenderer
     private static byte[] _upload = new byte[4096];
     private static int _uploadLength;
 
-    private sealed class GpuLayers(int id, int generation, int mesh)
+    private sealed class GpuLayers(int id, int generation, MeshData? unwrapped)
     {
         public int Id { get; } = id;
         public int Generation { get; } = generation;
         /// <summary>The unwrapped copy of the node's mesh, 0 when the layers use the mesh's own UVs.</summary>
-        public int Mesh { get; } = mesh;
+        public int Mesh { get; } = unwrapped is null ? 0 : Upload(unwrapped);
+        private readonly MorphState? _morph = MorphGeometry.Create(unwrapped?.Vertices.Count ?? 0, unwrapped?.MorphTargets ?? []) is { } morphs ? new(morphs) : null;
+
+        /// <summary>The copy to draw, in the shape that the morph targets of the node's mesh give it now.</summary>
+        public int Draw(MeshRenderer? renderer) =>
+            _morph is not null && renderer?.RefreshMorphs() is { } morph ? MorphedMesh(_morph.Follow(morph), 0, unwrapped!) : Mesh;
     }
 
     /// <summary>The WebGPU resources of a Dynamic layers surface, rebuilt when it was, with its changed rectangles sent.</summary>
@@ -52,7 +57,7 @@ internal sealed partial class WebGpuRenderer
                 texture.Dirty.Clear();
                 texture.Dirty.Add(new TexelRect(0, 0, texture.Width, texture.Height));
             }
-            _layerSurfaces[surface] = gpu = new GpuLayers(id, surface.Generation, texels.Remapped is { } remapped ? Upload(remapped) : 0);
+            _layerSurfaces[surface] = gpu = new GpuLayers(id, surface.Generation, texels.Remapped);
         }
         _rects.Clear();
         _uploadLength = 0;

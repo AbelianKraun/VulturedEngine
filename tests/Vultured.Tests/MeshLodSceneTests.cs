@@ -134,10 +134,13 @@ public sealed class MeshLodSceneTests : IDisposable
         private readonly ScriptSession _session;
         private readonly Mesh _mesh;
 
-        public Stage(Behaviour? script = null)
+        public Stage(Behaviour? script = null, MeshData? ball = null)
         {
-            var ball = MeshData.Sphere(1, 64, 32);
-            ball.GenerateLods();
+            if (ball is null)
+            {
+                ball = MeshData.Sphere(1, 64, 32);
+                ball.GenerateLods();
+            }
             _mesh = new Mesh(null, ball, MeshUsage.Static);
             Node = Scene.Root.Add(new Node("Ball"));
             Node.AddMeshRenderer(_mesh);
@@ -205,6 +208,25 @@ public sealed class MeshLodSceneTests : IDisposable
         Assert.Equal(stage.Last, stage.At(2.5f));
         forced = null;
         Assert.Equal(0, stage.At(2.5f));
+    }
+
+    [Fact]
+    public void A_morphing_mesh_draws_all_its_vertices_until_the_weights_are_back_at_zero()
+    {
+        var ball = MeshData.Sphere(1, 64, 32);
+        ball.AddMorphTarget("bump", vertex => vertex.Position * 1.5f);
+        ball.GenerateLods();
+        Assert.Equal(3, ball.Lods.Count);
+        var weight = 0f;
+        using var stage = new Stage(new Script(script => script.Node.Runtime.MorphTargets["bump"] = weight), ball);
+        Assert.Equal(stage.Last, stage.At(900));
+        weight = 0.5f;
+        Assert.Equal(0, stage.At(900));
+        stage.Ball.ForcedLod = 2;
+        Assert.Equal(2, stage.At(900));
+        stage.Ball.ForcedLod = null;
+        weight = 0;
+        Assert.Equal(stage.Last, stage.At(900));
     }
 
     [Fact]

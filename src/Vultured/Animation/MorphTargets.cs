@@ -81,14 +81,11 @@ public sealed class MorphTargets
     /// <exception cref="ArgumentException">No mesh has the target.</exception>
     public float Get(string target)
     {
-        Require(target);
-        foreach (var (node, geometry) in _meshes)
-            if (geometry is not null && Array.IndexOf(geometry.Names, target) is >= 0 and var index && node.MeshRenderer?.MorphState is { } state)
-            {
-                state.Refresh(node);
-                return state.Weights[index];
-            }
-        return 0;
+        return Of(target, static (state, node, index) =>
+        {
+            state.Refresh(node);
+            return state.Weights[index];
+        });
     }
 
     /// <inheritdoc cref="Get(string)"/>
@@ -152,14 +149,17 @@ public sealed class MorphTargets
     /// <summary>Lets go of the expression that plays, over <paramref name="blend"/> seconds.</summary>
     public void Stop(float blend = 0.2f) => Blend(null, 0, blend);
 
-    /// <summary>Keeps the weights as they are now as an expression of the <see cref="Settings"/>, in place of one with the same name.</summary>
+    /// <summary>
+    /// Keeps the weights as they are now as an expression of the <see cref="Settings"/>, in place of one with the same name. It
+    /// holds a target at 0 where the settings, the file or a clip give it a weight.
+    /// </summary>
     /// <param name="blend">Seconds the expression takes to come and go.</param>
     public MorphExpression SaveExpression(string name, float blend = 0.2f)
     {
         var expression = new MorphExpression
         {
             Name = name, Blend = blend,
-            Weights = [.. Names.Select(target => new MorphWeight(target, Get(target))).Where(item => item.Weight != 0)],
+            Weights = [.. Names.Select(target => new MorphWeight(target, Get(target))).Where(item => item.Weight != 0 || Of(item.Target, static (state, node, index) => state.Under(node, index)) != 0)],
         };
         var known = Settings.Expressions ?? [];
         var index = Array.FindIndex(known, other => other.Name == name);
@@ -187,12 +187,15 @@ public sealed class MorphTargets
     }
 
     /// <summary>The weight that a target would have without <see cref="Set(string, float)"/>.</summary>
-    internal float Below(string target)
+    internal float Below(string target) => Of(target, static (state, node, index) => state.Below(node, index));
+
+    /// <summary>Reads a weight of a target on the first mesh that has it.</summary>
+    private float Of(string target, Func<MorphState, Node, int, float> read)
     {
         Require(target);
         foreach (var (node, geometry) in _meshes)
             if (geometry is not null && Array.IndexOf(geometry.Names, target) is >= 0 and var index && node.MeshRenderer?.MorphState is { } state)
-                return state.Below(node, index);
+                return read(state, node, index);
         return 0;
     }
 

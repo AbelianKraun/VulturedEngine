@@ -183,11 +183,14 @@ public sealed class MeshRenderer
     /// <param name="share">The biased height of the mesh as a share of the picture's.</param>
     internal void ChooseLod(IReadOnlyList<MeshLod> lods, float share, int shadowOffset)
     {
-        // A level lacks vertices that a shader moves, and a simulated surface is another mesh.
-        var full = DrivenBy is not null || ForcedLod is null && MovesVertices;
+        // A level lacks vertices that a shader or a morph target moves, and a simulated surface is another mesh.
+        var full = DrivenBy is not null || ForcedLod is null && (MovesVertices || RefreshMorphs() is not null);
         _lod = full ? 0 : ForcedLod is { } forced ? Math.Clamp(forced, 0, lods.Count) : MeshLods.Choose(lods, share, _lod);
         ShadowLod = full ? 0 : Math.Clamp(_lod + Math.Max(0, shadowOffset), 0, lods.Count);
     }
+
+    /// <summary>The frame draws a copy of the mesh that has no levels, such as one with baked light.</summary>
+    internal void DrawFull() => (_lod, ShadowLod) = (0, 0);
 
     /// <summary>
     /// What the node draws: the material's values, those of its parents where it is an instance, under this node's

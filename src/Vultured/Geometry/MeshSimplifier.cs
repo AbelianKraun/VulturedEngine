@@ -175,8 +175,8 @@ internal sealed class MeshSimplifier
             if (_dead[triangle]) continue;
             var (a, b, c) = (_corners[triangle * 3], _corners[triangle * 3 + 1], _corners[triangle * 3 + 2]);
             surface += Vector3.Cross(_positions[_place[b]] - _positions[_place[a]], _positions[_place[c]] - _positions[_place[a]]).Length();
-            texture += Area(_mesh.Vertices[a].TexCoord, _mesh.Vertices[b].TexCoord, _mesh.Vertices[c].TexCoord);
-            if (_mesh.LightmapUvs is { } uvs) lightmap += Area(uvs[a], uvs[b], uvs[c]);
+            texture += Finite(Area(_mesh.Vertices[a].TexCoord, _mesh.Vertices[b].TexCoord, _mesh.Vertices[c].TexCoord));
+            if (_mesh.LightmapUvs is { } uvs) lightmap += Finite(Area(uvs[a], uvs[b], uvs[c]));
         }
         var uvScale = texture > 1e-12 ? UvScale * (float)Math.Sqrt(surface / texture) : 0;
         var lightmapScale = lightmap > 1e-12 ? LightmapScale * (float)Math.Sqrt(surface / lightmap) : 0;
@@ -191,7 +191,12 @@ internal sealed class MeshSimplifier
             (vertex.Color * ColorScale).CopyTo(target[7..]);
             if (i < _mesh.SkinWeights.Count) (Signature(_mesh.SkinWeights[i]) * SkinScale).CopyTo(target[11..]);
         }
+        // Exporters write NaN where a face has no texture coordinates. One of them would spoil every cost it adds to.
+        foreach (ref var value in values.AsSpan())
+            if (!float.IsFinite(value)) value = 0;
         return values;
+
+        static double Finite(double area) => double.IsFinite(area) ? area : 0;
 
         static double Area(Vector2 a, Vector2 b, Vector2 c) => Math.Abs((double)(b.X - a.X) * (c.Y - a.Y) - (double)(b.Y - a.Y) * (c.X - a.X));
 

@@ -392,11 +392,11 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             var lod = LodRanges.Of(renderer, mesh);
             if (part is null)
             {
-                DrawPart(morph is null ? ScriptMesh(mesh) : MorphedMesh(morph, mesh, mesh.Geometry), Reached(mesh.LocalBox, morph), false, imported, surface, cable is null ? node.WorldMatrix : Matrix4x4.Identity, [], camera, video, runtime, node.LayerMask, LightChannels.Of(node), parameters, renderer.GroundMarks, lod);
+                DrawPart(morph is null ? ScriptMesh(mesh) : MorphedMesh(morph, mesh.VertexVersion, mesh.Geometry), Reached(mesh.LocalBox, morph), false, imported, surface, cable is null ? node.WorldMatrix : Matrix4x4.Identity, [], camera, video, runtime, node.LayerMask, LightChannels.Of(node), parameters, renderer.GroundMarks, lod);
                 continue;
             }
             if (part.Mesh == 0 && morph is null) part.Mesh = Upload(part.Data);
-            var drawn = morph is null ? part.Mesh : MorphedMesh(morph, mesh, part.Data);
+            var drawn = morph is null ? part.Mesh : MorphedMesh(morph, mesh.VertexVersion, part.Data);
             var bounds = Reached(part.Bounds, morph);
             var skinned = part.Data.SkinWeights.Count == part.Data.Vertices.Count;
             // A skinned primitive's joints place it in its Animator's space, as on desktop.
@@ -457,7 +457,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         {
             var gpu = PrepareLayers(surface);
             (layers, layerCount) = (gpu.Id, surface.Layers.Count);
-            if (gpu.Mesh != 0) (mesh, lod) = (gpu.Mesh, default);
+            if (gpu.Mesh != 0) (mesh, lod) = (gpu.Draw(surface.Node.MeshRenderer), default);
         }
         var maps = imported?.Maps;
         var normal = runtime.Normal is { IsDisposed: false } normalTexture ? TextureId(assets, normalTexture)

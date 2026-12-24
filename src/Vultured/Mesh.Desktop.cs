@@ -71,7 +71,7 @@ public sealed partial class Mesh
     /// <param name="morphWeights">What the file gives the morph targets where nothing else does.</param>
     internal static Mesh Create(GraphicsDevice gd, MeshData data, IReadOnlyList<float>? morphWeights) =>
         new(gd, CollectionsMarshal.AsSpan(data.Vertices), WithLods(data),
-            CollectionsMarshal.AsSpan(data.SkinWeights)) { Source = data, IndexCount = (uint)data.Indices.Count, Lods = data.Lods, Morphs = MorphGeometry.Create(data.Vertices.Count, data.MorphTargets, morphWeights) };
+            CollectionsMarshal.AsSpan(data.SkinWeights)) { Source = data, IndexCount = (uint)data.Indices.Count, Lods = [.. data.Lods], Morphs = MorphGeometry.Create(data.Vertices.Count, data.MorphTargets, morphWeights) };
 
     partial void GeometryChanged() => _bakeHash = null;
 
@@ -92,7 +92,7 @@ public sealed partial class Mesh
             var data = Source!;
             // Vulkan has no empty buffers: an empty mesh uploads one unused element.
             ReadOnlySpan<Vertex> vertices = data.Vertices.Count == 0 ? [default] : CollectionsMarshal.AsSpan(data.Vertices);
-            var indices = data.Indices.Count == 0 ? [0u] : WithLods(data);
+            var indices = data.Indices.Count == 0 ? [0u] : AllIndices;
             var (oldVertices, oldIndices) = (_vertices, _indices);
             _vertices = GpuBuffer.CreateWithData(gd, vertices, BufferUsageFlags.VertexBufferBit | RayGeometry.Usage(gd), "Editable vertices");
             _indices = GpuBuffer.CreateWithData(gd, indices, BufferUsageFlags.IndexBufferBit | RayGeometry.Usage(gd), "Editable indices");
@@ -120,7 +120,7 @@ public sealed partial class Mesh
             var gd = Device();
             var data = Source!;
             Write(gd, ref frame.Vertices, CollectionsMarshal.AsSpan(data.Vertices), BufferUsageFlags.VertexBufferBit, "Dynamic vertices");
-            Write(gd, ref frame.Indices, WithLods(data), BufferUsageFlags.IndexBufferBit, "Dynamic indices");
+            Write(gd, ref frame.Indices, AllIndices, BufferUsageFlags.IndexBufferBit, "Dynamic indices");
             frame.Version = _version;
         }
         return (frame.Vertices!, frame.Indices!);

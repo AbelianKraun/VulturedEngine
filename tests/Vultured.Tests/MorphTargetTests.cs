@@ -262,6 +262,15 @@ public sealed class MorphTargetTests : IDisposable
         Assert.Equal(new MorphWeight("smile", 0.7f), Assert.Single(expression.Weights));
         stage.Morphs.Play("Smirk", 0);
         Assert.Equal(0.7f, stage.Morphs["smile"], 4);
+        // A closed mouth is part of the expression where the component opens it.
+        stage.Root.Components = stage.Root.Components! with { MorphTargets = stage.Root.Components.MorphTargets! with { Weights = [new("jawOpen", 0.5f)] } };
+        stage.Morphs["jawOpen"] = 0;
+        stage.Morphs.SaveExpression("Shut");
+        stage.Morphs.Clear();
+        Assert.Equal(0.5f, stage.Morphs["jawOpen"]);
+        stage.Morphs.Play("Shut", 0);
+        Assert.Equal((0, 0.7f), (stage.Morphs["jawOpen"], MathF.Round(stage.Morphs["smile"], 4)));
+        Assert.True(stage.Morphs.RemoveExpression("Shut"));
         Assert.True(stage.Morphs.RemoveExpression("Smirk"));
         Assert.Empty(stage.Morphs.Expressions);
     }
@@ -414,6 +423,20 @@ public sealed class MorphTargetTests : IDisposable
         Assert.Equal(3, mesh.Morphs!.Count);
         mesh.SetGeometry([.. MeshData.Plane().Vertices], [.. MeshData.Plane().Indices]);
         Assert.Null(mesh.Morphs);
+
+        var grown = new Mesh(null, FaceMesh(), MeshUsage.Dynamic);
+        grown.Edit(data => data.Vertices.Add(data.Vertices[0]));
+        Assert.Null(grown.Morphs);
+        grown.Edit(data => data.AddMorphTarget("up", vertex => vertex.Position + Vector3.UnitY));
+        Assert.Equal(["up"], grown.Morphs!.Names);
+        // A script that gives new targets with the new vertices keeps them.
+        grown.Edit(data =>
+        {
+            data.Vertices.Add(data.Vertices[0]);
+            data.MorphTargets = [];
+            data.AddMorphTarget("down", vertex => vertex.Position - Vector3.UnitY);
+        });
+        Assert.Equal(["down"], grown.Morphs!.Names);
     }
 
     // Timeline and editor.
@@ -430,6 +453,46 @@ public sealed class MorphTargetTests : IDisposable
         Assert.Equal(2, SceneSerializer.Load(json, _ => null, _ => null).Timeline!.Duration);
         stage.Scene.Timeline.Seek(stage.Scene, 1);
         Same(new(0.5f, 0.2f, 0.25f), new(stage.Morphs["smile"], stage.Morphs["blink"], stage.Morphs["jawOpen"]));
+    }
+
+    [Fact]
+    public void A_face_goes_back_to_its_component_when_the_timeline_lets_go_of_it()
+    {
+        var stage = new Stage(this, new() { Weights = [new("smile", 0.2f)] });
+        var keyed = new SceneSequence([], AutoPlay: false) { MorphTracks = [new(stage.Root.Id, [new(0, [new("smile", 1)])])] };
+        stage.Scene.Timeline = keyed;
+        keyed.Seek(stage.Scene, 0);
+        Assert.Equal(1, stage.Morphs["smile"]);
+        // A key that changed does not let go in between.
+        stage.Scene.Timeline = keyed with { AutoPlay = true };
+        Assert.Equal(1, stage.Morphs["smile"]);
+        stage.Scene.Timeline = keyed with { MorphTracks = [] };
+        Assert.Equal(0.2f, stage.Morphs["smile"]);
+        stage.Scene.Timeline = keyed;
+        keyed.Seek(stage.Scene, 0);
+        stage.Scene.Timeline = null;
+        stage.Root.Components = stage.Root.Components! with { MorphTargets = new() { Weights = [new("smile", 0.6f)] } };
+        Assert.Equal(0.6f, stage.Morphs["smile"]);
+    }
+
+    [Fact]
+    public void Layers_that_split_the_vertices_keep_the_targets()
+    {
+        var face = FaceMesh();
+        var split = Assert.IsType<MeshData>(SurfaceTexels.Build(face, SurfaceUvSet.Auto, 64).Remapped);
+        Assert.Equal(["smile", "blink", "jawOpen"], split.MorphTargets.Select(target => target.Name));
+        ActiveMorph[] active = [new(1, 0.5f), new(2, 1)];
+        Vector3[] whole = Shape(face), pieces = Shape(split);
+        Assert.Equal(whole.Distinct().OrderBy(Order), pieces.Distinct().OrderBy(Order));
+
+        Vector3[] Shape(MeshData mesh)
+        {
+            var vertices = mesh.Vertices.ToArray();
+            MorphGeometry.Create(vertices.Length, mesh.MorphTargets)!.Deform(active, vertices);
+            return [.. vertices.Select(vertex => vertex.Position)];
+        }
+
+        static (float, float, float) Order(Vector3 position) => (position.X, position.Y, position.Z);
     }
 
     [Fact]

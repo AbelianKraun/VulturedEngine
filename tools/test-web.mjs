@@ -227,6 +227,10 @@ const player = await startPlayer(await createRuntime(), {
         meshes.set(id, vertices.byteLength);
         meshUpdates.set(id, (meshUpdates.get(id) ?? 0) + 1);
     },
+    updateMeshVertices(id, vertices) {
+        assert.equal(vertices.byteLength, meshes.get(id));
+        meshUpdates.set(id, (meshUpdates.get(id) ?? 0) + 1);
+    },
     addTexture(width, height, srgb, rgba, mipmaps) {
         assert.equal(width * height * 4, rgba.byteLength);
         textureMips.set(nextId, mipmaps);

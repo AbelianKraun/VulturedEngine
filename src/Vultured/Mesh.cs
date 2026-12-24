@@ -37,6 +37,7 @@ public sealed partial class Mesh : IDisposable
     private MeshData? _scratch;
     private uint[] _committedIndices = [];
     private IReadOnlyList<ImportedMorphTarget>? _morphsFrom;
+    private uint[]? _withLods;
 
     /// <summary>The indices of the full mesh, without its levels of detail.</summary>
     public uint IndexCount { get; private set; }
@@ -175,6 +176,8 @@ public sealed partial class Mesh : IDisposable
         scratch.MorphTargets = current.MorphTargets;
         scratch.Lods.Clear();
         edit(scratch);
+        // The targets it started with have no offsets for other vertices.
+        if (scratch.Vertices.Count != current.Vertices.Count && ReferenceEquals(scratch.MorphTargets, current.MorphTargets)) scratch.MorphTargets = [];
         if (scratch.SkinWeights.Count != 0) throw new ArgumentException("An editable mesh cannot be skinned.", nameof(edit));
         Validate(scratch.Vertices.Count, CollectionsMarshal.AsSpan(scratch.Indices));
         MorphGeometry.Validate(scratch.Vertices.Count, scratch.MorphTargets);
@@ -235,7 +238,8 @@ public sealed partial class Mesh : IDisposable
         }
         VertexCount = vertices.Length;
         IndexCount = (uint)indices.Length;
-        SetLods(data);
+        // Moving vertices keeps the levels or drops them all.
+        if (indicesChanged || Lods.Count != data.Lods.Count) (Lods, _withLods) = ([.. data.Lods], null);
         GeometryChanged();
         MeshBvh.Invalidate(data);
         if (Usage == MeshUsage.Static && _uploadedVersion == _version && ++_editsAfterUpload >= StaticEditsBeforeDynamic)
@@ -247,7 +251,8 @@ public sealed partial class Mesh : IDisposable
         _version++;
     }
 
-    private void SetLods(MeshData data) => Lods = data.Lods.Count == 0 ? [] : [.. data.Lods];
+    /// <summary><see cref="WithLods"/> of an editable mesh, put together once for the vertices that move over it.</summary>
+    private ReadOnlySpan<uint> AllIndices => Lods.Count == 0 ? CollectionsMarshal.AsSpan(Source!.Indices) : _withLods ??= WithLods(Source!).ToArray();
 
     /// <summary>The indices to upload: the full mesh, then each level of detail. All of them refer to the same vertices.</summary>
     internal static ReadOnlySpan<uint> WithLods(MeshData data)

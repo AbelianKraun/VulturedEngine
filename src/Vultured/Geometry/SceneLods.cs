@@ -8,6 +8,8 @@ namespace Vultured;
 /// </summary>
 internal static class SceneLods
 {
+    // Kept between the frames, which choose on one thread.
+    [ThreadStatic] private static List<Camera>? _cameras;
     /// <summary>
     /// Without <paramref name="views"/>, or with <paramref name="picture"/>, <paramref name="camera"/> draws too. The bias and
     /// the shadow setting come from the first scene, the active one.
@@ -16,14 +18,14 @@ internal static class SceneLods
     {
         var rendering = scenes[0].Rendering;
         var bias = rendering.LodBias * tier.LodBias;
-        Span<Camera?> cameras = new Camera?[views.Length + 1];
-        var count = 0;
-        foreach (var view in views) cameras[count++] = view.Camera;
-        if (views.IsEmpty || picture) cameras[count++] = camera;
-        foreach (var scene in scenes) Visit(scene.Root, cameras[..count], bias, rendering.ShadowLodOffset);
+        var cameras = _cameras ??= [];
+        foreach (var view in views) cameras.Add(view.Camera);
+        if (views.IsEmpty || picture) cameras.Add(camera);
+        for (var index = 0; index < scenes.Count; index++) Visit(scenes[index].Root, cameras, bias, rendering.ShadowLodOffset);
+        cameras.Clear();
     }
 
-    private static void Visit(Node node, ReadOnlySpan<Camera?> cameras, float bias, int shadowOffset)
+    private static void Visit(Node node, List<Camera> cameras, float bias, int shadowOffset)
     {
         if (!node.Visible) return;
         if (node.MeshRenderer is { Mesh: { Lods: { Count: > 0 } lods } mesh } renderer)
@@ -33,14 +35,14 @@ internal static class SceneLods
     }
 
     /// <summary>The largest share of a picture's height that the mesh takes up, in the pose it has when it is skinned.</summary>
-    private static float Share(Node node, MeshRenderer renderer, Mesh mesh, ReadOnlySpan<Camera?> cameras)
+    private static float Share(Node node, MeshRenderer renderer, Mesh mesh, List<Camera> cameras)
     {
         var world = node.WorldMatrix;
         var sphere = mesh.Bounds.Transform(world);
         if (renderer.Skin is { } pose && mesh.SkinBounds is { } bounds && bounds.RequiredJoints <= pose.JointMatrices.Length)
             sphere = bounds.Evaluate(pose.JointMatrices, renderer.SkinSpace?.WorldMatrix ?? world);
         var share = 0f;
-        foreach (var camera in cameras) share = MathF.Max(share, MeshLods.Share(camera!, sphere));
+        foreach (var camera in cameras) share = MathF.Max(share, MeshLods.Share(camera, sphere));
         return share;
     }
 }

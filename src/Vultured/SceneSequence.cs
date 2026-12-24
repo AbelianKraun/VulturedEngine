@@ -18,15 +18,37 @@ public sealed record MorphKey(float Seconds, MorphWeight[] Weights);
 /// <summary>Keys for the morph targets of the meshes on a node and below it. They stand in for the weights of its Morph targets component.</summary>
 public sealed record MorphTrack(Guid Target, MorphKey[] Keys)
 {
-    /// <summary>The weights at a time between the keys.</summary>
+    /// <summary>The weights at a time between the keys, for every target that a key of the track names.</summary>
     public MorphWeight[] Sample(float seconds)
     {
         if (Keys.Length == 0) return [];
-        var (a, b, t) = SceneSequence.Between(Keys, static key => key.Seconds, seconds);
-        return [.. a.Weights.Concat(b.Weights).Select(weight => weight.Target).Distinct(StringComparer.Ordinal)
-            .Select(target => new MorphWeight(target, float.Lerp(At(a, target), At(b, target), t)))];
+        var weights = new Dictionary<string, float>(StringComparer.Ordinal);
+        new KeyedMorphs(this).Sample(seconds, weights);
+        return [.. weights.Select(static weight => new MorphWeight(weight.Key, weight.Value))];
+    }
+}
 
-        static float At(MorphKey key, string target) => Array.Find(key.Weights, weight => weight.Target == target)?.Weight ?? 0;
+/// <summary>A track laid out for playing: a value for every target and key, so that a frame looks no name up in the keys.</summary>
+internal sealed class KeyedMorphs
+{
+    private readonly string[] _targets;
+    private readonly float[][] _values;
+
+    public KeyedMorphs(MorphTrack track)
+    {
+        Track = track;
+        _targets = [.. track.Keys.SelectMany(static key => key.Weights).Select(static weight => weight.Target).Distinct(StringComparer.Ordinal)];
+        _values = [.. track.Keys.Select(key => _targets.Select(target => Array.Find(key.Weights, weight => weight.Target == target)?.Weight ?? 0).ToArray())];
+    }
+
+    public MorphTrack Track { get; }
+    /// <summary>The face that has the weights now.</summary>
+    public MorphTargets? Face { get; set; }
+
+    public void Sample(float seconds, Dictionary<string, float> weights)
+    {
+        var (a, b, t) = SceneSequence.Between(Track.Keys, static key => key.Seconds, seconds);
+        for (var target = 0; target < _targets.Length; target++) weights[_targets[target]] = float.Lerp(_values[a][target], _values[b][target], t);
     }
 }
 
@@ -48,23 +70,33 @@ public sealed record SceneSequence(TransformTrack[] Tracks, bool Loop = false, b
         foreach (var track in Tracks)
         {
             if (track.Keys.Length == 0 || Find(scene.Root, track.Target) is not { } node) continue;
-            var (a, b, t) = Between(track.Keys, static key => key.Seconds, Cursor);
+            var (from, to, t) = Between(track.Keys, static key => key.Seconds, Cursor);
+            var (a, b) = (track.Keys[from], track.Keys[to]);
             node.Transform.Position = Vector3.Lerp(a.Position, b.Position, t);
             node.Transform.Rotation = Quaternion.Slerp(a.Rotation, b.Rotation, t);
             node.Transform.Scale = Vector3.Lerp(a.Scale, b.Scale, t);
         }
         foreach (var track in MorphTracks)
-            if (track.Keys.Length > 0 && Find(scene.Root, track.Target) is { } node)
-                node.Runtime.MorphTargets.Keyed = track.Sample(Cursor).ToDictionary(weight => weight.Target, weight => weight.Weight, StringComparer.Ordinal);
+        {
+            if (track.Keys.Length == 0 || Find(scene.Root, track.Target) is not { } node) continue;
+            if (!scene.KeyedMorphs.TryGetValue(track.Target, out var keyed) || !ReferenceEquals(keyed.Track, track) || keyed.Face != node.Runtime.MorphTargets || keyed.Face.Keyed is null)
+            {
+                if (keyed?.Face is { } before) before.Keyed = null;
+                scene.KeyedMorphs[track.Target] = keyed = new(track) { Face = node.Runtime.MorphTargets };
+                keyed.Face.Keyed = new(StringComparer.Ordinal);
+            }
+            keyed.Sample(Cursor, keyed.Face!.Keyed!);
+        }
     }
 
-    /// <summary>The keys around a time and how far it is from the first to the second.</summary>
-    internal static (T From, T To, float Amount) Between<T>(T[] keys, Func<T, float> time, float seconds)
+    /// <summary>The places of the keys around a time and how far it is from the first to the second.</summary>
+    internal static (int From, int To, float Amount) Between<T>(T[] keys, Func<T, float> time, float seconds)
     {
-        var right = Array.FindIndex(keys, key => time(key) >= seconds);
-        if (right < 0) right = keys.Length - 1;
-        var (a, b) = (keys[Math.Max(0, right - 1)], keys[right]);
-        return (a, b, time(b) > time(a) ? Math.Clamp((seconds - time(a)) / (time(b) - time(a)), 0, 1) : 0);
+        var right = 0;
+        while (right < keys.Length - 1 && time(keys[right]) < seconds) right++;
+        var left = Math.Max(0, right - 1);
+        var (a, b) = (time(keys[left]), time(keys[right]));
+        return (left, right, b > a ? Math.Clamp((seconds - a) / (b - a), 0, 1) : 0);
     }
 
     private static Node? Find(Node node, Guid id)
@@ -91,7 +123,24 @@ public sealed record StreamingZone(string Scene, Vector3 Center, float LoadRadiu
 
 public sealed partial class Scene
 {
-    public SceneSequence? Timeline { get; set; }
+    /// <summary>Moves nodes and faces by keys. A face that a new timeline does not key any more goes back to its Morph targets component.</summary>
+    public SceneSequence? Timeline
+    {
+        get;
+        set
+        {
+            field = value;
+            foreach (var (target, keyed) in KeyedMorphs)
+            {
+                if (value?.MorphTracks.Any(track => track.Target == target && track.Keys.Length > 0) == true) continue;
+                keyed.Face!.Keyed = null;
+                KeyedMorphs.Remove(target);
+            }
+        }
+    }
+
+    /// <summary>The faces that the timeline moves, by the node that a track names.</summary>
+    internal Dictionary<Guid, KeyedMorphs> KeyedMorphs { get; } = [];
     public StreamingZone[] StreamingZones { get; set; } = [];
 }
 

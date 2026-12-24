@@ -92,7 +92,9 @@ public sealed unsafe partial class Renderer
                 uploaded.Draw = new(set);
                 uploaded.Textures = item.TextureSource;
             }
-            items[i] = item with { Mesh = uploaded.Mesh, Lightmap = uploaded.Draw };
+            // The copy has a vertex for each corner of the full mesh, which the levels do not refer to.
+            node.MeshRenderer?.DrawFull();
+            items[i] = item with { Mesh = uploaded.Mesh, Lightmap = uploaded.Draw, Lod = 0, ShadowLod = 0 };
         }
         foreach (var removed in _lightmapAtlases.Keys.Where(map => !_usedLightmaps.Contains(map)).ToArray())
         {
