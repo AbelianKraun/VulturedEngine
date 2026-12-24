@@ -349,8 +349,12 @@ public abstract partial class Application : IDisposable
                 UpdateVideos(UseSimulationDeltaForVideos ? GameTime.UnscaledDelta : deltaSeconds);
             if (_videoServices.Any(static service => service.HasPlayers))
                 Renderer.Timings.Lap("Video update (CPU)", videoStart);
-            if (Gui.OnlyDialogs) Canvas.Discard();
-            if (SimulationDelta is not null) Gui.Draw(Canvas);
+            // A paused game leaves on the canvas what its last frame drew.
+            if (SimulationDelta is not null)
+            {
+                if (Gui.OnlyDialogs) Canvas.Discard();
+                Gui.Draw(Canvas);
+            }
             OnDrawOverlay();
             var camera = RenderCamera;
             DrawWorldUi(camera);

@@ -147,7 +147,7 @@ public sealed partial class PhotoMode : ISettingsHost
         const float degrees = MathF.PI / 180;
         var camera = Section(CameraPage);
         Offer(camera, this.ChoiceRow("camera.mode", "Movement", () => ["Fly", "Orbit"], () => (int)Camera.Mode, mode => Camera.Mode = (PhotoCameraMode)mode));
-        Offer(camera, this.SliderRow("camera.distance", "Distance", 0.3f, 10, 0, () => Camera.Distance, metres => Camera.Distance = metres), metres => $"{metres:0.0} m");
+        Offer(camera, this.SliderRow("camera.distance", "Distance", 0.3f, 10, 0, () => Camera.Distance, metres => Camera.Distance = metres, upTo: () => Camera.MaxDistance), metres => $"{metres:0.0} m");
         Offer(camera, this.SliderRow("camera.fov", "Field of view", 10, 110, 1, () => MathF.Round(Camera.FieldOfView / degrees), angle => Camera.FieldOfView = angle * degrees), angle => $"{angle:0}°");
         Offer(camera, this.SliderRow("camera.zoom", "Zoom", 0.25f, 8, 0, () => Camera.Magnification, zoom => Camera.Magnification = zoom), zoom => $"{zoom:0.0}x");
         Offer(camera, this.SliderRow("camera.roll", "Roll", -90, 90, 1, () => MathF.Round(Camera.Roll / degrees), angle => Camera.Roll = angle * degrees), angle => $"{angle:0}°");

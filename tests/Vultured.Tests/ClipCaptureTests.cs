@@ -221,4 +221,123 @@ public sealed class ClipCaptureTests : IDisposable
         File.WriteAllText(first, "");
         Assert.Equal(Path.Combine(_folder, "shot (2).png"), CaptureFiles.Free(_folder, "shot", ".png"));
     }
+
+    /// <summary>Records what a test draws, on the thread the renderer's recorder uses.</summary>
+    private sealed class Recorder(string directory, AudioTap? tap = null) : ICaptureHost, IClipTake
+    {
+        private sealed class Pixels(byte[] rgba) : IClipFrame
+        {
+            public ReadOnlySpan<byte> Span => rgba;
+            public void Release() { }
+        }
+
+        private readonly System.Collections.Concurrent.ConcurrentQueue<Action> _answers = [];
+        private ClipThread _thread = null!;
+        public (int Width, int Height) Screen => (Width, Height);
+        public string Game => "Test";
+        public double Seconds => 0;
+        public ClipStats Stats => default;
+        public void TakePicture(PictureSettings settings, Texture? logo, string? folder, Action<CaptureResult?, string?> done) => throw new NotSupportedException();
+
+        public IClipTake Record(ClipSettings settings, string? folder, double? keep, Action<string> failed)
+        {
+            _thread = new(new(settings, Width, Height, directory, "clip") { Keep = keep, Tap = tap, Post = _answers.Enqueue, Failed = failed });
+            return this;
+        }
+
+        public void Draw(int from, int to)
+        {
+            for (var number = from; number < to; number++) _thread.Frame(new Pixels(Frame(number)), number);
+        }
+
+        public void Save(Action<CaptureResult?, string?> done) => _thread.Save("last", done);
+        public void Cancel() => _thread.End(null);
+
+        /// <summary>Lets the thread come to its end and hands over its answers, as the game does each frame.</summary>
+        public void Answer(Func<bool> until)
+        {
+            Assert.True(SpinWait.SpinUntil(() =>
+            {
+                while (_answers.TryDequeue(out var answer)) answer();
+                return until();
+            }, TimeSpan.FromSeconds(60)));
+        }
+
+        public void End() => _thread.Join();
+        public (string Path, long Bytes) Finish()
+        {
+            CaptureResult? result = null;
+            _thread.End((saved, error) => result = saved ?? throw new InvalidOperationException(error));
+            Answer(() => result is not null);
+            return (result!.Path, result.Bytes);
+        }
+    }
+
+    [Fact]
+    public async Task ASaveOfTheLastSecondsThatFailsLeavesTheNextOneToSucceed()
+    {
+        var folder = Path.Combine(_folder, "clips");
+        File.WriteAllText(folder, "a file where the folder should be");
+        var host = new Recorder(folder);
+        var captures = new Captures(host);
+        var failures = new List<string>();
+        captures.Failed += failures.Add;
+        captures.KeepLast(1, new() { FrameRate = Rate });
+        host.Draw(0, 30);
+        var refused = captures.SaveLast();
+        host.Answer(() => refused.IsCompleted);
+        Assert.True(refused.IsFaulted);
+        Assert.Single(failures);
+        Assert.Equal(1, captures.KeptSeconds);
+
+        File.Delete(folder);
+        host.Draw(30, 60);
+        var saved = captures.SaveLast();
+        host.Answer(() => saved.IsCompleted);
+        Assert.True(File.Exists((await saved).Path));
+        captures.KeepLast(0);
+        host.End();
+    }
+
+    [Fact]
+    public void ASaveAfterTheRecorderBrokeOffAnswersAndKeepsNothing()
+    {
+        var host = new Recorder(_folder);
+        var captures = new Captures(host);
+        captures.KeepLast(1, new() { FrameRate = Rate });
+        host.Draw(0, 2);
+        // A frame out of order is what an encoder refuses.
+        host.Draw(0, 1);
+        host.Draw(0, 1);
+        host.Cancel();
+        host.End();
+        CaptureResult? result = null;
+        string? error = null;
+        host.Save((saved, reason) => (result, error) = (saved, reason));
+        host.Answer(() => error is not null);
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public void SilenceFillsTheSoundWhileTheMixerRests()
+    {
+        var tap = new AudioTap();
+        var host = new Recorder(_folder, tap);
+        host.Record(new() { Format = ClipFormat.Images, FrameRate = Rate }, null, null, error => Assert.Fail(error));
+        // Sound for the first frame, then none for a second, as in a paused editor.
+        tap.Write(Tone(48000 / Rate));
+        host.Draw(0, Rate);
+        var folder = host.Finish().Path;
+        var wave = File.ReadAllBytes(Path.Combine(folder, "audio.wav"));
+        var seconds = (wave.Length - 44) / 4 / 48000.0;
+        Assert.InRange(seconds, 0.85, 1.01);
+    }
+
+    [Fact]
+    public void AClipInProgressHoldsItsName()
+    {
+        var first = CaptureFiles.Free(_folder, "clip", ".mp4");
+        File.WriteAllText(first + CaptureFiles.Unfinished, "");
+        Assert.Equal(Path.Combine(_folder, "clip (2).mp4"), CaptureFiles.Free(_folder, "clip", ".mp4"));
+    }
 }

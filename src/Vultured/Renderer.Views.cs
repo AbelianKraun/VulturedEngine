@@ -372,8 +372,8 @@ public sealed unsafe partial class Renderer
             var sizes = stackalloc DescriptorPoolSize[]
             {
                 new(DescriptorType.UniformBuffer, FramesInFlight),
-                new(DescriptorType.StorageBuffer, FramesInFlight * 7),
-                new(DescriptorType.CombinedImageSampler, FramesInFlight * (30 + MaxVisibleProjectors)),
+                new(DescriptorType.StorageBuffer, FramesInFlight * PerFrame(DescriptorType.StorageBuffer)),
+                new(DescriptorType.CombinedImageSampler, FramesInFlight * PerFrame(DescriptorType.CombinedImageSampler)),
             };
             var info = new DescriptorPoolCreateInfo
             {

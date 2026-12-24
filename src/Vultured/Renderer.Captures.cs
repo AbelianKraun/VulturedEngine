@@ -34,7 +34,7 @@ internal interface IFrameSink
 }
 
 /// <summary>Memory the graphics card copies a picture to: tightly packed RGBA rows, the top one first.</summary>
-internal sealed unsafe class Readback(GraphicsDevice gd, int width, int height, Action<Readback>? release = null) : IDisposable
+internal sealed unsafe class Readback(GraphicsDevice gd, int width, int height, Action<Readback>? release = null) : IClipFrame, IDisposable
 {
     private const MemoryPropertyFlags Visible = MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit;
     // The CPU reads every pixel back, which is very slow from memory it does not cache.

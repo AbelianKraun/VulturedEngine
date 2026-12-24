@@ -29,10 +29,10 @@ internal static class SettingsControls
         return (toggle, () => toggle.Checked = row.Value);
     });
 
-    public static SettingsRow<float> SliderRow(this ISettingsHost menu, string key, string label, float min, float max, float step, Func<float> get, Action<float> set, Action? reset = null) => new(menu, key, label, get, set, reset, row =>
+    public static SettingsRow<float> SliderRow(this ISettingsHost menu, string key, string label, float min, float max, float step, Func<float> get, Action<float> set, Action? reset = null, Func<float>? upTo = null) => new(menu, key, label, get, set, reset, row =>
     {
         var line = new Stack(Orientation.Horizontal);
-        var slider = line.Add(new Slider(min, max, row.Value, step) { Grow = 1 });
+        var slider = line.Add(new Slider(min, upTo?.Invoke() ?? max, row.Value, step) { Grow = 1 });
         var value = line.Add(new Label { TextAlign = TextAlign.Right, MinSize = new(56, 0), VerticalAlign = Align.Center });
         slider.ValueChanged += chosen => row.Value = chosen;
         Show();
@@ -40,6 +40,7 @@ internal static class SettingsControls
 
         void Show()
         {
+            if (upTo is not null) slider.Max = upTo();
             slider.Value = row.Value;
             value.Text = row.Format?.Invoke(row.Value) ?? FormattableString.Invariant($"{row.Value:0.##}");
         }

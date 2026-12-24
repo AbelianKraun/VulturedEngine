@@ -275,6 +275,14 @@ public sealed unsafe class Canvas2D : IGuiCanvas, IDisposable
         _batches.RemoveAt(_batches.Count - 1);
     }
 
+    /// <summary>Takes the picture of <see cref="PutUnder"/> out again, for a canvas that keeps its drawing while the game is paused.</summary>
+    internal void TakeUnder()
+    {
+        var under = _batches[0];
+        _batches.RemoveAt(0);
+        _vertices.RemoveRange(under.FirstVertex, _vertices.Count - under.FirstVertex);
+    }
+
     /// <summary>Forgets what was drawn since the frame began, to leave the game's own drawing out of a photo.</summary>
     internal void Discard()
     {

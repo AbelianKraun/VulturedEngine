@@ -56,6 +56,9 @@ public sealed unsafe partial class Renderer
         (DescriptorType.CombinedImageSampler, FogLightStages), // 42: cloud shadows.
     ];
 
+    /// <summary>How many descriptors of a type one set 0 takes from its pool.</summary>
+    internal static uint PerFrame(DescriptorType type) => (uint)FrameBindings(0).Count(binding => binding.Type == type);
+
     /// <summary>Set 1, one per material.</summary>
     internal static (DescriptorType Type, ShaderStageFlags Stages)[] MaterialBindings(ShaderStageFlags tessellationStages)
     {

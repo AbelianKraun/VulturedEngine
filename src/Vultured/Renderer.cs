@@ -1044,6 +1044,7 @@ public sealed unsafe partial class Renderer : IDisposable
             var backdrop = RecordBackdrop(cmd, image, extent);
             var canvasScope = _profiler.Begin(cmd, "Canvas 2D");
             Canvas?.Record(cmd, _frameIndex, image, view, extent, backdrop);
+            if (_shotTarget is not null) Canvas?.TakeUnder();
             _profiler.End(cmd, canvasScope);
             RecordCaptures(cmd, image, extent, hud: true);
             // The shot was the last: the next frame draws for the window again.
@@ -1598,8 +1599,8 @@ public sealed unsafe partial class Renderer : IDisposable
         var sizes = stackalloc DescriptorPoolSize[]
         {
             new(DescriptorType.UniformBuffer, FramesInFlight),
-            new(DescriptorType.StorageBuffer, FramesInFlight * 7 + (MaxMaterials + 2) * 2), // Frame storage, lightmap coordinates and dynamic layer data.
-            new(DescriptorType.CombinedImageSampler, FramesInFlight * (31 + MaxVisibleProjectors) + (MaxMaterials + 2) * (MaterialSamplerCount + LayerSamplerCount)),
+            new(DescriptorType.StorageBuffer, FramesInFlight * PerFrame(DescriptorType.StorageBuffer) + (MaxMaterials + 2) * 2), // Frame storage, lightmap coordinates and dynamic layer data.
+            new(DescriptorType.CombinedImageSampler, FramesInFlight * PerFrame(DescriptorType.CombinedImageSampler) + (MaxMaterials + 2) * (MaterialSamplerCount + LayerSamplerCount)),
         };
         var info = new DescriptorPoolCreateInfo
         {

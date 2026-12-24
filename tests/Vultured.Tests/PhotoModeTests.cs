@@ -454,4 +454,16 @@ public sealed class PhotoModeTests
     }
 
     private static void Near(Vector3 expected, Vector3 actual) => Assert.True(Vector3.Distance(expected, actual) < 1e-3f, $"Expected {expected}, got {actual}.");
+
+    [Fact]
+    public void The_distance_slider_ends_where_the_camera_does()
+    {
+        using var game = new Game(new() { MaxDistance = 25 });
+        game.Photo.Open();
+        game.Photo.Camera.Mode = PhotoCameraMode.Orbit;
+        game.Photo.Camera.Distance = 20;
+        game.Step(frames: 2);
+        var slider = game.Control<Slider>("camera.distance");
+        Assert.Equal((25f, 20f, 20f), (slider.Max, slider.Value, game.Photo.Camera.Distance));
+    }
 }

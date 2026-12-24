@@ -11,6 +11,15 @@ internal interface IClipWriter : IDisposable
     /// <param name="index">When it shows, in frames of the clip's rate. It grows from call to call.</param>
     void Video(ReadOnlySpan<byte> rgba, long index);
     void Audio(float[] stereo);
+    /// <summary>Fills a gap in the sound.</summary>
+    /// <param name="samples">Length per channel.</param>
+    void Silence(long samples) => Fill(this, samples);
+
+    static void Fill(IClipWriter writer, long samples)
+    {
+        for (var block = new float[AudioRenderer.SampleRate * 2]; samples > 0; samples -= block.Length / 2)
+            writer.Audio(samples * 2 < block.Length ? new float[samples * 2] : block);
+    }
     /// <summary>Completes a recording and returns its path and size in bytes.</summary>
     (string Path, long Bytes) Finish();
 }
@@ -72,6 +81,14 @@ internal sealed class ClipKeeper : IClipWriter
     public string Name => _encoder.Name;
     public void Video(ReadOnlySpan<byte> rgba, long index) => _encoder.Video(rgba, index);
     public void Audio(float[] stereo) => _encoder.Audio(stereo);
+
+    public void Silence(long samples)
+    {
+        // Of a long gap only the end can still be saved.
+        var kept = (long)((_seconds + 2) * AudioRenderer.SampleRate);
+        if (samples > kept) samples -= _encoder.SkipSound(samples - kept);
+        IClipWriter.Fill(this, samples);
+    }
 
     private void Keep(ClipPacket packet)
     {

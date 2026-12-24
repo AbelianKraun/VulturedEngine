@@ -216,6 +216,15 @@ internal sealed unsafe class ClipEncoder : IDisposable
         }
     }
 
+    /// <summary>Leaves out up to <paramref name="samples"/> of the sound to come, in whole blocks. Returns how many it left out.</summary>
+    public long SkipSound(long samples)
+    {
+        if (_audio == null) return samples;
+        samples -= samples % _audio->frame_size;
+        _samples += samples;
+        return samples;
+    }
+
     private void SendSound()
     {
         _sound->pts = _samples;
@@ -289,7 +298,7 @@ internal sealed unsafe class ClipFile : IDisposable
     internal ClipFile(string path, string container, AVCodecContext* video, AVCodecContext* audio)
     {
         // A file cut short never carries the final name.
-        (_path, _unfinished) = (path, path + ".part");
+        (_path, _unfinished) = (path, path + CaptureFiles.Unfinished);
         try
         {
             AVFormatContext* format = null;
