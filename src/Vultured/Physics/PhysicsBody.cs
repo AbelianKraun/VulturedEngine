@@ -99,6 +99,9 @@ public sealed unsafe partial class PhysicsBody : IFluidBody
     /// <summary>Keeps the motion the body has before a step: a contact is reported once the solver has stopped it.</summary>
     internal void CaptureMotion() => (_stepCenter, _stepLinear, _stepAngular) = IsSleeping ? (_position, default, default) : (CenterOfMass, LinearVelocity, AngularVelocity);
 
+    /// <summary>The motion before the last step, while the world <see cref="PhysicsWorld.KeepsMotion"/>.</summary>
+    internal (Vector3 Linear, Vector3 Angular) MotionBefore => (_stepLinear, _stepAngular);
+
     /// <summary>How fast a point of the body moved before the last step.</summary>
     internal Vector3 VelocityBefore(Vector3 point) => IsDynamic ? _stepLinear + Vector3.Cross(_stepAngular, point - _stepCenter) : Vector3.Zero;
 

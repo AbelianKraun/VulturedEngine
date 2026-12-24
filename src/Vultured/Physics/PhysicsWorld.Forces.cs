@@ -82,6 +82,8 @@ public sealed unsafe partial class PhysicsWorld
         ThrowIfDisposed();
         if (!float.IsFinite(position.LengthSquared()) || !(radius > 0) || !float.IsFinite(radius) || !float.IsFinite(impulse))
             throw new ArgumentException("An explosion needs a finite position and impulse and a positive radius.");
+        // Whatever it breaks comes apart first, so that it pushes the pieces.
+        Blasting?.Invoke(position, radius, impulse, layerMask, lineOfSight);
         var reached = new List<PhysicsBody>();
         OverlapSphere(position, radius, reached, new() { LayerMask = layerMask });
         var pushed = 0;
@@ -103,6 +105,14 @@ public sealed unsafe partial class PhysicsWorld
         }
         return pushed;
     }
+
+    /// <summary>An explosion with its position, radius, impulse, layers and whether it needs a line of sight, before it pushes anything.</summary>
+    internal event Action<Vector3, float, float, uint, bool>? Blasting;
+
+    /// <summary>Whether an explosion gets to a body.</summary>
+    internal bool IsReached(PhysicsBody body, Vector3 position, float radius, bool lineOfSight) =>
+        ClosestPoint(body, position, out var point, out var distance) && distance < radius
+            && !(lineOfSight && Covered(position, point) && Covered(position, body.CenterOfMass));
 
     private readonly List<RaycastHit> _coverHits = [];
 

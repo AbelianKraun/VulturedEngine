@@ -38,16 +38,18 @@ public sealed unsafe partial class PhysicsWorld
     }
 
     /// <summary>Before a step: a type that a script replaced changes the materials that name it, and bodies keep the speed they come with.</summary>
+    /// <summary>Keeps the motion of every body before a step, for those who ask after a contact.</summary>
+    internal bool KeepsMotion { get; set; }
+
     private void PrepareSurfaces()
     {
-        if (!HasSurfaces) return;
-        if (_surfaceVersion != Surfaces.Version)
+        if (HasSurfaces && _surfaceVersion != Surfaces.Version)
         {
             _surfaceVersion = Surfaces.Version;
             foreach (var material in _materials)
                 if (material.Surface is not null) material.ReadSurface();
         }
-        if (SurfaceContacts is null) return;
+        if (!KeepsMotion && (!HasSurfaces || SurfaceContacts is null)) return;
         foreach (var body in _dynamicBodies) body.CaptureMotion();
     }
 
