@@ -665,6 +665,7 @@ The console keeps the last 1000 messages.
 | Heightmap, layered terrain, LOD, grass and vegetation | **Scene → Terrain** | `terrain_set`, `terrain_paint`, `terrain_sample`, `asset_import_heightmap` |
 | Splines, extrusion, deformation and paths for nodes or cameras | **Spline path**, **Spline follower** | `component_set` with `path` or `follower`, `spline_sample` |
 | Virtual cameras, blends and camera shake, see [Virtual cameras](CAMERAS.md) | **Virtual camera**, **Camera shake source**, **Scene → Cameras** | `component_set` with `virtualCamera` or `cameraShakeSource`, `cameras_set` |
+| Photo mode for the player, see [Photo mode, pictures and clips](PHOTO_MODE.md) | **Object → Add component → Photo mode** | `component_set` with `photoMode` |
 | Transform tweens, repeats, easing and curves | **Transform tween** | `component_set` with `tween` |
 | In-game 2D GUI and hierarchical layouts | **UI widget**, **GUI layout** | `component_set` with `widget` |
 | GUI on a screen, keypad or sign in the scene, see [GUI in the world](WORLD_CANVAS.md) | **World canvas** | `component_set` with `worldCanvas` |

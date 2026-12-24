@@ -21,7 +21,7 @@ public sealed class Checkpoint : Behaviour
 - `List()` returns a `SaveInfo` for each slot, newest first: title, time, play time, scene, version and thumbnail. `Exists(slot)` and `Delete(slot)` work on one slot.
 - `Current` is the slot last saved or loaded, `PlayTime` the real time played across sessions, pauses included. `Reset()` starts a new game and keeps the slots.
 - A slot name has 1 to 64 letters, digits, spaces, hyphens or underscores. Upper and lower case name the same slot.
-- Vultured does not capture a thumbnail. Pass the bytes of an image file, such as a small PNG.
+- Vultured does not capture a thumbnail by itself. Pass the bytes of an image file, such as a small PNG that [`App.Captures.TakePicture`](PHOTO_MODE.md#take-a-picture-without-the-photo-mode) saved.
 
 Call these methods from a script callback, not from another thread.
 

@@ -281,6 +281,10 @@ Each particle costs about 0.4 µs of CPU per frame. At that rate this machine ke
 
 `App.Window` works with the canvas. The browser enters fullscreen only on a click or a key press, and `Quit()` does nothing. See [Window and display](WINDOW.md#in-the-browser).
 
+### Photo mode, pictures and clips
+
+`App.PhotoMode` and `App.Captures` work as on desktop, with each picture and clip offered as a download and MediaRecorder as the encoder. See [Photo mode](PHOTO_MODE.md#in-the-browser) for the differences.
+
 ### Settings menu and player options
 
 `App.SettingsMenu` and `App.Options` work as on desktop. Rows for the resolution, the monitor, VSync and motion blur are faded with the reason. See [Settings menu and accessibility](PLAYER_SETTINGS.md#in-the-browser).
