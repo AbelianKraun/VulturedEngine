@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>Vultured.Player</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <!-- Everything a player host needs but its entry point: the asset pack, the project's types and the app that plays them.
+       The sources stay beside the desktop host, where the browser project links some of them too. -->
+  <ItemGroup>
+    <Compile Include="../Vultured.Player/*.cs" Exclude="../Vultured.Player/Program.cs" LinkBase="Player" />
+    <ProjectReference Include="../Vultured/Vultured.csproj" />
+    <InternalsVisibleTo Include="Vultured.Player" />
+    <InternalsVisibleTo Include="Vultured.Editor" />
+    <InternalsVisibleTo Include="Vultured.Tests" />
+  </ItemGroup>
+</Project>

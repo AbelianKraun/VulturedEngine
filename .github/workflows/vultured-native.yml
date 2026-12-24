@@ -6,6 +6,7 @@ on:
     branches: [master]
     paths:
       - 'src/Vultured.Player/**'
+      - 'src/Vultured.PlayerCore/**'
       - 'src/Vultured/Physics/**'
       - 'src/Vultured/Video/**'
       - 'src/Vultured.Editor/Build*.cs'

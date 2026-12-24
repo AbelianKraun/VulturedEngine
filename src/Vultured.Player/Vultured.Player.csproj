@@ -4,12 +4,13 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!-- The other sources of this folder are Vultured.PlayerCore, which hosts for other platforms share. -->
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <Import Project="$(VulturedPlayerBranding)" Condition="'$(VulturedPlayerBranding)' != ''" />
   <ItemGroup>
-    <ProjectReference Include="../Vultured/Vultured.csproj" />
-    <InternalsVisibleTo Include="Vultured.Editor" />
-    <InternalsVisibleTo Include="Vultured.Tests" />
+    <Compile Include="Program.cs" />
+    <ProjectReference Include="../Vultured.PlayerCore/Vultured.PlayerCore.csproj" />
     <None Include="../../LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="../../THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

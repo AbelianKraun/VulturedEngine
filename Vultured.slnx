@@ -6,6 +6,7 @@
     <Project Path="src/Vultured.Browser/Vultured.Browser.csproj" />
     <Project Path="src/Vultured.Editor/Vultured.Editor.csproj" />
     <Project Path="src/Vultured.Player/Vultured.Player.csproj" />
+    <Project Path="src/Vultured.PlayerCore/Vultured.PlayerCore.csproj" />
     <Project Path="src/LtcBake/LtcBake.csproj" />
     <Project Path="src/ShaderBake/ShaderBake.csproj" />
     <Project Path="src/Vultured/Vultured.csproj" />

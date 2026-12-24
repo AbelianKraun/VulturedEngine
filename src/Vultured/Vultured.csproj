@@ -12,6 +12,7 @@
     <InternalsVisibleTo Include="Sandbox" />
     <InternalsVisibleTo Include="Vultured.Editor" />
     <InternalsVisibleTo Include="Vultured.Player" />
+    <InternalsVisibleTo Include="Vultured.PlayerCore" />
   </ItemGroup>
 
   <ItemGroup>
