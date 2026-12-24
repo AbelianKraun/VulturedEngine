@@ -27,7 +27,7 @@ public sealed class CustomShaderTests
         Assert.Equal(64, parameters.Data.Length);
         Assert.Equal(new float[] { 1, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0, 0, 0 },
             MemoryMarshal.Cast<byte, float>(parameters.Data).ToArray());
-        var glsl = parameters.Declarations();
+        var glsl = parameters.Layout.Declarations();
         Assert.Contains("layout(offset = 16) vec3 axis;", glsl);
         Assert.Contains("layout(offset = 28) float intensity;", glsl);
         Assert.Contains("layout(set = 2, binding = 1) uniform sampler2D noiseMap;", glsl);
@@ -48,7 +48,7 @@ public sealed class CustomShaderTests
                 o.roughness = parameters.amount;
             }
             """;
-        var parameters = new ShaderParameters([new("amount", ShaderParameterType.Float), new("noiseMap", ShaderParameterType.Texture)]);
+        var parameters = new ShaderLayout([new("amount", ShaderParameterType.Float), new("noiseMap", ShaderParameterType.Texture)]);
         Compile(CustomShaderTemplate.MeshVertex(userSource, parameters), ShaderKind.VertexShader);
         Compile(CustomShaderTemplate.MeshVertex(userSource, parameters, shadow: true), ShaderKind.VertexShader);
         Compile(CustomShaderTemplate.MeshVertex(userSource, parameters, shadow: true, opaque: true), ShaderKind.VertexShader);
@@ -56,7 +56,7 @@ public sealed class CustomShaderTests
         Compile(CustomShaderTemplate.MeshFragment(userSource, parameters, shadow: true), ShaderKind.FragmentShader);
         Compile(CustomShaderTemplate.PostFragment(
             "vec4 postProcess(vec2 uv) { return texture(sceneColor, uv) * texture(sceneDepth, uv).r + texture(previousPass, uv); }",
-            new ShaderParameters([])), ShaderKind.FragmentShader);
+            new ShaderLayout([])), ShaderKind.FragmentShader);
         Assert.False(CustomShaderTemplate.HasVertexOffset("// vec3 vertexOffset(VertexInput i) {}"));
     }
 
@@ -69,7 +69,7 @@ public sealed class CustomShaderTests
                 o.alpha = unknownName;
             }
             """;
-        var generated = CustomShaderTemplate.MeshFragment(source, new ShaderParameters([]));
+        var generated = CustomShaderTemplate.MeshFragment(source, new ShaderLayout([]));
         var error = Assert.Throws<VulkanException>(() => ShaderCompiler.CompileSource(generated,
             ShaderKind.FragmentShader, "Vultured template", "Assets/dissolve.glsl"));
         Assert.Contains("Assets/dissolve.glsl:3:", error.Message);

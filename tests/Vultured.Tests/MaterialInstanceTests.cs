@@ -160,7 +160,9 @@ public sealed class MaterialInstanceTests : IDisposable
     public void Every_material_setting_can_be_inherited()
     {
         foreach (var property in typeof(SurfaceSettings).GetProperties(BindingFlags.Instance | BindingFlags.Public)
-                     .Where(property => property.CanWrite && property.Name is not (nameof(SurfaceSettings.Parent) or nameof(SurfaceSettings.Overridden))))
+                     .Where(property => property.CanWrite && property.Name is not (nameof(SurfaceSettings.Parent) or nameof(SurfaceSettings.Overridden)
+                         // Each value inherits on its own: ShaderAssetTests.
+                         or nameof(SurfaceSettings.ShaderParameters) or nameof(SurfaceSettings.InheritedShaderParameters))))
         {
             Assert.True(Enum.TryParse<MaterialProperties>(property.Name, out var flag), $"{property.Name} has no flag");
             var parent = new SurfaceSettings();

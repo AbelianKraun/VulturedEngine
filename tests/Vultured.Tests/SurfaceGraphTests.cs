@@ -19,7 +19,7 @@ public sealed class SurfaceGraphTests
         scripts.Add(scene.Root, new GraphScript());
         var copy = SceneSerializer.Load(SceneSerializer.Save(scene), _ => null, _ => null);
         var graph = copy.Root.Components!.Surface!.Graph!;
-        var source = CustomShaderTemplate.MeshFragment(graph.Compile(), new ShaderParameters([]));
+        var source = CustomShaderTemplate.MeshFragment(graph.Compile(), new ShaderLayout([]));
         Assert.NotEmpty(ShaderCompiler.CompileSource(source, ShaderKind.FragmentShader, "graph"));
     }
 
