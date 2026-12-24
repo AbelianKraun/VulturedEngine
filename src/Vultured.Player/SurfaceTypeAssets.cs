@@ -17,7 +17,7 @@ internal sealed partial class ProjectAssets
     {
         if (!IsSurfaceType(key)) throw new ArgumentException($"Expected an Assets path ending in {SurfaceType.Extension}.");
         type.Validate();
-        foreach (var sounds in new[] { type.Footsteps, type.Impacts, type.Slides }) ValidateSounds(sounds);
+        foreach (var sounds in new[] { type.Footsteps, type.Impacts, type.Slides, type.Breaks }) ValidateSounds(sounds);
         ValidatePrefab(type.ImpactPrefab);
         ValidatePrefab(type.FootstepPrefab);
         ValidateDecal(type.ImpactDecal);

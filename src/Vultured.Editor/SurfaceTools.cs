@@ -18,8 +18,8 @@ internal sealed partial class EditorTools
             Assets.WriteSurfaceType(key, type, overwrite: exists);
             return new { asset = key, surface = type };
         }, [Value("asset", $"Path relative to Assets, ending in {SurfaceType.Extension}."),
-            new Parameter("settings", "object", "tag, tint {x, y, z, w}, friction, bounce, footsteps, impacts and slides {clips, minVolume, maxVolume, minPitch, maxPitch, bus, referenceDistance}, "
-                + "impactPrefab, footstepPrefab, prefabLifetime and impactDecal {albedoTexture, normalTexture, size {x, y, z}, tint {x, y, z, w}, lifetime}.", false)]),
+            new Parameter("settings", "object", "tag, tint {x, y, z, w}, friction, bounce, footsteps, impacts, slides and breaks {clips, minVolume, maxVolume, minPitch, maxPitch, bus, referenceDistance}, "
+                + "impactPrefab, breakPrefab, footstepPrefab, prefabLifetime and impactDecal {albedoTexture, normalTexture, size {x, y, z}, tint {x, y, z, w}, lifetime}.", false)]),
         Change("surface_effects_set", "Set what a scene plays when surfaces meet, and return it.", (scene, a) =>
         {
             var next = Merge(scene.SurfaceEffects, a.TryGetProperty("settings", out var settings) ? settings : null);
@@ -35,6 +35,7 @@ internal sealed partial class EditorTools
         Footsteps = Part(patch, "footsteps", type.Footsteps) ?? new(),
         Impacts = Part(patch, "impacts", type.Impacts) ?? new(),
         Slides = Part(patch, "slides", type.Slides) ?? new(),
+        Breaks = Part(patch, "breaks", type.Breaks) ?? new(),
         ImpactDecal = Part(patch, "impactDecal", type.ImpactDecal),
     };
 

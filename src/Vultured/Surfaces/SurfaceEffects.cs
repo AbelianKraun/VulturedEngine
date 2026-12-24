@@ -4,7 +4,7 @@ using Vultured.Physics2D;
 
 namespace Vultured;
 
-public enum SurfaceEffectKind { Impact, Footstep, Slide }
+public enum SurfaceEffectKind { Impact, Footstep, Slide, Break }
 
 /// <summary>A point on something with a surface: what a ray, a shape cast or <see cref="SurfaceEffects.Under"/> found.</summary>
 /// <param name="Surface">Null when what was hit names none.</param>
@@ -103,7 +103,7 @@ public sealed class SurfaceEffects : IDisposable
     /// <summary>Finds the ground below a point for a node, past the node itself: from whoever runs the scene.</summary>
     internal Func<Vector3, float, Node, SurfaceHit?>? Probe { get; init; }
 
-    /// <summary>Raised after an impact, a footstep or the start of a slide has played, automatic or not.</summary>
+    /// <summary>Raised after an impact, a footstep, a break or the start of a slide has played, automatic or not.</summary>
     public event Action<SurfaceEffect>? Played;
 
     /// <summary>Footsteps and hits that sound now.</summary>
@@ -184,6 +184,17 @@ public sealed class SurfaceEffects : IDisposable
         return Play(SurfaceEffectKind.Impact, hit.Surface, hitting, hit.Node, hitter, hit, sounds, prefab, lifetime,
             hit.Moves || hit.Is2D ? null : decal, speed, volume, force);
     }
+
+    /// <summary>
+    /// Plays something that breaks: the <see cref="SurfaceType.Breaks"/> and <see cref="SurfaceType.BreakPrefab"/> of a surface.
+    /// Breakable objects call it; a script does for what breaks in its own way. Returns null when the surface has neither.
+    /// </summary>
+    /// <param name="surface">Asset key or registered name.</param>
+    /// <param name="direction">Where the pieces fly to; the prefab stands along it.</param>
+    public SurfaceEffect? Break(string? surface, Vector3 point, Vector3 direction, float volume = 1, Node? node = null, Node? by = null) =>
+        Types.Get(surface) is not { } type || type.Breaks.IsEmpty && string.IsNullOrEmpty(type.BreakPrefab) ? null
+            : Play(SurfaceEffectKind.Break, type, null, node, by, new(type, node, point, direction, Moves: true), type.Breaks, type.BreakPrefab,
+                type.PrefabLifetime, null, speed: 0, volume, force: false);
 
     private float Loudness(float speed)
     {

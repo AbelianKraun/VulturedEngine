@@ -80,8 +80,12 @@ public sealed record SurfaceType
     public SurfaceSoundSet Impacts { get; init; } = new();
     /// <summary>Loops while something slides over the surface.</summary>
     public SurfaceSoundSet Slides { get; init; } = new();
+    /// <summary>Plays when a Breakable of the surface breaks.</summary>
+    public SurfaceSoundSet Breaks { get; init; } = new();
     /// <summary>A prefab that appears where something hits the surface, with its Y axis along the normal; usually particles.</summary>
     public string? ImpactPrefab { get; init; }
+    /// <summary>A prefab that appears where a Breakable of the surface breaks, with its Y axis against the hit; usually dust or splinters.</summary>
+    public string? BreakPrefab { get; init; }
     /// <summary>A prefab that appears under each step.</summary>
     public string? FootstepPrefab { get; init; }
     /// <summary>Seconds before a prefab of this surface goes back to its pool.</summary>
@@ -112,10 +116,11 @@ public sealed record SurfaceType
         if (Bounce is { } bounce && !(bounce is >= 0 and <= 1)) throw new ArgumentException("Bounce goes from 0 to 1.");
         if (!float.IsFinite(Tint.LengthSquared())) throw new ArgumentException("The tint must be finite.");
         if (!(PrefabLifetime > 0) || !float.IsFinite(PrefabLifetime)) throw new ArgumentException("The lifetime of the prefabs must be positive.");
-        if (Tag is null || Footsteps is null || Impacts is null || Slides is null) throw new ArgumentException("The tag and the sound sets cannot be null.");
+        if (Tag is null || Footsteps is null || Impacts is null || Slides is null || Breaks is null) throw new ArgumentException("The tag and the sound sets cannot be null.");
         Footsteps.Validate("Footsteps");
         Impacts.Validate("Impacts");
         Slides.Validate("Slides");
+        Breaks.Validate("Breaks");
         ImpactDecal?.Validate();
     }
 }

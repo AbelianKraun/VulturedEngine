@@ -25,9 +25,12 @@ internal sealed partial class EditorApp
             Footsteps = DrawSounds("Footsteps", type.Footsteps),
             Impacts = DrawSounds("Impacts", type.Impacts),
             Slides = DrawSounds("Slides", type.Slides),
+            Breaks = DrawSounds("Breaks", type.Breaks),
         };
         var prefab = type.ImpactPrefab;
         if (PickPrefab("Impact prefab", ref prefab)) type = type with { ImpactPrefab = prefab };
+        prefab = type.BreakPrefab;
+        if (PickPrefab("Break prefab", ref prefab)) type = type with { BreakPrefab = prefab };
         prefab = type.FootstepPrefab;
         if (PickPrefab("Footstep prefab", ref prefab)) type = type with { FootstepPrefab = prefab };
         var lifetime = type.PrefabLifetime;
