@@ -22,6 +22,7 @@ internal sealed class SceneAudio(AudioDevice device, Func<string, SoundBuffer> s
     // The sounds of the weather, one voice for each clip on a bus.
     private readonly Dictionary<(string Clip, string Bus), AudioSource> _weather = [];
     private readonly Dictionary<(string Clip, string Bus), float> _weatherGains = [];
+    private readonly List<(WeatherSound Sound, float Share)> _weatherSounds = [];
     private readonly HashSet<string> _failedWeather = new(StringComparer.Ordinal);
     // Settings that failed, so that a missing clip is reported once and not every frame.
     private readonly Dictionary<Node, AudioSourceSettings> _failed = [];
@@ -70,8 +71,11 @@ internal sealed class SceneAudio(AudioDevice device, Func<string, SoundBuffer> s
         _weatherGains.Clear();
         // Of scenes loaded together the active one has the weather.
         if (scene.Weather is { } weather && (scene.LoadedWith is not [var active, ..] || ReferenceEquals(active, scene)))
-            foreach (var (sound, share) in weather.Sounds())
+        {
+            weather.Sounds(_weatherSounds);
+            foreach (var (sound, share) in _weatherSounds)
                 _weatherGains[(sound.Clip, sound.Bus)] = _weatherGains.GetValueOrDefault((sound.Clip, sound.Bus)) + sound.Volume * share;
+        }
         foreach (var (key, source) in _weather)
             if (!_weatherGains.ContainsKey(key))
             {

@@ -158,9 +158,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         var cloudShape = new Vector4(lighting.CloudCoverage, lighting.CloudDensity, lighting.CloudAltitude, lighting.CloudThickness);
         var cloudWind = new Vector4(lighting.WindVelocity, seconds, 0);
         var cloudShadow = CloudShadowMap.Create(active.Lighting, cloudShape, drift.Z, -sunLight.Direction, here?.SunIntensity ?? 1, camera.Position);
-        var regions = WeatherRendering.Regions(weather, camera.Position);
         var regionArray = new WeatherRegionArray();
-        for (var i = 0; i < regions.Count; i++) regionArray[i] = regions[i];
+        var regions = WeatherRendering.Regions(weather, camera.Position, regionArray);
         // Screen-space AO and reflections over the screen prepass, with their history (Renderer.PrepareScreenSpace).
         var screenSpace = Options.Reduce(active.Rendering).ScreenSpace;
         var parameters = screenSpace.Parameters;
@@ -178,7 +177,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             reaches ? new(top, WeatherRendering.DepthRange, 0, 0) : default, drift, WeatherRendering.Lightning(weather),
             cloudShape, cloudWind, new(ambientOcclusion ? parameters.W : 0, reflections ? 1 : 0, ScreenSpaceMath.ReflectionFadeEnd, 0),
             new(lighting.SunChannels, LightChannels.Default, look.Fog.LightChannels, lighting.SunShadowChannels),
-            cloudShadow, new(here?.SkyTint ?? Vector3.One, weather?.Current.Puddles ?? 1), new(regions.Count, 0, 0, 0), regionArray);
+            cloudShadow, new(here?.SkyTint ?? Vector3.One, weather?.Current.Puddles ?? 1), new(regions, 0, 0, 0), regionArray);
         // The half-resolution cloud march and its history, as Renderer.Clouds.cs prepares them.
         byte[] clouds = [];
         var cloudWrite = 0;

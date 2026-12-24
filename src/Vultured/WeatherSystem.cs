@@ -59,7 +59,7 @@ public sealed class WeatherSystem
     private readonly List<(WeatherRegion Region, WeatherRegionSettings Settings)> _regions = [];
     private readonly List<(WeatherChange Change, bool Arrived)> _changes = [];
     private Scene? _scene;
-    // The asset a saved scene names, until the scene can read it.
+    // The profile a saved scene names, until the scene finds it: a script may register it later, or a missing asset come back.
     private string? _unread;
     private int _profiles;
     private Vector3 _observer;
@@ -312,21 +312,19 @@ public sealed class WeatherSystem
         if (moved) RegionChanged?.Invoke(Region);
     }
 
-    /// <summary>The sounds at the main camera, each with the share of its weather.</summary>
-    internal IEnumerable<(WeatherSound Sound, float Share)> Sounds()
+    /// <summary>Writes the sounds at the main camera to <paramref name="found"/>, each with the share of its weather.</summary>
+    internal void Sounds(List<(WeatherSound Sound, float Share)> found)
     {
+        found.Clear();
         var rest = 1f;
         for (var index = _regions.Count - 1; index >= 0; index--)
         {
             if (_regions[index].Region is not { Blend: { } inside } region) continue;
             var weight = region.WeightAt(_observer);
-            foreach (var sound in Of(inside, rest * weight)) yield return sound;
+            inside.Sounds(rest * weight, found);
             rest *= 1 - weight;
         }
-        foreach (var sound in Of(_timeline.Blend, rest)) yield return sound;
-
-        static IEnumerable<(WeatherSound, float)> Of(WeatherBlend blend, float share) => share <= 0 ? []
-            : blend.Mix().SelectMany(part => part.Profile.Sounds.Select(sound => (sound, share * part.Weight)));
+        _timeline.Blend.Sounds(rest, found);
     }
 
     private double Hour => _scene?.Rendering.TimeOfDay?.Hour ?? 12;
@@ -367,6 +365,9 @@ public sealed class WeatherSystem
 
     private void Hear(WeatherChange change)
     {
+        _unread = null;
+        // The change before may have arrived at this very moment, as with a queue that does not wait.
+        if (_running is { } last && !Transitioning) _changes.Add((last, true));
         if (Enum.TryParse<WeatherPreset>(change.To, out var preset) && WeatherProfiles.IsPreset(change.To)) Preset = preset;
         _running = change;
         _changes.Add((change, false));
@@ -375,10 +376,10 @@ public sealed class WeatherSystem
     /// <summary>Reads the profile a saved scene names once it can, and follows edits of the one that shows.</summary>
     private void Settle()
     {
-        if (_unread is { } name && Profiles.Ready)
+        if (_unread is { } name && Profiles.Ready && Profiles.Get(name) is { } profile)
         {
             _unread = null;
-            if (Profiles.Get(name) is { } profile) _timeline.Retarget(profile);
+            _timeline.Retarget(profile);
         }
         if (_profiles == Profiles.Version) return;
         _profiles = Profiles.Version;
@@ -393,8 +394,9 @@ public sealed class WeatherSystem
             _changes.Add((change, true));
         }
         _regions.Clear();
-        if (_scene is not null)
-            foreach (var scene in _scene.LoadedWith ?? [_scene]) Visit(scene.Root, seconds);
+        if (_scene?.LoadedWith is { } scenes)
+            for (var index = 0; index < scenes.Count; index++) Visit(scenes[index].Root, seconds);
+        else if (_scene is not null) Visit(_scene.Root, seconds);
         _observer = observer;
         _view = At(observer);
         WeatherRegion? inside = null;
@@ -415,6 +417,7 @@ public sealed class WeatherSystem
             while (index > 0 && _regions[index - 1].Settings.Priority > settings.Priority) index--;
             _regions.Insert(index, (region, settings));
         }
-        foreach (var child in node.Children) Visit(child, seconds);
+        var children = node.Children;
+        for (var index = 0; index < children.Count; index++) Visit(children[index], seconds);
     }
 }

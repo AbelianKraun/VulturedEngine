@@ -63,18 +63,24 @@ internal static class WeatherRendering
     /// <summary>Regions the shaders blend at once, those nearest the camera.</summary>
     internal const int MaxRegions = 8;
 
-    /// <summary>The regions for the shaders, in blending order.</summary>
-    internal static List<GpuWeatherRegion> Regions(WeatherSystem? weather, Vector3 camera)
+    /// <summary>Writes the regions for the shaders in blending order and returns how many there are.</summary>
+    internal static int Regions(WeatherSystem? weather, Vector3 camera, Span<GpuWeatherRegion> found)
     {
-        var found = new List<GpuWeatherRegion>();
-        if (weather is null) return found;
+        if (weather is null) return 0;
+        var count = 0;
         var regions = weather.Regions;
-        var near = regions.Count <= MaxRegions ? null : regions.Select(item => item.Region)
-            .OrderBy(region => region.Distance(camera)).Take(MaxRegions).ToHashSet();
-        foreach (var (region, settings) in regions)
+        var near = regions.Count <= MaxRegions ? null : Nearest(regions, camera);
+        for (var index = 0; index < regions.Count; index++)
+        {
+            var (region, settings) = regions[index];
             if (near?.Contains(region) != false && region.Current is { } state && GpuWeatherRegion.Create(settings, state, region.Node.WorldMatrix) is { } gpu)
-                found.Add(gpu);
-        return found;
+                found[count++] = gpu;
+        }
+        return count;
+
+        // On its own, so that a scene with few regions does not pay for what this captures.
+        static HashSet<WeatherRegion> Nearest(IReadOnlyList<(WeatherRegion Region, WeatherRegionSettings Settings)> regions, Vector3 camera) =>
+            regions.Select(item => item.Region).OrderBy(region => region.Distance(camera)).Take(MaxRegions).ToHashSet();
     }
 
     /// <summary>Rain on a water body, where its ripples are.</summary>
@@ -88,8 +94,9 @@ internal static class WeatherRendering
     internal static WeatherState Peak(WeatherSystem weather)
     {
         var peak = weather.Current;
-        foreach (var (region, _) in weather.Regions)
-            if (region.Current is { } state)
+        var regions = weather.Regions;
+        for (var index = 0; index < regions.Count; index++)
+            if (regions[index].Region.Current is { } state)
                 peak = peak with
                 {
                     Rain = Math.Max(peak.Rain, state.Rain), Snow = Math.Max(peak.Snow, state.Snow),

@@ -10,7 +10,7 @@ internal readonly record struct WeatherBlend
     public WeatherBlend(WeatherProfile profile) => (Target, _fromMix) = (profile, []);
 
     private WeatherBlend(in WeatherBlend from, WeatherProfile target, double duration) =>
-        (Target, Duration, _from, _fromMix) = (target, duration, from.State, duration > 0 ? [.. from.Mix()] : []);
+        (Target, Duration, _from, _fromMix) = (target, duration, from.State, duration > 0 ? from.Shares() : []);
 
     public WeatherProfile Target { get; private init; }
     public double Duration { get; }
@@ -29,13 +29,33 @@ internal readonly record struct WeatherBlend
 
     public WeatherState State => _elapsed >= Duration ? Target.State : WeatherState.Blend(_from, Target.State, Progress);
 
-    /// <summary>The profiles that show and their shares, which add up to 1.</summary>
-    public IEnumerable<(WeatherProfile Profile, float Weight)> Mix()
+    /// <summary>
+    /// The profiles that show and their shares, which add up to about 1. A script that changes its mind every frame adds to
+    /// the shares there are, and what no one would hear is left out.
+    /// </summary>
+    private (WeatherProfile Profile, float Weight)[] Shares()
     {
+        const float least = 0.001f;
+        const int most = 16;
+        var progress = Progress;
+        return [.. _fromMix.Select(part => (part.Profile, Weight: part.Weight * (1 - progress))).Append((Profile: Target, Weight: progress))
+            .GroupBy(part => part.Profile, (profile, parts) => (Profile: profile, Weight: parts.Sum(part => part.Weight)))
+            .Where(part => part.Weight >= least).OrderByDescending(part => part.Weight).Take(most)];
+    }
+
+    /// <summary>Adds the sounds of the profiles that show, each with its part of <paramref name="share"/>.</summary>
+    public void Sounds(float share, List<(WeatherSound Sound, float Share)> found)
+    {
+        if (share <= 0) return;
         var progress = Progress;
         if (progress < 1)
-            foreach (var (profile, weight) in _fromMix) yield return (profile, weight * (1 - progress));
-        yield return (Target, progress);
+            foreach (var (profile, weight) in _fromMix) Add(profile, share * weight * (1 - progress), found);
+        if (progress > 0) Add(Target, share * progress, found);
+
+        static void Add(WeatherProfile profile, float part, List<(WeatherSound, float)> found)
+        {
+            foreach (var sound in profile.Sounds) found.Add((sound, part));
+        }
     }
 
     public WeatherBlend To(WeatherProfile target, double seconds) => new(in this, target, seconds > 0 && double.IsFinite(seconds) ? seconds : 0);
@@ -195,8 +215,10 @@ internal sealed class WeatherTimeline(WeatherProfile profile, int seed, Func<str
     private void Start(WeatherProfile target, double seconds, bool scheduled)
     {
         var from = Blend.Target.Key;
-        Blend = Blend.To(target, seconds);
-        Changing?.Invoke(new(from, target.Key, (float)Blend.Duration, scheduled) { Target = target }, _at);
+        var next = Blend.To(target, seconds);
+        // Whoever hears of it can still see whether the change before had arrived.
+        Changing?.Invoke(new(from, target.Key, (float)next.Duration, scheduled) { Target = target }, _at);
+        Blend = next;
     }
 
     private static double Wrap(double hour) => hour >= 24 ? hour % 24 : hour < 0 ? hour % 24 + 24 : hour;

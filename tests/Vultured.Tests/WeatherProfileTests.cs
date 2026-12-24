@@ -242,7 +242,9 @@ public class WeatherProfileTests
             var region = node.Runtime.WeatherRegion!;
             region.Settings = region.Settings with { Shape = shape, Radius = 4 };
             weather.Update(Frame, Vector3.Zero);
-            var gpu = Assert.Single(WeatherRendering.Regions(weather, Vector3.Zero).ToArray());
+            var regions = new GpuWeatherRegion[WeatherRendering.MaxRegions];
+            Assert.Equal(1, WeatherRendering.Regions(weather, Vector3.Zero, regions));
+            var gpu = regions[0];
             var random = new Random(3);
             for (var i = 0; i < 200; i++)
             {
@@ -290,11 +292,18 @@ public class WeatherProfileTests
         weather.Profiles.Register("Windy", new() { Sounds = [new() { Clip = "wind.wav" }] });
         weather.SetProfile("Wet", 2);
         weather.Update(1, Vector3.Zero);
-        Assert.Equal(("rain.wav", 0.5f), Sound(Assert.Single(weather.Sounds())));
+        Assert.Equal(("rain.wav", 0.5f), Sound(Assert.Single(Playing(weather))));
         weather.Update(1, Vector3.Zero);
         scene.CreateWeatherRegion("Ridge", Vector3.Zero, new() { Profile = "Windy", Size = new(10), BlendDistance = 10 });
         weather.Update(Frame, new(7.5f, 0, 0));
-        Assert.Equal([("rain.wav", 0.25f), ("wind.wav", 0.75f)], weather.Sounds().Select(Sound).Order());
+        Assert.Equal([("rain.wav", 0.25f), ("wind.wav", 0.75f)], Playing(weather).Select(Sound).Order());
+
+        static List<(WeatherSound, float)> Playing(WeatherSystem weather)
+        {
+            var found = new List<(WeatherSound, float)>();
+            weather.Sounds(found);
+            return found;
+        }
 
         static (string, float) Sound((WeatherSound Sound, float Share) playing) => (playing.Sound.Clip, MathF.Round(playing.Share, 4));
     }
@@ -342,5 +351,82 @@ public class WeatherProfileTests
     private static void Run(WeatherSystem weather, float seconds)
     {
         for (var frame = 0; frame < MathF.Round(seconds * 60); frame++) weather.Update(Frame, Vector3.Zero);
+    }
+
+    [Fact]
+    public void A_profile_that_is_missing_stays_the_one_the_scene_names()
+    {
+        var scene = new Scene { Weather = new WeatherSystem("Weather/Mist.weather", 5) };
+        scene.ResolveWeatherProfile = _ => throw new FileNotFoundException("gone");
+        // The editor draws it, and saves it.
+        scene.Weather.Refresh(Vector3.Zero);
+        scene.Weather.Update(Frame, Vector3.Zero);
+        var copy = SceneSerializer.Load(SceneSerializer.Save(scene), _ => null, _ => null);
+        Assert.Equal("Weather/Mist.weather", copy.Weather!.Profile);
+
+        // Once the asset is back, or a script gives the name a meaning, it shows.
+        scene.ResolveWeatherProfile = _ => Mist;
+        scene.Weather.Profiles.Reload();
+        scene.Weather.Refresh(Vector3.Zero);
+        Assert.Equal(Mist.State, scene.Weather.Current);
+        copy.ResolveWeatherProfile = _ => null;
+        copy.Weather.Update(Frame, Vector3.Zero);
+        copy.Weather.Profiles.Register("Weather/Mist.weather", Mist);
+        copy.Weather.Update(Frame, Vector3.Zero);
+        Assert.Equal(Mist.State, copy.Weather.Current);
+    }
+
+    [Fact]
+    public void Weather_that_leaves_as_it_arrives_was_there_too()
+    {
+        var weather = new WeatherSystem();
+        var heard = new List<string>();
+        weather.Changing += change => heard.Add($"to {change.To}");
+        weather.Changed += change => heard.Add($"at {change.To}");
+        weather.SetProfile("Rain", 1);
+        weather.Queue("Snow", 0, 1);
+        for (var step = 0; step < 6; step++) weather.Update(0.5f, Vector3.Zero);
+        Assert.Equal(["to Rain", "at Rain", "to Snow", "at Snow"], heard);
+    }
+
+    [Fact]
+    public void A_script_may_set_the_weather_in_every_frame()
+    {
+        var weather = new WeatherSystem();
+        var sounds = new List<(WeatherSound, float)>();
+        for (var frame = 0; frame < 2000; frame++)
+        {
+            weather.SetPreset(frame % 2 == 0 ? WeatherPreset.Rain : WeatherPreset.Storm, 1);
+            weather.Update(Frame, Vector3.Zero);
+        }
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        weather.SetPreset(WeatherPreset.Rain, 1);
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 8_000);
+        weather.Sounds(sounds);
+        Assert.InRange(sounds.Count, 0, 16);
+        weather.Update(1, Vector3.Zero);
+        Assert.Equal(WeatherState.For(WeatherPreset.Rain), weather.Current);
+    }
+
+    [Fact]
+    public void Weather_with_regions_makes_no_garbage()
+    {
+        var scene = new Scene();
+        var weather = scene.Weather = new WeatherSystem(WeatherPreset.Rain);
+        for (var index = 0; index < 4; index++) scene.CreateWeatherRegion("Peak", new(index * 10, 0, 0), new() { Profile = "Snow", Size = new(8) });
+        var regions = new GpuWeatherRegion[WeatherRendering.MaxRegions];
+        var sounds = new List<(WeatherSound, float)>();
+        for (var frame = 0; frame < 30; frame++) Step();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var frame = 0; frame < 100; frame++) Step();
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        void Step()
+        {
+            weather.Advance(Frame, Vector3.Zero);
+            WeatherRendering.Regions(weather, Vector3.Zero, regions);
+            WeatherRendering.Peak(weather);
+            weather.Sounds(sounds);
+        }
     }
 }

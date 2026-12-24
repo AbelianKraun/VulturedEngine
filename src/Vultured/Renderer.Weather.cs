@@ -35,9 +35,7 @@ public sealed unsafe partial class Renderer
         {
             _weatherPeak = WeatherRendering.Peak(system);
             uniforms.WeatherLook = new(_weatherState.SkyTint, system.Current.Puddles);
-            var regions = WeatherRendering.Regions(system, camera.Position);
-            uniforms.WeatherRegionCount.X = regions.Count;
-            for (var i = 0; i < regions.Count; i++) uniforms.WeatherRegions[i] = regions[i];
+            uniforms.WeatherRegionCount.X = WeatherRendering.Regions(system, camera.Position, uniforms.WeatherRegions);
             uniforms.WeatherDrift = WeatherRendering.Drift(system, uniforms.CloudShape.W);
             var physical = uniforms.PhysicalSunColor;
             uniforms.PhysicalSunColor = new Vector4(physical.AsVector3() * _weatherState.SunIntensity, physical.W);
