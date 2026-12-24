@@ -10,7 +10,8 @@ namespace Vultured.Editor;
 /// <param name="show">Makes the drawn terrain follow the scene. Null where nothing is drawn.</param>
 internal sealed class TerrainStroke(Scene scene, Heightfield field, Action? show)
 {
-    private readonly TerrainSculpt? _start = field.Sculpt;
+    // The scene may still hold the tiles of another resolution, which the field resampled for itself.
+    private readonly TerrainSculpt? _start = scene.Landscape?.Sculpt is { } held && held.Samples != field.Samples ? held : field.Sculpt;
     private readonly SceneEditState _nodes = [];
     private readonly List<Node> _moved = [];
 

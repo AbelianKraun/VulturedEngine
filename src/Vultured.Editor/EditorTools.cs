@@ -544,7 +544,7 @@ internal sealed partial class EditorTools(Workspace project)
         environment = EnvironmentInfo(file.Scene),
         rendering = RenderingInfo(file.Scene),
         cameras = file.Scene.Cameras.Settings,
-        terrain = file.Scene.Landscape,
+        terrain = TerrainInfo(file.Scene.Landscape),
     };
 }
 

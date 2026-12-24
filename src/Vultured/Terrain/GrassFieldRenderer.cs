@@ -51,7 +51,7 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
     private Terrain? _terrain;
     private GrassFieldMap? _map;
     private int _holesVersion;
-    private TexelRect _changedHeights;
+    private readonly TexelRegions _changedHeights = new();
     private readonly GpuPatch _heightPatch;
     private GpuBuffer? _terrainData, _trail, _blades;
     private FrameSlot? _frame;
@@ -108,7 +108,7 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         if (_terrain is not null) _terrain.HeightsChanged -= OnHeightsChanged;
         _terrain = terrain;
         if (terrain is not null) terrain.HeightsChanged += OnHeightsChanged;
-        _changedHeights = default;
+        _changedHeights.Take();
         _terrainData?.Dispose();
         _terrainData = null;
         _trail?.Dispose();
@@ -154,7 +154,7 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
                 PipelineStageFlags2.ComputeShaderBit, AccessFlags2.ShaderStorageReadBit);
         }
         else if (!_changedHeights.IsEmpty) PatchHeights(cmd, frameIndex, field);
-        _changedHeights = default;
+        _changedHeights.Take();
         _trail ??= new GpuBuffer(_gd, (ulong)_trailSide * (uint)_trailSide * 4, Storage | BufferUsageFlags.TransferDstBit,
             Local, "Grass trampling field");
         var limit = Math.Clamp(settings.MaxInstances, 1, GrassFieldMath.MaxBlades);
@@ -242,27 +242,34 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         return count;
     }
 
-    private void OnHeightsChanged(TexelRect samples) => _changedHeights = _changedHeights.Union(samples);
+    private void OnHeightsChanged(TexelRect samples) => _changedHeights.Add(samples);
 
     /// <summary>Rewrites the changed rows and the height bounds of the tiles they lie in.</summary>
     private void PatchHeights(CommandBuffer cmd, int frameIndex, Heightfield field)
     {
-        var rect = _changedHeights;
+        var changed = _changedHeights.Take();
+        // Two regions may share a tile, which is written once.
+        var tiles = new SortedSet<int>();
         var perTile = GrassFieldMath.TileSize / field.CellSize;
-        int x0 = Math.Max((int)((rect.X - 1) / perTile), 0), x1 = Math.Min((int)((rect.X + rect.Width) / perTile), _tileSide - 1);
-        int z0 = Math.Max((int)((rect.Y - 1) / perTile), 0), z1 = Math.Min((int)((rect.Y + rect.Height) / perTile), _tileSide - 1);
-        if (_tileSide > CachedTileSideLimit) z1 = z0 - 1;
-        var bounds = new Vector2[x1 - x0 + 1];
-        _heightPatch.Begin(frameIndex, rect.Width * rect.Height * 4 + bounds.Length * (z1 - z0 + 1) * 8);
-        for (var z = rect.Y; z < rect.Y + rect.Height; z++)
+        if (_tileSide <= CachedTileSideLimit)
+            foreach (var rect in changed)
+            {
+                int x0 = Math.Max((int)((rect.X - 1) / perTile), 0), x1 = Math.Min((int)((rect.X + rect.Width) / perTile), _tileSide - 1);
+                int z0 = Math.Max((int)((rect.Y - 1) / perTile), 0), z1 = Math.Min((int)((rect.Y + rect.Height) / perTile), _tileSide - 1);
+                for (var z = z0; z <= z1; z++)
+                for (var x = x0; x <= x1; x++) tiles.Add(z * _tileSide + x);
+            }
+        _heightPatch.Begin(frameIndex, changed.Sum(static rect => rect.Width * rect.Height) * 4 + tiles.Count * 8);
+        foreach (var rect in changed)
+            for (var z = rect.Y; z < rect.Y + rect.Height; z++)
+            {
+                var first = z * field.Samples + rect.X;
+                _heightPatch.Add(MemoryMarshal.AsBytes(field.Heights.Slice(first, rect.Width)), (ulong)first * 4);
+            }
+        foreach (var tile in tiles)
         {
-            var first = z * field.Samples + rect.X;
-            _heightPatch.Add(MemoryMarshal.AsBytes(field.Heights.Slice(first, rect.Width)), (ulong)first * 4);
-        }
-        for (var z = z0; z <= z1; z++)
-        {
-            for (var x = x0; x <= x1; x++) bounds[x - x0] = GrassFieldMath.HeightBounds(field, x, z) is var (low, high) ? new(low, high) : default;
-            _heightPatch.Add(MemoryMarshal.AsBytes(bounds.AsSpan()), (ulong)(field.Heights.Length + 2 * (z * _tileSide + x0)) * 4);
+            var bounds = GrassFieldMath.HeightBounds(field, tile % _tileSide, tile / _tileSide) is var (low, high) ? new Vector2(low, high) : default;
+            _heightPatch.Add(MemoryMarshal.AsBytes(new ReadOnlySpan<Vector2>(in bounds)), (ulong)(field.Heights.Length + 2 * tile) * 4);
         }
         _heightPatch.Record(cmd, _terrainData!.Handle, PipelineStageFlags2.ComputeShaderBit, AccessFlags2.ShaderStorageReadBit);
     }

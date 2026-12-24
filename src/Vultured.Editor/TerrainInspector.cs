@@ -33,7 +33,12 @@ internal sealed class TerrainEdit(Scene scene)
         var settings = _pending with { Brushes = current.Brushes, Holes = current.Holes, Scatter = current.Scatter, Sculpt = current.Sculpt };
         if (settings != current)
         {
-            try { new LandscapeEditing(assets).Validate(settings); }
+            try
+            {
+                var editing = new LandscapeEditing(assets);
+                editing.Validate(settings);
+                settings = editing.Fit(settings);
+            }
             catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException)
             {
                 Error = error.Message;

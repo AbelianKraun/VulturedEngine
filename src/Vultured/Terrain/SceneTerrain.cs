@@ -22,7 +22,10 @@ public sealed class SceneTerrain
     private readonly Func<ITerrainGround?> _ground;
     private readonly Action? _apply;
     private Heightfield? _watched;
-    private TexelRect _moved;
+    private readonly TexelRegions _moved = new();
+    /// <summary>The side of the ground that another terrain replaced, in world X and Z.</summary>
+    private (Vector2 Min, Vector2 Max)? _replaced;
+    private bool _warnedNavigation;
 
     /// <param name="apply">Makes the host follow the scene's landscape. Null for a host that draws a terrain of its own.</param>
     internal SceneTerrain(Scene scene, Func<ITerrainGround?> ground, Action? apply) => (_scene, _ground, _apply) = (scene, ground, apply);
@@ -129,7 +132,7 @@ public sealed class SceneTerrain
 
     /// <summary>
     /// Changes how many samples the terrain has, how large it is, or both. The sculpting, painting and holes stay. This builds
-    /// the terrain again, which takes as long as loading it.
+    /// the terrain again, which takes as long as loading it, and navigation baked with <see cref="NavigationBakeSettings.Terrain"/> with it.
     /// </summary>
     /// <param name="samples">Per side: a multiple of <see cref="TerrainOptions.ChunkCells"/> plus one, up to 2049. Null keeps them.</param>
     /// <param name="size">Side in metres. Null keeps it.</param>
@@ -162,20 +165,37 @@ public sealed class SceneTerrain
     {
         var field = _ground()?.Heightfield;
         if (ReferenceEquals(field, _watched)) return;
-        if (_watched is not null) _watched.HeightsChanged -= Moved;
-        if (field is not null) field.HeightsChanged += Moved;
-        (_watched, _moved) = (field, default);
+        var old = _watched;
+        StopWatching();
+        if (field is not null)
+        {
+            field.HeightsChanged += Moved;
+            field.Holes.Changed += Pierced;
+        }
+        _moved.Take();
+        _replaced = old is not null && field is not null && !SameGround(old, field)
+            ? (Vector2.Min(old.Origin, field.Origin), Vector2.Max(old.Origin + new Vector2(old.WorldSize), field.Origin + new Vector2(field.WorldSize))) : null;
+        _watched = field;
+
+        // Other layers or grass build the terrain again too, on the same ground.
+        static bool SameGround(Heightfield a, Heightfield b) => (a.Samples, a.CellSize, a.Origin) == (b.Samples, b.CellSize, b.Origin) && a.Holes.Count == b.Holes.Count && a.Heights.SequenceEqual(b.Heights);
     }
 
     internal void StopWatching()
     {
-        if (_watched is not null) _watched.HeightsChanged -= Moved;
+        if (_watched is not null)
+        {
+            _watched.HeightsChanged -= Moved;
+            _watched.Holes.Changed -= Pierced;
+        }
         _watched = null;
     }
 
+    private void Pierced(TexelRect cells) => _moved.Add(new(cells.X, cells.Y, cells.Width + 1, cells.Height + 1));
+
     private void Moved(HeightChange change)
     {
-        _moved = _moved.Union(change.Rect);
+        _moved.Add(change.Rect);
         _scene.GroundMarks.ClearMoved(_watched!, change);
         foreach (var (node, rise) in Carried(_scene, _watched!, change))
         {
@@ -196,14 +216,22 @@ public sealed class SceneTerrain
     internal void Update()
     {
         Watch();
-        if (_moved.IsEmpty) return;
-        var (field, moved) = (_watched!, _moved);
-        _moved = default;
+        if (_moved.IsEmpty && _replaced is null) return;
+        var (field, moved, replaced) = (_watched!, _moved.Take(), _replaced);
+        _replaced = null;
         if (_scene.Navigation.Mesh is not { } mesh || !_scene.Baking.Navigation.Terrain) return;
-        // The triangles beside the outermost samples changed too.
-        var min = field.Origin + new Vector2(moved.X - 1, moved.Y - 1) * field.CellSize;
-        var max = field.Origin + new Vector2(moved.X + moved.Width, moved.Y + moved.Height) * field.CellSize;
-        NavMeshBaker.Rebake(mesh, (low, high) => BakeGeometry.Navigable(_scene, field, low, high), _scene.Baking.Navigation, min, max);
+        if (replaced is var (from, to)) Rebake(from, to);
+        else
+            foreach (var rect in moved)
+                // The triangles beside the outermost samples changed too.
+                Rebake(field.Origin + new Vector2(rect.X - 1, rect.Y - 1) * field.CellSize, field.Origin + new Vector2(rect.X + rect.Width, rect.Y + rect.Height) * field.CellSize);
+
+        void Rebake(Vector2 min, Vector2 max)
+        {
+            if (NavMeshBaker.Rebake(mesh, (low, high) => BakeGeometry.Navigable(_scene, field, low, high), _scene.Baking.Navigation, min, max) || _warnedNavigation) return;
+            _warnedNavigation = true;
+            Log.Warning("The terrain changed over more ground than navigation can follow at once, so agents still walk as before. Bake it again with larger cells.");
+        }
     }
 
     private static void Check(Vector2 center, float radius)

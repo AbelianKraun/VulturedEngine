@@ -26,8 +26,10 @@ internal sealed partial class EditorTools
             if (args.TryGetProperty("settings", out var settings) && settings.ValueKind != JsonValueKind.Null)
                 Merge(state, JsonNode.Parse(settings.GetRawText())!.AsObject());
             var terrain = state.Deserialize<LandscapeSettings>(Workspace.Json)!;
-            new LandscapeEditing(Assets).Validate(terrain);
-            return scene.Landscape = terrain;
+            var editing = new LandscapeEditing(Assets);
+            editing.Validate(terrain);
+            scene.Landscape = editing.Fit(terrain);
+            return TerrainInfo(scene.Landscape)!;
         }, [new Parameter("settings", "object", "Partial settings such as heightmap, size, height, erosion, snowLine, snowMaxSlopeDegrees, collision, grass, options, layers or holes. The sculpted heights stay, as differences over the new ground.", false)]),
         Change("terrain_paint", "Paint a layer on the terrain splat map at a world XZ position.", (scene, args) =>
         {
@@ -162,9 +164,19 @@ internal sealed partial class EditorTools
     {
         var field = new LandscapeEditing(Assets).Field(Terrain(scene));
         var moved = new TexelRect();
-        field.HeightsChanged += change => moved = change.Rect;
+        field.HeightsChanged += change => moved = moved.Union(change.Rect);
         new TerrainStroke(scene, field, null).Apply(edit(field));
         return new { samples = new[] { moved.X, moved.Y, moved.Width, moved.Height }, terrain = Extent(field), sculptedTiles = field.Sculpt?.TileCount ?? 0 };
+    }
+
+    /// <summary>The settings without the sculpted heights, which may take megabytes; terrain_heights_get reads those.</summary>
+    private static JsonObject? TerrainInfo(LandscapeSettings? terrain)
+    {
+        if (terrain is null) return null;
+        var state = JsonSerializer.SerializeToNode(terrain with { Sculpt = null }, Workspace.Json)!.AsObject();
+        state.Remove("sculpt");
+        state["sculptedTiles"] = terrain.Sculpt?.TileCount ?? 0;
+        return state;
     }
 
     private static object Extent(Heightfield field) => new { samples = field.Samples, size = field.WorldSize, min = field.MinHeight, max = field.MaxHeight };

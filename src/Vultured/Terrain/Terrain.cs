@@ -23,7 +23,7 @@ public sealed class Terrain : ITerrainGround, IDisposable
     internal readonly record struct CutChunk(GpuBuffer? Indices, int GridCount, int TotalCount);
     private readonly Dictionary<int, CutChunk> _cutChunks = [];
     private int _holesVersion;
-    private TexelRect _changedHeights;
+    private readonly TexelRegions _changedHeights = new();
     private readonly GpuPatch _vertexPatch;
     private readonly SortedSet<int> _staleChunks = [];
 
@@ -96,7 +96,7 @@ public sealed class Terrain : ITerrainGround, IDisposable
 
     private void OnHeightsChanged(HeightChange change)
     {
-        _changedHeights = _changedHeights.Union(change.Rect);
+        _changedHeights.Add(change.Rect);
         // Scripts read the layers right after an edit, and so do the surfaces under wheels and feet.
         Splat.Follow(Heightfield, change.Rect);
         FlushSplat();
@@ -113,11 +113,12 @@ public sealed class Terrain : ITerrainGround, IDisposable
     private void RefreshHeights()
     {
         if (_changedHeights.IsEmpty) return;
-        var changed = _changedHeights;
-        _changedHeights = default;
-        _staleChunks.UnionWith(Geometry.Update(Heightfield, changed));
         ShapeVersion++;
-        HeightsChanged?.Invoke(changed);
+        foreach (var changed in _changedHeights.Take())
+        {
+            _staleChunks.UnionWith(Geometry.Update(Heightfield, changed));
+            HeightsChanged?.Invoke(changed);
+        }
     }
 
     /// <summary>Copies the chunks that changed since the last upload.</summary>

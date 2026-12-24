@@ -18,6 +18,10 @@ internal sealed class LandscapeEditing(ProjectAssets assets)
         return rebase ? next with { Sculpt = TerrainSculpt.Between(Ground(next), Field(settings)) } : next;
     }
 
+    /// <summary>The settings with the sculpted heights in the resolution that they give the terrain.</summary>
+    public LandscapeSettings Fit(LandscapeSettings settings) => settings.Sculpt is { } sculpt && Source(settings).Samples is var samples && samples != sculpt.Samples
+        ? settings with { Sculpt = sculpt.Resample(samples) } : settings;
+
     /// <summary>Writes the heights as a 16-bit image, in the format the name of the file ends in.</summary>
     public static void Export(Heightfield field, string path, bool overwrite)
     {

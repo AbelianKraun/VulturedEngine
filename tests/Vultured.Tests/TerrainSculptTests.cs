@@ -386,4 +386,85 @@ public class TerrainSculptTests
         }
         Assert.Equal(129, fine.Sculpt!.Samples);
     }
+
+    [Fact]
+    public void Two_edits_far_apart_cost_only_their_own_ground()
+    {
+        var field = Hills();
+        List<TexelRect> changes = [];
+        field.HeightsChanged += change => changes.Add(change.Rect);
+        var before = field.Heights.ToArray();
+        field.Apply(new(TerrainBrushMode.Raise, new(-55, -55), 4));
+        var one = field.Sculpt!;
+        field.Apply(new(TerrainBrushMode.Raise, new(55, 55), 4));
+        changes.Clear();
+        // Undo of both at once, as a script does that takes everything back.
+        field.Sculpt = null;
+        Assert.Equal(2, changes.Count);
+        Assert.All(changes, rect => Assert.InRange(rect.Width * rect.Height, 1, 100));
+        Same(before, field.Heights, 0);
+        field.Sculpt = one;
+
+        var scene = new Scene();
+        scene.Baking = scene.Baking with { Navigation = new(CellSize: 0.5f, AgentRadius: 0.6f, MaxSlope: 60) { Terrain = true } };
+        scene.Navigation.Mesh = NavMeshBaker.Bake(BakeGeometry.Capture(scene, field).Navigation, scene.Baking.Navigation);
+        var terrain = new SceneTerrain(scene, () => new TerrainLayerTests.FakeGround(field, new SplatMap(32, field.Origin, field.WorldSize)), null);
+        var middle = scene.Navigation.Mesh.Polygons.Single(polygon => Vector2.Distance(new(polygon.Center.X, polygon.Center.Z), new(0.25f, 0.25f)) < 0.1f);
+        terrain.Sculpt(new(TerrainBrushMode.Raise, new(-40, 40), 3));
+        terrain.Sculpt(new(TerrainBrushMode.Raise, new(40, -40), 3));
+        terrain.Update();
+        // A polygon that was baked again is another object.
+        Assert.Contains(scene.Navigation.Mesh.Polygons, polygon => ReferenceEquals(polygon, middle));
+        Assert.Equal(NavMeshBaker.Bake(BakeGeometry.Capture(scene, field).Navigation, scene.Baking.Navigation).Polygons.Length, scene.Navigation.Mesh.Polygons.Length);
+    }
+
+    [Fact]
+    public void Regions_join_when_they_touch_and_never_grow_in_number_without_end()
+    {
+        var regions = new TexelRegions();
+        regions.Add(new(0, 0, 4, 4));
+        regions.Add(new(100, 100, 4, 4));
+        regions.Add(new(4, 0, 4, 4));
+        Assert.Equal([new(100, 100, 4, 4), new(0, 0, 8, 4)], regions.Take());
+        Assert.True(regions.IsEmpty);
+        TexelRect[] many = [.. Enumerable.Range(0, 400).Select(i => new TexelRect(i % 20 * 10, i / 20 * 10, 3, 3))];
+        foreach (var rect in many) regions.Add(rect);
+        var kept = regions.Take();
+        Assert.InRange(kept.Length, 1, 32);
+        Assert.All(many, rect => Assert.Contains(kept, region => region.Union(rect) == region));
+    }
+
+    [Fact]
+    public void An_edit_wider_than_a_bake_may_be_leaves_navigation_alone()
+    {
+        var field = Flat();
+        var scene = new Scene();
+        scene.Baking = scene.Baking with { Navigation = new(CellSize: 0.02f) { Terrain = true } };
+        // Baked before it took the terrain in, with cells far too small for all of it.
+        scene.Navigation.Mesh = NavMeshBaker.Bake([new(new(0, 0, 0), new(0, 0, 1), new(1, 0, 0))], scene.Baking.Navigation);
+        var polygons = scene.Navigation.Mesh.Polygons;
+        var terrain = new SceneTerrain(scene, () => new TerrainLayerTests.FakeGround(field, new SplatMap(32, field.Origin, field.WorldSize)), null);
+        terrain.Sculpt(new(TerrainBrushMode.Raise, default, 60));
+        terrain.Update();
+        Assert.Same(polygons, scene.Navigation.Mesh.Polygons);
+    }
+
+    [Fact]
+    public void Navigation_follows_holes_and_a_terrain_of_another_size()
+    {
+        var field = Flat();
+        var scene = new Scene();
+        scene.Baking = scene.Baking with { Navigation = new(CellSize: 0.5f, AgentRadius: 0) { Terrain = true } };
+        scene.Navigation.Mesh = NavMeshBaker.Bake(BakeGeometry.Capture(scene, field).Navigation, scene.Baking.Navigation);
+        var terrain = new SceneTerrain(scene, () => new TerrainLayerTests.FakeGround(field, new SplatMap(32, field.Origin, field.WorldSize)), null);
+        terrain.Update();
+        var whole = scene.Navigation.Mesh.Polygons.Length;
+        terrain.CutHole(default, 3);
+        terrain.Update();
+        Assert.Equal(whole - field.Holes.Count * 4, scene.Navigation.Mesh.Polygons.Length);
+
+        field = new Heightfield(new float[33 * 33], 33, 1, new(-16));
+        terrain.Update();
+        Assert.Equal(64 * 64, scene.Navigation.Mesh.Polygons.Length);
+    }
 }

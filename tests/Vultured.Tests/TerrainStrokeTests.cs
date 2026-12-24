@@ -98,4 +98,38 @@ public sealed class TerrainStrokeTests(ITestOutputHelper output)
         Assert.Equal(scene.Landscape!.Sculpt!.Json(2100), field.Sculpt!.Json(2100));
         Assert.InRange(Assert.Single(moved).Width, 120, 130);
     }
+
+    [Theory, InlineData(129, 257, true), InlineData(257, 129, true), InlineData(129, 257, false), InlineData(257, 129, false)]
+    public void Strokes_before_and_after_another_resolution_undo_and_redo(int samples, int changed, bool fitted)
+    {
+        var (scene, field) = Ground(samples);
+        var history = new EditHistory(scene);
+        List<string> states = [SceneSerializer.Save(scene)];
+        Stroke(new(-40, -40));
+        Stroke(new(30, 30));
+
+        var before = SceneEditState.Capture(scene, settingsOnly: true);
+        var settings = scene.Landscape! with { Samples = changed };
+        // Without it the scene keeps the tiles of the old resolution, as when another image takes the place of the heightmap.
+        scene.Landscape = fitted ? new Player.LandscapeEditing(null!).Fit(settings) : settings;
+        Assert.True(history.Record("Samples", before, SceneEditState.Capture(scene, settingsOnly: true)));
+        states.Add(SceneSerializer.Save(scene));
+        field = Field(scene);
+        field.Sculpt = scene.Landscape!.Sculpt;
+        Stroke(new(50, 50));
+
+        foreach (var position in new[] { 3, 2, 1, 0, 1, 2, 3, 4, 0, 4 })
+        {
+            history.Jump(position, scene, json => scene = Load(json), sculpt => scene.Landscape = scene.Landscape! with { Sculpt = sculpt });
+            Assert.Equal(states[position], SceneSerializer.Save(scene));
+        }
+
+        void Stroke(Vector2 at)
+        {
+            var stroke = new TerrainStroke(scene, field, null);
+            stroke.Apply(new TerrainBrush(TerrainBrushMode.Raise, at, 6));
+            Assert.True(stroke.Record(history, "Sculpt"));
+            states.Add(SceneSerializer.Save(scene));
+        }
+    }
 }

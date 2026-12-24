@@ -19,14 +19,12 @@ internal sealed class WebTerrain(PackedAssets assets, Scene scene) : ITerrainGro
     public TerrainGeometry Geometry { get; private set; } = null!;
     public TerrainOptions Options => _settings!.Options;
 
-    private TexelRect _changedHeights;
+    private readonly TexelRegions _changedHeights = new();
 
     /// <summary>Brings <see cref="Geometry"/> up to date with the heights. Returns the chunks whose vertices changed since the last call.</summary>
     public List<int> RefreshHeights()
     {
-        var changed = _changedHeights;
-        _changedHeights = default;
-        return Geometry.Update(Heightfield, changed);
+        return [.. _changedHeights.Take().SelectMany(changed => Geometry.Update(Heightfield, changed)).Distinct()];
     }
 
     /// <summary>Counts the terrains built, so that the renderer knows when to upload everything again.</summary>
@@ -80,9 +78,9 @@ internal sealed class WebTerrain(PackedAssets assets, Scene scene) : ITerrainGro
         field.HeightsChanged += change =>
         {
             Splat.Follow(field, change.Rect);
-            _changedHeights = _changedHeights.Union(change.Rect);
+            _changedHeights.Add(change.Rect);
         };
-        _changedHeights = default;
+        _changedHeights.Take();
         field.Sculpt = next.Sculpt;
         if (_warnedPlants || next is { Grass: null, Conifers: false, Broadleaves: false, Bushes: false }) return;
         Log.Warning("The browser draws the terrain without its grass, trees and bushes: see docs/WEB.md.");

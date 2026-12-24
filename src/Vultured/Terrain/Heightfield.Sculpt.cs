@@ -29,7 +29,7 @@ public sealed partial class Heightfield
     private float[]? _rowMin, _rowMax;
     private TerrainSculpt? _sculpt;
 
-    /// <summary>Raised after an edit with what it moved.</summary>
+    /// <summary>Raised after an edit with what it moved, once for each part of the ground when they lie apart.</summary>
     internal event Action<HeightChange>? HeightsChanged;
 
     /// <summary>Grows with every edit of the heights.</summary>
@@ -136,7 +136,7 @@ public sealed partial class Heightfield
         const int side = TerrainSculpt.TileSide;
         var perSide = (Samples + side - 1) / side;
         var moved = new List<int>();
-        var area = default(TexelRect);
+        var changed = new TexelRegions();
         for (var tile = 0; tile < perSide * perSide; tile++)
         {
             if (TerrainSculpt.Same(_sculpt, next, tile)) continue;
@@ -151,15 +151,14 @@ public sealed partial class Heightfield
             }
             if (right < 0) continue;
             moved.Add(tile);
-            area = area.Union(new(tile % perSide * side + left, tile / perSide * side + top, right - left + 1, bottom - top + 1));
+            changed.Add(new TexelRect(tile % perSide * side + left, tile / perSide * side + top, right - left + 1, bottom - top + 1).Clamp(Samples, Samples));
         }
-        area = area.Clamp(Samples, Samples);
-        if (area.IsEmpty)
+        if (changed.IsEmpty)
         {
             _sculpt = next;
             return;
         }
-        var before = ReadHeights(area);
+        HeightChange[] changes = [.. changed.Take().Select(area => new HeightChange(area, ReadHeights(area)))];
         _base ??= [.. _heights];
         _sculpt = next;
         foreach (var tile in moved)
@@ -173,9 +172,9 @@ public sealed partial class Heightfield
                 _heights[z * Samples + x] = _base[z * Samples + x] + unit / TerrainSculpt.UnitsPerMetre;
             }
         }
-        Measure(area);
+        foreach (var change in changes) Measure(change.Rect);
         HeightsVersion++;
-        HeightsChanged?.Invoke(new(area, before));
+        foreach (var change in changes) HeightsChanged?.Invoke(change);
     }
 
     /// <summary>Keeps the lowest and highest point exact by looking only at the rows an edit touched.</summary>

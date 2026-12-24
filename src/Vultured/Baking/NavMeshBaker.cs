@@ -5,6 +5,7 @@ namespace Vultured;
 /// <summary>Rasterizes geometry to a layered heightfield, then builds a contour-aligned quad mesh.</summary>
 public static class NavMeshBaker
 {
+    private const int MaxColumns = 2_000_000;
     private static readonly (int X, int Z)[] Directions = [(0, -1), (1, 0), (0, 1), (-1, 0)];
     private readonly record struct Span(float Min, float Max, bool Walkable, BakeTriangle Floor);
 
@@ -39,7 +40,7 @@ public static class NavMeshBaker
         var size = settings.CellSize;
         var columnsX = Math.Max(1, Math.Ceiling(((double)bounds.Max.X - origin.X) / size));
         var columnsZ = Math.Max(1, Math.Ceiling(((double)bounds.Max.Z - origin.Y) / size));
-        if (!(columnsX * columnsZ <= 2_000_000))
+        if (!(columnsX * columnsZ <= MaxColumns))
             throw new InvalidOperationException("Navigation grid exceeds two million columns. Increase the cell size.");
 
         var surfaces = Rasterize(triangles, settings, origin, 0, 0, (int)columnsX, (int)columnsZ, token, progress);
@@ -83,9 +84,11 @@ public static class NavMeshBaker
     /// rectangle. The mesh keeps its cells; agents on it look for their way again.
     /// </summary>
     /// <param name="geometry">Asked for the triangles that touch a rectangle, given as its minimum and maximum X and Z.</param>
-    internal static void Rebake(NavMesh mesh, Func<Vector2, Vector2, IEnumerable<BakeTriangle>> geometry, NavigationBakeSettings settings, Vector2 min, Vector2 max)
+    /// <returns>False when the rectangle has more columns than a bake may have, which leaves the mesh as it is.</returns>
+    internal static bool Rebake(NavMesh mesh, Func<Vector2, Vector2, IEnumerable<BakeTriangle>> geometry, NavigationBakeSettings settings, Vector2 min, Vector2 max)
     {
-        if (mesh.CellSize <= 0) return;
+        if (mesh.CellSize <= 0) return true;
+        if (!((double)(max.X - min.X) * (max.Y - min.Y) <= (double)MaxColumns * mesh.CellSize * mesh.CellSize)) return false;
         settings = settings with { CellSize = mesh.CellSize };
         var size = mesh.CellSize;
         // What changed decides the links one cell further and the distance to an edge the agent's radius beyond that.
@@ -106,6 +109,7 @@ public static class NavMeshBaker
         mesh.Replace(x0, z0, x1, z1, [.. inside.Select(surface => new NavMesh.Patch(Quad(surface, mesh.Origin, size),
             [.. surface.Neighbors.Select(n => n?.Index ?? -1)],
             [.. surface.Neighbors.Select(n => n is not null && outside.Contains(n) ? (Vector3?)NavMesh.Center(Quad(n, mesh.Origin, size)) : null)]))]);
+        return true;
 
         int Cell(float offset) => (int)MathF.Floor(offset / size);
         bool Inside(Surface surface) => surface.X >= x0 && surface.X <= x1 && surface.Z >= z0 && surface.Z <= z1;

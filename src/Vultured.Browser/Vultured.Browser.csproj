@@ -120,6 +120,7 @@
                       ../Vultured/Terrain/HeightmapWriter.cs;
                       ../Vultured/Terrain/TerrainBrush.cs;
                       ../Vultured/Terrain/TerrainSculpt.cs;
+                      ../Vultured/Terrain/TexelRegions.cs;
                       ../Vultured/Terrain/TerrainErosion.cs;
                       ../Vultured/Terrain/TerrainScatter.cs;
                       ../Vultured/Terrain/Vegetation.cs;

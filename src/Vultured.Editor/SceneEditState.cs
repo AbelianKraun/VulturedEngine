@@ -50,16 +50,24 @@ internal sealed class SceneEditState : Dictionary<SceneEditKey, string>
     {
         if (sculpt is null) return;
         Add(SculptSamples, sculpt.Samples.ToString(CultureInfo.InvariantCulture));
+        // A step to or from another resolution names tiles that this one may lack.
+        var count = sculpt.TilesPerSide * sculpt.TilesPerSide;
         foreach (var tile in tiles)
-            if (sculpt.Json(tile) is { } json) Add(SculptSamples with { Tile = tile }, json);
+            if (tile < count && sculpt.Json(tile) is { } json) Add(SculptSamples with { Tile = tile }, json);
     }
 
     public static bool IsSculpt(SceneEditKey key) => key.Setting == SculptSamples.Setting;
 
     /// <summary><paramref name="current"/> with the given tiles as this state has them.</summary>
-    public TerrainSculpt? Sculpt(TerrainSculpt? current, IEnumerable<int> tiles) => TryGetValue(SculptSamples, out var samples)
-        ? (current ?? new(int.Parse(samples, CultureInfo.InvariantCulture))).WithJson(tiles.Select(tile => (tile, this.GetValueOrDefault(SculptSamples with { Tile = tile }))))
-        : null;
+    public TerrainSculpt? Sculpt(TerrainSculpt? current, IEnumerable<int> tiles)
+    {
+        if (!TryGetValue(SculptSamples, out var text)) return null;
+        var samples = int.Parse(text, CultureInfo.InvariantCulture);
+        // A step between two resolutions holds every tile of both.
+        var kept = current?.Samples == samples ? current : new(samples);
+        return kept.WithJson(tiles.Select(tile => (Tile: tile, Json: this.GetValueOrDefault(SculptSamples with { Tile = tile })))
+            .Where(tile => tile.Json is not null || tile.Tile < kept.TilesPerSide * kept.TilesPerSide));
+    }
 
     private static readonly SceneEditKey SculptSamples = new(SceneEditPart.Settings, Guid.Empty, "landscape.sculpt");
 

@@ -121,9 +121,13 @@ using Vultured;
 /// <summary>Leaves a crater with a raised rim where its node hits something.</summary>
 public sealed class Shell : Behaviour
 {
+    private bool _exploded;
+
     public override void OnCollisionEnter(Collision collision)
     {
-        if (!App.Terrain.Exists) return;
+        // It stays where it fell, and touches the ground again as it settles.
+        if (_exploded || !App.Terrain.Exists) return;
+        _exploded = true;
         var here = new Vector2(Node.Transform.Position.X, Node.Transform.Position.Z);
         App.Terrain.Sculpt(new(TerrainBrushMode.Raise, here, Radius: 4) { Amount = 0.4f });
         App.Terrain.Sculpt(new(TerrainBrushMode.Lower, here, Radius: 2.5f) { Amount = 1.5f, Curve = TerrainFalloff.Dome });
