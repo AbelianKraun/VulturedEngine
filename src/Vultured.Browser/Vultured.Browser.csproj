@@ -135,6 +135,9 @@
                       ../Vultured/Models/ModelImportSettings.cs;
                       ../Vultured/Models/ModelReport.cs;
                       ../Vultured/Models/ModelVariants.cs;
+                      ../Vultured/Models/Export/*.cs;
+                      ../Vultured/PngEncoder.cs;
+                      ../Vultured/AppServices.Export.cs;
                       ../Vultured/AppServices.Models.cs;
                       ../Vultured/InputBindings.cs;
                       ../Vultured/LandscapeSettings.cs;

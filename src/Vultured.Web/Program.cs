@@ -239,6 +239,7 @@ internal sealed partial class BrowserSession : IDisposable
         _loading = new SceneLoading(settings.Scenes, Read, Activate, Remove);
         _sorting = (settings.Layers ?? ProjectLayers.Default).Sorting();
         _collisions = (settings.Layers ?? ProjectLayers.Default).Matrix();
+        GltfExport.Download = DownloadFile;
         _saves = new SaveGames(new WebSaveStorage(settings.Company, settings.Name), _loading);
         _ = _saves.Settings; // Read now, so damaged settings are reported at startup.
         _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene)) { Surfaces = { Resolve = PackageSurfaceType }, Decompose = _project.SplitConvex };
@@ -752,6 +753,10 @@ internal sealed partial class BrowserSession : IDisposable
     /// <summary>Runs a pad's motors at this strength until the next call.</summary>
     [JSImport("rumble", "vulturedWeb")]
     internal static partial void Rumble(int index, float low, float high);
+
+    /// <summary>Offers the player a file, as a link with a download attribute does.</summary>
+    [JSImport("downloadFile", "vulturedWeb")]
+    private static partial void DownloadFile(string name, byte[] bytes);
 
     [JSImport("loadingStatus", "vulturedWeb")]
     private static partial void LoadingStatus(string scene);

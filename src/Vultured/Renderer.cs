@@ -463,6 +463,7 @@ public sealed unsafe partial class Renderer : IDisposable
         {
             ReplaceAlbedo = ReplaceMaterialAlbedo,
             LayerMaps = layerMaps, HeightMap = heightMap, ToonRamp = toonRamp, MetallicRoughnessMap = metallicRoughness, EmissiveMap = emissive,
+            GivenMaps = (metallicRoughness, occlusion, emissive),
         };
     }
 

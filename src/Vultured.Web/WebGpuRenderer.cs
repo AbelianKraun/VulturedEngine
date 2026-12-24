@@ -473,16 +473,17 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         {
             if (key is not null) return LoadTexture(key, kind);
             if (image < 0 || imported?.Model is not { } model) return 0;
-            var index = ($"embedded:{model.Name}:{image}", kind);
+            var index = ($"embedded:{model.Name}:{image}:{maps?.Sampling}", kind);
             if (_textures.TryGetValue(index, out var id)) return id;
             var content = model.Images[image].Content;
             if (CookedTexture.IsKtx2(content))
             {
                 using var stream = new MemoryStream(content, writable: false);
-                return _textures[index] = UploadCooked(CookedTexture.ReadData(stream), kind);
+                var cooked = CookedTexture.ReadData(stream);
+                return _textures[index] = UploadCooked(maps?.Sampling is { } drawn ? cooked.WithSampling(drawn) : cooked, kind);
             }
             var decoded = ImageResult.FromMemory(content, ColorComponents.RedGreenBlueAlpha);
-            return _textures[index] = AddTexture(decoded.Width, decoded.Height, kind == BuildAssetKind.Color, decoded.Data);
+            return _textures[index] = AddTexture(decoded.Width, decoded.Height, kind == BuildAssetKind.Color, decoded.Data, maps?.Sampling);
         }
     }
 
@@ -583,7 +584,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         {
             BaseColor = material.BaseColor, Metallic = material.Metallic ?? 1, Roughness = material.Roughness ?? 1,
             AlphaMode = material.AlphaMode, AlphaCutoff = material.AlphaCutoff,
-            OcclusionStrength = material.OcclusionStrength ?? 1, EmissiveColor = material.EmissiveColor ?? Vector3.Zero,
+            NormalStrength = material.NormalStrength ?? 1, OcclusionStrength = material.OcclusionStrength ?? 1, EmissiveColor = material.EmissiveColor ?? Vector3.Zero,
             UvTiling = material.Uv.Tiling, UvOffset = material.Uv.Offset, UvRotation = material.Uv.Rotation,
             SeparateNormalUv = material.NormalUv is not null, NormalUvTiling = material.NormalUv?.Tiling ?? Vector2.One,
             NormalUvOffset = material.NormalUv?.Offset ?? default, NormalUvRotation = material.NormalUv?.Rotation ?? 0,

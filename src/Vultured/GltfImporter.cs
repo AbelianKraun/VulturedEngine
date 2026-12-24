@@ -216,7 +216,7 @@ public static partial class GltfImporter
             return new ImportedMaterial(source.Name ?? $"Material {source.LogicalIndex}", new(0, 0, 0, color.W), ImageOf(baseColor), -1, -1, -1,
                 ImageOf(baseColor), 0, 1, null, color.AsVector3(), Map(source.Alpha), source.AlphaCutoff)
             {
-                Layers = new() { IndexOfRefraction = 1, DoubleSided = source.DoubleSided }, Uv = uv,
+                Layers = new() { IndexOfRefraction = 1, DoubleSided = source.DoubleSided }, Uv = uv, Sampling = ReadSampling(source),
             };
         }
         return new ImportedMaterial(
@@ -237,6 +237,8 @@ public static partial class GltfImporter
             Layers = layers,
             Uv = uv,
             NormalUv = normalUv,
+            NormalStrength = source.FindChannel("Normal")?.GetFactor("NormalScale") is { } bend && bend != 1 ? bend : null,
+            Sampling = ReadSampling(source),
             LayerMaps = coat.HasValue || sheen.HasValue || anisotropy.HasValue || transmission.HasValue
                 || thickness.HasValue || film.HasValue ? new ImportedLayerMaps(
                 ImageOf(coat), ImageOf(coatRoughness), ImageOf(coatNormal),
@@ -276,6 +278,25 @@ public static partial class GltfImporter
         var step = ior == 0 ? 1 : (ior - 1) / (ior + 1);
         var root = MathF.Min(MathF.Sqrt(step * step * strength), 0.6f);
         return (1 + root) / (1 - root);
+    }
+
+    /// <summary>
+    /// The filter and wrap mode of the base colour map, or of the first map without one: a material samples all its maps alike.
+    /// Linear textures keep their mip levels, because a file asks for none more often by accident than on purpose.
+    /// </summary>
+    private static TextureSampling? ReadSampling(Gltf.Material source)
+    {
+        var sampler = source.Channels.Where(channel => channel.Texture is not null)
+            .OrderBy(channel => channel.Key == "BaseColor" ? 0 : 1).Select(channel => channel.TextureSampler).FirstOrDefault();
+        if (sampler is null) return null;
+        var point = sampler.MagFilter == Gltf.TextureInterpolationFilter.NEAREST;
+        var sampling = new TextureSampling(point ? TextureFilter.Point : TextureFilter.Linear, sampler.WrapS switch
+        {
+            Gltf.TextureWrapMode.CLAMP_TO_EDGE => TextureWrap.Clamp,
+            Gltf.TextureWrapMode.MIRRORED_REPEAT => TextureWrap.Mirror,
+            _ => TextureWrap.Repeat,
+        }, !point || sampler.MinFilter is not (Gltf.TextureMipMapFilter.NEAREST or Gltf.TextureMipMapFilter.LINEAR));
+        return sampling == TextureSampling.Default ? null : sampling;
     }
 
     /// <summary>The UV set of the base colour map, or of the first map without one. A material uses one set for all its maps.</summary>

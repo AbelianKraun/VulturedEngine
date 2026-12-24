@@ -96,6 +96,7 @@ public sealed unsafe partial class Renderer
                 shader, parameters, material => _customMaterials.Remove(material))
             {
                 ReplaceAlbedo = ReplaceMaterialAlbedo,
+                GivenMaps = (metallicRoughness, occlusion, emissive),
             };
             _customMaterials.Add(material);
             return material;

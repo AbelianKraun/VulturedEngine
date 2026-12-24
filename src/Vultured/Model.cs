@@ -130,9 +130,11 @@ public sealed class Model : IDisposable
     {
         private readonly Dictionary<(int Mesh, int Primitive), Mesh> _meshes = [];
         private readonly Dictionary<int, Material> _materials = [];
-        private readonly Dictionary<(int Image, bool Srgb), Texture> _textures = [];
+        private readonly Dictionary<(int Image, bool Srgb, TextureSampling? Sampling), Texture> _textures = [];
         private Texture? _white;
         private Material? _defaultMaterial;
+        /// <summary>How the material being made samples its maps.</summary>
+        private TextureSampling? _sampling;
 
         public Node Convert(int index)
         {
@@ -193,6 +195,7 @@ public sealed class Model : IDisposable
 
             var source = data.Materials[index];
             if (source.Asset is { } asset && findMaterial?.Invoke(asset) is { } shared) return _materials[index] = shared;
+            _sampling = source.Sampling;
             var material = renderer.CreateMaterial(
                 source.BaseColorImage >= 0 ? GetTexture(source.BaseColorImage, srgb: true) : White(),
                 source.BaseColor,
@@ -208,6 +211,7 @@ public sealed class Model : IDisposable
             material.Layers = source.Layers;
             material.Uv = source.Uv;
             material.NormalUv = source.NormalUv;
+            if (source.NormalStrength is { } bend) material.NormalStrength = bend;
             if (source.OcclusionStrength is { } occlusion) material.OcclusionStrength = occlusion;
             if (source.EmissiveColor is { } emissive) material.EmissiveColor = emissive;
             if (source.Metallic is { } metallic) material.Metallic = metallic;
@@ -223,11 +227,11 @@ public sealed class Model : IDisposable
 
         private Texture GetTexture(int image, bool srgb)
         {
-            if (_textures.TryGetValue((image, srgb), out var cached)) return cached;
+            if (_textures.TryGetValue((image, srgb, _sampling), out var cached)) return cached;
             using var stream = new MemoryStream(data.Images[image].Content, writable: false);
-            var texture = Texture.FromStream(gd, stream, srgb, null, null, overrideKtxColorSpace: true);
+            var texture = Texture.FromStream(gd, stream, srgb, null, null, overrideKtxColorSpace: true, _sampling);
             model._resources.Add(texture);
-            _textures[(image, srgb)] = texture;
+            _textures[(image, srgb, _sampling)] = texture;
             return texture;
         }
 

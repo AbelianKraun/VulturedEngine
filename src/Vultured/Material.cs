@@ -216,6 +216,9 @@ public class Material : IDisposable
     }
     internal Texture? EmissiveMap { get => Follows(MaterialProperties.EmissiveMap) is { } parent ? parent.EmissiveMap : field; set; }
 
+    /// <summary>The maps the material was made with that have no property every kind of material fills in, for an export.</summary>
+    internal (Texture? MetallicRoughness, Texture? Occlusion, Texture? Emissive) GivenMaps { get; init; }
+
     internal Material Root => Parent?.Root ?? this;
     internal DescriptorSet DescriptorSet => Root._set;
     /// <summary>Grows when <see cref="DescriptorSet"/> is replaced, so what was copied from it is copied again.</summary>

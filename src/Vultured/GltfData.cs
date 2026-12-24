@@ -99,6 +99,10 @@ public sealed record ImportedMaterial(
     public UvTransform Uv { get; init; } = UvTransform.Identity;
     /// <summary>The normal map's own transform when it differs from <see cref="Uv"/>.</summary>
     public UvTransform? NormalUv { get; init; }
+    /// <summary>How strongly the normal map bends the light, or null when the file does not say, which is 1.</summary>
+    public float? NormalStrength { get; init; }
+    /// <summary>The filter and wrap mode of the base color map, or of the first map without one; null for the engine's own.</summary>
+    public TextureSampling? Sampling { get; init; }
     /// <summary>The project material drawn instead of this one, from the import settings.</summary>
     public string? Asset { get; init; }
 }

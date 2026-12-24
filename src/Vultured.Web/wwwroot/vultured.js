@@ -116,6 +116,14 @@ async function start() {
         ...createStorage(),
         ...gameWindow.imports,
         rumble: gamepads.rumble,
+        downloadFile(name, bytes) {
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+            link.download = name;
+            link.click();
+            // The browser reads the blob after the click returns.
+            setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+        },
         loadingStatus(name) {
             setStatus(name ? `Loading ${name}…` : document.title, name ? "loading" : "running");
         },
