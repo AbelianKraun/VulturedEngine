@@ -52,7 +52,7 @@ void meshGroundMarks(vec3 position, vec3 geometricNormal, inout vec3 N, inout ve
 
 void main() {
 #ifndef CUSTOM_SHADOW
-    if (debugView != 0) debugLod = int(object.features >> MESH_LOD_SHIFT) - 1;
+    if (debugView != 0) debugObject(object.features);
 #endif
 #ifdef CUSTOM_SURFACE
     SurfaceOutput result = evaluateSurface();

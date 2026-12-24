@@ -257,9 +257,9 @@ layout(push_constant) uniform Object {
 #endif
 } object;
 
-// The high half holds the level of detail plus one, or 0 for a mesh without levels.
+// The third byte holds the level of detail plus one, or 0 for a mesh without levels. In the debug views of textures the
+// fourth holds the finest mip level in memory of a streamed base texture plus one, or 0 for one that stays whole.
 const uint SURFACE_FEATURES = 0xFFFFu;
-const uint MESH_LOD_SHIFT = 16u;
 const uint SKIP_DECALS = 2048u;
 const uint NORMAL_BC5 = 512u;
 const uint COAT_NORMAL_BC5 = 1024u;

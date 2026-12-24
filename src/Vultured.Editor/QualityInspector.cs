@@ -103,6 +103,11 @@ internal sealed partial class EditorApp
         if (EnumCombo("Fog detail", ref fog)) tier = tier with { Fog = fog };
         Slider("Level-of-detail distance", tier.LodBias, QualityTier.MinLodBias, QualityTier.MaxLodBias, value => tier with { LodBias = value });
         Whole("Animated poses per frame", tier.AnimationPoses, QualityTier.MaxAnimationPoses, value => tier with { AnimationPoses = Math.Max(1, value) });
+        var limited = tier.TextureMemory < QualityTier.MaxTextureMemory;
+        if (EditorWidgets.CheckProperty("Limit texture memory", ref limited))
+            tier = tier with { TextureMemory = limited ? 1536 : QualityTier.MaxTextureMemory };
+        if (limited)
+            Whole("Texture memory (MB)", tier.TextureMemory, QualityTier.MaxTextureMemory - 1, value => tier with { TextureMemory = Math.Max(QualityTier.MinTextureMemory, value) });
         var lights = tier.Lights2D;
         if (EnumCombo("2D light shadows", ref lights)) tier = tier with { Lights2D = lights };
         return tier;

@@ -66,11 +66,17 @@ public sealed record QualityTier(string Name)
     /// until their turn; near ones wait less. Characters that come into view and those that always animate do not count.
     /// </summary>
     public int AnimationPoses { get; init; } = MaxAnimationPoses;
+    /// <summary>
+    /// The megabytes the textures may take, from 64 to 65536, which no tier exceeds; see <see cref="TextureStreaming.Budget"/>.
+    /// Whatever the tier says, they take at most half the memory of the graphics card.
+    /// </summary>
+    public int TextureMemory { get; init; } = MaxTextureMemory;
     /// <summary>Samples for the soft shadows of 2D lights.</summary>
     public SoftShadowQuality Lights2D { get; init; } = SoftShadowQuality.High;
 
     internal const int MaxProbeFaces = 96;
     internal const int MaxAnimationPoses = 10000;
+    internal const int MinTextureMemory = 64, MaxTextureMemory = 65536;
 
     /// <summary>Changes nothing.</summary>
     internal static QualityTier Authored { get; } = new("High");
@@ -82,12 +88,12 @@ public sealed record QualityTier(string Name)
         {
             ResolutionScale = 0.75f, ShadowResolution = 0.5f, ShadowDistance = 0.6f, PointShadows = 1, SpotShadows = 4, SoftShadows = SoftShadowQuality.Low,
             RayTracing = false, AmbientOcclusion = false, ScreenReflections = false, MirrorResolution = 0.5f, ReflectionProbeFaces = 1,
-            LightShafts = false, DepthOfField = false, MotionBlur = false, Fog = FogDetail.Half, LodBias = 0.6f, AnimationPoses = 60, Lights2D = SoftShadowQuality.Low,
+            LightShafts = false, DepthOfField = false, MotionBlur = false, Fog = FogDetail.Half, LodBias = 0.6f, AnimationPoses = 60, TextureMemory = 512, Lights2D = SoftShadowQuality.Low,
         },
         new("Medium")
         {
             ShadowDistance = 0.8f, PointShadows = 2, SpotShadows = 8, SoftShadows = SoftShadowQuality.Medium,
-            RayTracing = false, MirrorResolution = 0.75f, LodBias = 0.8f, AnimationPoses = 200, Lights2D = SoftShadowQuality.Medium,
+            RayTracing = false, MirrorResolution = 0.75f, LodBias = 0.8f, AnimationPoses = 200, TextureMemory = 1536, Lights2D = SoftShadowQuality.Medium,
         },
         Authored,
         new("Ultra") { ShadowResolution = 1.5f, LodBias = 1.5f },
@@ -109,6 +115,7 @@ public sealed record QualityTier(string Name)
         Check(ReflectionProbeFaces, 0, MaxProbeFaces, "reflectionProbeFaces");
         Check(LodBias, MinLodBias, MaxLodBias, "lodBias");
         Check(AnimationPoses, 1, MaxAnimationPoses, "animationPoses");
+        Check(TextureMemory, MinTextureMemory, MaxTextureMemory, "textureMemory");
         if (!Enum.IsDefined(SoftShadows) || !Enum.IsDefined(Lights2D)) throw new ArgumentException($"{Name}: choose Low, Medium or High for softShadows and lights2D.");
         if (!Enum.IsDefined(Fog)) throw new ArgumentException($"{Name}: choose Half or Full for fog.");
 

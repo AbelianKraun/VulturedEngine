@@ -25,7 +25,7 @@ internal sealed partial class EditorTools
                 Number("mirrorResolution", "Factor for planar mirrors, 0.125 to 1."), Number("reflectionProbeFaces", "Most probe faces per frame, 0 to 96."),
                 Flag("bloom", "Allow bloom.", false), Flag("lightShafts", "Allow god rays and the lens flare.", false), Flag("depthOfField", "Allow depth of field.", false),
                 Flag("motionBlur", "Allow motion blur.", false), Flag("fxaa", "Allow FXAA.", false), Value("fog", "Grid of the volumetric fog: Half or Full.", false),
-                Number("lodBias", "Factor for level-of-detail distances, 0.25 to 4."), Number("animationPoses", "Most characters that take a new pose in one frame, 1 to 10000."), Value("lights2D", "Soft shadows of 2D lights: Low, Medium or High.", false),
+                Number("lodBias", "Factor for level-of-detail distances, 0.25 to 4."), Number("animationPoses", "Most characters that take a new pose in one frame, 1 to 10000."), Number("textureMemory", "Megabytes the textures may take, 64 to 65536; the largest means no limit."), Value("lights2D", "Soft shadows of 2D lights: Low, Medium or High.", false),
                 Value("desktop", "Tier of new players of the desktop export; empty follows project_options.", false),
                 Value("web", "Tier of new players of the web export; empty follows project_options.", false),
                 Flag("reset", "Go back to Low, Medium, High and Ultra and ignore the other arguments.", false)]),
@@ -66,6 +66,7 @@ internal sealed partial class EditorTools
             Fog = Choice(a, "fog", now.Fog),
             LodBias = a.Number("lodBias") ?? now.LodBias,
             AnimationPoses = Whole("animationPoses") ?? now.AnimationPoses,
+            TextureMemory = Whole("textureMemory") ?? now.TextureMemory,
             Lights2D = Choice(a, "lights2D", now.Lights2D),
         };
         if (index < 0) tiers.Add(changed);

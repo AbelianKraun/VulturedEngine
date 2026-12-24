@@ -26,6 +26,7 @@ internal sealed partial class EditorApp
         (null, DebugView.ShadowCascades, "Shadow cascades", "Red, green, blue, yellow from near to far; grey without shadows"),
         (null, DebugView.MipLevel, "Mip level", "Blue 0, red 8 or more, grey no texture or a custom shader"),
         (null, DebugView.TexelDensity, "Texel density", "Texels per metre: blue 16, green 256, red 4096, grey no texture or a custom shader"),
+        (null, DebugView.TextureStreaming, "Texture streaming", "Loaded mip level against the one in view: green equal, yellow and red blurred, blue finer than seen, grey always whole"),
         (null, DebugView.LightmapDensity, "Lightmap density", "Texels per metre: blue 1, red 128, grey no lightmap"),
     ];
 

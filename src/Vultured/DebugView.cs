@@ -44,6 +44,11 @@ public enum DebugView
     GroundMarks,
     /// <summary>The level of detail each mesh is drawn with: blue for the full mesh, then cyan, green, yellow and red. Grey for a mesh without levels.</summary>
     MeshLod,
+    /// <summary>
+    /// The mip level a streamed base texture has against the one the pixel wants: green when they match, yellow to red the more
+    /// levels are missing, cyan to blue where finer ones are loaded than the pixel shows. Grey for a texture that stays whole.
+    /// </summary>
+    TextureStreaming,
 }
 
 /// <summary>What the renderers and the command lines share about <see cref="DebugView"/>.</summary>
@@ -61,6 +66,9 @@ internal static class DebugViews
 
     /// <summary>What a view shows, or the window when <paramref name="view"/> is null: the run's own choice, then the view's, then the scene's.</summary>
     internal static DebugView Resolve(DebugView? forced, View? view, SceneRendering scene) => forced ?? view?.DebugView ?? scene.DebugView;
+
+    /// <summary>Whether the shaders need the mip level a streamed texture starts at.</summary>
+    internal static bool ReadsTextures(this DebugView view) => view is DebugView.MipLevel or DebugView.TexelDensity or DebugView.TextureStreaming;
 
     /// <summary>How a view of data reaches the screen: as it is.</summary>
     internal static readonly PostProcessSettings DataPicture = new() { ToneMapping = ToneMapping.Neutral, Fxaa = false };

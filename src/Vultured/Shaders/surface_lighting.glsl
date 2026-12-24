@@ -560,6 +560,7 @@ const int DEBUG_LIGHTMAP_DENSITY = 15;
 const int DEBUG_LIGHT_COMPLEXITY = 16;
 const int DEBUG_GROUND_MARKS = 17;
 const int DEBUG_MESH_LOD = 18;
+const int DEBUG_TEXTURE_STREAMING = 19;
 
 // What applySurfaceAtmosphere returns in place of the lit colour, linear.
 vec3 debugPicture = vec3(0.0);
@@ -568,6 +569,14 @@ float debugMip = -1.0;
 float debugTexels = -1.0;
 // Set by the shaders of meshes; negative for what has no levels of detail.
 int debugLod = -1;
+// Set by the shaders of meshes: the mip level that the base texture starts at in memory; negative for one that does not stream.
+int debugStreamed = -1;
+
+// Unpacks what object.features (common.glsl) holds for the debug views.
+void debugObject(uint features) {
+    debugLod = int(bitfieldExtract(features, 16, 8)) - 1;
+    debugStreamed = int(bitfieldExtract(features, 24, 8)) - 1;
+}
 
 // The values are written for an sRGB target, so a value of 0.5 reads 128 in a screenshot.
 vec3 debugDisplay(vec3 value) {
@@ -591,8 +600,11 @@ float debugDensity(vec2 dx, vec2 dy, vec2 size, vec3 position) {
 
 // Records the mip and the texels per metre of the base texture. dx and dy are the derivatives of its coordinate.
 void debugTextureSize(vec2 size, int levels, vec2 dx, vec2 dy, vec3 position) {
-    if (debugView != DEBUG_MIP_LEVEL && debugView != DEBUG_TEXEL_DENSITY) return;
+    if (debugView != DEBUG_MIP_LEVEL && debugView != DEBUG_TEXEL_DENSITY && debugView != DEBUG_TEXTURE_STREAMING) return;
     if (max(size.x, size.y) <= 1.0) return; // The white texel of a material without a texture.
+    int missing = max(debugStreamed, 0);
+    size *= float(1 << missing); // Of the whole texture.
+    levels += missing;
     float x = length(dx * size), y = length(dy * size);
     // Anisotropic filtering picks the mip of the shorter axis, up to 16 samples along the longer one.
     float footprint = max(min(x, y), max(x, y) / 16.0);
@@ -1084,7 +1096,12 @@ vec3 debugSurface(vec3 position, vec3 N, vec3 shadowNormal, float metallic, floa
         float ao = screen ? mix(1.0, texture(screenAo, gl_FragCoord.xy / frame.lightView.xy).r, frame.screenSpace.x) : 1.0;
         return debugDisplay(vec3(ao * occlusion));
     }
-    if (debugView == DEBUG_MIP_LEVEL) return debugMip < 0.0 ? none : debugDisplay(debugRamp(debugMip / 8.0));
+    if (debugView == DEBUG_MIP_LEVEL) return debugMip < 0.0 ? none : debugDisplay(debugRamp(max(debugMip, float(debugStreamed)) / 8.0));
+    if (debugView == DEBUG_TEXTURE_STREAMING) {
+        if (debugMip < 0.0 || debugStreamed < 0) return none;
+        float blur = float(debugStreamed) - floor(debugMip); // Levels; a filtered pixel reads the one above its own too.
+        return debugDisplay(debugRamp(blur > 0.0 ? 0.625 + blur / 8.0 : 0.5 + min(blur + 1.0, 0.0) / 8.0));
+    }
     if (debugView == DEBUG_TEXEL_DENSITY) return debugTexels < 0.0 ? none : debugDisplay(debugRamp((log2(max(debugTexels, 1e-6)) - 4.0) / 8.0));
     if (debugView == DEBUG_MESH_LOD) return debugLod < 0 ? none : debugDisplay(debugRamp(float(debugLod) / 4.0));
     if (debugView == DEBUG_LIGHTMAP_DENSITY) {
@@ -1615,8 +1632,8 @@ void main() {
     if (debugView != 0) {
         vec2 dx, dy;
         mappedGradients(dx, dy);
+        debugObject(object.features);
         debugTexture(albedoTexture, dx, dy, surfacePosition);
-        debugLod = int(object.features >> MESH_LOD_SHIFT) - 1;
         vec3 color = lightSurface(surfacePosition, s.n, normalize(surfaceGeometricNormal), s.albedo, s.metallic, s.roughness, occlusion);
         color += objects.data[instanceIndex].emissive.rgb * sampleSurface(emissiveTexture).rgb;
         outColor = vec4(applySurfaceAtmosphere(color, surfacePosition), base.a);
