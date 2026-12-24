@@ -2858,10 +2858,89 @@
             "horizontal": 2,
             "margin": {
               "x": 0,
-              "y": 84,
+              "y": 44,
               "z": 0,
               "w": 0
             }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": []
+      },
+      {
+        "name": "Move stick",
+        "id": "702f3bc5-ae3c-553d-8357-6a7183663588",
+        "components": {
+          "widget": {
+            "kind": 13,
+            "horizontal": 1,
+            "vertical": 3,
+            "margin": {
+              "x": 24,
+              "y": 0,
+              "z": 0,
+              "w": 24
+            },
+            "control": "Move",
+            "touchOnly": true
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": []
+      },
+      {
+        "name": "Jump button",
+        "id": "153d7e6a-32dd-5a95-8238-b4c12e51a0d8",
+        "components": {
+          "widget": {
+            "kind": 14,
+            "text": "Jump",
+            "horizontal": 3,
+            "vertical": 3,
+            "margin": {
+              "x": 0,
+              "y": 0,
+              "z": 32,
+              "w": 40
+            },
+            "width": 96,
+            "height": 96,
+            "control": "Jump",
+            "touchOnly": true
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "children": []
+      },
+      {
+        "name": "Settings touch button",
+        "id": "1e5afa10-9227-5884-acab-160a5bd5db29",
+        "components": {
+          "widget": {
+            "kind": 14,
+            "text": "Menu",
+            "horizontal": 3,
+            "vertical": 1,
+            "margin": {
+              "x": 0,
+              "y": 16,
+              "z": 16,
+              "w": 0
+            },
+            "control": "Settings",
+            "touchOnly": true
           }
         },
         "position": {

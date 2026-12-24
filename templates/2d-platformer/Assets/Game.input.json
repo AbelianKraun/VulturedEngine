@@ -25,6 +25,9 @@
             },
             {
               "path": "Pad/DPad"
+            },
+            {
+              "path": "Touch/Stick:Move"
             }
           ]
         },
@@ -37,6 +40,24 @@
             },
             {
               "path": "Pad/A"
+            },
+            {
+              "path": "Touch/Button:Jump"
+            }
+          ]
+        },
+        {
+          "name": "Settings",
+          "type": "Button",
+          "bindings": [
+            {
+              "path": "Key/Escape"
+            },
+            {
+              "path": "Pad/Start"
+            },
+            {
+              "path": "Touch/Button:Settings"
             }
           ]
         }

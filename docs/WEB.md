@@ -446,7 +446,7 @@ node tools/web-phone-checks.mjs
 node tools/phone-web-test.mjs http://localhost:8080/ --example --shots artifacts/phone
 ```
 
-The first runs the input mapping, canvas size, safe area and window logic under Node, with simulated fingers, pads and browser objects; the smoke test below includes it. The second drives headless, muted Chrome in the shape of a phone against a served export: the screen and a turn, a notch, the first tap, two fingers, a gamepad, a hidden tab and a browser without WebGPU. `--example` also plays `samples/Web`: walking and looking with two thumbs, and a pad's button rebound in the settings menu.
+The first runs the input mapping, canvas size, safe area and window logic under Node, with simulated fingers, pads and browser objects; the smoke test below includes it. The second drives headless, muted Chrome in the shape of a phone against a served export: the screen and a turn, a notch, the first tap, two fingers, a gamepad, a hidden tab and a browser without WebGPU. `--example` also plays `samples/Web`: walking and looking with two thumbs, and a pad's button rebound in the settings menu. `--platformer` instead plays an export of the 2D platformer template with the stick, the buttons and a pad.
 
 `samples/Web/Assets/Scripts/PhoneControls.cs` is the example script. On desktop, **Z** in the Sandbox `ui` scene shows the safe area of a phone (`PhoneStation.cs`).
 

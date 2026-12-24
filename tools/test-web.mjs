@@ -1346,6 +1346,9 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     key("Number9");
     frame();
     assert.equal(drawn().length, 0, "Removing the node removes its cables.");
+    // Nothing owns the tubes, so the player frees them once nothing has drawn them for a second.
+    for (let step = 0; step < 61; step++) frame();
+    assert.ok(added().length <= 1, `Only the mesh of the beam may stay: ${added().length}`);
 }
 
 // 8 hangs a wall lit by 2D lights alone, with shadows from two discs; the next press sharpens them and lets the scene's

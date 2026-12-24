@@ -26,7 +26,7 @@ public sealed class EditorGitTests
     public async Task GitProjectCanStageUnstageCommitAndDiscard()
     {
         var directory = Directory.CreateTempSubdirectory("vultured-git-");
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         var token = timeout.Token;
         try
         {

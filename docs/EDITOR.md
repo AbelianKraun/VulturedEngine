@@ -38,7 +38,7 @@ Scenes use format version 4: a node's mesh, material and ray tracing mask live i
 | --- | --- | --- |
 | **Empty** (`empty`) | A camera, a sun and a `Rotate` script to attach. | Yes |
 | **2D empty** (`2d-empty`) | An orthographic 2D camera, a sprite turned by a script and four sorting layers. | Yes |
-| **2D platformer** (`2d-platformer`) | A small level to run, jump and push crates through: auto-tiled ground with slopes and one-way planks, embers to collect, thorns, checkpoints, a goal, parallax and 2D lights with shadows. Keyboard and gamepad. | Yes |
+| **2D platformer** (`2d-platformer`) | A small level to run, jump and push crates through: auto-tiled ground with slopes and one-way planks, embers to collect, thorns, checkpoints, a goal, parallax, 2D lights with shadows and the settings menu. Keyboard, gamepad and touch. | Yes |
 | **Starter 3D** (`starter-3d`) | A ground, three shapes and a cube turned by a script. | Yes |
 | **First-person walk** (`first-person-walk`) | A walking and jumping player, coins spawned from a prefab, a timer and a best time. | Yes |
 | **Third-person character** (`third-person-character`) | An animated character with an orbiting camera, a blend of idle, walk and run, and a save slot. | No |

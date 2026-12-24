@@ -34,9 +34,12 @@ internal sealed partial class Workspace
         var options = current.Options ?? new();
         options = options with { Quality = now.Renamed(options.Quality, before) ?? now.AllTiers[^1].Name };
         var settings = current with { Quality = now == new ProjectQuality() ? null : now, Options = options == new PlayerOptionSettings() ? null : options };
+        // The mobile preset of the web export names a tier too.
+        if (current.Build?.Web is { } web && Followed(web.Mobile.Quality) is { } mobile && mobile != web.Mobile.Quality)
+            settings = settings with { Build = current.Build with { Web = web with { Mobile = web.Mobile with { Quality = mobile } } } };
         SaveSettings(settings);
         return settings;
 
-        string? Followed(string? platform) => platform is null ? null : quality!.Renamed(platform, before) ?? platform;
+        string? Followed(string? platform) => platform is null ? null : (quality ?? new()).Renamed(platform, before) ?? platform;
     }
 }

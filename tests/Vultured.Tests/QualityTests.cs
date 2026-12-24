@@ -380,6 +380,11 @@ public sealed class QualityTests
             await Call("project_quality_set", new { reset = true });
             Assert.Null(new Workspace(path).Settings.Quality);
             Assert.Equal(before, File.ReadAllText(project.ProjectFile));
+
+            // So does the mobile preset of the web export.
+            await Call("project_web_set", new { mobilePreset = "always", mobileQuality = "Low" });
+            await Call("project_quality_set", new { tier = "Low", rename = "Thrifty" });
+            Assert.Equal("Thrifty", new Workspace(path).Settings.Build!.Web!.Mobile.Quality);
         }
         finally { Directory.Delete(path, recursive: true); }
     }

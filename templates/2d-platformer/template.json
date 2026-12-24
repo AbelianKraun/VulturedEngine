@@ -1,6 +1,6 @@
 {
   "name": "2D platformer",
-  "description": "A side-scrolling level at dusk: run and jump with a walking lantern, gather embers, push crates and light the beacon. Keyboard and gamepad.",
+  "description": "A side-scrolling level at dusk: run and jump with a walking lantern, gather embers, push crates and light the beacon. Keyboard, gamepad and touch.",
   "preview": "preview.png",
   "tags": [
     "2D",

@@ -7,14 +7,14 @@ import { join, resolve } from "node:path";
 
 // Drives a web export in headless, muted Chrome that emulates a phone: its screen, its fingers, a notch, a gamepad, a tab
 // in the background and a browser without WebGPU. No phone takes part, so touch hardware, thermals, the graphics driver and
-// iOS stay untested. `--example` also plays samples/Web's own controls.
-// Usage: node tools/phone-web-test.mjs <server URL> [--example] [--shots <folder>] [--chrome <path>]
+// iOS stay untested. `--example` also plays samples/Web's own controls, and `--platformer` those of the 2D platformer template.
+// Usage: node tools/phone-web-test.mjs <server URL> [--example | --platformer] [--shots <folder>] [--chrome <path>]
 
 const args = process.argv.slice(2);
 const value = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
 const url = args[0];
-if (!url || url.startsWith("--")) throw new Error("Usage: node tools/phone-web-test.mjs <server URL> [--example] [--shots <folder>] [--chrome <path>]");
-const example = args.includes("--example");
+if (!url || url.startsWith("--")) throw new Error("Usage: node tools/phone-web-test.mjs <server URL> [--example | --platformer] [--shots <folder>] [--chrome <path>]");
+const example = args.includes("--example"), platformer = args.includes("--platformer");
 const shots = value("--shots") && resolve(value("--shots"));
 if (shots) await mkdir(shots, { recursive: true });
 const chrome = value("--chrome") ?? process.env.CHROME_PATH ?? [
@@ -187,6 +187,7 @@ async function run({ send, logs }) {
     }
 
     if (example) await playExample({ evaluate, logged, logs, touch, tap, press, shot });
+    if (platformer) await playPlatformer({ evaluate, logs, touch, tap, press, shot });
 
     // Out of sight nothing runs; back in sight the game goes on without a jump.
     await evaluate("vulturedWeb.stats(); testHide(true)");
@@ -209,6 +210,28 @@ async function run({ send, logs }) {
         && document.querySelector("[role=status]").dataset.state === "error" && document.querySelector("#loading p").textContent`), 60);
     assert.match(message, /no WebGPU.*Chrome on Android/);
     await shot("no-webgpu");
+}
+
+/** The 2D platformer template: a stick at the lower left, Jump at the lower right and Menu above it. */
+async function playPlatformer({ evaluate, logs, touch, tap, press, shot }) {
+    const falls = () => logs.filter(entry => /The player went back to/.test(entry.text)).length;
+    // Without a jump the walk to the right ends in the first pit; with the menu open the game stands still.
+    await touch("touchStart", [1, 184, 297]);
+    await until("the first pit", () => falls() === 1, 15);
+    await touch("touchStart", [1, 184, 297], [2, 835, 303]);
+    await pause(150);
+    await shot("platformer-jump");
+    await touch("touchEnd");
+    await tap(861, 54);
+    await pause(300);
+    await shot("platformer-menu");
+    await evaluate("window.testPads = [testPad([], [1, 0, 0, 0])]; undefined");
+    await pause(6000);
+    assert.equal(falls(), 1, "The level waits behind the menu.");
+    await press(1);
+    await evaluate("window.testPads = [testPad([], [1, 0, 0, 0])]; undefined");
+    await until("the first pit with a pad", () => falls() === 2, 15);
+    await evaluate("window.testPads = [testPad()]; undefined");
 }
 
 /** samples/Web: PhoneControls.cs has a stick at the lower left, a menu button at the lower right and a look by drag. */

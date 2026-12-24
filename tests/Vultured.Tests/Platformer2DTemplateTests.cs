@@ -37,6 +37,7 @@ public sealed class Platformer2DTemplateTests : IClassFixture<Platformer2DTempla
     private readonly string _saves = Path.Combine(Path.GetTempPath(), $"vultured-platformer-{Guid.NewGuid():N}");
     private readonly Template _template;
     private readonly Time _time = new();
+    private readonly PlayerOptions _options = new();
     private SceneRuntime? _runtime;
     private InputActions? _input;
 
@@ -71,7 +72,7 @@ public sealed class Platformer2DTemplateTests : IClassFixture<Platformer2DTempla
         var devices = new ScriptedInput(script) { FixedStep = Frame };
         _input = new(devices, _template.Project.ReadInputMap(_template.Project.Settings), null, new InputHost());
         var assets = new ProjectAssets(_template.Project.Assets);
-        _runtime = new(null!, _scene, null, new() { Saves = new(_games), Input = _input, OpenAsset = assets.Open, Problems = _problems }, isolatedWidgets: true, sharedScripts: _scripts);
+        _runtime = new(null!, _scene, null, new() { Saves = new(_games), Input = _input, Options = _options, OpenAsset = assets.Open, Problems = _problems }, isolatedWidgets: true, sharedScripts: _scripts);
         for (var frame = 0; frame < seconds / Frame; frame++)
         {
             devices.Advance(Frame);
@@ -119,6 +120,35 @@ public sealed class Platformer2DTemplateTests : IClassFixture<Platformer2DTempla
         Assert.InRange(farthest, 24, 27);
         Assert.InRange(Player.Transform.Position.X, 3, 5.5f);
         Assert.Empty(_problems.All);
+    }
+
+    [Fact]
+    public void The_ground_answers_with_the_surface_its_tiles_name()
+    {
+        Play("wait 0.5", 0.1f);
+        foreach (var map in Nodes().Where(node => node.Components?.Tilemap is not null).Select(node => node.Runtime.Tilemap!))
+            map.Tileset = map.Tileset! with { Tiles = [.. map.Tileset!.Tiles.Select(tile => tile with { Surface = "Peat" })] };
+        _runtime!.App.Surfaces.Types.Register("Peat", new() { Tag = "Soft" });
+        for (var frame = 0; frame < 60; frame++)
+        {
+            _time.Advance(Frame);
+            _runtime.Update(_time);
+        }
+        Assert.Equal("Soft", _runtime.App.Surfaces.Footstep(Player)?.Surface?.Tag);
+    }
+
+    [Fact]
+    public void Fingers_have_a_stick_and_buttons_for_every_action()
+    {
+        // The scene as it ships: the constructor took the widgets out of the other one.
+        var controls = SceneEditing.Traverse(_template.Project.Load("Main").Scene.Root).Select(node => node.Components?.Widget)
+            .Where(widget => widget?.Kind is WidgetKind.TouchStick or WidgetKind.TouchButton).ToArray();
+        Assert.All(controls, control => Assert.True(control!.TouchOnly));
+        var actions = _template.Project.ReadInputMap(_template.Project.Settings)!.Sets.SelectMany(set => set.Actions).ToArray();
+        Assert.Equal(3, actions.Length);
+        foreach (var action in actions)
+            Assert.Contains(action.Bindings, binding => controls.Any(control =>
+                binding.Path == $"Touch/{(control!.Kind == WidgetKind.TouchStick ? "Stick" : "Button")}:{control.Control}"));
     }
 
     [Fact]

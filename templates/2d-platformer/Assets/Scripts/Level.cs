@@ -4,14 +4,19 @@ using Vultured.Ui;
 
 namespace Scripts;
 
-/// <summary>Counts the embers, which are the children of this node, and writes on the two labels of the scene.</summary>
+/// <summary>
+/// Counts the embers, which are the children of this node, writes on the two labels of the scene and opens the settings menu,
+/// where the player picks a quality tier and other keys.
+/// </summary>
 public sealed class Level : Behaviour
 {
     [Tooltip("The Label that shows how many embers were found.")]
     public Node? Counter;
     [Tooltip("The Label for the controls and the end of the level.")]
     public Node? Message;
-    public string Help = "Move: A D or left stick     Jump: Space or gamepad A     Drop: S or stick down";
+    public string Help = "Move: A D or left stick     Jump: Space or gamepad A     Drop: S or stick down     Settings: Esc";
+    [Tooltip("The help on a phone, whose buttons say the rest.")]
+    public string TouchHelp = "Pull the stick down to drop through a plank";
     [Range(0, 30), Tooltip("Seconds the help stays on the screen.")]
     public float HelpSeconds = 7;
 
@@ -26,12 +31,15 @@ public sealed class Level : Behaviour
         _pickUp = App.CreateSound(ToneSynth.Beep(1175, 0.1f, 0.14f));
         _fanfare = App.CreateSound(ToneSynth.Beep(784, 0.5f, 0.2f));
         _total = Node.Children.Count;
-        Write(Message, Help);
+        Write(Message, App.Window.IsHandheld ? TouchHelp : Help);
         ShowCount();
+        // The level waits while the menu is open.
+        App.SettingsMenu.OpenChanged += open => App.Time.Scale = open ? 0 : 1;
     }
 
     public override void Update(Time time)
     {
+        if (App.Input.Action("Settings").Pressed) App.SettingsMenu.Toggle();
         if (IsComplete) return;
         if (_seconds < HelpSeconds && _seconds + time.Delta >= HelpSeconds) Write(Message, "");
         _seconds += time.Delta;
