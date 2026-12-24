@@ -19,6 +19,27 @@ internal sealed partial class WebGpuRenderer
     private static int _oceanMesh;
     private static bool _wavesUploaded;
     private static bool _warnedRealistic, _warnedFluid;
+    private static readonly List<WaterBody> Waters = [];
+    private static UnderwaterView _underwater;
+
+    // The FFT ocean needs compute passes the web player does not have, so it draws neither that sea nor the view in it.
+    private static bool IsDrawn(WaterBody body) => !(body.HasOceanWaves && body.Current.Preset == WaterPreset.Realistic);
+
+    /// <summary>Finds the water the camera is in and packs the waters that throw light patterns, for the frame's uniforms.</summary>
+    private static GpuUnderwater PrepareUnderwater(IEnumerable<Scene> scenes, Camera camera, float aspect)
+    {
+        Waters.Clear();
+        foreach (var scene in scenes) Collect(scene.Root);
+        _underwater = UnderwaterView.Of(Waters, camera, aspect);
+        return _underwater.Pack(Waters, camera.Position);
+
+        static void Collect(Node node)
+        {
+            if (!node.Visible) return;
+            if (node.Components?.Water is not null && node.Runtime.Water is { } body && body.Refresh() && IsDrawn(body)) Waters.Add(body);
+            foreach (var child in node.Children) Collect(child);
+        }
+    }
 
     /// <summary>
     /// Draws the Water component of every visible node in <paramref name="scene"/>, follows edits to the settings and
@@ -37,7 +58,7 @@ internal sealed partial class WebGpuRenderer
         foreach (var body in _sceneWater)
         {
             if (rain > 0) body.Rain(delta, rain, sheltered);
-            if (body.HasOceanWaves && body.Current.Preset == WaterPreset.Realistic)
+            if (!IsDrawn(body))
             {
                 if (!_warnedRealistic) Log.Warning("The realistic ocean is not drawn on the web: see docs/WEB.md.");
                 _warnedRealistic = true;
@@ -62,7 +83,7 @@ internal sealed partial class WebGpuRenderer
             if (!body.HasRipples) steps = 0;
 
             var open = body.Surface is null;
-            var draw = WaterSurfaceUniforms.For(body, open, open ? oceanCenter : default);
+            var draw = WaterSurfaceUniforms.For(body, open, open ? oceanCenter : default, _underwater);
             DrawWaterSurface(surface.Water, surface.Mesh, open ? (int)OceanIndexCounts[level] : surface.IndexCount, Bytes(draw),
                 body.FlowMap is { } flow ? TextureId(assets, flow) : WaterTexture(body.Current.FlowMap),
                 body.NormalMap is { } normal ? TextureId(assets, normal) : WaterTexture(body.Current.NormalMap), [.. impulses], steps,

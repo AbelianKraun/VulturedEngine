@@ -26,6 +26,8 @@ public sealed class WaterBody
     private WaterSettings? _checked;
     private bool _invalid;
     private MeshHeights? _heights;
+    private (Vector3 Center, Vector2 Slope, Vector4 Axes)? _plane;
+    private float _shorterSide;
     private Vector3 _planeNormal = Vector3.UnitY;
     private Matrix4x4 _inversePlacement = Matrix4x4.Identity;
 #if !VULTURED_BROWSER
@@ -174,6 +176,7 @@ public sealed class WaterBody
         }
         _key = key;
 
+        _shorterSide = settings.Shape == WaterShape.Infinite ? 0 : ShorterSide(settings, placement, mesh.Box);
         Surface = settings.Shape switch
         {
             WaterShape.Infinite => null,
@@ -192,6 +195,7 @@ public sealed class WaterBody
         Area = Surface is null ? extent * extent : SurfaceArea(Surface);
         SurfaceVersion++;
         _heights = null;
+        _plane = null;
         return true;
     }
 
@@ -280,6 +284,80 @@ public sealed class WaterBody
         if (float.IsNaN(surface)) return float.NaN;
         var waves = HasOceanWaves ? OceanHeight(position) : 0;
         return Elevation + surface + waves + Ripples.Height(position);
+    }
+
+    /// <summary>
+    /// How far <paramref name="position"/> lies under the surface in metres, waves and ripples included: negative above
+    /// it, and NaN outside the outline or deeper than <see cref="UnderwaterSettings.Reach"/>.
+    /// </summary>
+    public float DepthAt(Vector3 position)
+    {
+        var depth = GetHeight(position.X, position.Z) - position.Y;
+        return depth <= Reach ? depth : float.NaN;
+    }
+
+    /// <summary>Metres below the surface that belong to the water, with the automatic value worked out.</summary>
+    internal float Reach => Current.Underwater.Reach is > 0 and var reach ? reach
+        : Surface is null ? UnderwaterSettings.MaxReach : _shorterSide;
+
+    /// <summary>The height of the surface without waves and ripples at an XZ point, or NaN outside the outline.</summary>
+    internal float StillHeight(Vector2 position) => Elevation + SurfaceHeight(position);
+
+    /// <summary>
+    /// The still surface as the shaders place light patterns: a plane through <c>Center</c> with <c>Slope</c> metres of
+    /// rise per metre of X and Z, and an outline of |u|, |v| up to 1 with u, v = the rows of <c>Axes</c> times the offset
+    /// from the centre. A mesh gives the plane that fits it best and its bounding rectangle.
+    /// </summary>
+    internal (Vector3 Center, Vector2 Slope, Vector4 Axes) Plane
+    {
+        get
+        {
+            if (_plane is { } known) return known with { Center = known.Center with { Y = known.Center.Y + Elevation } };
+            var origin = _key?.Placement.Translation ?? Vector3.Zero;
+            _plane = Current.Shape switch
+            {
+                WaterShape.Infinite => (origin with { Y = 0 }, Vector2.Zero, Vector4.Zero),
+                WaterShape.Mesh => FittedPlane(Surface!),
+                _ => PlacedPlane(),
+            };
+            return Plane;
+
+            (Vector3, Vector2, Vector4) PlacedPlane()
+            {
+                var n = _planeNormal;
+                var slope = MathF.Abs(n.Y) < 1e-6f ? Vector2.Zero : new Vector2(-n.X, -n.Z) / n.Y;
+                var (m, half) = (_inversePlacement, Current.Size * 0.5f);
+                return (origin with { Y = 0 }, slope, new(
+                    (m.M11 + m.M21 * slope.X) / half.X, (m.M31 + m.M21 * slope.Y) / half.X,
+                    (m.M13 + m.M23 * slope.X) / half.Y, (m.M33 + m.M23 * slope.Y) / half.Y));
+            }
+        }
+    }
+
+    private static (Vector3, Vector2, Vector4) FittedPlane(MeshData mesh)
+    {
+        var min = new Vector3(float.PositiveInfinity);
+        var max = new Vector3(float.NegativeInfinity);
+        var mean = Vector3.Zero;
+        foreach (var vertex in mesh.Vertices)
+        {
+            (min, max) = (Vector3.Min(min, vertex.Position), Vector3.Max(max, vertex.Position));
+            mean += vertex.Position / mesh.Vertices.Count;
+        }
+        // Least squares of the height over X and Z.
+        double xx = 0, xz = 0, zz = 0, xy = 0, zy = 0;
+        foreach (var vertex in mesh.Vertices)
+        {
+            var d = vertex.Position - mean;
+            (xx, xz, zz, xy, zy) = (xx + d.X * d.X, xz + d.X * d.Z, zz + d.Z * d.Z, xy + d.X * d.Y, zy + d.Z * d.Y);
+        }
+        var determinant = xx * zz - xz * xz;
+        var slope = determinant < 1e-9 * Math.Max(1, xx * zz) ? Vector2.Zero
+            : new((float)((xy * zz - zy * xz) / determinant), (float)((zy * xx - xy * xz) / determinant));
+        var center = (min + max) * 0.5f;
+        var half = Vector3.Max((max - min) * 0.5f, new(1e-3f));
+        center.Y = mean.Y + slope.X * (center.X - mean.X) + slope.Y * (center.Z - mean.Z);
+        return (center, slope, new(1 / half.X, 0, 0, 1 / half.Z));
     }
 
     /// <summary>
@@ -406,13 +484,7 @@ public sealed class WaterBody
         switch (settings.Preset)
         {
             case WaterPreset.Realistic:
-                var wind = OceanWind;
-                if (_buoyancyModes is null || wind != _buoyancyWind)
-                {
-                    _buoyancyModes = OceanSpectrum.BuoyancyModes(wind.X, wind.Y);
-                    _buoyancyWind = wind;
-                }
-                return OceanSpectrum.Height(_buoyancyModes, position, (float)Seconds);
+                return OceanSpectrum.Height(StrongestWaves, position, (float)Seconds);
             case WaterPreset.Stylized:
                 return ToonWaves.Height(position, (float)Seconds);
             default:
@@ -420,6 +492,21 @@ public sealed class WaterBody
                 return settings.Shape == WaterShape.Infinite
                     ? OceanWaves.Height(GerstnerWaves, position, (float)Seconds)
                     : OceanWaves.Displacement(GerstnerWaves, position, (float)Seconds).Y;
+        }
+    }
+
+    /// <summary>The strongest waves of the realistic ocean in the wind of now, the highest first.</summary>
+    internal OceanSpectrum.Mode[] StrongestWaves
+    {
+        get
+        {
+            var wind = OceanWind;
+            if (_buoyancyModes is null || wind != _buoyancyWind)
+            {
+                _buoyancyModes = OceanSpectrum.BuoyancyModes(wind.X, wind.Y);
+                _buoyancyWind = wind;
+            }
+            return _buoyancyModes;
         }
     }
 
@@ -486,6 +573,14 @@ public sealed class WaterBody
             mesh.Indices.AddRange([inner + (uint)side, inner + next, outer + (uint)side, inner + next, outer + next, outer + (uint)side]);
         }
         return mesh;
+    }
+
+    private static float ShorterSide(WaterSettings settings, Matrix4x4 placement, Aabb? mesh)
+    {
+        var size = settings.Shape == WaterShape.Mesh && mesh is { } box
+            ? new Vector2(box.Max.X - box.Min.X, box.Max.Z - box.Min.Z) : settings.Size;
+        return MathF.Min(size.X * new Vector3(placement.M11, placement.M12, placement.M13).Length(),
+            size.Y * new Vector3(placement.M31, placement.M32, placement.M33).Length());
     }
 
     private static int Segments(float length) => Math.Clamp((int)MathF.Ceiling(length / VertexSpacing), 1, MaxSegments);

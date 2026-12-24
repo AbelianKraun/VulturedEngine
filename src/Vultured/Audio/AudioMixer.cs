@@ -13,6 +13,26 @@ public sealed class AudioMixer
     public const string VoiceBus = "Voice";
     public const string UiBus = "UI";
 
+    /// <summary>
+    /// The snapshot that comes on top of the one in effect while the listener is in water with
+    /// <see cref="UnderwaterSettings.MuffleSound"/>. A mixer without one of this name uses <see cref="Muffled"/>.
+    /// </summary>
+    public const string UnderwaterSnapshot = "Underwater";
+
+    /// <summary>Under water without a snapshot for it: the world and the voices sound dull, the music less so, the interface as ever.</summary>
+    internal static readonly AudioSnapshotSettings Muffled = new()
+    {
+        Name = UnderwaterSnapshot,
+        Buses = new()
+        {
+            [SfxBus] = new() { Volume = 0.85f, LowPass = 650 },
+            [VoiceBus] = new() { Volume = 0.85f, LowPass = 800 },
+            [MusicBus] = new() { Volume = 0.8f, LowPass = 1600 },
+        },
+    };
+
+    private const float DiveSeconds = 0.25f;
+
     /// <summary>The section of the player's settings that holds the user volumes.</summary>
     internal const string SettingsSection = "vultured.audio";
 
@@ -24,6 +44,7 @@ public sealed class AudioMixer
     private Func<SaveSection>? _settings;
     private float _elapsed, _duration;
     private Dictionary<string, AudioBusState> _from = [];
+    private float _submerged;
 
     internal AudioMixer() => Settings = new();
 
@@ -138,6 +159,9 @@ public sealed class AudioMixer
     /// <summary>The snapshot in effect or on its way, or null when the buses have their own values.</summary>
     public string? Snapshot { get; private set; }
 
+    /// <summary>True while the listener is in water that muffles the sound, whatever <see cref="Snapshot"/> is in effect.</summary>
+    public bool IsUnderwater { get; internal set; }
+
     /// <summary>How far the last <see cref="TransitionTo"/> has come, from 0 to 1.</summary>
     public float TransitionProgress => _duration <= 0 ? 1 : Math.Clamp(_elapsed / _duration, 0, 1);
 
@@ -176,6 +200,7 @@ public sealed class AudioMixer
         Snapshot = null;
         _from = [];
         _elapsed = _duration = 0;
+        (IsUnderwater, _submerged) = (false, 0);
     }
 
     internal void Save(AudioBus bus) => _settings?.Invoke().Section(SettingsSection).Set(bus.Name, bus.UserVolume);
@@ -192,6 +217,7 @@ public sealed class AudioMixer
         lock (Sync)
         {
             if (_elapsed < _duration) _elapsed += seconds;
+            _submerged = Math.Clamp(_submerged + (IsUnderwater ? seconds : -seconds) / DiveSeconds, 0, 1);
             foreach (var bus in _buses) bus.Duck(this, seconds);
             Refresh();
         }
@@ -214,7 +240,18 @@ public sealed class AudioMixer
     private AudioBusState StateOf(AudioBus bus)
     {
         var target = Snapshot is { } name && _snapshots[name].Buses.TryGetValue(bus.Name, out var state) ? state : AudioBusState.Neutral;
-        return AudioBusState.Lerp(_from.GetValueOrDefault(bus.Name) ?? AudioBusState.Neutral, target, TransitionProgress);
+        var set = AudioBusState.Lerp(_from.GetValueOrDefault(bus.Name) ?? AudioBusState.Neutral, target, TransitionProgress);
+        // A script that chose the underwater snapshot itself does not get it twice.
+        if (_submerged <= 0 || Snapshot == UnderwaterSnapshot
+            || !(_snapshots.GetValueOrDefault(UnderwaterSnapshot) ?? Muffled).Buses.TryGetValue(bus.Name, out var water)) return set;
+        water = AudioBusState.Lerp(AudioBusState.Neutral, water, _submerged);
+        return new()
+        {
+            Volume = set.Volume * water.Volume,
+            Pitch = set.Pitch * water.Pitch,
+            LowPass = AudioFilter.LowPass(set.LowPass, water.LowPass),
+            HighPass = AudioFilter.HighPass(set.HighPass, water.HighPass),
+        };
     }
 
     private AudioBus Create(string name)

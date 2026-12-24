@@ -1,0 +1,10 @@
+#version 450
+#define VULTURED_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
+#include "water.glsl"
+#include "water_waves.glsl"
+#include "fog_grid.glsl"
+#include "fog_surface.glsl"
+#include "surface_lighting.glsl"
+#include "underwater.glsl"
+#include "underwater_view.glsl"

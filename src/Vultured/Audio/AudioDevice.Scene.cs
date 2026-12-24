@@ -36,9 +36,11 @@ public sealed partial class AudioDevice
     internal void AddObstacles(Func<Vector3, Vector3, uint, Node?, bool> blocked) => _obstacles.Add(blocked);
     internal void RemoveObstacles(Func<Vector3, Vector3, uint, Node?, bool> blocked) => _obstacles.Remove(blocked);
 
-    /// <summary>Once a frame, after the listener moved: music fades, acoustic zones and occlusion.</summary>
+    /// <summary>Once a frame, after the listener moved: music fades, water, acoustic zones and occlusion.</summary>
     internal void Update(IEnumerable<Scene> scenes, float seconds)
     {
+        scenes = [.. scenes];
+        Mixer.IsUnderwater = Submersion.At(scenes, ListenerPosition).Water is { Current.Underwater.MuffleSound: true };
         _music?.Update(seconds);
         _zones.Clear();
         foreach (var scene in scenes) AcousticZone.Collect(scene.Root, _zones);

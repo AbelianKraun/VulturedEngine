@@ -329,6 +329,7 @@ public abstract partial class Application : IDisposable
             _waterScenes.Clear();
             _waterScenes.Add(Scene);
             _waterScenes.AddRange(AdditiveScenes);
+            CameraUnderwater.Update(_waterScenes, camera.Position);
             // Music fades keep their pace while Time.Scale slows or pauses the game.
             if (simulationDelta is not null)
             {

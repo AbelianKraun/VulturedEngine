@@ -130,6 +130,9 @@ public sealed record WaterSettings
     /// <summary>Where the current goes, in degrees from the node's local +X towards its +Z.</summary>
     public float CurrentDirectionDegrees { get; init; }
 
+    /// <summary>What a camera sees and hears under this water, and the light patterns the surface throws.</summary>
+    public UnderwaterSettings Underwater { get; init; } = new();
+
     public void Validate()
     {
         if (!Enum.IsDefined(Shape) || !Enum.IsDefined(Waves) || !Enum.IsDefined(Preset))
@@ -152,6 +155,8 @@ public sealed record WaterSettings
             throw new ArgumentException("Water density must be positive and its drag not negative.");
         if (!float.IsFinite(CurrentSpeed) || !float.IsFinite(CurrentDirectionDegrees))
             throw new ArgumentException("The current's speed and direction must be finite.");
+        if (Underwater is null) throw new ArgumentException("Water needs underwater settings.");
+        Underwater.Validate();
     }
 }
 

@@ -17,6 +17,8 @@ layout(push_constant) uniform Water {
     vec4 deepColor; // rgb = deep colour, w = flow distance
     vec4 flow; // xy = phase offsets, z = weight of the second layer, w = WaterPreset
     vec4 shore; // flowing and still water: x = shore blend depth, y = screen reflections, z = rain rings, w = roughness
+    vec4 medium; // rgb = extinction in the view under water, w = daylight lost with depth as a share of it
+    vec4 view; // x = the camera is 0 outside, 1 at the surface, 2 under it; y = god rays, z = distortion, w = particles
 } water;
 
 float rippleHeight(vec2 position) {

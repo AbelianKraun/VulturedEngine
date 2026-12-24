@@ -218,7 +218,7 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
         }
     }
 
-    public void RecordSurfaces(CommandBuffer cmd, DescriptorSet frame, DescriptorSet opaqueScene, Camera camera)
+    public void RecordSurfaces(CommandBuffer cmd, DescriptorSet frame, DescriptorSet opaqueScene, Camera camera, UnderwaterView view)
     {
         var sets = stackalloc DescriptorSet[] { frame, opaqueScene };
         Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _graphicsLayout, 0, 2, sets, 0, null);
@@ -237,7 +237,7 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
                 Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, layout, 3, 1, in maps, 0, null);
             }
 
-            Draw(cmd, layout, surface, WaterSurfaceUniforms.For(body, open, oceanCenter), level);
+            Draw(cmd, layout, surface, WaterSurfaceUniforms.For(body, open, oceanCenter, view), level);
         }
     }
 
@@ -361,6 +361,7 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
             Vk.DestroyPipeline(_gd.Device, _graphicsPipeline, null);
             if (_prepassPipeline.Handle != 0) Vk.DestroyPipeline(_gd.Device, _prepassPipeline, null);
             Vk.DestroyPipeline(_gd.Device, _computePipeline, null);
+            DestroyUnderwater();
             Vk.DestroyPipelineLayout(_gd.Device, _graphicsLayout, null);
             Vk.DestroyPipelineLayout(_gd.Device, _computeLayout, null);
             Vk.DestroyDescriptorSetLayout(_gd.Device, _bodyLayout, null);

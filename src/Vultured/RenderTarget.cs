@@ -82,8 +82,8 @@ internal sealed unsafe class RenderTarget : IDisposable
 
     public static RenderTarget OpaqueSnapshot(GraphicsDevice gd, Extent2D extent, Format format, bool resolve, string name) =>
         new(gd, extent, format, SampleCountFlags.Count1Bit, ImageUsageFlags.SampledBit
-            | (resolve ? (format == DepthFormat ? ImageUsageFlags.DepthStencilAttachmentBit : ImageUsageFlags.ColorAttachmentBit)
-                : ImageUsageFlags.TransferDstBit), name: name, depthResolve: resolve && format == DepthFormat);
+            | (resolve && format == DepthFormat ? ImageUsageFlags.DepthStencilAttachmentBit
+                : resolve ? ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransferDstBit : ImageUsageFlags.TransferDstBit), name: name, depthResolve: resolve && format == DepthFormat);
 
     public static RenderTarget SampledDepth(GraphicsDevice gd, Extent2D extent, string name, bool sampledInVertex = false) =>
         new(gd, extent, DepthFormat, SampleCountFlags.Count1Bit,

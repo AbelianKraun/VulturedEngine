@@ -9,7 +9,8 @@ namespace Vultured;
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct WaterSurfaceUniforms(
-    Vector4 OriginAndTime, Vector4 RippleGrid, Vector4 Absorption, Vector4 DeepColor, Vector4 Flow, Vector4 Shore)
+    Vector4 OriginAndTime, Vector4 RippleGrid, Vector4 Absorption, Vector4 DeepColor, Vector4 Flow, Vector4 Shore,
+    Vector4 Medium, Vector4 View)
 {
     // RippleGrid.W: how the shaders place and shade the surface.
     internal const float OpenOcean = 0, CurrentOrStill = 1, OceanInShape = 2;
@@ -18,10 +19,17 @@ internal readonly record struct WaterSurfaceUniforms(
     internal static bool ReflectsScreen(WaterBody body, bool open) =>
         !open && !body.HasOceanWaves && body.Current.ScreenReflections;
 
-    /// <summary>The surface's values; <paramref name="oceanCenter"/> is the camera snapped to the open ocean's grid.</summary>
-    internal static WaterSurfaceUniforms For(WaterBody body, bool open, Vector2 oceanCenter)
+    // View.X: where the camera is to this water.
+    internal const float Outside = 0, Crossing = 1, Submerged = 2;
+
+    /// <summary>
+    /// The surface's values; <paramref name="oceanCenter"/> is the camera snapped to the open ocean's grid and
+    /// <paramref name="view"/> the water the camera is in.
+    /// </summary>
+    internal static WaterSurfaceUniforms For(WaterBody body, bool open, Vector2 oceanCenter, UnderwaterView view = default)
     {
         var settings = body.Current;
+        var under = settings.Underwater;
         var oceanWaves = body.HasOceanWaves;
         return new WaterSurfaceUniforms(
             new Vector4(oceanCenter, body.Elevation, (float)body.Seconds),
@@ -29,7 +37,9 @@ internal readonly record struct WaterSurfaceUniforms(
             new Vector4(settings.Absorption, settings.NormalTiling),
             new Vector4(settings.DeepColor, settings.Waves == WaterWaves.Flow ? settings.FlowDistance : 0),
             new Vector4(WaterFlow.Phases(body.Seconds * settings.FlowRate), oceanWaves ? (float)settings.Preset : 0),
-            new Vector4(settings.ShoreBlend, ReflectsScreen(body, open) ? 1 : 0, settings.RainRipples ? 1 : 0, settings.Roughness));
+            new Vector4(settings.ShoreBlend, ReflectsScreen(body, open) ? 1 : 0, settings.RainRipples ? 1 : 0, settings.Roughness),
+            new Vector4(settings.Absorption * under.Density, under.LightFade),
+            new Vector4(view.Body != body ? Outside : view.Crossing ? Crossing : Submerged, under.GodRays, under.Distortion, under.Particles));
     }
 
     /// <summary>The camera snapped to the open ocean's grid, and the grid level that reaches the far plane.</summary>

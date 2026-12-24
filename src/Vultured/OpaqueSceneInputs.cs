@@ -45,6 +45,9 @@ internal sealed unsafe class OpaqueSceneInputs : IDisposable
     /// <summary>The set holding the targets <see cref="Prepare"/> last sized.</summary>
     public DescriptorSet Set => _targets!.Set;
 
+    /// <summary>The colour target of <see cref="Set"/>. After the surfaces are drawn it is free for a copy of the finished picture.</summary>
+    public RenderTarget Color => _targets!.Color;
+
     /// <summary>Sizes the targets to <paramref name="extent"/> and returns the colour one.</summary>
     public RenderTarget Prepare(Extent2D extent)
     {
