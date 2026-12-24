@@ -13,6 +13,8 @@ internal static partial class BuildExport
     {
         options ??= project.Settings.Build ?? new();
         if (!Enum.IsDefined(options.TextureQuality)) throw new ArgumentOutOfRangeException(nameof(options.TextureQuality));
+        var webSettings = options.Web ?? new();
+        webSettings.Validate();
         var rid = options.Runtime ?? PlayerPublish.DefaultRid;
         var web = rid == PlayerPublish.WebRid;
         if (!PlayerPublish.Rids.Contains(rid, StringComparer.Ordinal))
@@ -39,6 +41,7 @@ internal static partial class BuildExport
             string startup;
             string[] additive;
             BuildBranding branding;
+            ImageResult? webIcon = null;
             InputActionMap? inputActions;
             var icon = web ? null : AssetKey(options.Icon);
             var splash = web ? null : AssetKey(options.Splash);
@@ -58,6 +61,12 @@ internal static partial class BuildExport
                     throw new ArgumentException("Build scenes must be unique and include the startup scene.");
                 scenes = names.Select(project.Load).ToArray();
                 var source = new ProjectAssets(project.Assets);
+                if (web && webSettings.Installable && AssetKey(options.Icon) is { } webIconKey)
+                {
+                    source.ValidateImage(webIconKey);
+                    using var file = source.Open(webIconKey);
+                    webIcon = ImageResult.FromStream(file, ColorComponents.RedGreenBlueAlpha);
+                }
                 prefabs = SpawnablePrefabs(project, source, scenes, options.ExtraAssets ?? []);
                 content = [.. scenes, .. prefabs];
                 var requested = Requested(project, source, content, options.ExtraAssets ?? [], new[] { icon, splash }.OfType<string>())
@@ -172,6 +181,7 @@ internal static partial class BuildExport
             {
                 WebPack.Split(pack, token);
                 WriteManifest();
+                if (webSettings.Installable) WebInstall.Write(payload, branding.Name, options.Description, webSettings.Orientation, webIcon);
             }
             else Directory.Delete(snapshot.PathOnDisk, recursive: true);
             await PlayerPublish.Run(payload, buildFiles, rid, options.Configuration, publishProperties, token,
@@ -202,7 +212,7 @@ internal static partial class BuildExport
             void WriteManifest() => File.WriteAllText(Path.Combine(payload, PlayerPackage.Manifest),
                 JsonSerializer.Serialize(new PlayerSettings(branding.Name, startup, scenes.Select(scene => scene.Name).ToArray(),
                     options.Version, settings.Window, icon, options.Configuration, settings.Layers, additive, splash, settings.Input, options.Company, inputActions, settings.Audio,
-                    settings.Quality?.Over(settings.Options ?? new(), web) ?? settings.Options, settings.Quality?.Tiers), Workspace.Json));
+                    settings.Quality?.Over(settings.Options ?? new(), web) ?? settings.Options, settings.Quality?.Tiers, web ? webSettings : null), Workspace.Json));
         }
         finally
         {

@@ -19,6 +19,55 @@
           ]
         }
       ]
+    },
+    {
+      "name": "Phone",
+      "enabled": false,
+      "actions": [
+        {
+          "name": "Walk",
+          "type": "Vector",
+          "bindings": [
+            {
+              "path": "Touch/Stick:Walk",
+              "scale": 1
+            },
+            {
+              "path": "Pad/LeftStick",
+              "scale": 1
+            }
+          ]
+        },
+        {
+          "name": "Look",
+          "type": "Vector",
+          "role": "Look",
+          "bindings": [
+            {
+              "path": "Mouse/Delta",
+              "scale": 1
+            },
+            {
+              "path": "Pad/RightStick",
+              "scale": 8
+            }
+          ]
+        },
+        {
+          "name": "Menu",
+          "type": "Button",
+          "bindings": [
+            {
+              "path": "Touch/Button:Menu",
+              "scale": 1
+            },
+            {
+              "path": "Pad/Start",
+              "scale": 1
+            }
+          ]
+        }
+      ]
     }
   ]
 }

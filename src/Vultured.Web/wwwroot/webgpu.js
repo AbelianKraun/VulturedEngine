@@ -1,3 +1,5 @@
+import { webGpuProblem } from "./page.js";
+
 const msPerNanosecond = 1e-6;
 // The Frame struct of mesh.wgsl followed by its 16 lights.
 const frameBytes = 496 + 16 * 96;
@@ -136,18 +138,19 @@ fn blur_tap(uv: vec2f) -> vec4f { return textureSampleLevel(blur_source, blur_sa
 }`;
 
 export async function createRenderer(canvas, code, videos, reportError, profile) {
-    if (!navigator.gpu) throw new Error("WebGPU is unavailable. Use localhost or HTTPS in a WebGPU browser.");
-    const adapter = await navigator.gpu.requestAdapter();
-    if (!adapter) throw new Error("WebGPU could not find a compatible adapter.");
-    const timed = profile && adapter.features.has("timestamp-query");
-    // The desktop build's BC7 and BC5 textures upload as they are wherever the adapter samples BC formats.
-    const blockCompression = adapter.features.has("texture-compression-bc");
+    const adapter = await navigator.gpu?.requestAdapter();
     // Opaque surfaces sample 23 textures: 14 frame-wide (shadows, light images, fog, LTC, weather, cloud noise, image-based
     // lighting, reflection probes, screen-space AO and reflections, decal images), 5 material maps, the height map and toon
     // ramp, and the 2 arrays of Dynamic layers, seven above WebGPU's default per-stage limit.
     const sampledTextures = 23;
-    if (adapter.limits.maxSampledTexturesPerShaderStage < sampledTextures)
-        throw new Error(`WebGPU allows ${adapter.limits.maxSampledTexturesPerShaderStage} sampled textures per shader stage; the player needs ${sampledTextures}.`);
+    const problem = webGpuProblem({
+        secure: isSecureContext, gpu: navigator.gpu, adapter,
+        sampledTextures: adapter?.limits.maxSampledTexturesPerShaderStage, needed: sampledTextures,
+    });
+    if (problem) throw new Error(problem);
+    const timed = profile && adapter.features.has("timestamp-query");
+    // The desktop build's BC7 and BC5 textures upload as they are wherever the adapter samples BC formats.
+    const blockCompression = adapter.features.has("texture-compression-bc");
     const device = await adapter.requestDevice({
         requiredFeatures: [...(timed ? ["timestamp-query"] : []), ...(blockCompression ? ["texture-compression-bc"] : [])],
         requiredLimits: { maxSampledTexturesPerShaderStage: sampledTextures },
@@ -1127,10 +1130,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     // The scene's picture when it is not the size of the canvas. A pixel-perfect 2D camera's has whole canvas pixels per texel,
     // its scale, and starts somewhere on the canvas. One with a scale of zero, from a quality tier, stretches over the canvas.
     let picture;
-    function resize() {
-        const limit = device.limits.maxTextureDimension2D;
-        const width = Math.max(1, Math.min(limit, Math.round(canvas.clientWidth * devicePixelRatio)));
-        const height = Math.max(1, Math.min(limit, Math.round(canvas.clientHeight * devicePixelRatio)));
+    function resize(width, height) {
         if (canvas.width !== width || canvas.height !== height) {
             canvas.width = width;
             canvas.height = height;
@@ -2071,6 +2071,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
 
     return {
         resize,
+        /** The largest canvas the device draws, in pixels to a side. */
+        maxSize: device.limits.maxTextureDimension2D,
         blockCompression,
         lost: device.lost,
         lose: () => device.destroy(),

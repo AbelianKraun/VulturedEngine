@@ -11,7 +11,7 @@ namespace Vultured.Player;
 internal sealed record BuildSettings(string? Name = null, string Version = "1.0.0", string? Icon = null,
     string Configuration = "Release", string? Runtime = null, string[]? Scenes = null, string[]? ExtraAssets = null, string[]? Additive = null,
     string? Company = null, string? BundleId = null, string? Copyright = null, string? Description = null, string? Splash = null,
-    Bc7Quality TextureQuality = Bc7Quality.Balanced);
+    Bc7Quality TextureQuality = Bc7Quality.Balanced, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebSettings? Web = null);
 internal sealed record ProjectSettings(string Name, string StartupScene, int Version = 1,
     ProjectWindow? Window = null, BuildSettings? Build = null, ProjectLayers? Layers = null,
     string? ProjectVersion = null, Dictionary<string, Key>? Input = null, string? ScriptNamespace = null)
@@ -216,6 +216,18 @@ internal sealed partial class Workspace(string path)
         var settings = current with { Window = window };
         SaveSettings(settings);
         return settings;
+    }
+
+    /// <summary>Saves how exports for the browser behave; null goes back to the defaults.</summary>
+    public WebSettings UpdateWeb(Func<WebSettings, WebSettings?> change)
+    {
+        using var locked = Lock();
+        var current = Settings;
+        var build = current.Build ?? new(Version: current.ReleaseVersion);
+        var web = change(build.Web ?? new());
+        web?.Validate();
+        SaveSettings(current with { Build = build with { Web = web == new WebSettings() ? null : web } });
+        return web ?? new();
     }
 
     public void SaveBuildSettings(BuildSettings build)

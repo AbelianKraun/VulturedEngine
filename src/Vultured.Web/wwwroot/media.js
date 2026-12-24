@@ -38,11 +38,22 @@ export function createMedia(button, canvas, removeVideoTexture) {
     });
     button.addEventListener("click", () => unlock().then(() => canvas.focus()));
     // Browsers start audio only from a gesture: the first click or key press in the game counts as one.
+    // A finger counts only once it is lifted.
     canvas.addEventListener("pointerdown", unlock);
+    canvas.addEventListener("pointerup", unlock);
     canvas.addEventListener("keydown", unlock);
 
     return {
         videos,
+        /** Holds every sound and video where it is while the page is out of sight. */
+        suspend() {
+            audio.suspend();
+            for (const video of videos.values()) video.pause();
+        },
+        resume() {
+            audio.resume();
+            for (const video of videos.values()) updateVideo(video);
+        },
         imports: {
             ...audio.imports,
             addVideo(id, file, bytes) {

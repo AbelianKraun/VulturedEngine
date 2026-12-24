@@ -326,7 +326,8 @@ export function createAudio(onEnabled) {
     }
 
     function enable() {
-        if (enabled) return Promise.resolve();
+        // A phone call or another app can stop the sound for good; the next touch brings it back.
+        if (enabled) return context.state === "running" ? Promise.resolve() : context.resume();
         if (!context) {
             context = new AudioContext();
             output = context.createGain();
@@ -382,6 +383,9 @@ export function createAudio(onEnabled) {
     const api = {
         enable,
         get enabled() { return enabled; },
+        suspend() { if (enabled) context.suspend(); },
+        /** Goes on after `suspend`. A browser that wants a gesture first gets it with the next touch, through `enable`. */
+        resume() { if (enabled) context.resume().catch(() => { }); },
         /** Sends the sound of a video element through a bus. Only once the page may play sound: a silent graph would hold the video. */
         routeVideo(video) {
             video.audioNode ??= context.createMediaElementSource(video);

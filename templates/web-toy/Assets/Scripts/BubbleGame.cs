@@ -52,10 +52,12 @@ public sealed class BubbleGame : Behaviour
         else if (clicked) (_left, _score) = (RoundLength, 0);
 
         var center = App.Canvas.Size.X / 2;
-        App.Canvas.DrawText($"{_score}", new(center, 20), 56, Vector4.One, TextAlign.Center);
-        App.Canvas.DrawText($"Best {_best}    {MathF.Ceiling(MathF.Max(_left, 0)):0} s", new(center, 88), 22, new(1, 0.8f, 0.9f, 1), TextAlign.Center);
-        var help = _left > 0 ? "Click the bubbles" : "Time is up. Click to play again";
-        App.Canvas.DrawText(help, new(center, App.Canvas.Size.Y - 52), 24, Vector4.One, TextAlign.Center);
+        // On a phone, clear of the notch and the home bar. A tap is a click of the left button.
+        var (safe, click) = (App.Window.SafeArea, App.Window.IsHandheld ? "Tap" : "Click");
+        App.Canvas.DrawText($"{_score}", new(center, safe.Top + 20), 56, Vector4.One, TextAlign.Center);
+        App.Canvas.DrawText($"Best {_best}    {MathF.Ceiling(MathF.Max(_left, 0)):0} s", new(center, safe.Top + 88), 22, new(1, 0.8f, 0.9f, 1), TextAlign.Center);
+        var help = _left > 0 ? $"{click} the bubbles" : $"Time is up. {click} to play again";
+        App.Canvas.DrawText(help, new(center, App.Canvas.Size.Y - safe.Bottom - 52), 24, Vector4.One, TextAlign.Center);
     }
 
     private void Play(float seconds, Vector2? click)

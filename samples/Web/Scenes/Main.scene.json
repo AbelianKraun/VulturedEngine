@@ -719,6 +719,9 @@
       {
         "name": "Main Camera",
         "id": "8bb2ab80-008b-408a-a470-6ad263248b0d",
+        "behaviours": [
+          "Scripts.PhoneControls"
+        ],
         "components": {
           "camera": {
             "main": true,
