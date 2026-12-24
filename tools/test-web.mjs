@@ -140,7 +140,7 @@ const player = await startPlayer(await createRuntime(), {
     // Node has no localStorage, so this is the page's fallback for a browser that blocks it.
     ...createStorage(),
     beginFrame(view, lights, shadow, fog, post, precipitation, clouds, write, sun, environment, screenSpace, lut) {
-        assert.equal(view.byteLength, 1344);
+        assert.equal(view.byteLength, 1376);
         // ScreenSpaceHistory.Uniforms while the scene asks for screen-space AO or reflections.
         assert.ok(screenSpace.byteLength === 0 || screenSpace.byteLength === 240);
         screenConstants = screenSpace.byteLength ? [...floats(screenSpace)] : undefined;
@@ -307,7 +307,7 @@ const player = await startPlayer(await createRuntime(), {
     drawView(texture, left, top, width, height, view, post, mask, lut, averages) {
         assert.equal(averages, weighted, "A view averages transparent layers as its scene does.");
         assert.ok(viewTextures.has(texture) && textures.has(texture), "A view renders into a live view texture.");
-        assert.equal(view.byteLength, 1344);
+        assert.equal(view.byteLength, 1376);
         assert.equal(post.byteLength, 128);
         assert.equal(lut, 0);
         const [outputWidth, outputHeight] = viewTextures.get(texture).split("x").map(Number);
