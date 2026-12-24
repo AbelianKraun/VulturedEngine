@@ -467,7 +467,7 @@ try {
     }
 
     # Plays tests one after another in one Sandbox (samples/Sandbox/SceneBatch.cs). Returns its result for each by name. A
-    # Sandbox that dies loses the test it was in, and another one plays the rest.
+    # Sandbox that dies loses the test it was in, and another one plays the rest. How it exits counts for its last test.
     function Invoke-Batch([string[]]$names) {
         $results = @{}
         $list = Join-Path $OutDir 'batch.json'
@@ -490,11 +490,19 @@ try {
             }
             if (Test-Path "$list.results") { foreach ($line in Get-Content "$list.results") { $result = ConvertFrom-Json $line; $results[$result.name] = $result } }
             $lost = $pending | Where-Object { -not $results.ContainsKey($_) } | Select-Object -First 1
-            if (-not $lost) { break }
+            if (-not $lost) {
+                # 3 also says that the last test crashed, which its result tells already.
+                $last = $results[$pending[-1]]
+                if ($p.ExitCode -ne 0 -and $last.status -eq 'ok') {
+                    Get-Content "$list.err" | Select-Object -Last 5 | Out-Host
+                    ($last.status, $last.error) = 'lost', "the Sandbox did not close properly after it, the last test (exit $($p.ExitCode))"
+                }
+                break
+            }
             Write-Host "The Sandbox ended before the batch did (exit $($p.ExitCode)):"
             Get-Content "$list.err" | Select-Object -Last 5 | Out-Host
-            # 3 says that it stopped by itself, between two tests.
-            if ($p.ExitCode -ne 3) {
+            # 3 says that it stopped by itself after a test that crashed. Without a result it never got to its first one.
+            if ($p.ExitCode -ne 3 -or $lost -eq $pending[0]) {
                 $at = $pending.IndexOf($lost)
                 $results[$lost] = [pscustomobject]@{ name = $lost; status = 'lost'; error = "the Sandbox ended in it or did not go on for 120 s (exit $($p.ExitCode))"; before = if ($at) { $pending[$at - 1] } }
             }
@@ -943,8 +951,11 @@ try {
         $sums = $results.Values | Where-Object status -eq 'ok' | Measure-Object loadSeconds, frameSeconds, unloadSeconds -Sum
         $perTest = Join-Path $OutDir 'batch-results.jsonl'
         $shared | ForEach-Object { ConvertTo-Json $results[$_] -Compress } | Set-Content $perTest
-        Write-Host ("{0} of {1} tests played to their end in the shared process: {2:F0} s loading scenes, {3:F0} s of frames, {4:F0} s unloading. Per test in {5}" -f
-            $sums[0].Count, $shared.Count, $sums[0].Sum, $sums[1].Sum, $sums[2].Sum, $perTest)
+        # There are no sums when no test played to its end.
+        if ($sums) {
+            Write-Host ("{0} of {1} tests played to their end in the shared process: {2:F0} s loading scenes, {3:F0} s of frames, {4:F0} s unloading. Per test in {5}" -f
+                $sums[0].Count, $shared.Count, $sums[0].Sum, $sums[1].Sum, $sums[2].Sum, $perTest)
+        }
     }
     foreach ($name in $names) {
         if ($name -in $again) {
