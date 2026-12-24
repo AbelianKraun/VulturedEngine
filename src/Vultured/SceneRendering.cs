@@ -61,6 +61,25 @@ public sealed class SceneRendering
     public OutlineSettings Outlines { get; set; } = new();
 
     /// <summary>
+    /// How transparent meshes blend: sorted by distance, or averaged per pixel whatever their order, for panes that cross.
+    /// The active scene's choice applies to additive scenes too.
+    /// </summary>
+    public TransparencyMode Transparency { get; set; }
+
+    /// <summary>
+    /// How large meshes count when their level of detail is chosen: 2 keeps each level up to twice the distance. Multiplies the
+    /// quality tier's <see cref="QualityTier.LodBias"/> and each <see cref="MeshRenderer.LodBias"/>. The active scene's applies
+    /// to additive scenes too.
+    /// </summary>
+    public float LodBias { get; set; } = 1;
+
+    /// <summary>
+    /// How many levels simpler than the mesh its shadow is drawn. 0 takes the same level; more saves time, and a mesh may then
+    /// put small dark patches on itself.
+    /// </summary>
+    public int ShadowLodOffset { get; set; }
+
+    /// <summary>
     /// What orders sprites of the same sorting layer and order: distance, or height for a top-down game. The active
     /// scene's choice applies to the sprites of additive scenes too.
     /// </summary>

@@ -64,9 +64,15 @@ public sealed record NodeComponents
     public AnimatorSettings? Animator { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SpringBonesSettings? SpringBones { get; init; }
+    /// <summary>Weights and expressions for the morph targets of the meshes on this node and below. App.GetMorphTargets plays them.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MorphTargetsSettings? MorphTargets { get; init; }
     /// <summary>Shapes on the bones of a character that shots and blows are tested against. App.Hitboxes asks them.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HitboxesSettings? Hitboxes { get; init; }
+    /// <summary>Breaks into pieces when something hits it hard enough. App.GetBreakable hits, breaks and repairs it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BreakableSettings? Breakable { get; init; }
     public JointSettings? Joint { get; init; }
     public CharacterSettings? Character { get; init; }
     public PathSettings? Path { get; init; }

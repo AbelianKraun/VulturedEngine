@@ -35,6 +35,7 @@ internal sealed partial class EditorApp
         CommandMenuItem(EditorCommand.SnapToGrid);
         CommandMenuItem(EditorCommand.SnapToSurface);
         ImGui.MenuItem("Physics placement…", "", ref _placementOpen);
+        ImGui.MenuItem("Face…", "", ref _faceOpen);
         ImGui.EndMenu();
     }
 

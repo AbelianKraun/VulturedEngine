@@ -31,6 +31,7 @@ public sealed partial class SceneRuntime : IDisposable
     private readonly Func<string, Tileset?>? _tilesetResolver;
     private readonly Func<string, SurfaceType?>? _surfaceResolver;
     private readonly Func<string, WeatherProfile?>? _weatherResolver;
+    private readonly Func<string, FractureData?>? _fractureResolver;
     private readonly Func<string, LightProfile?>? _profileResolver;
     private readonly Func<string, Texture?>? _linearTextureResolver;
     private readonly Application _application;
@@ -182,12 +183,20 @@ public sealed partial class SceneRuntime : IDisposable
                     using var reader = new StreamReader(openProfile(key));
                     return WeatherProfile.Parse(reader.ReadToEnd());
                 };
+            if (scene.ResolveFracture is null && assets.OpenAsset is { } openFracture)
+                scene.ResolveFracture = _fractureResolver = key =>
+                {
+                    using var stream = openFracture(key);
+                    return FractureData.Read(stream);
+                };
+            ConnectBreakables();
             if (scene.ResolveLinearSceneTexture is null)
                 scene.ResolveLinearSceneTexture = _linearTextureResolver = key => ResolveLinear(key, assets);
             if (scene.Landscape?.Collision == true)
                 _terrainBody = _services.Physics.CreateHeightfield(application?.Renderer.Terrain?.Heightfield
                     ?? throw new InvalidOperationException("Bind the landscape to Renderer.Terrain before starting a scene with terrain collision."));
             NameTerrain();
+            _services.AttachGroundMarks(CoveredFromSky);
             _worldUi.Add(scene, _services, main: !_saves.Additive);
             if (!_saves.Additive) _services.PhotoMode.Attach(_services);
             AddNodes(Scene.AuthoredNodes(scene.Root).ToArray());
@@ -262,6 +271,7 @@ public sealed partial class SceneRuntime : IDisposable
             UpdateCharacter(node, controller, settings, time);
         foreach (var (node, widget) in _widgets) widget.Visible = Visible(node);
         SyncTilemaps();
+        _scene.Breakables.Update(time.Delta);
         _services.Scene2D.ReadKeys(_application is null || _application.Gui.WantsKeyboard || _application.DebugUiWantsKeyboard ? null
             : _application.ScriptInput.Keyboards.FirstOrDefault());
         if (_physics is not null)
@@ -288,6 +298,7 @@ public sealed partial class SceneRuntime : IDisposable
     internal void LateUpdate(Time time)
     {
         _services.SolveConstraints((float)time.Delta);
+        UpdateGroundMarks((float)time.Delta);
         _scripts!.LateUpdate(time);
         _trails.Follow(time.Delta);
         _services.FollowCameras2D((float)time.Delta);
@@ -307,7 +318,11 @@ public sealed partial class SceneRuntime : IDisposable
         if (_application is not null) return;
         // A window looks once per frame drawn; without one the scene's own cameras do.
         if (_scene.Views.Count > 0 || _scene.MainCameraNode is not null)
-            SceneAnimation.Look([_scene], _scene.MainCamera, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_scene.Views), 16f / 9, _services.Options.Graphics.Active);
+        {
+            var views = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_scene.Views);
+            SceneAnimation.Look([_scene], _scene.MainCamera, views, 16f / 9, _services.Options.Graphics.Active);
+            SceneLods.Choose([_scene], _scene.MainCamera, views, _services.Options.Graphics.Active);
+        }
         var camera = _scene.MainCamera;
         _worldUi.Draw([camera, .. _scene.Views.Select(static view => view.Camera)], HeadlessSize);
         _audioDevice.SetListener(camera.Position, camera.Forward, camera.Up);
@@ -581,11 +596,14 @@ public sealed partial class SceneRuntime : IDisposable
         if (ReferenceEquals(_scene.ResolveSceneProfile, _profileResolver)) _scene.ResolveSceneProfile = null;
         if (ReferenceEquals(_scene.ResolveSurfaceType, _surfaceResolver)) _scene.ResolveSurfaceType = null;
         if (ReferenceEquals(_scene.ResolveWeatherProfile, _weatherResolver)) _scene.ResolveWeatherProfile = null;
+        if (ReferenceEquals(_scene.ResolveFracture, _fractureResolver)) _scene.ResolveFracture = null;
         if (ReferenceEquals(_scene.ResolveSceneTexture, _sceneTextureResolver)) _scene.ResolveSceneTexture = null;
         if (ReferenceEquals(_scene.ResolveLinearSceneTexture, _linearTextureResolver)) _scene.ResolveLinearSceneTexture = null;
         _scene.FluidBodies = null;
+        _scene.GroundMarks.Host = null;
         _scene.Animation.Release(_animators);
         _scene.Cables.Disconnect();
+        _scene.Breakables.Disconnect();
         _scene.FluidsFollowPhysics = false;
         if (_physics is not null) _physics.Stepped -= _scene.StepFluidsWithPhysics;
         DisposeSimulation();

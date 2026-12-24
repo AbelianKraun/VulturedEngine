@@ -9,7 +9,8 @@ using Silk.NET.Input;
 /// JPEG, TGA and BMP swatches on the right, GLSL custom shaders behind, and the layered-material studio is the back wall. Tiled, scrolling and
 /// triplanar textures stand in a yard of their own to the right, out of the overview, and material instances in one to
 /// the left, with an imported model that has vertex colors, variants and the glTF material extensions beyond them.
-/// Shader assets, .shader.glsl files with declared parameters, have a yard past the textures.
+/// Shader assets, .shader.glsl files with declared parameters, have a yard past the textures, and glass that crosses,
+/// which shows the two transparency modes, one past them.
 /// </summary>
 internal sealed partial class MaterialsScene : DemoScene
 {
@@ -27,8 +28,10 @@ internal sealed partial class MaterialsScene : DemoScene
     private static readonly Vector3 InstancesOrigin = new(-30, 0, 0);
     private static readonly Vector3 ModelOrigin = new(-60, 0, 0);
     private static readonly Vector3 ShaderAssetsOrigin = new(60, 0, 0);
+    private static readonly Vector3 GlassOrigin = new(90, 0, 0);
+    private const int GlassView = 10;
 
-    /// <summary>Camera views: 0 the overview, then one per station (PBR, shared, imports, shaders, studio, texture mapping, instances, model import, shader assets).</summary>
+    /// <summary>Camera views: 0 the overview, then one per station (PBR, shared, imports, shaders, studio, texture mapping, instances, model import, shader assets, crossing glass).</summary>
     private static readonly (Vector3 Position, Vector3 Target, float? FieldOfView)[] Views =
     [
         (new(0, 4.6f, 8.6f), new(0, 1.9f, -4), null),
@@ -41,6 +44,7 @@ internal sealed partial class MaterialsScene : DemoScene
         (InstancesOrigin + new Vector3(0, 4.4f, 6.4f), InstancesOrigin + new Vector3(0, 0.4f, -0.3f), null),
         (ModelOrigin + new Vector3(0, 1.7f, 5.8f), ModelOrigin + new Vector3(0, 0.6f, 0), null),
         (ShaderAssetsOrigin + new Vector3(0, 3.2f, 7.6f), ShaderAssetsOrigin + new Vector3(0, 0.8f, 0), null),
+        (GlassOrigin + new Vector3(0, 2.2f, 6.2f), GlassOrigin + new Vector3(0, 1.15f, 0), null),
     ];
 
     private SceneRuntime _runtime = null!;
@@ -48,12 +52,13 @@ internal sealed partial class MaterialsScene : DemoScene
     private MaterialInstanceScript _instances = null!;
     private ModelImportScript _model = null!;
     private ShaderStationScript _shaderAssets = null!;
+    private GlassStationScript _glass = null!;
     private float _fieldOfView;
     private int _view;
 
     public override string Name => "materials";
     public override string Description =>
-        "PBR grid, glass and primitives, a shared material, glTF/OBJ and image imports, GLSL shaders, layered materials, tiled, scrolling and triplanar textures, material instances with per-object overrides, an imported model with vertex colors, variants and glTF material extensions, and shader assets.";
+        "PBR grid, glass and primitives, a shared material, glTF/OBJ and image imports, GLSL shaders, layered materials, tiled, scrolling and triplanar textures, material instances with per-object overrides, an imported model with vertex colors, variants and glTF material extensions, shader assets, and crossing glass in both transparency modes.";
 
     protected override void OnLoad()
     {
@@ -73,6 +78,7 @@ internal sealed partial class MaterialsScene : DemoScene
         AddMaterialInstances();
         AddModelImport();
         AddShaderAssets();
+        AddGlass();
         ShowView(0);
     }
 
@@ -181,6 +187,17 @@ internal sealed partial class MaterialsScene : DemoScene
             ShaderAssetsOrigin - new Vector3(0, 0.05f, 0), new Vector3(16, 0.1f, 10));
     }
 
+    private void AddGlass()
+    {
+        var group = Scene.Root.Add(new Node("Crossing glass"));
+        group.Transform.Position = GlassOrigin;
+        _glass = _runtime.App.AddBehaviour<GlassStationScript>(group);
+        Add("Crossing glass floor", Shared.Cube, Paint(new Vector4(0.34f, 0.36f, 0.38f, 1), roughness: 0.9f),
+            GlassOrigin - new Vector3(0, 0.05f, 0), new Vector3(16, 0.1f, 10));
+        Add("Crossing glass wall", Shared.Cube, Paint(new Vector4(0.75f, 0.75f, 0.72f, 1), roughness: 0.9f, albedo: Shared.Checker),
+            GlassOrigin + new Vector3(0, 1.5f, -3.4f), new Vector3(11, 3, 0.1f));
+    }
+
     /// <summary>Cooks the glTF and OBJ pyramids and the four image swatches to native assets the runtime loads.</summary>
     private SceneRuntimeResources CookImports()
     {
@@ -251,10 +268,12 @@ internal sealed partial class MaterialsScene : DemoScene
         DrawWorldLabel("DISSOLVE PER OBJECT", ShaderAssetsOrigin + new Vector3(0, 1.45f, 2.2f));
         DrawWorldLabel(_shaderAssets.Changed ? "HOLOGRAM WITHOUT LINES" : "SCROLLING HOLOGRAM", ShaderAssetsOrigin + new Vector3(-2.45f, 2.5f, -0.4f));
         DrawWorldLabel("VERTEX WOBBLE", ShaderAssetsOrigin + new Vector3(2.7f, 2.3f, -0.4f));
+        DrawWorldLabel(_glass.Weighted ? "AVERAGED PER PIXEL" : "SORTED BY CENTRE", GlassOrigin + new Vector3(0, 3.35f, -3.4f));
         DrawStudioLabels();
         if (_view == 8) DrawHint("0-9 Views   V Next variant   B Vertex colors   G Export as glTF");
         else if (_view == 7) DrawHint("0-9 Views   V Change the parent   R Clear the overrides   X One material per ball");
         else if (_view == 9) DrawHint("0-9 Views   E Hologram lines and wobble");
+        else if (_view == GlassView) DrawHint($"0-9 Views   O Transparency {(_glass.Weighted ? "WEIGHTED" : "SORTED")}");
         else DrawHint($"0-9 Views   U Wall UV   J Triplanar   N Shared colour   M Swap meshes   L Layer sliders   K Skin SSS {(_sss ? "ON" : "OFF")}   " +
             $"C CRT {(_crt.Enabled ? "ON" : "OFF")}   H {(_crt.Stage == CustomPostStage.BeforeToneMapping ? "HDR" : "LDR")}   " +
             $"P Dissolve {(_animateDissolve ? "ON" : "PAUSED")}");
@@ -264,6 +283,7 @@ internal sealed partial class MaterialsScene : DemoScene
     public override void KeyDown(Key key)
     {
         if (key is >= Key.Number0 and <= Key.Number9) ShowView(key - Key.Number0);
+        if (key == Key.T) ShowView(GlassView);
         ShaderKeyDown(key);
         StudioKeyDown(key);
     }

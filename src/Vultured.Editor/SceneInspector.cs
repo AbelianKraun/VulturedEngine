@@ -43,6 +43,7 @@ internal sealed partial class EditorApp
                 () => _editScene.Decals.Budget = Math.Clamp(budget, 0, DecalPool.MaxBudget));
         }
         if (Section(EditorIcon.Layers, "Surface effects")) DrawSurfaceEffects();
+        if (Section(EditorIcon.Mountain, "Ground marks")) DrawGroundMarksInspector();
         if (Section(EditorIcon.Image, "Sprites"))
         {
             var sort = _editScene.Rendering.SpriteSort;
@@ -52,11 +53,23 @@ internal sealed partial class EditorApp
             if (EnumCombo("Lit by", ref lighting)) Try(() => MutateSettings("Change sprite lighting", () => _editScene.Rendering.SpriteLighting = lighting));
             ImGui.SetItemTooltip("What lights the lit sprites: the scene's lights and the 2D lights together, or the 2D lights alone.");
         }
+        if (Section(EditorIcon.Layers, "Transparency"))
+        {
+            var mode = _editScene.Rendering.Transparency;
+            if (EnumCombo("Blending", ref mode)) Try(() => MutateSettings("Change transparency", () => _editScene.Rendering.Transparency = mode));
+            ImGui.SetItemTooltip("Sorted draws transparent meshes farthest first, by the centre of each one. Weighted blended averages the layers of every pixel, for glass that crosses or lies inside other glass.");
+        }
         if (Section(EditorIcon.MirrorRectangular, "Planar reflections"))
         {
             var budget = _editScene.MirrorBudget;
             DragEdit("mirror budget", EditorWidgets.DragInt("Mirrors per frame", ref budget, 1, 0, int.MaxValue),
                 () => _editScene.MirrorBudget = Math.Max(0, budget));
+        }
+        if (Section(EditorIcon.Puzzle, "Debris"))
+        {
+            var budget = _editScene.DebrisBudget;
+            DragEdit("debris budget", EditorWidgets.DragInt("Bodies at once", ref budget, 1, 0, 100000), () => _editScene.DebrisBudget = Math.Max(0, budget));
+            ImGui.SetItemTooltip("Pieces that Breakable objects leave behind. Beyond this the oldest fade first.");
         }
         if (Section(EditorIcon.Atom, "2D physics"))
         {
@@ -285,6 +298,13 @@ internal sealed partial class EditorApp
                     Try(() => MutateSettings("Change soft shadow quality", () => Apply(r => r.SoftShadowQuality = quality)));
             ImGui.EndCombo();
         }
+        EditorWidgets.Section(EditorIcon.Settings, "Levels of detail");
+        Number("Level of detail bias", rendering.LodBias, (r, value) => r.LodBias = value, 0, 16);
+        ImGui.SetItemTooltip("How large meshes count when their level is chosen: 2 keeps each level up to twice the distance. Multiplies the quality tier's and each mesh's own.");
+        var shadowLods = rendering.ShadowLodOffset;
+        DragEdit("Simpler shadow levels", EditorWidgets.DragInt("Simpler shadow levels", ref shadowLods, 0.05f, 0, MeshLodSettings.MaxLevels),
+            () => Apply(r => r.ShadowLodOffset = shadowLods));
+        ImGui.SetItemTooltip("How many levels simpler than the mesh its shadow is drawn. More saves time, and a mesh may then put small dark patches on itself.");
         EditorWidgets.Section(EditorIcon.Settings, "Outlines");
         var outlines = rendering.Outlines;
         Toggle("Inverted hull", outlines.InvertedHull, (r, value) => r.Outlines.InvertedHull = value);
@@ -337,6 +357,15 @@ internal sealed partial class EditorApp
         if (EditorWidgets.MaskCombo("Fog light channels", ref fogChannels, PhysicsLayers.Count, Layers.NameOf))
             Try(() => MutateSettings("Change fog light channels", () => _editScene.Rendering.Fog.LightChannels = fogChannels));
         ImGui.SetItemTooltip("The lights with one of these layers in their channels shine into the fog.");
+
+        if (EditorWidgets.BeginCombo("Fog light beams", fog.BeamQuality.ToString()))
+        {
+            foreach (var quality in Enum.GetValues<FogBeamQuality>())
+                if (EditorWidgets.SelectionRow(quality.ToString(), quality == fog.BeamQuality))
+                    Try(() => MutateSettings("Change fog light beams", () => Apply(r => r.Fog.BeamQuality = quality)));
+            ImGui.EndCombo();
+        }
+        ImGui.SetItemTooltip("How finely point and spot lights that cast shadows also cast them in the fog. Off lets them shine through walls.");
 
         DrawFogVolumes(fog);
 

@@ -173,6 +173,54 @@ Put it on the node of the Animator, or above it. Without an Animator the chains 
 
 **Order and time.** The chains swing after the clips and the constraints, once a frame, and before `LateUpdate`, which reads the final pose. They move in steps of 1/120 s of game time, so a pause holds them, slow motion slows them, and the same movement gives nearly the same swing at any frame rate. A frame longer than a tenth of a second counts as one. When the node moves more than `TeleportDistance` in a frame, 3 m by default, the chains start over at rest; call `Reset()` after a shorter jump. A hidden node does not simulate.
 
+## Morph targets
+
+A mesh with morph targets (blend shapes) changes its shape by weight: a smile, a blink, a flexed muscle. The importer keeps their names, the weights the file starts with and the weight channels of its clips. A name comes from `extras.targetNames`; a target without one is called by its number, such as `Target 3`.
+
+```csharp
+var face = App.GetMorphTargets(Node)!;   // the targets of every mesh on this node and below it
+foreach (var name in face.Names) Log.Info(name);
+face["smile"] = 0.8f;                    // or face[0], face.Set("smile", 0.8f)
+face.Clear("smile");                     // hands it back to the clip, the expression and the component
+face.Play("Surprised");                  // a saved expression, with its own blend time
+face.Play("Angry", blend: 0.4f, weight: 0.7f);
+face.Stop(0.3f);
+```
+
+A name reaches every mesh below the node that has it, so the head, the lashes and the teeth of a character move together. A weight usually goes from 0 to 1; less and more are allowed.
+
+**The component.** **Morph targets** keeps the weights a scene starts with and its named expressions. A script changes them through `Node.Components` or `face.Settings`, and `SaveExpression("Smirk", 0.3f)` keeps the weights of the moment as an expression. Setting `MorphTargets` to null removes the component.
+
+**What wins.** Each step replaces what the ones before it give a target:
+
+1. the weight in the model file,
+2. the component, the nearest one above the mesh first, or the timeline that keys it,
+3. the clips and layers of the Animator,
+4. the expression, by its share while it blends,
+5. what a script set.
+
+**Clips and layers.** A clip that keys a mesh's weights holds all targets of that mesh, as glTF stores them. Crossfades and blend spaces mix the weights, and an additive layer adds them. The mask of a layer picks a mesh by the name of its node. While such a clip plays or previews, the component's weights for that mesh do not show.
+
+**Blinking and speech.** Two small helpers set weights for you. Call `Update` in every frame.
+
+```csharp
+_blink = new EyeBlink(face) { MinPause = 2, MaxPause = 6 };   // finds the blink targets by their usual names
+_mouth = new Visemes(face, ["aa", "ih", "ou", "ee", "oh"]);
+
+_blink.Update(time.Delta);
+_mouth.Open = loudness;       // 0 to 1
+_mouth.Shape = 1.5f;          // halfway from "ih" to "ou"; or _mouth.Show("oh", 0.8f)
+_mouth.Update(time.Delta);
+```
+
+`EyeBlink.Blink()` closes the eyes at once, and a `seed` repeats the same pauses. `Stop()` on either gives its targets back. The helpers do not read sound: give `Visemes` the value your lip-sync data or loudness meter gives you.
+
+**On the timeline.** `Scene.Timeline.MorphTracks` keys the weights of a node beside the transform tracks. Weights go in a line from key to key, and a target that a key does not name counts as 0 there.
+
+**Making targets in code.** `MeshData.AddMorphTarget("bulge", vertex => ...)` adds a target to a finished mesh and works out its normals. A mesh whose number of vertices changes loses its targets.
+
+**Cost and limits.** A mesh blends at most 32 targets at a time (`MorphTargets.MaxActive`), however many it has. With more weights above 0, the 32 that move the mesh furthest draw and the others show nothing until they are among them. A mesh whose weights are all 0 costs what it costs without targets. On the desktop the skinning compute pass adds the targets before the joints turn the vertices, so shadows, motion vectors, ray-traced effects and picking see the morphed shape. In the browser the CPU adds them, only when a weight changes, and the vertex shader skins the result. Baked lighting uses the shape without weights.
+
 ## Characters that are far away or not seen
 
 An animator whose model no camera sees leaves its bones alone. Its time, fades, events and root motion go on, and the pose is right again in the frame that shows it. A shadow or a reflection in the picture counts as seen, and so do cameras that render to a texture.
@@ -212,6 +260,10 @@ The Animator card has the clip or blend space to start with, the starting parame
 
 **Object → Add component → Spring bones** has the chains and colliders. **Add chain** proposes a pattern when bones are called hair, tail, cape and the like, and **Add body colliders** makes spheres and capsules for the head, torso, arms and legs that it knows by name. With the node selected, the viewport draws the chains with their radius and the colliders. The preview swings an Animator's skin as you scrub, play the clip or move the node; chains of plain nodes swing only in Play.
 
+**Edit → Face…**, or the button on the Morph targets card, opens the Face panel for the selected object. It lists the targets of its meshes with a slider each and a search field. Right-click a slider to reset it, or use **Reset all**. **Save these weights** keeps them under a name with a blend time; click a saved expression to load it into the sliders, and save again under the same name to change it. **Key at** puts the weights on the scene's timeline at the time chosen in the Scene inspector, which also lists the face's keys. Every step can be undone. The clips of a model file stay as they are.
+
+From the command line, `face_targets` lists targets and expressions, `face_set` gives weights, `face_expression_save` keeps an expression and `face_key` adds a key.
+
 From the command line, `component_set` takes `blendSpaces`, `blendSpace`, `parameters`, `layers`, `constraints`, `rootMotion`, `rootBone`, `culling`, `updateRates` and `holdPose`, or `springBones` with its `chains` and `colliders`, `asset_animation_events` replaces a clip's events, and `asset_model_inspect` lists clips, events and bones.
 
-The **animation** Sandbox scene has a mannequin that uses all of this: **T** changes its pace and **G** makes it wave. Another one walks over blocks with constraints: **F** fades its foot placement, **K** makes an arm point at the lantern its head follows, and **C** looks closer. A third runs up and down the path with a cape and a ponytail on spring bones: **B** blows a wind at them, **J** jumps back with a `Reset`, and **C** again looks closer at it. A third **C** turns to a crowd whose colours show who takes fewer poses, **O** switches that off, and a click on the character in front names the bone it hits.
+The **animation** Sandbox scene has a mannequin that uses all of this: **T** changes its pace and **G** makes it wave. Another one walks over blocks with constraints: **F** fades its foot placement, **K** makes an arm point at the lantern its head follows, and **C** looks closer. A third runs up and down the path with a cape and a ponytail on spring bones: **B** blows a wind at them, **J** jumps back with a `Reset`, and **C** again looks closer at it. A third **C** turns to a crowd whose colours show who takes fewer poses, **O** switches that off, and a click on the character in front names the bone it hits. The last view shows two heads with morph targets: a script takes one through expressions while it blinks and talks, and the other moves by its clip and a layer.

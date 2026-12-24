@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Numerics;
 using Gltf = SharpGLTF.Schema2;
 
@@ -11,27 +12,52 @@ public static partial class GltfImporter
     /// <summary>Reads a self-contained binary glTF (.glb).</summary>
     public static ImportedModel Import(Stream glb, string name)
     {
-        var document = new GltfDocument();
-        return Import(Gltf.ModelRoot.ReadGLB(glb, new() { JsonPreprocessor = document.Read }), name, document);
+        using var file = new MemoryStream();
+        glb.CopyTo(file);
+        return Read(file.ToArray(), name, uri => throw new FileNotFoundException($"The file names '{uri}', but a stream has no other files."));
     }
 
-    /// <summary>Reads what the library keeps of a file: not its material variants, which only the other overloads see.</summary>
-    public static ImportedModel Import(Gltf.ModelRoot gltf, string name) => Import(gltf, name, new());
+    /// <summary>
+    /// Reads what the library keeps of a file: not its material variants and compressed data, which only the other overloads see.
+    /// </summary>
+    public static ImportedModel Import(Gltf.ModelRoot gltf, string name) => Import(gltf, name, new(default, _ => []));
 
     /// <param name="missing">Called with each image file that is not there, which then reads as a blank one. Null fails instead.</param>
     internal static ImportedModel Read(string path, Action<string>? missing)
     {
         var folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
-        var document = new GltfDocument();
-        var context = Gltf.ReadContext.Create(name =>
+        return Read(File.ReadAllBytes(path), Path.GetFileNameWithoutExtension(path), name =>
         {
             var file = Path.Combine(folder, Uri.UnescapeDataString(name));
             if (missing is null || File.Exists(file) || name.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)) return File.ReadAllBytes(file);
             missing(Uri.UnescapeDataString(name));
             return BlankImage;
         });
+    }
+
+    private static ImportedModel Read(byte[] file, string name, Func<string, byte[]> readFile)
+    {
+        const string Main = "vultured-main";
+        var document = new GltfDocument(BinaryChunk(file), readFile);
+        var context = Gltf.ReadContext.Create(uri => uri switch
+        {
+            Main => file,
+            GltfDecompressor.BufferName => document.Decoded,
+            _ => readFile(uri),
+        });
         context.JsonPreprocessor = document.Read;
-        return Import(context.ReadSchema2(Path.GetFileName(path)), Path.GetFileNameWithoutExtension(path), document);
+        return Import(context.ReadSchema2(Main), name, document);
+    }
+
+    /// <summary>The second chunk of a .glb file, which holds its buffer. Empty for a .gltf file.</summary>
+    private static ReadOnlyMemory<byte> BinaryChunk(byte[] file)
+    {
+        const int Header = 12, ChunkHeader = 8;
+        if (file.Length < Header + ChunkHeader || !file.AsSpan().StartsWith("glTF"u8)) return default;
+        var chunk = Header + ChunkHeader + (long)BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(Header));
+        if (chunk + ChunkHeader > file.Length) return default;
+        var length = BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan((int)chunk));
+        return file.AsMemory((int)chunk + ChunkHeader, (int)Math.Min(length, file.Length - chunk - ChunkHeader));
     }
 
     private static ImportedModel Import(Gltf.ModelRoot gltf, string name, GltfDocument document)
@@ -44,7 +70,7 @@ public static partial class GltfImporter
         var skins = gltf.LogicalSkins.Select(ReadSkin).ToList();
         var materials = gltf.LogicalMaterials.Select(material => ReadMaterial(material, notes)).ToList();
         var images = gltf.LogicalImages
-            .Select(i => new ImportedImage(i.Name ?? $"Image {i.LogicalIndex}", i.Content.Content.ToArray())).ToList();
+            .Select(i => new ImportedImage(i.Name ?? $"Image {i.LogicalIndex}", document.OwnImage(i.LogicalIndex) ?? i.Content.Content.ToArray())).ToList();
         var animations = gltf.LogicalAnimations.Select(ReadAnimation).ToList();
         var scene = gltf.DefaultScene ?? gltf.LogicalScenes.FirstOrDefault()
             ?? throw new InvalidDataException("The glTF file has no scene.");
@@ -56,6 +82,7 @@ public static partial class GltfImporter
             Cameras = gltf.LogicalCameras.Select(ReadCamera).ToList(),
             Lights = gltf.LogicalPunctualLights.Select(ReadLight).ToList(),
             Notes = notes,
+            Compression = document.Compression,
         };
     }
 
@@ -104,6 +131,7 @@ public static partial class GltfImporter
     {
         var primitives = new List<ImportedPrimitive>();
         var name = source.Name ?? $"Mesh {source.LogicalIndex}";
+        var targetNames = MorphTargetNames(source);
         foreach (var primitive in source.Primitives)
             if (ReadGeometry(primitive, primitive.Material is { } used && secondUv[used.LogicalIndex]) is not { } data)
                 Warn(document.Notes, $"The mesh '{name}' has points or lines, which are not drawn.");
@@ -116,11 +144,19 @@ public static partial class GltfImporter
                         var target = primitive.GetMorphTargetAccessors(index);
                         Vector3[] Stream(string name) => target.TryGetValue(name, out var accessor)
                             ? accessor.AsVector3Array().ToArray() : [];
-                        return new ImportedMorphTarget(Stream("POSITION"), Stream("NORMAL"), Stream("TANGENT"));
+                        return new ImportedMorphTarget(Stream("POSITION"), Stream("NORMAL"), Stream("TANGENT"))
+                        {
+                            Name = index < targetNames.Length ? targetNames[index] : "",
+                        };
                     }).ToArray(),
                 });
         return new ImportedMesh(name, primitives);
     }
+
+    /// <summary>The names that exporters keep in <c>mesh.extras.targetNames</c>, since glTF has no place of its own for them.</summary>
+    private static string[] MorphTargetNames(Gltf.Mesh source) =>
+        source.Extras is System.Text.Json.Nodes.JsonObject extras && extras["targetNames"] is System.Text.Json.Nodes.JsonArray names
+            ? [.. names.Select(name => name is System.Text.Json.Nodes.JsonValue value && value.TryGetValue<string>(out var text) ? text : "")] : [];
 
     /// <summary>Reads a triangle primitive. Returns null for points and lines, which Vultured does not draw.</summary>
     /// <param name="secondUv">Its material samples the second UV set, which then becomes the one materials use.</param>

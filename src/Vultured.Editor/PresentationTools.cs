@@ -82,9 +82,13 @@ internal sealed partial class EditorTools
             rendering.Fog.Density = args.Number("fogDensity") ?? rendering.Fog.Density;
             rendering.Fog.FollowWind = args.Flag("fogFollowsWind") ?? rendering.Fog.FollowWind;
             if (args.TryGetProperty("fogLightChannels", out var fogChannels)) rendering.Fog.LightChannels = fogChannels.GetUInt32();
+            rendering.Fog.BeamQuality = Choice(args, "fogBeams", rendering.Fog.BeamQuality);
             rendering.ScreenSpace.AmbientOcclusion = args.Flag("ambientOcclusion") ?? rendering.ScreenSpace.AmbientOcclusion;
             rendering.ScreenSpace.Reflections = args.Flag("reflections") ?? rendering.ScreenSpace.Reflections;
             rendering.ReflectionProbeFaceBudget = args.Index("reflectionProbeFaces") ?? rendering.ReflectionProbeFaceBudget;
+            rendering.Transparency = Choice(args, "transparency", rendering.Transparency);
+            rendering.LodBias = args.Number("lodBias") ?? rendering.LodBias;
+            rendering.ShadowLodOffset = args.Index("shadowLodOffset") ?? rendering.ShadowLodOffset;
             rendering.SpriteSort = Choice(args, "spriteSort", rendering.SpriteSort);
             rendering.SpriteLighting = Choice(args, "spriteLighting", rendering.SpriteLighting);
             scene.LightUiTheme = args.Flag("lightUiTheme") ?? scene.LightUiTheme;
@@ -110,8 +114,12 @@ internal sealed partial class EditorTools
             Number("fogDensity", "Fog extinction at the base height, per metre."),
             Flag("fogFollowsWind", "The fog noise drifts with the scene's global wind.", false),
             new Parameter("fogLightChannels", "integer", "Unsigned layer bits of the fog: lights with one of them in their channels shine into it.", false),
+            Value("fogBeams", "How finely point and spot lights with shadows cast them in the fog: Off, Low, Medium or High.", false),
             Flag("ambientOcclusion", "Enable GTAO.", false), Flag("reflections", "Enable screen-space reflections.", false),
             new Parameter("reflectionProbeFaces", "integer", "Faces of new reflection probe pictures drawn per frame, 0 to 6.", false),
+            Value("transparency", "Transparent meshes: Sorted by distance, or WeightedBlended, which averages the layers of a pixel in any order.", false),
+            Number("lodBias", "How large meshes count when their level of detail is chosen. 2 keeps each level up to twice the distance."),
+            new Parameter("shadowLodOffset", "integer", "How many levels of detail simpler than the mesh its shadow is drawn, 0 to 8.", false),
             Value("spriteSort", "Orders sprites of one sorting layer and order: Depth, or Y for top-down games.", false),
             Value("spriteLighting", "What lights lit sprites: SceneAndLights2D or Lights2DOnly.", false),
             Flag("lightUiTheme", "Use the light game UI theme.", false)]),
@@ -148,8 +156,8 @@ internal sealed partial class EditorTools
         return new
         {
             skybox = r.SkyboxKey, r.Exposure, bloom = r.BloomStrength, godRays = r.GodRayStrength, lensFlare = r.LensFlareStrength,
-            r.PostProcessing, scene.LightUiTheme, reflectionProbeFaces = r.ReflectionProbeFaceBudget,
-            fog = new { r.Fog.Enabled, r.Fog.Density, r.Fog.HeightFalloff, r.Fog.BaseHeight, r.Fog.Anisotropy, r.Fog.NoiseStrength, r.Fog.FollowWind, r.Fog.LightChannels },
+            r.PostProcessing, scene.LightUiTheme, reflectionProbeFaces = r.ReflectionProbeFaceBudget, r.LodBias, r.ShadowLodOffset,
+            fog = new { r.Fog.Enabled, r.Fog.Density, r.Fog.HeightFalloff, r.Fog.BaseHeight, r.Fog.Anisotropy, r.Fog.NoiseStrength, r.Fog.FollowWind, r.Fog.LightChannels, beams = r.Fog.BeamQuality },
             screenSpace = new
             {
                 r.ScreenSpace.AmbientOcclusion, r.ScreenSpace.Reflections, r.ScreenSpace.OcclusionRadius,
@@ -160,7 +168,7 @@ internal sealed partial class EditorTools
                 r.Outlines.InvertedHull, r.Outlines.ScreenSpace, r.Outlines.Thickness, r.Outlines.DepthThreshold,
                 r.Outlines.NormalThreshold, color = new[] { r.Outlines.Color.X, r.Outlines.Color.Y, r.Outlines.Color.Z, r.Outlines.Color.W },
             },
-            r.SpriteSort, r.SpriteLighting, r.SubsurfaceRadius, r.SubsurfaceStrength, r.WorldTextFogDensity,
+            r.Transparency, r.SpriteSort, r.SpriteLighting, r.SubsurfaceRadius, r.SubsurfaceStrength, r.WorldTextFogDensity,
             timeOfDay = r.TimeOfDay is { } clock ? new { clock.Hour, date = clock.Date.ToString("yyyy-MM-dd"), clock.Latitude, clock.Speed } : null,
         };
     }

@@ -2,7 +2,7 @@ import { webGpuProblem } from "./page.js";
 
 const msPerNanosecond = 1e-6;
 // The Frame struct of mesh.wgsl, followed by its 16 lights and the waters that throw light patterns (GpuUnderwater).
-const frameBytes = 1344 + 16 * 128 + 784;
+const frameBytes = 1376 + 16 * 128 + 784;
 // Frame.light_masks.w (the channels that cast the sun's shadow) and DrawData.layers.w (a surface's light channels), as uint indices.
 const sunShadowChannelsWord = 127;
 const lightChannelsWord = 47;
@@ -177,10 +177,10 @@ export function fitInside(sourceWidth, sourceHeight, width, height) {
 
 export async function createRenderer(canvas, code, videos, reportError, profile, taps = []) {
     const adapter = await navigator.gpu?.requestAdapter();
-    // Opaque surfaces sample 24 textures: 15 frame-wide (shadows, cloud shadows, light images, fog, LTC, weather, cloud noise, image-based
+    // Opaque surfaces sample 25 textures: 16 frame-wide (shadows, ground marks, cloud shadows, light images, fog, LTC, weather, cloud noise, image-based
     // lighting, reflection probes, screen-space AO and reflections, decal images), 5 material maps, the height map and toon
-    // ramp, and the 2 arrays of Dynamic layers, eight above WebGPU's default per-stage limit.
-    const sampledTextures = 24;
+    // ramp, and the 2 arrays of Dynamic layers, nine above WebGPU's default per-stage limit.
+    const sampledTextures = 25;
     const problem = webGpuProblem({
         secure: isSecureContext, gpu: navigator.gpu, adapter,
         sampledTextures: adapter?.limits.maxSampledTexturesPerShaderStage, needed: sampledTextures,
@@ -245,6 +245,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
         { binding: 34, visibility: fragment, texture: { viewDimension: "cube-array" } },
         { binding: 26, visibility: fragment, texture: { sampleType: "unfilterable-float" } },
         { binding: 27, visibility: fragment, texture: { sampleType: "unfilterable-float" } },
+        { binding: 43, visibility: fragment, texture: {} },
     ]);
     const lightingLayout = makeLayout(lightingEntries(compute));
     // Draws the map at binding 42, so it cannot bind the frame's group.
@@ -849,10 +850,23 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
         { binding: 18, resource: noiseVolumes[0].view },
         { binding: 19, resource: noiseVolumes[1].view },
     ];
+    // The marks in soft ground (WebGpuRenderer.GroundMarks.cs), which repeat over the world; a texel until there are any.
+    const groundEntry = { binding: 43 };
+    let groundTexture;
+    const createGroundTexture = (size, levels) => {
+        groundTexture?.destroy();
+        groundTexture = device.createTexture({
+            label: "Vultured Web ground marks", size: [size, size], mipLevelCount: levels, format: "rg16float",
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+        });
+        groundEntry.resource = groundTexture.createView();
+    };
+    createGroundTexture(1, 1);
     const cloudShadowGroup = group(cloudShadowLayout, [frameEntry, ...noiseResources]);
     const frameResources = [...lightingResources,
         { binding: 33, resource: { buffer: probeUniform } },
         probeEntry,
+        groundEntry,
         integratedEntry,
         { binding: 5, resource: fogSampler },
         { binding: 8, resource: ltc.createView({ dimension: "2d-array" }) },
@@ -1843,8 +1857,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
         item.group = slot.group;
     }
 
-    // The main camera draws only the ranges of the terrain it sees.
-    function draw(pass, list, pipelineSet, mainView = false) {
+    // The main camera draws only the ranges of the terrain it sees. Shadows have a level of detail of their own.
+    function draw(pass, list, pipelineSet, mainView = false, shadow = false) {
         let active;
         for (const item of list) {
             const target = item.custom ? item.custom.shader.pipelines.get(pipelineSet) : pipelineSet[item.mirrored ? 1 : 0];
@@ -1857,7 +1871,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
             pass.setVertexBuffer(0, mesh.vertex);
             pass.setIndexBuffer(mesh.index, "uint32");
             if (!item.custom?.terrain) {
-                pass.drawIndexed(mesh.indexCount);
+                const [first, count] = shadow ? item.shadowRange : item.range;
+                pass.drawIndexed(count || mesh.indexCount, 1, first);
                 continue;
             }
             const ranges = mainView ? item.custom.seen : item.custom.all;
@@ -2301,7 +2316,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
                 depthStencilAttachment: { view: weatherView, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" },
             });
             pass.setBindGroup(0, globalGroup);
-            draw(pass, solid.filter(item => item.occludes), weatherShadows);
+            draw(pass, solid.filter(item => item.occludes), weatherShadows, false, true);
             pass.end();
         }
         if (castShadow) {
@@ -2310,7 +2325,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
                 depthStencilAttachment: { view: shadowEntry.resource, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" },
             });
             pass.setBindGroup(0, globalGroup);
-            draw(pass, solid.filter(item => item.lightChannels & sunShadowChannels), shadows);
+            draw(pass, solid.filter(item => item.lightChannels & sunShadowChannels), shadows, false, true);
             pass.end();
         }
         if (cloudShadows) {
@@ -2598,6 +2613,19 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
                 if (count) device.queue.writeBuffer(decalEntry.resource.buffer, 0, decals);
                 device.queue.writeBuffer(decalTileEntry.resource.buffer, 0, tileBytes);
             },
+            groundTexture(size, levels) {
+                createGroundTexture(size, levels);
+                if (screen) buildFrameGroup();
+            },
+            // One tile with its mips, largest first, two half floats a texel.
+            groundTile(column, row, size, chain) {
+                const bytes = chain.slice();
+                for (let mip = 0, offset = 0; size > 0; mip++, size >>= 1) {
+                    device.queue.writeTexture({ texture: groundTexture, mipLevel: mip, origin: [column * size, row * size] },
+                        bytes, { offset, bytesPerRow: size * 4 }, [size, size]);
+                    offset += size * size * 4;
+                }
+            },
             // Makes room for the baked pictures of the scenes' reflection probes; reflectionPicture then fills each.
             reflectionPictures(size, count) {
                 createProbePictures(size, count);
@@ -2728,11 +2756,13 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
             useShader(id, parameters, ids) {
                 nextShaderDraw = { shader: customShaders.get(id), parameters, textures: Array.from(ids) };
             },
-            drawMesh(mesh, albedo, normal, mr, occlusion, emission, height, ramp, data, palette, mirrored, blended, distance, video, occludes, layers, mask) {
+            drawMesh(mesh, albedo, normal, mr, occlusion, emission, height, ramp, data, palette, mirrored, blended, distance, video, occludes, layers, mask,
+                firstIndex, indexCount, firstShadowIndex, shadowIndexCount) {
                 const values = new DataView(data.buffer, data.byteOffset);
                 const hull = values.getFloat32(outlineWidthFloat * 4, true) > 0;
                 const lightChannels = values.getUint32(lightChannelsWord * 4, true);
-                statements.push({ mesh, maps: [albedo, normal, mr, occlusion, emission, height, ramp], data, palette, mirrored, blended, distance, video, occludes, layers, hull, mask, lightChannels, custom: nextShaderDraw });
+                statements.push({ mesh, maps: [albedo, normal, mr, occlusion, emission, height, ramp], data, palette, mirrored, blended, distance, video, occludes, layers, hull, mask, lightChannels, custom: nextShaderDraw,
+                    range: [firstIndex, indexCount], shadowRange: [firstShadowIndex, shadowIndexCount] });
                 nextShaderDraw = null;
             },
             addViewTexture,

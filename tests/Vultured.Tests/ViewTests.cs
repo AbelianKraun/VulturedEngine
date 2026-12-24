@@ -89,7 +89,8 @@ public class ViewTests
         Assert.Equal(10752, Marshal.OffsetOf<Renderer.FrameUniforms>(nameof(Renderer.FrameUniforms.WeatherLook)).ToInt32());
         Assert.Equal(10784, Marshal.OffsetOf<Renderer.FrameUniforms>(nameof(Renderer.FrameUniforms.WeatherRegions)).ToInt32());
         Assert.Equal(96, Marshal.SizeOf<GpuWeatherRegion>());
-        Assert.Equal(11552, firstFloats.Length * sizeof(float));
+        Assert.Equal(11552, Marshal.OffsetOf<Renderer.FrameUniforms>(nameof(Renderer.FrameUniforms.GroundMarks)).ToInt32());
+        Assert.Equal(11648, firstFloats.Length * sizeof(float));
         Assert.Equal(Vector4.Zero, first.OrthographicViewDepth);
         Assert.Equal(new Vector4(0, 0, -1, 1), second.OrthographicViewDepth);
         Assert.Equal(first.ViewProjection.M41, firstFloats[12]);

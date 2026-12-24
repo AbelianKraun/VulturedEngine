@@ -9,7 +9,11 @@ namespace Vultured;
 public static class ModelHierarchy
 {
     /// <summary>Builds the group node for <paramref name="asset"/>. <paramref name="part"/> sees each primitive with its key.</summary>
-    public static Node CreateHierarchy(ImportedModel data, string asset, Action<string, ImportedPrimitive>? part = null)
+    public static Node CreateHierarchy(ImportedModel data, string asset, Action<string, ImportedPrimitive>? part = null) =>
+        CreateHierarchy(data, asset, (key, mesh, _) => part?.Invoke(key, mesh));
+
+    /// <param name="part">Sees each primitive with its key and the glTF node that draws it.</param>
+    internal static Node CreateHierarchy(ImportedModel data, string asset, Action<string, ImportedPrimitive, ImportedNode> part)
     {
         var group = new Node(data.Name);
         var prefix = data.Settings?.Hierarchy == ModelHierarchyMode.Merge ? "merged/" : "";
@@ -25,21 +29,21 @@ public static class ModelHierarchy
             node.Transform.Rotation = source.Rotation;
             node.Transform.Scale = source.Scale;
             var parts = PartCount(data, id);
-            if (parts == 1) SetKeys(node, path, data.Meshes[source.Mesh].Primitives[0]);
+            if (parts == 1) SetKeys(node, path, data.Meshes[source.Mesh].Primitives[0], source);
             else
                 for (var index = 0; index < parts; index++)
-                    SetKeys(node.Add(new Node(PartName(source, index))), $"{path}/{index}", data.Meshes[source.Mesh].Primitives[index]);
+                    SetKeys(node.Add(new Node(PartName(source, index))), $"{path}/{index}", data.Meshes[source.Mesh].Primitives[index], source);
             var firstChild = parts > 1 ? parts : 0;
             for (var index = 0; index < source.Children.Count; index++)
                 node.Add(Convert(source.Children[index], $"{path}/{firstChild + index}"));
             return node;
         }
 
-        void SetKeys(Node node, string path, ImportedPrimitive mesh)
+        void SetKeys(Node node, string path, ImportedPrimitive mesh, ImportedNode source)
         {
             var key = $"glb:{asset}#{path}";
             node.Components = (node.Components ?? new()) with { MeshRenderer = new() { Mesh = key, Material = key } };
-            part?.Invoke(key, mesh);
+            part(key, mesh, source);
         }
     }
 

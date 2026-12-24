@@ -303,6 +303,9 @@ public sealed class Node
         return null;
     }
 
+    /// <summary>The pieces of its Breakable component are drawn in place of its mesh.</summary>
+    internal bool IsInPieces => Components?.Breakable is not null && Runtime.Breakable!.ShowsPieces;
+
 #if !VULTURED_BROWSER
     internal void Collect(List<RenderItem> items, Scene scene)
     {
@@ -311,7 +314,7 @@ public sealed class Node
         var canvas = Components?.WorldCanvas is null ? null : Runtime.WorldCanvas;
         if (canvas is { Material: { } picture, Quad: { } quad })
             items.Add(new RenderItem(quad, picture, WorldMatrix) { LayerMask = LayerMask, LightChannels = LightChannels.Of(this), MotionKey = canvas });
-        if (MeshRenderer is { } renderer && Components?.Water is not { Shape: WaterShape.Mesh })
+        if (MeshRenderer is { } renderer && Components?.Water is not { Shape: WaterShape.Mesh } && !IsInPieces)
         {
             var simulation = renderer.Simulation;
             var cable = simulation is null && Components?.Cable is not null ? Runtime.Cable : null;
@@ -321,6 +324,7 @@ public sealed class Node
             // A script may swap in a mesh the skin does not fit; that mesh draws unskinned at the node.
             var skin = simulation is null && renderer.Skin is { } pose && mesh?.Skin is { } geometry
                 && geometry.Bounds.RequiredJoints <= pose.JointMatrices.Length ? pose : null;
+            var morph = simulation is null && cable is null ? renderer.RefreshMorphs() : null;
             if (mesh is not null && material is not null)
                 items.Add(new RenderItem(mesh, material.DrawMaterial, simulation is not null || cable is not null ? Matrix4x4.Identity
                     : skin is not null ? renderer.SkinSpace?.WorldMatrix ?? WorldMatrix : WorldMatrix)
@@ -328,8 +332,8 @@ public sealed class Node
                     Source = material, Overrides = screen is null ? renderer.Overrides : null,
                     Swapped = screen is null ? renderer.SwappedFor(material, scene) : null,
                     Parameters = screen is null ? renderer.ParametersFor(scene) : null,
-                    Skin = skin, LayerMask = LayerMask, LightChannels = LightChannels.Of(this), MotionKey = this,
-                    RayMask = renderer.Settings.RayMask, BakeScene = scene,
+                    Skin = skin, Morph = morph, LayerMask = LayerMask, LightChannels = LightChannels.Of(this), MotionKey = this,
+                    RayMask = renderer.Settings.RayMask, GroundMarks = renderer.GroundMarks, BakeScene = scene, Lod = renderer.Lod, ShadowLod = renderer.ShadowLod,
                     LayerSurface = simulation is null && Components?.DynamicLayers is not null ? Runtime.DynamicLayers : null,
                 });
         }
@@ -507,9 +511,11 @@ public sealed partial class Scene
         OcclusionCulled = 0;
         LightUiTheme = false;
         Landscape = null;
+        DebrisBudget = DefaultDebrisBudget;
         Gravity2D = DefaultGravity2D;
         SurfaceEffects = SurfaceEffectSettings.Default;
         Wind.Clear();
+        GroundMarks.Reset();
         Timeline = null;
         StreamingZones = [];
         _proceduralGrass = null;
@@ -571,6 +577,9 @@ public sealed partial class Scene
         settings.Validate();
         return Root.Add(Placed(name, position, Quaternion.Identity, new() { ReflectionProbe = settings }));
     }
+
+    /// <summary>The marks feet, wheels, bodies and scripts leave in snow, mud and sand.</summary>
+    public SceneGroundMarks GroundMarks => field ??= new(this);
 
     /// <summary>What automatic exposure measured and adapted to for the main camera.</summary>
     public ExposureMeter ExposureMeter { get; } = new();
@@ -697,6 +706,7 @@ public sealed partial class Scene
             var order = a.Material.SortKey.CompareTo(b.Material.SortKey);
             if (order == 0) order = a.Material.InstanceId.CompareTo(b.Material.InstanceId);
             if (order == 0) order = a.Mesh.SortKey.CompareTo(b.Mesh.SortKey);
+            if (order == 0) order = a.Lod.CompareTo(b.Lod);
             return order != 0 || ReferenceEquals(a.Swapped, b.Swapped) ? order : SwapKey(a).CompareTo(SwapKey(b));
 
             static int SwapKey(in RenderItem item) => item.Swapped?.Maps.GetHashCode() ?? 0;

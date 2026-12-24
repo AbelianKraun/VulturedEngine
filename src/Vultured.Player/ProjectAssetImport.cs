@@ -129,7 +129,7 @@ internal sealed partial class ProjectAssets
         cache ??= new CookCache(cacheRoot, quality);
         var signature = Fingerprint();
         using var input = new MemoryStream(signature, writable: false);
-        var cookRecipe = IsModel(key) ? $"Model4-v{NativeAssetFile.Version}" : $"asset-{NativeAssetFile.Version}";
+        var cookRecipe = IsModel(key) ? $"Model5-v{NativeAssetFile.Version}" : $"asset-{NativeAssetFile.Version}";
         return cache.Get(cookRecipe, input, (_, output) =>
         {
             NativeAsset asset = kind == BuildAssetKind.Heightmap
@@ -277,6 +277,7 @@ internal sealed partial class ProjectAssets
                 if (IsTileset(key)) _ = ReadTileset(key);
                 else if (IsSurfaceType(key)) _ = ReadSurfaceType(key);
                 else if (IsWeatherProfile(key)) _ = ReadWeatherProfile(key);
+                else if (IsFracture(key)) _ = ReadFracture(key);
                 else if (IsLightProfile(key)) _ = ReadLightProfile(key);
                 else if (IsAtlas(key) && ReadAtlas(key).Missing(CheckedPath(key)) is { Length: > 0 } missing)
                     problem = $"The atlas packs images its folder does not have: {string.Join(", ", missing)}. Restore them or take them out of images.";

@@ -41,7 +41,19 @@ vec3 surfaceNormal() {
 }
 #endif
 
+#ifndef CUSTOM_SHADOW
+// The marks on a mesh that takes them. Its triangles stay as they are, so the relief comes from looking into the marks.
+void meshGroundMarks(vec3 position, vec3 geometricNormal, inout vec3 N, inout vec3 albedo, inout float occlusion) {
+    vec3 dx = dFdx(position), dy = dFdy(position);
+    if (objects.data[instanceIndex].triplanar.w < 2.0 || geometricNormal.y < 0.5) return;
+    groundMarkSurface(position, dx, dy, 1.0, true, N, albedo, occlusion);
+}
+#endif
+
 void main() {
+#ifndef CUSTOM_SHADOW
+    if (debugView != 0) debugLod = int(object.features >> MESH_LOD_SHIFT) - 1;
+#endif
 #ifdef CUSTOM_SURFACE
     SurfaceOutput result = evaluateSurface();
     result.alpha = clamp(result.alpha, 0.0, 1.0);
@@ -63,6 +75,7 @@ void main() {
     vec3 screenNormal = N;
 #endif
     weatherSurface(worldPosition, geometric, N, result.albedo, metallic, roughness);
+    meshGroundMarks(worldPosition, geometric, N, result.albedo, result.occlusion);
 #ifdef SCREEN_PREPASS
     if (surfacePass == 1) {
         outColor = packScreenSurface(roughness, screenNormal);
@@ -107,6 +120,8 @@ void main() {
     vec3 screenNormal = N;
 #endif
     weatherSurface(surfacePosition, geometric, N, albedo, metallic, roughness);
+    float marked = 1.0;
+    meshGroundMarks(surfacePosition, geometric, N, albedo, marked);
 #ifdef SCREEN_PREPASS
     if (surfacePass == 1) {
         outColor = packScreenSurface(roughness, screenNormal);
@@ -120,7 +135,7 @@ void main() {
 #endif
 
     // Occlusion is baked ambient shadowing, so it must not dim direct light.
-    float occlusion = mix(1.0, sampleSurface(occlusionTexture).r, objects.data[instanceIndex].emissive.a);
+    float occlusion = marked * mix(1.0, sampleSurface(occlusionTexture).r, objects.data[instanceIndex].emissive.a);
     if (debugView != 0) {
         vec2 dx, dy;
         mappedGradients(dx, dy);

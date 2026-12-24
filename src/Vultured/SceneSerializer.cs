@@ -36,11 +36,13 @@ public static partial class SceneSerializer
             LightUiTheme = scene.LightUiTheme ? true : null,
             MirrorBudget = scene.MirrorBudget == 3 ? null : scene.MirrorBudget,
             DecalBudget = scene.DecalBudget == DecalSettings.DefaultBudget ? null : scene.DecalBudget,
+            DebrisBudget = scene.DebrisBudget == Scene.DefaultDebrisBudget ? null : scene.DebrisBudget,
             DecalsEnabled = scene.DecalsEnabled ? null : false,
             Landscape = scene.Landscape,
             Gravity2D = scene.Gravity2D == Scene.DefaultGravity2D ? null : scene.Gravity2D,
             SurfaceEffects = scene.SurfaceEffects.IsDefault ? null : scene.SurfaceEffects,
             Wind = scene.Wind.Settings == new WindSettings() ? null : scene.Wind.Settings,
+            GroundMarks = scene.GroundMarks.Settings == new GroundMarkSettings() ? null : scene.GroundMarks.Settings,
             Timeline = scene.Timeline,
             StreamingZones = scene.StreamingZones.Length == 0 ? null : scene.StreamingZones,
             Cameras = scene.Cameras.Settings == new CameraDirectorSettings() ? null : scene.Cameras.Settings,
@@ -101,11 +103,13 @@ public static partial class SceneSerializer
         scene.LightUiTheme = document.LightUiTheme == true;
         scene.MirrorBudget = document.MirrorBudget ?? 3;
         scene.DecalBudget = document.DecalBudget ?? DecalSettings.DefaultBudget;
+        scene.DebrisBudget = document.DebrisBudget ?? Scene.DefaultDebrisBudget;
         scene.DecalsEnabled = document.DecalsEnabled ?? true;
         scene.Landscape = document.Landscape;
         scene.Gravity2D = document.Gravity2D ?? Scene.DefaultGravity2D;
         if (document.SurfaceEffects is { } surfaces) scene.SurfaceEffects = surfaces;
         if (document.Wind is { } wind) scene.Wind.Settings = wind;
+        if (document.GroundMarks is { } marks) scene.GroundMarks.Settings = marks;
         scene.Timeline = document.Timeline;
         scene.StreamingZones = document.StreamingZones ?? [];
         if (document.Cameras is { } cameras) scene.Cameras.Settings = cameras;
@@ -240,16 +244,17 @@ public static partial class SceneSerializer
         PointShadowBudget = r.PointShadowBudget, PointShadowDistance = r.PointShadowDistance,
         SpotShadowBudget = r.SpotShadowBudget, SpotShadowDistance = r.SpotShadowDistance, SoftShadowQuality = r.SoftShadowQuality,
         ReflectionProbeFaceBudget = r.ReflectionProbeFaceBudget, RayTracing = r.RayTracing,
-        PostProcessing = r.PostProcessing, ScreenSpace = r.ScreenSpace, Outlines = r.Outlines, SpriteSort = r.SpriteSort, SpriteLighting = r.SpriteLighting,
+        PostProcessing = r.PostProcessing, ScreenSpace = r.ScreenSpace, Outlines = r.Outlines, Transparency = r.Transparency, SpriteSort = r.SpriteSort, SpriteLighting = r.SpriteLighting,
         Fog = new FogDto
         {
             Enabled = r.Fog.Enabled, Density = r.Fog.Density, HeightFalloff = r.Fog.HeightFalloff, BaseHeight = r.Fog.BaseHeight,
             Albedo = Vec(r.Fog.Albedo), Anisotropy = r.Fog.Anisotropy, Wind = Vec(r.Fog.Wind), NoiseStrength = r.Fog.NoiseStrength,
-            FollowWind = r.Fog.FollowWind, LightChannels = r.Fog.LightChannels == LightChannels.Default ? null : r.Fog.LightChannels,
+            FollowWind = r.Fog.FollowWind, LightChannels = r.Fog.LightChannels == LightChannels.Default ? null : r.Fog.LightChannels, BeamQuality = r.Fog.BeamQuality,
             Volumes = r.Fog.Volumes.IsEmpty ? null : [.. r.Fog.Volumes.ToArray().Select(v => v.Blend == FogVolumeBlend.Clear
                 ? new FogVolumeDto(Vec(v.Center), Vec(v.HalfExtents), 0, v.IsSphere, v.Amount)
                 : new FogVolumeDto(Vec(v.Center), Vec(v.HalfExtents), v.Amount, v.IsSphere))],
         },
+        LodBias = r.LodBias, ShadowLodOffset = r.ShadowLodOffset,
         SubsurfaceRadius = r.SubsurfaceRadius, SubsurfaceStrength = r.SubsurfaceStrength, WorldTextFogDensity = r.WorldTextFogDensity,
         TimeOfDay = r.TimeOfDay is { } clock ? new TimeOfDayDto(clock.Hour, clock.Date, clock.Latitude, clock.Speed) : null,
         Skybox = r.SkyboxKey,
@@ -264,7 +269,8 @@ public static partial class SceneSerializer
             PointShadowBudget = r.PointShadowBudget, PointShadowDistance = r.PointShadowDistance,
             SpotShadowBudget = r.SpotShadowBudget, SpotShadowDistance = r.SpotShadowDistance, SoftShadowQuality = r.SoftShadowQuality,
             ReflectionProbeFaceBudget = r.ReflectionProbeFaceBudget, RayTracing = r.RayTracing ?? new(),
-            PostProcessing = r.PostProcessing ?? new(), ScreenSpace = r.ScreenSpace ?? new(), Outlines = r.Outlines ?? new(), SpriteSort = r.SpriteSort, SpriteLighting = r.SpriteLighting,
+            PostProcessing = r.PostProcessing ?? new(), ScreenSpace = r.ScreenSpace ?? new(), Outlines = r.Outlines ?? new(), Transparency = r.Transparency, SpriteSort = r.SpriteSort, SpriteLighting = r.SpriteLighting,
+            LodBias = r.LodBias, ShadowLodOffset = r.ShadowLodOffset,
             SubsurfaceRadius = r.SubsurfaceRadius, SubsurfaceStrength = r.SubsurfaceStrength, WorldTextFogDensity = r.WorldTextFogDensity,
             TimeOfDay = r.TimeOfDay is { } clock
                 ? new TimeOfDay { Date = clock.Date, Hour = clock.Hour, Latitude = clock.Latitude, Speed = clock.Speed } : null,
@@ -283,6 +289,7 @@ public static partial class SceneSerializer
             target.NoiseStrength = fog.NoiseStrength;
             target.FollowWind = fog.FollowWind;
             target.LightChannels = fog.LightChannels ?? LightChannels.Default;
+            target.BeamQuality = fog.BeamQuality;
             target.SetVolumes([.. (fog.Volumes ?? []).Select(v => (v.Sphere, v.Clearing) switch
             {
                 (true, { } clearing) => FogVolume.ClearSphere(Vec(v.Center), v.HalfExtents.X, clearing),
@@ -356,8 +363,13 @@ public static partial class SceneSerializer
         public ScreenSpaceSettings? ScreenSpace { get; set; }
         public OutlineSettings? Outlines { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public TransparencyMode Transparency { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public SpriteSortMode SpriteSort { get; set; }
         public SpriteLighting SpriteLighting { get; set; }
+        public float LodBias { get; set; } = Defaults.LodBias;
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int ShadowLodOffset { get; set; }
         public float SubsurfaceRadius { get; set; } = Defaults.SubsurfaceRadius;
         public float SubsurfaceStrength { get; set; } = Defaults.SubsurfaceStrength;
         public float WorldTextFogDensity { get; set; }
@@ -380,6 +392,7 @@ public static partial class SceneSerializer
         public bool FollowWind { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public uint? LightChannels { get; set; }
+        public FogBeamQuality BeamQuality { get; set; } = Defaults.BeamQuality;
         public List<FogVolumeDto>? Volumes { get; set; }
     }
 
@@ -424,12 +437,14 @@ public static partial class SceneSerializer
         public bool? LightUiTheme { get; set; }
         public int? MirrorBudget { get; set; }
         public int? DecalBudget { get; set; }
+        public int? DebrisBudget { get; set; }
         public bool? DecalsEnabled { get; set; }
         public LandscapeSettings? Landscape { get; set; }
         public Vector2? Gravity2D { get; set; }
         public SurfaceEffectSettings? SurfaceEffects { get; set; }
         /// <summary>Gusts of the global wind; its velocity is in the lighting, where scenes always had it.</summary>
         public WindSettings? Wind { get; set; }
+        public GroundMarkSettings? GroundMarks { get; set; }
         public SceneSequence? Timeline { get; set; }
         public StreamingZone[]? StreamingZones { get; set; }
         public CameraDirectorSettings? Cameras { get; set; }

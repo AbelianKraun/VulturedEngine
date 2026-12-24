@@ -75,6 +75,8 @@ internal sealed record SavedNode(Guid Id, string Name)
     public SavedPose? Pose { get; init; }
     public bool? Visible { get; init; }
     public SavedMotion? Motion { get; init; }
+    /// <summary>What <see cref="Breakable"/> wrote; empty for one that is whole.</summary>
+    public JsonObject? Breakage { get; init; }
     public SavedScript[] Scripts { get; init; } = [];
 }
 
@@ -84,6 +86,8 @@ internal sealed class SavedScene(string? name, SavedNode[] nodes, Guid[] removed
     public SavedNode[] Nodes { get; } = nodes;
     /// <summary>The nodes with a Saveable component that the game had destroyed.</summary>
     public Guid[] Removed { get; } = removed;
+    /// <summary>What <see cref="SceneGroundMarks.Save"/> wrote, or null for smooth ground.</summary>
+    public byte[]? GroundMarks { get; init; }
 }
 
 /// <summary>A save slot in memory. The first scene is the active one, the others were loaded additively.</summary>
@@ -105,15 +109,20 @@ internal sealed record SaveFile(SaveInfo Info, SaveSection Data, SavedScene[] Sc
         if (Info.Title is { } title) file["title"] = title;
         if (Info.Thumbnail is { } thumbnail) file["thumbnail"] = Convert.ToBase64String(thumbnail);
         file["data"] = Data.Json.DeepClone();
-        file["scenes"] = new JsonArray([.. Scenes.Select(scene => new JsonObject
+        file["scenes"] = new JsonArray([.. Scenes.Select(scene =>
         {
-            ["name"] = scene.Name,
-            ["nodes"] = new JsonArray([.. scene.Nodes.Select(node =>
+            var json = new JsonObject
             {
-                try { return Write(node); }
-                catch (ArgumentException error) { throw new InvalidOperationException($"Node '{node.Name}' cannot be saved: {error.Message}", error); }
-            })]),
-            ["removed"] = Ids(scene.Removed),
+                ["name"] = scene.Name,
+                ["nodes"] = new JsonArray([.. scene.Nodes.Select(node =>
+                {
+                    try { return Write(node); }
+                    catch (ArgumentException error) { throw new InvalidOperationException($"Node '{node.Name}' cannot be saved: {error.Message}", error); }
+                })]),
+                ["removed"] = Ids(scene.Removed),
+            };
+            if (scene.GroundMarks is { } marks) json["groundMarks"] = Convert.ToBase64String(marks);
+            return json;
         })]);
         return file.ToJsonString();
     }
@@ -139,6 +148,7 @@ internal sealed record SaveFile(SaveInfo Info, SaveSection Data, SavedScene[] Sc
             json["linearVelocity"] = ScriptValue.Write(ScriptFieldKind.Vector3, motion.Linear);
             json["angularVelocity"] = ScriptValue.Write(ScriptFieldKind.Vector3, motion.Angular);
         }
+        if (node.Breakage is { } breakage) json["breakage"] = breakage;
         if (node.Scripts.Length > 0)
             json["scripts"] = new JsonArray([.. node.Scripts.Select(script =>
             {
@@ -162,7 +172,10 @@ internal sealed record SaveFile(SaveInfo Info, SaveSection Data, SavedScene[] Sc
             var format = Value<int>(ScriptFieldKind.Integer, file["format"]);
             if (format > Format) throw new InvalidDataException("A newer version of Vultured wrote this save.");
             var scenes = Items(file["scenes"]).Select(scene => new SavedScene((string?)scene["name"], [.. Items(scene["nodes"]).Select(ReadNode)],
-                scene["removed"] is { } removed ? ReadIds(removed) : [])).ToArray();
+                scene["removed"] is { } removed ? ReadIds(removed) : [])
+            {
+                GroundMarks = (string?)scene["groundMarks"] is { } marks ? GroundMarkFile.Checked(Convert.FromBase64String(marks)) : null,
+            }).ToArray();
             if (scenes.Length == 0) throw new InvalidDataException("The save has no scene.");
             var info = new SaveInfo(Value<string>(ScriptFieldKind.Text, file["slot"]))
             {
@@ -189,6 +202,7 @@ internal sealed record SaveFile(SaveInfo Info, SaveSection Data, SavedScene[] Sc
         Visible = node.ContainsKey("visible") ? Value<bool>(ScriptFieldKind.Boolean, node["visible"]) : null,
         Motion = node.ContainsKey("linearVelocity") ? new(Value<Vector3>(ScriptFieldKind.Vector3, node["linearVelocity"]),
             Value<Vector3>(ScriptFieldKind.Vector3, node["angularVelocity"])) : null,
+        Breakage = Optional(node["breakage"]),
         Scripts = node["scripts"] is { } scripts ? [.. Items(scripts).Select(script => new SavedScript(
             Value<string>(ScriptFieldKind.Text, script["type"]), Optional(script["fields"]), Optional(script["state"])))] : [],
     };

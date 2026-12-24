@@ -19,10 +19,14 @@ internal static partial class NativeDocument
         var meshes = model.Meshes.Select(mesh => new MeshHeader(mesh.Name, mesh.Primitives.Select(p => p.Material).ToArray())
         {
             MorphCounts = mesh.Primitives.Select(p => p.MorphTargets.Count).ToArray(),
+            MorphNames = mesh.Primitives.Any(p => p.MorphTargets.Count > 0)
+                ? mesh.Primitives.Select(p => p.MorphTargets.Select(target => target.Name).ToArray()).ToArray() : null,
             Colors = mesh.Primitives.Select(p => p.Data.Vertices.Any(vertex => vertex.HasColor)).ToArray(),
             VariantMaterials = model.Variants.Count == 0 ? null : mesh.Primitives.Select(p => p.VariantMaterials.ToArray()).ToArray(),
             LightmapUvs = mesh.Primitives.Any(p => p.Data.LightmapUvs is not null)
                 ? mesh.Primitives.Select(p => p.Data.LightmapUvs).ToArray() : null,
+            Lods = mesh.Primitives.Any(p => p.Data.Lods.Count > 0)
+                ? mesh.Primitives.Select(p => p.Data.Lods.Select(lod => new LodHeader(lod.Indices.Length, lod.Error, lod.ScreenSize)).ToArray()).ToArray() : null,
         }).ToArray();
         var images = model.Images.Select(image => image.Name).ToArray();
         Write(stream, JsonSerializer.SerializeToElement(new ModelHeader(model with { Meshes = [], Images = [] }, meshes, images), ModelJson.Default.ModelHeader));
@@ -64,6 +68,8 @@ internal static partial class NativeDocument
                 WriteDeltas(morph.Normals);
                 WriteDeltas(morph.Tangents);
             }
+            foreach (var lod in mesh.Lods)
+                foreach (var index in lod.Indices) writer.Write(index);
         }
 
         void WriteDeltas(System.Numerics.Vector3[] values)
@@ -94,11 +100,12 @@ internal static partial class NativeDocument
             Images = images,
             Meshes = header.Meshes.Select(mesh =>
                 new ImportedMesh(mesh.Name, mesh.Materials.Select((material, index) =>
-                    ReadPrimitive(material, mesh.MorphCounts?[index] ?? 0, mesh.LightmapUvs?[index], mesh.Colors?[index] ?? false)
+                    ReadPrimitive(material, mesh.MorphCounts?[index] ?? 0, mesh.LightmapUvs?[index], mesh.Colors?[index] ?? false, mesh.MorphNames?[index],
+                        mesh.Lods?[index] ?? [])
                         with { VariantMaterials = mesh.VariantMaterials?[index] ?? [] }).ToArray())).ToArray(),
         };
 
-        ImportedPrimitive ReadPrimitive(int material, int morphCount, Vector2[]? lightmapUvs, bool colors)
+        ImportedPrimitive ReadPrimitive(int material, int morphCount, Vector2[]? lightmapUvs, bool colors, string[]? morphNames, LodHeader[] lods)
         {
             var mesh = new MeshData { LightmapUvs = lightmapUvs };
             var count = Count(reader);
@@ -118,7 +125,14 @@ internal static partial class NativeDocument
             if (morphCount is < 0 or > 100_000) throw new InvalidDataException("Invalid morph target count.");
             var morphTargets = new ImportedMorphTarget[morphCount];
             for (var i = 0; i < morphTargets.Length; i++)
-                morphTargets[i] = new(ReadDeltas(), ReadDeltas(), ReadDeltas());
+                morphTargets[i] = new(ReadDeltas(), ReadDeltas(), ReadDeltas()) { Name = i < morphNames?.Length ? morphNames[i] : "" };
+            foreach (var lod in lods)
+            {
+                if (lod.Indices is < 0 or > 100_000_000 || lod.Indices % 3 != 0) throw new InvalidDataException("Invalid level of detail size.");
+                var indices = new uint[lod.Indices];
+                for (var i = 0; i < indices.Length; i++) indices[i] = reader.ReadUInt32();
+                mesh.Lods.Add(new(indices, lod.Error, lod.ScreenSize));
+            }
             return new(mesh, material) { MorphTargets = morphTargets };
 
             System.Numerics.Vector3[] ReadDeltas()
@@ -140,12 +154,18 @@ internal static partial class NativeDocument
     private sealed record MeshHeader(string Name, int[] Materials)
     {
         public int[]? MorphCounts { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string[][]? MorphNames { get; init; }
         public bool[]? Colors { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public int[][]? VariantMaterials { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Vector2[]?[]? LightmapUvs { get; init; }
+        /// <summary>The levels of detail of each part, whose indices follow the part's other streams.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public LodHeader[][]? Lods { get; init; }
     }
+    private sealed record LodHeader(int Indices, float Error, float ScreenSize);
     private sealed record ModelHeader(ImportedModel Model, MeshHeader[] Meshes, string[] Images);
 
     internal static void Write(Stream stream, JsonElement root)

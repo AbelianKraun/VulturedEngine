@@ -198,9 +198,15 @@ internal sealed partial class ProjectAssets
                     // Anything else here is a preset or a name that a script registers.
                     ("weather" or "weatherRegion" or "entries", "profile") when IsWeatherProfile(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
                     ("pointLight" or "spotLight", "profile") when !LightProfile.IsBuiltIn(key) => visit(key),
-                    ("", "impactPrefab" or "footstepPrefab") or ("responses", "prefab") => visit(key),
+                    ("breakable", "interiorMaterial") when key.StartsWith("glb:", StringComparison.Ordinal)
+                        && key.IndexOf('#') is var end && end > 4 => "glb:" + visit(key[4..end]) + key[end..],
+                    ("breakable", "interiorMaterial") when key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal) =>
+                        MaterialAssets.Prefix + visit(key[MaterialAssets.Prefix.Length..]),
                     // Anything else here is a name that a script registers.
-                    ("body" or "colliders" or "tiles" or "layers", "surface") or ("responses", "a" or "b")
+                    ("breakable", "fracture") when IsFracture(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
+                    ("", "impactPrefab" or "breakPrefab" or "footstepPrefab") or ("responses", "prefab") => visit(key),
+                    // Anything else here is a name that a script registers.
+                    ("body" or "colliders" or "tiles" or "layers" or "breakable", "surface") or ("responses", "a" or "b")
                         when ProjectAssets.IsSurfaceType(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
                     ("pointLight", "cookie") => string.Join(';', key.Split(';').Select(visit)),
                     _ => key,

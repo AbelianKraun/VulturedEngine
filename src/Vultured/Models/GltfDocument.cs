@@ -7,11 +7,13 @@ namespace Vultured;
 public static partial class GltfImporter
 {
     /// <summary>A 1x1 white PNG, which stands for an image that is not there.</summary>
-    private static readonly byte[] BlankImage = Convert.FromBase64String(
+    internal static readonly byte[] BlankImage = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==");
 
-    /// <summary>What SharpGLTF drops from a file: its material variants, and which extensions it needs.</summary>
-    private sealed class GltfDocument
+    /// <summary>What SharpGLTF drops from a file: its material variants, its compressed data, and which extensions it needs.</summary>
+    /// <param name="binaryChunk">The buffer inside a .glb file.</param>
+    /// <param name="readFile">Reads another file by the URI in the document.</param>
+    private sealed class GltfDocument(ReadOnlyMemory<byte> binaryChunk, Func<string, byte[]> readFile)
     {
         private const string VariantsExtension = "KHR_materials_variants";
 
@@ -21,15 +23,22 @@ public static partial class GltfImporter
             VariantsExtension, "KHR_materials_clearcoat", "KHR_materials_sheen", "KHR_materials_anisotropy", "KHR_materials_transmission",
             "KHR_materials_volume", "KHR_materials_iridescence", "KHR_materials_ior", "KHR_materials_specular", "KHR_materials_emissive_strength",
             "KHR_materials_unlit", "KHR_materials_diffuse_transmission", "KHR_materials_dispersion", "KHR_texture_transform",
-            "KHR_lights_punctual", "KHR_mesh_quantization",
+            "KHR_lights_punctual", GltfDecompressor.Quantization, GltfDecompressor.Draco, .. GltfDecompressor.Meshopt, .. GltfDecompressor.Images,
         ];
 
         private readonly Dictionary<(int Mesh, int Primitive), int[]> _materials = [];
 
         public string[] Variants { get; private set; } = [];
         public List<ModelNote> Notes { get; } = [];
+        public IReadOnlyList<string> Compression { get; private set; } = [];
+        /// <summary>The geometry that was compressed.</summary>
+        public byte[] Decoded { get; private set; } = [];
+        private Dictionary<int, byte[]> _images = [];
 
-        /// <summary>Reads the variants and returns the document SharpGLTF is to parse.</summary>
+        /// <summary>The file of an image that SharpGLTF does not know, or null.</summary>
+        public byte[]? OwnImage(int index) => _images.GetValueOrDefault(index);
+
+        /// <summary>Reads the variants and the compressed data, and returns the document SharpGLTF is to parse.</summary>
         public string Read(string json)
         {
             var root = JsonNode.Parse(json) as JsonObject ?? throw new InvalidDataException("The glTF file is not a JSON object.");
@@ -37,37 +46,24 @@ public static partial class GltfImporter
             if (required.Where(name => !Known.Contains(name)).ToArray() is { Length: > 0 } unknown)
                 throw new NotSupportedException($"The file requires {string.Join(", ", unknown)}, which Vultured does not read. Export it without {(unknown.Length == 1 ? "it" : "them")}.");
             ReadVariants(root);
-            var changed = UseFallbackImages(root);
-            if (!required.Contains(VariantsExtension)) return changed ? root.ToJsonString() : json;
-            var rest = new JsonArray([.. required.Where(name => name != VariantsExtension).Select(name => JsonValue.Create(name))]);
-            if (rest.Count == 0) root.Remove("extensionsRequired");
-            else root["extensionsRequired"] = rest;
+            var compressed = new GltfDecompressor(root, binaryChunk, readFile);
+            compressed.Run();
+            (Compression, Decoded, _images) = ([.. compressed.Compression], compressed.Decoded, compressed.OwnImages);
+            CheckImages(root);
+            if (root["extensionsRequired"] is JsonArray rest)
+            {
+                rest.RemoveAll(name => (string?)name == VariantsExtension);
+                if (rest.Count == 0) root.Remove("extensionsRequired");
+            }
             return root.ToJsonString();
         }
 
-        /// <summary>
-        /// Draws each texture that also comes as WebP, Basis or DDS with its PNG or JPEG image. SharpGLTF would pick the other,
-        /// which has no decoder here. The images nothing uses any more become a white pixel, so that no index changes.
-        /// </summary>
-        private static bool UseFallbackImages(JsonObject root)
+        /// <summary>Notes the textures that are left without an image, because it is in a format that is not read.</summary>
+        private void CheckImages(JsonObject root)
         {
-            var textures = (root["textures"] as JsonArray ?? []).OfType<JsonObject>().ToArray();
-            var dropped = new HashSet<int>();
-            var changed = false;
-            foreach (var texture in textures)
-                foreach (var name in (string[])["KHR_texture_basisu", "EXT_texture_webp", "MSFT_texture_dds"])
-                    if (texture["extensions"] is JsonObject extensions && extensions[name]?["source"] is { } source)
-                    {
-                        dropped.Add((int)source);
-                        changed = extensions.Remove(name);
-                    }
-            foreach (var texture in textures)
-                if ((int?)texture["source"] is { } used) dropped.Remove(used);
-            if (root["images"] is JsonArray images)
-                foreach (var index in dropped)
-                    if ((uint)index < (uint)images.Count)
-                        images[index] = new JsonObject { ["name"] = (string?)images[index]?["name"], ["uri"] = "data:image/png;base64," + Convert.ToBase64String(BlankImage) };
-            return changed;
+            foreach (var (texture, index) in (root["textures"] as JsonArray ?? []).Select((texture, index) => (texture, index)))
+                if (texture is JsonObject && texture["source"] is null && (texture["extensions"] as JsonObject)?.FirstOrDefault(extension => extension.Value?["source"] is not null).Key is { } format)
+                    Warn(Notes, $"The texture '{(string?)texture["name"] ?? $"Texture {index}"}' has only an image in {format}, which is not read. Materials draw without it.");
         }
 
         private void ReadVariants(JsonObject root)
@@ -100,7 +96,7 @@ public static partial class GltfImporter
             {
                 "KHR_materials_pbrSpecularGlossiness" => "its materials keep only the metallic and roughness values that the file also has",
                 "EXT_mesh_gpu_instancing" => "each instanced mesh is drawn once",
-                "KHR_texture_basisu" or "EXT_texture_webp" or "MSFT_texture_dds" => "only the PNG or JPEG images of its textures can be read",
+                "MSFT_texture_dds" or "EXT_texture_avif" => "only the PNG, JPEG, WebP and KTX2 images of its textures can be read",
                 "KHR_animation_pointer" => "animations move nodes and morph targets only",
                 "KHR_node_visibility" => "every node is visible",
                 "KHR_materials_volume_scatter" or "KHR_materials_diffuse_roughness" => "its materials are drawn without it",

@@ -10,6 +10,8 @@ internal sealed class AnimationRig
     public readonly Vector3[] Translation;
     public readonly Quaternion[] Rotation;
     public readonly Vector3[] Scale;
+    /// <summary>How many morph targets the mesh of each node has.</summary>
+    public readonly int[] Morphs;
     private readonly HashSet<int> _joints = [];
 
     public AnimationRig(ImportedModel model)
@@ -19,6 +21,7 @@ internal sealed class AnimationRig
         Translation = [.. model.Nodes.Select(node => node.Translation)];
         Rotation = [.. model.Nodes.Select(node => node.Rotation)];
         Scale = [.. model.Nodes.Select(node => node.Scale)];
+        Morphs = [.. model.Nodes.Select(node => node.Mesh < 0 ? 0 : model.Meshes[node.Mesh].Primitives.Select(part => part.MorphTargets.Count).DefaultIfEmpty().Max())];
         // The usual home of root motion: the joint above all others in the first skin.
         if (model.Skins.Count > 0)
         {
@@ -36,6 +39,7 @@ internal sealed class AnimationRig
         Translation = new Vector3[count];
         Rotation = new Quaternion[count];
         Scale = new Vector3[count];
+        Morphs = new int[count];
         Array.Fill(Names, "");
         Array.Fill(Parents, -1);
         Array.Fill(Rotation, Quaternion.Identity);
@@ -104,9 +108,17 @@ internal sealed class AnimationPose
     public readonly Quaternion[] Rotation;
     public readonly Vector3[] Scale;
     public readonly PoseParts[] Animated;
+    /// <summary>
+    /// The morph weights of the nodes that have targets. They add to <see cref="MorphUnder"/> times the weights the mesh has
+    /// without clips, which only the scene knows.
+    /// </summary>
+    public readonly float[]?[] Morphs;
+    public readonly float[] MorphUnder;
 
     public AnimationPose(AnimationRig rig)
     {
+        Morphs = [.. rig.Morphs.Select(count => count > 0 ? new float[count] : null)];
+        MorphUnder = new float[rig.Count];
         _restTranslation = [.. rig.Translation];
         _restRotation = [.. rig.Rotation];
         _restScale = [.. rig.Scale];
@@ -123,6 +135,8 @@ internal sealed class AnimationPose
         _restRotation.CopyTo(Rotation, 0);
         _restScale.CopyTo(Scale, 0);
         Array.Clear(Animated);
+        foreach (var weights in Morphs) weights?.AsSpan().Clear();
+        Array.Fill(MorphUnder, 1);
     }
 
     /// <summary>Takes the values of another pose of the same rig. The rest pose stays this one's.</summary>
@@ -132,6 +146,8 @@ internal sealed class AnimationPose
         other.Rotation.CopyTo(Rotation, 0);
         other.Scale.CopyTo(Scale, 0);
         other.Animated.CopyTo(Animated, 0);
+        for (var node = 0; node < Morphs.Length; node++) other.Morphs[node]?.CopyTo(Morphs[node]!, 0);
+        other.MorphUnder.CopyTo(MorphUnder, 0);
     }
 
     /// <summary>Takes the values between two poses of the same rig, <paramref name="amount"/> of the way from one to the other.</summary>
@@ -144,6 +160,9 @@ internal sealed class AnimationPose
             Translation[node] = (parts & PoseParts.Translation) == 0 ? to.Translation[node] : Vector3.Lerp(from.Translation[node], to.Translation[node], amount);
             Rotation[node] = (parts & PoseParts.Rotation) == 0 ? to.Rotation[node] : Quaternion.Lerp(from.Rotation[node], to.Rotation[node], amount);
             Scale[node] = (parts & PoseParts.Scale) == 0 ? to.Scale[node] : Vector3.Lerp(from.Scale[node], to.Scale[node], amount);
+            if (Morphs[node] is not { } weights) continue;
+            MorphUnder[node] = float.Lerp(from.MorphUnder[node], to.MorphUnder[node], amount);
+            for (var target = 0; target < weights.Length; target++) weights[target] = float.Lerp(from.Morphs[node]![target], to.Morphs[node]![target], amount);
         }
     }
 
@@ -177,6 +196,10 @@ internal sealed class AnimationPose
                     Scale[node] = scale.Sample(time);
                     Animated[node] |= PoseParts.Scale;
                     break;
+                case MorphWeightChannel morph when Morphs[node] is { } weights:
+                    morph.Sample(time, weights);
+                    MorphUnder[node] = 0;
+                    break;
             }
         }
     }
@@ -186,20 +209,26 @@ internal sealed class AnimationPose
 /// Adds up what the clips of one layer say about each node part, weighted, then lays the result over a pose. A part keeps
 /// the total weight of the clips that animate it, so a clip without a channel for it leaves the pose below showing through.
 /// </summary>
-internal sealed class PoseBlend(int count)
+internal sealed class PoseBlend(AnimationRig rig)
 {
-    private readonly Vector3[] _translation = new Vector3[count];
-    private readonly Quaternion[] _rotation = new Quaternion[count];
-    private readonly Vector3[] _scale = new Vector3[count];
-    private readonly float[] _translationWeight = new float[count];
-    private readonly float[] _rotationWeight = new float[count];
-    private readonly float[] _scaleWeight = new float[count];
+    private readonly int _count = rig.Count;
+    private readonly Vector3[] _translation = new Vector3[rig.Count];
+    private readonly Quaternion[] _rotation = new Quaternion[rig.Count];
+    private readonly Vector3[] _scale = new Vector3[rig.Count];
+    private readonly float[]?[] _morphs = [.. rig.Morphs.Select(count => count > 0 ? new float[count] : null)];
+    private readonly float[] _sampled = new float[rig.Morphs.DefaultIfEmpty().Max()];
+    private readonly float[] _reference = new float[rig.Morphs.DefaultIfEmpty().Max()];
+    private readonly float[] _translationWeight = new float[rig.Count];
+    private readonly float[] _rotationWeight = new float[rig.Count];
+    private readonly float[] _scaleWeight = new float[rig.Count];
+    private readonly float[] _morphWeight = new float[rig.Count];
 
     public void Clear()
     {
         Array.Clear(_translationWeight);
         Array.Clear(_rotationWeight);
         Array.Clear(_scaleWeight);
+        Array.Clear(_morphWeight);
     }
 
     /// <summary>Adds <paramref name="clip"/> at <paramref name="time"/>, as its difference from <paramref name="reference"/> seconds when that is set.</summary>
@@ -210,7 +239,7 @@ internal sealed class PoseBlend(int count)
         {
             var channel = channels[index];
             var node = channel.TargetNode;
-            if ((uint)node >= (uint)count || channel.Times.Length == 0 || root is not null && node == root.Bone && channel is not VectorChannel { Path: AnimationPath.Scale })
+            if ((uint)node >= (uint)_count || channel.Times.Length == 0 || root is not null && node == root.Bone && channel is not VectorChannel { Path: AnimationPath.Scale })
                 continue;
             switch (channel)
             {
@@ -226,6 +255,9 @@ internal sealed class PoseBlend(int count)
                 case VectorChannel scale:
                     AddVector(_scale, _scaleWeight, node, reference is { } first ? Ratio(scale.Sample(time), scale.Sample(first)) : scale.Sample(time), weight);
                     break;
+                case MorphWeightChannel morph when _morphs[node] is { } weights:
+                    AddMorphs(morph, weights, time, weight, reference);
+                    break;
             }
         }
         if (root is null || !root.Animates(clip)) return;
@@ -237,7 +269,7 @@ internal sealed class PoseBlend(int count)
     /// <summary>Lays the sum over <paramref name="pose"/>, replacing it by weight or, when <paramref name="additive"/>, adding to it.</summary>
     public void Apply(AnimationPose pose, float weight, float[]? mask, bool additive)
     {
-        for (var node = 0; node < count; node++)
+        for (var node = 0; node < _count; node++)
         {
             var share = weight * (mask?[node] ?? 1);
             if (share <= 0) continue;
@@ -260,7 +292,32 @@ internal sealed class PoseBlend(int count)
                     : size >= 1 ? _scale[node] : Vector3.Lerp(pose.Scale[node], _scale[node], size);
                 pose.Animated[node] |= PoseParts.Scale;
             }
+            if (_morphs[node] is { } morphs && share * _morphWeight[node] is > 0 and var shape)
+            {
+                shape = MathF.Min(1, shape);
+                var weights = pose.Morphs[node]!;
+                for (var target = 0; target < weights.Length; target++)
+                    weights[target] = additive ? weights[target] + morphs[target] * shape : float.Lerp(weights[target], morphs[target], shape);
+                if (!additive) pose.MorphUnder[node] *= 1 - shape;
+            }
         }
+    }
+
+    private void AddMorphs(MorphWeightChannel channel, float[] weights, float time, float weight, float? reference)
+    {
+        var node = channel.TargetNode;
+        var sampled = _sampled.AsSpan(0, weights.Length);
+        var start = _reference.AsSpan(0, weights.Length);
+        sampled.Clear();
+        start.Clear();
+        channel.Sample(time, sampled);
+        if (reference is { } first) channel.Sample(first, start);
+        if (_morphWeight[node] == 0) Array.Clear(weights);
+        if (weight <= 0) return;
+        var total = _morphWeight[node] + weight;
+        for (var target = 0; target < weights.Length; target++)
+            weights[target] = float.Lerp(weights[target], sampled[target] - start[target], weight / total);
+        _morphWeight[node] = total;
     }
 
     // Each value joins the running average by its share of the weight so far, which for two rotations is their slerp.

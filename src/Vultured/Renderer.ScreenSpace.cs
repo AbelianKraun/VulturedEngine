@@ -139,7 +139,7 @@ public sealed unsafe partial class Renderer
         foreach (var batch in _opaqueBatches)
         {
             var item = batch.Representative;
-            var previousSkin = item.Skin is not null;
+            var previousSkin = item.IsDeformed;
             var relief = EffectiveDisplacement(item.Material);
             var pipeline = item.Material is CustomMaterial custom
                 ? custom.Pipeline(previousSkin ? MeshPass.SkinnedPrepass : MeshPass.Prepass)

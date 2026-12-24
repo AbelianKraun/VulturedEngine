@@ -45,6 +45,9 @@ public sealed class WebExample : Behaviour
     private Node? _lights2D;
     private bool _tailWasDown;
     private bool _shotWasDown;
+    private bool _glassWasDown;
+    private Node? _glass;
+    private Mesh? _pane;
     private Node? _tail;
     private Texture? _spriteSheet;
     private int _frostStep;
@@ -110,6 +113,7 @@ public sealed class WebExample : Behaviour
     public override void Stop()
     {
         _spark?.Dispose();
+        _pane?.Dispose();
         _pulse?.Dispose();
         _window?.Dispose();
         _checker?.Dispose();
@@ -479,6 +483,7 @@ public sealed class WebExample : Behaviour
         UpdateCables(keyboard.IsKeyPressed(Key.Number9));
         UpdateLights2D(keyboard.IsKeyPressed(Key.Number8), (float)time.Total);
         UpdateTail(keyboard.IsKeyPressed(Key.Number0), time.Delta);
+        UpdateGlass(keyboard.IsKeyPressed(Key.W));
         UpdateShot(keyboard.IsKeyPressed(Key.D));
         UpdateQuality(keyboard.IsKeyPressed(Key.Comma));
 
@@ -499,7 +504,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     U  frost     2  gui     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     3  2D view     4  sprites     5  2D level     6  tiles     7  2D physics     8  2D lights     9  cables     0  springs     D  shoot     ,  quality     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     2  gui     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     3  2D view     4  sprites     5  2D level     6  tiles     7  2D physics     8  2D lights     9  cables     0  springs     W  glass     D  shoot     ,  quality     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         if (_frostStep > 0)
         {
@@ -1276,6 +1281,38 @@ public sealed class WebExample : Behaviour
         var arm = robot.Find("Arm")!.WorldMatrix.Translation;
         Log.Info(App.Hitboxes.Raycast(eye, Vector3.Normalize(arm - eye), 100, out var hit)
             ? $"The shot hit the {hit.Node.Name}'s {hit.Name}, group {hit.Group}" : "The shot missed");
+    }
+
+    /// <summary>
+    /// W stands three coloured panes across each other, which sorting by distance blends in the wrong order. The next press
+    /// averages the layers of each pixel through <c>Scene.Rendering.Transparency</c>, and the third removes them.
+    /// </summary>
+    private void UpdateGlass(bool down)
+    {
+        var pressed = down && !_glassWasDown;
+        _glassWasDown = down;
+        if (!pressed) return;
+        if (_glass is null)
+        {
+            _pane ??= App.CreateMesh(MeshData.Cube());
+            _glass = Scene.Root.Add(new Node("Glass") { Transform = { Position = new(0, 1.4f, 2) } });
+            Vector4[] colors = [new(0.95f, 0.12f, 0.1f, 0.5f), new(0.1f, 0.8f, 0.2f, 0.5f), new(0.1f, 0.25f, 0.95f, 0.5f)];
+            for (var i = 0; i < colors.Length; i++)
+            {
+                var material = App.CreateMaterial(colors[i]);
+                (material.Roughness, material.AlphaMode) = (0.15f, AlphaMode.Blend);
+                var pane = _glass.Add(new Node($"Pane {i + 1}", _pane, material));
+                pane.Transform.Scale = new(1.6f, 1.2f, 0.03f);
+                pane.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, (i * 60 + 20) * System.MathF.PI / 180);
+            }
+        }
+        else if (Scene.Rendering.Transparency == TransparencyMode.Sorted) Scene.Rendering.Transparency = TransparencyMode.WeightedBlended;
+        else
+        {
+            Scene.Rendering.Transparency = TransparencyMode.Sorted;
+            Scene.Root.Remove(_glass);
+            _glass = null;
+        }
     }
 
     /// <summary>Comma steps through the project's quality tiers, as the settings menu's Quality row does.</summary>

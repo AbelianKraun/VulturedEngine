@@ -104,7 +104,7 @@ In the Scene inspector, enable erosion to route runoff and move loose sediment d
 
 Enable terrain painting and choose a foliage or prefab scatter source. Adjust spacing, density, slope, scale and alignment in the Terrain section. Paint with the left mouse button and hold Ctrl to erase placements from the same source. Scripts use `Scene.PaintScatter` and `Scene.EraseScatter`.
 
-Use **Timeline and streaming** in the Scene inspector to record selected node transforms at specific times, scrub the tracks, and place distance-based zones for additive scenes. Include the streamed scenes in Build Settings. Scripts can manage tracks and zones through `Scene.Timeline` and `Scene.StreamingZones`.
+Use **Timeline and streaming** in the Scene inspector to record selected node transforms at specific times, key the weights of a face from the [Face panel](ANIMATION.md#in-the-editor), scrub the tracks, and place distance-based zones for additive scenes. Include the streamed scenes in Build Settings. Scripts can manage tracks and zones through `Scene.Timeline` and `Scene.StreamingZones`.
 
 Open an asset material in the inspector to edit its surface graph. Nodes read earlier nodes and the two outputs drive base color and roughness. Save the material and assign it to a visible node to check the result.
 
@@ -622,6 +622,7 @@ The console keeps the last 1000 messages.
 | Sprite clips and the 2D camera, see [Sprites](SPRITES.md#animate-a-sprite) | **Sprite animator** and **Camera 2D** components, **Clips** in an image's import settings | `component_set` with `spriteAnimator` or `camera2D`, `sprite_clip_strip`, `asset_import_configure` with `sprites` |
 | Sprites, sprite atlases and sorting layers, see [Sprites](SPRITES.md) | **+ Add → Sprite**, **Sprite** component, **Scene → Sprites**, **Project → Layers, tags, collision matrix and sprite sorting** | `component_set` with `sprite`, `sprite_atlas_set`, `sprite_regions`, `project_layers_set` with `sortingLayers`, `presentation_set` with `spriteSort` |
 | Light channels and IES profiles, see [Light channels and IES profiles](LIGHT_CHANNELS.md) | **Light channels**, **Casts shadows from** and **Light profile (IES)** of a light, **Own light channels** of a **Mesh renderer**, **Scene → Fog light channels**, importing an `.ies` file | `component_set` with a light or `meshRenderer`, `presentation_set` with `fogLightChannels`, `asset_import_light_profile`, `light_profile_read` |
+| Light beams in volumetric fog, see [Light beams](LIGHT_BEAMS.md) | **Cast shadows** and **Scattering in fog** of a point or spot light, **Scene → Fog light beams** | `component_set` with `fogScattering` of `pointLight` or `spotLight`, `presentation_set` with `fogBeams` |
 | 2D lights and shadow casters, see [2D lights and shadows](LIGHTS2D.md) | **+ Add → Light → 2D point** and the other types, **Light 2D** and **Shadow caster 2D** components, **Scene → Sprites → Lit by** | `node_add` with `2D point light` and the others, `component_set` with `light2D` or `shadowCaster2D`, `presentation_set` with `spriteLighting` |
 | Tilemaps, tilesets with auto-tiling and tile collision, see [Tilemaps](TILEMAPS.md) | **+ Add → Tilemap**, **Tilemap** component, **View → Tile palette**, **New asset → Tileset** | `component_set` with `tilemap`, `tileset_read`, `tileset_set`, `tileset_tile_set`, `tilemap_read`, `tilemap_set`, `tilemap_fill`, `tilemap_clear`, `tilemap_layer_set` |
 | A node's mesh and material | **Object → Add component → Mesh renderer** | `component_set` with `meshRenderer` |
@@ -636,7 +637,7 @@ The console keeps the last 1000 messages.
 | How a web export behaves on [phones and sharp screens](WEB.md#phones-and-gamepads) | **Build settings**, target **Web** | `project_web`, `project_web_set` |
 | Mixer buses, effects, ducking and snapshots | **View → Mixer** | `project_audio`, `project_audio_set` |
 | Reverb and treble inside a volume | **Acoustic zone** | `component_set` with `acousticZone` |
-| Model import settings, report, vertex colors and material variants, see [Models](MODELS.md) | **Assets → Asset**, **Material variant** on the object, **Vertex colors** on a material | `asset_model_report`, `asset_model_configure`, `asset_import_file`, `model_variant` |
+| Model import settings, report, levels of detail, vertex colors and material variants, see [Models](MODELS.md) | **Assets → Asset**, **Material variant** on the object, **Vertex colors** on a material | `asset_model_report`, `asset_model_configure`, `asset_import_file`, `model_variant` |
 | [glTF export](MODELS.md#export) of a selection, a prefab or a scene | **File → Export as glTF…**, node and prefab menus | `model_export` |
 | Drop, scatter and snap objects onto surfaces | **Edit → Physics placement…**, **Shift+End**, **End** | `nodes_settle`, `nodes_scatter`, `node_snap_surface` |
 | glTF skinning and animations | **Mesh Renderer**, **Animator** | `asset_model_inspect`, `asset_instantiate`, `asset_animation_events`, `component_set` with `meshRenderer` or `animator` |
@@ -652,11 +653,14 @@ The console keeps the last 1000 messages.
 | PhysX bodies, colliders, joints and controllers | **Physics body**, **Physics joint**, **Character controller** | `component_set` with `body`, `joint`, `character` |
 | Bodies of several shapes, and meshes split into convex hulls, see [Compound colliders](COLLIDERS.md) | **Colliders**, **Fit to mesh** | `component_set` with `colliders`; `collider_list`, `collider_fit`, `collider_split` |
 | Bodies, joints and a platformer character in 2D, see [2D physics](PHYSICS_2D.md) | **Rigid body 2D**, **Joint 2D**, **Character 2D**, **Scene → 2D physics** | `component_set` with `rigidBody2D`, `joint2D`, `character2D`; `physics_2d_set` |
+| Objects that break into pieces, see [Breakable objects](BREAKABLES.md) | **Object → Add component → Breakable**, **Fracture mesh**, **Scene → Debris** | `mesh_fracture`, `fracture_info`, `debris_budget_set`; `component_set` with `breakable` |
 | Footsteps, impact and slide sounds, particles and marks by material, see [Surface types](SURFACES.md) | **Assets → Surface type**, **Surface type** on bodies, colliders, tiles and terrain layers, **Scene → Surface effects** | `surface_type_set`, `surface_type_read`, `surface_effects_set` |
+| Footprints, tyre tracks and other marks in soft ground, see [Ground marks](GROUND_MARKS.md) | **Scene → Ground marks**, **Takes ground marks** in the surface type, **Ground marks** in the Mesh renderer | `ground_marks_set`, `surface_type_set` with `marks`, `component_set` with `meshRenderer` |
 | Ropes that hold and pull bodies, and wires that only sag, see [Cables](CABLES.md) | **Object → Add component → Cable** | `component_set` with `cable` |
 | Wind, explosions, gravity, conveyors and drag in a volume | **Object → Add component → Force zone** | `component_set` with `forceZone` |
 | Global wind, gusts and wind arrows | **Scene → Wind** | `environment_set` |
 | A fan, a blast or a whirlwind | **Object → Add component → Wind zone** | `component_set` with `windZone` |
+| Transparent meshes that cross, see [Transparency](TRANSPARENCY.md) | **Scene → Transparency** | `presentation_set` with `transparency` |
 | Weather, its changes over time and its forecast, see [Weather](WEATHER.md) | **Assets → Weather profile**, **Scene → Weather and electricity** | `weather_profile_set`, `weather_set`, `weather_forecast` |
 | Rain in the valley, snow on the peak | **Object → Add component → Weather region** | `component_set` with `weatherRegion` |
 | Shadows of the clouds on the ground | **Scene → Sky and clouds** | `environment_set` |

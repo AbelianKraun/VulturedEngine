@@ -210,13 +210,14 @@ internal sealed class GltfScene
         if (!_meshIds.TryGetValue(meshKey, out var mesh))
         {
             var shape = colors ? data : Uncolored(data);
-            _meshes.Add(new(node.Name, [new(shape, material) { MorphTargets = part?.MorphTargets ?? [], VariantMaterials = variants }]));
+            _meshes.Add(new(node.Name, [new(shape, material) { MorphTargets = part?.MorphTargets ?? data.MorphTargets, VariantMaterials = variants }]));
             _meshIds[meshKey] = mesh = _meshes.Count - 1;
         }
         _nodes[id] = _nodes[id] with
         {
             Mesh = mesh, Skin = skin,
-            MorphWeights = part is { MorphTargets.Count: > 0 } && instance is not null && instance.Parts.TryGetValue(node, out var source) ? instance.Model.Nodes[source].MorphWeights : [],
+            MorphWeights = node.MeshRenderer?.MorphState is { } morphs && morphs.Weights.Length == _meshes[mesh].Primitives[0].MorphTargets.Count ? morphs.Authored(node)
+                : part is { MorphTargets.Count: > 0 } && instance is not null && instance.Parts.TryGetValue(node, out var source) ? instance.Model.Nodes[source].MorphWeights : [],
         };
     }
 

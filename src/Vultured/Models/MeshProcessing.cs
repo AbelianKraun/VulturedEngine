@@ -120,55 +120,11 @@ internal static class MeshProcessing
     private readonly record struct VertexKey((long, long, long) Position, (long, long, long) Normal, (long, long, long) Uv,
         (long, long, long) Tangent, int Side, Vector4 Color, SkinWeights Skin, Vector2 LightmapUv, int Morphs);
 
-    /// <summary>The vertex cache the order is made for. GPUs hold more, and an order for a small cache is good for a large one.</summary>
-    private const int CacheSize = 16;
-
-    /// <summary>
-    /// Orders the triangles so that they reuse recently transformed vertices (Tipsify, Sander et al. 2007), then the vertices by first use.
-    /// </summary>
+    /// <summary>Orders the triangles for the vertex cache (<see cref="TriangleOrder"/>), then the vertices by first use.</summary>
     public static ImportedPrimitive OptimizeOrder(ImportedPrimitive primitive)
     {
-        var data = primitive.Data;
-        var count = data.Vertices.Count;
-        var live = new int[count];
-        foreach (var index in data.Indices) live[index]++;
-        var first = new int[count + 1];
-        for (var i = 0; i < count; i++) first[i + 1] = first[i] + live[i];
-        var faces = new int[data.Indices.Count];
-        var filled = new int[count];
-        for (var i = 0; i < data.Indices.Count; i++)
-        {
-            var vertex = data.Indices[i];
-            faces[first[vertex] + filled[vertex]++] = i / 3;
-        }
-
-        var stamps = new int[count];
-        var emitted = new bool[data.Indices.Count / 3];
-        var ordered = new List<uint>(data.Indices.Count);
-        var recent = new Stack<uint>();
-        var candidates = new List<uint>();
-        var time = CacheSize + 1;
-        var cursor = 0;
-        for (var fan = count > 0 ? 0 : -1; fan >= 0; fan = Next())
-        {
-            candidates.Clear();
-            for (var i = first[fan]; i < first[fan + 1]; i++)
-            {
-                var face = faces[i];
-                if (emitted[face]) continue;
-                emitted[face] = true;
-                for (var corner = 0; corner < 3; corner++)
-                {
-                    var vertex = data.Indices[face * 3 + corner];
-                    ordered.Add(vertex);
-                    recent.Push(vertex);
-                    candidates.Add(vertex);
-                    live[vertex]--;
-                    if (time - stamps[vertex] > CacheSize) stamps[vertex] = time++;
-                }
-            }
-        }
-
+        var count = primitive.Data.Vertices.Count;
+        var ordered = TriangleOrder.Optimize(primitive.Data.Indices, count);
         var remap = new uint[count];
         Array.Fill(remap, uint.MaxValue);
         var source = new List<int>();
@@ -183,25 +139,6 @@ internal static class MeshProcessing
             ordered[i] = target;
         }
         return Take(primitive, source, ordered);
-
-        // The candidate that stays in the cache longest while its fan is drawn, or the last vertex with triangles left.
-        int Next()
-        {
-            var (best, priority) = (-1, -1);
-            foreach (var vertex in candidates)
-            {
-                if (live[vertex] == 0) continue;
-                var age = time - stamps[vertex];
-                var value = age + 2 * live[vertex] <= CacheSize ? age : 0;
-                if (value > priority) (best, priority) = ((int)vertex, value);
-            }
-            if (best >= 0) return best;
-            while (recent.TryPop(out var vertex))
-                if (live[vertex] > 0) return (int)vertex;
-            for (; cursor < count; cursor++)
-                if (live[cursor] > 0) return cursor;
-            return -1;
-        }
     }
 
     /// <summary>
@@ -317,7 +254,7 @@ internal static class MeshProcessing
         return primitive with
         {
             Data = data,
-            MorphTargets = [.. primitive.MorphTargets.Select(target => new ImportedMorphTarget(Pick(target.Positions)!, Pick(target.Normals)!, Pick(target.Tangents)!))],
+            MorphTargets = [.. primitive.MorphTargets.Select(target => target with { Positions = Pick(target.Positions)!, Normals = Pick(target.Normals)!, Tangents = Pick(target.Tangents)! })],
         };
 
         T[]? Pick<T>(T[]? values) => values is not { Length: > 0 } ? values : [.. source.Select(index => values[index])];

@@ -41,6 +41,7 @@ public sealed unsafe partial class Renderer
             uniforms.PhysicalSunColor = new Vector4(physical.AsVector3() * _weatherState.SunIntensity, physical.W);
         }
         PrepareCloudShadows(ref uniforms, set);
+        PrepareGroundMarks(ref uniforms, set);
         if (WeatherRendering.Reaches(_weatherPeak))
         {
             const uint size = WeatherRendering.DepthSize;
@@ -226,6 +227,7 @@ public sealed unsafe partial class Renderer
     {
         ReleaseWeatherResources();
         DisposeCloudShadows();
+        DisposeGroundMarks();
         if (_precipitationPipeline.Handle != 0) _vk.DestroyPipeline(_gd.Device, _precipitationPipeline, null);
         if (_electricPipeline.Handle != 0) _vk.DestroyPipeline(_gd.Device, _electricPipeline, null);
     }

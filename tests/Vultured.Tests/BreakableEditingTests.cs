@@ -1,0 +1,81 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Vultured.Editor;
+using Vultured.Player;
+
+namespace Vultured.Tests;
+
+/// <summary>Breakable objects in the editor's commands, in a project's assets and in exported builds.</summary>
+public sealed class BreakableEditingTests : IDisposable
+{
+    private readonly string _path = Directory.CreateTempSubdirectory("vultured-breakables-").FullName;
+    private readonly Workspace _project;
+    private readonly ProjectAssets _assets;
+    private readonly Guid _wall;
+
+    public BreakableEditingTests()
+    {
+        _project = new(_path);
+        _project.Initialize("Breakables", demo: false);
+        _assets = new(_project.Assets);
+        var wall = new Node("Wall") { Components = new() { MeshRenderer = new() { Mesh = "builtin:Cube" }, Body = new() } };
+        _wall = wall.Id;
+        _project.Edit("Main", null, scene => scene.Root.Add(wall).Id);
+    }
+
+    public void Dispose() => Directory.Delete(_path, recursive: true);
+
+    private async Task<JsonElement> Call(string operation, object arguments) => JsonSerializer.SerializeToElement(
+        await new EditorTools(_project).Execute(operation, JsonSerializer.SerializeToElement(arguments), CancellationToken.None), Workspace.Json);
+
+    private BreakableSettings Saved() => SceneEditing.Find(_project.Load("Main").Scene, _wall).Components!.Breakable!;
+
+    [Fact]
+    public async Task The_tool_cuts_a_mesh_and_gives_the_node_its_pieces()
+    {
+        await Call("mesh_fracture", new { scene = "Main", nodeId = _wall, pieces = 20, chunks = 5, seed = 3 });
+        var key = Saved().Fracture!;
+        var data = _assets.ReadFracture(key);
+        Assert.True(data.Pieces.Count >= 20);
+        Assert.Equal(1, data.Pieces.Sum(static piece => piece.Volume), 0.01f);
+
+        var info = await Call("fracture_info", new { asset = key });
+        var pieces = info.GetProperty("pieces").EnumerateArray().ToArray();
+        Assert.Equal(data.Pieces.Count, pieces.Length);
+        Assert.All(pieces, static piece => Assert.NotEmpty(piece.GetProperty("neighbours").EnumerateArray()));
+
+        // Cutting again replaces the pieces and keeps how the wall breaks.
+        ComponentSet(new() { ["strength"] = 80, ["anchors"] = new JsonArray(1, 4) });
+        await Call("mesh_fracture", new { scene = "Main", nodeId = _wall, pieces = 8 });
+        Assert.Equal((key, 80f), (Saved().Fracture, Saved().Strength));
+        Assert.True(_assets.ReadFracture(key).Pieces.Count < data.Pieces.Count);
+
+        // An object of another size has pieces of its own.
+        _project.Edit("Main", null, scene => SceneEditing.Find(scene, _wall).Transform.Scale = new(1, 4, 1));
+        await Call("mesh_fracture", new { scene = "Main", nodeId = _wall, pieces = 8 });
+        Assert.NotEqual(key, Saved().Fracture);
+        Assert.Equal(new(1, 4, 1), _assets.ReadFracture(Saved().Fracture!).Settings.Scale);
+    }
+
+    [Fact]
+    public async Task A_build_ships_the_pieces()
+    {
+        await Call("mesh_fracture", new { scene = "Main", nodeId = _wall, pieces = 6 });
+        var shipped = BuildExport.Requested(_project, _assets, [_project.Load("Main")], [], []).Select(static asset => asset.Key).ToHashSet();
+        Assert.Contains(Saved().Fracture!, shipped);
+    }
+
+    [Fact]
+    public async Task The_scene_keeps_its_debris_budget()
+    {
+        await Call("debris_budget_set", new { scene = "Main", budget = 35 });
+        Assert.Equal(35, _project.Load("Main").Scene.DebrisBudget);
+        await Assert.ThrowsAnyAsync<Exception>(() => Call("debris_budget_set", new { scene = "Main", budget = -1 }));
+    }
+
+    private void ComponentSet(JsonObject settings) => _project.Edit("Main", null, scene =>
+    {
+        ComponentEditing.Find("breakable").Set(SceneEditing.Find(scene, _wall), settings, _assets);
+        return 0;
+    });
+}

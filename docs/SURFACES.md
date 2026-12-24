@@ -10,8 +10,9 @@ In the **Assets** tab choose **New**, then **Surface type**. The file ends in `.
 | --- | --- |
 | **Tag**, **Tint** | A word and a colour for your scripts, such as `Flammable`. The engine does not use them |
 | **Friction**, **Bounce** | While they are set, they replace the values of whatever names the type |
-| **Footsteps**, **Impacts**, **Slides** | Sounds, with a range for volume and pitch, a mixer bus and the distance up to which they keep their volume. Each time one plays at random, never the same twice in a row when there are several |
+| **Footsteps**, **Impacts**, **Slides**, **Breaks** | Sounds, with a range for volume and pitch, a mixer bus and the distance up to which they keep their volume. Each time one plays at random, never the same twice in a row when there are several |
 | **Impact prefab**, **Footstep prefab** | A prefab, usually particles, that appears with its Y axis along the surface's normal and goes back to its pool after **Prefab lifetime** |
+| **Break prefab** | The same for a [Breakable](BREAKABLES.md) object, where it breaks, with its Y axis against the hit. `App.Surfaces.Break` plays it from a script |
 | **Impact decal** | The mark a hit leaves |
 
 Then pick it as **Surface type** on what is made of it:
@@ -100,6 +101,10 @@ App.GetBody(node)!.Surface = "ice";
 `Types.Get(name)` returns the type behind an asset key or a registered name. `Register` with a name already in use replaces the type for everything that carries it, friction and bounce included, from the next physics step: this is how a pond freezes. `Remove` brings the asset back.
 
 `App.Surfaces.Played` is raised after each step, hit and start of a slide, with the surfaces, nodes, speed, clip, voice and prefab. Use it for camera shake or enemies that hear.
+
+## Soft ground
+
+`Marks` makes a surface soft: feet, wheels and bodies then press [marks](GROUND_MARKS.md) into the terrain layers and meshes that carry it. `SurfaceMarks.Snow`, `Mud` and `Sand` are ready to use.
 
 ## From the command line
 

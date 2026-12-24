@@ -118,6 +118,8 @@ let trails;
 let spriteDraws;
 let picture;
 let detail;
+// Whether the main view averages its transparent layers.
+let weighted;
 const spriteChunks = new Map();
 let nextSpriteChunk = 1;
 let trailCalls = 0;
@@ -175,6 +177,9 @@ const player = await startPlayer(await createRuntime(), {
     meteredPicture: () => new Uint8Array(),
     pixelPicture(...values) {
         picture = values;
+    },
+    weightedTransparency(on) {
+        weighted = on;
     },
     pictureDetail(...values) {
         detail = values;
@@ -295,7 +300,8 @@ const player = await startPlayer(await createRuntime(), {
         viewTextures.set(nextId, `${width}x${height}`);
         return nextId++;
     },
-    drawView(texture, left, top, width, height, view, post, mask, lut) {
+    drawView(texture, left, top, width, height, view, post, mask, lut, averages) {
+        assert.equal(averages, weighted, "A view averages transparent layers as its scene does.");
         assert.ok(viewTextures.has(texture) && textures.has(texture), "A view renders into a live view texture.");
         assert.equal(view.byteLength, 1344);
         assert.equal(post.byteLength, 128);
@@ -1458,6 +1464,22 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     key("D");
     const free = poses();
     assert.ok(free > 50, `A pose every frame again, not ${free}.`);
+}
+
+// W crosses three panes of glass, the next press averages their layers and the third removes them.
+{
+    const blended = () => submissions.filter(item => item.blended).length;
+    const before = blended();
+    assert.equal(weighted, false, "Transparent meshes start sorted.");
+    key("W");
+    assert.deepEqual([blended() - before, weighted], [3, false], "The panes draw blended, in order.");
+    frame();
+    key("W");
+    assert.deepEqual([blended() - before, weighted], [3, true], "Scene.Rendering.Transparency reaches the renderer.");
+    frame();
+    key("W");
+    frame();
+    assert.deepEqual([blended() - before, weighted], [0, false]);
 }
 
 // The comma steps from High to Ultra and on to Low, whose settings reach the picture, the shadow map, the fog grid and the post pass.

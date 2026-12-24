@@ -63,12 +63,14 @@ internal sealed record ComponentField(string Name, Type Type)
             : Type == typeof(AnimatorConstraintSettings[]) ? "animatorConstraints"
             : Type == typeof(SpringChainSettings[]) ? "springChains"
             : Type == typeof(SpringColliderSettings[]) ? "springColliders"
+            : Type == typeof(MorphWeight[]) ? "morphWeights"
+            : Type == typeof(MorphExpression[]) ? "morphExpressions"
             : Type == typeof(SpriteClip[]) ? "spriteClips"
             : Type == typeof(ShaderValues) ? "shaderParameters"
             : Value.IsDefined(typeof(FlagsAttribute)) ? "flags"
             : Value.IsEnum ? "enum"
             : Value == typeof(bool) ? "boolean"
-            : Type == typeof(int) || Value == typeof(uint) || Type == typeof(byte) || Type == typeof(short) ? "integer"
+            : Value == typeof(int) || Value == typeof(uint) || Type == typeof(byte) || Type == typeof(short) ? "integer"
             : Value == typeof(float) ? "number" : Members is not null ? "object" : "string",
         values = Value.IsEnum ? Enum.GetNames(Value) : null,
     };
@@ -314,12 +316,18 @@ internal static class ComponentEditing
         new("springBones", "Spring bones", typeof(SpringBonesSettings), config => config.SpringBones,
             (config, value) => config with { SpringBones = (SpringBonesSettings?)value },
             (_, value, _) => ((SpringBonesSettings)value).Validate()),
+        new("morphTargets", "Morph targets", typeof(MorphTargetsSettings), config => config.MorphTargets,
+            (config, value) => config with { MorphTargets = (MorphTargetsSettings?)value },
+            (_, value, _) => ((MorphTargetsSettings)value).Validate()),
         new("hitboxes", "Hitboxes", typeof(HitboxesSettings), config => config.Hitboxes,
             (config, value) => config with { Hitboxes = (HitboxesSettings?)value },
             (_, value, _) => ((HitboxesSettings)value).Validate()),
         new("animator", "Animator", typeof(AnimatorSettings), config => config.Animator,
             (config, value) => config with { Animator = (AnimatorSettings?)value },
             (_, value, assets) => CheckAnimator((AnimatorSettings)value, assets)),
+        new("breakable", "Breakable", typeof(BreakableSettings), config => config.Breakable,
+            (config, value) => config with { Breakable = (BreakableSettings?)value },
+            (_, value, assets) => CheckBreakable((BreakableSettings)value, assets)),
         new("joint", "Physics joint", typeof(JointSettings), config => config.Joint,
             (config, value) => config with { Joint = (JointSettings?)value },
             (node, value, _) => CheckJoint(node, (JointSettings)value)),
@@ -408,6 +416,7 @@ internal static class ComponentEditing
     {
         CheckLight(settings.Color, settings.Intensity, settings.Range);
         CheckShadow(settings.ShadowResolution, settings.ShadowBias, settings.ShadowNormalBias, settings.ShadowSoftness, settings.ShadowNearPlane);
+        Range(settings.FogScattering, "fogScattering", 0, 100);
         LightProfileEditing.Check(settings.Profile, assets);
         if (settings.Cookie is not { Length: > 0 } cookie) return;
         var faces = cookie.Split(';');
@@ -421,6 +430,7 @@ internal static class ComponentEditing
         Range(settings.OuterAngle, "outerAngle", 0.001f, MathF.PI / 2 - 0.001f);
         Range(settings.InnerAngle, "innerAngle", 0, settings.OuterAngle);
         CheckShadow(settings.ShadowResolution, settings.ShadowBias, settings.ShadowNormalBias, settings.ShadowSoftness, settings.ShadowNearPlane);
+        Range(settings.FogScattering, "fogScattering", 0, 100);
         LightProfileEditing.Check(settings.Profile, assets);
         if (settings.Cookie is { Length: > 0 } cookie) assets.ValidateImage(cookie);
     }
@@ -1080,8 +1090,8 @@ internal static class ComponentEditing
         "meshRenderer" or "sprite" or "tilemap" or "material" or "decal" or "projector" or "mirror" or "camera" or "camera2D" or "virtualCamera" or "cameraShakeSource" or "worldText" or "paint" or "dynamicLayers" or "postVolume" or "reflectionProbe" => "Rendering",
         "directionalLight" or "pointLight" or "spotLight" or "areaLight" or "light2D" or "shadowCaster2D" => "Lighting",
         "particles" or "trail" or "flame" or "electricArc" or "water" or "ripple" or "weatherRegion" => "Effects",
-        "body" or "colliders" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" or "forceZone" or "cable" or "windZone" or "rigidBody2D" or "joint2D" or "character2D" => "Physics",
-        "animator" or "springBones" or "hitboxes" or "spriteAnimator" or "tween" or "path" or "follower" => "Animation",
+        "body" or "colliders" or "breakable" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" or "forceZone" or "cable" or "windZone" or "rigidBody2D" or "joint2D" or "character2D" => "Physics",
+        "animator" or "springBones" or "morphTargets" or "hitboxes" or "spriteAnimator" or "tween" or "path" or "follower" => "Animation",
         "navAgent" => "Navigation",
         "audio" or "acousticZone" or "video" => "Audio and video",
         "widget" or "worldCanvas" => "UI",
@@ -1186,6 +1196,8 @@ internal static class ComponentEditing
             "animator.culling" => "When not seen",
             "animator.holdPose" => "Hold between poses",
             "spriteAnimator.play" => "Play on start",
+            "meshRenderer.lodBias" => "Level of detail bias",
+            "meshRenderer.forcedLod" => "Forced level of detail",
             "springBones.ground" => "Stay above ground",
             "springBones.windInfluence" => "Scene wind",
             "spriteAnimator.clip" => "Start clip",
@@ -1225,6 +1237,7 @@ internal static class ComponentEditing
             "directionalLight.channels" or "pointLight.channels" or "spotLight.channels" or "areaLight.channels" => "Light channels",
             "directionalLight.shadowChannels" or "pointLight.shadowChannels" or "spotLight.shadowChannels" or "areaLight.shadowChannels" => "Casts shadows from",
             "pointLight.profile" or "spotLight.profile" => "Light profile (IES)",
+            "pointLight.fogScattering" or "spotLight.fogScattering" => "Scattering in fog",
             "pointLight.useProfileIntensity" or "spotLight.useProfileIntensity" => "Use the profile's candela",
             "cable.startNode" => "Start held by",
             "cable.startFree" => "Start hangs free",
@@ -1324,7 +1337,7 @@ internal static class ComponentEditing
     private static readonly Dictionary<string, string> Units = new[]
     {
         ("m", "cloth.width cloth.length flame.radius flame.height flame.lightRange flame.softnessDistance audio.referenceDistance "
-            + "audio.maxDistance body.radius body.height body.centerOfMassOffset "
+            + "audio.maxDistance breakable.radius body.radius body.height body.centerOfMassOffset "
             + "joint2D.anchor joint2D.connectedAnchor joint2D.length character2D.radius character2D.height character2D.stepOffset character2D.groundSnap character.radius character.height character.stepOffset trail.minDistance "
             + "trail.maxLength trail.width trail.softnessDistance particles.softnessDistance particles.startSize particles.endSize particles.maxStretch "
             + "electricArc.width electricArc.lightRange vehicle.wheelRadius vehicle.wheelbase vehicle.track vehicle.suspensionTravel "
@@ -1341,7 +1354,7 @@ internal static class ComponentEditing
         ("mm", "postVolume.focalLength"),
         ("f-stop", "postVolume.aperture"),
         ("stops", "postVolume.exposureCompensation"),
-        ("s", "character2D.coyoteTime character2D.jumpBuffer particles.lifetimeMin particles.lifetimeMax particles.velocityStretch trail.maxAge tween.duration tween.delay ripple.interval "
+        ("s", "character2D.coyoteTime character2D.jumpBuffer particles.lifetimeMin particles.lifetimeMax particles.velocityStretch trail.maxAge tween.duration tween.delay ripple.interval breakable.debrisLifetime breakable.debrisFade "
             + "electricArc.refreshSeconds model.startTime animator.startTime fluid.lifetime acousticZone.reverbDecay weatherRegion.transitionSeconds "
             + "virtualCamera.damping virtualCamera.headingDamping virtualCamera.collisionReturn virtualCamera.aimDamping cameraShakeSource.seconds "
             + "camera2D.lookAhead camera2D.lookAheadSmoothing camera2D.smoothing"),
@@ -1351,12 +1364,13 @@ internal static class ComponentEditing
         ("m²/s²", "body.sleepThreshold"),
         ("kg·m²", "body.inertiaTensor"),
         ("1/s", "postVolume.adaptationSpeedUp postVolume.adaptationSpeedDown water.flowRate water.linearDrag water.angularDrag"),
-        ("kg/m³", "water.density body.buoyancyDensity body.density"),
+        ("kg/m³", "water.density body.buoyancyDensity body.density breakable.density"),
         ("1/m", "water.absorption fluid.absorption"),
         ("particles/s", "fluid.emissionRate"),
         ("m/s²", "character2D.acceleration character2D.airAcceleration"),
         ("N", "character2D.pushForce joint2D.breakForce cable.stiffness cable.breakTension"),
         ("kg/m", "cable.massPerMeter"),
+        ("N·s", "breakable.strength"),
         ("kg", "rigidBody2D.mass character2D.mass body.mass vehicle.mass"),
         ("K", "flame.temperature"),
         ("N·m", "vehicle.peakTorque vehicle.brakeTorque vehicle.handbrakeTorque"),
@@ -1387,6 +1401,15 @@ internal static class ComponentEditing
         _ => key,
     };
 
+    private static void CheckBreakable(BreakableSettings settings, ProjectAssets assets)
+    {
+        settings.Validate();
+        // Anything else is a name that a script registers.
+        if (settings.Fracture is { } fracture && ProjectAssets.IsFracture(fracture)) assets.ReadFracture(fracture);
+        if (settings.InteriorMaterial is { Length: > 0 } inside) CheckMeshRenderer(new() { Material = inside }, assets);
+        if (settings.Surface is { } surface && ProjectAssets.IsSurfaceType(surface)) assets.ReadSurfaceType(surface);
+    }
+
     private static void CheckMeshRenderer(MeshRendererSettings settings, ProjectAssets assets)
     {
         if (settings.Mesh is { } mesh)
@@ -1401,6 +1424,8 @@ internal static class ComponentEditing
             else _ = assets.Read(mesh[4..hash]);
         }
         if (settings.Overrides is { } overrides) assets.ValidateOverrides(overrides);
+        Range(settings.LodBias, "lodBias", 0);
+        if (settings.ForcedLod is < 0) throw new ArgumentException("forcedLod must be 0 for the full mesh, a level after it, or null.");
         if (settings.Material is { } material)
         {
             if (material.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal)) assets.ReadMaterial(material[MaterialAssets.Prefix.Length..]);

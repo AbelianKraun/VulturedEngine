@@ -385,6 +385,35 @@ public sealed class AnimatorConstraintTests
     }
 
     [PhysXFact]
+    public void The_feet_of_a_character_print_where_they_come_down()
+    {
+        var stage = Standing(Feet(), (new(0, -0.5f, 0), new(4, 1, 4)));
+        var floor = stage.Scene.Root.Find("Block")!;
+        floor.Components = floor.Components! with { MeshRenderer = new() { GroundMarks = true }, Body = floor.Components.Body! with { Surface = "Mud" } };
+        stage.Root.Components = stage.Root.Components! with { Character = new() { Keyboard = false } };
+        using var run = new Run(stage);
+        run.Runtime.App.Surfaces.Types.Register("Mud", new() { Marks = SurfaceMarks.Mud });
+        stage.Scene.GroundMarks.Settings = new() { Enabled = true };
+        void Stand(int frames)
+        {
+            for (var frame = 0; frame < frames; frame++)
+            {
+                run.Runtime.App.GetCharacter(stage.Root)!.Move(Vector3.Zero, 1f / 60);
+                run.Advance(1);
+            }
+        }
+        Stand(20);
+        var marks = stage.Scene.GroundMarks;
+        Assert.True(marks.DepthAt(stage.At("Foot.L")) > 0.02f);
+        Assert.True(marks.DepthAt(stage.At("Foot.R")) > 0.02f);
+        Assert.True(marks.DepthAt(new(0, 0, 0)) <= 0);
+        // One print for each foot, however long they stand.
+        var samples = marks.Stats.Samples;
+        Stand(30);
+        Assert.Equal(samples, marks.Stats.Samples);
+    }
+
+    [PhysXFact]
     public void Soles_follow_a_slope_up_to_the_limit()
     {
         var stage = Standing(Feet());

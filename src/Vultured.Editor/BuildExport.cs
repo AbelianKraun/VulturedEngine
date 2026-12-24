@@ -326,7 +326,7 @@ internal static partial class BuildExport
         var found = new Dictionary<string, SceneFile>(StringComparer.Ordinal);
         var pending = new Queue<string>(ScriptLiterals(project).Where(text => !string.IsNullOrWhiteSpace(text)).Select(text => PrefabService.Key(text.Replace(@"\\", "/")))
             .Concat(extraAssets.Where(ProjectAssets.IsPrefab).Select(PrefabService.Key))
-            .Concat(assets.ListSurfaceTypes().Select(assets.ReadSurfaceType).SelectMany(type => new[] { type.ImpactPrefab, type.FootstepPrefab })
+            .Concat(assets.ListSurfaceTypes().Select(assets.ReadSurfaceType).SelectMany(type => new[] { type.ImpactPrefab, type.BreakPrefab, type.FootstepPrefab })
                 .Concat(scenes.SelectMany(file => file.Scene.SurfaceEffects.Responses).Select(response => response.Prefab))
                 .Where(key => !string.IsNullOrEmpty(key)).Select(key => PrefabService.Key(key!)))
             .Concat(scenes.SelectMany(file => PrefabFields(file.Scene))));

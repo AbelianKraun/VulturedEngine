@@ -139,6 +139,7 @@ public sealed unsafe partial class Renderer : IDisposable
         public Vector4 WeatherLook;
         public Vector4 WeatherRegionCount;
         public WeatherRegionArray WeatherRegions;
+        public GroundMarkUniforms GroundMarks;
 
         internal static FrameUniforms ForCamera(Camera camera, Extent2D extent)
         {
@@ -242,10 +243,10 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly List<RenderItem> _opaque = [];
     private readonly List<RenderItem>[] _shadowCasters = new List<RenderItem>[ShadowCascades.Count];
     private readonly Frustum[] _cascadeViews = new Frustum[ShadowCascades.Count];
-    private readonly List<(float DistanceSquared, RenderItem Item)> _transparent = [];
-    private readonly List<RenderItem> _transparentItems = [];
+    private readonly TransparentDraws _transparent = new();
     private readonly List<DrawBatch<RenderItem>> _opaqueBatches = [];
     private readonly List<DrawBatch<RenderItem>> _transparentBatches = [];
+    private readonly List<DrawBatch<RenderItem>> _weightedBatches = [];
     private readonly List<DrawBatch<RenderItem>>[] _shadowBatches = new List<DrawBatch<RenderItem>>[ShadowCascades.Count];
     private RenderTarget _depth;
     private RenderTarget? _resolvedDepth;
@@ -402,6 +403,10 @@ public sealed unsafe partial class Renderer : IDisposable
         _opaquePipeline = PipelineFactory.Create(gd, _pipelineLayout, mesh);
         _meshPipelineOptions = mesh;
         _transparentOptions = mesh with { DepthWrite = false, Blend = BlendMode.Alpha, FragmentVariant = 2 };
+        _weightedOptions = _transparentOptions with
+        {
+            FragmentShader = "mesh_weighted.frag", Blend = BlendMode.WeightedTransparency, SecondaryColorFormat = WeightedTransparencyPass.WeightFormat,
+        };
         _debug = new DebugPipelines(gd);
         _outlineHull = PipelineFactory.Create(gd, _pipelineLayout, mesh with
         {
@@ -583,6 +588,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _weatherState = weather?.At(camera.Position) ?? default;
         BeginCloudShadows(in environment, camera.Position);
         PrepareWind(in environment, camera.Position);
+        FollowGroundMarks(camera.Position);
         items = _rectQuads.Compose(items, rectLights);
 
         ref var frame = ref _frames[_frameIndex];
@@ -644,7 +650,7 @@ public sealed unsafe partial class Renderer : IDisposable
             var projectorsInView = PrepareProjectors(ref frame, ref uniforms, items, uint.MaxValue);
             UploadViewUniforms(in frame, in uniforms);
             lap = Timings.Lap("Uniforms, light clusters", lap);
-            Classify(items, camera, uniforms.ViewProjection, _pictureExtent);
+            Classify(items, camera, uniforms.ViewProjection, _pictureExtent, DebugViewOf(null));
             PrepareParticles(_frameIndex, camera, uniforms.ViewProjection, emitters, flames);
             PrepareTrails(_frameIndex, camera, uniforms.ViewProjection, trails);
             PrepareObjects(ref frame, rayItems: UseRayGeometry ? items : default);
@@ -674,6 +680,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _vk.ResetFences(_gd.Device, 1, in frame.InFlight);
         _gd.AdvanceFrame(); // The slot's previous frame has finished; free what only it could use.
         PrepareCustomShaders();
+        _weightedPass?.BeginFrame();
         _vk.ResetCommandBuffer(frame.Commands, 0);
         var capture = _pendingScreenshot is null ? null : BeginCapture();
         if (!useViews) Record(in frame, imageIndex, capture, camera, items, in uniforms);
@@ -722,7 +729,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
     /// <summary>Sorts the frame's items into the lists each pass draws, dropping what no pass can see.</summary>
     private void Classify(ReadOnlySpan<RenderItem> items, Camera camera, Matrix4x4 viewProjection, Extent2D extent,
-        Node? capturingMirror = null, bool countSceneOcclusion = true)
+        DebugView debugView = DebugView.Lit, Node? capturingMirror = null, bool countSceneOcclusion = true)
     {
         var cameraView = new Frustum(viewProjection);
         var cameraPosition = camera.Position;
@@ -737,6 +744,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _needsRefraction = _needsSubsurface = _needsSheen = false;
         var casterCount = 0;
         var sunShadows = _sunShadowChannels;
+        var weighted = WeightedTransparency.Applies(_settings, debugView);
         ParallaxObjects = TessellatedObjects = 0;
         foreach (var item in items)
         {
@@ -752,12 +760,12 @@ public sealed unsafe partial class Renderer : IDisposable
             var blended = item.MirrorNode is null && (item.Material.AlphaMode == AlphaMode.Blend || refracts);
             if (!blended && capturingMirror is null)
             {
-                if (_weatherFrustum is { } weatherView && weatherView.Intersects(bounds)) _weatherOccluders.Add(item);
+                if (_weatherFrustum is { } weatherView && weatherView.Intersects(bounds)) _weatherOccluders.Add(item.Shadow);
                 var casts = false;
                 for (var i = 0; i < _cascadeViews.Length; i++)
                 {
                     if ((item.LightChannels & sunShadows) == 0 || !_cascadeViews[i].Intersects(bounds)) continue;
-                    _shadowCasters[i].Add(item);
+                    _shadowCasters[i].Add(item.Shadow);
                     casts = true;
                 }
                 if (casts) casterCount++;
@@ -778,12 +786,11 @@ public sealed unsafe partial class Renderer : IDisposable
             _needsSheen |= layers.SheenColor != Vector3.Zero;
             _needsSubsurface |= !blended && layers.Subsurface;
             if (blended)
-                _transparent.Add((Vector3.DistanceSquared(cameraPosition, bounds.Center), item));
+                _transparent.Add(in item, Vector3.DistanceSquared(cameraPosition, bounds.Center), weighted, refracts);
             else
                 _opaque.Add(item);
         }
-        // Farthest first, so nearer transparent surfaces blend over the ones behind them.
-        _transparent.Sort(static (a, b) => b.DistanceSquared.CompareTo(a.DistanceSquared));
+        _transparent.Sort();
         Stats = new RenderStats(items.Length, _opaque.Count + _transparent.Count, casterCount) { OcclusionCulled = occlusionCulled, LightmappedObjects = lightmaps };
     }
 
@@ -794,9 +801,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private void PrepareObjects(ref Frame frame, bool prepareSkin = true, ReadOnlySpan<RenderItem> rayItems = default)
     {
         if (prepareSkin) _skinning.Packing.Clear();
-        _transparentItems.Clear();
-        foreach (var (_, item) in _transparent) _transparentItems.Add(item);
-        var total = _opaque.Count + _transparentItems.Count + _weatherOccluders.Count;
+        var total = _opaque.Count + _transparent.Count + _weatherOccluders.Count;
         foreach (var casters in _shadowCasters) total += casters.Count;
         foreach (var pass in _localShadowPasses) total += pass.Casters.Count;
         foreach (var pass in _projectorShadows) total += pass.Casters.Count;
@@ -805,7 +810,8 @@ public sealed unsafe partial class Renderer : IDisposable
         var data = new Span<ObjectData>(frame.Objects.Map(), frame.ObjectCapacity);
         var next = 0;
         var drawCalls = AppendBatches(_opaque, _opaqueBatches, data, ref next)
-            + AppendBatches(_transparentItems, _transparentBatches, data, ref next);
+            + AppendBatches(_transparent.Sorted, _transparentBatches, data, ref next)
+            + AppendBatches(_transparent.Weighted, _weightedBatches, data, ref next);
         for (var i = 0; i < _shadowCasters.Length; i++)
             drawCalls += AppendBatches(_shadowCasters[i], _shadowBatches[i], data, ref next);
         foreach (var pass in _localShadowPasses)
@@ -845,7 +851,7 @@ public sealed unsafe partial class Renderer : IDisposable
             instance.NormalRow1.W = item.Layers is null ? 0 : 1;
             instance.NormalRow2.W = BitConverter.UInt32BitsToSingle(item.LightChannels);
             instance.Displacement = EffectiveDisplacement(item.Material);
-            instance.Mapping = item.Mapping(Now);
+            instance.Mapping = item.Mapping(Now).WithGroundMarks(item.GroundMarks);
             instance.Surface = SurfaceConstants.For(in item);
             instance.PreviousDisplacement = item.MotionKey is { } motionKey
                 && _previousDisplacement.TryGetValue(motionKey, out var relief) && ReferenceEquals(relief.Map, item.Material.HeightMap)
@@ -965,6 +971,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _vk.BeginCommandBuffer(cmd, in beginInfo).ThrowOnError("vkBeginCommandBuffer");
         _profiler.BeginFrame(cmd, _frameIndex);
         _terrain.RecordUploads(cmd, _frameIndex);
+        RecordGroundMarks(cmd);
         _terrain.RecordGrassInteraction(cmd, _frameIndex, _motionSeconds, in _wind, _profiler);
         if (_gd.HasTextureUpdates)
         {
@@ -1128,7 +1135,8 @@ public sealed unsafe partial class Renderer : IDisposable
         var drawEffects = (!data || debugView == DebugView.Overdraw)
             && (Stats.Particles > 0 || Stats.TrailDraws > 0 || _flames.HasInstances || HasWeatherEffects);
         var finalDepth = !reflection && (CustomPostPassCount > 0 || _underwater.Body is not null) && !data;
-        var storeDepth = drawEffects || finalDepth;
+        var weighted = _weightedBatches.Count > 0;
+        var storeDepth = drawEffects || finalDepth || weighted;
         var water = !reflection && _water is { Active: true } activeWater ? activeWater : null;
         var fluids = !reflection && drawFluids && !data && _fluids is { Active: true } activeFluids ? activeFluids : null;
         var opaque = water is not null || fluids is not null ? OpaqueInputs : null;
@@ -1149,7 +1157,7 @@ public sealed unsafe partial class Renderer : IDisposable
             color.LoadOp = AttachmentLoadOp.Clear;
             color.ClearValue = new ClearValue(debugView == DebugView.Overdraw ? Black : DataBackground);
         }
-        if (!drawEffects) SetSceneColorResolve(cmd, hdr, multisampledColor, ref color);
+        if (!drawEffects && !weighted) SetSceneColorResolve(cmd, hdr, multisampledColor, ref color);
         var depth = new RenderingAttachmentInfo
         {
             SType = StructureType.RenderingAttachmentInfo,
@@ -1184,7 +1192,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _vk.CmdBeginRendering(cmd, in renderingInfo);
         SetViewport(cmd, hdr.Extent);
 
-        if (drawSurfaces) DrawSurfaceBatches(cmd, _opaqueBatches, transparent: false);
+        if (drawSurfaces) DrawSurfaceBatches(cmd, _opaqueBatches, MeshPass.Forward);
         _profiler.End(cmd, scope);
 
         if (terrainVisible && drawSurfaces) _terrain.Record(cmd, _profiler);
@@ -1268,7 +1276,23 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         scope = _profiler.Begin(cmd, "Transparent");
-        if (drawSurfaces) DrawSurfaceBatches(cmd, _transparentBatches, transparent: true);
+        if (drawSurfaces) DrawSurfaceBatches(cmd, _transparentBatches, MeshPass.Transparent);
+        if (weighted)
+        {
+            _vk.CmdEndRendering(cmd);
+            RecordWeightedLayers(cmd, hdr.Extent, depthTarget);
+            sceneColor.BeginWrite(cmd, keepContents: true);
+            depthTarget.BeginWrite(cmd, keepContents: true);
+            color.LoadOp = depth.LoadOp = AttachmentLoadOp.Load;
+            depth.ResolveMode = ResolveModeFlags.None; // The surfaces that write depth are done, so it is resolved already.
+            depth.ResolveImageView = default;
+            depth.ResolveImageLayout = ImageLayout.Undefined;
+            if (!drawEffects) SetSceneColorResolve(cmd, hdr, multisampledColor, ref color);
+            _vk.CmdBeginRendering(cmd, in renderingInfo);
+            SetViewport(cmd, hdr.Extent);
+            _weightedPass!.Composite(cmd);
+            _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _pipelineLayout, 0, 1, in frameSet, 0, null);
+        }
         _profiler.End(cmd, scope);
         if (drawSurfaces) RecordSprites(cmd);
         if (debugView == DebugView.LitWireframe) RecordEdges(cmd, terrainVisible);
@@ -1396,14 +1420,14 @@ public sealed unsafe partial class Renderer : IDisposable
             var materialSet = overrideSet ?? (material.ViewImage is { } view ? ViewMaterialSet(view) : material.DescriptorSet);
             _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _pipelineLayout, 1, 1, in materialSet, 0, null);
         }
-        if (item.Skin is not null || !ReferenceEquals(item.Mesh, boundMesh))
+        if (item.IsDeformed || !ReferenceEquals(item.Mesh, boundMesh))
         {
-            var (vertexBuffer, offset) = item.Skin is null
+            var (vertexBuffer, offset) = !item.IsDeformed
                 ? (item.Mesh.VertexBufferFor(_frameIndex).Handle, 0ul)
                 : _skinning.Vertices(_frameIndex, in item);
             _vk.CmdBindVertexBuffers(cmd, 0, 1, in vertexBuffer, in offset);
             _vk.CmdBindIndexBuffer(cmd, item.Mesh.IndexBufferFor(_frameIndex).Handle, 0, IndexType.Uint32);
-            boundMesh = item.Skin is null ? item.Mesh : null;
+            boundMesh = item.IsDeformed ? null : item.Mesh;
         }
 
         var constants = new ObjectConstants
@@ -1431,8 +1455,11 @@ public sealed unsafe partial class Renderer : IDisposable
             constants.Outline.W = Math.Clamp(mirror.Roughness, 0, 1);
             size = (uint)sizeof(ObjectConstants);
         }
+        // For the debug view that colours by level: 0 for a mesh without levels.
+        if (item.Mesh.Lods.Count > 0) constants.Features |= (uint)(item.Lod + 1) << 16;
         _vk.CmdPushConstants(cmd, _pipelineLayout, AllStages, 0, size, &constants);
-        _vk.CmdDrawIndexed(cmd, item.Mesh.IndexCount, (uint)batch.InstanceCount, 0, 0, (uint)batch.FirstInstance);
+        var (firstIndex, indexCount) = item.Mesh.Range(item.Lod);
+        _vk.CmdDrawIndexed(cmd, indexCount, (uint)batch.InstanceCount, firstIndex, 0, (uint)batch.FirstInstance);
     }
 
     private void SetViewport(CommandBuffer cmd, Extent2D extent) => SetViewport(cmd, new Rect2D(default, extent));
@@ -1703,6 +1730,8 @@ public sealed unsafe partial class Renderer : IDisposable
         _debug.Dispose();
         _vk.DestroyPipeline(_gd.Device, _opaquePipeline, null);
         _vk.DestroyPipeline(_gd.Device, _transparentPipeline, null);
+        if (_weightedPipeline.Handle != 0) _vk.DestroyPipeline(_gd.Device, _weightedPipeline, null);
+        _weightedPass?.Dispose();
         _vk.DestroyPipeline(_gd.Device, _shadowPipeline, null);
         _vk.DestroyPipeline(_gd.Device, _shadowMaskPipeline, null);
         _vk.DestroyPipeline(_gd.Device, _skyPipeline, null);

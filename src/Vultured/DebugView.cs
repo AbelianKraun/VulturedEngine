@@ -40,6 +40,10 @@ public enum DebugView
     LightmapDensity,
     /// <summary>Point, spot and area lights and projectors that reach each pixel, from blue (1) to red (8 and up). Dark without any.</summary>
     LightComplexity,
+    /// <summary>How deep the marks in snow, mud and sand are, from blue to red (15 cm), and their raised rims in white; see <see cref="Scene.GroundMarks"/>.</summary>
+    GroundMarks,
+    /// <summary>The level of detail each mesh is drawn with: blue for the full mesh, then cyan, green, yellow and red. Grey for a mesh without levels.</summary>
+    MeshLod,
 }
 
 /// <summary>What the renderers and the command lines share about <see cref="DebugView"/>.</summary>
@@ -63,7 +67,8 @@ internal static class DebugViews
 
     /// <summary>What the browser player draws: the views its shaders have from values they already compute, and the lit scene for the others.</summary>
     internal static DebugView ForBrowser(this DebugView view) => view is DebugView.Unlit or DebugView.Normals or DebugView.Roughness
-        or DebugView.Metallic or DebugView.AmbientOcclusion or DebugView.Depth or DebugView.LightingOnly or DebugView.LightComplexity
+        or DebugView.Metallic or DebugView.AmbientOcclusion or DebugView.Depth or DebugView.LightingOnly or DebugView.LightComplexity or DebugView.GroundMarks
+        or DebugView.MeshLod
             ? view : DebugView.Lit;
 
     /// <summary>Reads a name in any case, with or without dashes: LitWireframe, lit-wireframe.</summary>

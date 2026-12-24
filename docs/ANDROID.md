@@ -81,16 +81,16 @@ In code this is an `UnsupportedGpuException`. The checks run before any script d
 | Format `D32Sfloat` | Depth attachment, sampled, linear filtering | Depth, and soft edges of shadow maps |
 | Format `R16G16B16A16Sfloat` | Blending, linear filtering, storage image | HDR color, fog, sky and ocean |
 | `maxBoundDescriptorSets` | 4 | Frame, material, custom shader, mirror |
-| `maxPerStageDescriptorSamplers` | 68 | Textures of a scene pass |
-| `maxPerStageDescriptorSampledImages` | 68 | Textures of a scene pass |
+| `maxPerStageDescriptorSamplers` | 69 | Textures of a scene pass |
+| `maxPerStageDescriptorSampledImages` | 69 | Textures of a scene pass |
 | `maxPerStageDescriptorStorageBuffers` | 10 | Lights, clusters, decals, layers and 2D lights |
-| `maxPerStageResources` | 81 | All of the above together |
+| `maxPerStageResources` | 82 | All of the above together |
 | `maxFragmentCombinedOutputResources` | 10 | Storage buffers and outputs of the mesh prepass |
 | `maxPushConstantsSize` | 128 | Values of one draw |
 | `maxUniformBufferRange` | 16384 | Values of one frame |
 | `maxComputeWorkGroupInvocations` | 128 | The ocean's Fourier transform |
 
-- The layouts hold 68 textures, but no shader samples more than 61 of them. A GPU that allows 61 to 67, such as the many Windows GPUs that report 64, starts with a warning.
+- The layouts hold 69 textures, but no shader samples more than 62 of them. A GPU that allows 62 to 68, such as the many Windows GPUs that report 64, starts with a warning.
 - To try a GPU that lacks something, set `VULTURED_ALLOW_UNSUPPORTED_GPU=1`. The message becomes a warning. The driver can still fail or crash.
 - Ray queries, tessellation, BC textures, anisotropic filtering, wireframe and MSAA are optional.
 - Images up to 4096 pixels, 256 array layers and the other formats in use are what every Vulkan driver has, so they are not checked.

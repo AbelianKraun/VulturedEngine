@@ -16,12 +16,14 @@ A debug view shows one value of the scene in place of the lit picture. Use it to
 | `AmbientOcclusion` | The material's occlusion times the screen-space occlusion, if the scene has that on |
 | `Overdraw` | How many times a pixel is shaded: every layer adds light |
 | `LightComplexity` | Point, spot and area lights and projectors that reach a pixel: dark 0, blue 1, green 4 to 5, red 8 and more |
+| `GroundMarks` | Depth of the [marks in soft ground](GROUND_MARKS.md): blue shallow, red 15 cm, white on a raised rim |
 | `ShadowCascades` | The sun shadow cascade: red, green, blue and yellow from the nearest; darker in shadow, grey beyond the shadow distance |
 | `MipLevel` | The mip of the base texture: blue 0, red 8 and more |
 | `TexelDensity` | Texels of the base texture per metre: blue 16, green 256, red 4096 |
 | `LightmapDensity` | Texels of the baked lightmap per metre: blue 1, red 128 |
+| `MeshLod` | The [level of detail](MODELS.md#levels-of-detail) of each mesh: blue for the full mesh, then cyan, green, yellow and red for the fourth and simpler ones. Grey for a mesh without levels |
 
-Grey in the last three means that the surface has no texture or lightmap. A material with a shader of its own is grey in `MipLevel` and `TexelDensity` too, because no single texture stands for it.
+Grey in `MipLevel`, `TexelDensity` and `LightmapDensity` means that the surface has no texture or lightmap. A material with a shader of its own is grey in `MipLevel` and `TexelDensity` too, because no single texture stands for it.
 
 ## Turn one on
 
@@ -40,7 +42,7 @@ For a single run, `--debug-view overdraw` works for the Sandbox and for `play` a
 
 - The views that show a value skip the sky, clouds, liquids, outlines, lens effects, custom post passes, exposure, bloom and tone mapping. A roughness of 0.5 reads 128 in a screenshot. `LitWireframe` and `LightingOnly` keep them, because they are lit pictures.
 - Particles, trails, flames, rain and electric arcs show only in `Overdraw`, `Lit`, `LitWireframe` and `LightingOnly`.
-- Transparent surfaces blend their value with what is behind them.
+- Transparent surfaces blend their value with what is behind them, sorted by distance also in a scene with [weighted blended transparency](TRANSPARENCY.md). `Lit` and `LitWireframe` show the average.
 - `MotionVectors` covers opaque surfaces, which are the ones motion blur reads.
 - `MipLevel` is computed from the texture coordinates. Anisotropic filtering can read a sharper mip on a surface seen at a low angle.
 - `Overdraw` counts the layers that pass the depth test, in the order the scene draws them.

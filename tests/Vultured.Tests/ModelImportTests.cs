@@ -139,10 +139,10 @@ public sealed class ModelImportTests : IDisposable
 
         var required = Write("required.gltf", document =>
         {
-            document["extensionsUsed"]!.AsArray().Add("KHR_draco_mesh_compression");
-            document["extensionsRequired"] = new JsonArray("KHR_draco_mesh_compression");
+            document["extensionsUsed"]!.AsArray().Add("EXT_unknown_compression");
+            document["extensionsRequired"] = new JsonArray("EXT_unknown_compression");
         });
-        Assert.Contains("KHR_draco_mesh_compression", Assert.Throws<NotSupportedException>(() => GltfImporter.Import(required)).Message);
+        Assert.Contains("EXT_unknown_compression", Assert.Throws<NotSupportedException>(() => GltfImporter.Import(required)).Message);
     }
 
     [Fact]
@@ -475,7 +475,8 @@ public sealed class ModelImportTests : IDisposable
         var model = Import(path);
 
         Assert.Equal(plain.Materials.Select(material => material.BaseColorImage), model.Materials.Select(material => material.BaseColorImage));
-        Assert.Contains(model.Notes, note => note.Kind == ModelNoteKind.Warning && note.Message.Contains(extension));
+        // Nothing is lost with a format that is read, or for which the PNG stands in.
+        Assert.Equal(extension == "MSFT_texture_dds", model.Notes.Any(note => note.Kind == ModelNoteKind.Warning && note.Message.Contains(extension)));
     }
 
     [Fact]

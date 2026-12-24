@@ -27,6 +27,16 @@ public sealed partial class Mesh
     internal ulong BakeHash => _bakeHash ??= Source is { } source ? BakeMesh.Hash(source) : 0;
 
     internal SkinGeometry? Skin { get; }
+    private MorphBuffers? _morphBuffers;
+
+    /// <summary>The GPU side of <see cref="Morphs"/>, uploaded when a frame first blends them and again after an edit.</summary>
+    internal MorphBuffers MorphBuffers()
+    {
+        if (_morphBuffers is { } known && known.Version == _version && ReferenceEquals(known.Geometry, Morphs)) return known;
+        _morphBuffers?.Dispose();
+        return _morphBuffers = new(Device(), this, Morphs!);
+    }
+
     /// <summary>Set by tests, which have no GPU for <see cref="Skin"/>.</summary>
     internal SkinBounds? SkinBounds { get => field ?? Skin?.Bounds; set; }
     internal ulong SortKey => (_vertices ?? _frames?[0].Vertices)?.Handle.Handle ?? 0;
@@ -56,9 +66,12 @@ public sealed partial class Mesh
     }
 
     /// <summary>A read-only mesh over <paramref name="data"/>, uploaded now. The data is kept as <see cref="Source"/> for ray queries.</summary>
-    public static Mesh Create(GraphicsDevice gd, MeshData data) =>
-        new(gd, CollectionsMarshal.AsSpan(data.Vertices), CollectionsMarshal.AsSpan(data.Indices),
-            CollectionsMarshal.AsSpan(data.SkinWeights)) { Source = data };
+    public static Mesh Create(GraphicsDevice gd, MeshData data) => Create(gd, data, null);
+
+    /// <param name="morphWeights">What the file gives the morph targets where nothing else does.</param>
+    internal static Mesh Create(GraphicsDevice gd, MeshData data, IReadOnlyList<float>? morphWeights) =>
+        new(gd, CollectionsMarshal.AsSpan(data.Vertices), WithLods(data),
+            CollectionsMarshal.AsSpan(data.SkinWeights)) { Source = data, IndexCount = (uint)data.Indices.Count, Lods = data.Lods, Morphs = MorphGeometry.Create(data.Vertices.Count, data.MorphTargets, morphWeights) };
 
     partial void GeometryChanged() => _bakeHash = null;
 
@@ -79,7 +92,7 @@ public sealed partial class Mesh
             var data = Source!;
             // Vulkan has no empty buffers: an empty mesh uploads one unused element.
             ReadOnlySpan<Vertex> vertices = data.Vertices.Count == 0 ? [default] : CollectionsMarshal.AsSpan(data.Vertices);
-            ReadOnlySpan<uint> indices = data.Indices.Count == 0 ? [0u] : CollectionsMarshal.AsSpan(data.Indices);
+            var indices = data.Indices.Count == 0 ? [0u] : WithLods(data);
             var (oldVertices, oldIndices) = (_vertices, _indices);
             _vertices = GpuBuffer.CreateWithData(gd, vertices, BufferUsageFlags.VertexBufferBit | RayGeometry.Usage(gd), "Editable vertices");
             _indices = GpuBuffer.CreateWithData(gd, indices, BufferUsageFlags.IndexBufferBit | RayGeometry.Usage(gd), "Editable indices");
@@ -107,7 +120,7 @@ public sealed partial class Mesh
             var gd = Device();
             var data = Source!;
             Write(gd, ref frame.Vertices, CollectionsMarshal.AsSpan(data.Vertices), BufferUsageFlags.VertexBufferBit, "Dynamic vertices");
-            Write(gd, ref frame.Indices, CollectionsMarshal.AsSpan(data.Indices), BufferUsageFlags.IndexBufferBit, "Dynamic indices");
+            Write(gd, ref frame.Indices, WithLods(data), BufferUsageFlags.IndexBufferBit, "Dynamic indices");
             frame.Version = _version;
         }
         return (frame.Vertices!, frame.Indices!);
@@ -156,5 +169,7 @@ public sealed partial class Mesh
             frame.Indices?.Dispose();
         }
         Skin?.Source.Dispose();
+        _morphBuffers?.Dispose();
+        _morphBuffers = null;
     }
 }

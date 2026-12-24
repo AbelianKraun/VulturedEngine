@@ -2,6 +2,8 @@
 
 #include "lights.glsl"
 #include "cloud_shadow.glsl"
+#define GROUND_MARK_SURFACE
+#include "ground_marks.glsl"
 layout(std430, set = 0, binding = 4) readonly buffer ClusterRanges { uvec2 clusterRanges[]; }; // x = offset, y = count
 layout(std430, set = 0, binding = 5) readonly buffer ClusterIndices { uint clusterIndices[]; };
 
@@ -193,27 +195,9 @@ float sunVisibility(vec3 worldPosition, vec3 N, float viewDepth) {
     return clouds * mix(1.0, visibility, fade);
 }
 
-
-#ifndef VOLUMETRIC_FOG_COMPUTE
-// Surface lighting shared by mesh, terrain, grass and vegetation.
-// Cook-Torrance BRDF, split-sum image-based lighting, the shadowed sun and the clustered point, spot and rectangular
-// lights (with cookies and area-light images), all as functions of a world-space position so any fragment shader can
-// light its surface.
-
 // Shadow maps of point, spot and area lights. Every map is a square tile of one atlas; LocalShadowPlanner.cs decides
 // which lights have one and Renderer.LocalShadows.cs draws them.
-//
-// Soft shadows follow percentage-closer soft shadows: find how far the occluders near the line to the light are, derive
-// the width of the penumbra from that distance and the size of the light, and filter over that width. Every sample is
-// compared with the plane of the receiver, so wide filters do not make a tilted surface shadow itself.
-
 layout(set = 0, binding = 29) uniform sampler2DArrayShadow localShadowAtlas;
-layout(set = 0, binding = 39) uniform sampler2DArray localShadowDepth;
-
-// The search assumes no occluder nearer the light than 40% of the way; closer ones get this softness too.
-const float SHADOW_SEARCH = 1.5;
-// Widest search and penumbra, as a fraction of the half-width of a map.
-const float SHADOW_MAX_WIDTH = 0.3;
 
 // A point light has six consecutive 90 degree views in +X, -X, +Y, -Y, +Z, -Z order.
 int pointShadowFace(vec3 direction) {
@@ -226,6 +210,53 @@ int pointShadowFace(vec3 direction) {
 int localShadowTile(LocalShadow shadow, vec3 direction) {
     return int(shadow.projection.x) + (shadow.projection.y > 0.5 ? pointShadowFace(direction) : 0);
 }
+
+// How much of its shadow a light keeps at a point: less towards the shadow distance and towards the edge of a cone's map.
+// clip = the point in the map.
+float localShadowStrength(LocalShadow shadow, vec4 clip, float eyeDistance) {
+    if (clip.w <= 0.0) return 0.0; // Behind a spot or area light.
+    float strength = 1.0 - smoothstep(0.8 * shadow.sourceX.w, shadow.sourceX.w, eyeDistance);
+    if (shadow.projection.y < 0.5) {
+        vec2 edge = abs(clip.xy) / clip.w;
+        strength *= 1.0 - smoothstep(0.95, 1.0, max(edge.x, edge.y));
+    }
+    return strength;
+}
+
+#ifdef VOLUMETRIC_FOG_COMPUTE
+// Share of a light that reaches a point in the air, which needs no bias. The light has a shadow map.
+float airShadowVisibility(Light light, vec3 position) {
+    LocalShadow shadow = frame.localShadows[int(light.axisB.w) - 1];
+    vec3 fromLight = position - light.positionRange.xyz;
+    ShadowTile tile = frame.shadowTiles[localShadowTile(shadow, fromLight)];
+    vec4 clip = tile.viewProjection * vec4(fromLight, 0.0);
+    float strength = localShadowStrength(shadow, clip, length(position - frame.cameraPosition.xyz));
+    if (strength <= 0.0) return 1.0;
+    // Bilinear reads stay inside the tile.
+    float inset = 0.5 / shadow.filterSize.x;
+    vec2 uv = clamp(clip.xy / clip.w * 0.5 + 0.5, inset, 1.0 - inset);
+    float depth = shadow.projection.z + shadow.projection.w / clip.w;
+    float lit = textureGrad(localShadowAtlas, vec4(tile.rect.xy + uv * tile.rect.z, tile.rect.w, min(depth, 1.0)), vec2(0), vec2(0));
+    return mix(1.0, lit, strength);
+}
+#endif
+
+#ifndef VOLUMETRIC_FOG_COMPUTE
+// Surface lighting shared by mesh, terrain, grass and vegetation.
+// Cook-Torrance BRDF, split-sum image-based lighting, the shadowed sun and the clustered point, spot and rectangular
+// lights (with cookies and area-light images), all as functions of a world-space position so any fragment shader can
+// light its surface.
+
+// Soft shadows follow percentage-closer soft shadows: find how far the occluders near the line to the light are, derive
+// the width of the penumbra from that distance and the size of the light, and filter over that width. Every sample is
+// compared with the plane of the receiver, so wide filters do not make a tilted surface shadow itself.
+
+layout(set = 0, binding = 39) uniform sampler2DArray localShadowDepth;
+
+// The search assumes no occluder nearer the light than 40% of the way; closer ones get this softness too.
+const float SHADOW_SEARCH = 1.5;
+// Widest search and penumbra, as a fraction of the half-width of a map.
+const float SHADOW_MAX_WIDTH = 0.3;
 
 // The rays from a light around the receiver, ray + x * axisX + y * axisY, projected into its map once: the clip
 // coordinates (x, y, w) and the facing of the receiver's plane are linear in the offset. Only a point light, whose rays
@@ -294,20 +325,14 @@ float localShadowVisibility(Light light, vec3 position, vec3 normal, vec3 toLigh
     int slot = int(light.axisB.w) - 1;
     if (slot < 0) return 1.0;
     LocalShadow shadow = frame.localShadows[slot];
-    float shadowDistance = shadow.sourceX.w;
     float eyeDistance = length(position - frame.cameraPosition.xyz);
-    if (eyeDistance >= shadowDistance) return 1.0;
+    if (eyeDistance >= shadow.sourceX.w) return 1.0;
 
     vec3 lightPosition = light.positionRange.xyz;
     vec3 fromLight = position - lightPosition;
     mat4 view = frame.shadowTiles[localShadowTile(shadow, fromLight)].viewProjection;
     vec4 clip = view * vec4(fromLight, 0.0);
-    if (clip.w <= 0.0) return 1.0; // Behind a spot or area light.
-    float strength = 1.0 - smoothstep(0.8 * shadowDistance, shadowDistance, eyeDistance);
-    if (shadow.projection.y < 0.5) {
-        vec2 edge = abs(clip.xy) / clip.w;
-        strength *= 1.0 - smoothstep(0.95, 1.0, max(edge.x, edge.y));
-    }
+    float strength = localShadowStrength(shadow, clip, eyeDistance);
     if (strength <= 0.0) return 1.0;
 
     // Move the receiver off its surface. Both offsets are in world units and stay bounded at grazing angles.
@@ -533,12 +558,16 @@ const int DEBUG_MIP_LEVEL = 13;
 const int DEBUG_TEXEL_DENSITY = 14;
 const int DEBUG_LIGHTMAP_DENSITY = 15;
 const int DEBUG_LIGHT_COMPLEXITY = 16;
+const int DEBUG_GROUND_MARKS = 17;
+const int DEBUG_MESH_LOD = 18;
 
 // What applySurfaceAtmosphere returns in place of the lit colour, linear.
 vec3 debugPicture = vec3(0.0);
 // Set by debugTexture; negative where the surface has no texture.
 float debugMip = -1.0;
 float debugTexels = -1.0;
+// Set by the shaders of meshes; negative for what has no levels of detail.
+int debugLod = -1;
 
 // The values are written for an sRGB target, so a value of 0.5 reads 128 in a screenshot.
 vec3 debugDisplay(vec3 value) {
@@ -1057,12 +1086,21 @@ vec3 debugSurface(vec3 position, vec3 N, vec3 shadowNormal, float metallic, floa
     }
     if (debugView == DEBUG_MIP_LEVEL) return debugMip < 0.0 ? none : debugDisplay(debugRamp(debugMip / 8.0));
     if (debugView == DEBUG_TEXEL_DENSITY) return debugTexels < 0.0 ? none : debugDisplay(debugRamp((log2(max(debugTexels, 1e-6)) - 4.0) / 8.0));
+    if (debugView == DEBUG_MESH_LOD) return debugLod < 0 ? none : debugDisplay(debugRamp(float(debugLod) / 4.0));
     if (debugView == DEBUG_LIGHTMAP_DENSITY) {
 #ifdef MESH_LIGHTMAP
         float texels = debugDensity(dFdx(lightmapUv), dFdy(lightmapUv), vec2(textureSize(bakedLightmap, 0)), position);
         if (hasBakedDiffuse()) return debugDisplay(debugRamp(log2(max(texels, 1.0)) / 7.0));
 #endif
         return none;
+    }
+
+    if (debugView == DEBUG_GROUND_MARKS) { // Blue to red with the depth of a mark up to 15 cm, white on a raised rim.
+        float light = 0.35 + 0.65 * max(N.y, 0.0);
+        float height = takesGroundMarks ? textureGrad(groundMarkMap, position.xz * frame.groundMarks.x,
+            dFdx(position.xz) * frame.groundMarks.x, dFdy(position.xz) * frame.groundMarks.x).r * groundMarkFade(position.xz) : 0.0;
+        if (height < -0.001) return debugDisplay(debugRamp(-height / 0.15) * light);
+        return debugDisplay(mix(vec3(0.16), vec3(1.0), clamp(height / 0.04, 0.0, 1.0)) * light);
     }
 
     float viewDepth = surfaceViewDepth(position, (frame.viewProjection * vec4(position, 1.0)).w);
@@ -1578,13 +1616,14 @@ void main() {
         vec2 dx, dy;
         mappedGradients(dx, dy);
         debugTexture(albedoTexture, dx, dy, surfacePosition);
+        debugLod = int(object.features >> MESH_LOD_SHIFT) - 1;
         vec3 color = lightSurface(surfacePosition, s.n, normalize(surfaceGeometricNormal), s.albedo, s.metallic, s.roughness, occlusion);
         color += objects.data[instanceIndex].emissive.rgb * sampleSurface(emissiveTexture).rgb;
         outColor = vec4(applySurfaceAtmosphere(color, surfacePosition), base.a);
         return;
     }
     SurfaceLight light;
-    if (surfacePass == 3 && object.features == 0u && s.ior == 1.5) {
+    if (surfacePass == 3 && (object.features & SURFACE_FEATURES) == 0u && s.ior == 1.5) {
         vec3 ambientDiffuse, directDiffuse;
         environment(surfacePosition, s.albedo, s.metallic, s.roughness, s.n, s.v, ambientDiffuse);
         directLighting(surfacePosition, s.n, normalize(surfaceGeometricNormal), s.v, s.albedo, s.metallic, s.roughness, vec4(-1.0), directDiffuse);

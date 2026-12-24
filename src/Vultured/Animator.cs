@@ -26,7 +26,7 @@ public sealed partial class Animator
     public Animator(ModelInstance model)
     {
         Model = model;
-        _blend = new PoseBlend(model.Rig.Count);
+        _blend = new PoseBlend(model.Rig);
         _events = [.. model.Clips.Select(clip => (IReadOnlyList<AnimationMarker>)[.. clip.Events.OrderBy(marker => marker.Time)])];
         Base = new AnimatorLayer(this, "Base", additive: false);
         _layers.Add(Base);

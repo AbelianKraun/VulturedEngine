@@ -91,6 +91,8 @@ public sealed record SurfaceType
     /// <summary>Seconds before a prefab of this surface goes back to its pool.</summary>
     public float PrefabLifetime { get; init; } = 2;
     public SurfaceDecal? ImpactDecal { get; init; }
+    /// <summary>How soft the ground is under feet, wheels and bodies, with <see cref="Scene.GroundMarks"/>. Null is hard: it takes no marks.</summary>
+    public SurfaceMarks? Marks { get; init; }
 
     /// <exception cref="InvalidDataException">The text is not a surface type.</exception>
     public static SurfaceType Parse(string json)
@@ -122,6 +124,7 @@ public sealed record SurfaceType
         Slides.Validate("Slides");
         Breaks.Validate("Breaks");
         ImpactDecal?.Validate();
+        Marks?.Validate();
     }
 }
 

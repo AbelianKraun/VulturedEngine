@@ -181,10 +181,14 @@ public static class GltfWriter
             return json;
         }
 
-        private JsonObject Mesh(ImportedMesh mesh) => new()
+        private JsonObject Mesh(ImportedMesh mesh)
         {
-            ["name"] = mesh.Name, ["primitives"] = new JsonArray([.. mesh.Primitives.Select(Primitive)]),
-        };
+            var json = new JsonObject { ["name"] = mesh.Name, ["primitives"] = new JsonArray([.. mesh.Primitives.Select(Primitive)]) };
+            var targets = mesh.Primitives.Count > 0 ? mesh.Primitives[0].MorphTargets : [];
+            if (targets.Any(target => target.Name.Length > 0))
+                json["extras"] = new JsonObject { ["targetNames"] = new JsonArray([.. targets.Select(target => (JsonNode)target.Name)]) };
+            return json;
+        }
 
         private JsonObject Primitive(ImportedPrimitive primitive)
         {

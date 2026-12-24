@@ -9,6 +9,7 @@ namespace Vultured.Web;
 /// writes the new geometry into the buffers, which grow by doubling when it no longer fits, so a mesh edited every frame
 /// costs one upload a frame however many nodes draw it. At the end of each frame the player frees disposed meshes, and those
 /// a component hosts, such as a cable's tube, once nothing drew them for a while: they have no owner to dispose them.
+/// A mesh whose morph targets have a weight draws from buffers of its Mesh Renderer, which the CPU fills when a weight changes.
 /// </summary>
 internal sealed partial class WebGpuRenderer
 {
@@ -22,6 +23,8 @@ internal sealed partial class WebGpuRenderer
 
     private static readonly Dictionary<Mesh, GpuMesh> ScriptMeshes = new(ReferenceEqualityComparer.Instance);
     private static readonly List<Mesh> ReleasedMeshes = [];
+    private static readonly Dictionary<MorphState, (GpuMesh Gpu, long MeshVersion)> MorphedMeshes = new(ReferenceEqualityComparer.Instance);
+    private static readonly List<MorphState> ReleasedMorphs = [];
     private const int HostedIdleFrames = 60;
 
     /// <summary>The WebGPU mesh of a script's <paramref name="mesh"/>, with its latest edit uploaded.</summary>
@@ -43,6 +46,25 @@ internal sealed partial class WebGpuRenderer
         return gpu.Id;
     }
 
+    /// <summary>The WebGPU mesh of one renderer in the shape its morph targets give it now.</summary>
+    private static int MorphedMesh(MorphState morph, Mesh mesh, MeshData data)
+    {
+        if (!MorphedMeshes.TryGetValue(morph, out var drawn) || drawn.MeshVersion != mesh.VertexVersion || drawn.Gpu.Version != morph.Version)
+        {
+            var (vertices, indices) = Pack(data, morph);
+            var gpu = drawn.Gpu;
+            if (gpu is null) gpu = new GpuMesh(AddMesh(vertices, indices), morph.Version);
+            else UpdateMesh(gpu.Id, vertices, indices);
+            gpu.Version = morph.Version;
+            MorphedMeshes[morph] = drawn = (gpu, mesh.VertexVersion);
+        }
+        drawn.Gpu.Idle = 0;
+        return drawn.Gpu.Id;
+    }
+
+    private static Aabb Reached(Aabb box, MorphState? morph) =>
+        morph is null ? box : new(box.Min - new System.Numerics.Vector3(morph.Reach), box.Max + new System.Numerics.Vector3(morph.Reach));
+
     /// <summary>Once a frame, after every pass: frees the GPU copies of disposed meshes and of hosted ones that are gone.</summary>
     private static void ReleaseDisposedMeshes()
     {
@@ -51,6 +73,11 @@ internal sealed partial class WebGpuRenderer
         foreach (var mesh in ReleasedMeshes)
             if (ScriptMeshes.Remove(mesh, out var released)) ReleaseMesh(released.Id);
         ReleasedMeshes.Clear();
+        foreach (var (morph, (gpu, _)) in MorphedMeshes)
+            if (++gpu.Idle > HostedIdleFrames) ReleasedMorphs.Add(morph);
+        foreach (var morph in ReleasedMorphs)
+            if (MorphedMeshes.Remove(morph, out var released)) ReleaseMesh(released.Gpu.Id);
+        ReleasedMorphs.Clear();
     }
 
     /// <summary>The session ends: every script mesh's GPU copy goes with it.</summary>
@@ -58,6 +85,8 @@ internal sealed partial class WebGpuRenderer
     {
         foreach (var gpu in ScriptMeshes.Values) ReleaseMesh(gpu.Id);
         ScriptMeshes.Clear();
+        foreach (var (gpu, _) in MorphedMeshes.Values) ReleaseMesh(gpu.Id);
+        MorphedMeshes.Clear();
     }
 
     private static int Upload(MeshData mesh)
@@ -67,13 +96,31 @@ internal sealed partial class WebGpuRenderer
     }
 
     /// <summary>The vertex and index bytes the mesh shader reads: glTF ushort joint indices and float32 weights fill the last 24 bytes of each vertex.</summary>
-    private static (byte[] Vertices, byte[] Indices) Pack(MeshData mesh)
+    private static (byte[] Vertices, byte[] Indices) Pack(MeshData mesh, MorphState? morph = null)
     {
+        var shaped = CollectionsMarshal.AsSpan(mesh.Vertices);
+        if (morph is not null)
+        {
+            shaped = shaped.ToArray();
+            morph.Geometry.Deform(morph.Active, shaped);
+        }
         var vertices = new SkinVertex[mesh.Vertices.Count];
         var skinned = mesh.SkinWeights.Count == vertices.Length;
         for (var i = 0; i < vertices.Length; i++)
-            vertices[i] = new(mesh.Vertices[i], skinned ? mesh.SkinWeights[i] : default);
-        return (MemoryMarshal.AsBytes(vertices.AsSpan()).ToArray(), MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(mesh.Indices)).ToArray());
+            vertices[i] = new(shaped[i], skinned ? mesh.SkinWeights[i] : default);
+        return (MemoryMarshal.AsBytes(vertices.AsSpan()).ToArray(), MemoryMarshal.AsBytes(Mesh.WithLods(mesh)).ToArray());
+    }
+
+    /// <summary>The indices of a mesh's level of detail that a draw takes, and those of its shadows. An empty range is the whole mesh.</summary>
+    /// <param name="Level">For the debug view: the level plus one, or 0 for a mesh without levels.</param>
+    private readonly record struct LodRanges(int First, int Count, int ShadowFirst, int ShadowCount, int Level)
+    {
+        public static LodRanges Of(MeshRenderer renderer, Mesh mesh)
+        {
+            if (mesh.Lods.Count == 0) return default;
+            var (drawn, shadow) = (mesh.Range(renderer.Lod), mesh.Range(renderer.ShadowLod));
+            return new((int)drawn.First, (int)drawn.Count, (int)shadow.First, (int)shadow.Count, renderer.Lod + 1);
+        }
     }
 
     [JSImport("updateMesh", "vulturedWeb")]

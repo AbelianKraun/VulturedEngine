@@ -4,9 +4,11 @@ using System.Runtime.InteropServices;
 
 namespace Vultured;
 
-/// <summary>A skinned mesh where its bones hold it: what a ray meets in the picture, not the shape it was modelled in.</summary>
+/// <summary>A mesh where its bones hold it and as its morph targets shape it: what a ray meets in the picture, not the shape it was modelled in.</summary>
+/// <param name="Pose">The bones, or null for a mesh that only morph targets shape.</param>
+/// <param name="Morph">The weights of the morph targets, or null without any.</param>
 /// <param name="Box">The box around the pose in the space of <paramref name="World"/>.</param>
-internal readonly record struct PosedMesh(MeshData Data, SkinPose Pose, Aabb Box, Matrix4x4 World)
+internal readonly record struct PosedMesh(MeshData Data, SkinPose? Pose, Aabb Box, Matrix4x4 World, MorphState? Morph = null)
 {
     /// <summary>The box a Mesh Renderer draws in and the matrix that places it, in its pose when it is skinned.</summary>
     public static (Aabb Box, Matrix4x4 World)? Place(Node node)
@@ -15,9 +17,15 @@ internal readonly record struct PosedMesh(MeshData Data, SkinPose Pose, Aabb Box
         return Of(node, renderer, mesh) is { } posed ? (posed.Box, posed.World) : (mesh.LocalBox, node.WorldMatrix);
     }
 
-    public static PosedMesh? Of(Node node, MeshRenderer renderer, Mesh mesh) =>
-        renderer is { Skin: { } pose, IsSimulated: false } && mesh is { SkinBounds: { } bounds, Source: { } data } && bounds.RequiredJoints <= pose.JointMatrices.Length
-            ? new(data, pose, bounds.Box(pose.JointMatrices, Matrix4x4.Identity), renderer.SkinSpace?.WorldMatrix ?? node.WorldMatrix) : null;
+    public static PosedMesh? Of(Node node, MeshRenderer renderer, Mesh mesh)
+    {
+        if (renderer.IsSimulated || mesh.Source is not { } data) return null;
+        var morph = renderer.RefreshMorphs();
+        var reach = morph?.Reach ?? 0;
+        if (renderer.Skin is { } pose && mesh.SkinBounds is { } bounds && bounds.RequiredJoints <= pose.JointMatrices.Length)
+            return new(data, pose, bounds.Box(pose.JointMatrices, Matrix4x4.Identity, reach), renderer.SkinSpace?.WorldMatrix ?? node.WorldMatrix, morph);
+        return morph is null ? null : new(data, null, new(mesh.LocalBox.Min - new Vector3(reach), mesh.LocalBox.Max + new Vector3(reach)), node.WorldMatrix, morph);
+    }
 
     /// <summary>
     /// The nearest triangle along a ray in the space of <see cref="World"/>. It poses every vertex: a pick can afford that,
@@ -30,9 +38,16 @@ internal readonly record struct PosedMesh(MeshData Data, SkinPose Pose, Aabb Box
         var vertices = CollectionsMarshal.AsSpan(Data.Vertices);
         var weights = CollectionsMarshal.AsSpan(Data.SkinWeights);
         var indices = CollectionsMarshal.AsSpan(Data.Indices);
-        var joints = Pose.JointMatrices;
+        var joints = Pose is null ? default : Pose.JointMatrices;
+        if (Morph is not null)
+        {
+            Vertex[] shaped = [.. vertices];
+            Morph.Geometry.Deform(Morph.Active, shaped);
+            vertices = shaped;
+        }
         var points = ArrayPool<Vector3>.Shared.Rent(vertices.Length);
-        for (var index = 0; index < vertices.Length; index++) points[index] = Vector3.Transform(vertices[index].Position, Blend(joints, weights[index]));
+        for (var index = 0; index < vertices.Length; index++) points[index] = Pose is null ? vertices[index].Position
+            : Vector3.Transform(vertices[index].Position, Blend(joints, weights[index]));
         var (best, found, bestU, bestV) = (maxDistance, -1, 0f, 0f);
         for (var index = 0; index + 2 < indices.Length; index += 3)
             if (ray.Intersects(points[indices[index]], points[indices[index + 1]], points[indices[index + 2]], cullBackFaces, out var t, out var u, out var v) && t <= best)
@@ -44,7 +59,7 @@ internal readonly record struct PosedMesh(MeshData Data, SkinPose Pose, Aabb Box
             for (var corner = 0; corner < 3; corner++)
             {
                 var id = (int)indices[found + corner];
-                normal += Vector3.TransformNormal(vertices[id].Normal, Blend(joints, weights[id])) * share[corner];
+                normal += (Pose is null ? vertices[id].Normal : Vector3.TransformNormal(vertices[id].Normal, Blend(joints, weights[id]))) * share[corner];
                 uv += vertices[id].TexCoord * share[corner];
             }
             var (a, b, c) = (points[indices[found]], points[indices[found + 1]], points[indices[found + 2]]);

@@ -28,31 +28,16 @@ internal sealed partial class EditorApp
                 .Append(TransformKey.Capture(node, _keyTime)).OrderBy(k => k.Seconds).ToArray();
             Save(sequence with { Tracks = [.. sequence.Tracks.Where(t => t.Target != id), new(id, keys)] });
         }
-        if (sequence.Tracks.Length > 0)
+        if (sequence.Tracks.Length > 0 || sequence.MorphTracks.Length > 0)
         {
             if (EditorWidgets.Action("Apply pose at time"))
-                Try(() => Mutate("Sample timeline", () => sequence.Seek(_editScene, _keyTime)));
+                Try(() => Mutate("Sample timeline", () => FaceEditing.ApplyTimeline(_editScene, sequence, _keyTime)));
             foreach (var track in sequence.Tracks)
-            {
-                ImGui.PushID(track.Target.ToString());
-                var node = SceneEditing.Traverse(_editScene.Root).FirstOrDefault(n => n.Id == track.Target);
-                ImGui.TextUnformatted(node?.Name ?? "Missing node");
-                for (var i = 0; i < track.Keys.Length; i++)
-                {
-                    ImGui.PushID(i);
-                    var key = track.Keys[i];
-                    if (EditorWidgets.Action($"{key.Seconds:0.###} s")) _keyTime = key.Seconds;
-                    ImGui.SameLine();
-                    if (EditorWidgets.Action("Delete key"))
-                    {
-                        var keys = track.Keys.Where(k => k != key).ToArray();
-                        Save(sequence with { Tracks = sequence.Tracks.Select(t => t == track ? t with { Keys = keys } : t)
-                            .Where(t => t.Keys.Length != 0).ToArray() });
-                    }
-                    ImGui.PopID();
-                }
-                ImGui.PopID();
-            }
+                DrawTrack(track.Target, "", track.Keys, key => key.Seconds, keys => Save(sequence with { Tracks = sequence.Tracks
+                    .Select(t => t == track ? t with { Keys = keys } : t).Where(t => t.Keys.Length != 0).ToArray() }));
+            foreach (var track in sequence.MorphTracks)
+                DrawTrack(track.Target, " (face)", track.Keys, key => key.Seconds, keys => Save(sequence with { MorphTracks = sequence.MorphTracks
+                    .Select(t => t == track ? t with { Keys = keys } : t).Where(t => t.Keys.Length != 0).ToArray() }));
         }
 
         EditorWidgets.Section(EditorIcon.Layers, "Stream additive scenes");
@@ -80,6 +65,22 @@ internal sealed partial class EditorApp
         }
 
         void Save(SceneSequence value) => Try(() => MutateSettings("Edit timeline", () =>
-            _editScene.Timeline = value.Tracks.Length == 0 && !value.Loop && value.AutoPlay ? null : value));
+            _editScene.Timeline = value.Tracks.Length == 0 && value.MorphTracks.Length == 0 && !value.Loop && value.AutoPlay ? null : value));
+    }
+    private void DrawTrack<T>(Guid target, string kind, T[] keys, Func<T, float> seconds, Action<T[]> keep) where T : class
+    {
+        ImGui.PushID(target + kind);
+        var node = SceneEditing.Traverse(_editScene.Root).FirstOrDefault(n => n.Id == target);
+        ImGui.TextUnformatted((node?.Name ?? "Missing node") + kind);
+        for (var i = 0; i < keys.Length; i++)
+        {
+            ImGui.PushID(i);
+            var key = keys[i];
+            if (EditorWidgets.Action($"{seconds(key):0.###} s")) _keyTime = seconds(key);
+            ImGui.SameLine();
+            if (EditorWidgets.Action("Delete key")) keep([.. keys.Where(k => !ReferenceEquals(k, key))]);
+            ImGui.PopID();
+        }
+        ImGui.PopID();
     }
 }

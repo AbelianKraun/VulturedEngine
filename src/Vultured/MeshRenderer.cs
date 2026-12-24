@@ -18,8 +18,23 @@ public sealed record MeshRendererSettings
     /// </summary>
     public uint? LightChannels { get; init; }
 
+    /// <summary>
+    /// Whether the mesh is ground that feet, wheels and bodies leave marks in, with <see cref="Scene.GroundMarks"/>: as deep
+    /// as the <see cref="SurfaceType.Marks"/> of its collider's surface and the snow on it.
+    /// </summary>
+    public bool GroundMarks { get; init; }
+
     /// <summary>Values this node draws in place of its material's; null for none.</summary>
     public MaterialOverrides? Overrides { get; init; }
+
+    /// <summary>
+    /// How large the mesh counts when its level of detail is chosen: 2 keeps each level up to twice the distance, and 0.5 goes
+    /// to a simpler one at half of it. Multiplies <see cref="SceneRendering.LodBias"/>.
+    /// </summary>
+    public float LodBias { get; init; } = 1;
+
+    /// <summary>The level of detail always drawn: 0 is the full mesh, and a number past the last level is the last. Null follows the size in the picture.</summary>
+    public int? ForcedLod { get; init; }
 }
 
 /// <summary>A component that replaces the authored mesh with a simulated surface while it runs.</summary>
@@ -126,6 +141,54 @@ public sealed class MeshRenderer
         set => Settings = Settings with { LightChannels = value };
     }
 
+    /// <summary>Whether the mesh takes ground marks; see <see cref="MeshRendererSettings.GroundMarks"/>.</summary>
+    public bool GroundMarks
+    {
+        get => _node.Components?.MeshRenderer?.GroundMarks == true;
+        set => Settings = Settings with { GroundMarks = value };
+    }
+
+    /// <summary>
+    /// How large the mesh counts when its level of detail is chosen; see <see cref="MeshRendererSettings.LodBias"/>. Saved with
+    /// the component.
+    /// </summary>
+    public float LodBias
+    {
+        get => _node.Components?.MeshRenderer?.LodBias ?? 1;
+        set => Settings = Settings with { LodBias = value };
+    }
+
+    /// <summary>
+    /// The level of detail always drawn, or null to follow the size in the picture; see <see cref="MeshRendererSettings.ForcedLod"/>.
+    /// Saved with the component.
+    /// </summary>
+    public int? ForcedLod
+    {
+        get => _node.Components?.MeshRenderer?.ForcedLod;
+        set => Settings = Settings with { ForcedLod = value };
+    }
+
+    /// <summary>
+    /// The level of detail drawn in the last frame: 0 is the full mesh, and 1 the first of the mesh's <see cref="Mesh.Lods"/>.
+    /// Ray casts, colliders and baking use the full mesh whatever this is.
+    /// </summary>
+    public int Lod => _lod <= 0 ? 0 : Math.Min(_lod, Mesh?.Lods.Count ?? 0);
+
+    // -1 until a frame chooses, so that the first choice does not lean on an earlier one.
+    private int _lod = -1;
+
+    /// <summary>The level drawn into shadow maps, which <see cref="SceneRendering.ShadowLodOffset"/> can make simpler.</summary>
+    internal int ShadowLod { get; private set; }
+
+    /// <param name="share">The biased height of the mesh as a share of the picture's.</param>
+    internal void ChooseLod(IReadOnlyList<MeshLod> lods, float share, int shadowOffset)
+    {
+        // A level lacks vertices that a shader moves, and a simulated surface is another mesh.
+        var full = DrivenBy is not null || ForcedLod is null && MovesVertices;
+        _lod = full ? 0 : ForcedLod is { } forced ? Math.Clamp(forced, 0, lods.Count) : MeshLods.Choose(lods, share, _lod);
+        ShadowLod = full ? 0 : Math.Clamp(_lod + Math.Max(0, shadowOffset), 0, lods.Count);
+    }
+
     /// <summary>
     /// What the node draws: the material's values, those of its parents where it is an instance, under this node's
     /// <see cref="Overrides"/>. Null without a material.
@@ -170,6 +233,10 @@ public sealed class MeshRenderer
         }
     }
 
+    /// <summary>Whether the material's shader or height map moves vertices.</summary>
+    private bool MovesVertices => (_node.Components?.Surface ?? Material?.Surface)?.Shader is { } key
+        && Vultured.Material.ResolveShader?.Invoke(key) is { MovesVertices: true };
+
     // The browser draws a Surface component from its settings; the desktop assigns the material made from them.
     private Material? DrawnMaterial => _node.Components?.Surface is { } own ? new Material(own) : Material;
 
@@ -188,6 +255,10 @@ public sealed class MeshRenderer
     internal ShaderParameters? SharedParameters => Material?.Parameters;
 
     private Material? DrawnMaterial => Material;
+
+    /// <summary>Whether the material's shader or height map moves vertices.</summary>
+    private bool MovesVertices => Material is { } material
+        && (material.DrawMaterial is CustomMaterial { MovesVertices: true } || material is { HeightMap: not null, Displacement.Mode: DisplacementMode.Tessellation });
 
     private MaterialOverrides? _mapsFrom;
     private Func<string, bool, Texture?>? _mapsResolver;
@@ -246,6 +317,20 @@ public sealed class MeshRenderer
 #endif
         (_node.Components?.Water is { Shape: WaterShape.Mesh } ? SimulatedSurface.Water
             : _node.Components?.Cable is not null ? SimulatedSurface.Cable : null);
+
+    private MorphState? _morphState;
+
+    /// <summary>The weights of the mesh's morph targets on this node; null for a mesh without targets.</summary>
+    internal MorphState? MorphState => Mesh?.Morphs is not { } morphs ? _morphState = null
+        : ReferenceEquals(_morphState?.Geometry, morphs) ? _morphState : _morphState = new(morphs);
+
+    /// <summary>The weights to draw with now; null where the mesh keeps the shape it was modelled in.</summary>
+    internal MorphState? RefreshMorphs()
+    {
+        if (IsSimulated || MorphState is not { } state) return null;
+        state.Refresh(_node);
+        return state.Active.IsEmpty ? null : state;
+    }
 
     internal SkinPose? Skin { get; set; }
     internal Node? SkinSpace { get; set; }

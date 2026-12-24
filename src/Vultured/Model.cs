@@ -128,7 +128,7 @@ public sealed class Model : IDisposable
 
     private sealed class Uploader(GraphicsDevice gd, Renderer renderer, ImportedModel data, Model model, Func<string, Material?>? findMaterial)
     {
-        private readonly Dictionary<(int Mesh, int Primitive), Mesh> _meshes = [];
+        private readonly Dictionary<(int Mesh, int Primitive, string Weights), Mesh> _meshes = [];
         private readonly Dictionary<int, Material> _materials = [];
         private readonly Dictionary<(int Image, bool Srgb, TextureSampling? Sampling), Texture> _textures = [];
         private Texture? _white;
@@ -149,7 +149,7 @@ public sealed class Model : IDisposable
                 var primitives = data.Meshes[source.Mesh].Primitives;
                 for (var i = 0; i < primitives.Count; i++)
                 {
-                    var mesh = GetMesh(source.Mesh, i);
+                    var mesh = GetMesh(source.Mesh, i, source.MorphWeights);
                     var material = GetMaterial(primitives[i].Material);
                     var target = primitives.Count == 1 ? node : node.Add(new Node($"{node.Name} part {i}"));
                     var renderer = target.AddMeshRenderer(mesh, material);
@@ -171,12 +171,14 @@ public sealed class Model : IDisposable
             return node;
         }
 
-        private Mesh GetMesh(int meshIndex, int primitiveIndex)
+        private Mesh GetMesh(int meshIndex, int primitiveIndex, IReadOnlyList<float> morphWeights)
         {
-            if (_meshes.TryGetValue((meshIndex, primitiveIndex), out var cached)) return cached;
-            var mesh = Mesh.Create(gd, data.Meshes[meshIndex].Primitives[primitiveIndex].Data);
+            // Two nodes may draw one mesh with morph weights of their own.
+            var key = (meshIndex, primitiveIndex, string.Join(' ', morphWeights));
+            if (_meshes.TryGetValue(key, out var cached)) return cached;
+            var mesh = Mesh.Create(gd, data.Meshes[meshIndex].Primitives[primitiveIndex].Data, morphWeights);
             model._resources.Add(mesh);
-            _meshes[(meshIndex, primitiveIndex)] = mesh;
+            _meshes[key] = mesh;
             return mesh;
         }
 

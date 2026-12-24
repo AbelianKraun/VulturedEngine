@@ -35,7 +35,7 @@ internal sealed partial class EditorApp
         if (PickPrefab("Footstep prefab", ref prefab)) type = type with { FootstepPrefab = prefab };
         var lifetime = type.PrefabLifetime;
         if (EditorWidgets.DragFloat("Prefab lifetime (s)", ref lifetime, 0.05f, 0.05f, 600)) type = type with { PrefabLifetime = lifetime };
-        type = type with { ImpactDecal = DrawSurfaceDecal("Impact decal", type.ImpactDecal) };
+        type = type with { ImpactDecal = DrawSurfaceDecal("Impact decal", type.ImpactDecal), Marks = DrawSurfaceSoftness(type.Marks) };
         _surfaceTypeDraft = type;
 
         string? problem = null;

@@ -47,6 +47,9 @@ internal sealed unsafe class TerrainRenderer : IDisposable
     private readonly List<Visible> _weather = [];
     private readonly List<Visible> _localShadow = [];
     private readonly List<Visible> _visible = [];
+    // Chunks whose triangles follow the ground marks. _visible holds the others.
+    private readonly List<Visible> _marked = [];
+    private Pipeline _markedPipeline, _markedPrepass;
     private readonly List<Visible>[] _shadow = new List<Visible>[ShadowCascades.Count];
     private readonly Func<DescriptorSet> _allocateMaterialSet;
     private readonly Action<DescriptorSet> _releaseMaterialSet;
@@ -67,6 +70,9 @@ internal sealed unsafe class TerrainRenderer : IDisposable
     internal float LodBias { get; set; } = 1;
     /// <summary>The quality tier's factor for the distance at which plants cast shadows.</summary>
     internal float ShadowDistance { get; set; } = 1;
+
+    /// <summary>Where ground marks are drawn: centre in world X and Z, and radius. Null while there are none.</summary>
+    internal (Vector2 Center, float Range)? Marks { get; set; }
 
     private GrassSettings? ActiveGrass
     {
@@ -170,6 +176,7 @@ internal sealed unsafe class TerrainRenderer : IDisposable
     public void Prepare(int frameIndex, Vector3 cameraPosition, in Frustum cameraView, ReadOnlySpan<Frustum> cascadeViews, Frustum? weatherView = null)
     {
         _visible.Clear();
+        _marked.Clear();
         _weather.Clear();
         foreach (var list in _shadow) list.Clear();
         _stats = default;
@@ -188,7 +195,7 @@ internal sealed unsafe class TerrainRenderer : IDisposable
             if (weatherView is { } exposed && exposed.Intersects(bounds)) _weather.Add(entry);
             if (cameraView.Intersects(bounds))
             {
-                _visible.Add(entry);
+                (TakesMarks(i) ? _marked : _visible).Add(entry);
                 triangles += (terrain.TryGetCut(i, out var cut) ? cut.TotalCount : geometry.Lods[lod].TotalIndexCount) / 3;
             }
             for (var c = 0; c < cascadeViews.Length; c++)
@@ -202,7 +209,14 @@ internal sealed unsafe class TerrainRenderer : IDisposable
         }
         _vegetation.Prepare(frameIndex, cameraPosition, in cameraView, cascadeViews, LodBias, ShadowDistance);
         var (near, mid, far) = GrassLodCounts;
-        _stats = new TerrainStats(_visible.Count, triangles, _shadow.Sum(static s => s.Count), _grass.Instances + near + mid + far, _vegetation.Instances);
+        _stats = new TerrainStats(_visible.Count + _marked.Count, triangles, _shadow.Sum(static s => s.Count), _grass.Instances + near + mid + far, _vegetation.Instances);
+    }
+
+    private bool TakesMarks(int chunk)
+    {
+        if (Marks is not { } marks || !_gd.SupportsTessellation) return false;
+        var nearest = Vector2.Clamp(marks.Center, new(_min[chunk].X, _min[chunk].Z), new(_max[chunk].X, _max[chunk].Z));
+        return Vector2.DistanceSquared(nearest, marks.Center) <= marks.Range * marks.Range;
     }
 
     internal void RecordUploads(CommandBuffer cmd, int frameIndex)
@@ -246,6 +260,17 @@ internal sealed unsafe class TerrainRenderer : IDisposable
         _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _layout, 1, 1, in set, 0, null);
         var push = new Push();
         DrawChunks(cmd, terrain, _visible, push, includeSkirts: true);
+        if (_marked.Count > 0)
+        {
+            var options = _options with { TessellationControl = "terrain_marks.tesc", TessellationEvaluation = "terrain_marks.tese" };
+            if (_markedPipeline.Handle == 0)
+            {
+                _markedPipeline = PipelineFactory.Create(_gd, _layout, options, "Terrain with ground marks");
+                _markedPrepass = PipelineFactory.Create(_gd, _layout, ScreenSpacePasses.PrepassOptions(options), "Terrain with ground marks, screen-space prepass");
+            }
+            _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, prepass ? _markedPrepass : _debug.Select(_markedPipeline, _layout, options));
+            DrawChunks(cmd, terrain, _marked, push, includeSkirts: true);
+        }
         profiler?.End(cmd, scope);
         scope = profiler?.Begin(cmd, "Grass") ?? -1;
         if (DenseGrassEnabled)
@@ -345,5 +370,7 @@ internal sealed unsafe class TerrainRenderer : IDisposable
         _vk.DestroyPipeline(_gd.Device, _pipeline, null);
         _vk.DestroyPipeline(_gd.Device, _prepass, null);
         _vk.DestroyPipeline(_gd.Device, _shadowPipeline, null);
+        _vk.DestroyPipeline(_gd.Device, _markedPipeline, null);
+        _vk.DestroyPipeline(_gd.Device, _markedPrepass, null);
     }
 }

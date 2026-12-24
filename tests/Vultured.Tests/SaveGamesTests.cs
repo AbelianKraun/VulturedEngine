@@ -139,6 +139,35 @@ public sealed class SaveGamesTests : IDisposable
     private FileSaveStorage Files => new(_root.FullName);
     private string SlotPath(string slot) => Path.Combine(_root.FullName, "saves", slot + ".json");
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_save_holds_the_marks_in_the_ground_unless_the_scene_leaves_them_out(bool saved)
+    {
+        var at = new Vector3(1, 0, 1);
+        using (var game = new Game(Files).Play())
+        {
+            game.Scene().GroundMarks.Settings = new() { Enabled = true, Save = saved };
+            Assert.True(game.Scene().GroundMarks.Stamp(new(at, Vector2.One) { Marks = SurfaceMarks.Mud }));
+            var saving = game.Saves.Save("one");
+            game.Frames(2);
+            await saving;
+        }
+        using (var game = new Game(Files).Play())
+        {
+            game.Scene().GroundMarks.Settings = new() { Enabled = true, Save = saved };
+            var loading = game.Saves.Load("one");
+            for (var i = 0; i < 200 && !loading.IsCompleted; i++)
+            {
+                game.Frames(1);
+                await Task.Delay(5);
+            }
+            await loading;
+            // The level of the test has no marks of its own, so its file leaves them off.
+            Assert.Equal(saved ? SurfaceMarks.Mud.Depth : 0, game.Scene().GroundMarks.DepthAt(at), 3);
+        }
+    }
+
     [Fact]
     public async Task Data_of_every_type_comes_back_in_the_next_session()
     {

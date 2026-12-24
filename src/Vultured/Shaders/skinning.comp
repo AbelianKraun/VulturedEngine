@@ -11,10 +11,28 @@ layout(std430, set = 0, binding = 0) readonly buffer Source { uint words[]; } so
 layout(std430, set = 0, binding = 1) writeonly buffer Output { uint words[]; } outputMesh;
 layout(std430, set = 0, binding = 2) readonly buffer Palette { mat4 joints[]; } palette;
 
+// The morph targets of the mesh: for each vertex that a target moves, the offset of its position, then those of its normal and
+// its tangent where the mesh has them.
+layout(std430, set = 0, binding = 3) readonly buffer MorphOffsets { float words[]; } morphOffsets;
+
+// A target with a weight. offset is where its words start.
+struct MorphEntry { uint offset; uint first; uint count; float weight; };
+layout(std430, set = 0, binding = 4) readonly buffer MorphWeights { MorphEntry entries[]; } morphs;
+
+const uint MORPH_NORMALS = 1u;
+const uint MORPH_TANGENTS = 2u;
+
 layout(push_constant) uniform Job {
     uint vertexCount;
     uint paletteStart;
+    uint morphStart;
+    uint morphCount;
+    uint morphLayout;
 } job;
+
+vec3 readOffset(uint at) {
+    return vec3(morphOffsets.words[at], morphOffsets.words[at + 1u], morphOffsets.words[at + 2u]);
+}
 
 vec3 readVector(uint at) {
     return uintBitsToFloat(uvec3(source.words[at], source.words[at + 1u], source.words[at + 2u]));
@@ -49,10 +67,23 @@ void main() {
               + palette.joints[joints.y] * weights.y
               + palette.joints[joints.z] * weights.z
               + palette.joints[joints.w] * weights.w;
-    vec3 position = (skin * vec4(readVector(from), 1.0)).xyz;
-
+    vec3 bindPosition = readVector(from);
     vec3 bindNormal = readVector(from + 3u);
     vec4 bindTangent = readFour(from + 8u);
+    bool moveNormal = (job.morphLayout & MORPH_NORMALS) != 0u;
+    bool moveTangent = (job.morphLayout & MORPH_TANGENTS) != 0u;
+    uint stride = 3u + (moveNormal ? 3u : 0u) + (moveTangent ? 3u : 0u);
+    for (uint i = 0u; i < job.morphCount; i++) {
+        MorphEntry entry = morphs.entries[job.morphStart + i];
+        // Below the range this wraps around to a large number.
+        uint place = index - entry.first;
+        if (place >= entry.count) continue;
+        uint at = entry.offset + place * stride;
+        bindPosition += readOffset(at) * entry.weight;
+        if (moveNormal) bindNormal += readOffset(at + 3u) * entry.weight;
+        if (moveTangent) bindTangent.xyz += readOffset(at + stride - 3u) * entry.weight;
+    }
+    vec3 position = (skin * vec4(bindPosition, 1.0)).xyz;
     mat3 linear = mat3(skin);
     float det = determinant(linear);
     // Cofactor matrix, proportional to the inverse transpose. Avoid dividing by a near-zero determinant.

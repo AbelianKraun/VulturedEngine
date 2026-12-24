@@ -40,7 +40,7 @@ public sealed unsafe partial class Renderer
         (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 26: probe distance moments.
         (DescriptorType.CombinedImageSampler, AllStages),                     // 27: probe relocation and classification.
         (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 28: RT reflections.
-        (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 29: point, spot and area shadow atlas.
+        (DescriptorType.CombinedImageSampler, FogLightStages),                 // 29: point, spot and area shadow atlas.
         (DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),         // 30: visible decals.
         (DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),         // 31: decal tile lists.
         (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 32: decal albedo layers.
@@ -54,6 +54,7 @@ public sealed unsafe partial class Renderer
         (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit), // 40: reflection probe pictures.
         (DescriptorType.StorageBuffer, FogLightStages), // 41: light profile tables.
         (DescriptorType.CombinedImageSampler, FogLightStages), // 42: cloud shadows.
+        (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit | tessellationStages), // 43: ground marks.
     ];
 
     /// <summary>How many descriptors of a type one set 0 takes from its pool.</summary>

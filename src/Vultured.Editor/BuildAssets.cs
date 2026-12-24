@@ -10,7 +10,7 @@ internal static class BuildDependencies
         var prefabs = new List<string>();
         foreach (var node in SceneEditing.Traverse(scene.Root))
         {
-            foreach (var key in new[] { node.Components?.MeshRenderer?.Mesh, node.Components?.MeshRenderer?.Material })
+            foreach (var key in new[] { node.Components?.MeshRenderer?.Mesh, node.Components?.MeshRenderer?.Material, node.Components?.Breakable?.InteriorMaterial })
                 if (key is not null && key.StartsWith("glb:", StringComparison.Ordinal) && key.IndexOf('#') is var end && end > 4)
                     Add(key[4..end], BuildAssetKind.Native);
 
@@ -43,6 +43,7 @@ internal static class BuildDependencies
             Add(c?.AreaLight?.Image, BuildAssetKind.Color);
             foreach (var profile in new[] { c?.PointLight?.Profile, c?.SpotLight?.Profile })
                 if (profile is not null && !LightProfile.IsBuiltIn(profile)) Add(profile, BuildAssetKind.Raw);
+            if (c?.Breakable?.Fracture is { } fracture && ProjectAssets.IsFracture(fracture)) Add(fracture, BuildAssetKind.Raw);
             Add(c?.PostVolume?.Lut, BuildAssetKind.Color);
             Add(c?.PhotoMode?.Logo, BuildAssetKind.Color);
             foreach (var layer in c?.DynamicLayers?.Layers ?? []) Add(layer.Texture, BuildAssetKind.Color);
@@ -97,7 +98,7 @@ internal static class BuildDependencies
     {
         yield return Reference(key, BuildAssetKind.Raw, source);
         var type = source.ReadSurfaceType(key);
-        foreach (var asset in SurfaceEffectAssets(type.ImpactDecal, source, type.Footsteps, type.Impacts, type.Slides)) yield return asset;
+        foreach (var asset in SurfaceEffectAssets(type.ImpactDecal, source, type.Footsteps, type.Impacts, type.Slides, type.Breaks)) yield return asset;
     }
 
     /// <summary>A weather profile and its sounds.</summary>

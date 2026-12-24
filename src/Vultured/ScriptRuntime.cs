@@ -309,6 +309,18 @@ internal sealed class ScriptSession : IDisposable
         }
     }
 
+    /// <summary>Tells the scripts of a node that it broke.</summary>
+    internal void Dispatch(BreakEvent broken)
+    {
+        if (_disposed) return;
+        foreach (var script in On(broken.Node).ToArray())
+        {
+            if (script.Context.Ending) continue;
+            using var _ = ScriptContext.Enter(script.Context);
+            script.OnBreak(broken);
+        }
+    }
+
     private void Report(Touch touch, Node? node, Node? other, bool flipped)
     {
         if (node is null || node == other || (touch.IsTrigger && other is null)

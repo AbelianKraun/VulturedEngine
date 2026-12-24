@@ -38,6 +38,7 @@ public sealed partial class SceneRuntime
             if (components.Flame is { } flame) AddFlame(_scene, node, flame);
             _audio.Add(node);
             if (components.Body is { } body) AddBody(node, body);
+            if (components.Breakable is not null) _scene.Breakables.Adopt(node);
             if (components.Character is { } character) AddCharacter(node, character);
             if (components.Path is { Collision: true }) AddPathCollision(node);
             if (components.Tilemap is not null) _tilemaps.Add(new(node));
@@ -94,6 +95,8 @@ public sealed partial class SceneRuntime
     {
         if (_disposed) return;
         var nodes = list.ToHashSet();
+        // While their bodies are still there.
+        _scene.Breakables.Remove(list);
         foreach (var node in list)
         {
             _scene.Navigation.RemoveAgent(node);
@@ -173,5 +176,5 @@ public sealed partial class SceneRuntime
         + _animators.Count + _ragdolls.Count + _followers.Count + _ownedModels.Count + _videos.Count + _vehicles.Count + _widgets.Count
         + _cameraViews.Count + _authoredTexts.Count + _monitorMaterials.Count + _deformables.Count + _nextRipple.Count + _splashes.Tracked
         + _characterJumpHeld.Count + _nodeResources.Count + _authoredTweens.Count + _joints.Count + _pathBodies.Count + _tilemaps.Count + _kinematicPoses.Count
-        + _services.Scene2D.Tracked;
+        + _services.Scene2D.Tracked + _scene.Breakables.Tracked;
 }

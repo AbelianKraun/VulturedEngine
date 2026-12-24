@@ -57,6 +57,11 @@ try {
         # values over (checked in the log below).
         'materials-shaders' = @('--scene', 'materials', '--frames', '90',
             '--input-script', '"wait 0.1;key Number9 down;wait 0.1;key Number9 up;wait 0.1;key E down;wait 0.1;key E up"')
+        # T flies to the glass that crosses, sorted by its centres; O averages it per pixel (checked in the log below).
+        'materials-glass' = @('--scene', 'materials', '--frames', '90',
+            '--input-script', '"wait 0.1;key T down;wait 0.1;key T up"')
+        'materials-glass-weighted' = @('--scene', 'materials', '--frames', '90',
+            '--input-script', '"wait 0.1;key T down;wait 0.1;key T up;wait 0.1;key O down;wait 0.1;key O up"')
         'surfaces' = @('--scene', 'surfaces', '--frames', '90',
             '--input-script', '"wait 0.1;key F down;wait 0.1;key F up"')
         'surfaces-heatmap' = @('--scene', 'surfaces', '--frames', '60',
@@ -65,6 +70,13 @@ try {
         # window centre in deterministic mode), then 1 and A sweep a wash across the car (checked in the log below).
         'surfaces-layers' = @('--scene', 'surfaces', '--frames', '150',
             '--input-script', '"wait 0.1;key P down;wait 0.05;key P up;key Number3 down;wait 0.05;key Number3 up;key K down;wait 0.05;key K up;button Left down;wait 0.5;button Left up;key Number1 down;wait 0.05;key Number1 up;key A down;wait 0.05;key A up"')
+        # L flies to the row of one model at seven distances, each with the level of detail its size asks for (checked in the
+        # log below).
+        'surfaces-lods' = @('--scene', 'surfaces', '--frames', '90',
+            '--input-script', '"wait 0.1;key L down;wait 0.05;key L up"')
+        # B lowers the bias of the scene, so the models take simpler levels, and V colours them by level.
+        'surfaces-lods-bias' = @('--scene', 'surfaces', '--frames', '90',
+            '--input-script', '"wait 0.1;key L down;wait 0.05;key L up;wait 0.2;key B down;wait 0.05;key B up;wait 0.1;key V down;wait 0.05;key V up"')
         # F widens the cinema projector from its Behaviour (checked in the log below).
         'lighting'    = @('--scene', 'lighting', '--frames', '90',
             '--input-script', '"wait 0.1;key F down;wait 0.1;key F up"')
@@ -86,6 +98,13 @@ try {
         # 8 swaps the characters' light channels and 9 shifts the lamps' profiles (checked in the log below).
         'lighting-profiles-changed' = @('--scene', 'lighting', '--frames', '75', '--input-script',
             '"wait 0.1;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key Number8 down;wait 0.05;key Number8 up;key Number9 down;wait 0.05;key Number9 up"')
+        # 6 flies to the light beams: a spot through a barred window and a lamp behind a pillar, both shadowed in the fog.
+        'lighting-beams' = @('--scene', 'lighting', '--frames', '90', '--input-script',
+            '"wait 0.1;key Number6 down;wait 0.05;key Number6 up"')
+        # 7 raises the beam quality, 0 puts a cookie in the window light, Comma has the fog scatter three times as much of it and
+        # Z adds six shadowed spots (checked in the log below).
+        'lighting-beams-changed' = @('--scene', 'lighting', '--frames', '90', '--input-script',
+            '"wait 0.1;key Number6 down;wait 0.05;key Number6 up;key Number7 down;wait 0.05;key Number7 up;key Number0 down;wait 0.05;key Number0 up;key Comma down;wait 0.05;key Comma up;key Z down;wait 0.05;key Z up"')
         # Four U presses have the Behaviour step to the normals (checked in the log below); X adds a corner view that stays lit.
         'lighting-normals' = @('--scene', 'lighting', '--frames', '60', '--input-script',
             '"wait 0.1;key U down;wait 0.05;key U up;wait 0.05;key U down;wait 0.05;key U up;wait 0.05;key U down;wait 0.05;key U up;wait 0.05;key U down;wait 0.05;key U up;wait 0.05;key X down;wait 0.05;key X up"')
@@ -141,6 +160,13 @@ try {
             '"wait 0.1;key K down;wait 0.05;key K up"')
         'physics-compounds-open' = @('--scene', 'physics', '--frames', '300', '--input-script',
             '"wait 0.1;key K down;wait 0.05;key K up;wait 3;key T down;wait 0.05;key T up"')
+        # R opens the breaking yard, where a ball goes through the pane and hits the wall; 8 blows up the wall, 9 shatters the crate and 0 repairs (checked in the log below).
+        'physics-breakables' = @('--scene', 'physics', '--frames', '75', '--input-script',
+            '"wait 0.1;key R down;wait 0.05;key R up"')
+        'physics-breakables-blast' = @('--scene', 'physics', '--frames', '150', '--input-script',
+            '"wait 0.1;key R down;wait 0.05;key R up;wait 1.2;key Number8 down;key Number9 down;wait 0.05;key Number8 up;key Number9 up"')
+        'physics-breakables-repaired' = @('--scene', 'physics', '--frames', '150', '--input-script',
+            '"wait 0.1;key R down;wait 0.05;key R up;wait 1.5;key Number0 down;wait 0.05;key Number0 up"')
         'animation'   = @('--scene', 'animation', '--frames', '75')
         # T makes the mannequin run and G lets it wave with the upper body (checked in the log below).
         'animation-run' = @('--scene', 'animation', '--frames', '240', '--input-script',
@@ -155,6 +181,10 @@ try {
         # shoots at its shin (checked in the log below).
         'animation-crowd' = @('--scene', 'animation', '--frames', '180', '--input-script',
             '"wait 0.1;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;key I down;wait 0.05;key I up;mouse 430 545;wait 1.4;button Left down;wait 0.05;button Left up"')
+        # C four times looks at the faces and X goes on to the second expression, over a skinned face whose clips move its
+        # neck and its weights (checked in the log below).
+        'animation-face' = @('--scene', 'animation', '--frames', '150', '--input-script',
+            '"wait 0.1;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.5;key X down;wait 0.05;key X up"')
         'ui'          = @('--scene', 'ui', '--frames', '60')
         # The GUI widget gallery opened over the hall.
         'ui-gallery'  = @('--scene', 'ui', '--frames', '60',
@@ -305,6 +335,12 @@ try {
         # Snow settled (the preset blends over 3 s) under the thin cable: no dotted line of bare squares beneath it.
         'weather-snow' = @('--scene', 'weather', '--frames', '240',
             '--input-script', '"wait 0.1;key Number3 down;wait 0.1;key Number3 up"')
+        # T flies to the snow field, where a car, a walker, a crate, a ball and a script leave marks (checked in the log below).
+        'weather-tracks' = @('--scene', 'weather', '--frames', '240',
+            '--input-script', '"wait 0.1;key T down;wait 0.1;key T up"')
+        # T again looks at the shelter's mud floor, a mesh that takes marks.
+        'weather-tracks-mud' = @('--scene', 'weather', '--frames', '150',
+            '--input-script', '"wait 0.1;key T down;wait 0.1;key T up;wait 0.1;key T down;wait 0.1;key T up"')
         # 5 flies to the wind field, where a rolling fan's Wind zone bends the grass, a flag and seeds.
         'weather-wind' = @('--scene', 'weather', '--frames', '240',
             '--input-script', '"wait 0.1;key Number5 down;wait 0.1;key Number5 up"')
@@ -406,6 +442,11 @@ try {
             $failed += $name
             continue
         }
+        if ($name -eq 'animation-face' -and $output -notmatch 'Animation demo: the face looks Surprised, browUp 1\.00, oh 0\.90, smile 0\.00 of 12 targets') {
+            Write-Host "FAIL $name : expected the Behaviour to leave the smile for the surprised face"
+            $failed += $name
+            continue
+        }
         if ($name -eq 'water-boat' -and $output -notmatch 'Boat demo: back on the quay, [3-9]\.\d m/s, heading (2[7-9]|3[0-4])\d') {
             Write-Host "FAIL $name : expected the arrow keys to drive the floating boat to the left"
             $failed += $name
@@ -480,6 +521,14 @@ try {
             $failed += $name
             continue
         }
+        if ($name -like 'physics-breakables*' -and ($output -notmatch 'Behaviour cut a pane into 70 pieces, a wall into 90 in 24 chunks and a crate into 24\.' -or
+                $output -notmatch 'pieces came off the Pane in \d+ parts, hit by the Ball\.' -or $output -notmatch 'pieces came off the Wall in \d+ parts, hit by the Ball\.' -or
+                ($name -eq 'physics-breakables-blast') -ne ($output -match 'Behaviour shattered the crate into 24 pieces\.') -or
+                ($name -eq 'physics-breakables-repaired') -ne ($output -match 'Behaviour repaired everything, 0 parts are left\.'))) {
+            Write-Host "FAIL $name : expected the ball to break the pane and the wall, and the explosion, the crate and the repair when their keys are pressed"
+            $failed += $name
+            continue
+        }
         if ($name -eq 'physics-bodies' -and ($output -notmatch 'Body settings demo: the bullet stopped at the wall \(Continuous\)' -or
                 $output -match 'passed the wall \(Continuous\)' -or $output -notmatch 'Behaviour set the locked axes to None')) {
             Write-Host "FAIL $name : expected continuous collision to stop every bullet and the Behaviour to free the box"
@@ -514,6 +563,11 @@ try {
             $failed += $name
             continue
         }
+        if ($name -eq 'materials-glass-weighted' -and $output -notmatch 'Glass demo: Behaviour set Transparency to WeightedBlended\.') {
+            Write-Host "FAIL $name : expected the Behaviour to switch the transparency mode"
+            $failed += $name
+            continue
+        }
         if ($name -eq 'materials-import' -and ($output -notmatch 'Model import demo: \d+ triangles, .*variants Midnight, Brass\.' -or
                 $output -notmatch 'Model import demo: variant MIDNIGHT\.')) {
             Write-Host "FAIL $name : expected the Behaviour to read the model's report and show its first variant"
@@ -523,6 +577,13 @@ try {
         if ($name -eq 'surfaces' -and ($output -notmatch 'Decal demo: Behaviour spawned an impact' -or
                 $output -notmatch 'Last frame: .*VisibleDecals = 5\b')) {
             Write-Host "FAIL $name : expected four authored decals and one impact from the Behaviour"
+            $failed += $name
+            continue
+        }
+
+        if (($name -eq 'surfaces-lods' -and $output -notmatch 'Level of detail demo: levels 0 1 2 2 3 4 4, \d+ triangles, bias 1\.') -or
+                ($name -eq 'surfaces-lods-bias' -and $output -notmatch 'Level of detail demo: levels 2 3 4 4 4 4 4, \d+ triangles, bias 0\.25\.')) {
+            Write-Host "FAIL $name : expected simpler levels for the models further away"
             $failed += $name
             continue
         }
@@ -553,6 +614,13 @@ try {
         if ($name -eq 'lighting-profiles-changed' -and ($output -notmatch 'Light profile demo: the first character takes light on channels 200\.' -or
                 $output -notmatch 'Light profile demo: the first lamp has the profile builtin:WallWasher\.')) {
             Write-Host "FAIL $name : expected the Behaviour to swap the light channels and shift the light profiles"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'lighting-beams-changed' -and ($output -notmatch 'Light beam demo: beam quality High\.' -or
+                $output -notmatch 'Light beam demo: cookie beam\.' -or $output -notmatch 'Light beam demo: the fog scatters 3 of the window light\.' -or
+                $output -notmatch 'Light beam demo: 8 shadowed lights\.')) {
+            Write-Host "FAIL $name : expected the Behaviour to change the beams' quality, shape and strength and to add six lights"
             $failed += $name
             continue
         }
@@ -610,6 +678,11 @@ try {
         }
         if ($name -eq 'weather' -and $output -notmatch 'Electric arc demo: 144 rendered segments\.') {
             Write-Host "FAIL $name : expected three arcs with branches after the Behaviour disabled sparks"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'weather-tracks' -and $output -notmatch 'Ground marks demo: \d+ tiles, wheels 1[0-9] cm deep') {
+            Write-Host "FAIL $name : the car left no tracks in the snow"
             $failed += $name
             continue
         }

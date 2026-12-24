@@ -8,6 +8,7 @@ internal sealed partial class EditorApp
     private void UpdatePresentationPreview()
     {
         UpdateConstraintPreview();
+        UpdateFracturePreview();
         if (_textPreviewScene != _editScene)
         {
             _textPreview.Clear();

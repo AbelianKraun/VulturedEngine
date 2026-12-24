@@ -53,6 +53,7 @@ internal sealed partial class EditorApp
 
         var colliderMode = HasCollider(single) && _showColliderHandles && _transformDrag is null;
         var hitboxMode = Editing && HasHitboxes(single) && _showHitboxHandles && !colliderMode && _transformDrag is null;
+        var anchorMode = PaintsAnchors(single) && !painting;
         var outlineMode = Editing && single is not null && _transformDrag is null && _outlineTool is { } tool && Light2DEditing.Points(single, tool) is not null;
         var iconHit = DrawComponentGizmos(draw, min, size, mouse, colliderMode || hitboxMode ? single : null);
         foreach (var target in selected)
@@ -80,11 +81,12 @@ internal sealed partial class EditorApp
         var canStart = canGrab && MouseSelectionMode() == SelectionMode.Replace;
         var colliderCaptured = colliderMode && (DrawCollider(single!, localMouse, size, canStart, handles: true)
             | DrawColliders2D(single!, draw, min, localMouse, size, canGrab, handles: true))
-            || hitboxMode && DrawHitboxHandles(single!, localMouse, size, canStart);
+            || hitboxMode && DrawHitboxHandles(single!, localMouse, size, canStart)
+            || anchorMode && DrawAnchorBrush(single!, localMouse, size, canStart);
         var outlineCaptured = outlineMode && DrawOutlineHandles(single!, draw, min, size, localMouse, canStart && !colliderCaptured);
         var cableCaptured = Editing && single?.Components?.Cable is not null && _transformDrag is null && !colliderCaptured
             && DrawCableHandles(single, draw, min, size, localMouse, canStart);
-        if (active is not null && !cableCaptured && !colliderMode && !hitboxMode && !outlineMode && _transformTool != TransformTool.View)
+        if (active is not null && !cableCaptured && !colliderMode && !hitboxMode && !anchorMode && !outlineMode && _transformTool != TransformTool.View)
             DrawTransformGizmo(selected, active, min, size, canGrab, draw);
 
         if (Editing && !painting && !colliderCaptured && !outlineCaptured && !cableCaptured && _transformDrag is null)

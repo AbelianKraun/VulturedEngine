@@ -76,7 +76,7 @@ internal sealed partial class ProjectAssets
     public static bool IsModel(string key) => Importers.Find(key) is ModelImporter;
     public static bool IsVideo(string key) => Path.GetExtension(key).ToLowerInvariant() is ".mp4" or ".webm" or ".mov" or ".mkv";
     public static bool IsShader(string key) => Path.GetExtension(key).ToLowerInvariant() is ".glsl" or ".vert" or ".frag" or ".comp" or ".wgsl";
-    private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsInputMap(key) || IsTileset(key) || IsSurfaceType(key) || IsWeatherProfile(key);
+    private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsInputMap(key) || IsTileset(key) || IsSurfaceType(key) || IsWeatherProfile(key) || IsFracture(key);
     public static bool CanImport(string key) => IsModel(key) || IsImage(key) || IsSkybox(key) || IsVideo(key) || IsShader(key)
         || IsAudio(key) || IsLightProfile(key) || Path.GetExtension(key).ToLowerInvariant() is ".raw";
 
@@ -232,6 +232,7 @@ internal sealed partial class ProjectAssets
         }
     }
 
+    /// <param name="model">How to import a model. Null takes <see cref="ModelImportSettings.ForNewFiles"/>.</param>
     public string ImportFile(string source, string folder = "", string? name = null, bool heightmap = false, ModelImportSettings? model = null)
     {
         source = Path.GetFullPath(source);
@@ -248,7 +249,7 @@ internal sealed partial class ProjectAssets
         {
             CopyAsset(key, bytes);
             added.Add(CheckedPath(key));
-            SetImportSettings(key, new(Source: source, Heightmap: heightmap) { Model = model });
+            SetImportSettings(key, new(Source: source, Heightmap: heightmap) { Model = model ?? NewModel(key) });
         }
         catch
         {
@@ -259,6 +260,9 @@ internal sealed partial class ProjectAssets
         return key;
     }
 
+    private static ModelImportSettings? NewModel(string key) => IsModel(key) ? ModelImportSettings.ForNewFiles : null;
+
+    /// <summary>Takes the file again with the settings it has. A model that never had any gets those of a new one.</summary>
     public void Reimport(string key, string? source = null)
     {
         if (!File.Exists(TextureFile(key))) throw new FileNotFoundException($"Imported asset '{key}' was not found.");
@@ -268,7 +272,7 @@ internal sealed partial class ProjectAssets
         var bytes = ValidateImport(path, key, settings.Heightmap);
         _ = CopyDependencies(path, key);
         CopyAsset(key, bytes, overwrite: true);
-        SetImportSettings(key, settings with { Source = path });
+        SetImportSettings(key, settings with { Source = path, Model = settings.Model ?? NewModel(key) });
     }
 
     private static byte[] ValidateImport(string source, string key, bool heightmap)
@@ -711,6 +715,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         scene.ResolveSceneProfile = _profiles;
         scene.ResolveSurfaceType = assets.ReadSurfaceType;
         scene.ResolveWeatherProfile = assets.ReadWeatherProfile;
+        scene.ResolveFracture = assets.ReadFracture;
         foreach (var node in SceneEditing.Traverse(scene.Root))
         {
             if (node.MeshRenderer is { } renderer) (renderer.Mesh, renderer.Material) = (MeshOf(node), MaterialOf(node));

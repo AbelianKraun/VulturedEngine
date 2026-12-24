@@ -12,7 +12,7 @@ internal sealed partial class EditorApp
     private sealed record ModelReading(string File, ModelImportSettings Settings, Task<ModelReport> Task);
 
     private readonly Queue<string> _modelImports = [];
-    private ModelImportSettings _modelImportDraft = new();
+    private ModelImportSettings _modelImportDraft = ModelImportSettings.ForNewFiles;
     private ModelReading? _modelReading;
     private (string File, ModelReport Report)? _modelReport;
 
@@ -46,7 +46,7 @@ internal sealed partial class EditorApp
     {
         if (_modelImports.TryPeek(out var source) && !ImGui.IsPopupOpen(ModelImportDialog))
         {
-            _modelImportDraft = new();
+            _modelImportDraft = ModelImportSettings.ForNewFiles;
             ImGui.OpenPopup(ModelImportDialog);
         }
         if (source is null || !ImGui.IsPopupOpen(ModelImportDialog)) return;
@@ -93,6 +93,7 @@ internal sealed partial class EditorApp
         ImGui.TextWrapped(FormattableString.Invariant($"{report.Triangles:N0} triangles · {report.Vertices:N0} vertices · {report.Nodes} nodes"));
         ImGui.TextWrapped(FormattableString.Invariant($"{size.X:0.###} × {size.Y:0.###} × {size.Z:0.###} m"));
         ImGui.TextWrapped($"{Bytes(report.GpuBytes)} of video memory: {Bytes(report.GeometryBytes)} geometry, {Bytes(report.TextureBytes)} textures");
+        if (report.Compression.Length > 0) ImGui.TextWrapped($"Compressed in the file: {string.Join(", ", report.Compression)}");
         if (report.Colliders is { } colliders)
             ImGui.TextWrapped($"{colliders.Count} {ComponentEditing.FieldLabel(colliders.Shape.ToString()).ToLowerInvariant()} colliders in {(colliders.OneBody ? "one body" : "a body each")}");
         foreach (var note in report.Notes)
@@ -102,6 +103,7 @@ internal sealed partial class EditorApp
             ImGui.PopStyleColor();
         }
         Group(EditorIcon.Box, "Meshes", report.Meshes, mesh => $"{mesh.Name}: {mesh.Triangles:N0} triangles, {mesh.Vertices:N0} vertices"
+            + (mesh.LodTriangles.Length > 0 ? $", levels of detail with {string.Join(", ", mesh.LodTriangles.Select(count => count.ToString("N0")))} triangles" : "")
             + (mesh.Parts > 1 ? $", {mesh.Parts} parts" : "") + (mesh.VertexColors ? ", vertex colors" : "") + (mesh.SecondUv ? ", second UV" : "")
             + (mesh.MorphTargets > 0 ? $", {mesh.MorphTargets} morph targets" : ""));
         Group(EditorIcon.Palette, "Materials", report.Materials, material => material.Name + (material.Asset is null ? "" : $" → {material.Asset}")
@@ -163,6 +165,20 @@ internal sealed partial class EditorApp
             ImportCameras = Check("Cameras", settings.ImportCameras, "Adds a Camera component to the file's cameras. They are not the main camera."),
             ImportLights = Check("Lights", settings.ImportLights, "Adds light components for the file's KHR_lights_punctual lights."),
         } is var next && next == settings ? settings : next;
+        var levels = settings.LodLevels;
+        if (EditorWidgets.DragInt("Levels of detail", ref levels, 0.05f, 0, MeshLodSettings.MaxLevels))
+            settings = settings with { LodLevels = Math.Clamp(levels, 0, MeshLodSettings.MaxLevels) };
+        ImGui.SetItemTooltip("Simplified versions of each mesh, drawn while it is small in the picture. The report shows their triangles. Weld vertices helps a mesh whose triangles share none.");
+        if (settings.LodLevels > 0)
+        {
+            var (reduction, deviation) = (settings.LodReduction * 100, settings.LodMaxDeviation * 100);
+            if (EditorWidgets.DragFloat("Triangles per level (%)", ref reduction, 0.5f, MeshLodSettings.MinReduction * 100, MeshLodSettings.MaxReduction * 100, "%.0f"))
+                settings = settings with { LodReduction = Math.Clamp(reduction / 100, MeshLodSettings.MinReduction, MeshLodSettings.MaxReduction) };
+            ImGui.SetItemTooltip("The share of its triangles that each level keeps of the one before it.");
+            if (EditorWidgets.DragFloat("Largest deviation (%)", ref deviation, 0.05f, MeshLodSettings.MinError * 100, MeshLodSettings.MaxError * 100, "%.2f"))
+                settings = settings with { LodMaxDeviation = Math.Clamp(deviation / 100, MeshLodSettings.MinError, MeshLodSettings.MaxError) };
+            ImGui.SetItemTooltip("How far a level's surface may be from the full mesh, as a share of the mesh's size. No further levels are made past it.");
+        }
 
         var collider = settings.Collider;
         if (EnumCombo("Colliders", ref collider)) settings = settings with { Collider = collider };

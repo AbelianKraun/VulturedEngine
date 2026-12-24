@@ -121,7 +121,7 @@ public sealed unsafe partial class Renderer
             var relief = EffectiveDisplacement(item.Material);
             if (relief.W == 3)
                 bounds = bounds with { Radius = bounds.Radius + relief.X * Math.Max(relief.Y, 1 - relief.Y) };
-            _shadowCandidates.Add((item, bounds));
+            _shadowCandidates.Add((item.Shadow, bounds));
         }
 
         for (var slotIndex = 0; slotIndex < _localShadows.Slots.Length; slotIndex++)
@@ -158,10 +158,10 @@ public sealed unsafe partial class Renderer
                 var heightMap = relief.W == 3 ? material.HeightMap : null;
                 animatedShader |= heightMap is RenderTexture;
                 _shadowStamps.Add(new ShadowCaster(item.Mesh, item.Transform, item.Mesh.VertexVersion,
-                    item.Skin, item.Skin?.Version ?? 0, mask, (mask as DynamicTexture)?.Version ?? 0,
+                    item.Skin, item.Skin?.Version ?? 0, item.Morph, item.Morph?.Version ?? 0, mask, (mask as DynamicTexture)?.Version ?? 0,
                     masked ? values.BaseColor.W : 0, masked ? values.AlphaCutoff : 0,
                     heightMap, (heightMap as DynamicTexture)?.Version ?? 0, relief.W == 3 ? relief : default,
-                    masked || relief.W == 3 ? item.Mapping(Now) : default));
+                    masked || relief.W == 3 ? item.Mapping(Now) : default, item.Lod));
             }
 
             slot.DrawTerrain = terrainVisible && (slot.ShadowChannels & TerrainLayerMask) != 0 && _terrain.IntersectsLocalShadow(slot.Position, slot.Range);

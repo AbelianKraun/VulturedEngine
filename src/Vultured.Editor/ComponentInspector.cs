@@ -112,6 +112,8 @@ internal sealed partial class EditorApp
         if (single && current.DataType == typeof(MeshRendererSettings) && node.MeshRenderer?.Mesh is { IsEditable: true } runtimeMesh)
             ImGui.TextWrapped($"A script draws a runtime mesh here: {runtimeMesh.VertexCount} vertices, {runtimeMesh.IndexCount / 3} triangles, " +
                 $"{runtimeMesh.Usage.ToString().ToLowerInvariant()}. App.SaveMeshAsset keeps it as a .glb under Assets.");
+        if (single && current.DataType == typeof(MeshRendererSettings) && node.MeshRenderer is { Mesh: { Lods: { Count: > 0 } lods } mesh } renderer)
+            ImGui.TextWrapped($"Levels of detail: {mesh.IndexCount / 3:N0}, {string.Join(", ", lods.Select(lod => lod.Triangles.ToString("N0")))} triangles. Level {renderer.Lod} is drawn.");
         if (current.DataType == typeof(ProjectorSettings))
             ImGui.TextWrapped("Projects along local −Z. Aspect 0 uses the image dimensions. Intensity is in candela (perspective) or lux (orthographic). Add a Video player to this node for playback in Play mode.");
         if (single && current.DataType == typeof(DirectionalLightSettings))
@@ -239,6 +241,7 @@ internal sealed partial class EditorApp
         if (single && current.Name == "body") DrawColliderTools(node, ofBody: true);
         if (single && current.Name == "colliders") DrawColliderTools(node, ofBody: false);
         if (single && current.Name == "hitboxes") DrawHitboxTools(node);
+        if (single && current.Name == "breakable") DrawBreakableTools(node);
         if (single && current.Name == "rigidBody2D") EditorWidgets.CheckProperty("Collider gizmo", ref _showColliderHandles);
         if (single && node.Components is { Joint2D: { BodyA: null, BodyB: null }, RigidBody2D: null } && current.Name == "joint2D")
             ImGui.TextWrapped("Choose the bodies to join. One body alone is held to the world.");
@@ -405,6 +408,8 @@ internal sealed partial class EditorApp
         if (type.Name is "light2D" or "shadowCaster2D" && DrawLight2DField(nodes[0], type, field, settings)) return;
         if (type.Name == "spriteAnimator" && DrawSpriteAnimatorField(nodes[0], type, field.Name, settings)) return;
         if (type.Name == "hitboxes" && DrawHitboxesField(nodes[0], field.Name, settings)) return;
+        if (type.Name == "breakable" && DrawBreakableField(field.Name, settings)) return;
+        if (type.Name == "morphTargets" && DrawMorphTargetsField(field.Name, settings)) return;
         if (type.Name == "springBones" && DrawSpringBonesField(nodes[0], field.Name, settings)) return;
         if (type.Name == "tilemap" && DrawTilemapField(settings, field.Name)) return;
         if (type.Name is "rigidBody2D" or "joint2D" or "character2D" && DrawPhysics2DField(type, field.Name, settings)) return;
@@ -500,7 +505,9 @@ internal sealed partial class EditorApp
         "softBody" => EditorIcon.CircleBounce,
         "animator" => EditorIcon.Play,
         "springBones" => EditorIcon.Bone,
+        "morphTargets" => EditorIcon.Smile,
         "hitboxes" => EditorIcon.PersonStanding,
+        "breakable" => EditorIcon.Puzzle,
         "tween" => EditorIcon.Move3d,
         "path" => EditorIcon.Spline,
         "follower" => EditorIcon.Route,
@@ -602,6 +609,12 @@ internal sealed partial class EditorApp
         {
             var value = current!.GetValue<int>();
             if (EditorWidgets.DragInt(label, ref value, 1)) settings[name] = value;
+        }
+        else if (type == typeof(int?))
+        {
+            var level = current?.GetValue<int>() ?? -1;
+            if (EditorWidgets.DragInt(label, ref level, 0.05f, -1, MeshLodSettings.MaxLevels, level < 0 ? "By size" : "%d")) settings[name] = level < 0 ? null : level;
+            ImGui.SetItemTooltip("The level this object is always drawn with: 0 is the full mesh. By size picks one from its height in the picture.");
         }
         else if (type == typeof(uint))
         {

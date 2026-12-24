@@ -165,6 +165,7 @@ public sealed unsafe partial class Renderer
             WriteImage(set, 22, _weatherDepth is null ? _whiteTexture.Sampler : _sceneDepthSampler,
                 _weatherDepth?.View ?? _whiteTexture.View);
             BindCloudShadows(set);
+            BindGroundMarks(set);
 
             var reflectedLighting = ApplyWeather(PrepareAtmosphere(camera, in lighting, size));
             var uniforms = BuildUniforms(camera, size, slot, in reflectedLighting, pointLights, spotLights, rectLights, primary);
@@ -187,6 +188,7 @@ public sealed unsafe partial class Renderer
             uniforms.WeatherRegions = primary.WeatherRegions;
             uniforms.CloudShadow = primary.CloudShadow;
             uniforms.CloudShadowSun = primary.CloudShadowSun;
+            uniforms.GroundMarks = primary.GroundMarks;
             uniforms.Lightning = primary.Lightning;
             uniforms.ShadowViewDepth = new Vector4(source.Forward, -Vector3.Dot(source.Forward, source.Position));
             uniforms.ReflectionClipPlane = clipPlane;
@@ -202,7 +204,7 @@ public sealed unsafe partial class Renderer
             var projectorsInView = PrepareProjectors(ref frame, ref uniforms, items, decalLayers);
             frame.Uniforms.Write(new ReadOnlySpan<FrameUniforms>(in uniforms));
 
-            Classify(items, camera, viewProjection, size, node);
+            Classify(items, camera, viewProjection, size, capturingMirror: node);
             Stats = Stats with
             {
                 VisibleDecals = visibleDecals, VisibleProjectors = projectorsInView.Visible,

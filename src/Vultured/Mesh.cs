@@ -36,8 +36,15 @@ public sealed partial class Mesh : IDisposable
     // Editable meshes only: the edit buffer swapped with Source by Edit, and the indices of the last edit.
     private MeshData? _scratch;
     private uint[] _committedIndices = [];
+    private IReadOnlyList<ImportedMorphTarget>? _morphsFrom;
 
+    /// <summary>The indices of the full mesh, without its levels of detail.</summary>
     public uint IndexCount { get; private set; }
+    /// <summary>
+    /// The simplified levels the renderer can draw instead of the full mesh; empty when the mesh has none. An editable mesh
+    /// takes them from the geometry it is made from and keeps them while its triangles stay the same.
+    /// </summary>
+    public IReadOnlyList<MeshLod> Lods { get; private set; } = [];
     public int VertexCount { get; private set; }
 
     /// <summary>Sphere enclosing the mesh in its own space, used for culling. Follows every edit.</summary>
@@ -65,12 +72,16 @@ public sealed partial class Mesh : IDisposable
     /// </summary>
     public MeshData? Source { get; private set; }
 
+    /// <summary>The morph targets of the geometry; null without any.</summary>
+    internal MorphGeometry? Morphs { get; private set; }
+
     /// <param name="gd">Null keeps the mesh on the CPU (tests without a GPU); drawing it then throws.</param>
     internal Mesh(GraphicsDevice? gd, MeshData data, MeshUsage usage)
     {
         if (!Enum.IsDefined(usage)) throw new ArgumentOutOfRangeException(nameof(usage));
         if (data.SkinWeights.Count != 0) throw new ArgumentException("An editable mesh cannot be skinned.", nameof(data));
         Validate(CollectionsMarshal.AsSpan(data.Vertices).Length, CollectionsMarshal.AsSpan(data.Indices));
+        foreach (var lod in data.Lods) Validate(data.Vertices.Count, lod.Indices);
         _gd = gd;
         IsEditable = true;
         Usage = usage;
@@ -78,6 +89,9 @@ public sealed partial class Mesh : IDisposable
         var copy = new MeshData();
         copy.Vertices.AddRange(data.Vertices);
         copy.Indices.AddRange(data.Indices);
+        MorphGeometry.Validate(copy.Vertices.Count, data.MorphTargets);
+        copy.MorphTargets = data.MorphTargets;
+        copy.Lods.AddRange(data.Lods);
         Source = copy;
         Commit(indicesChanged: true);
     }
@@ -109,24 +123,26 @@ public sealed partial class Mesh : IDisposable
         return data;
     }
 
-    /// <summary>Replaces the whole geometry. Any vertex and triangle counts, including none.</summary>
+    /// <summary>Replaces the whole geometry. Any vertex and triangle counts, including none. Another vertex count drops the morph targets.</summary>
     public void SetGeometry(ReadOnlySpan<Vertex> vertices, ReadOnlySpan<uint> indices)
     {
         var data = EditableData();
         Validate(vertices.Length, indices);
         Replace(data.Vertices, vertices);
         Replace(data.Indices, indices);
+        data.Lods.Clear();
         Commit(indicesChanged: true);
     }
 
     /// <summary>
     /// Replaces the vertices and keeps the indices. The count may change as long as every index stays in range. With
-    /// the same count only positions move, which ray tracing refits instead of rebuilding.
+    /// the same count only positions move, which ray tracing refits instead of rebuilding; another one drops the morph targets.
     /// </summary>
     public void SetVertices(ReadOnlySpan<Vertex> vertices)
     {
         var data = EditableData();
         Validate(vertices.Length, CollectionsMarshal.AsSpan(data.Indices));
+        if (vertices.Length != data.Vertices.Count) data.Lods.Clear();
         Replace(data.Vertices, vertices);
         Commit(indicesChanged: false);
     }
@@ -137,6 +153,7 @@ public sealed partial class Mesh : IDisposable
         var data = EditableData();
         Validate(data.Vertices.Count, indices);
         Replace(data.Indices, indices);
+        data.Lods.Clear();
         Commit(indicesChanged: true);
     }
 
@@ -144,6 +161,7 @@ public sealed partial class Mesh : IDisposable
     /// Changes the geometry in place: <paramref name="edit"/> receives a copy of the current vertices and indices to
     /// add, remove or change, such as appending triangles. The result is checked and only then replaces the mesh, so a
     /// failed edit leaves the mesh as it was. Normals and tangents stay as written; see <see cref="RecalculateNormals"/>.
+    /// The levels of detail go unless the edit makes new ones with <see cref="MeshData.GenerateLods"/>.
     /// </summary>
     public void Edit(Action<MeshData> edit)
     {
@@ -154,9 +172,13 @@ public sealed partial class Mesh : IDisposable
         Replace(scratch.Indices, CollectionsMarshal.AsSpan(current.Indices));
         scratch.SkinWeights.Clear();
         scratch.LightmapUvs = null;
+        scratch.MorphTargets = current.MorphTargets;
+        scratch.Lods.Clear();
         edit(scratch);
         if (scratch.SkinWeights.Count != 0) throw new ArgumentException("An editable mesh cannot be skinned.", nameof(edit));
         Validate(scratch.Vertices.Count, CollectionsMarshal.AsSpan(scratch.Indices));
+        MorphGeometry.Validate(scratch.Vertices.Count, scratch.MorphTargets);
+        foreach (var lod in scratch.Lods) Validate(scratch.Vertices.Count, lod.Indices);
         (Source, _scratch) = (scratch, current);
         Commit(indicesChanged: true);
     }
@@ -201,6 +223,8 @@ public sealed partial class Mesh : IDisposable
         var indices = CollectionsMarshal.AsSpan(data.Indices);
         Bounds = BoundingSphere.FromPoints(vertices);
         LocalBox = vertices.IsEmpty ? default : Aabb.FromVertices(vertices);
+        if (vertices.Length != VertexCount && VertexCount > 0 && ReferenceEquals(data.MorphTargets, _morphsFrom)) data.MorphTargets = [];
+        if (!ReferenceEquals(data.MorphTargets, _morphsFrom)) Morphs = MorphGeometry.Create(vertices.Length, _morphsFrom = data.MorphTargets);
         var topology = vertices.Length != VertexCount
             || indicesChanged && !indices.SequenceEqual(_committedIndices.AsSpan(0, (int)IndexCount));
         if (topology)
@@ -211,6 +235,7 @@ public sealed partial class Mesh : IDisposable
         }
         VertexCount = vertices.Length;
         IndexCount = (uint)indices.Length;
+        SetLods(data);
         GeometryChanged();
         MeshBvh.Invalidate(data);
         if (Usage == MeshUsage.Static && _uploadedVersion == _version && ++_editsAfterUpload >= StaticEditsBeforeDynamic)
@@ -220,6 +245,34 @@ public sealed partial class Mesh : IDisposable
             Log.Info($"A static mesh ({VertexCount} vertices) was edited on {StaticEditsBeforeDynamic} frames and now uses the dynamic path.");
         }
         _version++;
+    }
+
+    private void SetLods(MeshData data) => Lods = data.Lods.Count == 0 ? [] : [.. data.Lods];
+
+    /// <summary>The indices to upload: the full mesh, then each level of detail. All of them refer to the same vertices.</summary>
+    internal static ReadOnlySpan<uint> WithLods(MeshData data)
+    {
+        var indices = CollectionsMarshal.AsSpan(data.Indices);
+        if (data.Lods.Count == 0) return indices;
+        var all = new uint[indices.Length + data.Lods.Sum(lod => lod.Indices.Length)];
+        indices.CopyTo(all);
+        var next = indices.Length;
+        foreach (var lod in data.Lods)
+        {
+            lod.Indices.CopyTo(all, next);
+            next += lod.Indices.Length;
+        }
+        return all;
+    }
+
+    /// <summary>The indices of a level within <see cref="WithLods"/>. 0 is the full mesh, and a level past the last one is the last.</summary>
+    internal (uint First, uint Count) Range(int lod)
+    {
+        lod = Math.Min(lod, Lods.Count);
+        if (lod <= 0) return (0, IndexCount);
+        var first = IndexCount;
+        for (var level = 1; level < lod; level++) first += (uint)Lods[level - 1].Indices.Length;
+        return (first, (uint)Lods[lod - 1].Indices.Length);
     }
 
     /// <summary>Drops what the platform derived from the previous geometry.</summary>

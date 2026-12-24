@@ -13,6 +13,7 @@ public sealed class ModelInstance
     private readonly Dictionary<int, RestPose> _poses;
     private readonly SkinPose[] _skins;
     private readonly List<Node> _skinned = [];
+    private readonly List<(int Id, Node Part)> _morphed = [];
     private readonly PoseParts[] _applied;
 
     internal ModelInstance(Node root, IReadOnlyList<AnimationClip> clips, Dictionary<int, Node> animated, SkinPose[] skins,
@@ -48,10 +49,13 @@ public sealed class ModelInstance
         var skins = new SkinPose?[data.Skins.Count];
         var animated = new Dictionary<int, Node>();
         var skinned = new List<Node>();
+        var morphed = new List<(int, Node)>();
         for (var id = 0; id < nodes.Length; id++)
         {
             if (nodes[id] is not { } node) continue;
             if (animateNodes) animated[id] = node;
+            if (data.Nodes[id].Mesh is >= 0 and var mesh && data.Meshes[mesh].Primitives.Any(part => part.MorphTargets.Count > 0))
+                foreach (var part in ModelHierarchy.Parts(data, id, node)) morphed.Add((id, part));
             var skin = data.Nodes[id].Skin;
             if (skin < 0) continue;
             foreach (var part in ModelHierarchy.Parts(data, id, node))
@@ -63,6 +67,7 @@ public sealed class ModelInstance
         }
         var instance = new ModelInstance(root, data.Animations, animated, [.. skins.OfType<SkinPose>()], data);
         instance._skinned.AddRange(skinned);
+        instance._morphed.AddRange(morphed);
         return instance;
     }
 
@@ -115,6 +120,7 @@ public sealed class ModelInstance
         foreach (var part in _skinned)
             if (Skin(part) is { } skin && _skins.Contains(skin)) SetSkin(part, null, null);
         _skinned.Clear();
+        _morphed.Clear();
     }
 
     private static SkinPose? Skin(Node part) => part.MeshRenderer?.Skin;
@@ -163,6 +169,7 @@ public sealed class ModelInstance
     internal void ApplySkins(AnimationPose pose)
     {
         foreach (var skin in _skins) skin.Sample(pose);
+        foreach (var (id, part) in _morphed) part.MeshRenderer?.MorphState?.SetClip(pose.Morphs[id], pose.MorphUnder[id]);
     }
 
     /// <summary>Turns the scene node of a bone, until the next <see cref="ApplyNodes"/>.</summary>

@@ -92,7 +92,26 @@ public sealed record RotationChannel(
 
 /// <summary>One array of target weights per value or tangent.</summary>
 public sealed record MorphWeightChannel(int TargetNode, AnimationInterpolation Interpolation, float[] Times, float[][] Values)
-    : AnimationChannel(TargetNode, AnimationPath.MorphWeights, Interpolation, Times);
+    : AnimationChannel(TargetNode, AnimationPath.MorphWeights, Interpolation, Times)
+{
+    /// <summary>Writes the weights at <paramref name="time"/>, as many as both the clip and <paramref name="weights"/> have.</summary>
+    public void Sample(float time, Span<float> weights)
+    {
+        var (key, blend, span) = Locate(time);
+        var stride = ValuesPerKey;
+        var from = Values[key * stride + stride / 2];
+        var count = Math.Min(weights.Length, from.Length);
+        if (blend == 0 || Interpolation == AnimationInterpolation.Step)
+        {
+            from.AsSpan(0, count).CopyTo(weights);
+            return;
+        }
+        var to = Values[(key + 1) * stride + stride / 2];
+        for (var target = 0; target < count; target++)
+            weights[target] = Interpolation == AnimationInterpolation.Linear ? float.Lerp(from[target], to[target], blend)
+                : Hermite(from[target], Values[key * stride + 2][target] * span, to[target], Values[(key + 1) * stride][target] * span, blend);
+    }
+}
 
 /// <summary>A named moment on a clip, such as a footstep, in seconds from its start.</summary>
 public sealed record AnimationMarker(string Name, float Time);

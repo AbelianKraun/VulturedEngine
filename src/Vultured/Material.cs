@@ -397,6 +397,11 @@ public readonly record struct RenderItem(Mesh Mesh, Material Material, Matrix4x4
     /// <summary>The textures drawn in place of the material's, which the renderer turns into <see cref="Textures"/>.</summary>
     internal SwappedMaps? Swapped { get; init; }
     internal SwappedTextures? Textures { get; init; }
+    /// <summary>The level of detail of <see cref="Mesh"/> to draw; 0 is the full mesh.</summary>
+    internal int Lod { get; init; }
+    internal int ShadowLod { get; init; }
+    /// <summary>The item as the shadow maps draw it.</summary>
+    internal RenderItem Shadow => ShadowLod == Lod ? this : this with { Lod = ShadowLod };
     /// <summary>The values of a custom shader that this item draws with; null for the engine's own shading.</summary>
     internal ShaderParameters? Parameters { get => field ?? Look.Parameters?.Drawn; init; }
 
@@ -424,13 +429,28 @@ public readonly record struct RenderItem(Mesh Mesh, Material Material, Matrix4x4
     /// <summary>Optional pose that deforms the mesh before the item transform is applied.</summary>
     public SkinPose? Skin { get; init; }
 
-    internal BoundingSphere WorldBounds =>
-        Skin is null ? Mesh.Bounds.Transform(Transform)
-            : (Mesh.Skin ?? throw new InvalidOperationException("The mesh has no skin weights."))
-                .Bounds.Evaluate(Skin.JointMatrices, Transform);
+    /// <summary>The weights of the mesh's morph targets, or null where the mesh keeps its own shape.</summary>
+    internal MorphState? Morph { get; init; }
+
+    /// <summary>Whether the frame makes vertices of its own for the item, posed by <see cref="Skin"/> and shaped by <see cref="Morph"/>.</summary>
+    internal bool IsDeformed => Skin is not null || Morph is not null;
+    internal DeformedMesh Deformed => new(Mesh, Skin, Morph);
+
+    internal BoundingSphere WorldBounds
+    {
+        get
+        {
+            var reach = Morph?.Reach ?? 0;
+            return Skin is null ? (Mesh.Bounds with { Radius = Mesh.Bounds.Radius + reach }).Transform(Transform)
+                : (Mesh.Skin ?? throw new InvalidOperationException("The mesh has no skin weights."))
+                    .Bounds.Evaluate(Skin.JointMatrices, Transform, reach);
+        }
+    }
     public uint LayerMask { get; init; } = 1;
     /// <summary>Light channels it is on; see <see cref="MeshRendererSettings.LightChannels"/>.</summary>
     public uint LightChannels { get; init; } = Vultured.LightChannels.All;
     /// <summary>Vulkan ray-query visibility bits. Zero excludes the instance.</summary>
     public byte RayMask { get; init; } = byte.MaxValue;
+    /// <summary>Whether it shows the marks in the ground; see <see cref="MeshRendererSettings.GroundMarks"/>.</summary>
+    public bool GroundMarks { get; init; }
 }

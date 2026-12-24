@@ -224,6 +224,7 @@ internal sealed partial class EditorApp : Application
         DrawStatus();
         DrawPreferences();
         DrawPlacement();
+        DrawFace();
         DrawConfirmations();
         DrawProfiler();
         ImGui.PopStyleVar();

@@ -1,6 +1,7 @@
 layout(location = 0) in vec3 worldPosition;
 layout(location = 1) in vec3 worldNormal;
 layout(location = 2) in vec2 splatUv;
+layout(location = 3) in float groundSoft;
 
 layout(location = 0) out vec4 outColor;
 #ifdef SCREEN_PREPASS
@@ -193,6 +194,7 @@ void main() {
     vec3 geometric = normalize(worldNormal);
     applyDecals(worldPosition, geometric, floatBitsToUint(frame.decalView.y), N, albedo, metallic, roughness);
     weatherSurface(worldPosition, geometric, N, albedo, metallic, roughness);
+    groundMarkSurface(worldPosition, positionDx, positionDy, groundSoft, frame.groundMarks.w > 1.0, N, albedo, occlusion);
 #ifdef SCREEN_PREPASS
     if (surfacePass == 1) {
         outColor = packScreenSurface(roughness, worldNormal);

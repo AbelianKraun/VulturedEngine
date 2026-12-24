@@ -64,7 +64,12 @@ public sealed unsafe partial class Renderer
             layers.IridescenceThicknessMinimum, layers.IridescenceThicknessMaximum);
     }
 
-    private PipelineOptions LayerOptions(int pass, bool doubleSided) => _meshPipelineOptions with
+    /// <param name="pass">The specialization constant of the shaders: 0 opaque, 2 blended, 3 subsurface; 4 refracts and 5 is weighted transparency.</param>
+    private PipelineOptions LayerOptions(int pass, bool doubleSided) => pass == 5 ? _weightedOptions with
+    {
+        FragmentShader = "mesh_layers_weighted.frag",
+        CullMode = doubleSided ? CullModeFlags.None : CullModeFlags.BackBit,
+    } : _meshPipelineOptions with
     {
         FragmentShader = pass == 4 ? "mesh_refraction.frag" : "mesh_layers.frag",
         FragmentVariant = pass == 4 ? 2 : pass,
@@ -84,8 +89,10 @@ public sealed unsafe partial class Renderer
         return pipeline;
     }
 
-    private void DrawSurfaceBatches(CommandBuffer cmd, List<DrawBatch<RenderItem>> batches, bool transparent)
+    private void DrawSurfaceBatches(CommandBuffer cmd, List<DrawBatch<RenderItem>> batches, MeshPass pass)
     {
+        var transparent = pass != MeshPass.Forward;
+        var options = pass switch { MeshPass.Weighted => _weightedOptions, MeshPass.Transparent => _transparentOptions, _ => _meshPipelineOptions };
         Material? material = null;
         Mesh? mesh = null;
         Pipeline bound = default;
@@ -97,13 +104,13 @@ public sealed unsafe partial class Renderer
             var layers = surface.Layers;
             var layered = mirror is null && UsesMaterialLayers(surface) && layers.HasLightingLayers;
             var relief = EffectiveDisplacement(surface);
-            var layerPass = layers.Refracts ? 4 : transparent ? 2 : 0;
+            var layerPass = layers.Refracts ? 4 : pass switch { MeshPass.Weighted => 5, MeshPass.Transparent => 2, _ => 0 };
             var pipeline = _debug.View != DebugView.Lit ? DebugSurfacePipeline(surface, mirror is not null, layered ? layerPass : null, relief, transparent)
                 : mirror is not null ? MirrorPipeline() : surface is CustomMaterial custom
-                ? custom.Pipeline(transparent ? MeshPass.Transparent : MeshPass.Forward)
+                ? pass == MeshPass.Weighted ? WeightedPipeline(custom.Pipelines) : custom.Pipeline(pass)
                 : layered ? LayerPipeline(layerPass, layers.DoubleSided, relief)
-                : relief.W != 0 ? DisplacementPipeline(transparent ? _transparentOptions : _meshPipelineOptions, relief, transparent ? MeshPass.Transparent : MeshPass.Forward)
-                : transparent ? _transparentPipeline : _opaquePipeline;
+                : relief.W != 0 ? DisplacementPipeline(options, relief, pass)
+                : pass switch { MeshPass.Weighted => WeightedPipeline(), MeshPass.Transparent => _transparentPipeline, _ => _opaquePipeline };
             if (pipeline.Handle != bound.Handle)
             {
                 _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline);

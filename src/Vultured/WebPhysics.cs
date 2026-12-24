@@ -105,6 +105,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
     /// <summary>The triangles of a mesh shape: of convex pieces, those of all its hulls.</summary>
     private MeshData? ColliderMesh(Node node, ColliderSettings shape)
     {
+        if (node.Runtime.Breakable?.Rest is { } rest) return rest.Hulls();
         if (Cook(node) is not { } cooked) return null;
         if (shape.Shape != BodyShape.ConvexPieces) return cooked.Drawn;
         var settings = shape.Decomposition ?? new();
@@ -137,6 +138,10 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
         _colliders.AddOrUpdate(node, cooked);
         return cooked;
     }
+
+    /// <summary>What a node collides with: the hulls of the pieces that are left once a Breakable is broken.</summary>
+    private static IEnumerable<CompoundShapes.Part> Shapes(Node node) => node.Runtime.Breakable?.Rest is not { } rest ? CompoundShapes.Of(node)
+        : rest.Pieces.Count == 0 ? [] : [new(node, -1, new() { Shape = BodyShape.ConvexPieces, Surface = node.Components?.Body?.Surface }, Matrix4x4.Identity)];
 
     private static bool IsMesh(ColliderSettings shape) => shape.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh or BodyShape.ConvexPieces;
 
@@ -270,7 +275,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
 
     /// <summary>Whether a node still has what can stop a character.</summary>
     internal bool IsSolid(Node node) => IsTerrain(node) || node.Components is { Tilemap.Enabled: true }
-        || node.Components?.Body is not null && CompoundShapes.Of(node).Any(part => part.Settings is { Enabled: true, IsTrigger: false });
+        || node.Components?.Body is not null && Shapes(node).Any(part => part.Settings is { Enabled: true, IsTrigger: false });
 
     private IEnumerable<(Node Body, CompoundShapes.Part Part)> ShapesAt(Vector3 center, float radius, uint layers, bool triggers, Node? ignore)
     {
@@ -347,7 +352,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
             return Matrix4x4.Invert(map, out var toMap) && ClosestTile(node.Runtime.Tilemap!.Queries, map, toMap, point, reach, oneWay: true) is { } tile ? tile : point;
         }
         var (best, distance) = (point, float.PositiveInfinity);
-        foreach (var part in CompoundShapes.Of(node))
+        foreach (var part in Shapes(node))
         {
             if (part.Settings is not { Enabled: true, IsTrigger: false } || ClosestPoint(part, point) is not { } candidate) continue;
             if (Vector3.DistanceSquared(candidate, point) is var squared && squared < distance) (best, distance, shape) = (candidate, squared, part);
@@ -399,7 +404,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
                 list.Shapes.Clear();
                 foreach (var node in Nodes(scene.Root))
                     if (node.Components?.Body is { } body)
-                        foreach (var part in CompoundShapes.Of(node))
+                        foreach (var part in Shapes(node))
                             if (part.Settings.Enabled) list.Shapes.Add((node, part, part.Settings.Layer ?? body.Layer));
             }
             // A script that changes a component between two hits makes a new list for the next query.

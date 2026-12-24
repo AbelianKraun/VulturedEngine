@@ -3,7 +3,7 @@ namespace Vultured;
 /// <summary>
 /// The runtime halves of a node's components: objects that exist while the matching settings do and hold what settings
 /// cannot, such as GPU resources, textures resolved from keys and simulation state. Scripts reach each one through
-/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetSprite</c>, <c>GetTilemap</c>, <c>GetSpriteAnimator</c>, <c>GetLight2D</c>, <c>GetShadowCaster2D</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetVirtualCamera</c>, <c>GetShakeSource</c>, <c>GetCamera2D</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>, <c>GetForceZone</c>, <c>GetWindZone</c>, <c>GetWorldCanvas</c>, <c>GetCable</c>, <c>GetSpringBones</c>, <c>GetPostVolume</c>, <c>GetWeatherRegion</c>, <c>GetReflectionProbe</c>, <c>GetAcousticZone</c>, <c>GetFluid</c>, <c>GetDynamicLayers</c>).
+/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetSprite</c>, <c>GetTilemap</c>, <c>GetSpriteAnimator</c>, <c>GetLight2D</c>, <c>GetShadowCaster2D</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetVirtualCamera</c>, <c>GetShakeSource</c>, <c>GetCamera2D</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>, <c>GetForceZone</c>, <c>GetWindZone</c>, <c>GetWorldCanvas</c>, <c>GetCable</c>, <c>GetBreakable</c>, <c>GetSpringBones</c>, <c>GetMorphTargets</c>, <c>GetPostVolume</c>, <c>GetWeatherRegion</c>, <c>GetReflectionProbe</c>, <c>GetAcousticZone</c>, <c>GetFluid</c>, <c>GetDynamicLayers</c>).
 /// </summary>
 internal sealed class NodeRuntime(Node node)
 {
@@ -19,6 +19,7 @@ internal sealed class NodeRuntime(Node node)
 #endif
     private WaterBody? _water;
     private SpringBones? _springBones;
+    private MorphTargets? _morphTargets;
     private ForceZone? _forceZone;
     private WindZone? _windZone;
     private AcousticZone? _acousticZone;
@@ -34,6 +35,7 @@ internal sealed class NodeRuntime(Node node)
     private Camera2D? _camera2D;
     private ElectricArcState? _electricArc;
     private Cable? _cable;
+    private Breakable? _breakable;
     private WorldCanvas? _worldCanvas;
 
     public MeshRenderer? MeshRenderer => node.Components?.MeshRenderer is null ? null : _meshRenderer ??= new(node);
@@ -50,6 +52,10 @@ internal sealed class NodeRuntime(Node node)
     public VirtualCamera? VirtualCamera => node.Components?.VirtualCamera is null ? null : _virtualCamera ??= new(node);
     public CameraShakeSource? CameraShakeSource => node.Components?.CameraShakeSource is null ? null : _shakeSource ??= new(node);
     public SpringBones? SpringBones => node.Components?.SpringBones is null ? null : _springBones ??= new(node);
+    /// <summary>Needs no component: the targets are the meshes', and scripts may play with them on any node.</summary>
+    public MorphTargets MorphTargets => _morphTargets ??= new(node);
+    /// <summary>The control over the morph targets where the scene or a script made use of it.</summary>
+    public MorphTargets? UsedMorphTargets => node.Components?.MorphTargets is null ? _morphTargets : MorphTargets;
     public ForceZone? ForceZone => node.Components?.ForceZone is null ? null : _forceZone ??= new(node);
     public WindZone? WindZone => node.Components?.WindZone is null ? null : _windZone ??= new(node);
     public AcousticZone? AcousticZone => node.Components?.AcousticZone is null ? null : _acousticZone ??= new(node);
@@ -64,6 +70,7 @@ internal sealed class NodeRuntime(Node node)
     public Camera2D? Camera2D => node.Components?.Camera2D is null ? null : _camera2D ??= new(node);
     public ElectricArcState? ElectricArc => node.Components?.ElectricArc is null ? null : _electricArc ??= new();
     public Cable? Cable => node.Components?.Cable is null ? null : _cable ??= new(node);
+    public Breakable? Breakable => node.Components?.Breakable is null ? null : _breakable ??= new(node);
     public WorldCanvas? WorldCanvas => node.Components?.WorldCanvas is null ? null : _worldCanvas ??= new(node);
 
     /// <summary>Drops the halves whose settings are gone, so a component added again starts fresh.</summary>
@@ -103,6 +110,11 @@ internal sealed class NodeRuntime(Node node)
         {
             _cable?.Release();
             _cable = null;
+        }
+        if (components?.Breakable is null)
+        {
+            _breakable?.Scene?.Leave(_breakable);
+            _breakable = null;
         }
         if (components?.WorldCanvas is null)
         {

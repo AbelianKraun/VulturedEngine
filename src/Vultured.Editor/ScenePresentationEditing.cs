@@ -30,7 +30,10 @@ internal static class ScenePresentationEditing
         value.PostProcessing.Validate();
         InRange(value.SpotShadowBudget, "spotShadowBudget", 0, Renderer.MaxShadowedSpotLights);
         InRange(value.SpotShadowDistance, "spotShadowDistance", 0);
+        InRange(value.LodBias, "lodBias", 0);
+        InRange(value.ShadowLodOffset, "shadowLodOffset", 0, MeshLodSettings.MaxLevels);
         InRange(value.ReflectionProbeFaceBudget, "reflectionProbeFaceBudget", 0, ReflectionProbeQueue.Faces);
+        if (!Enum.IsDefined(value.Transparency)) throw new ArgumentException("Set transparency to Sorted or WeightedBlended.");
         if (!Enum.IsDefined(value.SpriteSort)) throw new ArgumentException("Set spriteSort to Depth or Y.");
         if (!Enum.IsDefined(value.SpriteLighting)) throw new ArgumentException("Set spriteLighting to SceneAndLights2D or Lights2DOnly.");
         if (!Enum.IsDefined(value.SoftShadowQuality)) throw new ArgumentException("Choose a soft shadow quality.");
@@ -48,6 +51,7 @@ internal static class ScenePresentationEditing
         InRange(fog.BaseHeight, "fogBaseHeight", float.MinValue);
         InRange(fog.Anisotropy, "fogAnisotropy", -0.95f, 0.95f);
         InRange(fog.NoiseStrength, "fogNoiseStrength", 0, 1);
+        if (!Enum.IsDefined(fog.BeamQuality)) throw new ArgumentException("Set fogBeams to Off, Low, Medium or High.");
         Color(fog.Albedo, "fogAlbedo");
         Vector(fog.Wind, "fogWind");
         var screen = value.ScreenSpace;

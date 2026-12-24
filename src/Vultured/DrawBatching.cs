@@ -81,7 +81,7 @@ internal static class DrawBatching
     }
 
     public static bool SameMeshAndMaterial(RenderItem a, RenderItem b) =>
-        ReferenceEquals(a.Mesh, b.Mesh) && ReferenceEquals(a.Material, b.Material) && ReferenceEquals(a.Skin, b.Skin)
+        ReferenceEquals(a.Mesh, b.Mesh) && a.Lod == b.Lod && ReferenceEquals(a.Material, b.Material) && ReferenceEquals(a.Skin, b.Skin) && ReferenceEquals(a.Morph, b.Morph)
         && a.LayerMask == b.LayerMask && ReferenceEquals(a.MirrorNode, b.MirrorNode) && ReferenceEquals(a.Lightmap, b.Lightmap)
         && ReferenceEquals(a.Layers, b.Layers) && ReferenceEquals(a.Textures, b.Textures)
         && (a.Material is not CustomMaterial || SameValues(a, b) && ReferenceEquals(a.Parameters, b.Parameters));

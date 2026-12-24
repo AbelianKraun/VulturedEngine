@@ -15,8 +15,9 @@ public sealed partial class Mesh
     public Mesh(GraphicsDevice gd, ReadOnlySpan<Vertex> vertices, ReadOnlySpan<uint> indices)
         : this(gd, ToData(vertices, indices), source: false, assetKey: null) { }
 
-    private Mesh(GraphicsDevice? gd, MeshData data, bool source, string? assetKey)
+    private Mesh(GraphicsDevice? gd, MeshData data, bool source, string? assetKey, IReadOnlyList<float>? morphWeights = null)
     {
+        Morphs = MorphGeometry.Create(data.Vertices.Count, data.MorphTargets, morphWeights);
         _gd = gd;
         _geometry = data;
         if (source) Source = data;
@@ -26,13 +27,16 @@ public sealed partial class Mesh
         LocalBox = vertices.IsEmpty ? default : Aabb.FromVertices(vertices);
         VertexCount = vertices.Length;
         IndexCount = (uint)data.Indices.Count;
+        Lods = data.Lods;
     }
 
     /// <summary>A read-only mesh over <paramref name="data"/>, kept as <see cref="Source"/> for ray queries, as on desktop.</summary>
     public static Mesh Create(GraphicsDevice gd, MeshData data) => new(gd, data, source: true, assetKey: null);
 
     /// <summary>The shared read-only mesh a Mesh Renderer key names, such as <c>builtin:Cube</c> or <c>glb:Models/crate.glb#0</c>.</summary>
-    internal static Mesh FromKey(string key, MeshData data) => new(GraphicsDevice.Browser, data, source: true, assetKey: key);
+    /// <param name="morphWeights">What the file gives the morph targets where nothing else does.</param>
+    internal static Mesh FromKey(string key, MeshData data, IReadOnlyList<float>? morphWeights = null) =>
+        new(GraphicsDevice.Browser, data, source: true, assetKey: key, morphWeights);
 
     /// <summary>The Mesh Renderer key this mesh was resolved from; null for a mesh a script made.</summary>
     internal string? AssetKey { get; }

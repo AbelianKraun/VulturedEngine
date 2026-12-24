@@ -12,6 +12,8 @@ public sealed record SaveableSettings
     public bool Visible { get; init; } = true;
     /// <summary>Linear and angular velocity of a dynamic body or vehicle. The browser simulates none.</summary>
     public bool Velocity { get; init; } = true;
+    /// <summary>What has come off a Breakable, where it lies, and the damage it has taken.</summary>
+    public bool Breakage { get; init; } = true;
     /// <summary>The fields of the node's behaviours, and what the ones that are <see cref="ISaveable"/> write.</summary>
     public bool Scripts { get; init; } = true;
 }
@@ -381,6 +383,7 @@ public sealed class SaveGames
                 Pose = settings.Transform ? new(node.OwnPose.Position, node.OwnPose.Rotation, node.Transform.Scale) : null,
                 Visible = settings.Visible ? node.Visible : null,
                 Motion = settings.Velocity ? running.App.ReadMotion(node) : null,
+                Breakage = settings.Breakage && node.Components.Breakable is not null ? running.App.GetBreakable(node)?.WriteState() ?? [] : null,
                 Scripts = settings.Scripts ? [.. running.Scripts.On(node).Select(script =>
                 {
                     var state = script is ISaveable ? new SaveSection([]) : null;
@@ -389,7 +392,7 @@ public sealed class SaveGames
                 })] : [],
             });
         }
-        return new(running.Host.Scene, [.. nodes], [.. expected.Where(id => !present.Contains(id))]);
+        return new(running.Host.Scene, [.. nodes], [.. expected.Where(id => !present.Contains(id))]) { GroundMarks = running.Scene.GroundMarks.Capture() };
     }
 
     /// <summary>
@@ -443,6 +446,7 @@ public sealed class SaveGames
 
     private static void Apply(Running running, SavedScene saved)
     {
+        running.Scene.GroundMarks.Restore(saved.GroundMarks);
         var nodes = Repopulate(running, saved);
         var found = new List<(Node Node, SavedNode Saved)>();
         foreach (var item in saved.Nodes)
@@ -454,6 +458,8 @@ public sealed class SaveGames
         foreach (var (node, item) in found) Place(node, item);
         // World poses are right only now, once every parent is in place.
         foreach (var (node, item) in found) running.App.RestoreMotion(node, item.Pose is not null, item.Motion);
+        foreach (var (node, item) in found)
+            if (item.Breakage is { } breakage) running.App.GetBreakable(node)?.ReadState(breakage.Count == 0 ? null : breakage);
 
         var scripts = new List<(Behaviour Script, SavedScript Saved)>();
         foreach (var (node, item) in found)

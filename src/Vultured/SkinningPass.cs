@@ -12,15 +12,18 @@ internal sealed unsafe class SkinningPass : IDisposable
     private const uint GroupSize = 64;
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Dispatch(uint VertexCount, uint PaletteStart);
+    private readonly record struct Dispatch(uint VertexCount, uint PaletteStart, uint MorphStart, uint MorphCount, uint MorphLayout);
+
+    private const uint Bindings = 5;
 
     private sealed class Frame
     {
         public GpuBuffer? Palette;
+        public GpuBuffer? Morphs;
         public GpuBuffer? Output;
         public DescriptorPool Pool;
         public uint PoolCapacity;
-        public readonly Dictionary<(Mesh Mesh, SkinPose Pose), ulong> Offsets = [];
+        public readonly Dictionary<DeformedMesh, ulong> Offsets = [];
     }
 
     private readonly GraphicsDevice _gd;
@@ -44,11 +47,11 @@ internal sealed unsafe class SkinningPass : IDisposable
         _maxGroupsX = properties.Limits.MaxComputeWorkGroupCount[0];
         Packing = new SkinFramePacking(Math.Max(4ul, properties.Limits.MinStorageBufferOffsetAlignment));
 
-        var bindings = stackalloc DescriptorSetLayoutBinding[3];
-        for (uint binding = 0; binding < 3; binding++)
+        var bindings = stackalloc DescriptorSetLayoutBinding[(int)Bindings];
+        for (uint binding = 0; binding < Bindings; binding++)
             bindings[binding] = new DescriptorSetLayoutBinding(binding, DescriptorType.StorageBuffer, 1, ShaderStageFlags.ComputeBit);
         var setInfo = new DescriptorSetLayoutCreateInfo(StructureType.DescriptorSetLayoutCreateInfo,
-            bindingCount: 3, pBindings: bindings);
+            bindingCount: Bindings, pBindings: bindings);
         _vk.CreateDescriptorSetLayout(gd.Device, in setInfo, null, out _setLayout)
             .ThrowOnError("vkCreateDescriptorSetLayout (skinning)");
         gd.SetName(_setLayout, "Skinning descriptors");
@@ -86,17 +89,28 @@ internal sealed unsafe class SkinningPass : IDisposable
         if (Packing.Jobs.Count == 0) return;
         foreach (var (key, job) in Packing.Jobs)
             frame.Offsets.Add(key, job.VertexOffset);
-        foreach (var (mesh, _) in Packing.Jobs.Keys)
-            if (mesh.Skin!.Source.Size > _maxRange)
-                throw new InvalidOperationException("The skinned mesh exceeds the GPU's storage buffer range.");
+        foreach (var key in Packing.Jobs.Keys)
+            if (Buffers(key) is var (source, offsets) && (source.Size > _maxRange || offsets.Size > _maxRange))
+                throw new InvalidOperationException("The skinned or morphing mesh exceeds the GPU's storage buffer range.");
         var paletteBytes = (ulong)Packing.JointCount * (uint)sizeof(Matrix4x4);
         EnsureCapacity(ref frame.Palette, paletteBytes, _maxRange, BufferUsageFlags.StorageBufferBit,
             MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, $"Skinning palettes {index}");
         Packing.WritePalettes(new Span<Matrix4x4>(frame.Palette!.Map(), Packing.JointCount));
+        EnsureCapacity(ref frame.Morphs, (ulong)Math.Max(1, Packing.MorphCount) * (uint)sizeof(MorphEntry), _maxRange, BufferUsageFlags.StorageBufferBit,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, $"Morph weights {index}");
+        Packing.WriteMorphs(new Span<MorphEntry>(frame.Morphs!.Map(), Packing.MorphCount));
         EnsureCapacity(ref frame.Output, Packing.OutputSize, ulong.MaxValue,
             BufferUsageFlags.StorageBufferBit | BufferUsageFlags.VertexBufferBit | RayGeometry.Usage(_gd),
             MemoryPropertyFlags.DeviceLocalBit, $"Skinned vertices {index}");
         EnsurePool(frame, (uint)Packing.Jobs.Count, index);
+    }
+
+    /// <summary>The bind vertices of a job and the offsets of its targets. A job without targets reads none, so any buffer does.</summary>
+    private static (GpuBuffer Vertices, GpuBuffer Offsets) Buffers(in DeformedMesh key)
+    {
+        if (key.Morph is null) return (key.Mesh.Skin!.Source, key.Mesh.Skin.Source);
+        var morphs = key.Mesh.MorphBuffers();
+        return (morphs.Vertices, morphs.Offsets);
     }
 
     public (Buffer Handle, ulong Offset) Vertices(int index, in RenderItem item) =>
@@ -108,7 +122,7 @@ internal sealed unsafe class SkinningPass : IDisposable
     public (Buffer Handle, ulong Offset) PreviousVertices(int index, in RenderItem item)
     {
         var previous = _frames[(index + _frames.Length - 1) % _frames.Length];
-        return previous.Offsets.TryGetValue((item.Mesh, item.Skin!), out var offset)
+        return previous.Offsets.TryGetValue(item.Deformed, out var offset)
             ? (previous.Output!.Handle, offset) : Vertices(index, in item);
     }
 
@@ -125,10 +139,10 @@ internal sealed unsafe class SkinningPass : IDisposable
         _vk.CmdBindPipeline(cmd, PipelineBindPoint.Compute, _pipeline);
         foreach (var (key, job) in Packing.Jobs)
         {
-            var geometry = key.Mesh.Skin!;
-            var set = CreateSet(frame, geometry, job.VertexOffset);
+            var set = CreateSet(frame, in key, job.VertexOffset);
             _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Compute, _layout, 0, 1, in set, 0, null);
-            var constants = new Dispatch((uint)geometry.VertexCount, (uint)job.PaletteStart);
+            var constants = new Dispatch((uint)key.Mesh.VertexCount, (uint)job.PaletteStart, (uint)job.MorphStart, (uint)job.MorphCount,
+                key.Morph is { Geometry: var geometry } ? (geometry.HasNormals ? 1u : 0) | (geometry.HasTangents ? 2u : 0) : 0);
             _vk.CmdPushConstants(cmd, _layout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(Dispatch), &constants);
             var groups = (constants.VertexCount + GroupSize - 1) / GroupSize;
             var groupsX = Math.Min(groups, _maxGroupsX);
@@ -157,7 +171,7 @@ internal sealed unsafe class SkinningPass : IDisposable
             return;
         }
         var capacity = Math.Max(count, frame.PoolCapacity * 2);
-        var size = new DescriptorPoolSize(DescriptorType.StorageBuffer, capacity * 3);
+        var size = new DescriptorPoolSize(DescriptorType.StorageBuffer, capacity * Bindings);
         var info = new DescriptorPoolCreateInfo(StructureType.DescriptorPoolCreateInfo,
             maxSets: capacity, poolSizeCount: 1, pPoolSizes: &size);
         _vk.CreateDescriptorPool(_gd.Device, in info, null, out var replacement).ThrowOnError("vkCreateDescriptorPool (skinning)");
@@ -167,25 +181,28 @@ internal sealed unsafe class SkinningPass : IDisposable
         _gd.SetName(replacement, $"Skinning descriptor pool {index}");
     }
 
-    private DescriptorSet CreateSet(Frame frame, SkinGeometry geometry, ulong offset)
+    private DescriptorSet CreateSet(Frame frame, in DeformedMesh key, ulong offset)
     {
-        var outputBytes = (ulong)geometry.VertexCount * (uint)sizeof(Vertex);
+        var (source, offsets) = Buffers(in key);
+        var outputBytes = (ulong)key.Mesh.VertexCount * (uint)sizeof(Vertex);
         var layout = _setLayout;
         var info = new DescriptorSetAllocateInfo(StructureType.DescriptorSetAllocateInfo,
             descriptorPool: frame.Pool, descriptorSetCount: 1, pSetLayouts: &layout);
         _vk.AllocateDescriptorSets(_gd.Device, in info, out var set).ThrowOnError("vkAllocateDescriptorSets (skinning)");
         _gd.SetName(set, "Skinning dispatch");
-        var buffers = stackalloc DescriptorBufferInfo[3]
+        var buffers = stackalloc DescriptorBufferInfo[(int)Bindings]
         {
-            new(geometry.Source.Handle, 0, geometry.Source.Size),
+            new(source.Handle, 0, source.Size),
             new(frame.Output!.Handle, offset, outputBytes),
             new(frame.Palette!.Handle, 0, (ulong)Packing.JointCount * (uint)sizeof(Matrix4x4)),
+            new(offsets.Handle, 0, offsets.Size),
+            new(frame.Morphs!.Handle, 0, frame.Morphs.Size),
         };
-        var writes = stackalloc WriteDescriptorSet[3];
-        for (uint binding = 0; binding < 3; binding++)
+        var writes = stackalloc WriteDescriptorSet[(int)Bindings];
+        for (uint binding = 0; binding < Bindings; binding++)
             writes[binding] = new WriteDescriptorSet(StructureType.WriteDescriptorSet, dstSet: set,
                 dstBinding: binding, descriptorCount: 1, descriptorType: DescriptorType.StorageBuffer, pBufferInfo: &buffers[binding]);
-        _vk.UpdateDescriptorSets(_gd.Device, 3, writes, 0, null);
+        _vk.UpdateDescriptorSets(_gd.Device, Bindings, writes, 0, null);
         return set;
     }
 
@@ -204,6 +221,7 @@ internal sealed unsafe class SkinningPass : IDisposable
         {
             frame.Output?.Dispose();
             frame.Palette?.Dispose();
+            frame.Morphs?.Dispose();
             if (frame.Pool.Handle != 0) _vk.DestroyDescriptorPool(_gd.Device, frame.Pool, null);
         }
         _vk.DestroyPipeline(_gd.Device, _pipeline, null);

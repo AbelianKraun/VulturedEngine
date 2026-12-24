@@ -74,9 +74,10 @@ internal sealed class AnimationReach
             for (var slot = 0; slot < 4; slot++)
                 if (weights[index].Weights[slot] > 0 && weights[index].Joint(slot) is var joint && joint < boxes.Length)
                     boxes[joint] = boxes[joint].Encapsulate(vertices[index].Position);
+        var reach = MorphGeometry.Create(mesh.Vertices.Count, mesh.MorphTargets)?.TotalReach ?? 0;
         for (var joint = 0; joint < boxes.Length; joint++)
             if (!boxes[joint].IsEmpty)
-                spheres.Add((skin.Joints[joint], new BoundingSphere(boxes[joint].Center, boxes[joint].Extents.Length()).Transform(skin.InverseBindMatrices[joint])));
+                spheres.Add((skin.Joints[joint], new BoundingSphere(boxes[joint].Center, boxes[joint].Extents.Length() + reach).Transform(skin.InverseBindMatrices[joint])));
     }
 
     /// <summary>The ball around the model in its own space all through <paramref name="clip"/>, or at rest without one.</summary>

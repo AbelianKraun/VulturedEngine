@@ -46,9 +46,10 @@ public sealed unsafe partial class Renderer
     {
         var scope = _profiler.Begin(cmd, "Wireframe");
         _debug.View = DebugView.LitWireframe;
-        DrawSurfaceBatches(cmd, _opaqueBatches, transparent: false);
+        DrawSurfaceBatches(cmd, _opaqueBatches, MeshPass.Forward);
         if (terrainVisible) _terrain.Record(cmd, profiler: null);
-        DrawSurfaceBatches(cmd, _transparentBatches, transparent: true);
+        DrawSurfaceBatches(cmd, _transparentBatches, MeshPass.Transparent);
+        DrawSurfaceBatches(cmd, _weightedBatches, MeshPass.Transparent);
         RecordSprites(cmd);
         _debug.View = DebugView.Lit;
         _profiler.End(cmd, scope);

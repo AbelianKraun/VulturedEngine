@@ -40,6 +40,22 @@ public sealed class SurfaceEditingTests : IDisposable
     private async Task<JsonElement> Call(string tool, object args) =>
         JsonSerializer.SerializeToElement(await new EditorTools(_project).Execute(tool, JsonSerializer.SerializeToElement(args), default), Workspace.Json);
 
+    [Fact]
+    public async Task Tools_make_ground_soft_and_turn_marks_on()
+    {
+        await Call("surface_type_set", new { asset = "Mud.surfacetype", settings = new { marks = new { depth = 0.1, rim = 0.5 } } });
+        await Call("surface_type_set", new { asset = "Mud.surfacetype", settings = new { marks = new { depth = 0.2 } } });
+        Assert.Equal(new SurfaceMarks { Depth = 0.2f, Rim = 0.5f }, _assets.ReadSurfaceType("Mud.surfacetype").Marks);
+        await Call("surface_type_set", new { asset = "Mud.surfacetype", settings = new { marks = (object?)null } });
+        Assert.Null(_assets.ReadSurfaceType("Mud.surfacetype").Marks);
+        await Assert.ThrowsAnyAsync<Exception>(() => Call("surface_type_set", new { asset = "Mud.surfacetype", settings = new { marks = new { depth = 7 } } }));
+
+        await Call("ground_marks_set", new { scene = "Level", settings = new { enabled = true, range = 30, snow = new { depth = 0.3 } } });
+        var scene = SceneSerializer.Load(File.ReadAllText(_project.ScenePath("Level")), _ => null, _ => null);
+        Assert.Equal(new() { Enabled = true, Range = 30, Snow = SurfaceMarks.Snow with { Depth = 0.3f } }, scene.GroundMarks.Settings);
+        await Assert.ThrowsAnyAsync<Exception>(() => Call("ground_marks_set", new { scene = "Level", settings = new { range = 1000 } }));
+    }
+
     private Task<JsonElement> Wood() => Call("surface_type_set", new
     {
         asset = "Floors/Wood.surfacetype",

@@ -108,6 +108,10 @@ The clouds overhead darken the sunlight on terrain, meshes, vegetation, water an
 - An overcast profile already dims the sun with `SunIntensity`. A shadow counts only where it is darker than that.
 - The shadows fade as the sun comes near the horizon. There are none under an HDR skybox, which has no cloud layer.
 
+## Tracks in the snow
+
+Where `SnowCover` lies on the ground, feet, wheels and bodies leave [ground marks](GROUND_MARKS.md) as deep as the snow, and falling snow fills them in again.
+
 ## In the editor
 
 - **Assets → New → Weather profile** makes a profile. Select it to edit it, and press **Save weather profile** to see it in the scene.

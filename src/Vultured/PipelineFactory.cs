@@ -79,6 +79,7 @@ internal readonly record struct PipelineOptions(
     Format? SecondaryColorFormat = null,
     int? FragmentVariant = null,
     string? TessellationEvaluation = null,
+    string TessellationControl = "displacement.tesc",
     DebugView DebugView = DebugView.Lit,
     bool Wireframe = false,
     bool DepthPull = false);
@@ -126,7 +127,7 @@ internal static unsafe class PipelineFactory
                 frag = ShaderCompiler.CompileEmbedded(gd, shader, ShaderKind.FragmentShader);
             if (options.TessellationEvaluation is { } tessellation)
             {
-                control = ShaderCompiler.CompileEmbedded(gd, "displacement.tesc", ShaderKind.TessControlShader);
+                control = ShaderCompiler.CompileEmbedded(gd, options.TessellationControl, ShaderKind.TessControlShader);
                 evaluation = ShaderCompiler.CompileEmbedded(gd, tessellation, ShaderKind.TessEvaluationShader);
             }
             return Create(gd, layout, options, vert, frag, name, control, evaluation);

@@ -4,7 +4,7 @@ struct Light {
     color_offset: vec4f,    // rgb = colour, w = spot angle offset
     direction_scale: vec4f, // xyz = direction the light travels (rect: its normal), w = spot angle scale (0 for point lights)
     extra: vec4f,           // x = kind (0 point or spot, 1 rectangle), y = image layer or -1, z = cube layer or -1, w = rect two-sided
-    axis_a: vec4f,          // spot: cookie x axis / tan(outer angle); rect: right half-extent
+    axis_a: vec4f,          // xyz = spot: cookie x axis / tan(outer angle); rect: right half-extent; w = share that fog scatters
     axis_b: vec4f,          // spot: cookie y axis / tan(outer angle); rect: up half-extent
     masks: vec4u,           // x = light channels it shines on, z = profile slot + 1, 0 for none
     profile_axis: vec4f,    // xyz = where the profile's horizontal angle 0 points
@@ -56,6 +56,8 @@ struct Frame {
     weather_look: vec4f,     // rgb = sky tint, w = puddles
     weather_region_count: vec4f, // x = weather regions the frame reads
     weather_regions: array<WeatherRegion, 8>,
+    ground_marks: vec4f,  // x = 1 / metres the map repeats after, y = metres of a texel, z = range in metres, w = 0 when off
+    ground_camera: vec4f, // xy = centre of the range
     lights: array<Light, 16>,
     underwater: Underwater,
 };
@@ -70,12 +72,12 @@ struct DrawData {
     outline: vec4f, // inverted hull colour and width in pixels
     coat: vec4f,    // clear coat amount and roughness, dielectric F0, 1 on the layered path (ShadingConstants.Coat)
     sheen: vec4f,   // sheen colour and roughness
-    relief: vec4f,  // parallax height scale, mid level, unused, 1 when on (ShadingConstants.Relief)
+    relief: vec4f,  // parallax height scale, mid level, level of detail plus one (0 for a mesh without levels), 1 when on (ShadingConstants.Relief)
     // The texture mapping (TextureMapping.cs), as in the desktop's ObjectData.
     uv_matrix: vec4f,        // rows of the 2x2 matrix for the mesh's or the projection's uv
     uv_offset: vec4f,        // xy = offset after that matrix, zw = offset of the normal map's uv after normal_uv_matrix
     normal_uv_matrix: vec4f, // rows of the 2x2 matrix from the transformed uv to the normal map's
-    triplanar: vec4f,        // projection (0 mesh uv, 1 world axes, 2 object axes), tiles per metre, blend sharpness, 1 without the mesh's vertex colours
+    triplanar: vec4f,        // projection (0 mesh uv, 1 world axes, 2 object axes), tiles per metre, blend sharpness, 1 without the mesh's vertex colours + 2 where ground marks show
 };
 struct VertexData {
     @location(0) position: vec3f,
@@ -139,6 +141,7 @@ struct Fog {
 @group(0) @binding(18) var cloud_shape_noise: texture_3d<f32>;
 @group(0) @binding(19) var cloud_detail_noise: texture_3d<f32>;
 @group(0) @binding(42) var cloud_shadow_map: texture_2d<f32>;
+@group(0) @binding(43) var ground_mark_map: texture_2d<f32>; // r = metres, negative where pressed in, g = darkening
 @group(1) @binding(0) var<uniform> instance: DrawData;
 @group(1) @binding(1) var albedo_map: texture_2d<f32>;
 @group(1) @binding(2) var normal_map: texture_2d<f32>;
@@ -383,7 +386,7 @@ fn vertex_uv(skin: mat4x4f, input: VertexData) -> vec2f {
 }
 
 fn mesh_color(darkening: vec4f) -> vec4f {
-    return select(vec4f(1), 1.0 - darkening, instance.triplanar.w == 0.0);
+    return select(vec4f(1), 1.0 - darkening, instance.triplanar.w % 2.0 == 0.0);
 }
 
 @vertex fn vertex_main(input: VertexData, @builtin(vertex_index) vertex: u32) -> Varyings {
@@ -955,6 +958,58 @@ struct WeatheredSurface {
     metallic: f32,
     roughness: f32,
 };
+
+struct GroundMarked {
+    n: vec3f,
+    albedo: vec3f,
+    occlusion: f32,
+};
+
+var<private> takes_ground_marks: bool; // For the debug view, which water has too.
+
+fn ground_mark(p: vec2f, dx: vec2f, dy: vec2f) -> vec2f {
+    return textureSampleGrad(ground_mark_map, cloud_noise_sampler, p * frame.ground_marks.x, dx, dy).rg;
+}
+
+// What marks do to a surface that takes them, seen by looking into them along the view (groundMarkSurface with relief in
+// ground_marks.glsl).
+fn ground_mark_surface(position: vec3f, dpdx_world: vec3f, dpdy_world: vec3f, geometric_normal: vec3f, input: GroundMarked) -> GroundMarked {
+    var s = input;
+    takes_ground_marks = instance.triplanar.w >= 2.0 && frame.ground_marks.w > 0.0;
+    if !takes_ground_marks || geometric_normal.y < 0.5 || s.n.y <= 0.05 { return s; }
+    let fade = 1.0 - smoothstep(0.9 * frame.ground_marks.z, frame.ground_marks.z, distance(position.xz, frame.ground_camera.xy));
+    if fade <= 0.0 { return s; }
+    var p = position.xz;
+    let dx = dpdx_world.xz * frame.ground_marks.x;
+    let dy = dpdy_world.xz * frame.ground_marks.x;
+    if textureSampleLevel(ground_mark_map, cloud_noise_sampler, p * frame.ground_marks.x, 4.0).g <= 0.0 { return s; } // Nothing within half a metre.
+    let view = view_direction_from(position);
+    let slope = view.xz / max(view.y, 0.2);
+    const STEPS = 12;
+    let layer = 0.3 / f32(STEPS);
+    var before = 0.0;
+    var down = 0.0;
+    for (var i = 0; i <= STEPS; i++) {
+        down = f32(i) * layer;
+        let gap = -ground_mark(p - slope * down, dx, dy).r - down;
+        if gap <= 0.0 {
+            if i > 0 { down -= layer * (1.0 - before / max(before - gap, 1e-6)); }
+            break;
+        }
+        before = gap;
+    }
+    p -= slope * down;
+    let mark = ground_mark(p, dx, dy);
+    // Differences over a texel, or over the pixel where that is wider.
+    let e = max(frame.ground_marks.y, 0.5 * max(length(dpdx_world.xz), length(dpdy_world.xz)));
+    let rise = vec2f(ground_mark(p + vec2f(e, 0), dx, dy).r - ground_mark(p - vec2f(e, 0), dx, dy).r,
+        ground_mark(p + vec2f(0, e), dx, dy).r - ground_mark(p - vec2f(0, e), dx, dy).r) / (2.0 * e);
+    s.n = direction(s.n - vec3f(rise.x, 0, rise.y) * (fade * s.n.y));
+    let pressed = select(0.0, fade, mark.r < 0.0);
+    s.albedo *= 1.0 - mark.g * pressed;
+    s.occlusion *= 1.0 - 0.45 * pressed * clamp(-mark.r / 0.12, 0.0, 1.0);
+    return s;
+}
 
 // Wet, puddled and snowy surfaces where the sky reaches them (weatherSurface in surface_lighting.glsl).
 fn weather_surface(position: vec3f, geometric_normal: vec3f, input: WeatheredSurface) -> WeatheredSurface {
@@ -1654,6 +1709,8 @@ const DEBUG_AMBIENT_OCCLUSION = 7;
 const DEBUG_DEPTH = 8;
 const DEBUG_LIGHTING_ONLY = 10;
 const DEBUG_LIGHT_COMPLEXITY = 16;
+const DEBUG_GROUND_MARKS = 17;
+const DEBUG_MESH_LOD = 18;
 
 fn debug_view() -> i32 { return i32(frame.sun_color.w); }
 
@@ -1703,12 +1760,24 @@ fn debug_surface(position: vec3f, n: vec3f, albedo: vec3f, metallic: f32, roughn
             if opaque_pass && frame.screen_space.x > 0.0 { ao = mix(1.0, textureLoad(screen_ao, vec2i(pixel), 0).r, frame.screen_space.x); }
             return debug_display(vec3f(ao * occlusion));
         }
+        case DEBUG_GROUND_MARKS: { // Blue to red with the depth of a mark up to 15 cm, white on a raised rim.
+            var height = 0.0;
+            if takes_ground_marks {
+                height = textureSampleLevel(ground_mark_map, cloud_noise_sampler, position.xz * frame.ground_marks.x, 0.0).r
+                    * (1.0 - smoothstep(0.9 * frame.ground_marks.z, frame.ground_marks.z, distance(position.xz, frame.ground_camera.xy)));
+            }
+            let light = 0.35 + 0.65 * max(n.y, 0.0);
+            if height < -0.001 { return debug_display(debug_ramp(-height / 0.15) * light); }
+            return debug_display(mix(vec3f(0.16), vec3f(1), clamp(height / 0.04, 0.0, 1.0)) * light);
+        }
         case DEBUG_DEPTH: { // Logarithmic from the near plane (black) to the far plane (white).
             let corner = frame.inverse_view_projection * vec4f(0, 0, 1, 1);
             let far = clip_view_depth(frame.view_projection * vec4f(corner.xyz / corner.w, 1));
             let depth = clip_view_depth(frame.view_projection * vec4f(position, 1));
             return debug_display(vec3f(log(max(depth / frame.view.z, 1.0)) / log(max(far / frame.view.z, 1.001))));
         }
+        // Water and sprites have no levels; fragment_main handles the meshes that do.
+        case DEBUG_MESH_LOD: { return debug_display(vec3f(0.3)); }
         default: {
             let count = debug_light_count(position, channels);
             if count == 0 { return debug_display(vec3f(0.08, 0.09, 0.12)); }
@@ -1842,8 +1911,14 @@ fn shade_surface(input: Varyings) -> vec4f {
     let v = view_direction_from(input.position);
     let soaked = apply_decals(input.position, geometric_normal, bitcast<u32>(instance.layers.y), input.clip.xy,
         dpdx_world, dpdy_world, WeatheredSurface(n, layered.albedo, layered.metallic, max(layered.roughness, 0.045)));
-    let weathered = weather_surface(input.position, geometric_normal, soaked);
-    n = weathered.n;
+    var weathered = weather_surface(input.position, geometric_normal, soaked);
+    let marked = ground_mark_surface(input.position, dpdx_world, dpdy_world, geometric_normal, GroundMarked(weathered.n, weathered.albedo, occlusion));
+    weathered.albedo = marked.albedo;
+    occlusion = marked.occlusion;
+    n = marked.n;
+    if debug_view() == DEBUG_MESH_LOD && instance.relief.z >= 1.0 {
+        return vec4f(debug_display(debug_ramp((instance.relief.z - 1.0) / 4.0)).rgb, albedo.a);
+    }
     if shows_data() {
         let glow = select(vec3f(0), emissive, debug_view() == DEBUG_UNLIT);
         return vec4f(debug_surface(input.position, n, weathered.albedo + glow, weathered.metallic, weathered.roughness,
@@ -3623,7 +3698,7 @@ fn local_light(light: Light, p: vec3f, ray_direction: vec3f) -> vec3f {
     var to_light: vec3f;
     let attenuation = light_attenuation(light, p, &to_light);
     if attenuation <= 0.0 { return vec3f(0); }
-    return light.color_offset.rgb * fog_cookie(light, p) * (attenuation * phase(dot(ray_direction, to_light)));
+    return light.color_offset.rgb * fog_cookie(light, p) * (light.axis_a.w * attenuation * phase(dot(ray_direction, to_light)));
 }
 
 // The sun's shadow map with one comparison per froxel, as the desktop fog reads its cascades.
@@ -3672,7 +3747,7 @@ fn scattering_at(p: vec3f, ray_direction: vec3f, extinction: f32, center_ray: Fo
     // The web frame has no light clusters: every light of the frame is tested against the froxel.
     for (var i = 0u; i < u32(frame.eye_count.w); i++) {
         let light = frame.lights[i];
-        if light.extra.x > 0.5 || (light.masks.x & frame.light_masks.z) == 0u { continue; }
+        if light.extra.x > 0.5 || light.axis_a.w <= 0.0 || (light.masks.x & frame.light_masks.z) == 0u { continue; }
         if light.direction_scale.w > 0.0 {
             spots += spot_scattering(light, center_ray, slice);
         } else if extinction > 0.0 {

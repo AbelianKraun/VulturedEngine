@@ -14,6 +14,8 @@ Drop a model on the window or choose **Import** in the **Assets** panel. The **I
 | **Normals**, **Smoothing angle** | **Calculate** replaces the file's normals and splits edges sharper than the angle. Calculated normals get calculated tangents |
 | **Tangents** | **Calculate** replaces the file's tangents |
 | **Weld vertices**, **Optimize order** | Joins equal vertices, and orders triangles and vertices for the GPU's caches |
+| **Levels of detail** | How many simplified versions of each mesh to make, 0 to 8. A new file gets 3, see [below](#levels-of-detail) |
+| **Triangles per level**, **Largest deviation** | The share of its triangles that each level keeps of the one before it, and the furthest a level may be from the mesh, as a share of the mesh's size |
 | **Lightmap UVs** | Unwraps the UV set the lightmap baker reads instead of taking the file's second set |
 | **Animations**, **Clips** | Whether to import animations, and which. A clip is a whole animation or a range of one, with a name, **Loop** and **Root motion** |
 | **Root bone** | The bone whose motion is the root motion. Empty takes the topmost joint |
@@ -28,11 +30,47 @@ Scenes name the parts of a model by their position in it (`glb:<file>#<path>`), 
 
 ## Report
 
-The report gives triangles, vertices and cache misses per mesh, materials with their features, textures with their size, skeletons, clips, variants, the size in meters and the estimated video memory. Notes in yellow are warnings, which are also in the Problems list:
+The report gives triangles, vertices, cache misses and the triangles of the levels of detail per mesh, materials with their features, textures with their size, skeletons, clips, variants, what the file is [compressed](#compressed-files) with, the size in meters and the estimated video memory. Notes in yellow are warnings, which are also in the Problems list:
 
 - a file the model names is missing (the import stops at it)
 - a feature of the file that is not imported
 - a size that looks like a unit mistake: over 200 m or under 1 cm, or 20 m and 5 cm for a model with a skeleton. Setting **Scale** or **Unit** silences it
+
+## Levels of detail
+
+A mesh that is small in the picture is drawn with fewer triangles. The importer makes the simplified versions, each from the one before it, until it has the levels you asked for or the next one would be further from the mesh than **Largest deviation**. The levels keep the outline of open edges, texture seams, hard edges, places where the bones change, and the borders between the parts of a mesh, so no gaps open. They share the vertices of the mesh and only cost their triangles: about as much again as the mesh's own for three levels of half the size.
+
+The renderer takes the simplest level whose error stays under a pixel and a half on a 1080-line screen, so a switch hardly shows, and a level stays until the mesh is a tenth smaller than its limit, so it does not flicker between two. With several cameras the one that needs the finest level decides. A skinned mesh is measured in its pose.
+
+| Setting | Where | Effect |
+| --- | --- | --- |
+| **Level of detail bias** | Mesh Renderer, `MeshRenderer.LodBias` | How large the mesh counts: 2 keeps each level up to twice the distance, 0.5 goes to a simpler one at half of it |
+| **Forced level of detail** | Mesh Renderer, `MeshRenderer.ForcedLod` | Always this level: 0 is the full mesh, null goes back to the size |
+| **Level of detail bias** | **Scene → Levels of detail**, `Scene.Rendering.LodBias` | The same for every mesh. With several scenes loaded, the active one's counts |
+| **Simpler shadow levels** | **Scene → Levels of detail**, `Scene.Rendering.ShadowLodOffset` | Draws shadows this many levels simpler than the mesh. 0, the default, gives both the same level |
+| `lodBias` | [Quality tier](QUALITY.md) | Multiplies the bias of the scene |
+
+```csharp
+var renderer = App.GetMeshRenderer(Node)!;
+foreach (var lod in renderer.Mesh!.Lods) Log.Info($"{lod.Triangles} triangles, {lod.Error:0.000} off the mesh");
+Log.Info($"Level {renderer.Lod} in the last frame");
+renderer.ForcedLod = 0;                 // a close-up keeps the full mesh
+Scene.Rendering.LodBias = 0.5f;         // the whole scene goes to simpler levels sooner
+```
+
+A mesh a script builds gets levels with `MeshData.GenerateLods(settings)` before `App.CreateMesh`, or inside `Mesh.Edit`. It takes time, about a second for a mesh of 100,000 triangles, so do it while loading. Changing the triangles of the mesh removes the levels; moving its vertices with `SetVertices` keeps them.
+
+Ray tracing uses the level that is drawn, so ray-traced shadows, reflections and global illumination agree with the picture. It ignores **Simpler shadow levels**.
+
+These always use the full mesh:
+
+- ray casts, picking, colliders taken from the mesh, lightmap baking and glTF export
+- a material that moves vertices, with `vertexOffset` in its [shader](SHADERS.md) or with tessellation, unless a level is forced
+- a mesh that a simulation moves, such as cloth
+
+A mesh whose triangles share no vertices, as in many flat-shaded files, has nothing to simplify: turn on **Weld vertices**, or **Calculate** its normals with a wide **Smoothing angle**. The report shows a mesh that got no level.
+
+Models imported before levels existed have none and look as they did. Select one and set **Levels of detail**, or reimport it. The `surfaces` scene of the Sandbox shows one model at seven distances (key **L**), and the `MeshLod` [debug view](DEBUG_VIEWS.md) colors a scene by level.
 
 ## What glTF maps onto
 
@@ -49,12 +87,29 @@ The report gives triangles, vertices and cache misses per mesh, materials with t
 | `KHR_materials_unlit` | A black material that emits the color. Fog and bloom still reach it, and vertex colors do not |
 | `KHR_materials_variants` | Variants to choose from, see below |
 | `KHR_lights_punctual`, cameras | Light and Camera components. Candela and lux are the engine's units. A light without a range gets the one where it has faded to 0.01 lux, from 1 to 100 m |
-| `KHR_mesh_quantization` | Read as it is |
-| Morph targets | Kept in the model with their weights and animation. Nothing draws them yet |
+| `KHR_mesh_quantization`, `KHR_draco_mesh_compression`, `EXT_meshopt_compression`, `KHR_meshopt_compression` | Plain geometry, see [Compressed files](#compressed-files) |
+| `KHR_texture_basisu`, `EXT_texture_webp` | Textures like any other. A PNG or JPEG that the same texture also has is used instead |
+| Morph targets | Drawn, with their names, starting weights and animation. See [Morph targets](ANIMATION.md#morph-targets) |
 
-These are reported and left out: dispersion, volume scatter, diffuse roughness, specular-glossiness, GPU instancing, animation pointers, node visibility, Basis, WebP and DDS textures, points and lines, and scenes after the default one. A file that *requires* an extension the importer does not know, such as Draco or meshopt compression, stops with its name.
+These are reported and left out: dispersion, volume scatter, diffuse roughness, specular-glossiness, GPU instancing, animation pointers, node visibility, DDS and AVIF textures, points and lines, and scenes after the default one. A file that *requires* an extension the importer does not know stops with its name, and so does a mesh whose vertex data is only in such an extension.
 
 A [custom shader](SHADERS.md) starts from the albedo with its vertex color and reads the color as `i.color`. It draws with the base lighting, so a material that has one leaves out clear coat, sheen, anisotropy, iridescence and transmission. Terrain and vegetation do not use vertex colors.
+
+## Compressed files
+
+Many downloaded `.glb` files are compressed. The import decodes them, in the editor and at export, so the game and the web player load the same cooked meshes and textures as from any other file. The report has a line for what it found, and `ModelReport.Read` and `asset_model_report` give it as `Compression`. It is empty in `App.GetModelReport`, because an imported model is no longer compressed that way.
+
+| Extension | What is read | In the report |
+| --- | --- | --- |
+| `KHR_draco_mesh_compression` | Triangle meshes of bitstream 2.2, which encoders have written since 2018, with every attribute | Draco geometry |
+| `EXT_meshopt_compression`, `KHR_meshopt_compression` | Attributes, triangles and index sequences, with every filter, also for animations | meshopt geometry |
+| `KHR_mesh_quantization` | Integer positions, normals, tangents and texture coordinates | quantized attributes |
+| `KHR_texture_basisu` | KTX2 with ETC1S or UASTC, also with Zstandard. Not UASTC HDR | KTX2 ETC1S textures, KTX2 UASTC textures |
+| `EXT_texture_webp` | Lossy and lossless WebP with alpha. Not animated ones | WebP textures, WebP lossless textures |
+
+A texture is compressed again to a format of the GPU, so a model with PNG textures looks slightly better than the same one with KTX2. Damaged data stops the import with the name of the mesh or image. For a file that is already in the project, that message is in the Problems list.
+
+A `.ktx2` file with ETC1S or UASTC is also a texture asset of its own. A `.webp` file is not.
 
 ## Variants
 
@@ -84,7 +139,15 @@ public override void Start()
 & $editor call $project model_variant '{"scene":"Main","nodeId":"<id>","variant":"Midnight"}'
 ```
 
-`asset_model_configure` keeps the settings you leave out, and `null` restores a default. `settings` in `asset_model_report` tries values without saving them.
+A compressed file needs no settings. The report says what is in it, and the import returns the asset:
+
+```powershell
+& $editor call $project asset_model_report '{"source":"D:/Assets/car-draco.glb"}'   # "compression": ["Draco geometry", "KTX2 UASTC textures"]
+& $editor call $project asset_import_file '{"source":"D:/Assets/car-draco.glb","folder":"Models"}'
+& $editor call $project problems_list '{}'
+```
+
+`asset_model_configure` keeps the settings you leave out, and `null` restores a default. `settings` in `asset_model_report` tries values without saving them. The levels of detail are `lodLevels`, `lodReduction` and `lodMaxDeviation`.
 
 ## Export
 
@@ -133,4 +196,4 @@ foreach (var note in export.Report.Notes) Log.Info(note.Message);
 `App.ExportGltf` works in the browser, and `Save` downloads the files. The terrain is not exported there. Images are as large as in the export of the game.
 
 
-Models are imported when the game is exported, so every import setting applies. The browser draws vertex colors, both UV sets and their transform, alpha modes, emissive strength, clear coat and sheen without their textures, the index of refraction and variants, and the `App` methods above have the same names. It keeps but does not draw transmission, volume, anisotropy, iridescence and **Double sided**, so back faces are culled. `GetModelReport` lists the textures with the size they have in the export.
+Models are imported when the game is exported, so every import setting applies, and the browser chooses the levels of detail as the desktop does. The browser draws vertex colors, both UV sets and their transform, alpha modes, emissive strength, clear coat and sheen without their textures, the index of refraction and variants, and the `App` methods above have the same names. It keeps but does not draw transmission, volume, anisotropy, iridescence and **Double sided**, so back faces are culled. `GetModelReport` lists the textures with the size they have in the export.

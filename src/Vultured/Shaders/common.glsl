@@ -111,6 +111,9 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 weatherLook; // rgb = sky tint, w = puddles
     vec4 weatherRegionCount; // x = weather regions this view can read
     WeatherRegion weatherRegions[8];
+    vec4 groundMarks; // x = 1 / metres the map repeats after, y = metres of a texel, z = range in metres, w = 0 off, 1 the terrain follows the marks, 2 it only shades them
+    vec4 groundSnow; // x = metres of snow at full cover, yz = centre of the range, w = 1 while a terrain layer is soft
+    vec4 groundLayers[4]; // metres each terrain layer gives way
 } frame;
 
 bool orthographicView() { return any(notEqual(frame.orthographicViewDepth.xyz, vec3(0.0))); }
@@ -202,7 +205,7 @@ struct ObjectData {
     vec4 uvMatrix; // rows of the 2x2 matrix for the mesh's or the projection's uv
     vec4 uvOffset; // xy = offset after that matrix, zw = offset of the normal map's uv after normalUvMatrix
     vec4 normalUvMatrix; // rows of the 2x2 matrix from the transformed uv to the normal map's
-    vec4 triplanar; // projection (0 mesh uv, 1 world axes, 2 object axes), tiles per metre, blend sharpness, 1 without the mesh's vertex colours
+    vec4 triplanar; // projection (0 mesh uv, 1 world axes, 2 object axes), tiles per metre, blend sharpness, 1 without the mesh's vertex colours + 2 where ground marks show
     // The material's values, or the object's own (SurfaceConstants in DrawBatching.cs).
     vec4 baseColor;
     vec4 surface; // x = metallic, y = roughness, z = normal map strength, w = alpha cutoff (0 = none)
@@ -223,7 +226,7 @@ vec2 materialUv(ObjectData o, vec2 uv) {
 
 // darkening = the attribute at location 6, one minus the colour (Vertex.Color).
 vec4 meshColor(ObjectData o, vec4 darkening) {
-    return o.triplanar.w == 0.0 ? 1.0 - darkening : vec4(1.0);
+    return mod(o.triplanar.w, 2.0) == 0.0 ? 1.0 - darkening : vec4(1.0);
 }
 
 // Per draw: what a batch of instances shares.
@@ -254,6 +257,9 @@ layout(push_constant) uniform Object {
 #endif
 } object;
 
+// The high half holds the level of detail plus one, or 0 for a mesh without levels.
+const uint SURFACE_FEATURES = 0xFFFFu;
+const uint MESH_LOD_SHIFT = 16u;
 const uint SKIP_DECALS = 2048u;
 const uint NORMAL_BC5 = 512u;
 const uint COAT_NORMAL_BC5 = 1024u;

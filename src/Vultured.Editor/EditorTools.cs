@@ -189,6 +189,8 @@ internal sealed partial class EditorTools(Workspace project)
         .. PlacementTools(),
         .. ModelExportTools(),
         .. HitboxTools(),
+        .. BreakableTools(),
+        .. FaceTools(),
         .. TerrainTools(),
         .. SurfaceTools(),
         .. WeatherTools(),

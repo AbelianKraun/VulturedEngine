@@ -21,7 +21,7 @@ layout(std140, set = 1, binding = 3) uniform Fog {
     vec4 height;       // density, falloff, base height, noise strength
     vec4 albedoPhase;  // scattering albedo in RGB, anisotropy in A
     vec4 drift;        // how far the wind carried the noise in xyz
-    vec4 jitter;
+    vec4 jitter;       // offset inside the cell in xyz, most shadow samples per light in w (0 without shadows)
     Volume volumes[32];
 } fog;
 
@@ -80,7 +80,7 @@ vec3 localLight(Light light, vec3 p, vec3 rayDirection) {
     float attenuation = lightAttenuation(light, p, toLight);
     if (attenuation <= 0.0) return vec3(0.0);
     return light.colorOffset.rgb * sampleFogCookie(light, p)
-        * (attenuation * phase(dot(rayDirection, toLight)));
+        * (light.axisA.w * attenuation * phase(dot(rayDirection, toLight)));
 }
 
 vec3 incidentSky(vec3 p, vec3 rayDirection, float depth) {
@@ -120,8 +120,79 @@ vec3 spotScattering(Light light, SpotSamples samples) {
     return 0.5 * (nearScatter + farScatter);
 }
 
-vec3 scatteringAt(vec2 uv, float depth, vec3 p, vec3 rayDirection, float extinction,
-                  FogRay centerRay, int slice) {
+// Thinnest part of a cell that gets a shadow sample of its own, in metres.
+const float BEAM_STEP = 0.08;
+
+// What lights with a shadow map scatter in a cell.
+struct Beam {
+    vec3 lit;
+    vec3 open; // The same with nothing in their way.
+};
+
+// Narrows a stretch of a ray, in view depth, to the part inside a spot light's cone. Leaves start >= end outside it.
+void clipToCone(Light light, vec3 fromLight, vec3 direction, inout float start, inout float end) {
+    vec3 axis = light.directionScale.xyz;
+    float cosine = -light.colorOffset.w / light.directionScale.w;
+    float along = dot(axis, direction), at = dot(axis, fromLight);
+    float a = along * along - cosine * cosine * dot(direction, direction);
+    float b = along * at - cosine * cosine * dot(fromLight, direction);
+    float c = at * at - cosine * cosine * dot(fromLight, fromLight);
+    if (abs(a) < 1e-6) a = 1e-6;
+    float root = b * b - a * c;
+    if (root < 0.0) { end = start; return; }
+    root = sqrt(root);
+    float first = min((-b - root) / a, (-b + root) / a), last = max((-b - root) / a, (-b + root) / a);
+    if (a < 0.0) {
+        // Across the cone, or across its mirror image behind the light.
+        if (at + 0.5 * (first + last) * along <= 0.0) { end = start; return; }
+        start = max(start, first);
+        end = min(end, last);
+    } else if (along > 0.0) {
+        start = max(start, last);
+    } else {
+        end = min(end, first);
+    }
+}
+
+// The light that reaches the part of a ray inside a cell, `width` metres wide, averaged over the depth of the cell.
+// Samples lie at even angles seen from the light, which cancels its falloff with the square of the distance: a lamp in the
+// cell does not flare up when a sample comes close. They move from frame to frame by another amount in every cell, so
+// that the history averages many depths and neighbours do not step in unison.
+Beam beamThrough(Light light, FogRay ray, ivec3 cell, float width) {
+    Beam beam = Beam(vec3(0.0), vec3(0.0));
+    float start = fogSliceDepth(float(cell.z));
+    float end = fogSliceDepth(float(cell.z + 1));
+    float metres = length(ray.direction);
+    float thickness = (end - start) * metres;
+    vec3 fromLight = ray.origin - light.positionRange.xyz;
+    if (light.directionScale.w > 0.0) clipToCone(light, fromLight, ray.direction, start, end);
+    if (start >= end) return beam;
+
+    int count = clamp(int(ceil((end - start) * metres / BEAM_STEP)), 1, int(fog.jitter.w));
+    float offset = fract(fog.jitter.z + dot(vec3(cell), vec3(0.7548776662, 0.5698402910, 0.6180339887)));
+    float nearest = -dot(fromLight, ray.direction) / (metres * metres);
+    float aside = max(length(fromLight + ray.direction * nearest), 0.5 * width);
+    float first = atan((start - nearest) * metres, aside);
+    float last = atan((end - nearest) * metres, aside);
+    for (int i = 0; i < count; ++i) {
+        float angle = mix(first, last, (float(i) + offset) / float(count));
+        vec3 p = ray.origin + ray.direction * clamp(nearest + tan(angle) * aside / metres, start, end);
+        vec3 toLight = light.positionRange.xyz - p;
+        vec3 arriving = localLight(light, p, ray.direction / metres) * max(dot(toLight, toLight), 1e-4);
+        if (arriving == vec3(0.0)) continue;
+        beam.open += arriving;
+        beam.lit += arriving * airShadowVisibility(light, p);
+    }
+    float share = (last - first) / (aside * thickness * float(count));
+    beam.lit *= share;
+    beam.open *= share;
+    return beam;
+}
+
+// The lights with shadow maps are in `beams` and not in the result.
+vec3 scatteringAt(vec2 uv, float depth, vec3 p, vec3 rayDirection, float extinction, FogRay centerRay, ivec3 cell,
+                  float width, out Beam beams) {
+    beams = Beam(vec3(0.0), vec3(0.0));
     vec3 incident = extinction > 0.0 ? incidentSky(p, rayDirection, depth) : vec3(0.0);
     vec3 spots = vec3(0.0);
     SpotSamples samples;
@@ -130,13 +201,24 @@ vec3 scatteringAt(vec2 uv, float depth, vec3 p, vec3 rayDirection, float extinct
     uvec2 range = lightCluster(uv, depth);
     for (uint i = 0u; i < range.y; ++i) {
         Light light = lights[clusterIndices[range.x + i]];
-        if (light.extra.x > 0.5 || (light.masks.x & lightReceiver()) == 0u) continue;
+        if (light.extra.x > 0.5 || light.axisA.w <= 0.0 || (light.masks.x & lightReceiver()) == 0u) continue;
+        bool shadowed = light.axisB.w > 0.0 && fog.jitter.w > 0.0;
         if (light.directionScale.w > 0.0) {
             if (!sampledSpots) {
-                samples = spotSamples(centerRay, slice);
+                samples = spotSamples(centerRay, cell.z);
                 sampledSpots = true;
             }
-            spots += spotScattering(light, samples);
+            if (!shadowed) {
+                spots += spotScattering(light, samples);
+                continue;
+            }
+        }
+        if (shadowed) {
+            float density = light.directionScale.w > 0.0 ? 0.5 * (samples.extinction.x + samples.extinction.y) : extinction;
+            if (density <= 0.0) continue;
+            Beam beam = beamThrough(light, centerRay, cell, width);
+            beams.lit += beam.lit * density;
+            beams.open += beam.open * density;
         } else if (extinction > 0.0) {
             incident += localLight(light, p, rayDirection);
         }
@@ -149,10 +231,13 @@ vec3 scatteringAt(vec2 uv, float depth, vec3 p, vec3 rayDirection, float extinct
                 incident += radiance * phase(dot(rayDirection, toLight));
         }
     }
+    beams.lit *= fog.albedoPhase.rgb;
+    beams.open *= fog.albedoPhase.rgb;
     return incident * fog.albedoPhase.rgb * extinction + spots * fog.albedoPhase.rgb;
 }
 
-vec4 reproject(vec4 current, vec3 center) {
+// lowest and highest = the scattering here with every shadowed light blocked, and with none of them blocked.
+vec4 reproject(vec4 current, vec3 lowest, vec3 highest, vec3 center) {
     if (fog.previousGrid.z == 0.0) return current;
     vec4 clip = fog.previousViewProjection * vec4(center, 1.0);
     if (clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w) return current;
@@ -169,7 +254,8 @@ vec4 reproject(vec4 current, vec3 center) {
     vec4 history = textureLod(historyVolume, vec3(uv, z), 0.0);
     float relativeChange = abs(current.a - history.a) / max(max(current.a, history.a), 1e-4);
     // Reject disoccluded density, and limit how much a bright light can leave behind when it moves.
-    history.rgb = clamp(history.rgb, current.rgb * 0.25, current.rgb * 4.0);
+    // The edge of a shadow falls between other samples in every frame, so shadows do not narrow the limits.
+    history.rgb = clamp(history.rgb, lowest * 0.25, highest * 4.0);
     return mix(current, history, 0.9 * (1.0 - smoothstep(0.2, 0.8, relativeChange)));
 }
 
@@ -184,7 +270,12 @@ void main() {
     float extinction = clippedExtinctionAt(p);
     vec2 centerUv = (vec2(cell.xy) + 0.5) / vec2(size.xy);
     FogRay centerRay = fogRay(centerUv);
-    vec3 scattering = scatteringAt(uv, depth, p, normalize(ray.direction), extinction, centerRay, cell.z);
     vec3 center = centerRay.origin + centerRay.direction * fogSliceDepth(float(cell.z) + 0.5);
-    imageStore(scatteringVolume, cell, reproject(vec4(clamp(scattering, 0.0, 65504.0), extinction), center));
+    FogRay besideRay = fogRay(centerUv + vec2(1.0 / float(size.x), 0.0));
+    vec3 beside = besideRay.origin + besideRay.direction * fogSliceDepth(float(cell.z) + 0.5);
+    Beam beams;
+    vec3 scattering = scatteringAt(uv, depth, p, normalize(ray.direction), extinction, centerRay, cell,
+                                   length(beside - center), beams);
+    vec4 current = vec4(clamp(scattering + beams.lit, 0.0, 65504.0), extinction);
+    imageStore(scatteringVolume, cell, reproject(current, scattering, scattering + beams.open, center));
 }

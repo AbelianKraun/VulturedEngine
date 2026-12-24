@@ -89,7 +89,7 @@ internal sealed unsafe class RayGeometry : IDisposable
 
     private sealed class Frame
     {
-        public readonly Dictionary<(Mesh, SkinPose?), Structure> Deformed = [];
+        public readonly Dictionary<(DeformedMesh, int Lod), Structure> Deformed = [];
         public GpuBuffer? Scratch;
         public GpuBuffer? Instances;
         public Structure? Top;
@@ -99,9 +99,9 @@ internal sealed unsafe class RayGeometry : IDisposable
     private readonly Vk _vk;
     private readonly KhrAccelerationStructure _as;
     private readonly Frame[] _frames;
-    private readonly Dictionary<(Mesh, SkinPose?), Structure> _static = [];
-    private readonly HashSet<(Mesh, SkinPose?)> _used = [];
-    private readonly List<(Mesh, SkinPose?)> _retired = [];
+    private readonly Dictionary<(DeformedMesh, int Lod), Structure> _static = [];
+    private readonly HashSet<(DeformedMesh, int Lod)> _used = [];
+    private readonly List<(DeformedMesh, int Lod)> _retired = [];
     private readonly List<RayInstance> _instances = [];
     private int _nextBottom;
 
@@ -139,8 +139,9 @@ internal sealed unsafe class RayGeometry : IDisposable
             if ((ulong)_instances.Count >= _gd.AccelerationStructureLimits.MaxInstanceCount ||
                 _instances.Count == (materials is null ? 0x01000000 : RayMaterialTable.MaxInstances))
                 break;
-            var key = (item.Mesh, item.Skin);
-            var deformed = item.Mesh.IsDynamic || item.Skin is not null;
+            // Rays meet the level that is drawn: against another one a surface would shadow itself.
+            var key = (item.Deformed, Math.Min(item.Lod, item.Mesh.Lods.Count));
+            var deformed = item.Mesh.IsDynamic || item.IsDeformed;
             var entries = deformed ? frame.Deformed : _static;
             if (_used.Add(key))
             {
@@ -152,12 +153,12 @@ internal sealed unsafe class RayGeometry : IDisposable
                     bottom.Dispose();
                     bottom = null;
                 }
-                if (bottom is null || (deformed && (item.Skin is not null || item.Mesh.VertexVersion != bottom.Version)))
+                if (bottom is null || (deformed && (item.IsDeformed || item.Mesh.VertexVersion != bottom.Version)))
                 {
                     var vertexAddress = VertexAddress(slot, in item, skinning);
                     // Moved vertices refit the structure; a new vertex count or new triangles rebuild it.
                     var refit = bottom is not null && bottom.Topology == item.Mesh.TopologyVersion;
-                    entries[key] = BuildBottom(cmd, frame, slot, item.Mesh, vertexAddress, deformed, bottom, refit, profiler);
+                    entries[key] = BuildBottom(cmd, frame, slot, item.Mesh, item.Lod, vertexAddress, deformed, bottom, refit, profiler);
                 }
                 else if (bottom.CompactionQuery.Handle != 0 && bottom.CompactionSlot == slot)
                     entries[key] = Compact(cmd, bottom, profiler);
@@ -167,7 +168,7 @@ internal sealed unsafe class RayGeometry : IDisposable
             _instances.Add(new RayInstance(item.Transform, (uint)_instances.Count, item.RayMask,
                 (byte)GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr, entries[key].Address));
             if (materials is not null)
-                materials.Add(in item, item.Mapping(seconds), VertexAddress(slot, in item, skinning), item.Mesh.IndexBufferFor(slot).DeviceAddress);
+                materials.Add(in item, item.Mapping(seconds), VertexAddress(slot, in item, skinning), IndexAddress(slot, item.Mesh, item.Lod));
         }
         materials?.Upload(slot);
         RetireUnused(_static);
@@ -195,9 +196,12 @@ internal sealed unsafe class RayGeometry : IDisposable
     }
 
     private static ulong VertexAddress(int slot, in RenderItem item, SkinningPass skinning) =>
-        item.Skin is null ? item.Mesh.VertexBufferFor(slot).DeviceAddress : skinning.VertexAddress(slot, in item);
+        !item.IsDeformed ? item.Mesh.VertexBufferFor(slot).DeviceAddress : skinning.VertexAddress(slot, in item);
 
-    private Structure BuildBottom(CommandBuffer cmd, Frame frame, int slot, Mesh mesh, ulong vertices, bool deformed,
+    private static ulong IndexAddress(int slot, Mesh mesh, int lod) =>
+        mesh.IndexBufferFor(slot).DeviceAddress + mesh.Range(lod).First * sizeof(uint);
+
+    private Structure BuildBottom(CommandBuffer cmd, Frame frame, int slot, Mesh mesh, int lod, ulong vertices, bool deformed,
         Structure? bottom, bool refit, GpuProfiler profiler)
     {
         var geometry = new AccelerationStructureGeometryKHR
@@ -215,14 +219,14 @@ internal sealed unsafe class RayGeometry : IDisposable
                     VertexStride = (uint)sizeof(Vertex),
                     MaxVertex = (uint)mesh.VertexCount - 1,
                     IndexType = IndexType.Uint32,
-                    IndexData = new DeviceOrHostAddressConstKHR { DeviceAddress = mesh.IndexBufferFor(slot).DeviceAddress },
+                    IndexData = new DeviceOrHostAddressConstKHR { DeviceAddress = IndexAddress(slot, mesh, lod) },
                 },
             },
         };
         var flags = deformed
             ? BuildAccelerationStructureFlagsKHR.AllowUpdateBitKhr | BuildAccelerationStructureFlagsKHR.PreferFastBuildBitKhr
             : BuildAccelerationStructureFlagsKHR.AllowCompactionBitKhr | BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr;
-        bottom = Build(cmd, frame, &geometry, mesh.IndexCount / 3, AccelerationStructureTypeKHR.BottomLevelKhr,
+        bottom = Build(cmd, frame, &geometry, mesh.Range(lod).Count / 3, AccelerationStructureTypeKHR.BottomLevelKhr,
             flags, bottom, bottom?.Name ?? $"RT BLAS {++_nextBottom}", refit, profiler,
             refit ? "RT BLAS refit" : "RT BLAS build");
         bottom.Version = mesh.VertexVersion;
@@ -305,7 +309,7 @@ internal sealed unsafe class RayGeometry : IDisposable
         return compact;
     }
 
-    private void RetireUnused(Dictionary<(Mesh, SkinPose?), Structure> entries)
+    private void RetireUnused(Dictionary<(DeformedMesh, int Lod), Structure> entries)
     {
         _retired.Clear();
         foreach (var key in entries.Keys)

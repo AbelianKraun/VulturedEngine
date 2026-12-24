@@ -123,6 +123,7 @@ public sealed unsafe partial class Renderer
         _vk.BeginCommandBuffer(cmd, in beginInfo).ThrowOnError("vkBeginCommandBuffer");
         _profiler.BeginFrame(cmd, _frameIndex);
         _terrain.RecordUploads(cmd, _frameIndex);
+        RecordGroundMarks(cmd);
         _terrain.RecordGrassInteraction(cmd, _frameIndex, _motionSeconds, in _wind, _profiler);
         if (_gd.HasTextureUpdates)
         {
@@ -220,7 +221,7 @@ public sealed unsafe partial class Renderer
             var projectorsInView = PrepareProjectors(ref data, ref uniforms, viewItems, view.LayerMask);
             UploadViewUniforms(in data, in uniforms);
             var frustum = new Frustum(uniforms.ViewProjection);
-            Classify(viewItems, camera, uniforms.ViewProjection, size);
+            Classify(viewItems, camera, uniforms.ViewProjection, size, debugView);
             var refraction = PrepareRefraction(frameSet, post.Hdr.Extent,
                 ref (targets is null ? ref _refractionSnapshot : ref targets.Refraction));
             var defaultLayer = (view.LayerMask & 1) != 0;
@@ -291,7 +292,7 @@ public sealed unsafe partial class Renderer
                 if (reflected)
                 {
                     // Capture views use their own GPU slots and temporarily replace the CPU draw lists.
-                    Classify(viewItems, camera, uniforms.ViewProjection, size, countSceneOcclusion: false);
+                    Classify(viewItems, camera, uniforms.ViewProjection, size, debugView, countSceneOcclusion: false);
                     Stats = Stats with
                     {
                         VisibleDecals = visibleDecals, VisibleProjectors = projectorsInView.Visible,

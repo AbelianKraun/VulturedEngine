@@ -232,11 +232,11 @@ public sealed partial class Animator
         {
             if (free && components with
                 {
-                    MeshRenderer = null, Surface = null, Hitboxes = null, SpringBones = null, DynamicLayers = null, Paint = null,
+                    MeshRenderer = null, Surface = null, Hitboxes = null, SpringBones = null, MorphTargets = null, DynamicLayers = null, Paint = null,
                     BakeStatic = false, BakeOccluder = false,
                 } != Bare) free = false;
             if (node.MeshRenderer is { Skin: null, Mesh: { } mesh })
-                reach = MathF.Max(reach, (mesh.Bounds.Center.Length() + mesh.Bounds.Radius) * scale + away);
+                reach = MathF.Max(reach, (mesh.Bounds.Center.Length() + mesh.Bounds.Radius + (mesh.Morphs?.TotalReach ?? 0)) * scale + away);
         }
         var children = node.Children;
         for (var index = 0; index < children.Count; index++) Look(children[index], scale, away, ref free, ref reach);

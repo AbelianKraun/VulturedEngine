@@ -21,7 +21,7 @@ internal sealed partial class WeatherScene : DemoScene
 
     public override string Name => "weather";
     public override string Description =>
-        "Rain under a shelter, snow on the ground, lightning, and electric arcs between moving coils, along a cable and around a ring of pylons. A rolling fan bends grass, a flag and seeds alike. Over open land it rains in the valley and snows on the peak, and the clouds draw shadows across the fields.";
+        "Rain under a shelter, snow on the ground, lightning, and electric arcs between moving coils, along a cable and around a ring of pylons. A rolling fan bends grass, a flag and seeds alike. Over open land it rains in the valley and snows on the peak, and the clouds draw shadows across the fields. A car and a walker leave tracks in fresh snow.";
 
     protected override void OnLoad()
     {
@@ -169,6 +169,7 @@ internal sealed partial class WeatherScene : DemoScene
             case Key.Number4: _weather.SetPreset(WeatherPreset.Storm); break;
             case Key.Number5: VisitWindField(); break;
             case Key.Number6: VisitRegionLand(); break;
+            case Key.T: VisitSnowField(); break;
             case Key.V: SetShelterCamera(!_insideShelter); break;
             case Key.L: _weather.Strike(new Vector3(-19, 84, -89), new Vector3(-25, 0, -65)); break;
         }
@@ -191,6 +192,7 @@ internal sealed partial class WeatherScene : DemoScene
         DrawWorldLabel("CABLE", CableOrigin + new Vector3(0, 0.65f, 4));
         DrawWorldLabel("FAN", _fan.Node.Transform.Position + new Vector3(0, 3, 0));
         DrawHint("5  Wind field    F  Fan    N  Stream / whirl / blast    G  Wind arrows    H  Paper boxes", line: 1);
+        DrawHint("T  Tracks in the snow, again for the mud    C  Smooth it around the walker    R  Ring    X  Heavy snowfall fills them in", line: 3);
         DrawHint("6  Valley and peak, again for the next view    7  Swap their weather    8  Schedule    0  Storm    9  Cloud shadows", line: 2);
         DrawHint("1  Clear    2  Rain    3  Snow    4  Storm    L  Lightning    V  Shelter    K  Sparks    B  Branches    M  Segment / spline    WASD + mouse  Explore");
     }

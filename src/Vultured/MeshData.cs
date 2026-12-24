@@ -34,10 +34,68 @@ public readonly record struct Vertex(Vector3 Position, Vector3 Normal, Vector2 T
 public sealed class MeshData
 {
     public Vector2[]? LightmapUvs { get; set; }
-    public List<Vertex> Vertices { get; } = [];
-    public List<uint> Indices { get; } = [];
+    public List<Vertex> Vertices { get; private init; } = [];
+    public List<uint> Indices { get; private init; } = [];
     /// <summary>Optional skin influences, with one entry per vertex when present.</summary>
-    public List<SkinWeights> SkinWeights { get; } = [];
+    public List<SkinWeights> SkinWeights { get; private init; } = [];
+    /// <summary>
+    /// Simplified versions of the mesh, each with fewer triangles than the one before. The renderer draws one of them while
+    /// the mesh is small in the picture. Empty unless the import settings or <see cref="GenerateLods"/> made some.
+    /// </summary>
+    public List<MeshLod> Lods { get; private init; } = [];
+
+    /// <summary>
+    /// Replaces <see cref="Lods"/> with levels simplified from the current triangles. Takes a good part of a second for
+    /// 100,000 triangles. A mesh whose triangles share no vertices, such as a faceted one, hardly simplifies.
+    /// </summary>
+    /// <param name="settings">Null for three levels, each with half the triangles.</param>
+    public void GenerateLods(MeshLodSettings? settings = null) => GenerateLods(settings ?? new(), null);
+
+    internal void GenerateLods(MeshLodSettings settings, IReadOnlySet<Vector3>? locked)
+    {
+        var lods = MeshSimplifier.Generate(this, settings, locked);
+        Lods.Clear();
+        Lods.AddRange(lods);
+    }
+
+    /// <summary>The shapes the mesh can take, blended by weight; see <see cref="Vultured.MorphTargets"/>. <see cref="AddMorphTarget"/> makes one.</summary>
+    public IReadOnlyList<ImportedMorphTarget> MorphTargets { get; set; } = [];
+
+    /// <summary>The same geometry with other morph targets.</summary>
+    internal MeshData WithMorphTargets(IReadOnlyList<ImportedMorphTarget> targets) => new()
+    {
+        LightmapUvs = LightmapUvs, Vertices = Vertices, Indices = Indices, SkinWeights = SkinWeights, MorphTargets = targets, Lods = Lods,
+    };
+
+    /// <summary>
+    /// Adds a morph target that moves each vertex to where <paramref name="move"/> puts it with a weight of 1. The normals
+    /// follow the moved triangles, smooth where vertices in the same place share a normal. Call it once the geometry is complete.
+    /// </summary>
+    public void AddMorphTarget(string name, Func<Vertex, Vector3> move)
+    {
+        ArgumentNullException.ThrowIfNull(move);
+        Vector3[] rest = [.. Vertices.Select(vertex => vertex.Position)];
+        Vector3[] moved = [.. Vertices.Select(move)];
+        var (before, after) = (FaceNormals(rest), FaceNormals(moved));
+        MorphTargets = [.. MorphTargets, new([.. moved.Select((position, index) => position - rest[index])],
+            [.. after.Select((normal, index) => normal - before[index])], []) { Name = name }];
+
+        Vector3[] FaceNormals(Vector3[] positions)
+        {
+            var sums = new Dictionary<(Vector3, Vector3), Vector3>();
+            for (var i = 0; i + 2 < Indices.Count; i += 3)
+            {
+                var (a, b, c) = ((int)Indices[i], (int)Indices[i + 1], (int)Indices[i + 2]);
+                var face = Vector3.Cross(positions[b] - positions[a], positions[c] - positions[a]);
+                foreach (var corner in (ReadOnlySpan<int>)[a, b, c])
+                {
+                    var key = (rest[corner], Vertices[corner].Normal);
+                    sums[key] = sums.GetValueOrDefault(key) + face;
+                }
+            }
+            return [.. Vertices.Select(vertex => sums.GetValueOrDefault((vertex.Position, vertex.Normal)) is var sum && sum.LengthSquared() > 1e-20f ? Vector3.Normalize(sum) : Vector3.Zero)];
+        }
+    }
 
     /// <summary>Cube of the given edge length centred on the origin.</summary>
     public static MeshData Cube(float size = 1f)

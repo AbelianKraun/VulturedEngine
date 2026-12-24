@@ -42,11 +42,13 @@ internal sealed partial class WebGpuRenderer
             if (authored.Filter != default) authored = authored with { Filter = default };
             var post = debugView.ShowsData() ? DataPost() : PostUniforms.Create(authored, view.Exposure ?? look.Exposure,
                 view.BloomStrength ?? look.BloomStrength, (ulong)_frameNumber, lutSize);
-            DrawView(TextureId(assets, target.Image), left, top, width, height, Bytes(frame), Bytes(post), (int)view.LayerMask, lut);
+            DrawView(TextureId(assets, target.Image), left, top, width, height, Bytes(frame), Bytes(post), (int)view.LayerMask, lut,
+                WeightedTransparency.Applies(active.Rendering, debugView));
         }
     }
 
-    /// <summary>Renders a view into its texture this frame: its area in pixels, frame and post values, layer mask and colour table (0 for none).</summary>
+    /// <summary>Renders a view into its texture this frame: its area in pixels, frame and post values, layer mask, colour table (0 for none) and whether it averages its transparent layers.</summary>
     [JSImport("drawView", "vulturedWeb")]
-    private static partial void DrawView(int texture, int left, int top, int width, int height, byte[] frame, byte[] post, int layerMask, int lut);
+    private static partial void DrawView(int texture, int left, int top, int width, int height, byte[] frame, byte[] post, int layerMask, int lut,
+        bool weighted);
 }

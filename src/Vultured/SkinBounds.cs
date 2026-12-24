@@ -77,15 +77,16 @@ internal sealed class SkinBounds
         _spheres = [.. spheres];
     }
 
-    public BoundingSphere Evaluate(ReadOnlySpan<Matrix4x4> joints, in Matrix4x4 model)
+    public BoundingSphere Evaluate(ReadOnlySpan<Matrix4x4> joints, in Matrix4x4 model, float reach = 0)
     {
-        var box = Box(joints, model);
+        var box = Box(joints, model, reach);
         var radius = box.Extents.Length();
         return new BoundingSphere(box.Center, radius + 1e-5f * (1 + radius + box.Center.Length()));
     }
 
     /// <summary>The box around the vertices in a pose, with the model placed by <paramref name="model"/>.</summary>
-    public Aabb Box(ReadOnlySpan<Matrix4x4> joints, in Matrix4x4 model)
+    /// <param name="reach">How far morph targets move a vertex at most before the joints do.</param>
+    public Aabb Box(ReadOnlySpan<Matrix4x4> joints, in Matrix4x4 model, float reach = 0)
     {
         if (joints.Length < RequiredJoints)
             throw new ArgumentException($"The mesh needs at least {RequiredJoints} joints.", nameof(joints));
@@ -98,7 +99,7 @@ internal sealed class SkinBounds
         {
             var matrix = joints[joint] * model;
             var center = Vector3.Transform(sphere.Center, matrix);
-            var extent = sphere.Radius * new Vector3(
+            var extent = (sphere.Radius + reach) * new Vector3(
                 new Vector3(matrix.M11, matrix.M21, matrix.M31).Length(),
                 new Vector3(matrix.M12, matrix.M22, matrix.M32).Length(),
                 new Vector3(matrix.M13, matrix.M23, matrix.M33).Length());

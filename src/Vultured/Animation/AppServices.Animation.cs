@@ -9,6 +9,19 @@ public sealed partial class AppServices
     private List<SpringBones> _springs = [], _lastSprings = [];
     private readonly List<Node> _sprung = [];
     private long _sprungAt = -1;
+    private readonly List<MorphTargets> _blendingMorphs = [];
+
+    /// <summary>
+    /// The morph targets of the meshes on <paramref name="node"/> and below it, or null where none has any: their names and
+    /// weights, and the expressions of the Morph targets component, which is not needed for the rest.
+    /// </summary>
+    public MorphTargets? GetMorphTargets(Node node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        if (!node.Runtime.MorphTargets.Any) return null;
+        node.Runtime.MorphTargets.Running = _blendingMorphs;
+        return node.Runtime.MorphTargets;
+    }
 
     /// <summary>
     /// The Sprite animator of <paramref name="node"/>, or null when it has none: its clips, the one that plays, the speed
@@ -22,6 +35,8 @@ public sealed partial class AppServices
     /// </summary>
     internal void AdvanceAnimators(float seconds, ScriptSession scripts)
     {
+        for (var index = _blendingMorphs.Count - 1; index >= 0; index--)
+            if (!_blendingMorphs[index].Advance(seconds)) _blendingMorphs.RemoveAt(index);
         _advancing.Clear();
         foreach (var (node, animator) in Animators) _advancing.Add((node, animator));
         _scene.Animation.Plan(Animators, scripts.Running, seconds, Options.Graphics.Active);

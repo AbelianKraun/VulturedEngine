@@ -6,7 +6,11 @@ using StbImageSharp;
 
 namespace Vultured;
 
-public sealed record MeshReport(string Name, int Parts, int Triangles, int Vertices, bool VertexColors, bool SecondUv, int MorphTargets, float CacheMisses);
+public sealed record MeshReport(string Name, int Parts, int Triangles, int Vertices, bool VertexColors, bool SecondUv, int MorphTargets, float CacheMisses)
+{
+    /// <summary>The triangles of each level of detail after the full mesh. A part with fewer levels counts with its last.</summary>
+    public int[] LodTriangles { get; init; } = [];
+}
 
 /// <param name="Asset">The project material drawn instead, or null for the file's own.</param>
 public sealed record MaterialReport(string Name, AlphaMode AlphaMode, bool DoubleSided, string[] Layers, string? Asset);
@@ -50,6 +54,11 @@ public sealed record ModelReport
     public required long GeometryBytes { get; init; }
     public long TextureBytes => Textures.Sum(texture => texture.GpuBytes);
     public long GpuBytes => GeometryBytes + TextureBytes;
+    /// <summary>
+    /// What the file is compressed with and the import undoes: "Draco geometry", "meshopt geometry", "quantized attributes",
+    /// "WebP textures", "KTX2 ETC1S textures", "KTX2 UASTC textures". Empty for an imported asset read by a script.
+    /// </summary>
+    public string[] Compression { get; init; } = [];
     public required string[] MissingFiles { get; init; }
     public required ModelNote[] Notes { get; init; }
 
@@ -90,7 +99,12 @@ public sealed record ModelReport
                 mesh.Primitives.Any(primitive => primitive.Data.Vertices.Any(vertex => vertex.HasColor)),
                 mesh.Primitives.Any(primitive => primitive.Data.LightmapUvs is not null),
                 mesh.Primitives.Select(primitive => primitive.MorphTargets.Count).DefaultIfEmpty().Max(),
-                CacheMisses([.. mesh.Primitives.SelectMany(primitive => primitive.Data.Indices)])))],
+                CacheMisses([.. mesh.Primitives.SelectMany(primitive => primitive.Data.Indices)]))
+            {
+                LodTriangles = [.. Enumerable.Range(0, mesh.Primitives.Select(primitive => primitive.Data.Lods.Count).DefaultIfEmpty().Max())
+                    .Select(level => mesh.Primitives.Sum(primitive => primitive.Data.Lods is { Count: > 0 } lods
+                        ? lods[Math.Min(level, lods.Count - 1)].Triangles : primitive.Data.Indices.Count / 3))],
+            })],
             Materials = [.. model.Materials.Select(material => new MaterialReport(material.Name, material.AlphaMode, material.Layers.DoubleSided, LayerNames(material), material.Asset))],
             Textures = textures,
             Skeletons = [.. model.Skins.Select(skin => new SkeletonReport(skin.Name, skin.Joints.Count))],
@@ -105,8 +119,9 @@ public sealed record ModelReport
             BoundsMin = minimum,
             BoundsMax = maximum,
             GeometryBytes = model.Meshes.SelectMany(mesh => mesh.Primitives).Sum(primitive =>
-                (long)primitive.Data.Vertices.Count * Unsafe.SizeOf<Vertex>() + (long)primitive.Data.Indices.Count * sizeof(uint)
+                (long)primitive.Data.Vertices.Count * Unsafe.SizeOf<Vertex>() + (primitive.Data.Indices.Count + primitive.Data.Lods.Sum(lod => (long)lod.Indices.Length)) * sizeof(uint)
                 + (long)primitive.Data.SkinWeights.Count * SkinBytes),
+            Compression = [.. model.Compression],
             MissingFiles = [.. (missing ?? []).Distinct()],
             Notes = [.. notes],
         };
@@ -163,7 +178,11 @@ public sealed record ModelReport
     {
         using var stream = new MemoryStream(image.Content, writable: false);
         // Cooked models hold KTX2 images.
-        if (image.Content.AsSpan().StartsWith((ReadOnlySpan<byte>)[0xAB, (byte)'K', (byte)'T', (byte)'X']))
+        if (CookedTexture.IsKtx2(image.Content)
+#if !VULTURED_BROWSER
+            && !BasisTexture.Is(image.Content)
+#endif
+            )
         {
             var cooked = CookedTexture.ReadData(stream);
             return new(image.Name, cooked.Width, cooked.Height, image.Content.Length, cooked.Levels.Sum(level => (long)level.Length));
@@ -171,9 +190,9 @@ public sealed record ModelReport
 #if VULTURED_BROWSER
         return new(image.Name, 0, 0, image.Content.Length, 0);
 #else
-        if (ImageInfo.FromStream(stream) is not { } info)
+        if (ReadSize(image.Content, stream) is not { } info)
         {
-            notes.Add(new(ModelNoteKind.Warning, $"The image '{image.Name}' is not a PNG, JPEG, TGA or BMP image, so the import stops at it."));
+            notes.Add(new(ModelNoteKind.Warning, $"The image '{image.Name}' is not a PNG, JPEG, WebP, KTX2, TGA or BMP image, so the import stops at it."));
             return new(image.Name, 0, 0, image.Content.Length, 0);
         }
         long bytes = 0;
@@ -183,6 +202,13 @@ public sealed record ModelReport
             if (width == 1 && height == 1) break;
         }
         return new(image.Name, info.Width, info.Height, image.Content.Length, bytes);
+
+        static (int Width, int Height)? ReadSize(byte[] content, Stream stream)
+        {
+            if (WebP.Is(content)) return WebP.ReadSize(content) is var webp ? (webp.Width, webp.Height) : null;
+            if (BasisTexture.Is(content)) return BasisTexture.ReadInfo(content) is var basis ? (basis.Width, basis.Height) : null;
+            return ImageInfo.FromStream(stream) is { } info ? (info.Width, info.Height) : null;
+        }
 #endif
     }
 

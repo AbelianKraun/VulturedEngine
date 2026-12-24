@@ -343,6 +343,7 @@ public abstract partial class Application : IDisposable
             }
             _guiInput.Clear();
             if (simulationDelta is { } windDelta) Scene.Wind.Advance(windDelta);
+            Scene.GroundMarks.Advance(simulationDelta ?? 0);
             OnUpdate();
             var videoStart = System.Diagnostics.Stopwatch.GetTimestamp();
             if (simulationDelta is not null)
@@ -418,6 +419,7 @@ public abstract partial class Application : IDisposable
             }
             if (Scene.Wind.ShowArrows) Scene.Wind.DrawArrows(camera);
             SceneAnimation.Look(_waterScenes, camera, RenderViews, (float)Renderer.PictureSize.Width / Math.Max(1, Renderer.PictureSize.Height), PlayerOptions.Graphics.Active);
+            SceneLods.Choose(_waterScenes, camera, RenderViews, PlayerOptions.Graphics.Active);
             Scene.CollectRenderItems(_renderItems, AdditiveScenes);
             _renderDecals.Clear();
             Scene.CollectDecals(_renderDecals);
@@ -443,6 +445,7 @@ public abstract partial class Application : IDisposable
             if (SimulationDelta is null) Scene.Weather?.Refresh(camera.Position);
             Scene.Wind.Refresh();
             Renderer.Wind = Scene.Wind;
+            Renderer.GroundMarks = Scene.GroundMarks;
             Renderer.FrameDeltaSeconds = SimulationDelta ?? 0;
             RefreshPostVolumes((float)deltaSeconds);
             _lights.Clear();

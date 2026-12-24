@@ -58,7 +58,7 @@ public sealed unsafe partial class Renderer
                 gpu.Draw = new(set);
                 gpu.Textures = item.TextureSource;
             }
-            items[i] = item with { Mesh = gpu.Mesh ?? item.Mesh, Layers = gpu.Draw };
+            items[i] = item with { Mesh = gpu.Mesh ?? item.Mesh, Layers = gpu.Draw, Morph = gpu.Mesh is null ? item.Morph : null };
         }
         if (_layerSurfaces.Count == _usedLayerSurfaces.Count) return;
         foreach (var stale in _layerSurfaces.Keys.Where(surface => !_usedLayerSurfaces.Contains(surface)).ToArray())

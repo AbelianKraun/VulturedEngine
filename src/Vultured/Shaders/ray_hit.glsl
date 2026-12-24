@@ -100,7 +100,7 @@ bool raySurfaceHit(vec3 origin, vec3 direction, float maximum, uint mask, out Ra
             rayQueryGetIntersectionObjectToWorldEXT(query, true), material.triplanar, material.uvMatrix, material.uvOffset.xy);
     }
     hit.albedo = material.color.rgb * raySurfaceTexel(material.textures.x, planes);
-    if (material.triplanar.w == 0.0)
+    if (mod(material.triplanar.w, 2.0) == 0.0)
         hit.albedo *= (rayVertexColor(material.vertices, a) * (1.0 - bary.x - bary.y)
             + rayVertexColor(material.vertices, b) * bary.x + rayVertexColor(material.vertices, c) * bary.y).rgb;
     hit.metallic = material.emissionMetallic.w * raySurfaceTexel(material.textures.y, planes).b;

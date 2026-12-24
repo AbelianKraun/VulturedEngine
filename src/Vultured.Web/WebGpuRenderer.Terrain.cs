@@ -58,9 +58,9 @@ internal sealed partial class WebGpuRenderer
         var data = new DrawData(Matrix4x4.Identity, NormalMatrix.Compute(Matrix4x4.Identity), Vector4.One, new(0, 1, -1, 0), new(0, 0, 0, 1),
             new(0, BitConverter.UInt32BitsToSingle(uint.MaxValue), GraphRow(null), BitConverter.UInt32BitsToSingle(LightChannels.All)),
             ShadingConstants.Toon(surface, false), default, ShadingConstants.Coat(surface), ShadingConstants.Sheen(surface),
-            ShadingConstants.Relief(surface, false), ShadingConstants.Mapping(surface, _seconds));
+            ShadingConstants.Relief(surface, false), ShadingConstants.Mapping(surface, _seconds).WithGroundMarks(true));
         UseTerrain(_terrainShader, gpu.Id, Ranges(seen), Ranges(all));
-        Draw(gpu.Mesh, 0, 0, 0, 0, 0, 0, 0, Bytes(data), [], false, false, 0, "", WeatherView is not null, 0, -1);
+        Draw(gpu.Mesh, 0, 0, 0, 0, 0, 0, 0, Bytes(data), [], false, false, 0, "", WeatherView is not null, 0, -1, 0, 0, 0, 0);
 
         static int[] Ranges(List<int> ranges) => [.. ranges];
     }

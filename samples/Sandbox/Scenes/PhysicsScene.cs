@@ -5,10 +5,10 @@ using ImGuiNET;
 using Silk.NET.Input;
 
 /// <summary>
-/// Eleven stations: a pile of rigid bodies, colliders edited while they simulate, a joint bench (hinge, rope, motor, slider,
+/// Twelve stations: a pile of rigid bodies, colliders edited while they simulate, a joint bench (hinge, rope, motor, slider,
 /// spring, D6 door, breakable joint, trigger), scene and PhysX queries, the web player's CPU queries driving a character
 /// from a Behaviour, continuous collision and axis locks switched from a Behaviour, a prefab spawner, force zones, a walk
-/// over floors of several surfaces, a yard of cables, and one of compound colliders. The last six use the scene runtime's own PhysX world.
+/// over floors of several surfaces, a yard of cables, one of compound colliders and one of breakable objects. The last seven use the scene runtime's own PhysX world.
 /// </summary>
 internal sealed partial class PhysicsScene : DemoScene
 {
@@ -43,7 +43,7 @@ internal sealed partial class PhysicsScene : DemoScene
 
     public override string Name => "physics";
     public override string Description =>
-        "PhysX rigid bodies, live collider editing, joints, triggers, raycasts, sweeps and overlaps, continuous collision, axis locks, prefabs spawned at runtime, force zones and explosions, surface types with their footsteps and impacts, cables and ropes, bodies of several shapes and meshes split into convex hulls, and the web player's CPU queries.";
+        "PhysX rigid bodies, live collider editing, joints, triggers, raycasts, sweeps and overlaps, continuous collision, axis locks, prefabs spawned at runtime, force zones and explosions, surface types with their footsteps and impacts, cables and ropes, bodies of several shapes and meshes split into convex hulls, a pane and a wall that break into pieces, and the web player's CPU queries.";
 
     protected override void OnLoad()
     {
@@ -72,6 +72,7 @@ internal sealed partial class PhysicsScene : DemoScene
         BuildSurfaces();
         BuildCables();
         BuildCompounds();
+        BuildBreakables();
     }
 
     private void BuildPile()
@@ -334,7 +335,8 @@ internal sealed partial class PhysicsScene : DemoScene
         DrawLabels();
         DrawHint("F  throw sphere    Left click  select / drag collider    4 / 5 / 6  move / resize / rotate    1 / 2 / 3  motor -2 / 0 / +2 rad/s    L  add 7 kg\n" +
             "Q  sphere cast    E  overlap    Mouse  inspect surface    Arrows  move the CPU character    Space  jump    C  continuous collision    P  plane lock    N  drop a crate    X  despawn\n" +
-            "Z  reverse the belt    V  fan    B  explosion in the tray    U  surface walk, there  I  drop    H  shoot    O  freeze the water    Y  cable yard, there  G  winch    J  cut    K  compound yard, there  T  tub bottom    M  shapes");
+            "Z  reverse the belt    V  fan    B  explosion in the tray    U  surface walk, there  I  drop    H  shoot    O  freeze the water    Y  cable yard, there  G  winch    J  cut    K  compound yard, there  T  tub bottom    M  shapes\n" +
+            "R  breaking yard, there  7  throw a ball    8  explosion    9  shatter the crate    0  repair");
     }
 
     private void DrawOutlines()
@@ -424,6 +426,7 @@ internal sealed partial class PhysicsScene : DemoScene
         DrawSurfaceLabels();
         DrawCableLabels();
         DrawCompoundLabels();
+        DrawBreakingLabels();
         DrawForceZoneLabels();
         DrawWorldLabel("Hinge", o + new Vector3(-5, 3.12f, 1.6f));
         DrawWorldLabel("Spherical rope", o + new Vector3(-1.85f, 3.57f, 1.55f));

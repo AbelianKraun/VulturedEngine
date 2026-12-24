@@ -71,6 +71,9 @@ public abstract class Behaviour
     /// <summary>The overlap ended, or the other body was destroyed. Every enter gets one exit unless the behaviour stops first.</summary>
     public virtual void OnTriggerExit(Node other) { }
 
+    /// <summary>Pieces came off the Breakable of this node, or what had come off broke again; see <see cref="BreakEvent.From"/>.</summary>
+    public virtual void OnBreak(BreakEvent broken) { }
+
     /// <summary>Whether the script overrides a collision or trigger callback. Physics reports contacts only for nodes that listen.</summary>
     internal bool ListensToContacts => ListensToCollisions || Overrides(nameof(OnTriggerEnter)) || Overrides(nameof(OnTriggerExit));
 

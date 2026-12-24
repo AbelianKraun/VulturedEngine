@@ -323,7 +323,7 @@ internal sealed partial class BrowserSession : IDisposable
     private Mesh KeyMesh(Node node, string key)
     {
         var item = SceneOf(node);
-        if (!item.KeyMeshes.TryGetValue(key, out var mesh)) item.KeyMeshes[key] = mesh = Mesh.FromKey(key, item.Renderer.FindMesh(key));
+        if (!item.KeyMeshes.TryGetValue(key, out var mesh)) item.KeyMeshes[key] = mesh = Mesh.FromKey(key, item.Renderer.FindMesh(key), item.Renderer.FindMorphWeights(key));
         return mesh;
     }
 
@@ -358,6 +358,7 @@ internal sealed partial class BrowserSession : IDisposable
             scene.ResolveSceneProfile = _profiles ??= LightProfile.Cached(_project.Open);
             scene.ResolveTileset = PackageTileset;
             scene.ResolveWeatherProfile = PackageWeatherProfile;
+            scene.ResolveFracture = PackageFracture;
             WebGpuRenderer.LoadReflections(scene, key => _pack.Open(PlayerPackage.BakeEntry(key)));
             scene.SortingLayers = _sorting;
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas, _gui,
@@ -369,11 +370,14 @@ internal sealed partial class BrowserSession : IDisposable
                 TerrainGround = item.Terrain.Current, ApplyLandscape = () => item.Terrain.Current(),
                 CollisionMatrix2D = _collisions, ModelReader = item.Renderer.Model,
             };
+            item.App.AttachGroundMarks(point => item.Renderer.Sheltered(scene, point));
             _worldUi.Add(scene, item.App, main: mode == SceneLoadMode.Replace);
             scene.Cables.ConnectToNodes(item.App);
             if (mode == SceneLoadMode.Replace) _photo.Attach(item.App);
             AddNodes(item, Scene.AuthoredNodes(scene.Root).ToArray());
             item.Scripts = ScriptSession.FromCompiled(scene, Input, item.App, BehaviourRegistry.Create);
+            scene.Breakables.Notify = item.Scripts.Dispatch;
+            scene.Breakables.Connect(item.App, new LooseFragments(_physics));
             _saves.Start(new(_saves, name, mode == SceneLoadMode.Additive), scene, item.App, item.Scripts);
         }
         catch
@@ -507,6 +511,12 @@ internal sealed partial class BrowserSession : IDisposable
         return _tilesets[key] = Tileset.Parse(reader.ReadToEnd());
     }
 
+    private FractureData PackageFracture(string key)
+    {
+        using var stream = _project.Open(key);
+        return FractureData.Read(stream);
+    }
+
     private WeatherProfile PackageWeatherProfile(string key)
     {
         using var reader = new StreamReader(_project.Open(key));
@@ -601,6 +611,7 @@ internal sealed partial class BrowserSession : IDisposable
         _saves.Update(_time);
         var active = _running[_loading.Active!].Scene;
         active.Wind.Advance(_time.Delta);
+        active.GroundMarks.Advance((float)_time.Delta);
         foreach (var item in _running.Values)
         {
             item.Scene.Cameras.Restore();
@@ -614,10 +625,12 @@ internal sealed partial class BrowserSession : IDisposable
             item.App.Systems.Update(item.App.Entities, _time.Delta);
             item.App.Tweens.Update(_time);
             item.App.Scene2D.ReadKeys(_gui.WantsKeyboard ? null : Input.Keyboards[0]);
+            item.Scene.Breakables.Update((float)_time.Delta);
             for (var steps = item.Steps.Advance(_time.Delta); steps > 0; steps--)
             {
                 item.Scripts!.FixedUpdate(item.Steps.StepSeconds);
                 item.Scene.Cables.Step(item.Steps.StepSeconds);
+                LooseFragments.Step(item.Scene.Breakables, item.Steps.StepSeconds);
                 item.App.Scene2D.Step(item.Steps.StepSeconds, item.Scripts);
                 item.Contacts.Step(Characters(item), item.Scripts);
             }
@@ -629,6 +642,7 @@ internal sealed partial class BrowserSession : IDisposable
         foreach (var item in _running.Values)
         {
             item.App.SolveConstraints(_time.Delta);
+            WalkGroundMarks(item);
             item.Scripts!.LateUpdate(_time);
             item.App.FollowCameras2D(_time.Delta);
             item.App.UpdateCameras(_time);
@@ -661,6 +675,8 @@ internal sealed partial class BrowserSession : IDisposable
         WebSceneRendering.TargetViews(active.Views, _seenViews);
         SceneAnimation.Look([active, .. _running.Values.Select(item => item.Scene).Where(scene => scene != active)], camera,
             System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_seenViews), (float)sceneWidth / sceneHeight, _options.Graphics.Active, picture: true);
+        SceneLods.Choose([active, .. _running.Values.Select(item => item.Scene).Where(scene => scene != active)], camera,
+            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_seenViews), _options.Graphics.Active, picture: true);
         WebGpuRenderer.BeginFrame(_project, active, _running.Values.Select(item => item.Scene), camera, sceneWidth,
             sceneHeight, _time.Total);
         _worldUi.Draw([camera, .. _running.Values.SelectMany(item => item.Scene.Views).Select(view => view.Camera)], _canvas.Size);
@@ -719,6 +735,16 @@ internal sealed partial class BrowserSession : IDisposable
         foreach (var node in WebPhysics.Nodes(item.Scene.Root))
             if (node.Components?.Character is not null && item.App.GetCharacter(node) is { IsDestroyed: false } character)
                 yield return character.Capsule;
+    }
+
+    // Characters print their steps as on desktop. The browser simulates no vehicles or bodies that could leave marks.
+    private void WalkGroundMarks(RunningScene item)
+    {
+        if (!item.Scene.GroundMarks.TakesCharacters || !(_time.Delta > 0)) return;
+        foreach (var node in WebPhysics.Nodes(item.Scene.Root))
+            if (node.Components?.Character is not null && item.App.GetCharacter(node) is { IsDestroyed: false } character)
+                item.App.WalkGroundMarks(character, node, node.WorldMatrix.Translation, character.IsGrounded);
+        item.App.EndGroundWalks();
     }
 
     private void UpdateCharacters(RunningScene item)
