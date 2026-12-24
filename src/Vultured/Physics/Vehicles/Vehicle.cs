@@ -132,6 +132,7 @@ public sealed class Vehicle : IDisposable
         }
         world.Stepping += OnStepping;
         world.Stepped += OnStepped;
+        world.Vehicles.Add(this);
     }
 
     /// <summary>Whether <see cref="VehicleBackend.PhysX"/> can be used: libmagicphysx was built with the Vehicle2 exports.</summary>
@@ -232,6 +233,7 @@ public sealed class Vehicle : IDisposable
         _disposed = true;
         World.Stepping -= OnStepping;
         World.Stepped -= OnStepped;
+        World.Vehicles.Remove(this);
         _simulation.Dispose();
         if (!Body.IsDestroyed) Body.Destroy();
     }

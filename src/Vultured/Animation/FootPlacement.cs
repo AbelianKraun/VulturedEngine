@@ -24,7 +24,11 @@ public sealed class FootPlacement : AnimatorConstraint
         public Vector3 Slope;
     }
 
+    /// <summary>Where a foot is and how high its sole is above the floor of the animation, both in the world.</summary>
+    internal readonly record struct Contact(Vector3 Position, float Lift, bool OnGround);
+
     private readonly string[] _names;
+    private Contact[] _contacts = [];
     private Foot[] _feet = [];
     private int _pelvis;
     private float _hips;
@@ -69,6 +73,9 @@ public sealed class FootPlacement : AnimatorConstraint
     /// <summary>How far the hips are above the animation now, in metres: negative on uneven ground.</summary>
     public float PelvisOffset => _hips * Weight;
 
+    /// <summary>The feet as the last frame left them.</summary>
+    internal ReadOnlySpan<Contact> Contacts => _contacts;
+
     /// <summary>How many feet had ground under them in the last frame.</summary>
     public int FeetOnGround { get; private set; }
 
@@ -82,7 +89,7 @@ public sealed class FootPlacement : AnimatorConstraint
             var (upper, middle, end) = TwoBoneIk.Limb(rig, _names[index]);
             feet[index] = new() { Upper = upper, Middle = middle, End = end, Rest = rig.RestPosition(end).Y, Normal = Vector3.UnitY };
         }
-        (_pelvis, _feet) = (pelvis, feet);
+        (_pelvis, _feet, _contacts) = (pelvis, feet, new Contact[feet.Length]);
     }
 
     internal override void Solve(ConstrainedPose pose, float seconds)
@@ -96,12 +103,15 @@ public sealed class FootPlacement : AnimatorConstraint
         var floor = pose.ToWorld.Translation.Y;
         var scale = Vector3.TransformNormal(Vector3.UnitY, pose.ToWorld).Length();
         var lowest = float.PositiveInfinity;
+        var index = 0;
         foreach (ref var foot in _feet.AsSpan())
         {
             foot.Position = Vector3.Transform(pose.Position(foot.End), pose.ToWorld);
             foot.Rotation = pose.Rotation(foot.End);
+            var sole = floor + (FootHeight > 0 ? FootHeight : foot.Rest * scale);
             foot.Hit = pose.Ground is { } probe && probe(foot.Position with { Y = floor + StepHeight }, 2 * StepHeight, LayerMask, pose.Root,
                 out var ground, out foot.Slope) && float.IsFinite(foot.Ground = ground.Y - floor);
+            _contacts[index++] = new(foot.Position with { Y = foot.Hit ? floor + foot.Ground : floor }, foot.Position.Y - sole, foot.Hit);
             if (!foot.Hit) continue;
             FeetOnGround++;
             lowest = MathF.Min(lowest, foot.Ground);

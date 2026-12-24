@@ -34,9 +34,10 @@ public sealed partial class SceneRuntime
             }
         }
         // A terrain without collision has no body to hit.
-        if (_application?.Renderer.Terrain is { } terrain && terrain.Heightfield.FindBelow(origin, distance, out var land, out var slope)
-            && land.Y > (found?.Point.Y ?? float.NegativeInfinity) + 0.01f)
-            found = new(_services.Surfaces.Types.Get(TerrainSurface(land)), null, land, slope);
-        return found;
+        return TerrainBelow(origin, distance) is { } land && land.Point.Y > (found?.Point.Y ?? float.NegativeInfinity) + 0.01f ? land : found;
     }
+
+    private SurfaceHit? TerrainBelow(Vector3 origin, float distance) =>
+        _application?.Renderer.Terrain is { } terrain && terrain.Heightfield.FindBelow(origin, distance, out var land, out var slope)
+            ? new(_services.Surfaces.Types.Get(TerrainSurface(land)), null, land, slope) : null;
 }

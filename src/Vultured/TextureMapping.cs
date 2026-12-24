@@ -75,6 +75,9 @@ internal readonly record struct TextureMapping(Vector4 Uv, Vector4 Offset, Vecto
         return new(Rows(map), new(map.M31, map.M32, normal.M31, normal.M32), Rows(normal), triplanar with { W = vertexColors ? 0 : 1 });
     }
 
+    /// <summary>With the bit that has the shaders draw ground marks on the surface.</summary>
+    public TextureMapping WithGroundMarks(bool shown) => shown ? this with { Triplanar = Triplanar + new Vector4(0, 0, 0, 2) } : this;
+
     private static Vector4 Rows(in Matrix3x2 matrix) => new(matrix.M11, matrix.M21, matrix.M12, matrix.M22);
 
     private static Matrix3x2 Finite(in Matrix3x2 matrix) =>
