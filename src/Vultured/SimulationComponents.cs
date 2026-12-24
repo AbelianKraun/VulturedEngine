@@ -18,15 +18,19 @@ public sealed record ClothSettings
     public float BendCompliance { get; init; } = 1000;
     public ClothPin Pin { get; init; } = ClothPin.FirstColumn;
     public Vector4 Color { get; init; } = new(0.55f, 0.34f, 0.12f, 1);
+    /// <summary>Share of the wind's speed that reaches the cloth: 0 hangs still.</summary>
+    public float WindInfluence { get; init; } = 1;
+    /// <summary>Whether the scene's global wind blows the cloth too, or only its Wind zones.</summary>
+    public bool GlobalWind { get; init; }
 
     public void Validate()
     {
         if (Columns is < 2 or > 96 || Rows is < 2 or > 96 || !Enum.IsDefined(Pin) ||
             !float.IsFinite(Width) || Width <= 0 || !float.IsFinite(Length) || Length <= 0 ||
             !float.IsFinite(Density) || Density <= 0 ||
-            !float.IsFinite(StretchCompliance) || StretchCompliance < 0 ||
+            !float.IsFinite(StretchCompliance) || StretchCompliance < 0 || !float.IsFinite(WindInfluence) || WindInfluence < 0 ||
             !float.IsFinite(BendCompliance) || BendCompliance < 0 || !float.IsFinite(Color.LengthSquared()))
-            throw new ArgumentException("Cloth needs 2–96 particles per side, positive dimensions and density, and nonnegative compliances.");
+            throw new ArgumentException("Cloth needs 2–96 particles per side, positive dimensions and density, and nonnegative compliances and wind influence.");
     }
 
 #if !VULTURED_BROWSER
@@ -40,6 +44,7 @@ public sealed record ClothSettings
             Center = position, Rotation = rotation, Density = Density,
             StretchCompliance = StretchCompliance, BendCompliance = BendCompliance,
         });
+        (cloth.WindInfluence, cloth.GlobalWind) = (WindInfluence, GlobalWind);
         if (Pin == ClothPin.FirstColumn)
             for (var row = 0; row < Rows; row++) cloth.Pin(cloth.ParticleAt(0, row));
         if (Pin == ClothPin.FirstRow)

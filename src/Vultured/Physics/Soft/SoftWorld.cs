@@ -66,8 +66,14 @@ public sealed class SoftWorld : IDisposable
 
     public Vector3 Gravity { get; set; }
 
-    /// <summary>Velocity of the air in metres per second; cloth feels it as drag and lift.</summary>
+    /// <summary>
+    /// Velocity in metres per second of air that reaches every cloth of this world, on top of <see cref="Air"/>; cloth feels
+    /// it as drag and lift.
+    /// </summary>
     public Vector3 Wind { get; set; }
+
+    /// <summary>The wind each cloth samples along its surface. <c>App.SoftPhysics</c> has the scene's; null is still air.</summary>
+    public IWind? Air { get; set; }
 
     /// <summary>Kilograms per cubic metre; 1.2 is air at sea level.</summary>
     public float AirDensity { get; set; } = 1.2f;
@@ -125,6 +131,7 @@ public sealed class SoftWorld : IDisposable
         foreach (var body in _objects)
         {
             body.BeginStep();
+            body.SampleAir(Air);
             _colliders.Gather(body, _physics, GroundHeight, dt);
             for (var s = 0; s < _substeps; s++)
             {

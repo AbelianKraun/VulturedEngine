@@ -46,7 +46,7 @@ public sealed record ClothOptions
 
 /// <summary>
 /// Cloth on XPBD: distance constraints along every triangle edge, a dihedral-angle bending constraint across every
-/// interior edge, and per-triangle aerodynamic drag and lift from <see cref="SoftWorld.Wind"/>. No self-collision.
+/// interior edge, and per-triangle aerodynamic drag and lift from <see cref="SoftWorld.Air"/> and <see cref="SoftWorld.Wind"/>. No self-collision.
 /// Rendered two-sided by doubling the vertices.
 /// </summary>
 public sealed class Cloth : SoftObject
@@ -63,6 +63,8 @@ public sealed class Cloth : SoftObject
     private readonly Vector4[] _tangents;
     private readonly Vector3[] _scratch;
     private readonly Vector3[] _airVelocityChanges;
+    private Vector3[]? _air; // The wind at each triangle in this step.
+    private bool _windy;
 
     private Cloth(ClothOptions options, Vector3[] positions, float[] masses, int[] edges, uint[] triangles, Vector2[] uvs)
         : base(positions, masses, edges)
@@ -95,6 +97,15 @@ public sealed class Cloth : SoftObject
 
     /// <inheritdoc cref="ClothOptions.Lift"/>
     public float Lift { get; set; }
+
+    /// <summary>Share of the speed of <see cref="SoftWorld.Air"/> that reaches the cloth: 0 leaves it to <see cref="SoftWorld.Wind"/> alone.</summary>
+    public float WindInfluence { get; set; } = 1;
+
+    /// <summary>Whether the global wind of <see cref="SoftWorld.Air"/> blows the cloth too, or only its Wind zones.</summary>
+    public bool GlobalWind { get; set; }
+
+    /// <summary>Layers the cloth is on for Wind zones. A Cloth component takes its node's.</summary>
+    public uint LayerMask { get; set; } = 1;
 
     /// <summary>Front-face triangles, three particle indices each.</summary>
     public ReadOnlySpan<uint> Triangles => _triangles;
@@ -184,6 +195,18 @@ public sealed class Cloth : SoftObject
         }
     }
 
+    internal override void SampleAir(IWind? air)
+    {
+        _windy = air is not null && WindInfluence > 0;
+        if (!_windy) return;
+        _air ??= new Vector3[_triangles.Length / 3];
+        for (var i = 0; i < _air.Length; i++)
+        {
+            var center = (X[(int)_triangles[3 * i]] + X[(int)_triangles[3 * i + 1]] + X[(int)_triangles[3 * i + 2]]) * (1f / 3);
+            _air[i] = air!.At(center, LayerMask, GlobalWind) * WindInfluence;
+        }
+    }
+
     /// <summary>
     /// Air force on each triangle from its velocity relative to the wind: a pressure force along the normal,
     /// split into drag along the flow and lift across it (thin-plate model), shared equally by the corners.
@@ -192,6 +215,7 @@ public sealed class Cloth : SoftObject
     {
         if (world.AirDensity == 0 || (Drag == 0 && Lift == 0)) return;
         var wind = world.Wind;
+        var air = _windy ? _air : null;
         var halfRho = 0.5f * world.AirDensity;
         var x = X;
         var v = V;
@@ -203,7 +227,7 @@ public sealed class Cloth : SoftObject
         for (var i = 0; i < triangles.Length; i += 3)
         {
             int a = (int)triangles[i], b = (int)triangles[i + 1], c = (int)triangles[i + 2];
-            var flow = wind - (v[a] + v[b] + v[c]) * (1f / 3);
+            var flow = wind + (air is null ? Vector3.Zero : air[i / 3]) - (v[a] + v[b] + v[c]) * (1f / 3);
             var speedSquared = flow.LengthSquared();
             if (speedSquared < 1e-8f) continue;
             var doubleNormal = Vector3.Cross(x[b] - x[a], x[c] - x[a]);

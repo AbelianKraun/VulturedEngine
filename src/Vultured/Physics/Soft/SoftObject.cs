@@ -87,6 +87,9 @@ public abstract class SoftObject
     /// </summary>
     public bool Tethers { get; set; } = true;
 
+    /// <summary>Reads the wind once per step, before the substeps.</summary>
+    internal virtual void SampleAir(IWind? air) { }
+
     /// <summary>Holds a particle at a fixed world position (its current one by default).</summary>
     public void Pin(int particle, Vector3? position = null)
     {
