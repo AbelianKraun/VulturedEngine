@@ -129,7 +129,7 @@ internal sealed class ComponentType
             {
                 foreach (var (member, memberValue) in fields)
                 {
-                    // The shader says which names there are; the validation asks it.
+                    // The shader says which names there are; component_set asks it.
                     if (field.Type != typeof(ShaderValues) && !nested.ContainsKey(member)) throw new ArgumentException($"Unknown {Name} setting '{key}.{member}'.");
                     if (member == ComponentField.ShaderParameters && nested[member] is JsonObject set && memberValue is JsonObject changed)
                         foreach (var (parameter, given) in changed) set[parameter] = given?.DeepClone();

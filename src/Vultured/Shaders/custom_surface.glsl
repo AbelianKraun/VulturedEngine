@@ -4,6 +4,7 @@ struct SurfaceInput {
     vec3 worldNormal;
     vec4 worldTangent;
     vec3 viewDirection;
+    vec4 color; // the mesh's vertex colour, white without one
 };
 
 struct SurfaceOutput {
@@ -24,10 +25,12 @@ struct VertexInput {
 };
 
 #ifdef CUSTOM_FRAGMENT
+layout(location = 8) in vec4 vertexColor;
+
 void surface(inout SurfaceInput i, inout SurfaceOutput o);
 
 SurfaceOutput evaluateSurface() {
-    vec4 base = texture(albedoTexture, texCoord) * object.baseColor;
+    vec4 base = texture(albedoTexture, texCoord) * vertexColor * object.baseColor;
     vec3 mr = texture(metallicRoughnessTexture, texCoord).rgb;
     vec3 normal = vec3(0, 0, 1);
     if (object.surface.z > 0.0) {
@@ -38,7 +41,7 @@ SurfaceOutput evaluateSurface() {
         normal.xy *= object.surface.z;
     }
     SurfaceInput i = SurfaceInput(texCoord, worldPosition, normalize(worldNormal), worldTangent,
-        viewDirectionFrom(worldPosition));
+        viewDirectionFrom(worldPosition), vertexColor);
     SurfaceOutput o = SurfaceOutput(base.rgb, normal, object.surface.x * mr.b, object.surface.y * mr.g,
         mix(1.0, texture(occlusionTexture, texCoord).r, object.emissive.a),
         object.emissive.rgb * texture(emissiveTexture, texCoord).rgb, base.a);

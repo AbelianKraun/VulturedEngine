@@ -172,7 +172,7 @@ internal sealed partial class ProjectAssets
         if (!IsMaterial(key)) throw new ArgumentException($"Expected an Assets path ending in {MaterialExtension}.");
         var resolved = InheritMaterial(key.Replace('\\', '/'), settings);
         ValidateMaterial(resolved);
-        ValidateShaderParameters(resolved.Shader, settings.ShaderParameters);
+        ValidateShaderParameters(resolved.Shader, settings.ShaderParameters, overwrite && File.Exists(TextureFile(key)) ? ReadMaterial(key, out _).ShaderParameters : null);
         Workspace.Write(TextureFile(key), MaterialDocument(settings).ToJsonString(Workspace.Json), overwrite);
         _ = Metadata(key);
     }

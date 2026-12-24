@@ -61,7 +61,11 @@ internal sealed partial class ProjectAssets
     }
 
     /// <summary>Checks values against what the shader declares. A shader that is missing or wrong takes any: its own problem is reported.</summary>
-    internal void ValidateShaderParameters(string? shader, ShaderValues? values)
+    /// <param name="saved">
+    /// What a material file holds already. Those values pass, so that renaming a parameter in the shader does not keep its
+    /// materials from being saved; they wait for the shader to declare them again.
+    /// </param>
+    internal void ValidateShaderParameters(string? shader, ShaderValues? values, ShaderValues? saved = null)
     {
         if (values is null) return;
         foreach (var (name, value) in values)
@@ -75,6 +79,7 @@ internal sealed partial class ProjectAssets
         if (shader is null || !IsShaderAsset(shader) || !ContainsRaw(shader) || ReadShader(shader) is not { Problems.Length: 0 } asset) return;
         foreach (var (name, value) in values)
         {
+            if (saved is not null && saved.TryGetValue(name, out var kept) && kept == value) continue;
             if (asset.Layout.Find(name) is not { Parameter: var parameter })
                 throw new ArgumentException($"'{shader}' has no parameter '{name}'. It declares {(asset.Layout.Definitions.Count == 0 ? "none" : string.Join(", ", asset.Layout.Definitions.Select(item => item.Name)))}.");
             if (!value.Fits(parameter.Type)) throw new ArgumentException($"Parameter '{name}' of '{shader}' is a {parameter.Type}, not a {value.Type}.");

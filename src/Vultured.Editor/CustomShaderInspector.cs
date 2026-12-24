@@ -74,7 +74,7 @@ internal sealed partial class EditorApp
             ImGui.PushID(parameter.Name);
             var value = parameters.Get(parameter.Name);
             if (DrawShaderValue(parameter, ref value))
-                Try(() => parameters.Set(parameter.Name, value.Image is { } key ? ShaderValue.FromTexture(_graphics.ResolveTexture(key, srgb: false)) : value));
+                Try(() => parameters.Set(parameter.Name, value.Image is { } key ? ShaderValue.FromTexture(_graphics.ResolveTexture(key)) : value));
             ImGui.PopID();
         }
     }

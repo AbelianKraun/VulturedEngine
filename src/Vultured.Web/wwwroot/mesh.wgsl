@@ -87,7 +87,7 @@ struct ShadowVaryings {
     @location(1) position: vec3f,
     @location(2) normal: vec3f,
     @location(3) tangent: vec4f,
-    @location(4) alpha: f32,
+    @location(4) color: vec4f,
 };
 struct Screen {
     @builtin(position) clip: vec4f,
@@ -166,6 +166,7 @@ struct SurfaceInput {
     worldNormal: vec3f,
     worldTangent: vec4f,
     viewDirection: vec3f,
+    color: vec4f, // the mesh's vertex colour, white without one
 };
 struct SurfaceOutput {
     albedo: vec3f,
@@ -193,15 +194,15 @@ fn custom_uv(i: VertexInput, uv: vec2f) -> vec2f { return uv; }
 // CUSTOM_SHADER_END
 
 // evaluateSurface of custom_surface.glsl: the material's own values, which the shader's surface function then changes.
-fn custom_shading(position: vec3f, normal: vec3f, tangent: vec4f, uv: vec2f) -> SurfaceOutput {
-    let base = sample_surface(albedo_map, albedo_sampler) * instance.base_color;
+fn custom_shading(position: vec3f, normal: vec3f, tangent: vec4f, uv: vec2f, color: vec4f) -> SurfaceOutput {
+    let base = sample_surface(albedo_map, albedo_sampler) * instance.base_color * color;
     let mr = sample_surface(metallic_roughness_map, metallic_roughness_sampler);
     var bump = vec3f(0, 0, 1);
     if instance.surface.w != 0.0 {
         bump = mapped_bump(textureSampleGrad(normal_map, normal_sampler, mapping_linear(instance.normal_uv_matrix, uv) + instance.uv_offset.zw,
             mapping_linear(instance.normal_uv_matrix, mapping.dx), mapping_linear(instance.normal_uv_matrix, mapping.dy)));
     }
-    var i = SurfaceInput(uv, position, direction(normal), tangent, view_direction_from(position));
+    var i = SurfaceInput(uv, position, direction(normal), tangent, view_direction_from(position), color);
     var o = SurfaceOutput(base.rgb, bump, instance.surface.x * mr.b, instance.surface.y * mr.g,
         mix(1.0, sample_surface(occlusion_map, occlusion_sampler).r, instance.emissive_occlusion.w),
         instance.emissive_occlusion.rgb * sample_surface(emissive_map, emissive_sampler).rgb, base.a);
@@ -418,7 +419,7 @@ struct GraphRow {
 };
 @group(0) @binding(32) var<storage, read> surface_graphs: array<GraphRow>;
 
-fn surface_graph(base: LayeredSurface, uv: vec2f, uv_dx: vec2f, uv_dy: vec2f) -> LayeredSurface {
+fn surface_graph(base: LayeredSurface, color: vec4f, uv: vec2f, uv_dx: vec2f, uv_dy: vec2f) -> LayeredSurface {
     let start = u32(instance.layers.z);
     if start == 0u { return base; }
     let header = surface_graphs[start].value;
@@ -442,7 +443,7 @@ fn surface_graph(base: LayeredSurface, uv: vec2f, uv_dx: vec2f, uv_dy: vec2f) ->
         }
     }
     var s = base;
-    if header.y >= 0.0 { s.albedo = n[u32(header.y)] * instance.base_color.rgb; }
+    if header.y >= 0.0 { s.albedo = n[u32(header.y)] * instance.base_color.rgb * color.rgb; }
     if header.z >= 0.0 { s.roughness = clamp(n[u32(header.z)].r, 0.045, 1.0); }
     return s;
 }
@@ -452,7 +453,7 @@ fn shadow_varyings(input: VertexData, projection: mat4x4f) -> ShadowVaryings {
     let world = world_vertex(skin, input);
     let sign = select(-1.0, 1.0, determinant(instance.world) >= 0);
     return ShadowVaryings(projection * world, vertex_uv(skin, input), world.xyz, skinned_normal(skin, input.normal),
-        vec4f((instance.world * skin * vec4f(input.tangent.xyz, 0)).xyz, input.tangent.w * sign), mesh_color(input.darkening).a);
+        vec4f((instance.world * skin * vec4f(input.tangent.xyz, 0)).xyz, input.tangent.w * sign), mesh_color(input.darkening));
 }
 
 @vertex fn shadow_vertex(input: VertexData) -> ShadowVaryings {
@@ -468,9 +469,9 @@ fn shadow_varyings(input: VertexData, projection: mat4x4f) -> ShadowVaryings {
     map_surface(input.position, input.normal, input.uv, dpdx(input.uv), dpdy(input.uv), dpdx(input.position), dpdy(input.position));
     var alpha: f32;
     if CUSTOM_SURFACE {
-        alpha = custom_shading(input.position, input.normal, input.tangent, input.uv).alpha;
+        alpha = custom_shading(input.position, input.normal, input.tangent, input.uv, input.color).alpha;
     } else {
-        alpha = sample_surface(albedo_map, albedo_sampler).a * instance.base_color.a * input.alpha;
+        alpha = sample_surface(albedo_map, albedo_sampler).a * instance.base_color.a * input.color.a;
     }
     if alpha < instance.surface.z { discard; }
 }
@@ -1736,11 +1737,11 @@ fn mirrored_caustics(position: vec3f, normal: vec3f, sun: vec3f) -> f32 {
     var emissive = sample_surface(emissive_map, emissive_sampler).rgb * instance.emissive_occlusion.rgb;
     // Layer textures sample with derivatives too.
     var layered = apply_layers(surface_graph(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
-        clamp(instance.surface.y * mr.x, 0.045, 1.0)), uv, uv_dx, uv_dy), input.layer_uv);
+        clamp(instance.surface.y * mr.x, 0.045, 1.0)), input.color, uv, uv_dx, uv_dy), input.layer_uv);
     let geometric_normal = direction(input.normal);
     var n: vec3f;
     if CUSTOM_SURFACE {
-        let custom = custom_shading(input.position, input.normal, input.tangent, uv);
+        let custom = custom_shading(input.position, input.normal, input.tangent, uv, input.color);
         albedo = vec4f(custom.albedo, custom.alpha);
         occlusion = clamp(custom.occlusion, 0.0, 1.0);
         emissive = custom.emissive;
@@ -1839,11 +1840,11 @@ fn mirrored_caustics(position: vec3f, normal: vec3f, sun: vec3f) -> f32 {
     var albedo = sample_surface(albedo_map, albedo_sampler) * instance.base_color * input.color;
     let mr = sample_surface(metallic_roughness_map, metallic_roughness_sampler).gb;
     var layered = apply_layers(surface_graph(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
-        clamp(instance.surface.y * mr.x, 0.045, 1.0)), uv, uv_dx, uv_dy), input.layer_uv);
+        clamp(instance.surface.y * mr.x, 0.045, 1.0)), input.color, uv, uv_dx, uv_dy), input.layer_uv);
     let geometric_normal = direction(input.normal);
     var n: vec3f;
     if CUSTOM_SURFACE {
-        let custom = custom_shading(input.position, input.normal, input.tangent, uv);
+        let custom = custom_shading(input.position, input.normal, input.tangent, uv, input.color);
         albedo.a = custom.alpha;
         layered = LayeredSurface(custom.albedo, clamp(custom.metallic, 0.0, 1.0), clamp(custom.roughness, 0.045, 1.0));
         n = custom_normal(custom, geometric_normal, input.tangent);

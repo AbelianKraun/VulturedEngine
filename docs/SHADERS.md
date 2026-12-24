@@ -30,7 +30,7 @@ A line `#pragma parameter <type> <name> = <default> range(<lowest>, <highest>)` 
 | `vec2`, `vec3`, `vec4` | `parameters.name` | `(0, 1, 0)` |
 | `color` | `parameters.name`, a linear `vec4` | `(1, 0.5, 0.2)` or with an alpha. Values above 1 glow |
 | `toggle` | `parameters.name`, a `bool` | `true` or `false` |
-| `texture` | `texture(name, uv)` | White. Four at most. The image is read as linear data |
+| `texture` | `texture(name, uv)` | White. Four at most. The import settings of the image decide how it is read: set **Color space** to linear for a mask or noise |
 
 Two more lines change the mode:
 
@@ -46,6 +46,7 @@ Two more lines change the mode:
 | `uv` | The material's UV transform is applied |
 | `worldPosition`, `worldNormal`, `worldTangent` | In metres, and unit vectors |
 | `viewDirection` | From the surface to the camera |
+| `color` | The mesh's vertex color, white without one. `o.albedo` and `o.alpha` already have it |
 
 | `SurfaceOutput o` | |
 | --- | --- |
@@ -133,5 +134,5 @@ On an RTX 3060, a game with three shaders and one graph starts and draws its fir
 - Ray-traced reflections and the inverted-hull outline draw the base material, without the shader.
 - Objects draw in one instanced call when they share the shader's values. Each different set of values is a call of its own.
 - Triplanar mapping does not reach a custom shader: `i.uv` is always the mesh's.
-- Vertex colors do not reach a custom shader.
+- Clear coat, sheen, anisotropy, iridescence, transmission and subsurface scattering do not reach a custom shader.
 - A material has a custom shader or a surface graph. With both, the shader draws.

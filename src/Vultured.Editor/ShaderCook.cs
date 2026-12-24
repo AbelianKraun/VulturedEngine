@@ -100,7 +100,7 @@ internal static class ShaderCook
 
     private static string? ShaderOf(Node node, ProjectAssets source) => Surface(node, source)?.Shader;
 
-    private static SurfaceSettings? Surface(Node node, ProjectAssets source) => node.Components is not { } components ? null
+    internal static SurfaceSettings? Surface(Node node, ProjectAssets source) => node.Components is not { } components ? null
         : components.Surface ?? (components.MeshRenderer?.Material is { } key && key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal)
             ? source.ReadMaterial(key[MaterialAssets.Prefix.Length..]) : null);
 

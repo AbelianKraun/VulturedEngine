@@ -28,7 +28,12 @@ internal sealed partial class EditorTools
             JsonObject patch = [];
             if (args.TryGetProperty("settings", out var settings) && settings.ValueKind != JsonValueKind.Null)
                 patch = JsonNode.Parse(settings.GetRawText())?.AsObject() ?? throw new ArgumentException("settings must be an object.");
-            return EachTarget(scene, args, node => new { nodeId = node.Id, component = type.Name, settings = ComponentEditing.Set(node, type, patch, Assets) });
+            return EachTarget(scene, args, node =>
+            {
+                var set = ComponentEditing.Set(node, type, patch, Assets);
+                CheckShaderParameters(node, set, patch);
+                return new { nodeId = node.Id, component = type.Name, settings = set };
+            });
         }, [.. Targets, Value("component", "Component name from component_types."),
             new Parameter("settings", "object", "Partial settings. Vectors use objects with x, y and, when needed, z and w.", false)]),
         Change("component_remove", "Detach an authorable Vultured component from one or several nodes.", (scene, args) =>
@@ -86,6 +91,24 @@ internal sealed partial class EditorTools
     /// Runs <paramref name="change"/> on the node or nodes the arguments name. One <c>nodeId</c> returns its own result,
     /// <c>nodeIds</c> a list of them.
     /// </summary>
+    /// <summary>Refuses a name the shader of the node does not declare, which would change nothing. Saved ones the patch leaves alone pass.</summary>
+    private void CheckShaderParameters(Node node, object settings, JsonObject patch)
+    {
+        var (given, values) = settings switch
+        {
+            SurfaceSettings surface => (patch[ComponentField.ShaderParameters], surface.ShaderParameters),
+            MeshRendererSettings renderer => ((patch["overrides"] as JsonObject)?[ComponentField.ShaderParameters], renderer.Overrides?.ShaderParameters),
+            _ => default,
+        };
+        if (given is not JsonObject names || values is null) return;
+        var changed = new ShaderValues();
+        foreach (var (name, value) in values)
+            if (names.ContainsKey(name)) changed = changed.With(name, value);
+        if (changed.Count == 0) return;
+        if (ShaderCook.Surface(node, Assets)?.Shader is not { } shader) throw new ArgumentException($"The material of {node.Name} has no custom shader for the parameters {string.Join(", ", changed.Keys)}.");
+        Assets.ValidateShaderParameters(shader, changed);
+    }
+
     private static object EachTarget(Scene scene, JsonElement args, Func<Node, object> change)
     {
         var single = args.TextOrNull("nodeId") is not null;

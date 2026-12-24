@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Vultured.Editor;
 using Vultured.Player;
@@ -154,6 +155,29 @@ public sealed class ShaderCookTests : IDisposable
         Assert.Equal(["tint"], Set(cubes[1])!.Keys);
 
         static ShaderValues? Set(Node node) => node.Components!.MeshRenderer!.Overrides!.ShaderParameters;
+    }
+
+    [Fact]
+    public async Task The_tools_refuse_a_parameter_the_shader_of_an_object_does_not_have()
+    {
+        _assets.WriteMaterial("Glass.material.json", new() { Shader = Rim }, false);
+        var scene = SceneEditing.NewScene(demo: false);
+        var (cube, bare) = (new Node("Cube") { Components = new() { MeshRenderer = new() { Mesh = "builtin:Cube", Material = MaterialAssets.Prefix + "Glass.material.json" } } },
+            new Node("Bare") { Components = new() { MeshRenderer = new() { Mesh = "builtin:Cube" } } });
+        scene.Root.Add(cube);
+        scene.Root.Add(bare);
+        _project.Save("Main", scene, null);
+
+        Assert.Contains("'typo'", (await Refused(cube, "meshRenderer", """{"overrides":{"shaderParameters":{"typo":3}}}""")).Message);
+        Assert.Contains("'typo'", (await Refused(bare, "material", $$$"""{"shader":"{{{Rim}}}","shaderParameters":{"typo":3}}""")).Message);
+        Assert.Contains("no custom shader", (await Refused(bare, "meshRenderer", """{"overrides":{"shaderParameters":{"strength":1}}}""")).Message);
+        await Set(cube, "meshRenderer", """{"overrides":{"shaderParameters":{"strength":0.75}}}""");
+        await Set(bare, "material", $$$"""{"shader":"{{{Rim}}}","shaderParameters":{"strength":0.25}}""");
+        await Set(cube, "meshRenderer", """{"overrides":{"shaderParameters":{"strength":null}}}""");
+
+        Task<object> Set(Node node, string component, string settings) => new EditorTools(_project).Execute("component_set",
+            JsonSerializer.SerializeToElement(new { scene = "Main", nodeId = node.Id, component, settings = JsonNode.Parse(settings) }), CancellationToken.None);
+        Task<ArgumentException> Refused(Node node, string component, string settings) => Assert.ThrowsAnyAsync<ArgumentException>(() => Set(node, component, settings));
     }
 
     [Theory]

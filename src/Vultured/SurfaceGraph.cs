@@ -33,7 +33,7 @@ public sealed record SurfaceGraph(SurfaceGraphNode[] Nodes, int Color = -1, int 
             };
             shader.AppendLine($"    vec3 n{index} = {expression};");
         }
-        if (Color >= 0) shader.AppendLine($"    o.albedo = n{Output(Color)} * object.baseColor.rgb;");
+        if (Color >= 0) shader.AppendLine($"    o.albedo = n{Output(Color)} * object.baseColor.rgb * i.color.rgb;");
         if (Roughness >= 0) shader.AppendLine($"    o.roughness = clamp(n{Output(Roughness)}.r, 0.0, 1.0);");
         return shader.AppendLine("}").ToString();
 

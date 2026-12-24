@@ -53,7 +53,7 @@ The report gives triangles, vertices and cache misses per mesh, materials with t
 
 These are reported and left out: dispersion, volume scatter, diffuse roughness, specular-glossiness, GPU instancing, animation pointers, node visibility, Basis, WebP and DDS textures, points and lines, and scenes after the default one. A file that *requires* an extension the importer does not know, such as Draco or meshopt compression, stops with its name.
 
-Custom shaders, surface graphs that set the color, terrain and vegetation do not use vertex colors.
+A [custom shader](SHADERS.md) starts from the albedo with its vertex color and reads the color as `i.color`. It draws with the base lighting, so a material that has one leaves out clear coat, sheen, anisotropy, iridescence and transmission. Terrain and vegetation do not use vertex colors.
 
 ## Variants
 

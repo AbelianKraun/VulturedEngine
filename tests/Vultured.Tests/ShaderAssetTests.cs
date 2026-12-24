@@ -262,6 +262,26 @@ public sealed class ShaderAssetTests : IDisposable
     }
 
     [Fact]
+    public void A_material_can_be_saved_after_its_shader_renames_a_parameter()
+    {
+        var assets = NewProject();
+        const string key = "Glass.material.json";
+        assets.WriteMaterial(key, new() { Shader = "Glow.shader.glsl", ShaderParameters = Values(("strength", 1), ("striped", false)) }, false);
+        var file = assets.TextureFile("Glow.shader.glsl");
+        var source = File.ReadAllText(file);
+        File.WriteAllText(file, source.Replace("strength", "power"));
+
+        var saved = assets.ReadMaterial(key);
+        assets.WriteMaterial(key, saved with { Roughness = 0.2f, ShaderParameters = saved.ShaderParameters!.With("power", 2) }, true);
+        Assert.Equal((0.2f, 2), (assets.ReadMaterial(key).Roughness, assets.ReadMaterial(key).ShaderParameters!["power"].Vector.X));
+        // A new value for the name that is gone is still a mistake.
+        Assert.Contains("'strength'", Assert.Throws<ArgumentException>(() => assets.WriteMaterial(key, saved with { ShaderParameters = Values(("strength", 3)) }, true)).Message);
+
+        File.WriteAllText(file, source);
+        Assert.Equal(1, assets.ReadMaterial(key).ShaderParameters!["strength"].Vector.X);
+    }
+
+    [Fact]
     public void An_unchanged_shader_compiles_once()
     {
         var source = $"#version 450\nvoid main() {{ gl_Position = vec4({Random.Shared.Next(1, 1 << 20)}); }}";
