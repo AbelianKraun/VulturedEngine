@@ -36,7 +36,7 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 - Text can hold accented Latin, Greek, Cyrillic, Chinese, Japanese, Korean, Hebrew and Arabic, the last two from right to left and with joined letters. Characters are drawn when a text first needs them.
 - **Project > Localization** lists the tables and the fonts to fall back on. The desktop can also use the fonts of the system. The browser only has the ones that you list.
 - The **Strings** window edits tables and shows what a language lacks, which is in the Problems list too. The CLI and MCP gain `strings_list`, `strings_read`, `strings_create`, `strings_set`, `strings_rename`, `strings_remove`, `strings_language`, `strings_import`, `strings_export` and `project_localization_set`, and `render_capture` takes a `language`.
-- The settings menu has a **Language and subtitles** page once a game has more than one language or subtitles. Its rows are `language.language`, `language.subtitles`, `language.subtitleSize`, `language.subtitleBackground` and `language.subtitleNames`.
+- The settings menu has a **Language and subtitles** page. Its rows are `language.language`, `language.subtitles`, `language.subtitleSize`, `language.subtitleBackground` and `language.subtitleNames`.
 - In the Sandbox `ui` scene, **6** changes the language and **7** shows the writing systems. In the web example, **.** changes the language.
 
 ### Dialogue, subtitles and cutscenes
