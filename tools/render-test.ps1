@@ -108,6 +108,15 @@ try {
         'reflections-probes-off' = @('--scene', 'reflections', '--frames', '90',
             '--input-script', '"wait 0.1;key X down;wait 0.1;key X up;wait 0.1;key K down;wait 0.1;key K up"')
         'terrain'     = @('--scene', 'terrain', '--frames', '120')
+        # 2 flies to the tunnel: nine materials on the hillside and a ball that rolls in through the hole (checked in the
+        # log below).
+        'terrain-tunnel' = @('--scene', 'terrain', '--frames', '180', '--input-script', '"wait 0.1;key Number2 down;wait 0.1;key Number2 up"')
+        # H fills the hole and M repaints the hillside from the Behaviour (both checked in the log below).
+        'terrain-tunnel-changed' = @('--scene', 'terrain', '--frames', '150',
+            '--input-script', '"wait 0.1;key Number2 down;wait 0.1;key Number2 up;wait 0.1;key H down;wait 0.1;key H up;wait 0.1;key M down;wait 0.1;key M up"')
+        # N covers the terrain with all sixteen layers.
+        'terrain-layers' = @('--scene', 'terrain', '--frames', '90',
+            '--input-script', '"wait 0.1;key Number2 down;wait 0.1;key Number2 up;wait 0.1;key N down;wait 0.1;key N up"')
         'physics'     = @('--scene', 'physics', '--frames', '180')
         # C makes the bullet's collision detection continuous, P frees the box from its plane.
         'physics-bodies' = @('--scene', 'physics', '--frames', '180',
@@ -724,6 +733,18 @@ try {
         if ($name -eq 'ui-window' -and
             $output -notmatch '(?s)Windowed 1600 \S+ 900.*Windowed 960 \S+ 540.*Windowed 1280 \S+ 720.*Borderless \d+ \S+ \d+.*Windowed 1280 \S+ 720') {
             Write-Host "FAIL $name : expected the Behaviour to resize the window three times and to enter and leave fullscreen"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'terrain-tunnel' -and ($output -notmatch 'Tunnel: 16 layers, 28 cells cut' -or
+                $output -notmatch 'the ball rolled through the hole and is \d+\.\d m under the hill')) {
+            Write-Host "FAIL $name : expected the ball to roll through the hole and under the hill"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'terrain-tunnel-changed' -and ($output -notmatch 'the hole is filled\.' -or
+                $output -notmatch 'painted Ochre clay above the mouth\.' -or $output -match 'rolled through the hole')) {
+            Write-Host "FAIL $name : expected the filled hole to stop the ball, and other ground above the mouth"
             $failed += $name
             continue
         }

@@ -5,7 +5,8 @@ using Silk.NET.Input;
 /// <summary>
 /// Rolling hills with painted layers, trees and bushes, a PhysX heightfield underneath, and a meadow of GPU-driven grass
 /// with flowers, gusts and a rolling sphere that tramples it. F throws spheres that roll down the hills; C swaps the free
-/// camera for a first-person walker (see TerrainScene.Walk.cs); a <see cref="Behaviour"/> drives the grass.
+/// camera for a first-person walker (see TerrainScene.Walk.cs); a <see cref="Behaviour"/> drives the grass. A hillside of
+/// nine materials has a tunnel mouth cut through the ground (see TerrainScene.Tunnel.cs).
 /// </summary>
 internal sealed partial class TerrainScene : DemoScene
 {
@@ -28,7 +29,7 @@ internal sealed partial class TerrainScene : DemoScene
 
     public override string Name => "terrain";
     public override string Description =>
-        "Eroded hills, snow on gentle slopes, trees and a GPU grass meadow. F throws spheres, C walks in first person (WASD, Shift, Space).";
+        "Eroded hills, snow on gentle slopes, trees, a GPU grass meadow and a tunnel through a hole in a hillside (2). F throws spheres, C walks in first person (WASD, Shift, Space).";
 
     protected override void OnLoad()
     {
@@ -37,7 +38,7 @@ internal sealed partial class TerrainScene : DemoScene
         _runtime = Own(new SceneRuntime(App, Scene));
         var erosion = _runtime.App.AddBehaviour<HillErosion>(Scene.Root.Add(new Node("Eroded hills")));
         _field = erosion.Shape(Heightfield.FromNormalized(normalized, TerrainSamples, TerrainSize, TerrainHeight));
-        _terrain = Own(new Terrain(Device, _field, Scene.Landscape!.Options));
+        _terrain = Own(new Terrain(Device, _field, Scene.Landscape!.Options, HillsideLayers()));
         Renderer.Terrain = _terrain;
         PaintLayers();
         // Plants grow only where the grass layer is strong, so the meadow is dirt while they scatter and grass again after.
@@ -67,6 +68,7 @@ internal sealed partial class TerrainScene : DemoScene
         foreach (var node in shrubs.Stamp(_field, Meadow + new Vector2(6, -7)))
             node.AddMeshRenderer(shrubMesh, shrubMaterial);
         LoadPhysics();
+        LoadTunnel();
         Log.Info(FormattableString.Invariant(
             $"Terrain: {_terrain.ChunkCount} chunks, heights {_field.MinHeight:F1}..{_field.MaxHeight:F1} m, {_terrain.VegetationCount} plants placed"));
     }
@@ -129,6 +131,8 @@ internal sealed partial class TerrainScene : DemoScene
     {
         if (key == Key.F) _throwRequested = true;
         if (key == Key.C) _toggleWalkRequested = true;
+        if (key == Key.Number2) ViewTunnel();
+        if (key == Key.B) ReleaseBall();
     }
 
     public override void Update(float deltaSeconds)
@@ -146,9 +150,11 @@ internal sealed partial class TerrainScene : DemoScene
                 _physics.Throw(Scene.MainCamera, 1f);
             }
             _physics.Step(deltaSeconds);
+            UpdateTunnel();
             if (Options.WalkTest) LogWalkTest();
         }
-        DrawHint("F  Throw    C  Walk    L  LOD colours    K  Density    V  Wind    T  Trample    G  Fog    O  Hi-Z    U  GPU / CPU grass");
+        DrawHint(AtTunnel ? "2  Tunnel    B  Roll the ball    H  Hole    M  Hillside material    N  All layers    F  Throw    C  Walk"
+            : "F  Throw    C  Walk    L  LOD colours    K  Density    V  Wind    T  Trample    G  Fog    O  Hi-Z    U  GPU / CPU grass");
 
         if (Time.Total - _lastLog < 1.0) return;
         _lastLog = Time.Total;
