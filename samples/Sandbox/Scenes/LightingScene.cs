@@ -5,7 +5,8 @@ using Silk.NET.Input;
 /// <summary>
 /// Lights and shadows at night, one station each: a cinema with two projectors in a local fog volume, a grid of 100
 /// clustered point lights under three spots, a room of LTC area lights with light cookies, pillars and terrain with
-/// shadow-casting point lights, a sun-shadow yard, and a studio with soft spot and area light shadows. N switches to daylight for the sun's cascaded shadows; V moves
+/// shadow-casting point lights, a sun-shadow yard, a studio with soft spot and area light shadows, and a corridor of lamps with photometric
+/// profiles beside two characters on light channels of their own. N switches to daylight for the sun's cascaded shadows; V moves
 /// the camera between the overview and each station. U and Y step through the debug views. With <c>--shadow-shimmer &lt;metres&gt;</c>
 /// (tools/shadow-shimmer-test.ps1) the scene starts in daylight at the still sun-shadow view and nudges the camera
 /// sideways by that much: only shadow edges may change.
@@ -18,6 +19,7 @@ internal sealed partial class LightingScene : DemoScene
     private static readonly Vector3 PointShadowOrigin = new(0, 0.8f, -12);
     private static readonly Vector3 SunYardOrigin = new(46, 0, 0);
     private static readonly Vector3 SoftShadowOrigin = new(27, 0, -14);
+    private static readonly Vector3 ProfileOrigin = new(-25, 0, -13);
 
     private static readonly (string Name, Vector3 Position, Vector3 Target)[] Views =
     [
@@ -28,6 +30,7 @@ internal sealed partial class LightingScene : DemoScene
         ("Point shadows", PointShadowOrigin + new Vector3(1.7f, 8.4f, 17.5f), PointShadowOrigin + new Vector3(1.25f, 1.15f, 0)),
         ("Sun shadows", SunYardOrigin + new Vector3(3.2f, 2.2f, 4.2f), SunYardOrigin + new Vector3(0, 0.4f, 0)),
         ("Soft shadows", SoftShadowOrigin + new Vector3(0, 3.6f, 7.4f), SoftShadowOrigin + new Vector3(0, 0.5f, -0.6f)),
+        ("Light profiles", ProfileOrigin + new Vector3(0.5f, 3.1f, 9.2f), ProfileOrigin + new Vector3(0.5f, 1.45f, -1.2f)),
     ];
     private const int SunShadowView = 5;
 
@@ -40,7 +43,7 @@ internal sealed partial class LightingScene : DemoScene
 
     public override string Name => "lighting";
     public override string Description =>
-        "Lights and shadows at night: projectors in fog, 100 clustered point lights, LTC area lights, point, spot and area shadows; N for daylight cascaded sun shadows.";
+        "Lights and shadows at night: projectors in fog, 100 clustered point lights, LTC area lights, point, spot and area shadows, light profiles and channels; N for daylight cascaded sun shadows.";
 
     public override bool FreeCamera => Options.ShimmerOffset is null;
 
@@ -58,6 +61,7 @@ internal sealed partial class LightingScene : DemoScene
         BuildPointShadows(PointShadowOrigin);
         BuildSunYard(SunYardOrigin);
         BuildSoftShadows(SoftShadowOrigin);
+        BuildProfiles(ProfileOrigin);
 
         var shimmer = Options.ShimmerOffset is not null;
         SetDay(shimmer);
@@ -186,6 +190,7 @@ internal sealed partial class LightingScene : DemoScene
                 AreaLightsKeyDown(key);
                 PointShadowsKeyDown(key);
                 SoftShadowsKeyDown(key);
+                ProfilesKeyDown(key);
                 _projectors.HandleKey(key);
                 break;
         }
@@ -205,7 +210,7 @@ internal sealed partial class LightingScene : DemoScene
             $"T  {(_stripPaused ? "Resume" : "Stop")} strip    C  Cookies {(_cookies ? "on" : "off")}\n" +
             "I  Image / Video    P  Play / Pause    J / K  Seek    S  Projector shadows    B  Beam    F  Optics    " +
             $"H  Point shadows {(_pointShadows ? "on" : "off")}    L  Point lights {_pointLightCount}{plane}\n" +
-            $"O  Spot and area shadows {_softShadows.Mode}    M  Soft shadow quality {Scene.Rendering.SoftShadowQuality}    U / Y  Debug view {_debugViews.Current}    X  Lit corner");
+            $"O  Spot and area shadows {_softShadows.Mode}    M  Soft shadow quality {Scene.Rendering.SoftShadowQuality}    U / Y  Debug view {_debugViews.Current}    X  Lit corner    8  Swap light channels    9  Shift light profiles");
     }
 
     protected override void OnUnload()

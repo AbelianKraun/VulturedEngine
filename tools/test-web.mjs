@@ -54,6 +54,7 @@ assert.deepEqual([...nextMip(texels, 3, 1, true).rgba], [156, 156, 156, 100]);
 let frames = 0;
 let submissions;
 let lightCount;
+let profileUploads = 0;
 let activeShadow;
 let fogUniforms;
 let postUniforms;
@@ -131,7 +132,7 @@ const player = await startPlayer(await createRuntime(), {
     // Node has no localStorage, so this is the page's fallback for a browser that blocks it.
     ...createStorage(),
     beginFrame(view, lights, shadow, fog, post, precipitation, clouds, write, sun, environment, screenSpace, lut) {
-        assert.equal(view.byteLength, 496);
+        assert.equal(view.byteLength, 512);
         // ScreenSpaceHistory.Uniforms while the scene asks for screen-space AO or reflections.
         assert.ok(screenSpace.byteLength === 0 || screenSpace.byteLength === 240);
         screenConstants = screenSpace.byteLength ? [...floats(screenSpace)] : undefined;
@@ -148,7 +149,8 @@ const player = await startPlayer(await createRuntime(), {
         assert.equal(lut, 0, "The example has no colour table.");
         postUniforms = [...floats(post)];
         frameValues = [...floats(view)];
-        assert.equal(lights.byteLength, 16 * 96);
+        // The lights, then the waters that throw light patterns (UnderwaterView).
+        assert.equal(lights.byteLength, 16 * 128 + 784);
         assert.ok(fog.byteLength === 0 || fog.byteLength === 1168);
         lightCount = floats(view)[51];
         lightValues = [...floats(lights)];
@@ -184,6 +186,11 @@ const player = await startPlayer(await createRuntime(), {
     reflectionPicture: () => assert.fail("No scene of this package has a reflection bake."),
     reflectionProbes(probes) {
         assert.deepEqual([...new Uint32Array(probes.slice().buffer)], [0, 0, 0, 0]);
+    },
+    // Sixteen tables of 181 x 144 16-bit values, sent when a light shows a profile for the first time.
+    lightProfiles(tables) {
+        assert.equal(tables.byteLength, 16 * 181 * 144 * 2);
+        profileUploads++;
     },
     ltcTable(texels) {
         assert.equal(texels.byteLength, 64 * 64 * 8 * 2);
@@ -261,6 +268,7 @@ const player = await startPlayer(await createRuntime(), {
         const values = floats(uniforms);
         submissions.push({
             mesh, albedo, normal, emission, height, mask, rotation: values[2], emissive: values[40],
+            channels: new Uint32Array(uniforms.slice().buffer)[47],
             joints: [...floats(skin)], blended, video, occludes, graph: values[46],
             world: [...values.subarray(0, 16)], color: [...values.subarray(32, 36)],
             toon: [...values.subarray(48, 52)], outline: [...values.subarray(52, 56)], coat: [...values.subarray(56, 60)],
@@ -276,7 +284,7 @@ const player = await startPlayer(await createRuntime(), {
     },
     drawView(texture, left, top, width, height, view, post, mask, lut) {
         assert.ok(viewTextures.has(texture) && textures.has(texture), "A view renders into a live view texture.");
-        assert.equal(view.byteLength, 496);
+        assert.equal(view.byteLength, 512);
         assert.equal(post.byteLength, 128);
         assert.equal(lut, 0);
         const [outputWidth, outputHeight] = viewTextures.get(texture).split("x").map(Number);
@@ -291,7 +299,7 @@ const player = await startPlayer(await createRuntime(), {
     waterWaves(waves) { assert.equal(waves.byteLength, 11 * 16); },
     drawWater(id, mesh, indexCount, uniforms, flow, normal, impulses, steps, courant, damping) {
         assert.ok(waters.has(id) && meshes.has(mesh));
-        assert.equal(uniforms.byteLength, 96);
+        assert.equal(uniforms.byteLength, 128);
         assert.equal(impulses.length % 4, 0);
         assert.ok(indexCount > 0 && indexCount % 3 === 0 && steps >= 0 && courant > 0 && damping > 0);
         waterDraws.push({ id, values: [...floats(uniforms)], flow, normal, impulses: [...impulses], steps });
@@ -747,7 +755,7 @@ assert.equal(submissions[2].albedo, sphereAlbedo);
 // The script throws a window it painted (a DynamicTexture) through the spot and gives the lamp a cube cookie: the window
 // fills one light image layer and the cube six, once. The next press swaps the window for a loaded image, the third
 // takes both cookies away. GpuLight.Extra: x = kind, y = image layer, z = first cube layer.
-const localLights = () => Array.from({ length: lightCount }, (_, i) => lightValues.slice(i * 24 + 12, i * 24 + 16))
+const localLights = () => Array.from({ length: lightCount }, (_, i) => lightValues.slice(i * 32 + 12, i * 32 + 16))
     .filter(extra => extra[0] === 0);
 key("L");
 assert.equal(lightCount, 2, "L switches the lamp back on.");
@@ -765,8 +773,19 @@ key("K");
 assert.equal(lightImageLayers.length, 8, "The loaded image takes a layer of its own.");
 assert.ok(localLights().some(extra => extra[1] === lightImageLayers[7]), "The spot projects the loaded image.");
 assert.ok(localLights().some(extra => extra[2] === 8), "The lamp keeps its cube.");
+// The spot also shines through an IES profile now, uploaded once, and leaves out the sphere's light channel.
+const spotWords = () => {
+    const spot = Array.from({ length: lightCount }, (_, i) => lightValues.slice(i * 32, i * 32 + 32)).find(light => light[13] >= 0);
+    return new Uint32Array(new Float32Array(spot).buffer);
+};
+const [spotChannels, , spotProfile] = spotWords().slice(24);
+assert.deepEqual([profileUploads, spotProfile, submissions[2].channels], [1, 1, 1 << 5]);
+assert.equal(spotChannels & submissions[2].channels, 0, "The spot leaves out the sphere.");
+assert.notEqual(spotChannels & submissions[0].channels, 0, "It lights the rest.");
 frame();
+assert.equal(profileUploads, 1, "An unchanged profile is not sent again.");
 key("K");
+assert.equal(submissions[2].channels, 1, "The sphere follows its layers again.");
 assert.ok(localLights().every(extra => extra[1] < 0 && extra[2] < 0), "Null cookies leave the lights plain.");
 key("L");
 assert.equal(lightCount, 1);

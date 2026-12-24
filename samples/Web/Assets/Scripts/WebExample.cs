@@ -393,7 +393,8 @@ public sealed class WebExample : Behaviour
 
         // Light cookies are textures a script assigns through App.GetLight. K dims the sun, adds a spot that throws a
         // window the script painted (a DynamicTexture) on the ground and gives the lamp a cube cookie that fans its light
-        // into rays. The next press swaps the window for a loaded image; the third removes the spot and the cube cookie.
+        // into rays. The next press swaps the window for a loaded image, narrows the spot with an IES profile and leaves the
+        // sphere out of its light channels; the third removes the spot and the cube cookie and gives the sphere all lights back.
         var cookieDown = keyboard.IsKeyPressed(Key.K);
         if (cookieDown && !_cookieWasDown && Scene.Root.Find("Point light 1") is { } lampNode
             && App.GetLight(lampNode) is { } lampLight && Scene.Root.Find("Sun") is { } sunNode && App.GetLight(sunNode) is { } sun)
@@ -408,12 +409,20 @@ public sealed class WebExample : Behaviour
                 lampLight.CubeCookie = _rays;
             }
             else if (_cookieStep == 2 && _cookieSpot is not null)
-                App.GetLight(_cookieSpot)!.Cookie = _checker ??= App.LoadTexture("checker.png");
+            {
+                var spot = App.GetLight(_cookieSpot)!;
+                spot.Cookie = _checker ??= App.LoadTexture("checker.png");
+                spot.Profile = App.LoadLightProfile("builtin:NarrowSpot");
+                const uint unlit = 1u << 5;
+                spot.Channels = ~unlit;
+                if (Scene.Root.Find("Metal sphere")?.MeshRenderer is { } left) left.LightChannels = unlit;
+            }
             else
             {
                 if (_cookieSpot is not null) Scene.Root.Remove(_cookieSpot);
                 _cookieSpot = null;
                 lampLight.CubeCookie = null;
+                if (Scene.Root.Find("Metal sphere")?.MeshRenderer is { } back) back.LightChannels = null;
             }
         }
         _cookieWasDown = cookieDown;

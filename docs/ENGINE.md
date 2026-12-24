@@ -29,7 +29,7 @@ Derive your game from `Application` and override `OnLoad` and `OnUpdate`. `Appli
 - Use `System.Numerics.Matrix4x4` with row vectors. Transform a point with `model * view * projection`.
 - Use linear space for color and lighting calculations. Color textures use sRGB, and the GPU handles conversion.
 - The code that creates a GPU resource owns it. Call `Dispose` after the renderer finishes using the resource. `Material` also returns its descriptor set. `Application.Own` disposes of registered resources on shutdown.
-- Lights and cameras are nodes. A light uses its node transform for position and direction and emits along local −Z. The light component stores color, intensity, range, angles, shadows, and cookies. Its emitted light is `Color × Intensity`.
+- Lights and cameras are nodes. A light uses its node transform for position and direction and emits along local −Z. The light component stores color, intensity, range, angles, shadows, and cookies. Its emitted light is `Color × Intensity`. [Light channels and IES profiles](LIGHT_CHANNELS.md) choose what it lights and the shape of its light.
 - Every feature must be scriptable. A `Behaviour` must be able to create, read, modify, and remove it at runtime through `Scene` or `App` (`AppServices`), without calling `Application` or `Renderer`. Include an example behaviour and a test that verifies the engine applies a state change from the script.
 
 ## Verify engine changes
