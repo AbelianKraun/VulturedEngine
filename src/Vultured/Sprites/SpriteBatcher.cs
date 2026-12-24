@@ -42,7 +42,7 @@ internal sealed class SpriteBatcher
 
     private int[] _layerCodes = [];
     private int _layerCodeCount;
-    private Vector2? _parallaxEye;
+    private Camera _camera = null!;
     private float _pixelGrid;
     private readonly List<SpriteBatch> _batches = [];
     private readonly List<SpriteSpace> _spaces = [];
@@ -77,7 +77,7 @@ internal sealed class SpriteBatcher
         Grow(ref _order, items.Length + maps.Length);
         var frustum = new Frustum(viewProjection);
         var (eye, forward) = (camera.Eye, camera.Forward);
-        _parallaxEye = camera.IgnoresParallax ? null : new(eye.X, eye.Y);
+        _camera = camera;
         _pixelGrid = camera.PixelGrid;
         var count = 0;
         for (var index = 0; index < items.Length; index++)
@@ -143,7 +143,7 @@ internal sealed class SpriteBatcher
 
     /// <summary>What parallax adds to a sprite's position for the camera of the view.</summary>
     private Vector3 Shift(SpriteSettings settings) =>
-        _parallaxEye is { } eye && settings.Parallax != Vector2.One ? new(eye * (Vector2.One - settings.Parallax), 0) : default;
+        _camera.ParallaxShift(settings);
 
     private static BoundingSphere Shifted(BoundingSphere bounds, Vector3 shift) => bounds with { Center = bounds.Center + shift };
 

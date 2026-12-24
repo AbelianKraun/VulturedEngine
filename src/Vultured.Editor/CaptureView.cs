@@ -82,7 +82,8 @@ internal static class CaptureView
     public static Camera Frame(string angle, Aabb bounds, float aspect, float fieldOfView)
     {
         var (forward, axis) = Direction(angle);
-        var camera = new Camera { FieldOfView = fieldOfView };
+        // As in the scene view, where each sprite is at its place in the world.
+        var camera = new Camera { FieldOfView = fieldOfView, IgnoresParallax = true };
         var half = Vector3.Max(bounds.Extents, new Vector3(0.05f));
         if (axis is { } side)
         {
@@ -156,7 +157,7 @@ internal static class CaptureView
     public static Aabb Overview(IEnumerable<Node> roots)
     {
         const float dwarfed = 4;
-        var boxes = Labelled(roots).Select(Bounds).Where(box => !box.IsEmpty).OrderBy(box => box.Size.Length()).ToArray();
+        var boxes = Labelled(roots).Select(node => Bounds(node)).Where(box => !box.IsEmpty).OrderBy(box => box.Size.Length()).ToArray();
         var bounds = Aabb.Empty;
         foreach (var box in boxes)
         {
@@ -195,12 +196,13 @@ internal static class CaptureView
         or { Vehicle: not null } or { Ragdoll: not null } or { RigidBody2D: not null } or { Character2D: not null };
 
     /// <summary>The box of a labelled node: everything in it when it is one object, else only what it draws itself.</summary>
-    public static Aabb Bounds(Node node)
+    /// <param name="camera">Whose picture the box is for, or null for its place in the world.</param>
+    public static Aabb Bounds(Node node, Camera? camera = null)
     {
-        if (IsWhole(node)) return EditorApp.WorldBounds([node]);
+        if (IsWhole(node)) return EditorApp.WorldBounds([node], camera);
         var bounds = Aabb.Empty;
         if (node.MeshRenderer?.Mesh is { } mesh) bounds = bounds.Encapsulate(mesh.LocalBox.Transform(node.WorldMatrix));
-        if (node.Runtime.Sprite is { } sprite) bounds = bounds.Encapsulate(sprite.LocalBox.Transform(node.WorldMatrix));
+        if (node.Runtime.Sprite is { } sprite) bounds = bounds.Encapsulate(sprite.LocalBox.Transform(node.WorldMatrix).Moved(camera?.ParallaxShift(sprite.Settings) ?? default));
         if (node.Runtime.Tilemap?.LocalBox is { } tiles) bounds = bounds.Encapsulate(tiles.Transform(node.WorldMatrix));
         return bounds;
     }

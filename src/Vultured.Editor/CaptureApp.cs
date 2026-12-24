@@ -111,7 +111,7 @@ internal sealed class CaptureApp : PlayerApp
                 _camera = SceneCamera(CaptureView.Resolve(Scenes.Select(scene => scene.Root), [options.Camera!]));
                 break;
             case "position":
-                _camera = new Camera { Position = options.Position!.Value, FieldOfView = main.FieldOfView, Near = MathF.Min(main.Near, 0.1f), Far = MathF.Max(main.Far, 1000) };
+                _camera = new Camera { Position = options.Position!.Value, FieldOfView = main.FieldOfView, Near = MathF.Min(main.Near, 0.1f), Far = MathF.Max(main.Far, 1000), IgnoresParallax = true };
                 _camera.LookAt(options.Target ?? Subject().Center);
                 break;
             case var angle:
@@ -158,7 +158,7 @@ internal sealed class CaptureApp : PlayerApp
         var size = Canvas.Size;
         var roots = _nodes.Length > 0 ? _nodes : Scenes.SelectMany(scene => scene.Root.Children);
         var labels = CaptureView.Labelled(roots)
-            .Select(node => (Node: node, Box: CaptureView.Project(RenderCamera, CaptureView.Bounds(node), size)))
+            .Select(node => (Node: node, Box: CaptureView.Project(RenderCamera, CaptureView.Bounds(node, RenderCamera), size)))
             .Where(item => item.Box is not null).Select(item => (item.Node, item.Box!.Value.Min, Size: item.Box.Value.Max - item.Box.Value.Min))
             .OrderByDescending(item => item.Size.X * item.Size.Y).Take(MostLabels).ToArray();
         var taken = new List<(Vector2 Min, Vector2 Max)>();
@@ -179,7 +179,9 @@ internal sealed class CaptureApp : PlayerApp
             Canvas.DrawRect(at, name, new(0.05f, 0.06f, 0.08f, 0.85f));
             Canvas.DrawText(node.Name, at + new Vector2(padding), text, color);
         }
-        return [.. labels.Select(item => new CaptureLabel(item.Node.Id, item.Node.Name, item.Min.X, item.Min.Y, item.Size.X, item.Size.Y))];
+        // The canvas has units of its own, which a project can scale; the picture has pixels.
+        var pixels = Canvas.Scale;
+        return [.. labels.Select(item => new CaptureLabel(item.Node.Id, item.Node.Name, item.Min.X * pixels, item.Min.Y * pixels, item.Size.X * pixels, item.Size.Y * pixels))];
 
         bool Taken(Vector2 at, Vector2 name) => taken.Exists(other =>
             at.X < other.Max.X && at.X + name.X > other.Min.X && at.Y < other.Max.Y && at.Y + name.Y > other.Min.Y);

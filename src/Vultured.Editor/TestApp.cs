@@ -82,6 +82,8 @@ internal sealed class TestApp : PlayerApp, IGameTestHost
         base.OnBeforeUpdate();
         if (!Started)
         {
+            if (Window.FramebufferSize is var size && (size.X, size.Y) != (_spec.Test.Width, _spec.Test.Height))
+                throw new InvalidOperationException($"The test asks for a picture of {_spec.Test.Width} x {_spec.Test.Height} pixels, and this computer gives {size.X} x {size.Y}.");
             _clock.Start();
             _watchdog.Change(TimeSpan.FromSeconds(_spec.Test.TimeLimit + StuckSeconds), Timeout.InfiniteTimeSpan);
             var (test, body) = _spec.Test.Create(Player.Scripts.Defined);

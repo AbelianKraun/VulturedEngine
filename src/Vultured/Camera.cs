@@ -79,6 +79,10 @@ public sealed class Camera
     /// <summary>Shows sprites with parallax where their nodes are, for a camera that edits the scene.</summary>
     internal bool IgnoresParallax { get; set; }
 
+    /// <summary>What a sprite's parallax adds to its place in the picture of this camera.</summary>
+    internal Vector3 ParallaxShift(SpriteSettings sprite) =>
+        IgnoresParallax || sprite.Parallax == Vector2.One ? default : new(new Vector2(Eye.X, Eye.Y) * (Vector2.One - sprite.Parallax), 0);
+
     public Vector3 Position
     {
         get => _node?.WorldMatrix.Translation ?? _position;
@@ -216,7 +220,8 @@ public sealed class Camera
     {
         var direction = Vector3.Normalize(target - Position);
         var pitch = MathF.Asin(Math.Clamp(direction.Y, -1, 1));
-        var yaw = YawOf(direction);
+        // Straight up and down have no heading; -0 would turn the picture around.
+        var yaw = new Vector2(direction.X, direction.Z).Length() < 1e-5f ? 0 : YawOf(direction);
         if (_node is null)
         {
             Pitch = pitch;

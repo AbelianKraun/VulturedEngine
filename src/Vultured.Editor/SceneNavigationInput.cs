@@ -173,7 +173,8 @@ internal sealed partial class EditorApp
     }
 
     /// <summary>The world box of the meshes under <paramref name="nodes"/>, or of their positions when none draws a mesh.</summary>
-    internal static Aabb WorldBounds(IEnumerable<Node> nodes)
+    /// <param name="camera">Whose picture the bounds are for, where sprites with parallax are not at their place in the world.</param>
+    internal static Aabb WorldBounds(IEnumerable<Node> nodes, Camera? camera = null)
     {
         var bounds = Aabb.Empty;
         var points = Aabb.Empty;
@@ -188,7 +189,7 @@ internal sealed partial class EditorApp
         {
             if (!node.Visible) return;
             if (node.MeshRenderer?.Mesh is { } mesh) bounds = bounds.Encapsulate(mesh.LocalBox.Transform(node.WorldMatrix));
-            if (node.Runtime.Sprite is { } sprite) bounds = bounds.Encapsulate(sprite.LocalBox.Transform(node.WorldMatrix));
+            if (node.Runtime.Sprite is { } sprite) bounds = bounds.Encapsulate(sprite.LocalBox.Transform(node.WorldMatrix).Moved(camera?.ParallaxShift(sprite.Settings) ?? default));
             if (node.Runtime.Tilemap?.LocalBox is { } tiles) bounds = bounds.Encapsulate(tiles.Transform(node.WorldMatrix));
             foreach (var child in node.Children) Visit(child);
         }

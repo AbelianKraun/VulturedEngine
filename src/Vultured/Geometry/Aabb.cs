@@ -40,6 +40,8 @@ public readonly record struct Aabb(Vector3 Min, Vector3 Max)
         return box;
     }
 
+    internal Aabb Moved(Vector3 offset) => new(Min + offset, Max + offset);
+
     public Aabb Encapsulate(Vector3 point) => new(Vector3.Min(Min, point), Vector3.Max(Max, point));
 
     public Aabb Encapsulate(in Aabb other) => new(Vector3.Min(Min, other.Min), Vector3.Max(Max, other.Max));
