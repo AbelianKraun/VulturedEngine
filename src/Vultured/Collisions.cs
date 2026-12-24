@@ -15,7 +15,16 @@ public readonly record struct ContactPoint(Vector3 Position, Vector3 Normal, flo
     /// <summary>What this node is made of here.</summary>
     public SurfaceType? OwnSurface { get; init; }
 
-    internal ContactPoint Flipped => this with { Normal = -Normal, Impulse = -Impulse, Surface = OwnSurface, OwnSurface = Surface };
+    /// <summary>Which shape of the other node's body touches here, by <c>PhysicsCollider.Name</c>. Null when it has no name.</summary>
+    public string? Collider { get; init; }
+
+    /// <summary>Which shape of this node's body touches here.</summary>
+    public string? OwnCollider { get; init; }
+
+    internal ContactPoint Flipped => this with
+    {
+        Normal = -Normal, Impulse = -Impulse, Surface = OwnSurface, OwnSurface = Surface, Collider = OwnCollider, OwnCollider = Collider,
+    };
 }
 
 /// <summary>
@@ -34,7 +43,7 @@ public sealed class Collision
         var hardest = -1f;
         foreach (var contact in contacts)
         {
-            if (contact.Impulse.LengthSquared() is var push && push > hardest) (hardest, Surface) = (push, contact.Surface);
+            if (contact.Impulse.LengthSquared() is var push && push > hardest) (hardest, Surface, Collider, OwnCollider) = (push, contact.Surface, contact.Collider, contact.OwnCollider);
             normal += contact.Normal;
             Impulse += contact.Impulse;
             weight += contact.Impulse.Length();
@@ -51,6 +60,12 @@ public sealed class Collision
 
     /// <summary>What the other node is made of where it pushes hardest; null when it names no surface, and on exit.</summary>
     public SurfaceType? Surface { get; }
+
+    /// <summary>The name of the other body's shape that pushes hardest; null when it has none, and on exit. See <see cref="ContactPoint.Collider"/>.</summary>
+    public string? Collider { get; }
+
+    /// <summary>The name of this node's shape that is pushed hardest.</summary>
+    public string? OwnCollider { get; }
 
     /// <summary>The middle of the contacts in world space, nearer to those that push hardest.</summary>
     public Vector3 Point { get; }

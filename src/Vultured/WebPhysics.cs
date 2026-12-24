@@ -1,4 +1,5 @@
 using System.Numerics;
+using Vultured.Physics;
 
 namespace Vultured;
 
@@ -7,17 +8,36 @@ public readonly record struct WebRaycastHit(Node Node, Vector3 Point, Vector3 No
 {
     /// <summary>What was hit is made of, as on desktop, or null.</summary>
     public SurfaceType? Surface { get; init; }
+
+    /// <summary>The name of the shape that was hit, for a body with several: that of its settings, or of the node that holds them.</summary>
+    public string? ColliderName { get; init; }
 }
 
 /// <summary>
-/// Geometry queries over authored bodies, independent of the rigid body simulation. A Convex mesh or Triangle mesh body
+/// Geometry queries over authored bodies with all their shapes, independent of the rigid body simulation. A mesh shape
 /// takes the triangles its node draws when a query first meets it and keeps them, as the desktop cooks a collider once,
 /// until <see cref="RebuildMeshCollider"/> takes them again.
 /// </summary>
 /// <param name="mesh">The mesh data of a Mesh Renderer key, for nodes that have no runtime mesh.</param>
 public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, MeshData?>? mesh = null)
 {
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node, MeshData> _colliders = new();
+    /// <summary>The meshes that a node's shapes took: what it draws, and that split into hulls in each way its shapes ask for.</summary>
+    private sealed record Cooked(MeshData Drawn)
+    {
+        public Dictionary<ConvexDecompositionSettings, MeshData> Pieces { get; } = [];
+    }
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node, Cooked> _colliders = new();
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Scene, ShapeList> _shapes = new();
+
+    private sealed class ShapeList
+    {
+        public long Edits { get; set; } = -1;
+        public List<(Node Body, CompoundShapes.Part Part, int Layer)> Shapes { get; } = [];
+    }
+
+    /// <summary>Splits a mesh into hulls, or finds the ones the build has.</summary>
+    internal Func<MeshData, ConvexDecompositionSettings?, IReadOnlyList<MeshData>> Decompose { get; init; } = ConvexDecomposition.Cached;
 
     /// <summary>The surface types that bodies and tiles name.</summary>
     internal SurfaceTypes Surfaces { get; } = new();
@@ -26,7 +46,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
     internal bool RebuildMeshCollider(Node node)
     {
         _colliders.Remove(node);
-        return ColliderMesh(node) is not null;
+        return Cook(node) is not null;
     }
 
     /// <summary>Whether a node belongs to one of the scenes.</summary>
@@ -66,8 +86,25 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
     /// <summary>Drops the collider kept for a node that left its scene; a pooled node takes a new one when it returns.</summary>
     internal void Forget(Node node) => _colliders.Remove(node);
 
-    /// <summary>The triangles of a node's mesh collider: a copy of an editable mesh, so later edits wait for a rebuild.</summary>
-    private MeshData? ColliderMesh(Node node)
+    /// <summary>The triangles of a mesh shape: of convex pieces, those of all its hulls.</summary>
+    private MeshData? ColliderMesh(Node node, ColliderSettings shape)
+    {
+        if (Cook(node) is not { } cooked) return null;
+        if (shape.Shape != BodyShape.ConvexPieces) return cooked.Drawn;
+        var settings = shape.Decomposition ?? new();
+        if (cooked.Pieces.TryGetValue(settings, out var pieces)) return pieces;
+        pieces = new();
+        foreach (var hull in Decompose(cooked.Drawn, settings))
+        {
+            var first = (uint)pieces.Vertices.Count;
+            pieces.Vertices.AddRange(hull.Vertices);
+            foreach (var index in hull.Indices) pieces.Indices.Add(first + index);
+        }
+        return cooked.Pieces[settings] = pieces;
+    }
+
+    /// <summary>The triangles the node drew when a query first met it: a copy of an editable mesh, so later edits wait for a rebuild.</summary>
+    private Cooked? Cook(Node node)
     {
         if (_colliders.TryGetValue(node, out var cooked)) return cooked;
         var drawn = node.MeshRenderer?.Mesh;
@@ -80,9 +117,12 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
             copy.Indices.AddRange(source.Indices);
             source = copy;
         }
-        _colliders.AddOrUpdate(node, source);
-        return source;
+        cooked = new(source);
+        _colliders.AddOrUpdate(node, cooked);
+        return cooked;
     }
+
+    private static bool IsMesh(ColliderSettings shape) => shape.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh or BodyShape.ConvexPieces;
 
     public WebRaycastHit? Raycast(Ray ray, float maxDistance = float.PositiveInfinity,
         uint layers = uint.MaxValue, bool includeTriggers = false, Node? ignore = null) =>
@@ -139,16 +179,18 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
             !float.IsFinite(ray.Origin.LengthSquared()) || !(maxDistance >= 0)) return null;
         ray = Ray.Create(ray.Origin, ray.Direction);
         WebRaycastHit? best = null;
-        foreach (var (node, body, world, inverse) in Colliders(layers, includeTriggers, ignore))
+        foreach (var (node, part, world, inverse) in Colliders(layers, includeTriggers, ignore))
         {
+            var body = part.Settings;
             if (within is not null && ConstrainedPose.IsWithin(node, within)) continue;
             var local = ray.Transform(inverse);
             float distance;
             Vector3 normal;
             Vector2? uv = null;
-            if (body.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh)
+            if (IsMesh(body))
             {
-                if (ColliderMesh(node) is not { } data || !HitMesh(local, data, maxDistance, out distance, out normal, out uv)) continue;
+                if (ColliderMesh(part.Node, body) is not { } data || !HitMesh(local, data, maxDistance, out distance, out normal, out uv)) continue;
+                if (body.Shape == BodyShape.ConvexPieces) uv = null;
             }
             else if (!HitPrimitive(local, body, out distance, out normal)) continue;
             if (distance > maxDistance || within is not null && distance <= 0) continue;
@@ -157,7 +199,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
             normal = normal.LengthSquared() > 0 ? Vector3.Normalize(normal) : -ray.Direction;
             if (Vector3.Dot(normal, ray.Direction) > 0) normal = -normal;
             maxDistance = distance;
-            best = new(node, ray.GetPoint(distance), normal, distance, uv) { Surface = Surfaces.Get(body.Surface) };
+            best = new(node, ray.GetPoint(distance), normal, distance, uv) { Surface = Surfaces.Get(body.Surface), ColliderName = part.Name };
         }
         foreach (var (node, tiles, _, inverse) in Tilemaps(layers, ignore))
         {
@@ -180,12 +222,35 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
     {
         if (!float.IsFinite(radius) || radius < 0) return [];
         var hits = new List<Node>();
-        foreach (var (node, body, world, inverse) in Colliders(layers, includeTriggers, ignore))
+        foreach (var (node, _) in ShapesAt(center, radius, layers, includeTriggers, ignore))
+            if (!hits.Contains(node)) hits.Add(node);
+        foreach (var (node, tiles, world, inverse) in Tilemaps(layers, ignore))
+            if (ClosestTile(tiles, world, inverse, center, radius, oneWay) is { } point && Vector3.DistanceSquared(point, center) <= radius * radius)
+                hits.Add(node);
+        return hits;
+    }
+
+    /// <summary>Every shape that touches the sphere, for bodies with several: the node of the body and the name of the shape.</summary>
+    public IReadOnlyList<(Node Node, string? ColliderName)> OverlapSphereColliders(Vector3 center, float radius, uint layers = uint.MaxValue,
+        bool includeTriggers = false, Node? ignore = null) =>
+        !float.IsFinite(radius) || radius < 0 ? [] : [.. ShapesAt(center, radius, layers, includeTriggers, ignore).Select(hit => (hit.Body, hit.Part.Name))];
+
+    /// <summary>The bodies with a trigger shape that touches the sphere.</summary>
+    internal IEnumerable<Node> TriggersAt(Vector3 center, float radius, Node? ignore) =>
+        ShapesAt(center, radius, uint.MaxValue, triggers: true, ignore).Where(hit => hit.Part.Settings.IsTrigger).Select(hit => hit.Body);
+
+    /// <summary>Whether a node still has what can stop a character.</summary>
+    internal bool IsSolid(Node node) => node.Components is { Tilemap.Enabled: true }
+        || node.Components?.Body is not null && CompoundShapes.Of(node).Any(part => part.Settings is { Enabled: true, IsTrigger: false });
+
+    private IEnumerable<(Node Body, CompoundShapes.Part Part)> ShapesAt(Vector3 center, float radius, uint layers, bool triggers, Node? ignore)
+    {
+        foreach (var (node, part, world, inverse) in Colliders(layers, triggers, ignore))
         {
-            if (body.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh)
+            var body = part.Settings;
+            if (IsMesh(body))
             {
-                if (ColliderMesh(node) is { } data && OverlapsMesh(data, world, center, radius))
-                    hits.Add(node);
+                if (ColliderMesh(part.Node, body) is { } data && OverlapsMesh(data, world, center, radius)) yield return (node, part);
                 continue;
             }
             var p = Vector3.Transform(center, inverse);
@@ -209,20 +274,16 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
                 if (xy + xz + yz < 1e-4f * maxSquared
                         ? Vector3.DistanceSquared(Vector3.Transform(closest, world), center) <= radius * radius
                         : Vector3.DistanceSquared(p, closest) <= localRadius * localRadius)
-                    hits.Add(node);
+                    yield return (node, part);
             }
             else
             {
                 var half = body.Shape == BodyShape.Capsule ? CapsuleHalf(body) : 0;
                 var closest = new Vector3(0, Math.Clamp(p.Y, -half, half), 0);
                 var sum = localRadius + body.Radius;
-                if (Vector3.DistanceSquared(p, closest) <= sum * sum) hits.Add(node);
+                if (Vector3.DistanceSquared(p, closest) <= sum * sum) yield return (node, part);
             }
         }
-        foreach (var (node, tiles, world, inverse) in Tilemaps(layers, ignore))
-            if (ClosestTile(tiles, world, inverse, center, radius, oneWay) is { } point && Vector3.DistanceSquared(point, center) <= radius * radius)
-                hits.Add(node);
-        return hits;
     }
 
     private static Vector3? ClosestTile(TilemapQueries tiles, in Matrix4x4 world, in Matrix4x4 inverse, Vector3 center, float radius, bool oneWay)
@@ -244,20 +305,33 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
         }
     }
 
-    /// <summary>The point of <paramref name="node"/>'s collider nearest to <paramref name="point"/>, or <paramref name="point"/> itself inside it.</summary>
+    /// <summary>The point of the solid shapes of <paramref name="node"/> nearest to <paramref name="point"/>, or <paramref name="point"/> itself inside one.</summary>
     /// <param name="reach">How far to look for the tiles of a map.</param>
-    internal Vector3 ClosestPoint(Node node, Vector3 point, float reach)
+    /// <param name="shape">The shape it is on; null for a tile.</param>
+    internal Vector3 ClosestPoint(Node node, Vector3 point, float reach, out CompoundShapes.Part? shape)
     {
+        shape = null;
         if (node.Components is { Body: null, Tilemap: not null })
         {
             var map = node.WorldMatrix;
             return Matrix4x4.Invert(map, out var toMap) && ClosestTile(node.Runtime.Tilemap!.Queries, map, toMap, point, reach, oneWay: true) is { } tile ? tile : point;
         }
-        if (node.Components?.Body is not { } body) return point;
-        var world = Matrix4x4.CreateFromQuaternion(body.OffsetRotation) * Matrix4x4.CreateTranslation(body.Offset) * node.WorldMatrix;
-        if (body.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh)
+        var (best, distance) = (point, float.PositiveInfinity);
+        foreach (var part in CompoundShapes.Of(node))
         {
-            if (ColliderMesh(node) is not { } data) return point;
+            if (part.Settings is not { Enabled: true, IsTrigger: false } || ClosestPoint(part, point) is not { } candidate) continue;
+            if (Vector3.DistanceSquared(candidate, point) is var squared && squared < distance) (best, distance, shape) = (candidate, squared, part);
+        }
+        return best;
+    }
+
+    private Vector3? ClosestPoint(in CompoundShapes.Part part, Vector3 point)
+    {
+        var body = part.Settings;
+        var world = Placed(part);
+        if (IsMesh(body))
+        {
+            if (ColliderMesh(part.Node, body) is not { } data) return null;
             var (best, distance) = (point, float.PositiveInfinity);
             for (var i = 0; i + 2 < data.Indices.Count; i += 3)
             {
@@ -268,7 +342,7 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
 
             Vector3 Corner(int index) => Vector3.Transform(data.Vertices[(int)data.Indices[index]].Position, world);
         }
-        if (!Matrix4x4.Invert(world, out var inverse)) return point;
+        if (!Matrix4x4.Invert(world, out var inverse)) return null;
         var local = Vector3.Transform(point, inverse);
         if (body.Shape == BodyShape.Box)
         {
@@ -281,16 +355,30 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
         return away.Length() <= body.Radius ? point : Vector3.Transform(axis + Vector3.Normalize(away) * body.Radius, world);
     }
 
-    private IEnumerable<(Node, BodySettings, Matrix4x4, Matrix4x4)> Colliders(uint layers, bool triggers, Node? ignore)
+    private static Matrix4x4 Placed(in CompoundShapes.Part part) =>
+        Matrix4x4.CreateFromQuaternion(part.Settings.OffsetRotation) * Matrix4x4.CreateTranslation(part.Settings.Offset) * part.Node.WorldMatrix;
+
+    private IEnumerable<(Node, CompoundShapes.Part, Matrix4x4, Matrix4x4)> Colliders(uint layers, bool triggers, Node? ignore)
     {
         foreach (var scene in scenes())
-        foreach (var node in Nodes(scene.Root))
         {
-            if (node == ignore || node.Components?.Body is not { } body || (!triggers && body.IsTrigger) ||
-                body.Layer is < 0 or >= 32 || (layers & (1u << body.Layer)) == 0) continue;
-            var world = Matrix4x4.CreateFromQuaternion(body.OffsetRotation) *
-                Matrix4x4.CreateTranslation(body.Offset) * node.WorldMatrix;
-            if (Matrix4x4.Invert(world, out var inverse)) yield return (node, body, world, inverse);
+            var list = _shapes.GetOrCreateValue(scene);
+            if (list.Edits != Node.Edits)
+            {
+                list.Edits = Node.Edits;
+                list.Shapes.Clear();
+                foreach (var node in Nodes(scene.Root))
+                    if (node.Components?.Body is { } body)
+                        foreach (var part in CompoundShapes.Of(node))
+                            if (part.Settings.Enabled) list.Shapes.Add((node, part, part.Settings.Layer ?? body.Layer));
+            }
+            // A script that changes a component between two hits makes a new list for the next query.
+            foreach (var (node, part, layer) in list.Shapes.ToArray())
+            {
+                if (node == ignore || !triggers && part.Settings.IsTrigger || layer is < 0 or >= 32 || (layers & (1u << layer)) == 0) continue;
+                var world = Placed(part);
+                if (Matrix4x4.Invert(world, out var inverse)) yield return (node, part, world, inverse);
+            }
         }
     }
 
@@ -301,9 +389,9 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
             foreach (var descendant in Nodes(child)) yield return descendant;
     }
 
-    private static float CapsuleHalf(BodySettings body) => MathF.Max(0, body.Height * 0.5f - body.Radius);
+    private static float CapsuleHalf(ColliderSettings body) => MathF.Max(0, body.Height * 0.5f - body.Radius);
 
-    private static bool HitPrimitive(Ray ray, BodySettings body, out float distance, out Vector3 normal)
+    private static bool HitPrimitive(Ray ray, ColliderSettings body, out float distance, out Vector3 normal)
     {
         distance = 0;
         normal = default;
@@ -407,7 +495,7 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
         _hitsReported = true;
         if (node.Transform.Position != _moved) _hits.Clear();
         foreach (var other in _hits.Keys)
-            if (other.Components is not ({ Body.IsTrigger: false } or { Tilemap.Enabled: true }) || !physics.Holds(other)) _hits.Remove(other);
+            if (!physics.IsSolid(other) || !physics.Holds(other)) _hits.Remove(other);
         return _hits;
     }
 
@@ -417,8 +505,7 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
         if (node.Components?.Character is not { Radius: > 0, Height: > 0 } settings) return [];
         var top = MathF.Max(settings.Radius, HeightOf(settings) - settings.Radius);
         return Spheres(node.WorldMatrix.Translation, settings.Radius, settings.Radius, top)
-            .SelectMany(center => physics.OverlapSphere(center, settings.Radius, includeTriggers: true, ignore: node))
-            .Where(other => other.Components?.Body?.IsTrigger == true).Distinct();
+            .SelectMany(center => physics.TriggersAt(center, settings.Radius, node)).Distinct();
     }
 
     public bool Grounded { get; private set; }
@@ -513,7 +600,7 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
             if (step.Y < 0 && physics.ProbeFloor(world + Vector3.UnitY * 0.02f, 0.02f - step.Y, node) is { } floor &&
                 floor.Normal.Y >= MathF.Cos(settings.SlopeLimit * MathF.PI / 180))
             {
-                _hits[floor.Node] = new(floor.Point, floor.Normal, 0, Vector3.Zero) { Surface = floor.Surface, OwnSurface = OwnSurface };
+                _hits[floor.Node] = new(floor.Point, floor.Normal, 0, Vector3.Zero) { Surface = floor.Surface, OwnSurface = OwnSurface, Collider = floor.ColliderName };
                 world.Y = floor.Point.Y;
                 _floor = world.Y;
                 Grounded = true;
@@ -561,20 +648,20 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
             foreach (var other in Solids(center, radius))
             {
                 if (_hits.ContainsKey(other)) continue;
-                var point = physics.ClosestPoint(other, center, radius);
+                var point = physics.ClosestPoint(other, center, radius, out var shape);
                 var away = center - point;
                 _hits.Add(other, new(point, away.LengthSquared() > 1e-10f ? Vector3.Normalize(away) : Vector3.UnitY, 0, Vector3.Zero)
                 {
-                    Surface = SurfaceOf(other, center, point), OwnSurface = OwnSurface,
+                    Surface = shape is { } part ? physics.Surfaces.Get(part.Settings.Surface) : TileSurface(other, center, point), OwnSurface = OwnSurface, Collider = shape?.Name,
                 });
             }
     }
 
     private SurfaceType? OwnSurface => physics.Surfaces.Get(node.Components?.Body?.Surface);
 
-    /// <summary>What <paramref name="other"/> is made of where the character touches it: of a tilemap, the tile there.</summary>
-    private SurfaceType? SurfaceOf(Node other, Vector3 center, Vector3 point) => other.Components?.Body is { } body ? physics.Surfaces.Get(body.Surface)
-        : physics.Raycast(new Ray(center, point - center), Vector3.Distance(center, point) + 0.05f, ignore: node) is { } hit && hit.Node == other ? hit.Surface : null;
+    /// <summary>What the tile of <paramref name="other"/> that the character touches is made of.</summary>
+    private SurfaceType? TileSurface(Node other, Vector3 center, Vector3 point) =>
+        physics.Raycast(new Ray(center, point - center), Vector3.Distance(center, point) + 0.05f, ignore: node) is { } hit && hit.Node == other ? hit.Surface : null;
 
     private bool Overlaps(Vector3 feet, float radius, float bottom, float top) =>
         Spheres(feet, radius, bottom, top).Any(center => Solids(center, radius).Count > 0);

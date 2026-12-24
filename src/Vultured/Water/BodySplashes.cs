@@ -35,12 +35,13 @@ internal sealed class BodySplashes
             _depths[body] = depth;
             var falling = -body.LinearVelocity.Y;
             if (water is not null && before < 0 && depth >= 0 && falling > 0.5f)
-                water.Splash(position, SplashRadius(node.Components?.Body, node.WorldMatrix), Math.Clamp(falling, 0.5f, 12));
+                water.Splash(position, SplashRadius(node.Components?.Body, body, node.WorldMatrix), Math.Clamp(falling, 0.5f, 12));
         }
     }
 
-    private static float SplashRadius(BodySettings? settings, Matrix4x4 world)
+    private static float SplashRadius(BodySettings? settings, PhysicsBody body, Matrix4x4 world)
     {
+        if (body.Colliders.Count > 1 || settings?.Shape is BodyShape.None or BodyShape.ConvexPieces) return Math.Clamp(1.6f * MathF.Max(body.Bulk.Half.X, body.Bulk.Half.Z), 0.1f, 4);
         var scale = MathF.Max(new Vector3(world.M11, world.M12, world.M13).Length(), new Vector3(world.M31, world.M32, world.M33).Length());
         var size = settings is null ? 0.5f : settings.Shape is BodyShape.Box
             ? 0.5f * MathF.Max(settings.BoxSize.X, settings.BoxSize.Z) : settings.Radius;

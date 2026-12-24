@@ -35,7 +35,7 @@ internal sealed class NodeCableColliders(Scene scene)
     private Entry[] _entries = new Entry[16];
     private int _count;
     private long _collected = -1;
-    private Dictionary<Node, Vector3> _centers = [], _before = [];
+    private Dictionary<(Node, int), Vector3> _centers = [], _before = [];
 
     public static ICableBody? Body(Node node) => node.Components?.Body is null ? null : new NodeBody(node);
 
@@ -53,15 +53,18 @@ internal sealed class NodeCableColliders(Scene scene)
 
     private void Collect(Node node, float seconds)
     {
-        if (node.Components?.Body is { IsTrigger: false, Shape: BodyShape.Box or BodyShape.Sphere or BodyShape.Capsule } settings
-            && Matrix4x4.Decompose(node.WorldMatrix, out var scale, out var rotation, out var origin)
-            && Scene.TryFluidShape(node, settings, scale, rotation, origin, out var collider))
-        {
-            _centers[node] = collider.Position;
-            var velocity = _before.TryGetValue(node, out var before) ? (collider.Position - before) / seconds : Vector3.Zero;
-            if (_count == _entries.Length) Array.Resize(ref _entries, 2 * _count);
-            _entries[_count++] = new() { Node = node, Collider = collider with { LinearVelocity = velocity } };
-        }
+        if (node.Components?.Body is { } body)
+            foreach (var part in CompoundShapes.Of(node))
+            {
+                if (part.Settings is not { Enabled: true, IsTrigger: false, Shape: BodyShape.Box or BodyShape.Sphere or BodyShape.Capsule }
+                    || !Matrix4x4.Decompose(part.Node.WorldMatrix, out var scale, out var rotation, out var origin)
+                    || !Scene.TryFluidShape(part.Node, part.Settings, body.Layer, scale, rotation, origin, out var collider)) continue;
+                var key = (part.Node, part.Index);
+                _centers[key] = collider.Position;
+                var velocity = _before.TryGetValue(key, out var before) ? (collider.Position - before) / seconds : Vector3.Zero;
+                if (_count == _entries.Length) Array.Resize(ref _entries, 2 * _count);
+                _entries[_count++] = new() { Node = node, Collider = collider with { LinearVelocity = velocity } };
+            }
         var children = node.Children;
         for (var index = 0; index < children.Count; index++) Collect(children[index], seconds);
     }

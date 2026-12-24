@@ -61,11 +61,42 @@ public sealed unsafe partial class PhysicsWorld
         }
     }
 
-    /// <summary>Forgets a native shape that was replaced or became, or stopped being, a trigger. PhysX reports the new one afresh.</summary>
-    internal void ForgetShape(PxShape* shape)
+    /// <summary>Forgets what a collider touches when its shape was replaced or it became, or stopped being, a trigger. PhysX reports the new one afresh.</summary>
+    internal void Forget(PhysicsCollider collider)
     {
-        foreach (var touch in _touches.Values)
-            touch.Shapes.RemoveWhere(pair => pair.Item1 == (nint)shape || pair.Item2 == (nint)shape);
+        foreach (var shape in collider.Natives)
+            foreach (var touch in _touches.Values)
+                touch.Shapes.RemoveWhere(pair => pair.Item1 == shape || pair.Item2 == shape);
+        foreach (var pair in _piecesInside.Keys)
+            if (pair.Trigger == collider || pair.Other == collider) _piecesInside.Remove(pair);
+    }
+
+    private readonly Dictionary<(PhysicsCollider Trigger, PhysicsCollider Other), int> _piecesInside = [];
+
+    /// <summary>Whether two colliders begin or end to overlap, and not just another of the pieces they are made of.</summary>
+    private bool IsFirstOrLast(PhysicsCollider trigger, PhysicsCollider other, bool entered)
+    {
+        if (trigger.Natives.Length == 1 && other.Natives.Length == 1) return true;
+        var inside = _piecesInside.GetValueOrDefault((trigger, other)) + (entered ? 1 : -1);
+        if (inside > 0) _piecesInside[(trigger, other)] = inside;
+        else _piecesInside.Remove((trigger, other));
+        return entered ? inside == 1 : inside <= 0;
+    }
+
+    /// <summary>Wakes the bodies that rest on a collider which came or went.</summary>
+    internal void WakeTouching(PhysicsCollider collider)
+    {
+        foreach (var shape in collider.Natives)
+        {
+            var pose = PxShapeExt_getGlobalPose((PxShape*)shape, collider.Body.Actor);
+            PxBounds3 box;
+            PxGeometryQuery_computeGeomBounds(&box, PxShape_getGeometry((PxShape*)shape), &pose, 0.05f, 1, default);
+            Vector3 min = box.minimum, max = box.maximum;
+            var geometry = PxBoxGeometry_new((max.X - min.X) / 2, (max.Y - min.Y) / 2, (max.Z - min.Z) / 2);
+            var at = MakePose((min + max) / 2, null);
+            var filter = PxQueryFilterData_new_2(PxQueryFlags.Dynamic);
+            foreach (var hit in OverlapEverything((PxGeometry*)&geometry, &at, &filter)) GetBody(hit.actor)?.WakeUp();
+        }
     }
 
     private void DispatchTouches()
@@ -101,13 +132,16 @@ public sealed unsafe partial class PhysicsWorld
         foreach (var touch in _touches.Values)
             if (touch.A is CharacterController) touch.Shapes.Clear();
 
+        // Every body shape has a layer bit; the shapes of the characters themselves have none.
+        var layers = new PxFilterData { word0 = uint.MaxValue };
+        var everyBody = PxQueryFilterData_new_1(&layers, PxQueryFlags.Static | PxQueryFlags.Dynamic);
         foreach (var character in _characters)
         {
             var capsule = character.TouchCapsule;
             var inflation = capsule.Radius - character.Options.Radius;
             var geometry = PxCapsuleGeometry_new(capsule.Radius, capsule.HalfHeight);
             var pose = MakePose(capsule.Center, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2));
-            foreach (var hit in OverlapEverything(&geometry, &pose))
+            foreach (var hit in OverlapEverything((PxGeometry*)&geometry, &pose, &everyBody))
             {
                 if (GetBody(hit.actor) is not { } body) continue;
                 var isTrigger = IsTriggerShape(hit.shape);
@@ -131,7 +165,7 @@ public sealed unsafe partial class PhysicsWorld
                 Vector3 normal = separated ? direction : Vector3.UnitY;
                 var side = Vector3.UnitY * (normal.Y > 0.5f ? -capsule.HalfHeight : normal.Y < -0.5f ? capsule.HalfHeight : 0);
                 var point = capsule.Center + side - normal * character.Options.Radius;
-                touch.Contacts.Add(new(point, normal, separated ? inflation - depth : 0, Vector3.Zero) { Surface = SurfaceOf(body, (nint)hit.shape, point) });
+                touch.Contacts.Add(new(point, normal, separated ? inflation - depth : 0, Vector3.Zero) { Surface = SurfaceOf(body, (nint)hit.shape, point), Collider = ColliderOf(hit.shape)?.Name });
             }
         }
     }
@@ -139,16 +173,13 @@ public sealed unsafe partial class PhysicsWorld
     private PxOverlapHit[] _overlaps = new PxOverlapHit[32];
 
     /// <summary>The shapes that overlap; valid until the next call.</summary>
-    private ReadOnlySpan<PxOverlapHit> OverlapEverything(PxCapsuleGeometry* geometry, PxTransform* pose)
+    private ReadOnlySpan<PxOverlapHit> OverlapEverything(PxGeometry* geometry, PxTransform* pose, PxQueryFilterData* filter)
     {
-        // Every body shape has a layer bit; the shapes of the characters themselves have none.
-        var data = new PxFilterData { word0 = uint.MaxValue };
-        var filter = PxQueryFilterData_new_1(&data, PxQueryFlags.Static | PxQueryFlags.Dynamic);
         while (true)
         {
             int count;
             fixed (PxOverlapHit* buffer = _overlaps)
-                count = PxSceneQueryExt_overlapMultiple(_scene, (PxGeometry*)geometry, pose, buffer, (uint)_overlaps.Length, &filter, null);
+                count = PxSceneQueryExt_overlapMultiple(_scene, geometry, pose, buffer, (uint)_overlaps.Length, filter, null);
             if (count >= 0 && count < _overlaps.Length) return _overlaps.AsSpan(0, count);
             _overlaps = new PxOverlapHit[_overlaps.Length * 2];
         }

@@ -92,6 +92,7 @@ public sealed unsafe partial class PhysicsWorld
             if (removed || (touch is null && !surfaces && (pair->Flags & PxContactPairFlags.InternalHasImpulses) == 0)) continue;
             var size = PxContactPair_extractContacts((PxContactPair*)pair, points, byte.MaxValue);
             if (surfaces && touching && size > 0) world.CollectSurfaces(a, b, pair->Shape0, pair->Shape1, points, size);
+            var (own, theirs) = touch is null ? default : (world.ColliderOf((PxShape*)pair->Shape0)?.Name, world.ColliderOf((PxShape*)pair->Shape1)?.Name);
             for (var j = 0u; j < size; j++)
             {
                 Vector3 applied = points[j].impulse;
@@ -100,6 +101,7 @@ public sealed unsafe partial class PhysicsWorld
                     var contact = new ContactPoint(points[j].position, points[j].normal, points[j].separation, applied)
                     {
                         OwnSurface = world.SurfaceOf(a, pair->Shape0, points[j].position), Surface = world.SurfaceOf(b, pair->Shape1, points[j].position),
+                        OwnCollider = own, Collider = theirs,
                     };
                     touch.Contacts.Add(flipped ? contact.Flipped : contact);
                 }

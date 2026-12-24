@@ -14,7 +14,7 @@ public readonly record struct DebugLine(Vector3 From, Vector3 To);
 public static class PhysicsDebugDraw
 {
     private const int CircleSegments = 24;
-    private static readonly ConditionalWeakTable<ColliderShape.Convex, DebugLine[]> Hulls = new();
+    private static readonly ConditionalWeakTable<ColliderShape, DebugLine[]> Hulls = new();
 
     /// <summary>Appends the outline of every shape of every body, plus a frame cross for every joint.</summary>
     public static void AddWorld(PhysicsWorld world, List<DebugLine> lines)
@@ -31,14 +31,15 @@ public static class PhysicsDebugDraw
 
     public static unsafe void AddCollider(PhysicsCollider collider, List<DebugLine> lines)
     {
-        if (collider.IsDestroyed) return;
+        if (collider.IsDestroyed || !collider.Enabled) return;
         var body = collider.Body;
         var rotation = body.Rotation * collider.OffsetRotation;
         var center = body.Position + Vector3.Transform(collider.Offset, body.Rotation);
-        var hull = collider.Shape is ColliderShape.Convex convex ? Hulls.GetValue(convex, _ =>
+        var hull = collider.Shape is ColliderShape.Convex or ColliderShape.ConvexPieces ? Hulls.GetValue(collider.Shape, _ =>
         {
-            var geometry = (PxConvexMeshGeometry*)PxShape_getGeometry(collider.Native);
-            return HullEdges(geometry->convexMesh);
+            var edges = new List<DebugLine>();
+            foreach (PxShape* native in collider.Natives) edges.AddRange(HullEdges(((PxConvexMeshGeometry*)PxShape_getGeometry(native))->convexMesh));
+            return edges.ToArray();
         }) : null;
         AddShape(collider.Shape, center, rotation, lines, hull);
     }
@@ -72,10 +73,33 @@ public static class PhysicsDebugDraw
             case ColliderShape.Convex convex:
                 AddMeshEdges(convex.Mesh, Line);
                 break;
+            case ColliderShape.ConvexPieces pieces:
+                foreach (var hull in pieces.Hulls)
+                    foreach (var edge in HullOutline(hull)) Line(edge.From, edge.To);
+                break;
             case ColliderShape.TriangleMesh triangles:
                 AddMeshEdges(triangles.Mesh, Line);
                 break;
         }
+    }
+
+    /// <summary>The edges of a convex hull, without those between two triangles of one flat side.</summary>
+    internal static DebugLine[] HullOutline(MeshData hull)
+    {
+        var edges = new Dictionary<(Vector3, Vector3), Vector3>();
+        var lines = new List<DebugLine>();
+        for (var index = 0; index + 2 < hull.Indices.Count; index += 3)
+        {
+            var (a, b, c) = (At(index), At(index + 1), At(index + 2));
+            var normal = Vector3.Normalize(Vector3.Cross(b - a, c - a));
+            foreach (var (from, to) in new[] { (a, b), (b, c), (c, a) })
+                if (!edges.Remove((to, from), out var other)) edges[(from, to)] = normal;
+                else if (!(Vector3.Dot(other, normal) > 0.9999f)) lines.Add(new(from, to));
+        }
+        lines.AddRange(edges.Keys.Select(edge => new DebugLine(edge.Item1, edge.Item2)));
+        return [.. lines];
+
+        Vector3 At(int index) => hull.Vertices[(int)hull.Indices[index]].Position;
     }
 
     internal static unsafe DebugLine[] MeshOutline(ColliderShape shape)

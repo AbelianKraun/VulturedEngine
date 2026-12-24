@@ -36,7 +36,7 @@ public sealed unsafe partial class PhysicsWorld
         if (_collisionMatrix.Allows(first, second) == enabled) return;
         _collisionMatrix.Set(first, second, enabled);
         foreach (var body in _bodies)
-            if (body.Layer == first || body.Layer == second)
+            if (body.Layer == first || body.Layer == second || body.Colliders.Any(collider => collider.Layer is { } own && (own == first || own == second)))
                 UpdateLayerFilters(body, body.Layer);
     }
 
@@ -49,7 +49,7 @@ public sealed unsafe partial class PhysicsWorld
 
     // ---- Layers and triggers ---------------------------------------------------------------------------------
 
-    /// <summary>Puts every collider of the body on <paramref name="layer"/> (0 to 31). Stored as the shape's query filter word.</summary>
+    /// <summary>Puts every collider of the body without a layer of its own on <paramref name="layer"/> (0 to 31). Stored as the shape's query filter word.</summary>
     internal void SetLayer(PhysicsBody body, int layer)
     {
         ThrowIfDisposed();
@@ -59,11 +59,14 @@ public sealed unsafe partial class PhysicsWorld
     private void UpdateLayerFilters(PhysicsBody body, int layer)
     {
         var data = new PxFilterData { word0 = PhysicsLayers.Bit(layer) };
-        foreach (var shape in ShapesOf(body))
-        {
-            PxShape_setQueryFilterData_mut(shape, &data);
-            WriteSimulationLayer(shape, layer);
-        }
+        foreach (var collider in body.Colliders) collider.WriteLayer(layer);
+        // A heightfield has a shape and no collider.
+        if (body.Colliders.Count == 0)
+            foreach (var shape in ShapesOf(body))
+            {
+                PxShape_setQueryFilterData_mut(shape, &data);
+                WriteSimulationLayer(shape, layer);
+            }
         ResetFiltering(body);
     }
 
@@ -155,7 +158,7 @@ public sealed unsafe partial class PhysicsWorld
             for (var i = 0; i < count; i++)
                 if (_byActor.TryGetValue((nint)buffer[i].actor, out var body))
                     results.Add(MakeRayHit(body, buffer[i]));
-            results.Sort(static (a, b) => a.Distance.CompareTo(b.Distance));
+            SortByDistance(results);
             return results.Count;
         }
         return 0;
@@ -222,8 +225,17 @@ public sealed unsafe partial class PhysicsWorld
         if (!PxSceneQueryExt_sweepSingle(_scene, geometry, &pose, &unit, maxDistance, PxHitFlags.Default | PxHitFlags.PreciseSweep, &raw, &data, scope.Native, null, 0f))
             return false;
         if (!_byActor.TryGetValue((nint)raw.actor, out var body)) return false;
-        hit = MakeSweepHit(body, raw, pose.p) with { Collider = ColliderOf(raw.shape) };
+        hit = MakeSweepHit(body, raw, pose.p) ;
         return true;
+    }
+
+    // The hulls of convex pieces are one shape, which is hit where the nearest is.
+    private static void SortByDistance(List<RaycastHit> results)
+    {
+        results.Sort(static (a, b) => a.Distance.CompareTo(b.Distance));
+        for (var index = results.Count - 1; index > 0; index--)
+            if (results[index].Collider is { Natives.Length: > 1 } collider && results.FindIndex(hit => hit.Collider == collider) < index)
+                results.RemoveAt(index);
     }
 
     private int SweepAll(PxGeometry* geometry, PxTransform pose, Vector3 direction, float maxDistance, List<RaycastHit> results, QueryFilter? filter)
@@ -245,7 +257,7 @@ public sealed unsafe partial class PhysicsWorld
             for (var i = 0; i < count; i++)
                 if (_byActor.TryGetValue((nint)buffer[i].actor, out var body))
                     results.Add(MakeSweepHit(body, buffer[i], pose.p));
-            results.Sort(static (a, b) => a.Distance.CompareTo(b.Distance));
+            SortByDistance(results);
             return results.Count;
         }
         return 0;
@@ -304,7 +316,7 @@ public sealed unsafe partial class PhysicsWorld
         return OverlapAny((PxGeometry*)&geometry, pose, filter);
     }
 
-    private int Overlap(PxGeometry* geometry, PxTransform pose, List<PhysicsBody> results, QueryFilter? filter)
+    private int Overlap<T>(PxGeometry* geometry, PxTransform pose, List<T> results, QueryFilter? filter) where T : class
     {
         ThrowIfDisposed();
         results.Clear();
@@ -318,11 +330,30 @@ public sealed unsafe partial class PhysicsWorld
                 count = PxSceneQueryExt_overlapMultiple(_scene, geometry, &pose, hits, (uint)size, &data, scope.Native);
             if (count < 0) continue;
             for (var i = 0; i < count; i++)
-                if (_byActor.TryGetValue((nint)buffer[i].actor, out var body) && !results.Contains(body))
-                    results.Add(body);
+                if ((typeof(T) == typeof(PhysicsBody) ? _byActor.GetValueOrDefault((nint)buffer[i].actor) as T : ColliderOf(buffer[i].shape) as T) is { } found && !results.Contains(found))
+                    results.Add(found);
             return results.Count;
         }
         return 0;
+    }
+
+    /// <summary>Every shape that touches the sphere, for bodies with several, written to <paramref name="results"/> (cleared first). Returns the count.</summary>
+    public int OverlapSphereColliders(Vector3 center, float radius, List<PhysicsCollider> results, QueryFilter? filter = null)
+    {
+        var geometry = PxSphereGeometry_new(radius);
+        return Overlap((PxGeometry*)&geometry, MakePose(center, null), results, filter);
+    }
+
+    public int OverlapBoxColliders(Vector3 center, Vector3 halfExtents, Quaternion orientation, List<PhysicsCollider> results, QueryFilter? filter = null)
+    {
+        var geometry = PxBoxGeometry_new(halfExtents.X, halfExtents.Y, halfExtents.Z);
+        return Overlap((PxGeometry*)&geometry, MakePose(center, orientation), results, filter);
+    }
+
+    public int OverlapCapsuleColliders(Vector3 point0, Vector3 point1, float radius, List<PhysicsCollider> results, QueryFilter? filter = null)
+    {
+        var geometry = MakeCapsule(point0, point1, radius, out var pose);
+        return Overlap((PxGeometry*)&geometry, pose, results, filter);
     }
 
     private bool OverlapAny(PxGeometry* geometry, PxTransform pose, QueryFilter? filter)

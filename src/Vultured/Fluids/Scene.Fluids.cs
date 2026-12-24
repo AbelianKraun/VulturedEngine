@@ -9,7 +9,7 @@ public sealed partial class Scene
     private readonly FixedTimestep _fluidClock = new(1f / 60f, maxStepsPerFrame: 3);
     private readonly List<FluidVolume> _fluidVolumes = [];
     // Collider poses at the last and at the current collection, for the velocity of bodies moved by their node.
-    private Dictionary<Node, (Vector3 Position, Quaternion Rotation)> _colliderPoses = [], _previousColliderPoses = [];
+    private Dictionary<(Node, int), (Vector3 Position, Quaternion Rotation)> _colliderPoses = [], _previousColliderPoses = [];
     private float _colliderSeconds;
     private Heightfield? _fluidTerrain;
     // Impulses the volumes stepped so far gave each collider's body this step, two slots per collider.
@@ -174,24 +174,36 @@ public sealed partial class Scene
     private void CollectFluidColliders(Node node, float frameSeconds)
     {
         if (!node.Visible) return;
-        if (node.Components?.Body is { IsTrigger: false } settings && Matrix4x4.Decompose(node.WorldMatrix, out var scale, out var rotation, out var origin))
+        if (node.Components?.Body is { } settings)
         {
             // A dynamic body's node shows a pose interpolated between physics steps; the liquid meets the body where it is.
             var body = FluidBodies?.Invoke(node) is { IsDynamic: true, IsKinematic: false, IsDestroyed: false } dynamic ? dynamic : null;
-            if (body is not null) (origin, rotation) = (body.Position, body.Rotation);
-            var solid = TryFluidShape(node, settings, scale, rotation, origin, out var collider);
-            var (linear, angular) = body is not null ? (body.LinearVelocity, body.AngularVelocity) : PoseVelocity(node, collider.Position, collider.Rotation, frameSeconds);
-            _colliderPoses[node] = (collider.Position, collider.Rotation);
-            if (solid) AddFluidCollider(collider with { LinearVelocity = linear, AngularVelocity = angular, Body = body });
+            var bodyScale = body is not null && Matrix4x4.Decompose(node.WorldMatrix, out var grown, out _, out _) ? grown : Vector3.One;
+            foreach (var part in CompoundShapes.Of(node))
+            {
+                if (part.Settings is not { Enabled: true, IsTrigger: false } || !Matrix4x4.Decompose(part.Node.WorldMatrix, out var scale, out var rotation, out var origin)) continue;
+                if (body is not null)
+                {
+                    if (CompoundShapes.TryPose(part.Node, part.ToBody, bodyScale, out var pose) is not null) continue;
+                    (origin, rotation) = (body.Position + Vector3.Transform(pose.Position, body.Rotation), body.Rotation * pose.Rotation);
+                }
+                var solid = TryFluidShape(part.Node, part.Settings, settings.Layer, scale, rotation, origin, out var collider);
+                var key = (part.Node, part.Index);
+                var (linear, angular) = body is not null
+                    ? (body.LinearVelocity + Vector3.Cross(body.AngularVelocity, collider.Position - body.Position), body.AngularVelocity)
+                    : PoseVelocity(key, collider.Position, collider.Rotation, frameSeconds);
+                _colliderPoses[key] = (collider.Position, collider.Rotation);
+                if (solid) AddFluidCollider(collider with { LinearVelocity = linear, AngularVelocity = angular, Body = body });
+            }
         }
         foreach (var child in node.Children) CollectFluidColliders(child, frameSeconds);
     }
 
-    /// <summary>The solid of a Body component on a node with the given pose, at rest. False when it has no extent.</summary>
-    internal static bool TryFluidShape(Node node, BodySettings settings, Vector3 scale, Quaternion rotation, Vector3 origin, out FluidCollider collider)
+    /// <summary>One solid shape of a body on a node with the given pose, at rest. False when it has no extent.</summary>
+    internal static bool TryFluidShape(Node node, ColliderSettings settings, int bodyLayer, Vector3 scale, Quaternion rotation, Vector3 origin, out FluidCollider collider)
     {
         var extent = Vector3.Abs(scale);
-        var radius = settings.Radius * (settings.Shape == BodyShape.Capsule ? MathF.Max(extent.X, extent.Z) : MathF.Max(extent.X, MathF.Max(extent.Y, extent.Z)));
+        var radius = settings.Radius * ColliderFit.RadiusScale(settings.Shape, extent);
         var shapeRotation = Quaternion.Normalize(rotation * settings.OffsetRotation);
         var center = origin + Vector3.Transform(settings.Offset * scale, rotation);
         var (shape, size) = settings.Shape switch
@@ -204,7 +216,7 @@ public sealed partial class Scene
         collider = new FluidCollider
         {
             Shape = shape, Position = center, Rotation = shapeRotation, Size = size,
-            LayerBit = PhysicsLayers.Bit(Math.Clamp(settings.Layer, 0, PhysicsLayers.Count - 1)),
+            LayerBit = PhysicsLayers.Bit(Math.Clamp(settings.Layer ?? bodyLayer, 0, PhysicsLayers.Count - 1)),
             Bounds = FluidCollider.BoundsOf(shape, center, shapeRotation, size),
         };
         return size != Vector3.Zero;
@@ -222,9 +234,9 @@ public sealed partial class Scene
 #endif
     }
 
-    private (Vector3, Vector3) PoseVelocity(Node node, Vector3 position, Quaternion rotation, float seconds)
+    private (Vector3, Vector3) PoseVelocity((Node, int) shape, Vector3 position, Quaternion rotation, float seconds)
     {
-        if (!_previousColliderPoses.TryGetValue(node, out var previous)) return (Vector3.Zero, Vector3.Zero);
+        if (!_previousColliderPoses.TryGetValue(shape, out var previous)) return (Vector3.Zero, Vector3.Zero);
         var linear = (position - previous.Position) / seconds;
         var turn = Quaternion.Normalize(rotation * Quaternion.Conjugate(previous.Rotation));
         if (turn.W < 0) turn = -turn;

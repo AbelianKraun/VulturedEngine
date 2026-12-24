@@ -34,6 +34,7 @@ public sealed unsafe partial class PhysicsBody : IFluidBody
     }
 
     internal PxRigidActor* Actor { get; private set; }
+    internal PhysicsWorld World => _world;
 
     /// <summary>True for a dynamic actor, including one currently <see cref="IsKinematic"/>.</summary>
     public bool IsDynamic { get; }
@@ -56,6 +57,9 @@ public sealed unsafe partial class PhysicsBody : IFluidBody
     /// <summary>More of them, for a body whose colliders have different surfaces.</summary>
     internal PhysicsMaterial[] ExtraMaterials { get; set; } = [];
 
+    /// <summary>Keeps the shapes up with the nodes they come from; null for a body a script made.</summary>
+    internal CompoundBody? Compound { get; set; }
+
     /// <summary>
     /// What the body is made of: a name of the world's <see cref="PhysicsWorld.Surfaces"/>, or null. Reading gives the
     /// surface of the first collider. Assigning sets it on every collider. A body from a Body component also takes the
@@ -68,7 +72,11 @@ public sealed unsafe partial class PhysicsBody : IFluidBody
         {
             RequireActor();
             if (OwnedMaterial is { } own) own.Surface = value;
-            foreach (var collider in _colliders) collider.Surface = collider.Material == OwnedMaterial ? null : value;
+            foreach (var collider in _colliders)
+            {
+                if (collider.OwnedMaterial is { } material && material == collider.Material) material.Surface = value;
+                collider.Surface = collider.Material == OwnedMaterial || collider.Material == collider.OwnedMaterial ? null : value;
+            }
         }
     }
 
@@ -142,7 +150,7 @@ public sealed unsafe partial class PhysicsBody : IFluidBody
             RequireActor();
             if (value == _reportContactImpulses) return;
             _reportContactImpulses = value;
-            foreach (var collider in _colliders) PhysicsCollider.WriteFilterBit(collider.Native, PhysicsWorld.ContactReportBit, value);
+            foreach (var collider in _colliders) collider.WriteFilterBit(PhysicsWorld.ContactReportBit, value);
         }
     }
 
@@ -192,7 +200,7 @@ public sealed unsafe partial class PhysicsBody : IFluidBody
             if (value == _collisionDetection) return;
             _collisionDetection = value;
             WriteCollisionDetection(IsKinematic);
-            foreach (var collider in _colliders) PhysicsCollider.WriteFilterBit(collider.Native, PhysicsWorld.SweptBit, IsSwept);
+            foreach (var collider in _colliders) collider.WriteFilterBit(PhysicsWorld.SweptBit, IsSwept);
         }
     }
 
@@ -364,17 +372,36 @@ public sealed unsafe partial class PhysicsBody : IFluidBody
 
     /// <summary>Adds a shape, optionally offset from the body's origin or as a trigger, and returns its handle.</summary>
     public PhysicsCollider AddCollider(ColliderShape shape, Vector3 offset = default, Quaternion? rotation = null,
-        PhysicsMaterial? material = null, bool isTrigger = false)
+        PhysicsMaterial? material = null, bool isTrigger = false) => AddCollider(shape, offset, rotation, material, isTrigger, null, true);
+
+    internal PhysicsCollider AddCollider(ColliderShape shape, Vector3 offset, Quaternion? rotation, PhysicsMaterial? material, bool isTrigger, int? layer, bool enabled)
     {
         ArgumentNullException.ThrowIfNull(shape);
         RequireActor();
         var collider = new PhysicsCollider(_world, this, shape, offset, rotation ?? Quaternion.Identity,
-            material ?? _world.DefaultMaterial, isTrigger);
+            material ?? _world.DefaultMaterial, isTrigger, layer, enabled);
         _colliders.Add(collider);
         _world.Register(collider);
         OnShapesChanged();
         return collider;
     }
+
+    /// <summary>
+    /// Adds a shape described like one of a Colliders component, in the space of the body's node: its sizes and offset grow
+    /// with the scale of the node, and the mesh shapes take the mesh the node draws.
+    /// </summary>
+    public PhysicsCollider AddCollider(ColliderSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (settings.Problem is { } problem) throw new ArgumentException(problem, nameof(settings));
+        return PhysicsAuthoring.AddCollider(this, Owner, settings, ShapeScale, Vector3.Zero, Quaternion.Identity);
+    }
+
+    /// <summary>The first shape called <paramref name="name"/>, or null.</summary>
+    public PhysicsCollider? FindCollider(string name) => _colliders.Find(collider => collider.Name == name);
+
+    /// <summary>The scale of the node when the body was made, which its shapes have.</summary>
+    internal Vector3 ShapeScale { get; set; } = Vector3.One;
 
     /// <summary>
     /// Centre of mass in body coordinates. Assigning moves it there, for example low in a car's chassis; null puts it
@@ -415,7 +442,7 @@ public sealed unsafe partial class PhysicsBody : IFluidBody
     /// <summary>Recomputes mass and inertia from the current shapes. Done automatically after every collider edit.</summary>
     public void RecomputeMass()
     {
-        if (!IsDynamic || Actor is null || !_colliders.Any(c => !c.IsTrigger)) return;
+        if (!IsDynamic || Actor is null || !_colliders.Any(c => c.IsSolid)) return;
         var body = (PxRigidBody*)Actor;
         PxVec3 center = _centerOfMassOffset ?? default;
         var centerPointer = _centerOfMassOffset is null ? null : &center;

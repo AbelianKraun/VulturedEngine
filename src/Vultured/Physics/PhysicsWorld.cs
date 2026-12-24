@@ -124,6 +124,12 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
 
     public PhysicsMaterial DefaultMaterial { get; } = null!;
 
+    /// <summary>The mesh a node draws, for the mesh shapes of its components.</summary>
+    internal Func<Node, MeshData?> Geometry { get; set; } = static node => node.MeshRenderer?.Mesh?.Source;
+
+    /// <summary>Splits a mesh into hulls, or finds the ones the project has.</summary>
+    internal Func<MeshData, ConvexDecompositionSettings?, IReadOnlyList<MeshData>> Decompose { get; init; } = ConvexDecomposition.Cached;
+
     /// <summary>Length of one simulation step in seconds.</summary>
     public float FixedDeltaTime => _timestep.StepSeconds;
 
@@ -182,6 +188,18 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         var pose = MakePose(position, rotation);
         var actor = (PxRigidActor*)PxPhysics_createRigidStatic_mut(s_physics, &pose);
         return Register(actor, isDynamic: false, body => body.AddCollider(shape, material: material));
+    }
+
+    /// <summary>
+    /// A body without a shape, to build from several with <see cref="PhysicsBody.AddCollider(ColliderShape, Vector3, Quaternion?, PhysicsMaterial?, bool)"/>.
+    /// The mass of a dynamic one follows from them, at 500 kg/m³ unless <see cref="PhysicsBody.Density"/> or <see cref="PhysicsBody.Mass"/> says otherwise.
+    /// </summary>
+    public PhysicsBody CreateCompound(Vector3 position, Quaternion? rotation = null, bool dynamic = true)
+    {
+        ThrowIfDisposed();
+        var pose = MakePose(position, rotation);
+        var actor = dynamic ? (PxRigidActor*)PxPhysics_createRigidDynamic_mut(s_physics, &pose) : (PxRigidActor*)PxPhysics_createRigidStatic_mut(s_physics, &pose);
+        return Register(actor, dynamic, static _ => { });
     }
 
     /// <summary>Static collider that follows <paramref name="mesh"/>'s triangles exactly (see <see cref="ColliderShape.TriangleMesh"/>).</summary>
@@ -420,9 +438,12 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         foreach (var joint in _joints.Where(j => j.BodyA == body || j.BodyB == body).ToArray()) Destroy(joint);
         _bodies.Remove(body);
         if (body.IsDynamic) _dynamicBodies.Remove(body);
+        var owned = body.Colliders.Select(collider => collider.OwnedMaterial).ToArray();
         ReleaseActor(body);
         if (body.OwnedMaterial is { } material) Destroy(material);
         foreach (var extra in body.ExtraMaterials) Destroy(extra);
+        foreach (var own in owned)
+            if (own is { IsReleased: false }) Destroy(own);
     }
 
     internal void Destroy(PhysicsMaterial material)
@@ -500,18 +521,8 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         var geometry = PxCapsuleGeometry_new(radius, halfHeight);
         var pose = MakePose(center, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2));
         var filter = BodyQuery(PxQueryFlags.Dynamic);
-        Span<PxOverlapHit> hits = stackalloc PxOverlapHit[16];
-        int count;
-        fixed (PxOverlapHit* buffer = hits)
-            count = PxSceneQueryExt_overlapMultiple(_scene, (PxGeometry*)&geometry, &pose, buffer, (uint)hits.Length, &filter, null);
-        if (count == hits.Length && _dynamicBodies.Count > hits.Length)
-        {
-            hits = new PxOverlapHit[_dynamicBodies.Count]; // Each registered rigid body has one shape.
-            fixed (PxOverlapHit* buffer = hits)
-                count = PxSceneQueryExt_overlapMultiple(_scene, (PxGeometry*)&geometry, &pose, buffer, (uint)hits.Length, &filter, null);
-        }
-
-        foreach (var hit in hits[..count])
+        _pushes.Clear();
+        foreach (var hit in OverlapEverything((PxGeometry*)&geometry, &pose, &filter))
         {
             if (GetBody(hit.actor) is not { IsKinematic: false } body || body.Mass >= massLimit) continue;
             var shapePose = PxShapeExt_getGlobalPose(hit.shape, hit.actor);
@@ -521,13 +532,23 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
                     PxShape_getGeometry(hit.shape), &shapePose, default) || MathF.Abs(normal.y) > 0.6f)
                 continue;
 
+            // A body of several shapes is pushed once, where the character is deepest.
             var direction = Vector3.Normalize(new Vector3(-normal.x, 0, -normal.z));
+            var known = _pushes.FindIndex(push => push.Body == body);
+            if (known < 0) _pushes.Add((body, direction, depth));
+            else if (depth > _pushes[known].Depth) _pushes[known] = (body, direction, depth);
+        }
+
+        foreach (var (body, direction, _) in _pushes)
+        {
             if (Vector3.Dot(velocity, direction) <= 0) continue;
             var closingSpeed = Vector3.Dot(velocity - body.LinearVelocity, direction);
             if (closingSpeed > 0)
                 body.ApplyImpulse(direction * MathF.Min(impulseLimit, closingSpeed * body.Mass));
         }
     }
+
+    private readonly List<(PhysicsBody Body, Vector3 Direction, float Depth)> _pushes = [];
 
     private static PxQueryFilterData BodyQuery(PxQueryFlags flags)
     {
@@ -603,16 +624,24 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
                 !world._colliders.TryGetValue((nint)pair.otherShape, out var other)) continue;
             var entered = (pair.status & PxPairFlag.NotifyTouchFound) != 0;
             if (!entered && (pair.status & PxPairFlag.NotifyTouchLost) == 0) continue;
-            world._pendingTriggers.Add(new TriggerEvent(trigger, other, entered));
+            if (world.IsFirstOrLast(trigger, other, entered)) world._pendingTriggers.Add(new TriggerEvent(trigger, other, entered));
         }
     }
 
-    internal void Register(PhysicsCollider collider) => _colliders[(nint)collider.Native] = collider;
+    internal void Register(PhysicsCollider collider)
+    {
+        foreach (var native in collider.Natives) _colliders[native] = collider;
+    }
 
     internal void Unregister(PhysicsCollider collider)
     {
-        _colliders.Remove((nint)collider.Native);
-        ForgetShape(collider.Native);
+        RemoveNatives(collider);
+        Forget(collider);
+    }
+
+    private void RemoveNatives(PhysicsCollider collider)
+    {
+        foreach (var native in collider.Natives) _colliders.Remove(native);
     }
 
     private PhysicsBody Register(PxRigidActor* actor, bool isDynamic, Action<PhysicsBody> attach)
@@ -627,7 +656,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         }
         catch
         {
-            foreach (var collider in body.Colliders) _colliders.Remove((nint)collider.Native);
+            foreach (var collider in body.Colliders) RemoveNatives(collider);
             PxActor_release_mut((PxActor*)actor);
             Interlocked.Decrement(ref LiveNativeObjects);
             throw;
@@ -721,7 +750,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
     {
         EndTouches(body);
         var actor = body.Actor;
-        foreach (var collider in body.Colliders) _colliders.Remove((nint)collider.Native);
+        foreach (var collider in body.Colliders) RemoveNatives(collider);
         _byActor.Remove((nint)actor);
         PxScene_removeActor_mut(_scene, (PxActor*)actor, true);
         PxActor_release_mut((PxActor*)actor);

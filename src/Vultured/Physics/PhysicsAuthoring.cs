@@ -3,15 +3,24 @@ namespace Vultured.Physics;
 
 internal static class PhysicsAuthoring
 {
+    /// <summary>The body of a node with all its shapes.</summary>
     public static PhysicsBody CreateBody(PhysicsWorld world, Node node, BodySettings settings, Func<Node, MeshData?> geometry)
     {
+        world.Geometry = geometry;
+        return CreateBody(world, node, settings);
+    }
+
+    /// <summary>The same, where the mesh shapes ask <see cref="PhysicsWorld.Geometry"/>.</summary>
+    public static PhysicsBody CreateBody(PhysicsWorld world, Node node, BodySettings settings)
+    {
         var (scale, rotation, position) = Pose(node);
-        var shape = Shape(node, settings, scale, geometry);
+        var shape = settings.Shape == BodyShape.None ? null : Shape(node, ColliderSettings.Of(settings), scale, world);
         var material = world.CreateMaterial(settings.StaticFriction, settings.DynamicFriction, settings.Restitution);
         PhysicsBody body;
         try
         {
-            body = settings.Motion == BodyMotion.Static
+            body = shape is null ? world.CreateCompound(position, rotation, settings.Motion != BodyMotion.Static)
+                : settings.Motion == BodyMotion.Static
                 ? world.CreateStatic(shape, position, rotation, material)
                 : world.CreateDynamic(shape, position, rotation, material);
         }
@@ -21,8 +30,16 @@ internal static class PhysicsAuthoring
             throw;
         }
         body.OwnedMaterial = material;
+        body.ShapeScale = scale;
         if (settings.Surface is not null) material.Surface = settings.Surface;
-        try { Configure(body, node, settings, scale); }
+        body.Compound = new(node, body, scale);
+        try
+        {
+            Configure(body, node, settings, scale);
+            body.Compound.Sync();
+            // Last: the edits above wake the body.
+            if (settings.StartAsleep) body.Sleep();
+        }
         catch
         {
             body.Destroy();
@@ -31,16 +48,70 @@ internal static class PhysicsAuthoring
         return body;
     }
 
+    /// <param name="node">Where the settings come from: the mesh shapes take its mesh, and it lends its name.</param>
+    /// <param name="scale">Of the node, together with that of the body's.</param>
+    /// <param name="position">Of the node in the body.</param>
+    public static PhysicsCollider AddCollider(PhysicsBody body, Node? node, ColliderSettings settings, Vector3 scale, Vector3 position, Quaternion rotation)
+    {
+        var world = body.World;
+        var shape = Shape(node, settings, scale, world);
+        var material = world.CreateMaterial(settings.StaticFriction, settings.DynamicFriction, settings.Restitution);
+        PhysicsCollider collider;
+        try
+        {
+            material.Surface = settings.Surface;
+            collider = body.AddCollider(shape, position + Vector3.Transform(settings.Offset * scale, rotation), rotation * settings.OffsetRotation,
+                material, settings.IsTrigger, settings.Layer, settings.Enabled);
+        }
+        catch
+        {
+            world.Destroy(material);
+            throw;
+        }
+        collider.OwnedMaterial = material;
+        collider.Node = node;
+        collider.Name = string.IsNullOrEmpty(settings.Name) ? node?.Name : settings.Name;
+        return collider;
+    }
+
+    /// <summary>Changes a collider from one description to another; what both say alike keeps the value a script gave it.</summary>
+    public static void Apply(PhysicsCollider collider, Node node, ColliderSettings from, ColliderSettings to,
+        in (Vector3 Scale, Quaternion Rotation, Vector3 Position) before, in (Vector3 Scale, Quaternion Rotation, Vector3 Position) pose)
+    {
+        if (from == to && before == pose) return;
+        if (from.IsTrigger != to.IsTrigger && !to.IsTrigger) collider.IsTrigger = false;
+        if (before.Scale != pose.Scale || (from.Shape, from.BoxSize, from.Radius, from.Height, from.Decomposition) != (to.Shape, to.BoxSize, to.Radius, to.Height, to.Decomposition))
+            collider.Shape = Shape(node, to, pose.Scale, collider.Body.World);
+        if (before != pose || (from.Offset, from.OffsetRotation) != (to.Offset, to.OffsetRotation))
+        {
+            collider.Offset = pose.Position + Vector3.Transform(to.Offset * pose.Scale, pose.Rotation);
+            collider.OffsetRotation = pose.Rotation * to.OffsetRotation;
+        }
+        if (from.IsTrigger != to.IsTrigger && to.IsTrigger) collider.IsTrigger = true;
+        if (from.Layer != to.Layer) collider.Layer = to.Layer;
+        if (from.Enabled != to.Enabled) collider.Enabled = to.Enabled;
+        if (from.Name != to.Name) collider.Name = string.IsNullOrEmpty(to.Name) ? node.Name : to.Name;
+        if (collider.OwnedMaterial is not { IsReleased: false } material) return;
+        if (from.StaticFriction != to.StaticFriction) material.StaticFriction = to.StaticFriction;
+        if (from.DynamicFriction != to.DynamicFriction) material.DynamicFriction = to.DynamicFriction;
+        if (from.Restitution != to.Restitution) material.Restitution = to.Restitution;
+        if (from.Surface != to.Surface) material.Surface = to.Surface;
+    }
+
     private static void Configure(PhysicsBody body, Node node, BodySettings settings, Vector3 scale)
     {
         body.Tag = node;
         body.Layer = settings.Layer;
-        var collider = body.Colliders[0];
-        if (settings.Offset != Vector3.Zero) collider.Offset = settings.Offset * scale;
-        if (settings.OffsetRotation != Quaternion.Identity) collider.OffsetRotation = settings.OffsetRotation;
+        if (body.Colliders is [var collider])
+        {
+            if (settings.Offset != Vector3.Zero) collider.Offset = settings.Offset * scale;
+            if (settings.OffsetRotation != Quaternion.Identity) collider.OffsetRotation = settings.OffsetRotation;
+            (collider.Node, collider.Part, collider.Name) = (node, -1, node.Name);
+        }
         if (body.IsDynamic)
         {
-            body.Mass = settings.Mass;
+            if (settings.Density > 0) body.Density = settings.Density;
+            else body.Mass = settings.Mass;
             body.IsKinematic = settings.Motion == BodyMotion.Kinematic;
             body.LinearDamping = settings.LinearDamping;
             body.AngularDamping = settings.AngularDamping;
@@ -55,33 +126,16 @@ internal static class PhysicsAuthoring
             if (settings.CenterOfMassOffset is { } center) body.CenterOfMassOffset = center * scale;
             if (settings.InertiaTensor is { } inertia) body.InertiaTensor = inertia;
         }
-        body.IsTrigger = settings.IsTrigger;
-        // Last: the edits above wake the body.
-        if (settings.StartAsleep) body.Sleep();
+        if (body.Colliders.Count > 0) body.IsTrigger = settings.IsTrigger;
     }
 
-    internal static float RadiusScale(BodyShape shape, Vector3 extent) => shape == BodyShape.Capsule
-        ? MathF.Max(extent.X, extent.Z) : MathF.Max(extent.X, MathF.Max(extent.Y, extent.Z));
-
-    internal static ColliderShape Shape(Node node, BodySettings settings, Vector3 scale, Func<Node, MeshData?> geometry)
-    {
-        var extent = Vector3.Abs(scale);
-        var radius = settings.Radius * RadiusScale(settings.Shape, extent);
-        return settings.Shape switch
-        {
-            BodyShape.Box => new ColliderShape.Box(settings.BoxSize * extent),
-            BodyShape.Sphere => new ColliderShape.Sphere(radius),
-            BodyShape.Capsule => new ColliderShape.Capsule(radius, MathF.Max(2 * radius, settings.Height * extent.Y)),
-            BodyShape.ConvexMesh => new ColliderShape.Convex(ScaleMesh(node, scale, geometry)),
-            BodyShape.TriangleMesh => new ColliderShape.TriangleMesh(ScaleMesh(node, scale, geometry)),
-            _ => throw new ArgumentOutOfRangeException(nameof(settings.Shape)),
-        };
-    }
+    internal static ColliderShape Shape(Node? node, ColliderSettings settings, Vector3 scale, PhysicsWorld world) =>
+        ColliderGeometry.Shape(node, settings, scale, world.Geometry, world.Decompose);
 
     public static PhysicsBody CreatePath(PhysicsWorld world, Node node, Func<Node, MeshData?> geometry)
     {
         var (scale, rotation, position) = Pose(node);
-        var body = world.CreateStaticMesh(ScaleMesh(node, scale, geometry), position, rotation);
+        var body = world.CreateStaticMesh(ColliderGeometry.Scaled(ColliderGeometry.Source(node, geometry), scale), position, rotation);
         body.Tag = node;
         return body;
     }
@@ -115,17 +169,5 @@ internal static class PhysicsAuthoring
         if (!decomposed) return $"Collider '{node.Name}' needs a decomposable world transform.";
         var extent = Vector3.Abs(scale);
         return extent.X < 0.0001f || extent.Y < 0.0001f || extent.Z < 0.0001f ? $"Collider '{node.Name}' needs nonzero scale." : null;
-    }
-
-    private static MeshData ScaleMesh(Node node, Vector3 scale, Func<Node, MeshData?> geometry)
-    {
-        var source = geometry(node) ?? throw new InvalidOperationException($"Node '{node.Name}' has no CPU mesh for its collider.");
-        var mesh = new MeshData();
-        foreach (var vertex in source.Vertices) mesh.Vertices.Add(vertex with { Position = vertex.Position * scale });
-        mesh.Indices.AddRange(source.Indices);
-        if (scale.X * scale.Y * scale.Z < 0)
-            for (var index = 0; index < mesh.Indices.Count; index += 3)
-                (mesh.Indices[index + 1], mesh.Indices[index + 2]) = (mesh.Indices[index + 2], mesh.Indices[index + 1]);
-        return mesh;
     }
 }

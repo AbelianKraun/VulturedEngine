@@ -18,7 +18,7 @@ internal sealed partial class EditorApp
     private Collider2DEdit? _collider2DEdit;
     private readonly List<DebugLine2D> _collider2DLines = [];
 
-    private static bool HasCollider(Node? node) => node?.Components is { Body: not null } or { RigidBody2D: not null };
+    private static bool HasCollider(Node? node) => node?.Components is { Body: not null } or { Colliders: not null } or { RigidBody2D: not null };
 
     /// <summary>The Rigid body 2D, Character 2D and Joint 2D fields that need more than their type.</summary>
     private bool DrawPhysics2DField(ComponentType type, string name, JsonObject settings)

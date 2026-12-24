@@ -136,29 +136,31 @@ public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, 
                     && material.Root is not CustomMaterial && !material.Layers.Refracts)
                     meshes.Add(mesh);
             }
-            if (staticCollider)
-            {
-                var (scale, rotation, position) = Physics.PhysicsAuthoring.Pose(node);
-                var extent = Vector3.Abs(scale);
-                var radius = body!.Radius * Physics.PhysicsAuthoring.RadiusScale(body.Shape, extent);
-                var collider = body.Shape switch
-                {
-                    BodyShape.Box => (MeshData.Cube(), body.BoxSize * extent),
-                    BodyShape.Sphere => (MeshData.Sphere(radius: radius), Vector3.One),
-                    BodyShape.Capsule => (MeshData.Capsule(radius: radius, height: MathF.Max(2 * radius, body.Height * extent.Y)), Vector3.One),
-                    _ => (node.MeshRenderer?.Mesh?.Source, scale),
-                };
-                if (collider.Item1 is { } data)
-                {
-                    var transform = Matrix4x4.CreateScale(collider.Item2) * Matrix4x4.CreateFromQuaternion(body.OffsetRotation)
-                        * Matrix4x4.CreateTranslation(body.Offset * scale) * Matrix4x4.CreateFromQuaternion(rotation)
-                        * Matrix4x4.CreateTranslation(position);
-                    navigation.AddRange(new BakeMesh(node.Id, transform, [.. data.Vertices], [.. data.Indices],
-                        null, Vector3.One, Vector3.Zero, false, 0).Triangles());
-                }
-            }
+            if (body is { Motion: BodyMotion.Static })
+                foreach (var part in Physics.CompoundShapes.Of(node))
+                    if (part.Settings is { Enabled: true, IsTrigger: false }) AddCollider(part.Node, part.Settings);
 
             foreach (var child in node.Children) Visit(child, (inheritedStatic || child.Transient) && bakeStatic);
+        }
+
+        void AddCollider(Node node, ColliderSettings shape)
+        {
+            var (scale, rotation, position) = Physics.PhysicsAuthoring.Pose(node);
+            var extent = Vector3.Abs(scale);
+            var radius = shape.Radius * Physics.ColliderFit.RadiusScale(shape.Shape, extent);
+            var (data, size) = shape.Shape switch
+            {
+                BodyShape.Box => (MeshData.Cube(), shape.BoxSize * extent),
+                BodyShape.Sphere => (MeshData.Sphere(radius: radius), Vector3.One),
+                BodyShape.Capsule => (MeshData.Capsule(radius: radius, height: MathF.Max(2 * radius, shape.Height * extent.Y)), Vector3.One),
+                _ => (node.MeshRenderer?.Mesh?.Source, scale),
+            };
+            if (data is null) return;
+            var transform = Matrix4x4.CreateScale(size) * Matrix4x4.CreateFromQuaternion(shape.OffsetRotation)
+                * Matrix4x4.CreateTranslation(shape.Offset * scale) * Matrix4x4.CreateFromQuaternion(rotation)
+                * Matrix4x4.CreateTranslation(position);
+            navigation.AddRange(new BakeMesh(node.Id, transform, [.. data.Vertices], [.. data.Indices],
+                null, Vector3.One, Vector3.Zero, false, 0).Triangles());
         }
     }
 }

@@ -45,6 +45,7 @@ internal sealed class PhysicsQueries(ProjectAssets assets)
         };
         var swept = new List<RaycastHit>();
         var overlaps = new List<PhysicsBody>();
+        var touched = new List<PhysicsCollider>();
         var rotation = Quaternion.Normalize(query.Rotation);
         switch (query.Kind)
         {
@@ -52,9 +53,9 @@ internal sealed class PhysicsQueries(ProjectAssets assets)
             case PhysicsQueryKind.SphereCast: world.SphereCastAll(query.Origin, query.Radius, query.Direction, query.MaxDistance, swept, filter); break;
             case PhysicsQueryKind.CapsuleCast: world.CapsuleCastAll(query.Origin, query.End, query.Radius, query.Direction, query.MaxDistance, swept, filter); break;
             case PhysicsQueryKind.BoxCast: world.BoxCastAll(query.Origin, query.HalfExtents, rotation, query.Direction, query.MaxDistance, swept, filter); break;
-            case PhysicsQueryKind.OverlapSphere: world.OverlapSphere(query.Origin, query.Radius, overlaps, filter); break;
-            case PhysicsQueryKind.OverlapCapsule: world.OverlapCapsule(query.Origin, query.End, query.Radius, overlaps, filter); break;
-            case PhysicsQueryKind.OverlapBox: world.OverlapBox(query.Origin, query.HalfExtents, rotation, overlaps, filter); break;
+            case PhysicsQueryKind.OverlapSphere: world.OverlapSphere(query.Origin, query.Radius, overlaps, filter); world.OverlapSphereColliders(query.Origin, query.Radius, touched, filter); break;
+            case PhysicsQueryKind.OverlapCapsule: world.OverlapCapsule(query.Origin, query.End, query.Radius, overlaps, filter); world.OverlapCapsuleColliders(query.Origin, query.End, query.Radius, touched, filter); break;
+            case PhysicsQueryKind.OverlapBox: world.OverlapBox(query.Origin, query.HalfExtents, rotation, overlaps, filter); world.OverlapBoxColliders(query.Origin, query.HalfExtents, rotation, touched, filter); break;
             case PhysicsQueryKind.Closest:
             {
                 var target = Body(query.Target ?? throw new ArgumentException("Closest needs a target body ID."));
@@ -65,8 +66,9 @@ internal sealed class PhysicsQueries(ProjectAssets assets)
         return new
         {
             hits = swept.Select(hit => new { body = Describe(hit.Body), hit.Distance,
-                point = SceneEditing.Components(hit.Point), normal = SceneEditing.Components(hit.Normal), surface = hit.Surface?.Key }).ToArray(),
+                point = SceneEditing.Components(hit.Point), normal = SceneEditing.Components(hit.Normal), surface = hit.Surface?.Key, collider = hit.ColliderName }).ToArray(),
             overlaps = overlaps.Select(Describe).ToArray(),
+            colliders = touched.Select(collider => new { nodeId = collider.Node?.Id, name = collider.Name, index = collider.Part }).ToArray(),
         };
 
         PhysicsBody Body(Guid id) => world.Bodies.FirstOrDefault(body => body.Tag is Node node && node.Id == id)

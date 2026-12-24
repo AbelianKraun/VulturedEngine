@@ -163,8 +163,162 @@ public sealed class PhysicsBody
     /// <summary>Does nothing in the browser.</summary>
     public void Sleep() { }
 
-    private void Write(BodySettings settings) => Node.Components = Node.Components! with { Body = settings };
+    /// <summary>The component's value: nothing weighs the shapes in the browser.</summary>
+    public float Mass { get => Settings.Mass; set => Write(Settings with { Mass = value }); }
+    /// <summary>The component's value, or 0 when the body has an explicit mass.</summary>
+    public float Density { get => Settings.Density; set => Write(Settings with { Density = value }); }
+
+    private readonly List<PhysicsCollider> _colliders = [];
+    private long _edits = -1;
+
+    /// <summary>The shapes of the body, as on desktop: its own first, then those of the Colliders components on its node and the nodes below.</summary>
+    public IReadOnlyList<PhysicsCollider> Colliders
+    {
+        get
+        {
+            if (_edits == Node.Edits) return _colliders;
+            _edits = Node.Edits;
+            var known = _colliders.ToArray();
+            _colliders.Clear();
+            foreach (var part in CompoundShapes.Of(Node))
+                _colliders.Add(known.FirstOrDefault(collider => collider.Is(part)) ?? new PhysicsCollider(this, part));
+            return _colliders;
+        }
+    }
+
+    /// <summary>The first shape called <paramref name="name"/>, or null.</summary>
+    public PhysicsCollider? FindCollider(string name) => Colliders.FirstOrDefault(collider => collider.Name == name);
+
+    /// <summary>Adds a shape to the Colliders component of the node.</summary>
+    public PhysicsCollider AddCollider(ColliderSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (settings.Problem is { } problem) throw new ArgumentException(problem, nameof(settings));
+        Node.Components = Node.Components! with { Colliders = new() { Shapes = [.. Node.Components.Colliders?.Shapes ?? [], settings] } };
+        return Colliders.Last(collider => collider.Node == Node);
+    }
+
+    internal void Write(BodySettings settings) => Node.Components = Node.Components! with { Body = settings };
 
     public Vector3 Position => Node.WorldMatrix.Translation;
     public Quaternion Rotation => Matrix4x4.Decompose(Node.WorldMatrix, out _, out var rotation, out _) ? rotation : Quaternion.Identity;
+}
+
+/// <summary>
+/// One shape of a <see cref="PhysicsBody"/> in the browser, with the members of the desktop's that queries, triggers and the
+/// character controller use. Changes write the component that describes it.
+/// </summary>
+public sealed class PhysicsCollider
+{
+    private int _index;
+    private ColliderSettings _settings;
+
+    internal PhysicsCollider(PhysicsBody body, CompoundShapes.Part part) => (Body, Node, _index, _settings) = (body, part.Node, part.Index, part.Settings);
+
+    public PhysicsBody Body { get; }
+    /// <summary>The node whose component describes the shape, which may be below the node of the body.</summary>
+    public Node Node { get; }
+    /// <summary>Free slot for the caller.</summary>
+    public object? Tag { get; set; }
+    public bool IsDestroyed { get; private set; }
+
+    /// <summary>Whether a component still describes this shape; when it does, the handle takes what it says now.</summary>
+    internal bool Is(CompoundShapes.Part part)
+    {
+        if (IsDestroyed || part.Node != Node || part.Index != _index) return false;
+        _settings = part.Settings;
+        return true;
+    }
+
+    private ColliderSettings Settings
+    {
+        get
+        {
+            _ = Body.Colliders;
+            ObjectDisposedException.ThrowIf(IsDestroyed || !Body.Colliders.Contains(this), this);
+            return _settings;
+        }
+    }
+
+    public string? Name { get => Settings.Name is { Length: > 0 } name ? name : Node.Name; set => Write(Settings with { Name = value }); }
+    public bool Enabled { get => Settings.Enabled; set => Write(Settings with { Enabled = value }); }
+    public bool IsTrigger { get => Settings.IsTrigger; set => Write(Settings with { IsTrigger = value }); }
+    public int? Layer { get => Settings.Layer; set => Write(Settings with { Layer = value }); }
+    public string? Surface { get => Settings.Surface; set => Write(Settings with { Surface = string.IsNullOrEmpty(value) ? null : value }); }
+
+    /// <summary>In the space of the body, grown with the scale of its node as on desktop.</summary>
+    public Vector3 Offset
+    {
+        get => Pose is var pose ? pose.Position + Vector3.Transform(Settings.Offset * pose.Scale, pose.Rotation) : default;
+        set => Write(Settings with { Offset = Vector3.Transform(value - Pose.Position, Quaternion.Conjugate(Pose.Rotation)) / Pose.Scale });
+    }
+
+    public Quaternion OffsetRotation
+    {
+        get => Pose.Rotation * Settings.OffsetRotation;
+        set => Write(Settings with { OffsetRotation = Quaternion.Conjugate(Pose.Rotation) * Quaternion.Normalize(value) });
+    }
+
+    /// <summary>The geometry with the scale of its node. A box, a sphere or a capsule can be assigned.</summary>
+    /// <exception cref="NotSupportedException">On assigning a mesh: set the shape in the component, which takes the mesh the node draws.</exception>
+    public ColliderShape Shape
+    {
+        get => ColliderGeometry.Shape(Node, Settings, Pose.Scale, static node => node.MeshRenderer?.Mesh?.Source, ConvexDecomposition.Cached);
+        set
+        {
+            var extent = Vector3.Abs(Pose.Scale);
+            Write(value switch
+            {
+                ColliderShape.Box box => Settings with { Shape = BodyShape.Box, BoxSize = box.Size / extent },
+                ColliderShape.Sphere sphere => Settings with { Shape = BodyShape.Sphere, Radius = sphere.Radius / ColliderFit.RadiusScale(BodyShape.Sphere, extent) },
+                ColliderShape.Capsule capsule => Settings with
+                {
+                    Shape = BodyShape.Capsule, Radius = capsule.Radius / ColliderFit.RadiusScale(BodyShape.Capsule, extent), Height = capsule.Height / extent.Y,
+                },
+                _ => throw new NotSupportedException("The browser takes the mesh of a collider from its node."),
+            });
+        }
+    }
+
+    /// <summary>Takes the shape out of its component, or leaves the Body component without a shape of its own.</summary>
+    public void Destroy()
+    {
+        if (IsDestroyed) return;
+        _ = Settings;
+        var components = Node.Components!;
+        if (_index < 0) Body.Write(components.Body! with { Shape = BodyShape.None });
+        else
+        {
+            var shapes = components.Colliders!.Shapes;
+            foreach (var other in Body.Colliders)
+                if (other.Node == Node && other._index > _index) other._index--;
+            Node.Components = components with { Colliders = shapes.Length == 1 ? null : new() { Shapes = [.. shapes[.._index], .. shapes[(_index + 1)..]] } };
+        }
+        IsDestroyed = true;
+    }
+
+    private (Vector3 Scale, Quaternion Rotation, Vector3 Position) Pose
+    {
+        get
+        {
+            var scale = Matrix4x4.Decompose(Body.Node.WorldMatrix, out var grown, out _, out _) ? grown : Vector3.One;
+            return CompoundShapes.TryPose(Node, CompoundShapes.ToBody(Node, Body.Node), scale, out var pose) is { } problem ? throw new InvalidOperationException(problem) : pose;
+        }
+    }
+
+    private void Write(ColliderSettings settings)
+    {
+        var components = Node.Components!;
+        _settings = settings;
+        if (_index < 0)
+        {
+            if (!settings.Enabled || settings.Layer is not null || settings.Name is not null)
+                throw new NotSupportedException("The browser cannot switch off, name or give a layer to the shape of a Body component. Give the body the shape None and put the shape in a Colliders component.");
+            Body.Write(settings.To(components.Body!));
+            return;
+        }
+        var shapes = components.Colliders!.Shapes.ToArray();
+        shapes[_index] = settings;
+        Node.Components = components with { Colliders = new() { Shapes = shapes } };
+    }
 }

@@ -6,7 +6,7 @@ namespace Vultured.Editor;
 
 internal sealed partial class EditorApp
 {
-    private sealed record ColliderEdit(Guid Node, BodySettings Initial, Vector3 Scale, Quaternion Rotation, ColliderGizmoDrag Drag)
+    private sealed record ColliderEdit(Guid Node, int Part, ColliderSettings Initial, Vector3 Scale, Quaternion Rotation, ColliderGizmoDrag Drag)
     {
         public bool Changed { get; set; }
     }
@@ -15,65 +15,83 @@ internal sealed partial class EditorApp
     private ColliderGizmoMode _colliderMode = ColliderGizmoMode.Resize;
     private ColliderEdit? _colliderEdit;
     private readonly List<DebugLine> _colliderLines = [];
-    private readonly Dictionary<Guid, (MeshData Source, BodyShape Kind, Vector3 Scale, ColliderShape Shape, DebugLine[] Outline)> _colliderMeshes = [];
+    /// <summary>The outline of a mesh collider, in the space of its node; of convex pieces, one for each hull.</summary>
+    private sealed record ColliderOutline(MeshData Source, BodyShape Kind, ConvexDecompositionSettings? Decomposition, Vector3 Scale, ColliderShape Shape, DebugLine[][] Pieces);
 
-    private void DrawColliderTools()
+    // By node, then by the place of the shape in its Colliders component.
+    private readonly Dictionary<Guid, Dictionary<int, ColliderOutline>> _colliderMeshes = [];
+
+    /// <summary>The shape with the handles: its place in the node's Colliders component, or -1 for the one of the Body component.</summary>
+    private int _colliderPart = -1;
+
+    /// <summary>The shapes that the components of a node describe itself.</summary>
+    private static (int Part, ColliderSettings Settings)[] NodeColliders(Node node)
     {
-        EditorWidgets.CheckProperty("Collider gizmo", ref _showColliderHandles);
-        if (_showColliderHandles) EnumCombo("Collider tool", ref _colliderMode);
+        var own = node.Components?.Body is { Shape: not BodyShape.None } body ? new[] { (-1, ColliderSettings.Of(body)) } : [];
+        return [.. own, .. (node.Components?.Colliders?.Shapes ?? []).Select((shape, index) => (index, shape))];
     }
+
+    private int ActiveCollider((int Part, ColliderSettings Settings)[] shapes) =>
+        shapes.Any(shape => shape.Part == _colliderPart) || shapes.Length == 0 ? _colliderPart : shapes[0].Part;
+
+    private static void SetCollider(Node node, int part, ColliderSettings settings) => node.Components = part < 0
+        ? node.Components! with { Body = settings.To(node.Components.Body!) }
+        : node.Components! with { Colliders = new() { Shapes = [.. node.Components.Colliders!.Shapes.Select((shape, index) => index == part ? settings : shape)] } };
 
     private bool DrawCollider(Node node, Vector2 mouse, Vector2 windowSize, bool overView, bool handles)
     {
-        if (node.Components?.Body is not { } settings) return false;
-        if (!Matrix4x4.Decompose(node.WorldMatrix, out var scale, out var rotation, out var position)
+        var shapes = NodeColliders(node);
+        if (shapes.Length == 0 || !Matrix4x4.Decompose(node.WorldMatrix, out var scale, out var rotation, out var position)
             || MathF.Min(MathF.Abs(scale.X), MathF.Min(MathF.Abs(scale.Y), MathF.Abs(scale.Z))) < 0.0001f) return false;
 
-        var source = node.MeshRenderer?.Mesh?.Source;
-        ColliderShape shape;
-        DebugLine[]? outline = null;
-        if (settings.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh)
+        var active = ActiveCollider(shapes);
+        var captured = false;
+        foreach (var (part, settings) in shapes)
         {
-            if (source is null) return false;
-            if (!_colliderMeshes.TryGetValue(node.Id, out var cached) || cached.Source != source || cached.Scale != scale || cached.Kind != settings.Shape)
+            DebugLine[][]? pieces = null;
+            ColliderShape shape;
+            if (settings.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh or BodyShape.ConvexPieces)
             {
-                var meshShape = PhysicsAuthoring.Shape(node, settings, scale, _ => source);
-                cached = (source, settings.Shape, scale, meshShape, PhysicsDebugDraw.MeshOutline(meshShape));
-                _colliderMeshes[node.Id] = cached;
+                if (MeshCollider(node, part, settings, scale) is not { } mesh) continue;
+                (shape, pieces) = (mesh.Shape, mesh.Pieces);
             }
-            shape = cached.Shape;
-            outline = cached.Outline;
+            else shape = ColliderGeometry.Shape(node, settings, scale, static _ => null, ConvexDecomposition.Cached);
+            var center = position + Vector3.Transform(settings.Offset * scale, rotation);
+            var orientation = rotation * Quaternion.Normalize(settings.OffsetRotation);
+            var held = handles && part == active;
+            if (_showComponentGizmos || handles)
+                for (var piece = 0; piece < (pieces?.Length ?? 1); piece++)
+                {
+                    _colliderLines.Clear();
+                    PhysicsDebugDraw.AddShape(shape, center, orientation, _colliderLines, pieces?[piece]);
+                    var color = settings.Shape == BodyShape.ConvexPieces && _colorHulls ? HullColor(piece) : ColliderColor;
+                    if (!settings.Enabled) color.W = 0.2f;
+                    else if (handles && !held) color.W = 0.5f;
+                    foreach (var line in _colliderLines) DebugDraw.Line(line.From, line.To, color);
+                }
+            if (held && _showColliderHandles && Editing) captured = DrawColliderHandles(node, part, settings, shape, (scale, rotation), center, orientation, mouse, windowSize, overView);
         }
-        else shape = PhysicsAuthoring.Shape(node, settings, scale, _ => null);
+        return captured;
+    }
 
-        var localRotation = Quaternion.Normalize(settings.OffsetRotation);
-        var center = position + Vector3.Transform(settings.Offset * scale, rotation);
-        var orientation = rotation * localRotation;
-        if (_showComponentGizmos || handles)
-        {
-            _colliderLines.Clear();
-            PhysicsDebugDraw.AddShape(shape, center, orientation, _colliderLines, outline);
-            foreach (var line in _colliderLines)
-                DebugDraw.Line(line.From, line.To, ColliderColor);
-        }
-        if (!handles || !_showColliderHandles || !Editing) return false;
-
-        var gizmo = new ColliderGizmo(_viewCamera, windowSize, shape, center, orientation, rotation, _colliderMode);
+    private bool DrawColliderHandles(Node node, int part, ColliderSettings settings, ColliderShape shape, (Vector3 Scale, Quaternion Rotation) pose,
+        Vector3 center, Quaternion orientation, Vector2 mouse, Vector2 windowSize, bool overView)
+    {
+        var gizmo = new ColliderGizmo(_viewCamera, windowSize, shape, center, orientation, pose.Rotation, _colliderMode);
         var ray = _viewCamera.ScreenPointToRay(mouse, windowSize);
         var hover = overView ? gizmo.Pick(ray, 8 * Scale) : null;
         if (_colliderEdit is null && hover is { } handle && ImGui.IsMouseClicked(ImGuiMouseButton.Left)
             && gizmo.BeginDrag(handle, ray) is { } drag)
-            _colliderEdit = new(node.Id, settings, scale, rotation, drag);
+            _colliderEdit = new(node.Id, part, settings, pose.Scale, pose.Rotation, drag);
 
-        if (_colliderEdit is { } edit && edit.Drag.TryDelta(ray, out var delta))
+        if (_colliderEdit is { } edit && edit.Part == part && edit.Drag.TryDelta(ray, out var delta))
         {
             var updated = delta == 0 ? edit.Initial : DragCollider(edit, delta);
             if (updated != settings)
             {
                 Try(() =>
                 {
-                    MutateNode($"Edit collider of {node.Name}", node,
-                        () => node.Components = node.Components! with { Body = updated }, mergeUndo: edit.Changed);
+                    MutateNode($"Edit collider of {node.Name}", node, () => SetCollider(node, part, updated), mergeUndo: edit.Changed);
                     edit.Changed = true;
                 });
             }
@@ -82,7 +100,26 @@ internal sealed partial class EditorApp
         return _colliderEdit is not null;
     }
 
-    private static BodySettings DragCollider(ColliderEdit edit, float delta)
+    /// <summary>The outline of a mesh collider, or null without a mesh and while a mesh is being split.</summary>
+    private ColliderOutline? MeshCollider(Node node, int part, ColliderSettings settings, Vector3 scale)
+    {
+        if (node.MeshRenderer?.Mesh?.Source is not { } source) return null;
+        if (!_colliderMeshes.TryGetValue(node.Id, out var outlines)) _colliderMeshes[node.Id] = outlines = [];
+        if (outlines.TryGetValue(part, out var cached) && cached.Source == source && cached.Scale == scale && cached.Kind == settings.Shape
+            && cached.Decomposition == settings.Decomposition) return cached;
+        IReadOnlyList<MeshData> hulls = [];
+        if (settings.Shape == BodyShape.ConvexPieces)
+        {
+            // While a change of the settings is worked out, the hulls of the last ones stay.
+            if (Hulls(source, settings.Decomposition) is not { } split) return cached is { Kind: BodyShape.ConvexPieces } && cached.Source == source && cached.Scale == scale ? cached : null;
+            hulls = split;
+        }
+        var shape = ColliderGeometry.Shape(node, settings, scale, _ => source, (_, _) => hulls);
+        return outlines[part] = new(source, settings.Shape, settings.Decomposition, scale, shape,
+            shape is ColliderShape.ConvexPieces pieces ? [.. pieces.Hulls.Select(PhysicsDebugDraw.HullOutline)] : [PhysicsDebugDraw.MeshOutline(shape)]);
+    }
+
+    private static ColliderSettings DragCollider(ColliderEdit edit, float delta)
     {
         var settings = edit.Initial;
         var drag = edit.Drag;
@@ -92,7 +129,7 @@ internal sealed partial class EditorApp
             return settings with { OffsetRotation = drag.LocalRotation(edit.Rotation, settings.OffsetRotation, delta) };
 
         var extent = Vector3.Abs(edit.Scale);
-        var radiusScale = PhysicsAuthoring.RadiusScale(settings.Shape, extent);
+        var radiusScale = ColliderFit.RadiusScale(settings.Shape, extent);
         return settings.Shape switch
         {
             BodyShape.Box => settings with
@@ -109,7 +146,7 @@ internal sealed partial class EditorApp
         };
     }
 
-    private static BodySettings ResizeCapsule(BodySettings settings, ColliderGizmoDrag drag, float delta, float heightScale, float radiusScale)
+    private static ColliderSettings ResizeCapsule(ColliderSettings settings, ColliderGizmoDrag drag, float delta, float heightScale, float radiusScale)
     {
         // Use the effective capsule so the drag starts at the displayed end, even when radial scaling has collapsed it.
         var radius = settings.Radius * radiusScale;

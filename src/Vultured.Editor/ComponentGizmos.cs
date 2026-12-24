@@ -78,8 +78,9 @@ internal sealed partial class EditorApp
             if (node.Components?.Body is { } body)
             {
                 Icon(Vector3.Transform(body.Offset, world), OverlayIcon.Collider, ColliderColor, node.Id, -18);
-                if (node != colliderWithHandles) DrawCollider(node, mouse - origin, size, overView: false, handles: false);
             }
+            if (node.Components is { Body: not null } or { Colliders: not null } && node != colliderWithHandles)
+                DrawCollider(node, mouse - origin, size, overView: false, handles: false);
             if (node.Components?.RigidBody2D is not null)
             {
                 Icon(world.Translation, OverlayIcon.Collider, ColliderColor, node.Id, -18);

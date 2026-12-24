@@ -44,14 +44,17 @@ public sealed unsafe partial class PhysicsBody
         var volume = 0f;
         foreach (var collider in _colliders)
         {
-            if (collider.IsTrigger) continue;
-            var geometry = PxShape_getGeometry(collider.Native);
-            var pose = PxShape_getLocalPose(collider.Native);
-            PxBounds3 box;
-            PxGeometryQuery_computeGeomBounds(&box, geometry, &pose, 0, 1, default);
-            min = Vector3.Min(min, box.minimum);
-            max = Vector3.Max(max, box.maximum);
-            volume += PxMassProperties_new_2(geometry).mass; // At a density of one.
+            if (!collider.IsSolid) continue;
+            foreach (PxShape* native in collider.Natives)
+            {
+                var geometry = PxShape_getGeometry(native);
+                var pose = PxShape_getLocalPose(native);
+                PxBounds3 box;
+                PxGeometryQuery_computeGeomBounds(&box, geometry, &pose, 0, 1, default);
+                min = Vector3.Min(min, box.minimum);
+                max = Vector3.Max(max, box.maximum);
+                volume += PxMassProperties_new_2(geometry).mass; // At a density of one.
+            }
         }
         return volume > 0 ? ((min + max) * 0.5f, (max - min) * 0.5f, volume) : default;
     }
