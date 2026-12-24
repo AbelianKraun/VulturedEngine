@@ -95,7 +95,7 @@ public sealed class ComponentCoverageTests : IDisposable
     }
 
     [Fact]
-    public void An_export_carries_the_material_of_a_cable_the_tiers_and_the_surface_of_a_tile()
+    public void An_export_carries_the_material_of_a_cable()
     {
         File.WriteAllText(Path.Combine(_project.Assets, "Rope.material.json"), """{ "name": "Rope" }""");
         _project.Edit("Main", null, scene =>
