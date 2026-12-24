@@ -665,7 +665,8 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     private readonly Dictionary<string, Mesh?> _splineMeshes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CubeTexture> _cubes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Tileset> _tilesets = new(StringComparer.Ordinal);
-    private readonly Func<string, LightProfile> _profiles = LightProfile.Cached(assets.Open);
+    // One for all scenes of a game: a view takes only so many different profiles, and tells them apart by their object.
+    private readonly Func<string, LightProfile> _profiles = sharedMaterialOwner?._profiles ?? LightProfile.Cached(assets.Open);
     private readonly Dictionary<string, EnvironmentMap> _skyboxes = new(StringComparer.Ordinal);
     private readonly ConditionalWeakTable<Node, AnimatorBinding> _instances = new();
     private readonly Dictionary<string, ImportedModel> _imported = new(StringComparer.Ordinal);

@@ -72,9 +72,9 @@ One view shows up to 16 different profiles. Any number of lights can share one. 
 - Select an object with a **Mesh renderer** and turn on **Own light channels** to give it channels that differ from its layers.
 - **Scene → Fog light channels** sets the channels of the fog.
 - Drag an `.ies` file into **Assets**, or use **Import**. The preview draws the shape of the light, with its candela, lumens and beam angle. A file that cannot be read is refused with the reason.
-- Pick the file, or a built-in profile, in the **Profile** field of a point or spot light. **Use profile intensity** appears below it.
+- Pick the file, or a built-in profile, in the **Light profile (IES)** field of a point or spot light. **Use the profile's candela** appears below it.
 
-An export packs the profiles that its scenes use. List a profile that only a script loads in the `extraAssets` of `build_export`.
+An export packs the profiles that its scenes use and the ones a script names in full, such as `"Lamps/Bollard.ies"`. List a profile whose name a script puts together while the game runs in the `extraAssets` of `build_export`.
 
 ```powershell
 & $editor call $project asset_import_light_profile '{"source":"C:/Lamps/Bollard.ies"}'

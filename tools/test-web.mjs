@@ -203,7 +203,7 @@ const player = await startPlayer(await createRuntime(), {
         lightImageLayers.push(layer);
     },
     addMesh(vertices, indices) {
-        assert.equal(vertices.byteLength % 72, 0);
+        assert.equal(vertices.byteLength % 76, 0);
         assert.equal(indices.byteLength % 12, 0);
         meshes.set(nextId, vertices.byteLength);
         return nextId++;
@@ -211,7 +211,7 @@ const player = await startPlayer(await createRuntime(), {
     releaseMesh(id) { assert.ok(meshes.delete(id)); },
     updateMesh(id, vertices, indices) {
         assert.ok(meshes.has(id));
-        assert.equal(vertices.byteLength % 72, 0);
+        assert.equal(vertices.byteLength % 76, 0);
         assert.equal(indices.byteLength % 12, 0);
         meshes.set(id, vertices.byteLength);
         meshUpdates.set(id, (meshUpdates.get(id) ?? 0) + 1);
@@ -1066,8 +1066,8 @@ const meshesBefore = new Set(meshes.keys());
 key("X");
 const scriptMeshes = [...meshes.keys()].filter(id => !meshesBefore.has(id));
 assert.equal(scriptMeshes.length, 2, "The ribbon and the tower each upload once.");
-const ribbonMesh = scriptMeshes.find(id => meshes.get(id) === 25 * 9 * 72);
-const towerMesh = scriptMeshes.find(id => meshes.get(id) === 24 * 72);
+const ribbonMesh = scriptMeshes.find(id => meshes.get(id) === 25 * 9 * 76);
+const towerMesh = scriptMeshes.find(id => meshes.get(id) === 24 * 76);
 assert.ok(ribbonMesh && towerMesh, "The uploads hold the 25 x 9 ribbon grid and the copy of the 24-vertex cube.");
 const ribbonDraw = () => submissions.find(draw => draw.mesh === ribbonMesh);
 const towerDraw = () => submissions.find(draw => draw.mesh === towerMesh);

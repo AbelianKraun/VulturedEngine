@@ -44,6 +44,14 @@ public sealed class ComponentCoverageTests : IDisposable
         { "forceZone", "followWind", "true", "false" },
         { "body", "surface", "\"Wood.surfacetype\"", "\"Ice.surfacetype\"" },
         { "character2D", "moveSpeed", "3", "7" },
+        { "body", "density", "500", "900" },
+        { "colliders", "shapes", """[{"shape":"Sphere","radius":2}]""", """[{"shape":"Capsule","surface":"Wood.surfacetype"},{"name":"Lid","isTrigger":true}]""" },
+        { "pointLight", "profile", "\"builtin:NarrowSpot\"", "\"builtin:WallWasher\"" },
+        { "pointLight", "channels", "3", "256" },
+        { "spotLight", "useProfileIntensity", "true", "false" },
+        { "directionalLight", "shadowChannels", "1", "6" },
+        { "meshRenderer", "lightChannels", "2", "4" },
+        { "water", "underwater", """{"caustics":0.5}""", """{"caustics":1.5,"density":3,"muffleSound":false}""" },
     };
 
     [Theory, MemberData(nameof(Fields))]
@@ -131,5 +139,18 @@ public sealed class ComponentCoverageTests : IDisposable
 
     private static JsonObject Settings(ComponentType type, string field, string value) => new() { [field] = JsonNode.Parse(value) };
     private static JsonNode? Read(ComponentType type, Node node, string field) => JsonSerializer.SerializeToNode(type.Get(node), type.Get(node)!.GetType(), Workspace.Json)![field];
-    private static void Same(string expected, JsonNode? actual) => Assert.Equal(expected, actual?.ToJsonString() ?? "null", ignoreCase: true);
+
+    /// <summary>An object may hold more than expected: the settings left at their defaults.</summary>
+    private static void Same(string expected, JsonNode? actual) => Same(JsonNode.Parse(expected), actual);
+
+    private static void Same(JsonNode? expected, JsonNode? actual)
+    {
+        if (expected is JsonObject fields) foreach (var (name, value) in fields) Same(value, actual![name]);
+        else if (expected is JsonArray items)
+        {
+            Assert.Equal(items.Count, actual!.AsArray().Count);
+            for (var index = 0; index < items.Count; index++) Same(items[index], actual[index]);
+        }
+        else Assert.Equal(expected?.ToJsonString(), actual?.ToJsonString(), ignoreCase: true);
+    }
 }
