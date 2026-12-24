@@ -18,6 +18,8 @@ public sealed class Cable
         public Node? BodyNode;
         public object? BodySettings;
         public ICableBody? Body;
+        /// <summary><see cref="Vultured.Node.Edits"/> when the search found nothing, which holds until a node changes.</summary>
+        public long? MissedAt;
     }
 
     private struct PinnedJoint
@@ -43,6 +45,7 @@ public sealed class Cable
     private CableSettings? _sleepsWith;
     private int _restsOn;
     private Vector3 _sleepAir;
+    private (bool Start, bool End) _sleepsHeld;
 
     private Mesh? _mesh;
     private Vertex[] _vertices = [];
@@ -176,8 +179,8 @@ public sealed class Cable
 
     /// <summary>
     /// Cuts the cable at the joint nearest to <paramref name="at"/>, a share of its length from the start. This cable keeps the
-    /// part at the start; the rest becomes a cable on a new node beside this one, which goes on moving as it did. A static
-    /// cable turns into two simulated ones.
+    /// part at the start; the rest becomes a cable on a new node beside this one, which goes on moving as it did. An end held
+    /// at a point of this cable's node stays held by that node. A static cable turns into two simulated ones.
     /// </summary>
     /// <returns>The node of the other half, or null when a single link was left, which then lets go of its end.</returns>
     public Node? Cut(float at = 0.5f)
@@ -277,14 +280,17 @@ public sealed class Cable
     private Node? Find(ref Grip grip, string? id)
     {
         if (id is null) return Node;
-        var root = Root;
         if (grip.Id != id) grip = new() { Id = id, Key = Guid.TryParse(id, out var key) ? key : default };
+        if (grip.MissedAt == Node.Edits) return null;
+        var root = Root;
         if (grip.Node is { } known && known.Id == grip.Key)
         {
             while (known.Parent is { } parent) known = parent;
             if (known == root) return grip.Node;
         }
-        return grip.Node = ElectricArcState.ResolveNode(root, id);
+        grip.Node = ElectricArcState.ResolveNode(root, id);
+        grip.MissedAt = grip.Node is null ? Node.Edits : null;
+        return grip.Node;
     }
 
     /// <summary>Where the settings put an end, and the node that holds it: null for a free end and for one whose node is gone.</summary>
@@ -420,9 +426,10 @@ public sealed class Cable
         var chain = _chain!;
         if (!ReferenceEquals(_sleepsWith, _checked)) return false;
         var at = Place(CableEnd.Start, out var holder);
-        if (holder is not null && !Rests(cables, 0, holder, at, ref _start)) return false;
+        // A node that held an end may have left the scene, or come back.
+        if (holder is not null != _sleepsHeld.Start || holder is not null && !Rests(cables, 0, holder, at, ref _start)) return false;
         at = Place(CableEnd.End, out holder);
-        if (holder is not null && !Rests(cables, chain.Links, holder, at, ref _end)) return false;
+        if (holder is not null != _sleepsHeld.End || holder is not null && !Rests(cables, chain.Links, holder, at, ref _end)) return false;
         for (var index = 0; index < _pins.Count; index++)
         {
             var pin = _pins[index];
@@ -494,6 +501,8 @@ public sealed class Cable
         if (_still < SleepSeconds) return;
         chain.Settle();
         (_sleepsWith, _sleepAir) = (_checked, AirAt(cables));
+        var (_, _, holdsStart, holdsEnd) = Ends();
+        _sleepsHeld = (holdsStart, holdsEnd);
         _contacts?.Gather(chain, seconds);
         _restsOn = _contacts?.Signature ?? 0;
     }
@@ -508,11 +517,20 @@ public sealed class Cable
     /// <summary>Breaks the cable when the last step pulled too hard.</summary>
     internal void CheckBreak()
     {
-        if (_chain is not { } chain || _checked is not { BreakTension: > 0 and var limit }) return;
+        // The script of a cable that broke before this one may have removed or changed it.
+        if (!Refresh() || _chain is not { } chain || _checked is not { BreakTension: > 0 and var limit }) return;
         var worst = 0;
         for (var link = 1; link < chain.Links; link++)
             if (chain.Tension[link] > chain.Tension[worst]) worst = link;
         if (!(chain.Tension[worst] > limit)) return;
+        if (chain.Links == 1 && _checked is { StartFree: true } or { EndFree: true })
+        {
+            // The last link has nothing left to part from but the end that holds it.
+            if (_checked is { StartFree: true, EndFree: true }) return;
+            Detach(_checked.StartFree ? CableEnd.End : CableEnd.Start);
+            Broken?.Invoke(null);
+            return;
+        }
         // Beside a held end the link itself goes; the joint that is held stays on its anchor.
         var other = CutAt(Math.Clamp(worst > 0 ? worst : 1, 1, Math.Max(1, chain.Links - 1)));
         Broken?.Invoke(other);
@@ -533,8 +551,8 @@ public sealed class Cable
         var piece = new Node($"{Node.Name} (cut)") { Visible = Node.Visible, LayerMask = Node.LayerMask, Tag = Node.Tag };
         (piece.Transform.Position, piece.Transform.Rotation, piece.Transform.Scale) = (Node.Transform.Position, Node.Transform.Rotation, Node.Transform.Scale);
         var rest = settings with { StartNode = null, StartFree = true, Segments = second.Links, Length = Sum(second.Rest), Mode = CableMode.Simulated };
-        // The new node stands still where a body carries this one away.
-        if (rest is { EndNode: null, EndFree: false } && Node.Components is { Body: not null } or { RigidBody2D: not null } or { Vehicle: not null })
+        // The new node stands still where a body or a script moves this one.
+        if (rest is { EndNode: null, EndFree: false })
             rest = rest with { EndNode = Node.Id.ToString(), EndNodeOffset = rest.EndOffset };
         piece.Components = new() { Cable = rest, MeshRenderer = Node.Components!.MeshRenderer, Surface = Node.Components.Surface };
         if (Node.MeshRenderer is { } renderer) piece.MeshRenderer!.CopyFrom(renderer);

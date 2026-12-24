@@ -92,8 +92,10 @@ if (App.Physics.Raycast(new Ray(muzzle, aim), 100, out var hit))
 
 ```csharp
 App.Surfaces.Types.Register("ice", new() { Friction = 0.02f, Footsteps = new() { Clips = ["ice.wav"] } });
-node.Components = node.Components! with { Body = node.Components!.Body! with { Surface = "ice" } };
+App.GetBody(node)!.Surface = "ice";
 ```
+
+`Surface` in the Body component is what a body starts with: set it before the node joins the scene. In a running scene set `Surface` of the body, as above. A 2D collider takes a new `Surface` as soon as its component changes.
 
 `Types.Get(name)` returns the type behind an asset key or a registered name. `Register` with a name already in use replaces the type for everything that carries it, friction and bounce included, from the next physics step: this is how a pond freezes. `Remove` brings the asset back.
 

@@ -68,6 +68,10 @@ public sealed unsafe partial class PhysicsWorld
         var (first, second) = (SurfaceOf(a, shapeA, point), SurfaceOf(b, shapeB, point));
         if (first is null && second is null) return;
         SurfaceContacts!.Add(SurfaceContact.Between(a, b, a.Tag as Node, b.Tag as Node, first, second, point, points[best].normal,
-            a.VelocityBefore(point), b.VelocityBefore(point), a.IsDynamic, b.IsDynamic));
+            a.VelocityBefore(point) + Belt(a, b, point), b.VelocityBefore(point) + Belt(b, a, point), a.IsDynamic, b.IsDynamic));
     }
+
+    /// <summary>How fast a conveyor moves the top of a body that stands still, for the one that rests on it.</summary>
+    private Vector3 Belt(PhysicsBody surface, PhysicsBody load, Vector3 point) => !surface.IsStatic && !surface.IsKinematic
+        ? Vector3.Zero : ForceZones.Belt(Zones.Items, ZoneTarget.Body, point, PhysicsLayers.Bit(load.Layer));
 }

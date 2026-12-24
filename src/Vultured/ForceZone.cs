@@ -173,8 +173,9 @@ internal sealed class ForceZones
     /// <paramref name="gravity"/> it already gets, times <paramref name="gravityScale"/>. Conveyors act through contacts instead, see <see cref="Belt"/>.
     /// </summary>
     /// <param name="layer">The layer bit of a body.</param>
+    /// <param name="windLayers">The layers of its node, for the Wind zones that a zone which follows the wind passes on.</param>
     internal static ZonePush Push(IReadOnlyList<ForceZone> zones, ZoneTarget target, Vector3 position,
-        Vector3 velocity, Vector3 gravity, float seconds, float gravityScale = 1, uint layer = 0)
+        Vector3 velocity, Vector3 gravity, float seconds, float gravityScale = 1, uint layer = 0, uint windLayers = uint.MaxValue)
     {
         var pull = gravity;
         var change = Vector3.Zero;
@@ -188,7 +189,7 @@ internal sealed class ForceZones
             if (weight == 0) continue;
             switch (settings.Mode)
             {
-                case ForceZoneMode.Wind when settings.FollowWind: Follow(zone.Wind?.At(position, layer == 0 ? uint.MaxValue : layer) ?? Vector3.Zero); break;
+                case ForceZoneMode.Wind when settings.FollowWind: Follow(zone.Wind?.At(position, windLayers) ?? Vector3.Zero); break;
                 case ForceZoneMode.Wind: Accelerate(zone.Direction, settings.MaxSpeed); break;
                 case ForceZoneMode.Radial: Accelerate(zone.Outward(position), settings.MaxSpeed); break;
                 case ForceZoneMode.Gravity: Pull(zone.Direction); break;
@@ -286,14 +287,14 @@ internal sealed class CharacterDrift
     /// and the share of the walking speed that drag leaves.
     /// </returns>
     internal (Vector3 Drift, float Rise, float Stride) Step(IReadOnlyList<ForceZone> zones, Vector3 foot, float height,
-        float verticalSpeed, float gravity, float seconds, bool grounded)
+        float verticalSpeed, float gravity, float seconds, bool grounded, uint layers = uint.MaxValue)
     {
         var push = new ZonePush();
         var belt = Vector3.Zero;
         if (zones.Count > 0)
         {
             push = ForceZones.Push(zones, ZoneTarget.Character, foot + Vector3.UnitY * (height * 0.5f), _velocity with { Y = verticalSpeed },
-                new Vector3(0, gravity, 0), seconds);
+                new Vector3(0, gravity, 0), seconds, windLayers: layers);
             if (grounded) belt = ForceZones.Belt(zones, ZoneTarget.Character, foot) with { Y = 0 };
         }
         var change = push.Change + _pending;

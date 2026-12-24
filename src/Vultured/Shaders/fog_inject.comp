@@ -20,7 +20,7 @@ layout(std140, set = 1, binding = 3) uniform Fog {
     vec4 previousGrid; // previous near, previous log(far / near), history valid, number of volumes
     vec4 height;       // density, falloff, base height, noise strength
     vec4 albedoPhase;  // scattering albedo in RGB, anisotropy in A
-    vec4 windTime;     // noise velocity in xyz, simulation seconds in w
+    vec4 drift;        // how far the wind carried the noise in xyz
     vec4 jitter;
     Volume volumes[32];
 } fog;
@@ -57,7 +57,7 @@ float extinctionAt(vec3 p) {
     }
     density *= kept;
     if (density > 0.0 && fog.height.w > 0.0) {
-        vec3 advected = (p - fog.windTime.xyz * fog.windTime.w) * 0.25;
+        vec3 advected = (p - fog.drift.xyz) * 0.25;
         density *= 1.0 + fog.height.w * (2.0 * densityNoise(advected) - 1.0);
     }
     return min(density, 10.0);

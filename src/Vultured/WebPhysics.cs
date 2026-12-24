@@ -488,7 +488,7 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
         var stepOffset = MathF.Min(settings.StepOffset, height);
         var delta = Math.Min(seconds, 0.1f);
         if (Grounded && jump) _verticalSpeed = settings.JumpSpeed;
-        var (drift, rise, stride) = _drift.Step(physics.Zones, world, height, _verticalSpeed, -9.81f, delta, Grounded);
+        var (drift, rise, stride) = _drift.Step(physics.Zones, world, height, _verticalSpeed, -9.81f, delta, Grounded, node.LayerMask);
         _verticalSpeed += rise - 9.81f * delta;
         var motion = new Vector3(velocity.X * stride + drift.X, _verticalSpeed, velocity.Z * stride + drift.Z) * delta;
         var steps = (int)Math.Clamp(MathF.Ceiling(motion.Length() / (radius * 0.4f)), 1, 128);
@@ -513,7 +513,7 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
             if (step.Y < 0 && physics.ProbeFloor(world + Vector3.UnitY * 0.02f, 0.02f - step.Y, node) is { } floor &&
                 floor.Normal.Y >= MathF.Cos(settings.SlopeLimit * MathF.PI / 180))
             {
-                _hits[floor.Node] = new(floor.Point, floor.Normal, 0, Vector3.Zero);
+                _hits[floor.Node] = new(floor.Point, floor.Normal, 0, Vector3.Zero) { Surface = floor.Surface, OwnSurface = OwnSurface };
                 world.Y = floor.Point.Y;
                 _floor = world.Y;
                 Grounded = true;
@@ -563,9 +563,18 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
                 if (_hits.ContainsKey(other)) continue;
                 var point = physics.ClosestPoint(other, center, radius);
                 var away = center - point;
-                _hits.Add(other, new(point, away.LengthSquared() > 1e-10f ? Vector3.Normalize(away) : Vector3.UnitY, 0, Vector3.Zero));
+                _hits.Add(other, new(point, away.LengthSquared() > 1e-10f ? Vector3.Normalize(away) : Vector3.UnitY, 0, Vector3.Zero)
+                {
+                    Surface = SurfaceOf(other, center, point), OwnSurface = OwnSurface,
+                });
             }
     }
+
+    private SurfaceType? OwnSurface => physics.Surfaces.Get(node.Components?.Body?.Surface);
+
+    /// <summary>What <paramref name="other"/> is made of where the character touches it: of a tilemap, the tile there.</summary>
+    private SurfaceType? SurfaceOf(Node other, Vector3 center, Vector3 point) => other.Components?.Body is { } body ? physics.Surfaces.Get(body.Surface)
+        : physics.Raycast(new Ray(center, point - center), Vector3.Distance(center, point) + 0.05f, ignore: node) is { } hit && hit.Node == other ? hit.Surface : null;
 
     private bool Overlaps(Vector3 feet, float radius, float bottom, float top) =>
         Spheres(feet, radius, bottom, top).Any(center => Solids(center, radius).Count > 0);

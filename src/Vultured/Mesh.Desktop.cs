@@ -133,11 +133,18 @@ public sealed partial class Mesh
     /// <summary>Frees the GPU copy. Drawing the mesh uploads it again.</summary>
     internal void ReleaseCopies()
     {
-        Dispose();
+        FreeBuffers();
         (_vertices, _indices, _frames, _uploadedVersion) = (null, null, null, -1);
     }
 
     public void Dispose()
+    {
+        // The renderer also lets go of a hosted mesh, a frame after its component did.
+        if (IsHosted) ReleaseCopies();
+        else FreeBuffers();
+    }
+
+    private void FreeBuffers()
     {
         _vertices?.Dispose();
         _indices?.Dispose();

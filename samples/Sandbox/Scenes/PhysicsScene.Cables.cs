@@ -48,7 +48,7 @@ internal sealed partial class PhysicsScene
 
 /// <summary>
 /// Hangs cables with <c>Scene.CreateCable</c> and drives them through <c>App.GetCable</c>. Y opens the yard or goes back,
-/// G winds the winch in or out and J cuts the rope over the bar where it lies on it.
+/// G winds the winch in or out. J cuts the rope over the bar where it lies on it, then a wire.
 /// </summary>
 internal sealed class CableYard : KeyScript
 {
@@ -61,6 +61,7 @@ internal sealed class CableYard : KeyScript
 
     private readonly List<Node> _built = [];
     private Cable _bar = null!;
+    private Cable? _wire;
     private Node _drum = null!;
     private (Vector3 Position, float Yaw, float Pitch) _view;
 
@@ -82,7 +83,11 @@ internal sealed class CableYard : KeyScript
             Winch.Length = Winch.Length == Out ? In : Out;
             Log.Info(FormattableString.Invariant($"Cable demo: the winch goes to {Winch.Length:0.0} m, the rope pulls {Winch.Tension:0} N."));
         }
-        if (Pressed(Key.J) && !IsCut) Cut();
+        if (Pressed(Key.J))
+        {
+            if (!IsCut) Cut();
+            else if (_wire is not null) CutWire(_wire);
+        }
         // The drum turns as much as the rope it winds.
         _drum.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2 + Winch.CurrentLength / 0.25f) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2);
     }
@@ -104,7 +109,7 @@ internal sealed class CableYard : KeyScript
         }
         for (var span = 0; span + 1 < poles.Length; span++)
             foreach (var z in new[] { -0.4f, 0, 0.4f })
-                Hang("Wire", new(poles[span], 3.37f, -2.4f + z), new(poles[span + 1], 3.37f, -2.4f + z), new() { Mode = CableMode.Static, Slack = 0.15f + 0.1f * MathF.Abs(z), Radius = 0.018f }, black);
+                _wire = Hang("Wire", new(poles[span], 3.37f, -2.4f + z), new(poles[span + 1], 3.37f, -2.4f + z), new() { Mode = CableMode.Static, Slack = 0.15f + 0.1f * MathF.Abs(z), Radius = 0.018f }, black);
 
         Gantry(-4.6f, 1.3f);
         var crate = Block("Crate", orange, new(-3.6f, 1.5f, 0.6f), new(0.7f), new() { Motion = BodyMotion.Dynamic, Mass = 40, AngularDamping = 0.6f });
@@ -147,10 +152,18 @@ internal sealed class CableYard : KeyScript
         Log.Info(FormattableString.Invariant($"Cable demo: cut the rope into {_bar.Length:0.0} m and {App.GetCable(half)!.Length:0.0} m."));
     }
 
+    private void CutWire(Cable wire)
+    {
+        _wire = null;
+        _built.Add(wire.Cut()!);
+        Log.Info($"Cable demo: cut a wire, now {wire.Settings.Mode}.");
+    }
+
     private void Close()
     {
-        foreach (var node in _built) Scene.Root.Remove(node);
+        foreach (var node in _built) App.Destroy(node);
         _built.Clear();
+        Log.Info("Cable demo: Behaviour removed the yard.");
         (Scene.MainCamera.Position, Scene.MainCamera.Yaw, Scene.MainCamera.Pitch) = _view;
     }
 

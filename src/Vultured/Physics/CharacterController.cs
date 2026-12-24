@@ -142,7 +142,7 @@ public sealed unsafe class CharacterController
         var before = FootPosition;
         var wasGrounded = IsGrounded;
         var gravity = _world.Gravity.Y;
-        var (drift, rise, stride) = _drift.Step(_world.Zones.Items, before, Height, _verticalSpeed, gravity, seconds, wasGrounded);
+        var (drift, rise, stride) = _drift.Step(_world.Zones.Items, before, Height, _verticalSpeed, gravity, seconds, wasGrounded, (Tag as Node)?.LayerMask ?? uint.MaxValue);
         var horizontal = new Vector3(desiredVelocity.X, 0, desiredVelocity.Z) * stride;
         var change = horizontal - _horizontalVelocity;
         var maxChange = Options.AirAcceleration * seconds;

@@ -371,6 +371,82 @@ public sealed class CableTests
     }
 
     [PhysXFact]
+    public void A_crate_at_rest_on_a_rope_falls_when_the_anchor_leaves_the_scene()
+    {
+        using var stage = new ForceStage();
+        var hook = stage.Scene.Root.Add(new Node("Hook"));
+        hook.Transform.Position = new(0, 5, 0);
+        var crate = stage.Crate(new(0, 1.5f, 0), 40);
+        var rope = stage.App.GetCable(stage.Scene.CreateCable("Rope", new(0, 5, 0), new(0, 2, 0), new() { Slack = 0, StartNode = hook.Id.ToString(), EndNode = crate.Id.ToString(), EndNodeOffset = new(0, 0.5f, 0) }))!;
+        stage.Run(6);
+        Assert.True(rope.IsSleeping);
+
+        stage.App.Destroy(hook);
+        stage.Run(1);
+        Assert.True(crate.WorldMatrix.Translation.Y < 0, $"The crate is at {crate.WorldMatrix.Translation.Y}.");
+    }
+
+    [PhysXFact]
+    public void The_last_link_breaks_from_its_end_once()
+    {
+        using var stage = new ForceStage();
+        var rope = stage.App.GetCable(stage.Scene.CreateCable("Link", new(0, 3, 0), new(0, 2, 0), new() { Segments = 1, EndFree = true, BreakTension = 2 }))!;
+        var broken = 0;
+        rope.Broken += _ => broken++;
+        stage.Run(2);
+        Assert.Equal(1, broken);
+        Assert.True(rope.Settings.StartFree);
+        Assert.True(rope.Points[0].Y < 0);
+    }
+
+    [PhysXFact]
+    public void A_script_told_of_a_break_may_remove_the_other_cables()
+    {
+        using var stage = new ForceStage();
+        var nodes = new List<Node>();
+        for (var index = 0; index < 2; index++)
+        {
+            var crate = stage.Crate(new(index * 4, 1.5f, 0), 100);
+            var node = stage.Scene.CreateCable("Rope", new(index * 4, 5, 0), new(index * 4, 2, 0), new() { Slack = 0, EndNode = crate.Id.ToString(), EndNodeOffset = new(0, 0.5f, 0), BreakTension = 300 });
+            nodes.Add(node);
+        }
+        var broken = 0;
+        foreach (var node in nodes)
+            stage.App.GetCable(node)!.Broken += _ =>
+            {
+                broken++;
+                foreach (var other in nodes)
+                    if (other != node) other.Components = null;
+            };
+        stage.Run(1);
+        Assert.Equal(1, broken);
+    }
+
+    [PhysXFact]
+    public void Both_halves_of_a_cut_cable_follow_the_node_that_held_it()
+    {
+        using var stage = new ForceStage();
+        var node = stage.Scene.CreateCable("Rope", new(0, 3, 0), new(2, 3, 0), new() { Slack = 0.2f });
+        stage.Run(0.1f);
+        var half = stage.App.GetCable(stage.App.GetCable(node)!.Cut()!)!;
+        node.Transform.Position += new Vector3(0, 2, 0);
+        stage.Run(0.1f);
+        Assert.Equal(new(2, 5, 0), half.Points[^1]);
+    }
+
+    [Fact]
+    public void An_end_whose_node_is_missing_is_searched_again_only_after_a_change()
+    {
+        var scene = new Scene();
+        var hook = new Node("Hook");
+        hook.Transform.Position = new(0, 4, 0);
+        var node = scene.CreateCable("Wire", new(0, 2, 0), new(1, 2, 0), new() { Mode = CableMode.Static, EndNode = hook.Id.ToString() });
+        Assert.Equal(0, node.Runtime.Cable!.Points[^1].X); // It hangs down from its start.
+        scene.Root.Add(hook);
+        Assert.Equal(new(0, 4, 0), node.Runtime.Cable!.Points[^1]);
+    }
+
+    [PhysXFact]
     public void A_cable_at_rest_sleeps_until_what_it_lies_on_moves()
     {
         using var stage = new ForceStage();

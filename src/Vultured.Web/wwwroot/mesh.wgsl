@@ -83,7 +83,7 @@ struct Fog {
     previous_grid: vec4f, // previous near, previous log(far / near), history valid, number of volumes
     height: vec4f,        // density, falloff, base height, noise strength
     albedo_phase: vec4f,  // scattering albedo in RGB, anisotropy in A
-    wind_time: vec4f,     // noise velocity in xyz, simulation seconds in w
+    drift: vec4f,         // how far the wind carried the noise in xyz
     jitter: vec4f,
     volumes: array<FogVolume, 32>,
 };
@@ -2924,7 +2924,7 @@ fn extinction_at(p: vec3f) -> f32 {
     }
     density *= kept;
     if density > 0.0 && fog.height.w > 0.0 {
-        let advected = (p - fog.wind_time.xyz * fog.wind_time.w) * 0.25;
+        let advected = (p - fog.drift.xyz) * 0.25;
         density *= 1.0 + fog.height.w * (2.0 * density_noise(advected) - 1.0);
     }
     return min(density, 10.0);

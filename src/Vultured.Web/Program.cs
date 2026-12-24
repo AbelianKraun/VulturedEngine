@@ -236,7 +236,7 @@ internal sealed partial class BrowserSession : IDisposable
         _collisions = (settings.Layers ?? ProjectLayers.Default).Matrix();
         _saves = new SaveGames(new WebSaveStorage(settings.Company, settings.Name), _loading);
         _ = _saves.Settings; // Read now, so damaged settings are reported at startup.
-        _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene));
+        _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene)) { Surfaces = { Resolve = PackageSurfaceType } };
         _audio.AddObstacles(_physics.BlocksSound);
         _audio.Start(settings.Audio, () => _saves.Settings);
         _audio.SendBuses(); // The videos of the first scene name their bus as it loads.
@@ -331,7 +331,6 @@ internal sealed partial class BrowserSession : IDisposable
             scene.ResolveSceneTexture = (key, normal) => PackageImage(key, normal ? BuildAssetKind.Normal : BuildAssetKind.Color);
             scene.ResolveSceneCube = PackageCube;
             scene.ResolveTileset = PackageTileset;
-            scene.ResolveSurfaceType = PackageSurfaceType;
             WebGpuRenderer.LoadReflections(scene, key => _pack.Open(PlayerPackage.BakeEntry(key)));
             scene.SortingLayers = _sorting;
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas, _gui,
@@ -552,6 +551,7 @@ internal sealed partial class BrowserSession : IDisposable
         _actions.Update(_time.UnscaledDelta);
         _browserWindow.Size = new(Math.Max(1, width), Math.Max(1, height));
         Window.Update();
+        foreach (var item in _running.Values) item.App.RestoreSprings();
         _saves.Update(_time);
         var active = _running[_loading.Active!].Scene;
         active.Wind.Advance(_time.Delta);

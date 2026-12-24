@@ -517,6 +517,82 @@ public sealed class SpringBonesTests(ITestOutputHelper output) : IDisposable
         Assert.Equal(5, stage.App.GetSpringBones(dog)!.Bones.Count);
     }
 
+    /// <summary>Turns its node back and forth from where it is, which must not add up with the swing.</summary>
+    private sealed class Wag : Behaviour
+    {
+        private bool _left;
+
+        public override void Update(Time time) =>
+            Node.Transform.Rotation = Quaternion.Normalize(Node.Transform.Rotation * About(Vector3.UnitY, (_left = !_left) ? 0.1f : -0.1f));
+    }
+
+    private static (Node Dog, Node[] Tail) Tail(Stage stage, int bones = 4)
+    {
+        var dog = stage.Scene.Root.Add(new Node("Dog"));
+        var tail = new Node[bones];
+        for (var index = 0; index < bones; index++)
+        {
+            tail[index] = (index == 0 ? dog : tail[index - 1]).Add(new Node($"Tail{index}"));
+            tail[index].Transform.Position = new(0, 0, -0.2f);
+        }
+        dog.Components = new() { SpringBones = new() { Chains = [new() { Root = "Tail0", Gravity = 2 }] } };
+        return (dog, tail);
+    }
+
+    [Fact]
+    public void What_a_script_adds_to_a_swinging_node_does_not_take_the_swing_with_it()
+    {
+        var stage = new Stage(this);
+        var (_, tail) = Tail(stage);
+        stage.Run(3);
+        var still = tail[3].WorldMatrix.Translation;
+        stage.App.AddBehaviour<Wag>(tail[0]);
+        stage.Run(4);
+        Near(still, tail[3].WorldMatrix.Translation, 0.06f);
+    }
+
+    [Fact]
+    public void A_copy_of_a_swinging_node_has_the_pose_it_was_given()
+    {
+        var stage = new Stage(this);
+        var (dog, tail) = Tail(stage);
+        stage.Run(3);
+        Assert.NotEqual(Quaternion.Identity, tail[0].Transform.Rotation);
+        Assert.Equal(Quaternion.Identity, new NodeCopy(dog).Root.Find("Tail0")!.Transform.Rotation);
+        Assert.Equal(Quaternion.Identity, tail[0].OwnPose.Rotation);
+    }
+
+    [Fact]
+    public void Nodes_that_join_beside_a_chain_do_not_start_it_over()
+    {
+        var stage = new Stage(this);
+        var (dog, tail) = Tail(stage);
+        stage.Run(3);
+        var hanging = tail[3].WorldMatrix.Translation;
+        for (var frame = 0; frame < 20; frame++)
+        {
+            dog.Insert(0, new Node("Bullet"));
+            stage.Run(1 / 60f);
+            Near(hanging, tail[3].WorldMatrix.Translation, 0.01f);
+        }
+    }
+
+    [Fact]
+    public void Springs_moved_to_another_character_swing_that_one()
+    {
+        var stage = new Stage(this);
+        var (first, second) = (stage.Add(Hair(null)), stage.Add(Hair(null)));
+        (first.Components, second.Components) = (null, null);
+        var wig = first.Add(new Node("Wig") { Components = new() { SpringBones = Hair(null) } });
+        stage.Run(0.1f);
+        var host = stage.App.GetSpringBones(wig)!.Host;
+        first.Remove(wig);
+        second.Add(wig);
+        stage.Run(0.1f);
+        Assert.Same(stage.App.GetAnimator(first), host);
+        Assert.Same(stage.App.GetAnimator(second), stage.App.GetSpringBones(wig)!.Host);
+    }
+
     [Fact]
     public void The_component_is_saved_with_the_scene_and_copied_with_the_node()
     {

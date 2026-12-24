@@ -47,6 +47,8 @@ public sealed class SurfaceEffects : IDisposable
     private const float QuietestImpact = 0.2f;
     // A sliding body may lose its contact for a step or two.
     private const double SlideGap = 0.1;
+    // What a step adds to the speed of a slide. A platform moved once a frame changes speed from step to step under its load.
+    private const float SlideBlend = 0.1f;
     private const float ProbeAbove = 0.3f;
 
     private sealed class Slide(object a, object b, AudioSource source, float volume, float pitch)
@@ -59,15 +61,25 @@ public sealed class SurfaceEffects : IDisposable
         public double Seen { get; set; }
     }
 
+    /// <summary>The velocity of one body over another, smoothed over the last steps.</summary>
+    private struct Drift
+    {
+        public Vector3 Velocity;
+        public double Seen;
+    }
+
     private readonly Scene _scene;
     private readonly AppServices _app;
     private readonly Random _random = new(1);
     private readonly ConditionalWeakTable<string[], StrongBox<int>> _last = [];
     private readonly List<AudioSource> _voices = [];
     private readonly List<Slide> _slides = [];
-    private readonly List<(Node Node, double Until)> _prefabs = [];
+    private readonly List<(Node Node, long Spawn, double Until)> _prefabs = [];
     private readonly Queue<double> _recent = [];
     private readonly Dictionary<(object, object), double> _pairs = [];
+    private readonly Dictionary<(object, object), Drift> _drifts = [];
+    private readonly List<SurfaceContact> _met = [], _hits = [];
+    private bool _paused;
     private readonly HashSet<string> _failed = new(StringComparer.Ordinal);
     private readonly Dictionary<(string? Albedo, string? Normal), DecalMaterial> _decals = [];
     private double _now;
@@ -200,6 +212,7 @@ public sealed class SurfaceEffects : IDisposable
     internal void Update(float seconds)
     {
         _now += seconds;
+        Pause(!(seconds > 0));
         for (var index = _voices.Count - 1; index >= 0; index--)
         {
             if (_voices[index].IsPlaying) continue;
@@ -209,7 +222,9 @@ public sealed class SurfaceEffects : IDisposable
         for (var index = _prefabs.Count - 1; index >= 0; index--)
         {
             if (_prefabs[index].Until > _now) continue;
-            _app.SpawnedPrefabs?.Despawn(_prefabs[index].Node);
+            // A script may have despawned it, and the pool given its nodes to someone else.
+            var (node, spawn, _) = _prefabs[index];
+            if (_app.SpawnedPrefabs is { } prefabs && prefabs.SpawnOf(node) == spawn) prefabs.Despawn(node);
             _prefabs.RemoveAt(index);
         }
         while (_recent.TryPeek(out var time) && time <= _now - 1) _recent.Dequeue();
@@ -218,22 +233,39 @@ public sealed class SurfaceEffects : IDisposable
         if (Contacts.Count > 0)
         {
             // A copy: a handler of Played may step the physics, which adds to the list.
-            var contacts = Contacts.ToArray();
+            _met.AddRange(Contacts);
             Contacts.Clear();
-            if (settings.Impacts) PlayImpacts(contacts, settings);
-            if (settings.Slides) PlaySlides(contacts, settings);
+            if (settings.Impacts) PlayImpacts(_met, settings);
+            if (settings.Slides) PlaySlides(_met, settings);
+            _met.Clear();
         }
         for (var index = _slides.Count - 1; index >= 0; index--)
             if (!settings.Slides || _now - _slides[index].Seen > SlideGap) End(index);
+        foreach (var (pair, drift) in _drifts)
+            if (_now - drift.Seen > SlideGap) _drifts.Remove(pair);
         if (_pairs.Count <= 256) return;
         foreach (var (pair, time) in _pairs)
             if (_now - time > settings.PairInterval) _pairs.Remove(pair);
     }
 
-    private void PlayImpacts(SurfaceContact[] contacts, SurfaceEffectSettings settings)
+    /// <summary>A slide would sound on while the game stands still, since nothing says that it ended.</summary>
+    private void Pause(bool paused)
     {
-        var hits = contacts.Where(contact => contact.Speed >= settings.MinImpactSpeed).OrderByDescending(contact => contact.Speed).ToArray();
-        foreach (var contact in hits)
+        if (paused == _paused) return;
+        _paused = paused;
+        foreach (var slide in _slides)
+            if (paused) slide.Source.Pause();
+            else slide.Source.Play();
+    }
+
+    private void PlayImpacts(List<SurfaceContact> contacts, SurfaceEffectSettings settings)
+    {
+        _hits.Clear();
+        foreach (var contact in contacts)
+            if (contact.Speed >= settings.MinImpactSpeed) _hits.Add(contact);
+        if (_hits.Count == 0) return;
+        _hits.Sort(static (a, b) => b.Speed.CompareTo(a.Speed));
+        foreach (var contact in _hits)
         {
             if (_recent.Count >= settings.MaxImpactsPerSecond) return;
             var pair = _pairs.ContainsKey((contact.Struck, contact.Mover)) ? (contact.Struck, contact.Mover) : (contact.Mover, contact.Struck);
@@ -245,13 +277,17 @@ public sealed class SurfaceEffects : IDisposable
         }
     }
 
-    private void PlaySlides(SurfaceContact[] contacts, SurfaceEffectSettings settings)
+    private void PlaySlides(List<SurfaceContact> contacts, SurfaceEffectSettings settings)
     {
         foreach (var contact in contacts)
         {
-            if (contact.Slide < settings.MinSlideSpeed || contact.Speed >= settings.MinImpactSpeed) continue;
-            var slide = _slides.Find(item => contact.IsBetween(item.A, item.B));
-            var strength = Math.Clamp(contact.Slide / settings.FullImpactSpeed, 0, 1);
+            if (contact.Speed >= settings.MinImpactSpeed) continue;
+            var speed = SlideSpeed(contact, settings);
+            if (speed < settings.MinSlideSpeed) continue;
+            Slide? slide = null;
+            foreach (var item in _slides)
+                if (contact.IsBetween(item.A, item.B)) slide = item;
+            var strength = Math.Clamp(speed / settings.FullImpactSpeed, 0, 1);
             if (slide is not null)
             {
                 slide.Seen = _now;
@@ -267,8 +303,19 @@ public sealed class SurfaceEffects : IDisposable
             if (Voice(clip, sounds, contact.Point, contact.Is2D, volume * float.Lerp(QuietestImpact, 1, strength), pitch, loop: true) is not { } source) continue;
             _slides.Add(new(contact.Mover, contact.Struck, source, volume, pitch) { Seen = _now });
             Played?.Invoke(new(SurfaceEffectKind.Slide, contact.StruckSurface, contact.MoverSurface, contact.StruckNode, contact.MoverNode,
-                contact.Point, contact.Normal, contact.Slide, source.Gain, clip, source, null, default));
+                contact.Point, contact.Normal, speed, source.Gain, clip, source, null, default));
         }
+    }
+
+    /// <summary>How fast the bodies of a contact slide on each other, over the last steps. Pairs that never did are not kept.</summary>
+    private float SlideSpeed(in SurfaceContact contact, SurfaceEffectSettings settings)
+    {
+        var (pair, slide) = _drifts.ContainsKey((contact.Struck, contact.Mover)) ? ((contact.Struck, contact.Mover), -contact.Slide)
+            : ((contact.Mover, contact.Struck), contact.Slide);
+        if (!_drifts.TryGetValue(pair, out var drift) && slide.Length() < settings.MinSlideSpeed) return 0;
+        drift = new() { Velocity = Vector3.Lerp(drift.Velocity, slide, SlideBlend), Seen = _now };
+        _drifts[pair] = drift;
+        return drift.Velocity.Length();
     }
 
     private void End(int slide)
@@ -344,7 +391,7 @@ public sealed class SurfaceEffects : IDisposable
         if (_app.SpawnedPrefabs is not { } prefabs) return null;
         var (point, rotation) = (at.Point, Upright(at.Normal));
         var node = Attempt(prefab, () => prefabs.Spawn(prefab, point, rotation));
-        if (node is not null) _prefabs.Add((node, _now + lifetime));
+        if (node is not null) _prefabs.Add((node, prefabs.SpawnOf(node), _now + lifetime));
         return node;
     }
 

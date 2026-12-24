@@ -31,7 +31,8 @@ public sealed class PrefabService
     }
 
     private readonly Dictionary<string, Pool> _pools = new(StringComparer.Ordinal);
-    private readonly Dictionary<Node, (Pool Pool, NodeCopy Copy)> _instances = [];
+    private readonly Dictionary<Node, (Pool Pool, NodeCopy Copy, long Spawn)> _instances = [];
+    private long _spawns;
     private readonly Scene _scene;
     private readonly Func<ScriptSession> _scripts;
     private readonly NodeHost _host;
@@ -67,6 +68,9 @@ public sealed class PrefabService
     internal SavedSpawn? Describe(Node node) => !_instances.TryGetValue(node, out var item) ? null
         : new(item.Pool.Key, node.Parent == _scene.Root ? null : node.Parent?.Id, [.. item.Copy.Nodes.Select(member => member.Id)]);
 
+    /// <summary>Tells a live instance from a later one that got its nodes from the pool. 0 when it is not live.</summary>
+    internal long SpawnOf(Node node) => _instances.TryGetValue(node, out var item) ? item.Spawn : 0;
+
     /// <summary>The nodes that came with the live instance <paramref name="root"/>, also those destroyed or moved away since.</summary>
     internal IEnumerable<Node> Members(Node root) => _instances.TryGetValue(root, out var item) ? item.Copy.Nodes : [];
 
@@ -90,7 +94,7 @@ public sealed class PrefabService
 
     private Node Start(Pool pool, NodeCopy copy, Node parent)
     {
-        _instances.Add(copy.Root, (pool, copy));
+        _instances.Add(copy.Root, (pool, copy, ++_spawns));
         return Start(copy.Root, parent);
     }
 

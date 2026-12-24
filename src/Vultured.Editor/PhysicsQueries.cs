@@ -27,8 +27,7 @@ internal sealed class PhysicsQueries(ProjectAssets assets)
     {
         Check(query);
         scene.ResolveTileset ??= assets.ReadTileset;
-        scene.ResolveSurfaceType ??= assets.ReadSurfaceType;
-        using var world = new PhysicsWorld();
+        using var world = new PhysicsWorld { Surfaces = new() { Resolve = assets.ReadSurfaceType } };
         var geometry = new SceneRays(assets);
         if (scene.Landscape is { Collision: true } landscape)
             world.CreateHeightfield(new LandscapeEditing(assets).Field(landscape)).Tag = "Terrain";
@@ -66,7 +65,7 @@ internal sealed class PhysicsQueries(ProjectAssets assets)
         return new
         {
             hits = swept.Select(hit => new { body = Describe(hit.Body), hit.Distance,
-                point = SceneEditing.Components(hit.Point), normal = SceneEditing.Components(hit.Normal) }).ToArray(),
+                point = SceneEditing.Components(hit.Point), normal = SceneEditing.Components(hit.Normal), surface = hit.Surface?.Key }).ToArray(),
             overlaps = overlaps.Select(Describe).ToArray(),
         };
 

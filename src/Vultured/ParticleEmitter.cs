@@ -207,7 +207,7 @@ public sealed class ParticleEmitter
 
         // Semi-implicit Euler: velocity first, so gravity acts within the step it was applied in.
         if (Zones.Count > 0)
-            particle.Velocity += ForceZones.Push(Zones, ZoneTarget.Particle, particle.Position, particle.Velocity, Gravity, dt).Change;
+            particle.Velocity += ForceZones.Push(Zones, ZoneTarget.Particle, particle.Position, particle.Velocity, Gravity, dt, windLayers: LayerMask).Change;
         particle.Velocity += Gravity * dt;
         particle.Velocity *= MathF.Exp(-Drag * dt);
         if (Wind is not null && WindInfluence > 0)

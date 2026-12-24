@@ -15,7 +15,7 @@ internal struct FogUniforms
     public Vector4 PreviousGrid; // previous near, previous log(far / near), history valid, number of volumes
     public Vector4 Height;       // density, falloff, base height, noise strength
     public Vector4 AlbedoPhase;  // scattering albedo in RGB, anisotropy in A
-    public Vector4 WindTime;     // noise velocity in xyz, simulation seconds in w
+    public Vector4 Drift;        // how far the wind carried the noise in xyz
     public Vector4 Jitter;
     public VolumeVectors Volumes;
 }
@@ -30,7 +30,10 @@ internal sealed class FogHistory
     private Vector2 _previousGrid;
     private Vector4 _previousHeight;
     private Vector4 _previousAlbedoPhase;
-    private Vector3 _previousWind;
+    // The noise drifted this far before the wind became what it is now, at that time.
+    private Vector3 _drifted;
+    private Vector3? _wind;
+    private float _windSince;
     private uint _previousVersion;
     private uint _frameNumber;
     private bool _historyValid;
@@ -60,16 +63,24 @@ internal sealed class FogHistory
             FiniteClamp(settings.Wind.Z, -1000, 1000));
         if (weather is { } state) wind = new Vector3(state.Wind.X, 0, state.Wind.Y);
         else if (settings.FollowWind) wind = new Vector3(FiniteClamp(sceneWind.X, -1000, 1000), 0, FiniteClamp(sceneWind.Y, -1000, 1000));
+        // The first wind counts from the start of the clock.
+        _wind ??= wind;
+        if (wind != _wind)
+        {
+            // Drifting on from where the old wind left the noise. An older time is that of a clock that started over.
+            _drifted = time < _windSince ? Vector3.Zero : _drifted + _wind.Value * (time - _windSince);
+            (_wind, _windSince) = (wind, time);
+        }
         var volumes = settings.Volumes;
         var reuse = _historyValid && settings.HistoryVersion == _previousVersion
-            && (settings.IsBlended || height == _previousHeight && albedoPhase == _previousAlbedoPhase) && wind == _previousWind;
+            && (settings.IsBlended || height == _previousHeight && albedoPhase == _previousAlbedoPhase);
         uniforms = new FogUniforms
         {
             PreviousViewProjection = _previousViewProjection,
             PreviousGrid = new Vector4(_previousGrid, reuse ? 1 : 0, volumes.Length),
             Height = height,
             AlbedoPhase = albedoPhase,
-            WindTime = new Vector4(wind, time),
+            Drift = new Vector4(_drifted + wind * (time - _windSince), 0),
             Jitter = new Vector4(FogMath.Jitter(number), 0),
         };
         for (var i = 0; i < volumes.Length; i++)
@@ -81,7 +92,6 @@ internal sealed class FogHistory
         _previousGrid = grid;
         _previousHeight = height;
         _previousAlbedoPhase = albedoPhase;
-        _previousWind = wind;
         _previousVersion = settings.HistoryVersion;
         _historyValid = true;
         return new Vector4(FogMath.Slices, grid.Y, 0, 0);

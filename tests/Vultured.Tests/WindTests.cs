@@ -252,10 +252,53 @@ public sealed class WindTests
     {
         var settings = new VolumetricFogSettings { Enabled = true, Wind = new(1, 0, 0) };
         new FogHistory().Prepare(settings, Matrix4x4.Identity, 0.1f, 100, 2, null, out var own, new(3, 4));
-        Assert.Equal(new(1, 0, 0, 2), own.WindTime);
+        Assert.Equal(new(2, 0, 0, 0), own.Drift);
         settings.FollowWind = true;
         new FogHistory().Prepare(settings, Matrix4x4.Identity, 0.1f, 100, 2, null, out var scene, new(3, 4));
-        Assert.Equal(new(3, 0, 4, 2), scene.WindTime);
+        Assert.Equal(new(6, 0, 8, 0), scene.Drift);
+    }
+
+    [Fact]
+    public void Fog_drifts_on_from_where_it_is_when_the_wind_changes()
+    {
+        var settings = new VolumetricFogSettings { Enabled = true, FollowWind = true };
+        var history = new FogHistory();
+        history.Prepare(settings, Matrix4x4.Identity, 0.1f, 100, 600, null, out var before, new(1, 0));
+        history.Prepare(settings, Matrix4x4.Identity, 0.1f, 100, 601, null, out _, new(1, 0));
+        history.Prepare(settings, Matrix4x4.Identity, 0.1f, 100, 601.1f, null, out var after, new(1.1f, 0));
+        Assert.InRange(after.Drift.X - before.Drift.X, 1, 1.3f);
+        Assert.Equal(1, after.PreviousGrid.Z); // The picture of the frame before still counts.
+    }
+
+    [Fact]
+    public void A_force_zone_passes_on_only_the_wind_for_the_layer_of_what_it_pushes()
+    {
+        var scene = Calm();
+        scene.CreateWindZone("Fan", Vector3.Zero, Steady with { LayerMask = 2 });
+        scene.Root.Add(new Node { Components = new() { ForceZone = new() { Size = new(500), Strength = 40, FollowWind = true } } });
+        var emitter = new ParticleEmitter(1) { Gravity = Vector3.Zero, SpeedMin = 0, SpeedMax = 0, LifetimeMin = 100, LifetimeMax = 100, WindInfluence = 0, LayerMask = 1 };
+        scene.Emitters.Add(emitter);
+        emitter.Burst(1);
+        for (var i = 0; i < 60; i++) scene.UpdateEmitters(1f / 60);
+        Assert.Equal(0, emitter.Particles[0].Velocity.Length(), 0.01f);
+        emitter.LayerMask = 2;
+        for (var i = 0; i < 20; i++) scene.UpdateEmitters(1f / 60);
+        Assert.True(emitter.Particles[0].Velocity.Length() > 0.5f);
+    }
+
+    [Fact]
+    public void Looking_for_zones_in_a_still_scene_costs_nothing()
+    {
+        var scene = Calm();
+        for (var i = 0; i < 500; i++) scene.Root.Add(new Node("Group")).Add(new Node("Leaf"));
+        var fan = scene.CreateWindZone("Fan", Vector3.Zero, Steady);
+        scene.Wind.Refresh();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 10; i++) scene.Wind.Refresh();
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 10_000);
+        fan.Visible = false;
+        scene.Wind.Refresh();
+        Assert.True(scene.Wind.Zones.IsEmpty);
     }
 
     [Fact]

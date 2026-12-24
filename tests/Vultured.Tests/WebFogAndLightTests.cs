@@ -101,7 +101,7 @@ public sealed class WebFogAndLightTests
         Assert.Equal(0.1f, uniforms.Height.X);
         Assert.Equal(new Vector4(12, 2, -18, 0.9f), uniforms.Volumes[0]);
         Assert.Equal(new Vector4(4.6f, 2.1f, 5.1f, 2), uniforms.Volumes[1]);
-        Assert.Equal(new Vector4(fog.Wind, 3), uniforms.WindTime);
+        Assert.Equal(new Vector4(fog.Wind * 3, 0), uniforms.Drift);
 
         // The next frame reprojects; a settings change from a script drops the history.
         history.Prepare(fog, viewProjection, 0.1f, 200, 3.1f, null, out uniforms);
@@ -114,10 +114,12 @@ public sealed class WebFogAndLightTests
         var storm = WeatherState.For(WeatherPreset.Storm) with { FogDensity = 0.5f };
         history.Prepare(fog, viewProjection, 0.1f, 200, 3.3f, storm, out uniforms);
         Assert.Equal(0.5f, uniforms.Height.X);
-        Assert.Equal(new Vector3(storm.Wind.X, 0, storm.Wind.Y), uniforms.WindTime.AsVector3());
+        var drifted = uniforms.Drift.AsVector3();
+        history.Prepare(fog, viewProjection, 0.1f, 200, 4.3f, storm, out uniforms);
+        Assert.True(Vector3.Distance(new(storm.Wind.X, 0, storm.Wind.Y), uniforms.Drift.AsVector3() - drifted) < 1e-3f);
         fog.Enabled = false;
-        Assert.NotEqual(Vector4.Zero, history.Prepare(fog, viewProjection, 0.1f, 200, 3.4f, storm, out _));
-        Assert.Equal(Vector4.Zero, history.Prepare(fog, viewProjection, 0.1f, 200, 3.5f, null, out _));
+        Assert.NotEqual(Vector4.Zero, history.Prepare(fog, viewProjection, 0.1f, 200, 4.4f, storm, out _));
+        Assert.Equal(Vector4.Zero, history.Prepare(fog, viewProjection, 0.1f, 200, 4.5f, null, out _));
     }
 
     [Fact]

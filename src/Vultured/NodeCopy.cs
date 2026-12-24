@@ -56,8 +56,8 @@ internal sealed class NodeCopy
         copy.Visible = source.Visible;
         copy.PrefabSource = source.PrefabSource;
         copy.LayerMask = source.LayerMask;
-        copy.Transform.Position = source.Transform.Position;
-        copy.Transform.Rotation = source.Transform.Rotation;
+        copy.Swing = null;
+        (copy.Transform.Position, copy.Transform.Rotation) = source.OwnPose;
         copy.Transform.Scale = source.Transform.Scale;
         copy.Behaviours.Clear();
         copy.Behaviours.AddRange(source.Behaviours);

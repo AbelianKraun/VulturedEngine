@@ -70,7 +70,14 @@ internal sealed class SceneCables(Scene scene)
         // A cable that breaks adds a node, and its script may do anything.
         _shared.Clear();
         _shared.AddRange(_stepping);
-        for (var index = _shared.Count - 1; index >= 0; index = Math.Min(index, _shared.Count) - 1) _shared[index].CheckBreak();
+        for (var index = _shared.Count - 1; index >= 0; index = Math.Min(index, _shared.Count) - 1)
+            if (InScene(_shared[index].Node)) _shared[index].CheckBreak();
+    }
+
+    private bool InScene(Node node)
+    {
+        while (node.Parent is { } parent) node = parent;
+        return node == scene.Root;
     }
 
     private void Collect(Node node)

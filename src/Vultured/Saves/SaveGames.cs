@@ -378,7 +378,7 @@ public sealed class SaveGames
             nodes.Add(new(node.Id, node.Name)
             {
                 Spawn = spawn,
-                Pose = settings.Transform ? new(node.Transform.Position, node.Transform.Rotation, node.Transform.Scale) : null,
+                Pose = settings.Transform ? new(node.OwnPose.Position, node.OwnPose.Rotation, node.Transform.Scale) : null,
                 Visible = settings.Visible ? node.Visible : null,
                 Motion = settings.Velocity ? running.App.ReadMotion(node) : null,
                 Scripts = settings.Scripts ? [.. running.Scripts.On(node).Select(script =>

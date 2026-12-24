@@ -15,7 +15,7 @@ Cable cable = App.GetCable(rope)!;
 cable.Attach(CableEnd.End, crate, new Vector3(0, 0.5f, 0));   // in the crate's axes
 ```
 
-An end is held by a point of a node, by a point beside the cable's own node, or by nothing. When the node, or a parent of it, has a dynamic body, the body feels the pull. An end whose node leaves the scene hangs free. The bodies that hold a cable do not collide with it.
+An end is held by a point of a node, by a point beside the cable's own node, or by nothing. When the node, or a parent of it, has a dynamic body, the body feels the pull. An end whose node leaves the scene hangs free, also when the cable was at rest. The bodies that hold a cable do not collide with it.
 
 | Setting | What it does |
 | --- | --- |

@@ -1185,7 +1185,7 @@ public sealed class WebExample : Behaviour
         else if (_cables.Find("Rope") is { } rope && App.GetCable(rope) is { Settings.EndFree: false } cable) cable.Cut();
         else
         {
-            Scene.Root.Remove(_cables);
+            App.Destroy(_cables);
             _cables = null;
         }
     }

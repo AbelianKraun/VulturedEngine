@@ -20,7 +20,9 @@ public sealed class SurfaceTypes
     {
         if (string.IsNullOrEmpty(name)) return null;
         if (_registered.TryGetValue(name, out var type) || _loaded.TryGetValue(name, out type)) return type;
-        try { type = Resolve?.Invoke(name); }
+        // Whoever reads assets is not there yet, so nothing is known about the name.
+        if (Resolve is null) return null;
+        try { type = Resolve(name); }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or KeyNotFoundException or UnauthorizedAccessException)
         {
             Log.Write(LogLevel.Warning, $"Surface type '{name}': {error.Message}", new(LogTopic.Game));

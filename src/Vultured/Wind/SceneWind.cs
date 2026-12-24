@@ -13,6 +13,9 @@ public sealed class SceneWind : IWind
     private WindSettings _settings = new();
     private WindZone[] _zones = [];
     private int _count;
+    // The nodes of this scene with a zone or with water that follows the wind, found again when any node changes.
+    private readonly List<Node> _sources = [];
+    private long _sourcesAt = -1;
     private float _gustPhase, _eddyPhase;
 
     internal SceneWind(Scene scene) => _scene = scene;
@@ -134,31 +137,59 @@ public sealed class SceneWind : IWind
         var lead = Lead;
         lead._count = 0;
         if (_scene.LoadedWith is { } scenes)
-            foreach (var scene in scenes) lead.Collect(scene.Root);
-        else lead.Collect(_scene.Root);
+            for (var index = 0; index < scenes.Count; index++) lead.Collect(scenes[index].Wind);
+        else lead.Collect(this);
         Array.Clear(lead._zones, lead._count, lead._zones.Length - lead._count);
     }
 
-    private void Collect(Node node)
+    private void Collect(SceneWind scene)
     {
-        if (!node.Visible) return;
-        if (node.Components?.WindZone is not null && node.Runtime.WindZone is { } zone && zone.Refresh())
+        foreach (var node in scene.Sources())
         {
-            if (_count == _zones.Length) Array.Resize(ref _zones, Math.Max(4, _count * 2));
-            _zones[_count++] = zone;
+            if (!node.VisibleInHierarchy) continue;
+            if (node.Runtime.WindZone is { } zone && zone.Refresh())
+            {
+                if (_count == _zones.Length) Array.Resize(ref _zones, Math.Max(4, _count * 2));
+                _zones[_count++] = zone;
+            }
+            if (node.Components?.Water is { FollowWind: true } && node.Runtime.Water is { } water) water.Wind = this;
         }
-        if (node.Components?.Water is { FollowWind: true } && node.Runtime.Water is { } water) water.Wind = this;
-        foreach (var child in node.Children) Collect(child);
+    }
+
+    private List<Node> Sources()
+    {
+        if (_sourcesAt == Node.Edits) return _sources;
+        _sourcesAt = Node.Edits;
+        _sources.Clear();
+        Find(_scene.Root);
+        return _sources;
+
+        void Find(Node node)
+        {
+            if (node.Components is { WindZone: not null } or { Water.FollowWind: true }) _sources.Add(node);
+            var children = node.Children;
+            for (var index = 0; index < children.Count; index++) Find(children[index]);
+        }
     }
 
     /// <summary>Writes the zones nearest to <paramref name="eye"/> that act on <paramref name="layers"/> for the shaders. Returns how many.</summary>
     internal int Fill(Vector3 eye, uint layers, Span<WindSource> target)
     {
-        if (Zones.IsEmpty) return 0;
-        var found = Zones.ToArray().Where(zone => (zone.LayerMask & layers) != 0)
-            .OrderBy(zone => Vector3.Distance(zone.Source.Center.AsVector3(), eye) - zone.Reach).Take(target.Length);
+        Span<float> distances = stackalloc float[target.Length];
         var count = 0;
-        foreach (var zone in found) target[count++] = zone.Source;
+        foreach (var zone in Zones)
+        {
+            if ((zone.LayerMask & layers) == 0) continue;
+            var source = zone.Source;
+            var distance = Vector3.Distance(source.Center.AsVector3(), eye) - zone.Reach;
+            var at = count;
+            while (at > 0 && distances[at - 1] > distance) at--;
+            if (at == target.Length) continue;
+            if (count < target.Length) count++;
+            // The farthest one drops out of a full list.
+            for (var index = count - 1; index > at; index--) (target[index], distances[index]) = (target[index - 1], distances[index - 1]);
+            (target[at], distances[at]) = (source, distance);
+        }
         return count;
     }
 

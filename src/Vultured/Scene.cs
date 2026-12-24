@@ -60,6 +60,15 @@ public sealed class Transform
 /// <summary>A node in the scene tree. It is drawn when its Mesh Renderer has both a mesh and a material.</summary>
 public sealed class Node
 {
+    private static long _edits;
+
+    /// <summary>
+    /// Grows whenever any node gains or loses a child, or gets other components, another name or another ID. What was found by walking a
+    /// tree is still right while it stands.
+    /// </summary>
+    internal static long Edits => Volatile.Read(ref _edits);
+    internal static void CountEdit() => Interlocked.Increment(ref _edits);
+
     private readonly List<Node> _children = [];
     private Matrix4x4 _world = Matrix4x4.Identity;
 
@@ -75,8 +84,25 @@ public sealed class Node
     /// <summary>A node with a Mesh Renderer that draws <paramref name="mesh"/> with <paramref name="material"/>.</summary>
     public Node(string name, Mesh? mesh, Material? material) : this(name) => AddMeshRenderer(mesh, material);
 
-    public string Name { get; set; }
-    public Guid Id { get; internal set; } = Guid.NewGuid();
+    public string Name
+    {
+        get;
+        set
+        {
+            field = value;
+            CountEdit();
+        }
+    }
+
+    public Guid Id
+    {
+        get;
+        internal set
+        {
+            field = value;
+            CountEdit();
+        }
+    } = Guid.NewGuid();
     /// <summary>The node is a new object since the last frame drawn, so where it was then is not its motion.</summary>
     internal bool MotionCut { get; set; }
     public List<string> Behaviours { get; } = [];
@@ -90,6 +116,7 @@ public sealed class Node
         set
         {
             _components = value;
+            CountEdit();
             _runtime?.Prune(value);
         }
     }
@@ -138,6 +165,11 @@ public sealed class Node
         }
     }
     public Transform Transform { get; }
+
+    /// <summary>What spring bones added to the transform of this node, until they take it back.</summary>
+    internal NodeSwing? Swing { get; set; }
+    /// <summary>The position and rotation that scripts, tweens and the scene gave the node, without the swing of spring bones.</summary>
+    internal (Vector3 Position, Quaternion Rotation) OwnPose => Swing?.Without(Transform) ?? (Transform.Position, Transform.Rotation);
     internal bool Transient { get; set; }
     internal PrefabLink? Prefab { get; set; }
     private string? _prefabSource;
@@ -222,6 +254,7 @@ public sealed class Node
         child.Parent?._children.Remove(child);
         child.Parent = this;
         _children.Insert(Math.Clamp(index, 0, _children.Count), child);
+        CountEdit();
         child.InvalidateWorld();
         return child;
     }
@@ -230,6 +263,7 @@ public sealed class Node
     {
         if (!_children.Remove(child)) return;
         child.Parent = null;
+        CountEdit();
         child.InvalidateWorld();
     }
 

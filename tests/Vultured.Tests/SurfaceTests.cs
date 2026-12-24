@@ -236,6 +236,98 @@ public sealed class SurfaceTests : IDisposable
     }
 
     [PhysXFact]
+    public void A_slide_is_silent_while_the_game_is_paused()
+    {
+        Floor("Wood");
+        var crate = Crate("Metal", new(-3, 0.5f, 0));
+        Run(0.2f);
+        App.GetBody(crate)!.LinearVelocity = new(4, 0, 0);
+        Run(0.2f);
+        var voice = Assert.Single(_played, effect => effect.Kind == SurfaceEffectKind.Slide).Source!;
+        _time.Scale = 0;
+        Run(1);
+        Assert.False(voice.IsPlaying);
+        _time.Scale = 1;
+        Run(0.05f);
+        Assert.True(voice.IsPlaying);
+    }
+
+    [PhysXFact]
+    public void A_crate_that_rides_a_conveyor_does_not_slide()
+    {
+        Floor("Metal");
+        Add("Belt", new() { ForceZone = new() { Mode = ForceZoneMode.Conveyor, Size = new(20, 4, 20), Direction = Vector3.UnitX, Strength = 2 } });
+        var crate = Crate("Metal", new(-3, 0.5f, 0));
+        Run(2);
+        Assert.InRange(App.GetBody(crate)!.LinearVelocity.X, 1.8f, 2.2f);
+        Assert.Equal(0, App.Surfaces.PlayingSlides);
+    }
+
+    /// <summary>Carries what stands on it, as a script does that moves a lift in Update.</summary>
+    private sealed class Lift : Behaviour
+    {
+        public override void Update(Time time) => Node.Transform.Position += new Vector3(2 * time.Delta, 0, 0);
+    }
+
+    [PhysXTheory]
+    [InlineData(60)]
+    [InlineData(144)]
+    public void A_crate_that_rides_a_moving_platform_does_not_scrape_whatever_the_frame_rate(int rate)
+    {
+        var platform = Add("Platform", new() { Body = new() { Motion = BodyMotion.Kinematic, BoxSize = new(4, 1, 4), Surface = "Metal" } }, new(0, -0.5f, 0));
+        Crate("Metal", new(0, 0.5f, 0));
+        Run(0.5f);
+        App.AddBehaviour<Lift>(platform);
+        var sounding = 0;
+        for (var frame = 0; frame < 3 * rate; frame++)
+        {
+            _time.Advance(1.0 / rate);
+            _runtime.Update(_time);
+            // The start pulls the platform away under the crate.
+            if (frame > rate && App.Surfaces.PlayingSlides > 0) sounding++;
+        }
+        Assert.Equal(0, sounding);
+    }
+
+    [PhysXFact]
+    public void A_prefab_despawned_early_and_spawned_again_by_the_game_stays()
+    {
+        Floor("Wood");
+        Crate("Metal", new(0, 1, 0));
+        Run(0.6f);
+        var dust = Assert.Single(_played, effect => effect.Prefab is not null).Prefab!;
+        App.Prefabs.Despawn(dust);
+        Assert.Same(dust, App.Prefabs.Spawn("Splinters"));
+        Run(3);
+        Assert.Equal(1, App.Prefabs.Count("Splinters"));
+    }
+
+    [PhysXFact]
+    public void Crates_at_rest_with_a_surface_make_no_garbage()
+    {
+        Floor("Wood");
+        for (var index = 0; index < 16; index++) App.GetBody(Crate("Metal", new(index % 4 * 2 - 3, 0.5f, index / 4 * 2 - 3)))!.SleepThreshold = 0;
+        Run(1);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var contact = 0; contact < 100; contact++) App.Surfaces.Contacts.Add(new(this, _scene, null, null, Wood, Metal, default, Vector3.UnitY, 0, default, false, false));
+        App.Surfaces.Update(Frame);
+        before = GC.GetAllocatedBytesForCurrentThread();
+        for (var contact = 0; contact < 100; contact++) App.Surfaces.Contacts.Add(new(this, _scene, null, null, Wood, Metal, default, Vector3.UnitY, 0, default, false, false));
+        App.Surfaces.Update(Frame);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [PhysXFact]
+    public void A_script_gives_a_running_body_another_surface()
+    {
+        var floor = Floor(null);
+        Run(0.1f);
+        App.GetBody(floor)!.Surface = "Metal";
+        Assert.True(App.Physics.Raycast(new Ray(new(0, 2, 0), -Vector3.UnitY), 10, out var hit));
+        Assert.Equal("Metal", hit.Surface!.Key);
+    }
+
+    [PhysXFact]
     public void Footsteps_follow_the_ground_under_a_character_and_stop_in_the_air()
     {
         Floor("Wood");
@@ -395,5 +487,30 @@ public sealed class SurfaceTests : IDisposable
         Assert.Equal("Wood", physics.Raycast(new Ray(new(1.5f, 2, 0), -Vector3.UnitY))!.Value.Surface!.Key);
         var under = physics.ProbeSurface(new(0, 0.3f, 0), 1, walker)!.Value;
         Assert.Equal(("Wood", floor, false), (under.Surface!.Key, under.Node, under.Moves));
+    }
+
+    [Fact]
+    public void In_the_browser_a_surface_asked_for_before_the_assets_are_there_is_found_later()
+    {
+        var types = new SurfaceTypes();
+        Assert.Null(types.Get("Wood.surfacetype"));
+        types.Resolve = _ => Wood;
+        Assert.Equal("Flammable", types.Get("Wood.surfacetype")!.Tag);
+    }
+
+    [Fact]
+    public void In_the_browser_a_character_knows_the_surface_of_the_floor_and_of_the_wall()
+    {
+        var scene = new Scene();
+        var floor = scene.Root.Add(new Node("Floor") { Components = new() { Body = new() { BoxSize = new(10, 1, 10), Offset = new(0, -0.5f, 0), Surface = "Wood" } } });
+        var wall = scene.Root.Add(new Node("Wall") { Components = new() { Body = new() { BoxSize = new(1, 4, 10), Offset = new(1.2f, 2, 0), Surface = "Metal" } } });
+        var walker = scene.Root.Add(new Node("Walker") { Components = new() { Character = new() } });
+        var physics = new WebPhysics(() => [scene]);
+        physics.Surfaces.Register("Wood", Wood);
+        physics.Surfaces.Register("Metal", Metal);
+        var character = new WebCharacter(walker, physics);
+        for (var frame = 0; frame < 30; frame++) character.Move(new(3, 0, 0), Frame);
+        var hits = character.ReportHits();
+        Assert.Equal(("Wood", "Metal"), (hits[floor].Surface!.Key, hits[wall].Surface!.Key));
     }
 }

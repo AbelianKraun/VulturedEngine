@@ -111,6 +111,9 @@ try {
         # Y opens the cable yard, G winds the winch in and J cuts the rope that lies over the bar (checked in the log below).
         'physics-cables' = @('--scene', 'physics', '--frames', '300', '--input-script',
             '"wait 0.1;key Y down;wait 0.05;key Y up;wait 2;key G down;wait 0.05;key G up;wait 1;key J down;wait 0.05;key J up"')
+        # J cuts the rope and then a wire, Y takes the yard away with every tube that was drawn and Y builds it again (checked in the log below).
+        'physics-cables-removed' = @('--scene', 'physics', '--frames', '240', '--input-script',
+            '"wait 0.1;key Y down;wait 0.05;key Y up;wait 0.5;key J down;wait 0.05;key J up;wait 0.05;key J down;wait 0.05;key J up;wait 0.5;key Y down;wait 0.05;key Y up;wait 0.5;key Y down;wait 0.05;key Y up"')
         'animation'   = @('--scene', 'animation', '--frames', '75')
         # T makes the mannequin run and G lets it wave with the upper body (checked in the log below).
         'animation-run' = @('--scene', 'animation', '--frames', '240', '--input-script',
@@ -377,6 +380,12 @@ try {
         if ($name -eq 'physics-cables' -and ($output -notmatch 'Cable demo: Behaviour hung 12 cables' -or
                 $output -notmatch 'Cable demo: the winch goes to 1\.0 m, the rope pulls \d\d\d N' -or $output -notmatch 'Cable demo: cut the rope into 2\.\d m and 2\.\d m')) {
             Write-Host "FAIL $name : expected twelve cables, a winch with its load on the rope and a rope cut in two"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'physics-cables-removed' -and ($output -notmatch 'Cable demo: cut a wire, now Simulated\.' -or
+                $output -notmatch 'Cable demo: Behaviour removed the yard\.' -or ([regex]::Matches($output, 'Behaviour hung 12 cables')).Count -ne 2)) {
+            Write-Host "FAIL $name : expected a cut wire, and the yard removed and built again"
             $failed += $name
             continue
         }

@@ -39,7 +39,6 @@ public sealed partial class SceneRuntime
         try
         {
             GetSoftWorld().Add(body);
-            if (body is Cloth cloth) cloth.LayerMask = node.LayerMask;
             var surface = new SurfaceSimulation(body is Cloth ? SimulatedSurface.Cloth : SimulatedSurface.SoftBody, mesh.Mesh, fallback);
             _deformables.Add(node, (body, mesh, surface));
             renderer.Simulation = surface;
@@ -67,6 +66,8 @@ public sealed partial class SceneRuntime
     {
         if (_soft is not null)
         {
+            foreach (var (node, item) in _deformables)
+                if (item.Body is Cloth cloth) cloth.LayerMask = node.LayerMask;
             if (!_softLinked) _soft.Advance(time.Delta);
             foreach (var (node, (body, mesh, surface)) in _deformables)
             {

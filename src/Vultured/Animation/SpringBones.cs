@@ -71,6 +71,10 @@ public sealed class SpringBones
     private bool _valid;
     private SpringRig? _rig;
     private SpringBonesSettings? _built;
+    /// <summary>The nodes the joints were found on, when others joined or left them since.</summary>
+    private NodeSpringRig? _before;
+    private (long Edits, int Animators) _attached;
+    private SpringChainSettings[]? _attachedChains;
     private Joint[] _joints = [];
     private Collider[] _colliders = [];
     // The bones that have to be known, each after the one above it, and their poses by bone.
@@ -145,8 +149,10 @@ public sealed class SpringBones
     /// </summary>
     internal void Attach(IReadOnlyDictionary<Node, Animator> animators)
     {
-        if (Host is { } host && animators.TryGetValue(host.Model.Root, out var current) && current == host && _built is not null
-            && ReferenceEquals(_built.Chains, _current.Chains)) return;
+        var state = (Node.Edits, animators.Count);
+        if (_rig is not null && state == _attached && ReferenceEquals(_attachedChains, _current.Chains)
+            && (Host is not { } host || animators.TryGetValue(host.Model.Root, out var current) && current == host)) return;
+        (_attached, _attachedChains) = (state, _current.Chains);
         Animator? found = null;
         for (var node = Node; node is not null && found is null; node = node.Parent) found = Holding(node);
         found ??= animators.Count > 0 ? Below(Node) : null;
@@ -156,8 +162,10 @@ public sealed class SpringBones
         }
         else if (_rig is not NodeSpringRig nodes || !nodes.Matches())
         {
-            (_rig as NodeSpringRig)?.Restore();
+            var before = _rig as NodeSpringRig;
+            before?.Restore();
             Use(new NodeSpringRig(Node), null);
+            _before = before;
         }
 
         Animator? Holding(Node node) => animators.TryGetValue(node, out var animator)
@@ -171,7 +179,7 @@ public sealed class SpringBones
         }
     }
 
-    private void Use(SpringRig rig, Animator? host) => (_rig, Host, _built) = (rig, host, null);
+    private void Use(SpringRig rig, Animator? host) => (_rig, Host, _built, _before) = (rig, host, null, null);
 
     /// <summary>Whether the bones are nodes that <see cref="SolveNodes"/> moves, rather than an Animator's.</summary>
     internal bool OnNodes => _rig is NodeSpringRig;
@@ -206,22 +214,30 @@ public sealed class SpringBones
     /// <summary>Takes the swing off nodes and forgets it. An Animator poses its model without it by itself.</summary>
     internal void Release()
     {
-        (_rig as NodeSpringRig)?.Restore();
+        Restore();
         _moving = false;
     }
+
+    /// <summary>Takes the swing off nodes until the next solve, so that scripts and tweens find their own pose.</summary>
+    internal void Restore() => (_rig as NodeSpringRig)?.Restore();
 
     private void Solve(SpringRig rig, float seconds)
     {
         if (!ReferenceEquals(_built, _current)) Build(rig);
         if (_joints.Length == 0) return;
-        if (_current.Weight == 0 || !Matrix4x4.Decompose(Node.WorldMatrix, out _, out var rotation, out _)
-            || !Matrix4x4.Decompose(rig.ToWorld, out _, out var space, out _))
+        if (!Matrix4x4.Decompose(Node.WorldMatrix, out _, out var rotation, out _) || !Matrix4x4.Decompose(rig.ToWorld, out _, out var space, out _))
         {
             _moving = false;
             return;
         }
         var node = (Position: Node.WorldMatrix.Translation, Rotation: Quaternion.Normalize(rotation));
+        // Without weight too: the editor draws the chains and colliders where the pose has them.
         ReadPose(rig, space);
+        if (_current.Weight == 0)
+        {
+            _moving = false;
+            return;
+        }
         if (_moving && _current.TeleportDistance > 0 && Vector3.Distance(node.Position, _frame.Position) > _current.TeleportDistance)
             _moving = false;
         if (!_moving) Rest(node);
@@ -249,13 +265,14 @@ public sealed class SpringBones
         if (previous is null || !ReferenceEquals(previous.Chains, _current.Chains))
         {
             _joints = FindJoints(rig, chains, report: previous is null || !previous.Chains!.Select(chain => chain.Root).SequenceEqual(chains.Select(chain => chain.Root)));
-            if (previous is not null && old.Length == _joints.Length && Enumerable.Range(0, old.Length).All(index => old[index].Bone == _joints[index].Bone && old[index].Parent == _joints[index].Parent))
+            if ((previous is not null || _before is not null) && old.Length == _joints.Length
+                && Enumerable.Range(0, old.Length).All(index => IsSame(old[index].Bone, _joints[index].Bone) && old[index].Parent == _joints[index].Parent))
                 for (var index = 0; index < old.Length; index++)
                 {
                     var fresh = _joints[index];
                     _joints[index] = old[index];
                     ref var joint = ref _joints[index];
-                    (joint.Chain, joint.Along, joint.Tip) = (fresh.Chain, fresh.Along, fresh.Tip);
+                    (joint.Bone, joint.Chain, joint.Along, joint.Tip) = (fresh.Bone, fresh.Chain, fresh.Along, fresh.Tip);
                     (joint.Pull, joint.Brake, joint.Drag, joint.Radius, joint.Gravity) = (fresh.Pull, fresh.Brake, fresh.Drag, fresh.Radius, fresh.Gravity);
                 }
             else _moving = false;
@@ -274,6 +291,8 @@ public sealed class SpringBones
             _colliders = [.. colliders];
         }
 
+        _before = null;
+
         var needed = new List<int>();
         var known = new HashSet<int>();
         foreach (var joint in _joints) Need(joint.Bone);
@@ -284,6 +303,8 @@ public sealed class SpringBones
         }
         _needed = [.. needed];
         if (_poses.Length != rig.Count) _poses = new BonePose[rig.Count];
+
+        bool IsSame(int was, int now) => _before is null || was < 0 || now < 0 ? was == now : _before.NodeOf(was) == ((NodeSpringRig)rig).NodeOf(now);
 
         void Need(int bone)
         {

@@ -169,6 +169,7 @@ public sealed partial class AppServices
     /// </summary>
     public void SetAnimator(Node node, Animator? animator)
     {
+        Node.CountEdit();
         if (animator is null) Animators.Remove(node);
         else Animators[node] = animator;
     }

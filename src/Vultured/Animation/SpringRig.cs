@@ -51,9 +51,30 @@ internal sealed class PoseSpringRig(ModelInstance model) : SpringRig
 }
 
 /// <summary>
-/// The nodes below the component when no Animator moves them. A node that still has what was written to it goes back to
-/// the transform it had before; one that a script or tween moved since keeps the new one as its pose.
+/// The swing on a node's transform. A node that still has what was written to it goes back to the transform it had before;
+/// one that a script or tween moved since keeps the new one as its pose.
 /// </summary>
+internal sealed class NodeSwing
+{
+    public (Quaternion Own, Quaternion Written)? Turn;
+    public (Vector3 Own, Vector3 Written)? Shift;
+
+    public (Vector3 Position, Quaternion Rotation) Without(Transform transform) => (
+        Shift is { } shift && transform.Position == shift.Written ? shift.Own : transform.Position,
+        Turn is { } turn && transform.Rotation == turn.Written ? turn.Own : transform.Rotation);
+
+    /// <summary>Puts the node back to where it was.</summary>
+    public void Take(Transform transform)
+    {
+        if (Turn is null && Shift is null) return;
+        var own = Without(transform);
+        if (own.Position != transform.Position) transform.Position = own.Position;
+        if (own.Rotation != transform.Rotation) transform.Rotation = own.Rotation;
+        (Turn, Shift) = (null, null);
+    }
+}
+
+/// <summary>The nodes below the component when no Animator moves them.</summary>
 internal sealed class NodeSpringRig : SpringRig
 {
     private struct Bone
@@ -63,8 +84,6 @@ internal sealed class NodeSpringRig : SpringRig
         public string Name;
         public Vector3 RestPosition;
         public Quaternion RestRotation;
-        public (Quaternion Own, Quaternion Written)? Turn;
-        public (Vector3 Own, Vector3 Written)? Shift;
     }
 
     private readonly Node _root;
@@ -118,14 +137,10 @@ internal sealed class NodeSpringRig : SpringRig
     /// <summary>Puts the nodes back to where they were without the swing.</summary>
     public void Restore()
     {
-        foreach (ref var bone in _bones.AsSpan())
-        {
-            var transform = bone.Node.Transform;
-            if (bone.Turn is { } turn && transform.Rotation == turn.Written) transform.Rotation = turn.Own;
-            if (bone.Shift is { } shift && transform.Position == shift.Written) transform.Position = shift.Own;
-            (bone.Turn, bone.Shift) = (null, null);
-        }
+        foreach (ref var bone in _bones.AsSpan()) bone.Node.Swing?.Take(bone.Node.Transform);
     }
+
+    public Node NodeOf(int bone) => _bones[bone].Node;
 
     public override int Count => _bones.Length;
     public override string Name(int bone) => _bones[bone].Name;
@@ -142,14 +157,15 @@ internal sealed class NodeSpringRig : SpringRig
 
     public override void Write(int bone, Quaternion rotation, Vector3? translation)
     {
-        ref var entry = ref _bones[bone];
-        var transform = entry.Node.Transform;
+        var node = _bones[bone].Node;
+        var transform = node.Transform;
+        var swing = node.Swing ??= new();
         var turned = transform.Rotation;
         transform.Rotation = rotation;
-        entry.Turn = (turned, transform.Rotation);
+        swing.Turn = (turned, transform.Rotation);
         if (translation is not { } moved) return;
         var at = transform.Position;
         transform.Position = moved;
-        entry.Shift = (at, transform.Position);
+        swing.Shift = (at, transform.Position);
     }
 }

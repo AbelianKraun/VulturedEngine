@@ -7,6 +7,8 @@ public sealed partial class AppServices
     private readonly List<(Node Node, Animator Animator)> _advancing = [];
     private readonly List<(Node Node, SpriteAnimator Animator)> _flipping = [];
     private List<SpringBones> _springs = [], _lastSprings = [];
+    private readonly List<Node> _sprung = [];
+    private long _sprungAt = -1;
 
     /// <summary>
     /// The Sprite animator of <paramref name="node"/>, or null when it has none: its clips, the one that plays, the speed
@@ -60,6 +62,15 @@ public sealed partial class AppServices
         foreach (var child in node.Children) CollectSpriteAnimators(child);
     }
 
+    /// <summary>
+    /// Takes the swing off the plain nodes of spring bones. The host calls it as a frame begins, so that saves, scripts, tweens
+    /// and physics find the pose they gave the nodes.
+    /// </summary>
+    internal void RestoreSprings()
+    {
+        foreach (var springs in _springs) springs.Restore();
+    }
+
     /// <summary>Finds the ground for feet: physics and terrain, from whoever runs the scene.</summary>
     internal GroundProbe? Ground { get; init; }
 
@@ -90,7 +101,14 @@ public sealed partial class AppServices
     {
         (_springs, _lastSprings) = (_lastSprings, _springs);
         _springs.Clear();
-        Collect(_scene.Root);
+        if (_sprungAt != Node.Edits)
+        {
+            _sprungAt = Node.Edits;
+            _sprung.Clear();
+            Collect(_scene.Root);
+        }
+        foreach (var node in _sprung)
+            if (node.VisibleInHierarchy && node.Runtime.SpringBones is { } springs && springs.Refresh()) _springs.Add(springs);
         // One that was removed or hidden leaves its bones as animated, and starts over when it comes back.
         foreach (var springs in _lastSprings)
             if (!_springs.Contains(springs)) springs.Release();
@@ -104,9 +122,9 @@ public sealed partial class AppServices
 
         void Collect(Node node)
         {
-            if (!node.Visible) return;
-            if (node.Components?.SpringBones is not null && node.Runtime.SpringBones is { } springs && springs.Refresh()) _springs.Add(springs);
-            foreach (var child in node.Children) Collect(child);
+            if (node.Components?.SpringBones is not null) _sprung.Add(node);
+            var children = node.Children;
+            for (var index = 0; index < children.Count; index++) Collect(children[index]);
         }
     }
 

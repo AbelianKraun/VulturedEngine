@@ -214,6 +214,7 @@ public sealed partial class SceneRuntime : IDisposable
     internal void Simulate(Time time)
     {
         _scene.Cameras.Restore();
+        _services.RestoreSprings();
         _saves.Games.Update(time);
         _ownInput?.Update(time.UnscaledDelta);
         _ownWindow?.Update();

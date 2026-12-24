@@ -60,7 +60,7 @@ public sealed unsafe partial class PhysicsWorld
             if (zones.Count > 0)
             {
                 var push = ForceZones.Push(zones, ZoneTarget.Body, body.CenterOfMass, body.LinearVelocity, gravity, seconds,
-                    body.GravityScale, PhysicsLayers.Bit(body.Layer));
+                    body.GravityScale, PhysicsLayers.Bit(body.Layer), body.Owner?.LayerMask ?? uint.MaxValue);
                 linear += push.Change;
                 if (push.Damping > 0) angular -= body.AngularVelocity * ForceZones.Slowed(push.Damping, seconds);
             }
