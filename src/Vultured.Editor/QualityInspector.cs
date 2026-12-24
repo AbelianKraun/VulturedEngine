@@ -33,8 +33,12 @@ internal sealed partial class EditorApp
         if (changed)
         {
             tiers[_qualityTier] = tier;
-            // The platforms follow a tier to its new name.
-            if (tier.Name != before.Name) _qualityDraft = _qualityDraft with { Desktop = Renamed(_qualityDraft.Desktop), Web = Renamed(_qualityDraft.Web) };
+            // The platforms and the player options follow a tier to its new name.
+            if (tier.Name != before.Name)
+            {
+                _qualityDraft = _qualityDraft with { Desktop = Renamed(_qualityDraft.Desktop), Web = Renamed(_qualityDraft.Web) };
+                _optionsDraft = _optionsDraft with { Quality = Renamed(_optionsDraft.Quality)! };
+            }
         }
         if (EditorWidgets.Action("Duplicate tier"))
         {
@@ -55,6 +59,9 @@ internal sealed partial class EditorApp
         ImGui.SameLine();
         if (EditorWidgets.Action("Standard tiers")) (_qualityDraft, changed) = (new(), false);
         if (changed) _qualityDraft = _qualityDraft with { Tiers = tiers };
+        // The tier of the player options may be the one removed.
+        var left = _qualityDraft.AllTiers;
+        if (!left.Any(other => other.Is(_optionsDraft.Quality))) _optionsDraft = _optionsDraft with { Quality = left[^1].Name };
 
         string? Renamed(string? platform) => platform is not null && before.Is(platform) ? tier.Name : platform;
         string? Without(string? platform) => platform is not null && tier.Is(platform) ? null : platform;

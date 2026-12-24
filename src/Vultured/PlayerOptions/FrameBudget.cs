@@ -22,6 +22,9 @@ internal sealed class FrameBudget
     /// <summary>What a tier is taken to cost over the next lower one before it was measured.</summary>
     private const float UnknownTierCost = 1.4f;
     private const int SlowWindows = 2, RoomyWindows = 4;
+    /// <summary>A frame longer than this is a stall, unless this many come in a row.</summary>
+    private const float Stall = 0.25f;
+    private const int StallsInARow = 3;
 
     internal readonly record struct Level(int Tier, int Step)
     {
@@ -35,9 +38,11 @@ internal sealed class FrameBudget
     private int _frames, _slow, _roomy;
     /// <summary>The level before the last step up, or null after a step down.</summary>
     private Level? _below;
-    private int _droppedTier = -1;
-    private float _loadAtTop;
-    private bool _hopeless;
+    private int _droppedTier = -1, _stalls;
+    /// <summary>Whether a step down since the top, or since the scene loaded, made frames faster.</summary>
+    private bool _helped;
+    /// <summary>The load that no simpler picture lowered, or 0. While it lasts the picture stays as it is.</summary>
+    private float _hopeless;
 
     public Level Current { get; private set; }
 
@@ -47,14 +52,15 @@ internal sealed class FrameBudget
         Current = new(tier, 0);
         _tierCosts.Clear();
         _failures.Clear();
-        (_below, _droppedTier, _hopeless) = (null, -1, false);
+        (_below, _droppedTier, _loadBefore, _hopeless, _helped) = (null, -1, 0, 0, false);
         Settle(SettleTime);
     }
 
     /// <summary>Forgets the frames so far, which do not count, such as those of a loading scene.</summary>
     public void Hold()
     {
-        _hopeless = false;
+        // The scene that comes may be slow for other reasons than the one that goes.
+        (_droppedTier, _loadBefore, _hopeless, _helped) = (-1, 0, 0, false);
         Settle(LoadingSettleTime);
     }
 
@@ -62,27 +68,35 @@ internal sealed class FrameBudget
     /// <param name="highest">The tier the player chose, which it never exceeds.</param>
     public string? Add(in FrameCost cost, float budget, int highest)
     {
-        // A stall, such as a window being dragged, says nothing about the picture.
-        if (!(cost.Interval > 0) || cost.Interval > 0.25f) return null;
-        _sinceChange += cost.Interval;
+        if (!(cost.Interval > 0)) return null;
+        // A stall, such as a window being dragged, says nothing about the picture. One after the other is a slow game.
+        _stalls = cost.Interval > Stall ? _stalls + 1 : 0;
+        if (_stalls is > 0 and < StallsInARow) return null;
+        var interval = MathF.Min(cost.Interval, Stall);
+        _sinceChange += interval;
         if (_settle > 0)
         {
-            _settle -= cost.Interval;
+            _settle -= interval;
             return null;
         }
-        _time += cost.Interval;
+        _time += interval;
         _frames++;
-        _load += cost.Graphics ?? cost.Interval;
+        _load += cost.Graphics ?? interval;
         _processor += cost.Processor;
         if (_time < Window) return null;
         var (load, processor) = (_load / _frames, _processor / _frames);
         ClearWindow();
-        if (_hopeless) return null;
-
-        if (_droppedTier >= 0)
+        if (_hopeless > 0)
         {
-            _tierCosts[_droppedTier] = Math.Clamp(_loadBefore / load, 1.05f, 8);
-            _droppedTier = -1;
+            if (load > _hopeless * 0.8f && load < _hopeless * 1.25f) return null;
+            _hopeless = 0;
+        }
+
+        if (_loadBefore > 0)
+        {
+            _helped |= load < _loadBefore * 0.95f;
+            if (_droppedTier >= 0) _tierCosts[_droppedTier] = Math.Clamp(_loadBefore / load, 1.05f, 8);
+            (_droppedTier, _loadBefore) = (-1, 0);
         }
 
         if (load > budget * TooSlow)
@@ -117,7 +131,7 @@ internal sealed class FrameBudget
 
     private string? StepDown(float load, float budget, int highest)
     {
-        if (Current == new Level(highest, 0)) _loadAtTop = load;
+        if (Current == new Level(highest, 0)) _helped = false;
         if (_below is { } below)
         {
             _below = null;
@@ -128,16 +142,20 @@ internal sealed class FrameBudget
                 return Reason("back again", load, budget);
             }
         }
-        if (Current.Step < ScaleSteps) Change(Current with { Step = Current.Step + 1 });
+        if (Current.Step < ScaleSteps)
+        {
+            _loadBefore = load;
+            Change(Current with { Step = Current.Step + 1 });
+        }
         else if (Current.Tier > 0)
         {
             (_droppedTier, _loadBefore) = (Current.Tier, load);
             Change(Current with { Tier = Current.Tier - 1 });
         }
-        else if (load > _loadAtTop * 0.95f)
+        else if (!_helped)
         {
             // Something else is slow, such as a display with a lower rate than the target. The player keeps the good picture.
-            _hopeless = true;
+            _hopeless = load;
             Change(new(highest, 0));
             return Reason("a simpler picture does not help", load, budget);
         }

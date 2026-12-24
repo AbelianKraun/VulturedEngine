@@ -131,8 +131,9 @@ internal sealed partial class EditorApp
             _qualityDraft.Validate();
             _projectHeader = _project.UpdateProject(_projectName.Trim(), _projectVersion.Trim(), _projectStartup, _windowDraft, ParseBindings(_projectInput));
             _projectHeader = _project.SetInputMap(_projectInputMap);
-            _projectHeader = _project.UpdateOptions(_ => _optionsDraft);
+            // The options name one of the tiers.
             _projectHeader = _project.UpdateQuality(_ => _qualityDraft);
+            _projectHeader = _project.UpdateOptions(_ => _optionsDraft);
             Report("Saved project settings");
         });
         ImGui.SameLine();

@@ -84,6 +84,7 @@ public sealed record QualityTier(string Name)
         new("Ultra") { ShadowResolution = 1.5f, LodBias = 1.5f },
     ];
 
+    internal bool IsSame(QualityTier other) => Is(other.Name);
     internal bool Is(string name) => string.Equals(Name, name, StringComparison.OrdinalIgnoreCase);
 
     /// <exception cref="ArgumentException">A value is out of its range.</exception>
@@ -124,7 +125,8 @@ public sealed record QualityTier(string Name)
     private static readonly RayTracingSettings NoRays = new();
 
     /// <summary>Whether the tier leaves every scene as it is.</summary>
-    internal bool IsAuthored => this with { Name = Authored.Name } == Authored;
+    internal bool IsAuthored => Neutral.GetValue(this, static tier => new(tier with { Name = Authored.Name } == Authored)).Value;
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<QualityTier, System.Runtime.CompilerServices.StrongBox<bool>> Neutral = new();
 
     /// <summary>The scene's settings within the tier's limits: the same object, or a copy that shares its parts.</summary>
     internal SceneRendering Limit(SceneRendering scene)
@@ -178,6 +180,18 @@ public sealed record ProjectQuality
     public string? Web { get; init; }
 
     internal IReadOnlyList<QualityTier> AllTiers => Tiers ?? QualityTier.Standard;
+
+    /// <summary>
+    /// The tier that <paramref name="name"/> of <paramref name="before"/> became: the same, or the only new one when it is the
+    /// only one gone. Null when it was removed.
+    /// </summary>
+    internal string? Renamed(string name, ProjectQuality before)
+    {
+        if (AllTiers.Any(tier => tier.Is(name))) return name;
+        var gone = before.AllTiers.Where(tier => !AllTiers.Any(tier.IsSame)).ToArray();
+        var added = AllTiers.Where(tier => !before.AllTiers.Any(tier.IsSame)).ToArray();
+        return gone.Length == 1 && added.Length == 1 && gone[0].Is(name) ? added[0].Name : null;
+    }
 
     /// <summary>The options of a new player with the tier of an export's platform.</summary>
     internal PlayerOptionSettings Over(PlayerOptionSettings options, bool web) =>

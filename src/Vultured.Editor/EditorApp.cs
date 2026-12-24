@@ -553,13 +553,15 @@ internal sealed partial class EditorApp : Application
             }, artifact.Assembly, scene =>
             {
                 Scene = scene;
-                ShowWind(scene);
+                // Its scripts have started and may show the arrows themselves.
+                if (_showWind) ShowWind(scene);
                 Renderer.ResetScreenSpaceHistory();
             }, EditorTools.SaveStorage(settings), settings.Layers, settings.Input, actions, window, settings.Audio,
                 settings.Quality?.Over(settings.Options ?? new(), web: false) ?? settings.Options, settings.Quality?.Tiers);
             _playWindow.Begin(session.Window.Saved);
             _playProblems.Begin(session);
             session.Start(_sceneName, AdditiveSceneFiles().Select(file => file.Name));
+            if (PlayerOptions.AutoQuality) Log.Info("Automatic quality does not run in the editor, whose panels share the frame with the game. The exported game has it.");
         }
         catch (Exception error)
         {

@@ -274,6 +274,55 @@ public sealed class QualityTests
         Assert.Empty(script.Changes);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Automatic_quality_stays_low_in_a_heavy_scene_that_follows_a_light_one(bool hasClock)
+    {
+        // The menu needed one step, and the picture was at the top when the heavy scene began.
+        var machine = new Machine(0.018f) { HasClock = hasClock }.Run(20);
+        machine.Work = 0.110f;
+        machine.Run(1, loading: true).Run(60);
+        Assert.Equal("Low", machine.Quality.Active.Name);
+        Assert.DoesNotContain(machine.Changes, change => change.Reason.Contains("does not help"));
+    }
+
+    [Fact]
+    public void Automatic_quality_follows_a_load_that_grows_slowly_to_the_bottom()
+    {
+        var machine = new Machine(0.016f);
+        for (; machine.Work < 0.110f; machine.Work += 0.001f) machine.Run(1);
+        machine.Run(30);
+        Assert.Equal("Low", machine.Quality.Active.Name);
+        Assert.DoesNotContain(machine.Changes, change => change.Reason.Contains("does not help"));
+    }
+
+    [Fact]
+    public void Automatic_quality_lowers_a_picture_that_takes_longer_than_a_stall()
+    {
+        var machine = new Machine(0.4f).Run(30);
+        Assert.Equal("Low", machine.Quality.Active.Name);
+        // One long frame changes nothing.
+        var fine = new Machine(0.010f).Run(5);
+        for (var stall = 0; stall < 20; stall++)
+        {
+            fine.Quality.Advance(new(0.5f, 0.002f, 0.5f), hold: false);
+            fine.Run(0.2);
+        }
+        Assert.Empty(fine.Changes);
+    }
+
+    [Fact]
+    public void Automatic_quality_tries_again_when_the_load_that_nothing_lowered_changes()
+    {
+        var machine = new Machine(0.004f, target: 120) { HasClock = false, Refresh = 1 / 60f }.Run(60);
+        Assert.Equal(("High", 1f), (machine.Quality.Active.Name, machine.Quality.ResolutionScale));
+        machine.Refresh = 1 / 240f;
+        machine.Work = 0.035f;
+        machine.Run(30);
+        Assert.NotEqual("High", machine.Quality.Active.Name);
+    }
+
     [Fact]
     public void Automatic_quality_waits_while_a_scene_loads_and_is_off_by_default()
     {
@@ -312,6 +361,18 @@ public sealed class QualityTests
             Assert.Equal(["Handheld", "Low", "Medium", "High"], quality.Tiers!.Select(tier => tier.Name));
             Assert.Equal(new QualityTier("Handheld") { ResolutionScale = 0.5f, SoftShadows = SoftShadowQuality.Low, Fog = FogDetail.Half, Bloom = false }, quality.Tiers![0]);
             Assert.Equal(("handheld", "High"), (quality.Over(new(), web: true).Quality, quality.Over(new(), web: false).Quality));
+
+            // The options and the platforms follow a tier to its new name, and the options leave one that goes.
+            await Assert.ThrowsAnyAsync<ArgumentException>(() => Call("project_options_set", new { quality = "Hgih" }));
+            await Call("project_quality_set", new { tier = "High", rename = "Best", position = 0 });
+            Assert.Equal("Best", new Workspace(path).Settings.Options!.Quality);
+            await Call("project_quality_set", new { tier = "Handheld", rename = "Pocket" });
+            Assert.Equal("Pocket", new Workspace(path).Settings.Quality!.Web);
+            await Call("project_quality_set", new { tier = "Pocket", rename = "Handheld" });
+            await Call("project_quality_set", new { tier = "Best", remove = true });
+            Assert.Equal("Medium", new Workspace(path).Settings.Options!.Quality);
+            await Call("project_quality_set", new { tier = "High" });
+            await Call("project_options_set", new { quality = "High" });
 
             await Assert.ThrowsAnyAsync<ArgumentException>(() => Call("project_quality_set", new { desktop = "Cinema" }));
             await Assert.ThrowsAnyAsync<ArgumentException>(() => Call("project_quality_set", new { tier = "Low", resolutionScale = 0 }));

@@ -42,14 +42,15 @@ public sealed class Attract : Behaviour
 - When frames take longer than the target allows for a second, the resolution goes down by a tenth, up to three times. After that comes the next cheaper tier.
 - When frames leave a tenth of the time free for two seconds, the picture goes back up the same way, never above the tier the player chose.
 - A level that turned out too slow is tried again after 10 seconds, then after 20, 40 and so on, so the picture does not swing.
-- If a simpler picture does not make frames faster, the picture goes back to the player's choice. This happens when a script is what takes long, or when the display is slower than the target.
+- If no simpler picture makes frames faster, the picture goes back to the player's choice, until the time of a frame changes by a quarter or another scene loads. This happens when a script is what takes long, or when the display is slower than the target.
 - Frames do not count while a scene loads, nor for two seconds afterwards.
+- It does not run in the editor's Play, whose panels share the frame with the game. Try it in the player or in an export.
 
 Each step is logged, for example `Automatic quality: High at 90 % resolution (over the budget: 19.2 ms of 16.7 ms).`, and raises `Changed` with `Automatic` true. A deterministic run never adapts, so captures repeat.
 
 ## Define the project's tiers
 
-Open **Quality** in the **Project** tab of the inspector. You can change the four tiers, add and remove tiers, and pick the tier that new players of the desktop and of the web export start with. Without a choice there, a platform starts with the quality of **Player options**.
+Open **Quality** in the **Project** tab of the inspector. You can change the four tiers, add and remove tiers, and pick the tier that new players of the desktop and of the web export start with. Without a choice there, a platform starts with the quality of **Player options**. Both follow a tier that you rename; when you remove the tier of the player options, they take the last one.
 
 The CLI and MCP commands are `project_quality` and `project_quality_set`. The second changes one tier, or adds it when the name is new:
 
