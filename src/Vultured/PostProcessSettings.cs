@@ -13,6 +13,15 @@ public enum ToneMapping
     /// bloom and the grading values still apply; at 1, 0 and their defaults they leave the picture alone.
     /// </summary>
     Neutral,
+    /// <summary>
+    /// The AgX curve: bright saturated colours fade towards white instead of clipping to a pure hue, and hues stay in place.
+    /// Softer and less contrasty than <see cref="Aces"/>.
+    /// </summary>
+    AgX,
+    /// <summary><see cref="AgX"/> with its Punchy look: more contrast and stronger colours.</summary>
+    AgXPunchy,
+    /// <summary><see cref="AgX"/> with its Golden look: warm and muted.</summary>
+    AgXGolden,
 }
 
 /// <summary>
@@ -123,7 +132,7 @@ public sealed record PostProcessSettings
     /// <exception cref="ArgumentException">A value is outside its range.</exception>
     internal void Validate()
     {
-        if (!Enum.IsDefined(ToneMapping)) throw new ArgumentException("Set toneMapping to Aces or Neutral.");
+        if (!Enum.IsDefined(ToneMapping)) throw new ArgumentException("Set toneMapping to Aces, Neutral, AgX, AgXPunchy or AgXGolden.");
         if (!Enum.IsDefined(Metering)) throw new ArgumentException("Set metering to CenterWeighted or Average.");
         InRange(ExposureCompensation, "exposureCompensation", -16, 16);
         InRange(MinEv, "minEv", -16, 16);

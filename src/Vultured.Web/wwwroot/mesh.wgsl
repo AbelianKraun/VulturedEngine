@@ -619,7 +619,8 @@ fn shadow(position: vec3f, normal: vec3f, light: vec3f) -> f32 {
     let uv = clip.xy * vec2f(0.5, -0.5) + 0.5;
     if any(uv <= vec2f(0)) || any(uv >= vec2f(1)) || clip.z < 0 || clip.z > 1 { return 1; }
     let texel = 1.0 / vec2f(textureDimensions(shadow_map));
-    let bias = max(0.00025, 0.001 * (1.0 - dot(normal, light)));
+    // A quality tier can shrink the map from 1024 texels, and a larger texel covers more depth.
+    let bias = max(0.00025, 0.001 * (1.0 - dot(normal, light))) * max(1.0, 1024.0 * texel.x);
     var visibility = 0.0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
@@ -2039,7 +2040,7 @@ struct Light2D {
     cookie_rect: vec4f,
 };
 struct Lights2D {
-    header: vec4u, // x = lights, y = 1 without the scene's lights
+    header: vec4u, // x = lights, y = 1 without the scene's lights, z and w = samples of a soft shadow: the search, then the penumbra
     lights: array<Light2D>,
 };
 struct Light2DSum {
@@ -2100,8 +2101,9 @@ fn light2d_visibility(light: Light2D, row: i32, to_point: vec2f, pixel: vec2f) -
 
     let reach = max(asin(min(source / max(light.shadow.z, 1e-4), 0.95)), 2.0 * texel);
     var nearest = far;
-    for (var i = 0; i < 16; i++) {
-        let u = (f32(i) + 0.5) / 8.0 - 1.0;
+    let search = i32(lights2d.header.z);
+    for (var i = 0; i < search; i++) {
+        let u = (f32(i) + 0.5) / f32(search) * 2.0 - 1.0;
         let angle = reach * u * abs(u);
         let distance = blocker_2d(row, middle + angle, range);
         if distance < limit && abs(source_offset_2d(distance, angle, far)) <= source + 2.0 * texel * distance * far / (far - distance) {
@@ -2131,8 +2133,9 @@ fn light2d_visibility(light: Light2D, row: i32, to_point: vec2f, pixel: vec2f) -
     let jitter = fract(52.9829189 * fract(dot(floor(pixel), vec2f(0.06711056, 0.00583715)))) - 0.5;
     var hidden = 0.0;
     var start = -window;
-    for (var i = 0; i < 32; i++) {
-        let end = spacing_2d((f32(i) + 1.0) / 16.0 - 1.0) * window;
+    let samples = i32(lights2d.header.w);
+    for (var i = 0; i < samples; i++) {
+        let end = spacing_2d((f32(i) + 1.0) / f32(samples) * 2.0 - 1.0) * window;
         let distance = blocker_2d(row, middle + mix(start, end, 0.5 + jitter * 0.9), range);
         if distance < limit {
             hidden += max(min(source_offset_2d(distance, end, far), source) - max(source_offset_2d(distance, start, far), -source), 0.0);
@@ -2728,6 +2731,35 @@ fn look_up(screen: vec3f, levels: f32) -> vec3f {
         table_entry(low + max(larger, smaller.zxy), levels) * (middle - least) + table_entry(low + 1.0, levels) * least;
 }
 
+// AgX as in tonemap.frag, which has the source of its numbers. look = 0 for none, 1 for Punchy, 2 for Golden.
+fn agx(color: vec3f, look: f32) -> vec3f {
+    var x = mat3x3f(0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+        0.0784335999999992, 0.878468636469772, 0.0784336,
+        0.0792237451477643, 0.0791661274605434, 0.879142973793104) * color;
+    x = clamp((log2(max(x, vec3f(1e-10))) + 12.47393) / 16.5, vec3f(0), vec3f(1));
+    let x2 = x * x;
+    let x4 = x2 * x2;
+    x = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+    x = max(x, vec3f(0));
+    if look > 0.5 {
+        let golden = look > 1.5;
+        let grey = luminance(x);
+        x = select(pow(x, vec3f(1.35)), pow(x * vec3f(1.0, 0.9, 0.5), vec3f(0.8)), golden);
+        x = grey + select(1.4, 0.8, golden) * (x - grey);
+    }
+    x = mat3x3f(1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+        -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+        -0.0990297440797205, -0.0989611768448433, 1.15107367264116) * x;
+    return pow(clamp(x, vec3f(0), vec3f(1)), vec3f(2.2));
+}
+
+// finish.w holds the ToneMapping value. ACES is Narkowicz's fit of the filmic curve.
+fn tone_curve(color: vec3f, curve: f32) -> vec3f {
+    if curve > 1.5 { return agx(color, curve - 2.0); }
+    if curve > 0.5 { return min(color, vec3f(1)); }
+    return clamp((color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14), vec3f(0), vec3f(1));
+}
+
 @fragment fn tone_map(input: PostVaryings) -> @location(0) vec4f {
     let grade = tone.grade;
     let finish = tone.finish;
@@ -2737,9 +2769,7 @@ fn look_up(screen: vec3f, levels: f32) -> vec3f {
     color *= vec3f(1.0 + 0.1 * tone.lift.w, 1.0 - 0.2 * tone.lift.w, 1.0 + 0.1 * tone.lift.w);
     color = max(mix(vec3f(luminance(color)), color, grade.y), vec3f(0));
     color = 0.18 * pow(color / 0.18, vec3f(grade.x));
-    // Narkowicz's fit of the ACES filmic curve.
-    let aces = clamp((color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14), vec3f(0), vec3f(1));
-    var mapped = select(aces, min(color, vec3f(1)), finish.w > 0.5);
+    var mapped = tone_curve(color, finish.w);
     // Lift, gamma and gain shape the shadows, midtones and highlights as they look on screen. Neutral values skip it.
     if (any(tone.lift.rgb != vec3f(0)) || any(tone.gamma.rgb != vec3f(1)) || any(tone.gain.rgb != vec3f(1))) {
         var shown = to_screen(mapped);

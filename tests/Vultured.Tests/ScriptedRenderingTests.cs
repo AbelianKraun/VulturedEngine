@@ -67,6 +67,39 @@ public sealed class ScriptedRenderingTests
     }
 
     [Fact]
+    public void Script_chooses_an_AgX_look_and_a_volume_another()
+    {
+        var scene = Run(s =>
+        {
+            s.Rendering.PostProcessing.ToneMapping = ToneMapping.AgXPunchy;
+            s.CreatePostVolume("Dream", new(10, 0, 0), new() { Shape = PostVolumeShape.Box, Size = new(2), ToneMapping = ToneMapping.AgXGolden });
+        });
+        Assert.Equal(ToneMapping.AgXPunchy, RoundTrip(scene).Rendering.PostProcessing.ToneMapping);
+        var app = FluidTests.Services(scene);
+        Assert.Equal(3, Curve(Vector3.Zero));
+        Assert.Equal(4, Curve(new(10, 0, 0)));
+
+        float Curve(Vector3 eye) => PostUniforms.Create(app.GetBlendedPost(eye).PostProcessing, 1, 0, 0).Finish.W;
+    }
+
+    /// <summary>The two players must show the same picture, so their shaders hold the same numbers.</summary>
+    [Fact]
+    public void Desktop_and_web_share_the_AgX_numbers()
+    {
+        var desktop = Numbers("src/Vultured/Shaders/tonemap.frag", "vec3 agx(");
+        Assert.Equal(desktop, Numbers("src/Vultured.Web/wwwroot/mesh.wgsl", "fn agx("));
+        Assert.Contains("0.842479062253094", desktop);
+
+        static string[] Numbers(string file, string start)
+        {
+            var text = File.ReadAllText(Path.Combine(WebPlayerApiTests.RepositoryRoot(), file)).ReplaceLineEndings("\n");
+            var from = text.IndexOf(start, StringComparison.Ordinal);
+            var body = text[from..text.IndexOf("\n}", from, StringComparison.Ordinal)];
+            return [.. System.Text.RegularExpressions.Regex.Matches(body, @"(?<![\w.])\d+\.\d+").Select(match => match.Value).Where(value => value is not "0.0" and not "1.0").Order()];
+        }
+    }
+
+    [Fact]
     public void Script_configures_ray_effects_and_mirror_budget()
     {
         var grid = new ProbeGrid(new(1, 2, 3), 1.5f, 4, 5, 6);

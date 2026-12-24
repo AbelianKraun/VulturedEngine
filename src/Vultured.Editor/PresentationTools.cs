@@ -87,7 +87,7 @@ internal sealed partial class EditorTools
             ScenePresentationEditing.ValidateRendering(rendering);
             return RenderingInfo(scene);
         }, [Value("skybox", "Radiance .hdr asset, or an empty string for procedural sky.", false),
-            Value("toneMapping", "Aces, or Neutral to show colours up to 1 as authored.", false),
+            Value("toneMapping", "Aces, Neutral to show colours up to 1 as authored, or AgX, AgXPunchy or AgXGolden, which fade bright colours to white.", false),
             Number("exposure", "Exposure multiplier."), Number("bloom", "Bloom strength."), Number("godRays", "God ray strength."),
             Number("lensFlare", "Lens flare strength."), Flag("fxaa", "Enable FXAA.", false),
             Number("contrast", "Contrast from 0 to 2."), Number("saturation", "Saturation from 0 to 2."),

@@ -161,7 +161,7 @@ public sealed class WebPlayerApiTests
         public double[] Read(string ids) => [];
     }
 
-    private static string RepositoryRoot()
+    internal static string RepositoryRoot()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "Vultured.slnx"))) root = root.Parent;
