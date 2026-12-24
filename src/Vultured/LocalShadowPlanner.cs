@@ -113,7 +113,7 @@ internal sealed class LocalShadowPlanner
             else
                 SetArea(Find(ShadowLightKind.Area, index - spots.Length), in rects[index - spots.Length], camera, settings.SpotShadowDistance);
         }
-        Pack();
+        Pack(settings.Tier);
     }
 
     /// <summary>Forgets every light and its depth, as when the scene or the image goes away.</summary>
@@ -241,13 +241,13 @@ internal sealed class LocalShadowPlanner
     }
 
     /// <summary>Shrinks the weakest of the largest maps until all fit, then gives every slot whose size changed new tiles.</summary>
-    private void Pack()
+    private void Pack(QualityTier tier)
     {
         Span<int> sizes = stackalloc int[SlotCount];
         var texels = 0L;
         for (var i = 0; i < _ranked.Count; i++)
         {
-            sizes[i] = _ranked[i].WantedResolution;
+            sizes[i] = tier.LocalShadowSize(_ranked[i].WantedResolution);
             texels += Area(i, sizes);
         }
         while (texels > ShadowAtlas.Capacity)

@@ -30,7 +30,7 @@ public sealed unsafe partial class Renderer
     private void PrepareSprites(int slot, Camera camera, in Matrix4x4 viewProjection, uint layerMask, DebugView debugView = DebugView.Lit)
     {
         // The debug views draw unlit sprites with the lit shader too, which reads the lights.
-        if (HasLitSprites() || debugView != DebugView.Lit && Sprites.Count + Tilemaps.Count > 0) _lights2D.Prepare(slot, camera, in viewProjection, Lights2D, layerMask, _settings.SpriteLighting, _imageLayer2D);
+        if (HasLitSprites() || debugView != DebugView.Lit && Sprites.Count + Tilemaps.Count > 0) _lights2D.Prepare(slot, camera, in viewProjection, Lights2D, layerMask, _settings.SpriteLighting, _imageLayer2D, Tier.Light2DSamples);
         else _lights2D.Clear();
         var (sprites, chunks, draws) = _sprites.Prepare(slot, camera, in viewProjection, CollectionsMarshal.AsSpan(Sprites),
             CollectionsMarshal.AsSpan(Tilemaps), layerMask, _settings.SpriteSort, _lights2D.LayerCodes);

@@ -16,11 +16,11 @@ internal sealed class PlayerApp : Application
     public PlayerApp(ProjectAssets assets, string startup, string[] names, Func<string, Scene> read,
         byte[]? assembly, ApplicationOptions options, ISaveStorage saves, string? icon = null, ProjectLayers? layers = null,
         string[]? additive = null, string? splash = null, Dictionary<string, Key>? input = null, InputActionMap? actions = null,
-        ProjectWindow? window = null, AudioMixerSettings? audio = null, PlayerOptionSettings? playerOptions = null) : base(options with { DebugOverlay = false })
+        ProjectWindow? window = null, AudioMixerSettings? audio = null, PlayerOptionSettings? playerOptions = null, IReadOnlyList<QualityTier>? quality = null) : base(options with { DebugOverlay = false })
     {
         _startup = startup;
         _additive = additive ?? [];
-        _player = Own(new ScenePlayer(this, assets, names, read, assembly, scene => Scene = scene, saves, layers, input, actions, window, audio, playerOptions));
+        _player = Own(new ScenePlayer(this, assets, names, read, assembly, scene => Scene = scene, saves, layers, input, actions, window, audio, playerOptions, quality));
         // Before the scripts start, so they already see the size they will draw at. An automated run or a requested size
         // keeps the window it opened with, the same on every machine.
         if (window is not null)
@@ -48,6 +48,8 @@ internal sealed class PlayerApp : Application
 
     protected override IReadOnlyList<Scene> AdditiveScenes => _player.Additive;
     internal override float? SimulationDelta => _startupLoad is null ? base.SimulationDelta : null;
+
+    internal override bool HoldsQuality => _startupLoad is not null || _player.Loading.HasPending;
 
     protected override void OnLoad()
     {

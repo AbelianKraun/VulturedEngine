@@ -17,11 +17,16 @@ public sealed class PlayerOptions
     private PlayerOptionSettings _current = new();
     private Gui? _gui;
 
+    public PlayerOptions() => Graphics = new(this);
+
+    /// <summary>The quality tiers, as <see cref="AppServices.Quality"/>.</summary>
+    internal QualityControl Graphics { get; }
+
     /// <summary>What the project gives a new player.</summary>
     public PlayerOptionSettings Defaults { get; private set; } = new();
 
     /// <summary>Every value at once. Setting it checks and keeps the ones that differ.</summary>
-    /// <exception cref="ArgumentException">A value is out of its range.</exception>
+    /// <exception cref="ArgumentException">A value is out of its range, or there is no such quality tier.</exception>
     public PlayerOptionSettings Current
     {
         get => _current;
@@ -29,6 +34,12 @@ public sealed class PlayerOptions
         {
             ArgumentNullException.ThrowIfNull(value);
             value.Validate();
+            if (value.Quality != _current.Quality)
+            {
+                var tier = Graphics.Find(value.Quality)
+                    ?? throw new ArgumentException($"There is no quality tier '{value.Quality}'. The game has {string.Join(", ", Graphics.Tiers.Select(tier => tier.Name))}.");
+                value = value with { Quality = tier.Name };
+            }
             if (value == _current) return;
             var before = _current;
             _current = value;
@@ -52,8 +63,15 @@ public sealed class PlayerOptions
     public float CameraShake { get => _current.CameraShake; set => Current = _current with { CameraShake = Clamp(value, 0, 1) }; }
     /// <summary>Length of the motion blur of the scenes that have it, from 0 (off) to 1.</summary>
     public float MotionBlur { get => _current.MotionBlur; set => Current = _current with { MotionBlur = Clamp(value, 0, 1) }; }
-    /// <summary>How much of the scene's <see cref="Scene.Rendering"/> is drawn. The scene's settings stay as they are.</summary>
-    public QualityTier Quality { get => _current.Quality; set => Current = _current with { Quality = value }; }
+    /// <summary>
+    /// The name of the <see cref="QualityTier"/> that says how much of the scene's <see cref="Scene.Rendering"/> is drawn.
+    /// The scene's settings stay as they are. <see cref="AppServices.Quality"/> has the tiers.
+    /// </summary>
+    public string Quality { get => _current.Quality; set => Current = _current with { Quality = value }; }
+    /// <summary>Lowers the resolution and then the tier by itself to hold <see cref="TargetFrameRate"/>, and raises them again.</summary>
+    public bool AutoQuality { get => _current.AutoQuality; set => Current = _current with { AutoQuality = value }; }
+    /// <summary>The frame rate <see cref="AutoQuality"/> holds, from 15 to 360.</summary>
+    public int TargetFrameRate { get => _current.TargetFrameRate; set => Current = _current with { TargetFrameRate = value }; }
     /// <summary>Factor for the mouse in actions with the role <see cref="InputActionRole.Look"/>, from 0.1 to 5.</summary>
     public float MouseSensitivity { get => _current.MouseSensitivity; set => Current = _current with { MouseSensitivity = Clamp(value, PlayerOptionSettings.MinSensitivity, PlayerOptionSettings.MaxSensitivity) }; }
     /// <summary>As <see cref="MouseSensitivity"/>, for the sticks of a gamepad.</summary>
@@ -73,13 +91,27 @@ public sealed class PlayerOptions
     /// Takes the project's defaults with the player's choices on top, before the first scene of a session. Null for both
     /// ends the session with neutral values that nothing keeps.
     /// </summary>
-    internal void Start(PlayerOptionSettings? defaults, Func<SaveSection>? settings)
+    /// <param name="tiers">The project's quality tiers; null has the standard ones.</param>
+    internal void Start(PlayerOptionSettings? defaults, Func<SaveSection>? settings, IReadOnlyList<QualityTier>? tiers = null)
     {
+        Graphics.Start(tiers ?? QualityTier.Standard);
         Defaults = defaults ?? new();
+        Defaults = Defaults with { Quality = Tier(Defaults.Quality, Graphics.Tiers[^1].Name) };
         _settings = settings;
         _current = Read(Defaults);
         Apply();
     }
+
+    /// <summary>The tier's name as the project writes it, or <paramref name="fallback"/> for one the game no longer has.</summary>
+    private string Tier(string name, string fallback)
+    {
+        if (Graphics.Find(name) is { } tier) return tier.Name;
+        Log.Warning($"There is no quality tier '{name}'; {fallback} takes its place.");
+        return fallback;
+    }
+
+    /// <summary>A script gave the game other tiers.</summary>
+    internal void TiersChanged() => _changed.Raise(this);
 
     /// <summary>The GUI that follows <see cref="TextScale"/> and <see cref="HighContrast"/>.</summary>
     internal void Attach(Gui gui)
@@ -92,6 +124,7 @@ public sealed class PlayerOptions
     {
         if (_gui is not null) (_gui.TextScale, _gui.HighContrast) = (TextScale, HighContrast);
         _filter = ColorFilterShift.Create(ColorFilter, ColorFilterStrength);
+        Graphics.Follow();
         _changed.Raise(this);
     }
 
@@ -109,7 +142,9 @@ public sealed class PlayerOptions
             ColorFilter = Known(saved.Get("colorFilter", read.ColorFilter), read.ColorFilter),
             ColorFilterStrength = Clamp(saved.Get("colorFilterStrength", read.ColorFilterStrength), 0, 1),
             MotionBlur = Clamp(saved.Get("motionBlur", read.MotionBlur), 0, 1),
-            Quality = Known(saved.Get("quality", read.Quality), read.Quality),
+            Quality = Tier(saved.Get("quality", read.Quality), read.Quality),
+            AutoQuality = saved.Get("autoQuality", read.AutoQuality),
+            TargetFrameRate = Math.Clamp(saved.Get("targetFrameRate", read.TargetFrameRate), PlayerOptionSettings.MinTargetFrameRate, PlayerOptionSettings.MaxTargetFrameRate),
             MouseSensitivity = Clamp(saved.Get("mouseSensitivity", read.MouseSensitivity), PlayerOptionSettings.MinSensitivity, PlayerOptionSettings.MaxSensitivity),
             GamepadSensitivity = Clamp(saved.Get("gamepadSensitivity", read.GamepadSensitivity), PlayerOptionSettings.MinSensitivity, PlayerOptionSettings.MaxSensitivity),
             InvertLookY = saved.Get("invertLookY", read.InvertLookY),
@@ -143,6 +178,8 @@ public sealed class PlayerOptions
         Keep(SettingsSection, "colorFilterStrength", before.ColorFilterStrength, _current.ColorFilterStrength, Defaults.ColorFilterStrength);
         Keep(SettingsSection, "motionBlur", before.MotionBlur, _current.MotionBlur, Defaults.MotionBlur);
         Keep(SettingsSection, "quality", before.Quality, _current.Quality, Defaults.Quality);
+        Keep(SettingsSection, "autoQuality", before.AutoQuality, _current.AutoQuality, Defaults.AutoQuality);
+        Keep(SettingsSection, "targetFrameRate", before.TargetFrameRate, _current.TargetFrameRate, Defaults.TargetFrameRate);
         Keep(SettingsSection, "mouseSensitivity", before.MouseSensitivity, _current.MouseSensitivity, Defaults.MouseSensitivity);
         Keep(SettingsSection, "gamepadSensitivity", before.GamepadSensitivity, _current.GamepadSensitivity, Defaults.GamepadSensitivity);
         Keep(SettingsSection, "invertLookY", before.InvertLookY, _current.InvertLookY, Defaults.InvertLookY);
@@ -166,42 +203,24 @@ public sealed class PlayerOptions
 
     // The picture
 
-    private static readonly RayTracingSettings NoRays = new();
-    private static readonly ScreenSpaceSettings NoScreenSpace = new();
     private ColorFilterShift _filter;
 
-    /// <summary>The scene's settings as <see cref="Quality"/> lets them through: the same object, or a copy that shares its parts.</summary>
-    internal SceneRendering Reduce(SceneRendering scene)
-    {
-        if (Quality == QualityTier.High) return scene;
-        var reduced = scene.Copy();
-        var low = Quality == QualityTier.Low;
-        reduced.RayTracing = NoRays;
-        if (low) reduced.ScreenSpace = NoScreenSpace;
-        var shadows = low ? SoftShadowQuality.Low : SoftShadowQuality.Medium;
-        if (reduced.SoftShadowQuality > shadows) reduced.SoftShadowQuality = shadows;
-        reduced.PointShadowBudget = Math.Min(reduced.PointShadowBudget, low ? 1 : 2);
-        reduced.SpotShadowBudget = Math.Min(reduced.SpotShadowBudget, low ? 4 : 8);
-        return reduced;
-    }
+    /// <summary>The scene's settings as the quality lets them through: the same object, or a copy that shares its parts.</summary>
+    internal SceneRendering Reduce(SceneRendering scene) => Graphics.Active.Limit(scene);
 
     /// <summary>The blended look of a view with the player's quality, motion blur and colour filter.</summary>
     internal void Adjust(BlendedPost look)
     {
         look.PostProcessing = Adjust(look.PostProcessing);
-        if (Quality == QualityTier.Low) (look.GodRayStrength, look.LensFlareStrength) = (0, 0);
+        if (!Graphics.Active.LightShafts) (look.GodRayStrength, look.LensFlareStrength) = (0, 0);
+        if (!Graphics.Active.Bloom) look.BloomStrength = 0;
     }
 
     /// <summary>As <see cref="Adjust(BlendedPost)"/>, for the post settings of one view: the same object when the player changes nothing.</summary>
     internal PostProcessSettings Adjust(PostProcessSettings post)
     {
-        var low = Quality == QualityTier.Low;
-        var blur = MotionBlur < 1 && post.MotionBlur;
-        if (_filter == default && !blur && !low) return post;
-        return post with
-        {
-            Filter = _filter, DepthOfField = post.DepthOfField && !low,
-            MotionBlur = post.MotionBlur && !low && MotionBlur > 0, ShutterAngle = post.ShutterAngle * MotionBlur,
-        };
+        post = Graphics.Active.Limit(post);
+        if (_filter == default && (MotionBlur >= 1 || !post.MotionBlur)) return post;
+        return post with { Filter = _filter, MotionBlur = post.MotionBlur && MotionBlur > 0, ShutterAngle = post.ShutterAngle * MotionBlur };
     }
 }

@@ -12,8 +12,12 @@ internal sealed partial class EditorApp
         if (!EditorWidgets.SectionCard(EditorIcon.Settings, "Player options")) return;
         ImGui.TextWrapped("The defaults of App.Options, until the player changes them in the settings menu.");
         var options = _optionsDraft;
-        var quality = options.Quality;
-        if (EnumCombo("Quality", ref quality)) options = options with { Quality = quality };
+        options = options with { Quality = TierCombo("Quality", options.Quality, _qualityDraft.AllTiers)! };
+        Check("Automatic quality", options.AutoQuality, value => options with { AutoQuality = value });
+        ImGui.SetItemTooltip("Lowers the resolution, then the quality, when frames take longer than the frame rate to hold allows.");
+        var rate = options.TargetFrameRate;
+        if (EditorWidgets.InputInt("Frame rate to hold", ref rate))
+            options = options with { TargetFrameRate = Math.Clamp(rate, PlayerOptionSettings.MinTargetFrameRate, PlayerOptionSettings.MaxTargetFrameRate) };
         Slider("Text scale", options.TextScale, PlayerOptionSettings.MinTextScale, PlayerOptionSettings.MaxTextScale, value => options with { TextScale = value });
         Check("High-contrast interface", options.HighContrast, value => options with { HighContrast = value });
         var filter = options.ColorFilter;

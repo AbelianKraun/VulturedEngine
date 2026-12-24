@@ -41,7 +41,7 @@ internal sealed class ScenePlayer : IDisposable
 
     public ScenePlayer(Application app, ProjectAssets assets, string[] names, Func<string, Scene> read,
         byte[]? assembly, Action<Scene> setActive, ISaveStorage saves, ProjectLayers? layers = null, Dictionary<string, Key>? input = null, InputActionMap? actions = null,
-        ProjectWindow? window = null, AudioMixerSettings? audio = null, PlayerOptionSettings? options = null)
+        ProjectWindow? window = null, AudioMixerSettings? audio = null, PlayerOptionSettings? options = null, IReadOnlyList<QualityTier>? quality = null)
     {
         _app = app;
         _assets = assets;
@@ -64,7 +64,7 @@ internal sealed class ScenePlayer : IDisposable
         Problems.SceneOf = SceneOf;
         Window = new(app.WindowBackend, window?.Over(app.WindowBackend.Request), () => _saves.Settings);
         // A run that must repeat takes the project's options, whatever a player chose on this computer.
-        app.PlayerOptions.Start(options, app.IsDeterministic ? null : () => _saves.Settings);
+        app.PlayerOptions.Start(options, app.IsDeterministic ? null : () => _saves.Settings, quality);
         _actions.Options = app.PlayerOptions;
         _menu = new(app.Gui, app.PlayerOptions, Window, app.Audio.Mixer, _actions, () => _saves.Settings);
     }

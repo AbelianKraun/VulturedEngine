@@ -60,7 +60,7 @@ internal sealed unsafe class Light2DRenderer : IDisposable
     }
 
     public void Prepare(int slotIndex, Camera camera, in System.Numerics.Matrix4x4 viewProjection, Lights2DFrame frame, uint layerMask,
-        SpriteLighting lighting, Func<Texture, int> imageLayer)
+        SpriteLighting lighting, Func<Texture, int> imageLayer, (uint Search, uint Penumbra) samples)
     {
         _packer.Prepare(camera, in viewProjection, frame, layerMask, imageLayer);
         while (_slots.Count <= slotIndex) _slots.Add(new Slot());
@@ -68,7 +68,7 @@ internal sealed unsafe class Light2DRenderer : IDisposable
         if (_shadows is null) CreateResources();
 
         var lights = _packer.Lights;
-        var header = stackalloc uint[] { (uint)lights.Length, lighting == SpriteLighting.Lights2DOnly ? 1u : 0u, 0, 0 };
+        var header = stackalloc uint[] { (uint)lights.Length, lighting == SpriteLighting.Lights2DOnly ? 1u : 0u, samples.Search, samples.Penumbra };
         const int headerBytes = 16;
         var grown = Grow(ref _slot.Lights, headerBytes + lights.Length * sizeof(GpuLight2D), BufferUsageFlags.StorageBufferBit, "2D lights")
             | Grow(ref _slot.Points, _packer.Points.Length * 16, BufferUsageFlags.StorageBufferBit, "2D light outlines");

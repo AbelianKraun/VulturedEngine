@@ -82,6 +82,9 @@ public sealed class FrameTimings
     /// <summary>Series in the order they were first reported.</summary>
     public IReadOnlyList<Series> All => _all;
 
+    /// <summary>Milliseconds the graphics card worked on the last frame it finished, or null when it has no clock.</summary>
+    internal float? LastGpuFrame => _byName.TryGetValue("Frame", out var frame) ? frame.Last : null;
+
     internal void Add(string group, string name, double ms, bool includeWarmup = false)
     {
         if (!_byName.TryGetValue(name, out var series))

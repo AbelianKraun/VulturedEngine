@@ -86,6 +86,9 @@ public sealed unsafe partial class Renderer
     private void WriteLocalShadowAtlas(DescriptorSet set)
     {
         // The cascades provide a valid array view for frames with no local shadows.
+        // A quality tier can replace the cascades' map, which also stands in for the projectors' until they have one.
+        WriteImage(set, 1, _shadowSampler, _shadowMap.View);
+        WriteImage(set, ProjectorShadowBinding, _shadowSampler, _shadowMap.View);
         var view = HasLocalShadows ? _localShadowAtlas!.View : _shadowMap.View;
         WriteImage(set, LocalShadowBinding, _shadowSampler, view);
         WriteImage(set, LocalShadowDepthBinding, _sceneDepthSampler, view);

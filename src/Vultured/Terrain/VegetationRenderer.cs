@@ -75,7 +75,7 @@ internal sealed unsafe class VegetationRenderer : IDisposable
     }
 
     /// <summary>Selects the plants each pass draws and writes them to this frame's instance buffer.</summary>
-    public void Prepare(int frameIndex, Vector3 cameraPosition, in Frustum view, ReadOnlySpan<Frustum> cascadeViews)
+    public void Prepare(int frameIndex, Vector3 cameraPosition, in Frustum view, ReadOnlySpan<Frustum> cascadeViews, float lodBias, float shadowReach)
     {
         _frame = frameIndex;
         _camera.Clear();
@@ -97,7 +97,7 @@ internal sealed unsafe class VegetationRenderer : IDisposable
             for (var k = 0; k < set.Kinds.Length; k++)
             {
                 var kind = set.Kinds[k];
-                if (cell.PerKind[k].Count == 0 || cellDistance > kind.MaxDistance) continue;
+                if (cell.PerKind[k].Count == 0 || cellDistance > kind.MaxDistance * lodBias) continue;
                 var near = set.NearMeshes[k].Bounds;
                 foreach (var plant in cell.PerKind[k])
                 {
@@ -107,10 +107,10 @@ internal sealed unsafe class VegetationRenderer : IDisposable
                     var sphere = new BoundingSphere(position + new Vector3(0, near.Center.Y * scale, 0),
                         (near.Radius + kind.MeshHeight * kind.Sway * 2f) * scale);
                     var distance = Vector3.Distance(cameraPosition, position);
-                    var lod = distance < kind.LodDistance ? 0 : 1;
-                    if (inView && distance < kind.MaxDistance && view.Intersects(sphere))
+                    var lod = distance < kind.LodDistance * lodBias ? 0 : 1;
+                    if (inView && distance < kind.MaxDistance * lodBias && view.Intersects(sphere))
                         _cameraLists[k * 2 + lod].Add(plant);
-                    if (inShadow && distance < kind.ShadowDistance)
+                    if (inShadow && distance < kind.ShadowDistance * shadowReach)
                     {
                         for (var c = 0; c < cascadeViews.Length; c++)
                             if (cascadeViews[c].Intersects(sphere)) _shadowLists[c][k * 2 + lod].Add(plant);

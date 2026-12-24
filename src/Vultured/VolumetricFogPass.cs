@@ -21,7 +21,7 @@ internal sealed unsafe class VolumetricFogPass : IDisposable
         public readonly Image Image;
         public readonly ImageView View;
 
-        public VolumeImage(GraphicsDevice gd, uint slices, string name)
+        public VolumeImage(GraphicsDevice gd, uint width, uint height, uint slices, string name)
         {
             _gd = gd;
             var info = new ImageCreateInfo
@@ -29,7 +29,7 @@ internal sealed unsafe class VolumetricFogPass : IDisposable
                 SType = StructureType.ImageCreateInfo,
                 ImageType = ImageType.Type3D,
                 Format = RenderTarget.HdrFormat,
-                Extent = new Extent3D(FogMath.Width, FogMath.Height, slices),
+                Extent = new Extent3D(width, height, slices),
                 MipLevels = 1,
                 ArrayLayers = 1,
                 Samples = SampleCountFlags.Count1Bit,
@@ -68,6 +68,7 @@ internal sealed unsafe class VolumetricFogPass : IDisposable
 
     private readonly GraphicsDevice _gd;
     private readonly Vk _vk;
+    private readonly uint _width, _height;
     private readonly VolumeImage[] _scattering;
     private readonly VolumeImage _integrated;
     private readonly GpuBuffer[] _uniformBuffers;
@@ -84,17 +85,18 @@ internal sealed unsafe class VolumetricFogPass : IDisposable
     public ImageView View => _integrated.View;
     public Sampler Sampler { get; }
 
-    public VolumetricFogPass(GraphicsDevice gd, DescriptorSetLayout frameLayout, int frames)
+    public VolumetricFogPass(GraphicsDevice gd, DescriptorSetLayout frameLayout, int frames, FogDetail detail = FogDetail.Full)
     {
+        (_width, _height) = FogMath.Size(detail);
         _gd = gd;
         _vk = gd.Vk;
         _scattering = new VolumeImage[frames];
         _uniformBuffers = new GpuBuffer[frames];
         _sets = new DescriptorSet[frames];
-        _integrated = new VolumeImage(gd, FogMath.Slices + 1, "Integrated fog");
+        _integrated = new VolumeImage(gd, _width, _height, FogMath.Slices + 1, "Integrated fog");
         for (var i = 0; i < frames; i++)
         {
-            _scattering[i] = new VolumeImage(gd, FogMath.Slices, $"Fog scattering {i}");
+            _scattering[i] = new VolumeImage(gd, _width, _height, FogMath.Slices, $"Fog scattering {i}");
             _uniformBuffers[i] = new GpuBuffer(gd, (ulong)sizeof(FogUniforms), BufferUsageFlags.UniformBufferBit,
                 MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, $"Fog uniforms {i}");
         }
@@ -263,14 +265,14 @@ internal sealed unsafe class VolumetricFogPass : IDisposable
         var scope = profiler.Begin(cmd, "Fog scattering");
         Transition(cmd, scattering, ReadOnly, Storage, Compute, Read, Compute, Write);
         _vk.CmdBindPipeline(cmd, PipelineBindPoint.Compute, _inject);
-        _vk.CmdDispatch(cmd, (FogMath.Width + 7) / 8, (FogMath.Height + 7) / 8, FogMath.Slices);
+        _vk.CmdDispatch(cmd, (_width + 7) / 8, (_height + 7) / 8, FogMath.Slices);
         profiler.End(cmd, scope);
 
         scope = profiler.Begin(cmd, "Fog integration");
         Transition(cmd, scattering, Storage, Storage, Compute, Write, Compute, Read);
         Transition(cmd, _integrated, ReadOnly, Storage, Fragment, Read, Compute, Write);
         _vk.CmdBindPipeline(cmd, PipelineBindPoint.Compute, _integrate);
-        _vk.CmdDispatch(cmd, (FogMath.Width + 7) / 8, (FogMath.Height + 7) / 8, 1);
+        _vk.CmdDispatch(cmd, (_width + 7) / 8, (_height + 7) / 8, 1);
         Transition(cmd, scattering, Storage, ReadOnly, Compute, Read | Write, Compute, Read);
         Transition(cmd, _integrated, Storage, ReadOnly, Compute, Write, Fragment, Read);
         profiler.End(cmd, scope);

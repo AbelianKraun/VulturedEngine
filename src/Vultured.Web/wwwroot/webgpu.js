@@ -5,9 +5,8 @@ const frameBytes = 496 + 16 * 96;
 const weatherSize = 512;
 // The float index of weather_volume.y (the map's depth range) in the frame, zero while the weather leaves surfaces dry.
 const weatherRangeFloat = 101;
-const shadowSize = 1024;
-// FogMath.Width, Height and Slices: the froxel grid, with one more slice for the integrated near plane.
-const fogSize = [160, 90, 48];
+// FogMath.Slices: the depth of the froxel grid, with one more slice for the integrated near plane.
+const fogSlices = 48;
 const fogUniformBytes = 1168;
 // WebGpuRenderer.LightImageSize, LightImageLayers and LightCubeSlots: spot cookies and area-light images one layer each,
 // then the point cookie cubes six layers each.
@@ -594,11 +593,12 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const frameBuffer = buffer("Vultured Web view and lights", frameBytes, GPUBufferUsage.UNIFORM);
     const frameEntry = { binding: 0, resource: { buffer: frameBuffer } };
     const globalGroup = group(globalLayout, [frameEntry]);
-    const shadowTexture = device.createTexture({
-        label: "Vultured Web sun depth", size: [shadowSize, shadowSize], format: depthFormat,
-        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-    });
-    const shadowView = shadowTexture.createView();
+    // The sun's shadow map and the fog grid, which fitDetail makes at the size the quality tier asks for.
+    let shadowTexture;
+    let fogTextures = [];
+    let fogSize = [0, 0];
+    const shadowEntry = { binding: 1 };
+    const integratedEntry = { binding: 4 };
     const weatherDepth = device.createTexture({
         label: "Vultured Web precipitation occlusion", size: [weatherSize, weatherSize], format: depthFormat,
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
@@ -634,12 +634,6 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     });
     const opaqueSampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
     const clamped = { magFilter: "linear", minFilter: "linear" };
-    const volume = (label, depth) => device.createTexture({
-        label, size: [fogSize[0], fogSize[1], depth], dimension: "3d", format: "rgba16float",
-        usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
-    }).createView();
-    const scattering = [0, 1].map(slot => volume(`Vultured Web fog scattering ${slot}`, fogSize[2]));
-    const integrated = volume("Vultured Web integrated fog", fogSize[2] + 1);
     const fogUniform = buffer("Vultured Web fog", fogUniformBytes, GPUBufferUsage.UNIFORM);
     const fogSampler = device.createSampler(clamped);
     const lightImages = device.createTexture({
@@ -679,7 +673,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     let brdfBaked = false;
     let bakeEnvironmentNow = false;
     const lightingResources = [frameEntry,
-        { binding: 1, resource: shadowView },
+        shadowEntry,
         { binding: 2, resource: device.createSampler({ compare: "less-equal" }) },
         { binding: 6, resource: lightImages.createView({ dimension: "2d-array" }) },
         { binding: 7, resource: device.createSampler({ ...clamped, mipmapFilter: "linear" }) },
@@ -725,7 +719,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const frameResources = [...lightingResources,
         { binding: 33, resource: { buffer: probeUniform } },
         probeEntry,
-        { binding: 4, resource: integrated },
+        integratedEntry,
         { binding: 5, resource: fogSampler },
         { binding: 8, resource: ltc.createView({ dimension: "2d-array" }) },
         { binding: 9, resource: fogSampler },
@@ -760,17 +754,48 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     // SunScreen from C#: the sun in uv space, the aspect ratio, the god ray and lens flare strengths.
     let sunValues = new Float32Array(5);
     let sunMaskTexture;
-    const lightingGroup = group(lightingLayout, lightingResources);
-    const injectGroups = [0, 1].map(slot => group(injectLayout, [
-        { binding: 10, resource: scattering[slot] },
-        { binding: 11, resource: scattering[1 - slot] },
-        { binding: 12, resource: { buffer: fogUniform } },
-        { binding: 13, resource: fogSampler },
-    ]));
-    const integrateGroups = [0, 1].map(slot => group(integrateLayout, [
-        { binding: 14, resource: scattering[slot] },
-        { binding: 15, resource: integrated },
-    ]));
+    let lightingGroup;
+    let injectGroups;
+    let integrateGroups;
+    // Returns whether anything changed size. The caller rebuilds the frame group then.
+    function fitDetail(shadowSide, fogWidth, fogHeight) {
+        const resizeShadow = shadowTexture?.width !== shadowSide;
+        const resizeFog = fogSize[0] !== fogWidth || fogSize[1] !== fogHeight;
+        if (resizeShadow) {
+            shadowTexture?.destroy();
+            shadowTexture = device.createTexture({
+                label: "Vultured Web sun depth", size: [shadowSide, shadowSide], format: depthFormat,
+                usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+            });
+            shadowEntry.resource = shadowTexture.createView();
+            lightingGroup = group(lightingLayout, lightingResources);
+        }
+        if (resizeFog) {
+            fogTextures.forEach(texture => texture.destroy());
+            fogSize = [fogWidth, fogHeight];
+            const volume = (label, depth) => device.createTexture({
+                label, size: [fogWidth, fogHeight, depth], dimension: "3d", format: "rgba16float",
+                usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
+            });
+            fogTextures = [volume("Vultured Web fog scattering 0", fogSlices), volume("Vultured Web fog scattering 1", fogSlices),
+                volume("Vultured Web integrated fog", fogSlices + 1)];
+            const [scattering0, scattering1, integrated] = fogTextures.map(texture => texture.createView());
+            const scattering = [scattering0, scattering1];
+            integratedEntry.resource = integrated;
+            injectGroups = [0, 1].map(slot => group(injectLayout, [
+                { binding: 10, resource: scattering[slot] },
+                { binding: 11, resource: scattering[1 - slot] },
+                { binding: 12, resource: { buffer: fogUniform } },
+                { binding: 13, resource: fogSampler },
+            ]));
+            integrateGroups = [0, 1].map(slot => group(integrateLayout, [
+                { binding: 14, resource: scattering[slot] },
+                { binding: 15, resource: integrated },
+            ]));
+        }
+        return resizeShadow || resizeFog;
+    }
+    fitDetail(1024, 160, 90);
     let fogSlot = 0;
     let fogEnabled = false;
     const sampler = device.createSampler({
@@ -1099,8 +1124,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         }
     }
 
-    // The small picture of a pixel-perfect 2D camera: its size, where it starts on the canvas and its scale. Without one the
-    // scene draws at the size of the canvas.
+    // The scene's picture when it is not the size of the canvas. A pixel-perfect 2D camera's has whole canvas pixels per texel,
+    // its scale, and starts somewhere on the canvas. One with a scale of zero, from a quality tier, stretches over the canvas.
     let picture;
     function resize() {
         const limit = device.limits.maxTextureDimension2D;
@@ -1858,7 +1883,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         if (castShadow) {
             const pass = encoder.beginRenderPass({
                 label: "Sun shadow", colorAttachments: [], timestampWrites: measure?.(0),
-                depthStencilAttachment: { view: shadowView, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" },
+                depthStencilAttachment: { view: shadowEntry.resource, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" },
             });
             pass.setBindGroup(0, globalGroup);
             draw(pass, solid, shadows);
@@ -1870,7 +1895,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             pass.setBindGroup(0, lightingGroup);
             pass.setPipeline(fogInject);
             pass.setBindGroup(1, injectGroups[fogSlot]);
-            pass.dispatchWorkgroups(Math.ceil(fogSize[0] / 8), Math.ceil(fogSize[1] / 8), fogSize[2]);
+            pass.dispatchWorkgroups(Math.ceil(fogSize[0] / 8), Math.ceil(fogSize[1] / 8), fogSlices);
             pass.setPipeline(fogIntegrate);
             pass.setBindGroup(1, integrateGroups[fogSlot]);
             pass.dispatchWorkgroups(Math.ceil(fogSize[0] / 8), Math.ceil(fogSize[1] / 8), 1);
@@ -1963,7 +1988,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         const withFxaa = effects[1] > 0;
         postTexels.forEach(([x, y], slot) => postSlots.set([x, y, slot === 2 * bloomLevels - 1 ? effects[0] : 1, 0], slot * postSlot / 4));
         // The upscale reads the tone-mapped picture through FXAA's group, with values of its own after the texel size.
-        if (picture) postSlots.set([picture.left, picture.top, picture.scale, 0], 2 * bloomLevels * postSlot / 4 + 4);
+        const pixels = picture?.scale > 0;
+        if (pixels) postSlots.set([picture.left, picture.top, picture.scale, 0], 2 * bloomLevels * postSlot / 4 + 4);
         const toneGroup = toneMapGroup(postValues, toneBuffer, hdrView, textures.get(postLut)?.view);
         // PostProcess.RecordSunEffects: the sun mask, then shafts and flare added to the HDR image before bloom.
         const [sunU, sunV, aspect, rays, flare] = sunValues;
@@ -1998,9 +2024,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         // Walk back up, adding each blurred level onto the sharper one above it, and finally onto the HDR image.
         postGroups.up.forEach((bindGroup, i) => postPass("Bloom up", levels[bloomLevels - 2 - i], true, bloomUp, bindGroup));
         postPass("Bloom", hdrView, true, bloomUp, postGroups.add);
-        const direct = !withFxaa && !picture;
+        // Either of the last two passes stretches a scaled picture, since both sample it smoothly.
+        const direct = !withFxaa && !pixels;
         postPass("Tone mapping", direct ? output : postGroups.ldrView, false, toneMap, toneGroup, direct);
-        if (picture) postPass("Pixel upscale", output, false, pixelUpscale, postGroups.fxaa, true);
+        if (pixels) postPass("Pixel upscale", output, false, pixelUpscale, postGroups.fxaa, true);
         else if (withFxaa) postPass("FXAA", output, false, fxaa, postGroups.fxaa, true);
         if (overlayDraw?.batches.length && overlayGroup) {
             const { vertices, batches, scale } = overlayDraw;
@@ -2081,6 +2108,9 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             pixelPicture(width, height, left, top, scale) {
                 picture = width > 0 ? { width, height, left, top, scale } : undefined;
                 fitTargets();
+            },
+            pictureDetail(shadowSide, fogWidth, fogHeight) {
+                if (fitDetail(shadowSide, fogWidth, fogHeight) && screen) buildFrameGroup();
             },
             beginFrame(frame, lights, shadow, fog, post, precipitation, clouds, write, sun, environment, screenSpace, lut) {
                 screenValues = screenSpace.byteLength ? screenSpace.slice() : undefined;

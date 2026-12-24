@@ -131,7 +131,7 @@ public sealed class PlayerOptionsTests
         options.MotionBlur = 0;
         Assert.False(options.Adjust(post).MotionBlur);
 
-        options.Quality = QualityTier.Low;
+        options.Quality = "Low";
         var drawn = options.Reduce(scene);
         Assert.Equal((SoftShadowQuality.Low, false), (drawn.SoftShadowQuality, drawn.ScreenSpace.AmbientOcclusion));
         Assert.Equal((SoftShadowQuality.High, true), (scene.SoftShadowQuality, scene.ScreenSpace.AmbientOcclusion));
@@ -152,7 +152,7 @@ public sealed class PlayerOptionsTests
             await Call("project_options_set", new { quality = "medium", textScale = 1.25, toggleHolds = true });
             await Call("project_options_set", new { motionBlur = 0 });
             var options = new Workspace(path).Settings.Options!;
-            Assert.Equal((QualityTier.Medium, 1.25f, true, 0f), (options.Quality, options.TextScale, options.ToggleHolds, options.MotionBlur));
+            Assert.Equal(("medium", 1.25f, true, 0f), (options.Quality, options.TextScale, options.ToggleHolds, options.MotionBlur));
             await Assert.ThrowsAnyAsync<ArgumentException>(() => Call("project_options_set", new { textScale = 5 }));
             await Call("project_options_set", new { reset = true });
             Assert.Null(new Workspace(path).Settings.Options);

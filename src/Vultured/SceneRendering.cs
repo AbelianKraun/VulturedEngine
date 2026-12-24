@@ -9,6 +9,9 @@ public sealed class SceneRendering
 {
     internal SceneRendering Copy() => (SceneRendering)MemberwiseClone();
 
+    /// <summary>The quality the renderer draws this copy with. The scene's own settings always have the neutral one.</summary>
+    internal QualityTier Tier { get; set; } = QualityTier.Authored;
+
     /// <summary>Brightness multiplier applied before tone mapping.</summary>
     public float Exposure { get; set; } = 0.6f;
 

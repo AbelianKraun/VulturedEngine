@@ -8,6 +8,9 @@ public sealed partial class AppServices
     /// </summary>
     public PlayerOptions Options { get; internal init; } = new();
 
+    /// <summary>The quality tiers of the game, the one drawn now, and the automatic mode that holds a frame rate.</summary>
+    public QualityControl Quality => Options.Graphics;
+
     /// <summary>The ready-made settings screen: <c>App.SettingsMenu.Open()</c>.</summary>
     public SettingsMenu SettingsMenu { get => field ??= new(null, Options, Window, null, Input); internal init; }
 }

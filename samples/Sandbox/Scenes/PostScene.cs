@@ -8,7 +8,8 @@ using Silk.NET.Input;
 /// spinning rotors and a bending ribbon, with an additive spark fountain, alpha smoke, a campfire whose raymarched
 /// flame drives a flickering point light, and a pressure washer spraying a flat fan of streaks (P shows it). G shows the 2D
 /// groundwork bay: pixel art under a point light through an orthographic camera, with neutral tone mapping. X walks from a
-/// sunlit courtyard into a dark hall through two Post volumes with automatic exposure. With <c>--look-at-sun</c> the camera stands still and aims near the sun past
+/// sunlit courtyard into a dark hall through two Post volumes with automatic exposure. B compares the tone curves on
+/// saturated glowing swatches. U steps through the quality tiers and I turns automatic quality on (<see cref="QualityDemo"/>). With <c>--look-at-sun</c> the camera stands still and aims near the sun past
 /// a row of slats, with depth of field and motion blur off, for god rays and the lens flare.
 /// </summary>
 internal sealed partial class PostScene : DemoScene
@@ -24,10 +25,11 @@ internal sealed partial class PostScene : DemoScene
     private Model _ribbon = null!;
     private AnimationClip _bend = null!;
     private SceneRuntime _runtime = null!;
+    private QualityDemo _quality = null!;
 
     public override string Name => "post";
     public override string Description =>
-        "Depth of field, motion blur and a blurred GUI backdrop, with sparks, smoke, a campfire, a pressure washer's streaking fan and a 2D pixel-art bay in an orthographic view, and a walk through two Post volumes with automatic exposure; with --look-at-sun, god rays and lens flare.";
+        "Depth of field, motion blur and a blurred GUI backdrop, with sparks, smoke, a campfire, a pressure washer's streaking fan and a 2D pixel-art bay in an orthographic view, a walk through two Post volumes with automatic exposure and the tone curves side by side, and quality tiers and the automatic mode; with --look-at-sun, god rays and lens flare.";
     public override bool FreeCamera => !_cameraToggle.Checked;
     private PostProcessSettings Settings => Scene.Rendering.PostProcessing;
 
@@ -52,6 +54,8 @@ internal sealed partial class PostScene : DemoScene
         AddPressureWasher();
         AddPixelArtBay();
         AddPostVolumeHouse();
+        AddToneCurves();
+        _quality = _runtime.App.AddBehaviour<QualityDemo>(Scene.Root.Add(new Node("Quality")));
         if (Options.LookAtSun) AddSlats();
         AddPanel(lens);
         if (lens) UpdateCamera();
@@ -209,6 +213,7 @@ internal sealed partial class PostScene : DemoScene
     {
         _runtime.Update(Time);
         FollowStations();
+        _panel.Visible = !_curves.IsShown;
         if (_cameraToggle.Checked)
         {
             _pathTime += deltaSeconds;
@@ -226,11 +231,13 @@ internal sealed partial class PostScene : DemoScene
         _focus.Value = Settings.FocusDistance;
         _focusLabel.Text = Settings.Autofocus ? "Focus at centre" : FormattableString.Invariant($"Focus at {Settings.FocusDistance:F1} m");
         DrawHint("C  Camera path    M  Motion blur    D  Depth of field    F  Autofocus    P  Pressure washer    N  Fan width    V  Streaks    G  2D view    H  Sprite filter    T  Tone mapping    X  Post volumes");
+        if (!_walk.IsShown) DrawHint($"B  Tone curves    U  Quality tier    I  Automatic quality    {_quality.Status}", line: 1);
         if (_walk.IsShown) DrawHint($"J  Hall volume    K  Automatic exposure    L  Colour table    {_walk.Status}", line: 1);
     }
 
     public override void KeyDown(Key key)
     {
+        if (key is Key.C or Key.G or Key.X or Key.P) _curves.Show(false);
         switch (key)
         {
             case Key.C when _bay.IsShown || _walk.IsShown:

@@ -26,7 +26,7 @@ Without a script, add a **UI widget** component and choose the kind **SettingsBu
 
 | Page | Rows |
 | --- | --- |
-| **Display** | Window mode, resolution, monitor, VSync, frame-rate limit and graphics quality |
+| **Display** | Window mode, resolution, monitor, VSync, frame-rate limit, quality [tier](QUALITY.md), automatic quality and its frame rate |
 | **Audio** | The player's volume of every bus of the [mixer](AUDIO.md), also the ones you added |
 | **Controls** | Sensitivity, inverted look, toggled holds, and the bindings of every [input action](INPUT.md) |
 | **Accessibility** | Text size, high contrast, colour filter and its strength, camera shake and motion blur |
@@ -87,7 +87,8 @@ App.SettingsMenu.Built += dialog => dialog.Skin = wood;
 | `ColorFilter`, `ColorFilterStrength` | Moves colours that a player with protanopia, deuteranopia or tritanopia confuses towards ones they tell apart. Greys stay grey. It covers the 3D picture, not the GUI or Canvas2D |
 | `CameraShake` | Size of camera shakes, 0 to 1. The same value as `App.ShakeScale` |
 | `MotionBlur` | Length of the motion blur of scenes that have it, 0 to 1 |
-| `Quality` | `High` draws the scene as authored. `Medium` leaves out ray tracing and some shadows. `Low` also leaves out screen-space effects, depth of field, motion blur, light shafts and lens flare. The browser player draws `Medium` like `High`, so its menu offers `Low` and `High` |
+| `Quality` | Name of the [quality tier](QUALITY.md). A project without tiers of its own has `Low`, `Medium`, `High` and `Ultra`, and `High` draws scenes as authored |
+| `AutoQuality`, `TargetFrameRate` | Lowers and raises the picture to [hold a frame rate](QUALITY.md#hold-a-frame-rate), off by default |
 | `MouseSensitivity`, `GamepadSensitivity`, `InvertLookY` | Apply to actions with the role **Look** |
 | `ToggleHolds` | Actions with the role **Hold** stay down after a press until the next one |
 

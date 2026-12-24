@@ -357,15 +357,27 @@ public sealed class SettingsMenuTests
     }
 
     [Fact]
-    public void The_browser_offers_the_quality_levels_that_differ_there()
+    public void The_quality_row_offers_the_games_tiers_and_the_target_waits_for_the_automatic_mode()
     {
-        using var game = new Game(browser: true, defaults: new() { Quality = QualityTier.Medium });
+        using var game = new Game(browser: true, defaults: new() { Quality = "medium" });
         game.Menu.Open(SettingsMenu.Display);
         game.Step();
         var quality = game.Control<Select>("display.quality");
-        Assert.Equal(["Low", "High"], quality.Options);
+        Assert.Equal(["Low", "Medium", "High", "Ultra"], quality.Options);
         Assert.Equal(1, quality.SelectedIndex);
         ((SettingsRow<int>)game.Menu.Find("display.quality")!).Value = 0;
-        Assert.Equal(QualityTier.Low, game.Options.Quality);
+        Assert.Equal("Low", game.Options.Quality);
+
+        var target = (SettingsRow<int>)game.Menu.Find("display.targetFrameRate")!;
+        Assert.NotNull(target.Unavailable!());
+        ((SettingsRow<bool>)game.Menu.Find("display.autoQuality")!).Value = true;
+        Assert.Null(target.Unavailable!());
+        target.Value = 0;
+        Assert.Equal((true, 30), (game.Options.AutoQuality, game.Options.TargetFrameRate));
+
+        // A game with tiers of its own offers those.
+        game.Options.Graphics.Tiers = [new("Handheld") { ResolutionScale = 0.5f }, new("Docked")];
+        game.Step();
+        Assert.Equal(["Handheld", "Docked"], game.Control<Select>("display.quality").Options);
     }
 }

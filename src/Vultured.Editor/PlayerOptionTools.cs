@@ -4,12 +4,14 @@ internal sealed partial class EditorTools
 {
     private Operation[] PlayerOptionTools() =>
     [
-        Sync("project_options", "Read the player options a new player starts with: quality, text scale, high contrast, colour filter, camera shake, motion blur, sensitivity, inverted look and toggled holds.", true,
+        Sync("project_options", "Read the player options a new player starts with: quality, automatic quality, text scale, high contrast, colour filter, camera shake, motion blur, sensitivity, inverted look and toggled holds.", true,
             _ => project.Settings.Options ?? new()),
         Sync("project_options_set", "Change the player options a new player starts with. Omitted ones stay. A player's own choices, saved with the game, win over them.", false,
             a => project.UpdateOptions(now => a.Flag("reset") == true ? null : now with
             {
-                Quality = Choice(a, "quality", now.Quality),
+                Quality = a.TextOrNull("quality") ?? now.Quality,
+                AutoQuality = a.Flag("autoQuality") ?? now.AutoQuality,
+                TargetFrameRate = a.Number("targetFrameRate") is { } rate ? (int)rate : now.TargetFrameRate,
                 TextScale = a.Number("textScale") ?? now.TextScale,
                 HighContrast = a.Flag("highContrast") ?? now.HighContrast,
                 ColorFilter = Choice(a, "colorFilter", now.ColorFilter),
@@ -21,7 +23,9 @@ internal sealed partial class EditorTools
                 InvertLookY = a.Flag("invertLookY") ?? now.InvertLookY,
                 ToggleHolds = a.Flag("toggleHolds") ?? now.ToggleHolds,
             }).Options ?? new(),
-            [Value("quality", "Low, Medium or High.", false), Number("textScale", "Size of the GUI's text, 0.75 to 2."),
+            [Value("quality", "Name of a quality tier of project_quality, such as Low or High.", false),
+                Flag("autoQuality", "Lower the resolution and then the tier when frames take too long.", false), Number("targetFrameRate", "The frame rate autoQuality holds, 15 to 360."),
+                Number("textScale", "Size of the GUI's text, 0.75 to 2."),
                 Flag("highContrast", "Draw the GUI in black, white and yellow.", false), Value("colorFilter", "None, Protanopia, Deuteranopia or Tritanopia.", false),
                 Number("colorFilterStrength", "0 to 1."), Number("cameraShake", "0 to 1."), Number("motionBlur", "0 to 1."),
                 Number("mouseSensitivity", "0.1 to 5, for actions with the role Look."), Number("gamepadSensitivity", "0.1 to 5, for actions with the role Look."),

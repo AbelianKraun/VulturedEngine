@@ -8,6 +8,9 @@ internal static class FogMath
     public const int Height = LightClusters.TilesY * 10;
     public const int Slices = LightClusters.Slices * 2;
 
+    /// <summary>Cells across and down of a fog grid.</summary>
+    public static (uint Width, uint Height) Size(FogDetail detail) => detail == FogDetail.Half ? (Width / 2u, Height / 2u) : (Width, Height);
+
     public static float LogDepthRange(float near, float far) => MathF.Log(far / near);
 
     /// <summary>

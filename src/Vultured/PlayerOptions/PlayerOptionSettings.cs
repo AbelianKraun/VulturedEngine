@@ -1,16 +1,5 @@
 namespace Vultured;
 
-/// <summary>How much of a scene's authored picture the player's machine draws.</summary>
-public enum QualityTier
-{
-    /// <summary>No ray tracing, screen-space effects, light shafts, lens flare, depth of field or motion blur, and few shadowed lights.</summary>
-    Low,
-    /// <summary>No ray tracing, medium soft shadows and at most two point and eight spot or area lights with shadows.</summary>
-    Medium,
-    /// <summary>The scene as authored.</summary>
-    High,
-}
-
 /// <summary>Shifts colours that a colour-blind player confuses towards ones they tell apart.</summary>
 public enum ColorFilter
 {
@@ -27,6 +16,7 @@ public enum ColorFilter
 public sealed record PlayerOptionSettings
 {
     public const float MinTextScale = 0.75f, MaxTextScale = 2, MinSensitivity = 0.1f, MaxSensitivity = 5;
+    public const int MinTargetFrameRate = 15, MaxTargetFrameRate = 360;
 
     /// <summary>Size of the text and controls of the GUI, from 0.75 to 2.</summary>
     public float TextScale { get; init; } = 1;
@@ -39,7 +29,12 @@ public sealed record PlayerOptionSettings
     public float CameraShake { get; init; } = 1;
     /// <summary>Length of the motion blur of the scenes that have it, from 0 (off) to 1.</summary>
     public float MotionBlur { get; init; } = 1;
-    public QualityTier Quality { get; init; } = QualityTier.High;
+    /// <summary>The name of a <see cref="QualityTier"/>. High draws scenes as authored.</summary>
+    public string Quality { get; init; } = QualityTier.Authored.Name;
+    /// <summary>Lowers the resolution and then the tier by itself to hold <see cref="TargetFrameRate"/>.</summary>
+    public bool AutoQuality { get; init; }
+    /// <summary>The frame rate <see cref="AutoQuality"/> holds, from 15 to 360.</summary>
+    public int TargetFrameRate { get; init; } = 60;
     /// <summary>Factor for the mouse in actions with the role Look, from 0.1 to 5.</summary>
     public float MouseSensitivity { get; init; } = 1;
     /// <summary>Factor for gamepad sticks in actions with the role Look, from 0.1 to 5.</summary>
@@ -59,7 +54,8 @@ public sealed record PlayerOptionSettings
         Check(MouseSensitivity, MinSensitivity, MaxSensitivity, "mouse sensitivity");
         Check(GamepadSensitivity, MinSensitivity, MaxSensitivity, "gamepad sensitivity");
         if (!Enum.IsDefined(ColorFilter)) throw new ArgumentException("The colour filter must be None, Protanopia, Deuteranopia or Tritanopia.");
-        if (!Enum.IsDefined(Quality)) throw new ArgumentException("The quality must be Low, Medium or High.");
+        Check(TargetFrameRate, MinTargetFrameRate, MaxTargetFrameRate, "target frame rate");
+        if (string.IsNullOrWhiteSpace(Quality)) throw new ArgumentException("The quality must name a tier, such as High.");
 
         static void Check(float value, float min, float max, string what)
         {

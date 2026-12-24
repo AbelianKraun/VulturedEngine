@@ -12,6 +12,15 @@ public sealed class ScreenSpaceSettings
     public float ReflectionDistance { get; set; } = 25f;
     public float ReflectionThickness { get; set; } = 0.18f;
 
+    /// <summary>These settings without the effects that are not allowed.</summary>
+    internal ScreenSpaceSettings Limit(bool occlusion, bool reflections)
+    {
+        if ((occlusion || !AmbientOcclusion) && (reflections || !Reflections)) return this;
+        var limited = (ScreenSpaceSettings)MemberwiseClone();
+        (limited.AmbientOcclusion, limited.Reflections) = (AmbientOcclusion && occlusion, Reflections && reflections);
+        return limited;
+    }
+
     internal Vector4 Parameters => new(
         Clamp(OcclusionRadius, 0.05f, 20f, 1.5f), Clamp(ReflectionDistance, 1f, 100f, 25f),
         Clamp(ReflectionThickness, 0.01f, 2f, 0.18f), Clamp(OcclusionStrength, 0f, 1f, 1f));

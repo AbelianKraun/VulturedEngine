@@ -7,6 +7,7 @@ public sealed partial class SettingsMenu
 {
     private const string BusPrefix = "audio.", BindingPrefix = "controls.bind.";
     private static readonly float[] TextScales = [0.75f, 1, 1.25f, 1.5f, 1.75f, 2];
+    private static readonly int[] TargetRates = [30, 45, 60, 90, 120, 144];
     private static readonly int[] FrameCaps = [0, 30, 60, 90, 120, 144, 165, 240];
 
     private void AddOwnSections()
@@ -61,11 +62,23 @@ public sealed partial class SettingsMenu
         });
         display.Offer("display.frameRateCap", () => ChoiceRow("display.frameRateCap", "Frame-rate limit",
             () => [.. Caps().Select(cap => cap == 0 ? "No limit" : $"{cap} fps")], () => Caps().IndexOf(_window.FrameRateCap), index => _window.FrameRateCap = Caps()[index]));
-        // Medium leaves out what the browser player does not draw anyway, so there it is the same as High.
-        QualityTier[] tiers = _browser ? [QualityTier.Low, QualityTier.High] : [QualityTier.Low, QualityTier.Medium, QualityTier.High];
-        display.Offer("display.quality", () => ChoiceRow("display.quality", "Graphics quality", () => [.. tiers.Select(tier => tier.ToString())],
-            () => Array.IndexOf(tiers, _options.Quality) is var index and >= 0 ? index : tiers.Length - 1, index => _options.Quality = tiers[index],
+        var quality = _options.Graphics;
+        display.Offer("display.quality", () => ChoiceRow("display.quality", "Graphics quality", () => [.. quality.Tiers.Select(tier => tier.Name)],
+            () => quality.Tiers.ToList().IndexOf(quality.Chosen), index => _options.Quality = quality.Tiers[index].Name,
             () => _options.Quality = _options.Defaults.Quality));
+        display.Offer("display.autoQuality", () => Hinted(ToggleRow("display.autoQuality", "Automatic quality",
+            () => _options.AutoQuality, on => _options.AutoQuality = on, () => _options.AutoQuality = _options.Defaults.AutoQuality),
+            "Lowers the resolution, then the quality, when frames take too long"));
+        display.Offer("display.targetFrameRate", () =>
+        {
+            var row = ChoiceRow("display.targetFrameRate", "Frame rate to hold", () => [.. Targets().Select(rate => $"{rate} fps")],
+                () => Targets().IndexOf(_options.TargetFrameRate), index => _options.TargetFrameRate = Targets()[index],
+                () => _options.TargetFrameRate = _options.Defaults.TargetFrameRate);
+            row.Unavailable = () => _options.AutoQuality ? null : "Turn automatic quality on first";
+            return row;
+        });
+
+        List<int> Targets() => TargetRates.Contains(_options.TargetFrameRate) ? [.. TargetRates] : [.. TargetRates.Append(_options.TargetFrameRate).Order()];
 
         List<int> Caps() => FrameCaps.Contains(_window.FrameRateCap) ? [.. FrameCaps] : [.. FrameCaps.Append(_window.FrameRateCap).Order()];
 

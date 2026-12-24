@@ -113,6 +113,7 @@ public sealed unsafe partial class Renderer
             if (!_mirrors.TryGetValue(node, out var capture))
                 _mirrors.Add(node, capture = new MirrorCapture());
             var scale = float.IsFinite(settings.ResolutionScale) ? Math.Clamp(settings.ResolutionScale, 0.125f, 1) : 0.5f;
+            scale *= Tier.MirrorResolution;
             var size = new Extent2D(Math.Max(1, (uint)MathF.Round(extent.Width * scale)),
                 Math.Max(1, (uint)MathF.Round(extent.Height * scale)));
             var camera = PlanarReflection.Reflect(source, plane);
@@ -186,7 +187,7 @@ public sealed unsafe partial class Renderer
             uniforms.ReflectionDepth = linearDepth;
             var fog = capture.Fog;
             if (Fog.Enabled || _weatherState.FogDensity > 0)
-                fog = capture.Fog ??= new VolumetricFogPass(_gd, _frameLayout, FramesInFlight);
+                fog = capture.Fog ??= new VolumetricFogPass(_gd, _frameLayout, FramesInFlight, _fogDetail);
             WriteImage(set, 19, (fog ?? _fog).Sampler, (fog ?? _fog).View);
             if (fog is not null)
                 uniforms.FogGrid = fog.Prepare(capture.FogSlot, Fog, in regularProjection,

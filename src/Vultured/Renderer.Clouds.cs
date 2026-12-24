@@ -79,7 +79,7 @@ public sealed unsafe partial class Renderer
 
     private void CreateCloudTargets()
     {
-        var size = _swapchain.Extent;
+        var size = _pictureExtent;
         var extent = new Extent2D(CloudHistory.HalfExtent(size.Width), CloudHistory.HalfExtent(size.Height));
         _cloudRaw = RenderTarget.SampledColor(_gd, extent, RenderTarget.HdrFormat, "Cloud march");
         for (var i = 0; i < _cloudSets.Length; i++)

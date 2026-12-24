@@ -87,6 +87,8 @@ internal sealed partial class EditorApp : Application
     protected override bool AdvanceTimeOfDay => false;
     internal override IWindowBackend WindowBackend => (IWindowBackend?)_playWindow ?? base.WindowBackend;
     internal override Time GameTime => _playClock?.Time ?? Time;
+    /// <summary>The viewport keeps its own size, and panels share the frame with the game.</summary>
+    internal override bool HoldsQuality => true;
     internal override float? SimulationDelta => _advancePlay ? _playClock?.Time.Delta : null;
     internal override double SimulationSeconds => _playClock?.Time.Total ?? Time.Total;
     internal override bool UseSimulationDeltaForVideos => true;
@@ -553,7 +555,8 @@ internal sealed partial class EditorApp : Application
                 Scene = scene;
                 ShowWind(scene);
                 Renderer.ResetScreenSpaceHistory();
-            }, EditorTools.SaveStorage(settings), settings.Layers, settings.Input, actions, window, settings.Audio, settings.Options);
+            }, EditorTools.SaveStorage(settings), settings.Layers, settings.Input, actions, window, settings.Audio,
+                settings.Quality?.Over(settings.Options ?? new(), web: false) ?? settings.Options, settings.Quality?.Tiers);
             _playWindow.Begin(session.Window.Saved);
             _playProblems.Begin(session);
             session.Start(_sceneName, AdditiveSceneFiles().Select(file => file.Name));

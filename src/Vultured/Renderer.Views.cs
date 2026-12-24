@@ -167,7 +167,8 @@ public sealed unsafe partial class Renderer
             var small = view.Camera.Flat?.Small(view.Camera);
             var pixels = small is null ? null : view.Camera.Flat!.Layout;
             var camera = small ?? view.Camera;
-            var size = pixels is { } layout ? new Extent2D((uint)layout.Width, (uint)layout.Height) : area.Extent;
+            var size = pixels is { } layout ? new Extent2D((uint)layout.Width, (uint)layout.Height)
+                : target is null ? Scaled(area.Extent, view.Camera) : area.Extent;
             _blended = PostVolumes.Blend(_settings, view.Camera.Position);
 
             var slot = viewIndex * FramesInFlight + _frameIndex;
@@ -180,7 +181,7 @@ public sealed unsafe partial class Renderer
             WriteSceneDepthDescriptor(frameSet, depth, depthResolve);
             WriteIblImages(frameSet, prefiltered, irradiance);
             var fog = targets is null || !(Fog.Enabled || _weatherState.FogDensity > 0)
-                ? _fog : targets.Fog ??= new VolumetricFogPass(_gd, _frameLayout, FramesInFlight);
+                ? _fog : targets.Fog ??= new VolumetricFogPass(_gd, _frameLayout, FramesInFlight, _fogDetail);
             WriteImage(frameSet, 19, fog.Sampler, fog.View);
             _screenPasses = targets is null ? primaryScreen : targets.Screen;
             var frameLighting = ApplyWeather(PrepareAtmosphere(camera, in lighting, size));
@@ -387,7 +388,7 @@ public sealed unsafe partial class Renderer
     {
         if (viewIndex == _viewTargets.Count) _viewTargets.Add(null);
         var targets = _viewTargets[viewIndex];
-        var useWindowTargets = viewIndex == 0 && extent.Equals(_swapchain.Extent);
+        var useWindowTargets = viewIndex == 0 && extent.Equals(_pictureExtent);
         if (targets is not null && (useWindowTargets || !targets.Depth.Extent.Equals(extent)))
         {
             targets.Retire();

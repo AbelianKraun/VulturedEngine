@@ -25,6 +25,10 @@ internal sealed record ProjectSettings(string Name, string StartupScene, int Ver
     /// <summary>The options of a player who has not chosen any. Null uses the neutral ones.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PlayerOptionSettings? Options { get; init; }
+
+    /// <summary>The quality tiers and each platform's own. Null has the standard ones.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProjectQuality? Quality { get; init; }
     [JsonIgnore]
     public string ReleaseVersion => ProjectVersion ?? Build?.Version ?? "1.0.0";
 }
@@ -69,6 +73,7 @@ internal sealed partial class Workspace(string path)
         settings.Layers?.Validate();
         settings.Audio?.Validate();
         settings.Options?.Validate();
+        settings.Quality?.Validate();
         ValidateInput(settings.Input);
         if (settings.ScriptNamespace is { } name && !Regex.IsMatch(name, @"\A[\p{L}_][\p{L}\p{Nd}_]*(?:\.[\p{L}_][\p{L}\p{Nd}_]*)*\z", RegexOptions.CultureInvariant))
             throw new InvalidDataException($"'{name}' is not a C# namespace.");

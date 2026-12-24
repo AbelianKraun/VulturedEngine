@@ -12,7 +12,7 @@ struct Light2D {
 };
 
 layout(std430, set = 2, binding = 0) readonly buffer Lights2D {
-    uvec4 lights2DHeader; // x = lights, y = 1 without the scene's lights
+    uvec4 lights2DHeader; // x = lights, y = 1 without the scene's lights, z and w = samples of a soft shadow: the search, then the penumbra
     Light2D lights2D[];
 };
 layout(std430, set = 2, binding = 1) readonly buffer Outlines2D { vec4 outlines2D[]; };
@@ -45,7 +45,7 @@ float lightVisibility(Light2D light, int row, vec2 toPoint) {
     float source = light.reach.w;
 
     // First the nearest blocker that matters: far from the middle only those close to the source do, and they look wide.
-    const int search = 16;
+    int search = int(lights2DHeader.z);
     float reach = max(asin(min(source / max(light.shadow.z, 1e-4), 0.95)), 2.0 * texel);
     float nearest = far;
     for (int i = 0; i < search; i++) {
@@ -77,7 +77,7 @@ float lightVisibility(Light2D light, int row, vec2 toPoint) {
     float bend = min(source * (far - nearest) / (nearest * far), 1.0);
     bend = min(source * (far - nearest * sqrt(1.0 - bend * bend)) / (nearest * far), 1.0);
     float window = asin(bend) + texel;
-    const int samples = 32;
+    int samples = int(lights2DHeader.w);
     float jitter = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) - 0.5;
     float hidden = 0.0;
     float start = -window;

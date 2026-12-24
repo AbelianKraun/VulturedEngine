@@ -61,7 +61,7 @@ internal sealed partial class WebGpuRenderer
         }
         DrawSpriteInstances(MemoryMarshal.AsBytes(Sprites.Instances).ToArray(), MemoryMarshal.AsBytes(batches.AsSpan()).ToArray(),
             MemoryMarshal.AsBytes(spaces.AsSpan()).ToArray(), [.. MemoryMarshal.AsBytes<uint>([(uint)Lights2D.Lights.Length,
-                rendering.SpriteLighting == SpriteLighting.Lights2DOnly ? 1u : 0u, 0, 0]), .. MemoryMarshal.AsBytes(Lights2D.Lights)],
+                rendering.SpriteLighting == SpriteLighting.Lights2DOnly ? 1u : 0u, rendering.Tier.Light2DSamples.Search, rendering.Tier.Light2DSamples.Penumbra]), .. MemoryMarshal.AsBytes(Lights2D.Lights)],
             MemoryMarshal.AsBytes(Lights2D.Points).ToArray(), MemoryMarshal.AsBytes(Lights2D.Edges).ToArray());
         return (count, Sprites.Batches.Count);
     }

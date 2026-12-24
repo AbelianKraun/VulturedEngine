@@ -62,8 +62,30 @@ internal sealed unsafe class TerrainRenderer : IDisposable
     public TerrainStats Stats => _stats;
     public (int Near, int Mid, int Far) GrassLodCounts => DenseGrassEnabled ? _grassField?.Counts ?? default : default;
     public int GrassOccludedTiles => DenseGrassEnabled ? _grassField?.OccludedTiles ?? 0 : 0;
-    private GrassSettings? ActiveGrass => _grassScene is { } scene && (scene.Landscape is not null || scene.OverridesProceduralGrass)
-        ? scene.Grass : _terrain?.Grass;
+    private (GrassSettings? Authored, float Bias, GrassSettings? Drawn) _biasedGrass;
+
+    /// <summary>The quality tier's factor for the distances of every level of detail.</summary>
+    internal float LodBias { get; set; } = 1;
+    /// <summary>The quality tier's factor for the distance at which plants cast shadows.</summary>
+    internal float ShadowDistance { get; set; } = 1;
+
+    private GrassSettings? ActiveGrass
+    {
+        get
+        {
+            var authored = _grassScene is { } scene && (scene.Landscape is not null || scene.OverridesProceduralGrass) ? scene.Grass : _terrain?.Grass;
+            if (LodBias == 1 || authored is null) return authored;
+            // The grass renderers rebuild their tiles for other settings, so the copy is kept.
+            if (!ReferenceEquals(authored, _biasedGrass.Authored) || LodBias != _biasedGrass.Bias)
+                _biasedGrass = (authored, LodBias, authored with
+                {
+                    NearLodDistance = authored.NearLodDistance * LodBias, FarLodDistance = authored.FarLodDistance * LodBias,
+                    FullDensityDistance = authored.FullDensityDistance * LodBias, MaxDistance = authored.MaxDistance * LodBias,
+                });
+            return _biasedGrass.Drawn;
+        }
+    }
+
     internal bool DenseGrassEnabled => _terrain is not null && _gd.GraphicsQueueSupportsCompute
         && ActiveGrass is { GpuDriven: true, Density: > 0, MaxDistance: > 0 };
     internal bool GrassNeedsHiZ => DenseGrassEnabled && ActiveGrass!.OcclusionCulling;
@@ -161,7 +183,7 @@ internal sealed unsafe class TerrainRenderer : IDisposable
             var bounds = geometry.Chunks[i].Bounds;
             var nearest = Vector3.Clamp(cameraPosition, _min[i], _max[i]);
             var distance = Vector3.Distance(cameraPosition, nearest);
-            var (lod, morph) = TerrainGeometry.SelectLod(distance, terrain.Options.LodDistance, geometry.LodCount);
+            var (lod, morph) = TerrainGeometry.SelectLod(distance, terrain.Options.LodDistance * LodBias, geometry.LodCount);
             var entry = new Visible(i, lod, morph);
             if (weatherView is { } exposed && exposed.Intersects(bounds)) _weather.Add(entry);
             if (cameraView.Intersects(bounds))
@@ -178,7 +200,7 @@ internal sealed unsafe class TerrainRenderer : IDisposable
             _vegetationSet = terrain.Vegetation;
             _vegetation.SetSet(_vegetationSet);
         }
-        _vegetation.Prepare(frameIndex, cameraPosition, in cameraView, cascadeViews);
+        _vegetation.Prepare(frameIndex, cameraPosition, in cameraView, cascadeViews, LodBias, ShadowDistance);
         var (near, mid, far) = GrassLodCounts;
         _stats = new TerrainStats(_visible.Count, triangles, _shadow.Sum(static s => s.Count), _grass.Instances + near + mid + far, _vegetation.Instances);
     }
