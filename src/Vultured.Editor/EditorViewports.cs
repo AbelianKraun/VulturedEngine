@@ -200,6 +200,7 @@ internal sealed partial class EditorApp
         _sceneHovered = ImGui.IsItemHovered();
         _sceneViewSize = size;
         FramePrefab();
+        UpdateView2D(min, size);
         // Any button focuses the Scene View, so its keys (tools, F, arrows) work after a right-click or middle-click too.
         if (_sceneHovered && (ImGui.IsMouseClicked(ImGuiMouseButton.Left) || ImGui.IsMouseClicked(ImGuiMouseButton.Right)
             || ImGui.IsMouseClicked(ImGuiMouseButton.Middle))) ImGui.SetWindowFocus();
@@ -215,6 +216,7 @@ internal sealed partial class EditorApp
         _views.Clear();
         _sceneView.CaptureMirrors = _play is null;
         _sceneView.DebugView = _sceneViewState.DebugView;
+        _sceneView.HiddenSortingLayers = HiddenSortingLayers();
 
         var gameIndex = 0;
         var lastWindowView = (View?)null;

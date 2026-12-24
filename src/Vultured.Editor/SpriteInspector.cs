@@ -88,6 +88,9 @@ internal sealed partial class EditorApp
     private void DrawSortingLayers()
     {
         EditorWidgets.Section(EditorIcon.Image, "Sprite sorting layers");
+        var flat = _projectHeader.SceneView2D == true;
+        if (EditorWidgets.CheckProperty("Scene view starts in 2D", ref flat)) Try(() => _projectHeader = _project.UpdateSceneView2D(flat));
+        ImGui.SetItemTooltip("Projects made from a 2D template have it on. The 2D button over the scene view changes the mode for you alone.");
         ImGui.TextWrapped("From back to front. A sprite whose layer was removed or renamed sorts with Default.");
         var names = new List<string>(_layerDraft!.SortingLayers ?? [SortingLayers.Default]);
         var (from, to, remove) = (-1, -1, -1);
@@ -120,6 +123,8 @@ internal sealed partial class EditorApp
         var sprites = _importDraft!.Sprites;
         var slicing = sprites is null ? SpriteSlicing.None : sprites.Aseprite is not null ? SpriteSlicing.Aseprite : sprites.Regions is null ? SpriteSlicing.Grid : SpriteSlicing.Regions;
         EditorWidgets.Section(EditorIcon.Image, "Sprites");
+        if (EditorWidgets.Action("Open Sprite slicer")) Try(() => OpenSlicer(key));
+        ImGui.SetItemTooltip("Cut the image with a grid, around its opaque parts or by hand, and set pivots and nine-slice borders on it.");
         if (EnumCombo("Slice into", ref slicing))
         {
             _regionText = null;
@@ -172,6 +177,7 @@ internal sealed partial class EditorApp
             // The frames to choose from are those of the last save.
             var clips = sprites.Clips ?? [];
             var edited = DrawSpriteClips("Clips", clips, _assets.ReadSprites(key));
+            edited = DrawImportPreview(key, edited);
             if (edited != clips) sprites = sprites with { Clips = edited.Length == 0 ? null : edited };
             sprites = sprites with
             {
@@ -201,7 +207,10 @@ internal sealed partial class EditorApp
             Extrude = Whole("Extrude (px)", atlas.Extrude, 0, SpriteImport.MaxMargin), Padding = Whole("Padding (px)", atlas.Padding, 0, SpriteImport.MaxMargin),
             MaxSize = Whole("Largest side (px)", atlas.MaxSize, 16, SpritePacker.MaxSize),
         };
+        if (atlas.Images is { } only) ImGui.TextWrapped($"Packs {only.Length} chosen images: {string.Join(", ", only)}.");
+        if (atlas.Images is not null && EditorWidgets.Action("Pack the whole folder")) atlas = atlas with { Images = null };
         _atlasDraft = atlas;
+        if (EditorWidgets.Action("Pivots and borders")) Try(() => OpenSlicer(key));
         if (EditorWidgets.Action("Save atlas", EditorTone.Primary)) Try(() =>
         {
             using (_project.Lock()) _assets.WriteAtlas(key, atlas, overwrite: true);

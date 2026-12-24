@@ -10,6 +10,9 @@ internal enum TransformTool { View, Move, Rotate, Scale, Rect, Transform }
 
 internal readonly record struct LocalTransform(Vector3 Position, Quaternion Rotation, Vector3 Scale)
 {
+    /// <summary>The scale in the node's XY plane.</summary>
+    public Vector2 Scale2 => new(Scale.X, Scale.Y);
+
     public static LocalTransform Read(Node node) => new(node.Transform.Position, node.Transform.Rotation, node.Transform.Scale);
 
     public void Write(Node node)

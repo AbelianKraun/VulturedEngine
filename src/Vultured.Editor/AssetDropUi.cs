@@ -7,6 +7,36 @@ internal sealed partial class EditorApp
 {
     private const string AssetPayload = "VULTURED_ASSET";
     private string? _draggedAsset;
+    /// <summary>The images dragged with <see cref="_draggedAsset"/>, when there are several: the frames of an animation.</summary>
+    private string[] _draggedImages = [];
+    /// <summary>The regions of <see cref="_draggedAsset"/> dragged from the Sprite slicer.</summary>
+    private string[] _draggedRegions = [];
+    /// <summary>The images picked with Ctrl or Shift in the asset browser.</summary>
+    private readonly HashSet<string> _selectedImages = [];
+    private string? _pressedImage;
+
+    /// <summary>Ctrl+click adds an image to the picked ones or takes it out, and Shift+click adds those up to it. False for a plain click, which picks one asset.</summary>
+    private bool SelectMoreImages(string asset)
+    {
+        var io = ImGui.GetIO();
+        if (!io.KeyCtrl && !io.KeyShift && _selectedImages.Count > 1 && _selectedImages.Contains(asset))
+        {
+            // The press may begin a drag of all of them.
+            _pressedImage = asset;
+            return true;
+        }
+        if (!io.KeyCtrl && !io.KeyShift || !ProjectAssets.IsRasterImage(asset))
+        {
+            _selectedImages.Clear();
+            return false;
+        }
+        if (_selectedImages.Count == 0 && _selectedAsset is { } first && ProjectAssets.IsRasterImage(first)) _selectedImages.Add(first);
+        var files = _folderFiles[_assetFolder].Where(ProjectAssets.IsRasterImage).ToList();
+        if (io.KeyShift && _selectedAsset is { } from && files.IndexOf(from) is >= 0 and var a && files.IndexOf(asset) is >= 0 and var b)
+            _selectedImages.UnionWith(files[Math.Min(a, b)..(Math.Max(a, b) + 1)]);
+        else if (!_selectedImages.Add(asset)) _selectedImages.Remove(asset);
+        return true;
+    }
 
     /// <summary>
     /// A model or prefab being dragged over the Scene View: a real node that follows the cursor, as in Unity. Dropping
@@ -21,9 +51,23 @@ internal sealed partial class EditorApp
     {
         if (AssetDrop.Kind(asset) == AssetDropKind.None || !ImGui.BeginDragDropSource()) return;
         _draggedAsset = asset;
+        _draggedRegions = [];
+        _draggedImages = _selectedImages.Count > 1 && _selectedImages.Contains(asset) ? [.. _selectedImages] : [];
         ImGui.SetDragDropPayload(AssetPayload, IntPtr.Zero, 0);
-        ImGui.TextUnformatted(EditorWidgets.Label(AssetIcon(asset), DisplayName(Path.GetFileName(asset))));
+        ImGui.TextUnformatted(EditorWidgets.Label(AssetIcon(asset), _draggedImages.Length > 1 ? $"Animation of {_draggedImages.Length} images" : DisplayName(Path.GetFileName(asset))));
         ImGui.EndDragDropSource();
+    }
+
+    /// <summary>Ends a drag from the asset browser. A press on one of several picked images that became no drag leaves only that one.</summary>
+    private void EndAssetDrag()
+    {
+        if (_pressedImage is { } pressed && _draggedImages.Length == 0)
+        {
+            _selectedImages.Clear();
+            Try(() => SelectAsset(pressed));
+        }
+        _pressedImage = _draggedAsset = null;
+        _draggedImages = _draggedRegions = [];
     }
 
     /// <summary>The Scene View image as a drop target for assets and scripts; call right after drawing it.</summary>
@@ -66,6 +110,13 @@ internal sealed partial class EditorApp
             if (delivered) CommitDropPreview();
             return;
         }
+        if (kind == AssetDropKind.Texture && (View2D || _draggedImages.Length > 1 || _draggedRegions.Length > 0 || FirstHit(ray, _dropPreview?.Nodes ?? []) is null))
+        {
+            PlaceSpritePreview(key, ray, min, size);
+            if (delivered) CommitSpriteDrop();
+            return;
+        }
+        CancelDropPreview();
         var hit = FirstHit(ray, new HashSet<Node>());
         var target = hit is { } found && AuthoredOwner(found.Node) is { Parent: not null } owner ? owner : null;
         if (target?.MeshRenderer?.Mesh is not null && kind is AssetDropKind.Material or AssetDropKind.Texture
@@ -113,6 +164,62 @@ internal sealed partial class EditorApp
             : ray.GetPoint(MathF.Max(1, Vector3.Distance(_viewCamera.Position, _viewPivot)));
         if (SnapIncrements) position = TransformSnapping.ToGrid(position, _preferences.SnapMove) with { Y = position.Y };
         preview.Node.Transform.Position = position;
+    }
+
+    /// <summary>A sprite that follows the pointer on the plane of the scene, with its lower left corner on the 2D grid.</summary>
+    private void PlaceSpritePreview(string key, Ray ray, Vector2 min, Vector2 size)
+    {
+        if (_dropPreview?.Key != key)
+        {
+            CancelDropPreview();
+            var before = SceneEditState.Capture(_editScene);
+            var node = SpriteCreation.Sprite(_editScene, _assets, null, key, _draggedRegions.FirstOrDefault(), Vector2.Zero, SceneView2D.PixelsPerUnit(_editScene));
+            try { _graphics.Bind(_editScene); }
+            catch
+            {
+                node.Parent?.Remove(node);
+                throw;
+            }
+            _dropPreview = new(key, node, before, WorldBounds([node]), Subtree(node).ToHashSet());
+        }
+        var preview = _dropPreview;
+        if (!View2D)
+        {
+            // Where the ray meets the plane of the sprites, unless the view looks along it.
+            var along = MathF.Abs(ray.Direction.Z) > 0.05f ? -ray.Origin.Z / ray.Direction.Z : 0;
+            preview.Node.Transform.Position = along > 0 ? ray.GetPoint(along) with { Z = 0 } : AssetDrop.Ground(ray) ?? _viewPivot;
+            return;
+        }
+        var at = SceneView2D.Point(_viewCamera, ImGui.GetIO().MousePos - min, size);
+        var corner = new Vector2(preview.LocalBounds.Min.X, preview.LocalBounds.Min.Y);
+        preview.Node.Transform.Position = new(SnapPoint(at + corner) - corner, 0);
+    }
+
+    /// <summary>Drops the sprite, or in its place the animation of all the images or regions that were dragged.</summary>
+    private void CommitSpriteDrop()
+    {
+        if (_dropPreview is { } preview && (_draggedImages.Length > 1 || _draggedRegions.Length > 1))
+        {
+            var (at, density) = (preview.Node.Transform.Position, preview.Node.Components!.Sprite!.PixelsPerUnit);
+            CancelDropPreview();
+            var node = AnimateDropped(_editScene, preview.Key, null, new(at.X, at.Y), density);
+            node.Transform.Position = at;
+            _graphics.Bind(_editScene);
+            _dropPreview = preview with { Node = node };
+        }
+        CommitDropPreview();
+    }
+
+    private Node AnimateDropped(Scene scene, string key, Node? parent, Vector2 at, float pixelsPerUnit)
+    {
+        SpriteCreation.Frames frames;
+        if (_draggedRegions.Length > 1) frames = new(key, _draggedRegions);
+        else
+        {
+            using (_project.Lock()) frames = SpriteCreation.FramesOf(_assets, _draggedImages);
+            RefreshLists();
+        }
+        return SpriteCreation.Animated(scene, _assets, parent, frames, at, pixelsPerUnit);
     }
 
     private void CommitDropPreview()
@@ -169,6 +276,16 @@ internal sealed partial class EditorApp
                     AssetDrop.Insert(created, node, zone);
                     _graphics.Bind(_editScene);
                     _selection.Replace(created.Id);
+                });
+                break;
+            case AssetDropKind.Texture when node.Components?.MeshRenderer is null:
+                Mutate($"Add {DisplayName(Path.GetFileName(key))}", () =>
+                {
+                    var (at, density) = (node.WorldMatrix.Translation, SceneView2D.PixelsPerUnit(_editScene));
+                    var sprite = _draggedImages.Length > 1 || _draggedRegions.Length > 1 ? AnimateDropped(_editScene, key, node, new(at.X, at.Y), density)
+                        : SpriteCreation.Sprite(_editScene, _assets, node, key, _draggedRegions.FirstOrDefault(), new(at.X, at.Y), density);
+                    _graphics.Bind(_editScene);
+                    _selection.Replace(sprite.Id);
                 });
                 break;
             case AssetDropKind.Material or AssetDropKind.Texture:

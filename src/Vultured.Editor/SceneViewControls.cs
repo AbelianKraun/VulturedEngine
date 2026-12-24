@@ -21,11 +21,12 @@ internal sealed partial class EditorApp
         [TransformTool.Rect] = EditorIcon.VectorSquare, [TransformTool.Transform] = EditorIcon.Move3d,
     };
 
-    /// <summary>The overlay toolbar's widths in points: the tool group, and the pivot, axes, projection, snap, view and debug view groups after it.</summary>
+    /// <summary>The overlay toolbar's widths in points: the tool group, and the pivot, axes, projection, snap, view, 2D and debug view groups after it.</summary>
     private const float ToolGroupWidth = 6 * (float)EditorDensity.Compact + 5 * EditorWidgets.SegmentGap;
     private const float OptionGroupWidth = 3 * (float)EditorDensity.Compact + 2 * EditorWidgets.SegmentGap
         + EditorWidgets.SegmentSeparatorWidth + (float)EditorDensity.Compact + EditorWidgets.SegmentChevronWidth
-        + 2 * (EditorWidgets.SegmentGap + EditorWidgets.SegmentMenuWidth);
+        + 2 * (EditorWidgets.SegmentGap + EditorWidgets.SegmentMenuWidth)
+        + EditorWidgets.SegmentGap + (float)EditorDensity.Compact + EditorWidgets.SegmentChevronWidth;
     private const float ControlsPadding = 4;
 
     /// <summary>Where the overlay toolbar ended last frame, so the view axes move below it when they would overlap.</summary>
@@ -33,7 +34,7 @@ internal sealed partial class EditorApp
 
     /// <summary>
     /// The Scene View's overlay toolbar: a translucent pill with the transform tools as one segmented group, then the
-    /// gizmo pivot, gizmo axes and projection toggles, the snap toggle with its settings, and the View and debug view menus. It wraps
+    /// gizmo pivot, gizmo axes and projection toggles, the snap toggle with its settings, the View menu, the 2D mode and the debug view menu. It wraps
     /// onto two rows when the view is too narrow for one.
     /// </summary>
     private bool DrawViewportControls(Vector2 min, Vector2 max)
@@ -80,10 +81,12 @@ internal sealed partial class EditorApp
             _localAxes = !_localAxes;
         EditorWidgets.NextSegment();
         var orthographic = _viewCamera.Projection == ProjectionMode.Orthographic;
+        ImGui.BeginDisabled(View2D);
         if (EditorWidgets.Segment("##projection", orthographic ? EditorIcon.Square : EditorIcon.Pyramid, orthographic
             ? "Orthographic view. Click for perspective"
             : "Perspective view. Click for orthographic"))
             ToggleViewProjection();
+        ImGui.EndDisabled();
         EditorWidgets.NextSegment(0);
         EditorWidgets.SegmentSeparator();
         EditorWidgets.NextSegment(0);
@@ -99,7 +102,7 @@ internal sealed partial class EditorApp
             EditorWidgets.CheckProperty("Grid", ref _grid);
             EditorWidgets.CheckProperty("Component overlays", ref _showComponentGizmos);
             EditorWidgets.CheckProperty("Collider handles", ref _showColliderHandles);
-            if (_viewCamera.Projection == ProjectionMode.Orthographic)
+            if (_viewCamera.Projection == ProjectionMode.Orthographic && !View2D)
             {
                 ImGui.SetNextItemWidth(95 * Scale);
                 var zoom = _viewCamera.OrthographicSize;
@@ -119,6 +122,8 @@ internal sealed partial class EditorApp
 
         ImGui.EndDisabled();
         // Also in Play, where the scene view shows the running scene.
+        EditorWidgets.NextSegment();
+        popup |= DrawView2DMenu();
         EditorWidgets.NextSegment();
         popup |= DrawDebugViewMenu();
         var hovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
@@ -217,7 +222,7 @@ internal sealed partial class EditorApp
 
     private bool DrawViewAxes(ImDrawListPtr draw, Vector2 min, Vector2 max, Vector2 mouse, bool canClick)
     {
-        if (max.X - min.X < 190 * Scale || max.Y - min.Y < 170 * Scale) return false;
+        if (View2D || max.X - min.X < 190 * Scale || max.Y - min.Y < 170 * Scale) return false;
         var center = new Vector2(max.X - 53 * Scale, min.Y + 54 * Scale);
         // Below the overlay toolbar when a narrow view puts the two side by side.
         if (_viewportControlsMax.X + 8 * Scale > center.X - 45 * Scale)

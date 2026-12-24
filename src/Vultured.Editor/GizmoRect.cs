@@ -24,7 +24,7 @@ internal readonly record struct GizmoRect(Vector3 AxisA, Vector3 AxisB, Vector3 
     private static float Side(float min, float max, int side) => side < 0 ? min : side > 0 ? max : (min + max) * 0.5f;
 
     /// <summary>Fits a rectangle around <paramref name="points"/> on the plane of <paramref name="frame"/>'s axes that faces <paramref name="viewForward"/>.</summary>
-    public static GizmoRect Fit(IReadOnlyCollection<Vector3> points, Quaternion frame, Vector3 viewForward)
+    public static GizmoRect Fit(IReadOnlyCollection<Vector3> points, Quaternion frame, Vector3 viewForward, float smallest = MinimumSize)
     {
         Vector3[] axes = [Vector3.Transform(Vector3.UnitX, frame), Vector3.Transform(Vector3.UnitY, frame), Vector3.Transform(Vector3.UnitZ, frame)];
         var normal = Enumerable.Range(0, 3).MaxBy(index => MathF.Abs(Vector3.Dot(axes[index], viewForward)));
@@ -44,7 +44,7 @@ internal readonly record struct GizmoRect(Vector3 AxisA, Vector3 AxisB, Vector3 
             near = MathF.Min(near, depth);
             far = MathF.Max(far, depth);
         }
-        var grow = Vector2.Max(Vector2.Zero, new Vector2(MinimumSize) - (max - min)) * 0.5f;
+        var grow = Vector2.Max(Vector2.Zero, new Vector2(smallest) - (max - min)) * 0.5f;
         return new(a, b, axes[normal], (near + far) * 0.5f, min - grow, max + grow);
     }
 

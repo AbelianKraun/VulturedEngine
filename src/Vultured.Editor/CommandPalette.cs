@@ -22,11 +22,13 @@ internal sealed partial class EditorApp
             EditorCommand.PlayStop when EditingPrefab => "Close the prefab to play the scene.",
             EditorCommand.PauseResume or EditorCommand.GameFullscreen => _play is null ? "Start Play first." : null,
             EditorCommand.Step => _playClock?.Paused == true ? null : "Pause the game to step one frame.",
-            EditorCommand.Grid or EditorCommand.TogglePivot or EditorCommand.ToggleSpace => null,
+            EditorCommand.Grid or EditorCommand.TogglePivot or EditorCommand.ToggleSpace or EditorCommand.View2D => null,
             EditorCommand.Focus or EditorCommand.FollowSelection => selected == 0 ? "Select an object first." : null,
             EditorCommand.ViewTool or EditorCommand.MoveTool or EditorCommand.RotateTool or EditorCommand.ScaleTool
                 or EditorCommand.RectTool or EditorCommand.TransformTool => null,
             _ when !Editing => _play is null ? "Wait for the current task to finish." : "Stop Play to edit the scene.",
+            EditorCommand.BringForward or EditorCommand.SendBackward or EditorCommand.BringToFront or EditorCommand.SendToBack
+                when SpriteOrder.Targets(SelectedInEditScene()).Length == 0 => "Select a sprite first.",
             EditorCommand.Undo when !_history.CanUndo => "Nothing to undo.",
             EditorCommand.Redo when !_history.CanRedo => "Nothing to redo.",
             EditorCommand.Parent when selected < 2 => "Select the children, then the new parent last.",
@@ -77,6 +79,11 @@ internal sealed partial class EditorApp
             case EditorCommand.PauseResume: _playClock?.TogglePause(); break;
             case EditorCommand.Step: _playClock?.Step(); break;
             case EditorCommand.GameFullscreen: _gameFullscreen.Toggle(_play is not null); break;
+            case EditorCommand.View2D: ToggleView2D(); break;
+            case EditorCommand.BringForward: MoveSpriteOrder(SpriteOrderMove.Forward); break;
+            case EditorCommand.SendBackward: MoveSpriteOrder(SpriteOrderMove.Backward); break;
+            case EditorCommand.BringToFront: MoveSpriteOrder(SpriteOrderMove.Front); break;
+            case EditorCommand.SendToBack: MoveSpriteOrder(SpriteOrderMove.Back); break;
             case EditorCommand.Grid: _grid = !_grid; break;
             case EditorCommand.Focus:
                 _followed = null;

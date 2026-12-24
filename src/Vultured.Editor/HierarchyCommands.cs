@@ -27,6 +27,11 @@ internal sealed partial class EditorApp
         CommandMenuItem(EditorCommand.Copy);
         CommandMenuItem(EditorCommand.Paste, "Paste as child");
         CommandMenuItem(EditorCommand.Group);
+        if (ImGui.BeginMenu("Sprite order", SpriteOrder.Targets(SelectedInEditScene()).Length > 0))
+        {
+            DrawOrderCommands();
+            ImGui.EndMenu();
+        }
         ImGui.Separator();
         CommandMenuItem(EditorCommand.Delete);
     }

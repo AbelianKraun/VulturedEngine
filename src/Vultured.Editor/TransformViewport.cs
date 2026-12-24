@@ -13,8 +13,8 @@ internal sealed partial class EditorApp
         (Vector3.UnitZ, new(0.38f, 0.63f, 1, 1), "Z"),
     ];
 
-    /// <summary>The part of the gizmo a drag holds: an arrow, a plane square, a rotation ring, the uniform-scale centre, a Rect handle, or a vertex (V).</summary>
-    private enum GizmoHandle { Axis, Plane, Ring, Uniform, Rect, Vertex }
+    /// <summary>The part of the gizmo a drag holds: an arrow, a plane square, a rotation ring, the uniform-scale centre, a Rect handle, a vertex (V), or the pivot of a sprite.</summary>
+    private enum GizmoHandle { Axis, Plane, Ring, Uniform, Rect, Vertex, Pivot }
 
     /// <param name="Axis">The arrow or ring axis, or the plane square's normal.</param>
     /// <param name="RectA">For a Rect handle, its side along the rect's first axis (−1, 0, +1); (0, 0) is the body.</param>
@@ -28,6 +28,14 @@ internal sealed partial class EditorApp
     {
         public ColliderGizmoDrag? Linear { get; init; }
         public GizmoRect Rect { get; init; }
+        /// <summary>In the 2D mode, the sprite whose own sides or pivot the drag moves in place of <see cref="Gesture"/>.</summary>
+        public SpriteGesture? Sprite { get; init; }
+        /// <summary>The side of that sprite the handle is on, in its own space.</summary>
+        public (int A, int B) Side { get; init; }
+        /// <summary>From where the pointer took the handle to the handle.</summary>
+        public Vector2 Grab { get; init; }
+        /// <summary>Whether the pointer left the spot it pressed. Until then the 2D mode takes the press for a click.</summary>
+        public bool Moved { get; set; }
         public Vector3? PreviousRadial { get; set; }
         public float Angle { get; set; }
         public float LastAmount { get; set; }
@@ -70,7 +78,8 @@ internal sealed partial class EditorApp
         GizmoPick? picked = null;
         GizmoRect? rect = null;
 
-        if (tool == TransformTool.Rect) rect = DrawRect(roots, rotation);
+        var flat = tool == TransformTool.Rect ? FlatSprite(roots) : null;
+        if (tool == TransformTool.Rect) rect = DrawRect(roots, flat is null ? rotation : TransformGesture.WorldRotation(roots[0]));
         else
         {
             if (tool is TransformTool.Rotate or TransformTool.Transform) DrawRings(tool == TransformTool.Transform ? length * 1.15f : length);
@@ -81,7 +90,8 @@ internal sealed partial class EditorApp
         if (picked is not { } pick) return;
         draw.AddCircle(viewportOrigin + mouse, 4 * Scale, Color(Vector4.One));
         if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
-            Try(() => StartTransformDrag(pick, roots, active, pivot, rotation, length, mouse, size, rect));
+            Try(() => StartTransformDrag(pick, roots, active, pick.Handle == GizmoHandle.Ring && flat is not null ? roots[0].WorldMatrix.Translation : pivot,
+                rotation, length, mouse, size, rect, sprite: flat));
 
         bool Held(GizmoHandle handle, Vector3 axis) =>
             dragging is { } held && held.Handle == handle && Vector3.Dot(held.Axis, axis) > 0.999f;
@@ -96,7 +106,7 @@ internal sealed partial class EditorApp
         void DrawRings(float radius)
         {
             const int segments = 48;
-            for (var index = 0; index < Axes.Length; index++)
+            for (var index = View2D ? 2 : 0; index < Axes.Length; index++)
             {
                 var axis = Vector3.Transform(Axes[index].Direction, rotation);
                 var shade = Color(Held(GizmoHandle.Ring, axis) ? Vector4.One : Axes[index].Color);
@@ -188,7 +198,9 @@ internal sealed partial class EditorApp
 
         GizmoRect? DrawRect(Node[] nodes, Quaternion frame)
         {
-            var fitted = GizmoRect.Fit(RectPoints(nodes), frame, _viewCamera.Forward);
+            // A sprite of a few pixels keeps its own size in the 2D mode, and a node that draws nothing gets some to grab.
+            var fitted = !View2D ? GizmoRect.Fit(RectPoints(nodes), frame, _viewCamera.Forward)
+                : GizmoRect.Fit(flat is { } own ? Corners(nodes[0], own) : RectPoints(nodes), frame, _viewCamera.Forward, flat is null ? 40 * Scale * _viewCamera.OrthographicSize / size.Y : 1e-5f);
             Span<Vector2> corners = stackalloc Vector2[4];
             (int A, int B)[] cornerSides = [(-1, -1), (1, -1), (1, 1), (-1, 1)];
             for (var corner = 0; corner < 4; corner++)
@@ -212,7 +224,27 @@ internal sealed partial class EditorApp
                 draw.AddCircle(viewportOrigin + point, radius, Color(new Vector4(0.1f, 0.12f, 0.16f, 1)));
                 Offer(new(GizmoHandle.Rect, TransformTool.Rect, fitted.Normal, Vector2.Zero, a, b), Vector2.Distance(mouse, point));
             }
+            if (View2D) DrawRectExtras(nodes, corners);
             return fitted;
+        }
+
+        // In the 2D mode: turn from just outside a corner, and move the pivot of a sprite.
+        void DrawRectExtras(Node[] nodes, ReadOnlySpan<Vector2> corners)
+        {
+            if (!TransformGesture.InsideQuad(mouse, corners))
+                foreach (var corner in corners)
+                    if (Vector2.Distance(mouse, corner) <= 22 * Scale) Offer(new(GizmoHandle.Ring, TransformTool.Rotate, Vector3.UnitZ, Vector2.UnitX), 7.95f * Scale);
+            if (picked is { Handle: GizmoHandle.Ring })
+            {
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                draw.AddCircle(viewportOrigin + mouse, 9 * Scale, Color(Accent), 0, 1.5f * Scale);
+            }
+            if (flat is null || MathF.Min(Vector2.Distance(corners[0], corners[1]), Vector2.Distance(corners[1], corners[2])) < 40 * Scale) return;
+            var at = _viewCamera.WorldToScreenPoint(nodes[0].WorldMatrix.Translation, size).Position;
+            var held = dragging?.Handle == GizmoHandle.Pivot;
+            draw.AddCircle(viewportOrigin + at, 5 * Scale, Color(held ? Vector4.One : Accent), 0, 2 * Scale);
+            draw.AddCircleFilled(viewportOrigin + at, 1.5f * Scale, Color(held ? Vector4.One : Accent));
+            if (Vector2.Distance(mouse, at) <= 6 * Scale) Offer(new(GizmoHandle.Pivot, TransformTool.Rect, Vector3.UnitZ, Vector2.Zero), 0);
         }
     }
 
@@ -240,7 +272,7 @@ internal sealed partial class EditorApp
     private static IEnumerable<Node> Subtree(Node node) => [node, .. node.Children.SelectMany(Subtree)];
 
     private void StartTransformDrag(GizmoPick pick, Node[] roots, Node active, Vector3 pivot, Quaternion rotation, float length,
-        Vector2 mouse, Vector2 size, GizmoRect? rect, Vector3? grabbed = null)
+        Vector2 mouse, Vector2 size, GizmoRect? rect, Vector3? grabbed = null, (Vector2 Min, Vector2 Size)? sprite = null)
     {
         var ray = _viewCamera.ScreenPointToRay(mouse, size);
         var start = grabbed ?? pivot;
@@ -252,14 +284,28 @@ internal sealed partial class EditorApp
         }
         var axis = pick.Handle is GizmoHandle.Axis or GizmoHandle.Ring ? pick.Axis : Vector3.Zero;
         var operation = pick.Operation is TransformTool.Rect ? TransformTool.Move : pick.Operation;
-        _transformDrag = new(new TransformGesture(roots, pivot, axis, operation), roots, SceneEditState.Capture(_editScene, roots), pick, pivot,
+        var gesture = sprite is { } box && (pick.Handle == GizmoHandle.Pivot || pick is { Handle: GizmoHandle.Rect } and not { RectA: 0, RectB: 0 }) ? new SpriteGesture(roots[0], box) : null;
+        var (side, grab) = ((0, 0), Vector2.Zero);
+        if (gesture is not null)
+        {
+            var handle = pick.Handle == GizmoHandle.Pivot ? roots[0].WorldMatrix.Translation : rect!.Value.Point(rect.Value.Handle(pick.RectA, pick.RectB));
+            grab = new Vector2(handle.X, handle.Y) - SceneView2D.Point(_viewCamera, mouse, size);
+            // A mirrored node has its left side on the right.
+            if (Matrix4x4.Invert(roots[0].WorldMatrix, out var inverse) && Vector3.Transform(handle, inverse) is var local)
+                side = (Side(local.X, sprite!.Value.Min.X, sprite.Value.Size.X), Side(local.Y, sprite.Value.Min.Y, sprite.Value.Size.Y));
+        }
+        var targets = gesture?.Nodes ?? roots;
+        _transformDrag = new(new TransformGesture(roots, pivot, axis, operation), targets, SceneEditState.Capture(_editScene, targets), pick, pivot,
             rotation, length, mouse, start, Vector3.Transform(Vector3.UnitY, TransformGesture.WorldRotation(active)),
             roots.SelectMany(Subtree).ToHashSet())
         {
             Linear = pick.Handle == GizmoHandle.Axis ? ColliderGizmoDrag.Start(ColliderGizmoHandle.MoveX, pivot, pick.Axis, ray) : null,
             Rect = rect ?? default,
+            Sprite = gesture, Side = side, Grab = grab,
             PreviousRadial = pick.Handle == GizmoHandle.Ring ? RotationRadial(pivot, pick.Axis, mouse, size) : null,
         };
+
+        static int Side(float at, float min, float length) => (at - min) / length is var part && part < 0.25f ? -1 : part > 0.75f ? 1 : 0;
     }
 
     /// <summary>V held: the gizmo jumps to the selection's vertex nearest the cursor, and a drag from there snaps it onto other meshes' vertices.</summary>
@@ -296,13 +342,25 @@ internal sealed partial class EditorApp
         if (_transformDrag is not { } drag) return;
         if (ImGui.IsKeyPressed(ImGuiKey.Escape, repeat: false))
         {
-            drag.Gesture.Apply(0);
+            if (drag.Sprite is { } sprite) sprite.Cancel();
+            else drag.Gesture.Apply(0);
             _transformDrag = null;
             return;
         }
 
         var mouse = ImGui.GetIO().MousePos - origin;
         var ray = _viewCamera.ScreenPointToRay(mouse, size);
+        if (View2D)
+        {
+            drag.Moved |= Vector2.Distance(mouse, drag.Mouse) > 2 * Scale;
+            if (!drag.Moved)
+            {
+                if (ImGui.IsMouseDown(ImGuiMouseButton.Left)) return;
+                _transformDrag = null;
+                if (drag.Pick is { Handle: GizmoHandle.Rect, RectA: 0, RectB: 0 } or { Handle: GizmoHandle.Pivot }) SelectAt(mouse, size, null, SelectionMode.Replace);
+                return;
+            }
+        }
         switch (drag.Pick.Handle)
         {
             case GizmoHandle.Axis:
@@ -333,6 +391,12 @@ internal sealed partial class EditorApp
                 if (SnapIncrements) amount = TransformSnapping.Increment(amount, _preferences.SnapScale);
                 drag.Gesture.Apply(amount);
                 break;
+            case GizmoHandle.Rect when drag.Sprite is { } resized:
+                resized.Resize(drag.Side.A, drag.Side.B, SnapPoint(SceneView2D.Point(_viewCamera, mouse, size) + drag.Grab));
+                break;
+            case GizmoHandle.Pivot when drag.Sprite is { } moving:
+                moving.SetPivot(moving.PivotTo(SnapPoint(SceneView2D.Point(_viewCamera, mouse, size) + drag.Grab)));
+                break;
             case GizmoHandle.Rect:
                 DragRect(drag, ray);
                 break;
@@ -353,11 +417,7 @@ internal sealed partial class EditorApp
         {
             if (SnapToSurface(drag, ray)) return;
             amount *= drag.Length;
-            if (SnapIncrements && amount != 0)
-            {
-                var start = _localAxes ? 0 : Vector3.Dot(drag.Pivot, drag.Pick.Axis);
-                amount = TransformSnapping.Increment(start + amount, _preferences.SnapMove) - start;
-            }
+            if (SnapMoves && amount != 0) amount = SnapAmount(drag.Pick.Axis, Vector3.Dot(drag.Pivot, drag.Pick.Axis), amount);
         }
         else if (SnapIncrements) amount = TransformSnapping.Increment(amount, _preferences.SnapScale);
         if (float.IsFinite(amount)) drag.Gesture.Apply(amount);
@@ -369,13 +429,13 @@ internal sealed partial class EditorApp
     /// </summary>
     private Vector3 SnapOffset(TransformDrag drag, Vector3 offset, Vector3 normal)
     {
-        if (!SnapIncrements) return offset;
+        if (!SnapMoves) return offset;
         foreach (var (direction, _, _) in Axes)
         {
             var axis = Vector3.Transform(direction, drag.Orientation);
             if (MathF.Abs(Vector3.Dot(axis, normal)) > 0.5f) continue;
-            var value = Vector3.Dot(_localAxes ? offset : drag.Pivot + offset, axis);
-            offset += axis * (TransformSnapping.Increment(value, _preferences.SnapMove) - value);
+            var value = Vector3.Dot(offset, axis);
+            offset += axis * (SnapAmount(axis, Vector3.Dot(drag.Pivot, axis), value) - value);
         }
         return offset;
     }
@@ -388,11 +448,20 @@ internal sealed partial class EditorApp
         if (drag.Pick is { RectA: 0, RectB: 0 })
         {
             var moved = to - rect.Coordinates(drag.Start);
+            if (_grid2D is { } grid && SnapMoves)
+            {
+                // The lower left corner of what moves lands on the grid.
+                var corners = new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) }.Select(side => rect.Point(rect.Handle(side.Item1, side.Item2))).ToArray();
+                var offset = rect.AxisA * moved.X + rect.AxisB * moved.Y;
+                drag.Gesture.Translate(new(grid.SnapOffset(new(corners.Min(corner => corner.X), corners.Min(corner => corner.Y)), new(offset.X, offset.Y)), offset.Z));
+                return;
+            }
             if (SnapIncrements) moved = new(TransformSnapping.Increment(moved.X, _preferences.SnapMove), TransformSnapping.Increment(moved.Y, _preferences.SnapMove));
             drag.Gesture.Translate(rect.AxisA * moved.X + rect.AxisB * moved.Y);
             return;
         }
-        if (SnapIncrements) to = new(TransformSnapping.Increment(to.X, _preferences.SnapMove), TransformSnapping.Increment(to.Y, _preferences.SnapMove));
+        if (_grid2D is not null && SnapMoves && rect.Point(to) is var at) to = rect.Coordinates(new(SnapPoint(new(at.X, at.Y)), at.Z));
+        else if (SnapIncrements) to = new(TransformSnapping.Increment(to.X, _preferences.SnapMove), TransformSnapping.Increment(to.Y, _preferences.SnapMove));
         var (anchor, factorA, factorB) = rect.Resize(drag.Pick.RectA, drag.Pick.RectB, to);
         drag.Gesture.Stretch(anchor, rect.AxisA, factorA, rect.AxisB, factorB);
     }
@@ -438,10 +507,11 @@ internal sealed partial class EditorApp
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
         _transformDrag = null;
         var after = SceneEditState.Capture(_editScene, drag.Targets);
-        var target = drag.Targets.Length == 1 ? drag.Targets[0].Name : $"{drag.Targets.Length} objects";
+        var target = drag.Targets.Length == 1 || drag.Sprite is not null ? drag.Targets[0].Name : $"{drag.Targets.Length} objects";
         var action = drag.Pick switch
         {
             { Handle: GizmoHandle.Vertex } => "Snap",
+            { Handle: GizmoHandle.Pivot } => "Move the pivot of",
             { Handle: GizmoHandle.Rect, RectA: 0, RectB: 0 } => "Move",
             { Handle: GizmoHandle.Rect } => "Resize",
             _ => drag.Pick.Operation.ToString(),

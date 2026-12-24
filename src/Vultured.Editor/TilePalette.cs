@@ -10,12 +10,14 @@ internal sealed class TilePalette(GraphicsDevice device, DebugUi ui) : IDisposab
 
     public nint Image { get; private set; }
     public SpriteSheet? Sheet => _texture?.Sprites;
+    public Vector2 Size => _texture is { } texture ? new(texture.Width, texture.Height) : Vector2.One;
 
     /// <summary>Reads the image again the next time it is needed, because a file changed.</summary>
     public void Invalidate() => _key = null;
 
     /// <summary>Makes <paramref name="key"/> the texture on show. False when there is none to draw.</summary>
-    public bool Show(string? key, ProjectAssets assets)
+    /// <param name="source">The image file itself, in place of the texture its import makes.</param>
+    public bool Show(string? key, ProjectAssets assets, bool source = false)
     {
         if (key is not { Length: > 0 }) return false;
         if (key == _key) return _texture is not null;
@@ -23,9 +25,17 @@ internal sealed class TilePalette(GraphicsDevice device, DebugUi ui) : IDisposab
         Texture? next = null;
         try
         {
-            using var stream = ((TextureAsset)assets.LoadImported(key)).Open();
-            var data = CookedTexture.ReadData(stream);
-            next = new Texture(device, data.Width, data.Height, data.DecodeLevel(0), sampling: TextureSampling.PixelArt, name: "Tile palette") { Sprites = data.Sprites };
+            if (source)
+            {
+                var image = SpriteSlicer.Source(assets, key);
+                next = new Texture(device, image.Width, image.Height, image.Data, sampling: TextureSampling.PixelArt, name: "Sprite slicer");
+            }
+            else
+            {
+                using var stream = ((TextureAsset)assets.LoadImported(key)).Open();
+                var data = CookedTexture.ReadData(stream);
+                next = new Texture(device, data.Width, data.Height, data.DecodeLevel(0), sampling: TextureSampling.PixelArt, name: "Tile palette") { Sprites = data.Sprites };
+            }
         }
         catch (Exception error) when (error is not OutOfMemoryException) { Log.Warning($"The tile palette cannot show '{key}': {error.Message}"); }
         var previous = _texture;

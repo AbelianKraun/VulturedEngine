@@ -27,7 +27,9 @@ internal sealed partial class EditorApp
     private bool UpdateSceneNavigation(Vector2 size, bool hovered)
     {
         var io = ImGui.GetIO();
-        if (_navigation == NavigationDrag.None && hovered && _transformDrag is null && _marquee is null)
+        var flat = View2D && _transformDrag is null && _marquee is null ? Navigation2D(size, hovered) : null;
+        if (_navigation == NavigationDrag.None && flat is { } pan) StartNavigation(pan, ImGui.IsMouseClicked(ImGuiMouseButton.Right) ? ImGuiMouseButton.Right : ImGuiMouseButton.Left);
+        else if (_navigation == NavigationDrag.None && hovered && _transformDrag is null && _marquee is null)
         {
             if (ImGui.IsMouseClicked(ImGuiMouseButton.Middle)) StartNavigation(NavigationDrag.Pan, ImGuiMouseButton.Middle);
             else if (ImGui.IsMouseClicked(ImGuiMouseButton.Left) && io.KeyAlt) StartNavigation(NavigationDrag.Orbit, ImGuiMouseButton.Left);
@@ -38,7 +40,7 @@ internal sealed partial class EditorApp
         if (_navigation == NavigationDrag.None)
         {
             if (hovered && _transformTool == TransformTool.View) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            if (hovered && io.MouseWheel != 0 && !ImGui.IsMouseDown(ImGuiMouseButton.Right))
+            if (hovered && !View2D && io.MouseWheel != 0 && !ImGui.IsMouseDown(ImGuiMouseButton.Right))
                 SceneNavigation.Zoom(_viewCamera, _viewPivot, io.MouseWheel);
             return false;
         }
@@ -82,6 +84,12 @@ internal sealed partial class EditorApp
     private void UpdateSceneFlyCamera()
     {
         var io = ImGui.GetIO();
+        if (View2D)
+        {
+            MoveWithArrows(io);
+            FollowSelection();
+            return;
+        }
         var depth = MathF.Max(SceneNavigation.MinimumDistance, Vector3.Dot(_viewPivot - _viewCamera.Position, _viewCamera.Forward));
         var before = (_viewCamera.Position, _viewCamera.Yaw, _viewCamera.Pitch);
         if (_fly is { Looking: true } fly && io.MouseWheel != 0)
@@ -101,15 +109,23 @@ internal sealed partial class EditorApp
         FollowSelection();
     }
 
-    /// <summary>Arrow keys move the Scene View on the ground plane while it has focus; Shift moves faster.</summary>
+    /// <summary>Arrow keys move the Scene View on the ground plane, or over the scene in the 2D mode, while it has focus; Shift moves faster.</summary>
     private void MoveWithArrows(ImGuiIOPtr io)
     {
+        _moving2D = false;
         if (!_sceneViewFocused || io.WantTextInput || io.KeyCtrl || io.KeyAlt || ImGui.IsAnyItemActive()
             || ImGui.IsMouseDown(ImGuiMouseButton.Right) || _playInput?.GameFocused == true) return;
         var input = new Vector2(
             (ImGui.IsKeyDown(ImGuiKey.RightArrow) ? 1 : 0) - (ImGui.IsKeyDown(ImGuiKey.LeftArrow) ? 1 : 0),
             (ImGui.IsKeyDown(ImGuiKey.UpArrow) ? 1 : 0) - (ImGui.IsKeyDown(ImGuiKey.DownArrow) ? 1 : 0));
         if (input == Vector2.Zero) return;
+        if (View2D)
+        {
+            // Pixel by pixel movement would be lost on a view that stands on whole pixels, so it waits for the keys.
+            _moving2D = true;
+            MoveView(new Vector3(Vector2.Normalize(input), 0) * _viewCamera.OrthographicSize * (io.KeyShift ? 4 : 1) * Time.UnscaledDelta);
+            return;
+        }
         var speed = (_fly?.MoveSpeed ?? 3) * (io.KeyShift ? _fly?.FastMultiplier ?? 4 : 1);
         MoveView(SceneNavigation.PlaneDirection(_viewCamera, input) * speed * Time.Delta);
     }
@@ -138,12 +154,21 @@ internal sealed partial class EditorApp
         _followedCenter = center;
         _viewCamera.Position += offset;
         _viewPivot += offset;
+        // From the node itself: the view rounds to whole pixels, and offsets would lose the rest.
+        if (View2D) _viewCamera.Position = _viewCamera.Position with { X = center.X, Y = center.Y };
     }
 
     /// <summary>Frames <paramref name="nodes"/> and their children's meshes, like F.</summary>
     private void FrameNodes(IReadOnlyCollection<Node> nodes)
     {
         if (nodes.Count == 0) return;
+        if (View2D)
+        {
+            EnterView2D(_sceneViewSize);
+            SceneView2D.Frame(_viewCamera, WorldBounds(nodes), _sceneViewSize, _pixelsPerUnit);
+            _viewPivot = SceneView2D.Pivot(_viewCamera);
+            return;
+        }
         _viewPivot = SceneNavigation.Frame(_viewCamera, WorldBounds(nodes), _sceneViewSize);
     }
 
@@ -184,9 +209,10 @@ internal sealed partial class EditorApp
     /// <summary>Ctrl+Alt+F: moves the selection to the Scene View pivot, keeping its rotation.</summary>
     private void MoveToView() => PlaceSelection("Move to view", node => (_viewPivot, TransformGesture.WorldRotation(node)));
 
-    /// <summary>Ctrl+\: rounds each selected node's world position to the move increment.</summary>
+    /// <summary>Ctrl+\: rounds each selected node's world position to the move increment, or to the grid of the 2D mode.</summary>
     private void SnapSelectionToGrid() => PlaceSelection("Snap to grid",
-        node => (TransformSnapping.ToGrid(node.WorldMatrix.Translation, _preferences.SnapMove), TransformGesture.WorldRotation(node)));
+        node => (_grid2D is { } grid && node.WorldMatrix.Translation is var at ? new Vector3(grid.Snap(new(at.X, at.Y)), at.Z)
+            : TransformSnapping.ToGrid(node.WorldMatrix.Translation, _preferences.SnapMove), TransformGesture.WorldRotation(node)));
 
     private void PlaceSelection(string action, Func<Node, (Vector3 Position, Quaternion Rotation)> pose)
     {

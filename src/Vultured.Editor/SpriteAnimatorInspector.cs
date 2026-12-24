@@ -11,8 +11,6 @@ internal sealed partial class EditorApp
     private (string Prefix, int First, int Count, float Rate) _strip = ("", 0, 4, 10);
     /// <summary>Plays the previewed clip with the same code as the game, on a node of no scene.</summary>
     private Node? _clipNode;
-    private Texture? _clipTexture;
-    private nint _clipImage;
 
     /// <summary>The Sprite animator fields that need the regions and clips of the sprite's texture. False leaves the field to the general code.</summary>
     private bool DrawSpriteAnimatorField(Node node, ComponentType type, string name, JsonObject settings)
@@ -144,50 +142,20 @@ internal sealed partial class EditorApp
                 ImGui.TextWrapped($"Playing {current}, frame {live.Frame}{(live.Finished ? ", finished" : live.Playing ? "" : ", held")}");
             return;
         }
-        if (node.Runtime is not { Sprite: { } sprite, SpriteAnimator: { } animator } || SpriteTexture(sprite) is not { Sprites: { } sheet } texture) return;
+        if (node.Runtime is not { Sprite: { } sprite, SpriteAnimator: { } animator } || !ClipImage.Show(sprite.Settings.Texture, _assets) || ClipImage.Sheet is not { } sheet) return;
         var clips = animator.Clips.ToArray();
         if (clips.Length == 0) return;
-        _clipNode ??= new Node("Clip preview") { Components = new() { Sprite = new(), SpriteAnimator = new() { Play = false } } };
-        var preview = _clipNode.Runtime.SpriteAnimator!;
-        // Only the clips and the speed: the preview keeps the clip the user picked.
-        if (!preview.Settings.Clips.SequenceEqual(clips)) preview.Settings = preview.Settings with { Clips = clips };
-        preview.Speed = animator.Speed;
-        var name = clips.Any(clip => clip.Name == preview.Clip) ? preview.Clip : animator.Settings.Clip ?? clips[0].Name;
-        if (NameCombo("Preview", null, ref name, clips.Select(clip => clip.Name)) || preview.Clip != name)
-        {
-            preview.Play(name!, restart: true);
-            preview.Stop();
-        }
-        if (Array.Find(clips, clip => clip.Name == name) is not { Frames.Length: > 0 } shown) return;
-        if (EditorWidgets.Action(preview.Playing ? "Pause preview" : "Play preview"))
-        {
-            if (preview.Playing) preview.Stop();
-            else if (preview.Finished || preview.Clip is null) preview.Play(name!, restart: true);
-            else preview.Resume();
-        }
-        preview.Advance(Time.UnscaledDelta);
-        var frame = Math.Min(preview.Frame, shown.Frames.Length - 1);
-        if (shown.Frames.Length > 1 && EditorWidgets.SliderInt("Frame", ref frame, 0, shown.Frames.Length - 1))
-        {
-            preview.Stop();
-            preview.Frame = frame;
-        }
-        if (shown.Frames[frame].Event is { Length: > 0 } marker) ImGui.TextWrapped($"Event: {marker}");
-        if (sheet.Find(shown.Frames[frame].Region) is not { } region)
-        {
-            EditorWidgets.ErrorText($"The texture has no region '{shown.Frames[frame].Region}'.");
-            return;
-        }
-        DrawRegion(texture, sheet, region, shown.Frames.Select(each => sheet.Find(each.Region)).OfType<SpriteRegion>().ToArray());
+        // The clips of the texture are in its import settings, and change there.
+        DrawClipPlayer(clips, animator.Settings.Clip, animator.Speed, sheet, ClipImage.Image, clip => Editing && animator.Settings.Clips.Any(own => own.Name == clip.Name)
+            ? (field, changed, edited) => DragEdit(field, changed, () => node.Components = node.Components! with
+            {
+                SpriteAnimator = node.Components.SpriteAnimator! with { Clips = SpriteClipEditing.Replace(node.Components.SpriteAnimator.Clips, edited()) },
+            }, [node]) : null);
     }
 
     /// <summary>Draws one region at a whole multiple of its size when it fits, with its pivot where the pivots of <paramref name="all"/> meet.</summary>
-    private void DrawRegion(Texture texture, SpriteSheet sheet, SpriteRegion region, SpriteRegion[] all)
+    private void DrawRegion(nint image, SpriteSheet sheet, SpriteRegion region, SpriteRegion[] all)
     {
-        if (texture.View.Handle == 0) return;
-        if (_clipImage == 0) _clipImage = Ui.RegisterTexture(texture);
-        else if (!ReferenceEquals(_clipTexture, texture)) Ui.ReplaceTexture(_clipImage, texture);
-        _clipTexture = texture;
         // Room around the pivot for every frame, so the picture does not jump when their sizes differ.
         var (before, after) = (Vector2.Zero, Vector2.One);
         foreach (var each in all.Append(region))
@@ -205,7 +173,7 @@ internal sealed partial class EditorApp
         draw.AddRectFilled(start, start + size, ImGui.GetColorU32(EditorPalette.Color(Palette.Canvas)));
         var min = start + (before - Corner(region)) * fit;
         var texel = Vector2.One / new Vector2(sheet.Width, sheet.Height);
-        draw.AddImage(_clipImage, min, min + new Vector2(region.Width, region.Height) * fit,
+        draw.AddImage(image, min, min + new Vector2(region.Width, region.Height) * fit,
             new Vector2(region.X, region.Y) * texel, new Vector2(region.X + region.Width, region.Y + region.Height) * texel);
 
         static Vector2 Corner(SpriteRegion region) => new(region.Pivot.X * region.Width, (1 - region.Pivot.Y) * region.Height);

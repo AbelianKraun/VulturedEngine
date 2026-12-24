@@ -208,6 +208,7 @@ internal sealed partial class EditorApp
         _gameFullscreen.Sync(_play is not null);
         if (ShortcutPressed(EditorCommand.GameFullscreen)) _gameFullscreen.Toggle(_play is not null);
         if (_transformDrag is not null || _navigation != NavigationDrag.None || ImGui.IsMouseDown(ImGuiMouseButton.Right)) return;
+        if (HandleSlicerShortcuts()) return;
         foreach (var item in EditorCommands.All)
         {
             var command = item.Command;
@@ -301,6 +302,7 @@ internal sealed partial class EditorApp
             _revealParents.Clear();
         }
         ImGui.EndChild();
+        DrawSortingPopup();
         if (_draggedNode is not null && ImGui.IsMouseReleased(ImGuiMouseButton.Left)) _draggedNode = null;
         ImGui.EndDisabled();
         EditorWidgets.EndPanel();
@@ -370,18 +372,24 @@ internal sealed partial class EditorApp
         if (muted) ImGui.PushStyleColor(ImGuiCol.Text, Muted);
         var label = renaming ? "" : added ? EditorWidgets.Label(EditorIcon.Plus, DisplayName(node.Name)) : DisplayName(node.Name);
         var canHide = !renaming && node.Parent is not null;
-        var expanded = EditorWidgets.TreeRow(NodeIcon(node), $"{label}###{node.Id}", flags, canHide ? EditorWidgets.RowHeight : 0);
+        var sorting = canHide && _sceneViewState.SortingLabels && node.Components?.Sprite is { } sorted ? SortingLabel(sorted) : null;
+        var sortingWidth = sorting is null ? 0 : ImGui.CalcTextSize(sorting).X + 8 * Scale;
+        // A narrow panel keeps its room for the names.
+        if (sortingWidth > ImGui.GetContentRegionAvail().X * 0.45f) (sorting, sortingWidth) = (null, 0);
+        var expanded = EditorWidgets.TreeRow(NodeIcon(node), $"{label}###{node.Id}", flags, canHide ? EditorWidgets.RowHeight + sortingWidth / Scale : 0);
         if (muted) ImGui.PopStyleColor();
         if (added && ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip("Added to this instance. The prefab does not have it.");
         if (_revealNode == node.Id && !ImGui.IsItemVisible()) ImGui.SetScrollHereY(.5f);
         var overEye = canHide && EditorWidgets.DrawVisibilityAndCheckHover(node.Visible);
+        var overSorting = sorting is not null && DrawSortingLabel(sorting, sortingWidth);
         if (ImGui.IsItemClicked() && !ImGui.IsItemToggledOpen())
         {
             if (overEye) ToggleVisibility(node);
+            else if (overSorting && MouseSelectionMode() == SelectionMode.Replace) _sortingNode = node.Id;
             else _selection.Apply([node.Id], MouseSelectionMode());
         }
         // Double-click frames the node in the Scene View, as in Unity; F2 renames.
-        if (!overEye && MouseSelectionMode() == SelectionMode.Replace && node.Parent is not null && ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+        if (!overEye && !overSorting && MouseSelectionMode() == SelectionMode.Replace && node.Parent is not null && ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
         {
             _followed = null;
             FrameNodes([node]);

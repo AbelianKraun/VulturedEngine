@@ -103,6 +103,7 @@ public sealed class DebugViewTests
         try
         {
             var project = new Workspace(folder.FullName);
+            project.Initialize("View", demo: false);
             var camera = Guid.NewGuid();
             await Call(project, new { debugView = "normals", pinnedCamera = camera.ToString(), appView = true });
             await Call(project, new { previewWidth = 480 });

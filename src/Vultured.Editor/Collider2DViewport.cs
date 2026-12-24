@@ -172,7 +172,8 @@ internal sealed partial class EditorApp
         }
         if (_collider2DEdit is { } edit && pointer is { } target)
         {
-            var next = Collider2DEditing.Drag(edit.Initial.Colliders[edit.Collider], edit.Handle, target - edit.Grab, place.Scale);
+            var next = Collider2DEditing.Drag(edit.Initial.Colliders[edit.Collider], edit.Handle,
+                place.Pose.Unapply(SnapPoint(place.Pose.Apply(target - edit.Grab))), place.Scale);
             var moved = edit.Changed || Vector2.Distance(target - edit.Grab, edit.Handle.Position) > 1e-4f;
             if (moved && next.Problem is null && !Same(next, settings.Colliders[edit.Collider])) edit.Changed |= SetCollider(edit.Collider, next, edit.Changed);
         }

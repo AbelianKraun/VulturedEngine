@@ -157,7 +157,10 @@ internal sealed partial class EditorApp
             var distance = -from.Z / along.Z;
             if (!float.IsFinite(distance)) return null;
             var at = from + along * distance;
-            return new(at.X, at.Y);
+            if (_grid2D is null) return new(at.X, at.Y);
+            var plane = Vector3.Transform(at, world);
+            var snapped = Vector3.Transform(new Vector3(SnapPoint(new(plane.X, plane.Y)), plane.Z), inverse);
+            return new(snapped.X, snapped.Y);
         }
     }
 

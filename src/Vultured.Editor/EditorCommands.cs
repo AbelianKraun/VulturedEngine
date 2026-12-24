@@ -10,6 +10,7 @@ internal enum EditorCommand
     Save, Undo, Redo, Duplicate, Copy, Paste, Rename, Focus, Grid, PlayStop, PauseResume, Step, Delete, SelectAll, Parent, ReleaseCursor,
     ViewTool, MoveTool, RotateTool, ScaleTool, RectTool, TransformTool, FollowSelection, TogglePivot, ToggleSpace,
     NewEmpty, ToggleActive, AlignWithView, MoveToView, SnapToGrid, VertexSnap, GameFullscreen, FindCommands, Group,
+    View2D, BringForward, SendBackward, BringToFront, SendToBack,
     NewScene, SaveAll, FindHierarchy, FindAssets, ShowInspector, ShowConsole, Preferences, BuildSettings,
 }
 
@@ -68,6 +69,11 @@ internal static class EditorCommands
         new(EditorCommand.ToggleSpace, "Local / Global", new(ImGuiKey.X), CommandScope.Scene),
         new(EditorCommand.VertexSnap, "Vertex snap (hold)", new(ImGuiKey.V), CommandScope.Scene),
         new(EditorCommand.Grid, "Toggle grid", new(ImGuiKey.G), CommandScope.Scene),
+        new(EditorCommand.View2D, "2D mode", new(ImGuiKey._2), CommandScope.Scene),
+        new(EditorCommand.BringForward, "Bring forward", new(ImGuiKey.PageUp, Ctrl: true), CommandScope.Scene),
+        new(EditorCommand.SendBackward, "Send backward", new(ImGuiKey.PageDown, Ctrl: true), CommandScope.Scene),
+        new(EditorCommand.BringToFront, "Bring to front", new(ImGuiKey.PageUp, Ctrl: true, Shift: true), CommandScope.Scene),
+        new(EditorCommand.SendToBack, "Send to back", new(ImGuiKey.PageDown, Ctrl: true, Shift: true), CommandScope.Scene),
         new(EditorCommand.FindHierarchy, "Find in hierarchy", new(ImGuiKey.F, Ctrl: true), CommandScope.Global),
         new(EditorCommand.FindAssets, "Find assets", new(ImGuiKey.L, Ctrl: true), CommandScope.Global),
         new(EditorCommand.ShowInspector, "Show inspector", new(ImGuiKey.I, Ctrl: true), CommandScope.Global),

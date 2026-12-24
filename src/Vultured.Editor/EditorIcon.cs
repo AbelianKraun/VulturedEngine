@@ -47,6 +47,8 @@ internal enum EditorIcon : ushort
     Link = 0xe102,
     List = 0xe106,
     LocateFixed = 0xe1db,
+    Lock = 0xe10b,
+    LockOpen = 0xe10c,
     Magnet = 0xe2b5,
     Maximize = 0xe112,
     Minimize = 0xe11a,
