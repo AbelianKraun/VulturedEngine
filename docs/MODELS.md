@@ -67,6 +67,7 @@ These always use the full mesh:
 - ray casts, picking, colliders taken from the mesh, lightmap baking and glTF export
 - a material that moves vertices, with `vertexOffset` in its [shader](SHADERS.md) or with tessellation, unless a level is forced
 - a mesh whose [morph targets](ANIMATION.md#morph-targets) have a weight, unless a level is forced. It takes levels again when every weight is 0
+- the pieces of a [breakable object](BREAKABLES.md), which have few triangles and fade after a while. The object takes levels until it breaks
 - a mesh that a simulation moves, such as cloth
 - a mesh with baked light, or with dynamic layers that have to unwrap it: it draws from a copy without levels, also when one is forced
 
@@ -158,7 +159,7 @@ A compressed file needs no settings. The report says what is in it, and the impo
 | Exported | As |
 | --- | --- |
 | Nodes, names and transforms | The node tree. Hidden nodes stay out unless you ask for them |
-| Meshes | Positions, normals, tangents, both UV sets, vertex colors, skin weights and morph targets. Nodes that draw the same mesh share its data in the file |
+| Meshes | Positions, normals, tangents, both UV sets, vertex colors, skin weights and morph targets, of the full mesh without its [levels of detail](#levels-of-detail). Nodes that draw the same mesh share its data in the file |
 | Materials with their overrides | glTF PBR values and maps, plus the extensions the importer reads: texture transform, emissive strength, clear coat, sheen, transmission, volume, index of refraction, anisotropy, iridescence and variants |
 | Skeletons and clips | Skins and animations |
 | Cameras, sun, point and spot lights | Cameras and `KHR_lights_punctual` |

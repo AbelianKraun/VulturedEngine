@@ -35,7 +35,7 @@ Soft terrain is drawn as much higher as it is deep. Colliders do not move, so wh
 
 - **Characters** leave footprints. With [Foot placement](ANIMATION.md) each foot prints where and when it comes down. Without it a left and a right print alternate every `Stride` metres.
 - **Vehicles** leave a continuous track under every wheel that touches the ground, with the lugs of its tyre.
-- **Dynamic bodies** press in where they lie and leave a groove where they slide or roll. `MaxBodies` bounds how many do so in a frame.
+- **Dynamic bodies** press in where they lie and leave a groove where they slide or roll. `MaxBodies` bounds how many moving bodies are looked at in a frame; when there are more, they take turns. [Debris](BREAKABLES.md) presses in like any other body, and nothing marks the ground over a hole of the terrain.
 
 `Characters`, `Vehicles` and `Bodies` in the settings turn each of them off.
 
