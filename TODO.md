@@ -308,7 +308,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [x] Model import settings and pre-import report (M)
 - [x] Material instances and per-object overrides (L)
 - [x] Automatic mesh LODs at import (L)
-- [ ] Texture streaming with a memory budget (L)
+- [x] Texture streaming with a memory budget (L)
 - [ ] Visual shader graph on a node canvas (XL)
 - [x] Compressed glTF import: read Draco and meshopt geometry and KTX2 or WebP textures inside .glb files, which many downloaded models use
 - [x] Shader cooking for exports: compile surface graphs and custom GLSL to SPIR-V during the build, so shader errors stop the export and the shipped game does not compile them at load
@@ -321,14 +321,14 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 ### Animation and characters
 
 - [x] IK and procedural constraints: feet, hands, look-at (M)
-- [ ] Visual animation state machine with live debugging (L)
+- [x] Visual animation state machine with live debugging (L)
 - [x] Morph targets and a face panel (L)
 - [ ] Humanoid retargeting and shared animation library (L)
 - [ ] Cinematic sequencer (XL)
 - [x] Spring bones for hair, tails, straps and capes (M)
 - [x] Camera director with virtual cameras and shake (M)
 - [x] Animation culling and update rate by distance: every Animator advances and resamples its skeleton every frame (SceneRuntime.Update), even off screen, so skipping or slowing distant characters would allow far more of them on desktop and web
-- [ ] Motion recorder: capture moving nodes, vehicles or ragdolls during Play and save them as a sequence or animation clip for replays and cutscenes
+- [x] Motion recorder: capture moving nodes, vehicles or ragdolls during Play and save them as a sequence or animation clip for replays and cutscenes
 - [x] Bone hitboxes and posed picking: attach simple shapes to joints and return the bone name on a raycast
 - [ ] GPU animated crowds (L)
 
@@ -339,7 +339,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [x] Force zones: wind, explosions, gravity wells and conveyors (M)
 - [x] Breakable objects: pre-fractured meshes that shatter on impact (L)
 - [x] Several colliders per object, with automatic convex decomposition (L)
-- [ ] Ragdoll wizard for imported characters, with hit reactions (L)
+- [x] Ragdoll wizard for imported characters, with hit reactions (L)
 - [x] Surface types that link physics, sound and effects (L)
 - [ ] Navigation upgrade: crowd avoidance, moving obstacles, area costs and jump links (XL)
 - [x] Physics placement in the editor: select props and let them fall and settle onto the scene in Edit mode, then keep the resting poses as one undo step
@@ -351,7 +351,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [x] Underwater view and caustics (M)
 - [x] Persistent ground marks in snow, mud and sand (M)
 - [x] One wind field with local wind zones (M)
-- [ ] Terrain sculpting in the viewport and from script (L)
+- [x] Terrain sculpting in the viewport and from script (L)
 - [ ] Non-destructive terrain layers with spline roads and rivers (L)
 - [ ] Custom foliage, automatic mesh LODs and octahedral impostors (XL)
 - [ ] Large worlds: tiled terrain, distant proxies and origin shifting (XL)
@@ -366,12 +366,12 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 
 - [x] Input actions with gamepad, touch, rebinding and rumble (M)
 - [x] Audio mixer, streaming music and acoustic zones (L)
-- [ ] Time rewind and replay (L)
+- [x] Time rewind and replay (L)
 - [x] Accessibility and player settings menu (M)
 - [x] Interactive GUI on objects in the world: put the game's buttons, sliders and text fields on a computer screen or door keypad and click them by looking at them
 - [ ] State machine and behaviour tree graphs with a live debugger (L)
-- [ ] Localization with wide font support (L)
-- [ ] Dialogue and cutscene kit with subtitles (L)
+- [x] Localization with wide font support (L)
+- [x] Dialogue and cutscene kit with subtitles (L)
 - [ ] Multiplayer sessions with replicated nodes (XL)
 
 ### Editor

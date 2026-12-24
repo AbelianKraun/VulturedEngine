@@ -16,7 +16,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - GTAO ambient occlusion, screen-space reflections and god rays.
 - Spectral ocean (Tessendorf FFT with JONSWAP), Gerstner waves, rivers with flow maps and planar mirrors, and an underwater view with caustics, god rays and a waterline.
 - Rain, snow, puddles and wet surfaces, with shelter maps; weather profiles, local weather regions, forecasts, lightning and electric arcs.
-- Chunked terrain with geomipmapping, up to 16 height-blended PBR layers, holes for caves and tunnels, and GPU-generated grass fields.
+- Chunked terrain with geomipmapping, up to 16 height-blended PBR layers, holes for caves and tunnels, sculpting in the editor and at runtime, and GPU-generated grass fields.
 - Footprints, tyre tracks and grooves pressed into snow, mud and sand, which stay, fill in and are saved.
 - Levels of detail for meshes, made at import and chosen by size in the picture.
 - Order-independent transparency for panes that cross, beside sorting by distance.
@@ -26,6 +26,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Post-processing: ACES, AgX or neutral tone mapping, automatic exposure, bloom, FXAA, depth of field, motion blur, color grading with lookup tables, and volumes that blend them by place.
 - Quality tiers for players to choose, with an automatic mode that holds a frame rate.
 - KTX2 and BC7 compressed textures, with a C# BC7 encoder, and point filtering for pixel art.
+- Texture streaming within a memory budget for each quality tier.
 - Orthographic cameras with full lighting, for 2D and isometric views.
 - Lit or unlit sprites with atlases, nine-slice and tiled modes, sorting layers and batching.
 - 2D lights with soft shadows from sprites, tiles and drawn outlines, normal maps, and sprites that glow.
@@ -37,7 +38,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Breakable objects cut into pieces ahead of time, which shatter where they are hit and stand while something holds them.
 - Force zones (wind, gravity wells, conveyors and drag), explosions, and bodies that float and drift on water.
 - Raycast vehicles with Pacejka tyres, suspension, gearbox and limited-slip differential.
-- Active ragdolls that blend between physics and animation.
+- Active ragdolls that blend between physics and animation, with a wizard for imported characters, hit reactions and getting up.
 - XPBD cloth and soft bodies.
 - Cables and ropes that swing, collide, pull bodies and can be wound, pinned and cut.
 - Spring bones for hair, tails, straps and capes, with colliders and wind.
@@ -46,6 +47,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Position Based Fluids liquid that pours, splashes and floats bodies, drawn as a smooth refracting surface (screen-space fluid rendering).
 - CPU particle emitters with cone or flat-fan emission, velocity-stretched streaks, sprites and soft fades near surfaces.
 - glTF skinning and animation with crossfades, blend spaces, masked and additive layers, events and root motion.
+- Animator controllers: state machines with blend spaces, layers and parameters, edited as a graph and watched live.
 - Morph targets with expressions, blinking and visemes, together with skinning.
 - Two-bone IK, look-at and foot placement on uneven ground.
 - Characters out of view stop posing and far ones pose less often, and bone hitboxes tell which part a shot hit.
@@ -58,9 +60,12 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Collision and trigger callbacks, fixed and late update, timers, `await` on game time and a time scale.
 - Input actions for keyboard, mouse, gamepads and touch, with runtime rebinding and on-screen controls.
 - Prefabs and nodes spawned and pooled at runtime, on desktop and in the browser.
+- Rewind of the last minute of a scene, ghosts and instant replays, and recordings saved as animation clips.
 - Save slots that keep scenes and spawned prefabs, and player settings.
 - Ready-made settings menu with volumes, key and gamepad rebinding, text size, high contrast, colour filters and rows of your own.
 - Window control from scripts: fullscreen, resolution, monitor, VSync and frame-rate cap.
+- Localization with string tables, plural forms and fallback fonts, from Greek and Cyrillic to Chinese, Japanese, Korean, Hebrew and Arabic.
+- Dialogues with choices and variables, subtitles and cutscenes, edited as a graph.
 - Scene serialization, shared assets and materials, runtime meshes.
 - Signed-distance-field text in the world, a 2D GUI with nine-slice panels, and FFmpeg video.
 - The same GUI on objects in the world, such as a computer screen or a keypad, used by looking, pointing or touching.

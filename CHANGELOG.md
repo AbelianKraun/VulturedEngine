@@ -4,6 +4,65 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### Terrain sculpting
+- **Scene > Terrain > Sculpt the ground** has brushes to raise, lower, smooth, flatten, set a height, draw a ramp, add noise, sharpen and stamp, with a radius, a strength and a falloff curve. Ctrl does the opposite and Shift smooths. A stroke is one undo step. See [Sculpting](docs/TERRAIN.md#sculpting).
+- Collision, shadows, layers, grass, trees, scattered prefabs, navigation and ground marks follow the ground.
+- **Resize terrain** changes its samples or its size and keeps the work done on it. **Export heightmap** writes a 16-bit PNG or a raw file.
+- Scripts call `App.Terrain.Sculpt`, `ReadHeights`, `WriteHeights`, `ResetHeights` and `Resize`, on the desktop and in the browser, which has no grass or trees. `HeightmapWriter` makes the image.
+- The CLI and MCP gain `terrain_sculpt`, `terrain_heights_get`, `terrain_heights_set`, `terrain_heights_reset`, `terrain_resize` and `terrain_heightmap_export`.
+- Navigation that is baked on the terrain now follows holes that a script cuts and a terrain that changes its size.
+- In the Sandbox `terrain` scene, **3** opens the sculpting station and **J** stamps rings.
+
+### Animator controllers
+- An `.animator` file is a state machine for a character. Its states play clips, 1D and 2D blend spaces or machines of their own, and its transitions wait for parameters, triggers and exit times, blend, and can interrupt each other. Layers have masks, weights and additive blending. See [Animator controllers](docs/ANIMATOR_CONTROLLER.md).
+- **Edit > Animator…** shows the states as a graph. During Play it shows the active state, the transition and the parameters, which you can change there.
+- Scripts call `SetFloat`, `SetInt`, `SetBool`, `SetTrigger` and `SetController`, read `Animator.StateMachine`, and hear changes in `Behaviour.OnAnimationState` or `Animator.StateChanged`.
+- Missing clips and states that nothing leads to are in the Problems list. The CLI and MCP gain `animator_controller_read` and `animator_controller_set`.
+- Controllers work the same in the browser. In the Sandbox `animation` scene, press **C** five times, then **N** and **M**.
+
+### Ragdolls for imported characters
+- The **Ragdoll** component makes an imported character fall, flinch and get up again. Its wizard finds the bones, fits the bodies and joints and writes a `.ragdoll` file that you can correct. See [Ragdolls](docs/RAGDOLLS.md).
+- A hit pushes the limb that it meets, over whatever the character plays. A hard one, a heavy body or `App.Explode` knocks it over.
+- A character that gets up goes on where it lies, and its animator controller goes on in a state that fits: one that played a single attack starts again at its entry.
+- Scripts use `App.GetCharacterRagdoll(node)` to `Fall`, `Hit`, `GetUp` or `Reset`, and `App.Ragdolls.Create` for characters made at runtime.
+- The Saveable component keeps how a character lies, and a pooled one comes back on its feet. The CLI and MCP gain `ragdoll_bones`, `ragdoll_create`, `ragdoll_read` and `ragdoll_set`.
+- The browser has no 3D bodies, so characters stay animated there and the methods return false.
+- `PhysicsJoint.SetDrive` can drive by acceleration, which does not depend on the mass.
+- In the Sandbox `physics` scene, **Enter** opens the station.
+
+### Localization and wide font support
+- String tables (`.strings.csv` or `.strings.json`) hold the texts of a game in each language, with named arguments, plural forms and a file of its own per language for pictures and sounds. See [Localization](docs/LOCALIZATION.md).
+- Widgets and World text take a key beside their text. `App.Localization` has `Text`, `Plural`, `Asset`, `Bind` and `Changed`, and what is on screen changes with the language. The game keeps the player's choice.
+- Text can hold accented Latin, Greek, Cyrillic, Chinese, Japanese, Korean, Hebrew and Arabic, the last two from right to left and with joined letters. Characters are drawn when a text first needs them.
+- **Project > Localization** lists the tables and the fonts to fall back on. The desktop can also use the fonts of the system. The browser only has the ones that you list.
+- The **Strings** window edits tables and shows what a language lacks, which is in the Problems list too. The CLI and MCP gain `strings_list`, `strings_read`, `strings_create`, `strings_set`, `strings_rename`, `strings_remove`, `strings_language`, `strings_import`, `strings_export` and `project_localization_set`, and `render_capture` takes a `language`.
+- The settings menu has a **Language and subtitles** page once a game has more than one language or subtitles. Its rows are `language.language`, `language.subtitles`, `language.subtitleSize`, `language.subtitleBackground` and `language.subtitleNames`.
+- In the Sandbox `ui` scene, **6** changes the language and **7** shows the writing systems. In the web example, **.** changes the language.
+
+### Dialogue, subtitles and cutscenes
+- A `.dialogue` file holds a conversation with speakers, portraits, voices, choices, conditions and variables. **View > Dialogue** edits it as a graph or as text. See [Dialogue and cutscenes](docs/DIALOGUE.md).
+- The **Dialogue** component starts it by a key near a character, at the start or from a script, in a dialogue box or as subtitles. Scripts use `App.Dialogue` and `Behaviour.OnStoryEvent`. Save games keep the variables.
+- Lines, choices, speaker names and subtitles come from the string tables, with the text in the file where a table has none. A new language changes the line on the screen.
+- The **Subtitles** component and `App.Subtitles` show `.srt` and `.vtt` tracks with a sound, and players choose their size, background and names.
+- The **Cutscene** component plays steps: camera shots, moves, clips, waits, spoken lines, dialogues, fades and calls to a script. A step can also set a parameter of an animator controller and wait for a state. The player can skip it.
+- Damaged files and links that lead nowhere are in the Problems list. The CLI and MCP gain `dialogue_read`, `dialogue_set`, `dialogue_keys` and `subtitles_read`.
+- In the Sandbox `ui` scene, **0** and **E** start a conversation, and **8** and **9** show subtitles and a cutscene.
+
+### Rewind, replay and motion recorder
+- `App.Recorder` keeps the last minute of a scene. `Rewind`, `Seek` and `Resume` run it back and let the game go on from there, with bodies, vehicles, ragdolls, animators and their controllers, timers, sculpted ground, dialogue variables and the line of a conversation as they were. Behaviours add their own values with `IRecordable`. See [Rewind and replay](docs/REWIND.md), which also lists what does not go back.
+- `App.Replay` plays a recording as a ghost, in place or for the whole scene, with its events. One rewind or replay holds the game at a time, and the one asked for last wins.
+- `App.SaveClip` writes what moved, such as the fall of a ragdoll, as a model with a clip that an animator controller or a cutscene plays. `App.SaveReplay` and `App.LoadReplay` keep a recording in a file.
+- The editor records during Play and has a timeline to go back, look and save a stretch.
+- The browser rewinds and replays what it simulates. In the Sandbox `physics` scene, **Comma** opens the station and **7**, **8**, **9** and **0** use it.
+
+### Texture streaming
+- Textures of materials start with their small levels and load the large ones where the camera shows them, within a memory budget that follows the quality tier: 512 MB on Low, 1536 MB on Medium and no limit above. See [Texture streaming](docs/TEXTURE_STREAMING.md).
+- Terrain layers, sprites, the GUI, world text and fonts are always whole. Pictures of the photo mode wait for their textures.
+- `App.Textures` has the budget, requests for single textures, `Prefetch` for a place the camera is about to see and `WaitUntilSharp`.
+- Import settings turn streaming off for a texture, give it a priority or a smallest level. **Scene > Wait for textures (s)** says how long a scene waits for them at its start, 5 by default.
+- The profiler shows the memory in use and the `TextureStreaming` debug view colours what is not sharp yet. The browser loads textures whole.
+- In the Sandbox `surfaces` scene, **G** opens the station and **B**, **O**, **J** and **V** use it.
+
 ### Compressed glTF files
 - Models with Draco or meshopt geometry (`KHR_draco_mesh_compression`, `EXT_meshopt_compression`, `KHR_meshopt_compression`) and with KTX2 or WebP textures (`KHR_texture_basisu` with ETC1S or UASTC, `EXT_texture_webp`) import like any other. They are decoded in the editor and at export, so games and the web player load the same cooked data as before.
 - The import report names what a file is compressed with, also as `ModelReport.Compression` and in `asset_model_report`.
