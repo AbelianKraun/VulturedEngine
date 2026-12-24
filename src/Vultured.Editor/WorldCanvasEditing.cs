@@ -8,7 +8,7 @@ internal sealed partial class EditorApp
     private static readonly Vector4 CanvasColor = new(0.55f, 0.72f, 1, 0.85f);
 
     private Scene? _canvasPreviewScene;
-    private (Node Node, NodeComponents Components, Texture? Image, Texture? Skin)[] _canvasPreview = [];
+    private (Node Node, NodeComponents Components, Texture? Image, Texture? Skin, int Texts)[] _canvasPreview = [];
 
     /// <summary>Shows the World canvases of the scene being edited with their Widget components, which only look and take no input.</summary>
     /// <param name="scene">Null while the game plays, which has canvases of its own.</param>
@@ -23,7 +23,8 @@ internal sealed partial class EditorApp
         if (scene is null) return;
 
         var parts = SceneEditing.Traverse(scene.Root).Where(node => node.VisibleInHierarchy && node.Components is { WorldCanvas: not null } or { Widget: not null })
-            .Select(node => (Node: node, Components: node.Components!, Image: Resolve(node.Components!.Widget?.Image), Skin: Resolve(node.Components!.Widget?.Skin))).ToArray();
+            .Select(node => (Node: node, Components: node.Components!, Image: Resolve(node.Components!.Widget?.Image), Skin: Resolve(node.Components!.Widget?.Skin),
+                Texts: node.Components!.Widget?.HasKeys == true ? _previewTextsVersion : 0)).ToArray();
         if (parts.SequenceEqual(_canvasPreview)) return;
         _canvasPreview = parts;
         foreach (var canvas in WorldUi.Canvases)
@@ -32,8 +33,8 @@ internal sealed partial class EditorApp
             canvas.Refresh();
         }
         var widgets = new Dictionary<Node, Ui.Widget>();
-        foreach (var (node, components, _, _) in parts)
-            if (components.Widget is { } settings) SceneWidgets.Attach(node, SceneWidgets.Create(node, settings, Resolve), null, widgets);
+        foreach (var (node, components, _, _, _) in parts)
+            if (components.Widget is { } settings) SceneWidgets.Attach(node, SceneWidgets.Create(node, settings, Resolve, texts: _previewTexts), null, widgets);
 
         Texture? Resolve(string? key) => key is null ? null : _graphics.ResolveTexture(key);
     }

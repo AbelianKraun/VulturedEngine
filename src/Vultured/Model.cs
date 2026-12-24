@@ -231,7 +231,7 @@ public sealed class Model : IDisposable
         {
             if (_textures.TryGetValue((image, srgb, _sampling), out var cached)) return cached;
             using var stream = new MemoryStream(data.Images[image].Content, writable: false);
-            var texture = Texture.FromStream(gd, stream, srgb, null, null, overrideKtxColorSpace: true, _sampling);
+            var texture = Texture.FromStream(gd, stream, srgb, null, null, overrideKtxColorSpace: true, _sampling, data.Images[image].Reopen);
             model._resources.Add(texture);
             _textures[(image, srgb, _sampling)] = texture;
             return texture;

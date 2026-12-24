@@ -106,7 +106,7 @@ try
                 using var editor = new EditorApp(workspace, startup, console,
                     LaunchOptions.Create($"{settings.Name} — Vultured Editor", flags, settings.Window, maximized: true) with { ConfigureDebugFontAtlas = EditorFonts.Load },
                     AdditiveScenes(flags), playOnStart: flags.ContainsKey("--play-on-start"),
-                    bakeReflections: flags.GetValueOrDefault("--bake-reflections"));
+                    bakeReflections: flags.GetValueOrDefault("--bake-reflections"), language: flags.GetValueOrDefault("--language"));
                 var result = editor.Run();
                 if (result != 0 || editor.NextProject is null) return result;
                 workspace = editor.NextProject;
@@ -136,7 +136,7 @@ try
                 LaunchOptions.Create(settings.Name, flags, settings.Window), EditorTools.SaveStorage(settings), layers: settings.Layers, additive: AdditiveScenes(flags), input: settings.Input,
                 actions: workspace.ReadInputMap(settings),
                 window: flags.ContainsKey("--frames") || flags.ContainsKey("--size") ? null : settings.Window ?? new(),
-                audio: settings.Audio, playerOptions: settings.Options);
+                audio: settings.Audio, playerOptions: settings.Options, localization: workspace.ReadLocalization(settings, flags.GetValueOrDefault("--language")));
             var problems = new ProblemList();
             using var watched = new PlayProblems(workspace, problems);
             watched.Begin(player.Player);
@@ -200,7 +200,7 @@ static (string? Scene, Dictionary<string, string?> Flags) ReadOptions(string[] a
             case "--update-ready" when args is ["launcher", ..] && index + 1 < args.Length:
                 flags.Add(value, args[++index]);
                 break;
-            case "--frames" or "--screenshot" or "--capture-dir" or "--input-script" or "--size" or "--additive" or "--debug-view" when index + 1 < args.Length:
+            case "--frames" or "--screenshot" or "--capture-dir" or "--input-script" or "--size" or "--additive" or "--debug-view" or "--language" when index + 1 < args.Length:
                 flags.Add(value, args[++index]);
                 break;
             default:

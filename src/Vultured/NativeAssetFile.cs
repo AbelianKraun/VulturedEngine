@@ -109,7 +109,10 @@ public static partial class NativeAssetFile
         }
     }
 
-    public static NativeAsset Read(Stream stream)
+    public static NativeAsset Read(Stream stream) => Read(stream, null);
+
+    /// <param name="reopen">Opens the same file again at its start, so the images of a model can stream.</param>
+    internal static NativeAsset Read(Stream stream, Func<Stream>? reopen)
     {
         var started = Stopwatch.GetTimestamp();
         using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
@@ -117,7 +120,7 @@ public static partial class NativeAssetFile
             throw new InvalidDataException("Unsupported Vultured asset header.");
         NativeAsset asset = (Kind)reader.ReadByte() switch
         {
-            Kind.Model => new ModelAsset(NativeDocument.ReadModel(stream)),
+            Kind.Model => new ModelAsset(NativeDocument.ReadModel(stream, reopen)),
             Kind.Texture => new TextureAsset(ReadBytes(reader)),
             Kind.Hdr => ReadHdr(reader),
             Kind.Audio => ReadAudio(reader),
@@ -129,6 +132,15 @@ public static partial class NativeAssetFile
         Interlocked.Exchange(ref _lastReadTicks, Stopwatch.GetTimestamp() - started);
         Interlocked.Increment(ref _reads);
         return asset;
+    }
+
+    /// <summary>Moves a seekable cooked texture to where its KTX2 file starts, which goes on to the end.</summary>
+    internal static void SkipToTexture(Stream stream)
+    {
+        using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+        if (reader.ReadUInt32() != Magic || reader.ReadInt32() != Version || (Kind)reader.ReadByte() != Kind.Texture)
+            throw new InvalidDataException("Unsupported Vultured texture header.");
+        CheckLength(reader, reader.ReadInt32());
     }
 
     /// <summary>The import notes of a cooked model, read without the rest of it.</summary>

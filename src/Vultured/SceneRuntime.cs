@@ -31,6 +31,7 @@ public sealed partial class SceneRuntime : IDisposable
     private readonly Func<string, Tileset?>? _tilesetResolver;
     private readonly Func<string, SurfaceType?>? _surfaceResolver;
     private readonly Func<string, WeatherProfile?>? _weatherResolver;
+    private readonly Func<string, AnimatorController?>? _controllerResolver;
     private readonly Func<string, FractureData?>? _fractureResolver;
     private readonly Func<string, LightProfile?>? _profileResolver;
     private readonly Func<string, Texture?>? _linearTextureResolver;
@@ -111,12 +112,14 @@ public sealed partial class SceneRuntime : IDisposable
             if (assets.CollisionMatrix is { } matrix) world.SetCollisionMatrix(matrix);
             world.Stepped += scene.StepFluidsWithPhysics;
             world.Stepping += BeforePhysicsStep;
+            world.Stepped += seconds => _services?.Recorders.Step(seconds);
             scene.FluidsFollowPhysics = true;
             return world;
         }
 
         _ownsMenu = assets.SettingsMenu is null;
         _ownsCaptures = assets.Captures is null;
+        var localization = assets.Localization ?? new();
         _services = new AppServices(application!, scene, resources, () => _physics ??= CreatePhysics(),
             node => _bodies.FirstOrDefault(entry => entry.Node == node).Body,
             node => _characters.FirstOrDefault(entry => entry.Node == node).Controller,
@@ -131,12 +134,16 @@ public sealed partial class SceneRuntime : IDisposable
             Problems = assets.Problems ?? new(),
             Window = assets.Window ?? _ownWindow!,
             Options = options,
+            Localization = localization,
             WorldUi = _worldUi = application?.WorldUi ?? new(null, static () => HeadlessFont.Value),
-            SettingsMenu = assets.SettingsMenu ?? new(application?.Gui, options, assets.Window ?? _ownWindow!, _audioDevice.Mixer, assets.Input ?? _ownInput!, () => _saves.Games.Settings),
+            SettingsMenu = assets.SettingsMenu ?? new(application?.Gui, options, assets.Window ?? _ownWindow!, _audioDevice.Mixer, assets.Input ?? _ownInput!, () => _saves.Games.Settings, localization: localization),
             Captures = _captures = assets.Captures ?? new(application?.CaptureHost, () => _saves.Games.Location),
             PhotoMode = assets.PhotoMode ?? new(application?.Gui, _captures, assets.Input ?? _ownInput!),
             InputBindings = assets.InputBindings ?? new(key => application!.Input.Keyboards.Any(device => device.IsKeyPressed(key))),
             OpenAssetStream = assets.OpenAsset,
+            HeightmapReader = assets.ReadStamp,
+            FollowerOf = node => _followers.Find(entry => entry.Node == node).Follower,
+            TweensOf = node => [.. _authoredTweens.Where(entry => entry.Node == node).Select(static entry => entry.Tween)],
             ShaderSource = assets.ShaderSource,
             OpenTextureStream = assets.OpenTextureAsset,
             ResolveSoft = node => _deformables.TryGetValue(node, out var soft) && soft.Body.World is not null ? soft.Body : null,
@@ -158,6 +165,7 @@ public sealed partial class SceneRuntime : IDisposable
             ApplyLandscape = applyLandscape is null ? null : RefreshLandscape,
         };
 
+        localization.Changed += ShowLanguage;
         try
         {
             if (scene.ResolveSceneTexture is null)
@@ -183,6 +191,8 @@ public sealed partial class SceneRuntime : IDisposable
                     using var reader = new StreamReader(openProfile(key));
                     return WeatherProfile.Parse(reader.ReadToEnd());
                 };
+            if (scene.ResolveAnimatorController is null && assets.OpenAsset is { } openController)
+                scene.ResolveAnimatorController = _controllerResolver = AnimatorController.Cached(openController);
             if (scene.ResolveFracture is null && assets.OpenAsset is { } openFracture)
                 scene.ResolveFracture = _fractureResolver = key =>
                 {
@@ -190,6 +200,7 @@ public sealed partial class SceneRuntime : IDisposable
                     return FractureData.Read(stream);
                 };
             ConnectBreakables();
+            ConnectRagdolls(assets);
             if (scene.ResolveLinearSceneTexture is null)
                 scene.ResolveLinearSceneTexture = _linearTextureResolver = key => ResolveLinear(key, assets);
             if (scene.Landscape?.Collision == true)
@@ -222,6 +233,7 @@ public sealed partial class SceneRuntime : IDisposable
     {
         if (_applyLandscape is null || ReferenceEquals(_boundLandscape, _scene.Landscape)) return;
         var previous = _application.Renderer.Terrain;
+        _services.Terrain.Watch();
         _applyLandscape(_scene);
         var current = _application.Renderer.Terrain;
         if (!ReferenceEquals(previous, current) || _boundLandscape?.Collision != _scene.Landscape?.Collision)
@@ -264,6 +276,7 @@ public sealed partial class SceneRuntime : IDisposable
         UpdateFollowers(time);
         _scripts!.Update(time);
         RefreshLandscape();
+        _services.Terrain.Update();
         _scene.Navigation.Update(_scene.Root, time.Delta);
         _services.Systems.Update(_services.Entities, time.Delta);
         _services.Tweens.Update(time);
@@ -272,6 +285,7 @@ public sealed partial class SceneRuntime : IDisposable
         foreach (var (node, widget) in _widgets) widget.Visible = Visible(node);
         SyncTilemaps();
         _scene.Breakables.Update(time.Delta);
+        _scene.Ragdolls.Update(time.Delta);
         _services.Scene2D.ReadKeys(_application is null || _application.Gui.WantsKeyboard || _application.DebugUiWantsKeyboard ? null
             : _application.ScriptInput.Keyboards.FirstOrDefault());
         if (_physics is not null)
@@ -287,11 +301,13 @@ public sealed partial class SceneRuntime : IDisposable
                 _scripts.FixedUpdate(_fixedStep.StepSeconds);
                 _scene.Cables.Step(_fixedStep.StepSeconds);
                 _services.Scene2D.Step(_fixedStep.StepSeconds, _scripts);
+                _services.Recorders.Step(_fixedStep.StepSeconds);
             }
         }
         _services.Scene2D.Present(_physics?.Alpha ?? _fixedStep.Alpha);
         _scene.Cables.Alpha = _physics?.Alpha ?? _fixedStep.Alpha;
         _services.Surfaces.Update(time.Delta);
+        _services.Recorders.Update(time);
     }
 
     /// <summary>The scripts' LateUpdate, then what follows the nodes to where they ended up this frame.</summary>
@@ -491,7 +507,7 @@ public sealed partial class SceneRuntime : IDisposable
     private void StepPhysics(Time time)
     {
         foreach (var (model, rig, clip) in _ragdolls.Values)
-            rig.SetAnimation(clip, (float)time.Total, model.Root.WorldMatrix, time.Delta);
+            rig.SetAnimation(clip, (float)(time.Total + rig.ClipShift), model.Root.WorldMatrix, time.Delta);
         DriveKinematicBodies(onlyMoved: false);
         _physics!.Advance(time.Delta);
         foreach (var (_, rig, _) in _ragdolls.Values) rig.UpdateSkin();
@@ -596,6 +612,7 @@ public sealed partial class SceneRuntime : IDisposable
         if (ReferenceEquals(_scene.ResolveSceneProfile, _profileResolver)) _scene.ResolveSceneProfile = null;
         if (ReferenceEquals(_scene.ResolveSurfaceType, _surfaceResolver)) _scene.ResolveSurfaceType = null;
         if (ReferenceEquals(_scene.ResolveWeatherProfile, _weatherResolver)) _scene.ResolveWeatherProfile = null;
+        if (ReferenceEquals(_scene.ResolveAnimatorController, _controllerResolver)) _scene.ResolveAnimatorController = null;
         if (ReferenceEquals(_scene.ResolveFracture, _fractureResolver)) _scene.ResolveFracture = null;
         if (ReferenceEquals(_scene.ResolveSceneTexture, _sceneTextureResolver)) _scene.ResolveSceneTexture = null;
         if (ReferenceEquals(_scene.ResolveLinearSceneTexture, _linearTextureResolver)) _scene.ResolveLinearSceneTexture = null;
@@ -604,6 +621,7 @@ public sealed partial class SceneRuntime : IDisposable
         _scene.Animation.Release(_animators);
         _scene.Cables.Disconnect();
         _scene.Breakables.Disconnect();
+        DisconnectRagdolls();
         _scene.FluidsFollowPhysics = false;
         if (_physics is not null) _physics.Stepped -= _scene.StepFluidsWithPhysics;
         DisposeSimulation();
@@ -616,6 +634,7 @@ public sealed partial class SceneRuntime : IDisposable
         if (_implicitCameraView is not null) _scene.Views.Remove(_implicitCameraView);
         foreach (var (node, item) in _monitorMaterials)
             if (node.MeshRenderer is { } renderer) renderer.Material = item.Original;
+        _services.Localization.Changed -= ShowLanguage;
         foreach (var (_, text) in _authoredTexts) _scene.WorldTexts.Remove(text);
         for (var index = _flames.Count - 1; index >= 0; index--)
         {
@@ -636,6 +655,7 @@ public sealed partial class SceneRuntime : IDisposable
             _application.Gui.Theme = _previousTheme;
             _application.Renderer.Terrain = _previousTerrain;
         }
+        _services.Terrain.StopWatching();
         _ownOptions?.Start(null, null);
         _application?.Device.WaitIdle();
         DisposeReversed(_scriptResources);

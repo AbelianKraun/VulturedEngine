@@ -8,6 +8,7 @@ public sealed class WorldText(Node node, WorldTextFont font, string text)
     private readonly TextBlock _layout = new();
     private string? _laidOutText;
     private TextAlign _laidOutAlignment;
+    private int _laidOutVersion;
 
     public Node Node { get; } = node;
     public WorldTextFont Font { get; } = font;
@@ -36,11 +37,12 @@ public sealed class WorldText(Node node, WorldTextFont font, string text)
 
     internal TextBlock Layout()
     {
-        if (_laidOutText != Text || _laidOutAlignment != Alignment)
+        if (_laidOutText != Text || _laidOutAlignment != Alignment || _laidOutVersion != Font.Version)
         {
             TextLayout.Layout(_layout, Font, Text, 1f, align: Alignment);
             _laidOutText = Text;
             _laidOutAlignment = Alignment;
+            _laidOutVersion = Font.Version;
         }
         return _layout;
     }

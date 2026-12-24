@@ -141,6 +141,23 @@ public sealed class SpriteAnimator
         Show();
     }
 
+    internal void Write(RecordWriter state)
+    {
+        state.Write(Clip);
+        state.Write((Playing ? 1 : 0) | (Finished ? 2 : 0) | (_started ? 4 : 0) | (_entered ? 8 : 0) | (_backward ? 16 : 0));
+        state.Write(_frame);
+        state.Write(_elapsed);
+    }
+
+    internal void Read(RecordReader state)
+    {
+        Clip = state.ReadString();
+        var flags = state.ReadInt();
+        (Playing, Finished, _started, _entered, _backward) = ((flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, (flags & 8) != 0, (flags & 16) != 0);
+        (_clip, _frame, _elapsed) = (null, state.ReadInt(), state.ReadFloat());
+        Show();
+    }
+
     private static float Length(SpriteFrame frame) => MathF.Max(frame.Duration, 0.001f);
 
     private void Next()

@@ -53,7 +53,7 @@ internal sealed partial class EditorApp
     private bool _allowClose;
     private bool _confirmClose;
 
-    private float BarHeight => 40 * Scale + ImGui.GetFrameHeight();
+    private float BarHeight => 40 * Scale + ImGui.GetFrameHeight() + TimelineHeight;
     private float StatusHeight => 32 * Scale;
     private float Scale => ImGui.GetIO().FontGlobalScale;
 
@@ -100,6 +100,7 @@ internal sealed partial class EditorApp
 
     private void DrawToolbar()
     {
+        UpdatePlayRecorder();
         var width = ImGui.GetIO().DisplaySize.X;
         ImGui.SetNextWindowPos(Vector2.Zero);
         ImGui.SetNextWindowSize(new(width, BarHeight));
@@ -110,7 +111,7 @@ internal sealed partial class EditorApp
         ImGui.PopStyleVar(2);
         ImGui.PopStyleColor();
         DrawFileMenu();
-        ImGui.SetCursorPosY(BarHeight / 2);
+        ImGui.SetCursorPosY((BarHeight - TimelineHeight) / 2);
         var canEdit = Editing && _transformDrag is null;
         var clock = _playClock;
         var play = clock is null;
@@ -121,7 +122,7 @@ internal sealed partial class EditorApp
         var playLabel = starting ? "Starting…" : play ? "Play" : "Stop";
         var playIcon = starting ? EditorIcon.Clock : play ? EditorIcon.Play : EditorIcon.Square;
         var playWidth = EditorWidgets.ToolbarWidth(playIcon, playLabel);
-        var group = playWidth + (compact ? 2 : 3) * (button + gap);
+        var group = playWidth + (compact ? 2 : 4) * (button + gap);
 
         if (!compact)
         {
@@ -157,6 +158,8 @@ internal sealed partial class EditorApp
         if (!compact)
         {
             ImGui.SameLine();
+            DrawRecordButton();
+            ImGui.SameLine();
             if (EditorWidgets.IconButton(EditorIcon.Maximize, $"Fullscreen ({ShortcutLabel(EditorCommand.GameFullscreen)})", !play))
                 RunCommand(EditorCommand.GameFullscreen);
         }
@@ -183,6 +186,7 @@ internal sealed partial class EditorApp
         DrawBuildPopup();
         DrawBuildReport();
         DrawModelImportDialog();
+        DrawPlayTimeline();
         ImGui.End();
     }
 
@@ -196,7 +200,7 @@ internal sealed partial class EditorApp
     private void SelectTool(TransformTool tool)
     {
         _transformTool = tool;
-        (_showColliderHandles, _showHitboxHandles) = (false, false);
+        (_showColliderHandles, _showHitboxHandles, _showRagdollHandles) = (false, false, false);
     }
 
     private void HandleShortcuts()

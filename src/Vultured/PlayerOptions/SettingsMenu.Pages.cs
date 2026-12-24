@@ -27,6 +27,7 @@ public sealed partial class SettingsMenu
             () => _options.ToggleHolds, on => _options.ToggleHolds = on, () => _options.ToggleHolds = _options.Defaults.ToggleHolds), "One press holds, the next one lets go"));
 
         AddAccessibility(Section(Accessibility));
+        AddSubtitles(Section(Accessibility));
     }
 
     private void AddDisplay(SettingsSection display)
@@ -77,6 +78,9 @@ public sealed partial class SettingsMenu
             row.Unavailable = () => _options.AutoQuality ? null : "Turn automatic quality on first";
             return row;
         });
+
+        display.Offer("display.language", () => this.ChoiceRow("display.language", "Language", () => [.. _localization.Languages.Select(_localization.NameOf)],
+            () => _localization.Languages.ToList().IndexOf(_localization.Language), index => _localization.Language = _localization.Languages[index]));
 
         List<int> Targets() => TargetRates.Contains(_options.TargetFrameRate) ? [.. TargetRates] : [.. TargetRates.Append(_options.TargetFrameRate).Order()];
 
@@ -164,16 +168,26 @@ public sealed partial class SettingsMenu
             audio.Keep(BusPrefix, keys);
         }
         if (_sections.Find(section => section.Name == Controls) is { } controls) FollowActions(controls);
+        if (_sections.Find(section => section.Name == Display) is { } display) Show(display, "display.language", _localization.Languages.Count > 1);
+    }
+
+    /// <summary>Shows a row while it applies to something. One the game hid stays hidden.</summary>
+    private void Show(SettingsSection page, string key, bool wanted)
+    {
+        if (page.Row(key) is not { } row) return;
+        if (!wanted && row.Visible) _unneeded.Add(key);
+        else if (!wanted || !_unneeded.Remove(key)) return;
+        row.Visible = wanted;
     }
 
     private void FollowActions(SettingsSection controls)
     {
         var sets = _input.Map.Sets.Where(set => !HiddenActions.Contains(set.Name));
         var actions = sets.SelectMany(set => set.Actions).Where(action => !HiddenActions.Contains(action.Name)).ToList();
-        Show("controls.mouseSensitivity", actions.Any(action => action.Role == InputActionRole.Look));
-        Show("controls.gamepadSensitivity", actions.Any(action => action.Role == InputActionRole.Look));
-        Show("controls.invertY", actions.Any(action => action is { Role: InputActionRole.Look, Type: InputActionType.Vector }));
-        Show("controls.toggleHolds", actions.Any(action => action.Role == InputActionRole.Hold));
+        Show(controls, "controls.mouseSensitivity", actions.Any(action => action.Role == InputActionRole.Look));
+        Show(controls, "controls.gamepadSensitivity", actions.Any(action => action.Role == InputActionRole.Look));
+        Show(controls, "controls.invertY", actions.Any(action => action is { Role: InputActionRole.Look, Type: InputActionType.Vector }));
+        Show(controls, "controls.toggleHolds", actions.Any(action => action.Role == InputActionRole.Hold));
 
         var keys = new List<string>();
         if (actions.Count > 0) Offer(BindingPrefix + "heading", () => new BindingHeading(this, BindingPrefix + "heading"));
@@ -198,18 +212,9 @@ public sealed partial class SettingsMenu
             keys.Add(key);
             controls.Offer(key, make);
         }
-
-        void Show(string key, bool wanted)
-        {
-            // A row the game hid stays hidden.
-            if (controls.Row(key) is not { } row) return;
-            if (!wanted && row.Visible) _unneeded.Add(key);
-            else if (!wanted || !_unneeded.Remove(key)) return;
-            row.Visible = wanted;
-        }
     }
 
-    /// <summary>Rows without an action they apply to.</summary>
+    /// <summary>Rows hidden because they apply to nothing the game has.</summary>
     private readonly HashSet<string> _unneeded = [];
 
     // Bindings
@@ -220,8 +225,8 @@ public sealed partial class SettingsMenu
         internal override Widget Build()
         {
             var columns = new BindingColumns();
-            columns.Add(new Label(menu.Text.KeyboardAndMouse) { Style = LabelStyle.Muted, VerticalAlign = Align.Center });
-            columns.Add(new Label(menu.Text.Gamepad) { Style = LabelStyle.Muted, VerticalAlign = Align.Center });
+            columns.Add(new Label(menu.Words.KeyboardAndMouse) { Style = LabelStyle.Muted, VerticalAlign = Align.Center });
+            columns.Add(new Label(menu.Words.Gamepad) { Style = LabelStyle.Muted, VerticalAlign = Align.Center });
             return columns;
         }
     }
@@ -328,8 +333,8 @@ public sealed partial class SettingsMenu
     {
         var name = part is null ? action : $"{action}: {part}";
         var rebind = _input.Rebind(action, binding, part, device, timeout: RebindSeconds);
-        var prompt = new Dialog(string.Format(device == InputDeviceKind.Gamepad ? Text.PressPad : Text.PressKey, name)) { CloseOnCancel = false };
-        prompt.Body.Add(new Countdown(rebind, Text.Waiting));
+        var prompt = new Dialog(string.Format(device == InputDeviceKind.Gamepad ? Words.PressPad : Words.PressKey, name)) { CloseOnCancel = false };
+        prompt.Body.Add(new Countdown(rebind, Words.Waiting));
         // Closed from outside, such as by the end of the game.
         prompt.Closed += rebind.Cancel;
         rebind.Completed += _ =>
@@ -344,10 +349,10 @@ public sealed partial class SettingsMenu
     private void AskAboutConflict(InputRebind rebind)
     {
         var others = string.Join(", ", rebind.Conflicts.Select(other => other.Part is null ? other.Action : $"{other.Action}: {other.Part}").Distinct());
-        var question = new Dialog(string.Format(Text.Conflict, NameOf(rebind.Path), others));
-        question.Buttons.Add(new Button(Text.Swap, () => Answer(() => Swap(rebind))) { Primary = true });
-        question.Buttons.Add(new Button(Text.KeepBoth, () => Answer(null)));
-        question.Buttons.Add(new Button(Text.Undo, () => Answer(rebind.Undo)));
+        var question = new Dialog(string.Format(Words.Conflict, NameOf(rebind.Path), others));
+        question.Buttons.Add(new Button(Words.Swap, () => Answer(() => Swap(rebind))) { Primary = true });
+        question.Buttons.Add(new Button(Words.KeepBoth, () => Answer(null)));
+        question.Buttons.Add(new Button(Words.Undo, () => Answer(rebind.Undo)));
         var answered = false;
         // Escape or a gamepad's B declines, as the last button does.
         question.Closed += () =>

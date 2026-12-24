@@ -37,12 +37,19 @@ internal sealed partial class EditorApp
     private static bool MatchesPreviewModel(Node node, JsonObject settings) =>
         settings["asset"]?.GetValue<string>() is { } asset && asset == node.Components?.Animator?.Asset;
 
+    /// <summary>Ends the previews of the Animator component and of the Animator window, before the scene changes hands.</summary>
+    private void ResetAnimationPreviews()
+    {
+        ResetAnimationPreview();
+        EndAnimatorPreview();
+    }
+
     private void ResetAnimationPreview()
     {
         if (_previewNode is { } node && node.Components?.Animator is { } playback &&
             _graphics.InstanceFor(node) is { } instance)
         {
-            playback.Create(instance, report: false);
+            _editScene.CreateAnimator(playback, instance, report: false);
         }
         _previewNode = null;
         _previewClip = null;
@@ -59,6 +66,12 @@ internal sealed partial class EditorApp
         var model = MatchesPreviewModel(node, settings) ? _graphics.InstanceFor(node) : null;
         if (model is not { Clips.Count: > 0 }) _previewChoice = null;
         else if (_previewChoice?.Node != node.Id) _previewChoice = null;
+        if (settings["controller"] is not null)
+        {
+            // The Animator window plays its states.
+            ResetAnimationPreview();
+            return;
+        }
         var blends = settings["blendSpace"] is not null || settings["layers"] is not null;
         var choice = _previewChoice?.Clip;
         if (blends && model is { Clips.Count: > 0 } && NameCombo("Preview", "Everything at the start time", ref choice, model.Clips.Select(item => item.Name)))

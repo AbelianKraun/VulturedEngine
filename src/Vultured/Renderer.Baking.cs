@@ -103,16 +103,23 @@ public sealed unsafe partial class Renderer
         }
     }
 
-    private void CopyMaterialTextures(DescriptorSet source, DescriptorSet destination)
+    /// <param name="except">Slots the caller writes: an image they held may be gone.</param>
+    private void CopyMaterialTextures(DescriptorSet source, DescriptorSet destination, List<StreamedSlot>? except = null, uint first = 0)
     {
         var copies = stackalloc CopyDescriptorSet[(int)LightmapBindingSlot];
-        for (uint i = 0; i < LightmapBindingSlot; i++)
-            copies[i] = new CopyDescriptorSet
+        uint count = 0;
+        for (var i = first; i < LightmapBindingSlot; i++)
+        {
+            var written = false;
+            foreach (var slot in except ?? []) written |= slot.Binding == i;
+            if (written) continue;
+            copies[count++] = new CopyDescriptorSet
             {
                 SType = StructureType.CopyDescriptorSet, SrcSet = source, DstSet = destination,
                 SrcBinding = i, DstBinding = i, DescriptorCount = 1,
             };
-        _vk.UpdateDescriptorSets(_gd.Device, 0, null, LightmapBindingSlot, copies);
+        }
+        _vk.UpdateDescriptorSets(_gd.Device, 0, null, count, copies);
     }
 
     private void WriteLightmapDescriptors(DescriptorSet set, Texture atlas, GpuBuffer uvs)

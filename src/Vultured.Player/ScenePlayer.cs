@@ -40,17 +40,21 @@ internal sealed class ScenePlayer : IDisposable
     private readonly Widget[] _previousWidgets;
     /// <summary>The scene whose scripts are starting; it is not running yet.</summary>
     private (string Name, Scene Scene)? _activating;
+    /// <summary>The wait of the active scene for its textures.</summary>
+    private (string Name, Task<bool> Sharp)? _sharpening;
     private bool _disposed;
 
     public ScenePlayer(Application app, ProjectAssets assets, string[] names, Func<string, Scene> read,
         byte[]? assembly, Action<Scene> setActive, ISaveStorage saves, ProjectLayers? layers = null, Dictionary<string, Key>? input = null, InputActionMap? actions = null,
-        ProjectWindow? window = null, AudioMixerSettings? audio = null, PlayerOptionSettings? options = null, IReadOnlyList<QualityTier>? quality = null)
+        ProjectWindow? window = null, AudioMixerSettings? audio = null, PlayerOptionSettings? options = null, IReadOnlyList<QualityTier>? quality = null,
+        LocalizationSettings? localization = null)
     {
         _app = app;
         _assets = assets;
         _assembly = new ScriptAssembly(assembly);
         _sharedMaterials = new SceneGraphics(assets, app.Device, app.Renderer);
         _setActive = setActive;
+        Textures.Reset(app.IsDeterministic);
         _layers = layers;
         _sorting = (layers ?? ProjectLayers.Default).Sorting();
         _input = new(key => app.Input.Keyboards.Any(device => device.IsKeyPressed(key)));
@@ -69,13 +73,19 @@ internal sealed class ScenePlayer : IDisposable
         // A run that must repeat takes the project's options, whatever a player chose on this computer.
         app.PlayerOptions.Start(options, app.IsDeterministic ? null : () => _saves.Settings, quality);
         _actions.Options = app.PlayerOptions;
-        _menu = new(app.Gui, app.PlayerOptions, Window, app.Audio.Mixer, _actions, () => _saves.Settings);
+        FontFallbacks.Shared.Start(localization?.Fonts, assets.Open);
+        Localization.Start(localization, assets.Open, app.IsDeterministic ? null : () => _saves.Settings,
+            app.IsDeterministic ? null : System.Globalization.CultureInfo.CurrentUICulture.Name);
+        _menu = new(app.Gui, app.PlayerOptions, Window, app.Audio.Mixer, _actions, () => _saves.Settings, localization: Localization);
         _captures = new(app.CaptureHost, () => _saves.Location);
         _photo = new(app.Gui, _captures, _actions);
     }
 
     /// <summary>The window the scripts of every scene drive.</summary>
     public GameWindow Window { get; }
+
+    /// <summary>The language and the texts the scripts of every scene share.</summary>
+    public Localization Localization { get; } = new();
 
     public SceneLoading Loading { get; }
     public IReadOnlyList<Scene> Additive => _additive;
@@ -96,9 +106,14 @@ internal sealed class ScenePlayer : IDisposable
             : _running.FirstOrDefault(entry => entry.Value.Scene.Root == node).Key;
     }
 
+    /// <summary>The Animators of the running scenes, with those of spawned objects.</summary>
+    public IEnumerable<KeyValuePair<Node, Animator>> Animators => _running.Values.SelectMany(scene => scene.Runtime.App.Animators);
+
     /// <summary>The Animator running for the node with this id, or null.</summary>
-    public Animator? FindAnimator(Guid node) => _running.Values.SelectMany(scene => scene.Runtime.App.Animators)
-        .FirstOrDefault(entry => entry.Key.Id == node).Value;
+    public Animator? FindAnimator(Guid node) => Animators.FirstOrDefault(entry => entry.Key.Id == node).Value;
+
+    /// <summary>The conversation going on in one of the running scenes, or null.</summary>
+    public Conversation? Conversation => _running.Values.Select(scene => scene.Runtime.App.Dialogue.Current).FirstOrDefault(talk => talk is not null);
 
     /// <summary>Appends the 2D colliders and joints of the running scenes.</summary>
     public void DrawPhysics2D(List<DebugLine2D> lines)
@@ -138,11 +153,27 @@ internal sealed class ScenePlayer : IDisposable
         _app.Renderer.Timings.Lap("Scene transitions (CPU)", start);
     }
 
+    private TextureStreaming Textures => _app.Device.Streaming.Api;
+
+    /// <summary>Whether the active scene still waits for the textures its cameras see. It is drawn, under the loading screen, but does not run.</summary>
+    public bool Sharpening => _sharpening is { Sharp.IsCompleted: false };
+
     /// <summary>Whether the game has run a frame, so every scene it starts with has loaded.</summary>
     public bool Started { get; private set; }
 
     public void Update(Time time)
     {
+        foreach (var (texture, message) in _app.Device.Streaming.TakeProblems()) Problems.Report($"{texture}: {message}");
+        if (_sharpening is { } waiting)
+        {
+            if (Sharpening)
+            {
+                SkipInput();
+                return;
+            }
+            if (!waiting.Sharp.Result) Log.Info($"Scene '{waiting.Name}' starts before all its textures are sharp: its wait ended first.");
+            _sharpening = null;
+        }
         Started = true;
         _actions.Update(time.UnscaledDelta);
         Window.Update();
@@ -157,7 +188,7 @@ internal sealed class ScenePlayer : IDisposable
 
     public void DrawLoading()
     {
-        if (Loading.Loading is not { } name) return;
+        if ((Loading.Loading ?? (Sharpening ? _sharpening?.Name : null)) is not { } name) return;
         var canvas = _app.Canvas;
         canvas.DrawRect(Vector2.Zero, canvas.Size, new(0.035f, 0.045f, 0.06f, 1));
         canvas.DrawText($"Loading {name}…", new Vector2(32, 68), 28, Vector4.One);
@@ -180,7 +211,7 @@ internal sealed class ScenePlayer : IDisposable
             if (!additive) graphics.ApplyTerrain(scene);
             runtime = new SceneRuntime(_app, scene, assembly: null,
                 graphics.RuntimeResources with { Scenes = Loading, CollisionMatrix = _layers?.Matrix(), InputBindings = _input, Input = _actions, Problems = Problems, Window = Window, Shakes = _shakes,
-                    Options = _app.PlayerOptions, SettingsMenu = _menu, Captures = _captures, PhotoMode = _photo,
+                    Options = _app.PlayerOptions, SettingsMenu = _menu, Localization = Localization, Captures = _captures, PhotoMode = _photo,
                     Saves = new(_saves, name, additive) },
                 isolatedWidgets: true, sharedScripts: _assembly, applyLandscape: additive
                     ? _ => throw new InvalidOperationException("Only the active scene can supply a landscape.")
@@ -206,6 +237,8 @@ internal sealed class ScenePlayer : IDisposable
             _app.Gui.Theme = scene.LightUiTheme ? Theme.Light() : Theme.Dark();
         }
         _running.Add(name, new(scene, graphics, runtime));
+        if (!additive) _sharpening = !Textures.Synchronous && scene.Rendering.TextureWaitSeconds > 0 && _app.Device.Streaming.Streams
+            ? (name, Textures.WaitUntilSharp(scene.Rendering.TextureWaitSeconds)) : null;
         Log.Info($"Scene loaded: {name} ({mode})");
     }
 
@@ -238,5 +271,7 @@ internal sealed class ScenePlayer : IDisposable
         foreach (var widget in _previousWidgets) _app.Gui.Root.Add(widget);
         _app.Gui.Theme = _previousTheme;
         _app.PlayerOptions.Start(null, null);
+        Textures.Reset(_app.IsDeterministic);
+        FontFallbacks.Shared.Start(null, null);
     }
 }

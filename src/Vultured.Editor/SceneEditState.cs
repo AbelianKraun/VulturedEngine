@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -5,7 +6,8 @@ namespace Vultured.Editor;
 
 internal enum SceneEditPart { Settings, Node, Placement }
 
-internal readonly record struct SceneEditKey(SceneEditPart Part, Guid Node, string? Setting = null);
+/// <param name="Tile">A tile of the terrain's sculpted heights, kept by itself so that a stroke records only the ground it moved.</param>
+internal readonly record struct SceneEditKey(SceneEditPart Part, Guid Node, string? Setting = null, int? Tile = null);
 
 /// <summary>Authored scene data split into independently captured and restored sections.</summary>
 internal sealed class SceneEditState : Dictionary<SceneEditKey, string>
@@ -39,7 +41,27 @@ internal sealed class SceneEditState : Dictionary<SceneEditKey, string>
     {
         foreach (var setting in SceneSerializer.SaveSettings(scene).EnumerateObject())
             Add(new(SceneEditPart.Settings, Guid.Empty, setting.Name), setting.Value.GetRawText());
+        if (scene.Landscape?.Sculpt is not { } sculpt) return;
+        AddSculpt(sculpt, sculpt.Touched);
     }
+
+    /// <summary>Some tiles of the sculpted heights, with the samples per side that number them. None of it for null.</summary>
+    public void AddSculpt(TerrainSculpt? sculpt, IEnumerable<int> tiles)
+    {
+        if (sculpt is null) return;
+        Add(SculptSamples, sculpt.Samples.ToString(CultureInfo.InvariantCulture));
+        foreach (var tile in tiles)
+            if (sculpt.Json(tile) is { } json) Add(SculptSamples with { Tile = tile }, json);
+    }
+
+    public static bool IsSculpt(SceneEditKey key) => key.Setting == SculptSamples.Setting;
+
+    /// <summary><paramref name="current"/> with the given tiles as this state has them.</summary>
+    public TerrainSculpt? Sculpt(TerrainSculpt? current, IEnumerable<int> tiles) => TryGetValue(SculptSamples, out var samples)
+        ? (current ?? new(int.Parse(samples, CultureInfo.InvariantCulture))).WithJson(tiles.Select(tile => (tile, this.GetValueOrDefault(SculptSamples with { Tile = tile }))))
+        : null;
+
+    private static readonly SceneEditKey SculptSamples = new(SceneEditPart.Settings, Guid.Empty, "landscape.sculpt");
 
     private void AddTree(Node node)
     {
@@ -62,10 +84,18 @@ internal sealed class SceneEditState : Dictionary<SceneEditKey, string>
         var nodes = new Dictionary<Guid, JsonObject>();
         var next = new Dictionary<(Guid Parent, Guid Previous), Guid>();
         var children = new HashSet<Guid>();
+        var tiles = new JsonObject();
+        string? samples = null;
         foreach (var (key, value) in this)
         {
             switch (key.Part)
             {
+                case SceneEditPart.Settings when key == SculptSamples:
+                    samples = value;
+                    break;
+                case SceneEditPart.Settings when key.Tile is { } tile:
+                    tiles.Add(tile.ToString(CultureInfo.InvariantCulture), JsonNode.Parse(value));
+                    break;
                 case SceneEditPart.Settings:
                     document.Add(key.Setting!, JsonNode.Parse(value));
                     break;
@@ -78,6 +108,8 @@ internal sealed class SceneEditState : Dictionary<SceneEditKey, string>
                     break;
             }
         }
+        if (samples is not null && document["landscape"] is JsonObject landscape)
+            landscape["sculpt"] = new JsonObject { ["samples"] = JsonNode.Parse(samples), ["tiles"] = tiles };
         var root = nodes.Keys.Single(id => !children.Contains(id));
         var visited = 0;
         document.Add("root", Build(root));

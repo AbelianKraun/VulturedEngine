@@ -84,7 +84,8 @@ internal static partial class NativeDocument
         }
     }
 
-    public static ImportedModel ReadModel(Stream stream)
+    /// <param name="reopen">Opens the same stream again at its start, so the images can stream; null reads them only now.</param>
+    public static ImportedModel ReadModel(Stream stream, Func<Stream>? reopen = null)
     {
         var header = JsonSerializer.Deserialize(Read(stream), ModelJson.Default.ModelHeader)
             ?? throw new InvalidDataException("Missing cooked model header.");
@@ -92,8 +93,9 @@ internal static partial class NativeDocument
         var images = header.Images.Select(name =>
         {
             var bytes = new byte[Count(reader)];
+            var offset = stream.CanSeek ? stream.Position : -1;
             stream.ReadExactly(bytes);
-            return new ImportedImage(name, bytes);
+            return new ImportedImage(name, bytes) { Reopen = reopen is null || offset < 0 ? null : () => Reopen(reopen, offset) };
         }).ToArray();
         return header.Model with
         {
@@ -104,6 +106,13 @@ internal static partial class NativeDocument
                         mesh.Lods?[index] ?? [])
                         with { VariantMaterials = mesh.VariantMaterials?[index] ?? [] }).ToArray())).ToArray(),
         };
+
+        static Stream Reopen(Func<Stream> open, long offset)
+        {
+            var file = open();
+            file.Position = offset;
+            return file;
+        }
 
         ImportedPrimitive ReadPrimitive(int material, int morphCount, Vector2[]? lightmapUvs, bool colors, string[]? morphNames, LodHeader[] lods)
         {

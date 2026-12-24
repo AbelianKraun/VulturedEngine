@@ -98,7 +98,7 @@ In the **Project** tab of the inspector you can set the name, version, startup s
 
 In **Inspector → Scene**, search for `terrain`, then choose **Add terrain**. Change a field and press **Enter**, move focus or release the drag to rebuild the terrain. Each gesture adds one undo step. Invalid values stay in the form with an explanation and leave the scene unchanged. **Remove terrain** asks for confirmation before removing the terrain and painted layers.
 
-The Terrain section also holds the list of up to 16 material layers, the brush that paints them and the brush that cuts holes. See [Terrain layers and holes](TERRAIN.md).
+The Terrain section also holds the list of up to 16 material layers, the brush that paints them, the brush that cuts holes and the brushes that sculpt the ground, with resizing and the export of a heightmap. See [Terrain layers, holes and sculpting](TERRAIN.md).
 
 In the Scene inspector, enable erosion to route runoff and move loose sediment down the terrain. Use the snow line and maximum slope to control accumulation. Import heightfields with up to 2049 samples per side. For large production scenes, apply erosion in the bake tool and import the baked result. The public CPU entry point is `TerrainErosion.Apply(Heightfield, ErosionSettings)`. Enable **Alpine materials** in the Terrain section to favor snow in hollows, widen the transition through scree and retain broad rock detail at a distance. From a behaviour, set `Scene.Landscape.Options.AlpineMaterials` by replacing the options record.
 
@@ -633,6 +633,7 @@ The console keeps the last 1000 messages.
 | Ribbon trails that follow a node in Play | **Trail emitter** | `component_set` with `trail` |
 | Sounds, streaming, mixer bus, occlusion and preview, see [Audio](AUDIO.md) | **Audio source**, **Assets** | `asset_import_audio`, `component_set` with `audio` |
 | What a new player finds in the settings menu | **Project → Player options** | `project_options`, `project_options_set` |
+| [Texture streaming](TEXTURE_STREAMING.md) | **Streaming**, **Streaming priority** and **Minimum mip** of an image, **Scene → Wait for textures (s)** | `asset_import_configure` with `streaming`, `streamingPriority` and `minimumMip`, `presentation_set` with `textureWaitSeconds` |
 | [Quality tiers](QUALITY.md) and the tier each platform starts with | **Project → Quality** | `project_quality`, `project_quality_set` |
 | How a web export behaves on [phones and sharp screens](WEB.md#phones-and-gamepads) | **Build settings**, target **Web** | `project_web`, `project_web_set` |
 | Mixer buses, effects, ducking and snapshots | **View → Mixer** | `project_audio`, `project_audio_set` |
@@ -642,6 +643,7 @@ The console keeps the last 1000 messages.
 | Drop, scatter and snap objects onto surfaces | **Edit → Physics placement…**, **Shift+End**, **End** | `nodes_settle`, `nodes_scatter`, `node_snap_surface` |
 | glTF skinning and animations | **Mesh Renderer**, **Animator** | `asset_model_inspect`, `asset_instantiate`, `asset_animation_events`, `component_set` with `meshRenderer` or `animator` |
 | Hair, tails, straps and capes that swing, see [Animation](ANIMATION.md#spring-bones) | **Object → Add component → Spring bones** | `component_set` with `springBones` |
+| Animation states, transitions and their parameters, live in Play too, see [Animator controllers](ANIMATOR_CONTROLLER.md) | **Edit → Animator…**, **Controller** on the Animator | `animator_controller_read`, `animator_controller_set`, `component_set` with `animator` |
 | Shapes on the bones that say where a shot hit, see [Hitboxes](HITBOXES.md) | **Object → Add component → Hitboxes** | `component_set` with `hitboxes`, `hitbox_fit` |
 | Cameras, viewports, monitors | **Camera** | `component_set` with `camera` |
 | 3D text | **3D text** | `component_set` with `worldText` |
@@ -651,6 +653,7 @@ The console keeps the last 1000 messages.
 | Liquid that pours, splashes and floats bodies | **Fluid**, **Scene → Fluids** | `component_set` with `fluid` |
 | Layer names, tags and collision matrix | **Project** and the node inspector | `project_layers_set`, `node_labels_set` |
 | PhysX bodies, colliders, joints and controllers | **Physics body**, **Physics joint**, **Character controller** | `component_set` with `body`, `joint`, `character` |
+| Characters that fall, get up and flinch, see [Ragdolls](RAGDOLLS.md) | **Object → Add component → Ragdoll**, **Create a ragdoll** | `ragdoll_bones`, `ragdoll_create`, `ragdoll_read`, `ragdoll_set`; `component_set` with `characterRagdoll` |
 | Bodies of several shapes, and meshes split into convex hulls, see [Compound colliders](COLLIDERS.md) | **Colliders**, **Fit to mesh** | `component_set` with `colliders`; `collider_list`, `collider_fit`, `collider_split` |
 | Bodies, joints and a platformer character in 2D, see [2D physics](PHYSICS_2D.md) | **Rigid body 2D**, **Joint 2D**, **Character 2D**, **Scene → 2D physics** | `component_set` with `rigidBody2D`, `joint2D`, `character2D`; `physics_2d_set` |
 | Objects that break into pieces, see [Breakable objects](BREAKABLES.md) | **Object → Add component → Breakable**, **Fracture mesh**, **Scene → Debris** | `mesh_fracture`, `fracture_info`, `debris_budget_set`; `component_set` with `breakable` |
@@ -669,12 +672,15 @@ The console keeps the last 1000 messages.
 | Bodies that float on water | **Water → Buoyancy**, **Physics body → Buoyancy density** | `component_set` with `water` or `body` |
 | Four-wheeled vehicles with suspension, tires, transmission and keyboard or gamepad driving | **Vehicle** | `component_set` with `vehicle` |
 | PhysX raycast, sweep, overlap and closest point | **Scene → PhysX queries** | `physics_query_defaults`, `physics_query` |
-| Heightmap, terrain with up to 16 layers, holes, LOD, grass and vegetation, see [Terrain layers and holes](TERRAIN.md) | **Scene → Terrain** | `terrain_set`, `terrain_paint`, `terrain_hole`, `terrain_layers`, `terrain_layer_add`, `terrain_layer_replace`, `terrain_layer_move`, `terrain_layer_remove`, `terrain_sample`, `asset_import_heightmap` |
+| Heightmap, terrain with up to 16 layers, holes, sculpting, LOD, grass and vegetation, see [Terrain layers, holes and sculpting](TERRAIN.md) | **Scene → Terrain** | `terrain_set`, `terrain_paint`, `terrain_hole`, `terrain_layers`, `terrain_layer_add`, `terrain_layer_replace`, `terrain_layer_move`, `terrain_layer_remove`, `terrain_sculpt`, `terrain_heights_get`, `terrain_heights_set`, `terrain_heights_reset`, `terrain_resize`, `terrain_heightmap_export`, `terrain_sample`, `asset_import_heightmap` |
 | Splines, extrusion, deformation and paths for nodes or cameras | **Spline path**, **Spline follower** | `component_set` with `path` or `follower`, `spline_sample` |
 | Virtual cameras, blends and camera shake, see [Virtual cameras](CAMERAS.md) | **Virtual camera**, **Camera shake source**, **Scene → Cameras** | `component_set` with `virtualCamera` or `cameraShakeSource`, `cameras_set` |
+| Conversations, subtitles and cutscenes, see [Dialogue, subtitles and cutscenes](DIALOGUE.md) | **View → Dialogue**, **Object → Add component → Dialogue**, **Subtitles** or **Cutscene** | `dialogue_read`, `dialogue_set`, `dialogue_keys`, `subtitles_read`, `component_set` with `dialogue`, `subtitles` or `cutscene` |
 | Photo mode for the player, see [Photo mode, pictures and clips](PHOTO_MODE.md) | **Object → Add component → Photo mode** | `component_set` with `photoMode` |
+| Looking back at the game, going on from an earlier moment, and saving movement as a clip, see [Rewind](REWIND.md) | The circle in the toolbar during Play | |
 | Transform tweens, repeats, easing and curves | **Transform tween** | `component_set` with `tween` |
 | In-game 2D GUI and hierarchical layouts | **UI widget**, **GUI layout** | `component_set` with `widget` |
+| Texts in several languages and fonts, see [Languages and fonts](LOCALIZATION.md) | **Strings**, **Project → Localization**, **Text key** of a UI widget or World text | `strings_set`, `strings_import`, `project_localization_set` |
 | GUI on a screen, keypad or sign in the scene, see [GUI in the world](WORLD_CANVAS.md) | **World canvas** | `component_set` with `worldCanvas` |
 
 **Add component** opens a menu split into groups (Rendering, Effects, Physics, Animation, Navigation, Audio and video, UI) with a search field. The chosen entry is added to the node right away with default values, or with those of the [preset](#save-component-presets) chosen for new components, in a single undo step, and its accordion opens. An added **Ripple emitter** ripples the water under the node; a **Spline follower** added to a node without a spline points to the first spline in the scene; a **Nav agent** starts with its destination at the node's position. Entries the node cannot receive stay disabled and the tooltip explains why: component already present, surface already driven by Cloth, Soft body or Water, missing mesh, model, water or spline, body in conflict with Vehicle or Character controller, or the validation error of the default values.
@@ -752,7 +758,7 @@ Scripts are `.cs` files in any folder under `Assets/`, and they appear in the **
 
 To attach a script to a node, drag it from the **Assets** panel onto the node in the hierarchy or onto the **Add behaviour** button in the inspector. Alternatively, select the node, press **Add behaviour** in the **C# behaviours** section and choose `Rotate`: the menu lists the compiled types, with a search field, and disables those already on the node. You can also select the script and use **Attach to selection** in the **Asset** tab of the inspector or in the right-click menu. Dragging and **Attach to selection** use the class with the same name as the file, as in Unity. Each behaviour on the node is an accordion like the components: the class name, and below it the full type and the script file. The **⋯** menu offers **Edit script**, which opens the file in the IDE like double-clicking in the **Assets** panel, and **Remove behaviour**, which **Undo** reverts like **Remove component**. Double-clicking the header also opens the script. The editor finds the file from the class name; if no file under `Assets/` has that name, **Edit script** stays disabled. The collapsed or expanded state belongs to the type and applies to all nodes as long as the editor stays open. From a script or from MCP, `script_bind` with `attached: false` removes a behaviour with the same operation. **Compile**, at the bottom of the **Add behaviour** menu and in a script's **Asset** tab, shows the compilation errors or updates the available types. The editor also compiles when you save, rename or delete a C# file under `Assets/`. Changes to the other files in `Assets/` do not start a compilation. Turn off **Compile C# on save** in **Preferences** to compile only on demand. Errors and results appear in the console.
 
-Press **Play** or **Ctrl+P** to compile the sources and start a copy of the scene. The editor camera appears in **Scene**, and the game camera and its interface appear in **App**. Drag the divider to resize the two views. Click **App** to give focus to the game. A game can capture the cursor only while **App** has focus. Press **Shift+F1** to release the cursor and return to the editor interface without stopping Play. Scripts cannot intercept this key. Click **App** again to give the cursor back to the game. While the game holds the cursor, the status bar reminds you of the key, and a click outside **App** stays with the game. **Stop** always gives the normal cursor back to the editor, whatever the script asked for. You can change the key in **Preferences → Shortcuts → Release cursor**. **Pause** or **Ctrl+Shift+P** suspends the simulation. While paused, **Step** or **Ctrl+Alt+P** runs one 1/60 s frame. **Stop** or **Ctrl+P** returns to the scene being edited.
+Press **Play** or **Ctrl+P** to compile the sources and start a copy of the scene. The editor camera appears in **Scene**, and the game camera and its interface appear in **App**. Drag the divider to resize the two views. Click **App** to give focus to the game. A game can capture the cursor only while **App** has focus. Press **Shift+F1** to release the cursor and return to the editor interface without stopping Play. Scripts cannot intercept this key. Click **App** again to give the cursor back to the game. While the game holds the cursor, the status bar reminds you of the key, and a click outside **App** stays with the game. **Stop** always gives the normal cursor back to the editor, whatever the script asked for. You can change the key in **Preferences → Shortcuts → Release cursor**. **Pause** or **Ctrl+Shift+P** suspends the simulation. While paused, **Step** or **Ctrl+Alt+P** runs one 1/60 s frame. **Stop** or **Ctrl+P** returns to the scene being edited. The circle beside **Step** records the game: drag in its timeline to look back, go on from an earlier moment, or save the selection as an animation clip. See [Rewind, replay and motion recording](REWIND.md#in-the-editor).
 
 Press **F11**, or the button to the right of **Step**, to make **App** fill the whole editor window during Play: the panels disappear and the **Scene** view is not drawn. The game receives keyboard, mouse and cursor capture as in **App**; **Shift+F1** releases the cursor here too. To return to the layout, press **F11** again or the button at the top right, which appears when the pointer is free and near the top edge. **Esc** stays with the game. **Stop** always exits full-window mode. You can change the key in **Preferences → Shortcuts → Game fullscreen**. To have the game on the whole monitor, maximize the editor window.
 
@@ -888,9 +894,21 @@ From a script, `App.AddBehaviour<Pinwheel>(node, wheel => wheel.Speed = 200)` se
 
 `App.Cameras` blends between the scene's virtual cameras, `App.GetVirtualCamera(node)` changes one, `App.Shake` shakes the picture and `App.ShakeScale` lets the player turn that down. See [Virtual cameras and camera shake](CAMERAS.md).
 
+### Languages
+
+`App.Localization.Text("menu.play")` reads a text from the project's string tables, and `App.Localization.Language` changes the language. See [Languages and fonts](LOCALIZATION.md).
+
+### Dialogue, subtitles and cutscenes
+
+`App.Dialogue` holds conversations from `.dialogue` files, `App.Subtitles` shows text in time with sounds and `App.Cutscenes` plays a list of steps and fades the picture. See [Dialogue, subtitles and cutscenes](DIALOGUE.md).
+
 ### Save games and player settings
 
 `App.Saves` and `App.Settings` keep slots and options. Add **Saveable** (Gameplay group) to the nodes whose state a save must keep. See [Save games and player settings](SAVES.md).
+
+### Rewind and replay
+
+`App.Recorder` keeps the last minute of the game. `Rewind` runs it back and `Resume` lets the game go on from there, `App.Replay` plays a recording as a ghost or as the whole scene, and `App.SaveClip` writes it as an animation clip. See [Rewind, replay and motion recording](REWIND.md).
 
 The `Vultured` project contains `SceneRuntime`, the serializable components, the loading of the behaviour assembly and the lifecycle. A class derived from `Application` can create `new SceneRuntime(this, Scene, assemblyBytes)` and call `Update(Time)` every frame. The `SceneRuntimeResources` parameter lets you resolve paths, textures and instances the application has already loaded.
 

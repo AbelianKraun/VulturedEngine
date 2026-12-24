@@ -5,7 +5,7 @@ namespace Vultured.Editor;
 
 /// <summary>
 /// Checks the saved files of a project without a GPU: references to missing assets and scripts, scenes that do not load or
-/// hold invalid components, and shaders and surface graphs that do not compile.
+/// hold invalid components, shaders and surface graphs that do not compile, and texts without a translation.
 /// </summary>
 internal static class ProjectScan
 {
@@ -17,7 +17,9 @@ internal static class ProjectScan
     /// </summary>
     public static Problem[] Import(ProjectAssets assets) =>
         [.. assets.WarmImportedAssets().Concat(assets.UnreadableAssets()).Select(failure => new Problem(ProblemOrigin.Import, ProblemSource.Assets, LogLevel.Error, $"Cannot import: {failure.Message}") { Asset = failure.Asset }),
-            .. ModelWarnings(assets)];
+            .. ModelWarnings(assets),
+            .. assets.UnstreamableTextures().Select(texture => new Problem(ProblemOrigin.Import, ProblemSource.Assets, LogLevel.Warning,
+                $"It is set to stream and stays whole: {texture.Reason}") { Asset = texture.Asset })];
 
     private static IEnumerable<Problem> ModelWarnings(ProjectAssets assets)
     {
@@ -38,7 +40,11 @@ internal static class ProjectScan
         var assets = new ProjectAssets(project.Assets);
         Shaders(assets, problems);
         var broken = Materials(assets, problems);
+        var strings = new StringProblems(project, assets, problems);
+        strings.CheckScripts(project, problems);
+        problems.AddRange(AnimatorControllerProblems.Assets(assets));
         var prefabs = Prefabs(project, assets, scriptTypes, problems);
+        var dialogues = StoryScan.Dialogues(assets, problems);
         var missing = MissingAssets(assets, problems);
 
         foreach (var (document, references) in missing)
@@ -50,9 +56,9 @@ internal static class ProjectScan
                         problems.AddRange(nodes.Select(node => Missing(reference) with { Asset = asset, NodeId = (Guid?)node["id"], Node = (string?)node["name"] }));
                     else problems.Add(Missing(reference) with { Asset = asset, File = asset is null ? document : null });
             }
-        foreach (var key in prefabs.Keys) CheckPrefab(project, assets, key, missing.GetValueOrDefault("Assets/" + key) ?? [], problems);
+        foreach (var key in prefabs.Keys) CheckPrefab(project, assets, key, missing.GetValueOrDefault("Assets/" + key) ?? [], strings, problems);
         foreach (var name in project.ListScenes())
-            CheckScene(project, assets, name, missing.GetValueOrDefault($"Scenes/{name}{SceneExtension}") ?? [], broken, scriptTypes, problems);
+            CheckScene(project, assets, name, missing.GetValueOrDefault($"Scenes/{name}{SceneExtension}") ?? [], broken, scriptTypes, strings, dialogues, problems);
         return [.. problems];
     }
 
@@ -127,7 +133,7 @@ internal static class ProjectScan
     }
 
     /// <summary>Checks what a prefab sets itself. What it takes from a nested or base prefab is listed with that one.</summary>
-    private static void CheckPrefab(Workspace project, ProjectAssets assets, string key, string[] missing, List<Problem> problems)
+    private static void CheckPrefab(Workspace project, ProjectAssets assets, string key, string[] missing, StringProblems strings, List<Problem> problems)
     {
         Scene scene;
         try { scene = project.Load(key).Scene; }
@@ -142,6 +148,9 @@ internal static class ProjectScan
         {
             if (MissingPart(node, assets) is { } part) problems.Add(part with { Asset = key, NodeId = node.Id, Node = node.Name });
             var linked = PrefabAssets.InstanceOf(node)?.Prefab!.Ids.ContainsValue(node.Id) == true;
+            if (!linked) problems.AddRange(strings.Check(node).Select(problem => problem with { Asset = key }));
+            if (!linked && node.Components?.Animator is { } animator)
+                problems.AddRange(AnimatorControllerProblems.Object(animator, assets).Select(problem => problem with { Asset = key, NodeId = node.Id, Node = node.Name }));
             foreach (var type in ComponentEditing.Types)
             {
                 if (linked && !overrides.Any(item => item.Node == node.Id && item.At($"components/{type.Section}"))) continue;
@@ -176,7 +185,7 @@ internal static class ProjectScan
         new(ProblemOrigin.Scan, ProblemSource.References, LogLevel.Error, $"No C# file under Assets defines the behaviour {type}.");
 
     private static void CheckScene(Workspace project, ProjectAssets assets, string name, string[] missing, Dictionary<string, string> brokenMaterials,
-        IReadOnlyCollection<string>? scriptTypes, List<Problem> problems)
+        IReadOnlyCollection<string>? scriptTypes, StringProblems strings, Dictionary<string, DialogueAsset> dialogues, List<Problem> problems)
     {
         Scene? scene = null;
         Exception? failure = null;
@@ -197,6 +206,7 @@ internal static class ProjectScan
             {
                 problems.Add(new(ProblemOrigin.Scan, ProblemSource.Scenes, LogLevel.Error, $"Color grading: {error.Message}") { Scene = name });
             }
+        if (scene is not null) problems.AddRange(StoryScan.Links(scene, dialogues).Select(problem => problem with { Scene = name }));
         foreach (var node in scene is null ? [] : SceneEditing.Traverse(scene.Root))
         {
             foreach (var type in ComponentEditing.Types)
@@ -205,9 +215,12 @@ internal static class ProjectScan
                 {
                     invalid.TryAdd(node.Id, InScene(new(ProblemOrigin.Scan, ProblemSource.Scenes, LogLevel.Error, $"{type.Label}: {error.Message}"), node));
                 }
+            if (node.Components?.Animator is { } animator)
+                problems.AddRange(AnimatorControllerProblems.Object(animator, assets).Select(problem => InScene(problem, node) with { BlocksPlay = false }));
             foreach (var type in node.Behaviours)
                 if (scriptTypes?.Contains(type) == false) problems.Add(InScene(MissingScript(type), node));
             if (MissingPart(node, assets) is { } part) problems.Add(InScene(part, node) with { BlocksPlay = false });
+            problems.AddRange(strings.Check(node).Select(problem => problem with { Scene = name }));
             if (GraphError(node) is { } graph)
                 problems.Add(InScene(new(ProblemOrigin.Scan, ProblemSource.Shaders, LogLevel.Error, graph), node));
         }

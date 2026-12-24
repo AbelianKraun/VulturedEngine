@@ -32,6 +32,8 @@ animator.SetFloat("speed", velocity.Length());
 
 With one parameter, the two clips around the value share the weight. Set `ParameterY` as well for a 2D space, such as strafing by direction, and place each clip with `X` and `Y`. The engine does not smooth parameters: change them gradually if the input jumps.
 
+To let transitions choose what plays instead of a script, use an [animator controller](ANIMATOR_CONTROLLER.md).
+
 ## Layers
 
 Layers apply over the base layer in order. Each has its own clip or blend space, `Weight`, `Speed` and `Loop`.
@@ -248,7 +250,7 @@ The `animationPoses` of a [quality tier](QUALITY.md) limits how many characters 
 
 `UpdateState`, `ViewDistance`, `Visible` and `PoseIsCurrent` tell what an animator did in the last frame, and `Scene.Animation` counts them: `Posed`, `Reduced`, `Culled`, `Stopped`. `Scene.Animation.Enabled = false` poses everyone every frame. Before a script reads the bones of a character that may be out of sight, call `animator.RefreshPose()`. A script on the character's node finds them right in `OnAnimationEvent` without that.
 
-`Bounds` is the box around the skinned meshes in the pose they show. `MotionBounds` is a ball that holds every pose of the clips now playing. Culling tests the ball, because it stays right while the bones rest. [Performance](PERFORMANCE.md#animated-characters) has measurements with 500 characters, and [Hitboxes](HITBOXES.md) tell which bone a shot hits.
+`Bounds` is the box around the skinned meshes in the pose they show. `MotionBounds` is a ball that holds every pose of the clips now playing. Culling tests the ball, because it stays right while the bones rest. [Performance](PERFORMANCE.md#animated-characters) has measurements with 500 characters, and [Hitboxes](HITBOXES.md) tell which bone a shot hits. A [Ragdoll](RAGDOLLS.md) takes the bones over from the clips when the character falls or flinches, after the constraints and before the spring bones.
 
 ## In the editor
 

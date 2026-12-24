@@ -70,15 +70,15 @@ public sealed unsafe class CharacterController
         get
         {
             RequireNative();
+            if (_away is { } feet) return feet;
             var p = PxController_getFootPosition(_native);
             return new Vector3((float)p.x, (float)p.y, (float)p.z);
         }
         set
         {
             RequireNative();
-            var p = new PxExtendedVec3 { x = value.X, y = value.Y, z = value.Z };
-            PxController_setFootPosition_mut(_native, &p);
-            PxController_invalidateCache_mut(_native);
+            if (_away is null) Put(value);
+            else _away = value;
             _verticalSpeed = 0;
             _horizontalVelocity = Vector3.Zero;
             IsGrounded = false;
@@ -86,6 +86,74 @@ public sealed unsafe class CharacterController
             _jumpWindow.Reset();
             _drift.Reset();
         }
+    }
+
+    private void Put(Vector3 feet)
+    {
+        var p = new PxExtendedVec3 { x = feet.X, y = feet.Y, z = feet.Z };
+        PxController_setFootPosition_mut(_native, &p);
+        PxController_invalidateCache_mut(_native);
+    }
+
+    // Where the feet count as being while the capsule is out of the way.
+    private Vector3? _away;
+    private const float FarOff = 10_000;
+
+    /// <summary>
+    /// Whether a ragdoll lies in place of the character. The capsule is then nowhere near the scene, and <see cref="Move"/>
+    /// does nothing until it is back.
+    /// </summary>
+    internal bool Away
+    {
+        get => _away is not null;
+        set
+        {
+            RequireNative();
+            if (value == Away) return;
+            var feet = FootPosition;
+            if (value)
+            {
+                Put(feet + Vector3.UnitY * FarOff);
+                _away = feet;
+            }
+            else
+            {
+                _away = null;
+                FootPosition = feet;
+            }
+        }
+    }
+
+    /// <summary>Lets the limbs of the character's own ragdoll pass through the capsule; 0 ends it.</summary>
+    internal void SetSelfCollision(uint word)
+    {
+        var count = PxRigidActor_getNbShapes(Actor);
+        var shapes = stackalloc PxShape*[(int)count];
+        PxRigidActor_getShapes(Actor, shapes, count, 0);
+        for (var index = 0; index < count; index++) PhysicsCollider.WriteSelfCollision(shapes[index], word);
+        PxScene_resetFiltering_mut(_world.Scene, (PxActor*)Actor);
+    }
+
+    /// <summary>Moves up with the ground under it, keeping its speed.</summary>
+    internal void Lift(float height)
+    {
+        RequireNative();
+        if (_away is { } feet)
+        {
+            _away = feet + Vector3.UnitY * height;
+            return;
+        }
+        var p = PxController_getFootPosition(_native);
+        var raised = new PxExtendedVec3 { x = p.x, y = p.y + height, z = p.z };
+        PxController_setFootPosition_mut(_native, &raised);
+        PxController_invalidateCache_mut(_native);
+    }
+
+    /// <summary>The speed it keeps between moves, for a rewind.</summary>
+    internal (Vector3 Horizontal, float Vertical, bool Grounded) Motion
+    {
+        get => (_horizontalVelocity, _verticalSpeed, IsGrounded);
+        set => (_horizontalVelocity, _verticalSpeed, IsGrounded) = value;
     }
 
     /// <summary>Queues a jump. It can be consumed on the ground, during coyote time, or on landing.</summary>
@@ -136,7 +204,7 @@ public sealed unsafe class CharacterController
     public Vector3 Move(Vector3 desiredVelocity, float seconds)
     {
         RequireNative();
-        if (!(seconds > 0)) return Vector3.Zero;
+        if (!(seconds > 0) || Away) return Vector3.Zero;
         seconds = MathF.Min(seconds, MaxMoveSeconds);
 
         var before = FootPosition;

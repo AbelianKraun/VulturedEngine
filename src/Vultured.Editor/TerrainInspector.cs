@@ -30,7 +30,7 @@ internal sealed class TerrainEdit(Scene scene)
     {
         if (!Changed || _pending is null || Owner.Landscape is not { } current) return;
         Changed = false;
-        var settings = _pending with { Brushes = current.Brushes, Holes = current.Holes, Scatter = current.Scatter };
+        var settings = _pending with { Brushes = current.Brushes, Holes = current.Holes, Scatter = current.Scatter, Sculpt = current.Sculpt };
         if (settings != current)
         {
             try { new LandscapeEditing(assets).Validate(settings); }
@@ -67,6 +67,7 @@ internal sealed partial class EditorApp
             _terrainEdit = null;
             _terrainPaint = false;
             _lastPaint = null;
+            _ramp = null;
             return;
         }
         if (edit.Changed && !active && Editing)
@@ -189,7 +190,8 @@ internal sealed partial class EditorApp
             _viewCamera.LookAt(new(0, current.BaseHeight + current.Height / 2, 0));
         }
         DrawTerrainBrush(current);
-        if (EditorWidgets.CheckProperty("Scatter foliage or prefab", ref _scatterMode) && _scatterMode) _holeMode = false;
+        DrawTerrainSculpt(current);
+        if (EditorWidgets.CheckProperty("Scatter foliage or prefab", ref _scatterMode) && _scatterMode) (_holeMode, _sculptMode) = (false, false);
         if (_scatterMode)
         {
             string? source = ProjectAssets.IsPrefab(_scatterSource) ? _scatterSource : $"builtin:{_scatterSource}";
@@ -282,7 +284,11 @@ internal sealed partial class EditorApp
     private bool HandleTerrainBrush(bool overView, Vector2 mouse, Vector2 screenSize, Vector2 origin, ImDrawListPtr draw)
     {
         var held = ImGui.IsMouseDown(ImGuiMouseButton.Left);
-        if (!held) _lastPaint = null;
+        if (!held)
+        {
+            ReleaseTerrainStroke();
+            _lastPaint = null;
+        }
         if (!Editing || !_terrainPaint || !overView || _terrainEdit?.Owner != _editScene ||
             _editScene.Landscape is not { } settings || Renderer.Terrain is not { } terrain)
             return false;
@@ -291,8 +297,12 @@ internal sealed partial class EditorApp
         if (!terrain.Heightfield.Raycast(ray.Origin, ray.Direction, _viewCamera.Far, out var distance, throughHoles: !_holeMode)) return true;
         var world = ray.GetPoint(distance);
         var point = new Vector2(world.X, world.Z);
-        var edge = _viewCamera.WorldToScreenPoint(world + _viewCamera.Right * _brushRadius, screenSize);
-        if (!edge.Behind) draw.AddCircle(origin + mouse, MathF.Max(4, Vector2.Distance(mouse, edge.Position)), Color(Accent), 32);
+        DrawTerrainBrushPreview(terrain.Heightfield, point, origin, screenSize, draw);
+        if (_sculptMode)
+        {
+            Try(() => SculptGround(terrain, world, held));
+            return true;
+        }
         if (held && (_lastPaint is not { } previous || Vector2.Distance(previous, point) > MathF.Max(_brushRadius * 0.3f, 0.03f)))
         {
             if (_holeMode)

@@ -14,6 +14,8 @@ public sealed record SceneRuntimeResources
     /// <summary>The session's player options and settings menu. Without them the runtime uses the application's options and makes a menu.</summary>
     internal PlayerOptions? Options { get; init; }
     internal SettingsMenu? SettingsMenu { get; init; }
+    /// <summary>The session's language and texts. Without it the runtime has none of its own until a script adds some.</summary>
+    internal Localization? Localization { get; init; }
     /// <summary>The session's pictures and clips, which go on over scene changes. Without it the runtime keeps its own.</summary>
     internal Captures? Captures { get; init; }
     /// <summary>The session's photo mode. Without it the runtime makes one.</summary>
@@ -24,8 +26,13 @@ public sealed record SceneRuntimeResources
     /// <summary>Opens a sound file to play it while it is decoded. Without it the runtime streams the file at <see cref="AssetPath"/>.</summary>
     internal Func<string, AudioStream>? OpenAudioStream { get; init; }
     public Func<string, Stream>? OpenAsset { get; init; }
+    internal Func<string, TerrainStamp>? ReadStamp { get; init; }
     /// <summary>Where a shader asset is: the file to watch, or how to read it from a package. Without it, the file at <see cref="AssetPath"/>.</summary>
     internal Func<string, (string Path, Func<string>? Read)>? ShaderSource { get; init; }
+    /// <summary>
+    /// Opens a texture by key, colour space and whether it holds normals. A seekable stream of a KTX2 file lets the texture
+    /// stream: then it is called again, from other threads, and has to open the same file.
+    /// </summary>
     public Func<string, bool, bool, Stream>? OpenTextureAsset { get; init; }
     public Func<string, string> AssetPath { get; init; } = Path.GetFullPath;
     public Func<string, Texture?>? ResolveTexture { get; init; }

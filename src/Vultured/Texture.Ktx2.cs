@@ -13,12 +13,20 @@ public unsafe partial class Texture
         or Format.BC5UnormBlock or Format.BC7UnormBlock or Format.BC7SrgbBlock;
     internal bool IsBc5 { get; private init; }
 
-    private static Texture FromKtx2(GraphicsDevice gd, CookedTexture.Data data, string? name, string? key, long start)
+    /// <summary>Whether the graphics card samples the format of a cooked texture itself, and whether the light atlas can copy from it.</summary>
+    private static (bool Direct, bool Blits) Takes(GraphicsDevice gd, Format format)
     {
         const FormatFeatureFlags required = FormatFeatureFlags.SampledImageBit | FormatFeatureFlags.SampledImageFilterLinearBit
             | FormatFeatureFlags.TransferDstBit | FormatFeatureFlags.TransferSrcBit;
-        gd.Vk.GetPhysicalDeviceFormatProperties(gd.PhysicalDevice, data.Format, out var properties);
-        bool direct = data.IsCompressed && gd.SupportsBcTextures && (properties.OptimalTilingFeatures & required) == required;
+        gd.Vk.GetPhysicalDeviceFormatProperties(gd.PhysicalDevice, format, out var properties);
+        var compressed = format is not (Format.R8G8B8A8Srgb or Format.R8G8B8A8Unorm);
+        return (compressed && gd.SupportsBcTextures && (properties.OptimalTilingFeatures & required) == required,
+            (properties.OptimalTilingFeatures & FormatFeatureFlags.BlitSrcBit) != 0);
+    }
+
+    private static Texture FromKtx2(GraphicsDevice gd, CookedTexture.Data data, string? name, string? key, long start)
+    {
+        var (direct, blits) = Takes(gd, data.Format);
         Format format = direct ? data.Format : RgbaFormat(data.IsSrgb);
         var texture = new Texture(gd, data.Width, data.Height, format, UploadUsage,
             data.Sampling, name, storedMipLevels: (uint)data.Levels.Length)
@@ -31,7 +39,7 @@ public unsafe partial class Texture
         {
             texture.UploadKtx2(data, direct, name ?? $"KTX2 {data.Width}x{data.Height}");
             // The light atlas can blit compressed formats only on devices that advertise BLIT_SRC.
-            if (direct && (properties.OptimalTilingFeatures & FormatFeatureFlags.BlitSrcBit) == 0)
+            if (direct && !blits)
                 texture._blitData = data;
             gd.RecordKtx2(texture.GpuBytes, direct, data.IsCompressed, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
             texture._ktx2 = true;
@@ -90,6 +98,7 @@ public unsafe partial class Texture
     // Decode on demand when an array requires uncompressed texels.
     internal Texture? CreateBlitSource(int preferredSize, bool reconstructNormal = false)
     {
+        KeepWhole("Lights and decals copy it into their atlas.");
         if (_blitData is not { } data) return null;
         int level = 0;
         while (level + 1 < data.Levels.Length && Math.Max(Width, Height) >> (level + 1) >= preferredSize) level++;

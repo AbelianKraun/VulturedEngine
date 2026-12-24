@@ -6,6 +6,22 @@ public sealed partial class Scene
 {
     /// <summary>What the scene's animators cost: how many took a pose in the last frame and how many nobody saw.</summary>
     public SceneAnimation Animation { get; } = new();
+
+    /// <summary>Loads an animator controller by its asset key; the same key gives the same controller.</summary>
+    internal Func<string, AnimatorController?>? ResolveAnimatorController { get; set; }
+
+    /// <summary>An animator with a component's settings and the controller it names. One that cannot be read is reported and left out.</summary>
+    internal Animator CreateAnimator(AnimatorSettings settings, ModelInstance model, bool report = true)
+    {
+        AnimatorController? controller = null;
+        if (settings.Controller is { Length: > 0 } key)
+            try { controller = ResolveAnimatorController?.Invoke(key) ?? throw new FileNotFoundException($"There is no animator controller '{key}'."); }
+            catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or KeyNotFoundException or UnauthorizedAccessException)
+            {
+                if (report) Log.Write(LogLevel.Warning, $"Animator on '{model.Root.Name}': {error.Message}", new(LogTopic.Game, model.Root));
+            }
+        return settings.Create(model, controller, report);
+    }
 }
 
 /// <summary>

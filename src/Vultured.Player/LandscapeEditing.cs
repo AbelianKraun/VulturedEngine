@@ -6,6 +6,31 @@ internal sealed class LandscapeEditing(ProjectAssets assets)
 {
     public Heightfield Field(LandscapeSettings settings)
     {
+        var field = Ground(settings);
+        field.Sculpt = settings.Sculpt;
+        return field;
+    }
+
+    /// <summary>The settings for another resolution or size, as <see cref="SceneTerrain.Resize"/> makes them in a running scene.</summary>
+    public LandscapeSettings Resize(LandscapeSettings settings, int? samples, float? size, bool keepGround)
+    {
+        var (next, rebase) = settings.Resize(samples, size, keepGround);
+        return rebase ? next with { Sculpt = TerrainSculpt.Between(Ground(next), Field(settings)) } : next;
+    }
+
+    /// <summary>Writes the heights as a 16-bit image, in the format the name of the file ends in.</summary>
+    public static void Export(Heightfield field, string path, bool overwrite)
+    {
+        var bytes = HeightmapWriter.Encode(field, path);
+        path = Path.GetFullPath(path);
+        if (!overwrite && File.Exists(path)) throw new IOException($"'{path}' already exists.");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, bytes);
+    }
+
+    /// <summary>The heights before any sculpting.</summary>
+    private Heightfield Ground(LandscapeSettings settings)
+    {
         var (samples, heights) = Source(settings);
         heights ??= settings.Height == 0 ? new float[samples * samples] : HeightmapGenerator.Fbm(samples, settings.Seed);
         var field = Heightfield.FromNormalized(heights, samples, settings.Size, settings.Height, settings.BaseHeight);
@@ -31,6 +56,11 @@ internal sealed class LandscapeEditing(ProjectAssets assets)
             throw new ArgumentException("chunkCells must be a power of two from 8 to 128.");
         var samples = settings.Samples;
         var heights = settings.Heightmap is { } key ? assets.ReadHeightmap(key, out samples) : null;
+        if (heights is not null && settings.HeightmapSamples is { } wanted)
+        {
+            if (wanted is < 9 or > 2049) throw new ArgumentException("heightmapSamples must be between 9 and 2049.");
+            (heights, samples) = (HeightmapGenerator.Resample(heights, samples, wanted), wanted);
+        }
         if (samples is < 9 or > 2049 || (samples - 1) % options.ChunkCells != 0)
             throw new ArgumentException("The heightfield side must be a multiple of chunkCells plus one, up to 2049 samples.");
         return (samples, heights);
@@ -92,7 +122,7 @@ internal sealed class LandscapeEditing(ProjectAssets assets)
 
     public Terrain Create(GraphicsDevice device, LandscapeSettings settings)
     {
-        var field = Field(settings);
+        var field = Ground(settings);
         var layers = settings.ActiveLayers.Select(assets.ReadLayer).ToArray();
         var terrain = new Terrain(device, field, settings.Options, layers);
         try
@@ -106,6 +136,8 @@ internal sealed class LandscapeEditing(ProjectAssets assets)
             if (settings.Bushes) kinds.Add(VegetationMeshes.BushKind());
             var ground = settings.LayerWith(TerrainLayerRole.Ground);
             if (kinds.Count > 0 && ground >= 0) terrain.ScatterVegetation([.. kinds.Select(kind => kind with { Layer = ground })], settings.Seed);
+            // Last, so that the plants of a loaded terrain are those that were there while it was sculpted.
+            field.Sculpt = settings.Sculpt;
             return terrain;
         }
         catch

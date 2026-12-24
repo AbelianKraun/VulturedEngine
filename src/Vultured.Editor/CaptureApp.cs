@@ -40,7 +40,7 @@ internal sealed class CaptureApp : PlayerApp
             Deterministic = true, Visible = false, VSync = false, Validation = spec.Validation, DebugView = spec.DebugView, InputScript = "",
         },
         EditorTools.SaveStorage(settings), layers: settings.Layers, additive: spec.Additive, input: settings.Input, actions: workspace.ReadInputMap(settings),
-        audio: settings.Audio, playerOptions: settings.Options)
+        audio: settings.Audio, playerOptions: settings.Options, localization: workspace.ReadLocalization(settings, spec.Language))
     {
         _spec = spec;
         _views = spec.Options.Views();

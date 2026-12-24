@@ -20,6 +20,7 @@ internal sealed partial class AnimationScene
         var hero = AddSpringStation();
         var recruit = AddParade();
         var face = AddFaceStation();
+        var runner = AddControllerStation();
         var model = Own(Model.Create(Device, Renderer, data));
         var walker = Scene.Root.Add(ModelHierarchy.CreateHierarchy(data, "stroller"));
         walker.Name = "Stroller";
@@ -54,12 +55,14 @@ internal sealed partial class AnimationScene
         track.Transform.Position = Walking;
         _runtime = new SceneRuntime(App, Scene, assets: new SceneRuntimeResources
         {
-            ReadModel = key => key == "stroller" ? data : key == "climber" ? climber : key == "hero" ? hero : key == "recruit" ? recruit : key == "face" ? face : throw new FileNotFoundException(key),
+            ReadModel = key => key == "stroller" ? data : key == "climber" ? climber : key == "hero" ? hero : key == "recruit" ? recruit : key == "face" ? face : key == runner.Key ? runner.Model : throw new FileNotFoundException(key),
+            OpenAsset = key => key == "Runner.animator" ? runner.Controller : throw new FileNotFoundException(key),
         });
         AddClimberScript();
         AddHeroScript();
         AddParadeScripts();
         AddFaceScript();
+        AddRunnerScript();
         _stroller = _runtime.App.AddBehaviour<StrollerScript>(walker, script =>
         {
             script.Circle = track;

@@ -59,6 +59,9 @@ public sealed unsafe class Canvas2D : IGuiCanvas, IDisposable
     private readonly List<Vertex2D> _vertices = [];
     private readonly List<Batch> _batches = [];
     private readonly TextBlock _block = new();
+    private readonly TextPages _pages = new();
+    private readonly Dictionary<Texture, DescriptorSet> _pageSets = [];
+    private readonly Stack<DescriptorSet> _freePageSets = [];
     private readonly Stack<Vector4> _clips = [];
     private Vector4 _clip = NoClip;
 
@@ -110,7 +113,7 @@ public sealed unsafe class Canvas2D : IGuiCanvas, IDisposable
         _vk.CreateDescriptorSetLayout(gd.Device, in setLayoutInfo, null, out _setLayout)
             .ThrowOnError("vkCreateDescriptorSetLayout");
 
-        var capacity = MaxTextures + (uint)framesInFlight;
+        var capacity = MaxTextures + GlyphPages.MaxPages + (uint)framesInFlight;
         var poolSize = new DescriptorPoolSize(DescriptorType.CombinedImageSampler, capacity);
         var poolInfo = new DescriptorPoolCreateInfo
         {
@@ -156,8 +159,11 @@ public sealed unsafe class Canvas2D : IGuiCanvas, IDisposable
     /// <summary>Replaces the atlas with one rasterized at the new scale. Waits for the GPU, as frames in flight may still read the old one.</summary>
     private void Rebake()
     {
-        _font = BakeFont();
         _vk.DeviceWaitIdle(_gd.Device);
+        _font.Dispose();
+        _font = BakeFont();
+        foreach (var set in _pageSets.Values) _freePageSets.Push(set);
+        _pageSets.Clear();
         _atlas.Dispose();
         _atlas = new Texture(_gd, _font.Width, _font.Height, _font.Pixels, srgb: false);
         WriteSet(_atlasSet, _atlas);
@@ -192,15 +198,18 @@ public sealed unsafe class Canvas2D : IGuiCanvas, IDisposable
         var sizeIndex = _font.NearestSizeIndex(size * Scale);
         var ratio = size * Scale / _font.Sizes[sizeIndex];
         var packed = Pack(color);
-        BeginBatch(_atlasSet);
-        foreach (var placed in _block.Glyphs)
+        foreach (var page in _pages.Of(_block, _font, sizeIndex))
         {
-            if (!_font.TryGetGlyph(sizeIndex, placed.Character, out var glyph) || glyph.Width == 0) continue;
-            // Whole framebuffer pixels keep glyph edges sharp at the baked size.
-            var x = MathF.Round((originX + placed.X) * Scale + glyph.OffsetX * ratio);
-            var y = MathF.Round((position.Y + placed.Y) * Scale + glyph.OffsetY * ratio);
-            AddQuad(new Vector2(x, y) / Scale, new Vector2(x + glyph.Width * ratio, y + glyph.Height * ratio) / Scale,
-                new Vector2(glyph.U0, glyph.V0), new Vector2(glyph.U1, glyph.V1), packed);
+            BeginBatch(page is null ? _atlasSet : PageSet(page));
+            foreach (var placed in _block.Glyphs)
+            {
+                if (!_font.TryGetGlyph(sizeIndex, placed.Rune, out var glyph) || glyph.Width == 0 || glyph.Page != page) continue;
+                // Whole framebuffer pixels keep glyph edges sharp at the baked size.
+                var x = MathF.Round((originX + placed.X) * Scale + glyph.OffsetX * ratio);
+                var y = MathF.Round((position.Y + placed.Y) * Scale + glyph.OffsetY * ratio);
+                AddQuad(new Vector2(x, y) / Scale, new Vector2(x + glyph.Width * ratio, y + glyph.Height * ratio) / Scale,
+                    new Vector2(glyph.U0, glyph.V0), new Vector2(glyph.U1, glyph.V1), packed);
+            }
         }
     }
 
@@ -305,6 +314,7 @@ public sealed unsafe class Canvas2D : IGuiCanvas, IDisposable
             Scale = scale;
             Rebake();
         }
+        _font.BeginFrame();
         var size = _window.FramebufferSize;
         SetFrameSize(new Vector2(size.X, size.Y));
     }
@@ -429,6 +439,15 @@ public sealed unsafe class Canvas2D : IGuiCanvas, IDisposable
         return set;
     }
 
+    private DescriptorSet PageSet(Texture page)
+    {
+        if (_pageSets.TryGetValue(page, out var set)) return set;
+        page.CanBind(_gd); // Its image is made here, so its pixels are on the way before the frame is recorded.
+        if (!_freePageSets.TryPop(out set)) set = AllocateSet(_descriptorPool);
+        WriteSet(set, page);
+        return _pageSets[page] = set;
+    }
+
     private DescriptorSet GetViewSet(int frameIndex, ViewTexture texture)
     {
         if (_frameViewSets.TryGetValue(texture, out var set)) return set;
@@ -496,5 +515,6 @@ public sealed unsafe class Canvas2D : IGuiCanvas, IDisposable
         if (_viewPool.Handle != 0) _vk.DestroyDescriptorPool(_gd.Device, _viewPool, null);
         _vk.DestroyDescriptorSetLayout(_gd.Device, _setLayout, null);
         _atlas.Dispose();
+        _font.Dispose();
     }
 }

@@ -28,7 +28,7 @@ internal sealed partial class BrowserSession
             node.Runtime.Light?.Refresh(item.Scene);
             // Each Animator component poses its model through the desktop's Animator, as SceneRuntime creates it.
             if (node.Components?.Animator is not { Asset: { } modelKey } animator) continue;
-            var player = item.App.Animators[node] = animator.Create(ModelInstance.Bind(item.Renderer.Model(modelKey), node));
+            var player = item.App.Animators[node] = item.Scene.CreateAnimator(animator, ModelInstance.Bind(item.Renderer.Model(modelKey), node));
             node.CountEdit();
             // This frame's animators have advanced already, so a model added now would be drawn once in its rest pose.
             if (item.Scripts is not null) player.Evaluate();
@@ -46,6 +46,7 @@ internal sealed partial class BrowserSession
         item.Trails.Remove(item.Scene, nodes);
         item.Scene.Cables.Remove(list);
         item.Scene.Breakables.Remove(list);
+        item.Scene.Ragdolls.Remove(list);
         item.Scene.WorldTexts.RemoveAll(text => nodes.Contains(text.Node));
         foreach (var (monitor, (camera, original, view)) in item.Monitors.ToArray())
         {

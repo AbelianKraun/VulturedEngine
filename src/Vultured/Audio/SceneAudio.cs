@@ -35,6 +35,10 @@ internal sealed class SceneAudio(AudioDevice device, Func<string, SoundBuffer> s
 
     public AudioSource? Find(Node node) => _entries.GetValueOrDefault(node)?.Source;
 
+    /// <summary>How far into its sound a node is, which only a streamed one knows, and how long the sound is; 0 while unknown.</summary>
+    public (double? Position, double Length) Clock(Node node) => _entries.GetValueOrDefault(node) is not { } entry ? (null, 0)
+        : entry.Stream is { } playing ? (playing.Position, playing.Duration) : (null, sound(entry.Settings.Clip!).Duration);
+
     /// <summary>Starts the sound of <paramref name="node"/>, if it has an Audio source with a clip.</summary>
     public void Add(Node node)
     {

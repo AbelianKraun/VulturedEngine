@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Vultured;
 
 /// <summary>Font measurements in units of the text size: multiply by the size in pixels.</summary>
@@ -17,10 +19,35 @@ public interface IFontMetrics
 
     /// <summary>Extra horizontal advance for <paramref name="left"/> when <paramref name="right"/> follows it, usually negative.</summary>
     float Kerning(char left, char right) => 0f;
+
+    /// <summary>As <see cref="Advance(char)"/>, for any character of Unicode.</summary>
+    float Advance(Rune rune) => Advance(rune.IsBmp ? (char)rune.Value : '\uFFFD');
+
+    /// <summary>As <see cref="Kerning(char, char)"/>, for any characters of Unicode.</summary>
+    float Kerning(Rune left, Rune right) => left.IsBmp && right.IsBmp ? Kerning((char)left.Value, (char)right.Value) : 0;
+
+    /// <summary>Whether the font can draw the character. Without this, joined Arabic letters keep their separate shapes.</summary>
+    bool Has(Rune rune) => false;
+
+    /// <summary>Where the character's shape is around the pen. Without this, combining marks go where the pen is.</summary>
+    GlyphBox Box(Rune rune) => default;
+
+    /// <summary>Changes when the same text can lay out in another way than before.</summary>
+    int Version => 0;
+}
+
+internal static class FontMetrics
+{
+    /// <summary>The character, or the replacement character for half of a surrogate pair.</summary>
+    internal static Rune RuneOf(char character) => Rune.TryCreate(character, out var rune) ? rune : Rune.ReplacementChar;
 }
 
 /// <summary>A visible character placed relative to the top left of the text block. <c>Y</c> is its baseline.</summary>
-public readonly record struct PlacedGlyph(char Character, float X, float Y);
+public readonly record struct PlacedGlyph(Rune Rune, float X, float Y)
+{
+    /// <summary><see cref="Rune"/> as one UTF-16 unit, or the replacement character when it needs two.</summary>
+    public char Character => Rune.IsBmp ? (char)Rune.Value : '\uFFFD';
+}
 
 /// <param name="Width">Width of the line without its trailing spaces.</param>
 public readonly record struct TextLine(int FirstGlyph, int GlyphCount, float Width);
@@ -44,12 +71,18 @@ public sealed class TextBlock
     }
 }
 
-/// <summary>Breaks text into lines and positions its glyphs. Pure computation, no GPU needed.</summary>
+/// <summary>
+/// Breaks text into lines and positions its glyphs. Pure computation, no GPU needed. Latin, Greek and Cyrillic, Chinese,
+/// Japanese and Korean, Hebrew and Arabic (with Persian and Urdu) are laid out as they are written: combining marks sit on
+/// their letter, Arabic letters join, and right-to-left runs are put in visual order. Indic, Thai, Khmer, Burmese, Tibetan and
+/// other scripts that reorder or stack letters need rules the engine does not have.
+/// </summary>
 public static class TextLayout
 {
     /// <summary>
     /// Lays out <paramref name="text"/> in pixels. Lines break at <c>'\n'</c> and, when <paramref name="maxWidth"/>
-    /// is finite, at spaces so no line is wider than it; a word longer than the limit is split. Alignment is
+    /// is finite, at spaces, or between Chinese and Japanese characters, so no line is wider than it; a word longer than the
+    /// limit is split. A line that begins from right to left starts at the right with <see cref="TextAlign.Left"/>. Alignment is
     /// within <paramref name="maxWidth"/>, or within the widest line when it is infinite.
     /// </summary>
     public static void Layout(TextBlock result, IFontMetrics font, string text, float size,
@@ -57,6 +90,11 @@ public static class TextLayout
     {
         result.Clear();
         if (text.Length == 0) return;
+        if (!TextShaping.IsSimple(text))
+        {
+            TextShaping.Layout(result, font, text, size, maxWidth, align);
+            return;
+        }
 
         var ranges = new List<(int Start, int End, float Width)>();
         var paragraphStart = 0;
@@ -85,7 +123,7 @@ public static class TextLayout
             var first = result.Glyphs.Count;
             for (var i = start; i < end; i++)
             {
-                if (text[i] != ' ' && text[i] != '\r') result.Glyphs.Add(new PlacedGlyph(text[i], x, baseline));
+                if (text[i] != ' ' && text[i] != '\r') result.Glyphs.Add(new PlacedGlyph(new Rune(text[i]), x, baseline));
                 x += Advance(font, text, i, end, size);
             }
             result.Lines.Add(new TextLine(first, result.Glyphs.Count - first, width));
@@ -104,13 +142,27 @@ public static class TextLayout
 
     /// <summary>
     /// X of each caret position in a single line: <c>offsets[i]</c> is where character <c>i</c> starts, as
-    /// <see cref="Layout"/> places it, and <c>offsets[text.Length]</c> is the end of the line. Returns text.Length + 1 values.
+    /// <see cref="Layout"/> places it, and <c>offsets[text.Length]</c> is the end of the line. Returns text.Length + 1 values,
+    /// which go down along right-to-left text.
     /// </summary>
     public static float[] CaretOffsets(IFontMetrics font, string text, float size)
     {
+        if (!TextShaping.IsSimple(text)) return TextShaping.CaretOffsets(font, text, size);
         var offsets = new float[text.Length + 1];
         for (var i = 0; i < text.Length; i++) offsets[i + 1] = offsets[i] + Advance(font, text, i, text.Length, size);
         return offsets;
+    }
+
+    /// <summary>
+    /// The stretches of a single line that the characters from <paramref name="start"/> to <paramref name="end"/> cover, from
+    /// left to right: one, or more where text of both directions meets.
+    /// </summary>
+    public static IReadOnlyList<(float Left, float Right)> SelectionSpans(IFontMetrics font, string text, float size, int start, int end)
+    {
+        if (start >= end) return [];
+        if (!TextShaping.IsSimple(text)) return TextShaping.SelectionSpans(font, text, size, start, end);
+        var offsets = CaretOffsets(font, text, size);
+        return [(offsets[start], offsets[end])];
     }
 
     private static float Advance(IFontMetrics font, char c, float size) => c == '\r' ? 0 : font.Advance(c) * size;

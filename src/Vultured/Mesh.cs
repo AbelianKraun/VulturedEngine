@@ -54,6 +54,24 @@ public sealed partial class Mesh : IDisposable
     /// <summary>Box enclosing the mesh in its own space, used by scene ray queries and the editor. Follows every edit.</summary>
     public Aabb LocalBox { get; private set; }
 
+    private (long Version, float Density)? _texelDensity;
+
+    /// <summary>
+    /// How far its texture coordinates move per unit of its surface (see <see cref="MeshTexelDensity.Of"/>). False when that has
+    /// not been measured and <paramref name="measure"/> forbids it now. A dynamic mesh keeps its first answer.
+    /// </summary>
+    internal bool TexelDensity(bool measure, out float density)
+    {
+        if (_texelDensity is not { } known || known.Version != _version && !IsDynamic)
+        {
+            density = 0;
+            if (!measure) return false;
+            _texelDensity = known = (_version, Source is { } source ? MeshTexelDensity.Of(source) : 0);
+        }
+        density = known.Density;
+        return true;
+    }
+
     /// <summary>Changes with every edit; consumers that cache GPU work on the geometry compare it.</summary>
     internal long VertexVersion => _version;
 

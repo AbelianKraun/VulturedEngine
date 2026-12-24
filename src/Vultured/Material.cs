@@ -281,6 +281,15 @@ public class Material : IDisposable
         _release?.Invoke(previous);
     }
 
+    /// <summary>Draws with another descriptor set of the same textures and gives the old one back.</summary>
+    internal void ReplaceSet(DescriptorSet set)
+    {
+        var previous = _set;
+        _set = set;
+        _textureVersion++;
+        _release?.Invoke(previous);
+    }
+
     /// <summary>Draws <paramref name="texture"/> in <paramref name="map"/>; null draws the slot's neutral texture.</summary>
     internal void SetMap(MaterialProperties map, Texture? texture)
     {

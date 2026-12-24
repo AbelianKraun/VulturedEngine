@@ -44,6 +44,7 @@ public sealed unsafe partial class PhysicsWorld
         if ((a.word3 != 0 && (a.word2 & (b.word3 == 0 ? 1u : b.word3)) == 0) ||
             (b.word3 != 0 && (b.word2 & (a.word3 == 0 ? 1u : a.word3)) == 0))
             return PxFilterFlags.Suppress;
+        if (SelfCollision.Passes(a.word1, b.word1)) return PxFilterFlags.Suppress;
         if ((*info->pairFlags & PxPairFlags.SolveContact) != 0)
         {
             var bits = a.word1 | b.word1;

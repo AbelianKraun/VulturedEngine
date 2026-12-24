@@ -20,6 +20,7 @@ A debug view shows one value of the scene in place of the lit picture. Use it to
 | `ShadowCascades` | The sun shadow cascade: red, green, blue and yellow from the nearest; darker in shadow, grey beyond the shadow distance |
 | `MipLevel` | The mip of the base texture: blue 0, red 8 and more |
 | `TexelDensity` | Texels of the base texture per metre: blue 16, green 256, red 4096 |
+| `TextureStreaming` | The loaded mip level of a [streamed texture](TEXTURE_STREAMING.md) against the one the pixel needs: green equal, yellow to red blurred, cyan to blue finer than seen. Grey for a texture that stays whole |
 | `LightmapDensity` | Texels of the baked lightmap per metre: blue 1, red 128 |
 | `MeshLod` | The [level of detail](MODELS.md#levels-of-detail) of each mesh: blue for the full mesh, then cyan, green, yellow and red for the fourth and simpler ones. Grey for a mesh without levels |
 

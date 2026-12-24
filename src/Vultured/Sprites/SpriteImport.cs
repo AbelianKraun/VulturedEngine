@@ -252,7 +252,7 @@ internal sealed class AtlasImporter : IAssetImporter
         if (sources.Length == 0) throw new InvalidDataException($"The folder of the sprite atlas '{Path.GetFileName(path)}' has no images.");
         var (packed, sheet) = SpritePacker.Pack(sources, atlas.Extrude, atlas.Padding, atlas.MaxSize);
         using var output = new MemoryStream();
-        CookedTexture.Write(output, packed, settings.Srgb, settings.NormalMap, settings.Lossless, settings.Quality, settings.Sampling, sheet);
+        CookedTexture.Write(output, packed, settings.Srgb, settings.NormalMap, settings.Lossless, settings.Quality, settings.Sampling, sheet, settings.Streaming);
         return new TextureAsset(output.ToArray());
     }
 }

@@ -436,7 +436,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _skyPipeline = PipelineFactory.Create(gd, _pipelineLayout, skyOptions);
         _viewSkyPipeline = PipelineFactory.Create(gd, _pipelineLayout, skyOptions with { FragmentVariant = 1 });
         CreateClouds();
-        _particles = new ParticleRenderer(gd, _pipelineLayout, _samples, _debug, texture => CreateMaterial(texture));
+        _particles = new ParticleRenderer(gd, _pipelineLayout, _samples, _debug, texture => CreateWholeMaterial(texture));
         _trails = new TrailRenderer(gd, _pipelineLayout, _samples, _debug, _whiteTexture,
             () => AllocateSet(_materialLayout), ReleaseSet,
             (set, texture) => WriteImage(set, 0, texture.Sampler, texture.View));
@@ -445,16 +445,24 @@ public sealed unsafe partial class Renderer : IDisposable
         CreateIbl();
         CreateAtmosphere();
         _flames = new FlameRenderer(gd, _pipelineLayout, _samples, _debug);
-        _worldText = new WorldTextRenderer(gd, _pipelineLayout, _samples, texture => CreateMaterial(texture));
+        _worldText = new WorldTextRenderer(gd, _pipelineLayout, _samples, texture => CreateWholeMaterial(texture));
         _terrain = new TerrainRenderer(gd, _pipelineLayout, _samples, _debug,
             () => AllocateSet(_materialLayout), ReleaseSet, (set, binding, sampler, view) => WriteImage(set, binding, sampler, view));
         _rectQuads = new RectLightQuads(gd, image =>
         {
+            image?.KeepWhole("A light shows it.");
             var material = CreateMaterial(_whiteTexture, new Vector4(0, 0, 0, 1), emissive: image);
             material.Roughness = 1f;
             material.AlphaMode = AlphaMode.Blend; // Blended surfaces cast no shadow, which suits a light's own surface.
             return material;
         });
+    }
+
+    /// <summary>The material of an effect that is not among the render items, which the streaming looks at.</summary>
+    private Material CreateWholeMaterial(Texture texture)
+    {
+        texture.KeepWhole("An effect draws it.");
+        return CreateMaterial(texture);
     }
 
     /// <summary>Creates a material. The textures must outlive every frame drawn with it.</summary>
@@ -482,19 +490,11 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         if (!albedo.CanBind(_gd)) throw new ArgumentException("Expected a live texture from the same graphics device.", nameof(albedo));
         var set = AllocateSet(_materialLayout);
-        WriteImage(set, 0, albedo.Sampler, albedo.View);
-        var copies = stackalloc CopyDescriptorSet[MaterialSamplerCount - 1];
-        for (uint binding = 1; binding < MaterialSamplerCount; binding++)
-            copies[binding - 1] = new CopyDescriptorSet
-            {
-                SType = StructureType.CopyDescriptorSet,
-                SrcSet = previous,
-                SrcBinding = binding,
-                DstSet = set,
-                DstBinding = binding,
-                DescriptorCount = 1,
-            };
-        _vk.UpdateDescriptorSets(_gd.Device, 0, null, MaterialSamplerCount - 1, copies);
+        _streamedSlots.TryGetValue(previous.Handle, out var slots);
+        CopyMaterialTextures(previous, set, slots, first: 1);
+        foreach (var slot in slots ?? [])
+            if (slot.Binding != 0) WriteMaterialImage(set, slot.Binding, slot.Texture.IsDisposed ? _whiteTexture : slot.Texture);
+        WriteMaterialImage(set, 0, albedo);
         return set;
     }
 
@@ -502,11 +502,11 @@ public sealed unsafe partial class Renderer : IDisposable
         Texture? occlusion, Texture? emissive, MaterialLayerMaps? layerMaps = null, Texture? toonRamp = null, Texture? heightMap = null)
     {
         var set = AllocateSet(_materialLayout);
-        WriteImage(set, 0, albedo.Sampler, albedo.View);
-        WriteImage(set, 1, (normalMap ?? _flatNormalMap).Sampler, (normalMap ?? _flatNormalMap).View);
-        WriteImage(set, 2, (metallicRoughness ?? _whiteTexture).Sampler, (metallicRoughness ?? _whiteTexture).View);
-        WriteImage(set, 3, (occlusion ?? _whiteTexture).Sampler, (occlusion ?? _whiteTexture).View);
-        WriteImage(set, 4, (emissive ?? _whiteTexture).Sampler, (emissive ?? _whiteTexture).View);
+        WriteMaterialImage(set, 0, albedo);
+        WriteMaterialImage(set, 1, normalMap ?? _flatNormalMap);
+        WriteMaterialImage(set, 2, metallicRoughness ?? _whiteTexture);
+        WriteMaterialImage(set, 3, occlusion ?? _whiteTexture);
+        WriteMaterialImage(set, 4, emissive ?? _whiteTexture);
         WriteLayerMaps(set, layerMaps);
         WriteToonRamp(set, toonRamp);
         WriteHeightMap(set, heightMap);
@@ -517,6 +517,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private void ReleaseSet(DescriptorSet set)
     {
         if (_disposed) return; // Destroying the pool already freed it.
+        _streamedSlots.Remove(set.Handle);
         _gd.DeferDestroy(() =>
         {
             if (!_disposed) _vk.FreeDescriptorSets(_gd.Device, _descriptorPool, 1, in set);
@@ -580,6 +581,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var lighting = FrameLighting.From(environment, sun);
         var size = _window.FramebufferSize;
         if (size.X == 0 || size.Y == 0) return false;
+        _worldText.AddGlyphs(worldTexts);
         BeginShot(views);
         UseTier(camera);
 
@@ -1457,6 +1459,7 @@ public sealed unsafe partial class Renderer : IDisposable
         }
         // For the debug view that colours by level: 0 for a mesh without levels.
         if (item.Mesh.Lods.Count > 0) constants.Features |= (uint)(item.Lod + 1) << 16;
+        if (_debug.View.ReadsTextures()) constants.Features |= LoadedLevel(item);
         _vk.CmdPushConstants(cmd, _pipelineLayout, AllStages, 0, size, &constants);
         var (firstIndex, indexCount) = item.Mesh.Range(item.Lod);
         _vk.CmdDrawIndexed(cmd, indexCount, (uint)batch.InstanceCount, firstIndex, 0, (uint)batch.FirstInstance);

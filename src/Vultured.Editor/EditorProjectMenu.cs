@@ -36,6 +36,11 @@ internal sealed partial class EditorApp
         CommandMenuItem(EditorCommand.SnapToSurface);
         ImGui.MenuItem("Physics placement…", "", ref _placementOpen);
         ImGui.MenuItem("Face…", "", ref _faceOpen);
+        if (ImGui.MenuItem("Animator…", "", _animatorOpen))
+        {
+            if (_animatorOpen) _animatorOpen = false;
+            else OpenAnimator(null);
+        }
         ImGui.EndMenu();
     }
 
@@ -101,6 +106,7 @@ internal sealed partial class EditorApp
                 NextProject = project;
                 ImGui.CloseCurrentPopup();
                 CommitTransformDrag();
+                CommitTerrainStroke();
                 if (HasUnsavedScenes) _confirmClose = true;
                 else
                 {

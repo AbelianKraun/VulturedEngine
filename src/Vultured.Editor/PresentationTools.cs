@@ -88,6 +88,7 @@ internal sealed partial class EditorTools
             rendering.ReflectionProbeFaceBudget = args.Index("reflectionProbeFaces") ?? rendering.ReflectionProbeFaceBudget;
             rendering.Transparency = Choice(args, "transparency", rendering.Transparency);
             rendering.LodBias = args.Number("lodBias") ?? rendering.LodBias;
+            rendering.TextureWaitSeconds = args.Number("textureWaitSeconds") ?? rendering.TextureWaitSeconds;
             rendering.ShadowLodOffset = args.Index("shadowLodOffset") ?? rendering.ShadowLodOffset;
             rendering.SpriteSort = Choice(args, "spriteSort", rendering.SpriteSort);
             rendering.SpriteLighting = Choice(args, "spriteLighting", rendering.SpriteLighting);
@@ -119,6 +120,7 @@ internal sealed partial class EditorTools
             new Parameter("reflectionProbeFaces", "integer", "Faces of new reflection probe pictures drawn per frame, 0 to 6.", false),
             Value("transparency", "Transparent meshes: Sorted by distance, or WeightedBlended, which averages the layers of a pixel in any order.", false),
             Number("lodBias", "How large meshes count when their level of detail is chosen. 2 keeps each level up to twice the distance."),
+            Number("textureWaitSeconds", "The most seconds the loading screen stays until the textures in view are sharp, 0 to 60."),
             new Parameter("shadowLodOffset", "integer", "How many levels of detail simpler than the mesh its shadow is drawn, 0 to 8.", false),
             Value("spriteSort", "Orders sprites of one sorting layer and order: Depth, or Y for top-down games.", false),
             Value("spriteLighting", "What lights lit sprites: SceneAndLights2D or Lights2DOnly.", false),
@@ -156,7 +158,7 @@ internal sealed partial class EditorTools
         return new
         {
             skybox = r.SkyboxKey, r.Exposure, bloom = r.BloomStrength, godRays = r.GodRayStrength, lensFlare = r.LensFlareStrength,
-            r.PostProcessing, scene.LightUiTheme, reflectionProbeFaces = r.ReflectionProbeFaceBudget, r.LodBias, r.ShadowLodOffset,
+            r.PostProcessing, scene.LightUiTheme, reflectionProbeFaces = r.ReflectionProbeFaceBudget, r.LodBias, r.ShadowLodOffset, r.TextureWaitSeconds,
             fog = new { r.Fog.Enabled, r.Fog.Density, r.Fog.HeightFalloff, r.Fog.BaseHeight, r.Fog.Anisotropy, r.Fog.NoiseStrength, r.Fog.FollowWind, r.Fog.LightChannels, beams = r.Fog.BeamQuality },
             screenSpace = new
             {

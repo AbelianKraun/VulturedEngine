@@ -16,7 +16,7 @@ public sealed record NavPolygon(Vector3[] Vertices, int[] Neighbors, int Region)
 public readonly record struct NavPortal(Vector3 Left, Vector3 Right);
 public readonly record struct NavHit(Vector3 Position, int Polygon);
 
-public sealed class NavMesh
+public sealed partial class NavMesh
 {
     private readonly Dictionary<(int X, int Z), List<int>> _columns = [];
 
@@ -25,7 +25,7 @@ public sealed class NavMesh
     {
         Polygons = polygons;
         RegionCount = regionCount;
-        Contours = contours ?? [];
+        _contours = contours ?? [];
         Origin = origin;
         CellSize = cellSize;
         if (cellSize <= 0) return;
@@ -37,9 +37,13 @@ public sealed class NavMesh
         }
     }
 
-    public NavPolygon[] Polygons { get; }
-    public int RegionCount { get; }
-    public Vector3[][] Contours { get; }
+    public NavPolygon[] Polygons { get; private set; }
+
+    /// <summary>Numbers that <see cref="NavPolygon.Region"/> takes. Two polygons with different ones can still be joined after the ground changed.</summary>
+    public int RegionCount { get; private set; }
+
+    /// <summary>The outlines of the walkable ground.</summary>
+    public Vector3[][] Contours => _contours ??= ExtractContours(Polygons, default);
     public Vector2 Origin { get; }
     public float CellSize { get; }
 
@@ -85,7 +89,7 @@ public sealed class NavMesh
     {
         if (!SampleNearest(start, snapDistance, out var from) || !SampleNearest(end, snapDistance, out var to)) return [];
         if (from.Polygon == to.Polygon) return [from.Position, to.Position];
-        if (Polygons[from.Polygon].Region != Polygons[to.Polygon].Region) return [];
+        if (Region(from.Polygon) != Region(to.Polygon)) return [];
 
         var costs = new float[Polygons.Length];
         Array.Fill(costs, float.PositiveInfinity);
@@ -244,6 +248,7 @@ public sealed record NavAgentSettings(Vector3 Destination = default, float Speed
 public sealed class NavAgent(Node node)
 {
     private NavMesh? _mesh;
+    private int _version;
     private Vector3? _destination;
     private Vector3[] _path = [];
     private int _corner;
@@ -273,9 +278,9 @@ public sealed class NavAgent(Node node)
             return;
         }
         var position = Node.WorldMatrix.Translation;
-        if (_dirty || _mesh != mesh)
+        if (_dirty || _mesh != mesh || _version != mesh.Version)
         {
-            _mesh = mesh;
+            (_mesh, _version) = (mesh, mesh.Version);
             _path = _destination is { } destination ? mesh.FindPath(position, destination) : [];
             _corner = 0;
             _dirty = false;

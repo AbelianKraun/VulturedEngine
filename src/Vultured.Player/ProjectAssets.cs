@@ -18,6 +18,10 @@ internal sealed record AssetImportSettings(string? Source = null, bool? Srgb = n
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SpriteImport? Sprites { get; init; }
 
+    /// <summary>Whether the texture keeps only the mip levels it is seen at. Null follows the defaults.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TextureStreamingSettings? Streaming { get; init; }
+
     /// <summary>How a model file is converted. Null keeps it as it is.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ModelImportSettings? Model { get; init; }
@@ -76,9 +80,9 @@ internal sealed partial class ProjectAssets
     public static bool IsModel(string key) => Importers.Find(key) is ModelImporter;
     public static bool IsVideo(string key) => Path.GetExtension(key).ToLowerInvariant() is ".mp4" or ".webm" or ".mov" or ".mkv";
     public static bool IsShader(string key) => Path.GetExtension(key).ToLowerInvariant() is ".glsl" or ".vert" or ".frag" or ".comp" or ".wgsl";
-    private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsInputMap(key) || IsTileset(key) || IsSurfaceType(key) || IsWeatherProfile(key) || IsFracture(key);
+    private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsInputMap(key) || IsTileset(key) || IsSurfaceType(key) || IsWeatherProfile(key) || IsAnimatorController(key) || IsFracture(key) || IsRagdoll(key) || IsDialogue(key) || IsSubtitleTrack(key);
     public static bool CanImport(string key) => IsModel(key) || IsImage(key) || IsSkybox(key) || IsVideo(key) || IsShader(key)
-        || IsAudio(key) || IsLightProfile(key) || Path.GetExtension(key).ToLowerInvariant() is ".raw";
+        || IsAudio(key) || IsLightProfile(key) || IsFont(key) || IsStringTable(key) || Path.GetExtension(key).ToLowerInvariant() is ".raw";
 
     public SurfaceSettings ReadMaterial(string key)
     {
@@ -213,6 +217,11 @@ internal sealed partial class ProjectAssets
         if (settings.Sampling != TextureSampling.Default && !IsImage(key))
             throw new ArgumentException("Filter, wrap and mipmaps are image settings.");
         if (!Enum.IsDefined(settings.Filter) || !Enum.IsDefined(settings.Wrap)) throw new ArgumentException("Choose a listed filter and wrap mode.");
+        if (settings.Streaming is { } streaming && streaming != TextureStreamingSettings.Default)
+        {
+            if (!IsImage(key)) throw new ArgumentException("Texture streaming is an image setting.");
+            streaming.Validate();
+        }
         if (settings.Model is { } model)
         {
             if (!IsModel(key)) throw new ArgumentException("Model settings are for glTF, GLB and OBJ files.");
@@ -279,11 +288,13 @@ internal sealed partial class ProjectAssets
     {
         var extension = Path.GetExtension(key).ToLowerInvariant();
         if (!CanImport(key) || !extension.Equals(Path.GetExtension(source), StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Use a supported model, image, sound, video, shader, IES light profile or RAW with the asset's extension.");
+            throw new ArgumentException("Use a supported model, image, sound, video, shader, IES light profile, font, string table or RAW with the asset's extension.");
         var bytes = File.ReadAllBytes(source);
         if (heightmap || extension == ".raw") _ = DecodeHeightmap(bytes, extension, out _);
         else if (IsCompressedAudio(key)) CheckSound(source);
         else if (IsLightProfile(key)) _ = LightProfile.Load(new MemoryStream(bytes));
+        else if (IsFont(key)) _ = new FontFace(bytes, key);
+        else if (IsStringTable(key)) _ = StringTable.Parse(key, new StreamReader(new MemoryStream(bytes)).ReadToEnd());
         else if (!IsVideo(key) && !IsShader(key)) _ = Importers.Import(source, new ImportRecipe(Lossless: true));
         return bytes;
     }
@@ -379,6 +390,15 @@ internal sealed partial class ProjectAssets
         samples = heightmap.Size;
         return heightmap.Heights;
     }
+
+    public TerrainStamp ReadStamp(string key)
+    {
+        var heights = ReadHeightmap(key, out var samples);
+        return new(heights, samples);
+    }
+
+    /// <summary>Whether a file is a heightmap: RAW, or a PNG imported as one.</summary>
+    public bool IsHeightmap(string key) => key.EndsWith(".raw", StringComparison.OrdinalIgnoreCase) || ImportSettings(key).Heightmap;
 
     public byte[] ReadBytes(string key)
     {
@@ -610,19 +630,44 @@ internal sealed partial class ProjectAssets
         return !settings.NormalMap && (settings.Srgb ?? true);
     }
 
-    public Stream? OpenTexture(string key, bool srgb, bool normal = false)
+    /// <summary>An image cooked as a KTX2 file, or as it is without one, from its position on.</summary>
+    public Stream? OpenTexture(string key, bool srgb, bool normal = false) => TextureOpener(key, srgb, normal)?.Invoke();
+
+    /// <summary>
+    /// Opens the texture as <see cref="OpenTexture"/> does, as often as it is called and from any thread; null when there is
+    /// none. It keeps to the file there is now, so a texture that streams never mixes two imports.
+    /// </summary>
+    public Func<Stream>? TextureOpener(string key, bool srgb, bool normal = false)
     {
         var path = CheckedPath(key);
         var kind = normal ? BuildAssetKind.Normal : srgb ? BuildAssetKind.Color : BuildAssetKind.Linear;
         if ((pack is null && File.Exists(path) && IsImage(key)) || HasPackedNative(key, kind))
-            return ((TextureAsset)ReadNative(key, kind)).Open();
-        if (HasPackedNative(key) && IsImage(key)) return ((TextureAsset)LoadImported(key)).Open();
+            return Native(kind);
+        if (HasPackedNative(key) && IsImage(key)) return Native(BuildAssetKind.Native);
         var entry = TextureEntry(key, srgb, normal);
-        if (pack?.Contains(entry) == true) return pack.Open(entry);
+        if (pack?.Contains(entry) == true) return () => pack.Open(entry);
         if (pack is null ? !File.Exists(path) : !pack.Contains(RawEntry(key))) return null;
-        return Open(key);
-    }
+        return () => Open(key);
 
+        Func<Stream> Native(BuildAssetKind kind)
+        {
+            var file = pack is null ? Cook(key, kind) : null;
+            return () =>
+            {
+                var stream = file is not null ? File.OpenRead(file) : pack!.Open(NativeEntry(key, kind));
+                try
+                {
+                    NativeAssetFile.SkipToTexture(stream);
+                    return stream;
+                }
+                catch
+                {
+                    stream.Dispose();
+                    throw;
+                }
+            };
+        }
+    }
 
     public string TextureFile(string key)
     {
@@ -674,6 +719,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     private readonly Dictionary<string, Tileset> _tilesets = new(StringComparer.Ordinal);
     // One for all scenes of a game: a view takes only so many different profiles, and tells them apart by their object.
     private readonly Func<string, LightProfile> _profiles = sharedMaterialOwner?._profiles ?? LightProfile.Cached(assets.Open);
+    private Func<string, AnimatorController> _controllers = AnimatorController.Cached(assets.Open);
     private readonly Dictionary<string, EnvironmentMap> _skyboxes = new(StringComparer.Ordinal);
     private readonly ConditionalWeakTable<Node, AnimatorBinding> _instances = new();
     private readonly Dictionary<string, ImportedModel> _imported = new(StringComparer.Ordinal);
@@ -698,6 +744,9 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         }
     }
 
+    /// <summary>Reads the animator controllers again the next time a scene is bound, after one was saved.</summary>
+    public void ForgetAnimatorControllers() => _controllers = AnimatorController.Cached(assets.Open);
+
     public Scene Clone(Scene scene)
     {
         var clone = Workspace.Decode(SceneSerializer.Save(scene));
@@ -716,6 +765,8 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         scene.ResolveSurfaceType = assets.ReadSurfaceType;
         scene.ResolveWeatherProfile = assets.ReadWeatherProfile;
         scene.ResolveFracture = assets.ReadFracture;
+        scene.ResolveRagdoll = assets.ReadRagdoll;
+        scene.ResolveAnimatorController = _controllers;
         foreach (var node in SceneEditing.Traverse(scene.Root))
         {
             if (node.MeshRenderer is { } renderer) (renderer.Mesh, renderer.Material) = (MeshOf(node), MaterialOf(node));
@@ -727,7 +778,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
             }
         }
         // Skinned Mesh Renderers sit below their Animator, so bind once every mesh is resolved.
-        foreach (var node in SceneEditing.Traverse(scene.Root)) BindAnimator(node);
+        foreach (var node in SceneEditing.Traverse(scene.Root)) BindAnimator(scene, node);
         BindSkybox(scene);
     }
 
@@ -775,6 +826,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     {
         AssetPath = assets.TextureFile,
         OpenAsset = assets.Open,
+        ReadStamp = assets.ReadStamp,
         ShaderSource = assets.ShaderSource,
         OpenTextureAsset = (key, srgb, normal) => assets.OpenTexture(key, srgb, normal)
             ?? throw new FileNotFoundException($"Texture '{key}' was not found."),
@@ -797,7 +849,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     /// Poses the skins under an Animator at its start time, so the editor shows the clip it plays. Node transforms stay
     /// as authored; Play mode moves them.
     /// </summary>
-    private void BindAnimator(Node node)
+    private void BindAnimator(Scene scene, Node node)
     {
         var settings = node.Components?.Animator;
         var asset = settings?.Asset;
@@ -809,7 +861,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         }
         if (asset is null || settings is null) return;
         if (current is null) _instances.Add(node, current = new(asset, ModelInstance.Bind(ReadImported(asset), node, animateNodes: false)));
-        settings.Create(current.Instance, report: false);
+        scene.CreateAnimator(settings, current.Instance, report: false);
     }
 
     private ImportedModel ReadImported(string key) => _imported.TryGetValue(key, out var model) ? model : _imported[key] = assets.Read(key);
@@ -821,6 +873,13 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         rendering.Skybox = rendering.SkyboxKey is { } key ? ResolveSkybox(key) : null;
     }
 
+    /// <param name="replaces">The scene this one is a restored copy of. Its terrain goes over and only what differs changes.</param>
+    public void ApplyTerrain(Scene scene, Scene replaces)
+    {
+        if (ReferenceEquals(_terrainOwner, replaces)) _terrainOwner = scene;
+        ApplyTerrain(scene);
+    }
+
     public void ApplyTerrain(Scene scene)
     {
         var settings = scene.Landscape;
@@ -830,7 +889,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
             return;
         }
         if (ReferenceEquals(_terrainOwner, scene) && _terrain is { } terrain && _landscape is { } previous && settings is { } next
-            && previous with { Brushes = null, Holes = null, Grass = null, Scatter = null } == next with { Brushes = null, Holes = null, Grass = null, Scatter = null })
+            && previous.SharesFoundation(next))
         {
             var oldBrushes = previous.Brushes ?? [];
             var brushList = next.Brushes ?? [];
@@ -843,6 +902,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
                 if (holeList.AsSpan().StartsWith(oldHoles))
                     foreach (var hole in holeList.AsSpan(oldHoles.Length)) holes.Apply(hole);
                 else holes.Replace(holeList);
+                terrain.Heightfield.Sculpt = next.Sculpt;
                 terrain.Grass = next.Grass;
                 _landscape = next;
                 renderer.Terrain = terrain;
@@ -929,9 +989,9 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     {
         var color = srgb ?? assets.PreferredSrgb(key);
         if (_textures.TryGetValue((key, color, normal), out var texture)) return texture;
-        using var stream = assets.OpenTexture(key, color, normal);
-        if (stream is null) return null;
-        texture = Texture.FromStream(device, stream, color, key, key);
+        if (assets.TextureOpener(key, color, normal) is not { } open) return null;
+        using var stream = open();
+        texture = Texture.FromStream(device, stream, color, key, key, reopen: open);
         return _textures[(key, color, normal)] = texture;
     }
 

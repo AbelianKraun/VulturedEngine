@@ -73,6 +73,9 @@ public sealed record NodeComponents
     /// <summary>Breaks into pieces when something hits it hard enough. App.GetBreakable hits, breaks and repairs it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BreakableSettings? Breakable { get; init; }
+    /// <summary>Lets the character of the Animator on this node fall and flinch. App.GetCharacterRagdoll drives it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RagdollSettings? CharacterRagdoll { get; init; }
     public JointSettings? Joint { get; init; }
     public CharacterSettings? Character { get; init; }
     public PathSettings? Path { get; init; }
@@ -96,6 +99,12 @@ public sealed record NodeComponents
     public CameraShakeSourceSettings? CameraShakeSource { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PhotoModeSettings? PhotoMode { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DialogueSettings? Dialogue { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SubtitlesSettings? Subtitles { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CutsceneSettings? Cutscene { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Camera2DSettings? Camera2D { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -231,6 +240,21 @@ public sealed record UiWidgetSettings
     /// <summary>Shows a touch stick or button only where there is a touch screen.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool TouchOnly { get; init; }
+    /// <summary>
+    /// A key of the string tables (<see cref="Localization"/>) whose text takes the place of <see cref="Text"/> and follows
+    /// the language of the game. The tooltip, the placeholder and the picture have one of their own.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TextKey { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TooltipKey { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PlaceholderKey { get; init; }
+    /// <summary>A key whose asset is the picture in each language.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ImageKey { get; init; }
+
+    internal bool HasKeys => TextKey is not null || TooltipKey is not null || PlaceholderKey is not null || ImageKey is not null;
 }
 
 public enum PathGeometry { None, Strip, Road, Tube, Deform }

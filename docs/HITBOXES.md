@@ -47,6 +47,8 @@ if (App.Hitboxes.Raycast(muzzle, direction, range, out var hit, new HitboxFilter
 
 A character controller or a body around the character is a wall too: give it a layer that the physics ray leaves out.
 
+A character with a [Ragdoll](RAGDOLLS.md#hits) flinches where it was hit: `App.GetCharacterRagdoll(hit.Node)?.Hit(hit, direction * 12)`.
+
 ## When the bones are right
 
 A query sees the bones where they are at that moment. In `Update` the clips have moved for this frame, but constraints and spring bones have not. Shoot in `LateUpdate` to hit exactly what the frame shows.

@@ -14,7 +14,8 @@ internal sealed class WorldTextBatcher
         Vector4 Origin, Vector4 Across, Vector4 Down, Vector4 Uv,
         Vector4 Color, Vector4 OutlineColor, Vector4 ShadowColor, Vector4 Style);
 
-    internal readonly record struct Batch(WorldTextFont Font, int First, int Count, bool OnTop);
+    /// <param name="Page">The texture of characters the font's atlas does not have, or null for the atlas.</param>
+    internal readonly record struct Batch(WorldTextFont Font, int First, int Count, bool OnTop, Texture? Page = null);
 
     private readonly record struct Label(WorldText Text, WorldTextBasis Basis, float Depth);
 
@@ -29,6 +30,24 @@ internal sealed class WorldTextBatcher
 
     internal List<GlyphInstance> Glyphs { get; } = [];
     internal List<Batch> Batches { get; } = [];
+
+    /// <summary>
+    /// Makes the characters of the visible texts and their textures. The renderer calls it once a frame before it records
+    /// anything, since the pictures of mirrors and views are prepared after the uploads.
+    /// </summary>
+    /// <param name="use">Receives each texture with added characters.</param>
+    internal static void AddGlyphs(ReadOnlySpan<WorldText> texts, HashSet<WorldTextFont> begun, Action<Texture> use)
+    {
+        begun.Clear();
+        foreach (var text in texts)
+            if (begun.Add(text.Font)) text.Font.BeginFrame();
+        foreach (var text in texts)
+        {
+            if (!text.IsVisible()) continue;
+            foreach (var placed in text.Layout().Glyphs)
+                if (text.Font.GetGlyph(placed.Rune).Page is { } page) use(page);
+        }
+    }
 
     internal void Prepare(Camera camera, uint viewportHeight, ReadOnlySpan<WorldText> texts)
     {
@@ -62,6 +81,7 @@ internal sealed class WorldTextBatcher
         if (labels.Count == 0) return;
         labels.Sort(static (a, b) => b.Depth.CompareTo(a.Depth));
         var first = Glyphs.Count;
+        Texture? page = null;
         foreach (var (text, basis, _) in labels)
         {
             var block = text.Layout();
@@ -72,8 +92,13 @@ internal sealed class WorldTextBatcher
             var style = new Vector4(outline, shadow.X, shadow.Y, 0);
             foreach (var placed in block.Glyphs)
             {
-                var glyph = font.GetGlyph(placed.Character);
+                var glyph = font.GetGlyph(placed.Rune);
                 if (glyph.Width == 0) continue;
+                if (glyph.Page != page)
+                {
+                    EndBatch();
+                    page = glyph.Page;
+                }
                 var origin = basis.At(placed.X - anchor + glyph.OffsetX / WorldTextFont.RasterSize,
                     placed.Y + glyph.OffsetY / WorldTextFont.RasterSize);
                 Glyphs.Add(new GlyphInstance(new Vector4(origin, 0),
@@ -83,6 +108,12 @@ internal sealed class WorldTextBatcher
             }
         }
         labels.Clear();
-        if (Glyphs.Count > first) Batches.Add(new Batch(font, first, Glyphs.Count - first, onTop));
+        EndBatch();
+
+        void EndBatch()
+        {
+            if (Glyphs.Count > first) Batches.Add(new Batch(font, first, Glyphs.Count - first, onTop, page));
+            first = Glyphs.Count;
+        }
     }
 }

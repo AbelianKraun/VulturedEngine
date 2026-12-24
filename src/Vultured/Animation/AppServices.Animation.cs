@@ -24,6 +24,14 @@ public sealed partial class AppServices
     }
 
     /// <summary>
+    /// A state machine of the project (<c>.animator</c>), for <see cref="Animator.SetController(AnimatorController)"/>. The same
+    /// key gives the same one. Change it with <c>with</c>: that makes a copy and leaves the others as they are.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The file is not an animator controller.</exception>
+    public AnimatorController LoadAnimatorController(string key) => _scene.ResolveAnimatorController?.Invoke(key)
+        ?? throw new FileNotFoundException($"There is no animator controller '{key}'.", key);
+
+    /// <summary>
     /// The Sprite animator of <paramref name="node"/>, or null when it has none: its clips, the one that plays, the speed
     /// and the flips. Add one by assigning <see cref="NodeComponents.SpriteAnimator"/> beside a Sprite.
     /// </summary>
@@ -48,7 +56,8 @@ public sealed partial class AppServices
         foreach (var (node, animator) in _advancing)
         {
             // A script finds the foot where the step sounds, also when nobody sees it.
-            if (animator.RaisedEvents.Count > 0 && animator.UpdateState == AnimatorUpdate.Culled && _scene.Animation.HasScript(node)) animator.Refresh(springs: false);
+            if ((animator.RaisedEvents.Count > 0 || animator.StateChanges.Count > 0) && animator.UpdateState == AnimatorUpdate.Culled && _scene.Animation.HasScript(node)) animator.Refresh(springs: false);
+            Tell(node, animator.StateChanges);
             Raise(node, animator.RaisedEvents);
         }
         _flipping.Clear();
@@ -60,6 +69,17 @@ public sealed partial class AppServices
             animator.Advance(seconds);
         }
         foreach (var (node, animator) in _flipping) Raise(node, animator.RaisedEvents);
+
+        void Tell(Node node, IReadOnlyList<AnimatorStateChange> changes)
+        {
+            if (changes.Count == 0) return;
+            foreach (var script in scripts.On(node).ToArray())
+                for (var index = 0; index < changes.Count && !script.Context.Ending; index++)
+                {
+                    using var _ = ScriptContext.Enter(script.Context);
+                    script.OnAnimationState(changes[index]);
+                }
+        }
 
         void Raise(Node node, IReadOnlyList<AnimationEvent> events)
         {

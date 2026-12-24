@@ -55,6 +55,9 @@ public sealed record CameraSettings
 public sealed record WorldTextSettings
 {
     public string Text { get; init; } = "Text";
+    /// <summary>A key of the string tables (<see cref="Localization"/>) whose text takes the place of <see cref="Text"/> and follows the language of the game.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? TextKey { get; init; }
     public TextAlign Alignment { get; init; }
     public WorldTextOrientation Orientation { get; init; }
     public float Size { get; init; } = 0.5f;

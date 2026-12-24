@@ -104,6 +104,8 @@ internal sealed partial class EditorApp
             case EditorCommand.SnapToSurface: SnapToCursor(); break;
             case EditorCommand.SettleSelection: SettleSelection(); break;
             case EditorCommand.Save: Try(Save); break;
+            case EditorCommand.Undo when _animatorFocused: UndoAnimator(redo: false); break;
+            case EditorCommand.Redo when _animatorFocused: UndoAnimator(redo: true); break;
             case EditorCommand.Undo: Try(() => Undo(redo: false)); break;
             case EditorCommand.Redo: Try(() => Undo(redo: true)); break;
             case EditorCommand.Duplicate: DuplicateSelection(); break;

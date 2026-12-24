@@ -52,13 +52,14 @@ internal sealed partial class EditorApp : Application
 
     /// <param name="console">Receives the log; the caller routes <see cref="Log"/> to it, from before the window opens.</param>
     public EditorApp(Workspace project, string scene, EditorConsole console, ApplicationOptions options,
-        string[]? additive = null, bool playOnStart = false, string? bakeReflections = null) : base(options with { DebugView = null })
+        string[]? additive = null, bool playOnStart = false, string? bakeReflections = null, string? language = null) : base(options with { DebugView = null })
     {
         _console = console;
         _problemFile = new ProblemFile(project);
         _playProblems = new PlayProblems(project, _problems);
         _playOnStart = playOnStart;
         _reflectionOutput = bakeReflections;
+        _previewLanguage = language;
         _project = project;
         OpenProblemFile();
         _projectHeader = project.Settings;
@@ -94,7 +95,7 @@ internal sealed partial class EditorApp : Application
     internal override Time GameTime => _playClock?.Time ?? Time;
     /// <summary>The viewport keeps its own size, and panels share the frame with the game.</summary>
     internal override bool HoldsQuality => true;
-    internal override float? SimulationDelta => _advancePlay ? _playClock?.Time.Delta : null;
+    internal override float? SimulationDelta => _advancePlay && _play?.Sharpening != true ? _playClock?.Time.Delta : null;
     internal override double SimulationSeconds => _playClock?.Time.Total ?? Time.Total;
     internal override bool UseSimulationDeltaForVideos => true;
     internal override void BeginCanvasFrame() { } // The editor chooses whether to retain the paused HUD after reading controls.
@@ -145,6 +146,7 @@ internal sealed partial class EditorApp : Application
             if (!_automated && !_allowClose)
             {
                 CommitTransformDrag();
+                CommitTerrainStroke();
                 if (HasUnsavedScenes)
                 {
                     Window.IsClosing = false;
@@ -177,6 +179,7 @@ internal sealed partial class EditorApp : Application
 
     protected override void OnBeforeUpdate()
     {
+        HideAnimatorPreview();
         FinishBackgroundJob();
         UpdateScriptCompile();
         UpdateSourceControl();
@@ -221,10 +224,13 @@ internal sealed partial class EditorApp : Application
         DrawProblems();
         DrawTests();
         DrawMixer();
+        DrawStrings();
+        DrawDialogue();
         DrawStatus();
         DrawPreferences();
         DrawPlacement();
         DrawFace();
+        DrawAnimator();
         DrawConfirmations();
         DrawProfiler();
         ImGui.PopStyleVar();
@@ -252,8 +258,9 @@ internal sealed partial class EditorApp : Application
             try
             {
                 play.AdvanceLoading();
+                var waiting = play.Sharpening;
                 play.Update(clock.Time);
-                clock.CompleteFrame();
+                if (!waiting) clock.CompleteFrame();
                 if (_playWindow?.QuitRequested == true)
                 {
                     StopPlay();
@@ -288,11 +295,13 @@ internal sealed partial class EditorApp : Application
         }
         SyncSceneViewState();
         SyncPrefabMode();
+        Try(ShowAnimatorPreview);
         PrepareViews();
     }
 
     protected override void OnUnload()
     {
+        HideAnimatorPreview();
         if (_automated && _playInput is { } input)
             Log.Info($"Game cursor: {(input.Captured ? "captured" : "free")}, fullscreen: {(_gameFullscreen.Active ? "on" : "off")}");
         _playInput?.Dispose();
@@ -374,6 +383,7 @@ internal sealed partial class EditorApp : Application
         IReadOnlyList<Node>? nodes = null, bool settingsOnly = false)
     {
         if (settingsOnly && EditingPrefab) throw new InvalidOperationException("Close the prefab to change the settings of a scene.");
+        CommitTerrainStroke();
         var start = Stopwatch.GetTimestamp();
         var before = SceneEditState.Capture(_editScene, nodes, settingsOnly);
         var prefab = EditingPrefab ? _editScene.Root.Children.First(node => !node.Transient).Id : (Guid?)null;
@@ -404,6 +414,8 @@ internal sealed partial class EditorApp : Application
 
     private void Undo(bool redo)
     {
+        // In the middle of a stroke, undo takes that stroke back.
+        CommitTerrainStroke();
         if (redo ? _history.CanRedo : _history.CanUndo)
             JumpHistory(_history.Position + (redo ? 1 : -1));
     }
@@ -411,7 +423,11 @@ internal sealed partial class EditorApp : Application
     private void JumpHistory(int position)
     {
         var start = Stopwatch.GetTimestamp();
-        try { _history.Jump(position, _editScene, Restore); }
+        try { _history.Jump(position, _editScene, Restore, sculpt =>
+        {
+            _editScene.Landscape = _editScene.Landscape! with { Sculpt = sculpt };
+            _graphics.ApplyTerrain(_editScene);
+        }); }
         finally { RecordHistoryTime(start); }
     }
 
@@ -420,7 +436,7 @@ internal sealed partial class EditorApp : Application
 
     private void Restore(string json)
     {
-        ResetAnimationPreview();
+        ResetAnimationPreviews();
         _colliderEdit = null;
         _colliderMeshes.Clear();
         _transformDrag = null;
@@ -431,7 +447,7 @@ internal sealed partial class EditorApp : Application
         try
         {
             _graphics.Bind(restored);
-            _graphics.ApplyTerrain(restored);
+            _graphics.ApplyTerrain(restored, replaces: _editScene);
         }
         catch
         {
@@ -460,7 +476,9 @@ internal sealed partial class EditorApp : Application
 
     private void Save()
     {
+        CommitTerrainStroke();
         if (!_dirty) return;
+        EndAnimatorPreview();
         _revision = _project.Save(_sceneName, _editScene, _revision);
         _history.MarkSaved(_editScene);
         _changedOnDisk = false;
@@ -469,7 +487,7 @@ internal sealed partial class EditorApp : Application
 
     private void Load(string name)
     {
-        ResetAnimationPreview();
+        ResetAnimationPreviews();
         StopAudioPreview();
         var file = _project.Load(name);
         _graphics.Bind(file.Scene);
@@ -530,7 +548,8 @@ internal sealed partial class EditorApp : Application
 
     private void StartPlay()
     {
-        ResetAnimationPreview();
+        CommitTerrainStroke();
+        ResetAnimationPreviews();
         StopAudioPreview();
         UpdateAutosave(force: true);
         var snapshots = CapturePlayScenes();
@@ -572,7 +591,7 @@ internal sealed partial class EditorApp : Application
                 if (_showWind) ShowWind(scene);
                 Renderer.ResetScreenSpaceHistory();
             }, EditorTools.SaveStorage(settings), settings.Layers, settings.Input, actions, window, settings.Audio,
-                settings.Quality?.Over(settings.Options ?? new(), web: false) ?? settings.Options, settings.Quality?.Tiers);
+                settings.Quality?.Over(settings.Options ?? new(), web: false) ?? settings.Options, settings.Quality?.Tiers, localization: _project.ReadLocalization(settings, _previewLanguage));
             _playWindow.Begin(session.Window.Saved);
             _playProblems.Begin(session);
             session.Start(_sceneName, AdditiveSceneFiles().Select(file => file.Name));

@@ -8,12 +8,13 @@ internal sealed partial class EditorTools
     [
         .. InputTools(),
         .. ModelTools(),
+        .. StringTools(),
         Sync("asset_folder_create", "Create a folder within Assets.", false, a =>
         {
             using var locked = project.Lock();
             return new { folder = Assets.NewFolder(a.TextOrNull("folder") ?? "", a.Text("name")) };
         }, [Value("folder", "Parent folder relative to Assets.", false), Value("name", "Folder name.")]),
-        Sync("asset_import_file", "Import a model, image, WAV, video, shader or RAW into an Assets folder and remember its source.", false, a =>
+        Sync("asset_import_file", "Import a model, image, sound, video, shader, font, string table or RAW into an Assets folder and remember its source.", false, a =>
         {
             using var locked = project.Lock();
             return new { asset = Assets.ImportFile(a.Text("source"), a.TextOrNull("folder") ?? "", a.TextOrNull("name"), model: a.TryGetProperty("settings", out _) ? ModelSettings(a, null) : null) };
@@ -40,6 +41,7 @@ internal sealed partial class EditorTools
                 Filter = Choice(a, "filter", current.Filter), Wrap = Choice(a, "wrap", current.Wrap), Mipmaps = a.Flag("mipmaps") ?? current.Mipmaps,
                 WebMaxSize = a.Index("webMaxSize") switch { null => current.WebMaxSize, -1 => null, var size => size },
                 Sprites = a.TryGetProperty("sprites", out var sprites) ? sprites.Deserialize<SpriteImport>(Workspace.Json) : current.Sprites,
+                Streaming = Streaming(a, current.Streaming ?? TextureStreamingSettings.Default),
             };
             Assets.SetImportSettings(key, settings);
             return settings;
@@ -50,6 +52,9 @@ internal sealed partial class EditorTools
             Flag("mipmaps", "Store smaller copies for distant surfaces.", false),
             new("sprites", "object", "Named regions of an image: cellWidth and cellHeight in pixels with optional offsetX, offsetY, spacingX, spacingY, prefix, skipEmpty, "
                 + "pivot and borders, or a regions list of {name, x, y, width, height, pivot, borders}. extrude and padding repack the image with room around each region. Null removes them.", false),
+            Value("streaming", "Automatic, Streamed to keep only the mip levels in view in memory, or Resident to keep all of it.", false),
+            new("streamingPriority", "integer", "Mip levels sharper than other textures when the texture memory runs out, -8 to 8.", false),
+            new("minimumMip", "integer", "The mip level that never leaves memory, 0 to 14; -1 keeps 64 px.", false),
             new("webMaxSize", "integer", "Longest side in a web export, in texels: 0 keeps the full size, -1 restores the automatic limit. Images and models.", false)]),
         Sync("asset_animation_events", "Replace the events of a model's clip. Behaviours on an Animator's node receive them in OnAnimationEvent.", false, a =>
         {
@@ -138,4 +143,11 @@ internal sealed partial class EditorTools
     ];
 
     private static Parameter AssetPath() => Value("asset", "Path relative to Assets, including the extension.");
+
+    private static TextureStreamingSettings? Streaming(JsonElement a, TextureStreamingSettings now)
+    {
+        var changed = new TextureStreamingSettings(Choice(a, "streaming", now.Mode), a.Index("streamingPriority") ?? now.Priority,
+            a.Index("minimumMip") switch { null => now.MinimumMip, < 0 => null, var mip => mip });
+        return changed == TextureStreamingSettings.Default ? null : changed;
+    }
 }

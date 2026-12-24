@@ -163,6 +163,7 @@ internal sealed partial class EditorApp
             ImGui.TextWrapped("Shakes the cameras within Radius, in full within Inner radius. Scripts set it off with App.GetShakeSource(node).Emit().");
         if (current.DataType == typeof(PhotoModeSettings))
             ImGui.TextWrapped("Lets the player stop the game, move the camera, change the look and save pictures and videos. One node of the scene has it. Scripts reach it as App.PhotoMode.");
+        if (StoryEditing.Help(current.DataType) is { } story) ImGui.TextWrapped(story);
         if (current.DataType == typeof(AcousticZoneSettings))
             ImGui.TextWrapped("While the listener is inside, spatial sounds echo and lose their treble. Music and flat sounds stay as they are.");
         if (current.DataType == typeof(PostVolumeSettings))
@@ -242,6 +243,7 @@ internal sealed partial class EditorApp
         if (single && current.Name == "colliders") DrawColliderTools(node, ofBody: false);
         if (single && current.Name == "hitboxes") DrawHitboxTools(node);
         if (single && current.Name == "breakable") DrawBreakableTools(node);
+        if (single && current.Name == "characterRagdoll") DrawRagdollTools(node);
         if (single && current.Name == "rigidBody2D") EditorWidgets.CheckProperty("Collider gizmo", ref _showColliderHandles);
         if (single && node.Components is { Joint2D: { BodyA: null, BodyB: null }, RigidBody2D: null } && current.Name == "joint2D")
             ImGui.TextWrapped("Choose the bodies to join. One body alone is held to the world.");
@@ -298,13 +300,15 @@ internal sealed partial class EditorApp
                     || name is "offset" or "deadZone" or "lookAhead" or "lookAheadLimit" or "lookAheadSmoothing" or "smoothing" && settings["targetNode"] is null
                     || name is "boundsMin" or "boundsMax" && settings["confine"]?.GetValue<bool>() != true);
             case "animator":
-                return !(name == "clipIndex" && settings["blendSpace"] is not null
+                return !(name is "clipIndex" or "blendSpace" or "blendSpaces" or "startTime" or "loop" && settings["controller"] is not null
+                    || name == "clipIndex" && settings["blendSpace"] is not null
                     || name is "rootMotionVertical" or "rootBone" && settings["rootMotion"]?.GetValue<string>() == nameof(RootMotionMode.Off)
                     || name is "rootMotionVertical" && settings["rootMotion"]?.GetValue<string>() == nameof(RootMotionMode.Character));
             case "pointLight" or "spotLight" or "areaLight":
                 return name == "useProfileIntensity" ? settings["profile"]?.GetValue<string>() is { Length: > 0 }
                     : !name.StartsWith("shadow", StringComparison.Ordinal) || settings["castShadows"]?.GetValue<bool>() == true;
             case "cable": return CableEditing.Shows(name, settings);
+            case "dialogue": return StoryEditing.Shows(name, settings);
             case "electricArc":
                 var path = settings["mode"]?.GetValue<string>() == nameof(ElectricArcMode.Path);
                 return !(path && name is "endNode" or "endOffset" or "endNodeOffset"
@@ -409,8 +413,10 @@ internal sealed partial class EditorApp
         if (type.Name == "spriteAnimator" && DrawSpriteAnimatorField(nodes[0], type, field.Name, settings)) return;
         if (type.Name == "hitboxes" && DrawHitboxesField(nodes[0], field.Name, settings)) return;
         if (type.Name == "breakable" && DrawBreakableField(field.Name, settings)) return;
+        if (type.Name == "characterRagdoll" && DrawRagdollField(nodes[0], field.Name, settings)) return;
         if (type.Name == "morphTargets" && DrawMorphTargetsField(field.Name, settings)) return;
         if (type.Name == "springBones" && DrawSpringBonesField(nodes[0], field.Name, settings)) return;
+        if (type.Name is "dialogue" or "subtitles" or "cutscene" && DrawStoryField(nodes[0], type, field.Name, settings)) return;
         if (type.Name == "tilemap" && DrawTilemapField(settings, field.Name)) return;
         if (type.Name is "rigidBody2D" or "joint2D" or "character2D" && DrawPhysics2DField(type, field.Name, settings)) return;
         if (type.Name == "colliders" && field.Name == "shapes")
@@ -508,6 +514,7 @@ internal sealed partial class EditorApp
         "morphTargets" => EditorIcon.Smile,
         "hitboxes" => EditorIcon.PersonStanding,
         "breakable" => EditorIcon.Puzzle,
+        "characterRagdoll" => EditorIcon.Bone,
         "tween" => EditorIcon.Move3d,
         "path" => EditorIcon.Spline,
         "follower" => EditorIcon.Route,
@@ -515,6 +522,9 @@ internal sealed partial class EditorApp
         "widget" => EditorIcon.PanelsTopLeft,
         "saveable" => EditorIcon.Save,
         "photoMode" => EditorIcon.Camera,
+        "dialogue" => EditorIcon.MessageCircle,
+        "subtitles" => EditorIcon.Captions,
+        "cutscene" => EditorIcon.Film,
         _ => EditorIcon.Layers,
     };
 
@@ -784,7 +794,7 @@ internal sealed partial class EditorApp
                     if (EditorWidgets.SelectionRow($"{path.Name}##{path.Id}", value == path.Id.ToString())) settings[name] = path.Id.ToString();
                 ImGui.EndCombo();
             }
-            else if (name is "targetNode" or "subjectNode")
+            else if (name is "targetNode" or "subjectNode" or "actorNode")
             {
                 var target = SceneEditing.Traverse(_editScene.Root).FirstOrDefault(other => other.Id.ToString() == value);
                 if (!EditorWidgets.BeginCombo(label, target?.Name ?? (value is null ? "None" : $"Missing: {value}"))) return;
@@ -792,6 +802,13 @@ internal sealed partial class EditorApp
                 foreach (var candidate in SceneEditing.Traverse(_editScene.Root).Where(other => other != node && other.Parent is not null))
                     if (EditorWidgets.SelectionRow($"{candidate.Name}##{candidate.Id}", candidate == target)) settings[name] = candidate.Id.ToString();
                 ImGui.EndCombo();
+            }
+            else if (name is "textKey" or "tooltipKey" or "placeholderKey" or "imageKey")
+            {
+                var keys = _previewTexts.Keys(assets: name == "imageKey");
+                if (EditorWidgets.AssetPicker(label, "None", ref value, keys, ref _assetPickerSearch, key => _previewTexts.Has(key) ? key : $"{key} (missing)",
+                    _ => name == "imageKey" ? EditorIcon.Image : EditorIcon.Globe, _ => null)) settings[name] = value;
+                ImGui.SetItemTooltip("A key of the string tables, which follows the language of the game. Edit the tables in the Strings panel.");
             }
             else if (name is "text" or "tooltip" or "placeholder" or "file" or "openAction")
             {

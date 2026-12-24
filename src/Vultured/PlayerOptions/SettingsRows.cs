@@ -32,6 +32,9 @@ public abstract class SettingsRow
     /// <summary>Brings the control up to date. False when it needs to be built again.</summary>
     internal virtual bool Refresh() => true;
 
+    /// <summary>A text of the row in the language of the game.</summary>
+    internal string Translate(string part, string own) => Menu.Translate(Key + part, own);
+
     private protected void Follow() => Menu.Refresh();
 }
 
@@ -52,7 +55,7 @@ public sealed class SettingsButton : SettingsRow
     /// <summary>A handler that a behaviour adds goes away with it.</summary>
     public event Action<SettingsButton> Clicked { add => _clicked.Add(value); remove => _clicked.Remove(value); }
 
-    internal override Widget Build() => new Button(Text, () =>
+    internal override Widget Build() => new Button(Menu.Translate(Key + ".button", Text), () =>
     {
         _clicked.Raise(this);
         Follow();
@@ -250,7 +253,7 @@ internal sealed class SettingsRowView : Container
     public bool Refresh()
     {
         var reason = Row.Unavailable?.Invoke();
-        (_label.Text, _hint.Text) = (Row.Label, reason ?? Row.Hint ?? "");
+        (_label.Text, _hint.Text) = (Row.Translate("", Row.Label), reason ?? Row.Translate(".hint", Row.Hint ?? ""));
         _hint.Visible = _hint.Text.Length > 0;
         Visible = Row.Visible;
         Control.Enabled = reason is null;

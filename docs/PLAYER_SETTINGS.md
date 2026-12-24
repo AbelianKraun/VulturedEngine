@@ -51,13 +51,13 @@ If another action uses the control, the menu asks: swap the two, use it for both
 public override void Start()
 {
     var menu = App.SettingsMenu;
-    menu.Section(SettingsMenu.Accessibility).AddToggle("subtitles", "Subtitles", value: true).Changed += on => ShowSubtitles(on);
+    menu.Section(SettingsMenu.Accessibility).AddToggle("arrows", "Direction arrows", value: true).Changed += on => ShowArrows(on);
 
     var game = menu.Section("Game");
     game.AddChoice("difficulty", "Difficulty", ["Easy", "Normal", "Hard"], value: 1);
     game.AddSlider("fov", "Field of view", 60, 110, 75, step: 5).Format = value => $"{value}°";
     game.AddButton("credits", "Credits", "Show", ShowCredits);
-    ShowSubtitles(menu.Get("subtitles", true));
+    ShowArrows(menu.Get("arrows", true));
 }
 ```
 
@@ -66,7 +66,7 @@ public override void Start()
 - Rows stay for the whole game. Adding a key again replaces the row and keeps its value, so a script may add them in every scene.
 - `Find(key)` returns a row, of the menu or your own, to change its `Label`, `Hint`, `Visible` or `Unavailable`. `Section(name).Remove(key)` and `RemoveSection(name)` take rows and pages out.
 
-The engine has no subtitles, so the menu has no row for them. The first row above is how a game adds one; draw the text in the size `App.Options.TextScale` asks for.
+The rows for [subtitles](DIALOGUE.md#subtitles) are there already.
 
 ## Change the look
 
@@ -91,6 +91,7 @@ App.SettingsMenu.Built += dialog => dialog.Skin = wood;
 | `AutoQuality`, `TargetFrameRate` | Lowers and raises the picture to [hold a frame rate](QUALITY.md#hold-a-frame-rate), off by default |
 | `MouseSensitivity`, `GamepadSensitivity`, `InvertLookY` | Apply to actions with the role **Look** |
 | `ToggleHolds` | Actions with the role **Hold** stay down after a press until the next one |
+| `Subtitles`, `SubtitleSize`, `SubtitleBackground`, `SubtitleNames` | Whether [subtitles](DIALOGUE.md#subtitles) show, their size on top of `TextScale`, the darkness behind them and the names of the speakers |
 
 Setting a value applies and saves it, `Changed` reports it and `Reset()` goes back to the project's defaults. The options never change the scene: `Scene.Rendering` keeps what you authored.
 
@@ -113,6 +114,10 @@ They are what a new player finds. A player's own choices win over them. A determ
 Gamepads work any dialog or open list of `App.Gui`. While one is up, the pad's buttons and sticks read as untouched in `App.Input`, and the button that closed it counts only after it comes up.
 
 For a screen that is not a dialog, such as a title menu, set `App.Gui.GamepadNavigation = true` while it shows. `App.Gui.WantsGamepad` tells whether the GUI has the pads.
+
+## Languages
+
+A game with [string tables](LOCALIZATION.md) in more than one language gets a **Language** row, and keys that start with `settings.` translate the menu itself. See [the settings menu](LOCALIZATION.md#the-settings-menu).
 
 ## In the browser
 

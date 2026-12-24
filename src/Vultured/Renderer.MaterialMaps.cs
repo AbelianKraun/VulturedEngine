@@ -21,13 +21,14 @@ public sealed unsafe partial class Renderer
         _usedSwaps.Clear();
         foreach (ref var item in CollectionsMarshal.AsSpan(items))
         {
+            if (_streamedSlots.Count > 0) RefreshStreamed(item.Material.Root);
             if (item.Swapped is not { } swapped || item.Material.ViewImage is not null || !CanBind(swapped.Maps)) continue;
             var key = (item.Material.Root, swapped.Maps);
             _swappedTextures.TryGetValue(key, out var textures);
-            if (textures is null || textures.Version != key.Root.TextureVersion)
+            if (textures is null || textures.Version != key.Root.TextureVersion + Revisions(swapped.Maps))
             {
                 if (textures is not null) ReleaseSet(textures.Set);
-                _swappedTextures[key] = textures = new(CreateSwappedSet(key.Root, swapped.Maps), key.Root.TextureVersion);
+                _swappedTextures[key] = textures = new(CreateSwappedSet(key.Root, swapped.Maps), key.Root.TextureVersion + Revisions(swapped.Maps));
             }
             _usedSwaps.Add(key);
             item = item with { Textures = textures };
@@ -64,7 +65,7 @@ public sealed unsafe partial class Renderer
 
         void Write(MaterialProperties map, uint binding, Texture? texture, Texture neutral, in MaterialMaps maps)
         {
-            if (maps.Replaces(map)) WriteImage(set, binding, (texture ?? neutral).Sampler, (texture ?? neutral).View);
+            if (maps.Replaces(map)) WriteImage(set, binding, (texture ?? neutral).Sampler, (texture ?? neutral).StreamView);
         }
     }
 }

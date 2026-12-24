@@ -72,6 +72,7 @@ The CLI and MCP commands are `project_quality` and `project_quality_set`. The se
 | `bloom`, `lightShafts`, `depthOfField`, `motionBlur`, `fxaa` | on, off | Post effects. `lightShafts` covers god rays and the lens flare |
 | `fog` | Half, Full | Width and height of the volumetric fog's grid. With Half, [light beams](LIGHT_BEAMS.md) take the samples of their Low quality at most |
 | `lodBias` | 0.25 to 4 | Factor for the distances at which [meshes](MODELS.md#levels-of-detail), terrain, plants and grass get simpler and disappear, and for the update rates of [animators](ANIMATION.md#characters-that-are-far-away-or-not-seen) |
+| `textureMemory` | 64 to 65536 | Megabytes the textures may take before [streaming](TEXTURE_STREAMING.md) drops detail. Low 512, Medium 1536, the others no limit |
 | `animationPoses` | 1 to 10000 | The most characters of a scene that take a new pose in one frame; the others blend until their turn. Low 60, Medium 200, the others no limit |
 
 A player whose saved tier is gone after an update gets the project's default.
@@ -83,7 +84,7 @@ A player whose saved tier is gone after an update gets the project's default.
 
 ## In the browser
 
-Tiers, the automatic mode and the menu work the same. The browser player does not draw ray tracing, shadows of point, spot and area lights, planar mirrors, depth of field, motion blur or plants, and its terrain keeps the same detail in every tier, so those limits have no effect there. Its sun shadow map has 1024 texels before `shadowResolution`.
+Tiers, the automatic mode and the menu work the same. The browser player does not draw ray tracing, shadows of point, spot and area lights, planar mirrors, depth of field, motion blur or plants, does not stream textures, and its terrain keeps the same detail in every tier, so those limits have no effect there. Its sun shadow map has 1024 texels before `shadowResolution`.
 
 A browser does not tell how long the graphics card worked, only how often frames appear. On a 60 Hz display the automatic mode therefore finds out whether there is room by trying, with the waits above between the attempts.
 

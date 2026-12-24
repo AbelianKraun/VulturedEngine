@@ -44,6 +44,13 @@ public abstract class Behaviour
     public virtual void OnAnimationEvent(AnimationEvent marker) { }
 
     /// <summary>
+    /// The state machine of a layer of this node's Animator went to another state. Runs before <see cref="Update"/> and before
+    /// the events of the clips, in the frame that shows the first of the new state. <c>change.Enters("Jump")</c> and
+    /// <c>change.Exits("Air")</c> tell what began and ended.
+    /// </summary>
+    public virtual void OnAnimationState(AnimatorStateChange change) { }
+
+    /// <summary>
     /// Runs when the behaviour is removed or its scene ends. Afterwards its timers end and what it awaits is cancelled.
     /// </summary>
     public virtual void Stop() { }
@@ -73,6 +80,9 @@ public abstract class Behaviour
 
     /// <summary>Pieces came off the Breakable of this node, or what had come off broke again; see <see cref="BreakEvent.From"/>.</summary>
     public virtual void OnBreak(BreakEvent broken) { }
+
+    /// <summary>A <c>do</c> step of this node's dialogue ran, or a Call step of a cutscene that names this node.</summary>
+    public virtual void OnStoryEvent(StoryEvent raised) { }
 
     /// <summary>Whether the script overrides a collision or trigger callback. Physics reports contacts only for nodes that listen.</summary>
     internal bool ListensToContacts => ListensToCollisions || Overrides(nameof(OnTriggerEnter)) || Overrides(nameof(OnTriggerExit));

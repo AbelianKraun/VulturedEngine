@@ -150,19 +150,32 @@ public sealed class SceneGroundMarks
     public void Clear(Vector3 center, float radius)
     {
         if (!(radius > 0) || !float.IsFinite(center.LengthSquared())) return;
+        var point = new Vector2(center.X, center.Z);
+        Clear(point - new Vector2(radius), point + new Vector2(radius), at => Vector2.DistanceSquared(at, point) <= radius * radius);
+    }
+
+    /// <summary>Smooths the ground where the terrain itself moved, which leaves no footprint behind.</summary>
+    internal void ClearMoved(Heightfield field, HeightChange change)
+    {
+        var min = field.Origin + new Vector2(change.Rect.X, change.Rect.Y) * field.CellSize;
+        Clear(min, min + new Vector2(change.Rect.Width - 1, change.Rect.Height - 1) * field.CellSize, at => MathF.Abs(change.Rise(field, at.X, at.Y)) > 0.02f);
+    }
+
+    private void Clear(Vector2 low, Vector2 high, Func<Vector2, bool> gone)
+    {
         var lead = Lead;
         var texel = lead._settings.TexelSize;
         for (var index = lead._order.Count - 1; index >= 0; index--)
         {
             var tile = lead._order[index];
-            Vector2 min = new Vector2(tile.X, tile.Z) * lead.TileWidth, point = new(center.X, center.Z);
-            if (Vector2.DistanceSquared(point, Vector2.Clamp(point, min, min + new Vector2(lead.TileWidth))) > radius * radius) continue;
+            var min = new Vector2(tile.X, tile.Z) * lead.TileWidth;
+            if (min.X > high.X || min.Y > high.Y || min.X + lead.TileWidth < low.X || min.Y + lead.TileWidth < low.Y) continue;
             bool changed = false, left = false;
             for (var i = 0; i < GroundMarkTile.Samples; i++)
             {
                 if (tile.Depth[i] == 0) continue;
                 var at = min + new Vector2(i % GroundMarkTile.Size + 0.5f, i / GroundMarkTile.Size + 0.5f) * texel;
-                if (Vector2.DistanceSquared(at, point) > radius * radius) left = true;
+                if (!gone(at)) left = true;
                 else
                 {
                     tile.Depth[i] = 0;

@@ -77,6 +77,13 @@ try {
         # B lowers the bias of the scene, so the models take simpler levels, and V colours them by level.
         'surfaces-lods-bias' = @('--scene', 'surfaces', '--frames', '90',
             '--input-script', '"wait 0.1;key L down;wait 0.05;key L up;wait 0.2;key B down;wait 0.05;key B up;wait 0.1;key V down;wait 0.05;key V up"')
+        # G flies to the texture hall, whose twelve pictures get 20 MiB: the nearest are sharp and the last ones are not (checked
+        # in the log below).
+        'surfaces-textures' = @('--scene', 'surfaces', '--frames', '90',
+            '--input-script', '"wait 0.1;key G down;wait 0.05;key G up"')
+        # B lowers the memory to 6 MiB, O asks for all of the last picture, J jumps to the far end and V colours by level.
+        'surfaces-textures-budget' = @('--scene', 'surfaces', '--frames', '120',
+            '--input-script', '"wait 0.1;key G down;wait 0.05;key G up;wait 0.1;key B down;wait 0.05;key B up;wait 0.1;key O down;wait 0.05;key O up;wait 0.1;key J down;wait 0.05;key J up;wait 0.1;key V down;wait 0.05;key V up"')
         # F widens the cinema projector from its Behaviour (checked in the log below).
         'lighting'    = @('--scene', 'lighting', '--frames', '90',
             '--input-script', '"wait 0.1;key F down;wait 0.1;key F up"')
@@ -136,6 +143,12 @@ try {
         # N covers the terrain with all sixteen layers.
         'terrain-layers' = @('--scene', 'terrain', '--frames', '90',
             '--input-script', '"wait 0.1;key Number2 down;wait 0.1;key Number2 up;wait 0.1;key N down;wait 0.1;key N up"')
+        # 3 flies to the ground that a Behaviour digs and raises, with a ball that rolls into the crater (checked in the
+        # log below).
+        'terrain-sculpt' = @('--scene', 'terrain', '--frames', '300', '--input-script', '"wait 0.1;key Number3 down;wait 0.1;key Number3 up"')
+        # J takes the digging back and presses a relief into the ground.
+        'terrain-sculpt-stamp' = @('--scene', 'terrain', '--frames', '120',
+            '--input-script', '"wait 0.1;key Number3 down;wait 0.1;key Number3 up;wait 0.8;key J down;wait 0.1;key J up"')
         'physics'     = @('--scene', 'physics', '--frames', '180')
         # C makes the bullet's collision detection continuous, P frees the box from its plane.
         'physics-bodies' = @('--scene', 'physics', '--frames', '180',
@@ -167,6 +180,17 @@ try {
             '"wait 0.1;key R down;wait 0.05;key R up;wait 1.2;key Number8 down;key Number9 down;wait 0.05;key Number8 up;key Number9 up"')
         'physics-breakables-repaired' = @('--scene', 'physics', '--frames', '150', '--input-script',
             '"wait 0.1;key R down;wait 0.05;key R up;wait 1.5;key Number0 down;wait 0.05;key Number0 up"')
+        # Enter opens the training ground, where heavy balls knock two mannequins over and a light one makes the third flinch.
+        # In the second run one of them got up again and 0 shows the bodies and joint limits (both checked in the log below).
+        'physics-ragdolls' = @('--scene', 'physics', '--frames', '70', '--input-script', '"wait 0.1;key Enter down;wait 0.05;key Enter up"')
+        'physics-ragdolls-up' = @('--scene', 'physics', '--frames', '420', '--input-script',
+            '"wait 0.1;key Enter down;wait 0.05;key Enter up;wait 0.1;key Number0 down;wait 0.05;key Number0 up"')
+        # Comma opens the rewind yard, 7 throws a ball at the tower and 8 runs time back; the picture is on the way back, the ball in the air again.
+        'physics-rewind' = @('--scene', 'physics', '--frames', '150', '--input-script',
+            '"wait 0.1;key Comma down;wait 0.05;key Comma up;wait 0.6;key Number7 down;wait 0.05;key Number7 up;wait 1.4;key Number8 down;wait 0.05;key Number8 up"')
+        # Later the tower stands, the game goes on and 9 sends a ghost after the runner (checked in the log below).
+        'physics-rewind-ghost' = @('--scene', 'physics', '--frames', '360', '--input-script',
+            '"wait 0.1;key Comma down;wait 0.05;key Comma up;wait 0.6;key Number7 down;wait 0.05;key Number7 up;wait 1.4;key Number8 down;wait 0.05;key Number8 up;wait 2.9;key Number9 down;wait 0.05;key Number9 up"')
         'animation'   = @('--scene', 'animation', '--frames', '75')
         # T makes the mannequin run and G lets it wave with the upper body (checked in the log below).
         'animation-run' = @('--scene', 'animation', '--frames', '240', '--input-script',
@@ -185,6 +209,10 @@ try {
         # neck and its weights (checked in the log below).
         'animation-face' = @('--scene', 'animation', '--frames', '150', '--input-script',
             '"wait 0.1;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.5;key X down;wait 0.05;key X up"')
+        # C five times looks at the runner whose clips a state machine chooses: N walks, N runs and M jumps, which the picture
+        # catches in the air (checked in the log below).
+        'animation-controller' = @('--scene', 'animation', '--frames', '230', '--input-script',
+            '"wait 0.1;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.2;key N down;wait 0.05;key N up;wait 1.1;key N down;wait 0.05;key N up;wait 1.3;key M down;wait 0.05;key M up"')
         'ui'          = @('--scene', 'ui', '--frames', '60')
         # The GUI widget gallery opened over the hall.
         'ui-gallery'  = @('--scene', 'ui', '--frames', '60',
@@ -208,6 +236,12 @@ try {
             ('"wait 0.1;key Number5 down;wait 0.05;key Number5 up;wait 0.05;key Number5 down;wait 0.05;key Number5 up;wait 0.05;key Number5 down;wait 0.05;key Number5 up;wait 0.05;stick right -1 0;wait 0.52;stick right 0 0;wait 0.05;stick right 0 -1;wait 0.15;stick right 0 0;wait 0.05;pad X down;wait 0.05;pad X up;wait 0.05;' +
             'pad DPadDown down;wait 0.05;pad DPadDown up;wait 0.05;pad DPadRight down;wait 0.05;pad DPadRight up;wait 0.05;pad DPadRight down;wait 0.05;pad DPadRight up;wait 0.05;pad DPadDown down;wait 0.05;pad DPadDown up;wait 0.05;type Ada;wait 0.05;pad B down;wait 0.05;pad B up;wait 0.05;' +
             'stick right 1 0;wait 0.2;stick right 0 0;wait 0.05;stick right 0 1;wait 0.2;stick right 0 0;wait 0.05;pad X down;wait 0.05;pad X up;wait 0.05;pad DPadRight down;wait 0.05;pad DPadRight up;wait 0.05;pad A down;wait 0.05;pad A up;wait 0.05"'))
+        # The ticket board: 6 looks at it and goes on to the next language, and 7 buys tickets. Greek first, then Arabic, which joins
+        # its letters and runs from right to left (checked in the log below).
+        'ui-language' = @('--scene', 'ui', '--frames', '100', '--input-script',
+            '"wait 0.1;key Number6 down;wait 0.05;key Number6 up;wait 0.05;key Number6 down;wait 0.05;key Number6 up;wait 0.05;key Number6 down;wait 0.05;key Number6 up;wait 0.05;key Number6 down;wait 0.05;key Number6 up;wait 0.05;key Number7 down;wait 0.05;key Number7 up;wait 0.05"')
+        'ui-language-rtl' = @('--scene', 'ui', '--frames', '100', '--input-script',
+            '"wait 0.1;key Number6 down;wait 0.05;key Number6 up;wait 0.05;key Number6 down;wait 0.05;key Number6 up;wait 0.05;key Number6 down;wait 0.05;key Number6 up;wait 0.05;key Number6 down;wait 0.05;key Number6 up;wait 0.05;key Number6 down;wait 0.05;key Number6 up;wait 0.05;key Number6 down;wait 0.05;key Number6 up;wait 0.05;key Number7 down;wait 0.05;key Number7 up;wait 0.05;key Number7 down;wait 0.05;key Number7 up;wait 0.05"')
         # The settings menu: the pad turns the music down, the mouse and the keyboard cap the frame rate and put Hop on H, and
         # Escape closes it. H then hops and I opens the menu again (checked in the log below).
         'ui-settings' = @('--scene', 'ui', '--frames', '160', '--input-script',
@@ -215,6 +249,15 @@ try {
         # The accessibility page after high contrast, a colour filter and larger text.
         'ui-settings-contrast' = @('--scene', 'ui', '--frames', '120', '--input-script',
             '"wait 0.1;key I down;wait 0.05;key I up;wait 0.05;mouse 515 132;button left down;wait 0.05;button left up;wait 0.05;mouse 592 216;button left down;wait 0.05;button left up;wait 0.05;key Down down;wait 0.05;key Down up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;key Down down;wait 0.05;key Down up;wait 0.05;key Down down;wait 0.05;key Down up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;key Up down;wait 0.05;key Up up;wait 0.05;key Up down;wait 0.05;key Up up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;key Down down;wait 0.05;key Down up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05"')
+        # 0 walks up to the guard at the bridge and E starts his dialogue. Enter shows the rest of a line and goes on, which cuts
+        # to the gate for the answers; the second one is under the pad's focus.
+        'ui-dialogue' = @('--scene', 'ui', '--frames', '150', '--input-script',
+            '"wait 0.1;key Number0 down;wait 0.05;key Number0 up;wait 0.1;key E down;wait 0.05;key E up;wait 0.1;key Enter down;wait 0.05;key Enter up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;pad A down;wait 0.05;pad A up;wait 0.05;pad A down;wait 0.05;pad A up;wait 0.05;pad A down;wait 0.05;pad A up;wait 0.6;pad DPadDown down;wait 0.05;pad DPadDown up;wait 0.05"')
+        # The keyboard's 1 pays, and the dialogue calls the script that raises the bar (checked in the log below).
+        'ui-dialogue-paid' = @('--scene', 'ui', '--frames', '180', '--input-script',
+            '"wait 0.1;key Number0 down;wait 0.05;key Number0 up;wait 0.1;key E down;wait 0.05;key E up;wait 0.1;key Enter down;wait 0.05;key Enter up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;type 1;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.9"')
+        # The cutscene: black bars, a camera on its way and the second line as a subtitle.
+        'ui-cutscene' = @('--scene', 'ui', '--frames', '150', '--input-script', '"wait 0.1;key Number8 down;wait 0.05;key Number8 up"')
         'audio'       = @('--scene', 'audio', '--frames', '90')
         # O slides the pane over the radio and back, V talks over the music, P fades the snapshot in, C walks into the cave.
         # The meters in the log must follow (checked below). Deterministic runs mix without a device.
@@ -391,7 +434,7 @@ try {
         $sandboxArgs = @($scenes[$name]) + @('--deterministic', '--screenshot', $shot) + $ExtraArgs
 
         # These write a save slot or settings. Only they get a folder of their own, since the pipeline cache lives there too.
-        $saves = if ($name -in 'scripting-saves', 'post-photo', 'post-photo-clip', 'ui-input', 'ui-settings', 'ui-settings-contrast', 'ui-terminal-monitor') { Join-Path $OutDir 'saves' }
+        $saves = if ($name -in 'scripting-saves', 'post-photo', 'post-photo-clip', 'ui-input', 'ui-settings', 'ui-settings-contrast', 'ui-terminal-monitor', 'ui-dialogue', 'ui-dialogue-paid') { Join-Path $OutDir 'saves' }
         if ($saves) { Remove-Item $saves -Recurse -Force -ErrorAction Ignore }
 
         # The Sandbox occasionally fails to start right after the previous one exited, so retry.
@@ -444,6 +487,13 @@ try {
         }
         if ($name -eq 'animation-face' -and $output -notmatch 'Animation demo: the face looks Surprised, browUp 1\.00, oh 0\.90, smile 0\.00 of 12 targets') {
             Write-Host "FAIL $name : expected the Behaviour to leave the smile for the surprised face"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'animation-controller' -and ($output -notmatch 'Animation demo: runner Idle to Walk, speed > 0\.3' -or
+                $output -notmatch 'Animation demo: runner Walk to Run, speed > 2 ' -or
+                $output -notmatch 'Animation demo: runner Run to Air/Rise, jump is on, grounded is on')) {
+            Write-Host "FAIL $name : expected the parameters of the Behaviour to take the runner from idle through walk and run into the air"
             $failed += $name
             continue
         }
@@ -521,11 +571,25 @@ try {
             $failed += $name
             continue
         }
+        if ($name -like 'physics-ragdolls*' -and ($output -notmatch 'Behaviour made 12 bodies of 75 kg from the model\.' -or
+                $output -notmatch "Heavy ball hit 'Falls' on the \S+ and knocked it over\." -or $output -notmatch "Light ball hit 'Flinches' on the \S+\." -or
+                $output -match "'Falls' is GettingUp\." -or ($name -eq 'physics-ragdolls-up') -ne ($output -match "(?s)'Gets up' is Ragdoll\..*'Gets up' is GettingUp\..*'Gets up' is Animated\."))) {
+            Write-Host "FAIL $name : expected the balls to knock two mannequins over, one of them to get up in the longer run, and the third to flinch"
+            $failed += $name
+            continue
+        }
         if ($name -like 'physics-breakables*' -and ($output -notmatch 'Behaviour cut a pane into 70 pieces, a wall into 90 in 24 chunks and a crate into 24\.' -or
                 $output -notmatch 'pieces came off the Pane in \d+ parts, hit by the Ball\.' -or $output -notmatch 'pieces came off the Wall in \d+ parts, hit by the Ball\.' -or
                 ($name -eq 'physics-breakables-blast') -ne ($output -match 'Behaviour shattered the crate into 24 pieces\.') -or
                 ($name -eq 'physics-breakables-repaired') -ne ($output -match 'Behaviour repaired everything, 0 parts are left\.'))) {
             Write-Host "FAIL $name : expected the ball to break the pane and the wall, and the explosion, the crate and the repair when their keys are pressed"
+            $failed += $name
+            continue
+        }
+        if ($name -like 'physics-rewind*' -and ($output -notmatch 'Rewind demo: [0-6] of 10 crates stand after 1 balls, Behaviour turns time back\.' -or
+                ($name -eq 'physics-rewind-ghost') -ne ($output -match 'Rewind demo: time went back 2\.\d s, 10 of 10 crates stand and 0 balls were thrown\.' -and
+                    $output -match 'Rewind demo: a ghost repeats \d\.\d s of the runner'))) {
+            Write-Host "FAIL $name : expected the ball to knock crates down, time to put all of them back up, and a ghost when 9 is pressed"
             $failed += $name
             continue
         }
@@ -584,6 +648,14 @@ try {
         if (($name -eq 'surfaces-lods' -and $output -notmatch 'Level of detail demo: levels 0 1 2 2 3 4 4, \d+ triangles, bias 1\.') -or
                 ($name -eq 'surfaces-lods-bias' -and $output -notmatch 'Level of detail demo: levels 2 3 4 4 4 4 4, \d+ triangles, bias 0\.25\.')) {
             Write-Host "FAIL $name : expected simpler levels for the models further away"
+            $failed += $name
+            continue
+        }
+
+        if (($name -eq 'surfaces-textures' -and $output -notmatch 'Texture hall demo: levels 0 0 1 1 2 2 2 2 3 3 3 3, 15\.0 of 20 MiB, 12 streamed') -or
+                ($name -eq 'surfaces-textures-budget' -and ($output -notmatch 'Texture hall demo: jumped to the far end, sharp' -or
+                $output -notmatch 'Texture hall demo: levels [\d ]+ 0, \d\.\d of 6 MiB'))) {
+            Write-Host "FAIL $name : expected the nearest textures sharp within the budget, and the requested one whole"
             $failed += $name
             continue
         }
@@ -792,6 +864,17 @@ try {
             $failed += $name
             continue
         }
+        if ($name -eq 'ui-language-rtl' -and $output -notmatch "(?s)Languages: Deutsch, '1 Karte'.*Languages: Polski, '1 bilet'.*right to left True") {
+            Write-Host "FAIL $name : expected the board to go through its languages, with their plural forms"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'ui-dialogue-paid' -and
+            $output -notmatch "(?s)Halt!.*with 3 coins.*answered 'Pay two coins\.'.*Two it is.*talk over, 1 coins left, paid true, gate open") {
+            Write-Host "FAIL $name : expected the answer to take two coins and to open the gate"
+            $failed += $name
+            continue
+        }
         if ($name -eq 'ui-terminal' -and $output -notmatch 'Keypad: code 2580 is right\.') {
             Write-Host "FAIL $name : expected the clicks on the keypad in the scene to enter the code"
             $failed += $name
@@ -812,6 +895,17 @@ try {
         if ($name -eq 'terrain-tunnel' -and ($output -notmatch 'Tunnel: 16 layers, 28 cells cut' -or
                 $output -notmatch 'the ball rolled through the hole and is \d+\.\d m under the hill')) {
             Write-Host "FAIL $name : expected the ball to roll through the hole and under the hill"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'terrain-sculpt' -and ($output -notmatch 'the crater is 6\.0 m deep and the mound \d+\.\d m above it' -or
+                $output -notmatch 'the ball rolled into the crater, \d+\.\d m down\.')) {
+            Write-Host "FAIL $name : expected a crater, a mound and a ball that rolls into the crater"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'terrain-sculpt-stamp' -and $output -notmatch 'pressed rings into the ground, [23]\.\d m high') {
+            Write-Host "FAIL $name : expected the rings pressed into the ground"
             $failed += $name
             continue
         }

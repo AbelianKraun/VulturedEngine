@@ -83,7 +83,7 @@ internal sealed unsafe class RayMaterialTable : IDisposable
         if (_indices.Count == TextureCount) return 0;
         index = (uint)_indices.Count;
         _indices.Add(texture, index);
-        _images[index] = new DescriptorImageInfo(texture.Sampler, texture.View, ImageLayout.ShaderReadOnlyOptimal);
+        _images[index] = new DescriptorImageInfo(texture.Sampler, texture.StreamView, ImageLayout.ShaderReadOnlyOptimal);
         return index;
     }
 

@@ -22,13 +22,27 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
             var map = assets.ReadInputMap(key);
             return new($"Input actions · {map.Sets.Sum(set => set.Actions.Length)} actions in {map.Sets.Length} sets");
         }
+        if (ProjectAssets.IsStringTable(key))
+        {
+            var table = assets.ReadStringTable(key);
+            return new($"String table · {table.Keys.Count()} keys in {string.Join(", ", table.Languages)}");
+        }
+        if (ProjectAssets.IsFont(key)) return new($"Font · {new FileInfo(assets.TextureFile(key)).Length:N0} bytes");
         if (ProjectAssets.IsSurfaceType(key)) return new("Surface type");
         if (ProjectAssets.IsWeatherProfile(key)) return new("Weather profile");
+        if (ProjectAssets.IsAnimatorController(key))
+        {
+            var controller = assets.ReadAnimatorController(key);
+            return new($"Animator controller · {controller.Machines.Sum(item => AnimatorGraph.Of(item.Machine).States.Length)} states, {controller.Parameters.Length} parameters, {controller.Layers.Length + 1} layers");
+        }
+        if (ProjectAssets.IsDialogue(key)) return new($"Dialogue · {assets.ReadDialogue(key, out _).Nodes.Count} nodes");
+        if (ProjectAssets.IsSubtitleTrack(key)) return new($"Subtitles · {assets.ReadSubtitles(key).Cues.Count} cues");
         if (ProjectAssets.IsFracture(key))
         {
             var fracture = assets.ReadFracture(key);
             return new($"Fracture · {fracture.Pieces.Count} pieces{(fracture.Chunks > 1 ? $" in {fracture.Chunks} chunks" : "")}{(fracture.Source is { } mesh ? $" of {mesh}" : "")}");
         }
+        if (ProjectAssets.IsRagdoll(key)) return new($"Ragdoll · {assets.ReadRagdoll(key).Bones.Length} bodies");
         if (ProjectAssets.IsLightProfile(key) || LightProfile.IsBuiltIn(key)) return LightProfileEditing.Preview(assets.ReadLightProfile(key));
         if (ProjectAssets.IsTileset(key)) return new($"Tileset · {assets.ReadTileset(key).Tiles.Length} tiles");
         if (ProjectAssets.IsImage(key) || ProjectAssets.IsSkybox(key))

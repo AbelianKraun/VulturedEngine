@@ -106,6 +106,9 @@ internal sealed class NodeCopy
         VirtualCamera = components.VirtualCamera is { } shot
             ? shot with { FollowNode = Reference(shot.FollowNode), LookAtNode = Reference(shot.LookAtNode), PathNode = Reference(shot.PathNode) } : null,
         PhotoMode = components.PhotoMode is { } photo ? photo with { SubjectNode = Reference(photo.SubjectNode) } : null,
+        Dialogue = components.Dialogue is { } talk ? talk with { ActorNode = Reference(talk.ActorNode) } : null,
+        Cutscene = components.Cutscene is { } cutscene
+            ? cutscene with { Steps = [.. cutscene.Steps.Select(step => step with { TargetNode = Reference(step.TargetNode), ToNode = Reference(step.ToNode) })] } : null,
         Ripple = components.Ripple is { } ripple ? ripple with { WaterNode = Reference(ripple.WaterNode) } : null,
         ElectricArc = components.ElectricArc is { } arc
             ? arc with { EndNode = Reference(arc.EndNode), PathNode = Reference(arc.PathNode) } : null,

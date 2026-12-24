@@ -42,8 +42,80 @@ public static class NavMeshBaker
         if (!(columnsX * columnsZ <= 2_000_000))
             throw new InvalidOperationException("Navigation grid exceeds two million columns. Increase the cell size.");
 
-        var width = (int)columnsX;
-        var depth = (int)columnsZ;
+        var surfaces = Rasterize(triangles, settings, origin, 0, 0, (int)columnsX, (int)columnsZ, token, progress);
+        progress?.Report(0.8f);
+        var radius = Reach(settings);
+        var retained = surfaces.Where(s => radius == 0 || s.Distance >= radius).ToArray();
+        for (var i = 0; i < retained.Length; i++) retained[i].Index = i;
+        var regions = AssignRegions(retained, token);
+        progress?.Report(0.9f);
+        var polygons = new NavPolygon[retained.Length];
+        foreach (var surface in retained)
+        {
+            token.ThrowIfCancellationRequested();
+            polygons[surface.Index] = new(Quad(surface, origin, size), surface.Neighbors.Select(n => n?.Index ?? -1).ToArray(), surface.Region);
+        }
+        var contours = NavMesh.ExtractContours(polygons, token);
+        progress?.Report(1);
+        return new(polygons, regions, contours, origin, size);
+    }
+
+    /// <summary>How many cells from an edge an agent has to stay.</summary>
+    private static double Reach(NavigationBakeSettings settings) => Math.Ceiling(settings.AgentRadius / settings.CellSize - 1e-6f);
+
+    private static Vector3[] Quad(Surface surface, Vector2 origin, float size)
+    {
+        var corner = origin + new Vector2(surface.X, surface.Z) * size;
+        var floor = surface.Floor;
+        var normal = floor.Normal;
+        return [Vertex(0, 0), Vertex(1, 0), Vertex(1, 1), Vertex(0, 1)];
+
+        Vector3 Vertex(float x, float z)
+        {
+            var p = corner + new Vector2(x, z) * size;
+            var y = floor.A.Y - (normal.X * (p.X - floor.A.X) + normal.Z * (p.Y - floor.A.Z)) / normal.Y;
+            return new(p.X, y, p.Y);
+        }
+    }
+
+    /// <summary>
+    /// Bakes a mesh again where the geometry inside a rectangle of the world changed, in a time that goes with the size of the
+    /// rectangle. The mesh keeps its cells; agents on it look for their way again.
+    /// </summary>
+    /// <param name="geometry">Asked for the triangles that touch a rectangle, given as its minimum and maximum X and Z.</param>
+    internal static void Rebake(NavMesh mesh, Func<Vector2, Vector2, IEnumerable<BakeTriangle>> geometry, NavigationBakeSettings settings, Vector2 min, Vector2 max)
+    {
+        if (mesh.CellSize <= 0) return;
+        settings = settings with { CellSize = mesh.CellSize };
+        var size = mesh.CellSize;
+        // What changed decides the links one cell further and the distance to an edge the agent's radius beyond that.
+        var margin = (int)Reach(settings) + 2;
+        int x0 = Cell(min.X - mesh.Origin.X) - margin, z0 = Cell(min.Y - mesh.Origin.Y) - margin;
+        int x1 = Cell(max.X - mesh.Origin.X) + margin, z1 = Cell(max.Y - mesh.Origin.Y) + margin;
+        // The rim of the window looks like an edge, so the window reaches as far again past the cells it replaces.
+        int left = x0 - margin, top = z0 - margin, width = x1 - x0 + 1 + 2 * margin, depth = z1 - z0 + 1 + 2 * margin;
+        var low = mesh.Origin + new Vector2(left, top) * size;
+        var high = low + new Vector2(width, depth) * size;
+        var triangles = geometry(low, high).Where(t => t.Normal != Vector3.Zero && t.Bounds is var box
+            && box.Max.X >= low.X && box.Min.X <= high.X && box.Max.Z >= low.Y && box.Min.Z <= high.Y).ToArray();
+        var reach = Reach(settings);
+        var kept = Rasterize(triangles, settings, mesh.Origin, left, top, width, depth, default, null).Where(s => reach == 0 || s.Distance >= reach).ToArray();
+        var inside = kept.Where(Inside).ToArray();
+        for (var i = 0; i < inside.Length; i++) inside[i].Index = i;
+        var outside = kept.Where(s => !Inside(s)).ToHashSet();
+        mesh.Replace(x0, z0, x1, z1, [.. inside.Select(surface => new NavMesh.Patch(Quad(surface, mesh.Origin, size),
+            [.. surface.Neighbors.Select(n => n?.Index ?? -1)],
+            [.. surface.Neighbors.Select(n => n is not null && outside.Contains(n) ? (Vector3?)NavMesh.Center(Quad(n, mesh.Origin, size)) : null)]))]);
+
+        int Cell(float offset) => (int)MathF.Floor(offset / size);
+        bool Inside(Surface surface) => surface.X >= x0 && surface.X <= x1 && surface.Z >= z0 && surface.Z <= z1;
+    }
+
+    /// <summary>The walkable surfaces of a window of cells, linked, each with its distance to the nearest edge.</summary>
+    private static List<Surface> Rasterize(BakeTriangle[] triangles, NavigationBakeSettings settings, Vector2 origin, int left, int top, int width, int depth,
+        CancellationToken token, IProgress<float>? progress)
+    {
+        var size = settings.CellSize;
         var raster = new List<Span>?[width * depth];
         var slope = MathF.Cos(settings.MaxSlope * MathF.PI / 180);
         for (var index = 0; index < triangles.Length; index++)
@@ -52,16 +124,16 @@ public static class NavMeshBaker
             var triangle = triangles[index];
             var box = triangle.Bounds;
             var walkable = triangle.Normal.Y >= slope;
-            var x0 = Cell(box.Min.X - origin.X - 1e-5f, width);
-            var x1 = Cell(box.Max.X - origin.X, width);
-            var z0 = Cell(box.Min.Z - origin.Y - 1e-5f, depth);
-            var z1 = Cell(box.Max.Z - origin.Y, depth);
+            var x0 = Cell(box.Min.X - origin.X - 1e-5f, left, width);
+            var x1 = Cell(box.Max.X - origin.X, left, width);
+            var z0 = Cell(box.Min.Z - origin.Y - 1e-5f, top, depth);
+            var z1 = Cell(box.Max.Z - origin.Y, top, depth);
             for (var z = z0; z <= z1; z++)
             {
                 token.ThrowIfCancellationRequested();
                 for (var x = x0; x <= x1; x++)
                 {
-                    var corner = origin + new Vector2(x, z) * size;
+                    var corner = origin + new Vector2(left + x, top + z) * size;
                     if (Rasterize(triangle, corner, size, out var low, out var high, out var area))
                     {
                         if (walkable && area <= 1e-10f) continue;
@@ -85,7 +157,7 @@ public static class NavMeshBaker
                 var span = spans[j];
                 var ceiling = j + 1 == count ? float.PositiveInfinity : spans[j + 1].Min;
                 if (!span.Walkable || ceiling - span.Max < settings.AgentHeight) continue;
-                var surface = new Surface(i % width, i / width, span.Max, ceiling, span.Floor);
+                var surface = new Surface(left + i % width, top + i / width, span.Max, ceiling, span.Floor);
                 (columns[i] ??= []).Add(surface);
                 surfaces.Add(surface);
             }
@@ -98,8 +170,8 @@ public static class NavMeshBaker
             for (var side = 0; side < Directions.Length; side++)
             {
                 var (dx, dz) = Directions[side];
-                var x = surface.X + dx;
-                var z = surface.Z + dz;
+                var x = surface.X - left + dx;
+                var z = surface.Z - top + dz;
                 if ((uint)x >= width || (uint)z >= depth || columns[x + z * width] is not { } adjacent) continue;
                 var bestStep = float.PositiveInfinity;
                 foreach (var other in adjacent)
@@ -116,61 +188,10 @@ public static class NavMeshBaker
             for (var side = 0; side < Directions.Length; side++)
                 if (surface.Neighbors[side]?.Neighbors[(side + 2) % 4] != surface) surface.Neighbors[side] = null;
 
-        var radius = Math.Ceiling(settings.AgentRadius / size - 1e-6f);
-        Erode(surfaces, radius, token);
-        var retained = surfaces.Where(s => radius == 0 || s.Distance >= radius).ToArray();
-        for (var i = 0; i < retained.Length; i++) retained[i].Index = i;
-        var regions = AssignRegions(retained, token);
-        progress?.Report(0.9f);
-        var polygons = new NavPolygon[retained.Length];
-        foreach (var surface in retained)
-        {
-            token.ThrowIfCancellationRequested();
-            var corner = origin + new Vector2(surface.X, surface.Z) * size;
-            var floor = surface.Floor;
-            var normal = floor.Normal;
-            Vector3 Vertex(float x, float z)
-            {
-                var p = corner + new Vector2(x, z) * size;
-                var y = floor.A.Y - (normal.X * (p.X - floor.A.X) + normal.Z * (p.Y - floor.A.Z)) / normal.Y;
-                return new(p.X, y, p.Y);
-            }
-            polygons[surface.Index] = new([Vertex(0, 0), Vertex(1, 0), Vertex(1, 1), Vertex(0, 1)],
-                surface.Neighbors.Select(n => n?.Index ?? -1).ToArray(), surface.Region);
-        }
-        var contours = ExtractContours(polygons, token);
-        progress?.Report(1);
-        return new(polygons, regions, contours, origin, size);
+        Erode(surfaces, Reach(settings), token);
+        return surfaces;
 
-        int Cell(float offset, int count) => Math.Clamp((int)MathF.Floor(offset / size), 0, count - 1);
-    }
-
-    private static Vector3[][] ExtractContours(NavPolygon[] polygons, CancellationToken token)
-    {
-        var seen = new bool[polygons.Length * 4];
-        List<Vector3[]> contours = [];
-        for (var polygon = 0; polygon < polygons.Length; polygon++)
-        for (var edge = 0; edge < 4; edge++)
-        {
-            if (polygons[polygon].Neighbors[edge] >= 0 || seen[4 * polygon + edge]) continue;
-            List<Vector3> loop = [];
-            var current = polygon;
-            var side = edge;
-            do
-            {
-                token.ThrowIfCancellationRequested();
-                seen[4 * current + side] = true;
-                loop.Add(polygons[current].Vertices[side]);
-                side = (side + 1) % 4;
-                while (polygons[current].Neighbors[side] is var next && next >= 0)
-                {
-                    current = next;
-                    side = (side + 3) % 4;
-                }
-            } while (!seen[4 * current + side]);
-            contours.Add([.. loop]);
-        }
-        return [.. contours];
+        int Cell(float offset, int first, int count) => Math.Clamp((int)MathF.Floor(offset / size) - first, 0, count - 1);
     }
 
     private static int MergeSpans(List<Span> spans)

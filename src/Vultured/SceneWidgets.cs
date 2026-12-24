@@ -6,7 +6,7 @@ namespace Vultured;
 /// <summary>The GUI widgets of a scene's Widget components, as the desktop and browser players and the editor build them.</summary>
 internal static class SceneWidgets
 {
-    internal static Widget Create(Node node, UiWidgetSettings value, Func<string, Texture?> resolve, SettingsMenu? settings = null)
+    internal static Widget Create(Node node, UiWidgetSettings value, Func<string, Texture?> resolve, SettingsMenu? settings = null, Localization? texts = null)
     {
         var text = value.Text ?? node.Name;
         var skin = value.Skin is { } key && resolve(key) is { } texture
@@ -41,9 +41,33 @@ internal static class SceneWidgets
         widget.Enabled = value.Enabled;
         widget.Visible = node.VisibleInHierarchy;
         widget.Tooltip = value.Tooltip;
+        if (texts is not null) Localize(widget, value, resolve, texts);
         return widget;
 
         static Thickness Thickness(Vector4 v) => new(v.X, v.Y, v.Z, v.W);
+    }
+
+    /// <summary>Gives a widget the texts and the picture of its keys in the language of the game.</summary>
+    internal static void Localize(Widget widget, UiWidgetSettings value, Func<string, Texture?> resolve, Localization texts)
+    {
+        if (value.TextKey is { } key)
+        {
+            var text = texts.Text(key);
+            switch (widget)
+            {
+                case Label label: label.Text = text; break;
+                case Button button: button.Text = text; break;
+                case Checkbox checkbox: checkbox.Text = text; break;
+                case ProgressBar progress: progress.Text = text; break;
+            }
+        }
+        if (value.TooltipKey is { } tooltip) widget.Tooltip = texts.Text(tooltip);
+        if (value.PlaceholderKey is { } placeholder)
+        {
+            if (widget is TextInput input) input.Placeholder = texts.Text(placeholder);
+            else if (widget is Select select) select.Placeholder = texts.Text(placeholder);
+        }
+        if (value.ImageKey is { } picture && widget is Image image && texts.FindAsset(picture) is { } asset) image.Texture = resolve(asset);
     }
 
     /// <summary>

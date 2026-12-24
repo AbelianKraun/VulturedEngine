@@ -454,8 +454,14 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsSurfaceType(asset)) return EditorIcon.Layers;
         if (ProjectAssets.IsWeatherProfile(asset)) return EditorIcon.Droplets;
         if (ProjectAssets.IsFracture(asset)) return EditorIcon.Puzzle;
+        if (ProjectAssets.IsRagdoll(asset)) return EditorIcon.Bone;
+        if (ProjectAssets.IsAnimatorController(asset)) return EditorIcon.GitBranch;
+        if (ProjectAssets.IsDialogue(asset)) return EditorIcon.MessageCircle;
+        if (ProjectAssets.IsSubtitleTrack(asset)) return EditorIcon.Captions;
         if (ProjectAssets.IsLightProfile(asset) || LightProfile.IsBuiltIn(asset)) return EditorIcon.Lightbulb;
         if (ProjectAssets.IsPreset(asset)) return EditorIcon.Settings;
+        if (ProjectAssets.IsStringTable(asset)) return EditorIcon.Globe;
+        if (ProjectAssets.IsFont(asset)) return EditorIcon.Type;
         if (ProjectAssets.IsSkybox(asset)) return EditorIcon.Mountain;
         if (ProjectAssets.IsImage(asset)) return EditorIcon.Image;
         return Path.GetExtension(asset).ToLowerInvariant() switch
@@ -534,6 +540,38 @@ internal sealed partial class EditorApp
                 return key;
             });
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("Clouds, rain, snow, fog, wind, light and sounds of one weather.");
+        if (EditorWidgets.Toolbar(EditorIcon.Globe, "String table", enabled: valid))
+            CreateAsset(name =>
+            {
+                var key = ProjectAssets.InFolder(_assetFolder, name + StringTable.CsvExtension);
+                _assets.WriteStringTable(key, new("en"), overwrite: false);
+                OpenStrings(key);
+                return key;
+            });
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("The game's texts in each of its languages, for App.Localization and the Text key of components.");
+        if (EditorWidgets.Toolbar(EditorIcon.GitBranch, "Animator controller", enabled: valid))
+        {
+            var model = AnimatorCharacter()?.Components?.Animator?.Asset;
+            string? created = null;
+            CreateAsset(name =>
+            {
+                var key = ProjectAssets.InFolder(_assetFolder, name + AnimatorController.Extension);
+                string[] clips = model is null ? [] : [.. _assets.Read(model).Animations.Select(clip => clip.Name)];
+                _assets.WriteAnimatorController(key, AnimatorControllerEditing.Starter(model, clips), overwrite: false);
+                return created = key;
+            });
+            if (created is not null) Try(() => OpenAnimator(created));
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("States and transitions that choose the clips of a character. It starts with the model of the selected Animator.");
+        if (EditorWidgets.Toolbar(EditorIcon.MessageCircle, "Dialogue", enabled: valid))
+            CreateAsset(name =>
+            {
+                var key = ProjectAssets.InFolder(_assetFolder, name + DialogueAsset.Extension);
+                _assets.WriteDialogue(key, DialogueEditing.Starter, overwrite: false);
+                OpenDialogue(key);
+                return key;
+            });
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("Lines, choices, conditions and variables of a conversation.");
         var selected = _selection.Ids.Count == 1 && _selection.Active is { } id ? SceneEditing.Find(_editScene, id) : null;
         var label = selected?.Prefab is null ? "Prefab from selection" : "Variant from selection";
         if (EditorWidgets.Toolbar(EditorIcon.Package, label, enabled: valid && selected?.Parent is not null))
@@ -708,7 +746,9 @@ internal sealed partial class EditorApp
             Report(nodes.Length == 1 ? $"Assigned {DisplayName(Path.GetFileName(key))} to {nodes[0].Name}"
                 : $"Assigned {DisplayName(Path.GetFileName(key))} to {nodes.Length} nodes");
         }
+        else if (ProjectAssets.IsAnimatorController(key)) OpenAnimator(key);
         else if (ProjectAssets.IsPreset(key)) ApplyPreset(ComponentPresets.Read(_assets, key), InspectedNodes());
+        else if (ProjectAssets.IsDialogue(key)) Try(() => OpenDialogue(key));
         else if (ProjectAssets.IsModel(key) || ProjectAssets.IsPrefab(key))
             Mutate("Add " + Path.GetFileName(key), () =>
             {
@@ -753,6 +793,8 @@ internal sealed partial class EditorApp
         ImGui.BeginGroup();
         ImGui.TextWrapped(preview.Details);
         if (ProjectAssets.IsPrefab(key) && EditorWidgets.Action("Open prefab", EditorTone.Primary)) Try(() => OpenPrefab(key));
+        if (ProjectAssets.IsStringTable(key) && EditorWidgets.Action("Edit strings", EditorTone.Primary)) OpenStrings(key);
+        if (ProjectAssets.IsAnimatorController(key) && EditorWidgets.Action("Open in Animator", EditorTone.Primary)) Try(() => OpenAnimator(key));
         if (EditorWidgets.Action("Find references")) Try(() => _assetUsers = _assets.ReferencesTo(key));
         if (_assetUsers is { } users)
         {
@@ -781,6 +823,8 @@ internal sealed partial class EditorApp
         if (_tilesetDraft is not null) DrawTileset(key);
         if (_surfaceTypeDraft is not null) DrawSurfaceType(key);
         if (_weatherProfileDraft is not null) DrawWeatherProfile(key);
+        if (ProjectAssets.IsRagdoll(key)) DrawRagdollAsset(key);
+        DrawStoryAsset(key);
         if (_importDraft is not { } settings) return;
         if (ProjectAssets.IsModel(key)) DrawModelAsset(key);
         else EditorWidgets.Section(EditorIcon.Settings, "Import settings");
@@ -804,6 +848,7 @@ internal sealed partial class EditorApp
             var mipmaps = settings.Mipmaps;
             if (EditorWidgets.CheckProperty("Mipmaps", ref mipmaps)) _importDraft = _importDraft! with { Mipmaps = mipmaps };
         }
+        if (ProjectAssets.IsImage(key)) DrawTextureStreaming(_importDraft!);
         if (ProjectAssets.IsRasterImage(key)) DrawSpriteImport(key);
         if (ProjectAssets.IsImage(key) || ProjectAssets.IsModel(key))
         {
@@ -827,7 +872,7 @@ internal sealed partial class EditorApp
                 {
                     Srgb = _importDraft!.Srgb, Lossless = _importDraft.Lossless, NormalMap = _importDraft.NormalMap,
                     Filter = _importDraft.Filter, Wrap = _importDraft.Wrap, Mipmaps = _importDraft.Mipmaps, WebMaxSize = _importDraft.WebMaxSize,
-                    Sprites = _importDraft.Sprites, Model = _importDraft.Model,
+                    Sprites = _importDraft.Sprites, Model = _importDraft.Model, Streaming = _importDraft.Streaming,
                 };
                 using (_project.Lock()) _assets.SetImportSettings(key, saved);
                 _importDraft = saved;
@@ -899,7 +944,7 @@ internal sealed partial class EditorApp
             replacement.Dispose();
             throw;
         }
-        ResetAnimationPreview();
+        ResetAnimationPreviews();
         var previous = _graphics;
         ClearOverlays();
         _graphicsOwner.Current = replacement;

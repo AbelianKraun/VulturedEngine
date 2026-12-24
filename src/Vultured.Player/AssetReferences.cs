@@ -55,7 +55,7 @@ internal sealed partial class ProjectAssets
         if (Directory.Exists(scenes))
             foreach (var file in Directory.EnumerateFiles(scenes, "*.scene.json")) yield return file;
         foreach (var file in Directory.EnumerateFiles(root, "*" + Workspace.ProjectExtension)) yield return file;
-        foreach (var key in ListFiles().Where(key => IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsTileset(key) || IsSurfaceType(key) || IsWeatherProfile(key))) yield return CheckedPath(key);
+        foreach (var key in ListFiles().Where(key => IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsTileset(key) || IsSurfaceType(key) || IsWeatherProfile(key) || IsDialogue(key) || IsAnimatorController(key))) yield return CheckedPath(key);
         // A model names the project materials that replace its own in its import settings.
         foreach (var key in ListModels())
             if (File.Exists(CheckedPath(key + MetaExtension)) && Workspace.Read(CheckedPath(key + MetaExtension)) is var meta && meta.Contains(MaterialRemapField, StringComparison.Ordinal))
@@ -80,14 +80,14 @@ internal sealed partial class ProjectAssets
         foreach (var file in ReferenceDocuments())
         {
             var found = false;
-            VisitReferences(Workspace.Read(file), value =>
+            VisitDocument(file, Workspace.Read(file), value =>
             {
                 found |= value == key || value == id;
                 return value;
             });
             if (found) result.Add(DocumentName(root, file));
         }
-        result.AddRange(ModelUsers(key).Concat(AtlasUsers(key)).Select(user => "Assets/" + user));
+        result.AddRange(ModelUsers(key).Concat(AtlasUsers(key)).Concat(TablesNaming(key).Select(use => use.Table)).Select(user => "Assets/" + user));
         return result.Order(StringComparer.Ordinal).ToArray();
     }
 
@@ -116,7 +116,7 @@ internal sealed partial class ProjectAssets
         foreach (var file in ReferenceDocuments())
         {
             var document = DocumentName(root, file);
-            VisitReferences(Workspace.Read(file), key =>
+            VisitDocument(file, Workspace.Read(file), key =>
             {
                 var absent = key.StartsWith(GuidPrefix, StringComparison.Ordinal)
                     ? !Guid.TryParse(key.AsSpan(GuidPrefix.Length), out var id) || !index.ContainsKey(id)
@@ -136,11 +136,16 @@ internal sealed partial class ProjectAssets
             var before = Workspace.Read(file);
             var replacement = file.EndsWith(".scene.json", StringComparison.OrdinalIgnoreCase)
                 ? GuidPrefix + id.ToString("D") : destination;
-            var after = VisitReferences(before, value => value == key ? replacement : value);
+            var after = VisitDocument(file, before, value => value == key ? replacement : value);
             if (after != before) edits.Add((file, before, after));
         }
+        foreach (var (name, table) in TablesNaming(key))
+            edits.Add((CheckedPath(name), Workspace.Read(CheckedPath(name)), MoveInTable(name, table, key, destination)));
         return edits;
     }
+
+    private static string VisitDocument(string file, string text, Func<string, string> visit) =>
+        IsDialogue(file) ? VisitVoices(text, visit) : VisitReferences(text, visit);
 
     // Only fields that carry asset keys participate. Names, labels and node IDs are opaque.
     private static string VisitReferences(string json, Func<string, string> visit)
@@ -157,7 +162,7 @@ internal sealed partial class ProjectAssets
                 for (var i = 0; i < list.Count; i++)
                 {
                     if (list[i] is JsonObject item) Walk(item, parent);
-                    else if (parent is "extraAssets" or "clips" && list[i] is JsonValue value && value.TryGetValue<string>(out var key))
+                    else if (parent is "extraAssets" or "clips" or "tables" or "fonts" && list[i] is JsonValue value && value.TryGetValue<string>(out var key))
                     {
                         var updated = visit(key);
                         if (updated != key) { list[i] = updated; changed = true; }
@@ -182,7 +187,8 @@ internal sealed partial class ProjectAssets
                     ("overrides", "albedo" or "emissiveMap" or "normalMap" or "metallicRoughnessMap" or "occlusionMap") or
                     ("surface" or "", "albedo" or "emissiveMap" or "normalMap" or "clearCoatNormalMap" or
                         "metallicRoughnessMap" or "occlusionMap" or "heightMap" or "toonRamp") or
-                    ("water", "flowMap" or "normalMap") or ("animator" or "prefab", "asset") or
+                    ("water", "flowMap" or "normalMap") or ("animator" or "prefab", "asset") or ("animator", "controller") or ("", "previewModel") or
+                    ("dialogue", "asset") or ("subtitles", "track") or ("steps", "dialogue" or "voice") or
                     ("path", "module") or ("audio", "clip") or ("video", "file") or
                     ("particles" or "trail" or "layers", "texture") or
                     ("layers", "normalMap" or "roughnessMap" or "occlusionMap" or "heightMap") or ("decal" or "impactDecal", "albedoTexture" or "normalTexture") or
@@ -204,6 +210,7 @@ internal sealed partial class ProjectAssets
                         MaterialAssets.Prefix + visit(key[MaterialAssets.Prefix.Length..]),
                     // Anything else here is a name that a script registers.
                     ("breakable", "fracture") when IsFracture(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
+                    ("characterRagdoll", "profile") when IsRagdoll(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
                     ("", "impactPrefab" or "breakPrefab" or "footstepPrefab") or ("responses", "prefab") => visit(key),
                     // Anything else here is a name that a script registers.
                     ("body" or "colliders" or "tiles" or "layers" or "breakable", "surface") or ("responses", "a" or "b")

@@ -13,8 +13,17 @@ public sealed partial class SceneRuntime
         // A canvas in the world opens a menu of its own, on itself.
         var canvas = _services.WorldUi.CanvasOf(node, _scene, _services);
         var menu = canvas is null || value.Kind != WidgetKind.SettingsButton ? _services.SettingsMenu : canvas.SettingsMenu;
-        var widget = SceneWidgets.Create(node, value, key => ResolveTexture(key, assets), menu);
+        var widget = SceneWidgets.Create(node, value, key => ResolveTexture(key, assets), menu, _services.Localization);
         SceneWidgets.Attach(node, widget, _application?.Gui.Root, _widgets);
+    }
+
+    /// <summary>The language of the game changed: the components with keys show their texts in it.</summary>
+    private void ShowLanguage(Localization texts)
+    {
+        foreach (var (node, widget) in _widgets)
+            if (node.Components?.Widget is { HasKeys: true } settings) SceneWidgets.Localize(widget, settings, key => ResolveTexture(key, _assets), texts);
+        foreach (var (node, text) in _authoredTexts)
+            if (node.Components?.WorldText?.TextKey is { } key) text.Text = texts.Text(key);
     }
 
     private void AddTween(Node node, TweenSettings value)

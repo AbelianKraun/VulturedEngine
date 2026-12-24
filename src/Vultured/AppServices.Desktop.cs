@@ -60,6 +60,13 @@ public sealed partial class AppServices
     /// <summary>Current ground surface, including any erosion applied to the source heightmap.</summary>
     public Heightfield? TerrainHeightfield => Desktop.Renderer.Terrain?.Heightfield;
     private ITerrainGround? FindGround() => _application?.Renderer.Terrain;
+
+    /// <summary>Takes the static bodies of a placed object along when the ground under it moves. Dynamic ones ride on the ground themselves.</summary>
+    private void MoveBodies(Node node, float rise)
+    {
+        if (node.Components?.Body is not null && _body(node) is { IsStatic: true } body) body.SetPose(body.Position + System.Numerics.Vector3.UnitY * rise, body.Rotation);
+        foreach (var child in node.Children) MoveBodies(child, rise);
+    }
     public Renderer Renderer => Desktop.Renderer;
     /// <summary>Frame timings and independent GPU pass captures for this application.</summary>
     public FrameTimings Profiler { get; }
@@ -68,6 +75,7 @@ public sealed partial class AppServices
     public bool SupportsRayMaterials => _application?.Device.SupportsRayMaterials ?? false;
     /// <summary>Whether this session uses fixed timing for reproducible captures.</summary>
     public bool IsDeterministic => _application?.IsDeterministic ?? false;
+    private TextureStreaming FindTextures() => _application?.Device.Streaming.Api ?? new(null);
 
     public PhysicsWorld Physics => _physics();
     public PhysicsBody? GetBody(Node node) => _body(node);
@@ -190,7 +198,8 @@ public sealed partial class AppServices
     public Texture LoadTexture(string key, bool srgb = true, bool normal = false, TextureSampling? sampling = null)
     {
         using var stream = OpenTextureStream?.Invoke(key, srgb && !normal, normal) ?? OpenAsset(key);
-        return Texture.FromStream(Graphics, stream, srgb && !normal, key, key, sampling: sampling);
+        return Texture.FromStream(Graphics, stream, srgb && !normal, key, key, sampling: sampling,
+            reopen: OpenTextureStream is { } open ? () => open(key, srgb && !normal, normal) : null);
     }
 
     /// <summary>A paintable texture released on exit; the same call works in the browser player.</summary>

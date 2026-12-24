@@ -24,9 +24,17 @@ internal static class BuildDependencies
             Add(c?.Water?.FlowMap, BuildAssetKind.Linear);
             Add(c?.Water?.NormalMap, BuildAssetKind.Linear);
             Add(c?.Animator?.Asset, BuildAssetKind.Native);
+            Add(c?.Animator?.Controller, BuildAssetKind.Raw);
             Add(c?.Path?.Module, BuildAssetKind.Native);
             Add(c?.Audio?.Clip);
             Add(c?.Video?.File);
+            if (c?.Dialogue?.Asset is { Length: > 0 } dialogue) assets.UnionWith(ForDialogue(dialogue, source));
+            Add(c?.Subtitles?.Track, BuildAssetKind.Raw);
+            foreach (var step in c?.Cutscene?.Steps ?? [])
+            {
+                if (step.Dialogue is { Length: > 0 } talk) assets.UnionWith(ForDialogue(talk, source));
+                Add(step.Voice);
+            }
             Add(c?.Particles?.Texture, BuildAssetKind.Color);
             Add(c?.Trail?.Texture, BuildAssetKind.Color);
             Add(c?.Sprite?.Texture, BuildAssetKind.Color);
@@ -44,6 +52,7 @@ internal static class BuildDependencies
             foreach (var profile in new[] { c?.PointLight?.Profile, c?.SpotLight?.Profile })
                 if (profile is not null && !LightProfile.IsBuiltIn(profile)) Add(profile, BuildAssetKind.Raw);
             if (c?.Breakable?.Fracture is { } fracture && ProjectAssets.IsFracture(fracture)) Add(fracture, BuildAssetKind.Raw);
+            if (c?.CharacterRagdoll?.Profile is { } ragdoll && ProjectAssets.IsRagdoll(ragdoll)) Add(ragdoll, BuildAssetKind.Raw);
             Add(c?.PostVolume?.Lut, BuildAssetKind.Color);
             Add(c?.PhotoMode?.Logo, BuildAssetKind.Color);
             foreach (var layer in c?.DynamicLayers?.Layers ?? []) Add(layer.Texture, BuildAssetKind.Color);
@@ -106,6 +115,34 @@ internal static class BuildDependencies
     {
         yield return Reference(key, BuildAssetKind.Raw, source);
         foreach (var sound in source.ReadWeatherProfile(key).Sounds) yield return Reference(sound.Clip, BuildAssetKind.Native, source);
+    }
+
+    /// <summary>A string table and the textures, sounds and other files its languages use.</summary>
+    public static IEnumerable<BuildAsset> ForStringTable(string key, ProjectAssets source)
+    {
+        yield return Reference(key, BuildAssetKind.Raw, source);
+        var table = source.ReadStringTable(key);
+        foreach (var asset in table.Rows.Where(row => row.IsAsset).SelectMany(row => table.Languages.Select(language => row[language])).OfType<string>().Distinct())
+        {
+            yield return Reference(asset, BuildAssetKind.Native, source);
+            if (ProjectAssets.IsImage(asset)) yield return Reference(asset, BuildAssetKind.Color, source);
+        }
+    }
+
+    /// <summary>A dialogue and the voices of its lines.</summary>
+    public static IEnumerable<BuildAsset> ForDialogue(string key, ProjectAssets? source)
+    {
+        yield return Reference(key, BuildAssetKind.Raw, source);
+        // A file that is gone is named by the build when it cooks it.
+        if (source?.Has(key) != true) yield break;
+        foreach (var voice in source.ReadDialogue(key, out _).Voices) yield return Reference(voice, BuildAssetKind.Native, source);
+    }
+
+    /// <summary>A sound and the track of subtitles beside it, which <see cref="Subtitles.PlayClip"/> looks for.</summary>
+    public static IEnumerable<BuildAsset> ForSound(BuildAsset sound, ProjectAssets source)
+    {
+        yield return sound;
+        if (source.TrackBeside(sound.Key) is { } track) yield return Reference(track, BuildAssetKind.Raw, source);
     }
 
     private static IEnumerable<BuildAsset> SurfaceEffectAssets(SurfaceDecal? decal, ProjectAssets? source, params SurfaceSoundSet?[] sets)

@@ -224,6 +224,7 @@ internal sealed class ScriptSession : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         _scheduler.Advance(time.Delta, time.UnscaledDelta);
         Run(static (script, time) => script.Update(time), time);
+        _services?.UpdateStory(time);
         _scene.Timeline?.Advance(_scene, time.Delta);
         if (_streaming is not null || _scene.StreamingZones.Length != 0)
         {
@@ -321,6 +322,18 @@ internal sealed class ScriptSession : IDisposable
         }
     }
 
+    /// <summary>Tells the scripts of a node about a step of a dialogue or a cutscene.</summary>
+    internal void Dispatch(StoryEvent raised)
+    {
+        if (_disposed || raised.Node is not { } node) return;
+        foreach (var script in On(node).ToArray())
+        {
+            if (script.Context.Ending) continue;
+            using var _ = ScriptContext.Enter(script.Context);
+            script.OnStoryEvent(raised);
+        }
+    }
+
     private void Report(Touch touch, Node? node, Node? other, bool flipped)
     {
         if (node is null || node == other || (touch.IsTrigger && other is null)
@@ -350,6 +363,7 @@ internal sealed class ScriptSession : IDisposable
         _disposed = true;
         for (var index = _running.Count - 1; index >= 0; index--)
             if (_running[index] is { } script) Stop(script);
+        _services?.EndStory();
         _running.Clear();
         _contactScripts.Clear();
         _scheduler.Close();

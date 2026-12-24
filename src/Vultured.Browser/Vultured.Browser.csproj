@@ -35,7 +35,7 @@
                       ../Vultured/Audio/MusicPlayer.cs;
                       ../Vultured/Audio/SceneAudio.cs;
                       ../Vultured/Audio/AppServices.Audio.cs" />
-    <Compile Include="../Vultured/Tilemaps/*.cs;../Vultured/Surfaces/*.cs;../Vultured/Breakables/*.cs;../Vultured/Physics2D/*.cs;../Vultured/Lights2D/*.cs;../Vultured/Physics/CharacterJumpWindow.cs" />
+    <Compile Include="../Vultured/Tilemaps/*.cs;../Vultured/Surfaces/*.cs;../Vultured/Breakables/*.cs;../Vultured/Recording/*.cs;../Vultured/Ragdolls/*.cs;../Vultured/Physics2D/*.cs;../Vultured/Lights2D/*.cs;../Vultured/Physics/CharacterJumpWindow.cs" />
     <Compile Include="../Vultured/Audio/WavFile.cs;
                       ../Vultured/Audio/AudioAttenuation.cs;
                       ../Vultured/Audio/WeatherThunder.cs;
@@ -43,8 +43,16 @@
                       ../Vultured/Ui2D/CanvasGeometry.cs;
                       ../Vultured/Ui2D/OpenTypeKerning.cs;
                       ../Vultured/Ui2D/TextLayout.cs;
+                      ../Vultured/Ui2D/TextShaping.cs;
+                      ../Vultured/Ui2D/TextDirection.cs;
+                      ../Vultured/Ui2D/ArabicJoining.cs;
+                      ../Vultured/Ui2D/FontFace.cs;
+                      ../Vultured/Ui2D/FontFallbacks.cs;
+                      ../Vultured/Ui2D/GlyphPages.cs;
                       ../Vultured/Audio/ToneSynth.cs;
                       ../Vultured/Baking/NavMesh.cs;
+                      ../Vultured/Baking/NavMesh.Patch.cs;
+                      ../Vultured/Baking/NavMeshBaker.cs;
                       ../Vultured/Baking/BakeGeometry.cs;
                       ../Vultured/Baking/OcclusionBake.cs;
                       ../Vultured/Baking/LightmapBaker.cs" />
@@ -64,6 +72,7 @@
                       ../Vultured/Physics/Vehicles/VehicleDescription.cs;
                       ../Vultured/Physics/FixedTimestep.cs;
                       ../Vultured/Fluids/*.cs;
+                      ../Vultured/Story/*.cs;
                       ../Vultured/DynamicLayers/*.cs;
                       ../Vultured/DynamicTexture.cs;
                       ../Vultured/Video/WebVideoClock.cs;
@@ -73,7 +82,7 @@
                       ../Vultured/TexturePaint.cs;
                       ../Vultured/ForceZone.cs;
                       ../Vultured/ForceZoneSettings.cs;
-                      ../Vultured/Wind/*.cs;../Vultured/GroundMarks/*.cs;../Vultured/Weather/*.cs;
+                      ../Vultured/Wind/*.cs;../Vultured/GroundMarks/*.cs;../Vultured/Weather/*.cs;../Vultured/Localization/*.cs;
                       ../Vultured/Cables/*.cs;
                       ../Vultured/PosedMesh.cs;../Vultured/SkinBounds.cs;
                       ../Vultured/WorldUi/WorldCanvas.cs;
@@ -98,6 +107,7 @@
                       ../Vultured/TextureMapping.cs;
                       ../Vultured/DebugDraw.cs;
                       ../Vultured/Terrain/HeightmapGenerator.cs;
+                      ../Vultured/Terrain/HeightmapLoader.cs;
                       ../Vultured/AnimatorSettings.cs;
                       ../Vultured/Animator.cs;
                       ../Vultured/ModelInstance.cs;
@@ -106,6 +116,10 @@
                       ../Vultured/Terrain/TerrainOptions.cs;
                       ../Vultured/ProbeGrid.cs;
                       ../Vultured/Terrain/Heightfield.cs;
+                      ../Vultured/Terrain/Heightfield.Sculpt.cs;
+                      ../Vultured/Terrain/HeightmapWriter.cs;
+                      ../Vultured/Terrain/TerrainBrush.cs;
+                      ../Vultured/Terrain/TerrainSculpt.cs;
                       ../Vultured/Terrain/TerrainErosion.cs;
                       ../Vultured/Terrain/TerrainScatter.cs;
                       ../Vultured/Terrain/Vegetation.cs;
@@ -124,6 +138,7 @@
                       ../Vultured/Camera.cs;
                       ../Vultured/CloudHistory.cs;
                       ../Vultured/CookedTexture.cs;
+                      ../Vultured/Streaming/TextureStreaming.cs;../Vultured/Streaming/TextureStreamingSettings.cs;../Vultured/Streaming/TextureBudget.cs;../Vultured/Streaming/MeshTexelDensity.cs;
                       ../Vultured/CubeTexture.cs;
                       ../Vultured/LayerCache.cs;
                       ../Vultured/Decals.cs;

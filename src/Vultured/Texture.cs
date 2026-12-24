@@ -8,17 +8,33 @@ public unsafe partial class Texture : IDisposable
 {
     private protected GraphicsDevice _gd;
     private Image _image;
+    private ImageView _view;
     private GpuAllocation _allocation;
     /// <summary>What a texture created without a device needs to create its image when a renderer first binds it.</summary>
     private (ImageUsageFlags Usage, string Name)? _deferred;
     private (ImageUsageFlags Usage, string Name) _creation;
 
-    public ImageView View { get; private set; }
+    /// <summary>The whole image. A texture that streams loads the rest of itself first and streams no more.</summary>
+    public ImageView View
+    {
+        get
+        {
+            KeepWhole("Something other than a material reads it.");
+            return _view;
+        }
+    }
     public Sampler Sampler { get; private set; }
     /// <summary>Asset key <see cref="SceneSerializer"/> saves for lights that use this texture; <see cref="FromFile"/> sets the path.</summary>
     public string? Key { get; set; }
 
-    internal Image Image => _image;
+    internal Image Image
+    {
+        get
+        {
+            KeepWhole("Something other than a material reads it.");
+            return _image;
+        }
+    }
     public int Width { get; }
     public int Height { get; }
     public uint MipLevels { get; }
@@ -30,7 +46,7 @@ public unsafe partial class Texture : IDisposable
     /// </summary>
     public SpriteSheet? Sprites { get; set; }
     public Format PixelFormat { get; }
-    /// <summary>Device-local bytes allocated for the image, including Vulkan padding.</summary>
+    /// <summary>Device-local bytes allocated for the mip levels in memory, including Vulkan padding.</summary>
     public ulong GpuBytes => _allocation.Size;
     internal bool IsDisposed { get; private set; }
     internal bool CanBind(GraphicsDevice device)
@@ -63,7 +79,7 @@ public unsafe partial class Texture : IDisposable
     {
         if (IsDisposed || _deferred is not null || !_detachable) return;
         DestroyImage();
-        View = default;
+        _view = default;
         Sampler = default;
         _deferred = _creation;
     }
@@ -123,8 +139,9 @@ public unsafe partial class Texture : IDisposable
 
     /// <param name="gd">Null defers the image until a renderer binds the texture (see <see cref="Attach"/>).</param>
     private protected Texture(GraphicsDevice? gd, int width, int height, Format format, ImageUsageFlags usage,
-        TextureSampling sampling, string? name, int? rgbaLength = null, uint? storedMipLevels = null)
+        TextureSampling sampling, string? name, int? rgbaLength = null, uint? storedMipLevels = null, StreamedLevels? streaming = null)
     {
+        Streaming = streaming;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         if (rgbaLength is int length && (ulong)length != (ulong)width * (ulong)height * 4)
@@ -150,15 +167,40 @@ public unsafe partial class Texture : IDisposable
     private void CreateImage(GraphicsDevice gd, ImageUsageFlags usage, string name)
     {
         _creation = (usage, name);
+        var vk = gd.Vk;
+        // A streamed texture starts with its smallest levels.
+        (_image, _allocation, _view) = MakeImage(gd, usage, name, Streaming?.Tail ?? 0);
+        try
+        {
+            Sampler = MakeSampler(gd, name);
+        }
+        catch
+        {
+            FreeImage(gd, _image, _allocation, _view);
+            throw;
+        }
+    }
+
+    private static void FreeImage(GraphicsDevice gd, Image image, GpuAllocation allocation, ImageView view)
+    {
+        gd.Vk.DestroyImageView(gd.Device, view, null);
+        gd.Vk.DestroyImage(gd.Device, image, null);
+        gd.Allocator.Free(allocation);
+    }
+
+    /// <summary>An image of the levels from <paramref name="first"/> down, whose memory holds nothing yet. Any thread can make one.</summary>
+    private (Image, GpuAllocation, ImageView) MakeImage(GraphicsDevice gd, ImageUsageFlags usage, string name, int first)
+    {
         var format = PixelFormat;
         var vk = gd.Vk;
+        var levels = MipLevels - (uint)first;
         var imageInfo = new ImageCreateInfo
         {
             SType = StructureType.ImageCreateInfo,
             ImageType = ImageType.Type2D,
             Format = format,
-            Extent = new Extent3D((uint)Width, (uint)Height, 1),
-            MipLevels = MipLevels,
+            Extent = new Extent3D((uint)CookedTexture.Dimension(Width, first), (uint)CookedTexture.Dimension(Height, first), 1),
+            MipLevels = levels,
             ArrayLayers = 1,
             Samples = SampleCountFlags.Count1Bit,
             Tiling = ImageTiling.Optimal,
@@ -166,61 +208,63 @@ public unsafe partial class Texture : IDisposable
             SharingMode = SharingMode.Exclusive,
             InitialLayout = ImageLayout.Undefined,
         };
-        vk.CreateImage(gd.Device, in imageInfo, null, out _image).ThrowOnError("vkCreateImage");
+        vk.CreateImage(gd.Device, in imageInfo, null, out var image).ThrowOnError("vkCreateImage");
+        GpuAllocation allocation = default;
         var allocated = false;
         try
         {
-            gd.SetName(_image, name);
+            gd.SetName(image, name);
 
-            vk.GetImageMemoryRequirements(gd.Device, _image, out var requirements);
-            _allocation = gd.Allocator.Allocate(requirements, MemoryPropertyFlags.DeviceLocalBit, linear: false);
+            vk.GetImageMemoryRequirements(gd.Device, image, out var requirements);
+            allocation = gd.Allocator.Allocate(requirements, MemoryPropertyFlags.DeviceLocalBit, linear: false);
             allocated = true;
-            vk.BindImageMemory(gd.Device, _image, _allocation.Memory, _allocation.Offset).ThrowOnError("vkBindImageMemory");
+            vk.BindImageMemory(gd.Device, image, allocation.Memory, allocation.Offset).ThrowOnError("vkBindImageMemory");
 
             var viewInfo = new ImageViewCreateInfo
             {
                 SType = StructureType.ImageViewCreateInfo,
-                Image = _image,
+                Image = image,
                 ViewType = ImageViewType.Type2D,
                 Format = format,
-                SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, MipLevels, 0, 1),
+                SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, levels, 0, 1),
             };
             vk.CreateImageView(gd.Device, in viewInfo, null, out var view).ThrowOnError("vkCreateImageView");
-            View = view;
             gd.SetName(view, $"{name} view");
-
-            var filter = Sampling.Filter == TextureFilter.Point ? Filter.Nearest : Filter.Linear;
-            var addressMode = Sampling.Wrap switch
-            {
-                TextureWrap.Clamp => SamplerAddressMode.ClampToEdge,
-                TextureWrap.Mirror => SamplerAddressMode.MirroredRepeat,
-                _ => SamplerAddressMode.Repeat,
-            };
-            var samplerInfo = new SamplerCreateInfo
-            {
-                SType = StructureType.SamplerCreateInfo,
-                MagFilter = filter,
-                MinFilter = filter,
-                MipmapMode = filter == Filter.Nearest ? SamplerMipmapMode.Nearest : SamplerMipmapMode.Linear,
-                AddressModeU = addressMode,
-                AddressModeV = addressMode,
-                AddressModeW = addressMode,
-                AnisotropyEnable = MipLevels > 1 && filter == Filter.Linear && gd.MaxAnisotropy > 1,
-                MaxAnisotropy = gd.MaxAnisotropy,
-                MaxLod = MipLevels > 1 ? Vk.LodClampNone : 0,
-            };
-            vk.CreateSampler(gd.Device, in samplerInfo, null, out var sampler).ThrowOnError("vkCreateSampler");
-            Sampler = sampler;
-            gd.SetName(sampler, $"{name} sampler");
+            return (image, allocation, view);
         }
         catch
         {
-            if (Sampler.Handle != 0) vk.DestroySampler(gd.Device, Sampler, null);
-            if (View.Handle != 0) vk.DestroyImageView(gd.Device, View, null);
-            vk.DestroyImage(gd.Device, _image, null);
-            if (allocated) gd.Allocator.Free(_allocation);
+            vk.DestroyImage(gd.Device, image, null);
+            if (allocated) gd.Allocator.Free(allocation);
             throw;
         }
+    }
+
+    private Sampler MakeSampler(GraphicsDevice gd, string name)
+    {
+        var filter = Sampling.Filter == TextureFilter.Point ? Filter.Nearest : Filter.Linear;
+        var addressMode = Sampling.Wrap switch
+        {
+            TextureWrap.Clamp => SamplerAddressMode.ClampToEdge,
+            TextureWrap.Mirror => SamplerAddressMode.MirroredRepeat,
+            _ => SamplerAddressMode.Repeat,
+        };
+        var samplerInfo = new SamplerCreateInfo
+        {
+            SType = StructureType.SamplerCreateInfo,
+            MagFilter = filter,
+            MinFilter = filter,
+            MipmapMode = filter == Filter.Nearest ? SamplerMipmapMode.Nearest : SamplerMipmapMode.Linear,
+            AddressModeU = addressMode,
+            AddressModeV = addressMode,
+            AddressModeW = addressMode,
+            AnisotropyEnable = MipLevels > 1 && filter == Filter.Linear && gd.MaxAnisotropy > 1,
+            MaxAnisotropy = gd.MaxAnisotropy,
+            MaxLod = MipLevels > 1 ? Vk.LodClampNone : 0,
+        };
+        gd.Vk.CreateSampler(gd.Device, in samplerInfo, null, out var sampler).ThrowOnError("vkCreateSampler");
+        gd.SetName(sampler, $"{name} sampler");
+        return sampler;
     }
 
     /// <param name="name">Debug name; defaults to the file name.</param>
@@ -244,10 +288,20 @@ public unsafe partial class Texture : IDisposable
         FromStream(gd, stream, srgb, name, null, sampling: sampling);
 
     internal static Texture FromStream(GraphicsDevice gd, Stream stream, bool srgb, string? name, string? key,
-        bool overrideKtxColorSpace = false, TextureSampling? sampling = null)
+        bool overrideKtxColorSpace = false, TextureSampling? sampling = null, Func<Stream>? reopen = null)
+    {
+        var texture = ReadStream(gd, stream, srgb, name, key, overrideKtxColorSpace, sampling, reopen, out var obstacle);
+        // What a script or the engine makes for itself has neither, and is not an asset to count.
+        if (texture.Streaming is null && (key is not null || reopen is not null)) gd.Streaming.Add(texture, obstacle);
+        return texture;
+    }
+
+    private static Texture ReadStream(GraphicsDevice gd, Stream stream, bool srgb, string? name, string? key,
+        bool overrideKtxColorSpace, TextureSampling? sampling, Func<Stream>? reopen, out string obstacle)
     {
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         long position = stream.CanSeek ? stream.Position : 0;
+        if (CreateStreamed(gd, stream, srgb, name, key, overrideKtxColorSpace, sampling, reopen, out obstacle) is { } streamed) return streamed;
         if (CookedTexture.ReadData(stream, out var prefix) is { } data)
         {
             if (overrideKtxColorSpace) data = data.WithColorSpace(srgb);
@@ -343,16 +397,15 @@ public unsafe partial class Texture : IDisposable
 
     private void DestroyImage()
     {
-        var (gd, sampler, view, image, allocation) = (_gd, Sampler, View, _image, _allocation);
+        _gd.Streaming.Remove(this);
+        var (gd, sampler, view, image, allocation) = (_gd, Sampler, _view, _image, _allocation);
         _blitData = null;
         bool ktx2 = _ktx2;
         bool direct = IsBlockCompressed;
         gd.DeferDestroy(() =>
         {
             gd.Vk.DestroySampler(gd.Device, sampler, null);
-            gd.Vk.DestroyImageView(gd.Device, view, null);
-            gd.Vk.DestroyImage(gd.Device, image, null);
-            gd.Allocator.Free(allocation);
+            FreeImage(gd, image, allocation, view);
             if (ktx2) gd.ReleaseKtx2(allocation.Size, direct);
         });
     }

@@ -38,7 +38,7 @@ public static partial class SceneSerializer
             DecalBudget = scene.DecalBudget == DecalSettings.DefaultBudget ? null : scene.DecalBudget,
             DebrisBudget = scene.DebrisBudget == Scene.DefaultDebrisBudget ? null : scene.DebrisBudget,
             DecalsEnabled = scene.DecalsEnabled ? null : false,
-            Landscape = scene.Landscape,
+            Landscape = root is null && scene.Landscape is { Sculpt: not null } sculpted ? sculpted with { Sculpt = null } : scene.Landscape,
             Gravity2D = scene.Gravity2D == Scene.DefaultGravity2D ? null : scene.Gravity2D,
             SurfaceEffects = scene.SurfaceEffects.IsDefault ? null : scene.SurfaceEffects,
             Wind = scene.Wind.Settings == new WindSettings() ? null : scene.Wind.Settings,
@@ -50,6 +50,7 @@ public static partial class SceneSerializer
             Fluids = scene.Fluids == new FluidSceneSettings() ? null : scene.Fluids,
         };
 
+    /// <summary>Everything but the nodes and <see cref="LandscapeSettings.Sculpt"/>, which can be far larger than the rest.</summary>
     internal static JsonElement SaveSettings(Scene scene) => JsonSerializer.SerializeToElement(Describe(scene, null), CompactOptions);
 
     internal static string SaveNodeFields(Node node) => JsonSerializer.Serialize(ToDto(node, includeChildren: false), CompactOptions);
@@ -255,6 +256,7 @@ public static partial class SceneSerializer
                 : new FogVolumeDto(Vec(v.Center), Vec(v.HalfExtents), v.Amount, v.IsSphere))],
         },
         LodBias = r.LodBias, ShadowLodOffset = r.ShadowLodOffset,
+        TextureWaitSeconds = r.TextureWaitSeconds == new SceneRendering().TextureWaitSeconds ? null : r.TextureWaitSeconds,
         SubsurfaceRadius = r.SubsurfaceRadius, SubsurfaceStrength = r.SubsurfaceStrength, WorldTextFogDensity = r.WorldTextFogDensity,
         TimeOfDay = r.TimeOfDay is { } clock ? new TimeOfDayDto(clock.Hour, clock.Date, clock.Latitude, clock.Speed) : null,
         Skybox = r.SkyboxKey,
@@ -270,7 +272,7 @@ public static partial class SceneSerializer
             SpotShadowBudget = r.SpotShadowBudget, SpotShadowDistance = r.SpotShadowDistance, SoftShadowQuality = r.SoftShadowQuality,
             ReflectionProbeFaceBudget = r.ReflectionProbeFaceBudget, RayTracing = r.RayTracing ?? new(),
             PostProcessing = r.PostProcessing ?? new(), ScreenSpace = r.ScreenSpace ?? new(), Outlines = r.Outlines ?? new(), Transparency = r.Transparency, SpriteSort = r.SpriteSort, SpriteLighting = r.SpriteLighting,
-            LodBias = r.LodBias, ShadowLodOffset = r.ShadowLodOffset,
+            LodBias = r.LodBias, ShadowLodOffset = r.ShadowLodOffset, TextureWaitSeconds = r.TextureWaitSeconds ?? new SceneRendering().TextureWaitSeconds,
             SubsurfaceRadius = r.SubsurfaceRadius, SubsurfaceStrength = r.SubsurfaceStrength, WorldTextFogDensity = r.WorldTextFogDensity,
             TimeOfDay = r.TimeOfDay is { } clock
                 ? new TimeOfDay { Date = clock.Date, Hour = clock.Hour, Latitude = clock.Latitude, Speed = clock.Speed } : null,
@@ -370,6 +372,8 @@ public static partial class SceneSerializer
         public float LodBias { get; set; } = Defaults.LodBias;
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public int ShadowLodOffset { get; set; }
+        /// <summary>Null for the default.</summary>
+        public float? TextureWaitSeconds { get; set; }
         public float SubsurfaceRadius { get; set; } = Defaults.SubsurfaceRadius;
         public float SubsurfaceStrength { get; set; } = Defaults.SubsurfaceStrength;
         public float WorldTextFogDensity { get; set; }

@@ -31,6 +31,9 @@ internal sealed unsafe class WorldTextRenderer : IDisposable
     private readonly Func<Texture, Material> _createMaterial;
     private readonly List<GpuBuffer?> _buffers = [];
     private readonly Dictionary<WorldTextFont, Atlas> _atlases = [];
+    private readonly Dictionary<Texture, Material> _pages = [];
+    private readonly HashSet<WorldTextFont> _fonts = [];
+    private readonly HashSet<WorldTextFont> _begun = [];
     private readonly WorldTextBatcher _batcher = new();
     private Constants _constants;
     private int _frame;
@@ -48,6 +51,13 @@ internal sealed unsafe class WorldTextRenderer : IDisposable
         _onTop = PipelineFactory.Create(gd, layout, options with { DepthCompare = CompareOp.Always }, "World text on top");
     }
 
+    /// <summary>Makes the characters this frame shows for the first time, before anything is recorded.</summary>
+    public void AddGlyphs(ReadOnlySpan<WorldText> texts)
+    {
+        WorldTextBatcher.AddGlyphs(texts, _begun, page => page.CanBind(_gd));
+        _fonts.UnionWith(_begun);
+    }
+
     public int Prepare(int frame, Camera camera, in Matrix4x4 viewProjection, uint viewportHeight, Vector4 fog,
         ReadOnlySpan<WorldText> texts)
     {
@@ -61,7 +71,11 @@ internal sealed unsafe class WorldTextRenderer : IDisposable
         };
 
         _batcher.Prepare(camera, viewportHeight, texts);
-        foreach (var batch in _batcher.Batches) AtlasFor(batch.Font);
+        // A page belongs to the first device that draws it.
+        _batcher.Batches.RemoveAll(batch => batch.Page?.CanBind(_gd) == false);
+        foreach (var batch in _batcher.Batches)
+            if (batch.Page is not { } page) AtlasFor(batch.Font);
+            else if (!_pages.ContainsKey(page)) _pages.Add(page, _createMaterial(page));
         if (_batcher.Glyphs.Count > 0) Upload();
         return _batcher.Batches.Count;
     }
@@ -117,7 +131,7 @@ internal sealed unsafe class WorldTextRenderer : IDisposable
                 onTop = true;
                 _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _onTop);
             }
-            var set = _atlases[batch.Font].Set;
+            var set = batch.Page is { } page ? _pages[page].DescriptorSet : _atlases[batch.Font].Set;
             _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _layout, 1, 1, in set, 0, null);
             _vk.CmdDraw(cmd, 6, (uint)batch.Count, 0, (uint)batch.First);
         }
@@ -133,6 +147,10 @@ internal sealed unsafe class WorldTextRenderer : IDisposable
             atlas.Texture.Dispose();
         }
         _atlases.Clear();
+        foreach (var material in _pages.Values) material.Dispose();
+        _pages.Clear();
+        foreach (var font in _fonts) font.ReleaseGpu();
+        _fonts.Clear();
         _batcher.Clear();
     }
 

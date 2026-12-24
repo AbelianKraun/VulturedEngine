@@ -190,6 +190,7 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly Dictionary<(string, BuildAssetKind), Texture?> _images = [];
     private readonly Dictionary<string, CubeTexture?> _cubes = new(StringComparer.Ordinal);
     private Func<string, LightProfile>? _profiles;
+    private Func<string, AnimatorController>? _controllers;
     private readonly Canvas2D _canvas;
     private readonly Gui _gui;
     private readonly WorldUi _worldUi;
@@ -207,6 +208,9 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly InputActions _actions;
     private readonly PlayerOptions _options = new();
     private readonly SettingsMenu _menu;
+    private readonly Localization _localization = new();
+    /// <summary>The World Text components that show a key of the string tables.</summary>
+    private readonly List<(Scene Scene, WorldText Text, string Key)> _keyedTexts = [];
     private readonly Captures _captures;
     private readonly PhotoMode _photo;
     internal WebCaptures CaptureHost { get; }
@@ -276,7 +280,10 @@ internal sealed partial class BrowserSession : IDisposable
         _options.Attach(_gui);
         _options.Start(web.Over(settings.Options ?? new(), settings.QualityTiers, device.Mobile), () => _saves.Settings, settings.QualityTiers);
         _actions.Options = _options;
-        _menu = new SettingsMenu(_gui, _options, Window, _audio.Mixer, _actions, () => _saves.Settings, browser: true);
+        FontFallbacks.Shared.Start(settings.Localization?.Fonts, _project.Open);
+        _localization.Start(settings.Localization, _project.Open, () => _saves.Settings, BrowserLanguage());
+        _localization.Changed += ShowLanguage;
+        _menu = new SettingsMenu(_gui, _options, Window, _audio.Mixer, _actions, () => _saves.Settings, browser: true, _localization);
         CaptureHost = new WebCaptures(settings.Name);
         _captures = new Captures(CaptureHost);
         _photo = new PhotoMode(_gui, _captures, _actions, browser: true);
@@ -359,15 +366,22 @@ internal sealed partial class BrowserSession : IDisposable
             scene.ResolveTileset = PackageTileset;
             scene.ResolveWeatherProfile = PackageWeatherProfile;
             scene.ResolveFracture = PackageFracture;
+            scene.ResolveRagdoll = PackageRagdoll;
+            scene.ResolveAnimatorController = _controllers ??= AnimatorController.Cached(_project.Open);
             WebGpuRenderer.LoadReflections(scene, key => _pack.Open(PlayerPackage.BakeEntry(key)));
             scene.SortingLayers = _sorting;
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas, _gui,
                 item.Renderer.MaterialAsset, _project.Open, _project.OpenTexture)
             {
-                Window = Window, Options = _options, SettingsMenu = _menu, WorldUi = _worldUi, Captures = _captures, PhotoMode = _photo,
+                Window = Window, Options = _options, SettingsMenu = _menu, Localization = _localization, WorldUi = _worldUi, Captures = _captures, PhotoMode = _photo,
                 InputBindings = _bindings, Input = _actions, Problems = _problems, Scenes = _loading, Physics = _physics, Ground = _physics.ProbeGround, Clearance = _physics.CameraRoom, Shakes = _shakes, Videos = item.Videos, Nodes = new(nodes => AddNodes(item, nodes), nodes => RemoveNodes(item, nodes), ReadPrefab), Time = _time, SaveStore = _saves,
                 SceneAudio = item.Sounds, OpenStream = OpenAudioStream, SharedSurfaces = _physics.Surfaces, SurfaceProbe = _physics.ProbeSurface,
                 TerrainGround = item.Terrain.Current, ApplyLandscape = () => item.Terrain.Current(),
+                HeightmapReader = key =>
+                {
+                    var heights = _project.ReadHeightmap(key, out var samples);
+                    return new(heights, samples);
+                },
                 CollisionMatrix2D = _collisions, ModelReader = item.Renderer.Model,
             };
             item.App.AttachGroundMarks(point => item.Renderer.Sheltered(scene, point));
@@ -378,6 +392,8 @@ internal sealed partial class BrowserSession : IDisposable
             item.Scripts = ScriptSession.FromCompiled(scene, Input, item.App, BehaviourRegistry.Create);
             scene.Breakables.Notify = item.Scripts.Dispatch;
             scene.Breakables.Connect(item.App, new LooseFragments(_physics));
+            // No rigid bodies here, so characters keep to their clips.
+            scene.Ragdolls.Connect(item.App.Animators, null, item.App.CharacterOver);
             _saves.Start(new(_saves, name, mode == SceneLoadMode.Additive), scene, item.App, item.Scripts);
         }
         catch
@@ -415,7 +431,7 @@ internal sealed partial class BrowserSession : IDisposable
                 // A canvas in the world opens a menu of its own, on itself.
                 var canvas = _worldUi.CanvasOf(node, item.Scene, item.App);
                 var menu = canvas is null || settings.Kind != WidgetKind.SettingsButton ? _menu : canvas.SettingsMenu;
-                SceneWidgets.Attach(node, SceneWidgets.Create(node, settings, key => PackageImage(key), menu), _gui.Root, item.App.ComponentWidgets);
+                SceneWidgets.Attach(node, SceneWidgets.Create(node, settings, key => PackageImage(key), menu, _localization), _gui.Root, item.App.ComponentWidgets);
             }
     }
 
@@ -480,8 +496,32 @@ internal sealed partial class BrowserSession : IDisposable
     private void AddWorldText(Scene scene, IReadOnlyList<Node> nodes)
     {
         foreach (var node in nodes)
-            if (node.Components?.WorldText is { } text)
-                scene.WorldTexts.Add(text.Create(node, _worldFont ??= new WorldTextFont(_font)));
+        {
+            if (node.Components?.WorldText is not { } settings) continue;
+            var text = settings.Create(node, _worldFont ??= new WorldTextFont(_font));
+            scene.WorldTexts.Add(text);
+            if (settings.TextKey is not { } key) continue;
+            text.Text = _localization.Text(key);
+            _keyedTexts.Add((scene, text, key));
+        }
+    }
+
+    /// <summary>The language of the game changed: the components with keys show their texts in it.</summary>
+    private void ShowLanguage(Localization texts)
+    {
+        // A script can choose the language while its scene is still starting.
+        foreach (var item in _activating is { App: not null } starting ? _running.Values.Append(starting) : _running.Values)
+            foreach (var (node, widget) in item.App.ComponentWidgets)
+                if (node.Components?.Widget is { HasKeys: true } settings) SceneWidgets.Localize(widget, settings, key => PackageImage(key), texts);
+        _keyedTexts.RemoveAll(static entry => !entry.Scene.WorldTexts.Contains(entry.Text));
+        foreach (var (_, text, key) in _keyedTexts) text.Text = texts.Text(key);
+    }
+
+    /// <summary>The language the browser is set to.</summary>
+    private static string? BrowserLanguage()
+    {
+        using var navigator = System.Runtime.InteropServices.JavaScript.JSHost.GlobalThis.GetPropertyAsJSObject("navigator");
+        return navigator?.GetPropertyAsString("language");
     }
 
     /// <summary>
@@ -515,6 +555,12 @@ internal sealed partial class BrowserSession : IDisposable
     {
         using var stream = _project.Open(key);
         return FractureData.Read(stream);
+    }
+
+    private RagdollProfile PackageRagdoll(string key)
+    {
+        using var reader = new StreamReader(_project.Open(key));
+        return RagdollProfile.Parse(reader.ReadToEnd());
     }
 
     private WeatherProfile PackageWeatherProfile(string key)
@@ -621,11 +667,13 @@ internal sealed partial class BrowserSession : IDisposable
             item.Scripts!.Update(_time);
             item.Ripples.Update(item.Scene, _time.Total);
             UpdateCharacters(item);
+            item.App.Terrain.Update();
             item.Scene.Navigation.Update(item.Scene.Root, _time.Delta);
             item.App.Systems.Update(item.App.Entities, _time.Delta);
             item.App.Tweens.Update(_time);
             item.App.Scene2D.ReadKeys(_gui.WantsKeyboard ? null : Input.Keyboards[0]);
             item.Scene.Breakables.Update((float)_time.Delta);
+            item.Scene.Ragdolls.Update((float)_time.Delta);
             for (var steps = item.Steps.Advance(_time.Delta); steps > 0; steps--)
             {
                 item.Scripts!.FixedUpdate(item.Steps.StepSeconds);
@@ -633,10 +681,12 @@ internal sealed partial class BrowserSession : IDisposable
                 LooseFragments.Step(item.Scene.Breakables, item.Steps.StepSeconds);
                 item.App.Scene2D.Step(item.Steps.StepSeconds, item.Scripts);
                 item.Contacts.Step(Characters(item), item.Scripts);
+                item.App.Recorders.Step(item.Steps.StepSeconds);
             }
             item.App.Scene2D.Present(item.Steps.Alpha);
             item.Scene.Cables.Alpha = item.Steps.Alpha;
             item.App.Surfaces.Update((float)_time.Delta);
+            item.App.Recorders.Update(_time);
         }
         // LateUpdate runs once every scene has updated; whatever follows a node then reads its final pose.
         foreach (var item in _running.Values)
@@ -691,7 +741,7 @@ internal sealed partial class BrowserSession : IDisposable
         WebGpuRenderer.DrawSprites(_project, camera, _options.Reduce(active.Rendering), _running.Values.Select(item => item.Scene), sceneWidth, sceneHeight);
         WebGpuRenderer.DrawTrails(_project, camera, _running.Values.Select(item => item.Scene));
         WebGpuRenderer.DrawParticles(_project, camera, _running.Values.Select(item => item.Scene));
-        WebGpuRenderer.DrawWorldText(active, _running.Values.Select(item => item.Scene), camera, sceneHeight);
+        WebGpuRenderer.DrawWorldText(_project, active, _running.Values.Select(item => item.Scene), camera, sceneHeight);
         WebGpuRenderer.DrawViews(_project, active);
         WebGpuRenderer.DrawCanvas(_project, _canvas.Geometry, active.Rendering.PostProcessing);
         WebGpuRenderer.EndFrame();

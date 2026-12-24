@@ -119,7 +119,7 @@ public class TextLayoutTests
         var font = new BakedFont(File.ReadAllBytes(path), [16, 32]);
         Assert.InRange(font.Ascent, 0.5f, 1.2f);
         Assert.True(font.Advance('W') > font.Advance('i'));
-        Assert.True(font.TryGetGlyph(font.NearestSizeIndex(30), 'A', out var glyph));
+        Assert.True(font.TryGetGlyph(font.NearestSizeIndex(30), new('A'), out var glyph));
         Assert.True(glyph.Width > 0 && glyph.U1 <= 1f && glyph.V1 <= 1f);
         Assert.Equal(font.Width * font.Height * 4, font.Pixels.Length);
         Assert.Equal(1, font.NearestSizeIndex(30));

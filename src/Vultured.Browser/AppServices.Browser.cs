@@ -11,6 +11,8 @@ public sealed partial class AppServices
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node, CharacterController> _characters = new();
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node, PhysicsBody> _bodies = new();
 
+    private static TextureStreaming FindTextures() => new(null);
+
     internal AppServices(Scene scene, AssetManager assets, Action<IDisposable> own, Func<ScriptSession> scripts,
         AudioDevice audio, Canvas2D canvas, Gui gui, Func<string, Material?> resolveMaterialAsset, Func<string, Stream> openAsset,
         Func<string, BuildAssetKind, Stream?> openTexture)
@@ -49,6 +51,8 @@ public sealed partial class AppServices
 
     internal Func<ITerrainGround?>? TerrainGround { get; init; }
     private ITerrainGround? FindGround() => TerrainGround?.Invoke();
+    // Bodies stand where their nodes are here.
+    private static void MoveBodies(Node node, float rise) { }
     /// <inheritdoc cref="SceneTerrain.Heightfield"/>
     public Heightfield? TerrainHeightfield => Terrain.Heightfield;
 

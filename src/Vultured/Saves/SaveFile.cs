@@ -77,6 +77,8 @@ internal sealed record SavedNode(Guid Id, string Name)
     public SavedMotion? Motion { get; init; }
     /// <summary>What <see cref="Breakable"/> wrote; empty for one that is whole.</summary>
     public JsonObject? Breakage { get; init; }
+    /// <summary>What <see cref="CharacterRagdoll"/> wrote; empty for one that did not lie.</summary>
+    public JsonObject? Ragdoll { get; init; }
     public SavedScript[] Scripts { get; init; } = [];
 }
 
@@ -163,6 +165,7 @@ internal sealed record SaveFile(SaveInfo Info, SaveSection Data, SavedScene[] Sc
             json["angularVelocity"] = ScriptValue.Write(ScriptFieldKind.Vector3, motion.Angular);
         }
         if (node.Breakage is { } breakage) json["breakage"] = breakage;
+        if (node.Ragdoll is { } ragdoll) json["ragdoll"] = ragdoll;
         if (node.Scripts.Length > 0)
             json["scripts"] = new JsonArray([.. node.Scripts.Select(script =>
             {
@@ -220,6 +223,7 @@ internal sealed record SaveFile(SaveInfo Info, SaveSection Data, SavedScene[] Sc
         Motion = node.ContainsKey("linearVelocity") ? new(Value<Vector3>(ScriptFieldKind.Vector3, node["linearVelocity"]),
             Value<Vector3>(ScriptFieldKind.Vector3, node["angularVelocity"])) : null,
         Breakage = Optional(node["breakage"]),
+        Ragdoll = Optional(node["ragdoll"]),
         Scripts = node["scripts"] is { } scripts ? [.. Items(scripts).Select(script => new SavedScript(
             Value<string>(ScriptFieldKind.Text, script["type"]), Optional(script["fields"]), Optional(script["state"])))] : [],
     };

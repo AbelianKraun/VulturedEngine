@@ -80,6 +80,12 @@ public sealed class SceneRendering
     public int ShadowLodOffset { get; set; }
 
     /// <summary>
+    /// The most seconds the loading screen stays while the textures its cameras see get sharp; 0 starts the scene at once. The
+    /// desktop player and Play in the editor wait, before the first update of the scripts. See <see cref="TextureStreaming"/>.
+    /// </summary>
+    public float TextureWaitSeconds { get; set; } = 5;
+
+    /// <summary>
     /// What orders sprites of the same sorting layer and order: distance, or height for a top-down game. The active
     /// scene's choice applies to the sprites of additive scenes too.
     /// </summary>

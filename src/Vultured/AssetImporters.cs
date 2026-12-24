@@ -7,7 +7,8 @@ namespace Vultured;
 public sealed record ImportRecipe(bool Srgb = true, bool NormalMap = false, bool Lossless = false,
     Bc7Quality Quality = Bc7Quality.Balanced,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TextureSampling? Sampling = null,
-    [property: JsonIgnore] SpriteImport? Sprites = null, [property: JsonIgnore] ModelImportSettings? Model = null)
+    [property: JsonIgnore] SpriteImport? Sprites = null, [property: JsonIgnore] ModelImportSettings? Model = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TextureStreamingSettings? Streaming = null)
 {
     /// <summary>The project material with a name, for <see cref="ModelMaterials.UseExisting"/>.</summary>
     [JsonIgnore]
@@ -154,7 +155,7 @@ internal sealed class RasterImporter : IAssetImporter
         var image = ImageResult.FromStream(input, ColorComponents.RedGreenBlueAlpha);
         SpriteSheet? sheet = null;
         if (settings.Sprites is { } sprites) (image, sheet) = sprites.Apply(image, path);
-        CookedTexture.Write(output, image, settings.Srgb, settings.NormalMap, settings.Lossless, settings.Quality, settings.Sampling, sheet);
+        CookedTexture.Write(output, image, settings.Srgb, settings.NormalMap, settings.Lossless, settings.Quality, settings.Sampling, sheet, settings.Streaming);
         return new TextureAsset(output.ToArray());
     }
 }
@@ -171,12 +172,13 @@ internal sealed class KtxImporter : IAssetImporter
         if (BasisTexture.Is(bytes))
         {
             using var output = new MemoryStream();
-            CookedTexture.Write(output, data.DecodeBase(), data.IsSrgb, settings.NormalMap, settings.Lossless, settings.Quality, settings.Sampling);
+            CookedTexture.Write(output, data.DecodeBase(), data.IsSrgb, settings.NormalMap, settings.Lossless, settings.Quality, settings.Sampling,
+                streaming: settings.Streaming);
             return new TextureAsset(output.ToArray());
         }
         // The file's own mip levels stay: only turning them off changes them.
-        return new TextureAsset(settings.Sampling is { } sampling
-            ? CookedTexture.Resample(bytes, sampling with { Mipmaps = sampling.Mipmaps && data.Levels.Length > 1 }) : bytes);
+        if (settings.Sampling is { } sampling) bytes = CookedTexture.Resample(bytes, sampling with { Mipmaps = sampling.Mipmaps && data.Levels.Length > 1 });
+        return new TextureAsset(settings.Streaming is { } streaming ? CookedTexture.WithStreaming(bytes, streaming) : bytes);
     }
 }
 

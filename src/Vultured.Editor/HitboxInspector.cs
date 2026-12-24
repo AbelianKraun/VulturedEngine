@@ -174,7 +174,7 @@ internal sealed partial class EditorApp
     private void DrawHitboxTools(Node node)
     {
         if (node.Components?.Hitboxes?.Shapes is not { Length: > 0 } shapes) return;
-        if (EditorWidgets.CheckProperty("Hitbox gizmo", ref _showHitboxHandles) && _showHitboxHandles) _showColliderHandles = false;
+        if (EditorWidgets.CheckProperty("Hitbox gizmo", ref _showHitboxHandles) && _showHitboxHandles) (_showColliderHandles, _showRagdollHandles) = (false, false);
         if (!_showHitboxHandles) return;
         EnumCombo("Hitbox tool", ref _colliderMode);
         _hitbox = Math.Clamp(_hitbox, 0, shapes.Length - 1);

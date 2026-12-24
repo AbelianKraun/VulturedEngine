@@ -235,6 +235,7 @@ public abstract partial class Application : IDisposable
             ? new ScriptedInput(script, Window) { FixedStep = options.Deterministic ? Time.FixedStep : null }
             : Window.CreateInput();
         Device = new GraphicsDevice(Window, options.Validation, enableRayQuery: options.EnableRayQuery);
+        Device.Streaming.Api.Reset(options.Deterministic);
         Renderer = new Renderer(Device, Window, options.Samples, options.VSync) { ForcedDebugView = options.DebugView };
         _desktopWindow = new DesktopWindow(Window, Renderer, options);
 #if !VULTURED_DISTRIBUTION
@@ -437,6 +438,7 @@ public abstract partial class Application : IDisposable
             Scene.CollectProjectors(_renderProjectors);
             foreach (var scene in AdditiveScenes) scene.CollectProjectors(_renderProjectors);
             lap = Renderer.Timings.Lap("Collect render items", lap);
+            Renderer.StreamTextures(camera, RenderViews, _renderItems, PlayerOptions.Graphics.Active);
             Renderer.PrepareMaterialMaps(_renderItems);
             Renderer.PrepareBakes(Scene, AdditiveScenes, _renderItems);
             Renderer.PrepareDynamicLayers(_renderItems);
@@ -518,6 +520,7 @@ public abstract partial class Application : IDisposable
             if (Scene.Lightmaps is not null || stats.LightmappedObjects > 0)
                 ImGui.Text($"Lightmapped: {stats.LightmappedObjects}");
             ImGui.Text($"Shadow casters: {stats.ShadowCasters}");
+            if (ImGui.CollapsingHeader("Textures")) foreach (var line in Device.Streaming.Describe()) ImGui.Text(line);
             if (Renderer.Terrain is not null && ImGui.CollapsingHeader("Terrain grass"))
             {
                 var (near, mid, far) = Renderer.GrassLodCounts;

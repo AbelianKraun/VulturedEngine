@@ -418,4 +418,5 @@ public sealed partial class PhotoMode : ISettingsHost
     T ISettingsHost.Get<T>(string key, T fallback) => _values.Get(key, fallback);
     void ISettingsHost.Set<T>(string key, T value) => _values.Set(key, value);
     void ISettingsHost.Forget(string key) => _values.Remove(key);
+    string ISettingsHost.Translate(string key, string own) => own;
 }

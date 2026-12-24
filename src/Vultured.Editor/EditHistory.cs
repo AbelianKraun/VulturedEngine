@@ -89,22 +89,31 @@ internal sealed class EditHistory
         Trim();
     }
 
-    public void Jump(int position, Scene scene, Action<string> restore)
+    /// <param name="sculpt">Gives the terrain other sculpted heights. With it, going over strokes that moved nothing but the
+    /// ground costs what they touched and not the size of the scene.</param>
+    public void Jump(int position, Scene scene, Action<string> restore, Action<TerrainSculpt?>? sculpt = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(position);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(position, _steps.Count);
         EndGesture();
         if (position == Position) return;
-        var state = SceneEditState.Capture(scene);
+        var keys = _steps.Take(Math.Min(position, Position)..Math.Max(position, Position)).SelectMany(step => step.Changes.Keys).ToHashSet();
+        var ground = sculpt is not null && scene.Landscape is not null && keys.All(SceneEditState.IsSculpt);
+        var tiles = keys.Select(key => key.Tile).OfType<int>().ToArray();
+        var state = ground ? new SceneEditState() : SceneEditState.Capture(scene);
+        if (ground) state.AddSculpt(scene.Landscape!.Sculpt, tiles);
         for (var index = Position; index < position; index++)
             Apply(_steps[index], redo: true);
         for (var index = Position - 1; index >= position; index--)
             Apply(_steps[index], redo: false);
-        restore(state.ToSceneJson());
+        if (ground) sculpt!(state.Sculpt(scene.Landscape!.Sculpt, tiles));
+        else restore(state.ToSceneJson());
         Position = position;
         Version++;
         Edits++;
-        UpdateDirty(state);
+        if (ground)
+            foreach (var key in keys) UpdateDirty(key, state.GetValueOrDefault(key));
+        else UpdateDirty(state);
 
         void Apply(Step step, bool redo)
         {

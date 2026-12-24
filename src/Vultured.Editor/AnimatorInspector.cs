@@ -21,6 +21,13 @@ internal sealed partial class EditorApp
             DrawUpdateRates(settings, settings[name]?.Deserialize<AnimatorUpdateRate[]>(Workspace.Json) ?? []);
             return true;
         }
+        if (name == "controller")
+        {
+            var controller = settings[name]?.GetValue<string>();
+            if (PickAsset("Controller", "None", ref controller, _assetFiles.Where(ProjectAssets.IsAnimatorController))) settings[name] = string.IsNullOrEmpty(controller) ? null : controller;
+            if (settings[name]?.GetValue<string>() is { } open && EditorWidgets.Action("Open in Animator")) Try(() => OpenAnimator(open));
+            return true;
+        }
         if (name is not ("blendSpace" or "parameters" or "blendSpaces" or "layers" or "rootBone" or "constraints")) return false;
         var animator = settings.Deserialize<AnimatorSettings>(Workspace.Json)!;
         var instance = MatchesPreviewModel(node, settings) ? _graphics.InstanceFor(node) : null;
@@ -35,7 +42,7 @@ internal sealed partial class EditorApp
                 if (NameCombo("Plays", "Clip", ref start, spaces.Select(space => space.Name))) settings[name] = start;
                 break;
             case "parameters":
-                DrawAnimatorParameters(settings, animator);
+                DrawAnimatorParameters(settings, animator, ControllerParameters(animator.Controller));
                 break;
             case "blendSpaces":
                 DrawBlendSpaces(nodes, type, settings, animator, clips);
@@ -54,17 +61,33 @@ internal sealed partial class EditorApp
         return true;
     }
 
-    private static void DrawAnimatorParameters(JsonObject settings, AnimatorSettings animator)
+    private (string? Key, DateTime Stamp, AnimatorControllerParameter[] Parameters) _controllerParameters;
+
+    /// <summary>The parameters of the controller a component names, which it can start with other values.</summary>
+    private AnimatorControllerParameter[] ControllerParameters(string? key)
+    {
+        if (string.IsNullOrEmpty(key)) return [];
+        var stamp = File.GetLastWriteTimeUtc(_assets.TextureFile(key));
+        if (_controllerParameters.Key == key && _controllerParameters.Stamp == stamp) return _controllerParameters.Parameters;
+        AnimatorControllerParameter[] parameters = [];
+        // One that is missing or broken is listed in Problems.
+        try { parameters = _assets.ReadAnimatorController(key).Parameters; }
+        catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException) { }
+        _controllerParameters = (key, stamp, parameters);
+        return parameters;
+    }
+
+    private static void DrawAnimatorParameters(JsonObject settings, AnimatorSettings animator, AnimatorControllerParameter[] controlled)
     {
         var authored = animator.Parameters ?? [];
-        var used = ParameterNames(animator.BlendSpaces ?? []);
+        string[] used = [.. controlled.Select(parameter => parameter.Name).Union(ParameterNames(animator.BlendSpaces ?? []))];
         var names = used.Union(authored.Select(parameter => parameter.Name)).ToArray();
         if (names.Length == 0 || !EditorWidgets.TreeSection(EditorIcon.Settings, $"Parameters ({names.Length})###parameters")) return;
         foreach (var name in names)
         {
             ImGui.PushID(name);
             var others = authored.Where(parameter => parameter.Name != name);
-            var value = authored.FirstOrDefault(parameter => parameter.Name == name)?.Value ?? 0;
+            var value = authored.FirstOrDefault(parameter => parameter.Name == name)?.Value ?? controlled.FirstOrDefault(parameter => parameter.Name == name)?.Value ?? 0;
             if (EditorWidgets.DragFloat($"{name}##value", ref value, 0.02f)) Write([.. others, new(name, value)]);
             if (!used.Contains(name) && EditorWidgets.Action("Remove unused parameter", EditorTone.Danger)) Write([.. others]);
             ImGui.PopID();
@@ -219,6 +242,11 @@ internal sealed partial class EditorApp
     {
         // The rest of the inspector is read-only in Play.
         ImGui.EndDisabled();
+        if (animator.StateMachine is { } machine)
+        {
+            ImGui.TextWrapped($"State {machine.State}{(machine.Transition is { } moving ? $", {moving.Progress:P0} from {moving.From}" : "")}");
+            if (EditorWidgets.Action("Open in Animator")) OpenAnimator(null);
+        }
         var clip = animator.BlendSpace?.Name ?? (animator.ClipIndex >= 0 ? animator.Model.Clips[animator.ClipIndex].Name : "Rest pose");
         ImGui.TextWrapped($"Playing {clip} at {animator.Position:0.00} s{(animator.Base.Fading ? ", fading in" : "")}");
         foreach (var name in ParameterNames(animator.BlendSpaces.Select(space => space.Settings)).Union(animator.Parameters.Keys).ToArray())

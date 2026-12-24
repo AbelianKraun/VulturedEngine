@@ -573,6 +573,7 @@ public sealed unsafe partial class GraphicsDevice : IDisposable
     public void Dispose()
     {
         Vk.DeviceWaitIdle(Device);
+        Streaming.Dispose();
         _deferred.Flush();
         SavePipelineCache();
         Vk.DestroyPipelineCache(Device, PipelineCache, null);

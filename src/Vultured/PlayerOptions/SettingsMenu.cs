@@ -5,7 +5,10 @@ using Button = Vultured.Ui.Button;
 
 namespace Vultured;
 
-/// <summary>The fixed words of the <see cref="SettingsMenu"/>, to translate them. Sections and rows have labels of their own.</summary>
+/// <summary>The fixed words of the <see cref="SettingsMenu"/>, for a game without string tables. A table translates them with
+/// the keys <c>settings.title</c>, <c>settings.reset</c> and so on, a page with <c>settings.section.Display</c>, a row with
+/// <c>settings.display.vsync</c>, its hint with <c>.hint</c> after that, and the choices of a list with <c>.0</c>, <c>.1</c>
+/// and so on.</summary>
 public sealed record SettingsMenuText
 {
     public string Title { get; init; } = "Settings";
@@ -44,6 +47,7 @@ public sealed partial class SettingsMenu
     private readonly GameWindow _window;
     private readonly AudioMixer? _mixer;
     private readonly InputActions _input;
+    private readonly Localization _localization;
     private readonly Func<SaveSection>? _settings;
     private readonly SaveSection _unsaved = new([]);
     private readonly bool _browser;
@@ -61,19 +65,21 @@ public sealed partial class SettingsMenu
     /// <param name="gui">Where it shows; null for a host without one, whose menu only keeps values.</param>
     /// <param name="settings">Where the values of the game's own rows are kept. Without it they last as long as the menu.</param>
     internal SettingsMenu(Gui? gui, PlayerOptions options, GameWindow window, AudioMixer? mixer, InputActions input,
-        Func<SaveSection>? settings = null, bool browser = false)
+        Func<SaveSection>? settings = null, bool browser = false, Localization? localization = null)
     {
         (_gui, _options, _window, _mixer, _input, _settings, _browser) = (gui, options, window, mixer, input, settings, browser);
+        _localization = localization ?? new();
         AddOwnSections();
         // A resized window, a script and another menu change values too.
         options.Changed += OptionsChanged;
         window.Changed += WindowChanged;
+        _localization.Changed += LanguageChanged;
     }
 
     /// <summary>Another menu over the same options, on the GUI of a <see cref="WorldCanvas"/>.</summary>
     internal SettingsMenu On(Gui gui)
     {
-        var menu = new SettingsMenu(gui, _options, _window, _mixer, _input, _settings, _browser) { Text = Text, KeepsCursor = true };
+        var menu = new SettingsMenu(gui, _options, _window, _mixer, _input, _settings, _browser, _localization) { Text = Text, KeepsCursor = true };
         menu.HiddenActions.UnionWith(HiddenActions);
         return menu;
     }
@@ -84,11 +90,34 @@ public sealed partial class SettingsMenu
     private void OptionsChanged(PlayerOptions options) => Refresh();
     private void WindowChanged(GameWindow window) => Refresh();
 
+    private void LanguageChanged(Localization texts)
+    {
+        if (_dialog is null) return;
+        _dialog.Title.Text = Words.Title;
+        ((Button)_dialog.Buttons.Children[0]).Text = Words.Reset;
+        ((Button)_dialog.Buttons.Children[1]).Text = Words.Close;
+        Rebuild();
+    }
+
+    /// <summary>The text of the string tables under <c>settings.</c> and <paramref name="key"/>, or the menu's own.</summary>
+    private string Translate(string key, string own) => _localization.Has("settings." + key) ? _localization.Text("settings." + key) : own;
+
+    /// <summary><see cref="Text"/> in the language of the game.</summary>
+    private SettingsMenuText Words => new()
+    {
+        Title = Translate("title", Text.Title), Reset = Translate("reset", Text.Reset), Close = Translate("close", Text.Close),
+        KeyboardAndMouse = Translate("keyboardAndMouse", Text.KeyboardAndMouse), Gamepad = Translate("gamepad", Text.Gamepad),
+        PressKey = Translate("pressKey", Text.PressKey), PressPad = Translate("pressPad", Text.PressPad), Waiting = Translate("waiting", Text.Waiting),
+        Conflict = Translate("conflict", Text.Conflict), Swap = Translate("swap", Text.Swap), KeepBoth = Translate("keepBoth", Text.KeepBoth),
+        Undo = Translate("undo", Text.Undo),
+    };
+
     /// <summary>Lets go of the options and the window, which outlive the session the menu belongs to.</summary>
     internal void Detach()
     {
         _options.Changed -= OptionsChanged;
         _window.Changed -= WindowChanged;
+        _localization.Changed -= LanguageChanged;
     }
 
     public SettingsMenuText Text { get; set; } = new();
@@ -171,13 +200,13 @@ public sealed partial class SettingsMenu
             _cursor = mouse.Cursor.CursorMode;
             mouse.Cursor.CursorMode = CursorMode.Normal;
         }
-        _dialog = new Dialog(Text.Title);
+        _dialog = new Dialog(Words.Title);
         _dialog.Closed += Closed;
         _tabs = _dialog.Body.Add(new Stack(Orientation.Horizontal));
         _scroll = _dialog.Body.Add(new SettingsPage(() => PageSize));
         _page = _scroll.Add(new Stack { Padding = new(6, 4, 14, 4) });
-        _dialog.Buttons.Add(new Button(Text.Reset, () => _shown?.Reset()));
-        _dialog.Buttons.Add(new Button(Text.Close, Close) { Primary = true });
+        _dialog.Buttons.Add(new Button(Words.Reset, () => _shown?.Reset()));
+        _dialog.Buttons.Add(new Button(Words.Close, Close) { Primary = true });
         Build();
         _built.Raise(_dialog);
         _gui.ShowModal(_dialog);
@@ -213,7 +242,7 @@ public sealed partial class SettingsMenu
         if (_shown is null || !visible.Contains(_shown)) _shown = visible.FirstOrDefault();
         _tabs!.Clear();
         foreach (var section in visible)
-            _tabs.Add(new Button(section.Label, () =>
+            _tabs.Add(new Button(Translate("section." + section.Name, section.Label), () =>
             {
                 if (_shown == section) return;
                 _shown = section;

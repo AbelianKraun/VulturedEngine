@@ -44,12 +44,14 @@ internal static partial class BuildExport
             BuildBranding branding;
             ImageResult? webIcon = null;
             InputActionMap? inputActions;
+            LocalizationSettings? localization;
             var icon = web ? null : AssetKey(options.Icon);
             var splash = web ? null : AssetKey(options.Splash);
             using (project.Lock())
             {
                 settings = project.Settings;
                 inputActions = project.ReadInputMap(settings);
+                localization = project.ReadLocalization(settings);
                 branding = new BuildBranding(options.Name ?? settings.Name, options);
                 startup = sceneName ?? options.Scenes?.FirstOrDefault() ?? settings.StartupScene;
                 var extraScenes = (options.Additive ?? []).Distinct(StringComparer.OrdinalIgnoreCase)
@@ -224,7 +226,7 @@ internal static partial class BuildExport
             void WriteManifest() => File.WriteAllText(Path.Combine(payload, PlayerPackage.Manifest),
                 JsonSerializer.Serialize(new PlayerSettings(branding.Name, startup, scenes.Select(scene => scene.Name).ToArray(),
                     options.Version, settings.Window, icon, options.Configuration, settings.Layers, additive, splash, settings.Input, options.Company, inputActions, settings.Audio,
-                    settings.Quality?.Over(settings.Options ?? new(), web) ?? settings.Options, settings.Quality?.Tiers, web ? webSettings : null), Workspace.Json));
+                    settings.Quality?.Over(settings.Options ?? new(), web) ?? settings.Options, settings.Quality?.Tiers, web ? webSettings : null, localization), Workspace.Json));
         }
         finally
         {
@@ -290,16 +292,26 @@ internal static partial class BuildExport
     internal static IEnumerable<BuildAsset> Requested(Workspace project, ProjectAssets source, IEnumerable<SceneFile> content, IEnumerable<string> extraAssets, IEnumerable<string> branding)
     {
         var graph = content.SelectMany(entry => BuildDependencies.ForScene(entry.Scene, source));
-        var extra = extraAssets.Select(path => path.Replace((char)92, '/')).Concat(ScriptAssetKeys(project, source))
-            .Select(key => new BuildAsset(key, ProjectAssets.HasNativeAsset(key) ? BuildAssetKind.Native : BuildAssetKind.Raw));
+        var named = extraAssets.Select(path => path.Replace((char)92, '/')).Concat(ScriptAssetKeys(project, source)).ToArray();
+        // A heightmap can also be loaded as a file or an image.
+        var extra = named.Select(key => new BuildAsset(key, ProjectAssets.HasNativeAsset(key) ? BuildAssetKind.Native : BuildAssetKind.Raw))
+            .Concat(named.Where(source.IsHeightmap).Select(key => new BuildAsset(key, BuildAssetKind.Heightmap)));
         var materials = source.ListMaterials().SelectMany(key => BuildDependencies.ForMaterial(key, source));
         // A script can put any of them on a collider, as it can any material on a node.
         var surfaces = source.ListSurfaceTypes().SelectMany(key => BuildDependencies.ForSurfaceType(key, source));
         // A script can blend to any of them.
         var weathers = source.ListWeatherProfiles().SelectMany(key => BuildDependencies.ForWeatherProfile(key, source));
-        return graph.Concat(extra).Concat(materials).Concat(surfaces).Concat(weathers).Concat(branding.Select(key => new BuildAsset(key, BuildAssetKind.Pixels)))
+        // A script can give any of them to an Animator.
+        var controllers = source.ListAnimatorControllers().Select(key => new BuildAsset(key, BuildAssetKind.Raw));
+        // The player can choose any language of the game.
+        var localization = project.ReadLocalization(project.Settings);
+        var languages = (localization?.Tables ?? []).SelectMany(key => BuildDependencies.ForStringTable(key, source))
+            .Concat((localization?.Fonts ?? []).Select(key => new BuildAsset(key, BuildAssetKind.Raw)));
+        return graph.Concat(extra).Concat(materials).Concat(surfaces).Concat(weathers).Concat(languages).Concat(controllers).Concat(branding.Select(key => new BuildAsset(key, BuildAssetKind.Pixels)))
             .SelectMany(asset => ProjectAssets.IsTileset(asset.Key) ? BuildDependencies.ForTileset(asset.Key, source)
-                : ProjectAssets.IsShaderAsset(asset.Key) ? BuildDependencies.ForShader(asset.Key, source) : [asset]).Distinct();
+                : ProjectAssets.IsShaderAsset(asset.Key) ? BuildDependencies.ForShader(asset.Key, source)
+                : ProjectAssets.IsDialogue(asset.Key) ? BuildDependencies.ForDialogue(asset.Key, source) : [asset])
+            .SelectMany(asset => ProjectAssets.IsAudio(asset.Key) ? BuildDependencies.ForSound(asset, source) : [asset]).Distinct();
     }
 
     /// <summary>Copies every script under Assets/ to the same project-relative path in <paramref name="snapshot"/>.</summary>

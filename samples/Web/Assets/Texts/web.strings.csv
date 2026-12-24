@@ -1,0 +1,7 @@
+key,plural,comment,en,pl,el,ru
+web.title,,On the sign and the panel,Beach,Plaża,Παραλία,Пляж
+web.find,,Button,Find a shell,Znajdź muszlę,Βρες ένα κοχύλι,Найти ракушку
+web.shells,one,,{count} shell,{count} muszla,{count} κοχύλι,{count} ракушка
+web.shells,few,,,{count} muszle,,{count} ракушки
+web.shells,many,,,{count} muszli,,{count} ракушек
+web.shells,other,,{count} shells,{count} muszli,{count} κοχύλια,{count} ракушки

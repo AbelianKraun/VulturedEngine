@@ -43,6 +43,12 @@ public sealed class CameraDirector
     /// <summary>The Photo mode component of the scene, found while looking for cameras.</summary>
     internal PhotoModeSettings? PhotoMode { get; private set; }
 
+    /// <summary>The visible nodes with a Dialogue, Subtitles or Cutscene component, found in the same pass.</summary>
+    internal List<Node> StoryNodes { get; } = [];
+
+    /// <summary>The camera that <see cref="BlendTo"/> holds, or null.</summary>
+    internal VirtualCamera? Pinned => _pinned;
+
     /// <summary>Blends and the size of shakes. The scene file keeps them.</summary>
     /// <exception cref="ArgumentException">A value is out of range.</exception>
     public CameraDirectorSettings Settings
@@ -115,6 +121,7 @@ public sealed class CameraDirector
         var aspect = main.AspectRatio(picture);
         VirtualCamera? best = null;
         PhotoMode = null;
+        StoryNodes.Clear();
         Look(scene.Root);
 
         if (_pinned is { } pinned && !Usable(pinned)) _pinned = null;
@@ -128,7 +135,7 @@ public sealed class CameraDirector
             _gain = live.Current.ShakeGain;
             if (_blend is { } blend)
             {
-                blend.Elapsed += time.Delta;
+                blend.Elapsed += time.CameraDelta;
                 if (blend.Elapsed >= blend.Seconds) _blend = null;
                 else
                 {
@@ -165,6 +172,7 @@ public sealed class CameraDirector
                         best = camera;
                 }
                 PhotoMode ??= components.PhotoMode;
+                if (components.Dialogue is not null || components.Subtitles is not null || components.Cutscene is not null) StoryNodes.Add(node);
                 if (components.CameraShakeSource is { } settings)
                 {
                     var source = node.Runtime.CameraShakeSource!;
@@ -180,7 +188,7 @@ public sealed class CameraDirector
 
         CameraPose Shoot(VirtualCamera camera)
         {
-            var pose = camera.Evaluate(time.Delta, aspect, clearance);
+            var pose = camera.Evaluate(time.CameraDelta, aspect, clearance);
             camera.PlaceNode();
             return pose;
         }
@@ -271,6 +279,7 @@ public sealed class CameraDirector
     internal void Clear()
     {
         _settings = new();
+        StoryNodes.Clear();
         (Live, _pinned, _blend, _next, _shaken, _photo, PhotoMode) = (null, null, null, null, null, null, null);
         (_gain, _frame, Trauma) = (1, 0, 0);
     }

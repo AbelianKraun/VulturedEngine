@@ -37,7 +37,8 @@ public class Label : Widget
             _ => Bounds.X,
         };
         // Alignment inside the bounds needs a box as wide as them; wrapping needs it too.
-        var box = Wrap || TextAlign != TextAlign.Left ? Bounds.Width : float.PositiveInfinity;
+        // A line written from right to left starts at the right of them; the half pixel keeps a tight box from wrapping it.
+        var box = Wrap || TextAlign != TextAlign.Left ? Bounds.Width : TextShaping.IsSimple(Text) ? float.PositiveInfinity : Bounds.Width + 0.5f;
         canvas.DrawText(Text, new Vector2(x, Bounds.Y), Size(gui), gui.Fade(color, this), TextAlign, box);
     }
 }

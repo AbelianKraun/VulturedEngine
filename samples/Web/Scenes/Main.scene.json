@@ -717,6 +717,135 @@
         ]
       },
       {
+        "name": "Languages",
+        "id": "2f33ccc6-d198-45a3-8f7e-35f1ef672fb5",
+        "behaviours": [
+          "Scripts.LanguageBoard"
+        ],
+        "children": [
+          {
+            "name": "Language sign",
+            "id": "5dd4c9a6-88a7-4d95-a098-0d42817bbb4e",
+            "visible": false,
+            "position": {
+              "x": 0,
+              "y": 3,
+              "z": 0
+            },
+            "components": {
+              "worldText": {
+                "text": "Beach",
+                "textKey": "web.title",
+                "alignment": 1,
+                "size": 0.42,
+                "outlineColor": {
+                  "x": 0.02,
+                  "y": 0.05,
+                  "z": 0.1,
+                  "w": 1
+                },
+                "outlineWidth": 0.04
+              }
+            }
+          },
+          {
+            "name": "Language panel",
+            "id": "d9519f26-26d4-485a-b5fc-03f306bb8751",
+            "components": {
+              "widget": {
+                "kind": 0,
+                "horizontal": 1,
+                "vertical": 1,
+                "margin": {
+                  "x": 16,
+                  "y": 16,
+                  "z": 0,
+                  "w": 0
+                },
+                "width": 220
+              }
+            },
+            "visible": false,
+            "children": [
+              {
+                "name": "Language stack",
+                "id": "21273dbd-8728-44c0-812e-bcb2df4c89e0",
+                "components": {
+                  "widget": {
+                    "kind": 1,
+                    "horizontal": 0,
+                    "margin": {
+                      "x": 0,
+                      "y": 0,
+                      "z": 0,
+                      "w": 0
+                    },
+                    "spacing": 8
+                  }
+                },
+                "children": [
+                  {
+                    "name": "Language title",
+                    "id": "5920bcc6-3251-497c-bc34-0e5e7d0af5bf",
+                    "components": {
+                      "widget": {
+                        "kind": 4,
+                        "text": "Beach",
+                        "textKey": "web.title",
+                        "labelStyle": 2,
+                        "horizontal": 0,
+                        "margin": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0,
+                          "w": 0
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "name": "Language shells",
+                    "id": "fcc4c0f8-9d3d-421f-8e47-b71664705fcf",
+                    "components": {
+                      "widget": {
+                        "kind": 4,
+                        "text": "1 shell",
+                        "horizontal": 0,
+                        "margin": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0,
+                          "w": 0
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "name": "Language button",
+                    "id": "5fd2df9a-54dc-4a4c-a5d3-87abc1b8626d",
+                    "components": {
+                      "widget": {
+                        "kind": 5,
+                        "text": "Find a shell",
+                        "textKey": "web.find",
+                        "primary": true,
+                        "horizontal": 0,
+                        "margin": {
+                          "x": 0,
+                          "y": 0,
+                          "z": 0,
+                          "w": 0
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
         "name": "Main Camera",
         "id": "8bb2ab80-008b-408a-a470-6ad263248b0d",
         "behaviours": [

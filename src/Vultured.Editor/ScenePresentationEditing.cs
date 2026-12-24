@@ -31,6 +31,7 @@ internal static class ScenePresentationEditing
         InRange(value.SpotShadowBudget, "spotShadowBudget", 0, Renderer.MaxShadowedSpotLights);
         InRange(value.SpotShadowDistance, "spotShadowDistance", 0);
         InRange(value.LodBias, "lodBias", 0);
+        InRange(value.TextureWaitSeconds, "textureWaitSeconds", 0, 60);
         InRange(value.ShadowLodOffset, "shadowLodOffset", 0, MeshLodSettings.MaxLevels);
         InRange(value.ReflectionProbeFaceBudget, "reflectionProbeFaceBudget", 0, ReflectionProbeQueue.Faces);
         if (!Enum.IsDefined(value.Transparency)) throw new ArgumentException("Set transparency to Sorted or WeightedBlended.");

@@ -17,6 +17,9 @@ internal interface ISettingsHost
     T Get<T>(string key, T fallback);
     void Set<T>(string key, T value);
     void Forget(string key);
+
+    /// <summary>The text of a row in the language of the game, or <paramref name="own"/> when there is none.</summary>
+    string Translate(string key, string own);
 }
 
 /// <summary>The controls of the rows.</summary>
@@ -55,7 +58,7 @@ internal static class SettingsControls
 
         void Show()
         {
-            var texts = options();
+            var texts = options().Select((option, index) => menu.Translate($"{key}.{index}", option)).ToList();
             if (!list.Options.SequenceEqual(texts))
             {
                 list.SelectedIndex = -1;

@@ -37,7 +37,7 @@ public sealed unsafe partial class Renderer
         for (var i = 0; i < textures.Length; i++)
         {
             var texture = textures[i] ?? _whiteTexture;
-            WriteImage(set, (uint)(5 + i), texture.Sampler, texture.View);
+            WriteMaterialImage(set, (uint)(5 + i), texture);
         }
     }
 

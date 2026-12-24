@@ -131,7 +131,7 @@ internal sealed partial class EditorApp
             EditorWidgets.DragFloat("Brush strength", ref _brushStrength, 0.01f, 0, 1);
             EditorWidgets.DragFloat("Brush falloff", ref _brushFalloff, 0.01f, 0, 1);
         }
-        if (EditorWidgets.CheckProperty("Cut holes", ref _holeMode) && _holeMode) _scatterMode = false;
+        if (EditorWidgets.CheckProperty("Cut holes", ref _holeMode) && _holeMode) (_scatterMode, _sculptMode) = (false, false);
         if (!_holeMode && current.Holes is null) return;
         if (_holeMode)
         {

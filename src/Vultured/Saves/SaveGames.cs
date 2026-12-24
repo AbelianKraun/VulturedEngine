@@ -14,6 +14,8 @@ public sealed record SaveableSettings
     public bool Velocity { get; init; } = true;
     /// <summary>What has come off a Breakable, where it lies, and the damage it has taken.</summary>
     public bool Breakage { get; init; } = true;
+    /// <summary>How a character with a Ragdoll lies. One that stands comes back animated.</summary>
+    public bool Ragdoll { get; init; } = true;
     /// <summary>The fields of the node's behaviours, and what the ones that are <see cref="ISaveable"/> write.</summary>
     public bool Scripts { get; init; } = true;
 }
@@ -384,6 +386,7 @@ public sealed class SaveGames
                 Visible = settings.Visible ? node.Visible : null,
                 Motion = settings.Velocity ? running.App.ReadMotion(node) : null,
                 Breakage = settings.Breakage && node.Components.Breakable is not null ? running.App.GetBreakable(node)?.WriteState() ?? [] : null,
+                Ragdoll = settings.Ragdoll && node.Components.CharacterRagdoll is not null ? running.App.GetCharacterRagdoll(node)?.WriteState() ?? [] : null,
                 Scripts = settings.Scripts ? [.. running.Scripts.On(node).Select(script =>
                 {
                     var state = script is ISaveable ? new SaveSection([]) : null;
@@ -465,6 +468,9 @@ public sealed class SaveGames
             // One that lay in pieces had no body to take its speed.
             running.App.RestoreMotion(node, moved: false, item.Motion);
         }
+
+        foreach (var (node, item) in found)
+            if (item.Ragdoll is { } ragdoll) running.App.GetCharacterRagdoll(node)?.ReadState(ragdoll.Count == 0 ? null : ragdoll);
 
         var scripts = new List<(Behaviour Script, SavedScript Saved)>();
         foreach (var (node, item) in found)

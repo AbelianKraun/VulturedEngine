@@ -82,6 +82,8 @@ internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, Bui
                 yield return Warning("Point shadows", "Point lights illuminate objects and fog without casting shadows.");
             if (c is { SpotLight.CastShadows: true } or { AreaLight.CastShadows: true } && rendering.SpotShadowBudget > 0)
                 yield return Warning("Spot and area shadows", "Spot and area lights illuminate objects, and spot lights fog, without casting shadows.");
+            if (c.CharacterRagdoll is not null)
+                yield return Warning("Ragdoll", "The browser simulates no 3D bodies: the character stays animated, and neither falls nor flinches.");
             if (c.ElectricArc is not null)
                 yield return Warning("Electric arc", "The browser omits the arc ribbon.");
             if (c.Camera is { Main: false, OutputWidth: 0 })

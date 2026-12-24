@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Vultured.Ui;
 
 /// <summary>
@@ -43,26 +45,26 @@ public sealed class TextEditState
         Caret = Anchor = start + clean.Length;
     }
 
-    /// <summary>Deletes the selection, or the character before the caret.</summary>
+    /// <summary>Deletes the selection, or the character before the caret, one accent at a time.</summary>
     public void Backspace()
     {
-        if (!HasSelection && Caret > 0) Anchor = Caret - 1;
+        if (!HasSelection && Caret > 0) Anchor = Caret - (Caret > 1 && char.IsSurrogatePair(_text, Caret - 2) ? 2 : 1);
         Insert("");
     }
 
     /// <summary>Deletes the selection, or the character after the caret.</summary>
     public void Delete()
     {
-        if (!HasSelection && Caret < _text.Length) Anchor = Caret + 1;
+        if (!HasSelection && Caret < _text.Length) Anchor = After(Caret);
         Insert("");
     }
 
-    /// <summary>Moves the caret one character. Without <paramref name="extend"/>, a selection collapses to its edge in that direction.</summary>
+    /// <summary>Moves the caret one character, with its accents, in reading order. Without <paramref name="extend"/>, a selection collapses to its edge in that direction.</summary>
     public void MoveLeft(bool extend) =>
-        MoveTo(!extend && HasSelection ? SelectionStart : Caret - 1, extend);
+        MoveTo(!extend && HasSelection ? SelectionStart : Before(Caret), extend);
 
     public void MoveRight(bool extend) =>
-        MoveTo(!extend && HasSelection ? SelectionEnd : Caret + 1, extend);
+        MoveTo(!extend && HasSelection ? SelectionEnd : After(Caret), extend);
 
     public void Home(bool extend) => MoveTo(0, extend);
     public void End(bool extend) => MoveTo(_text.Length, extend);
@@ -94,6 +96,15 @@ public sealed class TextEditState
     }
 
     public void Paste(IClipboard clipboard) => Insert(clipboard.Text);
+
+    private int After(int index) => index >= _text.Length ? index : index + StringInfo.GetNextTextElementLength(_text, index);
+
+    private int Before(int index)
+    {
+        var start = 0;
+        for (var next = After(start); next < index; next = After(start)) start = next;
+        return start;
+    }
 
     private static string Clean(string text) =>
         text.Any(char.IsControl) ? new string([.. text.Where(c => !char.IsControl(c))]) : text;

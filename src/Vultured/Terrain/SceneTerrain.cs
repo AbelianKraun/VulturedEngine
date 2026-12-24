@@ -12,18 +12,25 @@ internal interface ITerrainGround
 }
 
 /// <summary>
-/// The terrain of the running scene: which layers cover the ground, and tools to paint them and to cut and fill holes while
-/// the game runs. Changes take effect at once in the picture, the shadows, the physics, the grass and the plants. They go
-/// into <see cref="Scene.Landscape"/> as strokes, which create and remove the terrain itself.
+/// The terrain of the running scene: its heights and the layers that cover it, with tools to sculpt and paint it and to cut
+/// and fill holes while the game runs. Changes take effect at once in the picture, the shadows, the physics, the grass and
+/// the plants. They go into <see cref="Scene.Landscape"/>, which creates and removes the terrain itself.
 /// </summary>
 public sealed class SceneTerrain
 {
     private readonly Scene _scene;
     private readonly Func<ITerrainGround?> _ground;
     private readonly Action? _apply;
+    private Heightfield? _watched;
+    private TexelRect _moved;
 
     /// <param name="apply">Makes the host follow the scene's landscape. Null for a host that draws a terrain of its own.</param>
     internal SceneTerrain(Scene scene, Func<ITerrainGround?> ground, Action? apply) => (_scene, _ground, _apply) = (scene, ground, apply);
+
+    /// <summary>Told of each placed object that the ground moved, and how far up.</summary>
+    internal Action<Node, float>? NodeMoved { get; init; }
+
+    internal Func<string, TerrainStamp>? StampReader { get; init; }
 
     private ITerrainGround Ground => _ground() ?? throw new InvalidOperationException("The scene has no terrain. Set Scene.Landscape first.");
 
@@ -92,6 +99,111 @@ public sealed class SceneTerrain
             _scene.Landscape = settings with { Holes = [.. settings.Holes ?? [], stroke] };
             _apply();
         }
+    }
+
+    /// <summary>The heights of a rectangle of samples in metres, row by row. <see cref="Heightfield.SamplesIn"/> finds the rectangle around a place.</summary>
+    public float[] ReadHeights(TexelRect samples) => Ground.Heightfield.ReadHeights(samples);
+
+    /// <summary>
+    /// Gives a rectangle of samples new heights, row by row, kept to a quarter of a millimetre. Collision, shadows, layers that go
+    /// by height and slope, grass, plants and what <see cref="Scene.PaintScatter"/> placed follow at once, and marks in the ground
+    /// that moved are smoothed. Navigation baked with <see cref="NavigationBakeSettings.Terrain"/> follows by the next frame.
+    /// </summary>
+    public void WriteHeights(TexelRect samples, ReadOnlySpan<float> heights) => Edit(Ground.Heightfield.Sculpted(samples, heights));
+
+    /// <summary>Applies one touch of a sculpting brush. What follows it is as in <see cref="WriteHeights"/>.</summary>
+    /// <exception cref="ArgumentException">A value of the brush is out of range, or one its mode needs is missing.</exception>
+    public void Sculpt(TerrainBrush brush) => Edit(Ground.Heightfield.Sculpted(brush));
+
+    /// <summary>Reads a square grey PNG or RAW image of the project for <see cref="TerrainBrush.Stamp"/>. Keep it: this reads the file each time.</summary>
+    /// <remarks>An exported game carries an image that a script names in a string when it was imported as a heightmap.</remarks>
+    public TerrainStamp LoadStamp(string key) =>
+        (StampReader ?? throw new InvalidOperationException("This scene has no project to load a stamp from."))(key);
+
+    /// <summary>Takes back everything that was sculpted, in the editor and since.</summary>
+    public void ResetHeights()
+    {
+        _ = Ground;
+        Edit(null);
+    }
+
+    /// <summary>
+    /// Changes how many samples the terrain has, how large it is, or both. The sculpting, painting and holes stay. This builds
+    /// the terrain again, which takes as long as loading it.
+    /// </summary>
+    /// <param name="samples">Per side: a multiple of <see cref="TerrainOptions.ChunkCells"/> plus one, up to 2049. Null keeps them.</param>
+    /// <param name="size">Side in metres. Null keeps it.</param>
+    /// <param name="keepGround">Leaves the ground where it is when the size changes, and cuts it off or carries its edge on. Otherwise the landscape stretches.</param>
+    public void Resize(int? samples = null, float? size = null, bool keepGround = false)
+    {
+        var field = Ground.Heightfield;
+        if (_apply is null || _scene.Landscape is not { } settings) throw new InvalidOperationException("Only a terrain made by Scene.Landscape can be resized.");
+        var (next, rebase) = settings.Resize(samples, size, keepGround);
+        _scene.Landscape = next;
+        _apply();
+        if (rebase) Edit(TerrainSculpt.Between(Ground.Heightfield, field));
+    }
+
+    private void Edit(TerrainSculpt? next)
+    {
+        var field = Ground.Heightfield;
+        if (ReferenceEquals(next, field.Sculpt)) return;
+        Watch();
+        if (_apply is null || _scene.Landscape is not { } settings) field.Sculpt = next;
+        else
+        {
+            _scene.Landscape = settings with { Sculpt = next };
+            _apply();
+        }
+    }
+
+    /// <summary>Follows the heights of the terrain that is there now, whoever changes them.</summary>
+    internal void Watch()
+    {
+        var field = _ground()?.Heightfield;
+        if (ReferenceEquals(field, _watched)) return;
+        if (_watched is not null) _watched.HeightsChanged -= Moved;
+        if (field is not null) field.HeightsChanged += Moved;
+        (_watched, _moved) = (field, default);
+    }
+
+    internal void StopWatching()
+    {
+        if (_watched is not null) _watched.HeightsChanged -= Moved;
+        _watched = null;
+    }
+
+    private void Moved(HeightChange change)
+    {
+        _moved = _moved.Union(change.Rect);
+        _scene.GroundMarks.ClearMoved(_watched!, change);
+        foreach (var (node, rise) in Carried(_scene, _watched!, change))
+        {
+            node.Transform.Position += Vector3.UnitY * rise;
+            NodeMoved?.Invoke(node, rise);
+        }
+    }
+
+    /// <summary>The objects <see cref="Scene.PaintScatter"/> placed on ground that moved, with how far it rose.</summary>
+    internal static IEnumerable<(Node Node, float Rise)> Carried(Scene scene, Heightfield field, HeightChange change)
+    {
+        foreach (var node in scene.Root.Children)
+            if (node.ScatterGroup is not null && node.Transform.Position is var at && change.Rise(field, at.X, at.Z) is var rise && rise != 0)
+                yield return (node, rise);
+    }
+
+    /// <summary>Brings navigation up to date with the ground that moved since the last call. The host calls it once a frame.</summary>
+    internal void Update()
+    {
+        Watch();
+        if (_moved.IsEmpty) return;
+        var (field, moved) = (_watched!, _moved);
+        _moved = default;
+        if (_scene.Navigation.Mesh is not { } mesh || !_scene.Baking.Navigation.Terrain) return;
+        // The triangles beside the outermost samples changed too.
+        var min = field.Origin + new Vector2(moved.X - 1, moved.Y - 1) * field.CellSize;
+        var max = field.Origin + new Vector2(moved.X + moved.Width, moved.Y + moved.Height) * field.CellSize;
+        NavMeshBaker.Rebake(mesh, (low, high) => BakeGeometry.Navigable(_scene, field, low, high), _scene.Baking.Navigation, min, max);
     }
 
     private static void Check(Vector2 center, float radius)

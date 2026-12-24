@@ -100,6 +100,7 @@ internal sealed partial class EditorApp
             }
             if (_selection.Ids.Contains(node.Id)) node.Runtime.SpringBones?.Draw(JointColor, ColliderColor);
             if (_selection.Ids.Contains(node.Id) && node != colliderWithHandles && HasHitboxes(node)) EditHitboxes.Draw(node);
+            if (_selection.Ids.Contains(node.Id) && node != colliderWithHandles && HasRagdoll(node)) DrawRagdollOutline(node);
             if (node.Components?.ForceZone is { } zone)
             {
                 Icon(world.Translation, OverlayIcon.Force, ForceColor, node.Id, node.Components.Body is null ? 0 : 18);

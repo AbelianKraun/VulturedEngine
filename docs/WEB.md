@@ -37,6 +37,7 @@ Open `http://localhost:8080/` in a browser with WebGPU. You should see the check
 | **0** | Swings a tail of discs on [spring bones](ANIMATION.md#spring-bones) from a peg, off the ball beside it. The next press blows a wind at it; the third removes it |
 | **W** | Crosses three panes of coloured glass, sorted by distance. The next press averages their layers with [`Scene.Rendering.Transparency`](TRANSPARENCY.md); the third removes them |
 | **D** | Gives the Robot [hitboxes](HITBOXES.md) from its skeleton and four poses a second, and shoots at its arm; the console names the bone. The next press takes both away |
+| **.** | Shows a sign and a panel whose texts come from a [string table](LOCALIZATION.md). The next presses go through Polish, Greek, Russian and back to English. The button counts with the plural form of the language |
 | **,** | Steps through the [quality tiers](QUALITY.md): Ultra, Low, Medium and back to High |
 | **S** | Exports the robot with its skeleton and clip through `App.ExportGltf`, and the browser downloads `robot.glb` |
 | **M** | Dresses the sphere in a material the script builds with `App.CreateMaterial` from two loaded images, a colour map and a normal map, and gives back its own surface on the next press |
@@ -95,7 +96,7 @@ The gzip compression of the parts does not depend on the server: the package tra
 
 - The web export uses the KTX2 textures already baked for the desktop, BC7 for color and BC5 for normal maps, and drops mip levels above 512 px for colour images and 256 px for normal maps and linear data (`WebAssetSize`). Images with the **Point** filter stay whole, and an asset's **Web size** import setting replaces the limit (see [Pixel art and web size](EDITOR.md#pixel-art-and-web-size)). If the adapter exposes `texture-compression-bc`, the player uploads the blocks as they are. Otherwise it decodes them to RGBA8 on the CPU. The shader rebuilds the Z of normal maps from X and Y.
 
-The web features match the existing inspectors for Lighting, Exposure, Surface, Mesh Renderer, Animator, Body, Character, Audio source and Video player. The window shows one camera; other cameras render into textures (see [Views into textures](#views-into-textures)). Terrain draws with its layers and holes but without grass and plants; [Terrain layers and holes](TERRAIN.md#in-the-browser) lists what differs. [Morph targets](ANIMATION.md#morph-targets) draw with the same limit of 32 at a time; the CPU adds them when a weight changes.
+The web features match the existing inspectors for Lighting, Exposure, Surface, Mesh Renderer, Animator, Body, Character, Audio source and Video player. The window shows one camera; other cameras render into textures (see [Views into textures](#views-into-textures)). Terrain draws with its layers and holes but without grass and plants; [Terrain layers, holes and sculpting](TERRAIN.md#in-the-browser) lists what differs. [Morph targets](ANIMATION.md#morph-targets) draw with the same limit of 32 at a time; the CPU adds them when a weight changes.
 
 ### Local lights and volumetric fog
 
@@ -268,7 +269,11 @@ Each particle costs about 0.4 µs of CPU per frame. At that rate this machine ke
 
 ### Debug views
 
-`Scene.Rendering.DebugView` and `View.DebugView` have the same names as on desktop ([DEBUG_VIEWS.md](DEBUG_VIEWS.md)). The browser draws `Unlit`, `Normals`, `Roughness`, `Metallic`, `AmbientOcclusion`, `Depth`, `LightingOnly`, `GroundMarks`, `MeshLod` and `LightComplexity`, which counts the lights the browser selected, at most 16. The others do nothing: the lit scene stays and the player logs a warning. `Wireframe` and `LitWireframe` need line polygons, which WebGPU does not have; `MotionVectors` needs a velocity pass; `ShadowCascades` needs cascades, and the browser has one sun shadow map; `Overdraw`, `MipLevel`, `TexelDensity` and `LightmapDensity` need pipelines or values the web shaders do not have.
+`Scene.Rendering.DebugView` and `View.DebugView` have the same names as on desktop ([DEBUG_VIEWS.md](DEBUG_VIEWS.md)). The browser draws `Unlit`, `Normals`, `Roughness`, `Metallic`, `AmbientOcclusion`, `Depth`, `LightingOnly`, `GroundMarks`, `MeshLod` and `LightComplexity`, which counts the lights the browser selected, at most 16. The others do nothing: the lit scene stays and the player logs a warning. `Wireframe` and `LitWireframe` need line polygons, which WebGPU does not have; `MotionVectors` needs a velocity pass; `ShadowCascades` needs cascades, and the browser has one sun shadow map; `Overdraw`, `MipLevel`, `TexelDensity`, `TextureStreaming` and `LightmapDensity` need pipelines or values the web shaders do not have.
+
+### Texture streaming
+
+The browser loads every texture whole, at the size of the export. `App.Textures` has the members of the [desktop player](TEXTURE_STREAMING.md#in-the-browser) and does nothing: `Available` is false, and waits and requests complete at once. `TextureWaitSeconds` of a scene has no effect.
 
 ### Script lifecycle, collisions and timers
 
@@ -289,11 +294,17 @@ Each particle costs about 0.4 µs of CPU per frame. At that rate this machine ke
 
 `App.PhotoMode` and `App.Captures` work as on desktop, with each picture and clip offered as a download and MediaRecorder as the encoder. See [Photo mode](PHOTO_MODE.md#in-the-browser) for the differences.
 
+`App.Recorder` and `App.Replay` work for what the browser simulates; `App.SaveClip` and `App.SaveReplay` throw. See [Rewind](REWIND.md#in-the-browser).
+
 ### Settings menu and player options
 
 `App.SettingsMenu` and `App.Options` work as on desktop. Rows for the resolution, the monitor, VSync and motion blur are faded with the reason. See [Settings menu and accessibility](PLAYER_SETTINGS.md#in-the-browser).
 
 `App.Quality` has the project's [quality tiers](QUALITY.md#in-the-browser) and the automatic mode, which times frames by their interval because the browser does not time the graphics card for a page. A tier sizes the picture, the sun's shadow map and the fog grid. The web sample's comma key steps through the tiers.
+
+### Languages and fonts
+
+`App.Localization`, string tables and `App.Fonts` work as on desktop. The browser has no system fonts, so scripts beyond Latin, Greek and Cyrillic need a font of the project. See [Languages and fonts](LOCALIZATION.md#in-the-browser).
 
 ### Save games and player settings
 
@@ -381,6 +392,14 @@ Force zones push characters and particles in the browser as on desktop, and `App
 Animators that nobody sees skip their pose, and `Culling`, `UpdateRates`, `HoldPose`, `Scene.Animation` and the tier's `animationPoses` work as in [Animation](ANIMATION.md#characters-that-are-far-away-or-not-seen).
 
 `App.Hitboxes` and the **Hitboxes** component run the desktop's code and need no physics engine: the same shot at the same pose hits the same bone, see [Hitboxes](HITBOXES.md). `App.Physics.Raycast` still tells whether a wall stands before the character.
+
+### Ragdolls
+
+Characters with a **Ragdoll** component stay animated, because the browser simulates no 3D bodies: `Fall`, `Hit` and `GetUp` return false and `Available` is false. Making and reading ragdolls works, see [Ragdolls](RAGDOLLS.md#in-the-browser).
+
+### Dialogue, subtitles and cutscenes
+
+`App.Dialogue`, `App.Subtitles`, `App.Cutscenes` and their components work as in [Dialogue, subtitles and cutscenes](DIALOGUE.md).
 
 ### Virtual cameras and camera shake
 

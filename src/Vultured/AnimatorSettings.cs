@@ -32,6 +32,12 @@ public sealed record AnimatorSettings
     public bool Loop { get; init; } = true;
     public bool Play { get; init; } = true;
 
+    /// <summary>
+    /// An <see cref="AnimatorController"/> asset (<c>.animator</c>) whose states choose the clips. It takes the place of the
+    /// clip, blend space, start time and loop here. <see cref="Parameters"/> start its parameters with other values.
+    /// </summary>
+    public string? Controller { get; init; }
+
     // Scenes saved before these fields read as their type's default in the browser, so each one defaults to that.
     /// <summary>The blend space to start with, by name, instead of <see cref="ClipIndex"/>.</summary>
     public string? BlendSpace { get; init; }
@@ -55,13 +61,16 @@ public sealed record AnimatorSettings
 
     /// <summary>
     /// An animator over <paramref name="model"/> with these settings. A name the model does not have, for example after a new
-    /// export renamed a clip, is reported and left out.
+    /// export renamed a clip, is reported and left out. <paramref name="controller"/> is what <see cref="Controller"/> names, or
+    /// one made in code; load it with <see cref="AppServices.LoadAnimatorController"/>.
     /// </summary>
-    public Animator Create(ModelInstance model) => Create(model, report: true);
+    public Animator Create(ModelInstance model, AnimatorController? controller = null) => Create(model, controller, report: true);
 
-    internal Animator Create(ModelInstance model, bool report)
+    internal Animator Create(ModelInstance model, bool report) => Create(model, null, report);
+
+    internal Animator Create(ModelInstance model, AnimatorController? controller, bool report)
     {
-        var animator = new Animator(model) { Loop = Loop, Speed = Speed };
+        var animator = new Animator(model) { Loop = Loop || controller is not null, Speed = Speed };
         foreach (var parameter in Parameters ?? []) animator.SetFloat(parameter.Name, parameter.Value);
         foreach (var space in BlendSpaces ?? [])
         {
@@ -71,8 +80,9 @@ public sealed record AnimatorSettings
         }
         foreach (var layer in Layers ?? []) Attempt(() => animator.AddLayer(layer));
         if (RootMotion != RootMotionMode.Off) Attempt(() => animator.UseRootMotion(RootMotion, RootBone, RootMotionVertical));
-        animator.Select((uint)ClipIndex < (uint)model.Clips.Count ? ClipIndex : -1, StartTime);
-        if (!string.IsNullOrEmpty(BlendSpace))
+        if (controller is not null) Attempt(() => animator.SetController(controller, Report));
+        else animator.Select((uint)ClipIndex < (uint)model.Clips.Count ? ClipIndex : -1, StartTime);
+        if (controller is null && !string.IsNullOrEmpty(BlendSpace))
             Attempt(() =>
             {
                 animator.Play(BlendSpace);

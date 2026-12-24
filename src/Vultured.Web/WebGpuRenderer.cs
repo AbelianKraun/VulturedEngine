@@ -65,6 +65,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private static readonly ScreenSpaceHistory Screen = new();
     private static readonly WorldTextBatcher TextBatcher = new();
     private static readonly Dictionary<WorldTextFont, int> TextAtlases = [];
+    private static readonly HashSet<WorldTextFont> TextFonts = [];
     private static readonly List<WorldText> WorldTexts = [];
     private static LayerCache<Texture> _lightImages = new(LightImageLayers);
     private static LayerCache<CubeTexture> _lightCubes = new(LightCubeSlots);
@@ -551,19 +552,21 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     /// Hands the world text of every loaded scene to the blended pass, batched as <c>WorldTextRenderer</c> batches it,
     /// with the active scene's <see cref="SceneRendering.WorldTextFogDensity"/>. Each font's atlas uploads on first use.
     /// </summary>
-    internal static void DrawWorldText(Scene active, IEnumerable<Scene> scenes, Camera camera, int height)
+    internal static void DrawWorldText(PackedAssets assets, Scene active, IEnumerable<Scene> scenes, Camera camera, int height)
     {
         WorldTexts.Clear();
         foreach (var scene in scenes) WorldTexts.AddRange(scene.WorldTexts);
         if (WorldTexts.Count == 0) return;
+        WorldTextBatcher.AddGlyphs(CollectionsMarshal.AsSpan(WorldTexts), TextFonts, static _ => { });
         TextBatcher.Prepare(camera, (uint)height, CollectionsMarshal.AsSpan(WorldTexts));
         WorldTexts.Clear();
         if (TextBatcher.Batches.Count == 0) return;
         var batches = new int[TextBatcher.Batches.Count * 4];
         for (var i = 0; i < TextBatcher.Batches.Count; i++)
         {
-            var (font, first, count, onTop) = TextBatcher.Batches[i];
-            if (!TextAtlases.TryGetValue(font, out var atlas))
+            var (font, first, count, onTop, page) = TextBatcher.Batches[i];
+            var atlas = page is null ? 0 : TextureId(assets, page);
+            if (page is null && !TextAtlases.TryGetValue(font, out atlas))
                 TextAtlases[font] = atlas = AddTexture(WorldTextFont.AtlasWidth, font.AtlasHeight, false, font.Pixels);
             ((ReadOnlySpan<int>)[atlas, first, count, onTop ? 1 : 0]).CopyTo(batches.AsSpan(i * 4));
         }

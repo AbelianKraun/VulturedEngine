@@ -63,6 +63,7 @@ internal sealed record ComponentField(string Name, Type Type)
             : Type == typeof(AnimatorConstraintSettings[]) ? "animatorConstraints"
             : Type == typeof(SpringChainSettings[]) ? "springChains"
             : Type == typeof(SpringColliderSettings[]) ? "springColliders"
+            : Type == typeof(CutsceneStep[]) ? "cutsceneSteps"
             : Type == typeof(MorphWeight[]) ? "morphWeights"
             : Type == typeof(MorphExpression[]) ? "morphExpressions"
             : Type == typeof(SpriteClip[]) ? "spriteClips"
@@ -328,6 +329,9 @@ internal static class ComponentEditing
         new("breakable", "Breakable", typeof(BreakableSettings), config => config.Breakable,
             (config, value) => config with { Breakable = (BreakableSettings?)value },
             (_, value, assets) => CheckBreakable((BreakableSettings)value, assets)),
+        new("characterRagdoll", "Ragdoll", typeof(RagdollSettings), config => config.CharacterRagdoll,
+            (config, value) => config with { CharacterRagdoll = (RagdollSettings?)value },
+            (_, value, assets) => RagdollEditing.Check((RagdollSettings)value, assets)),
         new("joint", "Physics joint", typeof(JointSettings), config => config.Joint,
             (config, value) => config with { Joint = (JointSettings?)value },
             (node, value, _) => CheckJoint(node, (JointSettings)value)),
@@ -378,6 +382,15 @@ internal static class ComponentEditing
         new("photoMode", "Photo mode", typeof(PhotoModeSettings), config => config.PhotoMode,
             (config, value) => config with { PhotoMode = (PhotoModeSettings?)value },
             (node, value, assets) => CheckPhotoMode(node, (PhotoModeSettings)value, assets)),
+        new("dialogue", "Dialogue", typeof(DialogueSettings), config => config.Dialogue,
+            (config, value) => config with { Dialogue = (DialogueSettings?)value },
+            (node, value, assets) => StoryEditing.Check(node, (DialogueSettings)value, assets)),
+        new("subtitles", "Subtitles", typeof(SubtitlesSettings), config => config.Subtitles,
+            (config, value) => config with { Subtitles = (SubtitlesSettings?)value },
+            (_, value, assets) => StoryEditing.Check((SubtitlesSettings)value, assets)),
+        new("cutscene", "Cutscene", typeof(CutsceneSettings), config => config.Cutscene,
+            (config, value) => config with { Cutscene = (CutsceneSettings?)value },
+            (_, value, assets) => StoryEditing.Check((CutsceneSettings)value, assets)),
         new("navAgent", "Nav agent", typeof(NavAgentSettings), config => config.NavAgent,
             (config, value) => config with { NavAgent = (NavAgentSettings?)value },
             (_, value, _) =>
@@ -826,6 +839,7 @@ internal static class ComponentEditing
         Range(settings.Speed, "speed", 0);
         if (!Enum.IsDefined(settings.Culling)) throw new ArgumentException("Unknown animator culling.");
         Animator.Validate(settings.UpdateRates);
+        if (settings.Controller is { Length: > 0 } controller) assets.ReadAnimatorController(controller);
         if (settings.ClipIndex < -1) throw new ArgumentException("clipIndex must be -1 for the rest pose or a zero-based clip index.");
         if (settings.Asset is { } asset)
         {
@@ -1090,12 +1104,12 @@ internal static class ComponentEditing
         "meshRenderer" or "sprite" or "tilemap" or "material" or "decal" or "projector" or "mirror" or "camera" or "camera2D" or "virtualCamera" or "cameraShakeSource" or "worldText" or "paint" or "dynamicLayers" or "postVolume" or "reflectionProbe" => "Rendering",
         "directionalLight" or "pointLight" or "spotLight" or "areaLight" or "light2D" or "shadowCaster2D" => "Lighting",
         "particles" or "trail" or "flame" or "electricArc" or "water" or "ripple" or "weatherRegion" => "Effects",
-        "body" or "colliders" or "breakable" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" or "forceZone" or "cable" or "windZone" or "rigidBody2D" or "joint2D" or "character2D" => "Physics",
+        "body" or "colliders" or "breakable" or "joint" or "character" or "ragdoll" or "characterRagdoll" or "vehicle" or "cloth" or "softBody" or "fluid" or "forceZone" or "cable" or "windZone" or "rigidBody2D" or "joint2D" or "character2D" => "Physics",
         "animator" or "springBones" or "morphTargets" or "hitboxes" or "spriteAnimator" or "tween" or "path" or "follower" => "Animation",
         "navAgent" => "Navigation",
         "audio" or "acousticZone" or "video" => "Audio and video",
         "widget" or "worldCanvas" => "UI",
-        "saveable" or "photoMode" => "Gameplay",
+        "saveable" or "photoMode" or "dialogue" or "subtitles" or "cutscene" => "Gameplay",
         _ => throw new ArgumentException($"Component '{type.Name}' has no Add component group."),
     };
 
@@ -1226,6 +1240,23 @@ internal static class ComponentEditing
             "virtualCamera.dollyPosition" => "Dolly position (0–1)",
             "cameraShakeSource.onAppear" => "Shake when it appears",
             "forceZone.layerMask" => "Body layers",
+            "dialogue.asset" => "Dialogue file",
+            "dialogue.startAt" => "Start at node",
+            "dialogue.trigger" => "Starts",
+            "dialogue.actorNode" => "Player",
+            "dialogue.action" => "Input action",
+            "dialogue.key" => "Key without the action",
+            "dialogue.prompt" => "Button text",
+            "dialogue.promptKey" => "Button text key",
+            "dialogue.once" => "Only once",
+            "dialogue.presentation" => "Shown as",
+            "dialogue.autoAdvance" => "Go on by itself",
+            "dialogue.boxWidth" => "Widest box",
+            "dialogue.spatialVoice" => "Voices from the node",
+            "cutscene.playOnStart" => "Play with the scene",
+            "cutscene.skippable" => "Can be skipped",
+            "cutscene.blockInput" => "Hold the game's input",
+            "cutscene.letterbox" => "Black bars",
             "photoMode.openAction" => "Open with action",
             "photoMode.timeScale" => "Game speed meanwhile",
             "photoMode.subjectNode" => "Player",
@@ -1348,7 +1379,7 @@ internal static class ComponentEditing
             + "light2D.radius light2D.innerRadius light2D.height light2D.shadowSoftness pointLight.range spotLight.range areaLight.range areaLight.size fluid.size fluid.emissionRadius fluid.particleRadius fluid.bounds "
             + "virtualCamera.near virtualCamera.far virtualCamera.orthographicSize virtualCamera.followOffset virtualCamera.distance virtualCamera.shoulder "
             + "virtualCamera.collisionRadius virtualCamera.dollyStart virtualCamera.dollyEnd virtualCamera.lookAtOffset cameraShakeSource.innerRadius cameraShakeSource.radius "
-            + "photoMode.subjectHeight photoMode.maxDistance photoMode.collisionRadius "
+            + "photoMode.subjectHeight photoMode.maxDistance photoMode.collisionRadius dialogue.distance subtitles.distance "
             + "springBones.groundHeight springBones.teleportDistance forceZone.size forceZone.radius forceZone.height cable.startOffset cable.endOffset cable.endNodeOffset cable.length cable.radius cable.metersPerV windZone.size windZone.radius windZone.height worldCanvas.width worldCanvas.height worldCanvas.reach worldCanvas.updateDistance acousticZone.size acousticZone.radius acousticZone.blend "
             + "camera2D.offset camera2D.deadZone camera2D.lookAheadLimit camera2D.boundsMin camera2D.boundsMax postVolume.size postVolume.radius postVolume.blendDistance postVolume.focusDistance weatherRegion.size weatherRegion.radius weatherRegion.blendDistance "
             + "reflectionProbe.size reflectionProbe.radius reflectionProbe.offset reflectionProbe.blendDistance reflectionProbe.projectionSize "
@@ -1356,10 +1387,10 @@ internal static class ComponentEditing
         ("mm", "postVolume.focalLength"),
         ("f-stop", "postVolume.aperture"),
         ("stops", "postVolume.exposureCompensation"),
-        ("s", "character2D.coyoteTime character2D.jumpBuffer particles.lifetimeMin particles.lifetimeMax particles.velocityStretch trail.maxAge tween.duration tween.delay ripple.interval breakable.debrisLifetime breakable.debrisFade "
+        ("s", "character2D.coyoteTime character2D.jumpBuffer particles.lifetimeMin particles.lifetimeMax particles.velocityStretch trail.maxAge tween.duration tween.delay ripple.interval characterRagdoll.reactionTime characterRagdoll.getUpAfter characterRagdoll.getUpTime breakable.debrisLifetime breakable.debrisFade "
             + "electricArc.refreshSeconds model.startTime animator.startTime fluid.lifetime acousticZone.reverbDecay weatherRegion.transitionSeconds "
             + "virtualCamera.damping virtualCamera.headingDamping virtualCamera.collisionReturn virtualCamera.aimDamping cameraShakeSource.seconds "
-            + "camera2D.lookAhead camera2D.lookAheadSmoothing camera2D.smoothing"),
+            + "camera2D.lookAhead camera2D.lookAheadSmoothing camera2D.smoothing subtitles.delay"),
         ("m/s", "character2D.moveSpeed character2D.jumpSpeed character2D.maxFallSpeed particles.speedMin particles.speedMax character.jumpSpeed character.moveSpeed follower.speed navAgent.speed "
             + "photoMode.moveSpeed virtualCamera.dollySpeed water.windSpeed ripple.strength fluid.emissionSpeed body.maxLinearVelocity water.currentSpeed springBones.wind forceZone.maxSpeed cable.wind windZone.strength windZone.lift windZone.pull"),
         ("rad/s", "body.maxAngularVelocity"),
@@ -1372,7 +1403,7 @@ internal static class ComponentEditing
         ("m/s²", "character2D.acceleration character2D.airAcceleration"),
         ("N", "character2D.pushForce joint2D.breakForce cable.stiffness cable.breakTension"),
         ("kg/m", "cable.massPerMeter"),
-        ("N·s", "breakable.strength"),
+        ("N·s", "breakable.strength characterRagdoll.knockdownImpulse characterRagdoll.reactionImpulse"),
         ("kg", "rigidBody2D.mass character2D.mass body.mass vehicle.mass"),
         ("K", "flame.temperature"),
         ("N·m", "vehicle.peakTorque vehicle.brakeTorque vehicle.handbrakeTorque"),

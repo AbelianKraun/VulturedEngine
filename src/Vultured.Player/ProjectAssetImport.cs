@@ -81,10 +81,11 @@ internal sealed partial class ProjectAssets
     private NativeAsset ReadNative(string key, BuildAssetKind kind)
     {
         CheckedPath(key);
-        using var input = pack is null
-            ? File.OpenRead(Cook(key, kind))
-            : pack.Open(NativeEntry(key, kind));
-        return NativeAssetFile.Read(input);
+        var file = pack is null ? Cook(key, kind) : null;
+        using var input = Open();
+        return NativeAssetFile.Read(input, Open);
+
+        Stream Open() => file is not null ? File.OpenRead(file) : pack!.Open(NativeEntry(key, kind));
     }
 
     internal IEnumerable<string> ImportDependencies(string key) =>
@@ -122,6 +123,7 @@ internal sealed partial class ProjectAssets
             Quality = quality,
             Sampling = settings.Sampling == TextureSampling.Default ? null : settings.Sampling,
             Sprites = settings.Sprites,
+            Streaming = settings.Streaming is { } streaming && streaming != TextureStreamingSettings.Default && IsImage(key) ? streaming : null,
             Model = settings.Model,
             FindMaterial = named is null ? null : name => named.GetValueOrDefault(name),
         };
@@ -143,7 +145,7 @@ internal sealed partial class ProjectAssets
                 if (data.IsCompressed)
                 {
                     using var pixels = new MemoryStream();
-                    CookedTexture.Write(pixels, data.DecodeBase(), data.IsSrgb, normal: false, lossless: true, sampling: data.Sampling, sprites: data.Sprites);
+                    CookedTexture.Write(pixels, data.DecodeBase(), data.IsSrgb, normal: false, lossless: true, sampling: data.Sampling, sprites: data.Sprites, streaming: data.Streaming);
                     asset = new TextureAsset(pixels.ToArray());
                 }
             }
@@ -185,7 +187,7 @@ internal sealed partial class ProjectAssets
         if (!Path.GetExtension(key).Equals(Path.GetExtension(destination), StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Keep the asset extension when moving it.");
         if (!IsProjectAsset(key) || IsMaterial(key) != IsMaterial(destination) || IsPrefab(key) != IsPrefab(destination)
-            || IsPreset(key) != IsPreset(destination) || IsShaderAsset(key) != IsShaderAsset(destination))
+            || IsPreset(key) != IsPreset(destination) || IsStringTable(key) != IsStringTable(destination) || IsShaderAsset(key) != IsShaderAsset(destination))
             throw new ArgumentException("Keep the complete asset extension when moving it.");
         if (File.Exists(target)) throw new IOException("An asset already exists at the destination.");
         if (ModelUsers(key).FirstOrDefault() is { } model)
@@ -266,7 +268,7 @@ internal sealed partial class ProjectAssets
     /// <summary>The compressed sounds already opened, by path and time of writing, with what is wrong with each.</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Stamp, string? Error)> Sounds = new(StringComparer.Ordinal);
 
-    /// <summary>The tilesets, surface types, light profiles and compressed sounds that cannot be read, which no importer cooks, and the atlases that miss an image.</summary>
+    /// <summary>The tilesets, surface types, light profiles, ragdolls and compressed sounds that cannot be read, which no importer cooks, and the atlases that miss an image.</summary>
     internal IEnumerable<(string Asset, string Message)> UnreadableAssets()
     {
         foreach (var key in ListFiles())
@@ -277,7 +279,10 @@ internal sealed partial class ProjectAssets
                 if (IsTileset(key)) _ = ReadTileset(key);
                 else if (IsSurfaceType(key)) _ = ReadSurfaceType(key);
                 else if (IsWeatherProfile(key)) _ = ReadWeatherProfile(key);
+                else if (IsAnimatorController(key)) _ = ReadAnimatorController(key);
                 else if (IsFracture(key)) _ = ReadFracture(key);
+                else if (IsRagdoll(key)) _ = ReadRagdoll(key);
+                else if (IsSubtitleTrack(key)) _ = ReadSubtitles(key);
                 else if (IsLightProfile(key)) _ = ReadLightProfile(key);
                 else if (IsAtlas(key) && ReadAtlas(key).Missing(CheckedPath(key)) is { Length: > 0 } missing)
                     problem = $"The atlas packs images its folder does not have: {string.Join(", ", missing)}. Restore them or take them out of images.";
@@ -285,6 +290,27 @@ internal sealed partial class ProjectAssets
             }
             catch (Exception error) when (error is not OutOfMemoryException) { problem = error.Message; }
             if (problem is not null) yield return (key, problem);
+        }
+    }
+
+    /// <summary>The images whose settings ask for streaming and that cannot stream, with the reason.</summary>
+    internal IEnumerable<(string Asset, string Reason)> UnstreamableTextures()
+    {
+        foreach (var key in ListFiles())
+        {
+            if (!IsImage(key) || ImportSettings(key).Streaming?.Mode != TextureStreamingMode.Streamed) continue;
+            string? reason;
+            try
+            {
+                using var stream = OpenTexture(key, srgb: true);
+                if (stream is null) continue;
+                reason = CookedTexture.ReadLayout(stream) is { } layout
+                    ? layout.Streaming.Obstacle(layout.Width, layout.Height, layout.Levels.Length, layout.Sampling, layout.Sprites is not null)
+                    : "Its format has to be converted when it loads. Import it as PNG instead.";
+            }
+            // One that does not import is listed as such.
+            catch (Exception error) when (error is not OutOfMemoryException) { continue; }
+            if (reason is not null) yield return (key, reason);
         }
     }
 

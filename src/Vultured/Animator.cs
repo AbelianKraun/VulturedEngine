@@ -4,7 +4,11 @@ namespace Vultured;
 /// A marker that playback passed. <paramref name="Time"/> is its place in the clip in seconds and <paramref name="Weight"/>
 /// how much of the clip showed, so a script can ignore the faint end of a fade.
 /// </summary>
-public readonly record struct AnimationEvent(string Name, string Clip, float Time, float Weight, string Layer);
+public readonly record struct AnimationEvent(string Name, string Clip, float Time, float Weight, string Layer)
+{
+    /// <summary>The state of the layer's <see cref="AnimatorStateMachine"/> whose clip passed the marker, or null without one.</summary>
+    public string? State { get; init; }
+}
 
 /// <summary>
 /// Plays a model's clips. The members on the animator itself drive its base layer; <see cref="AddLayer(string, bool)"/> puts
@@ -85,16 +89,21 @@ public sealed partial class Animator
     private void Advance(float seconds, bool evaluate)
     {
         _raised.Clear();
+        _changes.Clear();
         RootMotion = RootMotionDelta.None;
-        if (!Playing || !_layers.Exists(static layer => layer.Active)) return;
+        if (!Playing || !_layers.Exists(static layer => layer.Active || layer.Machine is not null)) return;
+        StepMachines(seconds);
         for (var i = 0; i < _layers.Count; i++)
         {
             var moved = _layers[i].Advance(seconds, seconds * Speed, _raised, i == 0 ? _root : null);
             if (i == 0) RootMotion = moved;
+            _layers[i].Machine?.Elapse(seconds);
         }
         _moved = true;
         if (evaluate) Evaluate();
         if (RootMotionMode == RootMotionMode.Node) Move(Model.Root, RootMotion);
+        if (StateChanged is { } changed)
+            for (var i = 0; i < _changes.Count; i++) changed(_changes[i]);
         if (EventRaised is { } handler)
             for (var i = 0; i < _raised.Count; i++) handler(_raised[i]);
     }
@@ -122,7 +131,7 @@ public sealed partial class Animator
         return -1;
     }
 
-    /// <summary>The floats the blend spaces read.</summary>
+    /// <summary>The values the blend spaces and the <see cref="Controller"/> read. A bool or trigger that is on is 1.</summary>
     public IReadOnlyDictionary<string, float> Parameters => _parameters;
 
     public void SetFloat(string name, float value) =>
@@ -225,19 +234,25 @@ public sealed partial class Animator
 
     private void Solve(float seconds, float swing)
     {
-        if (_constraints.Count == 0 && Springs.Count == 0 && !_swung) return;
+        var limp = Ragdoll is { Shows: true };
+        if (_constraints.Count == 0 && Springs.Count == 0 && !_swung && !limp) return;
         _constrained ??= new(Model);
         if (!_constrained.Begin(Ground)) return;
-        for (var index = 0; index < _constraints.Count; index++) _constraints[index].Solve(_constrained, seconds);
+        if (!limp || !Ragdoll!.Covers)
+            for (var index = 0; index < _constraints.Count; index++) _constraints[index].Solve(_constrained, seconds);
+        if (limp) Ragdoll!.Apply(_constrained);
         for (var index = 0; index < Springs.Count; index++) Springs[index].Solve(_constrained, swing);
         _constrained.End();
         _solved = true;
-        // Without springs the next solve still has to take the last swing off.
-        _swung = Springs.Count > 0;
+        // Without springs the next solve still has to take the last swing off, and so it is with a ragdoll.
+        _swung = Springs.Count > 0 || limp;
     }
 
     /// <summary>The Spring bones components that swing this model's bones, given by the scene that runs the animator.</summary>
     internal List<SpringBones> Springs { get; } = [];
+
+    /// <summary>The Ragdoll component that takes bones over from the clips, given by the scene that runs the animator.</summary>
+    internal CharacterRagdoll? Ragdoll { get; set; }
 
     /// <summary>What a <see cref="FootPlacement"/> stands on, given by the scene that runs the animator.</summary>
     internal GroundProbe? Ground { get; set; }

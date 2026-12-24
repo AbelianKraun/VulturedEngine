@@ -43,6 +43,7 @@ internal sealed partial class SurfacesScene
         {
             SetComparisonView(false);
             SetLayersView(false);
+            SetHallView(false);
         }
         _lodsView = on;
         _lods.Active = on;

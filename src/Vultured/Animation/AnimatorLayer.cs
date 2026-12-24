@@ -4,7 +4,7 @@ namespace Vultured;
 /// One track of an <see cref="Animator"/>: a clip or blend space, and the ones still fading out under it. The base layer
 /// poses the whole body; each layer after it replaces that pose on the bones of its <see cref="Mask"/>, or adds to it.
 /// </summary>
-public sealed class AnimatorLayer
+public sealed partial class AnimatorLayer
 {
     /// <summary>Fades that interrupt each other stack up to this depth; the oldest then drops out.</summary>
     private const int MaxStates = 8;
@@ -18,6 +18,11 @@ public sealed class AnimatorLayer
         public BlendSpace? Space;
         public float Time;
         public bool Loop;
+        public float Speed = 1;
+        /// <summary>Passes played since it started, not wrapped.</summary>
+        public float Passes;
+        /// <summary>The state of the layer's <see cref="Machine"/> it plays for, or null.</summary>
+        public string? Name;
         /// <summary>Shares the pass of the state below it, whatever the length of either.</summary>
         public bool Synced;
         /// <summary>Not advanced since it started or was moved, so a marker exactly at its time is still due.</summary>
@@ -49,6 +54,9 @@ public sealed class AnimatorLayer
     }
 
     public string Name { get; }
+
+    /// <summary>The state machine that chooses what the layer plays, or null where scripts do. See <see cref="Animator.SetController(AnimatorController)"/>.</summary>
+    public AnimatorStateMachine? Machine { get; internal set; }
 
     /// <summary>Whether the layer adds the difference from its clip's first frame, for aim offsets and breathing, instead of replacing the pose.</summary>
     public bool Additive { get; }
@@ -85,6 +93,9 @@ public sealed class AnimatorLayer
 
     /// <summary>Seconds into the current clip or blend space.</summary>
     public float Position => Top is { } top ? top.Space is { } space ? top.Time * space.Duration : top.Time : 0;
+
+    /// <summary>Passes of the current clip or blend space played since it started: 1 is the end of the first. Something without a length has played at once.</summary>
+    public float Passes => Top?.Passes ?? 0;
 
     /// <summary>Whether a clip that does not repeat has reached its end.</summary>
     public bool Finished => Top is { Loop: false, Empty: false } top && top.Time >= Length(top);
@@ -178,6 +189,13 @@ public sealed class AnimatorLayer
 
     private void Push(int clip, BlendSpace? space, float fade, bool sync)
     {
+        Enter(clip, space, fade, sync);
+        _animator.Evaluate();
+    }
+
+    /// <summary>Starts a clip or blend space, or nothing, without posing the model.</summary>
+    internal void Enter(int clip, BlendSpace? space, float fade, bool sync, bool loop = true, float speed = 1, string? name = null)
+    {
         if (!(fade >= 0) || !float.IsFinite(fade)) throw new ArgumentOutOfRangeException(nameof(fade));
         space?.Update(_animator);
         var phase = sync && Top is { Empty: false } current && Length(current) is > 0 and var length ? current.Time / length : 0;
@@ -190,8 +208,8 @@ public sealed class AnimatorLayer
         state.Synced = sync && _count > 1;
         state.FadeSeconds = fade;
         state.Fade = _count > 1 ? 0 : 1;
+        (state.Loop, state.Speed, state.Name) = (state.Loop && loop, speed, name);
         UpdateWeights();
-        _animator.Evaluate();
     }
 
     private State Start(int clip, BlendSpace? space)
@@ -199,6 +217,7 @@ public sealed class AnimatorLayer
         var state = _states[_count++];
         (state.Clip, state.Space, state.Time, state.Loop) = (clip, space, 0, _loop && (clip < 0 || _animator.Model.Clips[clip].Loop));
         (state.Synced, state.Fresh, state.Fade, state.FadeSeconds, state.Weight, state.Speaker) = (false, true, 1, 0, 0, -1);
+        (state.Speed, state.Passes, state.Name) = (1, 0, null);
         return state;
     }
 
@@ -267,14 +286,16 @@ public sealed class AnimatorLayer
     private void AdvanceGroup(ReadOnlySpan<State> group, float playback, List<AnimationEvent> events, RootTrack? root,
         ref RootMotionDelta moved, ref float movedWeight)
     {
-        var (seconds, total) = (0f, 0f);
+        var (seconds, total, speed) = (0f, 0f, 0f);
         foreach (var state in group)
             if (Seconds(state) is > 0 and var pass)
             {
                 seconds += pass * state.Weight;
+                speed += state.Speed * state.Weight;
                 total += state.Weight;
             }
         var passSeconds = total > 0 ? seconds / total : Seconds(group[^1]);
+        playback *= group.Length > 1 && total > 0 ? speed / total : group[^1].Speed;
 
         State? clock = null;
         var clockStep = default(Step);
@@ -283,6 +304,7 @@ public sealed class AnimatorLayer
         {
             if (state.Empty)
             {
+                if (playback != 0) state.Passes = float.PositiveInfinity;
                 AddMotion(RootMotionDelta.None, state.Weight, ref moved, ref movedWeight);
                 continue;
             }
@@ -290,6 +312,7 @@ public sealed class AnimatorLayer
             // A state alone moves by plain seconds, so its position carries no rounding from the division.
             var distance = group.Length == 1 && state.Space is null ? playback : passSeconds > 0 ? playback / passSeconds * length : 0;
             var step = Move(state, distance, length);
+            state.Passes += length > 0 ? MathF.Abs(distance) / length : playback != 0 ? float.PositiveInfinity : 0;
             groupWeight += state.EventWeight;
             // They all pass the same fraction of their length; the one on top tells it.
             if (clock is null || length > 0) (clock, clockStep) = (state, step);
@@ -369,7 +392,7 @@ public sealed class AnimatorLayer
                 var time = Math.Clamp(marker.Time * scale, 0, length);
                 var passed = step.Forward ? time > from && time < to : time < from && time > to;
                 if (passed || includeFrom && time == from || includeTo && time == to && (from != to || includeFrom))
-                    events.Add(new(marker.Name, data.Name, marker.Time, weight, Name));
+                    events.Add(new(marker.Name, data.Name, marker.Time, weight, Name) { State = state.Name });
             }
         }
     }

@@ -141,6 +141,7 @@ public sealed partial class Animator
         get
         {
             var sphere = LocalReach;
+            if (Ragdoll?.Ball is { } ball) return ball with { Radius = ball.Radius + Hanging.Reach * AnimationReach.Margin };
             var margin = _constraints.Count > 0 || Springs.Count > 0 ? AnimationReach.Margin * AnimationReach.Margin : AnimationReach.Margin;
             return (sphere with { Radius = sphere.Radius * margin + Hanging.Reach }).Transform(Model.Root.WorldMatrix);
         }
@@ -176,7 +177,7 @@ public sealed partial class Animator
 
     /// <summary>Whether this frame may leave the pose alone while nobody sees the model.</summary>
     private bool MayCull => Culling != AnimatorCulling.Always && Model.Reach is { IsEmpty: false } && Model.FollowsRig
-        && (Culling != AnimatorCulling.Automatic || Hanging.Free);
+        && (Culling != AnimatorCulling.Automatic || Hanging.Free && Ragdoll is not { NeedsPose: true });
 
     private BoundingSphere LocalReach
     {
@@ -250,6 +251,12 @@ public sealed partial class Animator
     /// </summary>
     internal void Plan(float seconds, bool culls, float distance, float phase)
     {
+        if (Ragdoll is { Moves: true })
+        {
+            // Physics moves the bones, and what they hit or carry goes with them, seen or not.
+            (_posesNow, _tweening, _limited, UpdateState) = (true, false, false, AnimatorUpdate.Full);
+            return;
+        }
         if (culls && !Visible && MayCull)
         {
             UpdateState = Culling == AnimatorCulling.Completely ? AnimatorUpdate.Stopped : AnimatorUpdate.Culled;
@@ -273,7 +280,7 @@ public sealed partial class Animator
 
     /// <summary>Whether the frame is to give the model a new pose that the budget counts.</summary>
     internal bool WantsPose => _posesNow && Playing;
-    internal bool Unlimited => Culling == AnimatorCulling.Always;
+    internal bool Unlimited => Culling == AnimatorCulling.Always || Ragdoll is { Moves: true };
     /// <summary>How long the model has waited for a pose, more for one that is near.</summary>
     internal float Urgency(float seconds) => (_waited + seconds) / (1 + ViewDistance * 0.1f);
 
@@ -301,6 +308,9 @@ public sealed partial class Animator
 
     private (AnimationPose Skin, AnimationPose Nodes) ShownPose => _tweening ? (_tween!.Shown.Skin, _tween.Shown.Nodes) : FinalPose;
 
+    /// <summary>The pose of the clips, or between two of them, without what constraints, springs or a ragdoll made of it.</summary>
+    internal AnimationPose ClipPose => _tweening ? _tween!.Shown.Skin : Model.HasSkins ? Model.Pose : Model.NodePose;
+
     private float Interval(float distance)
     {
         var rate = 0f;
@@ -315,9 +325,10 @@ public sealed partial class Animator
     /// </summary>
     internal void AdvancePlanned(float seconds)
     {
-        if (UpdateState == AnimatorUpdate.Stopped)
+        if (UpdateState == AnimatorUpdate.Stopped || Ragdoll is { HoldsClips: true })
         {
             _raised.Clear();
+            _changes.Clear();
             RootMotion = RootMotionDelta.None;
             return;
         }

@@ -9,7 +9,7 @@ using MouseButton = Silk.NET.Input.MouseButton;
 /// Screens, text, sound and 2D overlays in one hall. Along the back wall: a TV playing a video (with its GUI player
 /// panel), three paintable surfaces under a 3D text sign, and a monitor fed by an inspection camera. In front: a spark
 /// fountain with a positional hum, the 3D text exhibits and the inspected model. The canvas draws a HUD title, a
-/// crosshair and the inspection feed. A cube in front moves with input actions, and a model of a monitor shows the window that scripts resize. Z tries out the screen of a phone. To the right of where the camera starts, GUIs on objects open a door; 5 steps up to them. G opens the GUI widget gallery and V cycles split-screen layouts.
+/// crosshair and the inspection feed. A cube in front moves with input actions, and a model of a monitor shows the window that scripts resize. Z tries out the screen of a phone. To the right of where the camera starts, GUIs on objects open a door; 5 steps up to them. Behind it, a ticket board speaks six languages; 6 looks at it. Far to the left a guard keeps a bridge; 0 goes there, E talks to him and 8 plays a cutscene. G opens the GUI widget gallery and V cycles split-screen layouts.
 /// </summary>
 internal sealed class UiScene : DemoScene
 {
@@ -23,6 +23,8 @@ internal sealed class UiScene : DemoScene
     private static readonly Vector3 MonitorModel = new(0.2f, 0, 7.4f);
     private static readonly Vector3 SettingsConsole = new(-2.2f, 0, 7.6f);
     private static readonly Vector3 Terminal = new(13.5f, 0, 9);
+    private static readonly Vector3 Languages = new(3, 0, 20);
+    private static readonly Vector3 Bridge = new(-19, 0, 11);
     private const int PaintSize = 256;
     private static readonly PaintBrush[] Brushes =
         Enum.GetValues<PaintBlendMode>().Select(mode => new PaintBrush(13, 0.6f, 0.45f, new(0.13f, 0.75f, 1, 0.92f), mode)).ToArray();
@@ -53,7 +55,7 @@ internal sealed class UiScene : DemoScene
 
     public override string Name => "ui";
     public override string Description =>
-        "Video on a TV and a GUI panel, the GUI widget gallery, UV painting and GPU stamps, 3D text, positional audio, a 2D HUD, a monitor camera, split-screen views, input actions, a phone's screen, a settings menu and GUIs on a keypad and a monitor.";
+        "Video on a TV and a GUI panel, the GUI widget gallery, UV painting and GPU stamps, 3D text, positional audio, a 2D HUD, a monitor camera, split-screen views, input actions, a phone's screen, a settings menu, GUIs on a keypad and a monitor, a ticket board in six languages, and a talk with choices, subtitles and a cutscene.";
 
     protected override void OnLoad()
     {
@@ -73,6 +75,8 @@ internal sealed class UiScene : DemoScene
         AddWindowStation();
         AddMenuStation();
         AddTerminalStation(trim);
+        AddLanguageStation(trim);
+        AddBridgeStation(trim);
 
         _previousTheme = App.Gui.Theme;
         _gallery = GuiGallery.Build(App.Gui);
@@ -88,6 +92,8 @@ internal sealed class UiScene : DemoScene
         _window = _runtime.App.AddBehaviour<WindowStation>(Scene.Root.Find("Window station")!, station => station.Picture = Scene.Root.Find("Window picture"));
         _menu = _runtime.App.AddBehaviour<MenuStation>(Scene.Root.Find("Menu station")!);
         _runtime.App.AddBehaviour<TerminalStation>(Scene.Root.Find("Terminal station")!);
+        _runtime.App.AddBehaviour<LanguageStation>(Scene.Root.Find("Language station")!);
+        _runtime.App.AddBehaviour<BridgeStation>(Scene.Root.Find("Bridge station")!);
         _runtime.App.AddBehaviour<PhoneStation>(Scene.Root.Add(new Node("Phone station")));
         if (Options.Deterministic)
         {
@@ -385,6 +391,84 @@ internal sealed class UiScene : DemoScene
         }
     }
 
+    private void AddBridgeStation(Material trim)
+    {
+        var station = Scene.Root.Add(new Node("Bridge station"));
+        station.Transform.Position = Bridge;
+        var wood = Paint(new(0.34f, 0.2f, 0.1f, 1), roughness: 0.85f);
+        var coat = Paint(new(0.16f, 0.24f, 0.42f, 1), roughness: 0.8f);
+        var skin = Paint(new(0.78f, 0.55f, 0.42f, 1), roughness: 0.7f);
+        var water = Paint(new(0.03f, 0.12f, 0.2f, 1), roughness: 0.12f);
+        var stripes = Paint(new(0.85f, 0.2f, 0.12f, 1), roughness: 0.5f);
+        var capsule = Own(Mesh.Create(Device, MeshData.Capsule(radius: 0.28f, height: 1.3f)));
+        Part(station, "River", Shared.Cube, water, new(0, 0.02f, -4.4f), new(12, 0.04f, 3));
+        for (var plank = 0; plank < 9; plank++) Part(station, "Plank", Shared.Cube, wood, new(1.3f, 0.14f, -2.3f - plank * 0.5f), new(2, 0.1f, 0.44f));
+        Part(station, "Rail left", Shared.Cube, wood, new(0.35f, 0.9f, -4.3f), new(0.08f, 0.08f, 4.4f));
+        Part(station, "Rail right", Shared.Cube, wood, new(2.25f, 0.9f, -4.3f), new(0.08f, 0.08f, 4.4f));
+        for (var post = 0; post < 6; post++) Part(station, "Rail post", Shared.Cube, wood, new(post % 2 == 0 ? 0.35f : 2.25f, 0.5f, -2.2f - post / 2 * 2.1f), new(0.1f, 0.85f, 0.1f));
+
+        var guard = Part(station, "Night guard", capsule, coat, new(-0.6f, 0.65f, -0.8f), Vector3.One);
+        Part(guard, "Guard head", Shared.Sphere, skin, new(0, 0.86f, 0), new(0.4f));
+        Part(guard, "Guard hat", Shared.Cube, trim, new(0, 1.07f, 0), new(0.36f, 0.16f, 0.36f));
+        Part(guard, "Guard brim", Shared.Cube, trim, new(0, 0.99f, 0.08f), new(0.44f, 0.03f, 0.5f));
+        Part(guard, "Guard nose", Shared.Sphere, skin, new(0, 0.84f, 0.21f), new(0.09f));
+        guard.Components = guard.Components! with { Dialogue = new()
+        {
+            Asset = "Story/guard.dialogue", Trigger = DialogueTrigger.Interact, Distance = 6, Prompt = "Talk to the guard", CharactersPerSecond = 60,
+        } };
+
+        Part(station, "Gate post", Shared.Cube, trim, new(0.1f, 0.6f, -1.7f), new(0.16f, 1.2f, 0.16f));
+        var bar = station.Add(new Node("Gate bar"));
+        bar.Transform.Position = new(0.1f, 1.05f, -1.58f);
+        Part(bar, "Gate beam", Shared.Cube, stripes, new(1.25f, 0, 0), new(2.5f, 0.1f, 0.08f));
+
+        // The game never shows these by itself: only the lines and the steps that name them do.
+        Shot("Talk wide", new(-2.6f, 1.7f, 2.6f), new(0.2f, 1, -1.2f), 0.8f);
+        Shot("Guard close-up", new(-0.1f, 1.62f, 0.75f), new(-0.55f, 1.42f, -0.8f), 0.7f);
+        Shot("Gate view", new(2.6f, 1.6f, 1.5f), new(0.7f, 0.95f, -1.9f), 0.9f);
+        var film = Shot("Film camera", new(-3.4f, 0.7f, -1.4f), new(1.3f, 0.7f, -3), 0.8f);
+        var end = station.Add(new Node("Film end"));
+        (end.Transform.Position, end.Transform.Rotation) = Look(new(3.6f, 2.4f, 1.2f), new(0.9f, 0.6f, -2.4f));
+        var play = station.Add(new Node("Bridge film"));
+        play.Components = new() { Cutscene = new() { Steps =
+        [
+            new() { Action = CutsceneAction.Fade, Cover = 1, Seconds = 0 },
+            new() { Action = CutsceneAction.Shot, TargetNode = film.Id.ToString(), Seconds = 0 },
+            new() { Action = CutsceneAction.Call, TargetNode = station.Id.ToString(), Event = "close_gate" },
+            new() { Action = CutsceneAction.Fade, Cover = 0, Seconds = 0.6f, WaitForEnd = false },
+            new() { Action = CutsceneAction.Move, TargetNode = film.Id.ToString(), ToNode = end.Id.ToString(), Seconds = 3, WaitForEnd = false },
+            new() { Action = CutsceneAction.Line, Speaker = "Night guard", Color = new(1, 0.78f, 0.34f), Text = "Every night the same bridge.", Key = "bridge.film.1", Seconds = 1.6f },
+            new() { Action = CutsceneAction.Call, TargetNode = station.Id.ToString(), Event = "open_gate" },
+            new() { Action = CutsceneAction.Line, Speaker = "Night guard", Color = new(1, 0.78f, 0.34f), Text = "Go on, then. It is open.", Key = "bridge.film.2", Seconds = 1.6f },
+            new() { Action = CutsceneAction.Fade, Cover = 1, Seconds = 0.5f },
+            new() { Action = CutsceneAction.Shot, Seconds = 0 },
+            new() { Action = CutsceneAction.Fade, Cover = 0, Seconds = 0.5f },
+        ] } };
+        var lamp = station.Add(AddPointLight(default, new(9, 6.5f, 3.6f), 9, "Bridge lamp"));
+        lamp.Transform.Position = new(-1.4f, 3, 1.2f);
+
+        Node Shot(string name, Vector3 position, Vector3 target, float fieldOfView)
+        {
+            var (at, rotation) = Look(position, target);
+            var camera = station.Add(new Node(name) { Components = new() { VirtualCamera = new() { Enabled = false, FieldOfView = fieldOfView } } });
+            (camera.Transform.Position, camera.Transform.Rotation) = (at, rotation);
+            return camera;
+        }
+
+        static (Vector3, Quaternion) Look(Vector3 position, Vector3 target)
+        {
+            var to = Vector3.Normalize(target - position);
+            return (position, Quaternion.CreateFromYawPitchRoll(MathF.Atan2(-to.X, -to.Z), MathF.Asin(to.Y), 0));
+        }
+
+        Node Part(Node parent, string name, Mesh mesh, Material material, Vector3 position, Vector3 scale)
+        {
+            var node = parent.Add(new Node(name, mesh, material));
+            (node.Transform.Position, node.Transform.Scale) = (position, scale);
+            return node;
+        }
+    }
+
     private void AddTerminalStation(Material trim)
     {
         var station = Scene.Root.Add(new Node("Terminal station"));
@@ -419,6 +503,45 @@ internal sealed class UiScene : DemoScene
             var node = station.Add(new Node(name, Shared.Cube, material));
             node.Transform.Position = position;
             node.Transform.Scale = scale;
+            return node;
+        }
+    }
+
+    private void AddLanguageStation(Material trim)
+    {
+        var station = Scene.Root.Add(new Node("Language station"));
+        station.Transform.Position = Languages;
+        station.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
+        Board(new(0, 1.55f, -0.06f), new(2.5f, 1.6f, 0.1f));
+        Board(new(0, 0.38f, -0.06f), new(0.16f, 0.76f, 0.1f));
+        Part(station, "Language sign", new(0, 2.72f, 0), new() { WorldText = new()
+        {
+            TextKey = "station.sign", Alignment = TextAlign.Center, Orientation = WorldTextOrientation.Plane, Size = 0.26f, Color = new(1, 0.95f, 0.78f, 1),
+        } });
+        var canvas = station.Add(Scene.CreateWorldCanvas("Language board", new(0, 1.55f, 0),
+            new() { Width = 2.4f, Height = 1.5f, PixelWidth = 1152, PixelHeight = 720, Scale = 2, Background = new(0.06f, 0.1f, 0.16f, 1) }));
+        Ui(canvas, "Language picture", new() { Kind = WidgetKind.Image, ImageKey = "station.picture", Width = 96, Height = 96, Horizontal = Align.Center, Vertical = Align.End, Margin = new(0, 0, 0, 16) });
+        var column = Ui(canvas, "Language column", new() { Kind = WidgetKind.Stack, Spacing = 14, Horizontal = Align.Stretch, Vertical = Align.Stretch, Margin = new(24, 20, 24, 20), Background = false });
+        Ui(column, "Language title", new() { TextKey = "station.title", LabelStyle = LabelStyle.Title, Margin = default, Horizontal = Align.Stretch });
+        Ui(column, "Language intro", new() { Wrap = true, Margin = default, Horizontal = Align.Stretch });
+        Ui(column, "Language tickets", new() { Margin = default, Horizontal = Align.Stretch });
+        Ui(column, "Language price", new() { Margin = default, Horizontal = Align.Stretch });
+        Ui(column, "Language more", new() { Kind = WidgetKind.Button, TextKey = "station.more", Primary = true, Margin = default, Horizontal = Align.Stretch });
+        Ui(column, "Language next", new() { Kind = WidgetKind.Button, TextKey = "station.language", Margin = default, Horizontal = Align.Stretch });
+
+        void Board(Vector3 position, Vector3 scale)
+        {
+            var node = station.Add(new Node("Language stand", Shared.Cube, trim));
+            node.Transform.Position = position;
+            node.Transform.Scale = scale;
+        }
+
+        static Node Ui(Node parent, string name, UiWidgetSettings widget) => Part(parent, name, default, new() { Widget = widget });
+
+        static Node Part(Node parent, string name, Vector3 position, NodeComponents components)
+        {
+            var node = parent.Add(new Node(name) { Components = components });
+            node.Transform.Position = position;
             return node;
         }
     }

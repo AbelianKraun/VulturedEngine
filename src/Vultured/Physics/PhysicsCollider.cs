@@ -367,6 +367,26 @@ public sealed unsafe class PhysicsCollider
         PxShape_setSimulationFilterData_mut(shape, &filter);
     }
 
+    /// <summary>Names the limb of a ragdoll the shape is, by <see cref="SelfCollision.Word"/>.</summary>
+    internal void SetSelfCollision(uint word)
+    {
+        foreach (var native in _natives) WriteSelfCollision(native, word);
+        _world.ResetFiltering(Body);
+    }
+
+    internal static void WriteSelfCollision(PxShape* shape, uint word)
+    {
+        var filter = PxShape_getSimulationFilterData(shape);
+        filter.word1 = filter.word1 & ~SelfCollision.Bits | word;
+        PxShape_setSimulationFilterData_mut(shape, &filter);
+    }
+
+    /// <summary>Hides the shape from rays, casts, overlaps and characters, which bodies still collide with.</summary>
+    internal void SetQueryable(bool queryable)
+    {
+        foreach (var native in _natives) PxShape_setFlag_mut(native, PxShapeFlag.SceneQueryShape, queryable && _enabled);
+    }
+
     private void WriteGeometry(ColliderShape shape)
     {
         var buffer = stackalloc byte[GeometryBytes];

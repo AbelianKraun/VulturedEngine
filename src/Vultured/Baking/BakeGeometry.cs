@@ -52,7 +52,6 @@ internal static class BakeIds
     }
 }
 
-#if !VULTURED_BROWSER
 public readonly record struct BakeTriangle(Vector3 A, Vector3 B, Vector3 C)
 {
     public Vector3 Normal
@@ -101,11 +100,12 @@ public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, 
     PointLight[] PointLights, SpotLight[] SpotLights, RectLight[] RectLights)
 {
     /// <summary>The triangles of a heightfield, split like the drawn ones, without its holes.</summary>
-    internal static IEnumerable<BakeTriangle> Ground(Heightfield field)
+    internal static IEnumerable<BakeTriangle> Ground(Heightfield field) => Ground(field, new(0, 0, field.Samples - 1, field.Samples - 1));
+
+    private static IEnumerable<BakeTriangle> Ground(Heightfield field, TexelRect cells)
     {
-        var cells = field.Samples - 1;
-        for (var z = 0; z < cells; z++)
-        for (var x = 0; x < cells; x++)
+        for (var z = cells.Y; z < cells.Y + cells.Height; z++)
+        for (var x = cells.X; x < cells.X + cells.Width; x++)
         {
             if (field.Holes[x, z]) continue;
             var (a, b, c, d) = (At(x, z), At(x, z + 1), At(x + 1, z), At(x + 1, z + 1));
@@ -115,6 +115,17 @@ public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, 
 
         Vector3 At(int x, int z) => new(field.Origin.X + x * field.CellSize, field.Heights[z * field.Samples + x], field.Origin.Y + z * field.CellSize);
     }
+
+#if VULTURED_BROWSER
+    // The player bakes only navigation, around ground that a script sculpts.
+    private static bool Skinned(Mesh mesh) => mesh.SkinBounds is not null;
+    private static (Vector3 Scale, Quaternion Rotation, Vector3 Position) Pose(Node node) =>
+        Matrix4x4.Decompose(node.WorldMatrix, out var scale, out var rotation, out var position) ? (scale, rotation, position)
+            : (Vector3.One, Quaternion.Identity, node.WorldMatrix.Translation);
+#else
+    private static bool Skinned(Mesh mesh) => mesh.Skin is not null;
+    private static (Vector3 Scale, Quaternion Rotation, Vector3 Position) Pose(Node node) => Physics.PhysicsAuthoring.Pose(node);
+#endif
 
     internal static bool IsStatic(Node node)
     {
@@ -131,11 +142,26 @@ public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, 
         List<BakeTriangle> navigation = [];
         List<BakeMesh> meshes = [];
         if (terrain is not null && scene.Baking.Navigation.Terrain) navigation.AddRange(Ground(terrain));
-        Visit(scene.Root, false);
+        Visit(scene, navigation, meshes, _ => true);
         var lights = new LightGather();
         lights.Add(scene, sun: true);
         return new([.. navigation], [.. meshes], scene.Lighting, lights.Sun ?? DirectionalLight.None,
             [.. lights.Points], [.. lights.Spots], [.. lights.Rects]);
+    }
+
+    /// <summary>The triangles agents walk on whose bounds can touch a rectangle of the world, given as its minimum and maximum X and Z.</summary>
+    internal static List<BakeTriangle> Navigable(Scene scene, Heightfield terrain, Vector2 min, Vector2 max)
+    {
+        // One cell more, so that both triangles beside the rectangle's edge are in.
+        var cells = terrain.SamplesIn(min - new Vector2(terrain.CellSize), max);
+        List<BakeTriangle> navigation = [.. Ground(terrain, cells.Clamp(terrain.Samples - 1, terrain.Samples - 1))];
+        Visit(scene, navigation, null, box => box.Max.X >= min.X && box.Min.X <= max.X && box.Max.Z >= min.Y && box.Min.Z <= max.Y);
+        return navigation;
+    }
+
+    private static void Visit(Scene scene, List<BakeTriangle> navigation, List<BakeMesh>? meshes, Func<Aabb, bool> within)
+    {
+        Visit(scene.Root, false);
 
         void Visit(Node node, bool inheritedStatic)
         {
@@ -145,22 +171,24 @@ public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, 
             var world = node.WorldMatrix;
             var body = components?.Body;
             var staticCollider = body is { Motion: BodyMotion.Static, IsTrigger: false };
-            if (node.MeshRenderer is { Mesh: { Source: { } source, IsDynamic: false, Skin: null }, DrivenBy: null } renderer
-                && (bakeStatic || staticCollider))
+            if (node.MeshRenderer is { Mesh: { Source: { } source, IsDynamic: false } drawn, DrivenBy: null } renderer && !Skinned(drawn)
+                && (bakeStatic || staticCollider) && (meshes is not null || within(BoundsOf(source, world))))
             {
                 var material = renderer.Material;
                 var values = renderer.Values ?? default;
                 var mesh = new BakeMesh(BakeIds.Of(node), world, [.. source.Vertices], [.. source.Indices],
                     source.LightmapUvs?.ToArray(), material is null ? Vector3.One :
                     new Vector3(values.BaseColor.X, values.BaseColor.Y, values.BaseColor.Z) * (1 - values.Metallic),
-                    values.EmissiveColor, components?.BakeOccluder == true, BakeMesh.Hash(source))
+                    values.EmissiveColor, components?.BakeOccluder == true, meshes is null ? 0 : BakeMesh.Hash(source))
                 {
                     LightChannels = LightChannels.Of(node),
                 };
                 if (bakeStatic || !staticCollider) navigation.AddRange(mesh.Triangles());
+#if !VULTURED_BROWSER
                 if (material is { AlphaMode: AlphaMode.Opaque, ShadingModel: ShadingModel.Lit }
                     && material.Root is not CustomMaterial && !material.Layers.Refracts)
-                    meshes.Add(mesh);
+                    meshes?.Add(mesh);
+#endif
             }
             if (body is { Motion: BodyMotion.Static })
                 foreach (var part in Physics.CompoundShapes.Of(node))
@@ -169,9 +197,20 @@ public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, 
             foreach (var child in node.Children) Visit(child, (inheritedStatic || child.Transient) && bakeStatic);
         }
 
+        static Aabb BoundsOf(MeshData data, Matrix4x4 transform)
+        {
+            var box = Aabb.Empty;
+            foreach (var vertex in data.Vertices)
+            {
+                var point = Vector3.Transform(vertex.Position, transform);
+                box = new(Vector3.Min(box.Min, point), Vector3.Max(box.Max, point));
+            }
+            return box;
+        }
+
         void AddCollider(Node node, ColliderSettings shape)
         {
-            var (scale, rotation, position) = Physics.PhysicsAuthoring.Pose(node);
+            var (scale, rotation, position) = Pose(node);
             var extent = Vector3.Abs(scale);
             var radius = shape.Radius * Physics.ColliderFit.RadiusScale(shape.Shape, extent);
             var (data, size) = shape.Shape switch
@@ -185,10 +224,9 @@ public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, 
             var transform = Matrix4x4.CreateScale(size) * Matrix4x4.CreateFromQuaternion(shape.OffsetRotation)
                 * Matrix4x4.CreateTranslation(shape.Offset * scale) * Matrix4x4.CreateFromQuaternion(rotation)
                 * Matrix4x4.CreateTranslation(position);
+            if (meshes is null && !within(BoundsOf(data, transform))) return;
             navigation.AddRange(new BakeMesh(node.Id, transform, [.. data.Vertices], [.. data.Indices],
                 null, Vector3.One, Vector3.Zero, false, 0).Triangles());
         }
     }
 }
-
-#endif

@@ -12,10 +12,18 @@ public sealed partial class AppServices
     private readonly Dictionary<string, AudioSource> _effects = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// The scene's terrain at runtime: read and paint its layers, cut and fill holes. <see cref="Scene.Landscape"/> creates,
+    /// The scene's terrain at runtime: sculpt its heights, read and paint its layers, cut and fill holes. <see cref="Scene.Landscape"/> creates,
     /// changes and removes it.
     /// </summary>
-    public SceneTerrain Terrain => field ??= new(_scene, FindGround, ApplyLandscape);
+    public SceneTerrain Terrain => field ??= new(_scene, FindGround, ApplyLandscape) { NodeMoved = MoveBodies, StampReader = ReadStamp };
+    internal Func<string, TerrainStamp>? HeightmapReader { get; set; }
+    private TerrainStamp ReadStamp(string key)
+    {
+        if (HeightmapReader is { } read) return read(key);
+        using var file = OpenAsset(key);
+        return TerrainStamp.Read(file);
+    }
+
     /// <summary>Makes the host follow the scene's landscape at once; null where the host draws a terrain of its own.</summary>
     internal Action? ApplyLandscape { get; init; }
 

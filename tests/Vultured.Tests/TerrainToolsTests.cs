@@ -86,6 +86,89 @@ public sealed class TerrainToolsTests : IDisposable
     }
 
     [Fact]
+    public async Task The_ground_is_sculpted_read_written_and_reset()
+    {
+        await Create();
+        await Call("terrain_set", new { scene = "Hill", settings = new { baseHeight = 0 } });
+        var done = (await Call("terrain_sculpt", new { scene = "Hill", mode = "Raise", center = new[] { 10, 0 }, radius = 5, amount = 3, curve = "Dome" })).GetProperty("changed");
+        Assert.Equal(3, done.GetProperty("terrain").GetProperty("max").GetSingle());
+        Assert.InRange(done.GetProperty("samples")[2].GetInt32(), 9, 11);
+        Assert.Equal(3, (await Call("terrain_sample", new { scene = "Hill", x = 10, z = 0 })).GetProperty("height").GetSingle());
+        await Call("terrain_sculpt", new { scene = "Hill", mode = "Ramp", center = new[] { -20, 0 }, end = new[] { 0, 0 }, endHeight = 2, radius = 3, falloff = 0 });
+        Assert.Equal(1, (await Call("terrain_sample", new { scene = "Hill", x = -10, z = 0 })).GetProperty("height").GetSingle(), 0.001f);
+
+        await Call("terrain_heights_set", new { scene = "Hill", samples = new[] { 2, 3, 2, 1 }, heights = new[] { 1.5, -2 } });
+        var read = await Call("terrain_heights_get", new { scene = "Hill", samples = new[] { 1, 3, 4, 1 } });
+        Assert.Equal([0, 1.5f, -2, 0], read.GetProperty("heights").EnumerateArray().Select(height => height.GetSingle()));
+        Assert.Equal(-2, read.GetProperty("min").GetSingle());
+        Assert.Equal([31, 31, 3, 3], (await Call("terrain_heights_get", new { scene = "Hill", center = new[] { 0, 0 }, radius = 1 })).GetProperty("samples").EnumerateArray().Select(value => value.GetInt32()));
+
+        // Other settings leave the sculpting alone.
+        await Call("terrain_set", new { scene = "Hill", settings = new { baseHeight = 10 } });
+        Assert.Equal(13, (await Call("terrain_sample", new { scene = "Hill", x = 10, z = 0 })).GetProperty("height").GetSingle());
+        await Call("terrain_heights_reset", new { scene = "Hill" });
+        Assert.Null(_project.Load("Hill").Scene.Landscape!.Sculpt);
+
+        var revision = _project.Load("Hill").Revision;
+        foreach (var args in new object[]
+        {
+            new { scene = "Hill", mode = "Raise", center = new[] { 0, 0 }, radius = 0 }, new { scene = "Hill", mode = "SetHeight", center = new[] { 0, 0 }, radius = 2 },
+            new { scene = "Hill", mode = "Stamp", center = new[] { 0, 0 }, radius = 2 }, new { scene = "Hill", mode = "Dig", center = new[] { 0, 0 }, radius = 2 },
+        }) await Assert.ThrowsAnyAsync<Exception>(() => Call("terrain_sculpt", args));
+        await Assert.ThrowsAnyAsync<Exception>(() => Call("terrain_heights_set", new { scene = "Hill", samples = new[] { 64, 0, 2, 1 }, heights = new[] { 1, 1 } }));
+        Assert.Equal(revision, _project.Load("Hill").Revision);
+    }
+
+    [Fact]
+    public async Task An_exported_heightmap_comes_back_as_the_same_ground_and_as_a_stamp()
+    {
+        await Create();
+        await Call("terrain_set", new { scene = "Hill", settings = new { baseHeight = 0 } });
+        await Call("terrain_sculpt", new { scene = "Hill", mode = "Raise", center = new[] { 10, 0 }, radius = 9, amount = 3 });
+        await Call("terrain_sculpt", new { scene = "Hill", mode = "Lower", center = new[] { -10, 0 }, radius = 9, amount = 2 });
+        foreach (var name in new[] { "Hill.png", "Hill.raw" })
+        {
+            var written = await Call("terrain_heightmap_export", new { scene = "Hill", path = $"Exports/{name}" });
+            await Assert.ThrowsAnyAsync<Exception>(() => Call("terrain_heightmap_export", new { scene = "Hill", path = $"Exports/{name}" }));
+            var key = (await Call("asset_import_heightmap", new { source = written.GetProperty("path").GetString(), name = "Back" })).GetProperty("asset").GetString()!;
+            await Call("scene_create", new { scene = "Copy" + name[5..] });
+            await Call("terrain_set", new { scene = "Copy" + name[5..], settings = new { size = 64, heightmap = key, baseHeight = written.GetProperty("baseHeight"), height = written.GetProperty("height"), options = new { chunkCells = 32 } } });
+            foreach (var (x, height) in new[] { (10, 3f), (-10, -2f), (25, 0f) })
+                Assert.Equal(height, (await Call("terrain_sample", new { scene = "Copy" + name[5..], x, z = 0 })).GetProperty("height").GetSingle(), 0.001f);
+
+            await Call("terrain_heights_reset", new { scene = "Hill" });
+            await Call("terrain_sculpt", new { scene = "Hill", mode = "Stamp", center = new[] { 0, 0 }, radius = 32, amount = 5, falloff = 0.2, stamp = key });
+            Assert.Equal(5, (await Call("terrain_sample", new { scene = "Hill", x = 10, z = 0 })).GetProperty("height").GetSingle(), 0.01f);
+            await Call("terrain_heights_reset", new { scene = "Hill" });
+            await Call("terrain_sculpt", new { scene = "Hill", mode = "Raise", center = new[] { 10, 0 }, radius = 9, amount = 3 });
+            await Call("terrain_sculpt", new { scene = "Hill", mode = "Lower", center = new[] { -10, 0 }, radius = 9, amount = 2 });
+        }
+    }
+
+    [Theory]
+    [InlineData(129, null, false)]
+    [InlineData(33, null, false)]
+    [InlineData(null, 96f, true)]
+    [InlineData(65, 32f, true)]
+    [InlineData(null, 128f, false)]
+    public async Task A_resized_terrain_keeps_its_landscape(int? samples, float? size, bool keepGround)
+    {
+        await Call("terrain_set", new { scene = "Hill", settings = new { size = 64, height = 4, samples = 65, options = new { chunkCells = 32 }, erosion = new { iterations = 8 } } });
+        await Call("terrain_sculpt", new { scene = "Hill", mode = "Raise", center = new[] { 6, 4 }, radius = 9, amount = 6 });
+        await Call("terrain_hole", new { scene = "Hill", center = new[] { -8, 0 }, radius = 3 });
+        var before = new LandscapeEditing(new ProjectAssets(_project.Assets)).Field(_project.Load("Hill").Scene.Landscape!);
+        await Call("terrain_resize", new { scene = "Hill", samples, size, keepGround });
+        var after = new LandscapeEditing(new ProjectAssets(_project.Assets)).Field(_project.Load("Hill").Scene.Landscape!);
+        Assert.Equal((samples ?? 65, size ?? 64), (after.Samples, after.WorldSize));
+        var stretch = keepGround || size is null ? 1 : size.Value / 64;
+        for (var x = -14; x <= 14; x += 4)
+        for (var z = -14; z <= 14; z += 4)
+            Assert.Equal(before.GetHeight(x, z), after.GetHeight(x * stretch, z * stretch), samples == 33 ? 0.6f : size == 96 ? 0.3f : 0.15f);
+        Assert.False(after.HasGround(-8 * stretch, 0));
+        await Assert.ThrowsAnyAsync<Exception>(() => Call("terrain_resize", new { scene = "Hill", samples = 100 }));
+    }
+
+    [Fact]
     public async Task An_export_takes_every_image_of_a_layer()
     {
         await Create();

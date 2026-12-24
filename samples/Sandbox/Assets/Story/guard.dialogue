@@ -1,0 +1,27 @@
+// A short talk at the bridge of the ui scene. docs/DIALOGUE.md describes the format.
+speaker guard "Night guard" #ffc857
+speaker you "You" #8fd3ff
+var coins = 3
+var paid = false
+
+:: start @ 40, 40
+if paid -> friend
+guard: Halt! Who crosses the bridge at this hour? [voice: Story/halt.wav, shot: Guard close-up]
+you: Only a traveller with {coins} coins. [shot: Talk wide]
+guard: The toll is two. Look, the bar stays down until you pay. [shot: Gate view, blend: 0.4]
+* Pay two coins. -> pay [if: coins >= 2]
+* Ask about the river. -> river
+* Walk away. -> end
+
+:: river @ 360, 40
+guard: Deep, cold, and full of things that bite. [shot: Guard close-up]
+-> start
+
+:: pay @ 360, 200
+set coins = coins - 2
+set paid = true
+do open_gate
+guard: Two it is. Mind the third plank. [shot: Gate view]
+
+:: friend @ 40, 300
+guard: You again! You have paid, go on. [shot: Guard close-up]

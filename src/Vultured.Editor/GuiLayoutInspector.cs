@@ -27,7 +27,7 @@ internal sealed partial class EditorApp
         foreach (var node in SceneEditing.Traverse(_editScene.Root))
             if (node.Components?.Widget is { } settings)
             {
-                var widget = SceneWidgets.Create(node, settings, key => _graphics.ResolveTexture(key));
+                var widget = SceneWidgets.Create(node, settings, key => _graphics.ResolveTexture(key), texts: _previewTexts);
                 SceneWidgets.Attach(node, widget, preview.Root, widgets);
             }
         preview.Update(new GuiInput(), _guiPreviewSize, 0);
@@ -55,7 +55,7 @@ internal sealed partial class EditorApp
             draw.AddRectFilled(start, end, selected ? 0x80547f92 : 0x70504843);
             draw.AddRect(start, end, selected ? 0xff6ed2ff : 0xff91857d);
             draw.PushClipRect(start, end, true);
-            draw.AddText(start + new Vector2(3), 0xffeeeeee, node.Components!.Widget!.Text ?? node.Name);
+            draw.AddText(start + new Vector2(3), 0xffeeeeee, (node.Components!.Widget!.TextKey is { } key ? _previewTexts.Text(key) : node.Components.Widget.Text) ?? node.Name);
             draw.PopClipRect();
         }
         draw.PopClipRect();

@@ -29,6 +29,48 @@ public sealed record LandscapeSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public LandscapeHole[]? Holes { get; init; }
 
+    /// <summary>What sculpting changed of the heights that the settings above make; see <see cref="SceneTerrain.Sculpt"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TerrainSculpt? Sculpt { get; init; }
+
+    /// <summary>Samples along each side that the <see cref="Heightmap"/> is resampled to. Null keeps the image's own.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? HeightmapSamples { get; init; }
+
+    /// <summary>What a host can follow without building the terrain again is left out, so that two of these compare equal then.</summary>
+    internal LandscapeSettings Foundation => this with { Brushes = null, Holes = null, Grass = null, Scatter = null, Sculpt = null };
+
+    /// <summary>Whether both make the same terrain but for what <see cref="Foundation"/> leaves out.</summary>
+    internal bool SharesFoundation(LandscapeSettings other) =>
+        Foundation with { Layers = null } == other.Foundation with { Layers = null }
+        && (ReferenceEquals(Layers, other.Layers) || Layers is not null && other.Layers is not null && Layers.AsSpan().SequenceEqual(other.Layers));
+
+    /// <summary>
+    /// The settings for another resolution or size, with the sculpting, brush strokes and holes. A larger or smaller size
+    /// stretches or squeezes the landscape sideways; <paramref name="keepGround"/> leaves the ground where it is instead and
+    /// cuts it off or carries its edge on.
+    /// </summary>
+    /// <returns>With <c>Rebase</c>, the settings make a ground that still has to be sculpted into the old one with <see cref="TerrainSculpt.Between"/>.</returns>
+    internal (LandscapeSettings Settings, bool Rebase) Resize(int? samples, float? size, bool keepGround)
+    {
+        if (samples is < 9 or > 2049 || (samples - 1) % Options.ChunkCells is not (null or 0))
+            throw new ArgumentException($"The samples per side are a multiple of {Options.ChunkCells} plus one, up to 2049.");
+        if (size is not (null or >= 1 and <= 100_000)) throw new ArgumentException("The size is 1 to 100000 metres.");
+        var next = this;
+        if (samples is not null) next = Heightmap is null ? next with { Samples = samples.Value } : next with { HeightmapSamples = samples };
+        var scale = size / Size ?? 1;
+        if (scale != 1 && !keepGround)
+            next = next with
+            {
+                Brushes = Brushes?.Select(brush => brush with { Center = brush.Center * scale, Radius = brush.Radius * scale }).ToArray(),
+                Holes = Holes?.Select(hole => hole with { Center = hole.Center * scale, Radius = hole.Radius * scale }).ToArray(),
+            };
+        if (size is not null) next = next with { Size = size.Value };
+        // Erosion carves another ground out of other samples.
+        var rebase = scale != 1 && keepGround || scale == 1 && samples is not null && Erosion is not null;
+        return (rebase ? next with { Sculpt = null } : samples is null ? next : next with { Sculpt = Sculpt?.Resample(samples.Value) }, rebase);
+    }
+
     /// <summary>The layers the terrain has: the authored ones or the four built-in ones.</summary>
     [JsonIgnore]
     public IReadOnlyList<LandscapeLayer> ActiveLayers => Layers ?? LandscapeLayer.Defaults;

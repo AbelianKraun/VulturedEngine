@@ -10,7 +10,7 @@ public readonly record struct CanvasVertex(Vector2 Position, Vector2 Uv, uint Co
 
 /// <summary>
 /// A run of vertices drawn with one clip rectangle, in logical units (min X, min Y, max X, max Y), sampling
-/// <paramref name="Image"/>, or the font atlas when it is null, or the blurred scene behind the canvas when
+/// <paramref name="Image"/>, which is a page of glyphs for text the atlas does not have, or the font atlas when it is null, or the blurred scene behind the canvas when
 /// <paramref name="Backdrop"/> is set.
 /// </summary>
 public readonly record struct CanvasBatch(int FirstVertex, int VertexCount, Vector4 Clip, Texture? Image = null, bool Backdrop = false);
@@ -24,6 +24,7 @@ public sealed class CanvasGeometry : IGuiCanvas
     private static readonly Vector4 NoClip = new(float.NegativeInfinity, float.NegativeInfinity, float.PositiveInfinity, float.PositiveInfinity);
     private readonly byte[] _fontData = [];
     private readonly TextBlock _block = new();
+    private readonly TextPages _pages = new();
     private readonly List<CanvasVertex> _vertices = [];
     private readonly List<CanvasBatch> _batches = [];
     private readonly Stack<Vector4> _clips = [];
@@ -64,9 +65,11 @@ public sealed class CanvasGeometry : IGuiCanvas
         if (Math.Abs(scale - Scale) >= 1e-3f)
         {
             Scale = scale;
+            Font.Dispose();
             Font = Bake();
             AtlasVersion++;
         }
+        Font.BeginFrame();
         Size = pixels / Scale;
     }
 
@@ -107,15 +110,18 @@ public sealed class CanvasGeometry : IGuiCanvas
         var sizeIndex = Font.NearestSizeIndex(size * Scale);
         var ratio = size * Scale / Font.Sizes[sizeIndex];
         var packed = Pack(color);
-        BeginBatch();
-        foreach (var placed in _block.Glyphs)
+        foreach (var page in _pages.Of(_block, Font, sizeIndex))
         {
-            if (!Font.TryGetGlyph(sizeIndex, placed.Character, out var glyph) || glyph.Width == 0) continue;
-            // Whole framebuffer pixels keep glyph edges sharp at the baked size.
-            var x = MathF.Round((originX + placed.X) * Scale + glyph.OffsetX * ratio);
-            var y = MathF.Round((position.Y + placed.Y) * Scale + glyph.OffsetY * ratio);
-            AddQuad(new Vector2(x, y) / Scale, new Vector2(x + glyph.Width * ratio, y + glyph.Height * ratio) / Scale,
-                new Vector2(glyph.U0, glyph.V0), new Vector2(glyph.U1, glyph.V1), packed);
+            BeginBatch(page);
+            foreach (var placed in _block.Glyphs)
+            {
+                if (!Font.TryGetGlyph(sizeIndex, placed.Rune, out var glyph) || glyph.Width == 0 || glyph.Page != page) continue;
+                // Whole framebuffer pixels keep glyph edges sharp at the baked size.
+                var x = MathF.Round((originX + placed.X) * Scale + glyph.OffsetX * ratio);
+                var y = MathF.Round((position.Y + placed.Y) * Scale + glyph.OffsetY * ratio);
+                AddQuad(new Vector2(x, y) / Scale, new Vector2(x + glyph.Width * ratio, y + glyph.Height * ratio) / Scale,
+                    new Vector2(glyph.U0, glyph.V0), new Vector2(glyph.U1, glyph.V1), packed);
+            }
         }
     }
 

@@ -20,6 +20,7 @@ internal sealed partial class EditorApp
     private void SwitchScene(string name, bool additive)
     {
         if (name.Equals(_sceneName, StringComparison.OrdinalIgnoreCase)) return;
+        CommitTerrainStroke();
         // The scene that stays open in memory keeps its objects where they were.
         FinishDrop(keep: false);
         var document = _openScenes.TryGetValue(name, out var saved) ? saved : ReadDocument(name);
@@ -29,7 +30,7 @@ internal sealed partial class EditorApp
         _graphics.ApplyTerrain(document.Scene);
         CommitTransformDrag();
         _history.EndGesture();
-        ResetAnimationPreview();
+        ResetAnimationPreviews();
         StopAudioPreview();
         ClearOverlays();
         _openScenes[_sceneName] = CurrentDocument();

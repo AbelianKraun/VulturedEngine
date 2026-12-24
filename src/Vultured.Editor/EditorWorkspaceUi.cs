@@ -45,6 +45,8 @@ internal sealed partial class EditorApp
         _problemsOpen = _preferences.ProblemsOpen;
         _testsOpen = _preferences.TestsOpen;
         _mixerOpen = _preferences.MixerOpen;
+        _stringsOpen = _preferences.StringsOpen;
+        _dialogueOpen = _preferences.DialogueOpen;
         _profilerOpen = _preferences.ProfilerOpen;
         _sourceControlOpen = _preferences.SourceControlOpen;
         _historyStepLimit = _preferences.HistoryStepLimit;
@@ -75,6 +77,8 @@ internal sealed partial class EditorApp
         _preferences.ProblemsOpen = _problemsOpen;
         _preferences.TestsOpen = _testsOpen;
         _preferences.MixerOpen = _mixerOpen;
+        _preferences.StringsOpen = _stringsOpen;
+        _preferences.DialogueOpen = _dialogueOpen;
         _preferences.ProfilerOpen = _profilerOpen;
         _preferences.SourceControlOpen = _sourceControlOpen;
         Try(() => _preferences.Save(PreferencesPath));
@@ -130,7 +134,7 @@ internal sealed partial class EditorApp
     private void ResetLayout()
     {
         _hierarchyOpen = _inspectorOpen = _assetsOpen = _viewportOpen = _historyOpen = _bakeOpen = _sourceControlOpen = true;
-        _profilerOpen = _consoleOpen = _problemsOpen = _testsOpen = _mixerOpen = false;
+        _profilerOpen = _consoleOpen = _problemsOpen = _testsOpen = _mixerOpen = _stringsOpen = _dialogueOpen = false;
         _assetTreeWidth = 220;
         _resetDock = true;
     }
@@ -148,6 +152,8 @@ internal sealed partial class EditorApp
         ImGui.MenuItem(ProblemsWindow, "", ref _problemsOpen);
         ImGui.MenuItem(TestsWindow, "", ref _testsOpen);
         ImGui.MenuItem(MixerWindow, "", ref _mixerOpen);
+        ImGui.MenuItem(StringsWindow, "", ref _stringsOpen);
+        ImGui.MenuItem(DialogueWindow, "", ref _dialogueOpen);
         ImGui.MenuItem(EditorDock.SourceControl, "", ref _sourceControlOpen);
         ImGui.MenuItem("Profiler", "", ref _profilerOpen);
         ImGui.MenuItem("GUI layout", "", ref _guiLayoutOpen, Editing);
@@ -339,6 +345,7 @@ internal sealed partial class EditorApp
             ImGui.TextUnformatted($"Managed heap: {GC.GetTotalMemory(false) / (1024d * 1024):N1} MiB");
             ImGui.TextUnformatted($"GPU allocations: {allocator.LiveAllocations:N0} live / {allocator.AllocationCount:N0} total");
             ImGui.TextUnformatted($"GPU memory blocks: {allocator.BlockCount:N0} live");
+            foreach (var line in Device.Streaming.Describe()) ImGui.TextUnformatted(line);
             EditorWidgets.Section(EditorIcon.Clock, "Timings (ms)");
             if (ImGui.BeginTabBar("Profiler timings"))
             {

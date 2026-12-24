@@ -129,7 +129,11 @@ public sealed record ImportedLayerMaps(
     int Anisotropy, int Transmission, int Thickness, int Iridescence, int IridescenceThickness);
 
 /// <summary>Encoded image file bytes (PNG, JPEG, WebP, KTX2, ...), exactly as stored in the glTF.</summary>
-public sealed record ImportedImage(string Name, byte[] Content);
+public sealed record ImportedImage(string Name, byte[] Content)
+{
+    /// <summary>Opens <see cref="Content"/> again in its cooked file, from any thread; null when it is only in memory.</summary>
+    internal Func<Stream>? Reopen { get; init; }
+}
 
 /// <param name="Joints">Node indices of the joints, in the order vertices refer to them.</param>
 /// <param name="InverseBindMatrices">One per joint, in System.Numerics row-vector convention.</param>

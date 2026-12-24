@@ -71,7 +71,7 @@ internal sealed class GamePackage : IDisposable
             VSync = window.VSync, FrameLimit = run.Frames, ScreenshotPath = run.Screenshot, Validation = run.Validation,
             Deterministic = run.Frames is not null,
         }, saves, Settings.Icon, Settings.Layers, startup == Settings.Scene ? Settings.Additive : null, Settings.Splash, Settings.Input,
-            Settings.InputActions, run.Frames is null ? window : null, Settings.Audio, Settings.Options, Settings.QualityTiers);
+            Settings.InputActions, run.Frames is null ? window : null, Settings.Audio, Settings.Options, Settings.QualityTiers, Settings.Localization);
     }
 
     public void Dispose() => Pack.Dispose();

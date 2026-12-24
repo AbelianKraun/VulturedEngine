@@ -10,8 +10,8 @@ using StbImageSharp;
 /// Surface detail in one yard. Masonry bays on the left compare parallax occlusion, hardware tessellation and plain
 /// normal mapping; a concrete quay on the right carries projected decals and Behaviour-spawned impacts; a billboard
 /// behind shows one texture as RGBA8, BC1 and BC7. T switches to a flat, evenly lit view of the billboard. P flies to the
-/// Dynamic layers bay behind the camera, where a script washes, soaps and repaints meshes, and L to a row of one model
-/// drawn with simpler levels of detail the further it is.
+/// Dynamic layers bay behind the camera, where a script washes, soaps and repaints meshes, L to a row of one model
+/// drawn with simpler levels of detail the further it is, and G to a hall of textures that stream.
 /// </summary>
 internal sealed partial class SurfacesScene : DemoScene
 {
@@ -35,7 +35,7 @@ internal sealed partial class SurfacesScene : DemoScene
 
     public override string Name => "surfaces";
     public override string Description =>
-        "Parallax occlusion and tessellation, projected decals with scripted impacts, RGBA8, BC1 and BC7 textures side by side, dynamic layers washed and repainted by a script, and a detailed model at seven distances with its levels of detail.";
+        "Parallax occlusion and tessellation, projected decals with scripted impacts, RGBA8, BC1 and BC7 textures side by side, dynamic layers washed and repainted by a script, a detailed model at seven distances with its levels of detail, and a hall of large textures that stream within a small memory budget.";
     public override bool FreeCamera => _beforeComparison is null;
 
     protected override void OnLoad()
@@ -76,7 +76,7 @@ internal sealed partial class SurfacesScene : DemoScene
         {
             using var stream = new MemoryStream();
             long start = Stopwatch.GetTimestamp();
-            CookedTexture.Write(stream, source, Formats[i]);
+            CookedTexture.Write(stream, source, Formats[i], streaming: new(TextureStreamingMode.Resident));
             _cookMs[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             assets[Samples[i]] = stream.ToArray();
 
@@ -87,7 +87,7 @@ internal sealed partial class SurfacesScene : DemoScene
             CookedTexture.Write(heatmap, ErrorHeatmap(source, decoded), Format.R8G8B8A8Srgb);
             assets[Heatmap(Samples[i])] = heatmap.ToArray();
         }
-        return (key, _, _) => new MemoryStream(assets[key], writable: false);
+        return (key, _, _) => new MemoryStream(_hallFiles.GetValueOrDefault(key) ?? assets[key], writable: false);
     }
 
     private void AddPanels()
@@ -121,6 +121,7 @@ internal sealed partial class SurfacesScene : DemoScene
         {
             SetLayersView(false);
             SetLodsView(false);
+            SetHallView(false);
         }
         var rendering = Scene.Rendering;
         if (on)
@@ -149,7 +150,7 @@ internal sealed partial class SurfacesScene : DemoScene
     public override void Update(float deltaSeconds)
     {
         var pointer = TryPointerRay(out var ray) ? ray : (Ray?)null;
-        _impacts.PointerRay = _layersView || _lodsView ? null : pointer;
+        _impacts.PointerRay = _layersView || _lodsView || _hallView ? null : pointer;
         _layers.PointerRay = _layersView ? pointer : null;
         _runtime.Update(Time);
         if (_layersView)
@@ -160,6 +161,11 @@ internal sealed partial class SurfacesScene : DemoScene
         if (_lodsView)
         {
             DrawLods();
+            return;
+        }
+        if (_hallView)
+        {
+            DrawHall();
             return;
         }
         // The yard view sees the billboard from afar, so its labels shrink there.
@@ -175,14 +181,15 @@ internal sealed partial class SurfacesScene : DemoScene
         }
         var error = _panels[0].ShowError ? "Textures (error: blue low, yellow high)" : "Error map";
         DrawHint(FormattableString.Invariant(
-            $"T {(flat ? "Yard view" : "Texture view")}   P Dynamic layers   L Levels of detail   H {error}   1 Compare  2 None  3 POM  4 Tess  -/+ Height ({_displacement.Height:F2} m)   F/Click Impact   C Clear"));
+            $"T {(flat ? "Yard view" : "Texture view")}   P Dynamic layers   L Levels of detail   G Texture hall   H {error}   1 Compare  2 None  3 POM  4 Tess  -/+ Height ({_displacement.Height:F2} m)   F/Click Impact   C Clear"));
     }
 
     public override void KeyDown(Key key)
     {
         if (key == Key.P) SetLayersView(!_layersView);
         if (key == Key.L) SetLodsView(!_lodsView);
-        if (_layersView || _lodsView) return;
+        if (key == Key.G) SetHallView(!_hallView);
+        if (_layersView || _lodsView || _hallView) return;
         switch (key)
         {
             case Key.T: SetComparisonView(_beforeComparison is null); break;

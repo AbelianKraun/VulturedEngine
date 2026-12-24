@@ -15,6 +15,7 @@ public sealed partial class SceneRuntime
         if (node.Components?.WorldText is { } text)
         {
             var instance = CreateWorldText(node, text);
+            if (text.TextKey is { } key) instance.Text = _services.Localization.Text(key);
             _authoredTexts.Add((node, instance));
             _scene.WorldTexts.Add(instance);
         }

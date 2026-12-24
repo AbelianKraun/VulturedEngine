@@ -48,11 +48,11 @@ public class WorldTextTests
         Assert.Equal(expected.Width, actual.Width);
         Assert.Equal(expected.Height, actual.Height);
         Assert.Equal(expected.Width / 2, text.AnchorX(actual.Width));
-        Assert.Equal(sdf.GetGlyph('?'), sdf.GetGlyph('☃'));
+        Assert.Equal(sdf.GetGlyph('?'), sdf.GetGlyph('\u0E5C'));
         Assert.Equal(0, sdf.GetGlyph(' ').Width);
 
         var glyph = sdf.GetGlyph('A');
-        Assert.True(raster.TryGetGlyph(0, 'A', out var source));
+        Assert.True(raster.TryGetGlyph(0, new('A'), out var source));
         Assert.Equal(source.OffsetX - (WorldTextFont.Spread + 1), glyph.OffsetX);
         Assert.Equal(source.OffsetY - (WorldTextFont.Spread + 1), glyph.OffsetY);
         var x = (int)(glyph.U0 * WorldTextFont.AtlasWidth);

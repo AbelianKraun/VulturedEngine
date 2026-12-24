@@ -7,7 +7,8 @@ internal sealed record PlayerSettings(string Name, string Scene, string[] Scenes
     ProjectLayers? Layers = null, string[]? Additive = null, string? Splash = null,
     Dictionary<string, Key>? Input = null, string? Company = null,
     InputActionMap? InputActions = null, AudioMixerSettings? Audio = null, PlayerOptionSettings? Options = null,
-    IReadOnlyList<QualityTier>? QualityTiers = null, WebSettings? Web = null);
+    IReadOnlyList<QualityTier>? QualityTiers = null, WebSettings? Web = null,
+    LocalizationSettings? Localization = null);
 
 internal static class PlayerPackage
 {

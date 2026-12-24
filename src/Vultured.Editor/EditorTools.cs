@@ -190,10 +190,12 @@ internal sealed partial class EditorTools(Workspace project)
         .. ModelExportTools(),
         .. HitboxTools(),
         .. BreakableTools(),
+        .. RagdollTools(),
         .. FaceTools(),
+        .. AnimatorControllerTools(),
         .. TerrainTools(),
         .. SurfaceTools(),
-        .. WeatherTools(),
+        .. WeatherTools(), .. StoryTools(),
         Change("physics_2d_set", "Set the scene's gravity for Rigid body 2D and Character 2D objects, and return it.", (scene, args) =>
         {
             if (args.Vector("gravity") is { } gravity)
@@ -398,10 +400,11 @@ internal sealed partial class EditorTools(Workspace project)
                 a.Flag("editor") ?? false, a.Flag("validation") ?? false, token, a.Strings("additive"),
                 a.TextOrNull("debugView") is { } debugView ? DebugViews.Parse(debugView) : null,
                 new(Place(a, "cameraPosition"), Place(a, "cameraTarget"), a.Strings("nodes"), a.TextOrNull("camera"), a.Strings("angles"),
-                    a.Flag("contactSheet") ?? false, a.Flag("labels") ?? false, a.Flag("isolate") ?? false)),
+                    a.Flag("contactSheet") ?? false, a.Flag("labels") ?? false, a.Flag("isolate") ?? false), a.TextOrNull("language")),
             [Value("output", "New .png path, absolute or relative to this project."), Scene(required: false), Additive(),
                 new Parameter("frames", "integer", "Deterministic capture frame from 1 to 600.", false),
                 Value("debugView", $"What to show in place of the lit picture: {DebugViews.Names}. Lit overrides one that a script sets. With editor, only the scene view shows it.", false),
+                Value("language", "Language to show the game's strings in, such as de, or qps-ploc for made-up long texts. Defaults to the one the game starts in.", false),
                 Vector("cameraPosition", "World position of the camera. Needs cameraTarget or nodes.", false),
                 Vector("cameraTarget", "World point the camera at cameraPosition looks at. Defaults to the centre of nodes.", false),
                 new Parameter("nodes", "array", "UUIDs or names of nodes to frame, such as the selection. Alone they give the perspective angle.", false, ElementType: "string"),

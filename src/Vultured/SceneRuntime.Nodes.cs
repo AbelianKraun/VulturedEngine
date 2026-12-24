@@ -49,7 +49,7 @@ public sealed partial class SceneRuntime
             if (components.Vehicle is { } vehicle) AddVehicle(node, vehicle);
             if (components.Animator is { Asset: { } modelKey } animator)
             {
-                var player = _animators[node] = animator.Create(ModelInstance.Bind(ReadModel(modelKey, _assets), node));
+                var player = _animators[node] = _scene.CreateAnimator(animator, ModelInstance.Bind(ReadModel(modelKey, _assets), node));
                 node.CountEdit();
                 // This frame's animators have advanced already, so a model added now would be drawn once in its rest pose.
                 if (_scripts is not null) player.Evaluate();
@@ -97,6 +97,7 @@ public sealed partial class SceneRuntime
         var nodes = list.ToHashSet();
         // While their bodies are still there.
         _scene.Breakables.Remove(list);
+        _scene.Ragdolls.Remove(list);
         foreach (var node in list)
         {
             _scene.Navigation.RemoveAgent(node);
@@ -176,5 +177,5 @@ public sealed partial class SceneRuntime
         + _animators.Count + _ragdolls.Count + _followers.Count + _ownedModels.Count + _videos.Count + _vehicles.Count + _widgets.Count
         + _cameraViews.Count + _authoredTexts.Count + _monitorMaterials.Count + _deformables.Count + _nextRipple.Count + _splashes.Tracked
         + _characterJumpHeld.Count + _nodeResources.Count + _authoredTweens.Count + _joints.Count + _pathBodies.Count + _tilemaps.Count + _kinematicPoses.Count
-        + _services.Scene2D.Tracked + _scene.Breakables.Tracked;
+        + _services.Scene2D.Tracked + _scene.Breakables.Tracked + _scene.Ragdolls.Tracked;
 }

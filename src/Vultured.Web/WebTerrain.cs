@@ -19,6 +19,16 @@ internal sealed class WebTerrain(PackedAssets assets, Scene scene) : ITerrainGro
     public TerrainGeometry Geometry { get; private set; } = null!;
     public TerrainOptions Options => _settings!.Options;
 
+    private TexelRect _changedHeights;
+
+    /// <summary>Brings <see cref="Geometry"/> up to date with the heights. Returns the chunks whose vertices changed since the last call.</summary>
+    public List<int> RefreshHeights()
+    {
+        var changed = _changedHeights;
+        _changedHeights = default;
+        return Geometry.Update(Heightfield, changed);
+    }
+
     /// <summary>Counts the terrains built, so that the renderer knows when to upload everything again.</summary>
     public int Build { get; private set; }
 
@@ -46,17 +56,19 @@ internal sealed class WebTerrain(PackedAssets assets, Scene scene) : ITerrainGro
             _field = null;
             return;
         }
-        if (previous is not null && Ground(previous) == Ground(next) && (next.Brushes ?? []).AsSpan().StartsWith(previous.Brushes ?? []))
+        if (previous is not null && previous.SharesFoundation(next) && (next.Brushes ?? []).AsSpan().StartsWith(previous.Brushes ?? []))
         {
             foreach (var brush in (next.Brushes ?? []).AsSpan((previous.Brushes ?? []).Length)) Paint(brush);
             if ((next.Holes ?? []).AsSpan().StartsWith(previous.Holes ?? []))
                 foreach (var hole in (next.Holes ?? []).AsSpan((previous.Holes ?? []).Length)) Heightfield.Holes.Apply(hole);
             else Heightfield.Holes.Replace(next.Holes ?? []);
+            Heightfield.Sculpt = next.Sculpt;
             return;
         }
         var samples = next.Samples;
         var heights = next.Heightmap is { } key ? assets.ReadHeightmap(key, out samples)
             : next.Height == 0 ? new float[samples * samples] : HeightmapGenerator.Fbm(samples, next.Seed);
+        if (next is { Heightmap: not null, HeightmapSamples: { } wanted }) (heights, samples) = (HeightmapGenerator.Resample(heights, samples, wanted), wanted);
         var field = Vultured.Heightfield.FromNormalized(heights, samples, next.Size, next.Height, next.BaseHeight);
         if (next.Erosion is { } erosion) field = TerrainErosion.Apply(field, erosion);
         field.Holes.Replace(next.Holes ?? []);
@@ -65,11 +77,16 @@ internal sealed class WebTerrain(PackedAssets assets, Scene scene) : ITerrainGro
         Geometry = new(field, next.Options.ChunkCells);
         _field = field;
         Build++;
+        field.HeightsChanged += change =>
+        {
+            Splat.Follow(field, change.Rect);
+            _changedHeights = _changedHeights.Union(change.Rect);
+        };
+        _changedHeights = default;
+        field.Sculpt = next.Sculpt;
         if (_warnedPlants || next is { Grass: null, Conifers: false, Broadleaves: false, Bushes: false }) return;
         Log.Warning("The browser draws the terrain without its grass, trees and bushes: see docs/WEB.md.");
         _warnedPlants = true;
-
-        static LandscapeSettings Ground(LandscapeSettings settings) => settings with { Brushes = null, Holes = null, Grass = null, Scatter = null };
     }
 
     private void Paint(LandscapeBrush brush) => Paint(brush.Layer, brush.Center, brush.Radius, brush.Strength, brush.Falloff);

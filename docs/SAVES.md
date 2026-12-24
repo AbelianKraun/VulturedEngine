@@ -29,7 +29,7 @@ Call these methods from a script callback, not from another thread.
 
 ## Save the state of a scene
 
-Add the **Saveable** component (Gameplay group) to each node the save must keep, or set it from a script with `node.Components = (node.Components ?? new()) with { Saveable = new() }`. Its five switches choose what is kept: the transform, `Visible`, the velocities of a dynamic body or vehicle, what has come off a [Breakable](BREAKABLES.md) object, and the scripts. Children need a component of their own.
+Add the **Saveable** component (Gameplay group) to each node the save must keep, or set it from a script with `node.Components = (node.Components ?? new()) with { Saveable = new() }`. Its six switches choose what is kept: the transform, `Visible`, the velocities of a dynamic body or vehicle, what has come off a [Breakable](BREAKABLES.md) object, how a [Ragdoll](RAGDOLLS.md) lies, and the scripts. Children need a component of their own.
 
 For the scripts, a save keeps the [script fields](EDITOR.md#script-fields). For anything else, implement `ISaveable`:
 
@@ -113,6 +113,8 @@ App.Saves.Migrate = save =>
 ```
 
 `Migrate` runs when a slot with a lower version loads. The file changes only when the game saves again. Without `Migrate`, an older save loads unchanged with a warning. A save from a newer version is refused.
+
+The section `vultured.dialogue` of a save holds the [dialogue variables](DIALOGUE.md#variables-and-saves).
 
 ## When something goes wrong
 

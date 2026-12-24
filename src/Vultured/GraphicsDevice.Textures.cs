@@ -11,6 +11,8 @@ public sealed unsafe partial class GraphicsDevice
     private readonly FrameTimings _textureUploadTimings = new();
     private const string TextureUploadScope = "KTX2 upload";
     public Ktx2UploadStats TextureUploads { get; private set; }
+    /// <summary>What streams the textures of this device.</summary>
+    internal TextureStreamer Streaming => field ??= new(this);
 
     internal void SubmitTextureUpload(Action<CommandBuffer> record)
     {
@@ -38,6 +40,14 @@ public sealed unsafe partial class GraphicsDevice
             LastLoadMilliseconds = loadMs,
             LastGpuMilliseconds = _textureUploadTimings.All.FirstOrDefault(series => series.Name == TextureUploadScope)?.Last ?? 0,
         };
+    }
+
+    /// <summary>A streamed texture took more memory, or less.</summary>
+    internal void ResizeKtx2(long bytes, bool direct)
+    {
+        var stats = TextureUploads;
+        TextureUploads = direct ? stats with { DirectBytes = (ulong)((long)stats.DirectBytes + bytes) }
+            : stats with { RgbaBytes = (ulong)((long)stats.RgbaBytes + bytes) };
     }
 
     internal void ReleaseKtx2(ulong bytes, bool direct)

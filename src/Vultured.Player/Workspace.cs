@@ -32,6 +32,9 @@ internal sealed record ProjectSettings(string Name, string StartupScene, int Ver
     /// <summary>Whether the editor's scene view starts in its 2D mode. Null is no, as in projects from before.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? SceneView2D { get; init; }
+    /// <summary>The string tables, the languages and the fonts of the game. Null takes every table and the first one's first language.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LocalizationSettings? Localization { get; init; }
     [JsonIgnore]
     public string ReleaseVersion => ProjectVersion ?? Build?.Version ?? "1.0.0";
 }
@@ -77,6 +80,7 @@ internal sealed partial class Workspace(string path)
         settings.Audio?.Validate();
         settings.Options?.Validate();
         settings.Quality?.Validate();
+        settings.Localization?.Validate();
         ValidateInput(settings.Input);
         if (settings.ScriptNamespace is { } name && !Regex.IsMatch(name, @"\A[\p{L}_][\p{L}\p{Nd}_]*(?:\.[\p{L}_][\p{L}\p{Nd}_]*)*\z", RegexOptions.CultureInvariant))
             throw new InvalidDataException($"'{name}' is not a C# namespace.");

@@ -279,6 +279,7 @@ internal sealed partial class EditorApp
     private void OpenProblem(Problem problem)
     {
         if (problem.NodeId is not null && (problem.Source == ProblemSource.Reported || problem.File is null)) SelectProblemNode(problem);
+        else if (problem.Asset is { } dialogue && ProjectAssets.IsDialogue(dialogue) && _assetFiles.Contains(dialogue)) OpenDialogue(dialogue, problem.Line);
         else if (problem.File is { } file) OpenSource(file, problem.Line, problem.Column);
         else if (problem.Asset is { } asset)
         {

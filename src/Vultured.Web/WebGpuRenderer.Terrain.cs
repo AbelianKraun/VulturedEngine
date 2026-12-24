@@ -28,12 +28,20 @@ internal sealed partial class WebGpuRenderer
             return;
         }
         if (!TerrainShaderReady()) return;
+        var moved = terrain.RefreshHeights();
         if (_terrain?.Build != terrain.Build)
         {
             ReleaseTerrain();
             _terrain = UploadTerrain(terrain);
+            moved.Clear();
         }
         var gpu = _terrain!;
+        foreach (var chunk in moved)
+        {
+            var size = terrain.Geometry.VerticesPerChunk;
+            var vertices = Vertices(terrain.Geometry.Vertices.AsSpan(chunk * size, size));
+            UpdateMeshRange(gpu.Mesh, chunk * vertices.Length, vertices);
+        }
         UploadSplat(gpu.Id, terrain.Splat, terrain.Splat.TakeDirty());
         if (gpu.HoleVersion != terrain.Heightfield.Holes.Version) UploadIndices(gpu, terrain);
 
@@ -90,12 +98,17 @@ internal sealed partial class WebGpuRenderer
         splat.TakeDirty();
         UploadSplat(id, splat, new(0, 0, splat.Resolution, splat.Resolution));
 
-        // No morph between levels here, so the tangents that hold it on desktop become the axis that terrain.wgsl expects.
-        var vertices = new SkinVertex[geometry.Vertices.Length];
-        for (var i = 0; i < vertices.Length; i++) vertices[i] = new(geometry.Vertices[i] with { Tangent = new(1, 0, 0, 1) }, default);
-        var gpu = new GpuTerrain { Id = id, Build = terrain.Build, Mesh = AddMesh(MemoryMarshal.AsBytes(vertices.AsSpan()).ToArray(), new byte[4]) };
+        var gpu = new GpuTerrain { Id = id, Build = terrain.Build, Mesh = AddMesh(Vertices(geometry.Vertices), new byte[4]) };
         UploadIndices(gpu, terrain);
         return gpu;
+    }
+
+    /// <summary>No morph between levels here, so the tangents that hold it on desktop become the axis that terrain.wgsl expects.</summary>
+    private static byte[] Vertices(ReadOnlySpan<Vertex> source)
+    {
+        var vertices = new SkinVertex[source.Length];
+        for (var i = 0; i < vertices.Length; i++) vertices[i] = new(source[i] with { Tangent = new(1, 0, 0, 1) }, default);
+        return MemoryMarshal.AsBytes(vertices.AsSpan()).ToArray();
     }
 
     private static void UploadIndices(GpuTerrain gpu, WebTerrain terrain)
@@ -145,6 +158,9 @@ internal sealed partial class WebGpuRenderer
     private static partial void UseTerrain(int shader, int terrain, int[] seen, int[] all);
     [JSImport("addTerrain", "vulturedWeb")]
     private static partial int AddTerrain(byte[] settings, int resolution, int slices, int patches, int side, int colors, int details);
+    /// <summary>Overwrites part of a mesh's vertices, from a byte on.</summary>
+    [JSImport("updateMeshRange", "vulturedWeb")]
+    private static partial void UpdateMeshRange(int mesh, int offset, byte[] vertices);
     [JSImport("terrainImage", "vulturedWeb")]
     private static partial void TerrainImage(int terrain, bool detail, int layer, byte[] rgba);
     [JSImport("terrainWeights", "vulturedWeb")]

@@ -6,7 +6,8 @@ using Silk.NET.Input;
 /// Rolling hills with painted layers, trees and bushes, a PhysX heightfield underneath, and a meadow of GPU-driven grass
 /// with flowers, gusts and a rolling sphere that tramples it. F throws spheres that roll down the hills; C swaps the free
 /// camera for a first-person walker (see TerrainScene.Walk.cs); a <see cref="Behaviour"/> drives the grass. A hillside of
-/// nine materials has a tunnel mouth cut through the ground (see TerrainScene.Tunnel.cs).
+/// nine materials has a tunnel mouth cut through the ground (see TerrainScene.Tunnel.cs), and a script digs a crater and
+/// raises a mound (see TerrainScene.Sculpt.cs).
 /// </summary>
 internal sealed partial class TerrainScene : DemoScene
 {
@@ -29,7 +30,7 @@ internal sealed partial class TerrainScene : DemoScene
 
     public override string Name => "terrain";
     public override string Description =>
-        "Eroded hills, snow on gentle slopes, trees, a GPU grass meadow and a tunnel through a hole in a hillside (2). F throws spheres, C walks in first person (WASD, Shift, Space).";
+        "Eroded hills, snow on gentle slopes, trees, a GPU grass meadow, a tunnel through a hole in a hillside (2) and ground that a script digs up and a ball rolls into (3). F throws spheres, C walks in first person (WASD, Shift, Space).";
 
     protected override void OnLoad()
     {
@@ -69,6 +70,7 @@ internal sealed partial class TerrainScene : DemoScene
             node.AddMeshRenderer(shrubMesh, shrubMaterial);
         LoadPhysics();
         LoadTunnel();
+        LoadSculpting();
         Log.Info(FormattableString.Invariant(
             $"Terrain: {_terrain.ChunkCount} chunks, heights {_field.MinHeight:F1}..{_field.MaxHeight:F1} m, {_terrain.VegetationCount} plants placed"));
     }
@@ -132,6 +134,7 @@ internal sealed partial class TerrainScene : DemoScene
         if (key == Key.F) _throwRequested = true;
         if (key == Key.C) _toggleWalkRequested = true;
         if (key == Key.Number2) ViewTunnel();
+        if (key == Key.Number3) ViewSculpting();
         if (key == Key.B) ReleaseBall();
     }
 
@@ -151,9 +154,10 @@ internal sealed partial class TerrainScene : DemoScene
             }
             _physics.Step(deltaSeconds);
             UpdateTunnel();
+            UpdateSculpting();
             if (Options.WalkTest) LogWalkTest();
         }
-        DrawHint(AtTunnel ? "2  Tunnel    B  Roll the ball    H  Hole    M  Hillside material    N  All layers    F  Throw    C  Walk"
+        DrawHint(AtSculpting ? "3  Dig and raise the ground again    J  Press rings into it    F  Throw    C  Walk" : AtTunnel ? "2  Tunnel    B  Roll the ball    H  Hole    M  Hillside material    N  All layers    F  Throw    C  Walk"
             : "F  Throw    C  Walk    L  LOD colours    K  Density    V  Wind    T  Trample    G  Fog    O  Hi-Z    U  GPU / CPU grass");
 
         if (Time.Total - _lastLog < 1.0) return;

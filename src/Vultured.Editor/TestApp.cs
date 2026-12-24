@@ -56,7 +56,7 @@ internal sealed class TestApp : PlayerApp, IGameTestHost
             Deterministic = true, Visible = false, VSync = false, Validation = spec.Validation, InputScript = "",
         },
         new FileSaveStorage(spec.Saves), layers: settings.Layers, input: settings.Input, actions: workspace.ReadInputMap(settings),
-        audio: settings.Audio, playerOptions: settings.Options)
+        audio: settings.Audio, playerOptions: settings.Options, localization: workspace.ReadLocalization(settings))
     {
         _workspace = workspace;
         _spec = spec;

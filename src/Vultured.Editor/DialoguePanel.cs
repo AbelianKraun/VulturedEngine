@@ -1,0 +1,536 @@
+using System.Numerics;
+using ImGuiNET;
+using Vultured.Player;
+
+namespace Vultured.Editor;
+
+/// <summary>
+/// The open dialogue of the Dialogue window. A change is written to the file as soon as the pointer and the keyboard let
+/// go of it, and the file is read again when something else writes it.
+/// </summary>
+internal sealed class DialogueDocument
+{
+    private const int MostSteps = 200;
+    private readonly ProjectAssets _assets;
+    private readonly List<string> _undo = [], _redo = [];
+    private DateTime _stamp;
+    private bool _unsaved, _gesture;
+
+    public DialogueDocument(ProjectAssets assets, string key)
+    {
+        (_assets, Key) = (assets, key);
+        Text = "";
+        Dialogue = new();
+        Problems = [];
+        Reload();
+    }
+
+    public string Key { get; }
+    public string Text { get; private set; }
+    public DialogueAsset Dialogue { get; private set; }
+    /// <summary>What is wrong, by line. The first <see cref="Unread"/> are lines the graph cannot show.</summary>
+    public IReadOnlyList<DialogueProblem> Problems { get; private set; }
+    /// <summary>The first line that could not be read, which a change in the graph would lose, or 0.</summary>
+    public int Unread { get; private set; }
+    public bool CanUndo => _undo.Count > 0;
+    public bool CanRedo => _redo.Count > 0;
+
+    /// <summary>Takes a new text. While <paramref name="held"/>, such as during typing, all changes are one step to undo.</summary>
+    public void Set(string text, bool held = false)
+    {
+        if (text == Text) return;
+        if (!_gesture)
+        {
+            _undo.Add(Text);
+            if (_undo.Count > MostSteps) _undo.RemoveAt(0);
+        }
+        _gesture = held;
+        _redo.Clear();
+        Show(text);
+        _unsaved = true;
+    }
+
+    public void Set(DialogueAsset dialogue, bool held = false) => Set(dialogue.ToText(), held);
+
+    public void Undo() => Step(_undo, _redo);
+    public void Redo() => Step(_redo, _undo);
+
+    private void Step(List<string> from, List<string> to)
+    {
+        if (from.Count == 0) return;
+        to.Add(Text);
+        Show(from[^1]);
+        from.RemoveAt(from.Count - 1);
+        _unsaved = true;
+        _gesture = false;
+    }
+
+    private void Show(string text)
+    {
+        Text = text;
+        Dialogue = DialogueAsset.Read(text, Dialogues.NameOf(Key), out var unread);
+        Unread = unread.Count > 0 ? unread[0].Line : 0;
+        Problems = [.. unread.Concat(Dialogue.Check()).OrderBy(problem => problem.Line)];
+    }
+
+    /// <summary>Writes a finished change, or reads a file that changed outside. Returns whether it wrote.</summary>
+    public bool Sync(bool held)
+    {
+        if (held) return false;
+        _gesture = false;
+        if (_unsaved)
+        {
+            _unsaved = false;
+            _assets.WriteDialogue(Key, Text, overwrite: true);
+            _stamp = Stamp;
+            return true;
+        }
+        if (Stamp != _stamp) Reload();
+        return false;
+    }
+
+    private DateTime Stamp => File.GetLastWriteTimeUtc(_assets.TextureFile(Key));
+
+    private void Reload()
+    {
+        _stamp = Stamp;
+        var text = _assets.ReadDialogueText(Key).ReplaceLineEndings("\n");
+        if (text == Text) return;
+        if (Text.Length > 0) _undo.Add(Text);
+        _redo.Clear();
+        Show(text);
+    }
+}
+
+/// <summary>The Dialogue window: a conversation as a graph or as text, with the line being said lit up during Play.</summary>
+internal sealed partial class EditorApp
+{
+    private const string DialogueWindow = "Dialogue";
+    private bool _dialogueOpen, _focusDialogue, _dialogueAsText;
+    private DialogueDocument? _dialogue;
+    private int _dialogueNode;
+    private int _dialogueLine;
+    private Vector2 _dialogueScroll;
+    private (int Node, Vector2 Offset)? _dialogueMove;
+    private (int Node, int Step)? _dialogueLink;
+
+    /// <summary>Opens the window on a dialogue, at the node with <paramref name="line"/> of the file.</summary>
+    private void OpenDialogue(string key, int line = 0)
+    {
+        if (_dialogue?.Key != key) _dialogue = new(_assets, key);
+        _dialogueOpen = _focusDialogue = true;
+        _dialogueLine = line;
+        var nodes = _dialogue.Dialogue.Nodes;
+        _dialogueNode = 0;
+        for (var index = 0; index < nodes.Count; index++)
+            if (nodes[index].Line <= line) _dialogueNode = index;
+        _dialogueAsText = _dialogue.Unread > 0;
+        ShowDialogueNode();
+    }
+
+    private void ShowDialogueNode()
+    {
+        if (_dialogue is { Dialogue: { Nodes.Count: > 0 } dialogue })
+            _dialogueScroll = Vector2.Min(Vector2.Zero, new Vector2(60, 40) - DialogueEditing.Places(dialogue)[_dialogueNode]);
+    }
+
+    private void DrawDialogue()
+    {
+        var held = ImGui.IsAnyItemActive();
+        if (_dialogue is not null) Try(() =>
+        {
+            if (!_assetFiles.Contains(_dialogue.Key)) _dialogue = null;
+            else if (_dialogue.Sync(held)) _scanProject = true;
+        });
+        if (!_dialogueOpen) return;
+        if (_assetsDockId != 0) ImGui.SetNextWindowDockID(_assetsDockId, ImGuiCond.FirstUseEver);
+        else ImGui.SetNextWindowSize(new Vector2(900, 420) * Scale, ImGuiCond.FirstUseEver);
+        if (_focusDialogue) ImGui.SetNextWindowFocus();
+        _focusDialogue = false;
+        if (EditorWidgets.BeginPanel(DialogueWindow, ref _dialogueOpen))
+        {
+            var talk = _play?.Conversation;
+            if (_dialogue is null && talk is not null && _assetFiles.Contains(talk.Asset.Name + DialogueAsset.Extension)) Try(() => OpenDialogue(talk.Asset.Name + DialogueAsset.Extension));
+            DrawDialogueToolbar();
+            if (_dialogue is not { } document) EditorWidgets.EmptyState("Choose a dialogue, or create one in the Assets panel.");
+            else
+            {
+                if (document.Unread > 0) EditorWidgets.ErrorText($"Line {document.Unread} cannot be read. Correct it in Text to change the graph.");
+                if (_dialogueAsText) DrawDialogueText(document);
+                else
+                {
+                    var room = ImGui.GetContentRegionAvail();
+                    var side = room.X > 560 * Scale;
+                    ImGui.BeginChild("##graph", side ? new Vector2(room.X - 320 * Scale, 0) : new Vector2(0, room.Y * 0.55f), ImGuiChildFlags.None,
+                        ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+                    DrawDialogueGraph(document, talk?.Asset.Name == document.Dialogue.Name ? talk : null);
+                    ImGui.EndChild();
+                    if (side) ImGui.SameLine();
+                    ImGui.BeginChild("##step");
+                    ImGui.BeginDisabled(document.Unread > 0);
+                    DrawDialogueDetails(document);
+                    ImGui.EndDisabled();
+                    ImGui.EndChild();
+                }
+            }
+        }
+        EditorWidgets.EndPanel();
+    }
+
+    private void DrawDialogueToolbar()
+    {
+        ImGui.SetNextItemWidth(240 * Scale);
+        if (ImGui.BeginCombo("##dialogue", _dialogue?.Key ?? "Choose a dialogue"))
+        {
+            foreach (var key in _assetFiles.Where(ProjectAssets.IsDialogue))
+                if (EditorWidgets.SelectionRow(key, key == _dialogue?.Key)) Try(() => OpenDialogue(key));
+            ImGui.EndCombo();
+        }
+        if (_dialogue is not { } document) return;
+        ImGui.SameLine();
+        if (EditorWidgets.Toolbar(EditorIcon.FileCode, _dialogueAsText ? "Graph" : "Text")) _dialogueAsText = !_dialogueAsText;
+        ImGui.SameLine();
+        if (EditorWidgets.IconButton(EditorIcon.Undo2, "Undo", document.CanUndo)) document.Undo();
+        ImGui.SameLine();
+        if (EditorWidgets.IconButton(EditorIcon.Redo2, "Redo", document.CanRedo)) document.Redo();
+        ImGui.SameLine();
+        if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add node", enabled: document.Unread == 0))
+        {
+            document.Set(DialogueEditing.AddNode(document.Dialogue, out _, (new Vector2(60, 60) - _dialogueScroll)));
+            _dialogueNode = document.Dialogue.Nodes.Count - 1;
+        }
+        ImGui.SameLine();
+        if (EditorWidgets.Toolbar(EditorIcon.LayoutGrid, "Arrange", enabled: document.Unread == 0))
+        {
+            document.Set(DialogueEditing.Arrange(document.Dialogue));
+            ShowDialogueNode();
+        }
+        ImGui.SameLine();
+        if (EditorWidgets.Toolbar(EditorIcon.Link, "Write keys", enabled: document.Unread == 0)) document.Set(document.Dialogue.WithKeys());
+        ImGui.SetItemTooltip("Writes the translation key of every text into the file, so moving a line keeps its translations.");
+        var errors = document.Problems.Count(problem => problem.Level == LogLevel.Error);
+        if (errors == 0) return;
+        ImGui.SameLine();
+        ImGui.TextColored(EditorPalette.Red, errors == 1 ? "1 error" : $"{errors} errors");
+    }
+
+    private void DrawDialogueText(DialogueDocument document)
+    {
+        var text = document.Text;
+        var room = ImGui.GetContentRegionAvail();
+        var list = MathF.Min(document.Problems.Count, 4) * ImGui.GetTextLineHeightWithSpacing();
+        ImGui.PushFont(EditorFonts.Mono);
+        if (ImGui.InputTextMultiline("##text", ref text, 1 << 20, room with { Y = room.Y - list - 4 * Scale }, ImGuiInputTextFlags.AllowTabInput)) document.Set(text, held: true);
+        ImGui.PopFont();
+        DrawDialogueProblems(document, 0, int.MaxValue);
+    }
+
+    private static void DrawDialogueProblems(DialogueDocument document, int from, int to)
+    {
+        foreach (var problem in document.Problems.Where(problem => problem.Line >= from && problem.Line < to))
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, problem.Level switch { LogLevel.Error => EditorPalette.Red, LogLevel.Warning => EditorPalette.Warning, _ => EditorPalette.Muted });
+            ImGui.TextWrapped(problem.ToString());
+            ImGui.PopStyleColor();
+        }
+    }
+
+    private void DrawDialogueGraph(DialogueDocument document, Conversation? talk)
+    {
+        var dialogue = document.Dialogue;
+        var (origin, size) = (ImGui.GetCursorScreenPos(), Vector2.Max(ImGui.GetContentRegionAvail(), new(40, 40)));
+        var draw = ImGui.GetWindowDrawList();
+        var pointer = ImGui.GetMousePos();
+        ImGui.InvisibleButton("##canvas", size, ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight | ImGuiButtonFlags.MouseButtonMiddle);
+        var (hovered, pressed) = (ImGui.IsItemHovered(), ImGui.IsItemHovered() && ImGui.IsMouseClicked(ImGuiMouseButton.Left));
+        draw.PushClipRect(origin, origin + size, true);
+        draw.AddRectFilled(origin, origin + size, ImGui.GetColorU32(EditorPalette.Color(Palette.Canvas)));
+        var places = DialogueEditing.Places(dialogue);
+        if (_dialogueMove is { } dragged && dragged.Node < places.Length) places[dragged.Node] = Local(pointer) - dragged.Offset;
+        var index = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < places.Length; i++) index.TryAdd(dialogue.Nodes[i].Name, i);
+        var editable = document.Unread == 0;
+
+        // The last node drawn is on top, so it gets the pointer first.
+        int? over = null;
+        for (var i = places.Length - 1; i >= 0 && over is null && hovered; i--)
+        {
+            var from = Screen(places[i]);
+            if (pointer.X >= from.X && pointer.X < from.X + DialogueEditing.NodeWidth * Scale + 6 * Scale
+                && pointer.Y >= from.Y && pointer.Y < from.Y + DialogueEditing.HeightOf(dialogue.Nodes[i]) * Scale) over = i;
+        }
+        for (var i = 0; i < places.Length; i++) DrawLinks(i);
+        for (var i = 0; i < places.Length; i++) DrawNode(i);
+
+        if (pressed && over is { } hit)
+        {
+            _dialogueNode = hit;
+            var steps = dialogue.Nodes[hit].Steps;
+            var row = (int)MathF.Floor((Local(pointer).Y - places[hit].Y - DialogueEditing.HeaderHeight - DialogueEditing.NodePadding) / DialogueEditing.RowHeight);
+            var linked = row >= 0 && row < steps.Count && steps[row] is DialogueChoice or DialogueJump;
+            if (!editable) { }
+            else if (linked && pointer.X > Screen(places[hit]).X + (DialogueEditing.NodeWidth - 16) * Scale) _dialogueLink = (hit, row);
+            else _dialogueMove = (hit, Local(pointer) - places[hit]);
+        }
+        else if (hovered && ImGui.IsItemActive() && _dialogueMove is null && _dialogueLink is null) _dialogueScroll += ImGui.GetIO().MouseDelta / Scale;
+        if (_dialogueLink is { } link)
+        {
+            draw.AddBezierCubic(Port(link.Node, link.Step), Port(link.Node, link.Step) + new Vector2(50 * Scale, 0), pointer - new Vector2(50 * Scale, 0), pointer, ImGui.GetColorU32(Accent), 2 * Scale);
+            if (over is { } goal) draw.AddRect(Screen(places[goal]), Screen(places[goal]) + new Vector2(DialogueEditing.NodeWidth, DialogueEditing.HeightOf(dialogue.Nodes[goal])) * Scale, ImGui.GetColorU32(Accent), 4 * Scale, ImDrawFlags.None, 2 * Scale);
+        }
+        draw.PopClipRect();
+        if (ImGui.IsMouseDown(ImGuiMouseButton.Left)) return;
+        if (_dialogueMove is { } moved && moved.Node < places.Length && Vector2.Distance(places[moved.Node], DialogueEditing.Places(dialogue)[moved.Node]) > 1)
+            document.Set(DialogueEditing.Move(dialogue, moved.Node, places[moved.Node]));
+        if (_dialogueLink is { } made && made.Node < places.Length && hovered)
+        {
+            // Dropped on nothing, it makes the node it leads to.
+            var changed = dialogue;
+            var target = over is { } found ? dialogue.Nodes[found].Name : null;
+            if (target is null) changed = DialogueEditing.AddNode(dialogue, out target, Local(pointer));
+            if (over != made.Node || DialogueAsset.Links(dialogue.Nodes[made.Node]).All(each => each.Step != dialogue.Nodes[made.Node].Steps[made.Step]))
+                document.Set(DialogueEditing.Link(changed, made.Node, made.Step, target));
+        }
+        (_dialogueMove, _dialogueLink) = (null, null);
+
+        Vector2 Screen(Vector2 place) => origin + (place + _dialogueScroll) * Scale;
+        Vector2 Local(Vector2 point) => (point - origin) / Scale - _dialogueScroll;
+        Vector2 Port(int node, int step) => Screen(places[node] + new Vector2(DialogueEditing.NodeWidth, DialogueEditing.HeaderHeight + DialogueEditing.NodePadding + (step + 0.5f) * DialogueEditing.RowHeight));
+
+        bool Said(int node, DialogueStep step) => talk is not null && talk.NodeName == dialogue.Nodes[node].Name
+            && (talk.State == ConversationState.Choosing ? talk.Choices.Any(choice => choice.Source.Line == step.Line) : talk.Line?.Source.Line == step.Line);
+
+        void DrawLinks(int node)
+        {
+            var steps = dialogue.Nodes[node].Steps;
+            for (var row = 0; row < steps.Count; row++)
+            {
+                var target = steps[row] switch { DialogueChoice choice => choice.Target, DialogueJump jump => jump.Target, _ => null };
+                if (target is null || target == DialogueAsset.End) continue;
+                var from = Port(node, row);
+                if (!index.TryGetValue(target, out var to))
+                {
+                    var far = from + new Vector2(26 * Scale, 0);
+                    draw.AddLine(from, far, ImGui.GetColorU32(EditorPalette.Red), 2 * Scale);
+                    draw.AddText(far + new Vector2(4 * Scale, -ImGui.GetFontSize() / 2), ImGui.GetColorU32(EditorPalette.Red), $"{target}?");
+                    continue;
+                }
+                var goal = Screen(places[to] + new Vector2(0, DialogueEditing.HeaderHeight / 2));
+                var bend = new Vector2(MathF.Max(40 * Scale, MathF.Abs(goal.X - from.X) / 2), 0);
+                var color = ImGui.GetColorU32(node == _dialogueNode || to == _dialogueNode ? Accent with { W = 0.9f } : Muted with { W = 0.55f });
+                draw.AddBezierCubic(from, from + bend, goal - bend, goal, color, 1.6f * Scale);
+                draw.AddTriangleFilled(goal, goal + new Vector2(-7, -4) * Scale, goal + new Vector2(-7, 4) * Scale, color);
+            }
+        }
+
+        void DrawNode(int number)
+        {
+            var node = dialogue.Nodes[number];
+            var from = Screen(places[number]);
+            var to = from + new Vector2(DialogueEditing.NodeWidth, DialogueEditing.HeightOf(node)) * Scale;
+            var next = number + 1 < dialogue.Nodes.Count ? dialogue.Nodes[number + 1].Line : int.MaxValue;
+            var wrong = document.Problems.Any(problem => problem.Level == LogLevel.Error && problem.Line >= node.Line && problem.Line < next);
+            var here = talk is not null && talk.NodeName == node.Name;
+            draw.AddRectFilled(from, to, ImGui.GetColorU32(EditorPalette.Color(Palette.Card)), 4 * Scale);
+            draw.AddRectFilled(from, new(to.X, from.Y + DialogueEditing.HeaderHeight * Scale), ImGui.GetColorU32(EditorPalette.Color(here || number == 0 ? Palette.Selected : Palette.Hover)), 4 * Scale, ImDrawFlags.RoundCornersTop);
+            var text = ImGui.GetColorU32(ImGuiCol.Text);
+            draw.AddText(from + new Vector2(8 * Scale, (DialogueEditing.HeaderHeight * Scale - ImGui.GetFontSize()) / 2), text, EditorWidgets.FitLabel(node.Name, (DialogueEditing.NodeWidth - 16) * Scale));
+            for (var row = 0; row < node.Steps.Count; row++)
+            {
+                var step = node.Steps[row];
+                var top = from.Y + (DialogueEditing.HeaderHeight + DialogueEditing.NodePadding + row * DialogueEditing.RowHeight) * Scale;
+                if (Said(number, step)) draw.AddRectFilled(new(from.X + 2 * Scale, top), new(to.X - 2 * Scale, top + DialogueEditing.RowHeight * Scale), ImGui.GetColorU32(Accent with { W = 0.35f }), 3 * Scale);
+                var color = step switch
+                {
+                    DialogueLine { Speaker: { } id } when dialogue.Speaker(id) is { } speaker => ImGui.GetColorU32(new Vector4(speaker.Color, 1)),
+                    DialogueLine or DialogueChoice => text,
+                    _ => ImGui.GetColorU32(Muted),
+                };
+                draw.AddText(new(from.X + 8 * Scale, top + (DialogueEditing.RowHeight * Scale - ImGui.GetFontSize()) / 2), color,
+                    EditorWidgets.FitLabel(DialogueEditing.Describe(dialogue, step), (DialogueEditing.NodeWidth - 24) * Scale));
+                if (step is DialogueChoice or DialogueJump)
+                {
+                    var target = step is DialogueChoice choice ? choice.Target : ((DialogueJump)step).Target;
+                    if (target == DialogueAsset.End) draw.AddRectFilled(Port(number, row) - new Vector2(4, 4) * Scale, Port(number, row) + new Vector2(4, 4) * Scale, ImGui.GetColorU32(Muted));
+                    else if (target is null) draw.AddCircle(Port(number, row), 4 * Scale, ImGui.GetColorU32(Muted), 0, 1.5f * Scale);
+                    else draw.AddCircleFilled(Port(number, row), 4 * Scale, ImGui.GetColorU32(index.ContainsKey(target) ? Accent : EditorPalette.Red));
+                }
+            }
+            draw.AddRect(from, to, ImGui.GetColorU32(wrong ? EditorPalette.Red : here || number == _dialogueNode ? Accent : EditorPalette.Color(Palette.Border)), 4 * Scale, ImDrawFlags.None, (here ? 2.5f : 1) * Scale);
+        }
+    }
+
+    private void DrawDialogueDetails(DialogueDocument document)
+    {
+        var dialogue = document.Dialogue;
+        var held = ImGui.IsAnyItemActive();
+        DrawDialogueCast(document, held);
+        if (dialogue.Nodes.Count == 0) return;
+        _dialogueNode = Math.Clamp(_dialogueNode, 0, dialogue.Nodes.Count - 1);
+        var node = dialogue.Nodes[_dialogueNode];
+        EditorWidgets.Section(EditorIcon.MessageCircle, node.Name);
+        var name = node.Name;
+        if (CommitText("Node", ref name)) Try(() => document.Set(DialogueEditing.Rename(dialogue, _dialogueNode, name.Trim())));
+        if (_dialogueNode > 0)
+        {
+            if (EditorWidgets.Action("Start here")) (document, _dialogueNode) = (Changed(DialogueEditing.MakeFirst(dialogue, _dialogueNode)), 0);
+            ImGui.SetItemTooltip("Makes it the node the conversation begins at.");
+            ImGui.SameLine();
+        }
+        if (EditorWidgets.Action("Remove node", EditorTone.Danger))
+        {
+            document.Set(DialogueEditing.RemoveNode(dialogue, _dialogueNode));
+            return;
+        }
+        var steps = node.Steps.ToList();
+        for (var index = 0; index < steps.Count; index++)
+        {
+            ImGui.PushID(index);
+            if (steps[index].Line == _dialogueLine && _dialogueLine > 0)
+            {
+                ImGui.SetNextItemOpen(true);
+                ImGui.SetScrollHereY(0.2f);
+                _dialogueLine = 0;
+            }
+            if (EditorWidgets.TreeSection(StepIcon(steps[index]), $"{DialogueEditing.Describe(dialogue, steps[index])}###step"))
+            {
+                steps[index] = DrawDialogueStep(dialogue, steps[index]);
+                var line = steps[index].Line;
+                DrawDialogueProblems(document, line, line + 1);
+                if (EditorWidgets.IconButton(EditorIcon.ArrowUp, "Move up", index > 0)) (steps[index - 1], steps[index]) = (steps[index], steps[index - 1]);
+                ImGui.SameLine();
+                if (EditorWidgets.IconButton(EditorIcon.ChevronDown, "Move down", index < steps.Count - 1)) (steps[index + 1], steps[index]) = (steps[index], steps[index + 1]);
+                ImGui.SameLine();
+                if (EditorWidgets.IconButton(EditorIcon.Trash2, "Remove")) steps.RemoveAt(index);
+                ImGui.TreePop();
+            }
+            ImGui.PopID();
+        }
+        if (EditorWidgets.BeginCombo("Add", "Choose a step"))
+        {
+            var speaker = steps.OfType<DialogueLine>().LastOrDefault()?.Speaker ?? dialogue.Speakers.FirstOrDefault()?.Id;
+            foreach (var (label, step) in new (string, DialogueStep)[]
+            {
+                ("Line", new DialogueLine(speaker, "…")), ("Choice", new DialogueChoice("…")), ("Set a variable", new DialogueSet(dialogue.Variables.FirstOrDefault()?.Name ?? "value", "true")),
+                ("Call the game", new DialogueEvent("event")), ("Go to a node", new DialogueJump(DialogueAsset.End)), ("Go to a node if", new DialogueJump(DialogueAsset.End) { If = "true" }),
+            })
+                if (EditorWidgets.SelectionRow(label)) steps.Add(step);
+            ImGui.EndCombo();
+        }
+        if (!steps.SequenceEqual(node.Steps)) document.Set(DialogueEditing.WithSteps(dialogue, _dialogueNode, steps), held);
+
+        DialogueDocument Changed(DialogueAsset next)
+        {
+            document.Set(next);
+            return document;
+        }
+    }
+
+    private static EditorIcon StepIcon(DialogueStep step) => step switch
+    {
+        DialogueLine => EditorIcon.MessageCircle,
+        DialogueChoice => EditorIcon.List,
+        DialogueSet => EditorIcon.Settings,
+        DialogueEvent => EditorIcon.Zap,
+        _ => EditorIcon.GitBranch,
+    };
+
+    private DialogueStep DrawDialogueStep(DialogueAsset dialogue, DialogueStep step)
+    {
+        switch (step)
+        {
+            case DialogueLine line:
+                var speaker = line.Speaker;
+                if (NameCombo("Speaker", "Nobody", ref speaker, dialogue.Speakers.Select(each => each.Id))) line = line with { Speaker = speaker };
+                line = line with { Text = Words(line.Text) };
+                var voice = line.Voice;
+                if (PickAsset("Voice", "None", ref voice, _audioClips)) line = line with { Voice = voice };
+                var shot = line.Shot;
+                var cameras = SceneEditing.Traverse(_editScene.Root).Where(node => node.Components?.VirtualCamera is not null).Select(node => node.Name).Distinct();
+                if (NameCombo("Camera", "As before", ref shot, cameras.Append("none"))) line = line with { Shot = shot };
+                ImGui.SetItemTooltip("The Virtual camera on the node of this name. 'none' goes back to the game's camera.");
+                var blend = line.Blend;
+                if (shot is not null && EditorWidgets.DragFloat("Blend (s)", ref blend, 0.02f, 0, 60)) line = line with { Blend = MathF.Max(0, blend) };
+                var seconds = line.Seconds ?? 0;
+                if (EditorWidgets.DragFloat("Stays (s)", ref seconds, 0.02f, 0, 600)) line = line with { Seconds = seconds > 0 ? seconds : null };
+                ImGui.SetItemTooltip("Where lines go on by themselves. 0 uses the voice, or the time it takes to read.");
+                step = line with { Key = Optional("Key", line.Key) };
+                break;
+            case DialogueChoice choice:
+                choice = choice with { Text = Words(choice.Text) };
+                var target = choice.Target;
+                if (NameCombo("Leads to", "Goes on below", ref target, Targets())) choice = choice with { Target = target };
+                step = choice with { Key = Optional("Key", choice.Key) };
+                break;
+            case DialogueSet set:
+                var (variable, value) = (set.Variable, set.Value);
+                if (CommitText("Variable", ref variable) && DialogueExpression.IsName(variable.Trim())) set = set with { Variable = variable.Trim() };
+                if (CommitText("Value", ref value) && value.Trim().Length > 0) set = set with { Value = value.Trim() };
+                step = set;
+                break;
+            case DialogueEvent call:
+                var (name, argument) = (call.Name, call.Argument);
+                if (CommitText("Event", ref name) && DialogueExpression.IsName(name.Trim())) call = call with { Name = name.Trim() };
+                if (CommitText("Argument", ref argument)) call = call with { Argument = argument.Trim() };
+                step = call;
+                break;
+            case DialogueJump jump:
+                string? goal = jump.Target;
+                if (NameCombo("Goes to", null, ref goal, Targets()) && goal is not null) step = jump with { Target = goal };
+                break;
+        }
+        var condition = Optional("Only if", step.If);
+        return condition == step.If ? step : step with { If = condition };
+
+        IEnumerable<string> Targets() => dialogue.Nodes.Select(node => node.Name).Append(DialogueAsset.End);
+
+        string Words(string text)
+        {
+            var words = text;
+            return EditorWidgets.InputTextMultiline("Text", ref words, 4096, new Vector2(ImGui.GetContentRegionAvail().X * 0.62f, 54 * Scale)) ? words : text;
+        }
+
+        string? Optional(string label, string? text)
+        {
+            var typed = text ?? "";
+            return !CommitText(label, ref typed) ? text : typed.Trim() is { Length: > 0 } kept ? kept : null;
+        }
+    }
+
+    private void DrawDialogueCast(DialogueDocument document, bool held)
+    {
+        var dialogue = document.Dialogue;
+        if (EditorWidgets.TreeSection(EditorIcon.PersonStanding, $"Speakers ({dialogue.Speakers.Count})###speakers"))
+        {
+            var speakers = dialogue.Speakers.ToList();
+            for (var index = 0; index < speakers.Count; index++)
+            {
+                ImGui.PushID(index);
+                var (name, color) = (speakers[index].Name, speakers[index].Color);
+                if (EditorWidgets.InputText(speakers[index].Id, ref name, 128)) speakers[index] = speakers[index] with { Name = name };
+                if (EditorWidgets.ColorEdit3("Color", ref color)) speakers[index] = speakers[index] with { Color = Vector3.Clamp(color, Vector3.Zero, Vector3.One) };
+                if (EditorWidgets.Action("Remove speaker")) speakers.RemoveAt(index);
+                ImGui.PopID();
+            }
+            var added = "";
+            if (CommitText("Add speaker", ref added) && DialogueExpression.IsName(added.Trim()) && dialogue.Speaker(added.Trim()) is null) speakers.Add(new(added.Trim(), added.Trim()));
+            ImGui.SetItemTooltip("The short name the lines use, such as guard.");
+            if (!speakers.SequenceEqual(dialogue.Speakers)) document.Set(dialogue = dialogue with { Speakers = speakers }, held);
+            ImGui.TreePop();
+        }
+        if (!EditorWidgets.TreeSection(EditorIcon.Settings, $"Variables ({dialogue.Variables.Count})###variables")) return;
+        var variables = dialogue.Variables.ToList();
+        for (var index = 0; index < variables.Count; index++)
+        {
+            ImGui.PushID(index);
+            var value = variables[index].Value.Literal;
+            if (CommitText(variables[index].Name, ref value)) Try(() => variables[index] = variables[index] with { Value = DialogueExpression.Parse(value).Evaluate(_ => false) });
+            if (EditorWidgets.Action("Remove variable")) variables.RemoveAt(index);
+            ImGui.PopID();
+        }
+        var fresh = "";
+        if (CommitText("Add variable", ref fresh) && DialogueExpression.IsName(fresh.Trim()) && variables.All(each => each.Name != fresh.Trim())) variables.Add(new(fresh.Trim(), 0));
+        if (!variables.SequenceEqual(dialogue.Variables)) document.Set(dialogue with { Variables = variables });
+        ImGui.TreePop();
+    }
+}

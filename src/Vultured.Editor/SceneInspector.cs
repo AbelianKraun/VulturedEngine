@@ -139,15 +139,18 @@ internal sealed partial class EditorApp
         }
         DrawPlayerOptions();
         DrawQuality();
+        DrawLocalizationSettings();
         if (EditorWidgets.Action("Save project settings")) Try(() =>
         {
             _optionsDraft.Validate();
             _qualityDraft.Validate();
+            _localizationDraft.Validate();
             _projectHeader = _project.UpdateProject(_projectName.Trim(), _projectVersion.Trim(), _projectStartup, _windowDraft, ParseBindings(_projectInput));
             _projectHeader = _project.SetInputMap(_projectInputMap);
             // The options name one of the tiers.
             _projectHeader = _project.UpdateQuality(_ => _qualityDraft);
             _projectHeader = _project.UpdateOptions(_ => _optionsDraft);
+            _projectHeader = _project.UpdateLocalization(_ => _localizationDraft);
             Report("Saved project settings");
         });
         ImGui.SameLine();
@@ -163,6 +166,7 @@ internal sealed partial class EditorApp
         _windowDraft = settings.Window ?? new();
         _optionsDraft = settings.Options ?? new();
         _qualityDraft = settings.Quality ?? new();
+        _localizationDraft = settings.Localization ?? new();
         _projectName = settings.Name;
         _projectVersion = settings.ReleaseVersion;
         _projectStartup = settings.StartupScene;
@@ -305,6 +309,9 @@ internal sealed partial class EditorApp
         DragEdit("Simpler shadow levels", EditorWidgets.DragInt("Simpler shadow levels", ref shadowLods, 0.05f, 0, MeshLodSettings.MaxLevels),
             () => Apply(r => r.ShadowLodOffset = shadowLods));
         ImGui.SetItemTooltip("How many levels simpler than the mesh its shadow is drawn. More saves time, and a mesh may then put small dark patches on itself.");
+        EditorWidgets.Section(EditorIcon.Settings, "Textures");
+        Number("Wait for textures (s)", rendering.TextureWaitSeconds, (r, value) => r.TextureWaitSeconds = value, 0, 60);
+        ImGui.SetItemTooltip("The most seconds the loading screen stays until the textures in view are sharp. 0 starts the scene at once.");
         EditorWidgets.Section(EditorIcon.Settings, "Outlines");
         var outlines = rendering.Outlines;
         Toggle("Inverted hull", outlines.InvertedHull, (r, value) => r.Outlines.InvertedHull = value);

@@ -130,17 +130,14 @@ public class TextInput : Widget
         var caretX = offsets[_edit.Caret];
         // Scroll just enough to keep the caret inside, and never past the end of the text.
         _scroll = Math.Clamp(_scroll, caretX - box.Width + 1, caretX);
-        _scroll = Math.Clamp(_scroll, 0, MathF.Max(0, offsets[^1] - box.Width + 1));
+        _scroll = Math.Clamp(_scroll, 0, MathF.Max(0, offsets.Max() - box.Width + 1));
 
         var lineHeight = gui.LineHeight(size);
         var top = box.Y + (box.Height - lineHeight) / 2;
         canvas.PushClip(box.Position - new Vector2(1, 0), box.Size + new Vector2(2, 0));
         if (_edit.HasSelection && focused)
-        {
-            var x0 = box.X - _scroll + offsets[_edit.SelectionStart];
-            var x1 = box.X - _scroll + offsets[_edit.SelectionEnd];
-            canvas.DrawRect(new Vector2(x0, top), new Vector2(x1 - x0, lineHeight), theme.Selection);
-        }
+            foreach (var (left, right) in TextLayout.SelectionSpans(gui.Font, _edit.Text, size, _edit.SelectionStart, _edit.SelectionEnd))
+                canvas.DrawRect(new Vector2(box.X - _scroll + left, top), new Vector2(right - left, lineHeight), theme.Selection);
         if (_edit.Text.Length > 0)
             canvas.DrawText(_edit.Text, new Vector2(box.X - _scroll, top), size, gui.Fade(theme.Text, this));
         else if (!focused)

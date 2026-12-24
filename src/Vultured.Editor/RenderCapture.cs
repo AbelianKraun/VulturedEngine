@@ -16,6 +16,8 @@ internal sealed record RenderCaptureResult(string Output, string Scene, int Fram
 internal sealed record CaptureSpec(string Scene, string[] Additive, int Frames, bool Validation, DebugView? DebugView, CaptureOptions Options, string Folder)
 {
     public const string LabelFile = "labels.json";
+    /// <summary>The language of the game, or null for the one it starts in.</summary>
+    public string? Language { get; init; }
 
     public string Picture(int view) => Path.Combine(Folder, $"{view}.png");
 }
@@ -23,7 +25,7 @@ internal sealed record CaptureSpec(string Scene, string[] Additive, int Frames, 
 internal static class RenderCapture
 {
     public static async Task<object> Run(Workspace workspace, string? scene, string path, int frames, bool editor,
-        bool validation, CancellationToken token, string[]? additive = null, DebugView? debugView = null, CaptureOptions? options = null)
+        bool validation, CancellationToken token, string[]? additive = null, DebugView? debugView = null, CaptureOptions? options = null, string? language = null)
     {
         if (frames is < 1 or > 600) throw new ArgumentException("Capture requires 1–600 frames.");
         var target = Path.GetFullPath(path, workspace.PathOnDisk);
@@ -33,7 +35,7 @@ internal static class RenderCapture
         if (options is { IsPlain: false })
         {
             if (editor) throw new ArgumentException("The editor window always shows its own view. Leave out editor to choose the camera.");
-            return await RunViews(workspace, new(scene, additive ?? [], frames, validation, debugView, options, ""), target, token);
+            return await RunViews(workspace, new(scene, additive ?? [], frames, validation, debugView, options, "") { Language = language }, target, token);
         }
         CheckFree([target]);
         // Only the editor can show a prefab on its own.
@@ -44,6 +46,7 @@ internal static class RenderCapture
             List<string> arguments = [editor ? "edit" : "play", workspace.PathOnDisk, scene,
                 "--frames", frames.ToString(System.Globalization.CultureInfo.InvariantCulture), "--screenshot", candidate];
             if (validation) arguments.Add("--validation");
+            if (language is not null) arguments.AddRange(["--language", language]);
             arguments.AddRange(DebugViewArguments(debugView));
             if (additive is { Length: > 0 })
             {
