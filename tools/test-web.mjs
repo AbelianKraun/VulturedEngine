@@ -254,6 +254,13 @@ const player = await startPlayer(await createRuntime(), {
     layerPattern(id, layer, rgba) { assert.ok(layer < layerSurfaces.get(id)); assert.equal(rgba.byteLength, 256 * 256 * 4); },
     writeLayers(id, rects, rgba) { checkRects(rects, rgba); assert.ok(layerSurfaces.has(id)); },
     releaseLayerSurface(id) { assert.ok(layerSurfaces.delete(id)); },
+    // Shader assets: each kind of surface has pipelines of its own, ready at once here.
+    addShader(name, source, marker, blended, mirrored, outlined) {
+        assert.ok(source.includes(marker) && [blended, mirrored, outlined].every(flag => typeof flag === "boolean"), name);
+        return nextId++;
+    },
+    shaderState() { return ""; },
+    useShader(id, parameters, images) { assert.ok(id > 0 && parameters.byteLength >= 16 && images.length === 4); },
     drawMesh(mesh, albedo, normal, mr, ao, emission, height, ramp, uniforms, skin, mirrored, blended, depth, video, occludes, layers, mask) {
         assert.equal(typeof occludes, "boolean");
         assert.ok(Number.isInteger(mask) && mask !== 0, "Every draw names the layers views see it on.");

@@ -71,6 +71,36 @@ public class Material
         }
     }
 
+    /// <summary>Reads a shader asset of the game package; null when it is missing. Set by the browser player.</summary>
+    internal static Func<string, ShaderAsset?>? ResolveShader { get; set; }
+    /// <summary>Loads an image a shader parameter names. Set by the browser player.</summary>
+    internal static Func<string, Texture?>? ResolveShaderTexture { get; set; }
+
+    /// <summary>
+    /// The values of the material's custom shader, by the names it declares; null for a material without one. Setting one on
+    /// an instance overrides its parent's until <see cref="ShaderParameters.Reset"/>. The browser draws the shader with its
+    /// WGSL twin.
+    /// </summary>
+    public ShaderParameters? Parameters
+    {
+        get
+        {
+            if (field is not null) return field;
+            if (Follows(MaterialProperties.Shader) is { } parent)
+            {
+                if (parent.Parameters is not { } shared) return null;
+                field = new(shared);
+                field.Apply(_surface.ShaderParameters, ResolveShaderTexture);
+            }
+            else if (_surface.Shader is { } key && ResolveShader?.Invoke(key) is { } shader)
+            {
+                field = new(shader.Layout, editable: true);
+                field.Apply(_surface.AllShaderParameters, ResolveShaderTexture);
+            }
+            return field;
+        }
+    }
+
     private void Write(SurfaceSettings surface, MaterialProperties property) =>
         _surface = Parent is null ? surface : surface with { Overridden = _surface.Overridden | property };
 
