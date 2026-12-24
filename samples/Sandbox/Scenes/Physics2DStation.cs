@@ -5,8 +5,9 @@ using Vultured.Physics2D;
 
 /// <summary>
 /// 2D physics from script: a stack of crates, a bridge of hinged planks, a cart with driven wheels, a weight on a spring, one
-/// on a rod, and a platformer character on a tile level. E opens the yard or goes back; A, D and Space move the hero and S
-/// drops through a plank. K throws a ball, F cuts the bridge or ties it again, and Z turns the scene's gravity over.
+/// on a rod, and a platformer character on a tile level. The ground, the planks and the crates name surface types,
+/// so steps and knocks sound like them. E opens the yard or goes back; A, D and Space move the hero and S drops through a plank.
+/// K throws a ball, F cuts the bridge or ties it again, and Z turns the scene's gravity over.
 /// </summary>
 internal sealed class Physics2DStation : KeyScript
 {
@@ -44,6 +45,8 @@ internal sealed class Physics2DStation : KeyScript
     private void Open()
     {
         _texture ??= DrawAtlas();
+        foreach (var surface in new[] { "grass", "wood", "metal" })
+            App.Surfaces.Types.Register(surface, new() { Footsteps = Sounds($"{surface}-step-1", $"{surface}-step-2"), Impacts = Sounds($"{surface}-hit-1", $"{surface}-hit-2") });
         _yard = Scene.Root.Add(new Node("2D physics yard") { Transform = { Position = Place } });
         _yard.Components = new() { Tilemap = new() { CellSize = new(0.5f), Layers = [new() { Name = "Ground" }] } };
         var map = App.GetTilemap(_yard)!;
@@ -59,7 +62,7 @@ internal sealed class Physics2DStation : KeyScript
 
         for (var row = 0; row < 5; row++)
             for (var column = 0; column < 5 - row; column++)
-                Add($"Crate {row}.{column}", new(0.8f + (column + row / 2f) * 0.52f, Floor + 0.25f + row * 0.5f), Body(1, new Collider2DSettings { Size = new(0.5f) }), "crate", new(0.5f));
+                Add($"Crate {row}.{column}", new(0.8f + (column + row / 2f) * 0.52f, Floor + 0.25f + row * 0.5f), Body(1, new Collider2DSettings { Size = new(0.5f), Surface = "wood" }), "crate", new(0.5f));
 
         BuildBridge();
         BuildCart(new(3.5f, 7));
@@ -102,7 +105,7 @@ internal sealed class Physics2DStation : KeyScript
         Node? last = null;
         for (var index = 0; index < Planks; index++)
         {
-            var plank = Add($"Plank {index}", new(7.25f + index * 0.5f, Floor - 0.06f), Body(4, new Collider2DSettings { Size = new(0.5f, 0.12f) }) with { LinearDamping = 0.5f }, "plank", new(0.5f, 0.12f));
+            var plank = Add($"Plank {index}", new(7.25f + index * 0.5f, Floor - 0.06f), Body(4, new Collider2DSettings { Size = new(0.5f, 0.12f), Surface = "wood" }) with { LinearDamping = 0.5f }, "plank", new(0.5f, 0.12f));
             plank.Components = plank.Components! with { Joint2D = new() { BodyB = last?.Id.ToString(), Anchor = new(-0.25f, 0) } };
             if (index == Planks / 2) _cut = plank;
             last = plank;
@@ -128,7 +131,7 @@ internal sealed class Physics2DStation : KeyScript
     private void Throw()
     {
         var hero = _hero.Transform.Position;
-        var ball = Add("Ball", new(hero.X - 0.6f, hero.Y + 1), Body(3, new Collider2DSettings { Shape = Collider2DShape.Circle, Radius = 0.2f, Bounce = 0.5f }) with { Continuous = true }, "ball", new(0.4f));
+        var ball = Add("Ball", new(hero.X - 0.6f, hero.Y + 1), Body(3, new Collider2DSettings { Shape = Collider2DShape.Circle, Radius = 0.2f, Bounce = 0.5f, Surface = "metal" }) with { Continuous = true }, "ball", new(0.4f));
         App.GetBody2D(ball)!.LinearVelocity = new(-14, 2);
         Log.Info("2D physics demo: Behaviour threw a ball.");
     }
@@ -149,6 +152,8 @@ internal sealed class Physics2DStation : KeyScript
         Log.Info("2D physics demo: Behaviour tied the bridge again.");
     }
 
+    private static SurfaceSoundSet Sounds(params string[] clips) => new() { Clips = clips };
+
     private static RigidBody2DSettings Body(float mass, params Collider2DSettings[] colliders) => new() { Mass = mass, Colliders = colliders };
 
     private static Vector2 World(Vector2 inYard) => new Vector2(Place.X, Place.Y) + inYard;
@@ -165,9 +170,9 @@ internal sealed class Physics2DStation : KeyScript
     {
         Tiles =
         [
-            new() { Id = Block, Name = "Block", Region = "block", Collision = TileCollision.Full },
-            new() { Id = SlopeUp, Name = "Slope up", Region = "slope", Collision = TileCollision.Polygon, Polygon = [new(0, 0), new(1, 0), new(1, 1)] },
-            new() { Id = Plank, Name = "Plank", Region = "ledge", Collision = TileCollision.Polygon, Polygon = [new(0, 0.7f), new(1, 0.7f), new(1, 1), new(0, 1)], OneWay = true },
+            new() { Id = Block, Name = "Block", Region = "block", Collision = TileCollision.Full, Surface = "grass" },
+            new() { Id = SlopeUp, Name = "Slope up", Region = "slope", Surface = "grass", Collision = TileCollision.Polygon, Polygon = [new(0, 0), new(1, 0), new(1, 1)] },
+            new() { Id = Plank, Name = "Plank", Region = "ledge", Surface = "wood", Collision = TileCollision.Polygon, Polygon = [new(0, 0.7f), new(1, 0.7f), new(1, 1), new(0, 1)], OneWay = true },
         ],
     };
 
@@ -205,10 +210,13 @@ internal sealed class Physics2DStation : KeyScript
     }
 }
 
-/// <summary>Reads the running character: it turns the sprite the way it walks, and tells when it lands and what it meets.</summary>
+/// <summary>Reads the running character: it turns the sprite the way it walks, takes its steps, and tells when it lands and what it meets.</summary>
 internal sealed class Hero2D : Behaviour
 {
+    private const float Stride = 0.55f;
     private bool _grounded = true;
+    private float _walked;
+    private string? _on;
 
     public override void Update(Time time)
     {
@@ -217,6 +225,12 @@ internal sealed class Hero2D : Behaviour
         {
             var look = Node.Children[0];
             look.Components = look.Components! with { Sprite = look.Components!.Sprite! with { FlipX = character.DesiredSpeed < 0 } };
+        }
+        _walked = character.IsGrounded ? _walked + MathF.Abs(character.Velocity.X) * time.Delta : 0;
+        if (_walked > Stride)
+        {
+            _walked = 0;
+            if (App.Surfaces.Footstep(Node)?.Surface?.Key is { } surface && surface != _on) Log.Info($"2D physics demo: the hero steps on {_on = surface}.");
         }
         if (character.IsGrounded && !_grounded && character.Ground is { OneWay: true }) Log.Info("2D physics demo: the hero landed on a one-way platform.");
         _grounded = character.IsGrounded;

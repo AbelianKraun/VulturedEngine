@@ -28,7 +28,7 @@ internal sealed class SpritesScene : DemoScene
         var post = rendering.PostProcessing;
         (post.Fxaa, post.DepthOfField, post.MotionBlur, post.ToneMapping) = (false, false, false, ToneMapping.Neutral);
 
-        _runtime = new SceneRuntime(App, Scene);
+        _runtime = new SceneRuntime(App, Scene, assets: new() { ReadPcm = SurfaceSounds.Read });
         _runtime.App.AddBehaviour<SpriteStation>(Scene.Root.Add(new Node("Sprite station")));
         _runtime.App.AddBehaviour<SpriteLevel>(Scene.Root.Add(new Node("Sprite level")));
         _runtime.App.AddBehaviour<TilesStation>(Scene.Root.Add(new Node("Tiles station")));
