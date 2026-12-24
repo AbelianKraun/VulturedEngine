@@ -256,6 +256,14 @@ public sealed class WorldCanvasTests
         Assert.Equal(2, locks);
         game.Step(input => input.Key(GuiKey.Accept));
         Assert.Equal(2, pressed.Count);
+
+        // Keys of the same frame come before the one that leaves, and leave no focus behind.
+        canvas.Lock();
+        game.Step();
+        game.Step(input => input.Key(GuiKey.Down).Key(GuiKey.Accept).Key(GuiKey.Cancel));
+        Assert.Equal(["one", "two", "two"], pressed);
+        Assert.False(canvas.IsLocked);
+        Assert.Null(canvas.Gui.Focused);
     }
 
     [Fact]

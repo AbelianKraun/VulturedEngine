@@ -646,6 +646,7 @@ The console keeps the last 1000 messages.
 | Virtual cameras, blends and camera shake, see [Virtual cameras](CAMERAS.md) | **Virtual camera**, **Camera shake source**, **Scene → Cameras** | `component_set` with `virtualCamera` or `cameraShakeSource`, `cameras_set` |
 | Transform tweens, repeats, easing and curves | **Transform tween** | `component_set` with `tween` |
 | In-game 2D GUI and hierarchical layouts | **UI widget**, **GUI layout** | `component_set` with `widget` |
+| GUI on a screen, keypad or sign in the scene, see [GUI in the world](WORLD_CANVAS.md) | **World canvas** | `component_set` with `worldCanvas` |
 
 **Add component** opens a menu split into groups (Rendering, Effects, Physics, Animation, Navigation, Audio and video, UI) with a search field. The chosen entry is added to the node right away with default values, or with those of the [preset](#save-component-presets) chosen for new components, in a single undo step, and its accordion opens. An added **Ripple emitter** ripples the water under the node; a **Spline follower** added to a node without a spline points to the first spline in the scene; a **Nav agent** starts with its destination at the node's position. Entries the node cannot receive stay disabled and the tooltip explains why: component already present, surface already driven by Cloth, Soft body or Water, missing mesh, model, water or spline, body in conflict with Vehicle or Character controller, or the validation error of the default values.
 
@@ -711,6 +712,7 @@ Applying a preset copies its values: a later change to the preset does not reach
 - Dynamic bodies float on **Water** while its **Buoyancy** is on, which is the default. A body sinks as deep as its mass over its volume compared to **Water density** says. An authored body weighs 1 kg unless you set **Mass**, so set **Buoyancy density (kg/m³)** on the Physics body to choose the waterline without changing the mass: 500 floats half under, above 1000 sinks. **Linear drag** and **Angular drag** calm the bobbing, and **Current speed** with **Current direction** carries what floats.
 - Add **Cloth** or **Soft body** to an empty node. The node's world pose sets the initial state. Cloth starts on the local XZ plane. For a flag, rotate it and fix the edge with **Pin**. When PhysX bodies are present, the deformable world uses their shapes. In Play the simulated surface replaces the mesh of the node's **Mesh renderer** and uses its material; the node stays the same in the hierarchy. If the node has no Mesh renderer, Play adds an empty one and uses the component's color. The Mesh renderer inspector shows which component drives the mesh.
 - Open **GUI layout** from the inspector of a node with **UI widget**, or from **View**. Change the test resolution and click a rectangle to select the widget. Edit sizes, margins and anchors. For the full look of the widgets, open the scene in **Play**.
+- Add **World canvas** (UI group) to a node to draw the UI widgets below it on an object, such as a screen, a keypad or a sign. The viewport shows it with its widgets, its edge and, while it is selected, how far away the player can use it. See [GUI on objects in the world](WORLD_CANVAS.md).
 - Select a sound in **Assets** or use **Preview audio** on the component. The component's preview uses the tab's volume and pitch and plays the sound without spatial attenuation.
 - Open **Project → Layers, tags and collision matrix**. Name every slot you use, write one tag per line and configure the pairs in **Allowed pairs**. Save. Assign the tag and the rendering layers on the node, and the physics layer in **Physics body**. The saved matrix applies to the next **Play** and to the exported player.
 
@@ -760,6 +762,8 @@ public void Flood() => _volume!.Settings = _volume.Settings with { FogDensity = 
 **Cables.** `Scene.CreateCable(name, start, end, settings, material)` hangs a cable and `App.GetCable(node)` returns it: `Length` winds it in or out, `Attach`, `AttachAt` and `Detach` change what holds its ends, `Cut` makes two of it, `Pin` holds a point, and `Tension` and `Points` read it. See [CABLES.md](CABLES.md).
 
 **Wind.** `Scene.Wind.At(position)` returns the air's velocity in m/s, with the global wind, its gusts and every Wind zone. `Scene.Wind.Velocity` and `Scene.Wind.Settings` change the global wind, `Scene.CreateWindZone(name, position, settings)` adds a zone on a node and `App.GetWindZone(node)` returns it. See [WIND.md](WIND.md).
+
+**GUI in the world.** `Scene.CreateWorldCanvas(name, position, settings)` adds a canvas and `App.GetWorldCanvas(node)` returns it: `Show` and `Gui` fill it, `Lock` and `Release` give it the keys and the gamepad, and `PointerEntered`, `Pressed` and `LockChanged` report what the player does. `App.WorldUi.Point(ray, pressed)` points at the canvases from a hand or a tool. See [WORLD_CANVAS.md](WORLD_CANVAS.md).
 
 ```csharp
 public override void FixedUpdate(Time time)

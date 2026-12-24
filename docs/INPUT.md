@@ -56,6 +56,7 @@ public sealed class Player : Behaviour
 - A handler that a behaviour adds goes away when the behaviour stops.
 - `EnableSet("Menu")`, `EnableSet("Gameplay", false)` and `UseSet("Menu")`, which switches all others off, take effect on the next frame. A button that is down when its set comes on counts once it is pressed again.
 - Keys typed into a text field, and clicks on the GUI, are not actions. Neither are gamepad presses while a dialog or list is open.
+- A click on a [World canvas](WORLD_CANVAS.md) within reach is no action either, and a locked one has the keys and the gamepad.
 - `Load(map)` replaces every action, `SetAction` and `RemoveAction` change one. A project can keep more maps as assets: `App.Input.Load(InputActionMap.Parse(json))`.
 
 ## Gamepads

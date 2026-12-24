@@ -182,7 +182,10 @@ public sealed class WorldUi
                     canvas.Input.Wheel(e.Wheel);
                     break;
                 case GuiEventKind.Text or GuiEventKind.Key when KeyTarget is { } target:
-                    if (e is { Kind: GuiEventKind.Key, Key: GuiKey.Cancel } && target.IsLocked && !target.Gui.HoldsPointer) SetLocked(null);
+                    var leaves = e is { Kind: GuiEventKind.Key, Key: GuiKey.Cancel } && target.IsLocked;
+                    // The keys before it in this frame come first: they may open a list that this one closes, or move the focus.
+                    if (leaves && target.Input.Events.Count > 0) target.Update(0);
+                    if (leaves && !target.Gui.HoldsPointer) SetLocked(null);
                     else target.Input.Add(e);
                     break;
                 default:
