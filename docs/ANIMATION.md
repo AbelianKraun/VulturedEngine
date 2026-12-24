@@ -122,7 +122,7 @@ public override void Stop() => App.GetAnimator(Node)?.RemoveConstraint(_reach);
 **Foot placement.** The clip must walk on a flat floor at the height of the Animator's node. Each foot keeps its height over that floor, now over the ground below it. The hips move until the lower foot reaches. `StepHeight` is how far the ground may be above or below the node, `MaxTilt` limits how far the soles follow a slope, `FootHeight` is the ankle's height over the sole (0 takes it from the model) and `LayerMask` picks the collision layers to stand on. The character's own colliders are ignored. While a character controller on the node or above it is in the air, the feet follow the clip. `FeetOnGround` and `PelvisOffset` tell what it did.
 
 - On desktop the feet stand on physics colliders and on the terrain.
-- In the browser they stand on the box, sphere, capsule and mesh colliders of **Body** components. There is no terrain there.
+- In the browser they stand on the box, sphere, capsule and mesh colliders of **Body** components and on the terrain.
 
 **Holding objects.** Every bone is a node, so parent an object to it: `Node.Find("Hand.R")!.Add(sword)`, or drag it onto the bone in the **Hierarchy**. It follows the pose, constraints included. For a two-handed tool, give it a child node at the second grip and make that the `Target` of the other hand.
 

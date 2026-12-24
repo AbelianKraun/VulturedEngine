@@ -97,7 +97,7 @@ public override void Start()
 | Materials with their overrides | glTF PBR values and maps, plus the extensions the importer reads: texture transform, emissive strength, clear coat, sheen, transmission, volume, index of refraction, anisotropy, iridescence and variants |
 | Skeletons and clips | Skins and animations |
 | Cameras, sun, point and spot lights | Cameras and `KHR_lights_punctual` |
-| Splines, cables and the terrain | Meshes, when **Splines, cables and terrain as meshes** is on. The terrain gets the resolution you choose and its layers baked into one texture. It comes with a whole scene only |
+| Splines, cables and the terrain | Meshes, when **Splines, cables and terrain as meshes** is on. The terrain gets the resolution you choose, its holes, and its layers baked into one texture. It comes with a whole scene only |
 
 The status bar sums up the file, and the console lists what glTF could not hold: particles, sprites and area lights stay out, and a custom shader material becomes the closest PBR values.
 

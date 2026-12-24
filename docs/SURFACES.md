@@ -21,7 +21,7 @@ Then pick it as **Surface type** on what is made of it:
 | A 3D body | **Physics body**, or one of its colliders, which comes first | `BodySettings.Surface`, `PhysicsMaterial.Surface` |
 | A 2D collider | **Rigid body 2D → Colliders** | `Collider2DSettings.Surface`, `PhysicsMaterial2D.Surface` |
 | A tile | The tileset's tile | `TileDefinition.Surface` |
-| A painted terrain layer | **Scene → Terrain → Layer textures**. The layer that covers most of a point decides there | `LandscapeLayer.Surface` |
+| A painted [terrain layer](TERRAIN.md) | **Scene → Terrain**, on the layer. The layer that covers most of a point decides there | `LandscapeLayer.Surface` |
 
 ## What plays by itself
 
@@ -112,7 +112,7 @@ A build carries every surface type of the project, with its sounds, images and p
 - Marks are 3D decals; a hit in 2D leaves none.
 - A vehicle's tyres do not read the surface: their grip stays that of the vehicle.
 - A character's landing plays no hit by itself. Call `Footstep` with a higher `volume` when it lands.
-- In the browser the 2D world works in full. In 3D the browser does not simulate bodies or terrain, so friction, bounce and the hits and slides that play by themselves need the desktop player. `Footstep`, `Impact`, `Under`, the queries and the animation event work there.
+- In the browser the 2D world works in full. In 3D the browser does not simulate bodies, so friction, bounce and the hits and slides that play by themselves need the desktop player. `Footstep`, `Impact`, `Under`, the queries and the animation event work there.
 
 ## Example
 

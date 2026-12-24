@@ -98,6 +98,8 @@ In the **Project** tab of the inspector you can set the name, version, startup s
 
 In **Inspector → Scene**, search for `terrain`, then choose **Add terrain**. Change a field and press **Enter**, move focus or release the drag to rebuild the terrain. Each gesture adds one undo step. Invalid values stay in the form with an explanation and leave the scene unchanged. **Remove terrain** asks for confirmation before removing the terrain and painted layers.
 
+The Terrain section also holds the list of up to 16 material layers, the brush that paints them and the brush that cuts holes. See [Terrain layers and holes](TERRAIN.md).
+
 In the Scene inspector, enable erosion to route runoff and move loose sediment down the terrain. Use the snow line and maximum slope to control accumulation. Import heightfields with up to 2049 samples per side. For large production scenes, apply erosion in the bake tool and import the baked result. The public CPU entry point is `TerrainErosion.Apply(Heightfield, ErosionSettings)`. Enable **Alpine materials** in the Terrain section to favor snow in hollows, widen the transition through scree and retain broad rock detail at a distance. From a behaviour, set `Scene.Landscape.Options.AlpineMaterials` by replacing the options record.
 
 Enable terrain painting and choose a foliage or prefab scatter source. Adjust spacing, density, slope, scale and alignment in the Terrain section. Paint with the left mouse button and hold Ctrl to erase placements from the same source. Scripts use `Scene.PaintScatter` and `Scene.EraseScatter`.
@@ -663,7 +665,7 @@ The console keeps the last 1000 messages.
 | Bodies that float on water | **Water → Buoyancy**, **Physics body → Buoyancy density** | `component_set` with `water` or `body` |
 | Four-wheeled vehicles with suspension, tires, transmission and keyboard or gamepad driving | **Vehicle** | `component_set` with `vehicle` |
 | PhysX raycast, sweep, overlap and closest point | **Scene → PhysX queries** | `physics_query_defaults`, `physics_query` |
-| Heightmap, layered terrain, LOD, grass and vegetation | **Scene → Terrain** | `terrain_set`, `terrain_paint`, `terrain_sample`, `asset_import_heightmap` |
+| Heightmap, terrain with up to 16 layers, holes, LOD, grass and vegetation, see [Terrain layers and holes](TERRAIN.md) | **Scene → Terrain** | `terrain_set`, `terrain_paint`, `terrain_hole`, `terrain_layers`, `terrain_layer_add`, `terrain_layer_replace`, `terrain_layer_move`, `terrain_layer_remove`, `terrain_sample`, `asset_import_heightmap` |
 | Splines, extrusion, deformation and paths for nodes or cameras | **Spline path**, **Spline follower** | `component_set` with `path` or `follower`, `spline_sample` |
 | Virtual cameras, blends and camera shake, see [Virtual cameras](CAMERAS.md) | **Virtual camera**, **Camera shake source**, **Scene → Cameras** | `component_set` with `virtualCamera` or `cameraShakeSource`, `cameras_set` |
 | Photo mode for the player, see [Photo mode, pictures and clips](PHOTO_MODE.md) | **Object → Add component → Photo mode** | `component_set` with `photoMode` |
