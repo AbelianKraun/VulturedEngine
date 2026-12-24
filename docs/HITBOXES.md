@@ -57,7 +57,7 @@ A character that nobody sees, or that takes fewer poses at a distance, has bones
 
 ## In the editor
 
-**Object → Add component → Hitboxes** goes on the node of the Animator. **Fit to the model** makes them all from the skeleton; the button on one hitbox sizes only that one. **Edit in the scene view** shows handles for the size, and the gizmo moves and turns the chosen hitbox. The shapes follow the pose of the preview.
+**Object → Add component → Hitboxes** goes on the node of the Animator. **Make from the skeleton** makes them all; **Fit to the bone's skin** on one hitbox sizes only that one. **Hitbox gizmo** shows handles in the scene view that size, move and turn the **Edited hitbox**. The shapes follow the pose of the preview.
 
 From the command line, `hitbox_fit` takes `scene`, `nodeId` and an optional `name`, and `component_set` takes `hitboxes`.
 

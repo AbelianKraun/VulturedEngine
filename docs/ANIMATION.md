@@ -194,7 +194,7 @@ animator.UpdateRates = [new(20, 20), new(60, 8)]; // from 20 m 20 poses a second
 animator.HoldPose = false;                        // blend between them; true holds each one
 ```
 
-Blended poses show the movement one interval late. Constraints and spring bones run with the poses. The distance is measured as the picture shows it: a narrow lens brings the character closer, and the tier's `lodBias` moves every distance.
+Blended poses show the movement one interval late. Constraints and spring bones run with the poses. When a model comes back into view its springs first swing for half a second unseen, which settles all but very loose chains. The distance is measured as the picture shows it: a narrow lens brings the character closer, and the tier's `lodBias` moves every distance.
 
 The `animationPoses` of a [quality tier](QUALITY.md) limits the poses of one frame for the whole game. When more are due, those that wait longest for their size in the picture go first.
 

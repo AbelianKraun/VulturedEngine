@@ -187,7 +187,10 @@ public sealed class SpringBones
     /// <summary>The wind for the next frames, from whoever runs the scene.</summary>
     internal void Blow(Vector3 scene) => _wind = _current.Wind + scene * _current.WindInfluence;
 
-    /// <summary>Swings the bones of an Animator over the pose its constraints left.</summary>
+    /// <summary>
+    /// Swings the bones of an Animator over the pose its constraints left. More time than one frame may take, which a model
+    /// that is posed now and then asks for, passes in full, with the pose at rest after the first part.
+    /// </summary>
     internal void Solve(ConstrainedPose pose, float seconds)
     {
         if (_rig is not PoseSpringRig rig) return;
@@ -240,8 +243,11 @@ public sealed class SpringBones
         }
         if (_moving && _current.TeleportDistance > 0 && Vector3.Distance(node.Position, _frame.Position) > _current.TeleportDistance)
             _moving = false;
+        // Nodes move once a frame, and a long frame is a slow one.
+        const float most = MaxSteps * Step;
+        var first = _moving ? rig is PoseSpringRig ? MathF.Min(seconds, most) : seconds : 0;
         if (!_moving) Rest(node);
-        else if (seconds > 0) Simulate(seconds, node);
+        else if (first > 0) Simulate(first, node);
         if (seconds > 0 || _frame == default)
         {
             // Between two calls at the same time, as when LateUpdate solves again, the pose changes but no time passes.
@@ -249,6 +255,7 @@ public sealed class SpringBones
             foreach (ref var collider in _colliders.AsSpan()) (collider.FromA, collider.FromB) = (collider.ToA, collider.ToB);
             _frame = node;
         }
+        for (var left = seconds > most && rig is PoseSpringRig ? seconds - first : 0; left > 1e-4f; left -= most) Simulate(MathF.Min(left, most), node);
         Show(rig, space);
     }
 

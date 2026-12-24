@@ -229,15 +229,7 @@ public sealed partial class Animator
         _constrained ??= new(Model);
         if (!_constrained.Begin(Ground)) return;
         for (var index = 0; index < _constraints.Count; index++) _constraints[index].Solve(_constrained, seconds);
-        for (var index = 0; index < Springs.Count; index++)
-        {
-            var left = swing;
-            do
-            {
-                Springs[index].Solve(_constrained, MathF.Min(left, SwingStep));
-                left -= SwingStep;
-            } while (left > 0.0001f);
-        }
+        for (var index = 0; index < Springs.Count; index++) Springs[index].Solve(_constrained, swing);
         _constrained.End();
         _solved = true;
         // Without springs the next solve still has to take the last swing off.

@@ -358,6 +358,29 @@ public sealed class AnimationCullingTests : IDisposable
     }
 
     [Fact]
+    public void Spring_bones_rest_out_of_sight_and_come_back_settled()
+    {
+        var stage = new Stage(this);
+        var animator = stage.Add(Ahead, new() { ClipIndex = 0, Play = false });
+        var root = animator.Model.Root;
+        root.Components = new() { SpringBones = new() { Chains = [new() { Root = "LowerArm.L", Stiffness = 2.5f, Damping = 0.5f, Gravity = 9.81f }] } };
+        stage.Run(240);
+        var settled = LocalHand(animator);
+        root.Transform.Position += new Vector3(1.5f, 0, 0);
+        stage.Run(3);
+        Assert.True(Vector3.Distance(settled, LocalHand(animator)) > 0.03f, "In sight the arm swings when the model jumps.");
+        stage.Run(240);
+
+        stage.LookAway();
+        stage.Run(2);
+        var left = LocalHand(animator);
+        root.Transform.Position -= new Vector3(1.5f, 0, 0);
+        stage.Run(30, () => Near(left, LocalHand(animator)));
+        stage.LookAway(false);
+        stage.Run(30, () => Near(settled, LocalHand(animator), 0.01f));
+    }
+
+    [Fact]
     public void Settings_travel_with_the_scene_and_a_bad_rate_is_refused()
     {
         var scene = new Scene();
