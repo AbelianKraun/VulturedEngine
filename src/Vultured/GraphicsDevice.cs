@@ -134,7 +134,7 @@ public sealed unsafe partial class GraphicsDevice : IDisposable
         byte[]? initial = null;
         try
         {
-            if (File.Exists(PipelineCachePath))
+            if (new FileInfo(PipelineCachePath) is { Exists: true, Length: <= PipelineCacheFile.MaxBytes })
             {
                 Vk.GetPhysicalDeviceProperties(PhysicalDevice, out var properties);
                 var uuid = new ReadOnlySpan<byte>(properties.PipelineCacheUuid, 16);
@@ -170,6 +170,7 @@ public sealed unsafe partial class GraphicsDevice : IDisposable
         {
             nuint size = 0;
             Vk.GetPipelineCacheData(Device, PipelineCache, ref size, null).ThrowOnError("vkGetPipelineCacheData");
+            if (size == (nuint)LoadedPipelineCacheBytes) return; // This run built no new pipeline.
             var data = new byte[size];
             fixed (byte* p = data)
                 Vk.GetPipelineCacheData(Device, PipelineCache, ref size, p).ThrowOnError("vkGetPipelineCacheData");

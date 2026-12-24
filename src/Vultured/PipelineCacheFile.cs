@@ -10,6 +10,13 @@ namespace Vultured;
 /// </summary>
 internal static class PipelineCacheFile
 {
+    /// <summary>
+    /// A larger file starts over. Pipelines of shaders that changed since stay in it for good, and at some size reading and
+    /// writing all of them takes longer than building the ones a game needs, which are a few megabytes.
+    /// </summary>
+    public const long MaxBytes = 64 << 20;
+    /// <summary>A temporary file this old belongs to a run that was stopped while it wrote.</summary>
+    private static readonly TimeSpan Abandoned = TimeSpan.FromHours(1);
     private const int HashSize = 32;
     /// <summary>VkPipelineCacheHeaderVersionOne: size, version, vendor, device, 16-byte UUID.</summary>
     private const int HeaderSize = 32;
@@ -54,5 +61,7 @@ internal static class PipelineCacheFile
         var temp = $"{path}.{Environment.ProcessId}.tmp";
         File.WriteAllBytes(temp, Wrap(payload));
         File.Move(temp, path, overwrite: true);
+        foreach (var file in Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".*.tmp"))
+            if (DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > Abandoned) File.Delete(file);
     }
 }

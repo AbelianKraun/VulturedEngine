@@ -48,16 +48,17 @@ public sealed class GraphicsTheoryAttribute : TheoryAttribute
     public GraphicsTheoryAttribute() => Skip = Graphics.Missing;
 }
 
-public sealed class GameTestRunnerTests : IDisposable
+/// <summary>A project for tests that start the game in a process of its own.</summary>
+public abstract class GameTestProject : IDisposable
 {
-    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("vultured-game-tests-");
+    private protected readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("vultured-game-tests-");
     private readonly ProjectTemplates _templates;
 
-    public GameTestRunnerTests() => _templates = new(Path.Combine(AppContext.BaseDirectory, "Templates"), Path.Combine(_root.FullName, "user"));
+    protected GameTestProject() => _templates = new(Path.Combine(AppContext.BaseDirectory, "Templates"), Path.Combine(_root.FullName, "user"));
 
     public void Dispose() => _root.Delete(recursive: true);
 
-    private Workspace Project(string? tests, string template = "starter-3d")
+    private protected Workspace Project(string? tests, string template = "starter-3d")
     {
         var project = _templates.Create(template, Path.Combine(_root.FullName, "game"), "Game");
         if (tests is null) return project;
@@ -74,9 +75,19 @@ public sealed class GameTestRunnerTests : IDisposable
         return project;
     }
 
-    private static async Task<JsonElement> Call(Workspace project, string tool, object arguments) =>
+    private protected static async Task<JsonElement> Call(Workspace project, string tool, object arguments) =>
         JsonSerializer.SerializeToElement(await new EditorTools(project).Execute(tool, JsonSerializer.SerializeToElement(arguments), CancellationToken.None), Workspace.Json);
 
+    private protected static async Task<RenderCaptureImage[]> Capture(Workspace project, object options)
+    {
+        var arguments = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(options))!.AsObject();
+        arguments["output"] = $"Captures/{Guid.NewGuid():N}.png";
+        return JsonSerializer.Deserialize<RenderCaptureResult>(await Call(project, "render_capture", arguments), Workspace.Json)!.Images;
+    }
+}
+
+public sealed class GameTestRunnerTests : GameTestProject
+{
     private static GameTestResult Result(string name, GameTestOutcome outcome, string? message = null) =>
         new(name, "Main", outcome, 1.5, 90, message, outcome == GameTestOutcome.Passed ? [] : [new("Game.Checks.Opens()", "Tests/Checks.cs", 12)],
             $"{name}/log.txt", outcome == GameTestOutcome.Passed ? null : $"{name}/failure.png", []);
@@ -257,33 +268,6 @@ public sealed class GameTestRunnerTests : IDisposable
     }
 
     [GraphicsFact]
-    public async Task Pictures_of_a_2D_game_show_and_name_things_where_they_are()
-    {
-        var project = Project(null, "2d-platformer");
-
-        // The view of the editor, with its 2D mode and hidden layers, has no part in a capture and stays as it is.
-        await Call(project, "scene_view", new { mode2D = "On", hiddenLayers = new[] { "Background" } });
-        var view = (await Call(project, "scene_view", new { })).GetRawText();
-
-        // The moon follows the camera of the game, and stands still for one that looks at it.
-        var moon = Assert.Single(await Capture(project, new { nodes = new[] { "Moon" }, angles = new[] { "front" }, labels = true }));
-        var size = Picture.Load(moon.Output);
-        var label = Assert.Single(moon.Labels!);
-        Assert.Equal(size.Width / 2f, label.X + label.Width / 2, 2f);
-        var plain = Picture.Load(Assert.Single(await Capture(project, new { nodes = new[] { "Moon" }, angles = new[] { "front" }, isolate = true })).Output);
-        var middle = (size.Height / 2 * size.Width + size.Width / 2) * 4;
-        Assert.True(plain.Rgba[middle] + plain.Rgba[middle + 1] + plain.Rgba[middle + 2] > 300, "The moon is not in the middle.");
-        Assert.Equal(view, (await Call(project, "scene_view", new { })).GetRawText());
-
-        // In the game's own picture its name is where the game draws it.
-        var game = Assert.Single(await Capture(project, new { labels = true }));
-        label = Assert.Single(game.Labels!, item => item.Name == "Moon");
-        var picture = Picture.Load(Assert.Single(await Capture(project, new { })).Output);
-        middle = ((int)(label.Y + label.Height / 2) * picture.Width + (int)(label.X + label.Width / 2)) * 4;
-        Assert.True(picture.Rgba[middle] + picture.Rgba[middle + 1] + picture.Rgba[middle + 2] > 300, "The label is not on the moon.");
-    }
-
-    [GraphicsFact]
     public async Task A_driven_2D_game_draws_the_same_picture_again()
     {
         var project = Project("""
@@ -307,16 +291,11 @@ public sealed class GameTestRunnerTests : IDisposable
         Assert.True(again.Passed, again.Message);
         Assert.False(Assert.Single(again.Images).Updated);
     }
+}
 
-    [GraphicsTheory]
-    [MemberData(nameof(ProjectTemplateTests.ShippedTemplates), MemberType = typeof(ProjectTemplateTests))]
-    public async Task The_tests_of_a_shipped_template_pass(string template)
-    {
-        var report = await GameTestRunner.Run(Project(null, template), new(), CancellationToken.None);
-        Assert.All(report.Tests, test => Assert.True(test.Passed, $"{test.Name}: {test.Message}"));
-        Assert.NotEmpty(report.Tests);
-    }
-
+/// <summary>What <c>render_capture</c> shows.</summary>
+public sealed class GameCaptureTests : GameTestProject
+{
     [GraphicsFact]
     public async Task A_capture_looks_from_where_it_is_told()
     {
@@ -354,15 +333,50 @@ public sealed class GameTestRunnerTests : IDisposable
         await Assert.ThrowsAsync<ArgumentException>(() => Capture(new { editor = true, camera = "Shot" }));
         Assert.False(File.Exists(Path.Combine(project.PathOnDisk, "Library/SceneView.json")));
 
-        Task<RenderCaptureImage[]> Capture(object options) => GameTestRunnerTests.Capture(project, options);
+        Task<RenderCaptureImage[]> Capture(object options) => GameTestProject.Capture(project, options);
 
         static double Differs(Picture a, Picture b) => ImageComparer.Compare(a, b, 16, out _).DifferingFraction;
     }
+}
 
-    private static async Task<RenderCaptureImage[]> Capture(Workspace project, object options)
+public sealed class GameCapture2DTests : GameTestProject
+{
+    [GraphicsFact]
+    public async Task Pictures_of_a_2D_game_show_and_name_things_where_they_are()
     {
-        var arguments = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(options))!.AsObject();
-        arguments["output"] = $"Captures/{Guid.NewGuid():N}.png";
-        return JsonSerializer.Deserialize<RenderCaptureResult>(await Call(project, "render_capture", arguments), Workspace.Json)!.Images;
+        var project = Project(null, "2d-platformer");
+
+        // The view of the editor, with its 2D mode and hidden layers, has no part in a capture and stays as it is.
+        await Call(project, "scene_view", new { mode2D = "On", hiddenLayers = new[] { "Background" } });
+        var view = (await Call(project, "scene_view", new { })).GetRawText();
+
+        // The moon follows the camera of the game, and stands still for one that looks at it.
+        var moon = Assert.Single(await Capture(project, new { nodes = new[] { "Moon" }, angles = new[] { "front" }, labels = true }));
+        var size = Picture.Load(moon.Output);
+        var label = Assert.Single(moon.Labels!);
+        Assert.Equal(size.Width / 2f, label.X + label.Width / 2, 2f);
+        var plain = Picture.Load(Assert.Single(await Capture(project, new { nodes = new[] { "Moon" }, angles = new[] { "front" }, isolate = true })).Output);
+        var middle = (size.Height / 2 * size.Width + size.Width / 2) * 4;
+        Assert.True(plain.Rgba[middle] + plain.Rgba[middle + 1] + plain.Rgba[middle + 2] > 300, "The moon is not in the middle.");
+        Assert.Equal(view, (await Call(project, "scene_view", new { })).GetRawText());
+
+        // In the game's own picture its name is where the game draws it.
+        var game = Assert.Single(await Capture(project, new { labels = true }));
+        label = Assert.Single(game.Labels!, item => item.Name == "Moon");
+        var picture = Picture.Load(Assert.Single(await Capture(project, new { })).Output);
+        middle = ((int)(label.Y + label.Height / 2) * picture.Width + (int)(label.X + label.Width / 2)) * 4;
+        Assert.True(picture.Rgba[middle] + picture.Rgba[middle + 1] + picture.Rgba[middle + 2] > 300, "The label is not on the moon.");
+    }
+}
+
+public sealed class GameTemplateTests : GameTestProject
+{
+    [GraphicsTheory]
+    [MemberData(nameof(ProjectTemplateTests.ShippedTemplates), MemberType = typeof(ProjectTemplateTests))]
+    public async Task The_tests_of_a_shipped_template_pass(string template)
+    {
+        var report = await GameTestRunner.Run(Project(null, template), new(), CancellationToken.None);
+        Assert.All(report.Tests, test => Assert.True(test.Passed, $"{test.Name}: {test.Message}"));
+        Assert.NotEmpty(report.Tests);
     }
 }

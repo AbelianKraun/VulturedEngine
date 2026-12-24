@@ -63,6 +63,15 @@ public class PipelineCacheFileTests
             PipelineCacheFile.Save(path, Payload(extra: 16));
             Assert.Equal(Payload(extra: 16), PipelineCacheFile.TryUnwrap(File.ReadAllBytes(path), 0x10DE, 0x2684, Uuid));
             Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!));
+
+            // What a run left that was stopped while it wrote goes, and what one writes now stays.
+            foreach (var (id, age) in new[] { (1, 3), (2, 0) })
+            {
+                File.WriteAllBytes($"{path}.{id}.tmp", [0]);
+                File.SetLastWriteTimeUtc($"{path}.{id}.tmp", DateTime.UtcNow.AddHours(-age));
+            }
+            PipelineCacheFile.Save(path, Payload(extra: 16));
+            Assert.Equal(["cache.bin", "cache.bin.2.tmp"], Directory.GetFiles(Path.GetDirectoryName(path)!).Select(Path.GetFileName).Order());
         }
         finally { Directory.Delete(dir, true); }
     }
