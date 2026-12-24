@@ -21,9 +21,14 @@ function Check([string]$Name, [bool]$Pass, [string]$Detail) {
     if (-not $Pass) { $script:failed += $Name }
 }
 function Invoke-Editor { (& $editor @args 2>&1 | Out-String) }
-function Test-Run([string]$Name, [string]$Log) {
-    Check $Name ($LASTEXITCODE -eq 0 -and $Log -match 'validation errors: 0\b') ([regex]::Match($Log, 'Frames: .*').Value.Trim())
+function Test-Run([string]$Name, [string]$Log, [int]$Frames = 300) {
+    # A window that was closed early drew fewer frames.
+    $pass = $LASTEXITCODE -eq 0 -and $Log -match "Frames: $Frames, validation errors: 0\b"
+    Check $Name $pass ([regex]::Match($Log, 'Frames: .*').Value.Trim())
+    if (-not $pass) { Show-End $Log }
 }
+# What the program said last, which is where it says why it stopped.
+function Show-End([string]$Log) { ($Log.Trim() -split '\r?\n' | Select-Object -Last 25) | ForEach-Object { Write-Host "    $_" } }
 
 $guiLock = New-Object System.Threading.Mutex($false, 'Global\VulturedGuiTest')
 try { $null = $guiLock.WaitOne() } catch [System.Threading.AbandonedMutexException] {}
@@ -42,7 +47,9 @@ try {
         Check "$id problems" ($log -match '"problems":\[\]') 'the list is empty'
 
         $log = Invoke-Editor call $project tests_run '{"validation":true}'
-        Check "$id tests" ($LASTEXITCODE -eq 0) ([regex]::Match($log, '"total":\d+,"passed":\d+').Value)
+        $pass = $LASTEXITCODE -eq 0
+        Check "$id tests" $pass ([regex]::Match($log, '"total":\d+,"passed":\d+').Value)
+        if (-not $pass) { Show-End $log }
 
         $shot = Join-Path $project 'first-screen.png'
         Test-Run "$id play" (Invoke-Editor play $project --frames 300 --size 1280x720 --validation --screenshot $shot)
@@ -57,7 +64,7 @@ try {
 
         if ($id -eq '2d-platformer') {
             $log = Invoke-Editor play $project --frames 1000 --size 1280x720 --validation --input-script (Join-Path $root 'tests/templates/2d-platformer.input')
-            Test-Run "$id walkthrough" $log
+            Test-Run "$id walkthrough" $log 1000
             Check "$id completed" ($log -match 'Level complete: 18 of 18') ([regex]::Match($log, 'Level complete.*').Value.Trim())
         }
         if ($SkipExport) { continue }

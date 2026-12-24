@@ -252,6 +252,24 @@ public sealed class GameWindowTests
     }
 
     [Fact]
+    public void A_display_that_does_not_answer_while_it_sleeps_does_not_stop_the_game()
+    {
+        var size = new Resolution(1280, 720);
+        var asleep = DesktopWindow.Read(1, "Left", Fails<Resolution>, Fails<Resolution[]>, size, out var answered);
+        Assert.False(answered);
+        Assert.Equal((1, "Left", size, 0), (asleep.Index, asleep.Name, asleep.Desktop, asleep.Resolutions.Count));
+        Assert.Equal(size, DesktopWindow.Nearest(asleep, new(800, 600)));
+
+        var awake = DesktopWindow.Read(1, "Left", () => new(1920, 1080, 60), () => [new(1920, 1080, 60), size, size], size, out answered);
+        Assert.True(answered);
+        Assert.Equal(new Resolution(1920, 1080, 60), awake.Desktop);
+        Assert.Equal([size, new(1920, 1080, 60)], awake.Resolutions);
+
+        // What Windows and GLFW say about a display in that moment.
+        static T Fails<T>() => throw new Silk.NET.GLFW.GlfwException("PlatformError: Win32: Failed to query display settings");
+    }
+
+    [Fact]
     public void In_the_editor_the_game_fills_the_App_view_and_the_rest_is_reported()
     {
         var fullscreen = new GameFullscreen();

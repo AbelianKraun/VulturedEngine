@@ -29,6 +29,8 @@ internal sealed unsafe class DesktopWindow : IWindowBackend, IDisposable
     private Vector2D<int>? _unmaximized;
     private Vector2 _size;
     private bool _applying;
+    /// <summary>When to ask again for a display that did not answer, in milliseconds; null when all did.</summary>
+    private long? _askAgain;
 
     public DesktopWindow(IWindow window, Renderer renderer, ApplicationOptions options)
     {
@@ -62,6 +64,7 @@ internal sealed unsafe class DesktopWindow : IWindowBackend, IDisposable
     public void Flush()
     {
         var plugged = MonitorsChanged();
+        if (!plugged && _applied.Mode != WindowMode.Exclusive && Environment.TickCount64 >= _askAgain) ReadDisplays();
         if (!plugged && ReferenceEquals(Request, _applied)) return;
         _applying = true;
         try
@@ -196,6 +199,8 @@ internal sealed unsafe class DesktopWindow : IWindowBackend, IDisposable
         var (switched, before) = _displays.Length > 0 && _applied.Mode == WindowMode.Exclusive
             ? (_monitors[_covered], _displays[_covered].Desktop) : default;
         _monitors.Clear();
+        var silent = _askAgain is not null;
+        _askAgain = null;
         var displays = new List<Display>();
         var origins = new List<Vector2D<int>>();
         for (var index = 0; index < count; index++)
@@ -204,17 +209,42 @@ internal sealed unsafe class DesktopWindow : IWindowBackend, IDisposable
             _monitors.Add((nint)monitor);
             _glfw.GetMonitorPos(monitor, out var left, out var top);
             origins.Add(new(left, top));
-            var modes = _glfw.GetVideoModes(monitor, out var modeCount);
-            var resolutions = new List<Resolution>();
-            for (var mode = 0; mode < modeCount; mode++) resolutions.Add(Mode(modes[mode]));
-            displays.Add(new(index, _glfw.GetMonitorName(monitor), (nint)monitor == switched ? before : Mode(*_glfw.GetVideoMode(monitor)),
-                [.. resolutions.Distinct().OrderBy(mode => mode.Width).ThenBy(mode => mode.Height).ThenBy(mode => mode.RefreshRate)]));
+            var display = Read(index, _glfw.GetMonitorName(monitor), () => Mode(*_glfw.GetVideoMode(monitor)), () =>
+            {
+                var modes = _glfw.GetVideoModes(monitor, out var modeCount);
+                var resolutions = new Resolution[modeCount];
+                for (var mode = 0; mode < modeCount; mode++) resolutions[mode] = Mode(modes[mode]);
+                return resolutions;
+            }, Request.Resolution, out var answered);
+            displays.Add((nint)monitor == switched ? display with { Desktop = before } : display);
+            if (answered) continue;
+            _askAgain = Environment.TickCount64 + 1000;
+            if (!silent) Log.Warning($"Display {index} ({display.Name}) does not say what it can show, as while it sleeps or wakes. The game asks again.");
         }
         if (displays.Count == 0) displays.Add(new(0, "None", Request.Resolution, []));
         _displays = [.. displays];
         _origins = [.. origins];
 
         static Resolution Mode(Silk.NET.GLFW.VideoMode mode) => new(mode.Width, mode.Height, mode.RefreshRate);
+    }
+
+    /// <summary>
+    /// A display with its modes in order. Windows cannot tell them for a moment while a display sleeps, wakes or is plugged in,
+    /// and GLFW throws then. A game that starts meanwhile gets <paramref name="fallback"/> as the desktop, and no modes.
+    /// </summary>
+    internal static Display Read(int index, string name, Func<Resolution> desktop, Func<Resolution[]> modes, Resolution fallback, out bool answered)
+    {
+        try
+        {
+            var display = new Display(index, name, desktop(), [.. modes().Distinct().OrderBy(mode => mode.Width).ThenBy(mode => mode.Height).ThenBy(mode => mode.RefreshRate)]);
+            answered = true;
+            return display;
+        }
+        catch (GlfwException)
+        {
+            answered = false;
+            return new(index, name, fallback, []);
+        }
     }
 
     public void Dispose() => _window.Resize -= OnResize;
