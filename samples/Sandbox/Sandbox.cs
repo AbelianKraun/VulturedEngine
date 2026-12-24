@@ -8,15 +8,19 @@ using Silk.NET.Input;
 /// <c>--cycle-scenes</c> frames) unloads the current scene completely, waits for the GPU so its resources are really
 /// freed, logs how many GPU allocations are still live, and loads the next one.
 /// </summary>
-internal sealed class Sandbox(ApplicationOptions appOptions, SandboxOptions options) : Application(appOptions)
+internal sealed class Sandbox(SandboxOptions options, SceneBatch? batch = null)
+    // Every run of a batch has its own input script, some none.
+    : Application(batch is null ? options.ToApplication() : options.ToApplication() with { InputScript = "" })
 {
     private DemoScene? _current;
     private int _currentIndex = -1;
     private int _requestedIndex = -1;
     private long _framesInScene;
     private bool _gamepadMenu;
+    private bool _broken;
 
-    public SandboxOptions Options => options;
+    /// <summary>The options of the run under way.</summary>
+    public SandboxOptions Options { get; private set; } = options;
     public SharedAssets Shared { get; private set; } = null!;
     public FlyCameraController CameraController { get; private set; } = null!;
 
@@ -26,16 +30,71 @@ internal sealed class Sandbox(ApplicationOptions appOptions, SandboxOptions opti
         foreach (var keyboard in Input.Keyboards)
             keyboard.KeyDown += (_, key, _) =>
             {
-                if ((options.Deterministic && options.InputScript is null) || Gui.WantsKeyboard) return;
+                if ((Options.Deterministic && Options.InputScript is null) || Gui.WantsKeyboard) return;
                 if (key == Key.Escape) Window.Close();
                 else if (!Ui.WantsKeyboard) _current?.KeyDown(key);
             };
-        SwitchTo(SceneRegistry.IndexOf(options.Scene));
+        if (batch is null) SwitchTo(SceneRegistry.IndexOf(Options.Scene));
+        else PlayNext();
+    }
+
+    /// <summary>Loads the scene of the batch's next run that can load, or ends the application after the last one.</summary>
+    private void PlayNext()
+    {
+        while (batch!.Next() is { } next)
+        {
+            BeginRun(next.ToApplication());
+            Options = next;
+            // Nobody watches: the frames of a fixed clock need not wait for the display. Scripts still read the option they asked for.
+            Renderer.VSync = false;
+            try
+            {
+                SwitchTo(SceneRegistry.IndexOf(next.Scene));
+                batch.Loaded();
+                return;
+            }
+            catch (Exception error) { EndPlayed(error); }
+        }
+        Window.Close();
+    }
+
+    /// <summary>Unloads the run's scene and writes down how the run went. A scene that cannot unload ends the batch.</summary>
+    private void EndPlayed(Exception? error = null)
+    {
+        if (error is null) batch!.Played();
+        var validation = 0;
+        try { validation = EndRun(UnloadCurrent); }
+        catch (Exception unload)
+        {
+            _broken = true;
+            batch!.Finish(Time.FrameCount, validation, Device.Allocator.LiveAllocations, error ?? unload);
+            throw;
+        }
+        batch!.Finish(Time.FrameCount, validation, Device.Allocator.LiveAllocations, error);
+    }
+
+    internal override void OnFrameLimit()
+    {
+        if (batch is null)
+        {
+            base.OnFrameLimit();
+            return;
+        }
+        EndPlayed();
+        PlayNext();
+    }
+
+    internal override bool OnFrameFailed(Exception error)
+    {
+        if (batch is null || _broken) return false;
+        EndPlayed(error);
+        PlayNext();
+        return true;
     }
 
     protected override void OnBeforeUpdate()
     {
-        if (options.CycleScenes is { } every && _framesInScene >= every)
+        if (Options.CycleScenes is { } every && _framesInScene >= every)
             _requestedIndex = (_currentIndex + 1) % SceneRegistry.Factories.Length;
         if (_requestedIndex >= 0) SwitchTo(_requestedIndex);
     }
@@ -45,7 +104,7 @@ internal sealed class Sandbox(ApplicationOptions appOptions, SandboxOptions opti
         _framesInScene++;
 
         if (ShowStats) DrawSceneList();
-        if (!options.Deterministic && _current!.FreeCamera) CameraController.Update(Time.UnscaledDelta);
+        if (!Options.Deterministic && _current!.FreeCamera) CameraController.Update(Time.UnscaledDelta);
         _current!.Update(Time.Delta);
     }
 
@@ -63,9 +122,9 @@ internal sealed class Sandbox(ApplicationOptions appOptions, SandboxOptions opti
 
         Scene.CreateCamera("Main Camera", new Vector3(0, 0, 3), new Vector3(0, 0, 2), new CameraSettings { Main = true });
         Scene.CreateSun(DirectionalLightSettings.DefaultDirection, DirectionalLightSettings.Daylight);
-        Scene.Rendering.RayTracing.BuildGeometry = options.RtGeometry;
-        if (options.NoFxaa) Scene.Rendering.PostProcessing.Fxaa = false;
-        if (options.Exposure is { } exposure) Scene.Rendering.Exposure = exposure;
+        Scene.Rendering.RayTracing.BuildGeometry = Options.RtGeometry;
+        if (Options.NoFxaa) Scene.Rendering.PostProcessing.Fxaa = false;
+        if (Options.Exposure is { } exposure) Scene.Rendering.Exposure = exposure;
         CameraController = CreateFlyCamera();
         _current = SceneRegistry.Factories[index]();
         _currentIndex = index;

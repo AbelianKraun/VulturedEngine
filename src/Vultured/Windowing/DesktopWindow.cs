@@ -22,6 +22,7 @@ internal sealed unsafe class DesktopWindow : IWindowBackend, IDisposable
     // Kept apart from the monitors, whose memory GLFW frees when one is unplugged.
     private Vector2D<int>[] _origins = [];
     private WindowRequest _applied;
+    private readonly WindowRequest _started;
     /// <summary>The display a fullscreen window covers.</summary>
     private int _covered;
     private Vector2D<int> _windowedPosition;
@@ -38,7 +39,7 @@ internal sealed unsafe class DesktopWindow : IWindowBackend, IDisposable
         _renderer = renderer;
         _handle = (WindowHandle*)(window.Native?.Glfw ?? throw new PlatformNotSupportedException("The window backend is not GLFW."));
         _decorated = !options.Borderless;
-        Request = _applied = new() { Title = options.Title, Resolution = new(options.Width, options.Height), VSync = options.VSync };
+        Request = _applied = _started = new() { Title = options.Title, Resolution = new(options.Width, options.Height), VSync = options.VSync };
         ReadDisplays();
         window.Resize += OnResize;
     }
@@ -59,6 +60,14 @@ internal sealed unsafe class DesktopWindow : IWindowBackend, IDisposable
     public IReadOnlyList<Display> Displays => _displays;
     public Display Display => _displays[_applied.Mode == WindowMode.Windowed ? DisplayUnderWindow() : _covered];
     public void Quit() => _window.Close();
+
+    /// <summary>Gives the window back what the application started it with.</summary>
+    public void Restart()
+    {
+        if (Request == _started) return;
+        Request = _started;
+        Flush();
+    }
 
     /// <summary>Applies the last request, and brings a fullscreen window back when its display is gone.</summary>
     public void Flush()

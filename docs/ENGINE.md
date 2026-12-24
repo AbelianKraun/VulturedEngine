@@ -44,4 +44,11 @@ The Sandbox should report `validation errors: 0`. Install the optional [Vulkan S
 
 On Windows, `pwsh tools/render-test.ps1 -Scene showcase` compares a deterministic swapchain capture with its [reference image](../tests/render-references). The defaults are 8 levels per RGB channel, at most 0.2% differing pixels, and PSNR of at least 35 dB. Run `pwsh tools/render-test.ps1 -Update -Scene showcase` to regenerate a reference after an intentional rendering change. Review the image before committing it.
 
+Without `-Scene` it runs every test. One Sandbox plays them all, one after another, from a list that the script writes (`--batch <file>`), and each test starts with the clock, input, settings and GUI of a new process. A test that fails there runs again in a process of its own:
+
+- If it passes alone, something of the tests before it stayed behind. The report lists it under `STATE LEAK` with the test that ran before it, and the run fails. Fix what the engine or the scene keeps; a game that changes scenes meets the same bug. The cause can be older than the test before, so shorten the list with `-Scene a,b,c`, which runs in the order you give.
+- If it fails alone too, the picture or the log of that test is wrong.
+
+The output folder (`-OutDir`) has the picture and the log of each test, the ones of a leak as `<name>.batch.png` and `<name>.batch.log`, and the times of each test in `batch-results.jsonl`. `-Separate` starts a Sandbox for every test, as `-Update` always does. A test that cannot share a process goes in the script's `$isolated` table with its reason; there are none now.
+
 See the [renderer performance guide](PERFORMANCE.md) for profiling and the [previous engine reference](https://github.com/AbelianKraun/VulturedEngine/blob/3715706/README.md#scripting) for detailed subsystem and scripting notes.

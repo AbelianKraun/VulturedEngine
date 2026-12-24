@@ -24,7 +24,7 @@ namespace Vultured;
 /// </summary>
 public sealed class ScriptedInput : IInputContext, ITouchInput
 {
-    private readonly IReadOnlyList<InputStep> _steps;
+    private IReadOnlyList<InputStep> _steps;
 #if !VULTURED_BROWSER
     private readonly IWindow? _window;
 #endif
@@ -98,6 +98,21 @@ public sealed class ScriptedInput : IInputContext, ITouchInput
             }
             Apply(step);
         }
+    }
+
+    /// <summary>
+    /// Plays another script from its start on devices in the state of a new context, for those who already listen to them.
+    /// </summary>
+    internal void Restart(string script)
+    {
+        _steps = InputStep.Parse(script);
+        (_next, _clock, _resumeAt) = (0, 0, 0);
+        ResetPointerAndKeys();
+        _keyboard.ClipboardText = "";
+        _mouse.Position = Vector2.Zero;
+        (_mouse.Cursor.CursorMode, _mouse.Cursor.StandardCursor) = (default, default);
+        foreach (var pad in _gamepads.ToArray()) DisconnectGamepad(pad.Index);
+        ConnectGamepad(0, "Scripted gamepad");
     }
 
     /// <summary>Runs these steps at once, between two frames.</summary>

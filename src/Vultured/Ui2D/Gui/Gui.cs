@@ -400,6 +400,19 @@ public sealed class Gui
         popup.PopupClosed(this);
     }
 
+    /// <summary>Forgets the pointer, the focus and the time, and closes what floats over <see cref="Root"/>, whose widgets stay.</summary>
+    internal void Restart()
+    {
+        ClosePopup();
+        foreach (var dialog in _modals.ToArray()) CloseModal(dialog);
+        SetFocus(null, visible: false);
+        (Time, _pointer, _pointerInside, _pointerOnPopup, PointerIsFinger) = (0, default, false, false, false);
+        (Hovered, Captured, _tooltipWidget, _tooltipTimer) = (null, null, null, 0);
+        (_panned, _panStart, _panning) = (null, default, false);
+        (_wantsPointer, OwnsKeyboard, KeysTaken, GamepadNavigation, OnlyDialogs) = (false, false, false, false, false);
+        WorldClaims = default;
+    }
+
     internal bool IsPopupOpen(IPopup popup) => _popup == popup;
 
     /// <summary>Screen size in logical units as of the last update.</summary>

@@ -7,26 +7,24 @@ if (!SandboxOptions.TryParse(args, out var options, out var error))
     return 2;
 }
 
-var appOptions = new ApplicationOptions
+SceneBatch? batch = null;
+if (options.Batch is { } list && (batch = SceneBatch.TryRead(list, out error)) is null)
 {
-    Title = "Vultured Sandbox",
-    Width = options.Width,
-    Height = options.Height,
-    Borderless = options.Borderless,
-    FrameLimit = options.Frames,
-    // Reproducible run for tools/render-test.ps1: fixed time step, no fly camera, no stats window.
-    Deterministic = options.Deterministic,
-    ScreenshotPath = options.Screenshot,
-    VSync = options.VSync,
-    EnableRayQuery = !options.NoRayQuery,
-    InputScript = options.InputScript,
-    DebugView = options.DebugView,
-#if DEBUG
-    Validation = true,
-#endif
-};
-using var app = new Sandbox(appOptions, options);
-return app.Run();
+    Console.Error.WriteLine(error);
+    return 2;
+}
+using (batch)
+{
+    using var app = new Sandbox(batch?.First ?? options, batch);
+    try { return app.Run(); }
+    catch (Exception failure) when (batch is not null)
+    {
+        // The device or the renderer is beyond use, so the rest of the batch needs another process.
+        batch.Finish(app.Time.FrameCount, app.Device.ValidationErrorCount, app.Device.Allocator.LiveAllocations, failure);
+        Console.Error.WriteLine($"The batch ends here: {failure}");
+        return 3;
+    }
+}
 
 /// <summary>Command line of the Sandbox. Old per-feature flags still work and pick their scene.</summary>
 internal sealed record SandboxOptions
@@ -73,6 +71,32 @@ internal sealed record SandboxOptions
     /// <summary><c>--cycle-scenes &lt;frames&gt;</c>: switches to the next scene every this many frames.</summary>
     public int? CycleScenes { get; init; }
 
+    /// <summary><c>--batch &lt;file&gt;</c>: plays the runs the file lists, one after another (<see cref="SceneBatch"/>).</summary>
+    public string? Batch { get; init; }
+
+    /// <summary>Whether one process can play both: the window and the device are made once.</summary>
+    public bool SharesProcessWith(SandboxOptions other) => (Width, Height, Borderless, VSync, NoRayQuery, Deterministic)
+        == (other.Width, other.Height, other.Borderless, other.VSync, other.NoRayQuery, other.Deterministic);
+
+    public ApplicationOptions ToApplication() => new()
+    {
+        Title = "Vultured Sandbox",
+        Width = Width,
+        Height = Height,
+        Borderless = Borderless,
+        FrameLimit = Frames,
+        // Reproducible run for tools/render-test.ps1: fixed time step, no fly camera, no stats window.
+        Deterministic = Deterministic,
+        ScreenshotPath = Screenshot,
+        VSync = VSync,
+        EnableRayQuery = !NoRayQuery,
+        InputScript = InputScript,
+        DebugView = DebugView,
+#if DEBUG
+        Validation = true,
+#endif
+    };
+
     public static bool TryParse(string[] args, out SandboxOptions options, out string? error)
     {
         string? Value(string flag) => Array.IndexOf(args, flag) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
@@ -104,6 +128,7 @@ internal sealed record SandboxOptions
             LookAtSun = args.Contains("--look-at-sun"),
             ShimmerOffset = Number(Value("--shadow-shimmer")),
             WalkTest = args.Contains("--walk-test"),
+            Batch = Value("--batch"),
             CycleScenes = Value("--cycle-scenes") is { } cycle ? int.Parse(cycle, CultureInfo.InvariantCulture) : null,
         };
 
@@ -125,6 +150,8 @@ internal sealed record SandboxOptions
             error = "--input-script needs a file or inline steps.";
         else if (args.Contains("--custom-shader-dir") && options.CustomShaderDirectory is null)
             error = "--custom-shader-dir needs a directory.";
+        else if (args.Contains("--batch") && options.Batch is null)
+            error = "--batch needs a file.";
         else if (options.CycleScenes is <= 0)
             error = "--cycle-scenes needs a positive number of frames.";
         else if (options.Width <= 0 || options.Height <= 0)

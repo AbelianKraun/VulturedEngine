@@ -96,6 +96,13 @@ public sealed class FrameTimings
         series.Add((float)ms);
     }
 
+    /// <summary>Forgets every series, so the summary covers the frames from here on.</summary>
+    internal void Restart()
+    {
+        _byName.Clear();
+        _all.Clear();
+    }
+
     /// <summary>Records the CPU time since <paramref name="start"/> under <paramref name="name"/> and returns now.</summary>
     public long Lap(string name, long start)
     {

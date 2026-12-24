@@ -12,7 +12,7 @@ public sealed class SilkGuiInput : IClipboard
     private readonly GuiInput _queue = new();
     private readonly IKeyboard? _keyboard;
     private readonly IInputContext _input;
-    private readonly GuiGamepads _gamepads = new();
+    private GuiGamepads _gamepads = new();
 
     public SilkGuiInput(IInputContext input)
     {
@@ -31,6 +31,13 @@ public sealed class SilkGuiInput : IClipboard
             keyboard.KeyChar += (_, c) => { if (!char.IsControl(c)) _queue.Add(new GuiEvent(GuiEventKind.Text, Character: c)); };
             keyboard.KeyDown += (board, key, _) => { if (Map(board, key) is { } k) _queue.Key(k, Shift(board)); };
         }
+    }
+
+    /// <summary>Drops the events nobody drained and what the gamepads held.</summary>
+    internal void Restart()
+    {
+        _queue.Clear();
+        _gamepads = new();
     }
 
     public string Text

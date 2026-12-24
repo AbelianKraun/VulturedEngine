@@ -78,7 +78,7 @@ public sealed record ApplicationOptions
 /// </summary>
 public abstract partial class Application : IDisposable
 {
-    private readonly ApplicationOptions _options;
+    private ApplicationOptions _options;
     private readonly List<IDisposable> _resources = [];
     private readonly List<RenderItem> _renderItems = [];
     private readonly List<DecalInstance> _renderDecals = [];
@@ -300,31 +300,34 @@ public abstract partial class Application : IDisposable
     public int Run()
     {
         OnLoad();
-        var previousFrame = 0L;
-        var previousSimulationTime = Time.Total;
+        _previousSimulationTime = Time.Total;
         // Silk clears its render-loop guard only after this callback returns. Propagating an
         // exception through the callback would make Dispose throw and hide the original error.
         ExceptionDispatchInfo? renderFailure = null;
         Window.Render += delta =>
         {
             try { RenderFrame(delta); }
-            catch (Exception error) { renderFailure = ExceptionDispatchInfo.Capture(error); }
+            catch (Exception error)
+            {
+                if (!SurviveFrame(error)) renderFailure = ExceptionDispatchInfo.Capture(error);
+            }
         };
         void RenderFrame(double deltaSeconds)
         {
             var lap = System.Diagnostics.Stopwatch.GetTimestamp();
-            if (previousFrame != 0) Renderer.Timings.Lap("Frame (wall)", previousFrame);
-            previousFrame = lap;
+            if (_previousFrame != 0) Renderer.Timings.Lap("Frame (wall)", _previousFrame);
+            _previousFrame = lap;
             Time.Advance(deltaSeconds);
             AdvanceQuality(deltaSeconds);
-            if (AdvanceTimeOfDay) Scene.Rendering.TimeOfDay?.Advance(Time.Total - previousSimulationTime);
-            previousSimulationTime = Time.Total;
+            if (AdvanceTimeOfDay) Scene.Rendering.TimeOfDay?.Advance(Time.Total - _previousSimulationTime);
+            _previousSimulationTime = Time.Total;
             Renderer.SimulatedSeconds = Time.Total;
             if (_options.ScreenshotPath is { } shot && Time.FrameCount + 1 == _options.FrameLimit)
                 Renderer.RequestScreenshot(shot);
             if (_options.CaptureDirectory is { } frames)
                 Renderer.RequestScreenshot(CaptureFramePath(frames, Time.FrameCount + 1));
             _debugUi?.BeginFrame((float)deltaSeconds);
+            _stage = FrameStage.Update;
             BeginCanvasFrame();
             CaptureHost.Update(GameTime.UnscaledDelta);
             OnBeforeUpdate();
@@ -408,6 +411,7 @@ public abstract partial class Application : IDisposable
 #if !VULTURED_DISTRIBUTION
             if (_debugUi is not null && ShowStats) DrawStats();
 #endif
+            _stage = FrameStage.Collect;
             _debugUi?.EndFrame();
             if (_debugUi is not null) OnDebugUiRendered();
             lap = Renderer.Timings.Lap("Update, UI", lap);
@@ -438,6 +442,7 @@ public abstract partial class Application : IDisposable
             Scene.CollectProjectors(_renderProjectors);
             foreach (var scene in AdditiveScenes) scene.CollectProjectors(_renderProjectors);
             lap = Renderer.Timings.Lap("Collect render items", lap);
+            _stage = FrameStage.Draw;
             Renderer.StreamTextures(camera, RenderViews, _renderItems, PlayerOptions.Graphics.Active);
             Renderer.PrepareMaterialMaps(_renderItems);
             Renderer.PrepareBakes(Scene, AdditiveScenes, _renderItems);
@@ -461,12 +466,14 @@ public abstract partial class Application : IDisposable
                     RenderList(static scene => scene.Trails), Scene.MirrorBudget, CollectionsMarshal.AsSpan(_renderDecals),
                     CollectionsMarshal.AsSpan(_renderProjectors)))
             {
+                _stage = FrameStage.None;
                 Thread.Sleep(16); // Nothing to present (minimized): don't spin the CPU.
                 return;
             }
+            _stage = FrameStage.None;
             Scene.Cameras.Restore();
             Time.CountFrame();
-            if (Time.FrameCount == _options.FrameLimit) Window.Close();
+            if (Time.FrameCount == _options.FrameLimit) OnFrameLimit();
         }
         // Read the camera before OnUnload: an app may empty the scene there and reset the camera.
         var camera = "";
@@ -487,17 +494,10 @@ public abstract partial class Application : IDisposable
         }
         finally
         {
-            camera = FormattableString.Invariant(
-                $"Camera: {Scene.MainCamera.Position:F2} yaw={Scene.MainCamera.Yaw:F3} pitch={Scene.MainCamera.Pitch:F3}");
+            camera = DescribeCamera();
             OnUnload();
         }
-        CaptureHost.Finish();
-
-        Log.Info(camera);
-        Log.Info($"Last frame: {Renderer.Stats}");
-        Log.Info($"Median and 95th percentile in ms:{Environment.NewLine}{Renderer.Timings.Summary()}");
-        Log.Info($"Frames: {Time.FrameCount}, validation errors: {Device.ValidationErrorCount}");
-        return Device.ValidationErrorCount == 0 ? 0 : 1;
+        return FinishRun(camera) == 0 ? 0 : 1;
     }
 
     private ReadOnlySpan<T> RenderList<T>(Func<Scene, List<T>> select) => AdditiveScenes.Count == 0

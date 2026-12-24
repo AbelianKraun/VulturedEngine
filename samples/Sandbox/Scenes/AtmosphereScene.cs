@@ -165,7 +165,7 @@ internal sealed class FogClearingScript : KeyScript
     {
         Set(active: true);
         var added = Scene.Rendering.Fog.Volumes[^1];
-        Console.WriteLine(FormattableString.Invariant(
+        Log.Info(FormattableString.Invariant(
             $"Fog clearing demo: Behaviour added a {added.Blend} box clearing {added.Amount:0.00} of the fog."));
     }
 

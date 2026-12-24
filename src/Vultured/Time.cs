@@ -116,6 +116,14 @@ public sealed class Time
 
     internal void CountFrame() => FrameCount++;
 
+    /// <summary>Counts from zero again at normal speed, as in a new process.</summary>
+    internal void Restart()
+    {
+        (_scale, _scaled) = (1, false);
+        (Delta, UnscaledDelta, Total, UnscaledTotal, FrameCount) = (0, 0, 0, 0, 0);
+        (FramesPerSecond, _fpsWindowSeconds, _fpsWindowFrames) = (0, 0, 0);
+    }
+
     /// <summary>Advances a FixedUpdate clock by one step.</summary>
     internal void Step(float seconds)
     {
