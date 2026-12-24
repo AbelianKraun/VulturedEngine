@@ -9,7 +9,7 @@ using Silk.NET.Input;
 /// flame drives a flickering point light, and a pressure washer spraying a flat fan of streaks (P shows it). G shows the 2D
 /// groundwork bay: pixel art under a point light through an orthographic camera, with neutral tone mapping. X walks from a
 /// sunlit courtyard into a dark hall through two Post volumes with automatic exposure. B compares the tone curves on
-/// saturated glowing swatches. U steps through the quality tiers and I turns automatic quality on (<see cref="QualityDemo"/>). With <c>--look-at-sun</c> the camera stands still and aims near the sun past
+/// saturated glowing swatches. U steps through the quality tiers and I turns automatic quality on (<see cref="QualityDemo"/>). O opens the photo mode and Y records a clip (<see cref="PhotoStation"/>). With <c>--look-at-sun</c> the camera stands still and aims near the sun past
 /// a row of slats, with depth of field and motion blur off, for god rays and the lens flare.
 /// </summary>
 internal sealed partial class PostScene : DemoScene
@@ -29,7 +29,7 @@ internal sealed partial class PostScene : DemoScene
 
     public override string Name => "post";
     public override string Description =>
-        "Depth of field, motion blur and a blurred GUI backdrop, with sparks, smoke, a campfire, a pressure washer's streaking fan and a 2D pixel-art bay in an orthographic view, a walk through two Post volumes with automatic exposure and the tone curves side by side, and quality tiers and the automatic mode; with --look-at-sun, god rays and lens flare.";
+        "Depth of field, motion blur and a blurred GUI backdrop, with sparks, smoke, a campfire, a pressure washer's streaking fan and a 2D pixel-art bay in an orthographic view, a walk through two Post volumes with automatic exposure and the tone curves side by side, quality tiers and the automatic mode, and a photo mode with video clips; with --look-at-sun, god rays and lens flare.";
     public override bool FreeCamera => !_cameraToggle.Checked;
     private PostProcessSettings Settings => Scene.Rendering.PostProcessing;
 
@@ -47,7 +47,7 @@ internal sealed partial class PostScene : DemoScene
         Settings.BackgroundBlurRadius = 26;
 
         AddGround(new(0.30f, 0.39f, 0.53f, 1));
-        _runtime = Own(new SceneRuntime(App, Scene));
+        _runtime = Own(new SceneRuntime(App, Scene, assets: new() { ResolveTexture = key => key == "Assets/checker.png" ? Shared.Checker : null }));
         AddLensTargets();
         AddParticleEmitters();
         AddCampfire();
@@ -55,6 +55,7 @@ internal sealed partial class PostScene : DemoScene
         AddPixelArtBay();
         AddPostVolumeHouse();
         AddToneCurves();
+        AddPhotoMode();
         _quality = _runtime.App.AddBehaviour<QualityDemo>(Scene.Root.Add(new Node("Quality")));
         if (Options.LookAtSun) AddSlats();
         AddPanel(lens);
@@ -214,7 +215,8 @@ internal sealed partial class PostScene : DemoScene
         _runtime.Update(Time);
         FollowStations();
         _panel.Visible = !_curves.IsShown;
-        if (_cameraToggle.Checked)
+        // The photo mode has the camera while it is open.
+        if (_cameraToggle.Checked && !_runtime.App.PhotoMode.IsOpen)
         {
             _pathTime += deltaSeconds;
             UpdateCamera();
@@ -231,7 +233,7 @@ internal sealed partial class PostScene : DemoScene
         _focus.Value = Settings.FocusDistance;
         _focusLabel.Text = Settings.Autofocus ? "Focus at centre" : FormattableString.Invariant($"Focus at {Settings.FocusDistance:F1} m");
         DrawHint("C  Camera path    M  Motion blur    D  Depth of field    F  Autofocus    P  Pressure washer    N  Fan width    V  Streaks    G  2D view    H  Sprite filter    T  Tone mapping    X  Post volumes");
-        if (!_walk.IsShown) DrawHint($"B  Tone curves    U  Quality tier    I  Automatic quality    {_quality.Status}", line: 1);
+        if (!_walk.IsShown) DrawHint($"B  Tone curves    U  Quality tier    I  Automatic quality    {_quality.Status}    O  Photo mode    Y  Clip", line: 1);
         if (_walk.IsShown) DrawHint($"J  Hall volume    K  Automatic exposure    L  Colour table    {_walk.Status}", line: 1);
     }
 

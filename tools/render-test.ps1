@@ -273,6 +273,12 @@ try {
         # B draws a wall of saturated glowing swatches once through each tone curve.
         'post-curves' = @('--scene', 'post', '--frames', '60',
             '--input-script', '"wait 0.1;key B down;wait 0.05;key B up"')
+        # O opens the photo mode, D and W move its camera, the arrows and Enter pick the script's filter and P saves a picture of
+        # twice the size; the second run then closes it and records a clip with Y (both checked in the log below).
+        'post-photo'  = @('--scene', 'post', '--frames', '130', '--input-script',
+            '"wait 0.1;key O down;wait 0.05;key O up;wait 0.1;key D down;key W down;wait 0.4;key D up;key W up;wait 0.05;key Right down;wait 0.05;key Right up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;key Down down;wait 0.05;key Down up;wait 0.05;key Down down;wait 0.05;key Down up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;key Down down;wait 0.05;key Down up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;key P down;wait 0.05;key P up"')
+        'post-photo-clip' = @('--scene', 'post', '--frames', '300', '--input-script',
+            '"wait 0.1;key O down;wait 0.05;key O up;wait 0.1;key D down;key W down;wait 0.4;key D up;key W up;wait 0.05;key Right down;wait 0.05;key Right up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;key Down down;wait 0.05;key Down up;wait 0.05;key Down down;wait 0.05;key Down up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;key Down down;wait 0.05;key Down up;wait 0.05;key Enter down;wait 0.05;key Enter up;wait 0.05;key P down;wait 0.05;key P up;wait 0.4;wait 0.05;key O down;wait 0.05;key O up;wait 0.05;key Y down;wait 0.05;key Y up;wait 1.5;wait 0.05;key Y down;wait 0.05;key Y up"')
         'actors'      = @('--scene', 'actors', '--frames', '180')
         # C puts the camera behind the course's character.
         'actors-play' = @('--scene', 'actors', '--frames', '90',
@@ -336,7 +342,7 @@ try {
         $sandboxArgs = @($scenes[$name]) + @('--deterministic', '--screenshot', $shot) + $ExtraArgs
 
         # These write a save slot or settings. Only they get a folder of their own, since the pipeline cache lives there too.
-        $saves = if ($name -in 'scripting-saves', 'ui-input', 'ui-settings', 'ui-settings-contrast', 'ui-terminal-monitor') { Join-Path $OutDir 'saves' }
+        $saves = if ($name -in 'scripting-saves', 'post-photo', 'post-photo-clip', 'ui-input', 'ui-settings', 'ui-settings-contrast', 'ui-terminal-monitor') { Join-Path $OutDir 'saves' }
         if ($saves) { Remove-Item $saves -Recurse -Force -ErrorAction Ignore }
 
         # The Sandbox occasionally fails to start right after the previous one exited, so retry.
@@ -564,6 +570,17 @@ try {
         }
         if ($name -eq 'post-curves' -and $output -notmatch 'Tone curve demo: Behaviour shows Aces, Neutral, AgX, AgXPunchy, AgXGolden side by side\.') {
             Write-Host "FAIL $name : expected the Behaviour to show the tone curves"
+            $failed += $name
+            continue
+        }
+        if ($name -like 'post-photo*' -and $output -notmatch 'Photo demo: saved yard\.png of 2560x1440, filter Arcade, camera moved 1\.[67] m\.') {
+            Write-Host "FAIL $name : expected the photo mode to save a picture of twice the window's size with the filter and the moved camera"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'post-photo-clip' -and ($output -notmatch 'Photo demo: photo mode closed, game speed 1' -or
+                $output -notmatch 'Photo demo: clip of 960x540, 1\.6 s, 49 frames, 0 dropped, by [^,]+, on disk True\.')) {
+            Write-Host "FAIL $name : expected the game to go on after the photo mode and the Behaviour to record a clip"
             $failed += $name
             continue
         }
