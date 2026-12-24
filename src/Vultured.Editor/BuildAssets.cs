@@ -41,6 +41,8 @@ internal static class BuildDependencies
             Add(c?.Widget?.Skin, BuildAssetKind.Color);
             Add(c?.SpotLight?.Cookie, BuildAssetKind.Color);
             Add(c?.AreaLight?.Image, BuildAssetKind.Color);
+            foreach (var profile in new[] { c?.PointLight?.Profile, c?.SpotLight?.Profile })
+                if (profile is not null && !LightProfile.IsBuiltIn(profile)) Add(profile, BuildAssetKind.Raw);
             Add(c?.PostVolume?.Lut, BuildAssetKind.Color);
             foreach (var layer in c?.DynamicLayers?.Layers ?? []) Add(layer.Texture, BuildAssetKind.Color);
             foreach (var face in c?.PointLight?.Cookie?.Split(';') ?? []) Add(face, BuildAssetKind.Pixels);

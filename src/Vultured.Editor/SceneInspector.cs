@@ -1,6 +1,7 @@
 using System.Numerics;
 using ImGuiNET;
 using Silk.NET.Input;
+using Vultured.Physics;
 
 namespace Vultured.Editor;
 
@@ -328,6 +329,11 @@ internal sealed partial class EditorApp
         Toggle("Fog follows the global wind", fog.FollowWind, (r, value) => r.Fog.FollowWind = value);
         var fogWind = fog.Wind;
         if (!fog.FollowWind) DragEdit("Fog wind", EditorWidgets.DragFloat3("Fog wind (m/s)", ref fogWind, 0.05f), () => Apply(r => r.Fog.Wind = fogWind));
+
+        var fogChannels = fog.LightChannels;
+        if (EditorWidgets.MaskCombo("Fog light channels", ref fogChannels, PhysicsLayers.Count, Layers.NameOf))
+            Try(() => MutateSettings("Change fog light channels", () => _editScene.Rendering.Fog.LightChannels = fogChannels));
+        ImGui.SetItemTooltip("The lights with one of these layers in their channels shine into the fog.");
 
         DrawFogVolumes(fog);
 

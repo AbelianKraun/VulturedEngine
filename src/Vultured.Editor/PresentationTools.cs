@@ -78,6 +78,7 @@ internal sealed partial class EditorTools
             rendering.Fog.Enabled = args.Flag("fog") ?? rendering.Fog.Enabled;
             rendering.Fog.Density = args.Number("fogDensity") ?? rendering.Fog.Density;
             rendering.Fog.FollowWind = args.Flag("fogFollowsWind") ?? rendering.Fog.FollowWind;
+            if (args.TryGetProperty("fogLightChannels", out var fogChannels)) rendering.Fog.LightChannels = fogChannels.GetUInt32();
             rendering.ScreenSpace.AmbientOcclusion = args.Flag("ambientOcclusion") ?? rendering.ScreenSpace.AmbientOcclusion;
             rendering.ScreenSpace.Reflections = args.Flag("reflections") ?? rendering.ScreenSpace.Reflections;
             rendering.ReflectionProbeFaceBudget = args.Index("reflectionProbeFaces") ?? rendering.ReflectionProbeFaceBudget;
@@ -105,6 +106,7 @@ internal sealed partial class EditorTools
             Flag("motionBlur", "Enable motion blur.", false), Flag("fog", "Enable volumetric fog.", false),
             Number("fogDensity", "Fog extinction at the base height, per metre."),
             Flag("fogFollowsWind", "The fog noise drifts with the scene's global wind.", false),
+            new Parameter("fogLightChannels", "integer", "Unsigned layer bits of the fog: lights with one of them in their channels shine into it.", false),
             Flag("ambientOcclusion", "Enable GTAO.", false), Flag("reflections", "Enable screen-space reflections.", false),
             new Parameter("reflectionProbeFaces", "integer", "Faces of new reflection probe pictures drawn per frame, 0 to 6.", false),
             Value("spriteSort", "Orders sprites of one sorting layer and order: Depth, or Y for top-down games.", false),
@@ -144,7 +146,7 @@ internal sealed partial class EditorTools
         {
             skybox = r.SkyboxKey, r.Exposure, bloom = r.BloomStrength, godRays = r.GodRayStrength, lensFlare = r.LensFlareStrength,
             r.PostProcessing, scene.LightUiTheme, reflectionProbeFaces = r.ReflectionProbeFaceBudget,
-            fog = new { r.Fog.Enabled, r.Fog.Density, r.Fog.HeightFalloff, r.Fog.BaseHeight, r.Fog.Anisotropy, r.Fog.NoiseStrength, r.Fog.FollowWind },
+            fog = new { r.Fog.Enabled, r.Fog.Density, r.Fog.HeightFalloff, r.Fog.BaseHeight, r.Fog.Anisotropy, r.Fog.NoiseStrength, r.Fog.FollowWind, r.Fog.LightChannels },
             screenSpace = new
             {
                 r.ScreenSpace.AmbientOcclusion, r.ScreenSpace.Reflections, r.ScreenSpace.OcclusionRadius,

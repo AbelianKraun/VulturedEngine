@@ -380,6 +380,8 @@ internal static partial class BuildExport
             assets.ValidateColorTable(key);
         foreach (var key in components.Select(c => c.PointLight?.Cookie).OfType<string>().Distinct())
             assets.LoadCube(key);
+        foreach (var key in components.SelectMany(c => new[] { c.PointLight?.Profile, c.SpotLight?.Profile }).Distinct())
+            LightProfileEditing.Check(key, assets);
         if (scene.Rendering.SkyboxKey is { } skybox) assets.ValidateSkybox(skybox);
     }
 }

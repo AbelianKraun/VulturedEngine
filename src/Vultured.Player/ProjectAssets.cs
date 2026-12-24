@@ -74,7 +74,7 @@ internal sealed partial class ProjectAssets
     public static bool IsShader(string key) => Path.GetExtension(key).ToLowerInvariant() is ".glsl" or ".vert" or ".frag" or ".comp" or ".wgsl";
     private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsInputMap(key) || IsTileset(key) || IsSurfaceType(key);
     public static bool CanImport(string key) => IsModel(key) || IsImage(key) || IsSkybox(key) || IsVideo(key) || IsShader(key)
-        || IsAudio(key) || Path.GetExtension(key).ToLowerInvariant() is ".raw";
+        || IsAudio(key) || IsLightProfile(key) || Path.GetExtension(key).ToLowerInvariant() is ".raw";
 
     public SurfaceSettings ReadMaterial(string key)
     {
@@ -258,10 +258,11 @@ internal sealed partial class ProjectAssets
     {
         var extension = Path.GetExtension(key).ToLowerInvariant();
         if (!CanImport(key) || !extension.Equals(Path.GetExtension(source), StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Use a supported model, image, sound, video, shader or RAW with the asset's extension.");
+            throw new ArgumentException("Use a supported model, image, sound, video, shader, IES light profile or RAW with the asset's extension.");
         var bytes = File.ReadAllBytes(source);
         if (heightmap || extension == ".raw") _ = DecodeHeightmap(bytes, extension, out _);
         else if (IsCompressedAudio(key)) CheckSound(source);
+        else if (IsLightProfile(key)) _ = LightProfile.Load(new MemoryStream(bytes));
         else if (!IsVideo(key) && !IsShader(key)) _ = Importers.Import(source, new ImportRecipe(Lossless: true));
         return bytes;
     }
@@ -647,6 +648,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     private readonly Dictionary<string, Mesh?> _splineMeshes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CubeTexture> _cubes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Tileset> _tilesets = new(StringComparer.Ordinal);
+    private readonly Func<string, LightProfile> _profiles = LightProfile.Cached(assets.Open);
     private readonly Dictionary<string, EnvironmentMap> _skyboxes = new(StringComparer.Ordinal);
     private readonly ConditionalWeakTable<Node, AnimatorBinding> _instances = new();
     private readonly Dictionary<string, ImportedModel> _imported = new(StringComparer.Ordinal);
@@ -684,6 +686,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         scene.ResolveLinearSceneTexture = key => ResolveTexture(key, srgb: false);
         scene.ResolveSceneCube = ResolveCube;
         scene.ResolveTileset = ResolveTileset;
+        scene.ResolveSceneProfile = _profiles;
         scene.ResolveSurfaceType = assets.ReadSurfaceType;
         foreach (var node in SceneEditing.Traverse(scene.Root))
         {

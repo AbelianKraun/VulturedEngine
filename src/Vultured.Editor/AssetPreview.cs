@@ -23,6 +23,7 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
             return new($"Input actions · {map.Sets.Sum(set => set.Actions.Length)} actions in {map.Sets.Length} sets");
         }
         if (ProjectAssets.IsSurfaceType(key)) return new("Surface type");
+        if (ProjectAssets.IsLightProfile(key) || LightProfile.IsBuiltIn(key)) return LightProfileEditing.Preview(assets.ReadLightProfile(key));
         if (ProjectAssets.IsTileset(key)) return new($"Tileset · {assets.ReadTileset(key).Tiles.Length} tiles");
         if (ProjectAssets.IsImage(key) || ProjectAssets.IsSkybox(key))
         {
@@ -192,26 +193,27 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
         {
             var step = size / Math.Max(Width, Height);
             var start = origin + (new Vector2(size) - new Vector2(Width, Height) * step) * 0.5f;
-            if (step > 1 && Width > 1 && Height > 1)
-            {
-                DrawGrid(draw, pixels, start, step);
-                return;
-            }
-            var stride = Math.Max(1, (int)MathF.Ceiling(1f / step));
-            for (var y = 0; y < Height; y += stride)
-                for (var x = 0; x < Width; x += stride)
-                {
-                    var w = Math.Min(stride, Width - x);
-                    var h = Math.Min(stride, Height - y);
-                    var value = pixels[(y + h / 2) * Width + x + w / 2];
-                    if (value >> 24 == 0) continue;
-                    var point = start + new Vector2(x, y) * step;
-                    draw.AddRectFilled(point, point + new Vector2(w, h) * step, value);
-                }
+            if (step > 1 && Width > 1 && Height > 1) DrawGrid(draw, pixels, start, step);
+            else DrawCells(draw, pixels, start, step);
         }
         if (Lines is { } lines)
             foreach (var (from, to) in lines)
                 draw.AddLine(origin + from * size, origin + to * size, 0xbff5cb57);
+    }
+
+    private void DrawCells(ImDrawListPtr draw, uint[] pixels, Vector2 start, float step)
+    {
+        var stride = Math.Max(1, (int)MathF.Ceiling(1f / step));
+        for (var y = 0; y < Height; y += stride)
+            for (var x = 0; x < Width; x += stride)
+            {
+                var w = Math.Min(stride, Width - x);
+                var h = Math.Min(stride, Height - y);
+                var value = pixels[(y + h / 2) * Width + x + w / 2];
+                if (value >> 24 == 0) continue;
+                var point = start + new Vector2(x, y) * step;
+                draw.AddRectFilled(point, point + new Vector2(w, h) * step, value);
+            }
     }
 
     // PrimReserve can start a new 16-bit index range, so read the base vertex after reserving.

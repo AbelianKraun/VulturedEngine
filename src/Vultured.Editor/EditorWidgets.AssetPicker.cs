@@ -77,6 +77,7 @@ internal sealed partial class EditorApp
 
     internal static string? AssetPreviewPath(string key)
     {
+        if (LightProfile.BuiltInKeys.Contains(key)) return key;
         if (key.StartsWith("builtin:", StringComparison.Ordinal)) return null;
         if (key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal)) return key[MaterialAssets.Prefix.Length..];
         if (!key.StartsWith("glb:", StringComparison.Ordinal)) return key;

@@ -235,7 +235,7 @@ internal sealed partial class ProjectAssets
     /// <summary>The compressed sounds already opened, by path and time of writing, with what is wrong with each.</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Stamp, string? Error)> Sounds = new(StringComparer.Ordinal);
 
-    /// <summary>The tilesets, surface types and compressed sounds that cannot be read. No importer cooks them.</summary>
+    /// <summary>The tilesets, surface types, light profiles and compressed sounds that cannot be read. No importer cooks them.</summary>
     internal IEnumerable<(string Asset, string Message)> UnreadableAssets()
     {
         foreach (var key in ListFiles())
@@ -245,6 +245,7 @@ internal sealed partial class ProjectAssets
             {
                 if (IsTileset(key)) _ = ReadTileset(key);
                 else if (IsSurfaceType(key)) _ = ReadSurfaceType(key);
+                else if (IsLightProfile(key)) _ = ReadLightProfile(key);
                 else if (IsCompressedAudio(key)) problem = SoundProblem(TextureFile(key));
             }
             catch (Exception error) when (error is not OutOfMemoryException) { problem = error.Message; }
