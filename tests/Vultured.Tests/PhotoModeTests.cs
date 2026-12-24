@@ -51,7 +51,7 @@ public sealed class PhotoModeTests
         private readonly GuiInput _guiInput = new();
         private readonly InputActions _input;
         private readonly SceneRuntime _runtime;
-        public readonly Time Time = new();
+        private Time Time => App.Time;
         public readonly Gui Gui = new(new MonospaceMetrics());
         public readonly Camera Host = new();
         public readonly Scene Scene = new();
@@ -412,6 +412,25 @@ public sealed class PhotoModeTests
         game.App.Time.Scale = 0.3f;
         game.Photo.Close();
         Assert.Equal(0.3f, game.App.Time.Scale);
+    }
+
+    [Fact]
+    public void The_player_changes_the_pose_while_the_game_stands_still()
+    {
+        using var game = new Game(new());
+        var model = SkinnedGltfFixture.Import();
+        AnimatorSettings settings = new() { ClipIndex = 0 };
+        var (group, other) = (game.Hero.Add(ModelHierarchy.CreateHierarchy(model, "hero.glb")), game.Scene.Root.Add(ModelHierarchy.CreateHierarchy(model, "other.glb")));
+        foreach (var node in new[] { group, other }) game.App.SetAnimator(node, settings.Create(ModelInstance.Bind(model, node)));
+        float Position(Node node) => game.App.GetAnimator(node)!.Layers[0].Position;
+        game.Photo.Open();
+        game.Step();
+        var (still, others) = (Position(group), Position(other));
+        game.Step(frames: 5);
+        Assert.Equal(still, Position(group));
+        game.Click(game.Control<Button>("subject.pose"));
+        Assert.True(Position(group) > still);
+        Assert.Equal(others, Position(other));
     }
 
     [Fact]
