@@ -27,6 +27,26 @@ public sealed class DialogueVariables
     /// <summary>The names of the variables that something has set, or that a started dialogue declares.</summary>
     public IReadOnlyList<string> Names => [.. (Stored?.Select(entry => entry.Key) ?? []).Union(_defaults.Keys, StringComparer.Ordinal)];
 
+    private (JsonObject? Of, int Version, JsonObject? Copy) _moment;
+    private int _version;
+
+    /// <summary>A copy of what is set. The same one comes back until a value changes.</summary>
+    internal JsonObject? Moment()
+    {
+        var stored = Stored;
+        if (_moment.Of != stored || _moment.Version != _version) _moment = (stored, _version, stored?.DeepClone() as JsonObject);
+        return _moment.Copy;
+    }
+
+    /// <summary>Goes back to a copy. As after loading a save, nobody hears of it.</summary>
+    internal void Return(JsonObject? copy)
+    {
+        if (Moment() == copy || _data() is not { } data) return;
+        if (copy is null) data.Json.Remove(SaveKey);
+        else data.Json[SaveKey] = copy.DeepClone();
+        _moment = (Stored, _version, copy);
+    }
+
     /// <summary>Whether something has set it since the game or the save began.</summary>
     public bool IsSet(string name) => Stored?.ContainsKey(name) == true;
 
@@ -46,6 +66,7 @@ public sealed class DialogueVariables
                 case DialogueValueKind.Number: section.Set(name, value.Number); break;
                 default: section.Set(name, value.Text); break;
             }
+            _version++;
             if (before != value) _changed.Raise(name);
         }
     }
@@ -54,7 +75,9 @@ public sealed class DialogueVariables
     public void Reset(string name)
     {
         var before = this[name];
-        if (IsSet(name) && _data()!.Section(SaveKey).Remove(name) && this[name] != before) _changed.Raise(name);
+        if (!IsSet(name) || !_data()!.Section(SaveKey).Remove(name)) return;
+        _version++;
+        if (this[name] != before) _changed.Raise(name);
     }
 
     /// <summary>Forgets every value, as for a new game.</summary>

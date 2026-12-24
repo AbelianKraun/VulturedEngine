@@ -52,22 +52,18 @@ public sealed class Recording
     internal RecordedPose? PoseAt(Guid id, double frame)
     {
         var moment = new StateMoment(Log, frame);
-        foreach (var slot in moment.Layout.Slots)
-        {
-            if (slot.Kind != StateKind.Transform || moment.Layout.Nodes[slot.Node].Id != id) continue;
-            var pose = Read(moment.Words);
-            if (moment.Next is null) return pose;
-            var next = Read(moment.Next);
-            return new(Vector3.Lerp(pose.Position, next.Position, moment.Blend), Quaternion.Slerp(pose.Rotation, next.Rotation, moment.Blend),
-                Vector3.Lerp(pose.Scale, next.Scale, moment.Blend), pose.Visible);
+        if (moment.Layout.TransformOf(id) is not { } slot) return null;
+        var pose = Read(moment.Words, slot);
+        if (moment.Next is null) return pose;
+        var next = Read(moment.Next, slot);
+        return new(Vector3.Lerp(pose.Position, next.Position, moment.Blend), Quaternion.Slerp(pose.Rotation, next.Rotation, moment.Blend),
+            Vector3.Lerp(pose.Scale, next.Scale, moment.Blend), pose.Visible);
+    }
 
-            RecordedPose Read(int[] words)
-            {
-                var state = new RecordReader(words, slot.Offset, slot.Length, Names);
-                return new(state.ReadVector3(), state.ReadQuaternion(), state.ReadVector3(), (state.ReadInt() & 1) != 0);
-            }
-        }
-        return null;
+    private RecordedPose Read(int[] words, StateSlot slot)
+    {
+        var state = new RecordReader(words, slot.Offset, slot.Length, Names);
+        return new(state.ReadVector3(), state.ReadQuaternion(), state.ReadVector3(), (state.ReadInt() & 1) != 0);
     }
 
     internal static Recording Copy(StateLog source, RecordNames names, long first, long last, double frameSeconds, Node[] chosen)
@@ -122,32 +118,41 @@ public sealed class Recording
     public SceneSequence ToSequence(bool loop = false, bool autoPlay = true)
     {
         var tracks = new List<TransformTrack>();
-        foreach (var node in First.Nodes)
+        foreach (var (id, poses) in Poses(First.Nodes.Where(static node => !node.IsMade).Select(static node => node.Id)))
         {
-            if (node.IsMade || Poses(node.Id) is not { } poses) continue;
             var keep = KeyReduction.Union(poses);
-            tracks.Add(new(node.Id, [.. keep.Select(frame => new TransformKey((float)(frame * FrameSeconds), poses[frame].Position, poses[frame].Rotation, poses[frame].Scale))]));
+            tracks.Add(new(id, [.. keep.Select(frame => new TransformKey((float)(frame * FrameSeconds), poses[frame].Position, poses[frame].Rotation, poses[frame].Scale))]));
         }
         return new([.. tracks], loop, autoPlay);
     }
 
-    /// <summary>A node at every frame, or null when no frame has it. Where it is missing it stays where it was.</summary>
-    internal RecordedPose[]? Poses(Guid id)
+    /// <summary>
+    /// Some nodes at every frame, without those that no frame has. Where one is missing it stays where it was. The recording is
+    /// unpacked once for many nodes, and not for all at a time, which would take too much memory.
+    /// </summary>
+    internal IEnumerable<(Guid Id, RecordedPose[] Poses)> Poses(IEnumerable<Guid> ids)
     {
-        var poses = new RecordedPose[Frames];
-        var found = -1;
-        for (var frame = 0; frame < poses.Length; frame++)
+        foreach (var some in ids.Chunk(256))
         {
-            if (PoseAt(id, frame) is not { } pose)
+            var poses = Array.ConvertAll(some, _ => new RecordedPose[Frames]);
+            var found = new bool[some.Length];
+            for (var frame = 0; frame < Frames; frame++)
             {
-                if (found >= 0) poses[frame] = poses[frame - 1] with { Visible = false };
-                continue;
+                var words = Log.Read(frame, out var layout);
+                for (var index = 0; index < some.Length; index++)
+                {
+                    if (layout.TransformOf(some[index]) is { } slot)
+                    {
+                        poses[index][frame] = Read(words, slot);
+                        if (!found[index]) Array.Fill(poses[index], poses[index][frame] with { Visible = false }, 0, frame);
+                        found[index] = true;
+                    }
+                    else if (found[index]) poses[index][frame] = poses[index][frame - 1] with { Visible = false };
+                }
             }
-            poses[frame] = pose;
-            if (found < 0) Array.Fill(poses, pose with { Visible = false }, 0, frame);
-            found = frame;
+            for (var index = 0; index < some.Length; index++)
+                if (found[index]) yield return (some[index], poses[index]);
         }
-        return found < 0 ? null : poses;
     }
 
     // ---- Files -------------------------------------------------------------------------------------------------

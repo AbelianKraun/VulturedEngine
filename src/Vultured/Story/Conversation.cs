@@ -36,6 +36,8 @@ public sealed class Conversation
     private double _pause;
     private bool _silent;
     private StoryVoice? _voice;
+    /// <summary>The last line that chose a camera, and its name.</summary>
+    private (DialogueLine Line, string Shot)? _shot;
 
     internal Conversation(Dialogues dialogues, AppServices app, Scene scene, DialogueAsset asset, DialogueNode start, Node? owner, DialogueSettings settings)
     {
@@ -88,6 +90,45 @@ public sealed class Conversation
         Line = Compose(line.Source);
         _shown = share * Line.Text.Length;
         if (Choices.Count > 0) Choices = [.. Choices.Select(choice => Compose(choice.Source))];
+    }
+
+    /// <summary>A rewind or a replay shows the past, so the player cannot work the conversation.</summary>
+    internal bool IsHeld => _app.Time.IsHeld;
+
+    internal TalkMoment Moment() => new(this, State, _node, _next, Line, Choices, _shown, _age, _shot, _app.Localization.Version);
+
+    /// <summary>Stands where it was at a moment, also when it is over since. Nobody hears of it.</summary>
+    internal void Show(TalkMoment moment)
+    {
+        _turn++;
+        (State, _node, _next, Line, Choices) = (moment.State, moment.Node, moment.Next, moment.Line, moment.Choices);
+        (_shown, _age, _pause) = (moment.Shown, moment.Age, 0);
+        if (moment.Texts != _app.Localization.Version) Translate();
+    }
+
+    /// <summary>The voice waits while the past is shown.</summary>
+    internal void HoldVoice() => _voice?.Pause(true);
+
+    /// <summary>Goes on from what <see cref="Show"/> put back. The line is not spoken again: its time to be read counts instead.</summary>
+    internal void Continue(TalkMoment moment)
+    {
+        Hush();
+        if (moment.Shot == _shot) return;
+        if (moment.Shot is { } shot) Show(shot.Line, shot.Shot);
+        else _shots.End();
+        _shot = moment.Shot;
+    }
+
+    /// <summary>It began after the moment the game goes on from.</summary>
+    internal void Drop()
+    {
+        if (IsOver) return;
+        State = ConversationState.Over;
+        _turn++;
+        Choices = [];
+        Hush();
+        _shots.End();
+        _shot = null;
     }
 
     /// <summary>Shows the rest of the line, or goes on when all of it is there. It does nothing while a choice is on offer.</summary>
@@ -153,6 +194,7 @@ public sealed class Conversation
         Choices = [];
         Hush();
         _shots.End();
+        _shot = null;
         _dialogues.End(this, quiet);
     }
 
@@ -267,7 +309,11 @@ public sealed class Conversation
     private void Say(DialogueLine line)
     {
         (_shown, _age, _pause) = (CharactersPerSecond > 0 ? 0 : Line!.Text.Length, 0, 0);
-        if (line.Shot is { } shot) Show(line, shot);
+        if (line.Shot is { } shot)
+        {
+            Show(line, shot);
+            _shot = (line, shot);
+        }
         if (line.Voice is { } voice) _voice = StoryVoice.Play(_app, voice, Settings.SpatialVoice ? Owner : null);
         var turn = _turn;
         _dialogues.RaiseLine(this);
@@ -287,8 +333,8 @@ public sealed class Conversation
 
     internal void Update(float seconds)
     {
-        _voice?.Pause(Paused);
-        if (Paused || IsOver) return;
+        _voice?.Pause(Paused || IsHeld);
+        if (Paused || IsHeld || IsOver) return;
         _voice?.Update(seconds);
         if (State != ConversationState.Speaking || Line is not { } line) return;
         _age += seconds;

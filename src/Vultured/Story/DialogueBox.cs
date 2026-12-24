@@ -31,7 +31,10 @@ public sealed class DialogueBox : Dialog
         Text = Column.Add(new TypewriterText());
         Choices = Column.Add(new Stack { Visible = false });
         _skip = _continue.Add(new SkipButton(this) { HorizontalAlign = Align.End, VerticalAlign = Align.Start, Visible = false });
-        _skip.Clicked += () => Conversation.Cutscene?.Skip();
+        _skip.Clicked += () =>
+        {
+            if (!Conversation.IsHeld) Conversation.Cutscene?.Skip();
+        };
         MaxWidth = conversation.Settings.BoxWidth;
     }
 
@@ -94,9 +97,14 @@ public sealed class DialogueBox : Dialog
 
     private ChoiceButton? _pointed;
 
+    private void Advance()
+    {
+        if (!Conversation.IsHeld) Conversation.Advance();
+    }
+
     internal bool TryChoose(int index)
     {
-        if (Conversation.State != ConversationState.Choosing || index >= Conversation.Choices.Count) return false;
+        if (Conversation.IsHeld || Conversation.State != ConversationState.Choosing || index >= Conversation.Choices.Count) return false;
         Conversation.Choose(index);
         return true;
     }
@@ -136,12 +144,12 @@ public sealed class DialogueBox : Dialog
 
         protected internal override void OnPointerUp(Gui gui, Vector2 position, bool inside)
         {
-            if (inside) box.Conversation.Advance();
+            if (inside) box.Advance();
         }
 
         protected internal override bool OnKey(Gui gui, GuiKey key, bool shift)
         {
-            if (key is GuiKey.Accept or GuiKey.Space) box.Conversation.Advance();
+            if (key is GuiKey.Accept or GuiKey.Space) box.Advance();
             else if (key == GuiKey.Cancel) box.OfferSkip(gui);
             // Nothing else takes the focus while a line is read.
             return key is not (GuiKey.Next or GuiKey.Prev);

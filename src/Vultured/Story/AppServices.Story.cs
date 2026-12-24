@@ -14,7 +14,7 @@ public sealed partial class AppServices
     public Cutscenes Cutscenes => Story.Cutscenes;
 
     private SceneStory? _story;
-    private SceneStory Story => _story ??= new(this, _scene, _scripts);
+    internal SceneStory Story => _story ??= new(this, _scene, _scripts);
 
 #if VULTURED_BROWSER
     internal Gui? StoryGui => Gui;

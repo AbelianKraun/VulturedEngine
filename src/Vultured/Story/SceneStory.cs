@@ -78,11 +78,56 @@ internal sealed class SceneStory
             Dialogue.Refresh();
             Subtitles.Refresh();
         }
-        Follow(nodes, time.UnscaledDelta);
-        Cutscenes.Update(time.Delta, time.UnscaledDelta);
-        Dialogue.Update(time.UnscaledDelta);
-        Subtitles.Update(time.UnscaledDelta);
+        // While a recording is shown nothing begins, ends or is forgotten.
+        var seconds = App.Time.IsHeld ? 0 : time.UnscaledDelta;
+        if (!App.Time.IsHeld) Follow(nodes, time.UnscaledDelta);
+        else
+        {
+            _prompt.Visible = false;
+            // Sounds play on, and their subtitles with them.
+            for (var index = 0; index < nodes.Count; index++)
+                if (nodes[index].Components?.Subtitles is { } subtitles) FollowTrack(nodes[index], subtitles, time.UnscaledDelta);
+        }
+        Cutscenes.Update(time.Delta, seconds);
+        Dialogue.Update(seconds);
+        Subtitles.Update(seconds);
         ShowLayer();
+    }
+
+    // ---- Rewinding ------------------------------------------------------------------------------------------------
+
+    private Node[] _beganThen = [], _doneThen = [];
+
+    /// <summary>The same object comes back while nothing about it changes.</summary>
+    public StoryMoment Moment()
+    {
+        var now = new StoryMoment(Dialogue.Variables.Moment(), Dialogue.Moment(), Copy(_began, ref _beganThen), Copy(_done, ref _doneThen));
+        return now == _moment ? _moment : _moment = now;
+
+        static Node[] Copy(HashSet<Node> nodes, ref Node[] last)
+        {
+            var same = last.Length == nodes.Count;
+            foreach (var node in last) same &= nodes.Contains(node);
+            return same ? last : last = [.. nodes];
+        }
+    }
+
+    private StoryMoment? _moment;
+
+    public void Show(StoryMoment moment)
+    {
+        Dialogue.Variables.Return(moment.Variables);
+        Dialogue.Show(moment.Talk);
+    }
+
+    /// <summary>The game goes on from a moment that <see cref="Show"/> put back.</summary>
+    public void Continue(StoryMoment moment, StoryMoment? present)
+    {
+        Dialogue.Continue(moment.Talk, present?.Talk);
+        _began.Clear();
+        _began.UnionWith(moment.Began);
+        _done.Clear();
+        _done.UnionWith(moment.Done);
     }
 
     private void ShowLayer()

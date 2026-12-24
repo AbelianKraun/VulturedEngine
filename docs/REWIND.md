@@ -43,6 +43,8 @@ Times are seconds of game since `Start`. While the past is shown, `App.Time.IsHe
 - Bodies in 3D and 2D, characters, vehicles and ragdolls, with their velocities.
 - Characters that fell or are getting up. A flinch from a hit is not kept: that moment shows the animation alone.
 - Animators with their layers, fades and parameters and the state and blend of an animator controller, sprite animators, path followers, tweens of a **Transform tween** component, navigation agents and the timeline of the scene.
+- The sculpting of the terrain, with its collision, shadows, plants and navigation, unless the terrain was resized or replaced since.
+- The dialogue variables, and the conversation with its line, its choices and how much of it was read, also when it is over by now. A **Dialogue** component with **Once** that started later may start again.
 - Breakable objects: pieces return to the object they came off.
 - Timers from `App.After` and `App.Every` of recorded nodes. A timer that ended since is back, and one that was made since is gone. A timer in real time (`unscaled: true`) stays.
 - Behaviours that implement `IRecordable`, with what they write:
@@ -59,7 +61,11 @@ public sealed class Health : Behaviour, IRecordable
 
 `Restore` runs for every moment that is shown, so it should only put values back. Other fields keep their present value.
 
-Nodes that were spawned later are hidden while an earlier moment is shown, and destroyed when the game goes on from it.
+Nodes that were spawned later are hidden while an earlier moment is shown, and destroyed when the game goes on from it. What scripts spawn while the past is shown, such as a marker, stays visible.
+
+The terrain and the dialogues go back only with a recorder of the whole scene. One that was started with nodes leaves them alone.
+
+While the past is shown the player cannot advance a dialogue or choose an answer. After `Resume` its line is not spoken again. A conversation that a cutscene holds stays with the cutscene, which does not go back.
 
 ## What does not go back
 
@@ -68,7 +74,8 @@ Nodes that were spawned later are hidden while an earlier moment is shown, and d
 | Particles, trails, decals, ground marks, weather | Stand still | Go on from the present |
 | Cloth, soft bodies, fluids, cables | Stand still | Go on from the present |
 | Sounds and music | Play on | Play on |
-| Painted and dynamic textures | Keep what was painted | Keep what was painted |
+| Painted and dynamic textures, terrain layers and holes | Keep what was painted or cut | Keep what was painted or cut |
+| Cutscenes | Stand still | Go on from the present |
 | Tweens a script started, ECS entities | Stand still | Go on from the present |
 | Nodes that were destroyed | Stay away | Do not come back |
 | `App.Time.Total` | Stands still | Goes on, it never runs back |
@@ -98,11 +105,13 @@ ghost.Ended += () => Log.Info("The ghost is home.");
 
 The camera is free unless `Cameras` is true: the player or a [virtual camera](CAMERAS.md) can look at an instant replay from elsewhere, because cameras move in real time while the game is held. With `Cameras` the main camera and the virtual cameras move as they did.
 
-A replay does not give `IRecordable` behaviours their state. A ragdoll cannot be a ghost, and the ghost of a character that fell keeps the pose of its clip: save them as a clip.
+Only one thing at a time can hold the game: a replay of the whole scene ends a rewind and another such replay that show the same nodes, and a rewind ends them too.
+
+A replay does not give `IRecordable` behaviours their state, and leaves the terrain and the dialogues as they are now; a dialogue waits while the game stands still. A ragdoll cannot be a ghost, and the ghost of a character that fell keeps the pose of its clip: save them as a clip.
 
 ## Save a recording
 
-- `App.SaveClip(recording, "Clips/crash.glb")` writes a model with one clip that has the name of the file. It is an asset like any other model: place it, and play the clip with an [Animator](ANIMATION.md) or in a cutscene. Bones that animators moved are part of the clip, and so is the fall of a character with a Ragdoll component. A **Humanoid ragdoll** becomes a model of its own, so capture it alone. Keys that a straight line between their neighbours gives to within 0.5 mm and 0.05 degrees are left out.
+- `App.SaveClip(recording, "Clips/crash.glb")` writes a model with one clip that has the name of the file. It is an asset like any other model: place it, and play the clip with an [Animator](ANIMATION.md) or in a cutscene. Bones that animators moved are part of the clip, and so is the fall of a character with a Ragdoll component. A **Humanoid ragdoll** becomes a model of its own, so capture it alone. To use the clip in an [animator controller](ANIMATOR_CONTROLLER.md), give the controller to the saved model: the engine does not move clips from one model to another. Keys that a straight line between their neighbours gives to within 0.5 mm and 0.05 degrees are left out.
 - `App.SaveReplay(recording, "Replays/lap.replay")` writes a replay file. `App.LoadReplay` reads it, and `App.Replay` plays it on the nodes with the same IDs or on `Source`. Name the file in a string literal of a script, so that an export packs it.
 - `recording.ToSequence()` gives a timeline for `Scene.Timeline`.
 
@@ -132,7 +141,7 @@ One minute at 60 steps a second takes:
 | The same with 100 more nodes that never stop | 10.6 MB |
 | 20 nodes that never stop | 1.0 MB |
 
-So 32 MB hold about 3 minutes of the third scene and more than 5 of the second. Set `Seconds` for that much. `Recorder.Bytes` tells what a recording takes now. The two seconds unpacked for the picture come on top. Recording the 1,200 nodes of the third scene took 0.13 to 0.14 ms a step, in three runs of a Release build on a desktop computer that was busy with other work. To need less, name the nodes that matter in `Start`, or record every other step with `StepInterval = 2`: nodes are blended between frames.
+So 32 MB hold about 3 minutes of the third scene and more than 5 of the second. Set `Seconds` for that much. `Recorder.Bytes` tells what a recording takes now. The two seconds unpacked for the picture come on top. Recording the 1,200 nodes of the third scene took 0.13 to 0.14 ms a step, in three runs of a Release build on a desktop computer that was busy with other work. Each spawn or destruction starts a new complete frame with a list of the nodes, which takes about 70 KB in a scene of 1,000 nodes. A game that fires ten shots a second there and removes them again keeps about 20 seconds in 32 MB. Sculpting takes 4 KB for each 32 by 32 samples that a frame changes. To need less, name the nodes that matter in `Start`, or record every other step with `StepInterval = 2`: nodes are blended between frames.
 
 ## In the browser
 

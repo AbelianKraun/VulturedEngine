@@ -193,6 +193,34 @@ public sealed class RecorderTests : IDisposable
     }
 
     [Fact]
+    public void A_node_from_the_pool_is_another_one_each_time()
+    {
+        App.Prefabs.Register("spark", new Node("Spark"));
+        App.Recorder.Start();
+        var first = App.Prefabs.Spawn("spark", new Vector3(1, 0, 0));
+        Run(10);
+        App.Prefabs.Despawn(first);
+        Run(10);
+        var later = App.Prefabs.Spawn("spark", new Vector3(9, 0, 0));
+        Assert.Same(first, later);
+        Run(10);
+        App.Recorder.Seek(5 * Frame);
+        Assert.False(later.Visible);
+        Near(new(9, 0, 0), later.Transform.Position);
+        // What scripts add while they look back is of now.
+        var marker = Add("Marker", default);
+        App.Recorder.Seek(6 * Frame);
+        Assert.True(marker.Visible);
+        App.Recorder.Cancel();
+        Assert.True(later.Visible && marker.Visible);
+        Run(1);
+        App.Recorder.Seek(5 * Frame);
+        App.Recorder.Resume();
+        Assert.Null(later.Parent);
+        Assert.Null(marker.Parent);
+    }
+
+    [Fact]
     public void Timers_and_the_state_of_behaviours_go_back_with_their_nodes()
     {
         var player = Add("Player", default);
@@ -496,6 +524,38 @@ public sealed class RecorderTests : IDisposable
         player.Seek(200f / 60);
         player.Evaluate();
         Assert.InRange(copy.Find("Head")!.WorldMatrix.Translation.Y, 0, 0.45f);
+
+        // A state machine plays it, and a step of a cutscene asks for it and waits until the figure lies.
+        App.Destroy(node);
+        copy.Transform.Position = new(4, 0, 0);
+        App.Spawn(copy);
+        var stunt = new AnimatorSettings().Create(ModelInstance.Bind(saved, copy), new AnimatorController
+        {
+            Parameters = [new() { Name = "trip", Kind = AnimatorParameterKind.Trigger }],
+            Base = new()
+            {
+                States = [new() { Name = "Stand", Clip = "fall", Speed = 0 }, new() { Name = "Fall", Clip = "fall", Loop = false }, new() { Name = "Lie" }],
+                Transitions = [new() { From = "Stand", To = "Fall", Duration = 0, Conditions = [new() { Parameter = "trip", Is = AnimatorComparison.On }] },
+                    new() { From = "Fall", To = "Lie", ExitTime = 1, Duration = 0 }],
+            },
+        });
+        App.SetAnimator(copy, stunt);
+        Run(5);
+        Assert.Equal("Stand", stunt.StateMachine!.State);
+        var before = App.Problems.All.Count;
+        var film = App.Cutscenes.Play(new CutsceneSettings
+        {
+            Steps = [new() { Action = CutsceneAction.Parameter, Parameter = "trip", State = "Fall" }, new() { Action = CutsceneAction.Parameter, State = "Lie" }],
+        }, copy);
+        Run(60);
+        Assert.Equal(("Fall", false), (stunt.StateMachine.State, film.IsOver));
+        Run(170);
+        Assert.Equal(("Lie", true), (stunt.StateMachine.State, film.IsOver));
+        Assert.Equal(before, App.Problems.All.Count);
+        // Skipping goes straight to the state.
+        stunt.StateMachine.Play("Stand");
+        App.Cutscenes.Play(new CutsceneSettings { Steps = [new() { Action = CutsceneAction.Parameter, Parameter = "trip", State = "Lie" }] }, copy).Skip();
+        Assert.Equal("Lie", stunt.StateMachine.State);
     }
 
     private Node Character(out Animator animator, AnimatorController? controller = null)
@@ -683,6 +743,82 @@ public sealed class RecorderTests : IDisposable
         var height = ball.Transform.Position.Y;
         Run(30);
         Assert.True(ball.Transform.Position.Y < height - 0.5f);
+    }
+
+    [PhysXFact]
+    public void A_replay_in_place_leaves_a_kinematic_body_as_it_was()
+    {
+        var lift = Add("Lift", default, new() { Body = new() { Motion = BodyMotion.Kinematic, BoxSize = Vector3.One } });
+        App.Recorder.Start(lift);
+        for (var frame = 0; frame < 30; frame++)
+        {
+            lift.Transform.Position = new(0, frame * 0.1f, 0);
+            Run(1);
+        }
+        var recording = App.Recorder.Capture();
+        // A node that appears makes the engine look everything up again, in the middle of the replay.
+        App.Replay(recording, new() { Mode = ReplayMode.InPlace });
+        Run(5);
+        Add("Spark", default);
+        Run(60);
+        Assert.True(App.GetBody(lift)!.IsKinematic);
+        lift.Transform.Position = new(0, 9, 0);
+        Run(2);
+        Near(new(0, 9, 0), App.GetBody(lift)!.Position);
+    }
+
+    [PhysXFact]
+    public void A_replay_that_cannot_begin_leaves_the_game_running_and_no_ghosts()
+    {
+        var box = Box("Box", new(0, 50, 0));
+        App.Recorder.Start(box);
+        Run(20);
+        var recording = App.Recorder.Capture();
+        Assert.ThrowsAny<ArgumentException>(() => App.Replay(recording, new() { Parent = new Node("Nowhere") }));
+        Assert.DoesNotContain(_scene.Root.Children, static node => node.Name.Contains("ghost"));
+        Assert.False(App.Time.IsHeld);
+
+        // Another vehicle than the one that drove has other wheels and gears, so the replay moves it without them.
+        var car = Add("Car", new(5, 1, 0), Car(VehicleBackend.PhysX));
+        App.Recorder.Start(car);
+        Run(20);
+        var drive = App.Recorder.Capture();
+        var other = Add("Other", new(5, 1, 9), Car(VehicleBackend.Raycast));
+        foreach (var mode in new[] { ReplayMode.WholeScene, ReplayMode.InPlace })
+        {
+            var replay = App.Replay(drive, new() { Mode = mode, Source = other });
+            Run(5);
+            Near(drive.PoseAt(0, replay.Cursor)!.Value.Position, other.Transform.Position, 0.05f);
+            replay.Stop();
+            Assert.False(App.Time.IsHeld);
+        }
+
+        static NodeComponents Car(VehicleBackend backend) =>
+            new() { Vehicle = new() { Backend = backend, ProceduralBody = false, EngineSound = false, PlayerControlled = false, FollowCamera = false } };
+    }
+
+    [PhysXFact]
+    public void Two_that_hold_the_game_give_way_to_each_other()
+    {
+        var ball = Box("Ball", new(0, 60, 0));
+        App.Recorder.Start();
+        Run(90);
+        var recording = App.Recorder.Capture(0, 0.5);
+        var present = ball.Transform.Position;
+        var speed = App.GetBody(ball)!.LinearVelocity;
+
+        var first = App.Replay(recording, new() { Mode = ReplayMode.WholeScene });
+        Run(5);
+        var second = App.Replay(recording, new() { Mode = ReplayMode.WholeScene, Speed = 0.5f });
+        Assert.False(first.Playing);
+        App.Recorder.Seek(0.2);
+        Assert.False(second.Playing);
+        var third = App.Replay(recording, new() { Mode = ReplayMode.WholeScene });
+        Assert.Equal(RecorderState.Recording, App.Recorder.State);
+        third.Stop();
+        Assert.False(App.Time.IsHeld);
+        Near(present, ball.Transform.Position, 0.5f);
+        Near(speed, App.GetBody(ball)!.LinearVelocity, 1e-3f);
     }
 
     [Fact]

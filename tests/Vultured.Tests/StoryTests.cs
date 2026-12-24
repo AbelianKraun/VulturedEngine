@@ -137,6 +137,62 @@ public sealed class StoryTests
     }
 
     [Fact]
+    public void A_rewind_takes_the_conversation_its_line_and_the_variables_back()
+    {
+        using var stage = new Stage();
+        var guard = stage.Add("Guard", new() { Dialogue = new() { Asset = "talk.dialogue", Trigger = DialogueTrigger.Appear, Once = true, CharactersPerSecond = 20 } });
+        var (dialogue, recorder) = (stage.App.Dialogue, stage.App.Recorder);
+        recorder.Start();
+        stage.Run(0.3f);
+        var talk = dialogue.Current!;
+        var (read, early) = (talk.ShownCharacters, recorder.End);
+        Assert.InRange(read, 3, 9);
+        talk.Advance();
+        stage.Step();
+        var choosing = recorder.End;
+        talk.Choose(0);
+        stage.Run(0.1f);
+        Assert.Equal((0, "Pass."), (dialogue.Variables["coins"].Number, talk.Line!.Text));
+        talk.Advance();
+        talk.Advance();
+        stage.Run(0.1f);
+        Assert.True(talk.IsOver);
+        Assert.Null(dialogue.Box);
+
+        var ended = 0;
+        dialogue.Ended += _ => ended++;
+        recorder.Seek(choosing);
+        stage.Step();
+        Assert.Equal((ConversationState.Choosing, "Halt! 3 coins.", 3), (dialogue.Current!.State, talk.Line!.Text, dialogue.Variables["coins"].Number));
+        Assert.NotNull(dialogue.Box);
+        // The player only looks.
+        stage.Press(GuiKey.Accept);
+        Assert.Equal(ConversationState.Choosing, talk.State);
+        recorder.Cancel();
+        Assert.True(talk.IsOver && dialogue.Current is null);
+        Assert.Equal(0, dialogue.Variables["coins"].Number);
+
+        stage.Step();
+        recorder.Seek(early);
+        recorder.Resume();
+        Assert.InRange(talk.ShownCharacters, read - 1, read);
+        stage.Run(1);
+        Assert.True(talk.IsRevealed);
+        talk.Choose(0);
+        Assert.Equal((0, "Pass."), (dialogue.Variables["coins"].Number, talk.Line!.Text));
+        stage.Run(0.1f);
+        Assert.Equal(0, ended);
+
+        // Before it began: the talk of now is gone, and begins again by itself though it is said only once.
+        recorder.Seek(recorder.Begin);
+        recorder.Resume();
+        stage.Run(0.1f);
+        var again = dialogue.Current!;
+        Assert.Equal((guard, "Halt! 3 coins."), (again.Owner, again.Line!.Text));
+        Assert.InRange(again.ShownCharacters, 1, 3);
+    }
+
+    [Fact]
     public void A_script_starts_a_talk_reads_and_sets_its_variables_and_hears_its_events()
     {
         using var stage = new Stage();

@@ -54,6 +54,16 @@ public sealed class TerrainSculpt
         return ReferenceEquals(left, right) || left is not null && right is not null && left.SameText(right);
     }
 
+    /// <summary>About how many bytes the tiles take that <paramref name="before"/> does not have.</summary>
+    internal static int NewBytes(TerrainSculpt? before, TerrainSculpt? now)
+    {
+        if (now is null || ReferenceEquals(before, now)) return 0;
+        var bytes = now._tiles.Length * 8;
+        for (var tile = 0; tile < now._tiles.Length; tile++)
+            if (now._tiles[tile] is { } held && (before is null || before.Samples != now.Samples || before._tiles[tile] != held)) bytes += TileSide * TileSide * sizeof(int) + 64;
+        return bytes;
+    }
+
     /// <summary>A tile as the scene file holds it, a string in quotes, or null where nothing changed. The same object each time.</summary>
     internal string? Json(int tile) => _tiles[tile]?.Json;
 

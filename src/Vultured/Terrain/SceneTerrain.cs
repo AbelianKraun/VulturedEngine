@@ -147,6 +147,9 @@ public sealed class SceneTerrain
         if (rebase) Edit(TerrainSculpt.Between(Ground.Heightfield, field));
     }
 
+    /// <summary>Goes back to the sculpting of an earlier moment on the same ground.</summary>
+    internal void Return(TerrainSculpt? sculpt) => Edit(sculpt);
+
     private void Edit(TerrainSculpt? next)
     {
         var field = Ground.Heightfield;

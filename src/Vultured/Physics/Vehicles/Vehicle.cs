@@ -278,14 +278,15 @@ public sealed class Vehicle : IDisposable
 
     private void OnStepping(float dt)
     {
-        if (Body.IsDestroyed) return;
+        // A kinematic chassis, as while a replay moves it, takes no forces: its wheels stand as they are.
+        if (Body.IsDestroyed || Body.IsKinematic) return;
         ApplyChassisChanges();
         _simulation.Step(dt);
     }
 
     private void OnStepped(float dt)
     {
-        if (Body.IsDestroyed) return;
+        if (Body.IsDestroyed || Body.IsKinematic) return;
         _simulation.AfterStep(dt);
         for (var i = 0; i < _wheels.Length; i++)
         {

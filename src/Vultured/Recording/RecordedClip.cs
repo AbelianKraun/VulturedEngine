@@ -49,9 +49,9 @@ internal sealed class RecordedClip
     private AnimationClip Clip(string name, IReadOnlyDictionary<Node, int> ids, Vector3 origin)
     {
         var channels = new List<AnimationChannel>();
-        foreach (var (id, node) in _nodes)
+        foreach (var (id, poses) in _recording.Poses(_nodes.Keys.Where(id => ids.ContainsKey(_nodes[id]))))
         {
-            if (!ids.TryGetValue(node, out var target) || _recording.Poses(id) is not { } poses) continue;
+            var (node, target) = (_nodes[id], ids[_nodes[id]]);
             // The topmost nodes carry what the nodes above them do.
             if (_roots.Contains(node))
             {

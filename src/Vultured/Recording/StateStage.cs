@@ -6,6 +6,7 @@ internal sealed class StateStage(AppServices app, Scene scene, RecorderHost host
     private readonly List<StateSubject> _order = [];
     private readonly Dictionary<Node, StateSubject> _subjects = [];
     private readonly List<StateSlot> _slots = [];
+    private readonly Dictionary<Node, StateNode> _known = [];
     private Node[] _roots = [];
     private long _edits = -1;
     private int _ghosts = -1;
@@ -81,14 +82,25 @@ internal sealed class StateStage(AppServices app, Scene scene, RecorderHost host
         _changed = false;
         var numbers = new Dictionary<Node, int>(_order.Count);
         var nodes = new StateNode[_order.Count];
+        var made = 0;
         for (var index = 0; index < nodes.Length; index++)
         {
             var node = _order[index].Node;
             numbers.Add(node, index);
-            nodes[index] = new(node.Id, node.Name, node.Parent is { } parent && parent != scene.Root && numbers.TryGetValue(parent, out var above) ? above : -1, node, node.Parent, node.Transient);
+            var entry = new StateNode(node.Id, node.Name, node.Parent is { } parent && parent != scene.Root && numbers.TryGetValue(parent, out var above) ? above : -1, node, node.Parent, node.Transient);
+            // Most nodes are as they were, and layouts share what describes them.
+            if (_known.TryGetValue(node, out var known) && known == entry) entry = known;
+            else made++;
+            nodes[index] = entry;
         }
-        return same && _layout!.Nodes.AsSpan().SequenceEqual(nodes) ? _layout : _layout = new(nodes, [.. _slots], state.Count);
+        if (same && _layout!.Nodes.AsSpan().SequenceEqual(nodes)) return _layout;
+        _known.Clear();
+        foreach (var entry in nodes) _known.Add(entry.Live!, entry);
+        return _layout = new(nodes, [.. _slots], state.Count, made);
     }
+
+    /// <summary>Whether some node counts for both.</summary>
+    public bool Meets(StateStage other) => Roots is null || other.Roots is null || Roots.Any(other.Covers) || other.Roots.Any(Covers);
 }
 
 /// <summary>A moment of a recording: a frame, and how far on the way to the one after it.</summary>

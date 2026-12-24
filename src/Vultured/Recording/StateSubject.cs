@@ -286,10 +286,10 @@ internal sealed class StateSubject
                 if ((parts & StateParts.Bodies) != 0) PlaceBody();
                 break;
 #if !VULTURED_BROWSER
-            case StateKind.Vehicle when _vehicle is { Body.IsDestroyed: false } && (parts & StateParts.Bodies) != 0:
+            case StateKind.Vehicle when _vehicle is { Body.IsDestroyed: false } && (parts & StateParts.Bodies) != 0 && Fits(slot):
                 _vehicle.Read(state);
                 break;
-            case StateKind.Ragdoll when _ragdoll is { IsDisposed: false } && (parts & StateParts.Bodies) != 0:
+            case StateKind.Ragdoll when _ragdoll is { IsDisposed: false } && (parts & StateParts.Bodies) != 0 && Fits(slot):
                 _ragdoll.Show(state, after, blend);
                 break;
 #endif
@@ -336,7 +336,7 @@ internal sealed class StateSubject
                 if ((flags & 1) != 0) body.Sleep();
                 else body.WakeUp();
                 break;
-            case StateKind.Ragdoll when _ragdoll is { IsDisposed: false }:
+            case StateKind.Ragdoll when _ragdoll is { IsDisposed: false } && Fits(slot):
                 _ragdoll.Continue(state, _app.Time.Total);
                 break;
 #endif
@@ -385,13 +385,41 @@ internal sealed class StateSubject
         }
     }
 
-    /// <summary>Takes a body from the simulation for as long as a recording moves it.</summary>
-    public void Pin(bool pinned)
+    /// <summary>
+    /// Takes a body that the simulation moves from it, for as long as a recording moves it. Returns what gives it back, or
+    /// null when there is no such body.
+    /// </summary>
+    public Action? Pin()
     {
 #if !VULTURED_BROWSER
-        if (Moving is { } body) body.IsKinematic = pinned;
+        if (Moving is { IsKinematic: false } body)
+        {
+            body.IsKinematic = true;
+            return () =>
+            {
+                if (!body.IsDestroyed) body.IsKinematic = false;
+            };
+        }
 #endif
+        return null;
     }
+
+#if !VULTURED_BROWSER
+    private int _size;
+
+    /// <summary>Whether a slot has as many words as the vehicle or ragdoll here writes: another backend or limb is not the one that was recorded.</summary>
+    private bool Fits(StateSlot slot)
+    {
+        if (_size == 0)
+        {
+            var state = new RecordWriter(new());
+            if (slot.Kind == StateKind.Vehicle) _vehicle!.Write(state);
+            else _ragdoll!.Write(state);
+            _size = state.Count;
+        }
+        return _size == slot.Length;
+    }
+#endif
 
     private static (Vector3, Quaternion, Vector3, Flags) Transform(RecordReader state) =>
         (state.ReadVector3(), state.ReadQuaternion(), state.ReadVector3(), (Flags)state.ReadInt());

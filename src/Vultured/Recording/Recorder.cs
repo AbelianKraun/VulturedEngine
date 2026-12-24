@@ -34,9 +34,10 @@ public enum RecorderState
 /// <see cref="Resume"/> lets the game go on from the moment that is shown.
 /// </summary>
 /// <remarks>
-/// Particles, trails, sounds, painted textures, cloth, soft bodies, fluids, cables, weather, decals, ground marks and tweens
-/// that scripts start do not go back. They stand still while the past is shown, except for sounds, which play on, and go on
-/// from the present. Nodes that were destroyed since do not come back.
+/// A recorder of the whole scene also takes the sculpting of the terrain back, the dialogue variables and the conversation with
+/// its line. Particles, trails, sounds, painted textures and terrain layers, terrain holes, cloth, soft bodies, fluids, cables,
+/// weather, decals, ground marks, cutscenes and tweens that scripts start do not go back. They stand still while the
+/// past is shown, except for sounds, which play on, and go on from the present. Nodes that were destroyed since do not come back.
 /// </remarks>
 public sealed class Recorder : IDisposable
 {
@@ -45,7 +46,7 @@ public sealed class Recorder : IDisposable
     private readonly RecordWriter _state;
     private readonly StateLog _log = new();
     private StateStage _stage;
-    private (StateLayout Layout, int[] Words)? _present;
+    private (StateLayout Layout, int[] Words, SceneMoment? Scene)? _present;
     private float _step = 1f / 60;
     private int _untilNext;
     private bool _recording;
@@ -139,9 +140,12 @@ public sealed class Recorder : IDisposable
         if (_log.Empty) _step = seconds;
         _untilNext = Settings.StepInterval - 1;
         var layout = Take();
-        _log.Append(layout, _state.Words, _log.Empty ? 0 : _log.Last + 1);
+        _log.Append(layout, _state.Words, _log.Empty ? 0 : _log.Last + 1, Scene());
         _log.Trim(Settings.Budget, (long)Math.Ceiling(Settings.Seconds / FrameSeconds) + 1);
     }
+
+    /// <summary>What belongs to no node goes back only with all of them.</summary>
+    private SceneMoment? Scene() => _stage.Roots is null ? SceneMoment.Of(_host.App) : null;
 
     private StateLayout Take() => _stage.Take(_state, state =>
     {
@@ -178,8 +182,9 @@ public sealed class Recorder : IDisposable
         ObjectDisposedException.ThrowIf(IsDisposed, this);
         if (_log.Empty) return false;
         if (_present is not null) return true;
+        _host.GiveWay(_stage);
         var layout = Take();
-        _present = (layout, _state.Words.ToArray());
+        _present = (layout, _state.Words.ToArray(), Scene());
         (_cursor, _waits) = (End, false);
         _host.App.Time.Hold();
         RewindStarted?.Invoke();
@@ -201,6 +206,8 @@ public sealed class Recorder : IDisposable
     private void Show()
     {
         var moment = new StateMoment(_log, CursorFrame);
+        // First, since ground that moves takes along what stands on it.
+        _log.SceneAt(moment.Frame)?.Show(_host.App);
         Place(moment.Layout);
         moment.Show(index => Live(moment.Layout.Nodes[index]), _names, StateParts.Shown);
         Clock(moment, restore: false);
@@ -215,8 +222,11 @@ public sealed class Recorder : IDisposable
             if (node is { Live: { Parent: { } parent } live, Above: { } above } && live.Id == node.Id && parent != above && _host.InScene(live) && _host.InScene(above)
                 && above != live && !RecorderHost.IsBelow(above, live)) above.Add(live);
         foreach (var subject in _stage.Subjects)
-            if (!layout.Live.Contains(subject.Node) && (subject.Parent is not { } above || layout.Live.Contains(above.Node))) subject.Node.Visible = false;
+            if (CameLater(subject.Node, layout) && (subject.Parent is not { } above || layout.Has(above.Node))) subject.Node.Visible = false;
     }
+
+    /// <summary>Whether the game had made a node by the time it stopped, but not by the moment of a layout. What scripts make while it stands still is of now.</summary>
+    private bool CameLater(Node node, StateLayout layout) => !layout.Has(node) && _present is { } present && present.Layout.Has(node);
 
     private void Clock(StateMoment moment, bool restore)
     {
@@ -237,13 +247,15 @@ public sealed class Recorder : IDisposable
     /// </summary>
     public void Resume()
     {
-        if (_present is null) return;
+        if (_present is not { } present) return;
         var back = End - _cursor;
         // Not a hair before the frame that Seek was asked for.
         var frame = Math.Clamp((long)Math.Floor(CursorFrame + 1e-6), _log.First, _log.Last);
         var moment = new StateMoment(_log, frame);
+        var scene = _log.SceneAt(frame);
+        scene?.Show(_host.App);
         Place(moment.Layout);
-        foreach (var node in _stage.Subjects.Select(static subject => subject.Node).Where(node => !moment.Layout.Live.Contains(node)).ToArray())
+        foreach (var node in _stage.Subjects.Select(static subject => subject.Node).Where(node => CameLater(node, moment.Layout)).ToArray())
         {
             if (!_host.InScene(node) || _host.Scene.Breakables.RemoveDebris(node)) continue;
             if (node.Transient) node.Visible = true;
@@ -252,6 +264,7 @@ public sealed class Recorder : IDisposable
         moment.Show(index => Live(moment.Layout.Nodes[index]), _names, StateParts.Shown);
         moment.Continue(index => Live(moment.Layout.Nodes[index]), _names);
         Clock(moment, restore: true);
+        if (scene is not null) _host.App.Story.Continue(scene.Story, present.Scene?.Story);
         _log.Cut(frame);
         Release(back);
     }
@@ -261,6 +274,7 @@ public sealed class Recorder : IDisposable
     {
         if (_present is not { } present) return;
         var moment = new StateMoment(present.Layout, present.Words);
+        present.Scene?.Show(_host.App);
         Place(present.Layout);
         moment.Show(index => Live(present.Layout.Nodes[index]), _names, StateParts.Shown);
         moment.Continue(index => Live(present.Layout.Nodes[index]), _names);
@@ -292,6 +306,12 @@ public sealed class Recorder : IDisposable
 
         long Frame(double seconds) => double.IsFinite(seconds) ? Math.Clamp((long)Math.Round(seconds / FrameSeconds), _log.First, _log.Last)
             : throw new ArgumentException("A moment must be a finite number of seconds.");
+    }
+
+    /// <summary>Ends the rewind when it shows nodes that something else is about to hold.</summary>
+    internal void GiveWay(StateStage next)
+    {
+        if (_present is not null && _stage != next && _stage.Meets(next)) Cancel();
     }
 
     internal void Close()

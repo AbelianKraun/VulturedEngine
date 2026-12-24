@@ -21,16 +21,27 @@ internal readonly record struct StateSlot(StateKind Kind, int Node, int Offset, 
 internal sealed record StateNode(Guid Id, string Name, int Parent, Node? Live, Node? Above, bool IsMade);
 
 /// <summary>What the words of a frame mean. Frames share it until something appears, goes or changes its size.</summary>
-internal sealed class StateLayout(StateNode[] nodes, StateSlot[] slots, int words)
+/// <param name="own">How many of the nodes no earlier layout describes, or null for all.</param>
+internal sealed class StateLayout(StateNode[] nodes, StateSlot[] slots, int words, int? own = null)
 {
     public StateNode[] Nodes { get; } = nodes;
     public StateSlot[] Slots { get; } = slots;
     public int Words { get; } = words;
     /// <summary>About how many bytes it takes in memory.</summary>
-    public int Bytes => Nodes.Length * 72 + Slots.Length * 32;
+    public int Bytes => Nodes.Length * 8 + Slots.Length * 24 + (own ?? Nodes.Length) * 64;
 
     public HashSet<Guid> Ids => field ??= [.. Nodes.Select(static node => node.Id)];
-    public HashSet<Node> Live => field ??= [.. Nodes.Select(static node => node.Live).OfType<Node>()];
+
+    private Dictionary<Node, Guid> Live => field ??= Nodes.Where(static node => node.Live is not null).ToDictionary(static node => node.Live!, static node => node.Id);
+
+    /// <summary>Whether a node was there. One that went to a pool and came back is another, which its ID tells.</summary>
+    public bool Has(Node node) => Live.TryGetValue(node, out var id) && id == node.Id;
+
+    private Dictionary<Guid, int> Transforms => field ??= Enumerable.Range(0, Slots.Length).Where(slot => Slots[slot].Kind == StateKind.Transform)
+        .ToDictionary(slot => Nodes[Slots[slot].Node].Id);
+
+    /// <summary>Where the transform of a node is, or null when it has none here.</summary>
+    public StateSlot? TransformOf(Guid id) => Transforms.TryGetValue(id, out var slot) ? Slots[slot] : null;
 }
 
 /// <summary>
@@ -52,12 +63,15 @@ internal sealed class StateLog(int keyInterval = StateLog.DefaultKeyInterval)
         public int Length;
         public List<int> Ends { get; } = [];
         public bool Closed;
-        public int Bytes => Data.Length + Ends.Count * 4;
+        /// <summary>What the scene had besides its nodes, from which frame on, and the memory that takes.</summary>
+        public List<(long Frame, SceneMoment Scene, int Bytes)> Scenes { get; } = [];
+        public int Bytes => Data.Length + Ends.Count * 4 + Scenes.Sum(static entry => entry.Bytes);
     }
 
     private readonly List<Segment> _segments = [];
     // The last two frames written, for the next prediction.
     private int[] _last = [], _before = [];
+    private SceneMoment? _scene;
     private readonly (Segment? Segment, int Count, int[][] Frames)[] _read = [(null, 0, []), (null, 0, [])];
     private int _readNext;
 
@@ -70,7 +84,7 @@ internal sealed class StateLog(int keyInterval = StateLog.DefaultKeyInterval)
     public long Bytes { get; private set; }
 
     /// <summary>Adds the frame after <see cref="Last"/>, or any first one.</summary>
-    public void Append(StateLayout layout, ReadOnlySpan<int> words, long frame)
+    public void Append(StateLayout layout, ReadOnlySpan<int> words, long frame, SceneMoment? scene = null)
     {
         if (!Empty && frame != Last + 1) throw new InvalidOperationException("The frames of a recording follow each other.");
         var segment = Empty ? null : _segments[^1];
@@ -81,8 +95,13 @@ internal sealed class StateLog(int keyInterval = StateLog.DefaultKeyInterval)
             _segments.Add(segment = new(layout, frame));
             if (_last.Length != layout.Words) (_last, _before) = (new int[layout.Words], new int[layout.Words]);
         }
-        var before = segment.Bytes;
+        var before = segment.Length > 0 ? segment.Bytes : 0;
         Encode(segment, words);
+        if (scene is not null && (segment.Scenes.Count == 0 || segment.Scenes[^1].Scene != scene))
+        {
+            segment.Scenes.Add((frame, scene, scene.Bytes(_scene)));
+            _scene = scene;
+        }
         Bytes += segment.Bytes - before;
     }
 
@@ -160,6 +179,9 @@ internal sealed class StateLog(int keyInterval = StateLog.DefaultKeyInterval)
         return frames[frame - segment.First];
     }
 
+    /// <summary>What the scene had besides its nodes at a frame, or null when nobody kept it.</summary>
+    public SceneMoment? SceneAt(long frame) => Find(frame)?.Scenes.FindLast(entry => entry.Frame <= frame).Scene;
+
     private Segment? Find(long frame)
     {
         var (low, high) = (0, _segments.Count - 1);
@@ -234,6 +256,7 @@ internal sealed class StateLog(int keyInterval = StateLog.DefaultKeyInterval)
         var count = (int)(last - segment.First + 1);
         segment.Ends.RemoveRange(count, segment.Count - count);
         segment.Length = segment.Ends[^1];
+        segment.Scenes.RemoveAll(entry => entry.Frame > last);
         Array.Resize(ref segment.Data, segment.Length);
         Bytes += segment.Bytes - before;
         for (var index = 0; index < _read.Length; index++)
@@ -243,7 +266,7 @@ internal sealed class StateLog(int keyInterval = StateLog.DefaultKeyInterval)
     public void Clear()
     {
         _segments.Clear();
-        Bytes = 0;
+        (Bytes, _scene) = (0, null);
         _read[0] = _read[1] = default;
     }
 

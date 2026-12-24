@@ -86,6 +86,16 @@ internal sealed class RecorderHost : IDisposable
 
     public void Forget(Replay replay) => _replays.Remove(replay);
 
+    /// <summary>
+    /// Ends what shows another moment of the nodes of <paramref name="stage"/> while the game stands still. Two would each take
+    /// the picture of the other for the present, and the one that ends last would leave the game there.
+    /// </summary>
+    public void GiveWay(StateStage stage)
+    {
+        foreach (var recorder in _recorders.ToArray()) recorder.GiveWay(stage);
+        foreach (var replay in _replays.ToArray()) replay.GiveWay(stage);
+    }
+
     public bool IsGhost(Node node) => _ghosts.Contains(node);
 
     public void SetGhost(Node node, bool ghost)

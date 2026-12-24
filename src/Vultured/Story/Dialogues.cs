@@ -18,6 +18,9 @@ public sealed class Dialogues
     private readonly ScriptEvent<DialogueBox> _built = new();
     private DialogueBox? _box;
     private Subtitle? _subtitle;
+    private SpokenLine? _subtitled;
+    /// <summary>A conversation that is over by now, while the past in which it goes on is shown.</summary>
+    private Conversation? _revived;
 
     internal Dialogues(SceneStory story)
     {
@@ -127,16 +130,47 @@ public sealed class Dialogues
 
     internal void RaiseLine(Conversation conversation)
     {
-        _subtitle?.Hide();
-        _subtitle = null;
-        if (conversation is { Settings.Presentation: DialoguePresentation.Subtitles, Line: { } line })
-        {
-            _subtitle = _story.Subtitles.Show(line.Text, float.PositiveInfinity, line.Speaker, line.Color);
-            // Without a voice the text is all there is of the line, so the player's setting does not hide it.
-            _subtitle.Always = line.Source.Voice is null;
-        }
+        ShowSubtitle(conversation);
         SyncBox();
         _line.Raise(conversation);
+    }
+
+    private void ShowSubtitle(Conversation? conversation)
+    {
+        _subtitle?.Hide();
+        (_subtitle, _subtitled) = (null, conversation?.Line);
+        if (conversation is not { Settings.Presentation: DialoguePresentation.Subtitles, Line: { } line }) return;
+        _subtitle = _story.Subtitles.Show(line.Text, float.PositiveInfinity, line.Speaker, line.Color);
+        // Without a voice the text is all there is of the line, so the player's setting does not hide it.
+        _subtitle.Always = line.Source.Voice is null;
+    }
+
+    /// <summary>The conversation going on, for a recorder. One of a cutscene stays with it, and cutscenes do not go back.</summary>
+    internal TalkMoment? Moment() => Current is { Cutscene: null } talk ? talk.Moment() : null;
+
+    /// <summary>Shows the conversation of a moment, or none. The one of now only steps aside until <see cref="Continue"/>.</summary>
+    internal void Show(TalkMoment? moment)
+    {
+        if (Current?.Cutscene is not null) return;
+        if (Current != moment?.Talk)
+        {
+            if (_revived is not null) _revived.Drop();
+            else Current?.HoldVoice();
+            _revived = moment?.Talk is { IsOver: true } over ? over : null;
+        }
+        Current = moment?.Talk;
+        moment?.Talk.Show(moment);
+        if (Current?.Line != _subtitled) ShowSubtitle(Current);
+        SyncBox();
+    }
+
+    /// <summary>The game goes on from a moment that <see cref="Show"/> put back.</summary>
+    /// <param name="present">Where the conversation stood when the game was stopped.</param>
+    internal void Continue(TalkMoment? moment, TalkMoment? present)
+    {
+        _revived = null;
+        if (present?.Talk is { } later && later != Current) later.Drop();
+        if (moment is not null && Current == moment.Talk) Current.Continue(moment);
     }
 
     internal void RaiseChoices(Conversation conversation)
@@ -163,8 +197,7 @@ public sealed class Dialogues
     internal void End(Conversation conversation, bool quiet)
     {
         if (Current == conversation) Current = null;
-        _subtitle?.Hide();
-        _subtitle = null;
+        ShowSubtitle(null);
         SyncBox();
         if (!quiet) _ended.Raise(conversation);
     }

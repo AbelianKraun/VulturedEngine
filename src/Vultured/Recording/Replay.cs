@@ -49,12 +49,13 @@ public sealed class Replay
 {
     private readonly RecorderHost _host;
     private readonly ReplaySettings _settings;
-    private readonly StateStage _stage;
+    private readonly StateStage _stage = null!;
     private readonly RecordWriter? _presentState;
     private readonly (StateLayout Layout, int[] Words)? _present;
     private readonly Dictionary<Guid, Node> _nodes = [];
     private readonly List<Node> _roots = [];
-    private readonly HashSet<StateSubject> _pinned = [];
+    private readonly List<Node> _ghosts = [];
+    private readonly List<Action> _pinned = [];
     private float _speed;
     private double _cursor;
     private bool _started, _waits;
@@ -66,18 +67,30 @@ public sealed class Replay
         if (_roots.Count == 0)
             throw new ArgumentException(settings.Source is null ? "None of the recorded nodes is in the scene. Name a node to play on with ReplaySettings.Source."
                 : "The node to play on is not in the scene.", nameof(settings));
-        if (settings.Mode == ReplayMode.Ghost) MakeGhosts();
-        _stage = new(host.App, host.Scene, host) { Roots = [.. _roots], Ghosts = settings.Mode == ReplayMode.Ghost };
-        if (settings.Mode == ReplayMode.WholeScene)
+        try
         {
-            _presentState = new(new());
-            var layout = _stage.Take(_presentState, static _ => { });
-            _present = (layout, _presentState.Words.ToArray());
-            host.App.Time.Hold();
+            if (settings.Mode == ReplayMode.Ghost) MakeGhosts();
+            _stage = new(host.App, host.Scene, host) { Roots = [.. _roots], Ghosts = settings.Mode == ReplayMode.Ghost };
+            if (settings.Mode == ReplayMode.WholeScene)
+            {
+                host.GiveWay(_stage);
+                _presentState = new(new());
+                var layout = _stage.Take(_presentState, static _ => { });
+                _present = (layout, _presentState.Words.ToArray());
+                host.App.Time.Hold();
+            }
+            if (settings.Mode == ReplayMode.InPlace)
+                foreach (var subject in _stage.Subjects)
+                    if (_nodes.ContainsValue(subject.Node) && subject.Pin() is { } release) _pinned.Add(release);
+            _cursor = _speed < 0 ? recording.Duration : 0;
+            Playing = true;
+            Show();
         }
-        _cursor = _speed < 0 ? recording.Duration : 0;
-        Playing = true;
-        Show();
+        catch
+        {
+            Release();
+            throw;
+        }
     }
 
     public Recording Recording { get; }
@@ -115,24 +128,37 @@ public sealed class Replay
     public void Stop()
     {
         if (!Playing) return;
-        Playing = false;
         _host.Forget(this);
-        foreach (var subject in _pinned) subject.Pin(false);
+        Release();
+    }
+
+    private void Release()
+    {
+        Playing = false;
+        foreach (var release in _pinned) release();
+        _pinned.Clear();
         if (_present is { } present)
         {
+            // Also when what follows fails, so that the game never stands still for good.
+            _host.App.Time.Release();
             var moment = new StateMoment(present.Layout, present.Words);
             moment.Show(Live, _presentState!.Names, StateParts.Look | StateParts.Bodies);
             moment.Continue(Live, _presentState.Names);
-            _host.App.Time.Release();
         }
         if (_settings.Mode != ReplayMode.Ghost) return;
-        foreach (var ghost in _roots)
+        foreach (var ghost in _ghosts)
         {
             Mark(ghost, false);
             if (_host.InScene(ghost)) _host.App.Destroy(ghost);
         }
 
-        StateSubject? Live(int index) => present.Layout.Nodes[index].Live is { } live ? _stage.Find(live) : null;
+        StateSubject? Live(int index) => present.Layout.Nodes[index] is { Live: { } live } node && live.Id == node.Id ? _stage.Find(live) : null;
+    }
+
+    /// <summary>Ends it when it shows nodes that something else is about to hold.</summary>
+    internal void GiveWay(StateStage next)
+    {
+        if (_present is not null && _stage != next && _stage.Meets(next)) Stop();
     }
 
     internal void Close()
@@ -165,17 +191,11 @@ public sealed class Replay
     {
         var moment = new StateMoment(Recording.Log, _cursor / Recording.FrameSeconds);
         var nodes = moment.Layout.Nodes;
-        moment.Show(index => _nodes.TryGetValue(nodes[index].Id, out var node) ? Pinned(_stage.Find(node)) : null, Recording.Names,
+        moment.Show(index => _nodes.TryGetValue(nodes[index].Id, out var node) ? _stage.Find(node) : null, Recording.Names,
             _settings.Mode == ReplayMode.Ghost ? StateParts.Look : StateParts.Look | StateParts.Bodies);
         // What was gone by then, or not there yet.
         foreach (var (id, node) in _nodes)
             if (!moment.Layout.Ids.Contains(id)) node.Visible = false;
-    }
-
-    private StateSubject? Pinned(StateSubject? subject)
-    {
-        if (subject is not null && _settings.Mode == ReplayMode.InPlace && _pinned.Add(subject)) subject.Pin(true);
-        return subject;
     }
 
     // ---- Which nodes ------------------------------------------------------------------------------------------
@@ -234,6 +254,7 @@ public sealed class Replay
             var source = _roots[index];
             var ghost = copies[source];
             ghost.Name = $"{source.Name} ghost";
+            _ghosts.Add(ghost);
             Mark(ghost, true);
             _host.App.Spawn(ghost, _settings.Parent ?? source.Parent);
             // Those of a component that the copy has too were made again just now.
