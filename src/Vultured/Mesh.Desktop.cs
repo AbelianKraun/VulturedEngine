@@ -128,6 +128,15 @@ public sealed partial class Mesh
         buffer.Write(items);
     }
 
+    internal void Host(GraphicsDevice gd) => _gd = gd;
+
+    /// <summary>Frees the GPU copy. Drawing the mesh uploads it again.</summary>
+    internal void ReleaseCopies()
+    {
+        Dispose();
+        (_vertices, _indices, _frames, _uploadedVersion) = (null, null, null, -1);
+    }
+
     public void Dispose()
     {
         _vertices?.Dispose();

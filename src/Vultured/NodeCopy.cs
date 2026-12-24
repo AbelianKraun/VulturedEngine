@@ -107,6 +107,7 @@ internal sealed class NodeCopy
         Ripple = components.Ripple is { } ripple ? ripple with { WaterNode = Reference(ripple.WaterNode) } : null,
         ElectricArc = components.ElectricArc is { } arc
             ? arc with { EndNode = Reference(arc.EndNode), PathNode = Reference(arc.PathNode) } : null,
+        Cable = components.Cable is { } cable ? cable with { StartNode = Reference(cable.StartNode), EndNode = Reference(cable.EndNode) } : null,
     };
 
     /// <summary>The copy of the node <paramref name="id"/> names; an ID outside the copied subtree stays.</summary>

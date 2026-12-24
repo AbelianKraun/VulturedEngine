@@ -128,6 +128,7 @@ public sealed partial class SceneRuntime
             item.Controller.Destroy();
         }));
         _services.Scene2D.Remove(list);
+        _scene.Cables.Remove(list);
         RemovePresentation(nodes);
         _ownedModels.RemoveAll(item => Release(item.Owner, () => item.Owner.Remove(item.Instance)));
         foreach (var node in list)

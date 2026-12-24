@@ -43,6 +43,7 @@ internal sealed partial class BrowserSession
         var nodes = list.ToHashSet();
         item.Particles.Remove(item.Scene, nodes);
         item.Trails.Remove(item.Scene, nodes);
+        item.Scene.Cables.Remove(list);
         item.Scene.WorldTexts.RemoveAll(text => nodes.Contains(text.Node));
         foreach (var (monitor, (camera, original, view)) in item.Monitors.ToArray())
         {

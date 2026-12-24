@@ -28,7 +28,7 @@ public sealed partial class Mesh : IDisposable
     /// <summary>Edits of a static mesh, each after its GPU copy was up to date, that turn it into a dynamic one.</summary>
     public const int StaticEditsBeforeDynamic = 3;
 
-    private readonly GraphicsDevice? _gd;
+    private GraphicsDevice? _gd;
     private long _version;
     private long _uploadedVersion;
     private int _editsAfterUpload;
@@ -91,6 +91,15 @@ public sealed partial class Mesh : IDisposable
     /// <inheritdoc cref="CreateEditable(GraphicsDevice, MeshData, MeshUsage)"/>
     public static Mesh CreateEditable(GraphicsDevice gd, ReadOnlySpan<Vertex> vertices, ReadOnlySpan<uint> indices,
         MeshUsage usage = MeshUsage.Static) => new(gd, ToData(vertices, indices), usage);
+
+    /// <summary>
+    /// An editable mesh of the engine that a component makes before anything draws it. The renderer gives it a device when it
+    /// is first drawn and takes the GPU copy back when it is drawn no more.
+    /// </summary>
+    internal static Mesh CreateHosted(ReadOnlySpan<Vertex> vertices, ReadOnlySpan<uint> indices, MeshUsage usage) =>
+        new(null, ToData(vertices, indices), usage) { IsHosted = true };
+
+    internal bool IsHosted { get; private init; }
 
     internal static MeshData ToData(ReadOnlySpan<Vertex> vertices, ReadOnlySpan<uint> indices)
     {

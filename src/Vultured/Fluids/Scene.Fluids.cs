@@ -179,28 +179,35 @@ public sealed partial class Scene
             // A dynamic body's node shows a pose interpolated between physics steps; the liquid meets the body where it is.
             var body = FluidBodies?.Invoke(node) is { IsDynamic: true, IsKinematic: false, IsDestroyed: false } dynamic ? dynamic : null;
             if (body is not null) (origin, rotation) = (body.Position, body.Rotation);
-            var extent = Vector3.Abs(scale);
-            var radius = settings.Radius * (settings.Shape == BodyShape.Capsule ? MathF.Max(extent.X, extent.Z) : MathF.Max(extent.X, MathF.Max(extent.Y, extent.Z)));
-            var shapeRotation = Quaternion.Normalize(rotation * settings.OffsetRotation);
-            var center = origin + Vector3.Transform(settings.Offset * scale, rotation);
-            var (shape, size) = settings.Shape switch
-            {
-                BodyShape.Sphere => (FluidColliderShape.Sphere, new Vector3(radius, 0, 0)),
-                BodyShape.Capsule => (FluidColliderShape.Capsule, new Vector3(radius, MathF.Max(0, settings.Height * extent.Y / 2 - radius), 0)),
-                BodyShape.Box => (FluidColliderShape.Box, settings.BoxSize * extent / 2),
-                _ => MeshBox(node, extent, ref center, shapeRotation),
-            };
-            var (linear, angular) = body is not null ? (body.LinearVelocity, body.AngularVelocity) : PoseVelocity(node, center, shapeRotation, frameSeconds);
-            _colliderPoses[node] = (center, shapeRotation);
-            if (size != Vector3.Zero)
-                AddFluidCollider(new FluidCollider
-                {
-                    Shape = shape, Position = center, Rotation = shapeRotation, Size = size, LinearVelocity = linear, AngularVelocity = angular,
-                    LayerBit = PhysicsLayers.Bit(Math.Clamp(settings.Layer, 0, PhysicsLayers.Count - 1)),
-                    Body = body, Bounds = FluidCollider.BoundsOf(shape, center, shapeRotation, size),
-                });
+            var solid = TryFluidShape(node, settings, scale, rotation, origin, out var collider);
+            var (linear, angular) = body is not null ? (body.LinearVelocity, body.AngularVelocity) : PoseVelocity(node, collider.Position, collider.Rotation, frameSeconds);
+            _colliderPoses[node] = (collider.Position, collider.Rotation);
+            if (solid) AddFluidCollider(collider with { LinearVelocity = linear, AngularVelocity = angular, Body = body });
         }
         foreach (var child in node.Children) CollectFluidColliders(child, frameSeconds);
+    }
+
+    /// <summary>The solid of a Body component on a node with the given pose, at rest. False when it has no extent.</summary>
+    internal static bool TryFluidShape(Node node, BodySettings settings, Vector3 scale, Quaternion rotation, Vector3 origin, out FluidCollider collider)
+    {
+        var extent = Vector3.Abs(scale);
+        var radius = settings.Radius * (settings.Shape == BodyShape.Capsule ? MathF.Max(extent.X, extent.Z) : MathF.Max(extent.X, MathF.Max(extent.Y, extent.Z)));
+        var shapeRotation = Quaternion.Normalize(rotation * settings.OffsetRotation);
+        var center = origin + Vector3.Transform(settings.Offset * scale, rotation);
+        var (shape, size) = settings.Shape switch
+        {
+            BodyShape.Sphere => (FluidColliderShape.Sphere, new Vector3(radius, 0, 0)),
+            BodyShape.Capsule => (FluidColliderShape.Capsule, new Vector3(radius, MathF.Max(0, settings.Height * extent.Y / 2 - radius), 0)),
+            BodyShape.Box => (FluidColliderShape.Box, settings.BoxSize * extent / 2),
+            _ => MeshBox(node, extent, ref center, shapeRotation),
+        };
+        collider = new FluidCollider
+        {
+            Shape = shape, Position = center, Rotation = shapeRotation, Size = size,
+            LayerBit = PhysicsLayers.Bit(Math.Clamp(settings.Layer, 0, PhysicsLayers.Count - 1)),
+            Bounds = FluidCollider.BoundsOf(shape, center, shapeRotation, size),
+        };
+        return size != Vector3.Zero;
     }
 
     // Convex and triangle meshes collide as the box around the mesh, oriented with the node.

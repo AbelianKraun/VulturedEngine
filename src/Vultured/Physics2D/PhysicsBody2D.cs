@@ -7,7 +7,7 @@ namespace Vultured.Physics2D;
 /// A rigid body in the XY plane. Create one with <see cref="PhysicsWorld2D.CreateBody"/>, or with a Rigid body 2D component
 /// and read it back with <c>App.GetBody2D(node)</c>. Angles are radians, counterclockwise.
 /// </summary>
-public sealed class PhysicsBody2D
+public sealed partial class PhysicsBody2D
 {
     private readonly List<Collider2D> _colliders = [];
     private BodyMotion _motion;

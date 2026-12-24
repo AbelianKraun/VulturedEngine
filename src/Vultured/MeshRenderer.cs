@@ -17,7 +17,7 @@ public sealed record MeshRendererSettings
 }
 
 /// <summary>A component that replaces the authored mesh with a simulated surface while it runs.</summary>
-public enum SimulatedSurface { Cloth, SoftBody, Water }
+public enum SimulatedSurface { Cloth, SoftBody, Water, Cable }
 
 /// <summary>
 /// The runtime half of the Mesh Renderer component: the GPU mesh and material a node draws. It exists while the node's
@@ -169,15 +169,17 @@ public sealed class MeshRenderer
 
     /// <summary>
     /// The cloth or soft body that draws its simulated surface in place of <see cref="Mesh"/> in Play mode, or Water
-    /// when a Water component with the Mesh shape draws this mesh as water; null when the mesh is drawn as authored.
+    /// when a Water component with the Mesh shape draws this mesh as water, or Cable when a Cable component draws its tube
+    /// here; null when the mesh is drawn as authored.
     /// <see cref="Mesh"/> and <see cref="Material"/> keep their authored values meanwhile. The browser has no cloth or
-    /// soft bodies, so there it is Water or null.
+    /// soft bodies, so there it is Water, Cable or null.
     /// </summary>
     public SimulatedSurface? DrivenBy =>
 #if !VULTURED_BROWSER
         Simulation?.Kind ??
 #endif
-        (_node.Components?.Water is { Shape: WaterShape.Mesh } ? SimulatedSurface.Water : null);
+        (_node.Components?.Water is { Shape: WaterShape.Mesh } ? SimulatedSurface.Water
+            : _node.Components?.Cable is not null ? SimulatedSurface.Cable : null);
 
     internal SkinPose? Skin { get; set; }
     internal Node? SkinSpace { get; set; }

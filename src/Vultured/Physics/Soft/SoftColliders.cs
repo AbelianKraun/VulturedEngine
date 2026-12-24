@@ -4,6 +4,9 @@ using static MagicPhysX.NativeMethods;
 
 namespace Vultured.Physics.Soft;
 
+/// <summary>Particles that collide: positions, velocities, inverse masses (0 is held) and the positions the substep began with.</summary>
+internal readonly record struct ParticleSet(Vector3[] X, Vector3[] V, float[] W, Vector3[] Prev, float CollisionRadius, float Friction, bool PushesBodies);
+
 /// <summary>
 /// The obstacles one soft object can touch during one step, gathered once per step and resolved every substep.
 /// Spheres, boxes, capsules and planes are projected analytically in C#. Other PhysX geometry (convex hulls,
@@ -19,7 +22,10 @@ internal sealed unsafe class SoftColliders
     private int _planeCount;
 
     /// <summary>Collects what <paramref name="body"/> may reach in a step of <paramref name="dt"/> seconds.</summary>
-    public void Gather(SoftObject body, PhysicsWorld? physics, float? groundHeight, float dt)
+    public void Gather(SoftObject body, PhysicsWorld? physics, float? groundHeight, float dt) => Gather(Set(body), physics, groundHeight, dt);
+
+    /// <param name="counts">Says which bodies count, called once per shape. With it, triggers and one-way platforms do not.</param>
+    public void Gather(in ParticleSet body, PhysicsWorld? physics, float? groundHeight, float dt, Func<PhysicsBody?, bool>? counts = null)
     {
         _colliderCount = 0;
         _planeCount = 0;
@@ -64,6 +70,7 @@ internal sealed unsafe class SoftColliders
             var actor = _hits[h].actor;
             var shape = _hits[h].shape;
             var owner = physics.GetBody(actor);
+            if (counts is not null && ((PxShape_getFlags(shape) & PxShapeFlags.TriggerShape) != 0 || !counts(owner) || physics.IsOneWay(shape))) continue;
             var dynamicBody = owner is { IsDynamic: true } && body.PushesBodies ? owner : null;
             var shapePose = PxShapeExt_getGlobalPose(shape, actor);
             var geometry = PxShape_getGeometry(shape);
@@ -126,8 +133,19 @@ internal sealed unsafe class SoftColliders
         }
     }
 
+    /// <summary>Changes when a collider of the last <see cref="Gather(in ParticleSet, PhysicsWorld?, float?, float, Func{PhysicsBody?, bool}?)"/> moves, comes or goes.</summary>
+    public int Signature
+    {
+        get
+        {
+            var hash = _colliderCount;
+            for (var index = 0; index < _colliderCount; index++) hash = HashCode.Combine(hash, _colliders[index].Position, _colliders[index].Rotation);
+            return hash;
+        }
+    }
+
     /// <summary>One contact plane per particle near the shape, from the penetration of a sphere inflated by a step of travel.</summary>
-    private void AddContactPlanes(SoftObject body, int colliderIndex, PxGeometry* geometry, PxTransform* shapePose, float dt)
+    private void AddContactPlanes(in ParticleSet body, int colliderIndex, PxGeometry* geometry, PxTransform* shapePose, float dt)
     {
         ref readonly var collider = ref _colliders[colliderIndex];
         var x = body.X;
@@ -158,8 +176,13 @@ internal sealed unsafe class SoftColliders
     }
 
     /// <summary>Pushes every free particle of <paramref name="body"/> out of the gathered colliders, with friction.</summary>
-    public void Resolve(SoftObject body, float h)
+    public void Resolve(SoftObject body, float h) => Resolve(Set(body), h, null, null, 0);
+
+    /// <param name="normals">Receives the normal under each particle that is no farther than <paramref name="skin"/> from a surface.</param>
+    /// <param name="touched">Receives the collider there, for <see cref="Press"/>.</param>
+    public void Resolve(in ParticleSet body, float h, Vector3[]? normals, int[]? touched, float skin)
     {
+        if (normals is not null) Array.Clear(normals);
         if (_colliderCount == 0) return;
         var x = body.X;
         var prev = body.Prev;
@@ -175,32 +198,51 @@ internal sealed unsafe class SoftColliders
                 ref var collider = ref colliders[c];
                 var p = x[i];
                 if (collider.Kind == ColliderKind.PlanesOnly
-                    || p.X < collider.Min.X || p.Y < collider.Min.Y || p.Z < collider.Min.Z
-                    || p.X > collider.Max.X || p.Y > collider.Max.Y || p.Z > collider.Max.Z) continue;
-                if (Contact(in collider, p, radius, out var normal, out var depth))
-                    Push(ref x[i], prev[i], w[i], normal, depth, friction, ref collider, h);
+                    || p.X < collider.Min.X - skin || p.Y < collider.Min.Y - skin || p.Z < collider.Min.Z - skin
+                    || p.X > collider.Max.X + skin || p.Y > collider.Max.Y + skin || p.Z > collider.Max.Z + skin) continue;
+                if (!Contact(in collider, p, radius + skin, out var normal, out var depth)) continue;
+                if (normals is not null) (normals[i], touched![i]) = (normal, c);
+                if (depth > skin) Push(ref x[i], prev[i], w[i], normal, depth - skin, friction, ref collider, h);
             }
         }
         for (var k = 0; k < _planeCount; k++)
         {
             ref readonly var plane = ref _planes[k];
             var depth = plane.Offset + radius - Vector3.Dot(plane.Normal, x[plane.Particle]);
+            if (normals is not null && depth > -skin) (normals[plane.Particle], touched![plane.Particle]) = (plane.Normal, plane.Collider);
             if (depth > 0)
                 Push(ref x[plane.Particle], prev[plane.Particle], w[plane.Particle], plane.Normal, depth, friction, ref _colliders[plane.Collider], h);
         }
     }
 
     /// <summary>Gives each pushed dynamic body the opposite of the momentum its contacts gave the particles.</summary>
-    public void ApplyReactions()
+    /// <param name="wake">False lets a body sleep under a light load that lies on it.</param>
+    public void ApplyReactions(bool wake = true)
     {
         for (var c = 0; c < _colliderCount; c++)
         {
             ref var collider = ref _colliders[c];
             if (collider.Body is not { IsDestroyed: false } target) continue;
+            if (!wake)
+            {
+                ((ICableBody)target).Lean(collider.Impulse, collider.AngularImpulse);
+                continue;
+            }
             if (collider.Impulse != Vector3.Zero) target.ApplyImpulse(collider.Impulse);
             if (collider.AngularImpulse != Vector3.Zero) target.ApplyAngularImpulse(collider.AngularImpulse);
         }
     }
+
+    /// <summary>Adds an impulse on a collider <see cref="Resolve(in ParticleSet, float, Vector3[], int[], float)"/> reported.</summary>
+    public void Press(int touched, Vector3 impulse, Vector3 point)
+    {
+        if (touched < 0 || touched >= _colliderCount) return;
+        ref var collider = ref _colliders[touched];
+        collider.Impulse += impulse;
+        collider.AngularImpulse += Vector3.Cross(point - collider.CenterOfMass, impulse);
+    }
+
+    private static ParticleSet Set(SoftObject body) => new(body.X, body.V, body.W, body.Prev, body.CollisionRadius, body.Friction, body.PushesBodies);
 
     private static bool Contact(in Collider collider, Vector3 p, float radius, out Vector3 normal, out float depth)
     {
