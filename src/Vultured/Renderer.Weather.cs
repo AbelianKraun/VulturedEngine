@@ -14,7 +14,9 @@ public sealed unsafe partial class Renderer
     private Pipeline _precipitationPipeline;
     private Pipeline _electricPipeline;
     private WeatherSystem? _weather;
-    private WeatherState _weatherState;
+    // Where the camera is, and the most of each amount in any region.
+    private WeatherState _weatherState, _weatherPeak;
+    private WeatherState? ViewWeather => _weather is null ? null : _weatherState;
     private Frustum? _weatherFrustum;
     private int _electricSlot;
     private int _electricCount;
@@ -28,20 +30,26 @@ public sealed unsafe partial class Renderer
     private void PrepareWeather(ref FrameUniforms uniforms, DescriptorSet set, Camera camera)
     {
         _weatherFrustum = null;
-        var weather = _weatherState;
+        _weatherPeak = default;
         if (_weather is { } system)
         {
+            _weatherPeak = WeatherRendering.Peak(system);
+            uniforms.WeatherLook = new(_weatherState.SkyTint, system.Current.Puddles);
+            var regions = WeatherRendering.Regions(system, camera.Position);
+            uniforms.WeatherRegionCount.X = regions.Count;
+            for (var i = 0; i < regions.Count; i++) uniforms.WeatherRegions[i] = regions[i];
             uniforms.WeatherDrift = WeatherRendering.Drift(system, uniforms.CloudShape.W);
             var physical = uniforms.PhysicalSunColor;
-            uniforms.PhysicalSunColor = new Vector4(physical.AsVector3() * weather.SunIntensity, physical.W);
+            uniforms.PhysicalSunColor = new Vector4(physical.AsVector3() * _weatherState.SunIntensity, physical.W);
         }
-        if (WeatherRendering.Reaches(weather))
+        PrepareCloudShadows(ref uniforms, set);
+        if (WeatherRendering.Reaches(_weatherPeak))
         {
             const uint size = WeatherRendering.DepthSize;
             _weatherDepth ??= RenderTarget.SampledDepth(_gd, new Extent2D(size, size),
                 "Precipitation occlusion", sampledInVertex: true);
             uniforms.WeatherProjection = WeatherRendering.Projection(camera.Position, vulkan: true, out var top);
-            uniforms.Weather = WeatherRendering.Intensities(weather);
+            uniforms.Weather = WeatherRendering.Intensities(_weather!.Current);
             uniforms.WeatherVolume = new Vector4(top, WeatherRendering.DepthRange, 0, 0);
             _weatherFrustum = new Frustum(uniforms.WeatherProjection);
             WriteImage(set, 22, _sceneDepthSampler, _weatherDepth.View);
@@ -159,12 +167,12 @@ public sealed unsafe partial class Renderer
         }
     }
 
-    private bool HasWeatherEffects => _electricCount > 0 || _weatherState.Rain > 0 || _weatherState.Snow > 0;
+    private bool HasWeatherEffects => _electricCount > 0 || _weatherPeak.Rain > 0 || _weatherPeak.Snow > 0;
 
     private void RecordWeatherEffects(CommandBuffer cmd)
     {
         if (!HasWeatherEffects) return;
-        if (_weatherState.Rain > 0 || _weatherState.Snow > 0)
+        if (_weatherPeak.Rain > 0 || _weatherPeak.Snow > 0)
         {
             var scope = _profiler.Begin(cmd, "Precipitation");
             var options = new PipelineOptions(
@@ -173,7 +181,7 @@ public sealed unsafe partial class Renderer
             if (_precipitationPipeline.Handle == 0)
                 _precipitationPipeline = PipelineFactory.Create(_gd, _pipelineLayout, options, "Precipitation");
             _vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, _debug.SelectEffect(_precipitationPipeline, _pipelineLayout, options));
-            var counts = WeatherRendering.PrecipitationCounts(_weatherState);
+            var counts = WeatherRendering.PrecipitationCounts(_weatherPeak);
             for (var kind = 0; kind < counts.Length; kind++) DrawPrecipitation(cmd, kind, (uint)counts[kind]);
             _profiler.End(cmd, scope);
         }
@@ -211,7 +219,7 @@ public sealed unsafe partial class Renderer
         _weatherBatches.Clear();
         _weatherLights.Clear();
         _weather = null;
-        _weatherState = default;
+        _weatherState = _weatherPeak = default;
         _weatherFrustum = null;
         _electricCount = 0;
     }
@@ -219,6 +227,7 @@ public sealed unsafe partial class Renderer
     private void DisposeWeather()
     {
         ReleaseWeatherResources();
+        DisposeCloudShadows();
         if (_precipitationPipeline.Handle != 0) _vk.DestroyPipeline(_gd.Device, _precipitationPipeline, null);
         if (_electricPipeline.Handle != 0) _vk.DestroyPipeline(_gd.Device, _electricPipeline, null);
     }

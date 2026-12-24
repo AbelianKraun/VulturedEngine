@@ -77,6 +77,13 @@ internal static class WeatherRendering
         return found;
     }
 
+    /// <summary>Rain on a water body, where its ripples are.</summary>
+    internal static float RainOn(WaterBody body, WeatherSystem weather)
+    {
+        var center = body.Ripples.Origin + new Vector2(body.Ripples.Spacing * (RippleGrid.Size - 1) / 2);
+        return weather.At(new(center.X, body.Level, center.Y)).Rain;
+    }
+
     /// <summary>The most of each amount that falls or lies anywhere: how much precipitation to draw before the regions thin it out.</summary>
     internal static WeatherState Peak(WeatherSystem weather)
     {

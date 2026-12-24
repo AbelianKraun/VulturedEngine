@@ -10,6 +10,9 @@ layout(location = 2) flat out vec2 effect;
 
 const vec2 corners[6] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
 
+// Instances of rain, snow, splash rings and splash droplets at full intensity. CPU: WeatherRendering.PrecipitationCounts.
+const float capacity[4] = float[](9500.0, 6500.0, 650.0, 2600.0);
+
 float random01(uint x) { return float(weatherHash(x) >> 8) * (1.0 / 16777216.0); }
 
 void main() {
@@ -63,6 +66,12 @@ void main() {
         float distanceToCamera = distance(center, camera);
         effect.x = (1.0 - smoothstep(0.78, 1.0, edge)) * smoothstep(0.35, 1.25, distanceToCamera);
         effect.y = random.z;
+    }
+
+    // The draw has enough for the region where it rains or snows most; elsewhere the last ones stay away.
+    if (frame.weatherRegionCount.x > 0.0) {
+        vec4 amounts = weatherAt(center);
+        if (float(instance) >= ceil((settings.kind == 1 ? amounts.y : amounts.x) * capacity[settings.kind])) effect.x = 0.0;
     }
 
     gl_Position = effect.x > 0.0 ? frame.viewProjection * vec4(worldPosition, 1.0) : vec4(0, 0, -1, 1);

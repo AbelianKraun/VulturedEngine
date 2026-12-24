@@ -51,6 +51,14 @@ struct Underwater {
     CausticWater waters[4];
 };
 
+// A Weather region: a box or sphere with a weather of its own. CPU counterpart: GpuWeatherRegion.
+struct WeatherRegion {
+    vec4 axisX, axisY, axisZ; // xyz = axes, w = half size along each; axisY.w < 0 = a sphere with its radius in axisX.w
+    vec4 center;              // w = blend distance in metres
+    vec4 amounts;             // rain, snow, wetness, snow cover
+    vec4 look;                // x = puddles, y = weight
+};
+
 layout(set = 0, binding = 0) uniform Frame {
     mat4 viewProjection;
     mat4 inverseViewProjection;
@@ -98,6 +106,11 @@ layout(set = 0, binding = 0) uniform Frame {
     WindField wind;
     uvec4 lightMasks; // light channels: x = the sun's, y = of terrain, vegetation and water, z = of the fog, w = those that cast the sun's shadows
     Underwater underwater;
+    vec4 cloudShadow; // x = strength (0 when off), y = metres that map to half of an axis, zw = map centre on the cloud base
+    vec4 cloudShadowSun; // xy = metres towards the sun per metre up, z = softness in metres, w = share of the sun the weather lets through
+    vec4 weatherLook; // rgb = sky tint, w = puddles
+    vec4 weatherRegionCount; // x = weather regions this view can read
+    WeatherRegion weatherRegions[8];
 } frame;
 
 bool orthographicView() { return any(notEqual(frame.orthographicViewDepth.xyz, vec3(0.0))); }
@@ -277,6 +290,32 @@ uint weatherHash(uint x) {
     x ^= x >> 15;
     x *= 0x846ca68bu;
     return x ^ (x >> 16);
+}
+
+float weatherRegionWeight(WeatherRegion region, vec3 p) {
+    vec3 offset = p - region.center.xyz;
+    float outside = region.axisY.w < 0.0 ? length(offset) - region.axisX.w
+        : length(max(abs(vec3(dot(offset, region.axisX.xyz), dot(offset, region.axisY.xyz), dot(offset, region.axisZ.xyz)))
+            - vec3(region.axisX.w, region.axisY.w, region.axisZ.w), 0.0));
+    return outside <= 0.0 ? region.look.y : outside < region.center.w ? region.look.y * (1.0 - outside / region.center.w) : 0.0;
+}
+
+// Rain, snow, wetness and snow cover at a point: the scene's, with the regions there blended over it.
+vec4 weatherAt(vec3 p, out float puddles) {
+    vec4 amounts = frame.weather;
+    puddles = frame.weatherLook.w;
+    for (int i = 0; i < int(frame.weatherRegionCount.x); i++) {
+        float weight = weatherRegionWeight(frame.weatherRegions[i], p);
+        if (weight <= 0.0) continue;
+        amounts = mix(amounts, frame.weatherRegions[i].amounts, weight);
+        puddles = mix(puddles, frame.weatherRegions[i].look.x, weight);
+    }
+    return amounts;
+}
+
+vec4 weatherAt(vec3 p) {
+    float puddles;
+    return weatherAt(p, puddles);
 }
 
 vec3 weatherCoordinates(vec3 world) {

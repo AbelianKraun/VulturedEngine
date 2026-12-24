@@ -205,6 +205,7 @@ public sealed unsafe partial class Renderer
             RecordAtmosphere(cmd);
             _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _pipelineLayout, 0, 1, in set, 0, null);
             if (_needsSheen) _ibl.RecordBrdf(cmd, sheen: true);
+            RecordCloudShadows(cmd);
             RecordLocalShadows(cmd);
             RecordProjectorShadows(cmd, in data, in uniforms, terrainVisible);
             RecordShadowPass(cmd, terrainVisible);

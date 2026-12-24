@@ -181,8 +181,9 @@ void main() {
     vec2 slope = vec2(rippleHeight(p + x) - rippleHeight(p - x),
                       rippleHeight(p + z) - rippleHeight(p - z)) * (0.5 / cellSize);
 #ifdef WEATHER_DEPTH
-    if (water.rippleGrid.w == 1.0 && water.shore.z > 0.0 && frame.weather.x > 0.0)
-        slope += rainRingSlope(p, water.originAndTime.w) * frame.weather.x * weatherSkyExposure(worldPosition, vec3(0, 1, 0));
+    float rain = water.rippleGrid.w == 1.0 && water.shore.z > 0.0 ? weatherAt(worldPosition).x : 0.0;
+    if (rain > 0.0)
+        slope += rainRingSlope(p, water.originAndTime.w) * rain * weatherSkyExposure(worldPosition, vec3(0, 1, 0));
 #endif
     normal = normalize(normal - vec3(slope.x, 0, slope.y) * max(normal.y, 0.0));
 
@@ -205,7 +206,7 @@ void main() {
 #ifndef REALISTIC_OCEAN
     if (stylized) {
         vec3 highlights = waterPointHighlights(worldPosition, normal, view, 0.2, true);
-        outColor = vec4(toonWater(uv, depth, normal, view, light) + highlights, 1);
+        outColor = vec4(toonWater(uv, depth, normal, view, light) * mix(0.6, 1.0, cloudShadow(worldPosition)) + highlights, 1);
         return;
     }
     bool shaped = water.rippleGrid.w == 1.0;
@@ -216,7 +217,7 @@ void main() {
     float fresnel = 0.0204 + 0.9796 * pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0);
     vec3 mirrored = reflect(-view, normal);
     vec3 reflected = reflectedSurroundings(worldPosition, mirrored, roughness);
-    float sun = 1.0;
+    float sun = cloudShadow(worldPosition);
 #ifndef REALISTIC_OCEAN
     vec2 pixelUv = uv;
     if (shaped) {
@@ -245,6 +246,11 @@ void main() {
 
     vec3 transmission = exp(-max(water.absorption.rgb, vec3(0)) * thickness);
     vec3 deepRadiance = water.deepColor.rgb;
+    // The colour of open water stands for light it scatters, most of it the sun's.
+#ifndef REALISTIC_OCEAN
+    if (!shaped)
+#endif
+        deepRadiance *= mix(0.55, 1.0, sun);
 #ifndef REALISTIC_OCEAN
     if (shaped && frame.physicalSun.w > 0.0) {
         // DeepColor describes the scattered tint. Under a physical sky it must receive light
@@ -271,7 +277,7 @@ void main() {
         * water.deepColor.rgb * (0.55 + 0.2 * sunLight());
 #endif
     vec3 foamLight = 0.52 * frame.skyHorizon.rgb + 0.25
-        + 0.17 * sunLight() * max(dot(normal, light), 0.0);
+        + 0.17 * sunLight() * cloudShadow(worldPosition) * max(dot(normal, light), 0.0);
     color = mix(color, vec3(0.80, 0.91, 0.94) * foamLight, foam * 0.85);
 #ifdef REALISTIC_OCEAN
     color = applySurfaceAtmosphere(color, worldPosition);

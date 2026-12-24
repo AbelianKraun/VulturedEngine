@@ -1,4 +1,5 @@
 #include "lights.glsl"
+#include "cloud_shadow.glsl"
 
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer VertexAddress { float values[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer IndexAddress { uint values[]; };
@@ -113,7 +114,7 @@ vec3 rayHitRadiance(RayHit hit, float rayDistance, uint mask) {
     float cosine = max(dot(hit.normal, sun), 0.0);
     vec3 irradiance = vec3(0);
     if (cosine > 0.0 && (frame.lightMasks.x & hit.channels) != 0u)
-        irradiance += frame.sunColor.rgb * cosine * rayLightVisibility(P, sun, rayDistance, mask, frame.lightMasks.w);
+        irradiance += frame.sunColor.rgb * cosine * cloudShadow(P) * rayLightVisibility(P, sun, rayDistance, mask, frame.lightMasks.w);
     uint lightCount = min(8u, uint(frame.lightGrid.w));
     for (uint i = 0u; i < lightCount; i++) {
         Light light = lights[i];

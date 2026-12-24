@@ -13,7 +13,8 @@ layout(location = 0) out vec4 outColor;
 
 void main() {
     vec3 direction = normalize(cubeDirection(object.shadowCascade, uv));
-    vec3 color = frame.physicalSun.w > 0.0 ? atmosphereSky(direction).rgb : skyRadiance(direction);
+    vec3 tint = frame.weatherDrift.z > 0.0 ? frame.weatherLook.rgb : vec3(1.0);
+    vec3 color = frame.physicalSun.w > 0.0 ? atmosphereSky(direction).rgb * tint : skyRadiance(direction);
     float distance;
     float jitter = cloudJitter(gl_FragCoord.xy, 0.0);
     vec4 clouds = marchClouds(frame.cameraPosition.xyz, direction, jitter, 16, distance);

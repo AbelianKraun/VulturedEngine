@@ -10,7 +10,7 @@ public sealed unsafe partial class Renderer
     private VolumetricFogSettings Fog => _blended.Fog;
 
     private System.Numerics.Vector4 PrepareFog(Camera camera, in FrameUniforms uniforms) =>
-        _fog.Prepare(_frameIndex, Fog, in uniforms.ViewProjection, camera.Near, camera.Far, uniforms.CloudWind, _weather?.Current);
+        _fog.Prepare(_frameIndex, Fog, in uniforms.ViewProjection, camera.Near, camera.Far, uniforms.CloudWind, ViewWeather);
 
     private VolumetricFogPass CreateFog()
     {

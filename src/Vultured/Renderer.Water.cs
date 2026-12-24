@@ -30,10 +30,10 @@ public sealed unsafe partial class Renderer
                 if (!_sceneWater.Contains(body)) _staleWater.Add(body);
         foreach (var body in _staleWater) RemoveWater(body);
 
-        if (delta is { } seconds && scenes.Count > 0 && scenes[0].Weather?.Current.Rain is float rain and > 0)
+        if (delta is { } seconds && scenes.Count > 0 && scenes[0].Weather is { } weather)
         {
             var scene = scenes[0];
-            foreach (var body in _sceneWater) body.Rain(seconds, rain, point => Sheltered(scene, point));
+            foreach (var body in _sceneWater) body.Rain(seconds, WeatherRendering.RainOn(body, weather), point => Sheltered(scene, point));
         }
 
         void CollectWater(Node node)

@@ -194,7 +194,7 @@ public sealed unsafe partial class Renderer
             SetAtmosphereUniforms(ref uniforms);
             PrepareWeather(ref uniforms, frameSet, camera);
             PrepareElectricity(slot, electricArcs, view.LayerMask);
-            uniforms.FogGrid = fog.Prepare(_frameIndex, Fog, in uniforms.ViewProjection, camera.Near, camera.Far, uniforms.CloudWind, _weather?.Current);
+            uniforms.FogGrid = fog.Prepare(_frameIndex, Fog, in uniforms.ViewProjection, camera.Near, camera.Far, uniforms.CloudWind, ViewWeather);
             var debugView = DebugViewOf(view);
             var settings = debugView.ShowsData() ? DebugViews.DataPicture : view.PostProcessing is { } authored ? Options.Adjust(authored) : PostProcessing;
             // A texture shows up in the main view, which filters it with everything else.
@@ -257,6 +257,7 @@ public sealed unsafe partial class Renderer
                 _profiler.End(cmd, iblScope);
             }
             else if (_needsSheen) _ibl.RecordBrdf(cmd, sheen: true);
+            RecordCloudShadows(cmd);
             RecordLocalShadows(cmd);
             RecordProjectorShadows(cmd, in data, in uniforms, terrainVisible);
             if (viewIndex == 0)

@@ -1,6 +1,7 @@
 // Clustered point, spot and rectangular lights, bound in the frame set. The layouts here must match ClusteredLights.cs.
 
 #include "lights.glsl"
+#include "cloud_shadow.glsl"
 layout(std430, set = 0, binding = 4) readonly buffer ClusterRanges { uvec2 clusterRanges[]; }; // x = offset, y = count
 layout(std430, set = 0, binding = 5) readonly buffer ClusterIndices { uint clusterIndices[]; };
 
@@ -169,15 +170,16 @@ int shadowCascade(float viewDepth) {
 
 // Fraction of sunlight reaching the point, from 0 (shadowed) to 1.
 // The cascade is chosen by view depth and blended into the next one over the last tenth of its range,
-// and shadows fade out towards the shadow distance.
+// and shadows fade out towards the shadow distance. Those of the clouds reach everywhere.
 #ifndef RELIEF_SUN_VISIBILITY
 #define RELIEF_SUN_VISIBILITY 1.0
 #endif
 float sunVisibility(vec3 worldPosition, vec3 N, float viewDepth) {
     if (dot(frame.shadowViewDepth.xyz, frame.shadowViewDepth.xyz) > 0.0)
         viewDepth = dot(frame.shadowViewDepth, vec4(worldPosition, 1.0));
+    float clouds = cloudShadow(worldPosition);
     float shadowDistance = frame.cascadeSplits.w;
-    if (viewDepth >= shadowDistance) return 1.0;
+    if (viewDepth >= shadowDistance) return clouds;
 
     int cascade = shadowCascade(viewDepth);
     float visibility = cascadeVisibility(cascade, worldPosition, N);
@@ -188,7 +190,7 @@ float sunVisibility(vec3 worldPosition, vec3 N, float viewDepth) {
         if (blend > 0.0) visibility = mix(visibility, cascadeVisibility(cascade + 1, worldPosition, N), blend);
     }
     float fade = 1.0 - smoothstep(0.85 * shadowDistance, shadowDistance, viewDepth);
-    return mix(1.0, visibility, fade);
+    return clouds * mix(1.0, visibility, fade);
 }
 
 
@@ -400,17 +402,19 @@ float weatherNoise(vec2 p) {
 
 void weatherSurface(vec3 position, vec3 geometricNormal, inout vec3 N, inout vec3 albedo,
         inout float metallic, inout float roughness) {
-    if (frame.weather.z <= 0.0 && frame.weather.w <= 0.0) return;
+    float standing;
+    vec4 weather = weatherAt(position, standing);
+    if (weather.z <= 0.0 && weather.w <= 0.0) return;
     float exposed = weatherSkyExposure(position, geometricNormal);
     if (exposed <= 0.0) return;
     vec2 p = position.xz;
     float grain = weatherNoise(p * 1.43) * 0.74 + weatherNoise(p * 5.2) * 0.26;
-    float wet = frame.weather.z * exposed * smoothstep(-0.15, 0.58, geometricNormal.y);
-    float puddle = wet * smoothstep(0.982, 0.999, geometricNormal.y) * smoothstep(0.52, 0.73, grain);
+    float wet = weather.z * exposed * smoothstep(-0.15, 0.58, geometricNormal.y);
+    float puddle = wet * smoothstep(0.982, 0.999, geometricNormal.y) * smoothstep(0.52, 0.73, grain) * standing;
     albedo *= 1.0 - 0.36 * wet - 0.24 * puddle;
     roughness = mix(roughness, max(0.09, roughness * 0.42), wet);
     roughness = mix(roughness, 0.055, puddle);
-    if (puddle > 0.0 && frame.weather.x > 0.0) {
+    if (puddle > 0.0 && weather.x > 0.0) {
         ivec2 tile = ivec2(floor(p * 2.5));
         float seed = weatherNoiseHash(tile);
         vec2 local = fract(p * 2.5) - 0.5 - vec2(seed - 0.5, weatherNoiseHash(tile + 2) - 0.5) * 0.36;
@@ -419,11 +423,11 @@ void weatherSurface(vec3 position, vec3 geometricNormal, inout vec3 N, inout vec
         float ring = sin((radius - age * 0.57) * 44.0) * (1.0 - smoothstep(0.0, 0.16, abs(radius - age * 0.57)));
         float ripple = ring * (1.0 - age) * (1.0 - smoothstep(0.25, 0.5, length(fract(p * 2.5) - 0.5)));
         N = normalize(mix(N, geometricNormal, puddle * 0.8) +
-            vec3(local.x, 0, local.y) / max(radius, 0.01) * (0.09 * ripple * puddle * frame.weather.x));
+            vec3(local.x, 0, local.y) / max(radius, 0.01) * (0.09 * ripple * puddle * weather.x));
     }
 
-    float snow = frame.weather.w * exposed * smoothstep(0.48, 0.87, geometricNormal.y)
-        * smoothstep(0.10, 0.67, grain + frame.weather.w * 0.24);
+    float snow = weather.w * exposed * smoothstep(0.48, 0.87, geometricNormal.y)
+        * smoothstep(0.10, 0.67, grain + weather.w * 0.24);
     albedo = mix(albedo, vec3(0.78, 0.86, 0.95), snow);
     metallic = mix(metallic, 0.0, snow);
     roughness = mix(roughness, 0.82, snow);
@@ -588,7 +592,7 @@ float surfaceSunVisibility(vec3 position, vec3 normal, float viewDepth, bool ray
     // Traced shadows see every object, so a sun that leaves some out reads its shadow map.
     if (rayShadows && frame.lightMasks.w == 0xffffffffu) {
         float visibility = texelFetch(rayShadowVisibility, ivec2(gl_FragCoord.xy), 0).r;
-        return mix(visibility, 1.0, smoothstep(0.85 * frame.cascadeSplits.w, frame.cascadeSplits.w, viewDepth));
+        return cloudShadow(position) * mix(visibility, 1.0, smoothstep(0.85 * frame.cascadeSplits.w, frame.cascadeSplits.w, viewDepth));
     }
 #endif
     return sunVisibility(position, normal, viewDepth);

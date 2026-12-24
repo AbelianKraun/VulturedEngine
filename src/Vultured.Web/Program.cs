@@ -341,6 +341,7 @@ internal sealed partial class BrowserSession : IDisposable
             scene.ResolveSceneCube = PackageCube;
             scene.ResolveSceneProfile = _profiles ??= LightProfile.Cached(_project.Open);
             scene.ResolveTileset = PackageTileset;
+            scene.ResolveWeatherProfile = PackageWeatherProfile;
             WebGpuRenderer.LoadReflections(scene, key => _pack.Open(PlayerPackage.BakeEntry(key)));
             scene.SortingLayers = _sorting;
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas, _gui,
@@ -487,6 +488,12 @@ internal sealed partial class BrowserSession : IDisposable
         return _tilesets[key] = Tileset.Parse(reader.ReadToEnd());
     }
 
+    private WeatherProfile PackageWeatherProfile(string key)
+    {
+        using var reader = new StreamReader(_project.Open(key));
+        return WeatherProfile.Parse(reader.ReadToEnd());
+    }
+
     private SurfaceType PackageSurfaceType(string key)
     {
         using var reader = new StreamReader(_project.Open(key));
@@ -618,23 +625,23 @@ internal sealed partial class BrowserSession : IDisposable
         _gui.Draw(_canvas);
         var camera = active.MainCamera;
         CameraUnderwater.Update([.. _running.Values.Select(item => item.Scene)], camera.Position);
+        active.Weather?.RaiseEvents();
         _audio.SetListener(camera.Position, camera.Forward, camera.Up);
         // Music and mixer fades keep their pace while Time.Scale slows or pauses the game, as on desktop.
         _audio.Update(_running.Values.Select(item => item.Scene), _time.UnscaledDelta);
         _audio.Flush(_time.UnscaledDelta);
         // The active scene's weather advances on the simulation clock after the scripts, as Application does.
-        active.Weather?.Update(_time.Delta, camera.Position);
+        active.Weather?.Advance(_time.Delta, camera.Position);
         _thunder.Update(active.Weather, camera.Position, _time.Total);
         (camera, var sceneWidth, var sceneHeight) = WebGpuRenderer.FitPicture(camera, Math.Max(1, width), Math.Max(1, height));
         WebGpuRenderer.BeginFrame(_project, active, _running.Values.Select(item => item.Scene), camera, sceneWidth,
             sceneHeight, _time.Total);
         _worldUi.Draw([camera, .. _running.Values.SelectMany(item => item.Scene.Views).Select(view => view.Camera)], _canvas.Size);
         var shelter = _running[_loading.Active!].Renderer;
-        var rain = active.Weather?.Current.Rain ?? 0;
         foreach (var item in _running.Values)
         {
             item.Renderer.DrawScene(item.Scene, camera, item.Videos);
-            item.Renderer.DrawWater(item.Scene, camera, _time.Delta, rain, point => shelter.Sheltered(active, point));
+            item.Renderer.DrawWater(item.Scene, camera, _time.Delta, active.Weather, point => shelter.Sheltered(active, point));
         }
         WebGpuRenderer.DrawDecals(_project, camera, _running.Values.Select(item => item.Scene), sceneWidth, sceneHeight);
         WebGpuRenderer.DrawSprites(_project, camera, _options.Reduce(active.Rendering), _running.Values.Select(item => item.Scene), sceneWidth, sceneHeight);

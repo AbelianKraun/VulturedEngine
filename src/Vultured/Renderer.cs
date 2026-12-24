@@ -133,6 +133,12 @@ public sealed unsafe partial class Renderer : IDisposable
         public WindField Wind;
         public LightMasks LightMasks;
         public GpuUnderwater Underwater;
+        public Vector4 CloudShadow;
+        public Vector4 CloudShadowSun;
+        /// <summary>Sky tint and puddles.</summary>
+        public Vector4 WeatherLook;
+        public Vector4 WeatherRegionCount;
+        public WeatherRegionArray WeatherRegions;
 
         internal static FrameUniforms ForCamera(Camera camera, Extent2D extent)
         {
@@ -572,7 +578,9 @@ public sealed unsafe partial class Renderer : IDisposable
         UseTier(camera);
 
         _weather = weather;
-        _weatherState = weather?.Current ?? default;
+        // The camera's own place decides what it sees through; the ground and the rain follow the regions they are in.
+        _weatherState = weather?.At(camera.Position) ?? default;
+        BeginCloudShadows(in environment, camera.Position);
         PrepareWind(in environment, camera.Position);
         items = _rectQuads.Compose(items, rectLights);
 
@@ -973,6 +981,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var scope = _profiler.Begin(cmd, "IBL");
         RecordIbl(cmd);
         _profiler.End(cmd, scope);
+        RecordCloudShadows(cmd);
         _skinning.Record(cmd, _frameIndex, _profiler);
         RecordRayGeometry(cmd, items);
         RecordDdgi(cmd, frame.DescriptorSet, _ddgi is not null);
@@ -1575,7 +1584,7 @@ public sealed unsafe partial class Renderer : IDisposable
         {
             new(DescriptorType.UniformBuffer, FramesInFlight),
             new(DescriptorType.StorageBuffer, FramesInFlight * 7 + (MaxMaterials + 2) * 2), // Frame storage, lightmap coordinates and dynamic layer data.
-            new(DescriptorType.CombinedImageSampler, FramesInFlight * (30 + MaxVisibleProjectors) + (MaxMaterials + 2) * (MaterialSamplerCount + LayerSamplerCount)),
+            new(DescriptorType.CombinedImageSampler, FramesInFlight * (31 + MaxVisibleProjectors) + (MaxMaterials + 2) * (MaterialSamplerCount + LayerSamplerCount)),
         };
         var info = new DescriptorPoolCreateInfo
         {

@@ -53,6 +53,7 @@ public sealed unsafe partial class Renderer
         (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 39: the shadow atlas as plain depth.
         (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit), // 40: reflection probe pictures.
         (DescriptorType.StorageBuffer, FogLightStages), // 41: light profile tables.
+        (DescriptorType.CombinedImageSampler, FogLightStages), // 42: cloud shadows.
     ];
 
     /// <summary>Set 1, one per material.</summary>

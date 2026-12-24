@@ -36,7 +36,8 @@ void main() {
     vec3 direction = normalize(viewRay);
     vec3 color;
     if (frame.physicalSun.w > 0.0) {
-        color = celestialDisks(direction, atmosphereSky(direction) * (1.0 - 0.3 * frame.weatherDrift.w));
+        vec3 tint = frame.weatherDrift.z > 0.0 ? frame.weatherLook.rgb : vec3(1.0);
+        color = celestialDisks(direction, atmosphereSky(direction) * vec4(tint, 1.0) * (1.0 - 0.3 * frame.weatherDrift.w));
     } else {
         color = skyRadiance(direction);
         float towardSun = max(dot(direction, normalize(-frame.sunDirection.xyz)), 0.0);

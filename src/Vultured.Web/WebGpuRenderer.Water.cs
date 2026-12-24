@@ -45,7 +45,7 @@ internal sealed partial class WebGpuRenderer
     /// Draws the Water component of every visible node in <paramref name="scene"/>, follows edits to the settings and
     /// node transforms, and drops this frame's rain from <paramref name="rain"/> where <paramref name="sheltered"/> allows.
     /// </summary>
-    internal void DrawWater(Scene scene, Camera camera, float delta, float rain, Func<Vector3, bool> sheltered)
+    internal void DrawWater(Scene scene, Camera camera, float delta, WeatherSystem? weather, Func<Vector3, bool> sheltered)
     {
         _sceneWater.Clear();
         Collect(scene.Root);
@@ -57,7 +57,7 @@ internal sealed partial class WebGpuRenderer
         var (oceanCenter, level) = WaterSurfaceUniforms.OceanPlacement(camera.Position, camera.Far);
         foreach (var body in _sceneWater)
         {
-            if (rain > 0) body.Rain(delta, rain, sheltered);
+            if (weather is not null) body.Rain(delta, WeatherRendering.RainOn(body, weather), sheltered);
             if (!IsDrawn(body))
             {
                 if (!_warnedRealistic) Log.Warning("The realistic ocean is not drawn on the web: see docs/WEB.md.");
