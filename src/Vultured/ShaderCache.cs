@@ -29,10 +29,10 @@ internal static class ShaderCache
     public static byte[]? Find(string key)
     {
         if (Packed?.Invoke(key) is { } packed) return packed;
-        if (Directory is null) return null;
+        if (Directory is not { } folder) return null;
         try
         {
-            var file = File.ReadAllBytes(PathOf(key));
+            var file = File.ReadAllBytes(PathOf(folder, key));
             return IsSpirv(file) ? file : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
@@ -40,13 +40,15 @@ internal static class ShaderCache
 
     public static void Store(string key, byte[] spirv)
     {
-        if (Directory is null) return;
-        var pending = PathOf(key) + "." + Guid.NewGuid().ToString("N");
+        // Read once: another thread may open or close a project meanwhile.
+        if (Directory is not { } folder) return;
+        var path = PathOf(folder, key);
+        var pending = path + "." + Guid.NewGuid().ToString("N");
         try
         {
-            System.IO.Directory.CreateDirectory(Directory);
+            System.IO.Directory.CreateDirectory(folder);
             File.WriteAllBytes(pending, spirv);
-            File.Move(pending, PathOf(key), overwrite: true);
+            File.Move(pending, path, overwrite: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -59,5 +61,5 @@ internal static class ShaderCache
     internal static bool IsSpirv(ReadOnlySpan<byte> file) =>
         file.Length >= 20 && file.Length % 4 == 0 && BinaryPrimitives.ReadUInt32LittleEndian(file) == SpirvMagic;
 
-    private static string PathOf(string key) => Path.Combine(Directory!, key + ".spv");
+    private static string PathOf(string folder, string key) => Path.Combine(folder, key + ".spv");
 }

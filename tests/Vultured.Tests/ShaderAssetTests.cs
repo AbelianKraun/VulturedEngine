@@ -300,6 +300,40 @@ public sealed class ShaderAssetTests : IDisposable
         finally { ShaderCache.Directory = previous; }
     }
 
+    [Fact]
+    public async Task A_shader_compiles_while_the_folder_of_the_cache_changes()
+    {
+        var previous = ShaderCache.Directory;
+        var (folder, key) = (Path.Combine(_directory, "moving"), new string('a', 64));
+        byte[] spirv = [3, 2, 35, 7, .. new byte[16]];
+        using var stop = new CancellationTokenSource();
+        // A project opens and closes on one thread while another one compiles.
+        using var started = new ManualResetEventSlim();
+        var project = Task.Run(() =>
+        {
+            for (var open = true; !stop.IsCancellationRequested; open = !open)
+            {
+                ShaderCache.Directory = open ? folder : null;
+                started.Set();
+            }
+        });
+        try
+        {
+            started.Wait();
+            for (var index = 0; index < 2000; index++)
+            {
+                ShaderCache.Store(key, spirv);
+                Assert.True(ShaderCache.Find(key) is null or { Length: 20 });
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await project;
+            ShaderCache.Directory = previous;
+        }
+    }
+
     private static ShaderValues Values(params ReadOnlySpan<(string Name, ShaderValue Value)> values)
     {
         var all = new ShaderValues();
