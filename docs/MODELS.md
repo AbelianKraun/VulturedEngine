@@ -18,12 +18,13 @@ Drop a model on the window or choose **Import** in the **Assets** panel. The **I
 | **Animations**, **Clips** | Whether to import animations, and which. A clip is a whole animation or a range of one, with a name, **Loop** and **Root motion** |
 | **Root bone** | The bone whose motion is the root motion. Empty takes the topmost joint |
 | **Materials**, **Replace materials** | **Import** takes the file's, **Use existing** a project material with the same name where there is one (the nearest folder wins), **None** the default. A replacement names a project material for one of the file's, and follows it when it moves |
-| **Colliders** | A static Body with a box, convex or mesh collider on every mesh node. A skinned mesh gets none |
+| **Colliders** | A static Body with a box, convex, mesh or convex pieces collider on every mesh node. **Convex pieces** splits a mesh into [convex hulls](COLLIDERS.md). A skinned mesh gets none. The report counts them |
+| **One body** | One Body on the model's root instead, with a [Colliders](COLLIDERS.md) component on every mesh node, so the model can move as a whole |
 | **Cameras**, **Lights** | Adds components for the file's cameras and `KHR_lights_punctual` lights. The cameras are not the main camera |
 
 **Colliders**, **Cameras**, **Lights** and the root motion of the first clip are given when a model is added to a scene. Models already in a scene keep their components. **Loop** belongs to the clip: an Animator repeats a clip only when both loop.
 
-Scenes name the parts of a model by their position in it (`glb:<file>#<path>`), so a reimport keeps nodes, transforms and overrides. When a part goes away, for example after **Merge**, its nodes draw nothing, the scene still opens and plays, and the Problems list names them. Player and web exports stop at them.
+Scenes name the parts of a model by their position in it (`glb:<file>#<path>`), so a reimport keeps nodes, transforms and overrides. When a part goes away, for example after **Merge**, its nodes draw nothing, a Body that took its shape from it has none, the scene still opens and plays, and the Problems list names them. Player and web exports stop at them.
 
 ## Report
 

@@ -14,6 +14,11 @@ internal static class PhysicsAuthoring
     public static PhysicsBody CreateBody(PhysicsWorld world, Node node, BodySettings settings)
     {
         var (scale, rotation, position) = Pose(node);
+        if (LostMesh(node, settings, world) is { } key)
+        {
+            Log.Write(LogLevel.Warning, $"The body of '{node.Name}' has no shape of its own: its model no longer has the part {key}.", new(LogTopic.Game, node));
+            settings = settings with { Shape = BodyShape.None };
+        }
         var shape = settings.Shape == BodyShape.None ? null : Shape(node, ColliderSettings.Of(settings), scale, world);
         var material = world.CreateMaterial(settings.StaticFriction, settings.DynamicFriction, settings.Restitution);
         PhysicsBody body;
@@ -47,6 +52,11 @@ internal static class PhysicsAuthoring
         }
         return body;
     }
+
+    /// <summary>The model part a body takes its shape from, when a reimport or a merge took that part away. The rest of the scene still plays.</summary>
+    private static string? LostMesh(Node node, BodySettings settings, PhysicsWorld world) =>
+        settings.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh or BodyShape.ConvexPieces
+            && ModelPartKey.TryParse(node.Components?.MeshRenderer?.Mesh, out var key) && world.Geometry(node) is null ? key.ToString() : null;
 
     /// <param name="node">Where the settings come from: the mesh shapes take its mesh, and it lends its name.</param>
     /// <param name="scale">Of the node, together with that of the body's.</param>

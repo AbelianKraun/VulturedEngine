@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Vultured.Physics;
 using Vultured.Editor;
 using Vultured.Player;
 
@@ -418,6 +419,94 @@ public sealed class ModelImportTests : IDisposable
     }
 
     [Fact]
+    public void Merging_a_model_with_one_root_names_no_part_as_before()
+    {
+        var path = Write("rooted.gltf", document =>
+        {
+            var nodes = document["nodes"]!.AsArray();
+            var roots = document["scenes"]![0]!["nodes"]!.DeepClone();
+            nodes.Add(new JsonObject { ["name"] = "Root", ["children"] = roots });
+            document["scenes"]![0]!["nodes"] = new JsonArray(nodes.Count - 1);
+        });
+        var kept = Keys(new() { ImportAnimations = false });
+
+        Assert.Empty(Keys(new() { ImportAnimations = false, Hierarchy = ModelHierarchyMode.Merge }).Intersect(kept));
+        // The clip keeps the nodes, and with them their names.
+        Assert.Equal(kept, Keys(new() { Hierarchy = ModelHierarchyMode.Merge }));
+
+        List<string> Keys(ModelImportSettings settings)
+        {
+            var keys = new List<string>();
+            ModelHierarchy.CreateHierarchy(Import(path, settings), "rooted.gltf", (key, _) => keys.Add(key));
+            return keys;
+        }
+    }
+
+    [PhysXFact]
+    public void A_body_whose_model_part_is_gone_does_not_stop_the_scene()
+    {
+        using var world = new PhysicsWorld();
+        var node = new Node("Rock") { Components = new() { MeshRenderer = new() { Mesh = "glb:rock.glb#0/3" }, Body = new() { Shape = BodyShape.ConvexMesh, Motion = BodyMotion.Static } } };
+
+        var body = PhysicsAuthoring.CreateBody(world, node, node.Components!.Body!, _ => null);
+
+        Assert.Empty(body.Colliders);
+        // Without a mesh at all the settings are wrong, which still says so.
+        node.Components = node.Components with { MeshRenderer = null };
+        Assert.Throws<InvalidOperationException>(() => PhysicsAuthoring.CreateBody(world, node, node.Components!.Body!, _ => null));
+    }
+
+    [Theory]
+    [InlineData("EXT_texture_webp")]
+    [InlineData("KHR_texture_basisu")]
+    [InlineData("MSFT_texture_dds")]
+    public void A_texture_with_a_second_format_imports_with_its_PNG(string extension)
+    {
+        var plain = Import(Showcase);
+        var path = Write("webp.gltf", document =>
+        {
+            var images = document["images"]!.AsArray();
+            images.Add(new JsonObject { ["name"] = "other", ["mimeType"] = "image/webp", ["uri"] = "data:image/webp;base64,UklGRgAAAABXRUJQ" });
+            foreach (var texture in document["textures"]!.AsArray())
+                texture!["extensions"] = new JsonObject { [extension] = new JsonObject { ["source"] = images.Count - 1 } };
+            document["extensionsUsed"]!.AsArray().Add(extension);
+        });
+
+        var model = Import(path);
+
+        Assert.Equal(plain.Materials.Select(material => material.BaseColorImage), model.Materials.Select(material => material.BaseColorImage));
+        Assert.Contains(model.Notes, note => note.Kind == ModelNoteKind.Warning && note.Message.Contains(extension));
+    }
+
+    [Fact]
+    public void A_model_can_come_with_one_body_of_convex_pieces()
+    {
+        _assets.ImportFile(Showcase, "Models", model: new() { Collider = ModelCollider.ConvexPieces, OneBody = true, ImportAnimations = false });
+        var report = _assets.ReportModel(Key);
+
+        var model = _assets.Instantiate(new Scene(), Key, null);
+
+        Assert.Equal((BodyShape.None, BodyMotion.Static), (model.Components!.Body!.Shape, model.Components.Body.Motion));
+        var parts = CompoundShapes.Of(model).ToArray();
+        Assert.All(parts, part => Assert.Equal(BodyShape.ConvexPieces, part.Settings.Shape));
+        Assert.Equal(new ColliderReport(ModelCollider.ConvexPieces, parts.Length, true), report.Colliders);
+        Assert.Equal(7, parts.Length);
+    }
+
+    [Fact]
+    public void A_replacement_that_went_missing_does_not_keep_other_settings_from_being_saved()
+    {
+        _assets.WriteMaterial("Models/red.material.json", new SurfaceSettings(), overwrite: false);
+        _assets.ImportFile(Showcase, "Models", model: new() { MaterialRemap = new() { ["Car paint"] = "Models/red.material.json" } });
+        File.Delete(Path.Combine(_project.Assets, "Models", "red.material.json"));
+        var settings = _assets.ImportSettings(Key);
+
+        _assets.SetImportSettings(Key, settings with { Model = settings.Model! with { Scale = 2 } });
+
+        Assert.Equal(2, _assets.ImportSettings(Key).Model!.Scale);
+    }
+
+    [Fact]
     public async Task Import_warnings_are_in_the_problems_list()
     {
         _assets.ImportFile(Write("instanced.gltf", document => document["extensionsUsed"]!.AsArray().Add("EXT_mesh_gpu_instancing")), "Models");
@@ -463,7 +552,7 @@ public sealed class ModelImportTests : IDisposable
         var app = new AppServices(null!, scene, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!)
         {
             ModelReader = key => _assets.Read(key),
-            KeyMaterial = key => materials[key] = new(null!, null, Vector4.One, default),
+            KeyMaterial = key => materials.TryGetValue(key, out var known) ? known : materials[key] = new(null!, null, Vector4.One, default),
         };
         using var scripts = new ScriptSession(scene, null!, app, null);
 
@@ -476,6 +565,17 @@ public sealed class ModelImportTests : IDisposable
         Assert.False(coat.MeshRenderer.Material!.VertexColors);
         // The scene file keeps it.
         Assert.Contains("#2~Brass", SceneSerializer.Save(scene));
+
+        // Parts that show another material keep it: a Surface component, or one a script set.
+        var (surface, own) = (model.Children.First(node => node.Name == "Clear coat"), new Material(null!, null, Vector4.One, default));
+        surface.Components = surface.Components! with { Surface = new() };
+        app.SetModelVariant(model, "Midnight");
+        Assert.Equal($"glb:{Key}#2~Brass", surface.Components.MeshRenderer!.Material);
+        surface.Components = surface.Components with { Surface = null };
+        surface.MeshRenderer!.Material = own;
+        app.SetModelVariant(model, "Midnight");
+        Assert.Same(own, surface.MeshRenderer.Material);
+        surface.MeshRenderer.Material = materials[$"glb:{Key}#2~Brass"];
 
         scripts.Update(new Time());
         Assert.Equal(($"glb:{Key}#2", (string?)null), (coat.Components.MeshRenderer.Material, script.App.GetModelVariant(model)));

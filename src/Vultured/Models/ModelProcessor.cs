@@ -134,18 +134,21 @@ internal static class ModelProcessor
         if (reason is not null)
         {
             notes.Add(new(ModelNoteKind.Warning, $"The nodes were not merged, because the model {reason}."));
-            return model;
+            return Kept();
         }
         var parts = new Dictionary<string, (ImportedPrimitive First, MeshData Data)>(StringComparer.Ordinal);
         var nodes = new List<ImportedNode> { new(model.Name, Vector3.Zero, Quaternion.Identity, Vector3.One, -1, [], 0, -1) };
         foreach (var root in model.Roots) Visit(root, Matrix4x4.Identity);
-        if (parts.Count == 0) return model;
+        if (parts.Count == 0) return Kept();
         return model with
         {
             Nodes = nodes,
             Roots = [.. Enumerable.Range(0, nodes.Count)],
             Meshes = [new ImportedMesh(model.Name, [.. parts.Values.Select(part => part.First with { Data = part.Data })])],
         };
+
+        // The settings of a model say how it was made, and the paths of its parts follow them.
+        ImportedModel Kept() => model with { Settings = model.Settings! with { Hierarchy = ModelHierarchyMode.Keep } };
 
         void Visit(int index, Matrix4x4 parent)
         {

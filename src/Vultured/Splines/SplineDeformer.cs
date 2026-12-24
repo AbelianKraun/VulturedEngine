@@ -99,7 +99,7 @@ public static class SplineDeformer
 
                 var normal = ToFrame(vertex.Normal, frame, forward, up, right);
                 var tangent = ToFrame(new Vector3(vertex.Tangent.X, vertex.Tangent.Y, vertex.Tangent.Z), frame, forward, up, right);
-                result.Vertices.Add(new Vertex(position, normal, vertex.TexCoord, new Vector4(tangent, vertex.Tangent.W)));
+                result.Vertices.Add(vertex with { Position = position, Normal = normal, Tangent = new(tangent, vertex.Tangent.W) });
             }
             foreach (var index in module.Indices) result.Indices.Add(first + index);
         }

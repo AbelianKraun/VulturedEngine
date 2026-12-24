@@ -129,7 +129,7 @@ internal sealed partial class ProjectAssets
         cache ??= new CookCache(cacheRoot, quality);
         var signature = Fingerprint();
         using var input = new MemoryStream(signature, writable: false);
-        var cookRecipe = IsModel(key) ? $"Model3-v{NativeAssetFile.Version}" : $"asset-{NativeAssetFile.Version}";
+        var cookRecipe = IsModel(key) ? $"Model4-v{NativeAssetFile.Version}" : $"asset-{NativeAssetFile.Version}";
         return cache.Get(cookRecipe, input, (_, output) =>
         {
             NativeAsset asset = kind == BuildAssetKind.Heightmap

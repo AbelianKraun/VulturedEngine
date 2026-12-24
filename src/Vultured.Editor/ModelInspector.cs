@@ -93,6 +93,8 @@ internal sealed partial class EditorApp
         ImGui.TextWrapped(FormattableString.Invariant($"{report.Triangles:N0} triangles · {report.Vertices:N0} vertices · {report.Nodes} nodes"));
         ImGui.TextWrapped(FormattableString.Invariant($"{size.X:0.###} × {size.Y:0.###} × {size.Z:0.###} m"));
         ImGui.TextWrapped($"{Bytes(report.GpuBytes)} of video memory: {Bytes(report.GeometryBytes)} geometry, {Bytes(report.TextureBytes)} textures");
+        if (report.Colliders is { } colliders)
+            ImGui.TextWrapped($"{colliders.Count} {ComponentEditing.FieldLabel(colliders.Shape.ToString()).ToLowerInvariant()} colliders in {(colliders.OneBody ? "one body" : "a body each")}");
         foreach (var note in report.Notes)
         {
             ImGui.PushStyleColor(ImGuiCol.Text, note.Kind == ModelNoteKind.Warning ? EditorPalette.Warning : EditorPalette.Muted);
@@ -164,7 +166,10 @@ internal sealed partial class EditorApp
 
         var collider = settings.Collider;
         if (EnumCombo("Colliders", ref collider)) settings = settings with { Collider = collider };
-        ImGui.SetItemTooltip("The static Body each mesh gets when the model is added to a scene. Models already in a scene keep theirs.");
+        ImGui.SetItemTooltip("The static collider each mesh gets when the model is added to a scene. Convex pieces splits a mesh into hulls that follow it. Models already in a scene keep theirs.");
+        var oneBody = settings.OneBody;
+        if (settings.Collider != ModelCollider.None && EditorWidgets.CheckProperty("One body", ref oneBody)) settings = settings with { OneBody = oneBody };
+        ImGui.SetItemTooltip("One Physics body on the model's root, made of the colliders of its meshes, instead of a body for each mesh. It can then move as a whole.");
         var materials = settings.Materials;
         if (EnumCombo("Materials", ref materials)) settings = settings with { Materials = materials };
         ImGui.SetItemTooltip("Use existing draws a project material with the name of the file's material, where there is one.");
@@ -288,18 +293,23 @@ internal sealed partial class EditorApp
             if (EditorWidgets.SelectionRow(variant ?? "Default", variant == current) && variant != current)
                 Try(() => Mutate($"Set the variant of {node.Name}", () =>
                 {
-                    ModelVariants.Set(node, variant, asset => _assets.Read(asset).Variants);
+                    ModelVariants.Set(node, variant, VariantsOf);
                     _graphics.Bind(_editScene);
                 }, nodes: [.. SceneEditing.Traverse(node)]));
         ImGui.EndCombo();
 
         string[] FindVariants()
         {
-            try { return ModelVariants.List(node, asset => _assets.Read(asset).Variants); }
+            try { return ModelVariants.List(node, VariantsOf); }
             // The Problems list names a model that does not import.
             catch (Exception error) when (error is IOException or InvalidDataException or NotSupportedException or ArgumentException) { return []; }
         }
     }
 
+    // Reading a large model takes a good part of a second, and the picker asks again after every edit of the scene.
+    private IReadOnlyList<string> VariantsOf(string asset) =>
+        _variantNames.TryGetValue(asset, out var names) ? names : _variantNames[asset] = _assets.Read(asset).Variants;
+
+    private readonly Dictionary<string, IReadOnlyList<string>> _variantNames = new(StringComparer.Ordinal);
     private (Guid Node, long Edit, string[] Variants)? _modelVariants;
 }

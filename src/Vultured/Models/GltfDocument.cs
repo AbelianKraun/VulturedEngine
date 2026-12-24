@@ -37,11 +37,37 @@ public static partial class GltfImporter
             if (required.Where(name => !Known.Contains(name)).ToArray() is { Length: > 0 } unknown)
                 throw new NotSupportedException($"The file requires {string.Join(", ", unknown)}, which Vultured does not read. Export it without {(unknown.Length == 1 ? "it" : "them")}.");
             ReadVariants(root);
-            if (!required.Contains(VariantsExtension)) return json;
+            var changed = UseFallbackImages(root);
+            if (!required.Contains(VariantsExtension)) return changed ? root.ToJsonString() : json;
             var rest = new JsonArray([.. required.Where(name => name != VariantsExtension).Select(name => JsonValue.Create(name))]);
             if (rest.Count == 0) root.Remove("extensionsRequired");
             else root["extensionsRequired"] = rest;
             return root.ToJsonString();
+        }
+
+        /// <summary>
+        /// Draws each texture that also comes as WebP, Basis or DDS with its PNG or JPEG image. SharpGLTF would pick the other,
+        /// which has no decoder here. The images nothing uses any more become a white pixel, so that no index changes.
+        /// </summary>
+        private static bool UseFallbackImages(JsonObject root)
+        {
+            var textures = (root["textures"] as JsonArray ?? []).OfType<JsonObject>().ToArray();
+            var dropped = new HashSet<int>();
+            var changed = false;
+            foreach (var texture in textures)
+                foreach (var name in (string[])["KHR_texture_basisu", "EXT_texture_webp", "MSFT_texture_dds"])
+                    if (texture["extensions"] is JsonObject extensions && extensions[name]?["source"] is { } source)
+                    {
+                        dropped.Add((int)source);
+                        changed = extensions.Remove(name);
+                    }
+            foreach (var texture in textures)
+                if ((int?)texture["source"] is { } used) dropped.Remove(used);
+            if (root["images"] is JsonArray images)
+                foreach (var index in dropped)
+                    if ((uint)index < (uint)images.Count)
+                        images[index] = new JsonObject { ["name"] = (string?)images[index]?["name"], ["uri"] = "data:image/png;base64," + Convert.ToBase64String(BlankImage) };
+            return changed;
         }
 
         private void ReadVariants(JsonObject root)

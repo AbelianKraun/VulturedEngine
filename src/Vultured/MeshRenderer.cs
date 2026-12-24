@@ -77,6 +77,17 @@ public sealed class MeshRenderer
     public Material? Material { get; set; }
 #endif
 
+    /// <summary>Whether the node draws the material its key names, and not one of a Surface component or of a script.</summary>
+    /// <param name="resolve">The material of a key; the browser has its own.</param>
+    internal bool DrawsKey(Func<string, Material?>? resolve)
+    {
+#if VULTURED_BROWSER
+        resolve = key => ResolveMaterial?.Invoke(_node, key);
+#endif
+        return _node.Components?.Surface is null
+            && (Material is not { } drawn || Settings.Material is not { } key || resolve?.Invoke(key) is not { } own || ReferenceEquals(drawn, own));
+    }
+
     /// <summary>Takes the mesh and material of another node's renderer, with the same settings on both.</summary>
     internal void CopyFrom(MeshRenderer source)
     {

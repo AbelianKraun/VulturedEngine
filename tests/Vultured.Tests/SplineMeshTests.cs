@@ -272,6 +272,15 @@ public class SplineDeformerTests
     private static Spline Curve() => SplineTests.Wiggle();
 
     [Fact]
+    public void The_module_keeps_its_vertex_colours()
+    {
+        var rod = Rod();
+        rod.Vertices[0] = rod.Vertices[0] with { Color = new(1, 0, 0, 1) };
+
+        Assert.Equal(new Vector4(1, 0, 0, 1), SplineDeformer.Deform(Curve(), rod).Vertices[0].Color);
+    }
+
+    [Fact]
     public void Stretch_fits_a_whole_number_of_modules_to_the_length()
     {
         var spline = Curve();

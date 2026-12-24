@@ -868,6 +868,7 @@ internal sealed partial class EditorApp
         TilesetImage.Invalidate();
         ClipImage.Invalidate();
         (_modelReading, _modelVariants) = (null, null);
+        _variantNames.Clear();
         RefreshLists();
         var snapshot = _project.Prefabs.Resolve(Workspace.Decode(SceneSerializer.Save(_editScene)));
         var replacement = new SceneGraphics(_assets, Device, Renderer);

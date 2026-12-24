@@ -9,14 +9,21 @@ internal static class ModelComponents
     public static void Add(ImportedModel model, Node group)
     {
         var nodes = ModelHierarchy.Match(model, group);
+        var colliders = model.Settings?.Collider ?? ModelCollider.None;
+        var oneBody = colliders != ModelCollider.None && model.Settings!.OneBody;
         for (var id = 0; id < nodes.Length; id++)
         {
             if (nodes[id] is not { } node) continue;
             var source = model.Nodes[id];
             // A skinned mesh moves with its bones, which a body of its own would not follow.
-            if (model.Settings is { Collider: not ModelCollider.None and var collider } && source.Mesh >= 0 && source.Skin < 0)
+            if (colliders != ModelCollider.None && ModelHierarchy.TakesCollider(source))
                 foreach (var (part, primitive) in ModelHierarchy.Parts(model, id, node).Zip(model.Meshes[source.Mesh].Primitives))
-                    part.Components = part.Components! with { Body = Body(collider, primitive.Bounds) };
+                {
+                    var shape = Shape(colliders, primitive.Bounds);
+                    part.Components = oneBody ? part.Components! with { Colliders = new() { Shapes = [shape] } }
+                        : part.Components! with { Body = shape.To(new() { Motion = BodyMotion.Static }) };
+                    if (oneBody) group.Components = (group.Components ?? new()) with { Body = new() { Motion = BodyMotion.Static, Shape = BodyShape.None } };
+                }
             if (source.Camera >= 0) node.Components = (node.Components ?? new()) with { Camera = Camera(model.Cameras[source.Camera]) };
             if (source.Light >= 0) node.Components = Light(node.Components ?? new(), model.Lights[source.Light]);
         }
@@ -36,13 +43,13 @@ internal static class ModelComponents
         };
     }
 
-    private static BodySettings Body(ModelCollider collider, Aabb bounds) => new()
+    private static ColliderSettings Shape(ModelCollider collider, Aabb bounds) => new()
     {
-        Motion = BodyMotion.Static,
         Shape = collider switch
         {
             ModelCollider.Convex => BodyShape.ConvexMesh,
             ModelCollider.Mesh => BodyShape.TriangleMesh,
+            ModelCollider.ConvexPieces => BodyShape.ConvexPieces,
             _ => BodyShape.Box,
         },
         // A flat mesh still needs a box with some depth.

@@ -217,7 +217,10 @@ internal sealed partial class ProjectAssets
         {
             if (!IsModel(key)) throw new ArgumentException("Model settings are for glTF, GLB and OBJ files.");
             model.Validate();
-            foreach (var material in model.MaterialRemap?.Values ?? Enumerable.Empty<string>()) ReadMaterial(material);
+            // A replacement that went missing since is in the Problems list, and must not keep the other settings from being saved.
+            var saved = Metadata(key).Settings.Model?.MaterialRemap;
+            foreach (var (name, material) in model.MaterialRemap ?? [])
+                if (saved?.GetValueOrDefault(name) != material) ReadMaterial(material);
         }
         if (settings.WebMaxSize is { } size && (size is < 0 or > 16384 || !IsImage(key) && !IsModel(key)))
             throw new ArgumentException("The web size is an image or model setting from 0 (full size) to 16384 texels.");

@@ -34,7 +34,8 @@ public enum ModelMaterials
     None,
 }
 
-public enum ModelCollider { None, Box, Convex, Mesh }
+/// <summary>The shape of the colliders a model gets. <see cref="ConvexPieces"/> splits each mesh into convex hulls.</summary>
+public enum ModelCollider { None, Box, Convex, Mesh, ConvexPieces }
 
 /// <summary>A clip an imported model has: a whole animation of the file, or a range of one.</summary>
 /// <param name="Source">The animation's name in the file. Null is the clip's own name.</param>
@@ -78,8 +79,13 @@ public sealed record ModelImportSettings
     /// <summary>Project materials by the name of the file's material they replace.</summary>
     public Dictionary<string, string>? MaterialRemap { get; init; }
 
-    /// <summary>The Body component each mesh node gets when the model is added to a scene.</summary>
+    /// <summary>The collider each mesh node gets when the model is added to a scene.</summary>
     public ModelCollider Collider { get; init; }
+    /// <summary>
+    /// The model gets one Body, on its root, and each mesh node a Colliders component that joins it. Otherwise each mesh node
+    /// gets a Body of its own.
+    /// </summary>
+    public bool OneBody { get; init; }
     public bool ImportCameras { get; init; }
     public bool ImportLights { get; init; }
 

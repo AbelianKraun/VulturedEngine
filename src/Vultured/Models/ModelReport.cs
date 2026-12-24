@@ -16,6 +16,10 @@ public sealed record TextureReport(string Name, int Width, int Height, long File
 
 public sealed record SkeletonReport(string Name, int Bones);
 
+/// <param name="Count">One for each mesh part that no skeleton moves.</param>
+/// <param name="OneBody">They make up one body on the model's root.</param>
+public sealed record ColliderReport(ModelCollider Shape, int Count, bool OneBody);
+
 public sealed record ClipReport(string Name, float Duration, int Channels, bool Loop);
 
 /// <summary>What a model file holds and what importing it with some settings gives. Needs no GPU.</summary>
@@ -33,6 +37,8 @@ public sealed record ModelReport
     public required string[] Variants { get; init; }
     public required string[] Cameras { get; init; }
     public required string[] Lights { get; init; }
+    /// <summary>The colliders its import settings give the model in a scene, or null for none.</summary>
+    public ColliderReport? Colliders { get; init; }
     /// <summary>What the scene draws: a mesh on several nodes counts once per node.</summary>
     public required int Triangles { get; init; }
     public required int Vertices { get; init; }
@@ -92,6 +98,8 @@ public sealed record ModelReport
             Variants = [.. model.Variants],
             Cameras = [.. model.Cameras.Select(camera => camera.Name)],
             Lights = [.. model.Lights.Select(light => light.Name)],
+            Colliders = model.Settings is { Collider: not ModelCollider.None } settings
+                ? new(settings.Collider, model.Nodes.Where(ModelHierarchy.TakesCollider).Sum(node => model.Meshes[node.Mesh].Primitives.Count), settings.OneBody) : null,
             Triangles = triangles,
             Vertices = vertices,
             BoundsMin = minimum,

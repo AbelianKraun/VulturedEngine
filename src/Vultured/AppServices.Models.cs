@@ -28,11 +28,11 @@ public sealed partial class AppServices
     /// <exception cref="ArgumentException">No model below the node has the variant.</exception>
     public void SetModelVariant(Node node, string? variant)
     {
-        foreach (var renderer in ModelVariants.Set(node, variant, asset => ModelReader(asset).Variants))
-        {
-#if !VULTURED_BROWSER
+#if VULTURED_BROWSER
+        ModelVariants.Set(node, variant, asset => ModelReader(asset).Variants, renderer => renderer.DrawsKey(null));
+#else
+        foreach (var renderer in ModelVariants.Set(node, variant, asset => ModelReader(asset).Variants, renderer => renderer.DrawsKey(KeyMaterial)))
             if (KeyMaterial?.Invoke(renderer.Settings.Material!) is { } material) renderer.Material = material;
 #endif
-        }
     }
 }

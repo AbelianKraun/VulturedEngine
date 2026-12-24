@@ -3,7 +3,8 @@ namespace Vultured;
 /// <summary>
 /// The scene form of an imported glTF: one node per glTF node, and a Mesh Renderer with
 /// <c>glb:&lt;asset&gt;#&lt;path&gt;</c> mesh and material keys for each primitive. A node with several primitives gets one
-/// child per primitive before its glTF children, so a path lists child positions from the asset's group node.
+/// child per primitive before its glTF children, so a path lists child positions from the asset's group node. The paths of a
+/// merged model start with <c>merged/</c>: a scene made before the merge keeps the old ones, which then name no part.
 /// </summary>
 public static class ModelHierarchy
 {
@@ -11,8 +12,9 @@ public static class ModelHierarchy
     public static Node CreateHierarchy(ImportedModel data, string asset, Action<string, ImportedPrimitive>? part = null)
     {
         var group = new Node(data.Name);
+        var prefix = data.Settings?.Hierarchy == ModelHierarchyMode.Merge ? "merged/" : "";
         for (var index = 0; index < data.Roots.Count; index++)
-            group.Add(Convert(data.Roots[index], index.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            group.Add(Convert(data.Roots[index], prefix + index.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         return group;
 
         Node Convert(int id, string path)
@@ -72,6 +74,9 @@ public static class ModelHierarchy
             for (var index = 0; index < Math.Min(parts, node.Children.Count); index++)
                 if (node.Children[index].Name == PartName(source, index)) yield return node.Children[index];
     }
+
+    /// <summary>Whether the import settings' collider goes on this node. A skinned mesh moves with its bones, which a body of its own would not follow.</summary>
+    internal static bool TakesCollider(ImportedNode node) => node.Mesh >= 0 && node.Skin < 0;
 
     private static int PartCount(ImportedModel data, int id) =>
         data.Nodes[id].Mesh < 0 ? 0 : data.Meshes[data.Nodes[id].Mesh].Primitives.Count;
