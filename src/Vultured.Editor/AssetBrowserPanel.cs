@@ -453,6 +453,7 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsTileset(asset)) return EditorIcon.BrickWall;
         if (ProjectAssets.IsSurfaceType(asset)) return EditorIcon.Layers;
         if (ProjectAssets.IsWeatherProfile(asset)) return EditorIcon.Droplets;
+        if (ProjectAssets.IsFracture(asset)) return EditorIcon.Puzzle;
         if (ProjectAssets.IsLightProfile(asset) || LightProfile.IsBuiltIn(asset)) return EditorIcon.Lightbulb;
         if (ProjectAssets.IsPreset(asset)) return EditorIcon.Settings;
         if (ProjectAssets.IsSkybox(asset)) return EditorIcon.Mountain;

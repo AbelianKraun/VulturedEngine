@@ -24,6 +24,11 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
         }
         if (ProjectAssets.IsSurfaceType(key)) return new("Surface type");
         if (ProjectAssets.IsWeatherProfile(key)) return new("Weather profile");
+        if (ProjectAssets.IsFracture(key))
+        {
+            var fracture = assets.ReadFracture(key);
+            return new($"Fracture · {fracture.Pieces.Count} pieces{(fracture.Chunks > 1 ? $" in {fracture.Chunks} chunks" : "")}{(fracture.Source is { } mesh ? $" of {mesh}" : "")}");
+        }
         if (ProjectAssets.IsLightProfile(key) || LightProfile.IsBuiltIn(key)) return LightProfileEditing.Preview(assets.ReadLightProfile(key));
         if (ProjectAssets.IsTileset(key)) return new($"Tileset · {assets.ReadTileset(key).Tiles.Length} tiles");
         if (ProjectAssets.IsImage(key) || ProjectAssets.IsSkybox(key))
