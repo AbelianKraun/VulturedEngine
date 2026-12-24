@@ -36,7 +36,7 @@ $noticeRoot = Join-Path $root 'licenses/portable'
 $notices = (Get-Content -LiteralPath (Join-Path $noticeRoot 'manifest.json') -Raw | ConvertFrom-Json -AsHashtable).licenses
 $playerFiles = @(
     'index.html', 'game.pack.json', 'player.json', 'LICENSE', 'THIRD_PARTY_NOTICES.md',
-    'vultured.js', 'vultured-runtime.js', 'media.js', 'audio.js', 'storage.js', 'window.js', 'input.js', 'page.js', 'mesh.wgsl', 'webgpu.js', 'Inter-Regular.ttf', 'OFL-Inter.txt',
+    'vultured.js', 'vultured-runtime.js', 'media.js', 'audio.js', 'captures.js', 'storage.js', 'window.js', 'input.js', 'page.js', 'mesh.wgsl', 'webgpu.js', 'Inter-Regular.ttf', 'OFL-Inter.txt',
     'licenses/dotnet/LICENSE.TXT', 'licenses/dotnet/THIRD-PARTY-NOTICES.TXT',
     '_framework/assemblies.txt', '_framework/dotnet.js', '_framework/dotnet.native.js',
     '_framework/dotnet.runtime.js', '_framework/vultured.wasm'
