@@ -104,6 +104,13 @@ internal static class BuildDependencies
         if (decal?.NormalTexture is { Length: > 0 } normal) yield return Reference(normal, BuildAssetKind.Normal, source);
     }
 
+    /// <summary>A custom shader and the WGSL twin the browser draws it with.</summary>
+    public static IEnumerable<BuildAsset> ForShader(string key, ProjectAssets? source)
+    {
+        yield return Reference(key, BuildAssetKind.Raw, source);
+        if (source?.Has(ShaderAsset.WebTwin(key)) == true) yield return Reference(ShaderAsset.WebTwin(key), BuildAssetKind.Raw, source);
+    }
+
     private static IEnumerable<BuildAsset> SurfaceTextures(SurfaceSettings surface, ProjectAssets? source)
     {
         foreach (var (key, kind) in new (string?, BuildAssetKind)[]
@@ -118,6 +125,10 @@ internal static class BuildDependencies
             (surface.ToonRamp, BuildAssetKind.Linear),
         })
             if (!string.IsNullOrWhiteSpace(key)) yield return Reference(key, kind, source);
+        if (surface.Shader is { Length: > 0 } shader)
+            foreach (var asset in ForShader(shader, source)) yield return asset;
+        foreach (var value in surface.AllShaderParameters?.Values ?? [])
+            if (value.Image is { Length: > 0 } image) yield return Reference(image, BuildAssetKind.Color, source);
     }
 
     private static BuildAsset Reference(string key, BuildAssetKind kind, ProjectAssets? source) =>

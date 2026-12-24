@@ -17,11 +17,13 @@ internal sealed partial class EditorApp
         material = _materialDraft!;
         var instance = material["parent"] is not null;
         if (instance) ImGui.TextWrapped("Tick a setting to override the parent's.");
+        DrawInherited(key, material, "shader", () => DrawShaderPicker("Custom shader", material));
+        DrawSurfaceShaderParameters(material, instance);
         var surface = ComponentEditing.Find("material");
         foreach (var field in surface.Fields)
-            if (field.Type != typeof(SurfaceGraph) && ShowsMaterialField(field.Name, material))
+            if (field.Type != typeof(SurfaceGraph) && field.Type != typeof(ShaderValues) && field.Name != "shader" && ShowsMaterialField(field.Name, material))
                 DrawInherited(key, material, field.Name, () => DrawComponentField(null, surface, field, material));
-        DrawInherited(key, material, "graph", () => DrawSurfaceGraph(material));
+        if (material["shader"] is null) DrawInherited(key, material, "graph", () => DrawSurfaceGraph(material));
         if (EditorWidgets.Action("Save material")) Try(() =>
         {
             var settings = ProjectAssets.ParseMaterial(material);
@@ -64,9 +66,12 @@ internal sealed partial class EditorApp
         if (EditorWidgets.Toggle("##override", ref on)) Try(() =>
         {
             material["overridden"] = (overridden ^ property).ToString();
+            // An instance with a shader of its own does not take values the parent set for another.
+            if (property == MaterialProperties.Shader) material["inheritedShaderParameters"] = null;
             if (on) return;
             var inherited = ProjectAssets.DescribeMaterial(_assets.InheritMaterial(key, ProjectAssets.ParseMaterial(material)));
             material[field] = inherited[field]?.DeepClone();
+            if (property == MaterialProperties.Shader) material["inheritedShaderParameters"] = inherited["inheritedShaderParameters"]?.DeepClone();
         });
         ImGui.SetItemTooltip(on ? "Untick to follow the parent." : "Tick to override the parent's value.");
         ImGui.SameLine();
@@ -87,6 +92,12 @@ internal sealed partial class EditorApp
         JsonObject? drawn = null;
         foreach (var field in ComponentField.MaterialOverrideFields)
         {
+            if (field.Type == typeof(ShaderValues))
+            {
+                if (node?.MeshRenderer?.SharedParameters is { } shared)
+                    DrawShaderValues(shared.Definitions, overrides, field.Name, parameter => shared.Get(parameter.Name), "Untick to draw the material's value.", $"{name}.{field.Name}");
+                continue;
+            }
             ImGui.PushID(field.Name);
             var label = ComponentEditing.FieldLabel(surface, field.Name);
             if (field.Type == typeof(string))

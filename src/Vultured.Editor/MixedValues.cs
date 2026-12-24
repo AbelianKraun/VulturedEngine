@@ -21,7 +21,12 @@ internal static class MixedValues
             mixed.Add(path);
             if (first is not JsonObject && second is not JsonObject) return;
             foreach (var member in Members(first).Union(Members(second)))
-                if (!JsonNode.DeepEquals((first as JsonObject)?[member], (second as JsonObject)?[member])) mixed.Add($"{path}.{member}");
+            {
+                var (one, two) = ((first as JsonObject)?[member], (second as JsonObject)?[member]);
+                if (JsonNode.DeepEquals(one, two)) continue;
+                if (member == ComponentField.ShaderParameters) Compare($"{path}.{member}", one, two);
+                else mixed.Add($"{path}.{member}");
+            }
         }
 
         static IEnumerable<string> Members(JsonNode? node) => node is JsonObject value ? value.Select(entry => entry.Key) : [];
@@ -36,7 +41,8 @@ internal static class MixedValues
         if (own is not JsonObject || shown is not JsonObject before || value is not JsonObject after) return value?.DeepClone();
         var patch = new JsonObject();
         foreach (var (member, change) in after)
-            if (!JsonNode.DeepEquals(before[member], change)) patch[member] = change?.DeepClone();
+            if (!JsonNode.DeepEquals(before[member], change))
+                patch[member] = member == ComponentField.ShaderParameters ? Patch(own[member], before[member], change) : change?.DeepClone();
         return patch;
     }
 

@@ -4,7 +4,7 @@ internal sealed record BuildWarning(string Scene, string Feature, string Message
 internal sealed record BuildAssetSize(string Asset, long Bytes, int Entries);
 
 /// <summary>Cooked payload sizes before ZIP headers and web transport compression.</summary>
-internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, BuildAssetSize[] Assets, long PackBytes)
+internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, BuildAssetSize[] Assets, long PackBytes, BuildShaders? Shaders = null)
 {
     public const string FileName = "build-report.json";
     public long AssetBytes => Assets.Sum(asset => asset.Bytes);
@@ -22,8 +22,10 @@ internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, Bui
         var names = scenes ?? settings.Build?.Scenes ?? [settings.StartupScene, .. settings.Build?.Additive ?? []];
         if (names.Length == 0) throw new ArgumentException("Include at least one scene.");
         var files = names.Distinct(StringComparer.Ordinal).Select(project.Load).ToArray();
-        var prefabs = BuildExport.SpawnablePrefabs(project, new ProjectAssets(project.Assets), files, settings.Build?.ExtraAssets ?? []);
-        return files.Concat(prefabs).SelectMany(WebWarnings).ToArray();
+        var assets = new ProjectAssets(project.Assets);
+        SceneFile[] content = [.. files, .. BuildExport.SpawnablePrefabs(project, assets, files, settings.Build?.ExtraAssets ?? [])];
+        return [.. content.SelectMany(WebWarnings),
+            .. ShaderCook.WebWarnings(BuildExport.Requested(project, assets, content, settings.Build?.ExtraAssets ?? [], []), content, assets)];
     }
 
     internal static bool UsesPhysX(NodeComponents? c) => c is { Body: not null } or { Character: not null }

@@ -4,7 +4,7 @@ internal sealed partial class EditorTools
 {
     private Operation[] ProblemOperations() =>
     [
-        Async("problems_list", "List the project's problems: C# errors and warnings, missing assets and scripts, scenes that do not load, broken surface graphs, "
+        Async("problems_list", "List the project's problems: C# errors and warnings, missing assets and scripts, scenes that do not load, broken shaders and surface graphs, "
             + "failed imports, and what the last Play or player session left (exceptions, reports from App.Problems, shader and validation errors).", true, async (a, token) =>
         {
             var file = new ProblemFile(project);
@@ -15,6 +15,7 @@ internal sealed partial class EditorTools
             {
                 problems.Replace(ProblemOrigin.Import, ProjectScan.Import(Assets));
                 var types = await CompileProblems(problems, token);
+                ShaderCache.Directory ??= ProjectAssets.ShaderDirectory(project.PathOnDisk);
                 problems.ReplaceScan(ProjectScan.Run(project, types));
             }
             var source = Choice<ProblemSource>(a, "source");

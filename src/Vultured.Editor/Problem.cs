@@ -133,6 +133,8 @@ internal sealed class ProblemList
     {
         Replace(ProblemOrigin.Scan, problems);
         RemoveAll(problem => problem is { Origin: ProblemOrigin.Play, BlocksPlay: true, File: null });
+        // The check compiles the shader assets too, so what the renderer said about them is old.
+        RemoveAll(problem => problem is { Origin: ProblemOrigin.Play, Source: ProblemSource.Shaders, File: { } file } && ShaderAsset.Is(file));
     }
 
     /// <summary>Drops what a run of the game found in files edited since: the next Play tells whether it is fixed.</summary>

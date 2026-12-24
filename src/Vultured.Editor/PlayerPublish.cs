@@ -11,7 +11,7 @@ internal static class PlayerPublish
     public static string Executable(string rid) => rid.StartsWith("win-", StringComparison.Ordinal) ? "Vultured.Player.exe" : "Vultured.Player";
 
     public static async Task Run(string output, string intermediate, string rid, string configuration, string branding,
-        CancellationToken token, string? webScripts = null, string? webRegistry = null)
+        CancellationToken token, string? webScripts = null, string? webRegistry = null, bool shaderCompiler = true)
     {
         var web = rid == WebRid;
         var project = FindProject(web ? "Vultured.Web" : "Vultured.Player", web ? "VULTURED_WEB_PROJECT" : "VULTURED_PLAYER_PROJECT");
@@ -39,6 +39,7 @@ internal static class PlayerPublish
                      "--self-contained", "false", "-o", output,
                      "-p:VulturedDistribution=true", "-p:UseAppHost=true" })
                 start.ArgumentList.Add(argument);
+            if (!shaderCompiler) start.ArgumentList.Add("-p:VulturedShaderCompiler=false");
             start.Environment["VulturedPlayerBranding"] = branding;
             expected = Executable(rid);
         }

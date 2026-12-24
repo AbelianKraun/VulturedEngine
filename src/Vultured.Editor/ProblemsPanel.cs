@@ -83,6 +83,7 @@ internal sealed partial class EditorApp
     {
         _playProblems.Collect();
         if (_sceneWatcher?.TakeReady() == true) _scanProject = true;
+        if (_shaderWatcher?.TakeReady() == true) _scanProject = true;
         if (_projectScan is { IsCompleted: true } finished)
         {
             _projectScan = null;
@@ -125,6 +126,7 @@ internal sealed partial class EditorApp
     private void CloseProblems()
     {
         _sceneWatcher?.Dispose();
+        _shaderWatcher?.Dispose();
         _playProblems.Collect();
         _playProblems.Dispose();
         _savedProblems = -1;

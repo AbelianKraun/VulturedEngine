@@ -90,6 +90,23 @@ internal sealed partial class EditorTools
         }, [AssetPath(), new Parameter("settings", "object", "Surface material settings from component_types. With a parent, the path of another material, "
                 + "only the settings given are overridden and the rest follow it; an overridden list of names, separated by commas, says otherwise."),
             Flag("overwrite", "Replace an existing material.", false)]),
+        Sync("shader_create", "Create a custom shader for materials: a .shader.glsl file and its WGSL twin for the browser, with a parameter to start from.", false, a =>
+        {
+            using var locked = project.Lock();
+            return new { asset = Assets.CreateShader(a.Text("asset")) };
+        }, [Value("asset", "Path relative to Assets, ending in .shader.glsl. Its folder must exist.")]),
+        Sync("shader_inspect", "Compile a custom shader and read its parameters, its mode and what is wrong in it.", true, a =>
+        {
+            var key = a.Text("asset");
+            var shader = Assets.ReadShader(key);
+            return new
+            {
+                parameters = shader.Layout.Definitions, shader.Unlit, boundsPadding = shader.BoundsPadding,
+                webTwin = Assets.Has(ShaderAsset.WebTwin(key)) ? ShaderAsset.WebTwin(key) : null,
+                errors = ShaderCook.Check(key, Assets).SelectMany(item => PlayProblems.ShaderErrors(item.Errors, LogLevel.Error, item.File))
+                    .Select(problem => new { problem.File, problem.Line, problem.Message }).ToArray(),
+            };
+        }, [Value("asset", "Path relative to Assets, ending in .shader.glsl.")]),
         Sync("material_asset_revert", "Make a material instance follow its parent again.", false, a =>
         {
             using var locked = project.Lock();

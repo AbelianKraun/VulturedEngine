@@ -43,8 +43,16 @@ internal sealed partial class EditorApp
         EditorWidgets.EndPanel();
     }
 
+    /// <summary>The live values of a material a script made. Those of a shader asset are edited in the material and the overrides.</summary>
     private void DrawCustomMaterial(CustomMaterial material)
     {
+        if (material.Pipelines.Asset is not null && _play is null)
+        {
+            if (material.ShaderError is null) return;
+            EditorWidgets.Section(EditorIcon.FileCode, "Custom shader");
+            DrawShaderProblems(Path.GetRelativePath(_project.Assets, material.ShaderPath).Replace('\\', '/'));
+            return;
+        }
         EditorWidgets.Section(EditorIcon.Layers, "Custom material");
         DrawShaderStatus(material.ShaderPath, material.ShaderVersion, material.ShaderError);
         var padding = material.VertexBoundsPadding;
@@ -56,44 +64,18 @@ internal sealed partial class EditorApp
     private static void DrawShaderStatus(string path, int version, string? error)
     {
         ImGui.TextWrapped($"{path} (v{version})");
-        if (error is not null) ImGui.TextWrapped(error);
+        if (error is not null) EditorWidgets.ErrorText(error);
     }
 
     private void DrawShaderParameters(ShaderParameters parameters)
     {
-        foreach (var (name, type) in parameters.Definitions)
+        foreach (var parameter in parameters.Definitions)
         {
-            switch (type)
-            {
-                case ShaderParameterType.Float:
-                    var scalar = parameters.GetFloat(name);
-                    if (EditorWidgets.DragFloat(name, ref scalar, 0.02f)) parameters.SetFloat(name, scalar);
-                    break;
-                case ShaderParameterType.Vector2:
-                    var pair = parameters.GetVector2(name);
-                    if (EditorWidgets.DragFloat2(name, ref pair, 0.02f)) parameters.SetVector(name, pair);
-                    break;
-                case ShaderParameterType.Vector3:
-                    var triple = parameters.GetVector3(name);
-                    if (EditorWidgets.DragFloat3(name, ref triple, 0.02f)) parameters.SetVector(name, triple);
-                    break;
-                case ShaderParameterType.Vector4:
-                    var vector = parameters.GetVector4(name);
-                    if (EditorWidgets.DragFloat4(name, ref vector, 0.02f)) parameters.SetVector(name, vector);
-                    break;
-                case ShaderParameterType.Color:
-                    var color = parameters.GetColor(name);
-                    if (EditorWidgets.ColorEdit4(name, ref color, ImGuiColorEditFlags.HDR | ImGuiColorEditFlags.Float))
-                        parameters.SetColor(name, color);
-                    break;
-                case ShaderParameterType.Texture:
-                    var texture = parameters.GetTexture(name);
-                    var key = texture?.Key;
-                    if (AssetCombo(name, texture is null ? "Default" : "Runtime texture", ref key, hdr: false))
-                        Try(() => parameters.SetTexture(name, key is null ? null : _graphics.ResolveTexture(key, srgb: false)));
-                    if (texture is not null && EditorWidgets.Action($"Reset##{name}")) parameters.SetTexture(name, null);
-                    break;
-            }
+            ImGui.PushID(parameter.Name);
+            var value = parameters.Get(parameter.Name);
+            if (DrawShaderValue(parameter, ref value))
+                Try(() => parameters.Set(parameter.Name, value.Image is { } key ? ShaderValue.FromTexture(_graphics.ResolveTexture(key, srgb: false)) : value));
+            ImGui.PopID();
         }
     }
 }

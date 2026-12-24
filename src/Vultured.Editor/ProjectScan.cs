@@ -5,7 +5,7 @@ namespace Vultured.Editor;
 
 /// <summary>
 /// Checks the saved files of a project without a GPU: references to missing assets and scripts, scenes that do not load or
-/// hold invalid components, and surface graphs that do not compile.
+/// hold invalid components, and shaders and surface graphs that do not compile.
 /// </summary>
 internal static class ProjectScan
 {
@@ -36,6 +36,7 @@ internal static class ProjectScan
     {
         var problems = new List<Problem>();
         var assets = new ProjectAssets(project.Assets);
+        Shaders(assets, problems);
         var broken = Materials(assets, problems);
         var prefabs = Prefabs(project, assets, scriptTypes, problems);
         var missing = MissingAssets(assets, problems);
@@ -73,6 +74,21 @@ internal static class ProjectScan
             problems.Add(new(ProblemOrigin.Scan, ProblemSource.References, LogLevel.Error, $"Missing references are not listed until this is fixed: {error.Message}"));
             return [];
         }
+    }
+
+    /// <summary>Compiles the shader assets. An object whose shader is wrong still draws, as an error pattern.</summary>
+    private static void Shaders(ProjectAssets assets, List<Problem> problems)
+    {
+        foreach (var key in assets.ListShaders())
+            try
+            {
+                foreach (var (file, errors) in ShaderCook.Check(key, assets))
+                    problems.AddRange(PlayProblems.ShaderErrors(errors, LogLevel.Error, file).Select(problem => problem with { Origin = ProblemOrigin.Scan }));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                problems.Add(new(ProblemOrigin.Scan, ProblemSource.Assets, LogLevel.Error, $"Cannot read the shader: {error.Message}") { Asset = key });
+            }
     }
 
     /// <summary>Checks the shared materials and returns the ones that cannot be drawn, with the reason.</summary>
