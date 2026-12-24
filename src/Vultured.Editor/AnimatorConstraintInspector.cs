@@ -62,27 +62,46 @@ internal static class AnimatorConstraintEditing
 internal sealed partial class EditorApp
 {
     private readonly ConditionalWeakTable<Node, ConstraintPreview> _constraintPreviews = new();
+    private readonly Dictionary<Node, Animator> _previewAnimators = [];
+    private readonly List<SpringBones> _previewSprings = [];
     private WebPhysics? _previewGround;
 
     private sealed record ConstraintPreview(AnimatorSettings Settings, ModelInstance Model, Animator Animator);
 
     /// <summary>
     /// Applies the constraints to the pose each Animator shows in Edit mode, so moving a target moves the hand at once.
-    /// The feet stand on the authored colliders and the terrain.
+    /// The feet stand on the authored colliders and the terrain. Spring bones swing over that pose, in the skin alone.
     /// </summary>
     private void UpdateConstraintPreview()
     {
+        _previewAnimators.Clear();
+        _previewSprings.Clear();
+        foreach (var node in SceneEditing.Traverse(_editScene.Root))
+            if (node.Runtime.SpringBones is { } springs && springs.Refresh()) _previewSprings.Add(springs);
         foreach (var node in SceneEditing.Traverse(_editScene.Root))
         {
-            if (node.Components?.Animator is not { Constraints.Length: > 0 } settings || _graphics.InstanceFor(node) is not { } model) continue;
-            if (!_constraintPreviews.TryGetValue(node, out var preview) || preview.Settings != settings || preview.Model != model)
+            if (node.Components?.Animator is not { } settings || _graphics.InstanceFor(node) is not { } model) continue;
+            // An Animator that had springs a moment ago still has to take the swing off.
+            var known = _constraintPreviews.TryGetValue(node, out var preview);
+            if (!known && settings.Constraints is not { Length: > 0 } && _previewSprings.Count == 0) continue;
+            if (!known || preview!.Settings != settings || preview.Model != model)
             {
                 var animator = new Animator(model) { Ground = ProbePreviewGround };
                 settings.AddConstraints(animator, static _ => { });
                 _constraintPreviews.AddOrUpdate(node, preview = new(settings, model, animator));
             }
-            preview.Animator.SolveConstraints(Time.Delta);
+            preview.Animator.Springs.Clear();
+            _previewAnimators.Add(node, preview.Animator);
         }
+        foreach (var springs in _previewSprings)
+        {
+            springs.Attach(_previewAnimators);
+            springs.Blow(default);
+            springs.Host?.Springs.Add(springs);
+            // Plain nodes are the scene being edited, and swing only in Play.
+            springs.Look();
+        }
+        foreach (var animator in _previewAnimators.Values) animator.SolveConstraints(Time.Delta);
     }
 
     private bool ProbePreviewGround(Vector3 origin, float distance, uint layers, Node self, out Vector3 point, out Vector3 normal)

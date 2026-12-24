@@ -20,6 +20,7 @@ public sealed class Animator
     private readonly PoseBlend _blend;
     private readonly List<AnimatorConstraint> _constraints = [];
     private ConstrainedPose? _constrained;
+    private bool _swung;
     private RootTrack? _root;
 
     public Animator(ModelInstance model)
@@ -208,16 +209,22 @@ public sealed class Animator
     /// <summary>
     /// Applies the constraints to the animated pose. The scene does it every frame before the scripts' LateUpdate: call it
     /// only after moving a target there, or after <see cref="Evaluate"/>, which shows the pose without them.
-    /// <paramref name="seconds"/> is the time the smoothing moves on.
+    /// <paramref name="seconds"/> is the time the smoothing moves on. Spring bones swing over the result.
     /// </summary>
     public void SolveConstraints(float seconds = 0)
     {
-        if (_constraints.Count == 0) return;
+        if (_constraints.Count == 0 && Springs.Count == 0 && !_swung) return;
         _constrained ??= new(Model);
         if (!_constrained.Begin(Ground)) return;
         for (var index = 0; index < _constraints.Count; index++) _constraints[index].Solve(_constrained, seconds);
+        for (var index = 0; index < Springs.Count; index++) Springs[index].Solve(_constrained, seconds);
         _constrained.End();
+        // Without springs the next solve still has to take the last swing off.
+        _swung = Springs.Count > 0;
     }
+
+    /// <summary>The Spring bones components that swing this model's bones, given by the scene that runs the animator.</summary>
+    internal List<SpringBones> Springs { get; } = [];
 
     /// <summary>What a <see cref="FootPlacement"/> stands on, given by the scene that runs the animator.</summary>
     internal GroundProbe? Ground { get; set; }

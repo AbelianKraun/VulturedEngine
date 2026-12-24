@@ -91,6 +91,9 @@ internal sealed class ConstrainedPose(ModelInstance model)
 
     public void End() => model.ApplySkins(_pose);
 
+    /// <summary>The local transforms of the bones as they stand.</summary>
+    public AnimationPose Local => _pose;
+
     /// <summary>Whether <paramref name="target"/> is there to follow: a node that left the scene no longer is.</summary>
     public bool Holds(Node? target) => target is not null && Top(target) == _scene;
 
@@ -120,9 +123,21 @@ internal sealed class ConstrainedPose(ModelInstance model)
     public void Rotate(int bone, Quaternion turn)
     {
         var parent = _rig.Parents[bone] is >= 0 and var above ? Rotation(above) : Quaternion.Identity;
-        var local = Quaternion.Normalize(Quaternion.Inverse(parent) * turn * parent * _pose.Rotation[bone]);
+        SetRotation(bone, Quaternion.Normalize(Quaternion.Inverse(parent) * turn * parent * _pose.Rotation[bone]));
+    }
+
+    /// <summary>Gives a bone a rotation relative to the bone above it.</summary>
+    public void SetRotation(int bone, Quaternion local)
+    {
         _pose.Rotation[bone] = _nodes.Rotation[bone] = local;
         model.WriteRotation(bone, local);
+    }
+
+    /// <summary>Gives a bone a position relative to the bone above it.</summary>
+    public void SetPosition(int bone, Vector3 local)
+    {
+        _pose.Translation[bone] = _nodes.Translation[bone] = local;
+        model.WritePosition(bone, local);
     }
 
     /// <summary>Moves a bone with everything below it.</summary>
@@ -133,9 +148,7 @@ internal sealed class ConstrainedPose(ModelInstance model)
             if (!Matrix4x4.Invert(Matrix(above), out var inverse)) return;
             offset = Vector3.TransformNormal(offset, inverse);
         }
-        var local = _pose.Translation[bone] + offset;
-        _pose.Translation[bone] = _nodes.Translation[bone] = local;
-        model.WritePosition(bone, local);
+        SetPosition(bone, _pose.Translation[bone] + offset);
     }
 
     /// <summary>

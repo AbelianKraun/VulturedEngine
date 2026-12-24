@@ -126,12 +126,61 @@ public override void Stop() => App.GetAnimator(Node)?.RemoveConstraint(_reach);
 
 **Holding objects.** Every bone is a node, so parent an object to it: `Node.Find("Hand.R")!.Add(sword)`, or drag it onto the bone in the **Hierarchy**. It follows the pose, constraints included. For a two-handed tool, give it a child node at the second grip and make that the `Target` of the other hand.
 
+## Spring bones
+
+Hair, tails, straps and capes that no clip moves swing by themselves with the **Spring bones** component. It takes chains of bones and lets them lag behind the character, hang, blow in the wind and stay out of its body.
+
+```csharp
+Node.Components = Node.Components! with
+{
+    SpringBones = new()
+    {
+        Chains = [new() { Root = "Hair*", Stiffness = 2, StiffnessCurve = [new(0, 1.3f), new(1, 0.5f)] }],
+        Colliders =
+        [
+            new() { Bone = "Head", Radius = 0.12f },
+            new() { Bone = "UpperArm.L", EndBone = "LowerArm.L", Shape = SpringColliderShape.Capsule, Radius = 0.06f },
+        ],
+    },
+};
+
+var springs = App.GetSpringBones(Node)!;                          // from the next frame
+springs.Settings = springs.Settings with { Wind = new(6, 0, 0) }; // the chains keep swinging through the change
+springs.Weight = 0.5f;
+springs.Reset();
+```
+
+Put it on the node of the Animator, or above it. Without an Animator the chains are plain nodes below the component, such as a tail of separate meshes; a script or a tween may still move them, and the swing comes on top. Setting `SpringBones` to null removes it, and the bones go back to their pose.
+
+**Chains.** `Root` is the first bone that swings, with everything below it. `*` and `?` stand for any text and any letter: `Hair*` starts a chain at each topmost bone that fits. `Exclude` names bones that stay as animated. The root of another chain further down starts new settings there. `Bones` lists what was found; a name that fits nothing is logged.
+
+| Setting | What it does |
+|---|---|
+| `Stiffness` | how fast the chain springs back to the animated pose, in swings per second; 0 hangs loose |
+| `Damping` | 0 swings for long, 1 comes back without passing the pose |
+| `Drag` | how hard the air holds the chain; the wind pushes through it |
+| `Gravity`, `GravityDirection` | a pull in m/s² on top of the hang that the pose already has |
+| `MoveInertia`, `TurnInertia` | how much of the node's movement and turning the chain lags behind, from 0 to 1 |
+| `MaxAngle` | the furthest each bone bends from its pose, in degrees |
+| `Stretch` | how much longer or shorter a bone may get; 0 keeps the lengths |
+| `Radius` | how far the bones keep from the colliders |
+
+`StiffnessCurve`, `DampingCurve`, `DragCurve`, `GravityCurve` and `RadiusCurve` multiply their setting along the chain, from the first bone at 0 to the last at 1.
+
+**Colliders.** Spheres, and capsules from a bone to another or to an offset, move with the bones that carry them. An empty `Bone` is the component's node. `Ground` adds a floor at `GroundHeight` over the node. They hold the ends of the bones and not the space between them, so a long bone can still cut a corner. Chains do not touch each other.
+
+**Wind.** `Wind` blows on this component. The [Wind zones](WIND.md) the node is in reach it as well, scaled by `WindInfluence`, and with `GlobalWind` so does the scene's wind with its gusts. `springs.Wind` is what the chains felt in the last frame.
+
+**Order and time.** The chains swing after the clips and the constraints, once a frame, and before `LateUpdate`, which reads the final pose. They move in steps of 1/120 s of game time, so a pause holds them, slow motion slows them, and the same movement gives nearly the same swing at any frame rate. A frame longer than a tenth of a second counts as one. When the node moves more than `TeleportDistance` in a frame, 3 m by default, the chains start over at rest; call `Reset()` after a shorter jump. A hidden node does not simulate.
+
 ## In the editor
 
 The Animator card has the clip or blend space to start with, the starting parameters, blend spaces, layers with their masks, constraints, and root motion. Without a blend space or layers the preview shows the chosen clip; otherwise pick one in **Preview** to scrub it. **Events of** the clip adds a marker at the preview time. In Play the card shows what is playing, with sliders for the parameters and the weights of layers and constraints; they change only the running scene.
 
 **Constraints** adds one on the bones that its usual names suggest (hand, head, foot). Pick bones by name and targets among the scene's nodes. The preview applies them to the skin as you move a target or edit a value, with feet on the authored colliders and the terrain; bone nodes, and what is parented to them, move only in Play.
 
-From the command line, `component_set` takes `blendSpaces`, `blendSpace`, `parameters`, `layers`, `constraints`, `rootMotion` and `rootBone`, `asset_animation_events` replaces a clip's events, and `asset_model_inspect` lists clips, events and bones.
+**Object → Add component → Spring bones** has the chains and colliders. **Add chain** proposes a pattern when bones are called hair, tail, cape and the like, and **Add body colliders** makes spheres and capsules for the head, torso, arms and legs that it knows by name. With the node selected, the viewport draws the chains with their radius and the colliders. The preview swings an Animator's skin as you scrub, play the clip or move the node; chains of plain nodes swing only in Play.
 
-The **animation** Sandbox scene has a mannequin that uses all of this: **T** changes its pace and **G** makes it wave. Another one walks over blocks with constraints: **F** fades its foot placement, **K** makes an arm point at the lantern its head follows, and **C** looks closer.
+From the command line, `component_set` takes `blendSpaces`, `blendSpace`, `parameters`, `layers`, `constraints`, `rootMotion` and `rootBone`, or `springBones` with its `chains` and `colliders`, `asset_animation_events` replaces a clip's events, and `asset_model_inspect` lists clips, events and bones.
+
+The **animation** Sandbox scene has a mannequin that uses all of this: **T** changes its pace and **G** makes it wave. Another one walks over blocks with constraints: **F** fades its foot placement, **K** makes an arm point at the lantern its head follows, and **C** looks closer. A third runs up and down the path with a cape and a ponytail on spring bones: **B** blows a wind at them, **J** jumps back with a `Reset`, and **C** again looks closer at it.

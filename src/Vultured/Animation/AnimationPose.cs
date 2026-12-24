@@ -10,6 +10,7 @@ internal sealed class AnimationRig
     public readonly Vector3[] Translation;
     public readonly Quaternion[] Rotation;
     public readonly Vector3[] Scale;
+    private readonly HashSet<int> _joints = [];
 
     public AnimationRig(ImportedModel model)
     {
@@ -24,6 +25,7 @@ internal sealed class AnimationRig
             var joints = model.Skins[0].Joints;
             RootBone = joints.FirstOrDefault(joint => !Ancestors(joint).Any(joints.Contains), -1);
         }
+        _joints = [.. model.Skins.SelectMany(skin => skin.Joints)];
     }
 
     /// <summary>A rig over scene nodes alone, whose transforms are the rest pose.</summary>
@@ -55,6 +57,9 @@ internal sealed class AnimationRig
     public int RootBone { get; } = -1;
 
     public int Find(string name) => Array.IndexOf(Names, name);
+
+    /// <summary>Whether a skin follows <paramref name="node"/>.</summary>
+    public bool IsJoint(int node) => _joints.Contains(node);
 
     /// <summary>The position of <paramref name="node"/> in the model's space with the model at rest.</summary>
     public Vector3 RestPosition(int node) => Vector3.Transform(Translation[node], ParentRest(node));
