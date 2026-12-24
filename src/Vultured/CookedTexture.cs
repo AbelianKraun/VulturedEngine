@@ -38,7 +38,7 @@ public sealed record TextureSampling(TextureFilter Filter = TextureFilter.Linear
     public static TextureSampling PixelArt { get; } = new(TextureFilter.Point, TextureWrap.Clamp, Mipmaps: false);
 }
 
-/// <summary>Native, non-supercompressed KTX2 2D textures.</summary>
+/// <summary>Native, non-supercompressed KTX2 2D textures. Reading also takes the formats of source files: Basis Universal KTX2, WebP and what StbImageSharp decodes.</summary>
 internal static class CookedTexture
 {
     private static ReadOnlySpan<byte> Identifier => [0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A];
@@ -353,6 +353,9 @@ internal static class CookedTexture
 
     internal static ImageResult ReadRaster(Stream stream, long position, byte[] prefix)
     {
+#if !VULTURED_BROWSER
+        if (WebP.Is(prefix)) return WebP.Decode(ReadWhole(stream, position, prefix));
+#endif
         if (stream.CanSeek)
         {
             stream.Position = position;
@@ -364,6 +367,18 @@ internal static class CookedTexture
         raster.Position = 0;
         return ImageResult.FromStream(raster, ColorComponents.RedGreenBlueAlpha);
     }
+
+#if !VULTURED_BROWSER
+    /// <summary>A file of which <paramref name="consumed"/> has been read from <paramref name="start"/> on.</summary>
+    private static byte[] ReadWhole(Stream stream, long start, params ReadOnlySpan<byte> consumed)
+    {
+        using var whole = new MemoryStream();
+        if (stream.CanSeek) stream.Position = start;
+        else whole.Write(consumed);
+        stream.CopyTo(whole);
+        return whole.ToArray();
+    }
+#endif
 
     public static ImageResult Read(Stream stream) => ReadData(stream).DecodeBase();
 
@@ -384,6 +399,10 @@ internal static class CookedTexture
         Span<byte> header = stackalloc byte[68];
         stream.ReadExactly(header);
         var format = (Format)BinaryPrimitives.ReadInt32LittleEndian(header);
+#if !VULTURED_BROWSER
+        // Basis Universal has no Vulkan format of its own. Cooked files never hold it.
+        if (format == Format.Undefined) return BasisTexture.Decode(ReadWhole(stream, start, [.. prefix, .. header]));
+#endif
         int width = BinaryPrimitives.ReadInt32LittleEndian(header[8..]);
         int height = BinaryPrimitives.ReadInt32LittleEndian(header[12..]);
         int count = BinaryPrimitives.ReadInt32LittleEndian(header[28..]);

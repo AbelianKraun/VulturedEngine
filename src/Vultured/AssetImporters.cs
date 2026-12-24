@@ -89,7 +89,16 @@ internal sealed class ModelImporter : IAssetImporter
     internal static ImportedModel ReadSource(string path, Action<string>? missing) =>
         Path.GetExtension(path).Equals(".obj", StringComparison.OrdinalIgnoreCase) ? ObjImporter.Read(path, missing) : GltfImporter.Read(path, missing);
 
-    private static ImageResult Decode(Stream data) => ImageResult.FromStream(data, ColorComponents.RedGreenBlueAlpha);
+    private static ImageResult Decode(ImportedImage image)
+    {
+        using var input = new MemoryStream(image.Content, writable: false);
+        try { return CookedTexture.ReadImage(input); }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            // Without the name, a file with many images says little.
+            throw new InvalidDataException($"The image '{image.Name}' cannot be decoded. {error.Message}", error);
+        }
+    }
 
     private static ImportedModel CookModel(ImportedModel model, Bc7Quality quality)
     {
@@ -111,12 +120,11 @@ internal sealed class ModelImporter : IAssetImporter
         }
         return model with { Images = model.Images.Select((image, index) =>
         {
-            using var input = new MemoryStream(image.Content, writable: false);
             using var output = new MemoryStream();
             var isColor = color.Contains(index);
             var isLinear = linear.Contains(index);
             var isNormal = normal.Contains(index);
-            CookedTexture.Write(output, Decode(input), isColor, isNormal && !isColor && !isLinear,
+            CookedTexture.Write(output, Decode(image), isColor, isNormal && !isColor && !isLinear,
                 lossless: isNormal && (isColor || isLinear), quality: quality);
             return image with { Content = output.ToArray() };
         }).ToArray() };
@@ -160,6 +168,12 @@ internal sealed class KtxImporter : IAssetImporter
         var bytes = File.ReadAllBytes(path);
         using var input = new MemoryStream(bytes, writable: false);
         var data = CookedTexture.ReadData(input);
+        if (BasisTexture.Is(bytes))
+        {
+            using var output = new MemoryStream();
+            CookedTexture.Write(output, data.DecodeBase(), data.IsSrgb, settings.NormalMap, settings.Lossless, settings.Quality, settings.Sampling);
+            return new TextureAsset(output.ToArray());
+        }
         // The file's own mip levels stay: only turning them off changes them.
         return new TextureAsset(settings.Sampling is { } sampling
             ? CookedTexture.Resample(bytes, sampling with { Mipmaps = sampling.Mipmaps && data.Levels.Length > 1 }) : bytes);
