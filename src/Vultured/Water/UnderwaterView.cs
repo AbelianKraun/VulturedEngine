@@ -173,15 +173,31 @@ internal readonly record struct UnderwaterView(WaterBody? Body, bool Crossing)
         return found;
     }
 
+    [InlineArray(GpuUnderwater.MaxWaters)]
+    private struct Nearest
+    {
+        private (WaterBody Body, float Distance) _first;
+    }
+
     /// <summary>The waters nearest the camera that throw patterns, the one the camera is in first.</summary>
     internal GpuUnderwater Pack(IEnumerable<WaterBody> bodies, Vector3 eye)
     {
         var inside = Body;
         var result = new GpuUnderwater();
         var count = 0;
-        foreach (var body in bodies.Where(body => body == inside || body.Current.Underwater.Caustics > 0)
-                     .OrderBy(body => body == inside ? -1 : Distance(body)).Take(GpuUnderwater.MaxWaters))
-            result.Waters[count++] = GpuCausticWater.For(body);
+        Nearest nearest = default;
+        foreach (var body in bodies)
+        {
+            if (body != inside && !(body.Current.Underwater.Caustics > 0)) continue;
+            var distance = body == inside ? -1 : Distance(body);
+            var place = count;
+            while (place > 0 && distance < nearest[place - 1].Distance) place--;
+            if (place == GpuUnderwater.MaxWaters) continue;
+            if (count < GpuUnderwater.MaxWaters) count++;
+            for (var index = count - 1; index > place; index--) nearest[index] = nearest[index - 1];
+            nearest[place] = (body, distance);
+        }
+        for (var index = 0; index < count; index++) result.Waters[index] = GpuCausticWater.For(nearest[index].Body);
         result.Count = new(count, inside is null ? 0 : 1, 0, 0);
         // A bent river is not a plane, so the one around the camera goes through the surface above it.
         if (inside is { Current.Shape: WaterShape.Mesh } && inside.StillHeight(new(eye.X, eye.Z)) is var height && !float.IsNaN(height))

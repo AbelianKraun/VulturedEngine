@@ -103,6 +103,9 @@ public abstract partial class Application : IDisposable
     public Renderer Renderer { get; }
     public Scene Scene { get; protected set; } = new();
     protected virtual Camera RenderCamera => Scene.MainCamera;
+
+    /// <summary>Brings <see cref="Scene.Underwater"/> up to date. A host whose scripts can throw does it where it catches them.</summary>
+    internal virtual void UpdateUnderwater(IReadOnlyList<Scene> scenes, Vector3 camera) => CameraUnderwater.Update(scenes, camera);
     internal virtual ReadOnlySpan<View> RenderViews => CollectionsMarshal.AsSpan(Scene.Views);
     /// <summary>The clock scripts reach as <see cref="AppServices.Time"/>.</summary>
     internal virtual Time GameTime => Time;
@@ -211,7 +214,8 @@ public abstract partial class Application : IDisposable
         {
             Title = options.Title,
             Size = new Vector2D<int>(options.Width, options.Height),
-            WindowBorder = options.Borderless ? WindowBorder.Hidden : WindowOptions.DefaultVulkan.WindowBorder,
+            // Windows keeps a window with a border no larger than the screen, and a hidden one is there for its picture.
+            WindowBorder = options.Borderless || !options.Visible ? WindowBorder.Hidden : WindowOptions.DefaultVulkan.WindowBorder,
             WindowState = options.Maximized ? WindowState.Maximized : WindowState.Normal,
             IsVisible = options.Visible,
         });
@@ -333,7 +337,7 @@ public abstract partial class Application : IDisposable
             _waterScenes.Clear();
             _waterScenes.Add(Scene);
             _waterScenes.AddRange(AdditiveScenes);
-            CameraUnderwater.Update(_waterScenes, camera.Position);
+            UpdateUnderwater(_waterScenes, camera.Position);
             // Music fades keep their pace while Time.Scale slows or pauses the game.
             if (simulationDelta is not null)
             {

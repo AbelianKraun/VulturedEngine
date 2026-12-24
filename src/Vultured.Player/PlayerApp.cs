@@ -85,6 +85,9 @@ internal class PlayerApp : Application
         Canvas.DrawRect(Vector2.Zero, Canvas.Size, new(0, 0, 0, 1));
         Canvas.DrawImage(splash, (Canvas.Size - scaled) / 2, scaled);
     }
+    // The scene player does it with the scripts.
+    internal override void UpdateUnderwater(IReadOnlyList<Scene> scenes, Vector3 camera) { }
+
     protected override void OnUpdate()
     {
         if (_startupLoad is not null) return;

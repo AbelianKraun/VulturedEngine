@@ -13,15 +13,16 @@ public readonly record struct Submersion(WaterBody? Water, float Depth)
     internal static Submersion At(IEnumerable<Scene> scenes, Vector3 position)
     {
         var found = default(Submersion);
-        foreach (var scene in scenes) Visit(scene.Root);
+        foreach (var scene in scenes) Visit(scene.Root, position, ref found);
         return found;
 
-        void Visit(Node node)
+        static void Visit(Node node, Vector3 position, ref Submersion found)
         {
             if (!node.Visible) return;
             if (node.Runtime.Water is { } water && water.DepthAt(position) is > 0 and var depth && (found.Water is null || depth < found.Depth))
                 found = new(water, depth);
-            foreach (var child in node.Children) Visit(child);
+            var children = node.Children;
+            for (var index = 0; index < children.Count; index++) Visit(children[index], position, ref found);
         }
     }
 }

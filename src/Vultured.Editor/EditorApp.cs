@@ -79,6 +79,11 @@ internal sealed partial class EditorApp : Application
 
     internal override Silk.NET.Input.IInputContext ScriptInput => _playInput ?? Input;
     protected override Camera RenderCamera => _play is null ? _viewCamera : Scene.MainCamera;
+
+    internal override void UpdateUnderwater(IReadOnlyList<Scene> scenes, Vector3 camera)
+    {
+        if (_play is null) base.UpdateUnderwater(scenes, camera);
+    }
     protected override IReadOnlyList<Scene> AdditiveScenes => _play?.Additive ?? [];
     protected override void OnDrawOverlay()
     {

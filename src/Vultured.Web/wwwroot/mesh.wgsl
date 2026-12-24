@@ -2081,6 +2081,8 @@ fn glsl_mod1(x: f32, y: f32) -> f32 { return x - y * floor(x / y); }
 
 @fragment fn precipitation_fragment(input: PrecipitationVaryings) -> @location(0) vec4f {
     if shows_data() { discard; }
+    // A camera under water sees rain only through the surface, not in the water around it.
+    if frame.underwater.count.y > 0.0 && caustic_inside(0u, input.world_position.xz) && caustic_depth(0u, input.world_position).z > 0.0 { discard; }
     let kind = weather_draw.kind.x;
     var alpha: f32;
     var color: vec3f;

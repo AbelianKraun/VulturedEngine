@@ -144,6 +144,7 @@ internal sealed class ScenePlayer : IDisposable
         Window.Update();
         foreach (var scene in _running.Values) scene.Runtime.Simulate(time);
         foreach (var scene in _running.Values) scene.Runtime.LateUpdate(time);
+        CameraUnderwater.Update([_app.Scene, .. _additive], _app.Scene.MainCamera.Position);
     }
 
     /// <summary>Tells the input actions about a frame in which the game is paused.</summary>

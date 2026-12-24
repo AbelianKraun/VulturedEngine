@@ -5,6 +5,7 @@
 #include "soft_particles.glsl"
 #include "fog_grid.glsl"
 #include "fog_surface.glsl"
+#include "caustics.glsl"
 
 layout(push_constant) uniform WeatherDraw { int kind; } settings;
 layout(location = 0) in vec2 uv;
@@ -16,6 +17,12 @@ void main() {
     if (debugView != 0) {
         outColor = OVERDRAW_LAYER;
         return;
+    }
+    // A camera under water sees rain only through the surface, not in the water around it.
+    if (frame.underwater.count.y > 0.0) {
+        vec2 bend;
+        CausticWater around = frame.underwater.waters[0];
+        if (causticInside(around, worldPosition.xz) && causticDepth(around, worldPosition, bend) > 0.0) discard;
     }
     float alpha;
     vec3 color;
