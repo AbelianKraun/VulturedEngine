@@ -39,7 +39,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private record struct Frame(Matrix4x4 ViewProjection, Matrix4x4 InverseViewProjection, Matrix4x4 SunProjection,
         Vector4 Eye, Vector4 SunDirection, Vector4 SunColor, Vector4 Horizon, Vector4 Zenith, Vector4 Ground,
         Vector4 View, Vector4 FogGrid, Matrix4x4 WeatherProjection, Vector4 Weather, Vector4 WeatherVolume,
-        Vector4 WeatherDrift, Vector4 Lightning, Vector4 CloudShape, Vector4 CloudWind, Vector4 ScreenSpace, LightMasks LightMasks);
+        Vector4 WeatherDrift, Vector4 Lightning, Vector4 CloudShape, Vector4 CloudWind, Vector4 ScreenSpace, LightMasks LightMasks,
+        CloudShadowMap CloudShadow, Vector4 WeatherLook, Vector4 WeatherRegionCount, WeatherRegionArray WeatherRegions);
 
     [StructLayout(LayoutKind.Sequential)]
     private record struct DrawData(Matrix4x4 World, Matrix4x4 Normals, Vector4 BaseColor, Vector4 Surface, Vector4 Emissive, Vector4 Layers,
@@ -98,7 +99,9 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         if (WeatherRendering.FlashLight(weather) is { } flash) Gathered.Points.Insert(0, flash);
         var sunLight = Gathered.Sun ?? DirectionalLight.None;
         var lighting = FrameLighting.From(active.Lighting, sunLight);
-        if (weather is not null) lighting = WeatherRendering.Apply(in lighting, weather.Current);
+        // The camera's own place decides what it sees through; the ground and the rain follow the regions they are in.
+        var here = weather?.At(camera.Position);
+        if (here is { } local) lighting = WeatherRendering.Apply(in lighting, local);
         var tier = Options.Graphics.Active;
         var shadowSide = tier.SunShadowSize(ShadowSize);
         var (fogWidth, fogHeight) = FogMath.Size(tier.Fog);
@@ -144,16 +147,20 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         }
 
         var seconds = (float)(time % 100000);
-        var fogGrid = Fog.Prepare(look.Fog, projection, camera.Near, camera.Far, seconds, weather?.Current, out var fog, lighting.WindVelocity);
+        var fogGrid = Fog.Prepare(look.Fog, projection, camera.Near, camera.Far, seconds, here, out var fog, lighting.WindVelocity);
         var enabled = sun != default && lighting.SunColor.LengthSquared() > 0;
-        var state = weather?.Current ?? default;
-        var reaches = WeatherRendering.Reaches(state);
+        var peak = weather is null ? default : WeatherRendering.Peak(weather);
+        var reaches = WeatherRendering.Reaches(peak);
         var top = 0f;
         var weatherProjection = reaches ? WeatherRendering.Projection(camera.Position, vulkan: false, out top) : default;
         WeatherView = reaches ? new Frustum(weatherProjection) : null;
         var drift = weather is null ? default : WeatherRendering.Drift(weather, lighting.CloudThickness);
         var cloudShape = new Vector4(lighting.CloudCoverage, lighting.CloudDensity, lighting.CloudAltitude, lighting.CloudThickness);
         var cloudWind = new Vector4(lighting.WindVelocity, seconds, 0);
+        var cloudShadow = CloudShadowMap.Create(active.Lighting, cloudShape, drift.Z, -sunLight.Direction, here?.SunIntensity ?? 1, camera.Position);
+        var regions = WeatherRendering.Regions(weather, camera.Position);
+        var regionArray = new WeatherRegionArray();
+        for (var i = 0; i < regions.Count; i++) regionArray[i] = regions[i];
         // Screen-space AO and reflections over the screen prepass, with their history (Renderer.PrepareScreenSpace).
         var screenSpace = Options.Reduce(active.Rendering).ScreenSpace;
         var parameters = screenSpace.Parameters;
@@ -167,10 +174,11 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         var debugView = BrowserDebugView(active.Rendering.DebugView);
         var frame = new Frame(projection, inverse, sun, new(camera.Position, Selected.Count), new(sunLight.Direction, enabled ? 1 : 0),
             new(lighting.SunColor, (float)debugView), new(lighting.SkyHorizon, 0), new(lighting.SkyZenith, 0), new(lighting.GroundColor, 0),
-            WebSceneRendering.Viewport(camera, width, height), fogGrid, weatherProjection, WeatherRendering.Intensities(state),
+            WebSceneRendering.Viewport(camera, width, height), fogGrid, weatherProjection, WeatherRendering.Intensities(weather?.Current ?? default),
             reaches ? new(top, WeatherRendering.DepthRange, 0, 0) : default, drift, WeatherRendering.Lightning(weather),
             cloudShape, cloudWind, new(ambientOcclusion ? parameters.W : 0, reflections ? 1 : 0, ScreenSpaceMath.ReflectionFadeEnd, 0),
-            new(lighting.SunChannels, LightChannels.Default, look.Fog.LightChannels, lighting.SunShadowChannels));
+            new(lighting.SunChannels, LightChannels.Default, look.Fog.LightChannels, lighting.SunShadowChannels),
+            cloudShadow, new(here?.SkyTint ?? Vector3.One, weather?.Current.Puddles ?? 1), new(regions.Count, 0, 0, 0), regionArray);
         // The half-resolution cloud march and its history, as Renderer.Clouds.cs prepares them.
         byte[] clouds = [];
         var cloudWrite = 0;
@@ -198,7 +206,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         _frame = frame;
         // The waters follow the lights in the shader's Frame.
         Begin(Bytes(frame), [.. MemoryMarshal.AsBytes(lights.AsSpan()), .. Bytes(PrepareUnderwater(scenes, camera, aspect))], enabled, fogGrid == default ? [] : Bytes(fog), Bytes(post),
-            WeatherRendering.PrecipitationCounts(state), clouds, cloudWrite, Bytes(sunScreen), bakeEnvironment, screen, lut);
+            WeatherRendering.PrecipitationCounts(peak), clouds, cloudWrite, Bytes(sunScreen), bakeEnvironment, screen, lut);
     }
 
     /// <summary>

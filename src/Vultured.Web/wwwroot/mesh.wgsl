@@ -21,6 +21,15 @@ struct Underwater {
     count: vec4f,  // x = waters, y = 1 when the camera is in the first one or crosses its surface
     waters: array<CausticWater, 4>,
 };
+// A Weather region: a box or sphere with a weather of its own (GpuWeatherRegion).
+struct WeatherRegion {
+    axis_x: vec4f, // xyz = axes, w = half size along each; axis_y.w < 0 = a sphere with its radius in axis_x.w
+    axis_y: vec4f,
+    axis_z: vec4f,
+    center: vec4f,  // w = blend distance in metres
+    amounts: vec4f, // rain, snow, wetness, snow cover
+    look: vec4f,    // x = puddles, y = weight
+};
 struct Frame {
     view_projection: mat4x4f,
     inverse_view_projection: mat4x4f,
@@ -42,6 +51,11 @@ struct Frame {
     cloud_wind: vec4f,      // xy = wind velocity in m/s, z = seconds
     screen_space: vec4f,    // x = AO strength (0 off), y = reflections on, z = their roughness cutoff, w = 1 in a target view
     light_masks: vec4u,     // the channels the sun shines on, those of what has no renderer, the fog's, those that cast the sun's shadow
+    cloud_shadow: vec4f,     // x = strength (0 when off), y = metres that map to half of an axis, zw = map centre on the cloud base
+    cloud_shadow_sun: vec4f, // xy = metres towards the sun per metre up, z = softness in metres, w = share of the sun the weather lets through
+    weather_look: vec4f,     // rgb = sky tint, w = puddles
+    weather_region_count: vec4f, // x = weather regions the frame reads
+    weather_regions: array<WeatherRegion, 8>,
     lights: array<Light, 16>,
     underwater: Underwater,
 };
@@ -124,6 +138,7 @@ struct Fog {
 @group(0) @binding(3) var cloud_noise_sampler: sampler;
 @group(0) @binding(18) var cloud_shape_noise: texture_3d<f32>;
 @group(0) @binding(19) var cloud_detail_noise: texture_3d<f32>;
+@group(0) @binding(42) var cloud_shadow_map: texture_2d<f32>;
 @group(1) @binding(0) var<uniform> instance: DrawData;
 @group(1) @binding(1) var albedo_map: texture_2d<f32>;
 @group(1) @binding(2) var normal_map: texture_2d<f32>;
@@ -763,7 +778,21 @@ fn rect_light(light: Light, p: vec3f, n: vec3f, v: vec3f, albedo: vec3f, metalli
     return light.color_offset.rgb * window * (specular + diffuse);
 }
 
+// Share of the sunlight that passes the clouds on its way to a point (cloud_shadow.glsl). Texture rows start at the top,
+// and cloud_shadow_fragment writes them that way.
+fn cloud_shadow(p: vec3f) -> f32 {
+    if frame.cloud_shadow.x <= 0.0 { return 1.0; }
+    let rise = frame.cloud_shape.z - p.y;
+    let at = p.xz + frame.cloud_shadow_sun.xy * rise - frame.cloud_shadow.zw;
+    let light = textureSampleLevel(cloud_shadow_map, light_sampler, at / (frame.cloud_shadow.y + abs(at)) * 0.5 + 0.5, 0.0).r;
+    return mix(light, 1.0, clamp(-rise / max(frame.cloud_shape.w, 1.0), 0.0, 1.0));
+}
+
 fn shadow(position: vec3f, normal: vec3f, light: vec3f) -> f32 {
+    return cloud_shadow(position) * mapped_shadow(position, normal, light);
+}
+
+fn mapped_shadow(position: vec3f, normal: vec3f, light: vec3f) -> f32 {
     if frame.sun_direction.w == 0 { return 1; }
     let clip = frame.sun_projection * vec4f(position, 1);
     let uv = clip.xy * vec2f(0.5, -0.5) + 0.5;
@@ -894,6 +923,32 @@ fn weather_noise(p: vec2f) -> f32 {
         mix(weather_noise_hash(cell + vec2i(0, 1)), weather_noise_hash(cell + 1), f.x), f.y);
 }
 
+fn weather_region_weight(region: WeatherRegion, p: vec3f) -> f32 {
+    let offset = p - region.center.xyz;
+    let from_center = abs(vec3f(dot(offset, region.axis_x.xyz), dot(offset, region.axis_y.xyz), dot(offset, region.axis_z.xyz)));
+    let from_box = length(max(from_center - vec3f(region.axis_x.w, region.axis_y.w, region.axis_z.w), vec3f(0)));
+    let outside = select(from_box, length(offset) - region.axis_x.w, region.axis_y.w < 0.0);
+    if outside <= 0.0 { return region.look.y; }
+    if outside >= region.center.w { return 0.0; }
+    return region.look.y * (1.0 - outside / region.center.w);
+}
+
+struct LocalWeather {
+    amounts: vec4f, // rain, snow, wetness, snow cover
+    puddles: f32,
+};
+
+// The scene's weather with the regions at a point blended over it (weatherAt in common.glsl).
+fn weather_at(p: vec3f) -> LocalWeather {
+    var here = LocalWeather(frame.weather, frame.weather_look.w);
+    for (var i = 0u; i < u32(frame.weather_region_count.x); i++) {
+        let weight = weather_region_weight(frame.weather_regions[i], p);
+        here.amounts = mix(here.amounts, frame.weather_regions[i].amounts, weight);
+        here.puddles = mix(here.puddles, frame.weather_regions[i].look.x, weight);
+    }
+    return here;
+}
+
 struct WeatheredSurface {
     n: vec3f,
     albedo: vec3f,
@@ -904,17 +959,19 @@ struct WeatheredSurface {
 // Wet, puddled and snowy surfaces where the sky reaches them (weatherSurface in surface_lighting.glsl).
 fn weather_surface(position: vec3f, geometric_normal: vec3f, input: WeatheredSurface) -> WeatheredSurface {
     var s = input;
-    if frame.weather.z <= 0.0 && frame.weather.w <= 0.0 { return s; }
+    let local_weather = weather_at(position);
+    let weather = local_weather.amounts;
+    if weather.z <= 0.0 && weather.w <= 0.0 { return s; }
     let exposed = weather_sky_exposure(position, geometric_normal);
     if exposed <= 0.0 { return s; }
     let p = position.xz;
     let grain = weather_noise(p * 1.43) * 0.74 + weather_noise(p * 5.2) * 0.26;
-    let wet = frame.weather.z * exposed * smoothstep(-0.15, 0.58, geometric_normal.y);
-    let puddle = wet * smoothstep(0.982, 0.999, geometric_normal.y) * smoothstep(0.52, 0.73, grain);
+    let wet = weather.z * exposed * smoothstep(-0.15, 0.58, geometric_normal.y);
+    let puddle = wet * smoothstep(0.982, 0.999, geometric_normal.y) * smoothstep(0.52, 0.73, grain) * local_weather.puddles;
     s.albedo *= 1.0 - 0.36 * wet - 0.24 * puddle;
     s.roughness = mix(s.roughness, max(0.09, s.roughness * 0.42), wet);
     s.roughness = mix(s.roughness, 0.055, puddle);
-    if puddle > 0.0 && frame.weather.x > 0.0 {
+    if puddle > 0.0 && weather.x > 0.0 {
         let tile = vec2i(floor(p * 2.5));
         let seed = weather_noise_hash(tile);
         let local = fract(p * 2.5) - 0.5 - vec2f(seed - 0.5, weather_noise_hash(tile + 2) - 0.5) * 0.36;
@@ -923,10 +980,10 @@ fn weather_surface(position: vec3f, geometric_normal: vec3f, input: WeatheredSur
         let ring = sin((radius - age * 0.57) * 44.0) * (1.0 - smoothstep(0.0, 0.16, abs(radius - age * 0.57)));
         let ripple = ring * (1.0 - age) * (1.0 - smoothstep(0.25, 0.5, length(fract(p * 2.5) - 0.5)));
         s.n = normalize(mix(s.n, geometric_normal, puddle * 0.8) +
-            vec3f(local.x, 0, local.y) / max(radius, 0.01) * (0.09 * ripple * puddle * frame.weather.x));
+            vec3f(local.x, 0, local.y) / max(radius, 0.01) * (0.09 * ripple * puddle * weather.x));
     }
-    let snow = frame.weather.w * exposed * smoothstep(0.48, 0.87, geometric_normal.y)
-        * smoothstep(0.10, 0.67, grain + frame.weather.w * 0.24);
+    let snow = weather.w * exposed * smoothstep(0.48, 0.87, geometric_normal.y)
+        * smoothstep(0.10, 0.67, grain + weather.w * 0.24);
     s.albedo = mix(s.albedo, vec3f(0.78, 0.86, 0.95), snow);
     s.metallic = mix(s.metallic, 0.0, snow);
     s.roughness = mix(s.roughness, 0.82, snow);
@@ -1116,6 +1173,35 @@ fn march_clouds(origin: vec3f, direction: vec3f, jitter: f32, steps: i32) -> Clo
     distance = distance / max(1.0 - transmittance, 1e-6);
     let fade = 1.0 - smoothstep(0.4, 1.0, t_near / CLOUD_MAX_DISTANCE);
     return CloudSample(vec4f(scattered * fade, mix(1.0, transmittance, fade)), distance);
+}
+
+// How much sunlight passes the clouds, for the points of their base that cloud_shadow looks up (cloud_shadow.frag).
+fn cloud_transmittance(start: vec2f) -> f32 {
+    let steps = 8;
+    let thickness = frame.cloud_shape.w;
+    let slope = frame.cloud_shadow_sun.xy;
+    let shift = select(frame.cloud_wind.xy * frame.cloud_wind.z, frame.weather_drift.xy, frame.weather_drift.z > 0.0);
+    var depth = 0.0;
+    for (var i = 0; i < steps; i++) {
+        let height = (f32(i) + 0.5) / f32(steps);
+        let at = start + slope * (height * thickness) - shift;
+        depth += cloud_density(vec3f(at.x, frame.cloud_shape.z + height * thickness, at.y), height, true);
+    }
+    return exp(-depth * thickness * sqrt(1.0 + dot(slope, slope)) / f32(steps) * 0.0012);
+}
+
+@fragment fn cloud_shadow_fragment(input: PostVaryings) -> @location(0) vec4f {
+    let n = input.uv * 2.0 - 1.0;
+    let start = frame.cloud_shadow.zw + n * frame.cloud_shadow.y / max(1.0 - abs(n), vec2f(1e-3));
+    let taps = 6;
+    var passed = 0.0;
+    for (var i = 0; i < taps; i++) {
+        let angle = f32(i) * 2.39996323;
+        passed += cloud_transmittance(start + vec2f(cos(angle), sin(angle)) * (frame.cloud_shadow_sun.z * sqrt((f32(i) + 0.5) / f32(taps))));
+    }
+    passed /= f32(taps);
+    // An overcast weather already dims the sun everywhere, and a shadow only counts where it is darker than that.
+    return vec4f(min((1.0 - frame.cloud_shadow.x * (1.0 - passed)) / frame.cloud_shadow_sun.w, 1.0), 0, 0, 1);
 }
 
 // Radiance arriving from a direction: a gradient sky above the horizon, flat ground below (skyRadiance in common.glsl).
@@ -2073,6 +2159,14 @@ fn glsl_mod1(x: f32, y: f32) -> f32 { return x - y * floor(x / y); }
         let distance_to_camera = distance(center, camera);
         effect.x = (1.0 - smoothstep(0.78, 1.0, edge)) * smoothstep(0.35, 1.25, distance_to_camera);
         effect.y = random.z;
+    }
+
+    // The draw has enough for the region where it rains or snows most; elsewhere the last ones stay away.
+    if frame.weather_region_count.x > 0.0 {
+        let amounts = weather_at(center).amounts;
+        // Instances at full intensity (WeatherRendering.PrecipitationCounts).
+        let capacity = array<f32, 4>(9500.0, 6500.0, 650.0, 2600.0);
+        if f32(instance) >= ceil(select(amounts.x, amounts.y, kind == 1u) * capacity[kind]) { effect.x = 0.0; }
     }
 
     let clip = frame.view_projection * vec4f(world_position, 1.0);
@@ -3093,8 +3187,9 @@ fn specks(eye: vec3f, along: vec3f, far: f32) -> vec4f {
     let z = x.yx;
     let p = position.xz;
     var slope = vec2f(ripple_height(p + x) - ripple_height(p - x), ripple_height(p + z) - ripple_height(p - z)) * (0.5 / cell_size);
-    if water.ripple_grid.w == 1.0 && water.shore.z > 0.0 && frame.weather.x > 0.0 {
-        slope += rain_ring_slope(p, water.origin_time.w) * frame.weather.x * weather_sky_exposure(position, vec3f(0, 1, 0));
+    let rain = weather_at(position).amounts.x;
+    if water.ripple_grid.w == 1.0 && water.shore.z > 0.0 && rain > 0.0 {
+        slope += rain_ring_slope(p, water.origin_time.w) * rain * weather_sky_exposure(position, vec3f(0, 1, 0));
     }
     normal = normalize(normal - vec3f(slope.x, 0, slope.y) * max(normal.y, 0.0));
 
@@ -3150,7 +3245,7 @@ fn specks(eye: vec3f, along: vec3f, far: f32) -> vec4f {
     color += water_point_highlights(position, normal, view, roughness, false, dpdx_world, dpdy_world);
     let backlight = pow(max(dot(light, -view), 0.0), 3.0) * max(light.y, 0.0);
     color += (1.0 - fresnel) * smoothstep(0.25, 1.5, crest) * backlight * water.deep_color.rgb * (0.55 + 0.2 * sun_on(frame.light_masks.y));
-    let foam_light = 0.52 * frame.horizon.rgb + 0.25 + 0.17 * sun_on(frame.light_masks.y) * max(dot(normal, light), 0.0);
+    let foam_light = 0.52 * frame.horizon.rgb + 0.25 + 0.17 * sun_on(frame.light_masks.y) * cloud_shadow(position) * max(dot(normal, light), 0.0);
     color = mix(color, vec3f(0.80, 0.91, 0.94) * foam_light, foam * 0.85);
     // Thin water at the edge lets the ground beneath show through, so the waterline follows the level.
     if shaped && water.shore.x > 0.0 && depth < 1.0 {
@@ -3515,6 +3610,10 @@ fn local_light(light: Light, p: vec3f, ray_direction: vec3f) -> vec3f {
 
 // The sun's shadow map with one comparison per froxel, as the desktop fog reads its cascades.
 fn sun_visibility(position: vec3f) -> f32 {
+    return cloud_shadow(position) * mapped_sun_visibility(position);
+}
+
+fn mapped_sun_visibility(position: vec3f) -> f32 {
     if frame.sun_direction.w == 0 { return 1; }
     let clip = frame.sun_projection * vec4f(position, 1);
     let uv = clip.xy * vec2f(0.5, -0.5) + 0.5;

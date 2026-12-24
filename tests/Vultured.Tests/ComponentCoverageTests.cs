@@ -41,6 +41,8 @@ public sealed class ComponentCoverageTests : IDisposable
         { "worldCanvas", "surface", "\"Mesh\"", "\"Quad\"" },
         { "windZone", "strength", "4", "9" },
         { "windZone", "mode", "\"Vortex\"", "\"Radial\"" },
+        { "weatherRegion", "profile", "\"Snow\"", "\"Storm\"" },
+        { "weatherRegion", "size", """{"x":1,"y":2,"z":3}""", """{"x":4,"y":5,"z":6}""" },
         { "springBones", "weight", "0.25", "0.75" },
         { "springBones", "globalWind", "true", "false" },
         { "forceZone", "followWind", "true", "false" },

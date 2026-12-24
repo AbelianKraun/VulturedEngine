@@ -47,6 +47,7 @@ internal readonly record struct AssetBrowserView(int Zoom, string Keyword, Asset
         if (ProjectAssets.IsInputMap(name)) return name[..^InputActionMap.Extension.Length];
         if (ProjectAssets.IsTileset(name)) return name[..^Tileset.Extension.Length];
         if (ProjectAssets.IsSurfaceType(name)) return name[..^SurfaceType.Extension.Length];
+        if (ProjectAssets.IsWeatherProfile(name)) return name[..^WeatherProfile.Extension.Length];
         if (ProjectAssets.IsPreset(name)) return name[..^ProjectAssets.PresetExtension.Length];
         return name;
     }

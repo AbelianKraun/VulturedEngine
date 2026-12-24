@@ -190,6 +190,7 @@ internal sealed partial class EditorTools(Workspace project)
         .. ModelExportTools(),
         .. TerrainTools(),
         .. SurfaceTools(),
+        .. WeatherTools(),
         Change("physics_2d_set", "Set the scene's gravity for Rigid body 2D and Character 2D objects, and return it.", (scene, args) =>
         {
             if (args.Vector("gravity") is { } gravity)

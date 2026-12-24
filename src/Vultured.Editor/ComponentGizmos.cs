@@ -6,7 +6,7 @@ namespace Vultured.Editor;
 
 internal sealed partial class EditorApp
 {
-    private enum OverlayIcon { Light, Camera, Audio, Collider, Joint, Water, Force, Shake, Post, Probe, Canvas }
+    private enum OverlayIcon { Light, Camera, Audio, Collider, Joint, Water, Force, Shake, Post, Probe, Canvas, Weather }
 
     private static readonly Vector4 LightColor = new(1, 0.83f, 0.36f, 0.85f);
     private static readonly Vector4 CameraColor = new(0.39f, 0.76f, 1, 0.85f);
@@ -17,6 +17,7 @@ internal sealed partial class EditorApp
     private static readonly Vector4 ForceColor = new(0.72f, 0.95f, 0.4f, 0.85f);
     private static readonly Vector4 ShotColor = new(0.45f, 0.95f, 0.85f, 0.85f);
     private static readonly Vector4 ShakeColor = new(1, 0.5f, 0.4f, 0.85f);
+    private static readonly Vector4 WeatherColor = new(0.66f, 0.76f, 0.9f, 0.85f);
     private static readonly Vector4 PostColor = new(1, 0.55f, 0.72f, 0.85f);
     private static readonly Vector4 ProbeColor = new(0.55f, 0.72f, 1, 0.85f);
     private static readonly Vector4 ProjectionColor = new(1, 0.86f, 0.45f, 0.7f);
@@ -116,7 +117,15 @@ internal sealed partial class EditorApp
             if (node.Components?.PostVolume is { } post)
             {
                 Icon(world.Translation, OverlayIcon.Post, PostColor, node.Id, node.Components.Body is null ? 0 : 18);
-                PostVolumeOutline(post, world, _selection.Ids.Contains(node.Id) ? PostColor : PostColor with { W = 0.45f });
+                if (post.Shape != PostVolumeShape.Global)
+                    VolumeOutline(post.Shape == PostVolumeShape.Sphere, post.Size, post.Radius, post.BlendDistance, world,
+                        _selection.Ids.Contains(node.Id) ? PostColor : PostColor with { W = 0.45f });
+            }
+            if (node.Components?.WeatherRegion is { } weather)
+            {
+                Icon(world.Translation, OverlayIcon.Weather, WeatherColor, node.Id, node.Components.Body is null ? 0 : 18);
+                VolumeOutline(weather.Shape == WeatherRegionShape.Sphere, weather.Size, weather.Radius, weather.BlendDistance, world,
+                    _selection.Ids.Contains(node.Id) ? WeatherColor : WeatherColor with { W = 0.45f });
             }
             if (node.Components?.ReflectionProbe is { } probe)
             {
@@ -342,6 +351,13 @@ internal sealed partial class EditorApp
                 Line(0, 2.5f, 0, 5);
                 Line(-2.5f, 5, 2.5f, 5);
                 break;
+            case OverlayIcon.Weather:
+                // A cloud over three drops.
+                draw.PathArcTo(At(-2, -1.5f), 2.4f * scale, MathF.PI / 2, MathF.PI * 1.6f, 8);
+                draw.PathArcTo(At(1.6f, -1.6f), 2.8f * scale, -MathF.PI * 0.75f, MathF.PI / 2, 10);
+                draw.PathStroke(ink, ImDrawFlags.Closed, scale);
+                for (var drop = -1; drop <= 1; drop++) Line(drop * 2.4f, 2.8f, drop * 2.4f - 0.8f, 5);
+                break;
             case OverlayIcon.Probe:
                 // A shiny ball.
                 draw.AddCircle(At(0, 0), 4.5f * scale, ink, 16, scale);
@@ -421,23 +437,23 @@ internal sealed partial class EditorApp
         }
     }
 
-    /// <summary>The box or sphere of a Post volume and, fainter, where its blend distance ends. A global one has no outline.</summary>
-    private static void PostVolumeOutline(PostVolumeSettings volume, Matrix4x4 world, Vector4 color)
+    /// <summary>The box or sphere of a Post volume or Weather region and, fainter, where its blend distance ends.</summary>
+    private static void VolumeOutline(bool sphere, Vector3 size, float sphereRadius, float blendDistance, Matrix4x4 world, Vector4 color)
     {
         var scale = new Vector3(new Vector3(world.M11, world.M12, world.M13).Length(), new Vector3(world.M21, world.M22, world.M23).Length(),
             new Vector3(world.M31, world.M32, world.M33).Length());
-        if (volume.Shape == PostVolumeShape.Global || MathF.Min(scale.X, MathF.Min(scale.Y, scale.Z)) < 1e-6f) return;
+        if (MathF.Min(scale.X, MathF.Min(scale.Y, scale.Z)) < 1e-6f) return;
         var outer = color with { W = color.W * 0.4f };
-        if (volume.Shape == PostVolumeShape.Box)
+        if (!sphere)
         {
-            LocalBox(world, volume.Size * 0.5f, color);
+            LocalBox(world, size * 0.5f, color);
             // The distance is in metres whatever the node's scale.
-            if (volume.BlendDistance > 0) LocalBox(world, volume.Size * 0.5f + new Vector3(volume.BlendDistance) / scale, outer);
+            if (blendDistance > 0) LocalBox(world, size * 0.5f + new Vector3(blendDistance) / scale, outer);
             return;
         }
-        var radius = volume.Radius * MathF.Max(scale.X, MathF.Max(scale.Y, scale.Z));
+        var radius = sphereRadius * MathF.Max(scale.X, MathF.Max(scale.Y, scale.Z));
         DebugDraw.Sphere(world.Translation, radius, color);
-        if (volume.BlendDistance > 0) DebugDraw.Sphere(world.Translation, radius + volume.BlendDistance, outer);
+        if (blendDistance > 0) DebugDraw.Sphere(world.Translation, radius + blendDistance, outer);
     }
 
     /// <summary>

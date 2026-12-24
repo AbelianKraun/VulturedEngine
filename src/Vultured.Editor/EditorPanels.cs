@@ -348,6 +348,7 @@ internal sealed partial class EditorApp
         { ElectricArc: not null } => EditorIcon.Zap,
         { Fluid: not null } => EditorIcon.GlassWater,
         { WindZone: not null } => EditorIcon.Wind,
+        { WeatherRegion: not null } => EditorIcon.Droplets,
         { Path: not null } or { Follower: not null } or { Cable: not null } => EditorIcon.Spline,
         { Widget: not null } or { WorldCanvas: not null } => EditorIcon.PanelsTopLeft,
         { WorldText: not null } => EditorIcon.Type,

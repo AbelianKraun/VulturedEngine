@@ -295,6 +295,17 @@ try {
         # H has the Behaviour put paper boxes in a force zone that follows the wind, so the fan's stream pushes them.
         'weather-wind-boxes' = @('--scene', 'weather', '--frames', '180', '--input-script',
             '"wait 0.1;key Number5 down;wait 0.1;key Number5 up;key H down;wait 0.1;key H up"')
+        # 6 opens the land with rain in the valley, snow on the peak and cloud shadows; once more goes
+        # into the valley, and 7 has the Behaviour swap the weather of the two regions (all checked in the log below).
+        'weather-regions' = @('--scene', 'weather', '--frames', '150',
+            '--input-script', '"wait 0.1;key Number6 down;wait 0.1;key Number6 up"')
+        'weather-regions-valley' = @('--scene', 'weather', '--frames', '150', '--input-script',
+            '"wait 0.1;key Number6 down;wait 0.1;key Number6 up;wait 0.1;key Number6 down;wait 0.1;key Number6 up"')
+        'weather-regions-swapped' = @('--scene', 'weather', '--frames', '420', '--input-script',
+            '"wait 0.1;key Number6 down;wait 0.1;key Number6 up;key Number7 down;wait 0.1;key Number7 up"')
+        # 8 starts a random schedule, whose first weather comes at once, and 9 takes the cloud shadows away.
+        'weather-schedule' = @('--scene', 'weather', '--frames', '600', '--input-script',
+            '"wait 0.1;key Number6 down;wait 0.1;key Number6 up;key Number8 down;key Number9 down;wait 0.1;key Number8 up;key Number9 up"')
         'vehicles'    = @('--scene', 'vehicles', '--frames', '120')
         # C puts the chase camera behind the player car.
         'vehicles-chase' = @('--scene', 'vehicles', '--frames', '90',
@@ -575,6 +586,13 @@ try {
         }
         if ($name -eq 'weather-wind-vortex' -and $output -notmatch 'Fan: Vortex on, wind at the flag was \d+\.\d m/s') {
             Write-Host "FAIL $name : the Behaviour did not turn the fan's stream into a whirlwind"
+            $failed += $name
+            continue
+        }
+        if (($name -eq 'weather-regions-valley' -and $output -notmatch 'Weather demo: the camera is in Valley weather') -or
+            ($name -eq 'weather-regions-swapped' -and $output -notmatch 'Weather demo: Peak snow in the valley, Valley rain on the peak') -or
+            ($name -eq 'weather-schedule' -and $output -notmatch '(?s)Weather demo: forecast Rain in 0 s, Clear in \d+ s.*cloud shadows off.*Broken clouds to Rain over 5 s.*Rain to Clear over 6 s')) {
+            Write-Host "FAIL $name : the Behaviour did not change the weather as its log should say"
             $failed += $name
             continue
         }

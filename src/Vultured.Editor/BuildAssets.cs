@@ -97,6 +97,13 @@ internal static class BuildDependencies
         foreach (var asset in SurfaceEffectAssets(type.ImpactDecal, source, type.Footsteps, type.Impacts, type.Slides)) yield return asset;
     }
 
+    /// <summary>A weather profile and its sounds.</summary>
+    public static IEnumerable<BuildAsset> ForWeatherProfile(string key, ProjectAssets source)
+    {
+        yield return Reference(key, BuildAssetKind.Raw, source);
+        foreach (var sound in source.ReadWeatherProfile(key).Sounds) yield return Reference(sound.Clip, BuildAssetKind.Native, source);
+    }
+
     private static IEnumerable<BuildAsset> SurfaceEffectAssets(SurfaceDecal? decal, ProjectAssets? source, params SurfaceSoundSet?[] sets)
     {
         foreach (var clip in sets.SelectMany(set => set?.Clips ?? [])) yield return Reference(clip, BuildAssetKind.Native, source);

@@ -140,7 +140,7 @@ The web features match the existing inspectors for Lighting, Exposure, Surface, 
 - `AmbientOcclusion`, `OcclusionRadius` and `OcclusionStrength` darken the ambient light of opaque surfaces with the desktop's multi-bounce and specular occlusion. `Reflections`, `ReflectionDistance` and `ReflectionThickness` replace the cubemap with the previous frame's scene where the ray finds it, blurred by mip according to roughness.
 - [Reflection probes](REFLECTIONS.md) lie under the screen-space reflections, as on desktop. The player reads the scene's baked pictures from the package into one `rgb9e5ufloat` cube array and blends and projects them as the desktop does. It takes no pictures at runtime: a realtime probe keeps its baked one, `ReflectionProbe.Capture()` does nothing, and a probe without a bake leaves the sky.
 - Constants and history come from `ScreenSpaceHistory`, shared with the desktop. A script changes the settings at runtime, and the history restarts on the next frame.
-- The surface shader reads 23 textures per stage, seven more than the WebGPU minimum. The player requests `maxSampledTexturesPerShaderStage` 23, and on an adapter that does not grant it, it stops with an error. Desktop adapters grant more: Chrome reported 48 on an RTX 3060.
+- The surface shader reads 24 textures per stage, eight more than the WebGPU minimum. The player requests `maxSampledTexturesPerShaderStage` 24, and on an adapter that does not grant it, it stops with an error. Desktop adapters grant more: Chrome reported 48 on an RTX 3060.
 - The HDR copy that reflections read on the next frame stays within the finite half-float range, on web and desktop (`screen_reduce.frag`). This keeps a saturated pixel from spreading frame after frame through the surfaces that reflect it.
 - `Rendering.RayTracing.Reflections` has no effect on the web: WebGPU exposes neither ray queries nor acceleration structures. Reflections stay screen-space.
 
@@ -445,7 +445,7 @@ A browser without WebGPU, an insecure address and a graphics chip below the play
 - [x] A message where WebGPU is missing
 - [ ] Fullscreen and the held screen granted by a browser. Headless Chrome refuses fullscreen to every page, so only the request and a simulated grant are tested
 - [ ] A run on a real phone: frame rate, heat, memory and the touch screen itself
-- [ ] A check that phone graphics chips offer the 23 textures per shader stage the player needs. WebGPU guarantees 16, and the player shows a message below 23
+- [ ] A check that phone graphics chips offer the 24 textures per shader stage the player needs. WebGPU guarantees 16, and the player shows a message below 24
 - [ ] ASTC or ETC2 textures. Chips without BC formats get uncompressed textures, which take four times the memory
 - [ ] The on-screen keyboard for text fields
 - [ ] Safari on iOS

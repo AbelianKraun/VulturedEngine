@@ -99,6 +99,7 @@ public sealed class FeatureWiringTests
     [InlineData("cameraShakeSource", "radius", "60")]
     [InlineData("acousticZone", "priority", "3")]
     [InlineData("postVolume", "vignette", "0.4")]
+    [InlineData("weatherRegion", "priority", "2")]
     [InlineData("reflectionProbe", "priority", "2")]
     [InlineData("audio", "occlusion", "true")]
     [InlineData("light2D", "radius", "9")]

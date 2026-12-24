@@ -59,7 +59,7 @@ internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, Bui
             yield return new(file.Name, "Motion blur", "The browser omits velocity-based blur.");
         if (rendering.RayTracing is { Shadows: true } or { Reflections: true } or { DiffuseGlobalIllumination: true })
             yield return new(file.Name, "Ray tracing", "The browser uses raster lighting without hardware ray tracing.");
-        if (scene.Weather?.Preset == WeatherPreset.Storm)
+        if (scene.Weather is { } weather && (weather.Profile == nameof(WeatherPreset.Storm) || weather.Schedule?.Entries.Any(entry => entry.Profile == nameof(WeatherPreset.Storm)) == true))
             yield return new(file.Name, "Lightning", "Storm flashes illuminate the sky without a visible bolt.");
 
         foreach (var node in SceneEditing.Traverse(scene.Root))

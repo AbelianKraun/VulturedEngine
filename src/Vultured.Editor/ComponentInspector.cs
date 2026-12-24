@@ -163,6 +163,12 @@ internal sealed partial class EditorApp
             ImGui.TextWrapped("While the listener is inside, spatial sounds echo and lose their treble. Music and flat sounds stay as they are.");
         if (current.DataType == typeof(PostVolumeSettings))
             ImGui.TextWrapped("Tick a setting to override the scene's for cameras inside. Volumes blend by Priority, the highest last; Blend distance fades a box or sphere in from outside.");
+        if (current.DataType == typeof(WeatherRegionSettings))
+        {
+            ImGui.TextWrapped("A place with a weather of its own. Rain, snow, wet ground and lying snow follow it where they are; sky, light, fog, wind, sounds and exposure " +
+                "change as the camera comes in. Regions blend by Priority, the highest last.");
+            if (_editScene.Weather is null) EditorWidgets.ErrorText("The scene has no weather: enable it under Weather and electricity in the Scene page.");
+        }
         if (current.DataType == typeof(ReflectionProbeSettings))
         {
             ImGui.TextWrapped("Surfaces inside reflect the surroundings of this object in place of the sky; Blend distance fades that outside. Box projection fits the picture to the room: " +
@@ -337,6 +343,9 @@ internal sealed partial class EditorApp
             case "acousticZone":
                 var sphere = settings["shape"]?.GetValue<string>() == nameof(AcousticZoneShape.Sphere);
                 return !(name == "size" && sphere || name == "radius" && !sphere);
+            case "weatherRegion":
+                var round = settings["shape"]?.GetValue<string>() == nameof(WeatherRegionShape.Sphere);
+                return !(name == "size" && round || name == "radius" && !round);
             case "postVolume":
                 var volume = settings["shape"]?.GetValue<string>();
                 return !(name == "size" && volume != nameof(PostVolumeShape.Box)
@@ -383,6 +392,12 @@ internal sealed partial class EditorApp
     {
         if (type.Name == "animator" && DrawAnimatorField(nodes, type, field.Name, settings)) return;
         if (type.Name == "postVolume" && DrawPostOverride(nodes[0], type, field, settings)) return;
+        if (type.Name == "weatherRegion" && field.Name == "profile")
+        {
+            var profile = settings["profile"]?.GetValue<string>();
+            if (PickWeather("Weather profile", ref profile)) settings["profile"] = profile;
+            return;
+        }
         if (type.Name == "sprite" && DrawSpriteField(nodes[0], type, field, settings)) return;
         if (type.Name is "light2D" or "shadowCaster2D" && DrawLight2DField(nodes[0], type, field, settings)) return;
         if (type.Name == "spriteAnimator" && DrawSpriteAnimatorField(nodes[0], type, field.Name, settings)) return;
@@ -471,6 +486,7 @@ internal sealed partial class EditorApp
         "forceZone" => EditorIcon.Magnet,
         "cable" => EditorIcon.Spline,
         "windZone" => EditorIcon.Wind,
+        "weatherRegion" => EditorIcon.Droplets,
         "postVolume" => EditorIcon.Eye,
         "joint" => EditorIcon.Link,
         "character" => EditorIcon.PersonStanding,

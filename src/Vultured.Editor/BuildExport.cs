@@ -295,7 +295,9 @@ internal static partial class BuildExport
         var materials = source.ListMaterials().SelectMany(key => BuildDependencies.ForMaterial(key, source));
         // A script can put any of them on a collider, as it can any material on a node.
         var surfaces = source.ListSurfaceTypes().SelectMany(key => BuildDependencies.ForSurfaceType(key, source));
-        return graph.Concat(extra).Concat(materials).Concat(surfaces).Concat(branding.Select(key => new BuildAsset(key, BuildAssetKind.Pixels)))
+        // A script can blend to any of them.
+        var weathers = source.ListWeatherProfiles().SelectMany(key => BuildDependencies.ForWeatherProfile(key, source));
+        return graph.Concat(extra).Concat(materials).Concat(surfaces).Concat(weathers).Concat(branding.Select(key => new BuildAsset(key, BuildAssetKind.Pixels)))
             .SelectMany(asset => ProjectAssets.IsTileset(asset.Key) ? BuildDependencies.ForTileset(asset.Key, source)
                 : ProjectAssets.IsShaderAsset(asset.Key) ? BuildDependencies.ForShader(asset.Key, source) : [asset]).Distinct();
     }

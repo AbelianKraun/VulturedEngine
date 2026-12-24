@@ -2,12 +2,15 @@ import { webGpuProblem } from "./page.js";
 
 const msPerNanosecond = 1e-6;
 // The Frame struct of mesh.wgsl, followed by its 16 lights and the waters that throw light patterns (GpuUnderwater).
-const frameBytes = 512 + 16 * 128 + 784;
+const frameBytes = 1344 + 16 * 128 + 784;
 // Frame.light_masks.w (the channels that cast the sun's shadow) and DrawData.layers.w (a surface's light channels), as uint indices.
 const sunShadowChannelsWord = 127;
 const lightChannelsWord = 47;
 // WeatherRendering.DepthSize: the precipitation occlusion map, drawn while rain, snow, wetness or snow cover is above zero.
 const weatherSize = 512;
+// CloudShadowMap.Size, and the float index of cloud_shadow.x (the shadows' strength) in the frame, zero while they are off.
+const cloudShadowSize = 512;
+const cloudShadowFloat = 128;
 // The float index of weather_volume.y (the map's depth range) in the frame, zero while the weather leaves surfaces dry.
 const weatherRangeFloat = 101;
 // FogMath.Slices: the depth of the froxel grid, with one more slice for the integrated near plane.
@@ -151,10 +154,10 @@ fn blur_tap(uv: vec2f) -> vec4f { return textureSampleLevel(blur_source, blur_sa
 
 export async function createRenderer(canvas, code, videos, reportError, profile) {
     const adapter = await navigator.gpu?.requestAdapter();
-    // Opaque surfaces sample 23 textures: 14 frame-wide (shadows, light images, fog, LTC, weather, cloud noise, image-based
+    // Opaque surfaces sample 24 textures: 15 frame-wide (shadows, cloud shadows, light images, fog, LTC, weather, cloud noise, image-based
     // lighting, reflection probes, screen-space AO and reflections, decal images), 5 material maps, the height map and toon
-    // ramp, and the 2 arrays of Dynamic layers, seven above WebGPU's default per-stage limit.
-    const sampledTextures = 23;
+    // ramp, and the 2 arrays of Dynamic layers, eight above WebGPU's default per-stage limit.
+    const sampledTextures = 24;
     const problem = webGpuProblem({
         secure: isSecureContext, gpu: navigator.gpu, adapter,
         sampledTextures: adapter?.limits.maxSampledTexturesPerShaderStage, needed: sampledTextures,
@@ -195,6 +198,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 6, visibility, texture: { viewDimension: "2d-array" } },
         { binding: 7, visibility, sampler: {} },
         { binding: 24, visibility, texture: { viewDimension: "cube" } },
+        { binding: 42, visibility, texture: {} },
         { binding: 41, visibility, buffer: { type: "read-only-storage" } },
     ];
     const frameLayout = makeLayout([
@@ -220,6 +224,13 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 27, visibility: fragment, texture: { sampleType: "unfilterable-float" } },
     ]);
     const lightingLayout = makeLayout(lightingEntries(compute));
+    // Draws the map at binding 42, so it cannot bind the frame's group.
+    const cloudShadowLayout = makeLayout([
+        uniform,
+        { binding: 3, visibility: fragment, sampler: {} },
+        { binding: 18, visibility: fragment, texture: { viewDimension: "3d" } },
+        { binding: 19, visibility: fragment, texture: { viewDimension: "3d" } },
+    ]);
     const fogStorage = { access: "write-only", format: "rgba16float", viewDimension: "3d" };
     const injectLayout = makeLayout([
         { binding: 10, visibility: compute, storageTexture: fogStorage },
@@ -439,7 +450,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         primitive: { frontFace, cullMode: "back" },
         depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less" },
     })));
-    const [water, underwater, waterRipple, opaque, transparent, hulls, shadows, weatherShadows, precipitation, sky, cloudMarch, cloudTemporal, bakeNoise,
+    const [water, underwater, waterRipple, opaque, transparent, hulls, shadows, weatherShadows, precipitation, sky, cloudMarch, cloudTemporal,
+        cloudShadowPipeline, bakeNoise,
         bloomDown, bloomUp, toneMap, fxaa, pixelUpscale, sunMask, godRays, lensFlare, overlay, fogInject, fogIntegrate,
         environmentSky, environmentDownsample, prefilter, irradiance, brdf, prepass, waterPrepass,
         gtao, trace, aoFilter, reflectionFilter, aoUpsample, reflectionUpsample, hizBase, hizReduce, hdrCopy, hdrReduce,
@@ -487,6 +499,11 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 vertex: { module: shader, entryPoint: "post_vertex" },
                 fragment: { module: shader, entryPoint, targets },
             })),
+        pipeline({
+            label: "Vultured Web cloud shadows", layout: pipelineLayout(cloudShadowLayout),
+            vertex: { module: shader, entryPoint: "post_vertex" },
+            fragment: { module: shader, entryPoint: "cloud_shadow_fragment", targets: [{ format: "r16float" }] },
+        }),
         device.createComputePipelineAsync({
             label: "Vultured Web cloud noise", layout: pipelineLayout(noiseLayout),
             compute: { module: shader, entryPoint: "cloud_noise" },
@@ -649,6 +666,11 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     });
     const weatherView = weatherDepth.createView();
     let weatherActive = false;
+    const cloudShadowView = device.createTexture({
+        label: "Vultured Web cloud shadows", size: [cloudShadowSize, cloudShadowSize], format: "r16float",
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    }).createView();
+    let cloudShadows = false;
     // Rain streaks, snowflakes, splash rings and splash droplets this frame, each drawn with its kind's uniform slot.
     let precipitationCounts = [0, 0, 0, 0];
     const precipitationKinds = buffer("Vultured Web precipitation kinds", 4 * 256, GPUBufferUsage.UNIFORM);
@@ -725,6 +747,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 6, resource: lightImages.createView({ dimension: "2d-array" }) },
         { binding: 7, resource: device.createSampler({ ...clamped, mipmapFilter: "linear" }) },
         { binding: 24, resource: irradianceCube.createView({ dimension: "cube" }) },
+        { binding: 42, resource: cloudShadowView },
     ];
     // CloudNoise.Bake on the GPU, once per device: the same hash and octaves as the desktop's CPU bake.
     const noiseVolumes = cloudNoise.map(({ size, cells, shape }) => {
@@ -763,6 +786,12 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         probeEntry.resource = probePictures.createView({ dimension: "cube-array" });
     };
     createProbePictures(1, 1);
+    const noiseResources = [
+        { binding: 3, resource: device.createSampler({ ...clamped, addressModeU: "repeat", addressModeV: "repeat", addressModeW: "repeat" }) },
+        { binding: 18, resource: noiseVolumes[0].view },
+        { binding: 19, resource: noiseVolumes[1].view },
+    ];
+    const cloudShadowGroup = group(cloudShadowLayout, [frameEntry, ...noiseResources]);
     const frameResources = [...lightingResources,
         { binding: 33, resource: { buffer: probeUniform } },
         probeEntry,
@@ -775,9 +804,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         decalTileEntry,
         graphEntry,
         { binding: 29, resource: decalImages.createView({ dimension: "2d-array" }) },
-        { binding: 3, resource: device.createSampler({ ...clamped, addressModeU: "repeat", addressModeV: "repeat", addressModeW: "repeat" }) },
-        { binding: 18, resource: noiseVolumes[0].view },
-        { binding: 19, resource: noiseVolumes[1].view },
+        ...noiseResources,
         { binding: 23, resource: prefilteredCube.createView({ dimension: "cube" }) },
         { binding: 25, resource: brdfTable.createView() },
     ];
@@ -2084,6 +2111,15 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             draw(pass, solid.filter(item => item.lightChannels & sunShadowChannels), shadows);
             pass.end();
         }
+        if (cloudShadows) {
+            const pass = encoder.beginRenderPass({
+                label: "Cloud shadows", colorAttachments: [{ view: cloudShadowView, loadOp: "clear", storeOp: "store" }],
+            });
+            pass.setPipeline(cloudShadowPipeline);
+            pass.setBindGroup(0, cloudShadowGroup);
+            pass.draw(3);
+            pass.end();
+        }
         if (fogEnabled) {
             // Scattering per froxel, reprojecting the other slot's history, then integration along each froxel column.
             const pass = encoder.beginComputePass({ label: "Volumetric fog", timestampWrites: measure?.(3) });
@@ -2322,6 +2358,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 postValues = new Float32Array(post.slice().buffer);
                 postLut = lut;
                 weatherActive = new Float32Array(frame.slice().buffer)[weatherRangeFloat] > 0;
+                cloudShadows = new Float32Array(frame.slice().buffer)[cloudShadowFloat] > 0;
                 device.queue.writeBuffer(frameBuffer, 0, frame);
                 device.queue.writeBuffer(frameBuffer, frame.byteLength, lights);
                 lastLights = lights.slice();

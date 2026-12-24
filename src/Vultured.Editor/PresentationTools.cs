@@ -21,6 +21,8 @@ internal sealed partial class EditorTools
                 CloudCoverage = args.Number("cloudCoverage") ?? current.CloudCoverage, CloudDensity = args.Number("cloudDensity") ?? current.CloudDensity,
                 CloudAltitude = args.Number("cloudAltitude") ?? current.CloudAltitude,
                 CloudThickness = args.Number("cloudThickness") ?? current.CloudThickness,
+                CloudShadowStrength = args.Number("cloudShadowStrength") ?? current.CloudShadowStrength,
+                CloudShadowSoftness = args.Number("cloudShadowSoftness") ?? current.CloudShadowSoftness,
                 CumulusClouds = args.Flag("cumulusClouds") ?? current.CumulusClouds,
                 WindVelocity = wind is null ? current.WindVelocity : new Vector2(wind[0], wind[1]),
             };
@@ -37,7 +39,8 @@ internal sealed partial class EditorTools
         }, [Vector("skyZenith", "Linear RGB zenith.", false), Vector("skyHorizon", "Linear RGB horizon.", false), Vector("groundColor", "Linear RGB ground.", false),
             Number("shadowDistance", "Directional shadow distance in metres."), Number("cloudCoverage", "Coverage from 0 to 1."),
             Number("cloudDensity", "Cloud density multiplier."), Number("cloudAltitude", "Base altitude in metres."),
-            Number("cloudThickness", "Layer thickness in metres."), Flag("cumulusClouds", "Use rounded cumulus clouds.", false), Vector("windVelocity", "Global wind [x,z] in metres per second.", false, 2),
+            Number("cloudThickness", "Layer thickness in metres."),
+            Number("cloudShadowStrength", "Darkness of the clouds' shadows from 0 (none) to 1."), Number("cloudShadowSoftness", "Width of their edges in metres."), Flag("cumulusClouds", "Use rounded cumulus clouds.", false), Vector("windVelocity", "Global wind [x,z] in metres per second.", false, 2),
             Number("windGustiness", "Share by which gusts raise and lower the global wind, 0 to 1."), Number("windGustFrequency", "Gusts per second."),
             Number("windTurbulence", "Speed of the eddies as a share of the wind's, 0 to 2.")]),
         Change("presentation_set", "Set an HDR skybox and the scene's rendering settings (Scene.Rendering).", (scene, args) =>
@@ -133,7 +136,7 @@ internal sealed partial class EditorTools
         {
             skyZenith = SceneEditing.Components(light.SkyZenith), skyHorizon = SceneEditing.Components(light.SkyHorizon),
             groundColor = SceneEditing.Components(light.GroundColor), light.ShadowDistance,
-            light.CloudCoverage, light.CloudDensity, light.CloudAltitude, light.CloudThickness, light.CumulusClouds,
+            light.CloudCoverage, light.CloudDensity, light.CloudAltitude, light.CloudThickness, light.CloudShadowStrength, light.CloudShadowSoftness, light.CumulusClouds,
             windVelocity = new[] { light.WindVelocity.X, light.WindVelocity.Y },
             windGustiness = wind.Gustiness, windGustFrequency = wind.GustFrequency, windTurbulence = wind.Turbulence,
         };

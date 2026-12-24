@@ -23,6 +23,7 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
             return new($"Input actions · {map.Sets.Sum(set => set.Actions.Length)} actions in {map.Sets.Length} sets");
         }
         if (ProjectAssets.IsSurfaceType(key)) return new("Surface type");
+        if (ProjectAssets.IsWeatherProfile(key)) return new("Weather profile");
         if (ProjectAssets.IsLightProfile(key) || LightProfile.IsBuiltIn(key)) return LightProfileEditing.Preview(assets.ReadLightProfile(key));
         if (ProjectAssets.IsTileset(key)) return new($"Tileset · {assets.ReadTileset(key).Tiles.Length} tiles");
         if (ProjectAssets.IsImage(key) || ProjectAssets.IsSkybox(key))

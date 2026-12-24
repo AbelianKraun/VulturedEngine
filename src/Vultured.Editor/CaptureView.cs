@@ -228,7 +228,7 @@ internal static class CaptureView
                 node.Components = new()
                 {
                     PointLight = all.PointLight, SpotLight = all.SpotLight, AreaLight = all.AreaLight, DirectionalLight = all.DirectionalLight, Light2D = all.Light2D,
-                    Camera = all.Camera, Camera2D = all.Camera2D, VirtualCamera = all.VirtualCamera, PostVolume = all.PostVolume, ReflectionProbe = all.ReflectionProbe,
+                    Camera = all.Camera, Camera2D = all.Camera2D, VirtualCamera = all.VirtualCamera, PostVolume = all.PostVolume, WeatherRegion = all.WeatherRegion, ReflectionProbe = all.ReflectionProbe,
                 };
             foreach (var child in node.Children) Strip(child);
         }

@@ -251,6 +251,8 @@ internal static class ComponentEditing
         new("postVolume", "Post volume", typeof(PostVolumeSettings), config => config.PostVolume,
             (config, value) => config with { PostVolume = (PostVolumeSettings?)value },
             (_, value, assets) => CheckPostVolume((PostVolumeSettings)value, assets)),
+        new("weatherRegion", "Weather region", typeof(WeatherRegionSettings), config => config.WeatherRegion,
+            (config, value) => config with { WeatherRegion = (WeatherRegionSettings?)value }, (_, value, assets) => CheckWeatherRegion((WeatherRegionSettings)value, assets)),
         new("reflectionProbe", "Reflection probe", typeof(ReflectionProbeSettings), config => config.ReflectionProbe,
             (config, value) => config with { ReflectionProbe = (ReflectionProbeSettings?)value }, (_, value, _) => ((ReflectionProbeSettings)value).Validate()),
         new("water", "Water", typeof(WaterSettings), config => config.Water,
@@ -430,6 +432,12 @@ internal static class ComponentEditing
     {
         settings.Validate();
         if (settings.Lut is { Length: > 0 } lut) assets.ValidateColorTable(lut);
+    }
+
+    private static void CheckWeatherRegion(WeatherRegionSettings settings, ProjectAssets assets)
+    {
+        settings.Validate();
+        WeatherEditing.CheckProfile(settings.Profile, assets);
     }
 
     private static void CheckRipple(Node node, RippleSettings settings)
@@ -1054,7 +1062,7 @@ internal static class ComponentEditing
     {
         "meshRenderer" or "sprite" or "tilemap" or "material" or "decal" or "projector" or "mirror" or "camera" or "camera2D" or "virtualCamera" or "cameraShakeSource" or "worldText" or "paint" or "dynamicLayers" or "postVolume" or "reflectionProbe" => "Rendering",
         "directionalLight" or "pointLight" or "spotLight" or "areaLight" or "light2D" or "shadowCaster2D" => "Lighting",
-        "particles" or "trail" or "flame" or "electricArc" or "water" or "ripple" => "Effects",
+        "particles" or "trail" or "flame" or "electricArc" or "water" or "ripple" or "weatherRegion" => "Effects",
         "body" or "colliders" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" or "forceZone" or "cable" or "windZone" or "rigidBody2D" or "joint2D" or "character2D" => "Physics",
         "animator" or "springBones" or "spriteAnimator" or "tween" or "path" or "follower" => "Animation",
         "navAgent" => "Navigation",
@@ -1299,14 +1307,14 @@ internal static class ComponentEditing
             + "virtualCamera.near virtualCamera.far virtualCamera.orthographicSize virtualCamera.followOffset virtualCamera.distance virtualCamera.shoulder "
             + "virtualCamera.collisionRadius virtualCamera.dollyStart virtualCamera.dollyEnd virtualCamera.lookAtOffset cameraShakeSource.innerRadius cameraShakeSource.radius "
             + "springBones.groundHeight springBones.teleportDistance forceZone.size forceZone.radius forceZone.height cable.startOffset cable.endOffset cable.endNodeOffset cable.length cable.radius cable.metersPerV windZone.size windZone.radius windZone.height worldCanvas.width worldCanvas.height worldCanvas.reach worldCanvas.updateDistance acousticZone.size acousticZone.radius acousticZone.blend "
-            + "camera2D.offset camera2D.deadZone camera2D.lookAheadLimit camera2D.boundsMin camera2D.boundsMax postVolume.size postVolume.radius postVolume.blendDistance postVolume.focusDistance "
+            + "camera2D.offset camera2D.deadZone camera2D.lookAheadLimit camera2D.boundsMin camera2D.boundsMax postVolume.size postVolume.radius postVolume.blendDistance postVolume.focusDistance weatherRegion.size weatherRegion.radius weatherRegion.blendDistance "
             + "reflectionProbe.size reflectionProbe.radius reflectionProbe.offset reflectionProbe.blendDistance reflectionProbe.projectionSize "
             + "reflectionProbe.projectionOffset reflectionProbe.nearDistance reflectionProbe.farDistance"),
         ("mm", "postVolume.focalLength"),
         ("f-stop", "postVolume.aperture"),
         ("stops", "postVolume.exposureCompensation"),
         ("s", "character2D.coyoteTime character2D.jumpBuffer particles.lifetimeMin particles.lifetimeMax particles.velocityStretch trail.maxAge tween.duration tween.delay ripple.interval "
-            + "electricArc.refreshSeconds model.startTime animator.startTime fluid.lifetime acousticZone.reverbDecay "
+            + "electricArc.refreshSeconds model.startTime animator.startTime fluid.lifetime acousticZone.reverbDecay weatherRegion.transitionSeconds "
             + "virtualCamera.damping virtualCamera.headingDamping virtualCamera.collisionReturn virtualCamera.aimDamping cameraShakeSource.seconds "
             + "camera2D.lookAhead camera2D.lookAheadSmoothing camera2D.smoothing"),
         ("m/s", "character2D.moveSpeed character2D.jumpSpeed character2D.maxFallSpeed particles.speedMin particles.speedMax character.jumpSpeed character.moveSpeed follower.speed navAgent.speed "

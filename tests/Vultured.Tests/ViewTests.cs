@@ -85,7 +85,11 @@ public class ViewTests
         Assert.Equal(112, Marshal.SizeOf<WindSource>());
         Assert.Equal(9920, Marshal.OffsetOf<Renderer.FrameUniforms>(nameof(Renderer.FrameUniforms.LightMasks)).ToInt32());
         Assert.Equal(9936, Marshal.OffsetOf<Renderer.FrameUniforms>(nameof(Renderer.FrameUniforms.Underwater)).ToInt32());
-        Assert.Equal(10720, firstFloats.Length * sizeof(float));
+        Assert.Equal(10720, Marshal.OffsetOf<Renderer.FrameUniforms>(nameof(Renderer.FrameUniforms.CloudShadow)).ToInt32());
+        Assert.Equal(10752, Marshal.OffsetOf<Renderer.FrameUniforms>(nameof(Renderer.FrameUniforms.WeatherLook)).ToInt32());
+        Assert.Equal(10784, Marshal.OffsetOf<Renderer.FrameUniforms>(nameof(Renderer.FrameUniforms.WeatherRegions)).ToInt32());
+        Assert.Equal(96, Marshal.SizeOf<GpuWeatherRegion>());
+        Assert.Equal(11552, firstFloats.Length * sizeof(float));
         Assert.Equal(Vector4.Zero, first.OrthographicViewDepth);
         Assert.Equal(new Vector4(0, 0, -1, 1), second.OrthographicViewDepth);
         Assert.Equal(first.ViewProjection.M41, firstFloats[12]);

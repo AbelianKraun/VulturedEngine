@@ -452,6 +452,7 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsInputMap(asset)) return EditorIcon.Keyboard;
         if (ProjectAssets.IsTileset(asset)) return EditorIcon.BrickWall;
         if (ProjectAssets.IsSurfaceType(asset)) return EditorIcon.Layers;
+        if (ProjectAssets.IsWeatherProfile(asset)) return EditorIcon.Droplets;
         if (ProjectAssets.IsLightProfile(asset) || LightProfile.IsBuiltIn(asset)) return EditorIcon.Lightbulb;
         if (ProjectAssets.IsPreset(asset)) return EditorIcon.Settings;
         if (ProjectAssets.IsSkybox(asset)) return EditorIcon.Mountain;
@@ -524,6 +525,14 @@ internal sealed partial class EditorApp
                 return key;
             });
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("Footsteps, impacts, friction and bounce of a material such as wood.");
+        if (EditorWidgets.Toolbar(EditorIcon.Droplets, "Weather profile", enabled: valid))
+            CreateAsset(name =>
+            {
+                var key = ProjectAssets.InFolder(_assetFolder, name + WeatherProfile.Extension);
+                _assets.WriteWeatherProfile(key, new(), overwrite: false);
+                return key;
+            });
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("Clouds, rain, snow, fog, wind, light and sounds of one weather.");
         var selected = _selection.Ids.Count == 1 && _selection.Active is { } id ? SceneEditing.Find(_editScene, id) : null;
         var label = selected?.Prefab is null ? "Prefab from selection" : "Variant from selection";
         if (EditorWidgets.Toolbar(EditorIcon.Package, label, enabled: valid && selected?.Parent is not null))
@@ -624,6 +633,7 @@ internal sealed partial class EditorApp
             _atlasDraft = null;
             _tilesetDraft = null;
             _surfaceTypeDraft = null;
+            _weatherProfileDraft = null;
             return;
         }
         var settings = ProjectAssets.CanImport(key) ? _assets.ImportSettings(key) : null;
@@ -633,6 +643,7 @@ internal sealed partial class EditorApp
         var atlas = ProjectAssets.IsAtlas(key) ? _assets.ReadAtlas(key) : null;
         var tileset = ProjectAssets.IsTileset(key) ? _assets.ReadTileset(key) : null;
         var surface = ProjectAssets.IsSurfaceType(key) ? _assets.ReadSurfaceType(key) : null;
+        var weather = ProjectAssets.IsWeatherProfile(key) ? _assets.ReadWeatherProfile(key) : null;
         _selectedAssetGuid = _assets.Metadata(key).Guid;
         _selectedAsset = key;
         _importDraft = settings;
@@ -642,6 +653,7 @@ internal sealed partial class EditorApp
         _atlasDraft = atlas;
         _tilesetDraft = tileset;
         _surfaceTypeDraft = surface;
+        _weatherProfileDraft = weather;
         _regionText = null;
         if (broken is not null) Report($"{broken} Choose another parent.", error: true);
     }
@@ -767,6 +779,7 @@ internal sealed partial class EditorApp
         if (_atlasDraft is not null) DrawAtlas(key);
         if (_tilesetDraft is not null) DrawTileset(key);
         if (_surfaceTypeDraft is not null) DrawSurfaceType(key);
+        if (_weatherProfileDraft is not null) DrawWeatherProfile(key);
         if (_importDraft is not { } settings) return;
         if (ProjectAssets.IsModel(key)) DrawModelAsset(key);
         else EditorWidgets.Section(EditorIcon.Settings, "Import settings");
