@@ -49,6 +49,8 @@ public sealed class ComponentCoverageTests : IDisposable
         { "hitboxes", "layer", "2", "5" },
         { "animator", "updateRates", """[{"distance":10,"rate":15}]""", """[{"distance":30,"rate":5}]""" },
         { "animator", "culling", "\"Pose\"", "\"Always\"" },
+        { "photoMode", "maxDistance", "4", "25" },
+        { "photoMode", "allowClips", "false", "true" },
         { "forceZone", "followWind", "true", "false" },
         { "body", "surface", "\"Wood.surfacetype\"", "\"Ice.surfacetype\"" },
         { "character2D", "moveSpeed", "3", "7" },
