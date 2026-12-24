@@ -653,7 +653,8 @@ public sealed partial class SceneRuntime : IDisposable
             _application.Gui.Root.Clear();
             foreach (var widget in _previousWidgets) _application.Gui.Root.Add(widget);
             _application.Gui.Theme = _previousTheme;
-            _application.Renderer.Terrain = _previousTerrain;
+            // A terrain the application has taken away since may be disposed by now, so it does not come back.
+            if (_application.Renderer.Terrain is not null) _application.Renderer.Terrain = _previousTerrain;
         }
         _services.Terrain.StopWatching();
         _ownOptions?.Start(null, null);

@@ -83,6 +83,8 @@ internal sealed unsafe class VolumetricFogPass : IDisposable
     private bool _initialized;
     private bool _enabled;
 
+    public void RestartHistory() => _history.Restart();
+
     public ImageView View => _integrated.View;
     public Sampler Sampler { get; }
 

@@ -49,7 +49,7 @@ internal sealed partial class PhysicsScene : DemoScene
     {
         // Created before the nodes, so it runs only what is added to it below. The spawner's prefab names its behaviours, as a
         // project's nodes do, so they need a script assembly to come from.
-        _runtime = Own(new SceneRuntime(App, Scene, null, new() { ReadPcm = SurfaceSounds.Read, ReadModel = key => key == Mannequin ? MannequinModel : throw new FileNotFoundException(key) }, isolatedWidgets: true, sharedScripts: new([typeof(CrateSpawner), typeof(SpawnedCrate)])));
+        _runtime = Own(new SceneRuntime(App, Scene, null, new() { ResolveTexture = key => key == SurfaceWalk.Dent ? _dent : null, ReadPcm = SurfaceSounds.Read, ReadModel = key => key == Mannequin ? MannequinModel : throw new FileNotFoundException(key) }, isolatedWidgets: true, sharedScripts: new([typeof(CrateSpawner), typeof(SpawnedCrate)])));
         PlaceCamera(new(0, 9, 12.5f), new(0, 0.6f, -1.8f));
         var ground = _ground = AddGround(new(0.42f, 0.47f, 0.52f, 1), checkered: false);
         ground.Transform.Scale = new(2, 1, 2);

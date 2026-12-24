@@ -26,6 +26,9 @@ internal sealed class CloudHistory
 
     public void Reset() => _previous = null;
 
+    /// <summary>Starts over for another scene, with the first of the jittered samples as well.</summary>
+    public void Restart() => (_previous, _frame) = (null, 0);
+
     public (CloudView Previous, bool Valid, int WriteIndex, uint JitterFrame) Advance(in CloudView current)
     {
         var previous = _previous ?? current;

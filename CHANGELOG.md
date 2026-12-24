@@ -198,6 +198,11 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 - The window's swapchain follows what the display supports for transparency, rotation and color format, and is no longer created again on every frame when the driver calls it suboptimal.
 - The desktop player's asset pack and app are in a library, `Vultured.PlayerCore`, that a player for another platform can use. Exports contain one more file, `Vultured.PlayerCore.dll`.
 
+### Changing scenes
+- A scene loaded after another one is lit by its own sky from its first frame. Under steady clouds, ambient light and reflections could keep the sky of the scene before for up to ten seconds.
+- Fog noise, clouds and screen-space effects also start over with the new scene, and `Scene.Clear` starts animated tiles from their first picture.
+- Ending a scene no longer brings back a terrain that the game had already removed from the renderer, which could crash the next frame.
+
 ### Faster starts
 - The cache of compiled pipelines starts over when it passes 64 MB. It kept the pipelines of every shader that had changed since and slowed each start down. A run that compiles nothing new no longer writes it.
 

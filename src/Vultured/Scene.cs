@@ -509,6 +509,7 @@ public sealed partial class Scene
         Lightmaps = null;
         Reflections = null;
         OcclusionCulled = 0;
+        TileSeconds = 0;
         LightUiTheme = false;
         Landscape = null;
         DebrisBudget = DefaultDebrisBudget;

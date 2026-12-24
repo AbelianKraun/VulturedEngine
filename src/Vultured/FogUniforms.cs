@@ -38,6 +38,9 @@ internal sealed class FogHistory
     private uint _frameNumber;
     private bool _historyValid;
 
+    /// <summary>Starts over for another scene: its own wind has moved the noise since the start, and the jitter begins anew.</summary>
+    public void Restart() => (_historyValid, _wind, _drifted, _windSince, _frameNumber) = (false, null, default, 0, 0);
+
     /// <summary>
     /// Fills <paramref name="uniforms"/> for this frame. Returns the frame's fog grid (slices, log depth range), or zero
     /// when neither the scene nor the weather has fog.

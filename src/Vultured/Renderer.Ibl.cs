@@ -21,7 +21,12 @@ public sealed unsafe partial class Renderer
         if (!ReferenceEquals(settings, _sceneSettings))
         {
             _sceneSettings = settings;
-            settings.Fog.ResetHistory(); // The fog history belongs to the previous scene.
+            // What the passes keep from frame to frame belongs to the previous scene.
+            _fog.RestartHistory();
+            _cloudHistory.Restart();
+            ResetScreenSpaceHistory();
+            // Otherwise the sky of the last scene would light this one until its maps are due, ten seconds under steady clouds.
+            _ibl.Invalidate();
         }
         var value = settings.Skybox;
         if (ReferenceEquals(value, _skybox)) return;

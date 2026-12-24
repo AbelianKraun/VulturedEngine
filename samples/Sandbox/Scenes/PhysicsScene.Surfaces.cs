@@ -15,7 +15,6 @@ internal sealed partial class PhysicsScene
     private void BuildSurfaces()
     {
         _dent = Own(DentTexture());
-        Scene.ResolveSceneTexture = (key, normal) => key == SurfaceWalk.Dent && !normal ? _dent : null;
         _surfaces = _runtime.App.AddBehaviour<SurfaceWalk>(Scene.Root.Add(new Node("Surface walk")), walk =>
         {
             (walk.Cube, walk.Sphere) = (Shared.Cube, Shared.Sphere);
