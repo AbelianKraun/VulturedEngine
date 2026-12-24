@@ -26,6 +26,7 @@ internal sealed class AnimationReach
     private readonly (int Node, BoundingSphere Sphere)[] _spheres;
     private readonly Dictionary<(AnimationClip Clip, int Root, bool Vertical), BoundingSphere> _clips = [];
     private BoundingSphere? _rest;
+    private readonly HashSet<int> _origins = [];
 
     private AnimationReach(ImportedModel model)
     {
@@ -39,7 +40,11 @@ internal sealed class AnimationReach
             var node = model.Nodes[id];
             if (node.Skin >= 0 && node.Mesh >= 0)
                 foreach (var part in model.Meshes[node.Mesh].Primitives) AddSkin(model.Skins[node.Skin], part.Data, spheres);
-            else if (node.Mesh >= 0 || _rig.IsJoint(id)) spheres.Add((id, default));
+            else if (node.Mesh >= 0 || _rig.IsJoint(id))
+            {
+                spheres.Add((id, default));
+                _origins.Add(id);
+            }
         }
         _spheres = [.. spheres];
 
@@ -55,6 +60,9 @@ internal sealed class AnimationReach
 
     /// <summary>Whether the model draws anything the clips move.</summary>
     public bool IsEmpty => _spheres.Length == 0;
+
+    /// <summary>Whether the balls hold the origin of a node: a joint or a mesh without a skin.</summary>
+    public bool Holds(int node) => _origins.Contains(node);
 
     private static void AddSkin(ImportedSkin skin, MeshData mesh, List<(int, BoundingSphere)> spheres)
     {

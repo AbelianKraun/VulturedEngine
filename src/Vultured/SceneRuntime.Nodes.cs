@@ -49,6 +49,7 @@ public sealed partial class SceneRuntime
             if (components.Animator is { Asset: { } modelKey } animator)
             {
                 var player = _animators[node] = animator.Create(ModelInstance.Bind(ReadModel(modelKey, _assets), node));
+                node.CountEdit();
                 // This frame's animators have advanced already, so a model added now would be drawn once in its rest pose.
                 if (_scripts is not null) player.Evaluate();
             }

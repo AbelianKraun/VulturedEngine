@@ -197,17 +197,22 @@ public sealed partial class Animator
 
     /// <summary>The nodes with a behaviour, from whoever runs the scene.</summary>
     internal IReadOnlySet<Node>? Scripted { get; set; }
+    /// <summary>The <see cref="Node.Edits"/> that <see cref="Scripted"/> was gathered at.</summary>
+    internal long ScriptedAt { get; set; }
+    private static readonly NodeComponents Bare = new();
 
     /// <summary>What the scene hung on the bones: whether it is only drawn, and how far its meshes stand out.</summary>
     private (long Edits, bool Free, float Reach) Hanging
     {
         get
         {
-            if (_hanging.Edits != Node.Edits)
+            // Only what changed on this model counts, or a game that spawns something every frame would look at every model again.
+            if (_hanging.Edits != Model.Root.BranchEdits)
             {
                 var (free, reach) = (true, 0f);
                 foreach (var child in Model.Root.Children) Look(child, 1, -1, ref free, ref reach);
-                _hanging = (Node.Edits, free, reach);
+                // A script that came since the scripts were gathered is not known yet, so this answer is not one to keep.
+                _hanging = (Scripted is null || ScriptedAt == Node.Edits ? Model.Root.BranchEdits : -1, free, reach);
             }
             return _hanging;
         }
@@ -226,7 +231,7 @@ public sealed partial class Animator
                 {
                     MeshRenderer = null, Surface = null, Hitboxes = null, SpringBones = null, DynamicLayers = null, Paint = null,
                     BakeStatic = false, BakeOccluder = false,
-                } != new NodeComponents()) free = false;
+                } != Bare) free = false;
             if (node.MeshRenderer is { Skin: null, Mesh: { } mesh })
                 reach = MathF.Max(reach, (mesh.Bounds.Center.Length() + mesh.Bounds.Radius) * scale + away);
         }

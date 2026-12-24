@@ -76,6 +76,15 @@ public sealed class ModelInstance
     /// <summary>The scene nodes the clips move.</summary>
     internal bool IsBone(Node node) => (_bones ??= [.. _poses.Values.Select(rest => rest.Node)]).Contains(node);
     private HashSet<Node>? _bones;
+    /// <summary>The bone at or above <paramref name="node"/> whose place <see cref="Reach"/> knows in every pose, or null.</summary>
+    internal Node? KnownBone(Node node)
+    {
+        _known ??= Reach is { } reach ? [.. _poses.Where(entry => reach.Holds(entry.Key)).Select(entry => entry.Value.Node)] : [];
+        for (var above = node; above is not null; above = above.Parent)
+            if (_known.Contains(above)) return above;
+        return null;
+    }
+    private HashSet<Node>? _known;
     /// <summary>How the model at rest scales what a node holds, or null for a node that is not its own.</summary>
     internal Vector3? RestScale(Node node)
     {

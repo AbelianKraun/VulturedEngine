@@ -162,7 +162,7 @@ internal sealed class ScriptSession : IDisposable
         BehaviourFields.Apply(script);
         configure?.Invoke(script);
         _running.Add(script);
-        Node.CountEdit();
+        node.CountEdit();
         if (script.ListensToContacts)
         {
             _contactScripts[node] = [.. _contactScripts.GetValueOrDefault(node) ?? [], script];
@@ -203,7 +203,7 @@ internal sealed class ScriptSession : IDisposable
             _removed = true;
         }
         else _running.RemoveAt(index);
-        Node.CountEdit();
+        script.Node.CountEdit();
         if (_contactScripts.TryGetValue(script.Node, out var listeners))
         {
             listeners = [.. listeners.Where(listener => listener != script)];

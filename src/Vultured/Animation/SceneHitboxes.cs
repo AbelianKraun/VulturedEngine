@@ -45,14 +45,22 @@ public sealed class SceneHitboxes
     private sealed class Body
     {
         public required HitboxesSettings Settings;
-        /// <summary>The hitboxes that are on. Unscale takes the scale the bone has at rest out of its matrix.</summary>
-        public required (HitboxSettings Hitbox, Node Bone, Vector3 Unscale)[] Shapes;
         public required bool Valid;
+        public required Group[] Groups;
+        /// <summary>The node's <see cref="Node.BranchEdits"/> it was resolved at.</summary>
+        public required long Edits;
+    }
+
+    /// <summary>The hitboxes that one animator moves, or none.</summary>
+    /// <param name="Shapes">Those that are on. Unscale takes the scale the bone has at rest out of its matrix.</param>
+    private sealed record Group(Animator? Animator, (HitboxSettings Hitbox, Node Bone, Vector3 Unscale)[] Shapes)
+    {
         /// <summary>How far a hitbox reaches from its bone, in metres of the model.</summary>
-        public required float Reach;
-        public long Edits;
-        /// <summary>A bone, to find the animator from.</summary>
-        public Node? Limb;
+        public float Reach { get; init; }
+        /// <summary>Those that hang from a bone on a node of the scene, such as the tip of a spear, with their own reach.</summary>
+        public (Node Node, Node Bone, float Reach)[] Hanging { get; init; } = [];
+        /// <summary>The ball around the clips says nothing of one of them.</summary>
+        public bool Unbounded { get; init; }
     }
 
     private readonly Scene _scene;
@@ -222,17 +230,22 @@ public sealed class SceneHitboxes
         filter ??= HitboxFilter.Default;
         foreach (var node in Nodes())
         {
-            if (!Accepts(node, filter) || Resolve(node) is not { Shapes.Length: > 0 } body) continue;
-            var animator = body.Limb is null ? null : Animator(body.Limb);
-            // An animated character is far bigger to miss than to hit, and most are missed.
-            if (animator is { Model.Reach.IsEmpty: false } && !Near(Around(animator, body), from, direction, maxDistance)) continue;
-            if (filter.RefreshCulled && animator is { UpdateState: AnimatorUpdate.Culled or AnimatorUpdate.Stopped }) animator.Refresh(springs: false);
-            foreach (var (hitbox, bone, unscale) in body.Shapes)
+            if (!Accepts(node, filter) || Resolve(node) is not { } body) continue;
+            foreach (var limbs in body.Groups)
             {
-                if (filter.Group is { } group && group != hitbox.Group) continue;
-                var shape = Place(hitbox, bone, unscale);
-                if (!Near(shape.Bounds, from, direction, maxDistance) || !test(shape, out var distance, out var point, out var normal)) continue;
-                results.Add(new(node, hitbox.Bone, hitbox.Name, hitbox.Group, point, normal, distance) { BoneNode = bone });
+                if (limbs.Animator is { } animator)
+                {
+                    // An animated character is far bigger to miss than to hit, and most are missed.
+                    if (!limbs.Unbounded && !Near(Around(animator, limbs), from, direction, maxDistance)) continue;
+                    if (filter.RefreshCulled && animator.UpdateState is AnimatorUpdate.Culled or AnimatorUpdate.Stopped) animator.Refresh(springs: false);
+                }
+                foreach (var (hitbox, bone, unscale) in limbs.Shapes)
+                {
+                    if (filter.Group is { } group && group != hitbox.Group) continue;
+                    var shape = Place(hitbox, bone, unscale);
+                    if (!Near(shape.Bounds, from, direction, maxDistance) || !test(shape, out var distance, out var point, out var normal)) continue;
+                    results.Add(new(node, hitbox.Bone, hitbox.Name, hitbox.Group, point, normal, distance) { BoneNode = bone });
+                }
             }
         }
         results.Sort(static (a, b) => a.Distance.CompareTo(b.Distance));
@@ -248,11 +261,16 @@ public sealed class SceneHitboxes
         return true;
     }
 
-    private static BoundingSphere Around(Animator animator, Body body)
+    private static BoundingSphere Around(Animator animator, Group limbs)
     {
         var sphere = animator.MotionBounds;
-        var scale = HitboxFit.AxisLengths(animator.Model.Root.WorldMatrix);
-        return sphere with { Radius = sphere.Radius + body.Reach * MathF.Max(scale.X, MathF.Max(scale.Y, scale.Z)) };
+        var axes = HitboxFit.AxisLengths(animator.Model.Root.WorldMatrix);
+        var scale = MathF.Max(axes.X, MathF.Max(axes.Y, axes.Z));
+        var reach = limbs.Reach * scale;
+        // Whatever the pose is, what hangs from a bone stays as far from it.
+        foreach (var (node, bone, own) in limbs.Hanging)
+            reach = MathF.Max(reach, Vector3.Distance(node.WorldMatrix.Translation, bone.WorldMatrix.Translation) + own * scale);
+        return sphere with { Radius = sphere.Radius + reach };
     }
 
     /// <summary>Whether a ball that travels along a line comes near another.</summary>
@@ -294,8 +312,8 @@ public sealed class SceneHitboxes
     {
         var settings = node.Components!.Hitboxes!;
         var known = _bodies.TryGetValue(node, out var body);
-        if (known && body!.Edits == Node.Edits && ReferenceEquals(body.Settings, settings)) return body.Valid ? body : null;
-        // Something else in the scene changed: the bones are looked up again, but a fault is told only once.
+        if (known && body!.Edits == node.BranchEdits && ReferenceEquals(body.Settings, settings) && Current(body)) return body.Valid ? body : null;
+        // Something below the node changed: the bones are looked up again, but a fault is told only once.
         var told = known && ReferenceEquals(body!.Settings, settings);
         var valid = true;
         try { settings.Validate(); }
@@ -304,8 +322,7 @@ public sealed class SceneHitboxes
             valid = false;
             if (!told) Log.Write(LogLevel.Warning, $"Hitboxes on '{node.Name}': {error.Message}", new(LogTopic.Game, node));
         }
-        var shapes = new List<(HitboxSettings, Node, Vector3)>();
-        var reach = 0f;
+        var shapes = new List<(Animator? Animator, HitboxSettings Hitbox, Node Bone, Vector3 Unscale)>();
         if (valid)
         {
             Matrix4x4.Invert(node.WorldMatrix, out var back);
@@ -318,18 +335,41 @@ public sealed class SceneHitboxes
                     if (!told) Log.Write(LogLevel.Warning, $"Hitboxes on '{node.Name}': there is no bone '{hitbox.Bone}' for '{hitbox.Name}'.", new(LogTopic.Game, node));
                     continue;
                 }
-                var rest = bone == node ? Vector3.One : Animator(bone)?.Model.RestScale(bone) ?? HitboxFit.AxisLengths(bone.WorldMatrix * back);
-                shapes.Add((hitbox, bone, Vector3.One / Vector3.Max(rest, new(1e-6f))));
-                reach = MathF.Max(reach, hitbox.Offset.Length() + Place(hitbox).Bounds.Radius);
+                var animator = Animator(bone);
+                var rest = bone == node ? Vector3.One : animator?.Model.RestScale(bone) ?? HitboxFit.AxisLengths(bone.WorldMatrix * back);
+                shapes.Add((animator, hitbox, bone, Vector3.One / Vector3.Max(rest, new(1e-6f))));
             }
         }
         body = new()
         {
-            Settings = settings, Shapes = [.. shapes], Valid = valid, Reach = reach, Edits = Node.Edits,
-            Limb = shapes.Select(static entry => entry.Item2).FirstOrDefault(bone => bone != node) ?? (shapes.Count > 0 ? node : null),
+            Settings = settings, Valid = valid, Edits = node.BranchEdits,
+            Groups = [.. shapes.GroupBy(shape => shape.Animator, (animator, limbs) => Gather(animator, [.. limbs.Select(limb => (limb.Hitbox, limb.Bone, limb.Unscale))]))],
         };
         _bodies.AddOrUpdate(node, body);
         return valid ? body : null;
+    }
+
+    /// <summary>Whether the bones still belong to the animators they were found with: one above the node may have come or gone.</summary>
+    private bool Current(Body body)
+    {
+        foreach (var limbs in body.Groups)
+            if (!ReferenceEquals(Animator(limbs.Shapes[0].Bone), limbs.Animator)) return false;
+        return true;
+    }
+
+    private static Group Gather(Animator? animator, (HitboxSettings Hitbox, Node Bone, Vector3 Unscale)[] shapes)
+    {
+        if (animator is null) return new(animator, shapes);
+        var (reach, unbounded) = (0f, animator.Model.Reach is not { IsEmpty: false });
+        var hanging = new List<(Node, Node, float)>();
+        foreach (var (hitbox, bone, _) in shapes)
+        {
+            var own = hitbox.Offset.Length() + Place(hitbox).Bounds.Radius;
+            if (animator.Model.KnownBone(bone) is not { } known) unbounded = true;
+            else if (known == bone) reach = MathF.Max(reach, own);
+            else hanging.Add((bone, known, own));
+        }
+        return new(animator, shapes) { Reach = reach, Hanging = [.. hanging], Unbounded = unbounded };
     }
 
     private static RoundedBox Place(HitboxSettings hitbox) => hitbox.Shape switch
@@ -364,7 +404,7 @@ public sealed class SceneHitboxes
     internal IEnumerable<(HitboxSettings Hitbox, Vector3 Center, Quaternion Rotation, Vector3 Scale)> Frames(Node node)
     {
         if (node.Components?.Hitboxes is null || Resolve(node) is not { } body) yield break;
-        foreach (var (hitbox, bone, unscale) in body.Shapes)
+        foreach (var (hitbox, bone, unscale) in body.Groups.SelectMany(static limbs => limbs.Shapes))
         {
             var (center, rotation, scale) = Frame(bone, unscale);
             yield return (hitbox, center, rotation, scale);
@@ -374,7 +414,7 @@ public sealed class SceneHitboxes
     internal void Draw(Node node, string? group = null)
     {
         if (Resolve(node) is not { } body) return;
-        foreach (var (hitbox, bone, unscale) in body.Shapes)
+        foreach (var (hitbox, bone, unscale) in body.Groups.SelectMany(static limbs => limbs.Shapes))
             if (group is null || group == hitbox.Group) Draw(Place(hitbox, bone, unscale), Color(hitbox.Group));
     }
 

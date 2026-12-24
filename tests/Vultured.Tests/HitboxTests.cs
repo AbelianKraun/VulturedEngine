@@ -255,7 +255,7 @@ public sealed class HitboxTests : IDisposable
         var part = node.Find("Mannequin")!;
         var pose = new SkinPose(new Skeleton(_model, 0));
         pose.Sample(instance.Clips[1], 18 / 60f);
-        var bounds = new SkinBounds(SkinGeometry.Pack(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(data.Vertices), System.Runtime.InteropServices.CollectionsMarshal.AsSpan(data.SkinWeights)));
+        var bounds = new SkinBounds(SkinSourceVertex.Pack(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(data.Vertices), System.Runtime.InteropServices.CollectionsMarshal.AsSpan(data.SkinWeights)));
         var posed = new PosedMesh(data, pose, bounds.Box(pose.JointMatrices, Matrix4x4.Identity), node.WorldMatrix);
         var shin = Vector3.Transform(new(0, -0.3f, 0), node.Find("LowerLeg.L")!.WorldMatrix);
         Assert.True(MathF.Abs(shin.Z) > 0.1f);
@@ -324,5 +324,64 @@ public sealed class HitboxTests : IDisposable
 
         static Vector3 Core(in RoundedBox shape, Vector3 at) => shape.Center + Vector3.Transform(
             Vector3.Clamp(Vector3.Transform(at - shape.Center, Quaternion.Conjugate(shape.Rotation)), -shape.Half, shape.Half), shape.Rotation);
+    }
+
+    [Fact]
+    public void Two_characters_under_one_component_are_both_hit()
+    {
+        var squad = _scene.Root.Add(new Node("Squad"));
+        var shapes = new List<HitboxSettings>();
+        foreach (var x in new[] { 0f, 40f })
+        {
+            var man = Character(new(x, 0, 0), playing: true);
+            shapes.AddRange(man.Components!.Hitboxes!.Shapes!.Where(shape => shape.Bone == "Head"));
+            man.Components = man.Components with { Hitboxes = null };
+            man.Find("Head")!.Name = $"Head {x}";
+            squad.Add(man);
+        }
+        for (var index = 0; index < 2; index++) shapes[index] = shapes[index] with { Bone = $"Head {index * 40}", Name = $"Head {index * 40}" };
+        squad.Components = new() { Hitboxes = new() { Shapes = [.. shapes] } };
+        Run(3);
+        foreach (var x in new[] { 0f, 40f })
+        {
+            Assert.True(Hitboxes.Raycast(squad.Find($"Head {x}")!.WorldMatrix.Translation + new Vector3(0, 0.1f, 5), -Vector3.UnitZ, 10, out var hit));
+            Assert.Equal($"Head {x}", hit.Bone);
+        }
+    }
+
+    [Fact]
+    public void A_hitbox_far_out_on_a_bone_is_hit_there()
+    {
+        var node = Character(playing: true);
+        var tip = node.Find("LowerArm.R")!.Add(new Node("Tip"));
+        tip.Transform.Position = new(0, -2.5f, 0);
+        Hitboxes.Set(node, new() { Name = "Spear", Bone = "Tip", Shape = HitboxShape.Sphere, Radius = 0.1f });
+        Run(5);
+        var at = tip.WorldMatrix.Translation;
+        Assert.True(Hitboxes.Raycast(at + new Vector3(0, 0, 5), -Vector3.UnitZ, 10, out var hit));
+        Assert.Equal(("Spear", 4.9f), (hit.Name, MathF.Round(hit.Distance, 2)));
+    }
+
+    [Fact]
+    public void Something_new_in_the_scene_does_not_look_for_every_bone_again()
+    {
+        var node = Character(new(100, 0, 0), playing: true);
+        Run(3);
+        Assert.False(Hitboxes.Raycast(Vector3.UnitY, -Vector3.UnitZ, 10, out _));
+        var gone = _scene.Root.Add(new Node("Bullet"));
+        var allocated = long.MaxValue;
+        for (var shot = 0; shot < 5; shot++)
+        {
+            if (shot % 2 == 0) _scene.Root.Remove(gone); else _scene.Root.Add(gone);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            Hitboxes.Raycast(Vector3.UnitY, -Vector3.UnitZ, 10, out _);
+            allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        // The bones of twelve hitboxes would be several kilobytes.
+        Assert.InRange(allocated, 0, 1000);
+
+        // A change to the character itself counts.
+        node.Find("Head")!.Name = "Skull";
+        Assert.False(Hitboxes.Raycast(node.Find("Skull")!.WorldMatrix.Translation + new Vector3(0, 0.1f, 5), -Vector3.UnitZ, 10, out var hit) && hit.Bone == "Head");
     }
 }

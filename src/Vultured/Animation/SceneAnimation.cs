@@ -64,7 +64,7 @@ public sealed class SceneAnimation
         var order = 0;
         foreach (var animator in animators.Values)
         {
-            animator.Scripted = _scripted;
+            (animator.Scripted, animator.ScriptedAt) = (_scripted, _scriptedAt);
             animator.Plan(seconds, Enabled, animator.ViewDistance / _lodBias, ++order * Golden % 1);
             if (!animator.WantsPose) continue;
             Posed++;

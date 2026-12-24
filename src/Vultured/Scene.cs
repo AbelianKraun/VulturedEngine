@@ -67,7 +67,14 @@ public sealed class Node
     /// tree is still right while it stands.
     /// </summary>
     internal static long Edits => Volatile.Read(ref _edits);
-    internal static void CountEdit() => Interlocked.Increment(ref _edits);
+    /// <summary>As <see cref="Edits"/>, for this node and everything below it.</summary>
+    internal long BranchEdits { get; private set; }
+
+    internal void CountEdit()
+    {
+        Interlocked.Increment(ref _edits);
+        for (var node = this; node is not null; node = node.Parent) node.BranchEdits++;
+    }
 
     private readonly List<Node> _children = [];
     private Matrix4x4 _world = Matrix4x4.Identity;
@@ -251,7 +258,11 @@ public sealed class Node
             if (ReferenceEquals(ancestor, child))
                 throw new InvalidOperationException($"Adding '{child.Name}' under '{Name}' would create a cycle.");
 
-        child.Parent?._children.Remove(child);
+        if (child.Parent is { } before)
+        {
+            before._children.Remove(child);
+            before.CountEdit();
+        }
         child.Parent = this;
         _children.Insert(Math.Clamp(index, 0, _children.Count), child);
         CountEdit();

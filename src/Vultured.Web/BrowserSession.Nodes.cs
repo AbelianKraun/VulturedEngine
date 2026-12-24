@@ -29,6 +29,7 @@ internal sealed partial class BrowserSession
             // Each Animator component poses its model through the desktop's Animator, as SceneRuntime creates it.
             if (node.Components?.Animator is not { Asset: { } modelKey } animator) continue;
             var player = item.App.Animators[node] = animator.Create(ModelInstance.Bind(item.Renderer.Model(modelKey), node));
+            node.CountEdit();
             // This frame's animators have advanced already, so a model added now would be drawn once in its rest pose.
             if (item.Scripts is not null) player.Evaluate();
         }
