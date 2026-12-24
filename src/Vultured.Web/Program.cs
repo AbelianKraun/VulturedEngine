@@ -183,6 +183,7 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly Dictionary<string, SoundBuffer> _sounds = new(StringComparer.Ordinal);
     private readonly Dictionary<(string, BuildAssetKind), Texture?> _images = [];
     private readonly Dictionary<string, CubeTexture?> _cubes = new(StringComparer.Ordinal);
+    private Func<string, LightProfile>? _profiles;
     private readonly Canvas2D _canvas;
     private readonly Gui _gui;
     private readonly SilkGuiInput _guiDevices;
@@ -231,12 +232,14 @@ internal sealed partial class BrowserSession : IDisposable
         _thunder = new Vultured.Audio.WeatherThunder(_audio);
         MeshRenderer.ResolveMesh = KeyMesh;
         MeshRenderer.ResolveMaterial = KeyMaterial;
+        Material.ResolveShader = key => (_activating ?? _running.Values.First()).Renderer.ShaderAsset(key);
+        Material.ResolveShaderTexture = key => PackageImage(key, _project.ColorKind(key));
         _loading = new SceneLoading(settings.Scenes, Read, Activate, Remove);
         _sorting = (settings.Layers ?? ProjectLayers.Default).Sorting();
         _collisions = (settings.Layers ?? ProjectLayers.Default).Matrix();
         _saves = new SaveGames(new WebSaveStorage(settings.Company, settings.Name), _loading);
         _ = _saves.Settings; // Read now, so damaged settings are reported at startup.
-        _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene)) { Surfaces = { Resolve = PackageSurfaceType } };
+        _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene)) { Surfaces = { Resolve = PackageSurfaceType }, Decompose = _project.SplitConvex };
         _audio.AddObstacles(_physics.BlocksSound);
         _audio.Start(settings.Audio, () => _saves.Settings);
         _audio.SendBuses(); // The videos of the first scene name their bus as it loads.
@@ -312,6 +315,7 @@ internal sealed partial class BrowserSession : IDisposable
     {
         var item = SceneOf(node);
         if (item.App?.Materials.Resolve(key) is { } shared) return shared;
+        if (item.Renderer.PartAsset(key) is { } asset && item.App?.Materials.Get(asset) is { } replaced) return replaced;
         if (!item.KeyMaterials.TryGetValue(key, out var material))
             item.KeyMaterials[key] = material = new Material(item.Renderer.KeySurface(key)) { Key = key };
         return material;
@@ -329,7 +333,9 @@ internal sealed partial class BrowserSession : IDisposable
             // Light components resolve their cookie and image keys through these, so a script reads them from Light, and
             // Decal components their albedo and normal maps.
             scene.ResolveSceneTexture = (key, normal) => PackageImage(key, normal ? BuildAssetKind.Normal : BuildAssetKind.Color);
+            scene.ResolveShaderTexture = Material.ResolveShaderTexture;
             scene.ResolveSceneCube = PackageCube;
+            scene.ResolveSceneProfile = _profiles ??= LightProfile.Cached(_project.Open);
             scene.ResolveTileset = PackageTileset;
             WebGpuRenderer.LoadReflections(scene, key => _pack.Open(PlayerPackage.BakeEntry(key)));
             scene.SortingLayers = _sorting;
@@ -339,7 +345,7 @@ internal sealed partial class BrowserSession : IDisposable
                 Window = Window, Options = _options, SettingsMenu = _menu,
                 InputBindings = _bindings, Input = _actions, Problems = _problems, Scenes = _loading, Physics = _physics, Ground = _physics.ProbeGround, Clearance = _physics.CameraRoom, Shakes = _shakes, Videos = item.Videos, Nodes = new(nodes => AddNodes(item, nodes), nodes => RemoveNodes(item, nodes), ReadPrefab), Time = _time, SaveStore = _saves,
                 SceneAudio = item.Sounds, OpenStream = OpenAudioStream, SharedSurfaces = _physics.Surfaces, SurfaceProbe = _physics.ProbeSurface,
-                CollisionMatrix2D = _collisions,
+                CollisionMatrix2D = _collisions, ModelReader = item.Renderer.Model,
             };
             scene.Cables.ConnectToNodes(item.App);
             AddNodes(item, Scene.AuthoredNodes(scene.Root).ToArray());
@@ -599,6 +605,7 @@ internal sealed partial class BrowserSession : IDisposable
         }
         _gui.Draw(_canvas);
         var camera = active.MainCamera;
+        CameraUnderwater.Update([.. _running.Values.Select(item => item.Scene)], camera.Position);
         _audio.SetListener(camera.Position, camera.Forward, camera.Up);
         // Music and mixer fades keep their pace while Time.Scale slows or pauses the game, as on desktop.
         _audio.Update(_running.Values.Select(item => item.Scene), _time.UnscaledDelta);
@@ -707,6 +714,8 @@ internal sealed partial class BrowserSession : IDisposable
         WebGpuRenderer.ReleaseScriptMeshes();
         MeshRenderer.ResolveMesh = null;
         MeshRenderer.ResolveMaterial = null;
+        Material.ResolveShader = null;
+        Material.ResolveShaderTexture = null;
         _thunder.Dispose();
         _gui.RoundedMaskTexture?.Dispose();
         foreach (var sound in _sounds.Values) sound.Dispose();

@@ -100,7 +100,7 @@ public sealed partial class SceneRuntime : IDisposable
         PhysicsWorld CreatePhysics()
         {
             var surfaces = _services!.Surfaces;
-            var world = new PhysicsWorld { Zones = scene.ForceZones, Surfaces = surfaces.Types, SurfaceContacts = surfaces.Contacts };
+            var world = new PhysicsWorld { Zones = scene.ForceZones, Surfaces = surfaces.Types, SurfaceContacts = surfaces.Contacts, Decompose = assets.SplitConvex ?? ConvexDecomposition.Cached };
             if (assets.CollisionMatrix is { } matrix) world.SetCollisionMatrix(matrix);
             world.Stepped += scene.StepFluidsWithPhysics;
             world.Stepping += BeforePhysicsStep;
@@ -126,6 +126,7 @@ public sealed partial class SceneRuntime : IDisposable
             SettingsMenu = assets.SettingsMenu ?? new(application?.Gui, options, assets.Window ?? _ownWindow!, _audioDevice.Mixer, assets.Input ?? _ownInput!, () => _saves.Games.Settings),
             InputBindings = assets.InputBindings ?? new(key => application!.Input.Keyboards.Any(device => device.IsKeyPressed(key))),
             OpenAssetStream = assets.OpenAsset,
+            ShaderSource = assets.ShaderSource,
             OpenTextureStream = assets.OpenTextureAsset,
             ResolveSoft = node => _deformables.TryGetValue(node, out var soft) && soft.Body.World is not null ? soft.Body : null,
             AddDeformable = AddDeformable,
@@ -440,8 +441,7 @@ public sealed partial class SceneRuntime : IDisposable
 
     private void AddBody(Node node, BodySettings settings)
     {
-        var body = PhysicsAuthoring.CreateBody(_services.Physics, node, settings, static item => item.MeshRenderer?.Mesh?.Source);
-        _bodies.Add((node, body, settings.Motion));
+        _bodies.Add((node, PhysicsAuthoring.CreateBody(_services.Physics, node, settings), settings.Motion));
     }
 
     private void StepPhysics(Time time)
@@ -482,6 +482,7 @@ public sealed partial class SceneRuntime : IDisposable
         _scene.Cables.Step(seconds);
         _services.Scene2D.Step(seconds, _scripts);
         SyncTilemaps();
+        foreach (var item in _bodies) item.Body.Compound?.Sync();
         DriveKinematicBodies(onlyMoved: true);
         _scene.ForceZones.Refresh(_scene.Root, _scene.Wind);
         _scene.Wind.Refresh();

@@ -39,7 +39,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private record struct Frame(Matrix4x4 ViewProjection, Matrix4x4 InverseViewProjection, Matrix4x4 SunProjection,
         Vector4 Eye, Vector4 SunDirection, Vector4 SunColor, Vector4 Horizon, Vector4 Zenith, Vector4 Ground,
         Vector4 View, Vector4 FogGrid, Matrix4x4 WeatherProjection, Vector4 Weather, Vector4 WeatherVolume,
-        Vector4 WeatherDrift, Vector4 Lightning, Vector4 CloudShape, Vector4 CloudWind, Vector4 ScreenSpace);
+        Vector4 WeatherDrift, Vector4 Lightning, Vector4 CloudShape, Vector4 CloudWind, Vector4 ScreenSpace, LightMasks LightMasks);
 
     [StructLayout(LayoutKind.Sequential)]
     private record struct DrawData(Matrix4x4 World, Matrix4x4 Normals, Vector4 BaseColor, Vector4 Surface, Vector4 Emissive, Vector4 Layers,
@@ -64,6 +64,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     private static readonly List<WorldText> WorldTexts = [];
     private static LayerCache<Texture> _lightImages = new(LightImageLayers);
     private static LayerCache<CubeTexture> _lightCubes = new(LightCubeSlots);
+    private static LightProfileTables _lightProfiles = new();
     private static long _frameNumber;
     private static bool _ltcUploaded;
     /// <summary>The lighting the environment maps were last baked for, and the time that bake started.</summary>
@@ -116,6 +117,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         _frameNumber++;
         _lightImages.BeginFrame();
         _lightCubes.BeginFrame();
+        _lightProfiles.BeginFrame();
+        var newProfiles = false;
         WebSceneRendering.SelectLights(Gathered, projection, camera.Position, MaxLights, Selected);
         var lights = new GpuLight[MaxLights];
         for (var i = 0; i < Selected.Count; i++)
@@ -123,10 +126,21 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             var (type, index) = Selected[i];
             lights[i] = type switch
             {
-                LightType.Point => LightPacking.Point(Gathered.Points[index], CubeLayer(Gathered.Points[index].Cookie)),
-                LightType.Spot => LightPacking.Spot(Gathered.Spots[index], ImageLayer(assets, Gathered.Spots[index].Cookie)),
+                LightType.Point => LightPacking.Point(Gathered.Points[index], CubeLayer(Gathered.Points[index].Cookie),
+                    profileSlot: Profile(Gathered.Points[index].Profile)),
+                LightType.Spot => LightPacking.Spot(Gathered.Spots[index], ImageLayer(assets, Gathered.Spots[index].Cookie),
+                    profileSlot: Profile(Gathered.Spots[index].Profile)),
                 _ => LightPacking.Rect(Gathered.Rects[index], ImageLayer(assets, Gathered.Rects[index].Image)),
             };
+        }
+
+        if (newProfiles) LightProfiles(MemoryMarshal.AsBytes(_lightProfiles.Words.AsSpan()).ToArray());
+
+        int Profile(LightProfile? profile)
+        {
+            var slot = _lightProfiles.Slot(profile, out var changed);
+            newProfiles |= changed;
+            return slot;
         }
 
         var seconds = (float)(time % 100000);
@@ -155,7 +169,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             new(lighting.SunColor, (float)debugView), new(lighting.SkyHorizon, 0), new(lighting.SkyZenith, 0), new(lighting.GroundColor, 0),
             WebSceneRendering.Viewport(camera, width, height), fogGrid, weatherProjection, WeatherRendering.Intensities(state),
             reaches ? new(top, WeatherRendering.DepthRange, 0, 0) : default, drift, WeatherRendering.Lightning(weather),
-            cloudShape, cloudWind, new(ambientOcclusion ? parameters.W : 0, reflections ? 1 : 0, ScreenSpaceMath.ReflectionFadeEnd, 0));
+            cloudShape, cloudWind, new(ambientOcclusion ? parameters.W : 0, reflections ? 1 : 0, ScreenSpaceMath.ReflectionFadeEnd, 0),
+            new(lighting.SunChannels, LightChannels.Default, look.Fog.LightChannels, lighting.SunShadowChannels));
         // The half-resolution cloud march and its history, as Renderer.Clouds.cs prepares them.
         byte[] clouds = [];
         var cloudWrite = 0;
@@ -181,7 +196,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             _environmentAt = time;
         }
         _frame = frame;
-        Begin(Bytes(frame), MemoryMarshal.AsBytes(lights.AsSpan()).ToArray(), enabled, fogGrid == default ? [] : Bytes(fog), Bytes(post),
+        // The waters follow the lights in the shader's Frame.
+        Begin(Bytes(frame), [.. MemoryMarshal.AsBytes(lights.AsSpan()), .. Bytes(PrepareUnderwater(scenes, camera, aspect))], enabled, fogGrid == default ? [] : Bytes(fog), Bytes(post),
             WeatherRendering.PrecipitationCounts(state), clouds, cloudWrite, Bytes(sunScreen), bakeEnvironment, screen, lut);
     }
 
@@ -341,6 +357,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
                 : material?.Key is { } materialKey && materialKey.StartsWith("glb:", StringComparison.Ordinal) ? ResolvePart(materialKey)
                 : material is null ? part : null;
             var surface = renderer.Override(authored ?? material?.Surface ?? part?.Material ?? ResolveMaterial("builtin:Default"));
+            var parameters = surface.Shader is null ? null : renderer.ParametersFor(scene);
             var overrides = renderer.Overrides;
             var shared = authored is null ? material : null;
             // A texture key among the node's overrides replaces the material's runtime texture too.
@@ -355,15 +372,15 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             var video = videos.ScreenId(node);
             if (part is null)
             {
-                DrawPart(ScriptMesh(mesh), mesh.LocalBox, false, imported, surface, cable is null ? node.WorldMatrix : Matrix4x4.Identity, [], camera, video, runtime, node.LayerMask);
+                DrawPart(ScriptMesh(mesh), mesh.LocalBox, false, imported, surface, cable is null ? node.WorldMatrix : Matrix4x4.Identity, [], camera, video, runtime, node.LayerMask, LightChannels.Of(node), parameters);
                 continue;
             }
             if (part.Mesh == 0) part.Mesh = Upload(part.Data);
             var skinned = part.Data.SkinWeights.Count == part.Data.Vertices.Count;
             // A skinned primitive's joints place it in its Animator's space, as on desktop.
             if (renderer is { Skin: { } skin, SkinSpace: { } space } && skinned)
-                DrawPart(part.Mesh, part.Bounds, true, imported, surface, space.WorldMatrix, skin.JointMatrices, camera, video, runtime, node.LayerMask);
-            else DrawPart(part.Mesh, part.Bounds, skinned, imported, surface, node.WorldMatrix, [], camera, video, runtime, node.LayerMask);
+                DrawPart(part.Mesh, part.Bounds, true, imported, surface, space.WorldMatrix, skin.JointMatrices, camera, video, runtime, node.LayerMask, LightChannels.Of(node), parameters);
+            else DrawPart(part.Mesh, part.Bounds, skinned, imported, surface, node.WorldMatrix, [], camera, video, runtime, node.LayerMask, LightChannels.Of(node), parameters);
         }
         // Visible area light planes blend over the scene and cast no sun shadow, as on desktop.
         _areaLights.Clear();
@@ -378,7 +395,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
                 EmissiveColor = light.Color * light.Intensity,
             };
             if (quad.Mesh == 0) quad.Mesh = Upload(quad.Data);
-            DrawPart(quad.Mesh, quad.Bounds, false, null, surface, world, [], camera, "", new RuntimeMaps(null, null, null, light.Image), uint.MaxValue);
+            DrawPart(quad.Mesh, quad.Bounds, false, null, surface, world, [], camera, "", new RuntimeMaps(null, null, null, light.Image), uint.MaxValue, LightChannels.All);
         }
         ReleaseUnusedRuntime();
     }
@@ -395,9 +412,21 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     /// The node's layers: the views whose layer mask shares one draw the surface, and the decals of those layers land on it
     /// (blended surfaces receive none, as on desktop).
     /// </param>
+    /// <param name="lightChannels">The lights that shine on the surface, and the sun's shadow that it casts (<see cref="LightChannels"/>).</param>
+    /// <param name="parameters">The values of the appearance's custom shader; null without one.</param>
     private void DrawPart(int mesh, Aabb bounds, bool skinned, Part? imported, SurfaceSettings appearance, Matrix4x4 world,
-        ReadOnlySpan<Matrix4x4> palette, Camera camera, string video, RuntimeMaps runtime, uint layerMask)
+        ReadOnlySpan<Matrix4x4> palette, Camera camera, string video, RuntimeMaps runtime, uint layerMask, uint lightChannels, ShaderParameters? parameters = null)
     {
+        var shader = 0;
+        if (parameters is not null)
+        {
+            var translucent = appearance.AlphaMode == AlphaMode.Blend;
+            if (CustomShader(appearance.Shader!, new(translucent, world.GetDeterminant() < 0,
+                _invertedHulls && !translucent && appearance.OutlineWidth > 0)) is not { } compiled) return;
+            // The custom layout gives the bindings of these to the shader's own textures.
+            if ((shader = compiled) != 0)
+                (runtime, appearance) = (runtime with { Layers = null, Height = null }, PlainSurface(appearance));
+        }
         var layers = 0;
         var layerCount = 0;
         if (runtime.Layers is { } surface)
@@ -426,7 +455,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         var data = new DrawData(world, NormalMatrix.Compute(world), appearance.BaseColor,
             new(appearance.Metallic, appearance.Roughness, cutoff, normal == 0 ? 0 : appearance.NormalStrength),
             new(appearance.EmissiveColor, appearance.OcclusionStrength),
-            new(layerCount, BitConverter.UInt32BitsToSingle(blended ? 0 : layerMask), GraphRow(appearance.Graph), 0),
+            new(layerCount, BitConverter.UInt32BitsToSingle(blended ? 0 : layerMask), GraphRow(appearance.Graph), BitConverter.UInt32BitsToSingle(lightChannels)),
             ShadingConstants.Toon(appearance, ramp != 0),
             new(appearance.OutlineColor, _invertedHulls && !blended ? ToonMath.Width(appearance.OutlineWidth) : 0),
             ShadingConstants.Coat(appearance), ShadingConstants.Sheen(appearance),
@@ -435,6 +464,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         // Opaque surfaces inside the occlusion map's view keep rain and wetness off what lies beneath them, as on desktop.
         var occludes = WeatherView is { } weather && appearance.AlphaMode != AlphaMode.Blend
             && (skinned || weather.Intersects(bounds.Transform(world)));
+        if (shader != 0) UseShader(shader, parameters!);
         Draw(mesh, albedo, normal, mr, occ, emissive, height, ramp, Bytes(data),
             skinned ? MemoryMarshal.AsBytes(palette).ToArray() : [],
             mirrored, appearance.AlphaMode == AlphaMode.Blend, distance, video, occludes, layers, (int)layerMask);
@@ -525,19 +555,23 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         if (_meshes.TryGetValue(key, out var part)) return part;
         if (key.StartsWith("builtin:", StringComparison.Ordinal))
             return _meshes[key] = new(PrimitiveMeshes.PrimitiveMesh(key), ResolveMaterial("builtin:Default"));
-        var split = key.IndexOf('#');
-        if (!key.StartsWith("glb:", StringComparison.Ordinal) || split < 0)
-            throw new InvalidDataException($"Unsupported mesh '{key}'.");
-        var asset = key[4..split];
-        var model = Model(asset);
-        ModelHierarchy.CreateHierarchy(model, asset, part: (partKey, primitive) =>
-            _meshes.TryAdd(partKey, ModelPart(model, primitive)));
+        if (!ModelPartKey.TryParse(key, out var name)) throw new InvalidDataException($"Unsupported mesh '{key}'.");
+        var model = Model(name.Asset);
+        ModelHierarchy.CreateHierarchy(model, name.Asset, part: (partKey, primitive) =>
+        {
+            _meshes.TryAdd(partKey, ModelPart(model, primitive, null));
+            if (name.Variant is not null && partKey == (name with { Variant = null }).ToString()) _meshes.TryAdd(key, ModelPart(model, primitive, name.Variant));
+        });
         return _meshes.TryGetValue(key, out part) ? part : throw new InvalidDataException($"Missing model part '{key}'.");
     }
 
-    private static Part ModelPart(ImportedModel model, ImportedPrimitive primitive)
+    /// <summary>The project material the import settings draw in place of a part's own, or null.</summary>
+    internal string? PartAsset(string key) => key.StartsWith("glb:", StringComparison.Ordinal) ? ResolvePart(key).Maps?.Asset : null;
+
+    private static Part ModelPart(ImportedModel model, ImportedPrimitive primitive, string? variant)
     {
-        var material = primitive.Material < 0 ? null : model.Materials[primitive.Material];
+        var index = primitive.MaterialFor(model, variant);
+        var material = index < 0 ? null : model.Materials[index];
         var surface = material is null ? new SurfaceSettings() : new SurfaceSettings
         {
             BaseColor = material.BaseColor, Metallic = material.Metallic ?? 1, Roughness = material.Roughness ?? 1,
@@ -546,6 +580,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
             UvTiling = material.Uv.Tiling, UvOffset = material.Uv.Offset, UvRotation = material.Uv.Rotation,
             SeparateNormalUv = material.NormalUv is not null, NormalUvTiling = material.NormalUv?.Tiling ?? Vector2.One,
             NormalUvOffset = material.NormalUv?.Offset ?? default, NormalUvRotation = material.NormalUv?.Rotation ?? 0,
+            Layers = material.Layers,
         };
         return new(primitive.Data, surface, model, material);
     }
@@ -636,6 +671,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     {
         _lightImages = new(LightImageLayers);
         _lightCubes = new(LightCubeSlots);
+        _lightProfiles = new();
         _ltcUploaded = false;
         _environmentFor = null;
         _oceanMesh = 0;
@@ -650,6 +686,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         ForgetSprites();
         ForgetDecals();
         ForgetGraphs();
+        ForgetShaders();
         ForgetReflections();
         ForgetScriptTextures();
         ScriptMeshes.Clear();
@@ -666,6 +703,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         byte[] clouds, int cloudWrite, byte[] sun, bool environment, byte[] screen, int lut);
     [JSImport("lightImage", "vulturedWeb")]
     private static partial void LightImage(int layer, byte[] rgba);
+    [JSImport("lightProfiles", "vulturedWeb")]
+    private static partial void LightProfiles(byte[] tables);
     [JSImport("ltcTable", "vulturedWeb")]
     private static partial void UploadLtc(byte[] texels);
     [JSImport("addTextureLevels", "vulturedWeb")]

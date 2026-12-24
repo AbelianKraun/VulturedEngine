@@ -28,7 +28,7 @@ $project = ".\artifacts\MyGame"
 & $editor edit $project Main
 ```
 
-Without `--template`, `init` uses `starter-3d`. The project contains a JSON file `<name>.vulturedproj`, the `Scenes/` folder for scenes and `Assets/` for assets and C# sources. A new project, created with `init` or from the launcher, has its template's scripts in `Assets/Scripts/`. As in Unity, a script can live in any folder under `Assets/`, even next to the model and materials it uses, for example `Assets/Enemies/Zombie/Zombie.cs`. A `.cs` file outside `Assets/` is not part of the game.
+Without `--template`, `init` uses `starter-3d`. The project contains a JSON file `<name>.vulturedproj`, the `Scenes/` folder for scenes, `Assets/` for assets and C# sources, and `Tests/` for [tests of the game](TESTING.md). A new project, created with `init` or from the launcher, has its template's scripts in `Assets/Scripts/`. As in Unity, a script can live in any folder under `Assets/`, even next to the model and materials it uses, for example `Assets/Enemies/Zombie/Zombie.cs`. A `.cs` file outside `Assets/` is not part of the game.
 
 Scenes use format version 4: a node's mesh, material and ray tracing mask live in the `meshRenderer` component, and lights and cameras are nodes with the `pointLight`, `spotLight`, `areaLight`, `directionalLight` and `camera` components. The editor does not open scenes in version 1 or 2. To convert a version 1 scene, run `dotnet run tools/migrate-mesh-renderer.cs -- <project folder>` from the engine folder; it updates prefabs too. Then, to go from version 2 to 3, run `dotnet run tools/migrate-entities.cs -- <project folder>`: the scene camera becomes the "Main Camera" node, the sun the "Sun" node, and the light lists the nodes "Point light 1", "Spot light 1", "Area light 1" and so on, with the same rendering. Prefabs do not change. Finally, to go from version 3 to 4, run `dotnet run tools/migrate-water.cs -- <project folder>`: the scene ocean becomes the "Ocean" node with an infinite **Water** component, every **River water** becomes **Water** with Mesh shape and Flow waves, and the **River node** of a Ripple emitter becomes **Water node**; it updates prefabs too. Convert a project with the old top-level `Scripts/` folder with `dotnet run tools/migrate-scripts-to-assets.cs -- <project folder>`: it moves the scripts to `Assets/Scripts/` keeping their subfolders (with `git mv` if the project is in a git repository), deletes `Scripts/` and updates `Scripts.csproj`, the solution and `.vscode`. Classes and namespaces do not change, so scenes stay valid. You can rerun every script with no effect. The `model` component (Linked glTF model) no longer exists: a scene that contains it does not open, and you must recreate it by instantiating the model, which becomes nodes with a Mesh Renderer and, if animated, an Animator.
 
@@ -104,7 +104,9 @@ Enable terrain painting and choose a foliage or prefab scatter source. Adjust sp
 
 Use **Timeline and streaming** in the Scene inspector to record selected node transforms at specific times, scrub the tracks, and place distance-based zones for additive scenes. Include the streamed scenes in Build Settings. Scripts can manage tracks and zones through `Scene.Timeline` and `Scene.StreamingZones`.
 
-Open an asset material in the inspector to edit its surface graph. Nodes read earlier nodes and the two outputs drive base color and roughness. Save the material and assign it to a visible node to check the result. Web builds use the base material.
+Open an asset material in the inspector to edit its surface graph. Nodes read earlier nodes and the two outputs drive base color and roughness. Save the material and assign it to a visible node to check the result.
+
+To write a surface in GLSL instead, choose **New → Shader** in the asset browser and pick it as **Custom shader** in a material. See [Custom shaders](SHADERS.md).
 
 ## Build and debug scripts
 
@@ -153,7 +155,7 @@ Attach `JumpIndicator` to a node to make it visible while you hold the key down.
 - Press **Ctrl+F** to filter the hierarchy by name, component or script (`t:mesh`, `t:Rotate`), or tag (`tag:enemy`). Matches ignore case. Press **Enter** to select a single result. The tree expands the paths to results and dims ancestors that do not match. With the filtered tree focused, **Ctrl+A** selects the matching objects. Clear the query to restore the previous expansion state.
 - Edit position, rotation, scale and visibility in the inspector. You enter rotation in degrees (X pitch, Y yaw, Z roll) and the scene saves it as a quaternion. **Render layers** lists the project layers by name.
 - Select the **Main Camera** node and open **Inspector → Object → Camera** to change the projection and clipping planes. Use the node transform for framing.
-- Import a glTF, GLB or OBJ model from the **Assets** panel. Double-click the asset to add it to the scene. The editor creates a node for every node in the file and a **Mesh Renderer** for every primitive, with mesh and material `glb:<file>#<path>`. For animated or skinned models it adds an **Animator** that names the file to the root node: the clips move the nodes and the skins deform the Mesh Renderers under it. You edit, move and delete these nodes like any other.
+- Import a glTF, GLB or OBJ model from the **Assets** panel. A dialog shows what the file holds and its import settings first, see [Models](MODELS.md). Double-click the asset to add it to the scene. The editor creates a node for every node in the file and a **Mesh Renderer** for every primitive, with mesh and material `glb:<file>#<path>`. For animated or skinned models it adds an **Animator** that names the file to the root node: the clips move the nodes and the skins deform the Mesh Renderers under it. You edit, move and delete these nodes like any other.
 - Save with **Ctrl+S**. Use **Ctrl+Z** and **Ctrl+Y** to undo and redo a change.
 
 CLI and MCP changes are saved right away. The window reloads a scene changed on disk when there are no local changes. If the scene is open with local changes, the editor reports the conflict and blocks saving until you reload.
@@ -181,6 +183,9 @@ In **Shortcuts**, search by command or key combination. Click an assignment and 
 | **X** | Local or global axes | Scene |
 | **V** (hold) | Vertex snapping while moving | Scene |
 | **G** | Show or hide the grid | Scene |
+| **2** | Turn the 2D mode on or off | Scene |
+| **Ctrl+PageUp** / **Ctrl+PageDown** | Bring the selected sprites forward or send them backward | Scene |
+| **Ctrl+Shift+PageUp** / **Ctrl+Shift+PageDown** | Bring the selected sprites to the front of their sorting layer or send them to its back | Scene |
 | **Ctrl+D** | Duplicate | Scene |
 | **Ctrl+C** / **Ctrl+V** | Copy and paste nodes | Scene |
 | **Ctrl+A** | Select all | Scene |
@@ -216,7 +221,7 @@ Open **Profiler** from **View**. The window shows FPS, drawn objects and draw ca
 - Choose the tool in the first group of the bar, where the active one is highlighted, or with **Q W E R T Y**, as in Unity. **View** (Q) shows no gizmo: the left button drags the view. **Move** (W) has arrows for the axes and squares for the XY, YZ and XZ planes, always on the side facing the camera. **Rotate** (E) has one ring per axis. **Scale** (R) has a small cube per axis and a central one for uniform scale. **Rect** (T) draws the rectangle that contains the selection on the plane that faces the camera most: drag a corner or an edge to resize the selection with the opposite edge fixed, or the inside to move it on the plane. **Transform** (Y) combines arrows, planes, rings and uniform scale.
 - **Pivot** / **Center** (Z) puts the gizmo on the active object's origin or at the center of the origins of the selected subtrees. **Global** / **Local** (X) uses the axes of the scene or of the active object. The icon shows the current state (crosshair for Pivot, square with a dot for Center, globe for Global, cube for Local) and a click switches to the other.
 - The **Object** inspector shows the local values of the active object. With several objects selected, dragging a field applies the same change of local position, rotation or scale to all of them, and a typed number becomes the value of that axis on all of them. See [Edit several objects at once](#edit-several-objects-at-once). A single **Ctrl+Z** undoes a drag of the gizmo or of an inspector field. **Esc** cancels a gizmo drag in progress.
-- Open **View → Component overlays** to show or hide icons and wireframes. Turn on **View → Collider handles** or **Collider gizmo** in the body's inspector to use the handles of the selected collider.
+- Open **View → Component overlays** to show or hide icons and wireframes. Turn on **View → Collider handles** or **Collider gizmo** in the body's inspector to use the handles of the selected collider. A body with several shapes has an **Edited shape** list, see [Compound colliders](COLLIDERS.md#in-the-editor).
 - Click a signed axis to orient the camera and switch to the orthographic view. The projection icon, a pyramid in perspective and a square in orthographic, switches projection on click. In orthographic you can adjust the view size with **View → Ortho half height**.
 - Use **View → Camera bookmarks** to save, recall or clear one of the four slots. Each slot keeps the position, orientation, projection and pivot of the scene camera. The editor saves the project's slots in `.editor-views/<scene>.json`.
 
@@ -230,6 +235,31 @@ Navigation follows Unity and does not require you to hold the right button. Gest
 - **Arrows**: forward, back and sideways on the horizontal plane. **Shift** speeds up.
 - **Right button** held: looks around. Meanwhile **WASD** moves, **E** and **Q** go up and down, **Shift** speeds up and the wheel changes the flight speed.
 - **F** frames the selection and moves the pivot there; **Shift+F** follows it until you move the camera.
+
+### Work in 2D
+
+The picture button of the view bar, or key **2**, turns on the **2D mode**: an orthographic view locked to the XY plane. Projects made from a 2D template open in it. **Project → Layers, tags, collision matrix and sprite sorting → Scene view starts in 2D** sets that for a project, and the button overrides it for your checkout.
+
+- **Move the view.** Drag with the right or middle button, or use the arrows. The wheel zooms towards the pointer in steps at which an image pixel covers a whole number of screen pixels. **F** frames the selection at such a step.
+- **Select.** A click takes the sprite drawn on top, by sorting layer and order. Click again in the same place for the one below, and so on. Drag from an empty spot to select everything a rectangle touches; a backdrop that surrounds the rectangle stays out.
+- **Rect tool** (**T**). Drag a side or corner of a sprite to resize it, the inside to move it, just outside a corner to turn it, and the round handle to move its pivot. Resizing scales a simple sprite and changes the size of a sliced or tiled one. A new pivot leaves the picture, the children, the 2D colliders and the outlines where they are.
+- **Snap.** The arrow beside the button opens the 2D menu. **Snap to** makes moves, sizes, pivots and the points of 2D outlines land on image pixels or on the cells of the tilemap. Hold **Ctrl** to place freely.
+- **Grids.** The menu shows or hides the pixel grid, which appears when you are close enough, and the tile grid. Pixels follow the **Pixels per unit** most sprites of the scene use, unless you set **Fixed pixels/unit**.
+- **Sorting layers.** The eye in the menu hides a sorting layer in the scene view and the lock keeps clicks from selecting its sprites. The scene and the game do not change.
+- **Sorting in hierarchy** shows the order of every sprite beside its name, with the layer when it is not `Default`. Click it to change both. **Sprite order** in the node's menu, and the shortcuts below, bring the selection forward, send it back, or move it to the front or back of its layer.
+- **2D physics** outlines the colliders of all bodies and tilemaps, and during Play also the joints and contacts.
+
+Polygon and edge colliders, freeform lights and polygon shadow casters have handles for their points when you turn on **Collider gizmo** or **Edit in the scene view** in their component. See [2D lights and shadows](LIGHTS2D.md) and [2D physics](PHYSICS_2D.md). To cut images and animate sprites, see [Sprites](SPRITES.md#cut-an-image-into-regions).
+
+The same work from the command line:
+
+```powershell
+& $editor call $project scene_view '{"mode2D":"On","snap2D":"Pixel","lockedLayers":["Background"],"physics2D":true}'
+& $editor call $project sprite_pick '{"scene":"Main","point":[4,2]}'
+& $editor call $project sprite_order '{"scene":"Main","nodeId":"<id>","move":"Forward"}'
+& $editor call $project sprite_rect '{"scene":"Main","nodeId":"<id>","handle":"Right","to":[6,0],"snap":"Tile"}'
+& $editor call $project outline_2d_edit '{"scene":"Main","nodeId":"<id>","component":"rigidBody2D","action":"Insert","index":2,"point":[1,1]}'
+```
 
 ### Choose what the scene view shows
 
@@ -275,7 +305,7 @@ Drag an asset from the **Assets** panel into the 3D view or the hierarchy, as in
 
 | Type | Sources and settings |
 | --- | --- |
-| Model | glTF, GLB, OBJ and MTL. |
+| Model | glTF, GLB, OBJ and MTL, with [import settings and a report](MODELS.md). |
 | LDR texture | PNG, JPEG, TGA and BMP. **Color space** sets sRGB or linear. **Normal map** uses BC5 when the samples allow it. **Store RGBA8** keeps the channels without block compression. **Filter**, **Wrap**, **Mipmaps** and **Web size**: see [Pixel art and web size](#pixel-art-and-web-size). Slicing cuts the image into named regions: see [Sprites](SPRITES.md#cut-an-image-into-regions). |
 | Sprite atlas | An `.atlas` file that packs a folder of images into one texture: see [Sprites](SPRITES.md#pack-a-folder-into-an-atlas). |
 | Tileset | A `.tileset` file with the tiles that tilemaps paint with: see [Tilemaps](TILEMAPS.md#make-a-tileset). |
@@ -354,7 +384,7 @@ App.ClearMaterialOverrides(Node);
 
 - `Material.Parent` and `Material.Overridden` tell what an instance follows. `App.SetMaterialTexture(material, map, texture)` swaps one of the five maps on a material or an instance, and `App.GetMaterialSlots(node)` returns the nodes that draw the parts of a model.
 - Objects with the same mesh and the same parent draw in one instanced call when only the values in the list above differ, whether they come from an instance or from the object. Objects that swap in the same textures share one more call. An instance that overrides anything else, such as the alpha mode, the shading model or the layers, draws in a call of its own.
-- An object with a custom shader or a surface graph takes the overrides too, but each set of values is a call of its own. Sprites have no material: use their `Tint` and `Emission`. An instance of one keeps its parent's alpha mode from script; an instance asset that overrides the alpha mode or the graph gets a material of its own, which a script's changes to the parent do not reach.
+- An object with a [custom shader](SHADERS.md) can override its parameters too. An object with a custom shader or a surface graph takes the overrides too, but each set of values is a call of its own. Sprites have no material: use their `Tint` and `Emission`. An instance of one keeps its parent's alpha mode from script; an instance asset that overrides the alpha mode or the graph gets a material of its own, which a script's changes to the parent do not reach.
 - A script that sets one field of `NormalUv` or `Displacement` on an instance overrides the whole group.
 - The parent has to live as long as its instances. An instance has nothing on the GPU of its own to free.
 
@@ -509,7 +539,7 @@ The status bar shows how many problems the project has, and **Play blocked** whe
 | **Missing references** | Assets and behaviour types that a scene, prefab or material names but the project does not have | You restore the asset or remove the reference |
 | **Scenes** | Scenes that do not load and components with invalid settings | You save the corrected scene |
 | **Assets** | Files that do not import, tilesets, sounds and colour tables that cannot be read, and prefabs that do not load or have components with invalid settings | The file imports or can be read, or you save the corrected prefab |
-| **Shaders** | Shader errors by line, and surface graphs that do not compile | The shader or the graph compiles |
+| **Shaders** | Errors of [custom shaders](SHADERS.md) and their browser twins by line, and surface graphs that do not compile | The shader or the graph compiles |
 | **Renderer** | Vulkan validation messages, with `--validation` | You clear it |
 
 Click an entry to go to its cause. An entry with a file opens it at the line in your code editor. Otherwise the editor selects the node, opening its scene or prefab if needed, or the asset. A problem reported by a script selects its node, or opens the script if that node is not in the open scene. The selected entry shows its stack trace, and each frame opens its own line. Right-click for the other choices.
@@ -569,8 +599,11 @@ The console keeps the last 1000 messages.
 | Automatic exposure and colour grading: contrast, saturation, temperature and tint, lift, gamma and gain, colour table (LUT) | **Scene → Image and post-processing** | `presentation_set` with `autoExposure`, `metering`, `minEv`, `maxEv`, `lift`, `gamma`, `gain`, `lut` and the others |
 | Outlines, subsurface scattering and 3D text fog | **Scene → Image and post-processing** | Not available, `scene_inspect` shows them in `rendering` |
 | Resolution, MSAA and VSync | **Project** | `project_configure` |
+| The 2D scene view, see [Work in 2D](#work-in-2d) | The 2D button of the view bar and its menu, **Sprite order** in a node's menu | `scene_view` with `mode2D`, `project_configure` with `sceneView2D`, `sprite_pick`, `sprite_order_list`, `sprite_order`, `sprite_rect`, `outline_2d_edit` |
+| Slicing images and making sprites from them, see [Sprites](SPRITES.md#cut-an-image-into-regions) | **Open Sprite slicer** on an image, dragging images or regions into the scene view | `sprite_slice`, `sprite_region_set`, `sprite_create`, `sprite_clip_edit`, `sprite_clip_sample` |
 | Sprite clips and the 2D camera, see [Sprites](SPRITES.md#animate-a-sprite) | **Sprite animator** and **Camera 2D** components, **Clips** in an image's import settings | `component_set` with `spriteAnimator` or `camera2D`, `sprite_clip_strip`, `asset_import_configure` with `sprites` |
 | Sprites, sprite atlases and sorting layers, see [Sprites](SPRITES.md) | **+ Add → Sprite**, **Sprite** component, **Scene → Sprites**, **Project → Layers, tags, collision matrix and sprite sorting** | `component_set` with `sprite`, `sprite_atlas_set`, `sprite_regions`, `project_layers_set` with `sortingLayers`, `presentation_set` with `spriteSort` |
+| Light channels and IES profiles, see [Light channels and IES profiles](LIGHT_CHANNELS.md) | **Light channels**, **Casts shadows from** and **Profile** of a light, **Own light channels** of a **Mesh renderer**, **Scene → Fog light channels**, importing an `.ies` file | `component_set` with a light or `meshRenderer`, `presentation_set` with `fogLightChannels`, `asset_import_light_profile`, `light_profile_read` |
 | 2D lights and shadow casters, see [2D lights and shadows](LIGHTS2D.md) | **+ Add → Light → 2D point** and the other types, **Light 2D** and **Shadow caster 2D** components, **Scene → Sprites → Lit by** | `node_add` with `2D point light` and the others, `component_set` with `light2D` or `shadowCaster2D`, `presentation_set` with `spriteLighting` |
 | Tilemaps, tilesets with auto-tiling and tile collision, see [Tilemaps](TILEMAPS.md) | **+ Add → Tilemap**, **Tilemap** component, **View → Tile palette**, **New asset → Tileset** | `component_set` with `tilemap`, `tileset_read`, `tileset_set`, `tileset_tile_set`, `tilemap_read`, `tilemap_set`, `tilemap_fill`, `tilemap_clear`, `tilemap_layer_set` |
 | A node's mesh and material | **Object → Add component → Mesh renderer** | `component_set` with `meshRenderer` |
@@ -585,15 +618,18 @@ The console keeps the last 1000 messages.
 | How a web export behaves on [phones and sharp screens](WEB.md#phones-and-gamepads) | **Build settings**, target **Web** | `project_web`, `project_web_set` |
 | Mixer buses, effects, ducking and snapshots | **View → Mixer** | `project_audio`, `project_audio_set` |
 | Reverb and treble inside a volume | **Acoustic zone** | `component_set` with `acousticZone` |
+| Model import settings, report, vertex colors and material variants, see [Models](MODELS.md) | **Assets → Asset**, **Material variant** on the object, **Vertex colors** on a material | `asset_model_report`, `asset_model_configure`, `asset_import_file`, `model_variant` |
 | glTF skinning and animations | **Mesh Renderer**, **Animator** | `asset_model_inspect`, `asset_instantiate`, `asset_animation_events`, `component_set` with `meshRenderer` or `animator` |
 | Hair, tails, straps and capes that swing, see [Animation](ANIMATION.md#spring-bones) | **Object → Add component → Spring bones** | `component_set` with `springBones` |
 | Cameras, viewports, monitors | **Camera** | `component_set` with `camera` |
 | 3D text | **3D text** | `component_set` with `worldText` |
 | Sea, river, pool, puddle and ripples | **Water**, **Ripple emitter** | `component_set` with `water` or `ripple` |
+| Fog, light and sound below the surface, and the sun's light patterns under water, see [Underwater](UNDERWATER.md) | **Water → Underwater view and caustics** | `component_set` with `water`, for example `{"underwater":{"caustics":1}}` |
 | Cloth and soft bodies | **Cloth**, **Soft body** | `component_set` with `cloth` or `softBody` |
 | Liquid that pours, splashes and floats bodies | **Fluid**, **Scene → Fluids** | `component_set` with `fluid` |
 | Layer names, tags and collision matrix | **Project** and the node inspector | `project_layers_set`, `node_labels_set` |
 | PhysX bodies, colliders, joints and controllers | **Physics body**, **Physics joint**, **Character controller** | `component_set` with `body`, `joint`, `character` |
+| Bodies of several shapes, and meshes split into convex hulls, see [Compound colliders](COLLIDERS.md) | **Colliders**, **Fit to mesh** | `component_set` with `colliders`; `collider_list`, `collider_fit`, `collider_split` |
 | Bodies, joints and a platformer character in 2D, see [2D physics](PHYSICS_2D.md) | **Rigid body 2D**, **Joint 2D**, **Character 2D**, **Scene → 2D physics** | `component_set` with `rigidBody2D`, `joint2D`, `character2D`; `physics_2d_set` |
 | Footsteps, impact and slide sounds, particles and marks by material, see [Surface types](SURFACES.md) | **Assets → Surface type**, **Surface type** on bodies, colliders, tiles and terrain layers, **Scene → Surface effects** | `surface_type_set`, `surface_type_read`, `surface_effects_set` |
 | Ropes that hold and pull bodies, and wires that only sag, see [Cables](CABLES.md) | **Object → Add component → Cable** | `component_set` with `cable` |
@@ -661,7 +697,7 @@ Applying a preset copies its values: a later change to the preset does not reach
 - On the root node of a glTF model, add **Animator**, choose the file in **Asset** and a name in **Clip**. In Edit mode the preview poses only the skins; animated nodes move in Play. Scrub the channel timeline or use **Play preview**. Blend spaces, layers with bone masks, animation events, root motion and constraints (inverse kinematics, look-at, foot placement) are on the same card: see [Animation](ANIMATION.md). The chosen clip and the settings are saved in the node as soon as they change. The **Transform tween** and **Trail emitter** graph lets you drag the keys. **Dope sheet** shows only their position in time.
 - In **Camera**, set **Viewport** as `x, y, width, height` in normalized units. Leave the output size at zero for an on-screen view. For a monitor, assign two positive dimensions and a mesh node in **Monitor node**. Use **Play** to see the result.
 - A node with a mesh has the **Mesh renderer** component. Choose a primitive in **Mesh** and a built-in material or a `.material.json` file in **Material**. Mesh and material show the asset name, for example `Cube (built-in)` or `Materials/brass`. **Ray mask** chooses the mesh's ray tracing groups: with **Nothing** the mesh is excluded from ray tracing effects. The scene uses the same groups in **Ray tracing → Ray visibility mask**. If Cloth, Soft body, Water with Mesh shape or a Spline path generates the mesh, the Mesh renderer header says so in parentheses. Double-click a material in **Assets** to assign it to the selected nodes; the status bar confirms the assignment or asks you to select a node. Primitives added from the hierarchy and glTF models already have the component. A **Spline path** with geometry adds an empty Mesh renderer and generates its mesh. In Play, if a script draws a mesh created with `App.CreateMesh`, the Mesh renderer tab shows its vertices, triangles and usage (static or dynamic). Meshes that scripts save with `App.SaveMeshAsset` appear in **Assets** when Play stops, and you assign them like any glTF model.
-- Add **Water** to a node to give it water at the level of its Y. The **Ocean**, **River**, **Pool** and **Puddle** buttons of the tab set shape and waves in one step. **Shape** chooses Infinite (to the horizon), Rectangle, Circle or Mesh (the node's mesh, for example a spline's); **Wave model** chooses Ocean, Flow or Still, and the tab shows only the fields of the chosen model. In the view, rectangle and circle show the water outline and infinite water shows the ripple square; drag the node to move the water and raise its level. **Rain ripples** lets the scene's rain ripple still or flowing water wherever nothing shelters it. For still or flowing water, **Shore blend (m)** fades the water into the terrain where it is shallower than this value, **Wet shore (m)** wets the surrounding terrain up to this height above the level, **Screen reflections** mirrors the scene when the scene has screen space reflections on, and **Roughness** sets the sharpness of the reflection. The **Puddle** button sets all of them for a puddle. Add **Ripple emitter** on or above the water: with **Water node** set to "Water under this node" it ripples the water under the emitter, otherwise the water of the chosen node. The emitter's circle in the view shows the radius.
+- Add **Water** to a node to give it water at the level of its Y. The **Ocean**, **River**, **Pool** and **Puddle** buttons of the tab set shape and waves in one step. **Shape** chooses Infinite (to the horizon), Rectangle, Circle or Mesh (the node's mesh, for example a spline's); **Wave model** chooses Ocean, Flow or Still, and the tab shows only the fields of the chosen model. In the view, rectangle and circle show the water outline and infinite water shows the ripple square; drag the node to move the water and raise its level. **Rain ripples** lets the scene's rain ripple still or flowing water wherever nothing shelters it. For still or flowing water, **Shore blend (m)** fades the water into the terrain where it is shallower than this value, **Wet shore (m)** wets the surrounding terrain up to this height above the level, **Screen reflections** mirrors the scene when the scene has screen space reflections on, and **Roughness** sets the sharpness of the reflection. The **Puddle** button sets all of them for a puddle. Add **Ripple emitter** on or above the water: with **Water node** set to "Water under this node" it ripples the water under the emitter, otherwise the water of the chosen node. The emitter's circle in the view shows the radius. **Underwater view and caustics** holds what a camera sees and hears below the surface, and the light patterns on what lies under it: see [Underwater](UNDERWATER.md).
 - Add **Dynamic layers** (Rendering group) to a node with a mesh to stack up to five material layers over the material it already draws, each with its own texture that scripts change in Play through `App.GetDynamicLayers(node)`. **Resolution (texels)** sets the side of every layer texture (64–2048) and **UV set** chooses the texture coordinates they follow (**Auto** picks UV0 when it is a unique unwrap, otherwise the lightmap set). Open **Layers** to edit the list: each layer is a folding section with **Name**, **Color**, an optional **Texture** from Assets (**Tiling** appears once a texture is set), **Roughness**, **Metallic**, **Opacity** and **Coverage**, the share of the surface the layer covers at start. **Pattern** spreads that coverage evenly (**Uniform**) or in seeded patches (**Splotches**, which shows **Seed** and **Pattern scale**). **Move up** and **Move down** change the blend order (the last layer is on top), **Remove layer** deletes one and **Add layer** appends one. The view shows the starting coverage outside Play. The card refuses a resolution out of range, more than five layers, a colour that is not finite and nonnegative, and a texture that is not an image in Assets. What scripts change is not saved with the scene.
 - Add **Fluid** (Physics group) to a node for liquid simulated as particles. With **Fill** set to Box the liquid starts as a block of **Size (m)** around the node: the editor shows it at rest outside Play, and in Play it falls, flows around the colliders of Physics bodies and pushes dynamic bodies, which float with **Buoyancy**. A positive **Emission rate (particles/s)** pours a stream along the node's local −Z, like a tap; **Emission radius** and **Emission speed** appear only then. **Particle radius (m)** sets the detail and the cost: halving it multiplies the particle count of a box by eight, and the card refuses a box that holds more than **Max particles**. Particles that leave the **Kill box (m)**, a half-size around the node, or live longer than **Lifetime (s)** are removed. **Tint**, **Absorption (1/m)**, **Refraction index**, **Roughness** and **Foam** set the look: the liquid darkens towards the tint as it gets deeper and foams where it is thin and fast. In the view, the Fill box and the pouring direction are outlined, and the selected node also shows its kill box. **Scene → Fluids** sets the simulation for the whole scene (**Simulate liquid**, **Substeps**, **Iterations**, **Gravity**, the scene-wide **Max particles**) and the drawn surface: **Surface smoothing (radii)** melts the particles into one surface (0 shows them as spheres) and **Smoothing passes** repeats the filter. Liquid is drawn in the scene view, the game view and camera views, not in mirrors or planar reflections, and not on the web.
 - **Physics body** shows its motion settings when **Motion** is Dynamic or Kinematic. Set **Collision detection** to Continuous for bullets and thrown props that pass through thin walls; Speculative costs less and also works on kinematic bodies, but a body can react to a surface it only passes close to. **Lock position** and **Lock rotation** stop motion along or about the world's X, Y and Z axes: lock Z position and X and Y rotation to keep a body in a plane. **Gravity scale** 0 turns gravity off. **Max speed** and **Max spin** at 0 mean no limit. **Start asleep** leaves the body still until something touches it, and **Sleep threshold** at 0 keeps it from ever falling asleep. Turn on **Override centre of mass** or **Override inertia** to replace the values derived from the shape. `component_set` takes several locks in one string, such as `"lockedAxes": "PositionZ, RotationX"`. Scripts change the same settings on `App.GetBody(node)`.
@@ -871,7 +907,37 @@ Start the server with `Vultured.Editor.exe mcp <project-folder>`. Sample configu
 
 Use the absolute paths of your checkout and of the project. The stdio server works with the window closed and offers the same operations as `call`, including `script_read`, `script_write`, `script_compile`, `script_bind` and `build_export`.
 
-`render_capture` starts a Vulkan window for the requested number of frames and returns the path of the PNG. Pass `"editor":true` to include the editor panels, and `"debugView":"Normals"` for one of the [debug views](DEBUG_VIEWS.md). With both, only the scene view shows the debug view. In MCP, `"includeImage":true` attaches the PNG to the response if it is at most 8 MiB. Scene edits, geometry queries and PhysX queries work without a window.
+`tests_list` and `tests_run` list and run the [tests of the game](TESTING.md) in the project's `Tests` folder. `call … tests_run` ends with exit code 1 when a test does not pass.
+
+### Capture pictures of a scene
+
+`render_capture` plays a scene for the requested number of `frames` and returns the path of the PNG. On its own it shows what the player sees. Pass `"editor":true` to include the editor panels, and `"debugView":"Normals"` for one of the [debug views](DEBUG_VIEWS.md). With both, only the scene view shows the debug view. In MCP, `"includeImage":true` attaches every picture of at most 8 MiB to the response. Scene edits, geometry queries and PhysX queries work without a graphics card.
+
+You can also look at the scene from somewhere else:
+
+```powershell
+& $editor call $project render_capture '{"output":"Overview.png","angles":["front","right","top","perspective"],"contactSheet":true,"labels":true}'
+& $editor call $project render_capture '{"output":"Crate.png","nodes":["Crate"],"isolate":true,"angles":["front","top"]}'
+& $editor call $project render_capture '{"output":"Gate.png","cameraPosition":[6,5,6],"cameraTarget":[0,1,0]}'
+```
+
+| Argument | What it does |
+| --- | --- |
+| `cameraPosition`, `cameraTarget` | Puts a camera at a point and turns it to another, or to the centre of `nodes`. |
+| `nodes` | UUIDs or names of the nodes to frame, for example your selection. A name means every node that has it. |
+| `camera` | Looks through a node with a **Camera** or a **Virtual camera**, given by UUID or name. |
+| `angles` | Views around `nodes`, or around the whole scene without them. `front`, `back`, `left`, `right`, `top` and `bottom` are orthographic: `front` shows the side toward +Z, `right` the side toward +X. `perspective` looks down from the front right. `"45,-30"` is a perspective view with that yaw and pitch in degrees, where yaw 0 looks toward -Z. |
+| `contactSheet` | Puts every view in one picture, with its name in the corner. |
+| `labels` | Draws the bounds and names of the objects. The result lists them for each picture, with their id and their rectangle in pixels, except on a contact sheet. |
+| `isolate` | Draws only `nodes`, with the lights and the sky of the scene. |
+
+With several views and no contact sheet you get a file for each, such as `Crate-front.png` and `Crate-top.png`. The arguments go together: one call can take a scene camera, a position and some angles.
+
+- These views show the scene without the game's interface, and stop it at the frame you asked for, so every view shows the same moment.
+- Around the whole scene, a ground or backdrop far larger than everything else does not count, so the objects on it stay large.
+- An orthographic view starts just outside the object, so nothing in front of it is in the way.
+- A prefab is shown as it was made, without its scripts and with a light of its own if it has none.
+- A capture runs in a process of its own. It never moves the camera of an open editor's scene view.
 
 ## Export and run the player
 

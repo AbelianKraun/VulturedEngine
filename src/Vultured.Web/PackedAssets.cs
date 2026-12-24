@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Vultured.Physics;
 using Vultured.Player;
 
 namespace Vultured.Web;
@@ -57,6 +58,11 @@ internal sealed class PackedAssets(AssetPack pack)
             ?? throw new InvalidDataException($"Invalid material asset '{key}'.");
     }
 
+    /// <summary>Whether the build cooked an image as colour or as data, by its import settings.</summary>
+    internal BuildAssetKind ColorKind(string key) =>
+        pack.Contains(PackageEntries.NativeEntry(key, BuildAssetKind.Linear)) && !pack.Contains(PackageEntries.NativeEntry(key, BuildAssetKind.Color))
+            ? BuildAssetKind.Linear : BuildAssetKind.Color;
+
     internal Stream? OpenTexture(string key, BuildAssetKind kind)
     {
         if (pack.Contains(PackageEntries.NativeEntry(key, kind)))
@@ -66,6 +72,18 @@ internal sealed class PackedAssets(AssetPack pack)
         if (pack.Contains(entry)) return pack.Open(entry);
         return pack.Contains(PackageEntries.RawEntry(key)) ? Open(key) : null;
     }
+
+    /// <summary>The convex hulls the build has for a mesh, or, for one a script made, new ones: that can take seconds in the browser.</summary>
+    internal IReadOnlyList<MeshData> SplitConvex(MeshData mesh, ConvexDecompositionSettings? settings) => ConvexDecomposition.Cached(mesh, settings, key =>
+    {
+        if (!pack.Contains(PackageEntries.HullsEntry(key)))
+        {
+            Log.Warning($"The build has no hulls for a collider mesh of {mesh.Indices.Count / 3} triangles: splitting it now.");
+            return ConvexDecomposition.Split(mesh, settings);
+        }
+        using var stream = pack.Open(PackageEntries.HullsEntry(key));
+        return ConvexDecomposition.Read(stream);
+    });
 
     private bool HasNative(string key) => pack.Contains(PackageEntries.NativeEntry(key));
 

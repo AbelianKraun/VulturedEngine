@@ -91,18 +91,23 @@ public sealed partial class AppServices
         CreateMesh(Mesh.ToData(vertices, indices), usage);
 
     /// <summary>
-    /// Cooks the Convex mesh or Triangle mesh collider of <paramref name="node"/>'s Body component again from the mesh
-    /// the node draws now. Cooking runs on this thread and grows with the triangle count (milliseconds for tens of
+    /// Cooks the mesh colliders of <paramref name="node"/>'s Body and Colliders components again from the mesh the node
+    /// draws now. Cooking runs on this thread and grows with the triangle count (milliseconds for tens of
     /// thousands): call it after edits that matter to collisions, not every frame.
     /// </summary>
     public void RebuildMeshCollider(Node node)
     {
-        var settings = node.Components?.Body ?? throw new ArgumentException($"Node '{node.Name}' has no Body component.", nameof(node));
-        if (settings.Shape is not (BodyShape.ConvexMesh or BodyShape.TriangleMesh))
-            throw new ArgumentException($"The body of '{node.Name}' is a {settings.Shape}, not a mesh collider.", nameof(node));
-        var body = GetBody(node) ?? throw new InvalidOperationException($"Node '{node.Name}' has no running body.");
-        var (scale, _, _) = PhysicsAuthoring.Pose(node);
-        body.Colliders[0].Shape = PhysicsAuthoring.Shape(node, settings, scale, static item => item.MeshRenderer?.Mesh?.Source);
+        var owner = CompoundShapes.BodyOf(node) ?? throw new ArgumentException($"Node '{node.Name}' has no Body component.", nameof(node));
+        var parts = CompoundShapes.Of(owner).Where(part => part.Node == node
+            && part.Settings.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh or BodyShape.ConvexPieces).ToArray();
+        if (parts.Length == 0) throw new ArgumentException($"The body of '{owner.Name}' has no mesh collider on '{node.Name}'.", nameof(node));
+        var body = GetBody(owner) ?? throw new InvalidOperationException($"Node '{owner.Name}' has no running body.");
+        foreach (var part in parts)
+        {
+            if (body.Colliders.FirstOrDefault(collider => collider.Node == node && collider.Part == part.Index) is not { } collider) continue;
+            if (CompoundShapes.TryPose(node, part.ToBody, body.ShapeScale, out var pose) is { } problem) throw new InvalidOperationException(problem);
+            collider.Shape = PhysicsAuthoring.Shape(node, part.Settings, pose.Scale, body.World);
+        }
     }
 
     /// <summary>
@@ -173,6 +178,7 @@ public sealed partial class AppServices
     public T? GetWidget<T>(Node node) where T : Widget => _widget(node) as T;
     internal SceneLoading? SceneLoader { get; set; }
     internal Func<string, Stream>? OpenAssetStream { get; set; }
+    internal Func<string, (string Path, Func<string>? Read)>? ShaderSource { get; init; }
     internal Func<string, bool, bool, Stream>? OpenTextureStream { get; set; }
     public SceneLoading Scenes => SceneLoader ?? throw new InvalidOperationException("This host has no scene catalog.");
     public Stream OpenAsset(string relativePath) => OpenAssetStream?.Invoke(relativePath) ?? File.OpenRead(AssetPath(relativePath));
@@ -210,7 +216,20 @@ public sealed partial class AppServices
     /// <summary>Creates a graph material owned by this app session.</summary>
     public Material CreateGraphMaterial(SurfaceGraph graph, Vector4 color, Texture? albedo = null)
     {
-        return Own(Desktop.Renderer.CreateCustomMaterial(graph.SourcePath(), albedo: albedo, baseColor: color));
+        return Own(Desktop.Renderer.CreateGraphMaterial(graph, albedo, color));
+    }
+
+    /// <summary>
+    /// Creates a material that draws with a shader asset of the project, a <c>.shader.glsl</c> under <c>Assets/</c>, owned
+    /// by this app session. Set the values its file declares through <see cref="Material.Parameters"/>. A shader that does
+    /// not compile draws an error pattern and is listed in the editor's Problems.
+    /// </summary>
+    public Material CreateShaderMaterial(string shader, Vector4 color, Texture? albedo = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(shader);
+        if (!ShaderAsset.Is(shader)) throw new ArgumentException($"'{shader}' is not a shader asset: its name ends in {ShaderAsset.Extension}.", nameof(shader));
+        var (path, read) = ShaderSource?.Invoke(shader) ?? (AssetPath(shader), null);
+        return Own(Desktop.Renderer.CreateShaderMaterial(path, read, albedo, color));
     }
 
     public Material CreateViewMaterial(ViewTexture texture) => Own(Renderer.CreateViewMaterial(texture));

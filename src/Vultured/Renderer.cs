@@ -131,6 +131,8 @@ public sealed unsafe partial class Renderer : IDisposable
         public Vector4 ReflectionProbeCount;
         public ReflectionProbeArray ReflectionProbes;
         public WindField Wind;
+        public LightMasks LightMasks;
+        public GpuUnderwater Underwater;
 
         internal static FrameUniforms ForCamera(Camera camera, Extent2D extent)
         {
@@ -397,7 +399,8 @@ public sealed unsafe partial class Renderer : IDisposable
             (DescriptorType.CombinedImageSampler, FogLightStages),
             (DescriptorType.CombinedImageSampler, FogLightStages),
             (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 39: the shadow atlas as plain depth.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit)); // 40: reflection probe pictures.
+            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit), // 40: reflection probe pictures.
+            (DescriptorType.StorageBuffer, FogLightStages)); // 41: light profile tables.
         var materialBindings = new (DescriptorType, ShaderStageFlags)[LayerDataBinding + 1];
         Array.Fill(materialBindings, (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit));
         for (var binding = 0; binding < 5; binding++)
@@ -449,7 +452,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _outlineHull = PipelineFactory.Create(gd, _pipelineLayout, mesh with
         {
             VertexShader = "outline_hull.vert", FragmentShader = "outline_hull.frag",
-            VertexInput = VertexInput.PositionNormalUv, CullMode = CullModeFlags.FrontBit,
+            VertexInput = VertexInput.PositionNormalUvColor, CullMode = CullModeFlags.FrontBit,
         }, "Inverted hull outlines");
         _screenPrepass = PipelineFactory.Create(gd, _pipelineLayout, ScreenSpacePasses.PrepassOptions(mesh), "Mesh screen-space prepass");
         var skinnedPrepass = ScreenSpacePasses.PrepassOptions(mesh) with
@@ -465,7 +468,7 @@ public sealed unsafe partial class Renderer : IDisposable
             CompareOp.Less, DepthWrite: true, CullModeFlags.BackBit, DepthBias: true);
         _shadowPipeline = PipelineFactory.Create(gd, _pipelineLayout, _shadowOptions);
         _shadowMaskOptions = new PipelineOptions(
-            "shadow_mask.vert", "shadow_mask.frag", VertexInput.PositionNormalUv, ColorFormat: null, SampleCountFlags.Count1Bit,
+            "shadow_mask.vert", "shadow_mask.frag", VertexInput.PositionNormalUvColor, ColorFormat: null, SampleCountFlags.Count1Bit,
             CompareOp.Less, DepthWrite: true, CullModeFlags.BackBit, DepthBias: true);
         _shadowMaskPipeline = PipelineFactory.Create(gd, _pipelineLayout, _shadowMaskOptions);
         // The sky sits on the far plane, so it passes only where nothing was drawn.
@@ -774,6 +777,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _transparent.Clear();
         _needsRefraction = _needsSubsurface = _needsSheen = false;
         var casterCount = 0;
+        var sunShadows = _sunShadowChannels;
         ParallaxObjects = TessellatedObjects = 0;
         foreach (var item in items)
         {
@@ -793,7 +797,7 @@ public sealed unsafe partial class Renderer : IDisposable
                 var casts = false;
                 for (var i = 0; i < _cascadeViews.Length; i++)
                 {
-                    if (!_cascadeViews[i].Intersects(bounds)) continue;
+                    if ((item.LightChannels & sunShadows) == 0 || !_cascadeViews[i].Intersects(bounds)) continue;
                     _shadowCasters[i].Add(item);
                     casts = true;
                 }
@@ -880,6 +884,7 @@ public sealed unsafe partial class Renderer : IDisposable
             var instance = ObjectData.From(item.Transform, previous);
             instance.NormalRow0.W = item.Lightmap is null ? 0 : 1;
             instance.NormalRow1.W = item.Layers is null ? 0 : 1;
+            instance.NormalRow2.W = BitConverter.UInt32BitsToSingle(item.LightChannels);
             instance.Displacement = EffectiveDisplacement(item.Material);
             instance.Mapping = item.Mapping(Now);
             instance.Surface = SurfaceConstants.For(in item);
@@ -947,9 +952,12 @@ public sealed unsafe partial class Renderer : IDisposable
         var lightCount = _lights.Update(bufferSlot, camera, (float)extent.Width / extent.Height, pointLights, spotLights, rectLights, _localShadows);
         uniforms.LightGrid = new Vector4(LightClusters.TilesX, LightClusters.TilesY, LightClusters.Slices, lightCount);
         if (SupportsRayQuery && RayTracing.Shadows && sharedShadows is null)
-            uniforms.RayShadowLights = SelectRayShadowLights(pointLights.Length, spotLights.Length, lightCount);
+            uniforms.RayShadowLights = SelectRayShadowLights(pointLights, spotLights, rectLights, lightCount);
         uniforms.ReflectionProbeCount.X = ReflectionProbes.Fill(camera.Position, _probeMaps.Mips, _capturingProbe, uniforms.ReflectionProbes);
         uniforms.Wind = _wind;
+        uniforms.Underwater = PrepareUnderwater(camera, extent);
+        uniforms.LightMasks = new(lighting.SunChannels, TerrainLayerMask, Fog.LightChannels, lighting.SunShadowChannels);
+        _sunShadowChannels = lighting.SunShadowChannels;
         return uniforms;
     }
 
@@ -1032,6 +1040,7 @@ public sealed unsafe partial class Renderer : IDisposable
         if (!debugView.ShowsData())
         {
             RecordScreenOutlines(cmd, _post.Hdr);
+            RecordUnderwater(cmd, frameSet, _post.Hdr, _depth, _resolvedDepth, camera);
             RecordLensEffects(cmd, _post, PostProcessing, camera);
         }
 
@@ -1094,7 +1103,7 @@ public sealed unsafe partial class Renderer : IDisposable
             BeginShadowFace(cmd, _shadowMap.LayerViews[cascade], new Rect2D(default, _shadowMap.Extent));
             DrawMeshBatches(cmd, _shadowBatches[cascade], MeshPass.Shadow, _shadowPipeline, cascade);
             DrawMeshBatches(cmd, _shadowBatches[cascade], MeshPass.ShadowMask, _shadowMaskPipeline, cascade);
-            if (terrainVisible) _terrain.RecordShadow(cmd, cascade);
+            if (terrainVisible && (_sunShadowChannels & TerrainLayerMask) != 0) _terrain.RecordShadow(cmd, cascade);
             _vk.CmdEndRendering(cmd);
             _profiler.End(cmd, scope);
         }
@@ -1144,8 +1153,8 @@ public sealed unsafe partial class Renderer : IDisposable
         var drawSubsurface = !reflection && DrawSubsurface && _debug.View == DebugView.Lit;
         var drawEffects = (!data || debugView == DebugView.Overdraw)
             && (Stats.Particles > 0 || Stats.TrailDraws > 0 || _flames.HasInstances || HasWeatherEffects);
-        var customDepth = !reflection && CustomPostPassCount > 0 && !data;
-        var storeDepth = drawEffects || customDepth;
+        var finalDepth = !reflection && (CustomPostPassCount > 0 || _underwater.Body is not null) && !data;
+        var storeDepth = drawEffects || finalDepth;
         var water = !reflection && _water is { Active: true } activeWater ? activeWater : null;
         var fluids = !reflection && drawFluids && !data && _fluids is { Active: true } activeFluids ? activeFluids : null;
         var opaque = water is not null || fluids is not null ? OpaqueInputs : null;
@@ -1179,7 +1188,7 @@ public sealed unsafe partial class Renderer : IDisposable
         // A post pass samples the final depth, including water. Resolve it in the last depth-writing pass.
         var snapshotOpaque = opaque is not null || refraction is not null;
         var splitOpaque = drawClouds || snapshotOpaque || drawSubsurface;
-        var resolveInitialDepth = customDepth ? !splitOpaque : drawEffects;
+        var resolveInitialDepth = finalDepth ? !splitOpaque : drawEffects;
         if (resolveInitialDepth) SetSceneDepthResolve(cmd, depthResolve, ref depth);
         var renderingInfo = new RenderingInfo
         {
@@ -1226,7 +1235,7 @@ public sealed unsafe partial class Renderer : IDisposable
             depth.ResolveMode = ResolveModeFlags.None;
             depth.ResolveImageView = default;
             depth.ResolveImageLayout = ImageLayout.Undefined;
-            if (customDepth && !snapshotOpaque) SetSceneDepthResolve(cmd, depthResolve, ref depth);
+            if (finalDepth && !snapshotOpaque) SetSceneDepthResolve(cmd, depthResolve, ref depth);
             if (opaque is not null)
                 opaque.BeginOpaque(cmd, hdr.Extent, ref color, ref depth);
             else if (refraction is not null)
@@ -1267,7 +1276,7 @@ public sealed unsafe partial class Renderer : IDisposable
             depth.ResolveImageView = default;
             depth.ResolveImageLayout = ImageLayout.Undefined;
             color.LoadOp = depth.LoadOp = AttachmentLoadOp.Load;
-            if (customDepth) SetSceneDepthResolve(cmd, depthResolve, ref depth);
+            if (finalDepth) SetSceneDepthResolve(cmd, depthResolve, ref depth);
             ref var fluidTargets = ref (viewTargets is null ? ref _fluidTargets : ref viewTargets.Fluid);
             if (fluids is not null)
             {
@@ -1278,7 +1287,7 @@ public sealed unsafe partial class Renderer : IDisposable
             }
             _vk.CmdBeginRendering(cmd, in renderingInfo);
             SetViewport(cmd, hdr.Extent);
-            if (opaque is not null && drawSurfaces) water?.RecordSurfaces(cmd, frameSet, opaque.Set, camera);
+            if (opaque is not null && drawSurfaces) water?.RecordSurfaces(cmd, frameSet, opaque.Set, camera, _underwater);
             if (fluids is not null) fluids.RecordComposite(cmd, frameSet, opaque!.Set, camera, fluidTargets!);
             _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _pipelineLayout, 0, 1, in frameSet, 0, null);
             _profiler.End(cmd, scope);
@@ -1402,16 +1411,16 @@ public sealed unsafe partial class Renderer : IDisposable
         var item = batch.Representative;
         var material = item.Material;
         var overrideSet = item.Layers?.Set ?? item.Lightmap?.Set ?? item.Textures?.Set;
+        if (bindMaterial && item.Parameters is { } parameters)
+        {
+            var set = ParameterSet(parameters);
+            _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _pipelineLayout, 2, 1, in set, 0, null);
+        }
         if (bindMaterial && (overrideSet is not null || !ReferenceEquals(material, boundMaterial)))
         {
             boundMaterial = overrideSet is null ? material : null;
             var materialSet = overrideSet ?? (material.ViewImage is { } view ? ViewMaterialSet(view) : material.DescriptorSet);
             _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _pipelineLayout, 1, 1, in materialSet, 0, null);
-            if (material is CustomMaterial custom)
-            {
-                var set = custom.ParameterSet(_frameIndex);
-                _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _pipelineLayout, 2, 1, in set, 0, null);
-            }
         }
         if (item.Skin is not null || !ReferenceEquals(item.Mesh, boundMesh))
         {
@@ -1616,7 +1625,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var sizes = stackalloc DescriptorPoolSize[]
         {
             new(DescriptorType.UniformBuffer, FramesInFlight),
-            new(DescriptorType.StorageBuffer, FramesInFlight * 6 + (MaxMaterials + 2) * 2), // Frame storage, lightmap coordinates and dynamic layer data.
+            new(DescriptorType.StorageBuffer, FramesInFlight * 7 + (MaxMaterials + 2) * 2), // Frame storage, lightmap coordinates and dynamic layer data.
             new(DescriptorType.CombinedImageSampler, FramesInFlight * (30 + MaxVisibleProjectors) + (MaxMaterials + 2) * (MaterialSamplerCount + LayerSamplerCount)),
         };
         var info = new DescriptorPoolCreateInfo

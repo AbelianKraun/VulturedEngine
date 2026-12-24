@@ -1,4 +1,5 @@
 using System.Numerics;
+using Vultured.Physics2D;
 using Vultured.Ui;
 using Silk.NET.Input;
 
@@ -77,6 +78,12 @@ internal sealed class ScenePlayer : IDisposable
     /// <summary>What the scripts of every scene reported.</summary>
     public ProblemReports Problems { get; } = new();
 
+    /// <summary>The compiled scripts of the project.</summary>
+    internal ScriptAssembly Scripts => _assembly;
+
+    /// <summary>What the scripts of the active scene have as <see cref="Behaviour.App"/>.</summary>
+    internal AppServices Services => _running[Loading.Active!].Runtime.App;
+
     /// <summary>The running scene that holds <paramref name="node"/>, or null.</summary>
     public string? SceneOf(Node node)
     {
@@ -88,6 +95,25 @@ internal sealed class ScenePlayer : IDisposable
     /// <summary>The Animator running for the node with this id, or null.</summary>
     public Animator? FindAnimator(Guid node) => _running.Values.SelectMany(scene => scene.Runtime.App.Animators)
         .FirstOrDefault(entry => entry.Key.Id == node).Value;
+
+    /// <summary>Appends the 2D colliders and joints of the running scenes.</summary>
+    public void DrawPhysics2D(List<DebugLine2D> lines)
+    {
+        foreach (var scene in _running.Values)
+            if (scene.Runtime.App.Scene2D.Started is { } world) PhysicsDebugDraw2D.AddWorld(world, lines);
+    }
+
+    /// <summary>Where the 2D bodies of the running scenes touch, with the direction they push apart.</summary>
+    public IEnumerable<(Vector2 Point, Vector2 Normal)> Contacts2D()
+    {
+        foreach (var scene in _running.Values)
+            foreach (var contact in scene.Runtime.App.Scene2D.Started?.ActiveContacts ?? [])
+            {
+                if (contact is not { Touching: true, Sensor: false }) continue;
+                if (contact.Manifold.Count > 0) yield return (contact.Manifold.P0.Point, contact.Manifold.Normal);
+                if (contact.Manifold.Count > 1) yield return (contact.Manifold.P1.Point, contact.Manifold.Normal);
+            }
+    }
 
     public void Start(string startup, IEnumerable<string>? additive = null)
     {

@@ -2,7 +2,8 @@ using System.Text.Json;
 using Vultured;
 using Vultured.Editor;
 
-EditorLogFile.Open();
+// The log of these goes to the process that started them.
+if (args is not ["run-test" or "capture-views", ..]) EditorLogFile.Open();
 Log.Sink = (level, message) =>
 {
     Console.Error.WriteLine($"[{level}] {message}");
@@ -41,9 +42,14 @@ try
             using var json = JsonDocument.Parse(args.Length == 4 ? args[3] : "{}");
             var workspace = new Workspace(args[1]);
             if (EditorTools.NeedsProject(args[2])) _ = workspace.Settings;
-            Output(await new EditorTools(workspace).Execute(args[2], json.RootElement, cancel.Token));
-            return 0;
+            var output = await new EditorTools(workspace).Execute(args[2], json.RootElement, cancel.Token);
+            Output(output);
+            return output is GameTestReport { Failed: > 0 } ? 1 : 0;
         }
+        case "run-test" when args.Length == 3:
+            return TestApp.RunSpec(new Workspace(args[1]), args[2]);
+        case "capture-views" when args.Length == 3:
+            return await CaptureApp.RunSpec(new Workspace(args[1]), args[2]);
         case "mcp" when args.Length == 2:
             await new EditorTools(new Workspace(args[1])).Serve();
             return 0;
@@ -82,6 +88,7 @@ try
             }
             while (workspace is not null)
             {
+                ShaderCache.Directory = ProjectAssets.ShaderDirectory(workspace.PathOnDisk);
                 var settings = workspace.Settings;
                 var startup = scene ?? settings.StartupScene;
                 workspace.Load(startup);
@@ -111,6 +118,7 @@ try
         case "play" when args.Length >= 2:
         {
             var workspace = new Workspace(args[1]);
+            ShaderCache.Directory = ProjectAssets.ShaderDirectory(workspace.PathOnDisk);
             var settings = workspace.Settings;
             var (scene, flags) = ReadOptions(args, 2);
             // The problems of the run stay in the project for problems_list and the editor.
@@ -124,13 +132,7 @@ try
             }
             file.Update(artifact.Problems, ProblemOrigin.Compile);
             var assets = new ProjectAssets(workspace.Assets);
-            using var player = new PlayerApp(assets, scene ?? settings.StartupScene, workspace.ListScenes(), name =>
-                {
-                    // Same check as the editor's Play button and export, so a scene that cannot play there fails here too.
-                    var loaded = workspace.Load(name).Scene;
-                    ComponentEditing.ValidateScene(loaded, assets);
-                    return loaded;
-                }, artifact.Assembly,
+            using var player = new PlayerApp(assets, scene ?? settings.StartupScene, workspace.ListScenes(), name => PlayableScene.Load(workspace, assets, name), artifact.Assembly,
                 LaunchOptions.Create(settings.Name, flags, settings.Window), EditorTools.SaveStorage(settings), layers: settings.Layers, additive: AdditiveScenes(flags), input: settings.Input,
                 actions: workspace.ReadInputMap(settings),
                 window: flags.ContainsKey("--frames") || flags.ContainsKey("--size") ? null : settings.Window ?? new(),

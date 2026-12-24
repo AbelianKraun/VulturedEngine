@@ -162,6 +162,7 @@ internal sealed partial class EditorApp : Application
             _assetWatcher = new ScriptChangeWatcher(_project.Assets, relevant: path =>
                 !Path.GetExtension(path).Equals(".cs", StringComparison.OrdinalIgnoreCase));
             _sceneWatcher = new ScriptChangeWatcher(Path.Combine(_project.PathOnDisk, "Scenes"), relevant: path => path.EndsWith(".scene.json", StringComparison.OrdinalIgnoreCase));
+            _shaderWatcher = new ScriptChangeWatcher(_project.Assets, relevant: path => ShaderAsset.Is(path) || path.EndsWith(ShaderAsset.WebExtension, StringComparison.OrdinalIgnoreCase));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -196,9 +197,10 @@ internal sealed partial class EditorApp : Application
         DrawHistory();
         if (Editing) Try(DrawGuiLayout);
         if (Editing) Try(DrawTilePalette);
+        Try(DrawSlicer);
         if (ImGui.IsMouseReleased(ImGuiMouseButton.Left))
         {
-            _draggedAsset = null;
+            EndAssetDrag();
             _draggedScript = null;
         }
         if (_cancelEdit)
@@ -212,6 +214,7 @@ internal sealed partial class EditorApp : Application
         Renderer.Timings.Lap("Editor source control", sourceControlStart);
         DrawConsole();
         DrawProblems();
+        DrawTests();
         DrawMixer();
         DrawStatus();
         DrawPreferences();
@@ -292,6 +295,7 @@ internal sealed partial class EditorApp : Application
         _scriptWatcher?.Dispose();
         _assetWatcher?.Dispose();
         CloseProblems();
+        CloseTests();
 
         Window.FileDrop -= ImportDroppedFiles;
 
@@ -314,6 +318,7 @@ internal sealed partial class EditorApp : Application
             // Scripted UI runs (--input-script) check navigation and tools against these lines.
             Log.Info(FormattableString.Invariant(
                 $"Scene view: camera {_viewCamera.Position:F2}, pivot {_viewPivot:F2}, tool {_transformTool}, {_pivotMode}, {(_localAxes ? "Local" : "Global")}"));
+            if (View2D) Log.Info(FormattableString.Invariant($"2D mode: zoom {SceneView2D.Zoom(_viewCamera, _sceneViewSize.Y, _pixelsPerUnit):0.###}, snap {_sceneViewState.Snap2D}, {_pixelsPerUnit:0.###} pixels per unit"));
             foreach (var node in SelectedInView())
                 Log.Info(FormattableString.Invariant($"Selected: {node.Name} at {node.WorldMatrix.Translation:F2}, children {node.Children.Count}"));
             Log.Info($"Nodes: {SceneEditing.Traverse(_editScene.Root).Count()}, undo steps: {_history.Position}");

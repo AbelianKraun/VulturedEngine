@@ -56,6 +56,19 @@ internal sealed partial class ProjectAssets
             foreach (var file in Directory.EnumerateFiles(scenes, "*.scene.json")) yield return file;
         foreach (var file in Directory.EnumerateFiles(root, "*" + Workspace.ProjectExtension)) yield return file;
         foreach (var key in ListFiles().Where(key => IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsTileset(key) || IsSurfaceType(key))) yield return CheckedPath(key);
+        // A model names the project materials that replace its own in its import settings.
+        foreach (var key in ListModels())
+            if (File.Exists(CheckedPath(key + MetaExtension)) && Workspace.Read(CheckedPath(key + MetaExtension)) is var meta && meta.Contains(MaterialRemapField, StringComparison.Ordinal))
+                yield return CheckedPath(key + MetaExtension);
+    }
+
+    private const string MaterialRemapField = "materialRemap";
+
+    /// <summary>A document's path from the project's folder. Import settings go by the asset they belong to.</summary>
+    private static string DocumentName(string root, string file)
+    {
+        var name = Path.GetRelativePath(root, file).Replace('\\', '/');
+        return name.EndsWith(MetaExtension, StringComparison.Ordinal) ? name[..^MetaExtension.Length] : name;
     }
 
     internal string[] ReferencesTo(string key)
@@ -72,7 +85,7 @@ internal sealed partial class ProjectAssets
                 found |= value == key || value == id;
                 return value;
             });
-            if (found) result.Add(Path.GetRelativePath(root, file).Replace('\\', '/'));
+            if (found) result.Add(DocumentName(root, file));
         }
         result.AddRange(ModelUsers(key).Concat(AtlasUsers(key)).Select(user => "Assets/" + user));
         return result.Order(StringComparer.Ordinal).ToArray();
@@ -88,7 +101,7 @@ internal sealed partial class ProjectAssets
         var path = CheckedPath(key);
         return ListFiles().Where(IsAtlas).Where(atlas =>
         {
-            try { return path.StartsWith(ReadAtlas(atlas).FolderOf(CheckedPath(atlas)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase); }
+            try { return ReadAtlas(atlas).Packs(CheckedPath(atlas), path); }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException) { return false; }
         }).ToArray();
     }
@@ -102,7 +115,7 @@ internal sealed partial class ProjectAssets
         var missing = new HashSet<MissingAsset>();
         foreach (var file in ReferenceDocuments())
         {
-            var document = Path.GetRelativePath(root, file).Replace('\\', '/');
+            var document = DocumentName(root, file);
             VisitReferences(Workspace.Read(file), key =>
             {
                 var absent = key.StartsWith(GuidPrefix, StringComparison.Ordinal)
@@ -162,6 +175,7 @@ internal sealed partial class ProjectAssets
                 {
                     ("meshRenderer", "mesh" or "material") when key.StartsWith("glb:", StringComparison.Ordinal)
                         && key.IndexOf('#') is var end && end > 4 => "glb:" + visit(key[4..end]) + key[end..],
+                    (MaterialRemapField, _) => visit(key),
                     ("meshRenderer", "material") when key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal) =>
                         MaterialAssets.Prefix + visit(key[MaterialAssets.Prefix.Length..]),
                     ("", "parent") when ProjectAssets.IsMaterial(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
@@ -176,6 +190,10 @@ internal sealed partial class ProjectAssets
                     ("postVolume" or "postProcessing", "lut") or
                     ("paint", "source") or ("rendering", "skybox" or "skyboxKey") or ("landscape", "heightmap") or
                     ("build", "icon" or "splash") or ("", "inputMap") => visit(key),
+                    ("surface" or "", "shader") when IsShaderAsset(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
+                    // The text values of a custom shader are its images.
+                    ("shaderParameters", _) => visit(key),
+                    ("pointLight" or "spotLight", "profile") when !LightProfile.IsBuiltIn(key) => visit(key),
                     ("", "impactPrefab" or "footstepPrefab") or ("responses", "prefab") => visit(key),
                     // Anything else here is a name that a script registers.
                     ("body" or "colliders" or "tiles" or "layers", "surface") or ("responses", "a" or "b")

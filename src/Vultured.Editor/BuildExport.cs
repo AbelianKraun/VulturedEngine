@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using StbImageSharp;
+using Vultured.Physics;
 
 namespace Vultured.Editor;
 
@@ -71,7 +72,8 @@ internal static partial class BuildExport
                 content = [.. scenes, .. prefabs];
                 var requested = Requested(project, source, content, options.ExtraAssets ?? [], new[] { icon, splash }.OfType<string>())
                     // A spawnable prefab ships cooked, below, not as the JSON its name points at.
-                    .Where(asset => !prefabs.Any(prefab => prefab.Name == asset.Key)).ToArray();
+                    .Where(asset => !prefabs.Any(prefab => prefab.Name == asset.Key))
+                    .Where(asset => web || !asset.Key.EndsWith(ShaderAsset.WebExtension, StringComparison.OrdinalIgnoreCase)).ToArray();
                 var native = requested.Select(asset => asset.Key).Where(ProjectAssets.HasNativeAsset);
                 dependencies = requested.Concat(native.Select(key => new BuildAsset(key, BuildAssetKind.Native))).Distinct().ToArray();
                 var captured = new ProjectAssets(snapshot.Assets);
@@ -141,6 +143,15 @@ internal static partial class BuildExport
             // The browser uploads the desktop's block-compressed textures as they are, without their largest mip levels.
             var cache = new CookCache(ProjectAssets.CacheDirectory(project.PathOnDisk), options.TextureQuality);
             var entries = new Dictionary<string, string>(StringComparer.Ordinal);
+            BuildShaders? shaders = null;
+            var warnings = new List<BuildWarning>();
+            if (web) warnings.AddRange(ShaderCook.Web(dependencies, content, assets));
+            else
+            {
+                shaders = ShaderCook.Desktop(dependencies, content, assets, scripts.Assembly, cache, entries, token);
+                if (shaders.Compiler)
+                    warnings.Add(new(startup, "Shader compiler", "Scripts create shaders or surface graphs while the game runs, so the game carries the GLSL compiler and compiles those when it needs them."));
+            }
             var reducedAssets = Path.Combine(buildFiles, "web-assets");
             foreach (var asset in dependencies)
             {
@@ -151,6 +162,7 @@ internal static partial class BuildExport
                         assets.ImportSettings(asset.Key).WebMaxSize);
                 entries.Add(asset.Entry, cooked);
             }
+            CookHulls(content.Select(scene => scene.Scene), assets, cache, entries, token);
             var assetIndex = Path.Combine(snapshot.PathOnDisk, ProjectAssets.NativeIndexEntry);
             File.WriteAllText(assetIndex, System.Text.Json.JsonSerializer.Serialize(assets.AssetIndex(
                 dependencies.Where(asset => asset.Kind == BuildAssetKind.Native).Select(asset => asset.Key))));
@@ -174,8 +186,8 @@ internal static partial class BuildExport
             Directory.CreateDirectory(payload);
             var pack = Path.Combine(payload, PlayerPackage.Pack);
             AssetPack.Write(pack, entries, token);
-            var report = new BuildReport(rid, web ? content.SelectMany(file => BuildReport.WebWarnings(file)).ToArray() : [],
-                BuildReport.Measure(dependencies, entries), new FileInfo(pack).Length);
+            var report = new BuildReport(rid, [.. web ? content.SelectMany(file => BuildReport.WebWarnings(file)) : [], .. warnings],
+                BuildReport.Measure(dependencies, entries), new FileInfo(pack).Length, shaders);
             File.WriteAllText(Path.Combine(staged, BuildReport.FileName), JsonSerializer.Serialize(report, Workspace.Json));
             if (web)
             {
@@ -185,7 +197,7 @@ internal static partial class BuildExport
             }
             else Directory.Delete(snapshot.PathOnDisk, recursive: true);
             await PlayerPublish.Run(payload, buildFiles, rid, options.Configuration, publishProperties, token,
-                web ? ScriptProject.Includes(ScriptProject.Escape(snapshot.PathOnDisk) + "/") : null, webRegistry);
+                web ? ScriptProject.Includes(ScriptProject.Escape(snapshot.PathOnDisk) + "/") : null, webRegistry, shaderCompiler: shaders is not { Compiler: false });
             if (web) Directory.Delete(snapshot.PathOnDisk, recursive: true);
             Directory.Delete(buildFiles, recursive: true);
             if (!web && usesPhysX && !File.Exists(Path.Combine(payload, "runtimes", rid, "native", PhysXLibrary(rid))))
@@ -206,7 +218,7 @@ internal static partial class BuildExport
                 cache.CookMilliseconds,
                 scriptDiagnostics = scripts.Diagnostics,
                 report = Path.Combine(target, BuildReport.FileName), report.PackBytes, report.AssetBytes,
-                report.Warnings, report.Assets,
+                report.Warnings, report.Assets, report.Shaders,
             };
 
             void WriteManifest() => File.WriteAllText(Path.Combine(payload, PlayerPackage.Manifest),
@@ -253,6 +265,20 @@ internal static partial class BuildExport
     private static string? AssetKey(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim().Replace('\\', '/');
 
+    /// <summary>Adds the hulls of every mesh that a collider of the scenes splits, so that no player has to.</summary>
+    internal static void CookHulls(IEnumerable<Scene> scenes, ProjectAssets assets, CookCache cache, IDictionary<string, string> entries, CancellationToken token)
+    {
+        var meshes = new SceneRays(assets);
+        foreach (var node in scenes.SelectMany(scene => SceneEditing.Traverse(scene.Root)))
+            foreach (var settings in CompoundShapes.Decompositions(node))
+            {
+                token.ThrowIfCancellationRequested();
+                if (meshes.MeshFor(node) is not { } mesh) continue;
+                var key = ConvexDecomposition.Key(mesh, settings);
+                entries.TryAdd(PackageEntries.HullsEntry(key), assets.CookHulls(mesh, settings, key, cache));
+            }
+    }
+
     private static string PhysXLibrary(string rid) => rid.Split('-')[0] switch
     {
         "win" => "libmagicphysx.dll",
@@ -270,7 +296,8 @@ internal static partial class BuildExport
         // A script can put any of them on a collider, as it can any material on a node.
         var surfaces = source.ListSurfaceTypes().SelectMany(key => BuildDependencies.ForSurfaceType(key, source));
         return graph.Concat(extra).Concat(materials).Concat(surfaces).Concat(branding.Select(key => new BuildAsset(key, BuildAssetKind.Pixels)))
-            .SelectMany(asset => ProjectAssets.IsTileset(asset.Key) ? BuildDependencies.ForTileset(asset.Key, source) : [asset]).Distinct();
+            .SelectMany(asset => ProjectAssets.IsTileset(asset.Key) ? BuildDependencies.ForTileset(asset.Key, source)
+                : ProjectAssets.IsShaderAsset(asset.Key) ? BuildDependencies.ForShader(asset.Key, source) : [asset]).Distinct();
     }
 
     /// <summary>Copies every script under Assets/ to the same project-relative path in <paramref name="snapshot"/>.</summary>

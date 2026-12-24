@@ -49,6 +49,7 @@ internal static class TemplateProject
             Workspace.Write(Path.Combine(staging, Workspace.ProjectStem(name) + Workspace.ProjectExtension), JsonSerializer.Serialize(settings with
             {
                 Name = name, ProjectVersion = "1.0.0", ScriptNamespace = scriptNamespace,
+                SceneView2D = settings.SceneView2D ?? (template.Manifest.Tags?.Contains("2D", StringComparer.OrdinalIgnoreCase) == true ? true : null),
                 Build = settings.Build is { } build ? build with { Name = null, BundleId = null, Version = "1.0.0" } : null,
             }, Workspace.Json));
             MoveInto(staging, destination);
@@ -176,7 +177,7 @@ internal static class TemplateProject
     {
         if (from == to) return;
         var old = Regex.Escape(from);
-        var scripts = Files(Path.Combine(project, "Assets"), "*.cs").ToArray();
+        string[] scripts = [.. Files(Path.Combine(project, ScriptSources.Root), "*.cs"), .. Files(Path.Combine(project, ScriptSources.TestRoot), "*.cs")];
         var declared = scripts.Select(Workspace.Read).Where(text => Regex.IsMatch(text, $@"\bnamespace\s+{old}\b"))
             .SelectMany(text => Regex.Matches(text, $@"\b(?:class|struct|record|interface|enum)\s+(?<name>\w+)|\bnamespace\s+{old}\.(?<name>\w+)"))
             .Select(match => match.Groups["name"].Value).Distinct().ToArray();

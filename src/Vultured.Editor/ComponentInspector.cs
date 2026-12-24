@@ -227,7 +227,8 @@ internal sealed partial class EditorApp
                 if (EditorWidgets.Action("Stop preview")) StopAudioPreview();
             }
         }
-        if (single && current.Name == "body") DrawColliderTools();
+        if (single && current.Name == "body") DrawColliderTools(node, ofBody: true);
+        if (single && current.Name == "colliders") DrawColliderTools(node, ofBody: false);
         if (single && current.Name == "rigidBody2D") EditorWidgets.CheckProperty("Collider gizmo", ref _showColliderHandles);
         if (single && node.Components is { Joint2D: { BodyA: null, BodyB: null }, RigidBody2D: null } && current.Name == "joint2D")
             ImGui.TextWrapped("Choose the bodies to join. One body alone is held to the world.");
@@ -265,7 +266,9 @@ internal sealed partial class EditorApp
     ];
 
     private static bool ShowsMaterialField(string name, JsonObject settings) =>
-        (!name.StartsWith("normalUv", StringComparison.Ordinal) || settings["separateNormalUv"]?.GetValue<bool>() == true)
+        // A custom shader draws in place of the graph.
+        (name != (settings["shader"] is null ? ComponentField.ShaderParameters : "graph"))
+        && (!name.StartsWith("normalUv", StringComparison.Ordinal) || settings["separateNormalUv"]?.GetValue<bool>() == true)
         && (!name.StartsWith("triplanar", StringComparison.Ordinal)
             || settings["projection"]?.GetValue<string>() is not (null or nameof(TextureProjection.Uv)));
 
@@ -286,7 +289,8 @@ internal sealed partial class EditorApp
                     || name is "rootMotionVertical" or "rootBone" && settings["rootMotion"]?.GetValue<string>() == nameof(RootMotionMode.Off)
                     || name is "rootMotionVertical" && settings["rootMotion"]?.GetValue<string>() == nameof(RootMotionMode.Character));
             case "pointLight" or "spotLight" or "areaLight":
-                return !name.StartsWith("shadow", StringComparison.Ordinal) || settings["castShadows"]?.GetValue<bool>() == true;
+                return name == "useProfileIntensity" ? settings["profile"]?.GetValue<string>() is { Length: > 0 }
+                    : !name.StartsWith("shadow", StringComparison.Ordinal) || settings["castShadows"]?.GetValue<bool>() == true;
             case "cable": return CableEditing.Shows(name, settings);
             case "electricArc":
                 var path = settings["mode"]?.GetValue<string>() == nameof(ElectricArcMode.Path);
@@ -361,7 +365,10 @@ internal sealed partial class EditorApp
                 return !(name == "boxSize" && shape != nameof(BodyShape.Box)
                     || name == "radius" && shape is not (nameof(BodyShape.Sphere) or nameof(BodyShape.Capsule))
                     || name == "height" && shape != nameof(BodyShape.Capsule)
-                    || settings["motion"]?.GetValue<string>() == nameof(BodyMotion.Static) && name is "mass" or "linearDamping" or "angularDamping"
+                    || name == "decomposition" && shape != nameof(BodyShape.ConvexPieces)
+                    || name is "offset" or "offsetRotation" or "isTrigger" or "surface" or "staticFriction" or "dynamicFriction" or "restitution" && shape == nameof(BodyShape.None)
+                    || name == "mass" && settings["density"]?.GetValue<float>() > 0
+                    || settings["motion"]?.GetValue<string>() == nameof(BodyMotion.Static) && name is "mass" or "density" or "linearDamping" or "angularDamping"
                         or "collisionDetection" or "lockedAxes" or "gravityScale" or "maxLinearVelocity" or "maxAngularVelocity" or "startAsleep"
                         or "sleepThreshold" or "solverPositionIterations" or "solverVelocityIterations" or "centerOfMassOffset" or "inertiaTensor"
                         or "buoyancyDensity");
@@ -380,6 +387,17 @@ internal sealed partial class EditorApp
         if (type.Name == "springBones" && DrawSpringBonesField(nodes[0], field.Name, settings)) return;
         if (type.Name == "tilemap" && DrawTilemapField(settings, field.Name)) return;
         if (type.Name is "rigidBody2D" or "joint2D" or "character2D" && DrawPhysics2DField(type, field.Name, settings)) return;
+        if (type.Name == "colliders" && field.Name == "shapes")
+        {
+            DrawColliders(nodes[0], settings);
+            return;
+        }
+        if (type.Name == "body" && field.Name == "decomposition")
+        {
+            var decomposition = settings["decomposition"]?.Deserialize<ConvexDecompositionSettings>(Workspace.Json);
+            if (DrawDecomposition(nodes[0], ref decomposition)) settings["decomposition"] = JsonSerializer.SerializeToNode(decomposition, Workspace.Json);
+            return;
+        }
         if (type.Name == "body" && field.Name == "layer")
         {
             var layer = settings["layer"]!.GetValue<int>();
@@ -443,7 +461,7 @@ internal sealed partial class EditorApp
         "water" => EditorIcon.Waves,
         "ripple" => EditorIcon.Droplets,
         "fluid" => EditorIcon.GlassWater,
-        "body" => EditorIcon.Atom,
+        "body" or "colliders" => EditorIcon.Atom,
         "rigidBody2D" => EditorIcon.Square,
         "joint2D" => EditorIcon.Link,
         "character2D" => EditorIcon.PersonStanding,
@@ -532,6 +550,8 @@ internal sealed partial class EditorApp
         var label = ComponentEditing.FieldLabel(component, name);
         var current = settings[name];
         if (type == typeof(MaterialOverrides)) DrawMaterialOverrides(node, settings, name);
+        else if (type == typeof(ShaderValues)) DrawSurfaceShaderParameters(settings, instance: false);
+        else if (type == typeof(UnderwaterSettings)) DrawUnderwater(node, settings, name);
         else if (type == typeof(MaterialLayers))
         {
             if (!EditorWidgets.TreeSection(EditorIcon.Layers, "Advanced material layers")) return;
@@ -548,7 +568,7 @@ internal sealed partial class EditorApp
         else if (type == typeof(float))
         {
             var degrees = ComponentEditing.InDegrees(component, name);
-            var value = current!.GetValue<float>();
+            var value = current?.GetValue<float>() ?? 0; // A default may be left out of the file.
             if (degrees) value = float.RadiansToDegrees(value);
             if (EditorWidgets.DragFloat(label, ref value, degrees ? 0.5f : 0.02f))
                 settings[name] = degrees ? float.DegreesToRadians(value) : value;
@@ -562,6 +582,13 @@ internal sealed partial class EditorApp
         {
             var mask = current!.GetValue<uint>();
             if (EditorWidgets.MaskCombo(label, ref mask, PhysicsLayers.Count, Layers.NameOf)) settings[name] = mask;
+        }
+        else if (type == typeof(uint?))
+        {
+            var own = current is not null;
+            if (EditorWidgets.CheckProperty("Own light channels", ref own)) settings[name] = own ? node?.LayerMask ?? LightChannels.All : null;
+            ImGui.SetItemTooltip("Off: the lights that share a render layer with the node light it.");
+            if (current?.GetValue<uint>() is { } mask && EditorWidgets.MaskCombo(label, ref mask, PhysicsLayers.Count, Layers.NameOf)) settings[name] = mask;
         }
         else if (type == typeof(byte))
         {
@@ -634,7 +661,8 @@ internal sealed partial class EditorApp
         else if (type == typeof(string))
         {
             var value = current?.GetValue<string>();
-            if (component.Name == "meshRenderer")
+            if (component.Name == "material" && name == "shader") DrawShaderPicker(label, settings);
+            else if (component.Name == "meshRenderer")
             {
                 string[] choices = name == "mesh"
                     ? [.. SceneEditing.Primitives.Skip(1).Select(primitive => $"builtin:{primitive}")]
@@ -645,6 +673,15 @@ internal sealed partial class EditorApp
             else if (name is "clip" or "asset" or "module")
             {
                 if (PickAsset(label, "None", ref value, name == "clip" ? _audioClips : _models)) settings[name] = value;
+            }
+            else if (name == "profile")
+            {
+                if (PickAsset(label, "None", ref value, [.. LightProfile.BuiltInKeys, .. _assetFiles.Where(ProjectAssets.IsLightProfile)])) settings[name] = value;
+                if (value is not { Length: > 0 }) return;
+                var preview = Preview(value);
+                preview.Draw(96 * Scale);
+                ImGui.SameLine();
+                ImGui.TextWrapped(preview.Details);
             }
             else if (name == "surface")
             {

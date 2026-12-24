@@ -10,6 +10,9 @@ layout(set = 1, binding = 1) uniform sampler2D opaqueDepth;
 layout(set = 2, binding = 3) uniform sampler2D flowMap;
 layout(set = 2, binding = 4) uniform sampler2D waterNormalMap;
 
+#include "underwater.glsl"
+#include "water_underside.glsl"
+
 vec3 riverSurfaceNormal() {
     vec3 dpdx = dFdx(riverPosition);
     vec3 dpdy = dFdy(riverPosition);
@@ -159,6 +162,8 @@ vec3 toonWater(vec2 uv, float depth, vec3 normal, vec3 view, vec3 light) {
 #endif
 
 void main() {
+    vec3 face = cross(dFdx(worldPosition), dFdy(worldPosition));
+    if (face.y < 0.0) face = -face;
     float foam = 0.0;
     float crest = 0.0;
 #ifdef REALISTIC_OCEAN
@@ -182,6 +187,11 @@ void main() {
     normal = normalize(normal - vec3(slope.x, 0, slope.y) * max(normal.y, 0.0));
 
     vec3 view = viewDirectionFrom(worldPosition);
+    // The camera is in this water and sees the surface from below.
+    if (water.view.x > 0.0 && debugView == 0 && dot(face, view) < 0.0) {
+        outColor = vec4(undersideColor(-normal * sign(normal.y), view, normalize(-frame.sunDirection.xyz), foam), 1);
+        return;
+    }
     if (dot(normal, view) < 0.0) normal = -normal;
     if (debugView != 0) {
         float roughness = water.rippleGrid.w == 1.0 ? water.shore.w : 0.1;
@@ -241,27 +251,27 @@ void main() {
         // before it can replace the absorbed scene color. Specular reflections are already lit.
         vec3 surfaceUp = dot(riverNormal, riverNormal) > 1e-6 ? normalize(riverNormal) : vec3(0, 1, 0);
         vec3 sky = texture(irradianceMap, surfaceUp).rgb;
-        vec3 direct = frame.sunColor.rgb * (sun * max(dot(surfaceUp, light), 0.0) / PI);
+        vec3 direct = sunLight() * (sun * max(dot(surfaceUp, light), 0.0) / PI);
         deepRadiance *= sky + direct;
     }
 #endif
     vec3 refracted = mix(deepRadiance, texture(opaqueColor, uv).rgb, transmission);
     vec3 color = mix(refracted, reflected, fresnel);
-    color += frame.sunColor.rgb * sun * waterSpecular(normal, view, light, roughness);
+    color += sunLight() * sun * waterSpecular(normal, view, light, roughness);
     color += waterPointHighlights(worldPosition, normal, view, roughness, false);
 
 #ifdef REALISTIC_OCEAN
     float crestHeight = smoothstep(0.12, 0.85, crest);
     float forwardScatter = pow(max(dot(light, -view), 0.0), 5.0) * (0.25 + 0.75 * max(light.y, 0.0));
     vec3 scatter = mix(water.deepColor.rgb, vec3(0.06, 0.46, 0.36), 0.55);
-    color += (1.0 - fresnel) * crestHeight * forwardScatter * scatter * (0.55 + 0.2 * frame.sunColor.rgb);
+    color += (1.0 - fresnel) * crestHeight * forwardScatter * scatter * (0.55 + 0.2 * sunLight());
 #else
     float backlight = pow(max(dot(light, -view), 0.0), 3.0) * max(light.y, 0.0);
     color += (1.0 - fresnel) * smoothstep(0.25, 1.5, crest) * backlight
-        * water.deepColor.rgb * (0.55 + 0.2 * frame.sunColor.rgb);
+        * water.deepColor.rgb * (0.55 + 0.2 * sunLight());
 #endif
     vec3 foamLight = 0.52 * frame.skyHorizon.rgb + 0.25
-        + 0.17 * frame.sunColor.rgb * max(dot(normal, light), 0.0);
+        + 0.17 * sunLight() * max(dot(normal, light), 0.0);
     color = mix(color, vec3(0.80, 0.91, 0.94) * foamLight, foam * 0.85);
 #ifdef REALISTIC_OCEAN
     color = applySurfaceAtmosphere(color, worldPosition);

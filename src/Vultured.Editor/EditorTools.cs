@@ -9,7 +9,7 @@ internal sealed partial class EditorTools(Workspace project)
 {
     private ProjectAssets Assets => new(project.Assets);
     private ScriptSources Scripts => new(project);
-    private const string ScriptFile = "Path relative to the project, under Assets, including the .cs extension, e.g. Assets/Scripts/Rotate.cs.";
+    private const string ScriptFile = "Path relative to the project, under Assets or Tests, including the .cs extension, e.g. Assets/Scripts/Rotate.cs.";
 
     private sealed record Parameter(string Name, string Type, string Description, bool Required = true, int? Length = null,
         string? ElementType = null);
@@ -23,22 +23,26 @@ internal sealed partial class EditorTools(Workspace project)
         Sync("project_info", "Read project metadata and list scenes.", true, _ =>
             new { project = project.Settings, directory = project.PathOnDisk, scenes = project.ListScenes() }),
         .. ProjectTemplateTools(),
-        Sync("project_configure", "Save the launch window size, MSAA and VSync of the editor and exported player, and the window mode, frame-rate cap and minimum size of the player.", false, a =>
-            project.UpdateWindow(window => window with
+        Sync("project_configure", "Save the launch window size, MSAA and VSync of the editor and exported player, and the window mode, frame-rate cap and minimum size of the player. sceneView2D makes the editor's scene view start in its 2D mode.", false, a =>
+        {
+            if (a.Flag("sceneView2D") is { } flat) project.UpdateSceneView2D(flat);
+            return project.UpdateWindow(window => window with
             {
                 Width = a.Index("width") ?? window.Width, Height = a.Index("height") ?? window.Height,
                 Samples = a.Index("samples") ?? window.Samples, VSync = a.Flag("vsync") ?? window.VSync,
                 Mode = a.TextOrNull("mode") is { } mode ? Enum.Parse<WindowMode>(mode, ignoreCase: true) : window.Mode,
                 FrameRateCap = a.Index("frameRateCap") ?? window.FrameRateCap,
                 MinimumWidth = a.Index("minimumWidth") ?? window.MinimumWidth, MinimumHeight = a.Index("minimumHeight") ?? window.MinimumHeight,
-            }), [new Parameter("width", "integer", "Window width in logical pixels.", false),
+            });
+        }, [new Parameter("width", "integer", "Window width in logical pixels.", false),
                 new Parameter("height", "integer", "Window height in logical pixels.", false),
                 new Parameter("samples", "integer", "MSAA sample count: 1, 2, 4 or 8.", false),
                 Flag("vsync", "Wait for the display before presenting.", false),
                 Value("mode", "How the player starts: Windowed, Borderless or Exclusive.", false),
                 new Parameter("frameRateCap", "integer", "Most frames per second, or 0 for no limit.", false),
                 new Parameter("minimumWidth", "integer", "Smallest window width the player can choose, or 0 for none.", false),
-                new Parameter("minimumHeight", "integer", "Smallest window height the player can choose, or 0 for none.", false)]),
+                new Parameter("minimumHeight", "integer", "Smallest window height the player can choose, or 0 for none.", false),
+                Flag("sceneView2D", "Start the editor's scene view in its 2D mode.", false)]),
         Sync("project_layers_set", "Set the names, tags and optional symmetrical collision masks for the 32 project layers.", false, a =>
         {
             var layers = a.GetProperty("settings").Deserialize<ProjectLayers>(Workspace.Json) ?? throw new ArgumentException("Expected layer settings.");
@@ -50,6 +54,7 @@ internal sealed partial class EditorTools(Workspace project)
         .. QualityTools(),
         .. WebTools(),
         .. SpriteTools(),
+        .. SpriteTools2D(),
         .. TilemapTools(),
         Change("node_labels_set", "Set the render layer mask or tag. Use an empty string to clear a tag.", (scene, a) =>
         {
@@ -123,7 +128,7 @@ internal sealed partial class EditorTools(Workspace project)
             var scene = project.Load(a.Text("scene")).Name;
             return new { scene, slots = SceneViewBookmarks.Read(project, scene) };
         }, [Scene()]),
-        Sync("scene_view", "Read or set what the editor's scene view shows: a debug view, the App view while editing, and the camera preview. An open editor follows within a quarter of a second.", false, a =>
+        Sync("scene_view", "Read or set what the editor's scene view shows: a debug view, the App view while editing, the camera preview, and the 2D mode with its grids, snapping, sorting layers and physics overlay. An open editor follows within a quarter of a second.", false, a =>
         {
             var file = new SceneViewFile(project);
             var saved = file.Read();
@@ -138,14 +143,30 @@ internal sealed partial class EditorTools(Workspace project)
                 PreviewWidth = a.Number("previewWidth") is not { } width ? saved.PreviewWidth
                     : width is >= SceneViewState.MinimumPreviewWidth and <= SceneViewState.MaximumPreviewWidth ? width
                     : throw new ArgumentException($"previewWidth goes from {SceneViewState.MinimumPreviewWidth} to {SceneViewState.MaximumPreviewWidth}."),
+                Mode2D = (a.TryGetProperty("mode2D", out var on) && on.ValueKind is JsonValueKind.True or JsonValueKind.False ? on.GetBoolean() ? "on" : "off" : a.TextOrNull("mode2D")) is not { } mode ? saved.Mode2D : mode.ToLowerInvariant() switch
+                {
+                    "on" => true, "off" => false, "project" => null, _ => throw new ArgumentException("mode2D is On, Off or Project."),
+                },
+                PixelsPerUnit = a.Number("pixelsPerUnit") is not { } density ? saved.PixelsPerUnit
+                    : density == 0 ? null : density is > 0 and < 100000 ? density : throw new ArgumentException("pixelsPerUnit is a positive number, or 0 to follow the scene."),
+                Snap2D = Choice(a, "snap2D", saved.Snap2D), PixelGrid = a.Flag("pixelGrid") ?? saved.PixelGrid, TileGrid = a.Flag("tileGrid") ?? saved.TileGrid,
+                SortingLabels = a.Flag("sortingLabels") ?? saved.SortingLabels, Physics2D = a.Flag("physics2D") ?? saved.Physics2D,
+                HiddenLayers = SortingNames(a, "hiddenLayers", saved.HiddenLayers), LockedLayers = SortingNames(a, "lockedLayers", saved.LockedLayers),
             };
             if (state != saved) file.Write(state);
-            return new { sceneView = state, debugViews = Enum.GetNames<DebugView>() };
+            return new { sceneView = state, mode2D = state.Mode2D ?? project.Settings.SceneView2D ?? false, sortingLayers = (project.Settings.Layers ?? ProjectLayers.Default).Sorting().Names, debugViews = Enum.GetNames<DebugView>() };
         }, [Value("debugView", $"One of {DebugViews.Names}.", false),
             Flag("appView", "Show the App view, with the main camera's picture, beside the scene view while editing.", false),
             Flag("cameraPreview", "Show the selected camera's picture in the corner of the scene view.", false),
             Value("pinnedCamera", "UUID of the camera node whose preview stays when the selection changes. Empty unpins it.", false),
-            new Parameter("previewWidth", "number", "Width of the camera preview in points.", false)]),
+            new Parameter("previewWidth", "number", "Width of the camera preview in points.", false),
+            Value("mode2D", "On, Off or Project: an orthographic view locked to the XY plane. Project follows project_configure sceneView2D.", false),
+            new Parameter("pixelsPerUnit", "number", "Pixels per unit of the 2D zoom and pixel grid. 0 follows the sprites of the scene.", false),
+            Value("snap2D", "What moves and points snap to in the 2D mode: None, Pixel or Tile.", false),
+            Flag("pixelGrid", "Draw the image pixels when zoomed in.", false), Flag("tileGrid", "Draw the cells of the tilemap.", false),
+            Flag("sortingLabels", "Show sorting layers and orders in the hierarchy.", false), Flag("physics2D", "Draw 2D bodies, joints and contacts over the scene view.", false),
+            new Parameter("hiddenLayers", "array", "Sorting layers the scene view does not draw. An empty list shows all.", false, ElementType: "string"),
+            new Parameter("lockedLayers", "array", "Sorting layers a click does not select. An empty list unlocks all.", false, ElementType: "string")]),
         Change("node_reparent", "Move a node in the hierarchy while preserving its local transform.", (scene, a) =>
             SceneEditing.Describe(SceneEditing.Reparent(scene, a.Id("nodeId"), a.IdOrNull("parentId"))),
             [NodeId(), Parent()]),
@@ -164,6 +185,7 @@ internal sealed partial class EditorTools(Workspace project)
         .. PresentationTools(),
         .. CameraTools(),
         .. ComponentTools(),
+        .. ColliderTools(),
         .. TerrainTools(),
         .. SurfaceTools(),
         Change("physics_2d_set", "Set the scene's gravity for Rigid body 2D and Character 2D objects, and return it.", (scene, args) =>
@@ -243,6 +265,8 @@ internal sealed partial class EditorTools(Workspace project)
             files = Assets.ListFiles(), models = Assets.ListModels(), images = Assets.ListImages(),
             videos = Assets.ListFiles().Where(ProjectAssets.IsVideo).ToArray(),
             audio = Assets.ListAudio(), materials = Assets.ListMaterials(), prefabs = Assets.ListPrefabs(), presets = Assets.ListPresets(),
+            shaders = Assets.ListShaders(),
+            lightProfiles = LightProfile.BuiltInKeys.Concat(Assets.ListLightProfiles()).ToArray(),
         }),
         Sync("asset_import", "Import a glTF, GLB or OBJ model into Assets.", false, a =>
         {
@@ -259,6 +283,14 @@ internal sealed partial class EditorTools(Workspace project)
             using var locked = project.Lock();
             return new { asset = Assets.ImportAudio(a.Text("source"), a.TextOrNull("name")) };
         }, [Value("source", "Local path to a mono or stereo WAV file."), Value("name", "Asset name without extension.", false)]),
+        Sync("asset_import_light_profile", "Validate and copy an IES (LM-63) photometric file into Assets, for the profile of point and spot lights.", false, a =>
+        {
+            using var locked = project.Lock();
+            return new { asset = Assets.ImportLightProfile(a.Text("source"), a.TextOrNull("name")) };
+        }, [Value("source", "Local path to an .ies file."), Value("name", "Asset name without extension.", false)]),
+        Sync("light_profile_read", "Read a light profile: its luminaire, candela peak, lumens, beam and field angles, and header keywords.", true, a =>
+            LightProfileEditing.Describe(Assets.ReadLightProfile(a.Text("asset"))),
+            [Value("asset", "Path of an .ies file relative to Assets, or a built-in key such as builtin:NarrowSpot.")]),
         Sync("asset_model_inspect", "Read imported model contents, including skeletons and animation clip indices.", true, a =>
         {
             var model = Assets.Read(a.Text("asset"));
@@ -292,7 +324,7 @@ internal sealed partial class EditorTools(Workspace project)
             return new { file, source, revision = Workspace.Revision(source) };
         },
             [Value("file", ScriptFile)]),
-        Sync("script_write", "Write C# source under Assets. Existing files require overwrite=true.", false, a =>
+        Sync("script_write", "Write C# source under Assets, or a test of the game under Tests. Existing files require overwrite=true.", false, a =>
         {
             var file = a.Text("file");
             var revision = Scripts.Write(file, a.Text("source"), a.Flag("overwrite") ?? false, a.TextOrNull("expectedRevision"));
@@ -309,6 +341,7 @@ internal sealed partial class EditorTools(Workspace project)
         }),
         .. ScriptFieldTools(),
         .. ProblemOperations(),
+        .. TestOperations(),
         Change("script_bind", "Attach or detach a compiled Behaviour type on a node.", (scene, a) =>
             SceneEditing.Describe(SceneEditing.Bind(scene, a.Id("nodeId"), a.Text("type"), a.Flag("attached") ?? true)),
             [NodeId(), Value("type", "Fully qualified C# type, e.g. MyGame.Rotate. The namespace is the scriptNamespace of the project settings, or Scripts without one."), Flag("attached", "False detaches the behaviour.", false)]),
@@ -353,15 +386,26 @@ internal sealed partial class EditorTools(Workspace project)
             (a, token) => RenderCapture.BakeReflections(project, a.Text("scene"), a.TextOrNull("expectedRevision"), a.Flag("validation") ?? false, token),
             [Scene(), Flag("validation", "Enable Vulkan validation layers when available.", false),
                 Value("expectedRevision", "Apply only to this revision from scene_inspect.", false)]),
-        Async("render_capture", "Capture a PNG from the game or the editor at a deterministic frame. Requires a Vulkan display.", false,
+        Async("render_capture", "Capture a PNG from the game or the editor at a deterministic frame, from the game's camera or from views of your own: a position, a scene camera, "
+            + "or the angles around the whole scene or chosen nodes. Your own views show the scene without the game's UI, and never move the editor's scene view. Requires a Vulkan display.", false,
             (a, token) => RenderCapture.Run(project, a.TextOrNull("scene"), a.Text("output"), a.Index("frames") ?? 12,
                 a.Flag("editor") ?? false, a.Flag("validation") ?? false, token, a.Strings("additive"),
-                a.TextOrNull("debugView") is { } debugView ? DebugViews.Parse(debugView) : null),
+                a.TextOrNull("debugView") is { } debugView ? DebugViews.Parse(debugView) : null,
+                new(Place(a, "cameraPosition"), Place(a, "cameraTarget"), a.Strings("nodes"), a.TextOrNull("camera"), a.Strings("angles"),
+                    a.Flag("contactSheet") ?? false, a.Flag("labels") ?? false, a.Flag("isolate") ?? false)),
             [Value("output", "New .png path, absolute or relative to this project."), Scene(required: false), Additive(),
                 new Parameter("frames", "integer", "Deterministic capture frame from 1 to 600.", false),
                 Value("debugView", $"What to show in place of the lit picture: {DebugViews.Names}. Lit overrides one that a script sets. With editor, only the scene view shows it.", false),
+                Vector("cameraPosition", "World position of the camera. Needs cameraTarget or nodes.", false),
+                Vector("cameraTarget", "World point the camera at cameraPosition looks at. Defaults to the centre of nodes.", false),
+                new Parameter("nodes", "array", "UUIDs or names of nodes to frame, such as the selection. Alone they give the perspective angle.", false, ElementType: "string"),
+                Value("camera", "UUID or name of a node with a Camera or Virtual camera to look through.", false),
+                new Parameter("angles", "array", $"Views around nodes, or around the whole scene: {CaptureView.Angles}. Several views give a file each, named like output with the view added.", false, ElementType: "string"),
+                Flag("contactSheet", "Put every view in one picture, each with its name.", false),
+                Flag("labels", "Draw the names and bounds of the objects on the picture, and return them.", false),
+                Flag("isolate", "Draw only nodes, in the scene's light.", false),
                 Flag("editor", "Include the editor UI.", false), Flag("validation", "Enable Vulkan validation layers when available.", false),
-                Flag("includeImage", "Attach the PNG to the MCP reply when it is at most 8 MiB.", false)]),
+                Flag("includeImage", "Attach every picture of at most 8 MiB to the MCP reply.", false)]),
     ];
 
     public Tool[] Schemas() => Catalog.Select(operation => operation.Schema).ToArray();
@@ -400,9 +444,9 @@ internal sealed partial class EditorTools(Workspace project)
                         var value = await Execute(input.Name, arguments, token);
                         var result = JsonSerializer.SerializeToElement(value, Workspace.Json);
                         List<ContentBlock> content = [new TextContentBlock { Text = result.GetRawText() }];
-                        if (value is RenderCaptureResult capture && arguments.Flag("includeImage") == true
-                            && new FileInfo(capture.Output).Length <= 8 * 1024 * 1024)
-                            content.Add(ImageContentBlock.FromBytes(await File.ReadAllBytesAsync(capture.Output, token), "image/png"));
+                        if (value is RenderCaptureResult capture && arguments.Flag("includeImage") == true)
+                            foreach (var image in capture.Images.Where(image => new FileInfo(image.Output).Length <= 8 * 1024 * 1024))
+                                content.Add(ImageContentBlock.FromBytes(await File.ReadAllBytesAsync(image.Output, token), "image/png"));
                         return new CallToolResult { StructuredContent = result, Content = content };
                     }
                     catch (Exception error) when (error is not OperationCanceledException)
@@ -460,10 +504,19 @@ internal sealed partial class EditorTools(Workspace project)
     private static Parameter Flag(string name, string description, bool required) => new(name, "boolean", description, required);
     private static Parameter Vector(string name, string description, bool required = true, int length = 3) =>
         new(name, "array", description, required, length, "number");
+    private static System.Numerics.Vector3? Place(JsonElement a, string name) => a.Vector(name) is { } value ? SceneEditing.Vector(value, name) : null;
     private static Parameter Scene(bool required = true) => Value("scene", "Scene name without .scene.json, or the Assets path of a prefab.", required);
     private static Parameter NodeId() => Value("nodeId", "Node UUID from scene_inspect.");
     private static Parameter Parent() => Value("parentId", "Parent UUID. Omit for the scene root.", false);
     private static Parameter Additive() => new("additive", "array", "Scene names to load beside the primary scene.", false, ElementType: "string");
+
+    private string[]? SortingNames(JsonElement a, string name, string[]? saved)
+    {
+        if (a.Strings(name) is not { } names) return saved;
+        var layers = (project.Settings.Layers ?? ProjectLayers.Default).Sorting();
+        if (Array.Find(names, each => !layers.Contains(each)) is { } unknown) throw new ArgumentException($"There is no sorting layer '{unknown}'. Choose {string.Join(", ", layers.Names)}.");
+        return names.Length == 0 ? null : [.. names.Distinct()];
+    }
 
     private static object CameraInfo(Camera camera) => new
     {

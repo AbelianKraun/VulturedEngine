@@ -1,15 +1,6 @@
 // Clustered point, spot and rectangular lights, bound in the frame set. The layouts here must match ClusteredLights.cs.
 
-struct Light {
-    vec4 positionRange; // xyz = position, w = range
-    vec4 colorOffset; // rgb = colour, w = spot angle offset
-    vec4 directionScale; // xyz = direction the light travels (rect: its normal), w = spot angle scale (0 for point lights)
-    vec4 extra; // x = kind (0 point or spot, 1 rectangle), y = image layer or -1, z = cube layer or -1, w = rect two-sided
-    vec4 axisA; // spot: cookie x axis / tan(outer angle); rect: right half-extent
-    vec4 axisB; // xyz = spot: cookie y axis / tan(outer angle); rect: up half-extent; w = shadow slot + 1, 0 for none
-};
-
-layout(std430, set = 0, binding = 3) readonly buffer Lights { Light lights[]; };
+#include "lights.glsl"
 layout(std430, set = 0, binding = 4) readonly buffer ClusterRanges { uvec2 clusterRanges[]; }; // x = offset, y = count
 layout(std430, set = 0, binding = 5) readonly buffer ClusterIndices { uint clusterIndices[]; };
 
@@ -89,7 +80,24 @@ float lightAttenuation(Light light, vec3 position, out vec3 L) {
     L = toLight * inversesqrt(max(distanceSquared, 1e-8));
     // Point lights have scale 0 and offset 1, so the cone term is 1.
     float cone = clamp(dot(-L, light.directionScale.xyz) * light.directionScale.w + light.colorOffset.w, 0.0, 1.0);
-    return window * window * cone * cone / max(distanceSquared, 1e-4);
+    if (window * cone <= 0.0) return 0.0;
+    return window * window * cone * cone * lightProfile(light, -L) / max(distanceSquared, 1e-4);
+}
+
+// The light channels of the surface being shaded: the object's own, or those of terrain, vegetation, water and sprites.
+uint lightReceiver() {
+#ifdef VOLUMETRIC_FOG_COMPUTE
+    return frame.lightMasks.z;
+#elif defined(VULTURED_TOON_CONSTANTS) || defined(MATERIAL_LAYERS)
+    return floatBitsToUint(objects.data[instanceIndex].normalRows[2].w);
+#else
+    return frame.lightMasks.y;
+#endif
+}
+
+// The sun's colour, black where its channels leave the surface out.
+vec3 sunLight() {
+    return (frame.lightMasks.x & lightReceiver()) != 0u ? frame.sunColor.rgb : vec3(0.0);
 }
 
 // Spot cookie coordinates for a point: the image is projected through the cone as by a camera with a field of view of
@@ -490,6 +498,7 @@ layout(set = 0, binding = 7) uniform samplerCube prefilteredMap; // GGX-filtered
 layout(set = 0, binding = 8) uniform samplerCube irradianceMap;  // Cosine-weighted radiance / pi
 layout(set = 0, binding = 9) uniform sampler2D brdfLut;          // Split-sum scale (x) and bias (y)
 #include "reflection_probes.glsl"
+#include "caustics.glsl"
 
 // The reflection probes at a position over the sky.
 vec3 reflectedSurroundings(vec3 position, vec3 direction, float roughness) {
@@ -576,7 +585,8 @@ bool matchesRayPrepass(vec3 position) {
 
 float surfaceSunVisibility(vec3 position, vec3 normal, float viewDepth, bool rayShadows) {
 #ifndef SCREEN_PREPASS
-    if (rayShadows) {
+    // Traced shadows see every object, so a sun that leaves some out reads its shadow map.
+    if (rayShadows && frame.lightMasks.w == 0xffffffffu) {
         float visibility = texelFetch(rayShadowVisibility, ivec2(gl_FragCoord.xy), 0).r;
         return mix(visibility, 1.0, smoothstep(0.85 * frame.cascadeSplits.w, frame.cascadeSplits.w, viewDepth));
     }
@@ -880,6 +890,14 @@ uint projectorReceiver() {
 #endif
 }
 
+// Diffuse light, before the albedo, that water below the point mirrors up from the sun.
+vec3 mirroredCaustics(vec3 worldPosition, vec3 N, vec3 sun, float viewDepth) {
+    vec3 mirror;
+    float light = causticReflection(worldPosition, N, sun, mirror);
+    if (light <= 0.0) return vec3(0.0);
+    return sunLight() * (light * sunVisibility(mirror, vec3(0.0, 1.0, 0.0), viewDepth) / 3.14159265);
+}
+
 // The shadowed sun plus the clustered point, spot and rectangular lights at a surface point. N shades the surface;
 // shadowNormal (the geometric normal) offsets the shadow lookup.
 vec3 directLighting(vec3 worldPosition, vec3 N, vec3 shadowNormal, vec3 V, vec3 albedo, float metallic, float roughness, vec4 toon, out vec3 diffuseLight) {
@@ -894,19 +912,23 @@ vec3 directLighting(vec3 worldPosition, vec3 N, vec3 shadowNormal, vec3 V, vec3 
     float visibility = surfaceSunVisibility(worldPosition, shadowNormal, viewDepth, rayShadows) * RELIEF_SUN_VISIBILITY;
     vec3 sun = normalize(-frame.sunDirection.xyz);
     diffuseLight = vec3(0.0);
+    vec3 sunlight = sunLight() * causticSunlight(worldPosition, sun);
     vec3 color;
     if (stylized) {
-        color = shadeToon(albedo, metallic, roughness, N, V, sun, frame.sunColor.rgb, toon) * step(toon.y, visibility);
+        color = shadeToon(albedo, metallic, roughness, N, V, sun, sunlight, toon) * step(toon.y, visibility);
     } else {
-        color = shade(albedo, metallic, roughness, N, V, sun, frame.sunColor.rgb, diffuse) * visibility;
+        color = shade(albedo, metallic, roughness, N, V, sun, sunlight, diffuse) * visibility;
         diffuseLight = diffuse * visibility;
     }
+    color += mirroredCaustics(worldPosition, N, sun, viewDepth) * albedo * (1.0 - metallic);
 
     // Only the lights of this fragment's cluster.
+    uint channels = lightReceiver();
     uvec2 cluster = lightCluster(gl_FragCoord.xy / frame.lightView.xy, viewDepth);
     for (uint i = 0u; i < cluster.y; i++) {
         uint index = clusterIndices[cluster.x + i];
         Light light = lights[index];
+        if ((light.masks.x & channels) == 0u) continue;
         if (light.extra.x > 0.5) {
             vec3 reflected = rectLight(light, worldPosition, N, V, albedo, metallic, roughness, toon, diffuse);
             if (all(lessThanEqual(reflected, vec3(0.0)))) continue;
@@ -965,7 +987,7 @@ vec3 waterPointHighlights(vec3 position, vec3 normal, vec3 view, float roughness
     vec3 color = vec3(0);
     for (uint i = 0u; i < cluster.y; i++) {
         Light light = lights[clusterIndices[cluster.x + i]];
-        if (light.extra.x != 0.0 || light.directionScale.w != 0.0) continue;
+        if (light.extra.x != 0.0 || light.directionScale.w != 0.0 || (light.masks.x & lightReceiver()) == 0u) continue;
         vec3 L;
         float attenuation = lightAttenuation(light, position, L);
         if (attenuation <= 0.0 || dot(normal, L) <= 0.0) continue;
@@ -997,6 +1019,7 @@ int debugLightCount(vec3 position, float viewDepth) {
     uvec2 cluster = lightCluster(gl_FragCoord.xy / frame.lightView.xy, viewDepth);
     for (uint i = 0u; i < cluster.y; i++) {
         Light light = lights[clusterIndices[cluster.x + i]];
+        if ((light.masks.x & lightReceiver()) == 0u) continue;
         vec3 L;
         if (light.extra.x > 0.5) {
             vec3 offset = position - light.positionRange.xyz;
@@ -1100,7 +1123,7 @@ vec3 lightGrassSurface(vec3 position, vec3 normal, vec3 albedo, float occlusion)
     float wrapped = clamp((facing + 0.35) / 1.35, 0.0, 1.0);
     bool rayShadows = frame.rayEffects.x > 0.0 && matchesRayPrepass(position);
     float shadow = surfaceSunVisibility(position, up, depth, rayShadows);
-    vec3 direct = frame.sunColor.rgb * (wrapped * shadow * (1.0 / 3.14159265));
+    vec3 direct = sunLight() * (wrapped * shadow * causticSunlight(position, -frame.sunDirection.xyz) * (1.0 / 3.14159265));
     debugPicture = albedo * (sky + direct);
     return debugPicture;
 }
@@ -1446,14 +1469,16 @@ SurfaceLight lightLayeredSurface(LayeredSurface s, float occlusion) {
     vec3 normal = normalize(surfaceGeometricNormal);
     normal *= dot(normal, sun) < 0.0 ? -1.0 : 1.0;
     bool rayShadows = frame.rayEffects.x > 0.0 && matchesRayPrepass(surfacePosition);
-    SurfaceLight direct = layeredDirect(s, sun, frame.sunColor.rgb * surfaceSunVisibility(surfacePosition, normal, viewDepth, rayShadows) * RELIEF_SUN_VISIBILITY);
+    SurfaceLight direct = layeredDirect(s, sun, sunLight() * causticSunlight(surfacePosition, sun) * surfaceSunVisibility(surfacePosition, normal, viewDepth, rayShadows) * RELIEF_SUN_VISIBILITY);
     total.diffuse += direct.diffuse;
     total.specular += direct.specular;
 
+    uint channels = lightReceiver();
     uvec2 cluster = lightCluster(gl_FragCoord.xy / frame.lightView.xy, viewDepth);
     for (uint i = 0u; i < cluster.y; i++) {
         uint index = clusterIndices[cluster.x + i];
         Light light = lights[index];
+        if ((light.masks.x & channels) == 0u) continue;
         if (light.extra.x > 0.5) {
             float visibilityLocal = localSurfaceVisibility(index, light, surfacePosition, normal,
                 normalize(light.positionRange.xyz - surfacePosition), rayShadows);
@@ -1525,7 +1550,7 @@ void main() {
 #else
     mapSurface(surfacePosition, surfaceGeometricNormal, surfaceUv);
 #endif
-    vec4 base = sampleSurface(albedoTexture) * objects.data[instanceIndex].baseColor;
+    vec4 base = baseSurface(albedoTexture);
     if (base.a < objects.data[instanceIndex].surface.w) discard;
     vec3 mr = sampleSurface(metallicRoughnessTexture).rgb;
     vec3 surfaceAlbedo = base.rgb;

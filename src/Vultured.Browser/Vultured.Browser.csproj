@@ -17,6 +17,7 @@
   <ItemGroup>
     <!-- The LTC table for area lights, as the desktop build embeds it. -->
     <EmbeddedResource Include="../Vultured/Resources/ltc_ggx.bin" LogicalName="ltc_ggx.bin" />
+    <EmbeddedResource Include="../Vultured/LightProfiles/*.ies" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Vultured/Animation/*.cs;../Vultured/Ecs/*.cs;../Vultured/Geometry/*.cs;../Vultured/InputActions/*.cs;../Vultured/PlayerOptions/*.cs;../Vultured/Cameras/*.cs;../Vultured/Saves/*.cs;../Vultured/Splines/*.cs;
@@ -47,6 +48,13 @@
                       ../Vultured/Baking/LightmapBaker.cs" />
     <Compile Include="../Vultured/Physics/PhysicsLayers.cs;
                       ../Vultured/Physics/CharacterOptions.cs;
+                      ../Vultured/Physics/ColliderSettings.cs;
+                      ../Vultured/Physics/ColliderShape.cs;
+                      ../Vultured/Physics/ColliderGeometry.cs;
+                      ../Vultured/Physics/ColliderFit.cs;
+                      ../Vultured/Physics/CompoundShapes.cs;
+                      ../Vultured/Physics/ConvexHull.cs;
+                      ../Vultured/Physics/ConvexDecomposition.cs;
                       ../Vultured/Physics/Vehicles/VehicleMath.cs;
                       ../Vultured/Physics/CollisionMatrix.cs;
                       ../Vultured/Physics/PhysicsJointSettings.cs;
@@ -67,6 +75,9 @@
                       ../Vultured/Cables/*.cs;
                       ../Vultured/Water/WaterSettings.cs;
                       ../Vultured/Water/WaterBody.cs;
+                      ../Vultured/Water/UnderwaterSettings.cs;
+                      ../Vultured/Water/UnderwaterView.cs;
+                      ../Vultured/Water/SceneUnderwater.cs;
                       ../Vultured/Water/WaterSurfaceUniforms.cs;
                       ../Vultured/Water/OceanGrid.cs;
                       ../Vultured/Water/RippleGrid.cs;
@@ -106,6 +117,10 @@
                       ../Vultured/Bc7*.cs;
                       ../Vultured/DisplacementSettings.cs;
                       ../Vultured/ShadingConstants.cs;
+                      ../Vultured/ShaderAsset.cs;
+                      ../Vultured/ShaderParameters.cs;
+                      ../Vultured/ShaderValues.cs;
+                      ../Vultured/WebShader.cs;
                       ../Vultured/ElectricArc.cs;
                       ../Vultured/FogMath.cs;
                       ../Vultured/FogUniforms.cs;
@@ -113,10 +128,15 @@
                       ../Vultured/AppServices.cs;
                       ../Vultured/GamepadActions.cs;
                       ../Vultured/GltfData.cs;
+                      ../Vultured/Models/ModelImportSettings.cs;
+                      ../Vultured/Models/ModelReport.cs;
+                      ../Vultured/Models/ModelVariants.cs;
+                      ../Vultured/AppServices.Models.cs;
                       ../Vultured/InputBindings.cs;
                       ../Vultured/LandscapeSettings.cs;
                       ../Vultured/LightCulling.cs;
                       ../Vultured/LightPacking.cs;
+                      ../Vultured/LightProfile.cs;
                       ../Vultured/IblSchedule.cs;
                       ../Vultured/LightSettings.cs;
                       ../Vultured/Ltc.cs;

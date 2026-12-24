@@ -44,6 +44,9 @@ public sealed record NodeComponents
     public AcousticZoneSettings? AcousticZone { get; init; }
     public VideoSettings? Video { get; init; }
     public BodySettings? Body { get; init; }
+    /// <summary>More shapes of this node's body, or of the nearest one above it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CollidersSettings? Colliders { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RigidBody2DSettings? RigidBody2D { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -320,6 +323,20 @@ public sealed record CharacterSettings
 public sealed record SurfaceSettings
 {
     public SurfaceGraph? Graph { get; init; }
+    /// <summary>
+    /// A custom shader under <c>Assets/</c>, a <c>.shader.glsl</c> file, which draws the material in place of
+    /// <see cref="Graph"/> and the engine's own surface. See docs/SHADERS.md.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Shader { get; init; }
+    /// <summary>Values of the shader's parameters by name; the others keep the parent's, or the shader's default.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ShaderValues? ShaderParameters { get; init => field = value is { Count: > 0 } ? value : null; }
+    /// <summary>What an instance's parents set in the shader's parameters. A material file does not store it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ShaderValues? InheritedShaderParameters { get; init => field = value is { Count: > 0 } ? value : null; }
+    /// <summary>Every value set for the shader, here or in a parent.</summary>
+    internal ShaderValues? AllShaderParameters => ShaderValues.Merge(ShaderParameters, InheritedShaderParameters);
 
     public Vector4 BaseColor { get; init; } = Vector4.One;
     /// <summary>
@@ -338,6 +355,8 @@ public sealed record SurfaceSettings
     internal SurfaceSettings Over(SurfaceSettings parent) => this with
     {
         Graph = Owns(MaterialProperties.Graph) ? Graph : parent.Graph,
+        Shader = Owns(MaterialProperties.Shader) ? Shader : parent.Shader,
+        InheritedShaderParameters = Owns(MaterialProperties.Shader) ? null : parent.AllShaderParameters,
         BaseColor = Owns(MaterialProperties.BaseColor) ? BaseColor : parent.BaseColor,
         Metallic = Owns(MaterialProperties.Metallic) ? Metallic : parent.Metallic,
         Roughness = Owns(MaterialProperties.Roughness) ? Roughness : parent.Roughness,
@@ -379,6 +398,7 @@ public sealed record SurfaceSettings
         ToonRimStrength = Owns(MaterialProperties.ToonRimStrength) ? ToonRimStrength : parent.ToonRimStrength,
         OutlineWidth = Owns(MaterialProperties.OutlineWidth) ? OutlineWidth : parent.OutlineWidth,
         OutlineColor = Owns(MaterialProperties.OutlineColor) ? OutlineColor : parent.OutlineColor,
+        VertexColors = Owns(MaterialProperties.VertexColors) ? VertexColors : parent.VertexColors,
     };
 
     public float Metallic { get; init; }
@@ -430,6 +450,8 @@ public sealed record SurfaceSettings
     public float ToonRimStrength { get; init; } = 0.3f;
     public float OutlineWidth { get; init; }
     public Vector3 OutlineColor { get; init; } = new(0.009f, 0.006f, 0.02f);
+    /// <inheritdoc cref="Material.VertexColors"/>
+    public bool VertexColors { get; init; } = true;
 }
 
 public sealed record ParticleSettings
@@ -515,7 +537,20 @@ public sealed record AudioSourceSettings
 }
 
 public enum BodyMotion { Static, Dynamic, Kinematic }
-public enum BodyShape { Box, Sphere, Capsule, ConvexMesh, TriangleMesh }
+public enum BodyShape
+{
+    Box,
+    Sphere,
+    Capsule,
+    /// <summary>One hull around the mesh: a bowl is filled.</summary>
+    ConvexMesh,
+    /// <summary>The triangles themselves, for static bodies.</summary>
+    TriangleMesh,
+    /// <summary>Several hulls that follow a hollow or branching mesh, for bodies that move. See <see cref="ConvexDecompositionSettings"/>.</summary>
+    ConvexPieces,
+    /// <summary>No shape of the body's own: it is made of the Colliders components of its node and the nodes below.</summary>
+    None,
+}
 
 /// <summary>How a moving body finds what it hits between two fixed steps.</summary>
 public enum CollisionDetection
@@ -550,13 +585,21 @@ public enum BodyAxes
 public sealed record BodySettings
 {
     public BodyMotion Motion { get; init; }
+    /// <summary>The body's own shape. <see cref="CollidersSettings"/> adds more.</summary>
     public BodyShape Shape { get; init; }
+    /// <summary>How <see cref="BodyShape.ConvexPieces"/> splits the mesh; null uses the defaults.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ConvexDecompositionSettings? Decomposition { get; init; }
     public Vector3 BoxSize { get; init; } = Vector3.One;
     public float Radius { get; init; } = 0.5f;
     public float Height { get; init; } = 2;
     public Vector3 Offset { get; init; }
     public Quaternion OffsetRotation { get; init; } = Quaternion.Identity;
+    /// <summary>Kilograms, spread over the volume of the shapes. <see cref="Density"/> replaces it.</summary>
     public float Mass { get; init; } = 1;
+    /// <summary>Kilograms per cubic metre: the mass then follows from the shapes, now and whenever they change. 0 uses <see cref="Mass"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float Density { get; init; }
     public bool IsTrigger { get; init; }
     public int Layer { get; init; }
     public float StaticFriction { get; init; } = 0.6f;

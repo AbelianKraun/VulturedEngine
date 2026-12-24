@@ -20,6 +20,8 @@ public sealed record SceneRuntimeResources
     /// <summary>Opens a sound file to play it while it is decoded. Without it the runtime streams the file at <see cref="AssetPath"/>.</summary>
     internal Func<string, AudioStream>? OpenAudioStream { get; init; }
     public Func<string, Stream>? OpenAsset { get; init; }
+    /// <summary>Where a shader asset is: the file to watch, or how to read it from a package. Without it, the file at <see cref="AssetPath"/>.</summary>
+    internal Func<string, (string Path, Func<string>? Read)>? ShaderSource { get; init; }
     public Func<string, bool, bool, Stream>? OpenTextureAsset { get; init; }
     public Func<string, string> AssetPath { get; init; } = Path.GetFullPath;
     public Func<string, Texture?>? ResolveTexture { get; init; }
@@ -38,6 +40,8 @@ public sealed record SceneRuntimeResources
     /// <summary>The camera shakes of the session. Without it the runtime keeps its own.</summary>
     internal CameraShakes? Shakes { get; init; }
     public Physics.CollisionMatrix? CollisionMatrix { get; init; }
+    /// <summary>Finds the convex hulls of a mesh for <see cref="BodyShape.ConvexPieces"/>. Without it they are made when a body needs them.</summary>
+    public Func<MeshData, ConvexDecompositionSettings?, IReadOnlyList<MeshData>>? SplitConvex { get; init; }
     /// <summary>The session's saves. Without it the runtime keeps its own, in the user's data folder under the window title.</summary>
     internal SaveHost? Saves { get; init; }
 }

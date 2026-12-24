@@ -6,6 +6,20 @@ struct Light {
     extra: vec4f,           // x = kind (0 point or spot, 1 rectangle), y = image layer or -1, z = cube layer or -1, w = rect two-sided
     axis_a: vec4f,          // spot: cookie x axis / tan(outer angle); rect: right half-extent
     axis_b: vec4f,          // spot: cookie y axis / tan(outer angle); rect: up half-extent
+    masks: vec4u,           // x = light channels it shines on, z = profile slot + 1, 0 for none
+    profile_axis: vec4f,    // xyz = where the profile's horizontal angle 0 points
+};
+// Water that throws light patterns (GpuCausticWater in UnderwaterView.cs).
+struct CausticWater {
+    center: vec4f, // xyz = a point of the still surface, w = outline: 0 none, 1 rectangle, 2 ellipse
+    slope: vec4f,  // xy = rise per metre of x and z, z = depth of the water, w = how much long waves bend the light
+    axes: vec4f,   // rows that turn an xz offset from the centre into -1 to 1 across the outline
+    look: vec4f,   // x = contrast, y = depth it fades over, z = contrast above the surface, w = height that fades over
+    waves: array<vec4f, 8>, // xy = wave vector, z = amplitude, w = phase; six small ones, then two long ones
+};
+struct Underwater {
+    count: vec4f,  // x = waters, y = 1 when the camera is in the first one or crosses its surface
+    waters: array<CausticWater, 4>,
 };
 struct Frame {
     view_projection: mat4x4f,
@@ -27,7 +41,9 @@ struct Frame {
     cloud_shape: vec4f,     // coverage, density, slab bottom altitude, slab thickness
     cloud_wind: vec4f,      // xy = wind velocity in m/s, z = seconds
     screen_space: vec4f,    // x = AO strength (0 off), y = reflections on, z = their roughness cutoff, w = 1 in a target view
+    light_masks: vec4u,     // the channels the sun shines on, those of what has no renderer, the fog's, those that cast the sun's shadow
     lights: array<Light, 16>,
+    underwater: Underwater,
 };
 struct DrawData {
     world: mat4x4f,
@@ -35,7 +51,7 @@ struct DrawData {
     base_color: vec4f,
     surface: vec4f,
     emissive_occlusion: vec4f,
-    layers: vec4f, // x = Dynamic layers count, y = the decal receiver mask's bits, z = the surface graph's row (0 none)
+    layers: vec4f, // x = Dynamic layers count, y = the decal receiver mask's bits, z = the surface graph's row (0 none), w = the light channels' bits
     toon: vec4f,    // ramp selector (-1 lit, 0 ramp texture, else bands), sun threshold, specular, rim (ShadingConstants.Toon)
     outline: vec4f, // inverted hull colour and width in pixels
     coat: vec4f,    // clear coat amount and roughness, dielectric F0, 1 on the layered path (ShadingConstants.Coat)
@@ -45,7 +61,7 @@ struct DrawData {
     uv_matrix: vec4f,        // rows of the 2x2 matrix for the mesh's or the projection's uv
     uv_offset: vec4f,        // xy = offset after that matrix, zw = offset of the normal map's uv after normal_uv_matrix
     normal_uv_matrix: vec4f, // rows of the 2x2 matrix from the transformed uv to the normal map's
-    triplanar: vec4f,        // projection (0 mesh uv, 1 world axes, 2 object axes), tiles per metre, blend sharpness
+    triplanar: vec4f,        // projection (0 mesh uv, 1 world axes, 2 object axes), tiles per metre, blend sharpness, 1 without the mesh's vertex colours
 };
 struct VertexData {
     @location(0) position: vec3f,
@@ -54,6 +70,7 @@ struct VertexData {
     @location(3) tangent: vec4f,
     @location(4) joints: vec4u,
     @location(5) weights: vec4f,
+    @location(6) darkening: vec4f, // one minus the vertex colour (Vertex.Color)
 };
 struct Varyings {
     @builtin(position) clip: vec4f,
@@ -62,12 +79,15 @@ struct Varyings {
     @location(2) uv: vec2f,
     @location(3) tangent: vec4f,
     @location(4) layer_uv: vec2f,
+    @location(5) color: vec4f,
 };
 struct ShadowVaryings {
     @builtin(position) clip: vec4f,
     @location(0) uv: vec2f,
     @location(1) position: vec3f,
     @location(2) normal: vec3f,
+    @location(3) tangent: vec4f,
+    @location(4) alpha: f32,
 };
 struct Screen {
     @builtin(position) clip: vec4f,
@@ -94,6 +114,9 @@ struct Fog {
 @group(0) @binding(5) var fog_sampler: sampler;
 @group(0) @binding(6) var light_images: texture_2d_array<f32>;
 @group(0) @binding(7) var light_sampler: sampler;
+// Photometric profiles relative to their peak: 181 rows, one per degree from the light's direction, of 144 columns
+// around it. Two 16-bit values share a word (lights.glsl).
+@group(0) @binding(41) var<storage, read> light_profiles: array<u32>;
 @group(0) @binding(8) var ltc_table: texture_2d_array<f32>;
 @group(0) @binding(9) var ltc_sampler: sampler;
 @group(0) @binding(16) var weather_depth: texture_depth_2d;
@@ -135,6 +158,65 @@ struct LayerData {
 @group(1) @binding(15) var integrated_out: texture_storage_3d<rgba16float, write>;
 
 const PI = 3.14159265;
+
+// What a custom shader's functions read and write, as custom_surface.glsl on desktop.
+struct SurfaceInput {
+    uv: vec2f,
+    worldPosition: vec3f,
+    worldNormal: vec3f,
+    worldTangent: vec4f,
+    viewDirection: vec3f,
+};
+struct SurfaceOutput {
+    albedo: vec3f,
+    normal: vec3f, // in tangent space
+    metallic: f32,
+    roughness: f32,
+    occlusion: f32,
+    emissive: vec3f,
+    alpha: f32,
+};
+struct VertexInput {
+    position: vec3f,
+    normal: vec3f,
+    uv: vec2f,
+    tangent: vec4f,
+};
+// WebShader.Module puts a custom shader in place of the lines between these two, in a module of its own. There webgpu.js
+// also drops the parts marked as the engine's, whose textures' bindings hold the shader's own.
+// CUSTOM_SHADER_BEGIN
+const CUSTOM_SURFACE = false;
+const CUSTOM_UNLIT = false;
+fn custom_surface(i: ptr<function, SurfaceInput>, o: ptr<function, SurfaceOutput>) {}
+fn custom_offset(i: VertexInput) -> vec3f { return vec3f(0); }
+fn custom_uv(i: VertexInput, uv: vec2f) -> vec2f { return uv; }
+// CUSTOM_SHADER_END
+
+// evaluateSurface of custom_surface.glsl: the material's own values, which the shader's surface function then changes.
+fn custom_shading(position: vec3f, normal: vec3f, tangent: vec4f, uv: vec2f) -> SurfaceOutput {
+    let base = sample_surface(albedo_map, albedo_sampler) * instance.base_color;
+    let mr = sample_surface(metallic_roughness_map, metallic_roughness_sampler);
+    var bump = vec3f(0, 0, 1);
+    if instance.surface.w != 0.0 {
+        bump = mapped_bump(textureSampleGrad(normal_map, normal_sampler, mapping_linear(instance.normal_uv_matrix, uv) + instance.uv_offset.zw,
+            mapping_linear(instance.normal_uv_matrix, mapping.dx), mapping_linear(instance.normal_uv_matrix, mapping.dy)));
+    }
+    var i = SurfaceInput(uv, position, direction(normal), tangent, view_direction_from(position));
+    var o = SurfaceOutput(base.rgb, bump, instance.surface.x * mr.b, instance.surface.y * mr.g,
+        mix(1.0, sample_surface(occlusion_map, occlusion_sampler).r, instance.emissive_occlusion.w),
+        instance.emissive_occlusion.rgb * sample_surface(emissive_map, emissive_sampler).rgb, base.a);
+    custom_surface(&i, &o);
+    o.alpha = clamp(o.alpha, 0.0, 1.0);
+    return o;
+}
+
+fn custom_normal(o: SurfaceOutput, n: vec3f, tangent: vec4f) -> vec3f {
+    var t = tangent.xyz - n * dot(n, tangent.xyz);
+    if dot(t, t) < 1e-8 { t = cross(select(vec3f(1, 0, 0), vec3f(0, 1, 0), abs(n.y) < 0.99), n); }
+    t = direction(t);
+    let b = cross(n, t) * select(1.0, -1.0, tangent.w < 0.0);
+    return direction(t * o.normal.x + b * o.normal.y + n * o.normal.z);
+}
 
 // Texture mapping (common.glsl and surface_mapping.glsl). A matrix holds its rows in xy and zw.
 fn mapping_linear(matrix: vec4f, uv: vec2f) -> vec2f {
@@ -263,16 +345,42 @@ fn skinned_normal(skin: mat4x4f, normal: vec3f) -> vec3f {
     return (instance.normals * vec4f(cofactors * normal * orientation, 0)).xyz;
 }
 
+// The vertex as a custom shader's vertex stage reads it: skinned, in object space.
+fn custom_vertex(skin: mat4x4f, input: VertexData) -> VertexInput {
+    let basis = mat3x3f(skin[0].xyz, skin[1].xyz, skin[2].xyz);
+    let cofactors = mat3x3f(cross(basis[1], basis[2]), cross(basis[2], basis[0]), cross(basis[0], basis[1]));
+    return VertexInput((skin * vec4f(input.position, 1)).xyz, direction(cofactors * input.normal), input.uv,
+        vec4f(basis * input.tangent.xyz, input.tangent.w));
+}
+
+fn world_vertex(skin: mat4x4f, input: VertexData) -> vec4f {
+    if CUSTOM_SURFACE {
+        let v = custom_vertex(skin, input);
+        return instance.world * vec4f(v.position + custom_offset(v), 1);
+    }
+    return instance.world * skin * vec4f(input.position, 1);
+}
+
+fn vertex_uv(skin: mat4x4f, input: VertexData) -> vec2f {
+    if CUSTOM_SURFACE { return custom_uv(custom_vertex(skin, input), material_uv(input.uv)); }
+    return material_uv(input.uv);
+}
+
+fn mesh_color(darkening: vec4f) -> vec4f {
+    return select(vec4f(1), 1.0 - darkening, instance.triplanar.w == 0.0);
+}
+
 @vertex fn vertex_main(input: VertexData, @builtin(vertex_index) vertex: u32) -> Varyings {
     let skin = skinning(input);
-    let world = instance.world * skin * vec4f(input.position, 1);
+    let world = world_vertex(skin, input);
     let n = skinned_normal(skin, input.normal);
     let orientation = select(-1.0, 1.0, determinant(mat3x3f(skin[0].xyz, skin[1].xyz, skin[2].xyz)) >= 0);
     let t = (instance.world * skin * vec4f(input.tangent.xyz, 0)).xyz;
     let sign = select(-1.0, 1.0, determinant(instance.world) >= 0);
     var layer_uv = vec2f(0);
     if instance.layers.x > 0.0 { layer_uv = layer_data.uvs[min(vertex, arrayLength(&layer_data.uvs) - 1u)]; }
-    return Varyings(frame.view_projection * world, world.xyz, n, material_uv(input.uv), vec4f(t, input.tangent.w * sign * orientation), layer_uv);
+    return Varyings(frame.view_projection * world, world.xyz, n, vertex_uv(skin, input), vec4f(t, input.tangent.w * sign * orientation), layer_uv,
+        mesh_color(input.darkening));
 }
 
 struct LayeredSurface {
@@ -284,6 +392,7 @@ struct LayeredSurface {
 // Blends each Dynamic layer over the surface by its coverage times its opacity, in order (applyDynamicLayers).
 fn apply_layers(base: LayeredSurface, uv: vec2f) -> LayeredSurface {
     var s = base;
+    //#engine
     let count = u32(instance.layers.x);
     for (var i = 0u; i < count; i++) {
         let tint = layer_data.parameters[1u + 2u * i];
@@ -297,6 +406,7 @@ fn apply_layers(base: LayeredSurface, uv: vec2f) -> LayeredSurface {
         s.roughness = mix(s.roughness, surface.x, weight);
         s.metallic = mix(s.metallic, surface.y, weight);
     }
+    //#end
     return s;
 }
 
@@ -339,8 +449,10 @@ fn surface_graph(base: LayeredSurface, uv: vec2f, uv_dx: vec2f, uv_dy: vec2f) ->
 
 fn shadow_varyings(input: VertexData, projection: mat4x4f) -> ShadowVaryings {
     let skin = skinning(input);
-    let world = instance.world * skin * vec4f(input.position, 1);
-    return ShadowVaryings(projection * world, material_uv(input.uv), world.xyz, skinned_normal(skin, input.normal));
+    let world = world_vertex(skin, input);
+    let sign = select(-1.0, 1.0, determinant(instance.world) >= 0);
+    return ShadowVaryings(projection * world, vertex_uv(skin, input), world.xyz, skinned_normal(skin, input.normal),
+        vec4f((instance.world * skin * vec4f(input.tangent.xyz, 0)).xyz, input.tangent.w * sign), mesh_color(input.darkening).a);
 }
 
 @vertex fn shadow_vertex(input: VertexData) -> ShadowVaryings {
@@ -354,7 +466,12 @@ fn shadow_varyings(input: VertexData, projection: mat4x4f) -> ShadowVaryings {
 
 @fragment fn shadow_fragment(input: ShadowVaryings) {
     map_surface(input.position, input.normal, input.uv, dpdx(input.uv), dpdy(input.uv), dpdx(input.position), dpdy(input.position));
-    let alpha = sample_surface(albedo_map, albedo_sampler).a * instance.base_color.a;
+    var alpha: f32;
+    if CUSTOM_SURFACE {
+        alpha = custom_shading(input.position, input.normal, input.tangent, input.uv).alpha;
+    } else {
+        alpha = sample_surface(albedo_map, albedo_sampler).a * instance.base_color.a * input.alpha;
+    }
     if alpha < instance.surface.z { discard; }
 }
 
@@ -365,11 +482,12 @@ struct HullVaryings {
     @location(0) position: vec3f,
     @location(1) uv: vec2f,
     @location(2) normal: vec3f,
+    @location(3) alpha: f32,
 };
 
 @vertex fn hull_vertex(input: VertexData) -> HullVaryings {
     let skin = skinning(input);
-    let world = instance.world * skin * vec4f(input.position, 1);
+    let world = world_vertex(skin, input);
     let normal = skinned_normal(skin, input.normal);
     var clip = frame.view_projection * world;
     let toward = frame.view_projection * vec4f(normal, 0);
@@ -379,13 +497,13 @@ struct HullVaryings {
     var distance = 0.0;
     if denominator > 1e-6 && clip.w > 0.0 { distance = width * clip.w * clip.w / denominator; }
     clip += distance * toward;
-    return HullVaryings(clip, world.xyz + distance * normal, material_uv(input.uv), normal);
+    return HullVaryings(clip, world.xyz + distance * normal, vertex_uv(skin, input), normal, mesh_color(input.darkening).a);
 }
 
 @fragment fn hull_fragment(input: HullVaryings) -> @location(0) vec4f {
     if shows_data() { discard; }
     map_surface(input.position, input.normal, input.uv, dpdx(input.uv), dpdy(input.uv), dpdx(input.position), dpdy(input.position));
-    let alpha = sample_surface(albedo_map, albedo_sampler).a * instance.base_color.a;
+    let alpha = sample_surface(albedo_map, albedo_sampler).a * instance.base_color.a * input.alpha;
     if alpha < instance.surface.z { discard; }
     let view_depth = clip_view_depth(frame.view_projection * vec4f(input.position, 1));
     return vec4f(apply_fog(instance.outline.rgb, input.clip.xy, view_depth), 1);
@@ -414,7 +532,36 @@ fn shade(n: vec3f, v: vec3f, l: vec3f, color: vec3f, roughness: f32, metallic: f
     return (diffuse + specular) * nl;
 }
 
-// Inverse-square falloff windowed to reach exactly zero at the range, times the spot cone's smooth edge
+fn light_profile_texel(slot: u32, row: i32, column: i32) -> f32 {
+    let index = u32(row * 144 + column);
+    return f32(extractBits(light_profiles[slot * 13032u + (index >> 1)], (index & 1) * 16, 16)) / 65535.0;
+}
+
+// Share of the light's peak that leaves it along a unit direction. LightProfile.Relative is the CPU reference.
+fn light_profile(light: Light, away: vec3f) -> f32 {
+    if light.masks.z == 0u { return 1.0; }
+    let forward = light.direction_scale.xyz;
+    let axis = light.profile_axis.xyz;
+    let planar = vec2f(dot(away, axis), dot(away, cross(axis, forward)));
+    let around = length(planar);
+    let row = atan2(around, dot(away, forward)) * 57.29577951;
+    let column = select(0.0, fract(atan2(planar.y, planar.x) / 6.28318531) * 144.0, around > 1e-6);
+    let top = clamp(i32(row), 0, 179);
+    let left = min(i32(column), 143);
+    let right = select(left + 1, 0, left == 143);
+    let slot = light.masks.z - 1u;
+    let near = vec2f(light_profile_texel(slot, top, left), light_profile_texel(slot, top, right));
+    let far = vec2f(light_profile_texel(slot, top + 1, left), light_profile_texel(slot, top + 1, right));
+    let between = mix(near, far, row - f32(top));
+    return mix(between.x, between.y, column - f32(left));
+}
+
+// The sun's colour on what takes light on these channels.
+fn sun_on(channels: u32) -> vec3f {
+    return select(vec3f(0), frame.sun_color.rgb, (frame.light_masks.x & channels) != 0u);
+}
+
+// Inverse-square falloff windowed to reach exactly zero at the range, times the spot cone's smooth edge and the profile
 // (lightAttenuation in surface_lighting.glsl).
 fn light_attenuation(light: Light, position: vec3f, to_light: ptr<function, vec3f>) -> f32 {
     let offset = light.position_range.xyz - position;
@@ -425,7 +572,9 @@ fn light_attenuation(light: Light, position: vec3f, to_light: ptr<function, vec3
     *to_light = offset * inverseSqrt(max(distance_squared, 1e-8));
     // Point lights have scale 0 and offset 1, so the cone term is 1.
     let cone = clamp(dot(-*to_light, light.direction_scale.xyz) * light.direction_scale.w + light.color_offset.w, 0.0, 1.0);
-    return window * window * cone * cone / max(distance_squared, 1e-4);
+    let attenuation = window * window * cone * cone / max(distance_squared, 1e-4);
+    if light.masks.z == 0u || attenuation <= 0.0 { return attenuation; }
+    return attenuation * light_profile(light, -*to_light);
 }
 
 // The cookie projected through the cone as by a camera with a field of view of twice the outer angle. Row 0 is the top.
@@ -1223,10 +1372,12 @@ fn ambient_light(position: vec3f, albedo: vec3f, metallic: f32, roughness: f32, 
 // RGB multiplier per band; level zero is fetched so that filtering cannot soften the steps.
 fn toon_diffuse(cosine: f32, bands: f32) -> vec3f {
     let x = clamp(cosine, 0.0, 1.0);
+    //#engine
     if bands == 0.0 {
         let width = i32(textureDimensions(toon_ramp, 0).x);
         return textureLoad(toon_ramp, vec2i(min(i32(x * f32(width)), width - 1), 0), 0).rgb;
     }
+    //#end
     return vec3f(min(floor(x * bands), bands - 1.0) / (bands - 1.0));
 }
 
@@ -1339,7 +1490,11 @@ struct Relief {
 };
 
 fn height_at(uv: vec2f, dx: vec2f, dy: vec2f) -> f32 {
-    return textureSampleGrad(height_map, height_sampler, uv, dx, dy).r;
+    var height = 1.0;
+    //#engine
+    height = textureSampleGrad(height_map, height_sampler, uv, dx, dy).r;
+    //#end
+    return height;
 }
 
 fn parallax(position: vec3f, normal: vec3f, uv: vec2f, dx: vec2f, dy: vec2f, dpdx_world: vec3f, dpdy_world: vec3f) -> Relief {
@@ -1433,10 +1588,11 @@ fn debug_ramp(value: f32) -> vec3f {
     return mix(color, vec3f(0.90, 0.12, 0.10), clamp(t - 3.0, 0.0, 1.0));
 }
 
-fn debug_light_count(position: vec3f) -> i32 {
+fn debug_light_count(position: vec3f, channels: u32) -> i32 {
     var count = 0;
     for (var i = 0u; i < u32(frame.eye_count.w); i++) {
         let light = frame.lights[i];
+        if (light.masks.x & channels) == 0u { continue; }
         if light.extra.x > 0.5 {
             let delta = position - light.position_range.xyz;
             let lit = light.extra.w > 0.5 || dot(delta, light.direction_scale.xyz) > 0.0;
@@ -1449,7 +1605,7 @@ fn debug_light_count(position: vec3f) -> i32 {
     return count;
 }
 
-fn debug_surface(position: vec3f, n: vec3f, albedo: vec3f, metallic: f32, roughness: f32, occlusion: f32, pixel: vec2f) -> vec4f {
+fn debug_surface(position: vec3f, n: vec3f, albedo: vec3f, metallic: f32, roughness: f32, occlusion: f32, pixel: vec2f, channels: u32) -> vec4f {
     switch debug_view() {
         case DEBUG_UNLIT: { return vec4f(albedo, 1); }
         case DEBUG_NORMALS: { return debug_display(n * 0.5 + 0.5); }
@@ -1467,11 +1623,101 @@ fn debug_surface(position: vec3f, n: vec3f, albedo: vec3f, metallic: f32, roughn
             return debug_display(vec3f(log(max(depth / frame.view.z, 1.0)) / log(max(far / frame.view.z, 1.001))));
         }
         default: {
-            let count = debug_light_count(position);
+            let count = debug_light_count(position, channels);
             if count == 0 { return debug_display(vec3f(0.08, 0.09, 0.12)); }
             return debug_display(debug_ramp(f32(count - 1) / 7.0));
         }
     }
+}
+
+// The light patterns water throws, as caustics.glsl computes them on desktop.
+const WATER_IOR = 1.333;
+const SMALL_WAVES = 6;
+
+fn caustic_pattern(index: u32, p: vec2f, focus: f32) -> f32 {
+    var entry = p;
+    var hessian = vec3f(0); // xx, zz, xz
+    for (var i = 0; i < 3; i++) {
+        var slope = vec2f(0);
+        hessian = vec3f(0);
+        for (var j = 0; j < SMALL_WAVES; j++) {
+            let wave = frame.underwater.waters[index].waves[j];
+            let phase = dot(wave.xy, entry) + wave.w;
+            slope += wave.xy * (wave.z * cos(phase));
+            hessian -= vec3f(wave.xy * wave.xy, wave.x * wave.y) * (wave.z * sin(phase));
+        }
+        if i < 2 { entry = p + focus * slope; }
+    }
+    let area = (1.0 - focus * hessian.x) * (1.0 - focus * hessian.y) - focus * focus * hessian.z * hessian.z;
+    return inverseSqrt(area * area + 0.04);
+}
+
+// xy = what the long waves bend a ray by per metre of depth, z = metres from the point up to the surface.
+fn caustic_depth(index: u32, position: vec3f) -> vec3f {
+    let center = frame.underwater.waters[index].center;
+    let slope = frame.underwater.waters[index].slope;
+    var level = center.y + dot(slope.xy, position.xz - center.xz);
+    var bend = vec2f(0);
+    for (var i = SMALL_WAVES; i < SMALL_WAVES + 2; i++) {
+        let wave = frame.underwater.waters[index].waves[i];
+        let phase = dot(wave.xy, position.xz) + wave.w;
+        level += wave.z * sin(phase);
+        bend += wave.xy * (wave.z * cos(phase));
+    }
+    return vec3f(bend * slope.w, level - position.y);
+}
+
+fn caustic_inside(index: u32, xz: vec2f) -> bool {
+    let center = frame.underwater.waters[index].center;
+    let axes = frame.underwater.waters[index].axes;
+    if center.w == 0.0 { return true; }
+    let offset = xz - center.xz;
+    let unit = vec2f(dot(axes.xy, offset), dot(axes.zw, offset));
+    return select(max(abs(unit.x), abs(unit.y)), dot(unit, unit), center.w == 2.0) <= 1.0;
+}
+
+// The factor on the sunlight that reaches a point under water. sun = towards the sun.
+fn caustic_sunlight(position: vec3f, sun: vec3f) -> f32 {
+    var light = 1.0;
+    if sun.y <= 0.02 { return light; }
+    let bent = sun.xz / WATER_IOR;
+    let lean = bent / sqrt(max(1.0 - dot(bent, bent), 0.1));
+    for (var i = 0u; i < u32(frame.underwater.count.x); i++) {
+        let look = frame.underwater.waters[i].look;
+        if look.x <= 0.0 { continue; }
+        let swing = caustic_depth(i, position);
+        let depth = swing.z;
+        if depth <= 0.0 || depth > frame.underwater.waters[i].slope.z { continue; }
+        let contrast = look.x * exp(-depth / look.y) * smoothstep(0.0, 0.12, depth);
+        let entry = position.xz + lean * depth;
+        if contrast < 0.003 || !caustic_inside(i, entry) { continue; }
+        let pattern = caustic_pattern(i, entry + swing.xy * min(depth, 8.0), 1.4 * (1.0 - exp(-2.0 * depth)));
+        light *= max(1.0 + contrast * (pattern - 1.0), 0.0);
+    }
+    return light;
+}
+
+// Diffuse light, before the albedo and the sun's colour, that water below the point mirrors up.
+fn mirrored_caustics(position: vec3f, normal: vec3f, sun: vec3f) -> f32 {
+    var light = 0.0;
+    if sun.y <= 0.05 { return light; }
+    let facing = dot(normal, vec3f(sun.x, -sun.y, sun.z));
+    if facing <= 0.0 { return light; }
+    for (var i = 0u; i < u32(frame.underwater.count.x); i++) {
+        let look = frame.underwater.waters[i].look;
+        if look.z <= 0.0 { continue; }
+        let swing = caustic_depth(i, position);
+        let height = -swing.z;
+        let contrast = look.z * exp(-height / look.w);
+        if height <= 0.0 || contrast < 0.003 { continue; }
+        let source = position.xz + sun.xz * (height / sun.y);
+        if !caustic_inside(i, source) { continue; }
+        let pattern = caustic_pattern(i, source - swing.xy * min(height, 4.0), 1.4 * (1.0 - exp(-2.0 * height)));
+        let fresnel = 0.10 + 0.90 * pow(1.0 - sun.y, 5.0);
+        light += contrast * fresnel * facing * max(pattern - 0.45, 0.0) * smoothstep(0.0, 0.1, height)
+            * sun_visibility(vec3f(source.x, position.y - height + 0.05, source.y)) / PI;
+    }
+    return light;
 }
 
 @fragment fn fragment_main(input: Varyings) -> @location(0) vec4f {
@@ -1483,18 +1729,29 @@ fn debug_surface(position: vec3f, n: vec3f, albedo: vec3f, metallic: f32, roughn
     let relief = parallax(input.position, input.normal, input.uv, uv_dx, uv_dy, dpdx_world, dpdy_world);
     let uv = relief.uv;
     map_surface(input.position, input.normal, uv, uv_dx, uv_dy, dpdx_world, dpdy_world);
-    let albedo = sample_surface(albedo_map, albedo_sampler) * instance.base_color;
+    var albedo = sample_surface(albedo_map, albedo_sampler) * instance.base_color * input.color;
     let mr = sample_surface(metallic_roughness_map, metallic_roughness_sampler).gb;
-    let ao = sample_surface(occlusion_map, occlusion_sampler).r;
-    let emissive = sample_surface(emissive_map, emissive_sampler).rgb * instance.emissive_occlusion.rgb;
+    // Occlusion is baked ambient shadowing, so it dims the environment only, as on desktop.
+    var occlusion = mix(1.0, sample_surface(occlusion_map, occlusion_sampler).r, instance.emissive_occlusion.w);
+    var emissive = sample_surface(emissive_map, emissive_sampler).rgb * instance.emissive_occlusion.rgb;
     // Layer textures sample with derivatives too.
-    let layered = apply_layers(surface_graph(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
+    var layered = apply_layers(surface_graph(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
         clamp(instance.surface.y * mr.x, 0.045, 1.0)), uv, uv_dx, uv_dy), input.layer_uv);
-    if instance.surface.z == -2.0 { return albedo; }
+    let geometric_normal = direction(input.normal);
+    var n: vec3f;
+    if CUSTOM_SURFACE {
+        let custom = custom_shading(input.position, input.normal, input.tangent, uv);
+        albedo = vec4f(custom.albedo, custom.alpha);
+        occlusion = clamp(custom.occlusion, 0.0, 1.0);
+        emissive = custom.emissive;
+        layered = LayeredSurface(custom.albedo, clamp(custom.metallic, 0.0, 1.0), clamp(custom.roughness, 0.045, 1.0));
+        n = custom_normal(custom, geometric_normal, input.tangent);
+    } else {
+        if instance.surface.z == -2.0 { return albedo; }
+        n = mapped_normal(geometric_normal, input.tangent);
+    }
     if albedo.a < instance.surface.z { discard; }
 
-    let geometric_normal = direction(input.normal);
-    var n = mapped_normal(geometric_normal, input.tangent);
     let v = view_direction_from(input.position);
     let soaked = apply_decals(input.position, geometric_normal, bitcast<u32>(instance.layers.y), input.clip.xy,
         dpdx_world, dpdy_world, WeatheredSurface(n, layered.albedo, layered.metallic, max(layered.roughness, 0.045)));
@@ -1503,7 +1760,11 @@ fn debug_surface(position: vec3f, n: vec3f, albedo: vec3f, metallic: f32, roughn
     if shows_data() {
         let glow = select(vec3f(0), emissive, debug_view() == DEBUG_UNLIT);
         return vec4f(debug_surface(input.position, n, weathered.albedo + glow, weathered.metallic, weathered.roughness,
-            mix(1.0, ao, instance.emissive_occlusion.w), input.clip.xy).rgb, albedo.a);
+            occlusion, input.clip.xy, bitcast<u32>(instance.layers.w)).rgb, albedo.a);
+    }
+    if CUSTOM_UNLIT && debug_view() == 0 {
+        let depth = clip_view_depth(frame.view_projection * vec4f(input.position, 1));
+        return vec4f(apply_fog(weathered.albedo + emissive, input.clip.xy, depth), albedo.a);
     }
     let lighting_only = debug_view() == DEBUG_LIGHTING_ONLY;
     let color = select(weathered.albedo, vec3f(0.5), lighting_only);
@@ -1515,8 +1776,6 @@ fn debug_surface(position: vec3f, n: vec3f, albedo: vec3f, metallic: f32, roughn
     // Without a clear coat normal map the coat follows the geometry, as on desktop.
     let coat_n = geometric_normal;
     let view_sheen = sheen_energy(n, v);
-    // Occlusion is baked ambient shadowing, so it dims the environment only, as on desktop.
-    let occlusion = mix(1.0, ao, instance.emissive_occlusion.w);
     var result: vec3f;
     if toon.x >= 0.0 {
         result = toon_ambient(color, n, v, input.clip.xy, occlusion);
@@ -1527,9 +1786,12 @@ fn debug_surface(position: vec3f, n: vec3f, albedo: vec3f, metallic: f32, roughn
     let sun_visibility = shadow(input.position, geometric_normal, sun) * relief.sun;
     // A toon surface takes the sun only where its shadow is lighter than the threshold.
     let sun_light = select(sun_visibility, step(toon.y, sun_visibility), toon.x >= 0.0);
-    result += frame.sun_color.rgb * sun_light * surface_light(n, coat_n, v, sun, color, roughness, metallic, view_sheen);
+    let channels = bitcast<u32>(instance.layers.w);
+    result += sun_on(channels) * (sun_light * caustic_sunlight(input.position, sun)) * surface_light(n, coat_n, v, sun, color, roughness, metallic, view_sheen);
+    result += sun_on(channels) * color * ((1.0 - metallic) * mirrored_caustics(input.position, n, sun));
     for (var i = 0u; i < u32(frame.eye_count.w); i++) {
         let light = frame.lights[i];
+        if (light.masks.x & channels) == 0u { continue; }
         if light.extra.x > 0.5 {
             if !coated {
                 result += rect_light(light, input.position, n, v, color, metallic, roughness, toon);
@@ -1574,13 +1836,21 @@ fn debug_surface(position: vec3f, n: vec3f, albedo: vec3f, metallic: f32, roughn
     let uv_dy = dpdy(input.uv);
     let uv = parallax(input.position, input.normal, input.uv, uv_dx, uv_dy, dpdx_world, dpdy_world).uv;
     map_surface(input.position, input.normal, uv, uv_dx, uv_dy, dpdx_world, dpdy_world);
-    let albedo = sample_surface(albedo_map, albedo_sampler) * instance.base_color;
+    var albedo = sample_surface(albedo_map, albedo_sampler) * instance.base_color * input.color;
     let mr = sample_surface(metallic_roughness_map, metallic_roughness_sampler).gb;
-    let layered = apply_layers(surface_graph(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
+    var layered = apply_layers(surface_graph(LayeredSurface(albedo.rgb, clamp(instance.surface.x * mr.y, 0.0, 1.0),
         clamp(instance.surface.y * mr.x, 0.045, 1.0)), uv, uv_dx, uv_dy), input.layer_uv);
-    if albedo.a < instance.surface.z { discard; }
     let geometric_normal = direction(input.normal);
-    let n = mapped_normal(geometric_normal, input.tangent);
+    var n: vec3f;
+    if CUSTOM_SURFACE {
+        let custom = custom_shading(input.position, input.normal, input.tangent, uv);
+        albedo.a = custom.alpha;
+        layered = LayeredSurface(custom.albedo, clamp(custom.metallic, 0.0, 1.0), clamp(custom.roughness, 0.045, 1.0));
+        n = custom_normal(custom, geometric_normal, input.tangent);
+    } else {
+        n = mapped_normal(geometric_normal, input.tangent);
+    }
+    if albedo.a < instance.surface.z { discard; }
     let soaked = apply_decals(input.position, geometric_normal, bitcast<u32>(instance.layers.y), input.clip.xy,
         dpdx_world, dpdy_world, WeatheredSurface(n, layered.albedo, layered.metallic, max(layered.roughness, 0.045)));
     let weathered = weather_surface(input.position, geometric_normal, soaked);
@@ -2021,7 +2291,7 @@ fn sprite_blended(input: SpriteVaryings, color: vec3f, alpha: f32) -> vec4f {
         if debug_view() == DEBUG_LIGHTING_ONLY { return vec4f(vec3f(0.5), texel.a); }
         let face = direction(cross(input.axis_x.xyz, input.axis_y.xyz));
         let n = select(face, -face, dot(face, view_direction_from(input.position)) < 0.0);
-        return vec4f(debug_surface(input.position, n, texel.rgb, 0.0, 1.0, 1.0, input.clip.xy).rgb, texel.a);
+        return vec4f(debug_surface(input.position, n, texel.rgb, 0.0, 1.0, 1.0, input.clip.xy, frame.light_masks.y).rgb, texel.a);
     }
     return sprite_blended(input, texel.rgb + glow, texel.a);
 }
@@ -2214,7 +2484,7 @@ fn lights_2d(at: vec2f, normal: vec3f, code: i32, pixel: vec2f) -> Light2DSum {
     var face = direction(cross(t, b));
     face = select(face, -face, dot(face, v) < 0.0);
     let n = direction(t * slope.x + b * slope.y + face * sqrt(max(1.0 - dot(slope, slope), 0.01)));
-    if shows_data() { return vec4f(debug_surface(input.position, n, texel.rgb, 0.0, 1.0, 1.0, input.clip.xy).rgb, texel.a); }
+    if shows_data() { return vec4f(debug_surface(input.position, n, texel.rgb, 0.0, 1.0, 1.0, input.clip.xy, frame.light_masks.y).rgb, texel.a); }
     if debug_view() == DEBUG_LIGHTING_ONLY { texel = vec4f(vec3f(0.5), texel.a); }
     let lights = lights_2d(input.position.xy, vec3f(n.xy, abs(n.z)), sprite_code(input) & 4095, input.clip.xy);
     var result = texel.rgb * lights.multiplied + lights.added;
@@ -2223,9 +2493,10 @@ fn lights_2d(at: vec2f, normal: vec3f, code: i32, pixel: vec2f) -> Light2DSum {
     if lights2d.header.y == 0u {
         let sun = direction(-frame.sun_direction.xyz);
         result += environment(input.position, texel.rgb, 0.0, 1.0, n, v, input.clip.xy);
-        result += frame.sun_color.rgb * shadow(input.position, face, sun) * shade(n, v, sun, texel.rgb, 1.0, 0.0);
+        result += sun_on(frame.light_masks.y) * shadow(input.position, face, sun) * shade(n, v, sun, texel.rgb, 1.0, 0.0);
         for (var i = 0u; i < u32(frame.eye_count.w); i++) {
             let light = frame.lights[i];
+            if (light.masks.x & frame.light_masks.y) == 0u { continue; }
             if light.extra.x > 0.5 {
                 result += rect_light(light, input.position, n, v, texel.rgb, 0.0, 1.0, vec4f(-1));
                 continue;
@@ -2255,6 +2526,8 @@ struct Water {
     deep_color: vec4f,  // rgb = deep colour, w = flow distance
     flow: vec4f,        // xy = phase offsets, z = weight of the second layer, w = WaterPreset
     shore: vec4f,       // x = shore blend depth, y = screen reflections, z = rain rings, w = roughness
+    medium: vec4f,      // rgb = extinction in the view under water, w = daylight lost with depth as a share of it
+    view: vec4f,        // x = the camera is 0 outside, 1 at the surface, 2 under it; y = god rays, z = distortion, w = particles
 };
 struct OceanWaves {
     waves: array<vec4f, 8>,
@@ -2459,7 +2732,7 @@ fn water_point_highlights(position: vec3f, normal: vec3f, view: vec3f, roughness
     var color = vec3f(0);
     for (var i = 0u; i < u32(frame.eye_count.w); i++) {
         let light = frame.lights[i];
-        if light.extra.x != 0.0 || light.direction_scale.w != 0.0 { continue; }
+        if (light.masks.x & frame.light_masks.y) == 0u || light.extra.x != 0.0 || light.direction_scale.w != 0.0 { continue; }
         var l: vec3f;
         let attenuation = light_attenuation(light, position, &l);
         if attenuation <= 0.0 || dot(normal, l) <= 0.0 { continue; }
@@ -2516,6 +2789,282 @@ fn toon_water(position: vec3f, uv: vec2f, depth: f32, normal: vec3f, view: vec3f
     return mix(color, vec3f(0.86, 0.97, 0.94), line * 0.9);
 }
 
+// The view under water (underwater.glsl, water_underside.glsl and underwater_view.glsl): light in the water around the
+// camera, the surface seen from below, and the pass over the finished picture. frame.underwater.waters[0] is the water
+// the camera is in.
+fn still_level(xz: vec2f) -> f32 {
+    return frame.underwater.waters[0].center.y + dot(frame.underwater.waters[0].slope.xy, xz - frame.underwater.waters[0].center.xz);
+}
+
+fn depth_under(position: vec3f) -> f32 { return max(still_level(position.xz) - position.y, 0.0); }
+
+fn sun_in_water() -> vec3f {
+    let bent = -frame.sun_direction.xz / WATER_IOR;
+    return vec3f(bent.x, sqrt(max(1.0 - dot(bent, bent), 0.0)), bent.y);
+}
+
+fn daylight_left(depth: f32) -> vec3f { return exp(-water.medium.rgb * (water.medium.w * depth)); }
+
+fn daylight_above() -> vec3f {
+    return textureSampleLevel(irradiance_map, light_sampler, vec3f(0, 1, 0), 0.0).rgb
+        + sun_on(frame.light_masks.y) * (max(-frame.sun_direction.y, 0.0) / PI);
+}
+
+fn scattered_light(origin: vec3f, along: vec3f, reach: f32) -> vec3f {
+    let glow = pow(max(dot(along, sun_in_water()), 0.0), 6.0) * step(1e-3, -frame.sun_direction.y);
+    let extinction = max(water.medium.rgb, vec3f(1e-4));
+    let rate = extinction * (1.0 - water.medium.w * along.y);
+    let x = rate * reach;
+    let thin = abs(x) < vec3f(1e-3);
+    let integral = select((1.0 - exp(-clamp(x, vec3f(-30), vec3f(80)))) / select(rate, vec3f(1), thin), vec3f(reach), thin);
+    return water.deep_color.rgb * daylight_above() * (1.0 + 1.5 * glow) * extinction * daylight_left(depth_under(origin)) * integral;
+}
+
+fn through_water(color: vec3f, origin: vec3f, along: vec3f, reach: f32, depth: f32) -> vec3f {
+    return color * exp(-water.medium.rgb * reach) * daylight_left(depth) + scattered_light(origin, along, reach);
+}
+
+fn inside_screen(uv: vec2f, border: f32) -> f32 {
+    let edge = smoothstep(vec2f(0), vec2f(border), uv) * smoothstep(vec2f(0), vec2f(border), 1.0 - uv);
+    return edge.x * edge.y;
+}
+
+// What a refracted ray meets above the water: the picture where it shows that direction, the environment elsewhere.
+fn above_water(position: vec3f, along: vec3f, light: vec3f) -> vec3f {
+    let sky = reflected_surroundings(position, along, 0.0)
+        + sun_on(frame.light_masks.y) * (12.0 * smoothstep(0.9975, 0.9995, dot(along, light)));
+    var reach = 1000.0;
+    for (var i = 0; i < 3; i++) {
+        let p = position + along * reach;
+        if (frame.view_projection * vec4f(p, 1)).w <= 1e-4 { return sky; }
+        let uv = world_to_screen(p).xy;
+        let weight = inside_screen(uv, 0.08);
+        if weight <= 0.0 { return sky; }
+        let depth = opaque_depth_at(uv);
+        let seen = textureSampleLevel(opaque_color, opaque_sampler, uv, 0.0).rgb;
+        if depth >= 1.0 { return mix(sky, seen, weight); }
+        let hit = screen_to_world(uv, depth);
+        if hit.y < position.y - 0.02 { return sky; }
+        let away = max(dot(hit - position, along), 0.05);
+        if i == 2 || abs(away - reach) < 0.05 * reach { return mix(sky, seen, weight); }
+        reach = away;
+    }
+    return sky;
+}
+
+// What the mirrored ray meets below: the bed where the picture has it, else open water.
+fn mirrored_depths(position: vec3f, along: vec3f) -> vec3f {
+    let reach = min(4.0 / max(min(water.medium.r, min(water.medium.g, water.medium.b)), 0.05), 40.0);
+    var previous = 0.0;
+    for (var i = 1; i <= 16; i++) {
+        let share = f32(i) / 16.0;
+        let t = share * share * reach;
+        let p = position + along * t;
+        if (frame.view_projection * vec4f(p, 1)).w <= frame.view.z { break; }
+        let uv = world_to_screen(p).xy;
+        if any(uv < vec2f(0)) || any(uv > vec2f(1)) { break; }
+        let depth = opaque_depth_at(uv);
+        if depth < 1.0 {
+            let hit = screen_to_world(uv, depth);
+            let behind = distance(p, frame.eye_count.xyz) - distance(hit, frame.eye_count.xyz);
+            if behind > 0.0 && behind < 2.0 * (t - previous) + 0.2 {
+                let found = through_water(textureSampleLevel(opaque_color, opaque_sampler, uv, 0.0).rgb, position, along, t, depth_under(hit));
+                return mix(scattered_light(position, along, 1000.0), found, inside_screen(uv, 0.1));
+            }
+        }
+        previous = t;
+    }
+    return scattered_light(position, along, 1000.0);
+}
+
+// down is the surface's normal at the eye's side.
+fn underside_color(position: vec3f, down: vec3f, view: vec3f, light: vec3f, foam: f32) -> vec3f {
+    var normal = down;
+    var inside = dot(normal, view);
+    if inside < 0.02 {
+        normal = normalize(normal + view * (0.02 - inside));
+        inside = dot(normal, view);
+    }
+    var mirrored = reflect(-view, normal);
+    mirrored = normalize(vec3f(mirrored.x, min(mirrored.y, -0.01), mirrored.z));
+    let sine = WATER_IOR * WATER_IOR * (1.0 - inside * inside);
+    var fresnel = 1.0;
+    var color = vec3f(0);
+    if sine < 1.0 {
+        let outside = sqrt(1.0 - sine);
+        let s = (WATER_IOR * inside - outside) / (WATER_IOR * inside + outside);
+        let p = (WATER_IOR * outside - inside) / (WATER_IOR * outside + inside);
+        fresnel = 0.5 * (s * s + p * p);
+        let leaving = refract(-view, normal, WATER_IOR);
+        color = above_water(position, normalize(vec3f(leaving.x, max(leaving.y, 0.005), leaving.z)), light) * (1.0 - fresnel);
+    }
+    if fresnel > 0.01 { color += mirrored_depths(position, mirrored) * fresnel; }
+    return mix(color, daylight_above() * vec3f(0.30, 0.38, 0.40), foam * 0.7);
+}
+
+// The surface over an XZ point as water_vertex draws it.
+fn drawn_height(xz: vec2f) -> f32 {
+    if water.ripple_grid.w != 0.0 {
+        var p = vec3f(xz.x, still_level(xz), xz.y);
+        if water.ripple_grid.w == 2.0 { p = add_ocean_waves(p, xz, false); }
+        return p.y + ripple_height(xz);
+    }
+    var rest = xz;
+    for (var i = 0; i < 4; i++) { rest += xz - add_ocean_waves(vec3f(rest.x, 0, rest.y), rest, true).xz; }
+    let spacing = 0.5;
+    let cell = floor(rest / spacing) * spacing;
+    var corners: array<vec3f, 4>;
+    for (var i = 0; i < 4; i++) {
+        let corner = cell + spacing * vec2f(f32(i >> 1u), f32(i & 1));
+        corners[i] = add_ocean_waves(vec3f(corner.x, water.origin_time.z, corner.y), corner, true);
+        corners[i].y += ripple_height(corners[i].xz);
+    }
+    let diagonal = corners[2].xz - corners[1].xz;
+    let aside = xz - corners[1].xz;
+    let first = corners[0].xz - corners[1].xz;
+    let lower = (diagonal.x * aside.y - diagonal.y * aside.x) * (diagonal.x * first.y - diagonal.y * first.x) >= 0.0;
+    let a = select(corners[3], corners[0], lower);
+    let ab = corners[1].xz - a.xz;
+    let ac = corners[2].xz - a.xz;
+    let ap = xz - a.xz;
+    let area = ab.x * ac.y - ab.y * ac.x;
+    let u = (ap.x * ac.y - ap.y * ac.x) / area;
+    let v = (ab.x * ap.y - ab.y * ap.x) / area;
+    return a.y + u * (corners[1].y - a.y) + v * (corners[2].y - a.y);
+}
+
+fn outline_exit(origin: vec3f, along: vec3f) -> f32 {
+    let center = frame.underwater.waters[0].center;
+    let axes = frame.underwater.waters[0].axes;
+    if center.w == 0.0 { return 1e6; }
+    let offset = origin.xz - center.xz;
+    let p = vec2f(dot(axes.xy, offset), dot(axes.zw, offset));
+    var d = vec2f(dot(axes.xy, along.xz), dot(axes.zw, along.xz));
+    if center.w == 2.0 {
+        let a = dot(d, d);
+        let b = dot(p, d);
+        if a < 1e-10 { return 1e6; }
+        return max((-b + sqrt(max(b * b - a * (dot(p, p) - 1.0), 0.0))) / a, 0.0);
+    }
+    d = select(d, vec2f(1e-6), abs(d) < vec2f(1e-6));
+    let exits = max((1.0 - p) / d, (-1.0 - p) / d);
+    return max(min(exits.x, exits.y), 0.0);
+}
+
+fn speck_hash(cell: vec3f) -> f32 {
+    var p = fract(cell * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y) * p.z);
+}
+
+fn sun_shafts(origin: vec3f, along: vec3f, far: f32, pixel: vec2f) -> vec3f {
+    let sun = sun_in_water();
+    if -frame.sun_direction.y <= 0.02 { return vec3f(0); }
+    let reach = min(far, 28.0);
+    let jitter = fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715))));
+    var sum = vec3f(0);
+    for (var i = 0; i < 16; i++) {
+        let share = (f32(i) + jitter) / 16.0;
+        let t = share * share * reach;
+        let stride = (2.0 * f32(i) + 1.0) / 256.0 * reach;
+        let p = origin + along * t;
+        let depth = depth_under(p);
+        let entry = p.xz + sun.xz * (depth / sun.y);
+        var gathered = 0.0;
+        for (var j = 0; j < 4; j++) {
+            let wave = frame.underwater.waters[0].waves[j];
+            gathered += sin(dot(wave.xy, entry) * 0.6 + wave.w * select(-1.0, 1.0, j < 2));
+        }
+        gathered = clamp(gathered * 0.25 + 0.42, 0.0, 1.0);
+        gathered *= gathered * gathered * 3.0;
+        if gathered > 0.01 && caustic_inside(0u, entry) {
+            sum += exp(-water.medium.rgb * t) * daylight_left(depth / sun.y) * (gathered * sun_visibility(p) * stride);
+        }
+    }
+    let forward = 0.12 + 0.88 * pow(max(dot(along, sun), 0.0), 5.0);
+    return sun_on(frame.light_masks.y) * water.deep_color.rgb * water.medium.rgb * sum * (3.0 * forward * water.view.y);
+}
+
+fn specks(eye: vec3f, along: vec3f, far: f32) -> vec4f {
+    let size = 0.35;
+    let time = water.origin_time.w;
+    let origin = eye - vec3f(0.05, 0.012, 0.03) * time;
+    let start = origin / size;
+    var cell = floor(start);
+    let safe = select(along, vec3f(1e-5), abs(along) < vec3f(1e-5));
+    let to_next = size / abs(safe);
+    var side = (step(vec3f(0), safe) - fract(start)) * sign(safe) * to_next;
+    var sum = vec4f(0);
+    let pixel = 1.6 / frame.view.y;
+    let reach = min(far, 5.0);
+    for (var i = 0; i < 18; i++) {
+        let seed = speck_hash(cell);
+        if seed < water.view.w * 0.55 {
+            var place = vec3f(speck_hash(cell + 7.1), speck_hash(cell + 13.7), speck_hash(cell + 29.3));
+            place = 0.2 + 0.6 * place + 0.12 * sin(time * (0.3 + 0.4 * place.yzx) + 40.0 * place.zxy);
+            let center = (cell + place) * size - origin;
+            let ahead = dot(center, along);
+            if ahead > 0.15 && ahead < reach {
+                let radius = mix(0.0006, 0.0022, fract(seed * 91.7));
+                let drawn = max(radius, pixel * ahead);
+                var cover = (1.0 - smoothstep(0.35 * drawn, drawn, distance(center, along * ahead))) * (radius * radius) / (drawn * drawn);
+                cover *= smoothstep(0.15, 0.5, ahead) * (1.0 - smoothstep(3.0, 5.0, ahead)) * 0.7;
+                sum += vec4f(exp(-water.medium.rgb * ahead), 1) * cover;
+            }
+        }
+        let next = min(side.x, min(side.y, side.z));
+        if next > reach { break; }
+        let advance = step(side, vec3f(next));
+        side += advance * to_next;
+        cell += advance * sign(safe);
+    }
+    return min(sum, vec4f(1));
+}
+
+// opaque_color and opaque_depth hold copies of the finished picture and its depth with the water surface.
+@fragment fn underwater_fragment(@builtin(position) clip: vec4f) -> @location(0) vec4f {
+    let uv = clip.xy / frame.view.xy;
+    let scene = textureSampleLevel(opaque_color, opaque_sampler, uv, 0.0).rgb;
+    let near = screen_to_world(uv, 0.0);
+    var cover = 1.0;
+    var pixels = 1e4;
+    if water.view.x == 1.0 {
+        let under = drawn_height(near.xz) - near.y;
+        pixels = clamp(under / max(fwidth(under), 1e-7), -1e4, 1e4);
+        cover = clamp(pixels + 0.5, 0.0, 1.0);
+    }
+    let band = 0.007 * frame.view.y;
+    let climb = select(0.0, cos(clamp(pixels / band, -1.0, 1.0) * 1.5707963), abs(pixels) < band);
+    if cover <= 0.0 && climb <= 0.0 { return vec4f(scene, 1); }
+
+    let time = water.origin_time.w;
+    let sway = vec2f(sin(uv.y * 17.0 + time * 1.7) + 0.5 * sin(uv.y * 41.0 - uv.x * 9.0 + time * 2.6),
+        sin(uv.x * 15.0 + time * 1.4) + 0.5 * sin(uv.x * 37.0 + uv.y * 11.0 - time * 2.3));
+    let half_pixel = 0.5 / frame.view.xy;
+    let seen = clamp(uv + sway * (0.0028 * water.view.z * clamp(pixels / 60.0, 0.0, 1.0)), half_pixel, 1.0 - half_pixel);
+    let depth = opaque_depth_at(seen);
+    let origin = screen_to_world(seen, 0.0);
+    let hit = screen_to_world(seen, min(depth, 0.999999));
+    let along = normalize(hit - origin);
+    var reach = select(distance(hit, origin), 1e5, depth >= 1.0);
+    var leaves = outline_exit(origin, along);
+    if depth >= 1.0 && along.y > 1e-4 { leaves = min(leaves, depth_under(origin) / along.y); }
+    let hit_depth = select(depth_under(hit), 0.0, depth >= 1.0 || leaves < reach);
+    reach = min(reach, leaves);
+
+    var color = through_water(textureSampleLevel(opaque_color, opaque_sampler, seen, 0.0).rgb, origin, along, reach, hit_depth);
+    if water.view.y > 0.0 { color += sun_shafts(origin, along, reach, clip.xy); }
+    if water.view.w > 0.0 {
+        let drift = specks(origin, along, reach);
+        color = color * (1.0 - drift.a) + drift.rgb * daylight_above() * daylight_left(depth_under(origin)) * 0.45;
+    }
+    let mixed = mix(scene, color, cover);
+    if climb <= 0.0 { return vec4f(mixed, 1); }
+    let bent = textureSampleLevel(opaque_color, opaque_sampler, clamp(uv + vec2f(0, -climb * 0.03), vec2f(0), vec2f(1)), 0.0).rgb;
+    let lens = mix(bent, color, 0.45) * mix(1.15, 0.55, smoothstep(-1.0, 1.0, pixels / band));
+    return vec4f(mix(mixed, lens, climb * 0.85), 1);
+}
+
 @fragment fn water_fragment(input: WaterVaryings) -> @location(0) vec4f {
     let position = input.world_position;
     // Derivatives and implicit-lod samples need uniform control flow, so every path's normal is taken up front.
@@ -2547,13 +3096,18 @@ fn toon_water(position: vec3f, uv: vec2f, depth: f32, normal: vec3f, view: vec3f
     normal = normalize(normal - vec3f(slope.x, 0, slope.y) * max(normal.y, 0.0));
 
     let view = view_direction_from(position);
-    if dot(normal, view) < 0.0 { normal = -normal; }
     let light = normalize(-frame.sun_direction.xyz);
+    let face = cross(dpdx_world, dpdy_world);
+    // The camera is in this water and sees the surface from below.
+    if water.view.x > 0.0 && !shows_data() && dot(select(face, -face, face.y < 0.0), view) < 0.0 {
+        return vec4f(underside_color(position, select(-normal, normal, normal.y < 0.0), view, light, foam), 1);
+    }
+    if dot(normal, view) < 0.0 { normal = -normal; }
     let pixel_uv = input.clip.xy / frame.view.xy;
     var uv = pixel_uv;
     let depth = opaque_depth_at(uv);
     if shows_data() {
-        return debug_surface(position, normal, water.deep_color.rgb, 0.0, select(0.16, water.shore.w, water.ripple_grid.w == 1.0), 1.0, input.clip.xy);
+        return debug_surface(position, normal, water.deep_color.rgb, 0.0, select(0.16, water.shore.w, water.ripple_grid.w == 1.0), 1.0, input.clip.xy, frame.light_masks.y);
     }
     if stylized {
         let highlights = water_point_highlights(position, normal, view, 0.2, true, dpdx_world, dpdy_world);
@@ -2589,11 +3143,11 @@ fn toon_water(position: vec3f, uv: vec2f, depth: f32, normal: vec3f, view: vec3f
     let transmission = exp(-max(water.absorption.rgb, vec3f(0)) * thickness);
     let refracted = mix(water.deep_color.rgb, textureSampleLevel(opaque_color, opaque_sampler, uv, 0.0).rgb, transmission);
     var color = mix(refracted, reflected, fresnel);
-    color += frame.sun_color.rgb * sun * water_specular(normal, view, light, roughness);
+    color += sun_on(frame.light_masks.y) * sun * water_specular(normal, view, light, roughness);
     color += water_point_highlights(position, normal, view, roughness, false, dpdx_world, dpdy_world);
     let backlight = pow(max(dot(light, -view), 0.0), 3.0) * max(light.y, 0.0);
-    color += (1.0 - fresnel) * smoothstep(0.25, 1.5, crest) * backlight * water.deep_color.rgb * (0.55 + 0.2 * frame.sun_color.rgb);
-    let foam_light = 0.52 * frame.horizon.rgb + 0.25 + 0.17 * frame.sun_color.rgb * max(dot(normal, light), 0.0);
+    color += (1.0 - fresnel) * smoothstep(0.25, 1.5, crest) * backlight * water.deep_color.rgb * (0.55 + 0.2 * sun_on(frame.light_masks.y));
+    let foam_light = 0.52 * frame.horizon.rgb + 0.25 + 0.17 * sun_on(frame.light_masks.y) * max(dot(normal, light), 0.0);
     color = mix(color, vec3f(0.80, 0.91, 0.94) * foam_light, foam * 0.85);
     // Thin water at the edge lets the ground beneath show through, so the waterline follows the level.
     if shaped && water.shore.x > 0.0 && depth < 1.0 {
@@ -2972,7 +3526,7 @@ fn incident_sky(p: vec3f, ray_direction: vec3f) -> vec3f {
     let ambient = 0.5 * (textureSampleLevel(irradiance_map, light_sampler, vec3f(0, 1, 0), 0.0).rgb
         + textureSampleLevel(irradiance_map, light_sampler, vec3f(0, -1, 0), 0.0).rgb);
     let to_sun = direction(-frame.sun_direction.xyz);
-    return ambient + frame.sun_color.rgb * phase(dot(ray_direction, to_sun)) * sun_visibility(p);
+    return ambient + sun_on(frame.light_masks.z) * phase(dot(ray_direction, to_sun)) * sun_visibility(p);
 }
 
 // Spot lights use fixed quadrature points on the froxel's centre ray, so a narrow cone never slips between samples.
@@ -2998,7 +3552,7 @@ fn scattering_at(p: vec3f, ray_direction: vec3f, extinction: f32, center_ray: Fo
     // The web frame has no light clusters: every light of the frame is tested against the froxel.
     for (var i = 0u; i < u32(frame.eye_count.w); i++) {
         let light = frame.lights[i];
-        if light.extra.x > 0.5 { continue; }
+        if light.extra.x > 0.5 || (light.masks.x & frame.light_masks.z) == 0u { continue; }
         if light.direction_scale.w > 0.0 {
             spots += spot_scattering(light, center_ray, slice);
         } else if extinction > 0.0 {

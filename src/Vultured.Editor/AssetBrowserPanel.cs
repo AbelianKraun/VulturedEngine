@@ -262,13 +262,14 @@ internal sealed partial class EditorApp
         var visible = ImGui.IsRectVisible(new Vector2((view.IsList ? 36 : view.TileSize + 24) * Scale));
         var preview = visible ? Preview(asset) : null;
         var name = GitBadge(_assets.TextureFile(asset)) + DisplayName(label);
+        var selected = asset == _selectedAsset || _selectedImages.Contains(asset);
         var clicked = view.IsList
-            ? EditorWidgets.IconSelectionRow(AssetIcon(asset), name, asset == _selectedAsset,
+            ? EditorWidgets.IconSelectionRow(AssetIcon(asset), name, selected,
                 ImGuiSelectableFlags.AllowDoubleClick, height: 32, thumbnail: true, preview: preview)
-            : EditorWidgets.AssetTile(AssetIcon(asset), name, view.TileSize, asset == _selectedAsset, ImGuiSelectableFlags.AllowDoubleClick, preview);
+            : EditorWidgets.AssetTile(AssetIcon(asset), name, view.TileSize, selected, ImGuiSelectableFlags.AllowDoubleClick, preview);
         DragAssetSource(asset);
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort) && !ImGui.IsMouseDragging(ImGuiMouseButton.Left)) EditorWidgets.SetTooltip(asset);
-        if (clicked)
+        if (clicked && !SelectMoreImages(asset))
             Try(() =>
             {
                 SelectAsset(asset);
@@ -450,6 +451,7 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsInputMap(asset)) return EditorIcon.Keyboard;
         if (ProjectAssets.IsTileset(asset)) return EditorIcon.BrickWall;
         if (ProjectAssets.IsSurfaceType(asset)) return EditorIcon.Layers;
+        if (ProjectAssets.IsLightProfile(asset) || LightProfile.IsBuiltIn(asset)) return EditorIcon.Lightbulb;
         if (ProjectAssets.IsPreset(asset)) return EditorIcon.Settings;
         if (ProjectAssets.IsSkybox(asset)) return EditorIcon.Mountain;
         if (ProjectAssets.IsImage(asset)) return EditorIcon.Image;
@@ -457,7 +459,7 @@ internal sealed partial class EditorApp
         {
             ".wav" or ".ogg" or ".mp3" or ".flac" or ".opus" or ".m4a" => EditorIcon.Volume2,
             ".mp4" or ".webm" or ".mov" or ".mkv" => EditorIcon.Film,
-            ".cs" or ".glsl" or ".vert" or ".frag" or ".comp" => EditorIcon.FileCode,
+            ".cs" or ".glsl" or ".vert" or ".frag" or ".comp" or ".wgsl" => EditorIcon.FileCode,
             ".json" => EditorIcon.FileJson,
             _ => EditorIcon.File,
         };
@@ -488,6 +490,9 @@ internal sealed partial class EditorApp
                 _assets.WriteMaterial(key, new SurfaceSettings(), overwrite: false);
                 return key;
             });
+        if (EditorWidgets.Toolbar(EditorIcon.FileCode, "Shader", enabled: valid))
+            CreateAsset(name => _assets.CreateShader(ProjectAssets.InFolder(_assetFolder, name + ShaderAsset.Extension)));
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("A GLSL surface function for materials, with its WGSL twin for the browser.");
         if (EditorWidgets.Toolbar(EditorIcon.Keyboard, "Input actions", enabled: valid))
             CreateAsset(name =>
             {
@@ -652,11 +657,19 @@ internal sealed partial class EditorApp
         _assetFile = "";
     });
 
+    /// <summary>Imports a file. A model is shown in the import dialog first.</summary>
     private void ImportOneFile(string source)
+    {
+        if (!ProjectAssets.IsModel(source)) ImportFileNow(source);
+        else if (File.Exists(source)) _modelImports.Enqueue(Path.GetFullPath(source));
+        else throw new FileNotFoundException($"The file '{source}' was not found.");
+    }
+
+    private void ImportFileNow(string source, ModelImportSettings? model = null)
     {
         string key;
         var folder = _assetFolder;
-        using (_project.Lock()) key = _assets.ImportFile(source, folder);
+        using (_project.Lock()) key = _assets.ImportFile(source, folder, model: model);
         RefreshLists();
         OpenAssetFolder(folder);
         SelectAsset(key);
@@ -747,13 +760,15 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsPreset(key)) DrawPresetAsset(key);
         ImGui.EndGroup();
 
+        if (ProjectAssets.IsShaderAsset(key)) DrawShaderAsset(key);
         if (_materialDraft is { } material) DrawMaterialAsset(key, material);
         if (_inputMapDraft is not null) DrawInputMap(key);
         if (_atlasDraft is not null) DrawAtlas(key);
         if (_tilesetDraft is not null) DrawTileset(key);
         if (_surfaceTypeDraft is not null) DrawSurfaceType(key);
         if (_importDraft is not { } settings) return;
-        EditorWidgets.Section(EditorIcon.Settings, "Import settings");
+        if (ProjectAssets.IsModel(key)) DrawModelAsset(key);
+        else EditorWidgets.Section(EditorIcon.Settings, "Import settings");
         if (ProjectAssets.IsRasterImage(key))
         {
             var choice = settings.Srgb switch { null => 0, true => 1, false => 2 };
@@ -797,7 +812,7 @@ internal sealed partial class EditorApp
                 {
                     Srgb = _importDraft!.Srgb, Lossless = _importDraft.Lossless, NormalMap = _importDraft.NormalMap,
                     Filter = _importDraft.Filter, Wrap = _importDraft.Wrap, Mipmaps = _importDraft.Mipmaps, WebMaxSize = _importDraft.WebMaxSize,
-                    Sprites = _importDraft.Sprites,
+                    Sprites = _importDraft.Sprites, Model = _importDraft.Model,
                 };
                 using (_project.Lock()) _assets.SetImportSettings(key, saved);
                 _importDraft = saved;
@@ -851,6 +866,8 @@ internal sealed partial class EditorApp
     {
         TilePalette.Invalidate();
         TilesetImage.Invalidate();
+        ClipImage.Invalidate();
+        (_modelReading, _modelVariants) = (null, null);
         RefreshLists();
         var snapshot = _project.Prefabs.Resolve(Workspace.Decode(SceneSerializer.Save(_editScene)));
         var replacement = new SceneGraphics(_assets, Device, Renderer);

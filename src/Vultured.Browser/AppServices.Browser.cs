@@ -109,15 +109,15 @@ public sealed partial class AppServices
         CreateMesh(Mesh.ToData(vertices, indices), usage);
 
     /// <summary>
-    /// Takes the triangles <paramref name="node"/> draws now as the Convex mesh or Triangle mesh collider of its Body
-    /// component, as on desktop: until then the queries of <see cref="Physics"/> and the character controllers keep the
+    /// Takes the triangles <paramref name="node"/> draws now for the mesh colliders of its Body and Colliders
+    /// components, as on desktop: until then the queries of <see cref="Physics"/> and the character controllers keep the
     /// triangles the collider had. The browser tests the source triangles of convex colliders too.
     /// </summary>
     public void RebuildMeshCollider(Node node)
     {
-        var settings = node.Components?.Body ?? throw new ArgumentException($"Node '{node.Name}' has no Body component.", nameof(node));
-        if (settings.Shape is not (BodyShape.ConvexMesh or BodyShape.TriangleMesh))
-            throw new ArgumentException($"The body of '{node.Name}' is a {settings.Shape}, not a mesh collider.", nameof(node));
+        var owner = CompoundShapes.BodyOf(node) ?? throw new ArgumentException($"Node '{node.Name}' has no Body component.", nameof(node));
+        if (!CompoundShapes.Of(owner).Any(part => part.Node == node && part.Settings.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh or BodyShape.ConvexPieces))
+            throw new ArgumentException($"The body of '{owner.Name}' has no mesh collider on '{node.Name}'.", nameof(node));
         if (!Physics.RebuildMeshCollider(node))
             throw new InvalidOperationException($"Node '{node.Name}' has no CPU mesh for its collider.");
     }
@@ -187,6 +187,19 @@ public sealed partial class AppServices
         ArgumentNullException.ThrowIfNull(graph);
         _ = graph.Pack();
         return new(new SurfaceSettings { Graph = graph, BaseColor = color }) { AlbedoTexture = albedo };
+    }
+
+    /// <summary>
+    /// A material that draws with a shader asset of the game package, as on desktop, through the shader's WGSL twin. Name the
+    /// shader in a string literal, or in build.extraAssets, so that the export packs it.
+    /// </summary>
+    public Material CreateShaderMaterial(string shader, System.Numerics.Vector4 color, Texture? albedo = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(shader);
+        if (!ShaderAsset.Is(shader)) throw new ArgumentException($"'{shader}' is not a shader asset: its name ends in {ShaderAsset.Extension}.", nameof(shader));
+        if (Material.ResolveShader?.Invoke(shader) is null) throw new FileNotFoundException(
+            $"Shader '{shader}' is not in the game package. Name it in a script string literal or a material, or list it in build.extraAssets.", shader);
+        return new(new SurfaceSettings { Shader = shader, BaseColor = color }) { AlbedoTexture = albedo };
     }
 
     /// <summary>

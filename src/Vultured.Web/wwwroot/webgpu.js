@@ -1,8 +1,11 @@
 import { webGpuProblem } from "./page.js";
 
 const msPerNanosecond = 1e-6;
-// The Frame struct of mesh.wgsl followed by its 16 lights.
-const frameBytes = 496 + 16 * 96;
+// The Frame struct of mesh.wgsl, followed by its 16 lights and the waters that throw light patterns (GpuUnderwater).
+const frameBytes = 512 + 16 * 128 + 784;
+// Frame.light_masks.w (the channels that cast the sun's shadow) and DrawData.layers.w (a surface's light channels), as uint indices.
+const sunShadowChannelsWord = 127;
+const lightChannelsWord = 47;
 // WeatherRendering.DepthSize: the precipitation occlusion map, drawn while rain, snow, wetness or snow cover is above zero.
 const weatherSize = 512;
 // The float index of weather_volume.y (the map's depth range) in the frame, zero while the weather leaves surfaces dry.
@@ -32,7 +35,9 @@ const postPasses = 2 * bloomLevels + 4;
 const sunPostSlot = 2 * bloomLevels + 1;
 const depthFormat = "depth32float";
 // WaterDraw in WebGpuRenderer.Water.cs, the 128 x 128 ripple grid of water_ripple.comp.
-const waterUniformBytes = 96;
+const waterUniformBytes = 128;
+// WaterSurfaceUniforms.View.X as a float index: above zero for the water the camera is in.
+const waterViewFloat = 28;
 const rippleBytes = 128 * 128 * 8;
 const rippleGroups = 128 / 8;
 // CloudNoise.ShapeSize and DetailSize with their Worley cells, and CloudConstants (cloud_history.glsl).
@@ -183,6 +188,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 6, visibility, texture: { viewDimension: "2d-array" } },
         { binding: 7, visibility, sampler: {} },
         { binding: 24, visibility, texture: { viewDimension: "cube" } },
+        { binding: 41, visibility, buffer: { type: "read-only-storage" } },
     ];
     const frameLayout = makeLayout([
         ...lightingEntries(fragment),
@@ -245,6 +251,21 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         { binding: 120, visibility: vertex | fragment, buffer: { type: "read-only-storage" } },
         { binding: 121, visibility: fragment, texture: { viewDimension: "2d-array" } },
         { binding: 122, visibility: fragment, texture: { viewDimension: "2d-array" } },
+    ]);
+    // A custom shader's draws: its parameters, then up to four textures and their samplers, in place of the height map, the
+    // toon ramp and the Dynamic layers, so that a surface stays within the limits above.
+    const customTextures = 4;
+    const customDrawLayout = makeLayout([
+        uniform,
+        ...[1, 2, 3, 4, 5].map(binding => ({ binding, visibility: fragment, texture: {} })),
+        ...[140, 141, 142, 143, 144].map(binding => ({ binding, visibility: fragment, sampler: {} })),
+        { binding: 7, visibility: vertex, buffer: { type: "read-only-storage" } },
+        { binding: 120, visibility: vertex, buffer: { type: "read-only-storage" } },
+        { binding: 160, visibility: vertex | fragment, buffer: { type: "uniform" } },
+        ...Array.from({ length: customTextures }, (_, i) => [
+            { binding: 161 + i, visibility: fragment, texture: {} },
+            { binding: 161 + customTextures + i, visibility: fragment, sampler: {} },
+        ]).flat(),
     ]);
     // Which precipitation a draw is and the view depth it fades against, read while the depth is attached read-only.
     const precipitationLayout = makeLayout([
@@ -341,11 +362,13 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const pipelineLayout = (...bindGroupLayouts) => device.createPipelineLayout({ bindGroupLayouts });
     const geometryLayout = pipelineLayout(frameLayout, drawLayout);
     const shadowLayout = pipelineLayout(globalLayout, drawLayout);
+    const customGeometryLayout = pipelineLayout(frameLayout, customDrawLayout);
+    const customShadowLayout = pipelineLayout(globalLayout, customDrawLayout);
     const attributes = [
         ["float32x3", 0], ["float32x3", 12], ["float32x2", 24], ["float32x4", 32],
-        ["uint16x4", 48], ["float32x4", 56],
+        ["uint16x4", 52], ["float32x4", 60], ["unorm8x4", 48],
     ].map(([format, offset], shaderLocation) => ({ format, offset, shaderLocation }));
-    const buffers = [{ arrayStride: 72, attributes }];
+    const buffers = [{ arrayStride: 76, attributes }];
     const blend = {
         color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
         alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
@@ -368,14 +391,39 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         vertex: { module: shader, entryPoint: "post_vertex" },
         fragment: { module: shader, entryPoint, targets: [{ format: targetFormat, blend: targetBlend }] },
     });
-    const depthPipelines = (label, entryPoint) => Promise.all(["ccw", "cw"].map(frontFace => pipeline({
-        label, layout: shadowLayout,
-        vertex: { module: shader, entryPoint, buffers },
-        fragment: { module: shader, entryPoint: "shadow_fragment", targets: [] },
+    // The pipelines of surfaces, for front faces wound each way, from the engine's module or a custom shader's.
+    const bothFaces = ["ccw", "cw"];
+    const depthPipelines = (label, entryPoint, module = shader, layout = shadowLayout, faces = bothFaces) => Promise.all(faces.map(frontFace => pipeline({
+        label, layout,
+        vertex: { module, entryPoint, buffers },
+        fragment: { module, entryPoint: "shadow_fragment", targets: [] },
         primitive: { frontFace, cullMode: "back" },
         depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less", depthBias: 1, depthBiasSlopeScale: 1 },
     })));
-    const [water, waterRipple, opaque, transparent, hulls, shadows, weatherShadows, precipitation, sky, cloudMarch, cloudTemporal, bakeNoise,
+    const surfacePipelines = (blended, module = shader, layout = geometryLayout, faces = bothFaces) => Promise.all(faces.map(frontFace => pipeline({
+        label: blended ? "Vultured Web transparent" : "Vultured Web opaque", layout,
+        vertex: { module, entryPoint: "vertex_main", buffers },
+        fragment: { module, entryPoint: "fragment_main", targets: [{ format: hdrFormat, blend: blended ? blend : undefined }],
+            constants: { opaque_pass: blended ? 0 : 1 } },
+        primitive: { frontFace, cullMode: "back" },
+        depthStencil: { format: depthFormat, depthWriteEnabled: !blended, depthCompare: "less" },
+    })));
+    const hullPipelines = (module = shader, layout = geometryLayout, faces = bothFaces) => Promise.all(faces.map(frontFace => pipeline({
+        label: "Vultured Web inverted hull outlines", layout,
+        vertex: { module, entryPoint: "hull_vertex", buffers },
+        fragment: { module, entryPoint: "hull_fragment", targets: [{ format: hdrFormat }] },
+        primitive: { frontFace, cullMode: "front" },
+        depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less" },
+    })));
+    // The screen prepass: roughness and normals over a depth of its own (ScreenSpacePasses.BeginPrepass).
+    const prepassPipelines = (module = shader, layout = geometryLayout, faces = bothFaces) => Promise.all(faces.map(frontFace => pipeline({
+        label: "Vultured Web screen prepass", layout,
+        vertex: { module, entryPoint: "vertex_main", buffers },
+        fragment: { module, entryPoint: "prepass_fragment", targets: [{ format: "rgba8unorm" }] },
+        primitive: { frontFace, cullMode: "back" },
+        depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less" },
+    })));
+    const [water, underwater, waterRipple, opaque, transparent, hulls, shadows, weatherShadows, precipitation, sky, cloudMarch, cloudTemporal, bakeNoise,
         bloomDown, bloomUp, toneMap, fxaa, pixelUpscale, sunMask, godRays, lensFlare, overlay, fogInject, fogIntegrate,
         environmentSky, environmentDownsample, prefilter, irradiance, brdf, prepass, waterPrepass,
         gtao, trace, aoFilter, reflectionFilter, aoUpsample, reflectionUpsample, hizBase, hizReduce, hdrCopy, hdrReduce,
@@ -389,26 +437,18 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             primitive: { cullMode: "none" },
             depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less-equal" },
         }),
+        pipeline({
+            label: "Vultured Web underwater view", layout: pipelineLayout(frameLayout, waterLayout),
+            vertex: { module: shader, entryPoint: "post_vertex" },
+            fragment: { module: shader, entryPoint: "underwater_fragment", targets: [{ format: hdrFormat }] },
+        }),
         device.createComputePipelineAsync({
             label: "Vultured Web water ripples", layout: pipelineLayout(rippleLayout),
             compute: { module: shader, entryPoint: "water_ripple" },
         }),
-        ...[false, true].map(blended => Promise.all(["ccw", "cw"].map(frontFace => pipeline({
-            label: blended ? "Vultured Web transparent" : "Vultured Web opaque",
-            layout: geometryLayout,
-            vertex: { module: shader, entryPoint: "vertex_main", buffers },
-            fragment: { module: shader, entryPoint: "fragment_main", targets: [{ format: hdrFormat, blend: blended ? blend : undefined }],
-                constants: { opaque_pass: blended ? 0 : 1 } },
-            primitive: { frontFace, cullMode: "back" },
-            depthStencil: { format: depthFormat, depthWriteEnabled: !blended, depthCompare: "less" },
-        })))),
-        Promise.all(["ccw", "cw"].map(frontFace => pipeline({
-            label: "Vultured Web inverted hull outlines", layout: geometryLayout,
-            vertex: { module: shader, entryPoint: "hull_vertex", buffers },
-            fragment: { module: shader, entryPoint: "hull_fragment", targets: [{ format: hdrFormat }] },
-            primitive: { frontFace, cullMode: "front" },
-            depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less" },
-        }))),
+        surfacePipelines(false),
+        surfacePipelines(true),
+        hullPipelines(),
         depthPipelines("Vultured Web sun shadow", "shadow_vertex"),
         depthPipelines("Vultured Web precipitation occlusion", "weather_vertex"),
         pipeline({
@@ -469,14 +509,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             vertex: { module: shader, entryPoint: "post_vertex" },
             fragment: { module: shader, entryPoint, targets: [{ format: hdrFormat }] },
         })),
-        // The screen prepass: roughness and normals over a depth of its own (ScreenSpacePasses.BeginPrepass).
-        Promise.all(["ccw", "cw"].map(frontFace => pipeline({
-            label: "Vultured Web screen prepass", layout: geometryLayout,
-            vertex: { module: shader, entryPoint: "vertex_main", buffers },
-            fragment: { module: shader, entryPoint: "prepass_fragment", targets: [{ format: "rgba8unorm" }] },
-            primitive: { frontFace, cullMode: "back" },
-            depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less" },
-        }))),
+        prepassPipelines(),
         pipeline({
             label: "Vultured Web water prepass", layout: pipelineLayout(frameLayout, waterLayout),
             vertex: { module: shader, entryPoint: "water_vertex", buffers },
@@ -675,7 +708,10 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         iblSamplerEntry]));
     let brdfBaked = false;
     let bakeEnvironmentNow = false;
+    // The photometric profiles' tables (LightProfileTables); one unread word until a light has a profile.
+    const profileEntry = { binding: 41, resource: { buffer: buffer("Vultured Web light profiles", 4, GPUBufferUsage.STORAGE) } };
     const lightingResources = [frameEntry,
+        profileEntry,
         shadowEntry,
         { binding: 2, resource: device.createSampler({ compare: "less-equal" }) },
         { binding: 6, resource: lightImages.createView({ dimension: "2d-array" }) },
@@ -1251,6 +1287,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     // output, which is copied over the output afterwards, so a monitor seen by its own camera shows the previous frame.
     let viewDraws = [];
     let lastLights;
+    let sunShadowChannels = 0;
     const viewTargets = new Map();
     const viewSlots = [];
     const noDecalTiles = buffer("Vultured Web view decal tiles", decalTileHeaderBytes, GPUBufferUsage.STORAGE);
@@ -1452,6 +1489,58 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     // The float index of DrawData.outline.w, the inverted hull's width in pixels (0 draws no hull).
     const outlineWidthFloat = 55;
 
+    // Custom shaders by number: the pipeline that stands in for each of the engine's sets once the browser compiled them, or
+    // why it could not. Each is for one kind of surface, because a large pipeline takes the browser a second or more.
+    const customShaders = new Map();
+    let nextShaderDraw = null;
+
+    // The WGSL twin of a shader asset, put into a copy of mesh.wgsl by WebShader.Module's text.
+    async function compileCustom(entry, name, source, marker, blended, mirrored, outlined) {
+        const [before, rest] = code.split("// CUSTOM_SHADER_BEGIN");
+        const text = `${before}${source}${rest.split("// CUSTOM_SHADER_END")[1]}`.replace(/\/\/#engine[^]*?\/\/#end/g, "");
+        const first = text.slice(0, text.indexOf(marker)).split("\n").length;
+        const last = first + source.slice(source.indexOf(marker)).split("\n").length;
+        // The errors come back below; left uncaptured they would stop the game.
+        device.pushErrorScope("validation");
+        const module = device.createShaderModule({ label: `Vultured Web ${name}`, code: text });
+        await device.popErrorScope();
+        const errors = (await module.getCompilationInfo()).messages.filter(message => message.type === "error");
+        if (errors.length) throw new Error(errors.map(message =>
+            `${message.lineNum > first && message.lineNum < last ? message.lineNum - first : 1}: error: ${message.message}`).join("\n"));
+        const faces = [mirrored ? "cw" : "ccw"];
+        const compiled = blended ? [[transparent, surfacePipelines(true, module, customGeometryLayout, faces)]] : [
+            [opaque, surfacePipelines(false, module, customGeometryLayout, faces)],
+            [prepass, prepassPipelines(module, customGeometryLayout, faces)],
+            [shadows, depthPipelines("Vultured Web sun shadow", "shadow_vertex", module, customShadowLayout, faces)],
+            [weatherShadows, depthPipelines("Vultured Web precipitation occlusion", "weather_vertex", module, customShadowLayout, faces)],
+            ...outlined ? [[hulls, hullPipelines(module, customGeometryLayout, faces)]] : [],
+        ];
+        entry.pipelines = new Map(await Promise.all(compiled.map(async ([set, made]) => [set, (await made)[0]])));
+    }
+
+    function prepareCustomDraw(slot, item, views, samplers) {
+        const { parameters, textures: ids } = item.custom;
+        if (slot.parameters?.size !== parameters.byteLength) {
+            slot.parameters?.destroy();
+            slot.parameters = buffer("Vultured Web shader parameters", parameters.byteLength, GPUBufferUsage.UNIFORM);
+        }
+        device.queue.writeBuffer(slot.parameters, 0, parameters);
+        const own = ids.map(id => textures.get(id));
+        slot.views = null; // The slot's group has another layout now.
+        slot.group = group(customDrawLayout, [
+            { binding: 0, resource: { buffer: slot.uniform } },
+            ...views.slice(0, 5).map((resource, i) => ({ binding: mapBindings[i], resource })),
+            ...samplers.slice(0, 5).map((resource, i) => ({ binding: 140 + i, resource })),
+            { binding: 7, resource: { buffer: slot.palette ?? identityBuffer } },
+            { binding: 120, resource: { buffer: noLayers.buffer } },
+            { binding: 160, resource: { buffer: slot.parameters } },
+            ...own.flatMap((texture, i) => [
+                { binding: 161 + i, resource: texture.view },
+                { binding: 161 + customTextures + i, resource: texture.sampler ?? sampler },
+            ]),
+        ]);
+    }
+
     function prepareDraw(index, item) {
         const { maps, data, palette, video } = item;
         const layers = (item.layers && layerSurfaces.get(item.layers)) || noLayers;
@@ -1473,7 +1562,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             new DataView(data.buffer, data.byteOffset).setFloat32(152, -2, true);
         }
         device.queue.writeBuffer(slot.uniform, 0, data);
-        if (!slot.views || slot.layers !== layers || views.some((view, i) => slot.views[i] !== view)) {
+        if (item.custom) prepareCustomDraw(slot, item, views, samplers);
+        else if (!slot.views || slot.layers !== layers || views.some((view, i) => slot.views[i] !== view)) {
             slot.views = views;
             slot.layers = layers;
             slot.group = group(drawLayout, [
@@ -1493,7 +1583,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     function draw(pass, list, pipelineSet) {
         let active;
         for (const item of list) {
-            const target = pipelineSet[item.mirrored ? 1 : 0];
+            const target = item.custom ? item.custom.shader.pipelines.get(pipelineSet) : pipelineSet[item.mirrored ? 1 : 0];
             if (target !== active) {
                 pass.setPipeline(target);
                 active = target;
@@ -1590,7 +1680,9 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 { binding: 48, resource: { buffer: oceanBuffer } },
             ]);
             // WaterSurfaceUniforms.ReflectsScreen, in shore.y.
-            item.reflectsScreen = new Float32Array(item.uniforms.buffer, item.uniforms.byteOffset, 24)[21] > 0;
+            const values = new Float32Array(item.uniforms.buffer, item.uniforms.byteOffset, waterUniformBytes / 4);
+            item.reflectsScreen = values[21] > 0;
+            item.aroundCamera = values[waterViewFloat] > 0;
         }
     }
 
@@ -1617,6 +1709,23 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         pass.setPipeline(water);
         pass.setBindGroup(0, frameGroup);
         drawWaterSurfaces(pass, waterDraws);
+        pass.end();
+    }
+
+    // The finished picture of a camera in the water, fogged and tinted (Renderer.RecordUnderwater).
+    function drawUnderwater(encoder) {
+        const around = waterDraws.find(item => item.aroundCamera);
+        if (!around) return;
+        const size = [hdr.width, hdr.height];
+        encoder.copyTextureToTexture({ texture: hdr }, { texture: opaqueColor }, size);
+        encoder.copyTextureToTexture({ texture: depth }, { texture: opaqueDepth }, size);
+        const pass = encoder.beginRenderPass({
+            label: "Underwater view", colorAttachments: [{ view: hdrView, loadOp: "clear", storeOp: "store" }],
+        });
+        pass.setPipeline(underwater);
+        pass.setBindGroup(0, frameGroup);
+        pass.setBindGroup(1, around.group);
+        pass.draw(3);
         pass.end();
     }
 
@@ -1861,6 +1970,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         for (let i = statements.length; i < slots.length; i++) {
             slots[i].uniform.destroy();
             slots[i].palette?.destroy();
+            slots[i].parameters?.destroy();
         }
         slots.length = statements.length;
         const solid = statements.filter(item => !item.blended);
@@ -1886,7 +1996,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 depthStencilAttachment: { view: shadowEntry.resource, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" },
             });
             pass.setBindGroup(0, globalGroup);
-            draw(pass, solid, shadows);
+            draw(pass, solid.filter(item => item.lightChannels & sunShadowChannels), shadows);
             pass.end();
         }
         if (fogEnabled) {
@@ -1980,6 +2090,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             if (reflectionsOn > 0) captureReflectionHistory(encoder);
             screenSlot = 1 - screenSlot;
         }
+        drawUnderwater(encoder);
 
         const target = context.getCurrentTexture();
         const output = target.createView({ format: overlayFormat });
@@ -2129,6 +2240,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 device.queue.writeBuffer(frameBuffer, 0, frame);
                 device.queue.writeBuffer(frameBuffer, frame.byteLength, lights);
                 lastLights = lights.slice();
+                sunShadowChannels = new Uint32Array(frame.slice().buffer)[sunShadowChannelsWord];
                 fogEnabled = fog.byteLength > 0;
                 if (fogEnabled) device.queue.writeBuffer(fogUniform, 0, fog);
                 statements = [];
@@ -2136,6 +2248,13 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             },
             lightImage(layer, rgba) {
                 writeLayer(lightImages, lightImageSize, layer, rgba);
+            },
+            lightProfiles(tables) {
+                if (fitStorage(profileEntry, tables.byteLength, "Vultured Web light profiles")) {
+                    buildFrameGroup();
+                    lightingGroup = group(lightingLayout, lightingResources);
+                }
+                device.queue.writeBuffer(profileEntry.resource.buffer, 0, tables);
             },
             decalImage(layer, rgba) {
                 writeLayer(decalImages, decalImageSize, layer, rgba);
@@ -2227,9 +2346,26 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
                 textures.set(id, { texture: movie.texture, view: movie.view, video });
                 return id;
             },
+            addShader(name, source, marker, blended, mirrored, outlined) {
+                const id = nextResource++;
+                const entry = {};
+                customShaders.set(id, entry);
+                compileCustom(entry, name, source, marker, blended, mirrored, outlined).catch(error => { entry.problem = error.message || String(error); });
+                return id;
+            },
+            shaderState(id) {
+                const { pipelines, problem } = customShaders.get(id);
+                return pipelines ? "" : problem ?? null;
+            },
+            useShader(id, parameters, ids) {
+                nextShaderDraw = { shader: customShaders.get(id), parameters, textures: Array.from(ids) };
+            },
             drawMesh(mesh, albedo, normal, mr, occlusion, emission, height, ramp, data, palette, mirrored, blended, distance, video, occludes, layers, mask) {
-                const hull = new DataView(data.buffer, data.byteOffset).getFloat32(outlineWidthFloat * 4, true) > 0;
-                statements.push({ mesh, maps: [albedo, normal, mr, occlusion, emission, height, ramp], data, palette, mirrored, blended, distance, video, occludes, layers, hull, mask });
+                const values = new DataView(data.buffer, data.byteOffset);
+                const hull = values.getFloat32(outlineWidthFloat * 4, true) > 0;
+                const lightChannels = values.getUint32(lightChannelsWord * 4, true);
+                statements.push({ mesh, maps: [albedo, normal, mr, occlusion, emission, height, ramp], data, palette, mirrored, blended, distance, video, occludes, layers, hull, mask, lightChannels, custom: nextShaderDraw });
+                nextShaderDraw = null;
             },
             addViewTexture,
             // The picture automatic exposure measures next, once; empty until the GPU has returned a new one.

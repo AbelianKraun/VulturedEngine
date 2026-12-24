@@ -37,6 +37,20 @@ struct ReflectionProbe {
     vec4 picture; // x = cube, y = mip of roughness 0, z = mips from there to roughness 1
 };
 
+// Water that throws light patterns (GpuCausticWater in UnderwaterView.cs, used by caustics.glsl).
+struct CausticWater {
+    vec4 center; // xyz = a point of the still surface, w = outline: 0 none, 1 rectangle, 2 ellipse
+    vec4 slope; // xy = rise per metre of x and z, z = depth of the water, w = how much long waves bend the light
+    vec4 axes; // rows that turn an xz offset from the centre into -1 to 1 across the outline
+    vec4 look; // x = contrast, y = depth it fades over, z = contrast above the surface, w = height that fades over
+    vec4 waves[8]; // xy = wave vector, z = amplitude, w = phase; six small ones, then two long ones of the surface
+};
+
+struct Underwater {
+    vec4 count; // x = waters, y = 1 when the camera is in the first one or crosses its surface
+    CausticWater waters[4];
+};
+
 layout(set = 0, binding = 0) uniform Frame {
     mat4 viewProjection;
     mat4 inverseViewProjection;
@@ -82,6 +96,8 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 reflectionProbeCount; // x = reflection probes this view can read
     ReflectionProbe reflectionProbes[16];
     WindField wind;
+    uvec4 lightMasks; // light channels: x = the sun's, y = of terrain, vegetation and water, z = of the fog, w = those that cast the sun's shadows
+    Underwater underwater;
 } frame;
 
 bool orthographicView() { return any(notEqual(frame.orthographicViewDepth.xyz, vec3(0.0))); }
@@ -163,7 +179,9 @@ MappingPlanes mappingPlanes(vec3 position, vec3 normal, mat4x3 model, vec4 setti
 // Per-instance data, indexed by gl_InstanceIndex (the draw's firstInstance plus the instance).
 struct ObjectData {
     mat4 model;
-    vec4 normalRows[3]; // Inverse-transpose of model's 3x3, stored so they read as the columns of a mat3
+    // Inverse-transpose of model's 3x3, stored so they read as the columns of a mat3.
+    // w: 1 with a lightmap, 1 with dynamic layers, the light channel bits.
+    vec4 normalRows[3];
     mat4 previousModel;
     vec4 displacement; // scale in metres, neutral height, maximum factor, effective mode
     vec4 previousDisplacement;
@@ -171,7 +189,7 @@ struct ObjectData {
     vec4 uvMatrix; // rows of the 2x2 matrix for the mesh's or the projection's uv
     vec4 uvOffset; // xy = offset after that matrix, zw = offset of the normal map's uv after normalUvMatrix
     vec4 normalUvMatrix; // rows of the 2x2 matrix from the transformed uv to the normal map's
-    vec4 triplanar; // projection (0 mesh uv, 1 world axes, 2 object axes), tiles per metre, blend sharpness
+    vec4 triplanar; // projection (0 mesh uv, 1 world axes, 2 object axes), tiles per metre, blend sharpness, 1 without the mesh's vertex colours
     // The material's values, or the object's own (SurfaceConstants in DrawBatching.cs).
     vec4 baseColor;
     vec4 surface; // x = metallic, y = roughness, z = normal map strength, w = alpha cutoff (0 = none)
@@ -188,6 +206,11 @@ mat3 objectNormalMatrix(ObjectData o) {
 
 vec2 materialUv(ObjectData o, vec2 uv) {
     return mappingLinear(o.uvMatrix, uv) + o.uvOffset.xy;
+}
+
+// darkening = the attribute at location 6, one minus the colour (Vertex.Color).
+vec4 meshColor(ObjectData o, vec4 darkening) {
+    return o.triplanar.w == 0.0 ? 1.0 - darkening : vec4(1.0);
 }
 
 // Per draw: what a batch of instances shares.

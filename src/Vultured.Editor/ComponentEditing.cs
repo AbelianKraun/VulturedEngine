@@ -8,6 +8,9 @@ namespace Vultured.Editor;
 
 internal sealed record ComponentField(string Name, Type Type)
 {
+    /// <summary>The values of a custom shader, in a surface and in the overrides of a Mesh Renderer.</summary>
+    public const string ShaderParameters = "shaderParameters";
+
     public static readonly ComponentField[] MaterialLayerFields = typeof(MaterialLayers).GetProperties()
         .Select(property => new ComponentField(JsonNamingPolicy.CamelCase.ConvertName(property.Name), property.PropertyType)).ToArray();
 
@@ -16,7 +19,8 @@ internal sealed record ComponentField(string Name, Type Type)
         .Select(property => new ComponentField(JsonNamingPolicy.CamelCase.ConvertName(property.Name), property.PropertyType)).ToArray();
 
     /// <summary>What a field made of settings of its own holds while it is null; null for the other fields.</summary>
-    public object? Members => Type == typeof(MaterialLayers) ? MaterialLayers.Default : Type == typeof(MaterialOverrides) ? new MaterialOverrides() : null;
+    public object? Members => Type == typeof(MaterialLayers) ? MaterialLayers.Default : Type == typeof(MaterialOverrides) ? new MaterialOverrides()
+        : Type == typeof(UnderwaterSettings) ? new UnderwaterSettings() : null;
 
     /// <summary>Colors are edited with a picker.</summary>
     public bool IsColor => Name.EndsWith("Color", StringComparison.Ordinal) || Name is "color" or "tint" or "background" or "emission";
@@ -52,6 +56,7 @@ internal sealed record ComponentField(string Name, Type Type)
             : Type == typeof(DynamicLayer[]) ? "dynamicLayers"
             : Type == typeof(TilemapLayer[]) ? "tilemapLayers"
             : Type == typeof(Collider2DSettings[]) ? "colliders2D"
+            : Type == typeof(ColliderSettings[]) ? "colliders"
             : Type == typeof(AnimatorParameter[]) ? "animatorParameters"
             : Type == typeof(BlendSpaceSettings[]) ? "blendSpaces"
             : Type == typeof(AnimatorLayerSettings[]) ? "animatorLayers"
@@ -59,10 +64,11 @@ internal sealed record ComponentField(string Name, Type Type)
             : Type == typeof(SpringChainSettings[]) ? "springChains"
             : Type == typeof(SpringColliderSettings[]) ? "springColliders"
             : Type == typeof(SpriteClip[]) ? "spriteClips"
+            : Type == typeof(ShaderValues) ? "shaderParameters"
             : Value.IsDefined(typeof(FlagsAttribute)) ? "flags"
             : Value.IsEnum ? "enum"
             : Value == typeof(bool) ? "boolean"
-            : Type == typeof(int) || Type == typeof(uint) || Type == typeof(byte) || Type == typeof(short) ? "integer"
+            : Type == typeof(int) || Value == typeof(uint) || Type == typeof(byte) || Type == typeof(short) ? "integer"
             : Value == typeof(float) ? "number" : Members is not null ? "object" : "string",
         values = Value.IsEnum ? Enum.GetNames(Value) : null,
     };
@@ -82,7 +88,8 @@ internal sealed class ComponentType
         DataType = type;
         Fields = type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
             // Only a material asset has a parent, and the asset inspector shows it.
-            .Where(property => property.Name is not (nameof(SurfaceSettings.Parent) or nameof(SurfaceSettings.Overridden)) || type != typeof(SurfaceSettings))
+            .Where(property => property.Name is not (nameof(SurfaceSettings.Parent) or nameof(SurfaceSettings.Overridden) or nameof(SurfaceSettings.InheritedShaderParameters))
+                || type != typeof(SurfaceSettings))
             .Select(property => new ComponentField(JsonNamingPolicy.CamelCase.ConvertName(property.Name), property.PropertyType)).ToArray();
         _get = get;
         _set = set;
@@ -122,8 +129,11 @@ internal sealed class ComponentType
             {
                 foreach (var (member, memberValue) in fields)
                 {
-                    if (!nested.ContainsKey(member)) throw new ArgumentException($"Unknown {Name} setting '{key}.{member}'.");
-                    nested[member] = memberValue?.DeepClone();
+                    // The shader says which names there are; the validation asks it.
+                    if (field.Type != typeof(ShaderValues) && !nested.ContainsKey(member)) throw new ArgumentException($"Unknown {Name} setting '{key}.{member}'.");
+                    if (member == ComponentField.ShaderParameters && nested[member] is JsonObject set && memberValue is JsonObject changed)
+                        foreach (var (parameter, given) in changed) set[parameter] = given?.DeepClone();
+                    else nested[member] = memberValue?.DeepClone();
                 }
             }
             else merged[key] = value?.DeepClone();
@@ -278,6 +288,9 @@ internal static class ComponentEditing
         new("body", "Physics body", typeof(BodySettings), config => config.Body,
             (config, value) => config with { Body = (BodySettings?)value },
             (node, value, _) => CheckBody(node, (BodySettings)value)),
+        new("colliders", "Colliders", typeof(CollidersSettings), config => config.Colliders,
+            (config, value) => config with { Colliders = (CollidersSettings?)value },
+            (node, value, _) => CheckColliders(node, (CollidersSettings)value)),
         new("rigidBody2D", "Rigid body 2D", typeof(RigidBody2DSettings), config => config.RigidBody2D,
             (config, value) => config with { RigidBody2D = (RigidBody2DSettings?)value },
             (node, value, _) => Check2D(node, "rigidBody2D", ((RigidBody2DSettings)value).Problem)),
@@ -384,6 +397,7 @@ internal static class ComponentEditing
     {
         CheckLight(settings.Color, settings.Intensity, settings.Range);
         CheckShadow(settings.ShadowResolution, settings.ShadowBias, settings.ShadowNormalBias, settings.ShadowSoftness, settings.ShadowNearPlane);
+        LightProfileEditing.Check(settings.Profile, assets);
         if (settings.Cookie is not { Length: > 0 } cookie) return;
         var faces = cookie.Split(';');
         if (faces.Length != CubeTexture.FaceCount) throw new ArgumentException("A point cookie requires six square image files in Assets.");
@@ -396,6 +410,7 @@ internal static class ComponentEditing
         Range(settings.OuterAngle, "outerAngle", 0.001f, MathF.PI / 2 - 0.001f);
         Range(settings.InnerAngle, "innerAngle", 0, settings.OuterAngle);
         CheckShadow(settings.ShadowResolution, settings.ShadowBias, settings.ShadowNormalBias, settings.ShadowSoftness, settings.ShadowNearPlane);
+        LightProfileEditing.Check(settings.Profile, assets);
         if (settings.Cookie is { Length: > 0 } cookie) assets.ValidateImage(cookie);
     }
 
@@ -690,10 +705,21 @@ internal static class ComponentEditing
             Range(inertia.Y, "inertiaTensor.y", 0.000001f);
             Range(inertia.Z, "inertiaTensor.z", 0.000001f);
         }
-        if (settings.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh && !HasMesh(node))
+        Range(settings.Density, "density", 0);
+        if (settings.Decomposition?.Problem is { } problem) throw new ArgumentException(problem);
+        if (settings.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh or BodyShape.ConvexPieces && !HasMesh(node))
             throw new ArgumentException("A mesh collider requires a node with a mesh.");
         if (settings.Shape == BodyShape.TriangleMesh && (settings.Motion != BodyMotion.Static || settings.IsTrigger))
             throw new ArgumentException("A triangle mesh collider requires a static non-trigger body.");
+    }
+
+    private static void CheckColliders(Node node, CollidersSettings settings)
+    {
+        if (settings.Problem is { } problem) throw new ArgumentException(problem);
+        if (settings.Shapes.Any(shape => shape.Shape is BodyShape.ConvexMesh or BodyShape.TriangleMesh or BodyShape.ConvexPieces) && !HasMesh(node))
+            throw new ArgumentException("A mesh collider requires a node with a mesh.");
+        if (settings.Shapes.Any(shape => shape.Shape == BodyShape.TriangleMesh) && CompoundShapes.BodyOf(node)?.Components?.Body is { Motion: not BodyMotion.Static })
+            throw new ArgumentException("A triangle mesh collider requires a static body.");
     }
 
     private static void CheckJoint(Node node, JointSettings value)
@@ -1026,7 +1052,7 @@ internal static class ComponentEditing
         "meshRenderer" or "sprite" or "tilemap" or "material" or "decal" or "projector" or "mirror" or "camera" or "camera2D" or "virtualCamera" or "cameraShakeSource" or "worldText" or "paint" or "dynamicLayers" or "postVolume" or "reflectionProbe" => "Rendering",
         "directionalLight" or "pointLight" or "spotLight" or "areaLight" or "light2D" or "shadowCaster2D" => "Lighting",
         "particles" or "trail" or "flame" or "electricArc" or "water" or "ripple" => "Effects",
-        "body" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" or "forceZone" or "cable" or "windZone" or "rigidBody2D" or "joint2D" or "character2D" => "Physics",
+        "body" or "colliders" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" or "forceZone" or "cable" or "windZone" or "rigidBody2D" or "joint2D" or "character2D" => "Physics",
         "animator" or "springBones" or "spriteAnimator" or "tween" or "path" or "follower" => "Animation",
         "navAgent" => "Navigation",
         "audio" or "acousticZone" or "video" => "Audio and video",
@@ -1082,6 +1108,7 @@ internal static class ComponentEditing
                 "This node moves in 2D; use another node.",
             "rigidBody2D" or "character2D" => Conflict2D(components, type.Name),
             "body" when components.Character is not null => "Character controller has its own collider.",
+            "colliders" when CompoundShapes.BodyOf(node) is null => "Needs a Physics body on this node or above it.",
             "character" when components.Body is not null => "Physics body is on this node; use a child node.",
             "vehicle" when components is { Body: not null } or { Character: not null } or { Ragdoll: not null } =>
                 "A vehicle builds its own body: remove Physics body, Character controller or Humanoid ragdoll.",
@@ -1157,6 +1184,10 @@ internal static class ComponentEditing
             "virtualCamera.dollyPosition" => "Dolly position (0–1)",
             "cameraShakeSource.onAppear" => "Shake when it appears",
             "forceZone.layerMask" => "Body layers",
+            "directionalLight.channels" or "pointLight.channels" or "spotLight.channels" or "areaLight.channels" => "Light channels",
+            "directionalLight.shadowChannels" or "pointLight.shadowChannels" or "spotLight.shadowChannels" or "areaLight.shadowChannels" => "Casts shadows from",
+            "pointLight.profile" or "spotLight.profile" => "Light profile (IES)",
+            "pointLight.useProfileIntensity" or "spotLight.useProfileIntensity" => "Use the profile's candela",
             "cable.startNode" => "Start held by",
             "cable.startFree" => "Start hangs free",
             "cable.endNode" => "End held by",
@@ -1215,6 +1246,7 @@ internal static class ComponentEditing
             "light2D.shadowSoftness" => "Light size",
             "shadowCaster2D.sortingLayers" => "Shades layers",
             "sprite.borders" => "Borders left, top, right, bottom",
+            "material.shader" => "Custom shader",
             "material.projection" => "Texture projection",
             "material.uvTiling" => "UV tiling",
             "material.uvOffset" => "UV offset",
@@ -1226,7 +1258,7 @@ internal static class ComponentEditing
             "material.normalUvRotation" => "Normal UV rotation",
             "material.normalUvScroll" => "Normal UV scroll",
             "material.triplanarScale" => "Triplanar tile size",
-            _ => FieldLabel(name),
+            _ => UnderwaterEditing.Label(key) ?? FieldLabel(name),
         };
         return InDegrees(type, name) || DegreeFields.Contains(key) ? $"{label} (°)"
             : Units.TryGetValue(key, out var unit) ? $"{label} ({unit})" : label;
@@ -1273,7 +1305,7 @@ internal static class ComponentEditing
         ("m²/s²", "body.sleepThreshold"),
         ("kg·m²", "body.inertiaTensor"),
         ("1/s", "postVolume.adaptationSpeedUp postVolume.adaptationSpeedDown water.flowRate water.linearDrag water.angularDrag"),
-        ("kg/m³", "water.density body.buoyancyDensity"),
+        ("kg/m³", "water.density body.buoyancyDensity body.density"),
         ("1/m", "water.absorption fluid.absorption"),
         ("particles/s", "fluid.emissionRate"),
         ("m/s²", "character2D.acceleration character2D.airAcceleration"),

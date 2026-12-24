@@ -33,7 +33,9 @@ internal sealed partial class EditorApp
         // Alt+click orbits and the right button flies: neither selects nor grabs the gizmo.
         overView &= !navigating && !ImGui.IsMouseDown(ImGuiMouseButton.Right) && !ImGui.GetIO().KeyAlt;
         DrawDebugViewLegend(draw, min, max);
-        if (_grid) DrawGrid();
+        if (_grid && View2D) DrawGrid2D(draw, min, size);
+        else if (_grid) DrawGrid();
+        DrawPhysics2D(draw, min, size);
         if (Editing) DrawPhysicsProbe();
         _editScene.SortingLayers = SpriteLayers;
         var canBrush = Editing && overView && _transformDrag is null && _marquee is null;
@@ -42,7 +44,7 @@ internal sealed partial class EditorApp
         UpdateTransformDrag(min, size);
 
         if (!Editing || !ImGui.IsMouseDown(ImGuiMouseButton.Left) || single?.Id != _colliderEdit?.Node
-            || single?.Components?.Body is null || !_showColliderHandles)
+            || single?.Components is not ({ Body: not null } or { Colliders: not null }) || !_showColliderHandles)
             _colliderEdit = null;
         if (!Editing || !ImGui.IsMouseDown(ImGuiMouseButton.Left) || single?.Id != _collider2DEdit?.Node
             || single?.Components?.RigidBody2D is null || !_showColliderHandles)
@@ -140,20 +142,13 @@ internal sealed partial class EditorApp
 
         _marquee = null;
         if (box) _selection.Apply(PickRectangle(lo - min, hi - min, size), marquee.Mode);
-        else if (overView)
-        {
-            var ray = _viewCamera.ScreenPointToRay(mouse - min, size);
-            var rayLimit = (_viewCamera.Far - _viewCamera.Near) / Vector3.Dot(ray.Direction, _viewCamera.Forward);
-            if (iconHit is { } id) _selection.Apply([id], marquee.Mode);
-            else if (SpriteEditing.Pick(_editScene, _viewCamera, ray, rayLimit) is { } picked && AuthoredOwner(picked) is { Parent: not null } owner)
-                _selection.Apply([owner.Id], marquee.Mode);
-            else _selection.Apply([], marquee.Mode);
-        }
+        else if (overView) SelectAt(mouse - min, size, iconHit, marquee.Mode);
     }
 
     private HashSet<Guid> PickRectangle(Vector2 min, Vector2 max, Vector2 size)
     {
         var found = new HashSet<Guid>();
+        var (low, high) = (SceneView2D.Point(_viewCamera, new(min.X, max.Y), size), SceneView2D.Point(_viewCamera, new(max.X, min.Y), size));
         Visit(_editScene.Root, _editScene.Root);
         return found;
 
@@ -162,8 +157,12 @@ internal sealed partial class EditorApp
             if (!node.Visible) return;
             if (!node.Transient) owner = node;
             else if (_overlays.Any(overlay => ReferenceEquals(overlay.Root, node))) return;
+            // In 2D a tilemap lies behind everything, and a layer that is hidden or locked is not there.
+            var passed = View2D && node.MeshRenderer is null && (node.Components?.Tilemap is not null || node.Components?.Sprite is { } sprite
+                && _sceneViewState.Skips(SpriteLayers.Contains(sprite.SortingLayer) ? sprite.SortingLayer : SortingLayers.Default));
+            passed |= View2D && node.Components?.Sprite is not null && SpriteEditing.Rectangle(_editScene, node) is { } box && SpriteEditing.Surrounds(node, box, low, high);
             var bounds = node.MeshRenderer?.Mesh?.LocalBox ?? node.Runtime.Sprite?.LocalBox ?? node.Runtime.Tilemap?.LocalBox ?? new Aabb(Vector3.Zero, Vector3.Zero);
-            if (owner.Parent is not null && ViewportSelection.Intersects(_viewCamera, size, min, max, bounds, node.WorldMatrix))
+            if (!passed && owner.Parent is not null && ViewportSelection.Intersects(_viewCamera, size, min, max, bounds, node.WorldMatrix))
                 found.Add(owner.Id);
             foreach (var child in node.Children) Visit(child, owner);
         }

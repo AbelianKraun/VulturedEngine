@@ -139,6 +139,8 @@ internal sealed partial class ProjectAssets
         Range(settings.HeightScale, "heightScale", 0);
         Range(settings.HeightMidLevel, "heightMidLevel", 0, 1);
         Range(settings.MaxTessellationFactor, "maxTessellationFactor", 1, DisplacementSettings.HardwareMaxFactor);
+        if (settings.Shader is { } shader && !IsShaderAsset(shader)) throw new ArgumentException($"A custom shader is an Assets path ending in {ShaderAsset.Extension}, not '{shader}'.");
+        ValidateShaderParameters(null, settings.ShaderParameters);
         if (settings.ToonRamp is { } ramp) ValidateImage(ramp, singleRow: true);
         foreach (var key in new[] { settings.Albedo, settings.NormalMap, settings.MetallicRoughnessMap,
                      settings.OcclusionMap, settings.EmissiveMap, settings.ClearCoatNormalMap, settings.HeightMap }.OfType<string>().Distinct())
@@ -168,7 +170,9 @@ internal sealed partial class ProjectAssets
     public void WriteMaterial(string key, SurfaceSettings settings, bool overwrite)
     {
         if (!IsMaterial(key)) throw new ArgumentException($"Expected an Assets path ending in {MaterialExtension}.");
-        ValidateMaterial(InheritMaterial(key.Replace('\\', '/'), settings));
+        var resolved = InheritMaterial(key.Replace('\\', '/'), settings);
+        ValidateMaterial(resolved);
+        ValidateShaderParameters(resolved.Shader, settings.ShaderParameters);
         Workspace.Write(TextureFile(key), MaterialDocument(settings).ToJsonString(Workspace.Json), overwrite);
         _ = Metadata(key);
     }
@@ -694,6 +698,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     {
         scene.ResolveSceneTexture = ResolveSceneTexture;
         scene.ResolveLinearSceneTexture = key => ResolveTexture(key, srgb: false);
+        scene.ResolveShaderTexture = key => ResolveTexture(key);
         scene.ResolveSceneCube = ResolveCube;
         scene.ResolveTileset = ResolveTileset;
         scene.ResolveSceneProfile = _profiles;
@@ -757,6 +762,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     {
         AssetPath = assets.TextureFile,
         OpenAsset = assets.Open,
+        ShaderSource = assets.ShaderSource,
         OpenTextureAsset = (key, srgb, normal) => assets.OpenTexture(key, srgb, normal)
             ?? throw new FileNotFoundException($"Texture '{key}' was not found."),
         ReadPcm = assets.ReadAudio,
@@ -769,6 +775,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         ResolveMaterialAsset = ResolveAssetMaterial,
         ResolveMaterialKey = ResolveMaterial,
         ReadPrefab = ReadPrefab,
+        SplitConvex = assets.SplitConvex,
         BindNodes = BindNodes,
         ReleaseNodes = ReleasePaint,
     };
@@ -916,13 +923,13 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     }
 
     /// <summary>
-    /// The material of an instance asset, linked to its parent's so a change to that reaches it. A surface graph compiles its
-    /// blending in, so an instance that changes either gets a material of its own.
+    /// The material of an instance asset, linked to its parent's so a change to that reaches it. A custom shader or surface
+    /// graph compiles its blending in, so an instance that changes any of them gets a material of its own.
     /// </summary>
     private Material CreateInstance(SurfaceSettings surface, Material parent)
     {
         var owned = surface.Overridden;
-        if ((owned & MaterialProperties.Graph) != 0 || (owned & MaterialProperties.AlphaMode) != 0 && parent.Root is CustomMaterial)
+        if ((owned & (MaterialProperties.Graph | MaterialProperties.Shader)) != 0 || (owned & MaterialProperties.AlphaMode) != 0 && parent.Root is CustomMaterial)
             return CreateSurface(surface);
         var instance = new Material(parent);
         foreach (var (map, key) in new (MaterialProperties, string?)[]
@@ -942,6 +949,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
                 });
         if ((owned & MaterialProperties.BaseColor) != 0) instance.BaseColor = surface.BaseColor;
         Apply(instance, surface, owned);
+        instance.Parameters?.Apply(surface.ShaderParameters, key => ResolveTexture(key));
         return instance;
     }
 
@@ -957,13 +965,18 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     private Material CreateSurface(SurfaceSettings surface, Texture? albedoOverride = null)
     {
         var albedo = albedoOverride ?? AlbedoOf(surface);
-        var material = surface.Graph is { } graph
-            ? renderer.CreateCustomMaterial(graph.SourcePath(), albedo: albedo, baseColor: surface.BaseColor,
-                normalMap: NormalTexture(surface.NormalMap), metallicRoughness: LinearTexture(surface.MetallicRoughnessMap),
-                occlusion: LinearTexture(surface.OcclusionMap), emissive: surface.EmissiveMap is { } map ? ResolveTexture(map) : null)
-            : renderer.CreateMaterial(albedo, surface.BaseColor,
-            NormalTexture(surface.NormalMap), LinearTexture(surface.MetallicRoughnessMap), LinearTexture(surface.OcclusionMap),
-            surface.EmissiveMap is { } emission ? ResolveTexture(emission) : null,
+        var (normal, metallicRoughness) = (NormalTexture(surface.NormalMap), LinearTexture(surface.MetallicRoughnessMap));
+        var (occlusion, emissive) = (LinearTexture(surface.OcclusionMap), surface.EmissiveMap is { } emission ? ResolveTexture(emission) : null);
+        Material material;
+        if (surface.Shader is { } shader)
+        {
+            var (path, read) = assets.ShaderSource(shader);
+            material = renderer.CreateShaderMaterial(path, read, albedo, surface.BaseColor, normal, metallicRoughness, occlusion, emissive);
+            material.Parameters!.Apply(surface.AllShaderParameters, key => ResolveTexture(key));
+        }
+        else if (surface.Graph is { } graph)
+            material = renderer.CreateGraphMaterial(graph, albedo, surface.BaseColor, normal, metallicRoughness, occlusion, emissive);
+        else material = renderer.CreateMaterial(albedo, surface.BaseColor, normal, metallicRoughness, occlusion, emissive,
             surface.ClearCoatNormalMap is { } coat ? new MaterialLayerMaps(ClearCoatNormal: NormalTexture(coat)) : null,
             toonRamp: LinearTexture(surface.ToonRamp), heightMap: LinearTexture(surface.HeightMap));
         Apply(material, surface, MaterialProperties.All);

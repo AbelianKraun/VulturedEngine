@@ -50,6 +50,13 @@ try {
         # values over (checked in the log below).
         'materials-instances' = @('--scene', 'materials', '--frames', '90',
             '--input-script', '"wait 0.1;key Number7 down;wait 0.1;key Number7 up;wait 0.1;key V down;wait 0.1;key V up"')
+        # 8 flies to the imported model and V shows its first variant (checked in the log below).
+        'materials-import' = @('--scene', 'materials', '--frames', '90',
+            '--input-script', '"wait 0.1;key Number8 down;wait 0.1;key Number8 up;wait 0.1;key V down;wait 0.1;key V up"')
+        # 9 flies to the shader assets and E changes two of their materials, which the instance and the node keep their own
+        # values over (checked in the log below).
+        'materials-shaders' = @('--scene', 'materials', '--frames', '90',
+            '--input-script', '"wait 0.1;key Number9 down;wait 0.1;key Number9 up;wait 0.1;key E down;wait 0.1;key E up"')
         'surfaces' = @('--scene', 'surfaces', '--frames', '90',
             '--input-script', '"wait 0.1;key F down;wait 0.1;key F up"')
         'surfaces-heatmap' = @('--scene', 'surfaces', '--frames', '60',
@@ -73,6 +80,12 @@ try {
         # O has the Behaviour set the softness of both lights to zero (checked in the log below).
         'lighting-hard-shadows' = @('--scene', 'lighting', '--frames', '60', '--input-script',
             '"wait 0.1;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key O down;wait 0.05;key O up"')
+        # Seven V presses reach the light profile corridor.
+        'lighting-profiles' = @('--scene', 'lighting', '--frames', '60', '--input-script',
+            '"wait 0.1;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up"')
+        # 8 swaps the characters' light channels and 9 shifts the lamps' profiles (checked in the log below).
+        'lighting-profiles-changed' = @('--scene', 'lighting', '--frames', '75', '--input-script',
+            '"wait 0.1;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key V down;wait 0.05;key V up;key Number8 down;wait 0.05;key Number8 up;key Number9 down;wait 0.05;key Number9 up"')
         # Four U presses have the Behaviour step to the normals (checked in the log below); X adds a corner view that stays lit.
         'lighting-normals' = @('--scene', 'lighting', '--frames', '60', '--input-script',
             '"wait 0.1;key U down;wait 0.05;key U up;wait 0.05;key U down;wait 0.05;key U up;wait 0.05;key U down;wait 0.05;key U up;wait 0.05;key U down;wait 0.05;key U up;wait 0.05;key X down;wait 0.05;key X up"')
@@ -114,6 +127,11 @@ try {
         # J cuts the rope and then a wire, Y takes the yard away with every tube that was drawn and Y builds it again (checked in the log below).
         'physics-cables-removed' = @('--scene', 'physics', '--frames', '240', '--input-script',
             '"wait 0.1;key Y down;wait 0.05;key Y up;wait 0.5;key J down;wait 0.05;key J up;wait 0.05;key J down;wait 0.05;key J up;wait 0.5;key Y down;wait 0.05;key Y up;wait 0.5;key Y down;wait 0.05;key Y up"')
+        # K opens the compound yard, where the balls land in a tub and a bowl, and T switches the bottom of the tub off (checked in the log below).
+        'physics-compounds' = @('--scene', 'physics', '--frames', '300', '--input-script',
+            '"wait 0.1;key K down;wait 0.05;key K up"')
+        'physics-compounds-open' = @('--scene', 'physics', '--frames', '300', '--input-script',
+            '"wait 0.1;key K down;wait 0.05;key K up;wait 3;key T down;wait 0.05;key T up"')
         'animation'   = @('--scene', 'animation', '--frames', '75')
         # T makes the mannequin run and G lets it wave with the upper body (checked in the log below).
         'animation-run' = @('--scene', 'animation', '--frames', '240', '--input-script',
@@ -214,6 +232,12 @@ try {
         # The liquid tank: the dam break settles, then the Behaviour turns the tap off.
         'water-fluid' = @('--scene', 'water', '--frames', '150',
             '--input-script', '"wait 0.05;key T down;wait 0.05;key T up;wait 1;key Y down;wait 0.05;key Y up"')
+        # K flies over the sunken colonnade, a second press rides the waterline and a third goes down to the sea bed, where
+        # C halves the density of the water (checked in the log below).
+        'water-caustics' = @('--scene', 'water', '--frames', '90', '--input-script', '"wait 0.1;key K down;wait 0.05;key K up"')
+        'water-waterline' = @('--scene', 'water', '--frames', '150', '--input-script', '"wait 0.1;key K down;wait 0.05;key K up;wait 0.1;key K down;wait 0.05;key K up"')
+        'water-underwater' = @('--scene', 'water', '--frames', '120', '--input-script',
+            '"wait 0.1;key K down;wait 0.05;key K up;wait 0.1;key K down;wait 0.05;key K up;wait 0.1;key K down;wait 0.05;key K up;wait 0.1;key C down;wait 0.05;key C up"')
         'post'        = @('--scene', 'post', '--frames', '90')
         # Still camera, no depth of field: only the spinning objects carry motion blur.
         'post-static' = @('--scene', 'post', '--frames', '90', '--input-script',
@@ -342,6 +366,12 @@ try {
             $failed += $name
             continue
         }
+        if ($name -eq 'water-underwater' -and ($output -notmatch 'Dive demo: the camera went into Sea' -or
+                $output -notmatch 'Dive demo: the water is clear, density 0\.5')) {
+            Write-Host "FAIL $name : expected the event of the camera going under and the Behaviour to clear the water"
+            $failed += $name
+            continue
+        }
         if ($name -eq 'water-fluid' -and $output -notmatch 'Fluid demo: tap off') {
             Write-Host "FAIL $name : the Behaviour did not turn the tap off"
             $failed += $name
@@ -398,6 +428,13 @@ try {
             $failed += $name
             continue
         }
+        if ($name -like 'physics-compounds*' -and ($output -notmatch 'Compound demo: Behaviour built a chair of 6 shapes and 46\.2 kg, its mesh in \d hulls and 48\.\d kg, a tub of 13 shapes and a bowl of \d+ hulls' -or
+                $output -notmatch 'a ball landed on the Seat of the Chair\.' -or $output -notmatch 'a ball landed on the Bottom of the Tub\.' -or $output -notmatch 'a ball landed on the Bowl of the Bowl\.' -or
+                ($name -eq 'physics-compounds-open') -ne ($output -match 'Behaviour switched the bottom of the tub off\.'))) {
+            Write-Host "FAIL $name : expected the compounds with their masses, balls that name the shape they land on, and the bottom off when T is pressed"
+            $failed += $name
+            continue
+        }
         if ($name -eq 'physics-bodies' -and ($output -notmatch 'Body settings demo: the bullet stopped at the wall \(Continuous\)' -or
                 $output -match 'passed the wall \(Continuous\)' -or $output -notmatch 'Behaviour set the locked axes to None')) {
             Write-Host "FAIL $name : expected continuous collision to stop every bullet and the Behaviour to free the box"
@@ -424,6 +461,17 @@ try {
         }
         if ($name -eq 'materials-instances' -and $output -notmatch 'Material instance demo: parent roughness 0\.80, instance 0\.80, override 0\.90\.') {
             Write-Host "FAIL $name : expected the instance to follow its parent's roughness and the override to keep its own"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'materials-shaders' -and $output -notmatch 'Shader asset demo: lines off, instance 14 waves of 0\.02, node along 1\.') {
+            Write-Host "FAIL $name : expected the instance and the node to keep their own shader values and follow the rest"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'materials-import' -and ($output -notmatch 'Model import demo: \d+ triangles, .*variants Midnight, Brass\.' -or
+                $output -notmatch 'Model import demo: variant MIDNIGHT\.')) {
+            Write-Host "FAIL $name : expected the Behaviour to read the model's report and show its first variant"
             $failed += $name
             continue
         }
@@ -454,6 +502,12 @@ try {
         }
         if ($name -eq 'lighting-hard-shadows' -and $output -notmatch 'Soft shadow demo: shadows hard\.') {
             Write-Host "FAIL $name : expected the Behaviour to switch both lights to hard shadows"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'lighting-profiles-changed' -and ($output -notmatch 'Light profile demo: the first character takes light on channels 200\.' -or
+                $output -notmatch 'Light profile demo: the first lamp has the profile builtin:WallWasher\.')) {
+            Write-Host "FAIL $name : expected the Behaviour to swap the light channels and shift the light profiles"
             $failed += $name
             continue
         }

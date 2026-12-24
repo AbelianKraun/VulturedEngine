@@ -187,6 +187,7 @@ public sealed unsafe partial class Renderer
             var frameLighting = ApplyWeather(PrepareAtmosphere(camera, in lighting, size));
             var viewLights = WeatherLights(pointLights, electricArcs, view.LayerMask);
             var uniforms = BuildUniforms(camera, size, slot, in frameLighting, viewLights, spotLights, rectLights);
+            var underwater = _underwater; // Mirrors build uniforms of their own below.
             var terrainVisible = (view.LayerMask & TerrainLayerMask) != 0;
             var viewItems = ItemsInLayers(items, view.LayerMask);
             PrepareLocalShadows(ref uniforms, frameSet, viewItems, terrainVisible);
@@ -218,7 +219,7 @@ public sealed unsafe partial class Renderer
                 defaultLayer ? flames : default);
             PrepareTrails(slot, camera, in uniforms.ViewProjection, defaultLayer ? trails : default);
             PrepareObjects(ref data, prepareSkin: false);
-            PrepareSprites(slot, camera, in uniforms.ViewProjection, view.LayerMask, debugView);
+            PrepareSprites(slot, camera, in uniforms.ViewProjection, view.LayerMask, debugView, view.HiddenSortingLayers);
             var textDraws = _worldText.Prepare(slot, camera, in uniforms.ViewProjection, size.Height,
                 new Vector4(frameLighting.SkyHorizon, Math.Max(0, WorldTextFogDensity)), defaultLayer ? worldTexts : default);
             Stats = Stats with
@@ -290,7 +291,7 @@ public sealed unsafe partial class Renderer
                         defaultLayer ? flames : default);
                     PrepareTrails(slot, camera, in uniforms.ViewProjection, defaultLayer ? trails : default);
                     PrepareObjects(ref data, prepareSkin: false);
-                    PrepareSprites(slot, camera, in uniforms.ViewProjection, view.LayerMask, debugView);
+                    PrepareSprites(slot, camera, in uniforms.ViewProjection, view.LayerMask, debugView, view.HiddenSortingLayers);
                     _worldText.Prepare(slot, camera, in uniforms.ViewProjection, size.Height,
                         new Vector4(frameLighting.SkyHorizon, Math.Max(0, WorldTextFogDensity)), defaultLayer ? worldTexts : default);
                     if (terrainVisible) _terrain.Prepare(slot, camera.Position, in frustum, _cascadeViews, _weatherFrustum);
@@ -299,12 +300,17 @@ public sealed unsafe partial class Renderer
                 _sampleMirrors = true;
             }
             RecordScreenSpace(cmd, frameSet, size, in uniforms, terrainVisible);
+            _underwater = underwater;
             RecordScenePass(cmd, frameSet, camera, post.Hdr, depth,
                 targets is null ? _multisampledColor : targets.Color, depthResolve, refraction, terrainVisible,
                 mainView: targets is null, viewTargets: targets, showDebugLines: view.ShowDebugLines, drawFluids: defaultLayer, debugView: debugView);
             _sampleMirrors = false;
             if (_screenSsr) _screenPasses!.CaptureHdr(cmd, post.Hdr, _profiler);
-            if (!debugView.ShowsData()) RecordScreenOutlines(cmd, post.Hdr);
+            if (!debugView.ShowsData())
+            {
+                RecordScreenOutlines(cmd, post.Hdr);
+                RecordUnderwater(cmd, frameSet, post.Hdr, depth, depthResolve, camera);
+            }
             RecordLensEffects(cmd, post, settings, camera);
 
 
@@ -356,7 +362,7 @@ public sealed unsafe partial class Renderer
             var sizes = stackalloc DescriptorPoolSize[]
             {
                 new(DescriptorType.UniformBuffer, FramesInFlight),
-                new(DescriptorType.StorageBuffer, FramesInFlight * 6),
+                new(DescriptorType.StorageBuffer, FramesInFlight * 7),
                 new(DescriptorType.CombinedImageSampler, FramesInFlight * (30 + MaxVisibleProjectors)),
             };
             var info = new DescriptorPoolCreateInfo
