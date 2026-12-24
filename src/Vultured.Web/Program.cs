@@ -369,7 +369,7 @@ internal sealed partial class BrowserSession : IDisposable
                 TerrainGround = item.Terrain.Current, ApplyLandscape = () => item.Terrain.Current(),
                 CollisionMatrix2D = _collisions, ModelReader = item.Renderer.Model,
             };
-            _worldUi.Add(scene, item.App);
+            _worldUi.Add(scene, item.App, main: mode == SceneLoadMode.Replace);
             scene.Cables.ConnectToNodes(item.App);
             if (mode == SceneLoadMode.Replace) _photo.Attach(item.App);
             AddNodes(item, Scene.AuthoredNodes(scene.Root).ToArray());

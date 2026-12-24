@@ -249,8 +249,12 @@ public sealed class MeshRenderer
 
     internal SkinPose? Skin { get; set; }
     internal Node? SkinSpace { get; set; }
-#if !VULTURED_BROWSER
+#if VULTURED_BROWSER
+    internal bool IsSimulated => false;
+#else
     internal SurfaceSimulation? Simulation { get; set; }
+    /// <summary>Cloth, liquid or a soft body moves the vertices, so no skin does.</summary>
+    internal bool IsSimulated => Simulation is not null;
 #endif
 }
 #if !VULTURED_BROWSER

@@ -203,8 +203,7 @@ public sealed partial class PhotoMode
     /// <summary>Metres to the first surface along a ray: a mesh, or a collider where there is no mesh to ask.</summary>
     private static float? Ahead(AppServices app, Ray ray)
     {
-        var best = SceneQueries.RaycastWith(app.LoadedScene.Root, static node => node.MeshRenderer?.Mesh is { Source: { } source } mesh
-            ? new SceneQueries.RayGeometry(mesh.Bounds, mesh.LocalBox, source) : null, ray, out var hit, FarFocus, RaycastPrecision.Triangles, cullBackFaces: false)
+        var best = SceneQueries.RaycastWith(app.LoadedScene.Root, static node => SceneQueries.MeshGeometry(node) is { Source: not null } shown ? shown : null, ray, out var hit, FarFocus, RaycastPrecision.Triangles, cullBackFaces: false)
             ? hit.Distance : FarFocus;
         if (app.Clearance is { } clearance) best = MathF.Min(best, clearance(ray.Origin, ray.Direction, best, 0.01f, uint.MaxValue, null));
         return best < FarFocus ? best : null;

@@ -1,4 +1,5 @@
 using System.Numerics;
+using Vultured.Physics;
 using Vultured.Ui;
 using Button = Vultured.Ui.Button;
 
@@ -506,5 +507,128 @@ public sealed class WorldCanvasTests
         authored.Components = authored.Components! with { WorldCanvas = null };
         Assert.Null(runtime.App.GetWorldCanvas(authored));
         Assert.Empty(runtime.App.WorldUi.Canvases);
+    }
+
+    [Fact]
+    public void AFingerThatPressesOneCanvasAfterAnotherLeavesTheFirst()
+    {
+        var game = new Game();
+        var (first, second) = (game.Add(new(-0.6f, 0, -2)), game.Add(new(0.6f, 0, -2)));
+        var calls = new List<string>();
+        first.PointerLeft += _ => calls.Add("first left");
+        second.PointerEntered += _ => calls.Add("second entered");
+        game.Step();
+        var (left, right) = (game.At(first, new Vector2(100)), game.At(second, new Vector2(100)));
+        // A touch screen tells of a place only when a finger is there.
+        game.Step(input => input.PointerDown(left).PointerUp(left).PointerDown(right).PointerUp(right));
+        Assert.Null(first.Pointer);
+        Assert.Same(second, game.World.Hovered);
+        Assert.Equal(["first left", "second entered"], calls);
+    }
+
+    [Fact]
+    public void AFingerDragsAPageOnACanvas()
+    {
+        var game = new Game();
+        var column = new Stack(Orientation.Vertical);
+        for (var row = 0; row < 40; row++) column.Add(new Label($"Row {row}"));
+        var view = new ScrollView();
+        view.Add(column);
+        var canvas = game.Add(Ahead, ui: view);
+        game.Step();
+        game.Step();
+        Assert.Equal(0, Drag());
+        game.Gui.PointerIsFinger = true;
+        Assert.InRange(Drag(), 40, 100);
+
+        float Drag()
+        {
+            var top = column.Bounds.Y;
+            var (from, to) = (game.At(canvas, new Vector2(100, 160)), game.At(canvas, new Vector2(100, 80)));
+            game.Step(input => input.PointerMove(from).PointerDown(from));
+            game.Step(input => input.PointerMove(Vector2.Lerp(from, to, 0.5f)));
+            game.Step(input => input.PointerMove(to));
+            game.Step(input => input.PointerUp(to));
+            game.Step();
+            return top - column.Bounds.Y;
+        }
+    }
+
+    [Fact]
+    public void ACharacterInFrontOfAScreenBlocksItWhereItsPoseIs()
+    {
+        var game = new Game();
+        var model = RagdollHumanoid.Create(Vector4.One);
+        var root = ModelHierarchy.CreateHierarchy(model, "mannequin.glb");
+        var canvas = game.Add(Ahead);
+        game.Scene.Root.Add(root);
+        foreach (var (part, primitive) in Scene.AuthoredNodes(root).Where(node => node.MeshRenderer is not null).Zip(model.Meshes[0].Primitives))
+        {
+            var data = primitive.Data;
+            var mesh = part.MeshRenderer!.Mesh = Mesh.CreateHosted(data.Vertices.ToArray(), data.Indices.ToArray(), MeshUsage.Static);
+            mesh.Source!.SkinWeights.AddRange(data.SkinWeights);
+            mesh.SkinBounds = new(SkinSourceVertex.Pack(data.Vertices.ToArray(), data.SkinWeights.ToArray()));
+        }
+        var instance = ModelInstance.Bind(model, root);
+        instance.Sample(null, 0);
+        // From the side, a shin of the standing character is in the middle.
+        root.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+        var shin = Vector3.Transform(new(0, -0.3f, 0), root.Find("LowerLeg.L")!.WorldMatrix);
+        root.Transform.Position = new Vector3(0, 0, -1) - shin;
+        game.Step(input => input.PointerMove(Middle));
+        Assert.Null(game.World.Hovered);
+
+        // In the middle of a step both legs are elsewhere, though the mesh at rest would still hide the screen.
+        instance.Sample(instance.Clips[1], 12 / 60f);
+        game.Step(input => input.PointerMove(Middle));
+        Assert.Same(canvas, game.World.Hovered);
+    }
+
+    [Fact]
+    public void CanvasesAreFoundWithoutLookingThroughTheSceneInEveryFrame()
+    {
+        var game = new Game();
+        for (var index = 0; index < 2000; index++) game.Scene.Root.Add(new Node("Rock"));
+        var canvas = game.Add(Ahead);
+        for (var frame = 0; frame < 5; frame++) game.World.CanvasAt(new(Vector3.Zero, -Vector3.UnitZ), out _);
+        var list = game.World.Canvases;
+        Assert.Same(canvas, Assert.Single(list));
+        Assert.Same(list, game.World.Canvases);
+        canvas.Node.Visible = false;
+        game.Step();
+        Assert.Empty(game.World.Canvases);
+        canvas.Node.Visible = true;
+        var second = game.Add(new(1, 0, -2));
+        game.Step();
+        Assert.Equal([canvas, second], game.World.Canvases);
+    }
+
+    [Fact]
+    public void ACanvasThatItsOwnGuiRemovesIsNotDrawn()
+    {
+        var game = new Game();
+        WorldCanvas canvas = null!;
+        var button = new Button("Close", () =>
+            canvas.Node.Components = canvas.Node.Components! with { WorldCanvas = null });
+        canvas = game.Add(Ahead, ui: button);
+        game.Step();
+        var painted = game.Painter.Painted.Count;
+        var at = game.At(canvas, button);
+        game.Step(input => input.PointerMove(at).PointerDown(at).PointerUp(at));
+        game.Step();
+        Assert.Equal(painted, game.Painter.Painted.Count);
+        Assert.Null(game.World.Hovered);
+    }
+
+    [Fact]
+    public void TheNextGameStartsWithThePlayersOwnPointer()
+    {
+        var game = new Game();
+        game.World.PlayerPointer = false;
+        game.World.PointerPosition = Middle;
+        game.World.Add(new Scene(), null);
+        Assert.False(game.World.PlayerPointer);
+        game.World.Add(new Scene(), null, main: true);
+        Assert.Equal((true, null), (game.World.PlayerPointer, game.World.PointerPosition));
     }
 }

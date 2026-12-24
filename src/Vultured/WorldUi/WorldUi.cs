@@ -21,6 +21,9 @@ public sealed class WorldUi
     private readonly List<(Scene Scene, AppServices? Services)> _scenes = [];
     /// <summary>Replaced and never changed, since the handlers of events look at it too.</summary>
     private List<WorldCanvas> _canvases = [];
+    /// <summary>The nodes with the component, shown or not, as they were at <see cref="Node.Edits"/>.</summary>
+    private readonly List<(Node Node, Scene Scene, AppServices? Services)> _nodes = [];
+    private long _nodesAt = -1;
     /// <summary>All that hold something of this host, shown or not, with their scene.</summary>
     private readonly Dictionary<WorldCanvas, Scene> _connected = [];
     private readonly GuiInput _kept = new();
@@ -88,11 +91,21 @@ public sealed class WorldUi
 
     // ---- The side of the host -------------------------------------------------------------------------------------
 
-    internal void Add(Scene scene, AppServices? services) => _scenes.Add((scene, services));
+    /// <param name="main">The scene is not one that loads beside others, so what scripts of the one before set is over.</param>
+    internal void Add(Scene scene, AppServices? services, bool main = false)
+    {
+        _scenes.Add((scene, services));
+        _nodesAt = -1;
+        if (main) FreePointer();
+    }
+
+    private void FreePointer() => (PlayerPointer, PointerPosition) = (true, null);
 
     internal void Remove(Scene scene)
     {
         _scenes.RemoveAll(entry => entry.Scene == scene);
+        _nodesAt = -1;
+        if (_scenes.Count == 0) FreePointer();
         foreach (var (canvas, owner) in _connected.ToArray())
             if (owner == scene) canvas.Disconnect();
     }
@@ -155,6 +168,8 @@ public sealed class WorldUi
         if (_canvases.Count == 0)
         {
             foreach (var e in input.Events) Follow(e);
+            if (Hovered is { PointedByScript: false } last) last.Leave();
+            Hovered = null;
             Claim();
             return;
         }
@@ -208,6 +223,8 @@ public sealed class WorldUi
         {
             if (canvas.Host != this) continue;
             if (_scenes.Find(entry => entry.Scene.Root == Root(canvas.Node)).Services is { } services) canvas.Gui.HighContrast = services.Options.HighContrast;
+            // A finger drags a page here as it does on the screen. A ray or a button is no finger.
+            canvas.Gui.PointerIsFinger = Screen is { PointerIsFinger: true } && !canvas.PointedByScript && !_heldByAction;
             if (canvas.IsUpdating || canvas.HasInput) canvas.Update(seconds);
         }
         if (_typing is { IsTyping: false }) _typing = null;
@@ -222,6 +239,7 @@ public sealed class WorldUi
         var redrawn = 0;
         foreach (var canvas in _canvases)
         {
+            if (canvas.Host != this) continue;
             var updating = canvas.Valid && (canvas.IsLocked || canvas.Pointer is not null || cameras is null || Sees(cameras, canvas, screenSize));
             // The first picture is due even out of sight: a mirror or a probe may show it.
             if ((updating || canvas.NeverDrawn) && canvas.Valid && canvas.Compose())
@@ -259,15 +277,32 @@ public sealed class WorldUi
 
     private void Collect()
     {
-        var found = new List<WorldCanvas>(_canvases.Count);
-        foreach (var (scene, services) in _scenes) Visit(scene.Root, scene, services);
+        if (_nodesAt != Node.Edits)
+        {
+            _nodesAt = Node.Edits;
+            _nodes.Clear();
+            foreach (var (scene, services) in _scenes) Visit(scene.Root, scene, services);
+        }
+        // Showing and hiding a node is no edit.
+        var count = 0;
+        var same = true;
+        foreach (var (node, scene, services) in _nodes)
+        {
+            if (!node.VisibleInHierarchy) continue;
+            same = same && count < _canvases.Count && _canvases[count] == Get(node, scene, services);
+            count++;
+        }
+        if (same && count == _canvases.Count) return;
+        var found = new List<WorldCanvas>(count);
+        foreach (var (node, scene, services) in _nodes)
+            if (node.VisibleInHierarchy) found.Add(Get(node, scene, services)!);
         _canvases = found;
 
         void Visit(Node node, Scene scene, AppServices? services)
         {
-            if (!node.Visible) return;
-            if (node.Components?.WorldCanvas is not null) found.Add(Get(node, scene, services)!);
-            foreach (var child in node.Children) Visit(child, scene, services);
+            if (node.Components?.WorldCanvas is not null) _nodes.Add((node, scene, services));
+            var children = node.Children;
+            for (var index = 0; index < children.Count; index++) Visit(children[index], scene, services);
         }
     }
 
@@ -316,8 +351,9 @@ public sealed class WorldUi
         {
             if (node == canvas.Node || (node.LayerMask & mask) == 0) return null;
             // Another canvas in between hides this one as a mesh does, also one that takes no input.
-            var mesh = node.MeshRenderer?.Mesh ?? (node.Components?.WorldCanvas is null ? null : node.Runtime.WorldCanvas!.Quad);
-            return mesh is { Source: { Indices.Count: > 0 } source } ? new(mesh.Bounds, mesh.LocalBox, source) : null;
+            var shape = SceneQueries.MeshGeometry(node)
+                ?? (node.Components?.WorldCanvas is not null && node.Runtime.WorldCanvas!.Quad is { } quad ? new(quad.Bounds, quad.LocalBox, quad.Source) : null);
+            return shape is { Source.Indices.Count: > 0 } ? shape : null;
         }
     }
 
@@ -344,7 +380,9 @@ public sealed class WorldUi
         if (_held is { } held && _heldByAction)
         {
             if (Action(held) is { Held: true }) return;
-            Drop();
+            // The pointer stays where it is; only the button is up.
+            held.Lift();
+            _held = null;
             return;
         }
         if (_held is null && Hovered is { } canvas && Action(canvas) is { Pressed: true }
@@ -365,7 +403,10 @@ public sealed class WorldUi
         Blur(canvas);
         // The screen's text field gives the keys up, as on a press beside it.
         Screen?.SetFocus(null);
-        (_held, _heldByAction, _typing) = (canvas, byAction, canvas);
+        // A finger comes down on this canvas without having moved off the last one.
+        foreach (var other in (ReadOnlySpan<WorldCanvas?>)[_held, Hovered])
+            if (other is not null && other != canvas && !other.PointedByScript) other.Leave();
+        (_held, _heldByAction, _typing, Hovered) = (canvas, byAction, canvas, canvas);
         canvas.Press(at);
     }
 

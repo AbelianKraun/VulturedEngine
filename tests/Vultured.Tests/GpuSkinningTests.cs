@@ -24,7 +24,7 @@ public class GpuSkinningTests
     public void Vertex_packing_matches_std430_and_skips_unused_joint_indices()
     {
         var vertex = new Vertex(new(1, 2, 3), new(4, 5, 6), new(7, 8), new(9, 10, 11, -1)) { Color = new(1, 0, 1, 0.2f) };
-        var packed = SkinGeometry.Pack([vertex], [new(5, 9, ushort.MaxValue, 0, new(2, 6, 0, 0))]);
+        var packed = SkinSourceVertex.Pack([vertex], [new(5, 9, ushort.MaxValue, 0, new(2, 6, 0, 0))]);
         Assert.Equal(52, Marshal.SizeOf<Vertex>());
         Assert.Equal(84, Marshal.SizeOf<SkinSourceVertex>());
         var bytes = MemoryMarshal.AsBytes(packed.AsSpan());
@@ -34,8 +34,8 @@ public class GpuSkinningTests
         Assert.Equal([0, 255, 0, 204], bytes[48..52].ToArray());
         Assert.Equal([5u, 9u, 0u, 0u], MemoryMarshal.Cast<byte, uint>(bytes[52..68]).ToArray());
         Assert.Equal(new Vector4(.25f, .75f, 0, 0), MemoryMarshal.Read<Vector4>(bytes[68..]));
-        Assert.Throws<ArgumentOutOfRangeException>(() => SkinGeometry.Pack([vertex], [new(256, 0, 0, 0, Vector4.UnitX)]));
-        Assert.Throws<ArgumentException>(() => SkinGeometry.Pack([vertex], [new(0, 0, 0, 0, Vector4.Zero)]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => SkinSourceVertex.Pack([vertex], [new(256, 0, 0, 0, Vector4.UnitX)]));
+        Assert.Throws<ArgumentException>(() => SkinSourceVertex.Pack([vertex], [new(0, 0, 0, 0, Vector4.Zero)]));
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public class GpuSkinningTests
     {
         var model = SkinnedGltfFixture.Import();
         var mesh = model.Meshes[0].Primitives[0].Data;
-        return (model, new SkinPose(new Skeleton(model, 0)), SkinGeometry.Pack(
+        return (model, new SkinPose(new Skeleton(model, 0)), SkinSourceVertex.Pack(
             CollectionsMarshal.AsSpan(mesh.Vertices), CollectionsMarshal.AsSpan(mesh.SkinWeights)));
     }
 

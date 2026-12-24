@@ -27,6 +27,8 @@ public sealed partial class Mesh
     internal ulong BakeHash => _bakeHash ??= Source is { } source ? BakeMesh.Hash(source) : 0;
 
     internal SkinGeometry? Skin { get; }
+    /// <summary>Set by tests, which have no GPU for <see cref="Skin"/>.</summary>
+    internal SkinBounds? SkinBounds { get => field ?? Skin?.Bounds; set; }
     internal ulong SortKey => (_vertices ?? _frames?[0].Vertices)?.Handle.Handle ?? 0;
 
     public Mesh(GraphicsDevice gd, ReadOnlySpan<Vertex> vertices, ReadOnlySpan<uint> indices)

@@ -116,19 +116,16 @@ public static class SceneQueries
     /// <summary>What a ray needs to know about a node's shape, in the node's own space.</summary>
     internal readonly record struct RayGeometry(BoundingSphere Sphere, Aabb Box, MeshData? Source)
     {
-#if !VULTURED_BROWSER
         /// <summary>The mesh in the pose of its skin, whose space the sphere and the box are then in.</summary>
         public PosedMesh? Posed { get; init; }
 
         public RayGeometry(in PosedMesh posed) : this(new BoundingSphere(posed.Box.Center, posed.Box.Extents.Length()), posed.Box, posed.Data) => Posed = posed;
-#endif
     }
 
-#if !VULTURED_BROWSER
-    private static readonly Func<Node, RayGeometry?> MeshGeometry = static node =>
+    /// <summary>What a node's Mesh Renderer draws, in its pose when it is skinned.</summary>
+    internal static readonly Func<Node, RayGeometry?> MeshGeometry = static node =>
         node.MeshRenderer is not { Mesh: { } mesh } renderer ? null
             : PosedMesh.Of(node, renderer, mesh) is { } posed ? new RayGeometry(posed) : new RayGeometry(mesh.Bounds, mesh.LocalBox, mesh.Source);
-#endif
 
     private static Ray Normalised(Ray ray)
     {
@@ -147,11 +144,7 @@ public static class SceneQueries
     private static bool TestNode(Node node, in RayGeometry geometry, in Ray ray, float maxDistance, RaycastPrecision precision, bool cullBackFaces, out SceneHit hit)
     {
         hit = default;
-#if VULTURED_BROWSER
-        var world = node.WorldMatrix;
-#else
         var world = geometry.Posed?.World ?? node.WorldMatrix;
-#endif
         var sphere = geometry.Sphere.Transform(world);
         var useBox = precision == RaycastPrecision.BoundingBox || (precision == RaycastPrecision.Triangles && geometry.Source is null);
         var sphereT = 0f;
@@ -179,13 +172,9 @@ public static class SceneQueries
         }
 
         // The direction was not renormalised in local space, so the distance is the same there as in the world.
-#if VULTURED_BROWSER
-        if (geometry.Source is not { } source || !source.Raycast(local, maxDistance, cullBackFaces, out var meshHit)) return false;
-#else
         MeshRayHit meshHit;
         if (geometry.Posed is { } posed ? !posed.Raycast(local, maxDistance, cullBackFaces, out meshHit)
             : !geometry.Source!.Raycast(local, maxDistance, cullBackFaces, out meshHit)) return false;
-#endif
         var normalMatrix = Matrix4x4.Transpose(inverse);
         hit = new SceneHit(node, meshHit.Distance, ray.GetPoint(meshHit.Distance),
             SafeNormalize(Vector3.TransformNormal(meshHit.Normal, normalMatrix), meshHit.FaceNormal),

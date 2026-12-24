@@ -61,6 +61,7 @@ public sealed class WorldCanvas
 
     /// <summary>Events the canvas reads at its next update, after those of the player: <c>canvas.Input.Text("1").Key(GuiKey.Accept)</c>.</summary>
     public GuiInput Input { get; } = new();
+    private readonly GuiInput _routed = new();
 
     /// <summary>Where the pointer is on the canvas, in GUI units, or null when nothing points at it.</summary>
     public Vector2? Pointer { get; private set; }
@@ -290,8 +291,12 @@ public sealed class WorldCanvas
     internal void Update(float seconds)
     {
         Gui.Font = Host!.Font();
-        Gui.Update(Input, Size, seconds);
+        // What a widget calls may add to the input, as when a button removes the canvas it is on.
+        _routed.Clear();
+        _routed.Events.AddRange(Input.Events);
         Input.Clear();
+        Gui.Update(_routed, Size, seconds);
+        Input.SticksTaken = _routed.SticksTaken;
     }
 
     /// <summary>The triangles of the surface in the node's space: those of the quad or of the node's mesh.</summary>
@@ -338,6 +343,8 @@ public sealed class WorldCanvas
     {
         // A GUI that was only just filled has no layout yet.
         if (_stale || !IsUpdating) Update(0);
+        // What was queued for it may have removed it.
+        if (Host is null) return false;
         var settings = Settings;
         var pixels = new Vector2(settings.PixelWidth, settings.PixelHeight);
         _geometry ??= new(Host!.Font());

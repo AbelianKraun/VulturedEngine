@@ -16,8 +16,8 @@ internal readonly record struct PosedMesh(MeshData Data, SkinPose Pose, Aabb Box
     }
 
     public static PosedMesh? Of(Node node, MeshRenderer renderer, Mesh mesh) =>
-        renderer is { Skin: { } pose, Simulation: null } && mesh is { Skin: { } skin, Source: { } data } && skin.Bounds.RequiredJoints <= pose.JointMatrices.Length
-            ? new(data, pose, skin.Bounds.Box(pose.JointMatrices, Matrix4x4.Identity), renderer.SkinSpace?.WorldMatrix ?? node.WorldMatrix) : null;
+        renderer is { Skin: { } pose, IsSimulated: false } && mesh is { SkinBounds: { } bounds, Source: { } data } && bounds.RequiredJoints <= pose.JointMatrices.Length
+            ? new(data, pose, bounds.Box(pose.JointMatrices, Matrix4x4.Identity), renderer.SkinSpace?.WorldMatrix ?? node.WorldMatrix) : null;
 
     /// <summary>
     /// The nearest triangle along a ray in the space of <see cref="World"/>. It poses every vertex: a pick can afford that,

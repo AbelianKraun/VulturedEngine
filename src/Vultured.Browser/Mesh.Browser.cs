@@ -40,6 +40,10 @@ public sealed partial class Mesh
     /// <summary>The geometry to upload: <see cref="Source"/>, or the spans of a raw mesh.</summary>
     internal MeshData Geometry => Source ?? _geometry!;
 
+    /// <summary>Where the vertices of a skinned mesh can be in a pose, worked out when a ray first asks.</summary>
+    internal SkinBounds? SkinBounds => field ??= Geometry is { Vertices.Count: > 0 } data && data.SkinWeights.Count == data.Vertices.Count
+        ? new(SkinSourceVertex.Pack(CollectionsMarshal.AsSpan(data.Vertices), CollectionsMarshal.AsSpan(data.SkinWeights))) : null;
+
     internal bool IsDisposed { get; private set; }
 
     /// <summary>The player uploaded the current geometry. Edits after this count toward turning a static mesh dynamic, as on desktop.</summary>

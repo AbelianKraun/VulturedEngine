@@ -188,7 +188,7 @@ public sealed partial class SceneRuntime : IDisposable
                 _terrainBody = _services.Physics.CreateHeightfield(application?.Renderer.Terrain?.Heightfield
                     ?? throw new InvalidOperationException("Bind the landscape to Renderer.Terrain before starting a scene with terrain collision."));
             NameTerrain();
-            _worldUi.Add(scene, _services);
+            _worldUi.Add(scene, _services, main: !_saves.Additive);
             if (!_saves.Additive) _services.PhotoMode.Attach(_services);
             AddNodes(Scene.AuthoredNodes(scene.Root).ToArray());
             if (!_isolatedWidgets) application!.Gui.Theme = scene.LightUiTheme ? Theme.Light() : Theme.Dark();

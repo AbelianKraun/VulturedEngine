@@ -75,6 +75,7 @@
                       ../Vultured/ForceZoneSettings.cs;
                       ../Vultured/Wind/*.cs;../Vultured/Weather/*.cs;
                       ../Vultured/Cables/*.cs;
+                      ../Vultured/PosedMesh.cs;../Vultured/SkinBounds.cs;
                       ../Vultured/WorldUi/WorldCanvas.cs;
                       ../Vultured/WorldUi/WorldCanvasQuad.cs;
                       ../Vultured/WorldUi/WorldCanvasSettings.cs;

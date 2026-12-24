@@ -22,7 +22,7 @@ internal sealed partial class EditorApp
         }
         if (scene is null) return;
 
-        var parts = SceneEditing.Traverse(scene.Root).Where(node => node.Visible && node.Components is { WorldCanvas: not null } or { Widget: not null })
+        var parts = SceneEditing.Traverse(scene.Root).Where(node => node.VisibleInHierarchy && node.Components is { WorldCanvas: not null } or { Widget: not null })
             .Select(node => (Node: node, Components: node.Components!, Image: Resolve(node.Components!.Widget?.Image), Skin: Resolve(node.Components!.Widget?.Skin))).ToArray();
         if (parts.SequenceEqual(_canvasPreview)) return;
         _canvasPreview = parts;
