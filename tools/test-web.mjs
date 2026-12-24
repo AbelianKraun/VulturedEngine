@@ -5,6 +5,9 @@ import { pathToFileURL } from "node:url";
 import { checkPhonePage } from "./web-phone-checks.mjs";
 
 const [directory, url = "http://localhost:8080/", compression] = process.argv.slice(2);
+// What the player logs. The runtime keeps the function it finds at startup.
+const said = [], log = console.log;
+console.log = (...text) => { said.push(text.join(" ")); log(...text); };
 if (!directory) throw new Error("Usage: node tools/test-web.mjs <published Web example directory> [server URL] [--precompressed]");
 const site = pathToFileURL(resolve(directory) + "/");
 const base = new URL(url.endsWith("/") ? url : url + "/");
@@ -1439,10 +1442,8 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
 
 // S fits hitboxes to the Robot, shoots at its arm and holds each pose for a quarter of a second; the next press undoes it.
 {
-    const said = [], log = console.log;
-    console.log = (...text) => { said.push(text.join(" ")); log(...text); };
+    said.length = 0;
     key("S");
-    console.log = log;
     assert.ok(said.some(line => line.includes("The shot hit the Robot's Arm")), `The ray finds the bone: ${said.join("; ")}`);
     const poses = () => {
         const seen = new Set();
