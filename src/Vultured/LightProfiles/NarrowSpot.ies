@@ -1,0 +1,15 @@
+IESNA:LM-63-2002
+[TEST] Authored for the Vultured engine, not measured
+[TESTLAB] Vultured
+[ISSUEDATE] 2026
+[MANUFAC] Vultured
+[LUMCAT] VE-SPOT-12
+[LUMINAIRE] Narrow spot with a faint outer ring
+TILT=NONE
+1 -1 1 20 1 1 2 0.05 0.05 0
+1 1 4
+0 2.5 5 7.5 10 12.5 15 17.5 20 22.5
+25 27.5 30 35 40 50 60 70 80 90
+0
+429 386.3 282.5 168.9 84.3 37.4 17.8 13.7 20.3 31
+32.2 21.4 11.2 6.1 5.3 3.7 2.3 1.1 0.3 0

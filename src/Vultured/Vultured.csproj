@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Resources\ltc_ggx.bin" LogicalName="ltc_ggx.bin" />
+    <EmbeddedResource Include="LightProfiles\*.ies" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="Shaders\*.vert;Shaders\*.frag;Shaders\*.comp;Shaders\*.tesc;Shaders\*.tese;Shaders\*.glsl" LogicalName="%(Filename)%(Extension)" />
     <ShaderSource Include="Shaders\*.vert;Shaders\*.frag;Shaders\*.comp;Shaders\*.tesc;Shaders\*.tese;Shaders\*.glsl" />
   </ItemGroup>
