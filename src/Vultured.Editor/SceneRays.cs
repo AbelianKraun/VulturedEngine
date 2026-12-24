@@ -28,6 +28,7 @@ internal sealed class SceneRays(ProjectAssets assets)
 
     private SceneQueries.RayGeometry? Geometry(Node node)
     {
+        if (node.Components?.Cable is not null) return CableGeometry(node);
         if (!node.Transient && node.Components?.MeshRenderer?.Material is null && node.Components?.Path is not { Geometry: not PathGeometry.None }
             && node.Components?.Surface is null) return null;
         var mesh = MeshFor(node);
@@ -35,6 +36,18 @@ internal sealed class SceneRays(ProjectAssets assets)
         if (_bounds.TryGetValue(mesh, out var value)) return value;
         var vertices = CollectionsMarshal.AsSpan(mesh.Vertices);
         return _bounds[mesh] = new(BoundingSphere.FromPoints(vertices), Aabb.FromVertices(vertices), mesh);
+    }
+
+    /// <summary>The tube of a cable as it hangs now, in the node's space.</summary>
+    private static SceneQueries.RayGeometry? CableGeometry(Node node)
+    {
+        if (node.Components!.MeshRenderer is null || node.Runtime.Cable!.Draw(0)?.Source is not { } tube || !Matrix4x4.Invert(node.WorldMatrix, out var inverse)) return null;
+        var local = new MeshData();
+        local.Indices.AddRange(tube.Indices);
+        foreach (var vertex in tube.Vertices)
+            local.Vertices.Add(vertex with { Position = Vector3.Transform(vertex.Position, inverse), Normal = Vector3.TransformNormal(vertex.Normal, inverse) });
+        var vertices = CollectionsMarshal.AsSpan(local.Vertices);
+        return new(BoundingSphere.FromPoints(vertices), Aabb.FromVertices(vertices), local);
     }
 
     public MeshData? MeshFor(Node node) => node.Components?.Path is { Geometry: not PathGeometry.None } path ? PathEditing.BuildMesh(path, assets)

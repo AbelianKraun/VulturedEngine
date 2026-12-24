@@ -70,6 +70,8 @@ internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, Bui
                 yield return Warning("Realistic ocean", "This surface disappears on the web. Choose a non-FFT ocean preset.");
             if (c.ForceZone is { AffectBodies: true, AffectCharacters: false, AffectParticles: false } or { AffectBodies: true, Mode: ForceZoneMode.Conveyor })
                 yield return Warning("Force zone", "The browser simulates no bodies: the zone pushes only characters and particles.");
+            if (c.Cable is { Mode: CableMode.Simulated, In2D: false })
+                yield return Warning("Cable", "The browser simulates no 3D bodies: the cable swings and meets boxes, spheres and capsules, but it pulls nothing and passes through mesh colliders.");
             if (c.PostVolume is { DepthOfField: true } or { MotionBlur: true })
                 yield return Warning("Post volume", "The browser omits the volume's depth of field and motion blur.");
             if (c.ReflectionProbe is { Mode: ReflectionProbeMode.Realtime })

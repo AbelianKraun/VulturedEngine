@@ -78,10 +78,12 @@ internal sealed partial class EditorApp
         var colliderCaptured = colliderMode && (DrawCollider(single!, localMouse, size, canStart, handles: true)
             | DrawColliders2D(single!, draw, min, localMouse, size, canGrab, handles: true));
         var outlineCaptured = outlineMode && DrawOutlineHandles(single!, draw, min, size, localMouse, canStart && !colliderCaptured);
-        if (active is not null && !colliderMode && !outlineMode && _transformTool != TransformTool.View)
+        var cableCaptured = Editing && single?.Components?.Cable is not null && _transformDrag is null && !colliderCaptured
+            && DrawCableHandles(single, draw, min, size, localMouse, canStart);
+        if (active is not null && !cableCaptured && !colliderMode && !outlineMode && _transformTool != TransformTool.View)
             DrawTransformGizmo(selected, active, min, size, canGrab, draw);
 
-        if (Editing && !painting && !colliderCaptured && !outlineCaptured && _transformDrag is null)
+        if (Editing && !painting && !colliderCaptured && !outlineCaptured && !cableCaptured && _transformDrag is null)
             UpdateViewportSelection(draw, min, max, size, mouse, overView, iconHit);
         else _marquee = null;
         draw.PopClipRect();
