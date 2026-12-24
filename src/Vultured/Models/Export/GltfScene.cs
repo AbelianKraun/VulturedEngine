@@ -141,7 +141,7 @@ internal sealed class GltfScene
         {
             (components.AreaLight, "area light"), (components.Sprite, "sprite"), (components.Tilemap, "tilemap"), (components.Particles, "particles"),
             (components.Trail, "trail"), (components.Decal, "decal"), (components.Flame, "flame"), (components.WorldText, "text"), (components.Water, "water"),
-            (components.Fluid, "fluid"), (components.Light2D, "2D light"), (components.ElectricArc, "electric arc"), (components.Paint, "painted texture"),
+            (components.Fluid, "fluid"), (components.Light2D, "2D light"), (components.ElectricArc, "electric arc"),
             (components.DynamicLayers, "surface layers"),
         })
             if (part is not null) Info($"The {name} of '{node.Name}' is not exported: glTF has nothing like it.");

@@ -41,11 +41,14 @@ internal sealed class ProjectGltfSource(ProjectAssets assets) : GltfSource
 
     public override GltfSurface? Surface(Node node)
     {
-        var surface = base.Surface(node);
-        if (surface is null || node.Components?.Paint is not { } paint) return surface;
+        if (node.Components?.Paint is not { } paint) return base.Surface(node);
+        // As in SceneGraphics.ApplyTexturePaint: only a surface or a material asset counts, not a built-in or imported material.
+        var values = node.Components.Surface ?? (node.Components.MeshRenderer?.Material is { } key && key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal)
+            ? assets.ReadMaterial(key[MaterialAssets.Prefix.Length..]) : new());
+        var surface = Keyed("", node.Components.MeshRenderer?.Overrides?.Over(values) ?? values, GltfMaps.None, TextureSampling.Default);
         var image = new GltfImage(node, $"{node.Name} paint", () =>
         {
-            using var texture = new DynamicTexture(paint.Resolution, paint.Resolution, assets.PaintPixels(paint, surface.Values.Albedo));
+            using var texture = new DynamicTexture(paint.Resolution, paint.Resolution, assets.PaintPixels(paint, values.Albedo));
             foreach (var stroke in paint.Strokes ?? []) TexturePainting.Apply(texture, stroke);
             return GltfImages.Png(texture.Width, texture.Height, texture.Rgba);
         });

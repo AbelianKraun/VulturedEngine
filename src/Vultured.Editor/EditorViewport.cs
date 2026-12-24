@@ -39,7 +39,7 @@ internal sealed partial class EditorApp
         if (Editing) DrawPhysicsProbe();
         _editScene.SortingLayers = SpriteLayers;
         var canBrush = Editing && overView && _transformDrag is null && _marquee is null;
-        var painting = HandleTileBrush(single, canBrush, localMouse, size) || HandleTextureBrush(single, canBrush, localMouse, size, min, draw)
+        var painting = HandlePlacementBrush(canBrush, localMouse, size) || HandleTileBrush(single, canBrush, localMouse, size) || HandleTextureBrush(single, canBrush, localMouse, size, min, draw)
             || HandleTerrainBrush(canBrush, localMouse, size, min, draw);
         UpdateTransformDrag(min, size);
 
@@ -89,6 +89,7 @@ internal sealed partial class EditorApp
             UpdateViewportSelection(draw, min, max, size, mouse, overView, iconHit);
         else _marquee = null;
         draw.PopClipRect();
+        DrawDropStatus(min, size);
     }
 
     private static void DrawElectricArc(Node node, Scene scene)

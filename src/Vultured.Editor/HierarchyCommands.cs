@@ -32,6 +32,8 @@ internal sealed partial class EditorApp
             DrawOrderCommands();
             ImGui.EndMenu();
         }
+        CommandMenuItem(EditorCommand.SettleSelection);
+        if (ImGui.MenuItem("Export as glTF…", "", false, Editing && SelectedSubtrees().Length > 0)) ShowExportDialog(selection: true);
         ImGui.Separator();
         CommandMenuItem(EditorCommand.Delete);
     }

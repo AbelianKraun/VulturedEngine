@@ -12,6 +12,7 @@ internal enum EditorCommand
     NewEmpty, ToggleActive, AlignWithView, MoveToView, SnapToGrid, VertexSnap, GameFullscreen, FindCommands, Group,
     View2D, BringForward, SendBackward, BringToFront, SendToBack,
     NewScene, SaveAll, FindHierarchy, FindAssets, ShowInspector, ShowConsole, Preferences, BuildSettings,
+    SettleSelection, SnapToSurface,
 }
 
 /// <summary>Where a command's key works.</summary>
@@ -31,7 +32,7 @@ internal sealed record EditorCommandInfo(EditorCommand Command, string Label, Ed
 /// </summary>
 internal static class EditorCommands
 {
-    public const int ShortcutsVersion = 3;
+    public const int ShortcutsVersion = 4;
 
     public static readonly IReadOnlyList<EditorCommandInfo> All =
     [
@@ -49,6 +50,8 @@ internal static class EditorCommands
         new(EditorCommand.AlignWithView, "Align with view", new(ImGuiKey.F, Ctrl: true, Shift: true), CommandScope.Global),
         new(EditorCommand.MoveToView, "Move to view", new(ImGuiKey.F, Ctrl: true, Alt: true), CommandScope.Global),
         new(EditorCommand.SnapToGrid, "Snap selection to grid", new(ImGuiKey.Backslash, Ctrl: true), CommandScope.Global),
+        new(EditorCommand.SnapToSurface, "Snap to surface", new(ImGuiKey.End), CommandScope.Scene),
+        new(EditorCommand.SettleSelection, "Drop with physics", new(ImGuiKey.End, Shift: true), CommandScope.Scene),
         new(EditorCommand.Parent, "Parent to active", new(ImGuiKey.G, Ctrl: true), CommandScope.Scene),
         new(EditorCommand.Group, "Group selection", new(ImGuiKey.G, Ctrl: true, Shift: true), CommandScope.Scene),
         new(EditorCommand.Duplicate, "Duplicate", new(ImGuiKey.D, Ctrl: true), CommandScope.Scene),

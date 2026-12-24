@@ -279,6 +279,7 @@ internal sealed partial class EditorApp
         if (EditorWidgets.BeginPopupContextItem("Asset"))
         {
             if (ProjectAssets.IsPrefab(asset) && ImGui.MenuItem("Open prefab")) Try(() => OpenPrefab(asset));
+            if (ProjectAssets.IsPrefab(asset) && ImGui.MenuItem("Export as glTF…", "", false, Editing)) ShowExportDialog(asset);
             DrawRevealAsset(asset);
             if (ImGui.MenuItem("Move or rename…"))
             {

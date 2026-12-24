@@ -101,7 +101,7 @@ internal sealed partial class EditorApp : Application
 
     private Node[] SelectedInView() => _selection.Ids.Count == 0 ? []
         : SceneEditing.Traverse(Scene.Root).Where(node => _selection.Ids.Contains(node.Id)).ToArray();
-    private bool Editing => _job is null && _play is null && !_gitChangesWorktree;
+    private bool Editing => _job is null && _play is null && _drop is null && !_gitChangesWorktree;
 
     protected override void OnLoad()
     {
@@ -223,6 +223,7 @@ internal sealed partial class EditorApp : Application
         DrawMixer();
         DrawStatus();
         DrawPreferences();
+        DrawPlacement();
         DrawConfirmations();
         DrawProfiler();
         ImGui.PopStyleVar();
@@ -271,7 +272,8 @@ internal sealed partial class EditorApp : Application
         if (_play is null)
         {
             ShowWind(_editScene);
-            if (_assetWatcher?.TakeReady() == true)
+            UpdatePlacement(Time.Delta);
+            if (_drop is null && _assetWatcher?.TakeReady() == true)
                 Try(() =>
                 {
                     ImportAssets();
@@ -293,6 +295,7 @@ internal sealed partial class EditorApp : Application
         if (_automated && _playInput is { } input)
             Log.Info($"Game cursor: {(input.Captured ? "captured" : "free")}, fullscreen: {(_gameFullscreen.Active ? "on" : "off")}");
         _playInput?.Dispose();
+        _drop?.Placement.Dispose();
         SaveEditorSettings();
         // This also runs while an exception unwinds, and then the copies must stay.
         CloseRecovery(_cleanClose);

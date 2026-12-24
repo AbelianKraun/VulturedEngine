@@ -26,6 +26,7 @@ internal sealed partial class EditorApp
             EditorCommand.Focus or EditorCommand.FollowSelection => selected == 0 ? "Select an object first." : null,
             EditorCommand.ViewTool or EditorCommand.MoveTool or EditorCommand.RotateTool or EditorCommand.ScaleTool
                 or EditorCommand.RectTool or EditorCommand.TransformTool => null,
+            _ when _drop is not null => "Keep or cancel the objects that are falling first.",
             _ when !Editing => _play is null ? "Wait for the current task to finish." : "Stop Play to edit the scene.",
             EditorCommand.BringForward or EditorCommand.SendBackward or EditorCommand.BringToFront or EditorCommand.SendToBack
                 when SpriteOrder.Targets(SelectedInEditScene()).Length == 0 => "Select a sprite first.",
@@ -36,8 +37,9 @@ internal sealed partial class EditorApp
             EditorCommand.Rename when _selection.Active is null || _selection.Active == _editScene.Root.Id =>
                 "Select an object other than the scene root.",
             EditorCommand.Duplicate or EditorCommand.Copy or EditorCommand.Delete or EditorCommand.ToggleActive
-                or EditorCommand.AlignWithView or EditorCommand.MoveToView or EditorCommand.SnapToGrid when objects == 0 =>
+                or EditorCommand.AlignWithView or EditorCommand.MoveToView or EditorCommand.SnapToGrid or EditorCommand.SettleSelection when objects == 0 =>
                 "Select an object other than the scene root.",
+            EditorCommand.SnapToSurface when SelectedSubtrees().Length != 1 => "Select one object other than the scene root.",
             _ => null,
         };
     }
@@ -99,6 +101,8 @@ internal sealed partial class EditorApp
             case EditorCommand.AlignWithView: AlignWithView(); break;
             case EditorCommand.MoveToView: MoveToView(); break;
             case EditorCommand.SnapToGrid: SnapSelectionToGrid(); break;
+            case EditorCommand.SnapToSurface: SnapToCursor(); break;
+            case EditorCommand.SettleSelection: SettleSelection(); break;
             case EditorCommand.Save: Try(Save); break;
             case EditorCommand.Undo: Try(() => Undo(redo: false)); break;
             case EditorCommand.Redo: Try(() => Undo(redo: true)); break;

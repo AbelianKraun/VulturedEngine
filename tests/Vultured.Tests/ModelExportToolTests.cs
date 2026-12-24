@@ -80,6 +80,8 @@ public sealed class ModelExportToolTests : IDisposable
         Assert.Equal((Material("Floor").BaseColorImage, new Vector4(1, 0, 0, 1)), (Material("Red").BaseColorImage, Material("Red").BaseColor));
         var paint = ImageResult.FromMemory(model.Images[Material("Drawn").BaseColorImage].Content, ColorComponents.RedGreenBlueAlpha);
         Assert.Equal((64, (byte)0, (byte)255, (byte)255, (byte)0), (paint.Width, paint.Data[0], paint.Data[2], paint.Data[(32 * 64 + 32) * 4], paint.Data[(32 * 64 + 32) * 4 + 2]));
+        // The paint takes the place of the blue of the built-in material.
+        Assert.Equal(Vector4.One, Material("Drawn").BaseColor);
         var road = model.Meshes[model.Nodes.First(item => item.Name == "Road").Mesh].Primitives[0].Data;
         Assert.True(road.Vertices.Max(vertex => vertex.Position.X) > 2.9f, "the road follows its spline, not the cube of the renderer");
 

@@ -28,7 +28,7 @@ public enum GltfAxes
     ZUp,
 }
 
-/// <summary>What <c>App.ExportGltf</c>, the editor and the <c>gltf_export</c> command write.</summary>
+/// <summary>What <c>App.ExportGltf</c>, the editor and the <c>model_export</c> command write.</summary>
 public sealed record GltfExportSettings
 {
     public GltfContainer Container { get; init; }

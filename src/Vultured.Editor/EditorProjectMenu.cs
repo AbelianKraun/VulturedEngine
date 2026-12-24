@@ -33,6 +33,8 @@ internal sealed partial class EditorApp
         CommandMenuItem(EditorCommand.AlignWithView);
         CommandMenuItem(EditorCommand.MoveToView);
         CommandMenuItem(EditorCommand.SnapToGrid);
+        CommandMenuItem(EditorCommand.SnapToSurface);
+        ImGui.MenuItem("Physics placement…", "", ref _placementOpen);
         ImGui.EndMenu();
     }
 
@@ -67,6 +69,7 @@ internal sealed partial class EditorApp
                 CommandMenuItem(EditorCommand.SaveAll);
                 if (ImGui.MenuItem("Recovery copies…", "", false, Editing && _recovery is not null))
                     Try(() => { RefreshRecovery(); _showRecovery = true; });
+                if (ImGui.MenuItem("Export as glTF…", "", false, Editing)) ShowExportDialog(selection: _selection.Ids.Count > 0);
                 CommandMenuItem(EditorCommand.BuildSettings, "Build settings…");
                 ImGui.Separator();
                 if (ImGui.MenuItem("Open save games folder"))
@@ -108,6 +111,7 @@ internal sealed partial class EditorApp
             ImGui.EndPopup();
         }
         DrawTemplateDialog();
+        DrawExportDialog();
         if (_showNewScene)
         {
             ImGui.OpenPopup("New scene");
