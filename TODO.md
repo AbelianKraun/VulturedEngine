@@ -287,8 +287,8 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [x] Shadows for spot and area lights, with contact-hardening softness (M)
 - [x] Reflection probes with box projection (M)
 - [x] Automatic exposure, and colour grading with tint, lift, gamma, gain and colour tables (M)
-- [ ] A modern tone-mapping curve beside ACES and neutral (S)
-- [ ] Quality tiers with an automatic frame-time budget (M)
+- [x] A modern tone-mapping curve beside ACES and neutral (S)
+- [x] Quality tiers with an automatic frame-time budget (M)
 - [ ] Visual frame debugger and render debug views (L)
 - [ ] Temporal anti-aliasing with upscaling and dynamic resolution (XL)
 - [ ] Global illumination everywhere: scrolling probe cascades plus baked probes (XL)
@@ -325,7 +325,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [ ] Morph targets and a face panel (L)
 - [ ] Humanoid retargeting and shared animation library (L)
 - [ ] Cinematic sequencer (XL)
-- [ ] Spring bones for hair, tails, straps and capes (M)
+- [x] Spring bones for hair, tails, straps and capes (M)
 - [x] Camera director with virtual cameras and shake (M)
 - [ ] Animation culling and update rate by distance: every Animator advances and resamples its skeleton every frame (SceneRuntime.Update), even off screen, so skipping or slowing distant characters would allow far more of them on desktop and web
 - [ ] Motion recorder: capture moving nodes, vehicles or ragdolls during Play and save them as a sequence or animation clip for replays and cutscenes
@@ -335,12 +335,12 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 ### Physics and simulation
 
 - [x] Buoyancy and boats on the Water component (M)
-- [ ] Cables and ropes as a component (M)
+- [x] Cables and ropes as a component (M)
 - [x] Force zones: wind, explosions, gravity wells and conveyors (M)
 - [ ] Breakable objects: pre-fractured meshes that shatter on impact (L)
 - [ ] Several colliders per object, with automatic convex decomposition (L)
 - [ ] Ragdoll wizard for imported characters, with hit reactions (L)
-- [ ] Surface types that link physics, sound and effects (L)
+- [x] Surface types that link physics, sound and effects (L)
 - [ ] Navigation upgrade: crowd avoidance, moving obstacles, area costs and jump links (XL)
 - [ ] Physics placement in the editor: select props and let them fall and settle onto the scene in Edit mode, then keep the resting poses as one undo step
 - [ ] Cloth for real garments: any mesh, painted pins, tearing (XL)
@@ -350,7 +350,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 
 - [ ] Underwater view and caustics (M)
 - [ ] Persistent ground marks in snow, mud and sand (M)
-- [ ] One wind field with local wind zones (M)
+- [x] One wind field with local wind zones (M)
 - [ ] Terrain sculpting in the viewport and from script (L)
 - [ ] Non-destructive terrain layers with spline roads and rivers (L)
 - [ ] Custom foliage, automatic mesh LODs and octahedral impostors (XL)
@@ -389,7 +389,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 
 ### Platforms, web and tooling
 
-- [ ] Phone and gamepad support in the web player (M)
+- [x] Phone and gamepad support in the web player (M)
 - [ ] Play in browser and on phone from the editor (M)
 - [ ] Self-contained builds and one-click publishing to itch.io and Steam (M)
 - [ ] Crash and bug reports from shipped games (M)
@@ -428,7 +428,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [x] 2D physics world, with a solver of its own for desktop and browser (XL)
 - [ ] 2D editor workflow (L)
 - [x] Orthographic soft particles (S)
-- [ ] 2D starter template and demo scene (M)
+- [x] 2D starter template and demo scene (M)
 
 ### Android
 

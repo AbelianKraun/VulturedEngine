@@ -4,6 +4,64 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### 2D project templates
+- **2D platformer** (`2d-platformer`) is a small level to run, jump and push crates through, with auto-tiled ground, slopes, one-way planks, animated character clips, embers, thorns, checkpoints, a goal, parallax and 2D lights with shadows. It plays with the keyboard, a gamepad or a finger, opens the settings menu with Esc, and exports for desktop and the web.
+- **2D empty** (`2d-empty`) is an orthographic camera, one sprite and four sorting layers.
+
+### Surface types
+- A **surface type** asset says what a material does when something touches it: friction, bounce, sounds for footsteps, impacts and slides, prefabs to spawn and a decal to leave. Bodies, 3D and 2D colliders, tiles and terrain layers name one in **Surface**. See [Surface types](docs/SURFACES.md).
+- Impacts and slides play by themselves, within limits for voices and prefabs. **Scene → Surface effects** sets the limits and the response of each pair of surfaces.
+- Scripts use `App.Surfaces.Footstep` and `Impact`, and hear every effect through `Played`. An animation event named `footstep` steps for the character that carries the model. `Types.Register` makes or replaces a type at runtime.
+- Raycasts, shape casts, `Collision` and `ContactPoint` tell the `Surface` they hit.
+- The CLI and MCP gain `surface_type_read`, `surface_type_set` and `surface_effects_set`.
+- The browser plays footsteps, script impacts and everything in 2D. It has no simulation of 3D bodies or terrain, so those make no impacts there.
+- In the Sandbox `physics` scene, **U** opens a walk over four surfaces.
+
+### Spring bones
+- The **Spring bones** component swings hair, tails, straps and capes over the animated pose. Chains are found by name or pattern, on the bones of a model or on plain nodes. See [Spring bones](docs/ANIMATION.md#spring-bones).
+- Each chain has stiffness, damping, drag, gravity, inertia, an angle limit and stretch, with curves along its length. Sphere and capsule colliders and a floor keep it out of the body.
+- The swing looks the same at any frame rate, holds in a pause, survives teleports and follows Wind zones, with the global wind as an option.
+- Scripts use `App.GetSpringBones(node)` and `Reset()`. A script, a tween or a saved game always sees the pose it gave a node, without the swing.
+- The inspector proposes chains from the names of the bones. The browser runs the same component.
+- In the Sandbox `animation` scene, a character wears a cape and a ponytail.
+
+### Cables and ropes
+- The **Cable** component hangs a cable between two nodes. **Static** draws the resting curve once; **Simulated** swings, collides, pulls the bodies it holds and breaks over a tension you set. See [Cables and ropes](docs/CABLES.md).
+- Scripts use `Scene.CreateCable` and `App.GetCable(node)`: change `Length` to wind it, `Attach`, `AttachAt`, `Detach`, `Pin` or `Cut` it, and read `Tension` and `Points`.
+- Cables are drawn as smooth tubes with a material and shadows, lean in the wind, and also work with 2D bodies.
+- The scene view moves the end of a cable with a handle.
+- In the Sandbox `physics` scene, **Y** opens a yard with a crate on a rope, a winch and wires.
+- In the browser a cable hangs, swings and follows its nodes, but there are no simulated 3D bodies for it to pull.
+
+### One wind for the whole scene
+- `Scene.Wind` is the air of a scene, with a velocity, gusts and turbulence. `Scene.Wind.At(position)` tells what blows at any point, and scripts can pass an `IWind` of their own to cloth and cables. See [Wind](docs/WIND.md).
+- The **Wind zone** component adds a local stream, a blast or a whirlwind. Scripts use `Scene.CreateWindZone` and `App.GetWindZone(node)`.
+- Grass, plants, cloth, particles, cables and spring bones bend to the zones. The global wind is an option where scenes from before must keep their look. Force zones, volumetric fog and the realistic ocean follow the wind with **FollowWind**.
+- Volumetric fog drifts on from where it is when its wind changes, instead of jumping.
+- `Scene.Wind.ShowArrows` draws the wind. In the editor, **Scene → Wind** replaces **Cloud wind** and shows the arrows while you edit.
+- `environment_set` takes the gust settings and `presentation_set` takes `fogFollowsWind`.
+- In the Sandbox `weather` scene, **5** opens a wind field with a rolling fan, and **H** adds boxes that slide with the air. **H** in `water` and **G** in `atmosphere` let the sea and the fog follow the wind.
+
+### Phones and gamepads in the browser
+- The web player fits the screen of a phone, keeps the browser's own gestures off the canvas, and goes fullscreen and turns the sound on with the first tap. See [Phones and gamepads](docs/WEB.md#phones-and-gamepads).
+- Gamepads work in the browser as on desktop, with several players, rumble and rebinding.
+- Actions with the **Look** role follow a dragged finger. Actions can also bind `Touch/DragX` and `Touch/DragY`.
+- Scripts read `App.Window.IsHandheld` and `SafeArea`, and set `Orientation` and `MaxPixelRatio`. The GUI keeps clear of the notch through `App.Gui.SafeArea`.
+- A hidden tab pauses the game and writes the player's settings.
+- **Phones and sharp screens** in the build settings has the orientation, the sharpness, an installable export with a manifest and icons, and a mobile preset that picks a quality tier. Add `?mobile` to the address to try the preset on a computer. The CLI and MCP gain `project_web` and `project_web_set`.
+- The picture has at most 2 pixels per CSS pixel unless the project says otherwise.
+- The page says why it cannot start: no WebGPU, an address without HTTPS, or graphics hardware that is too limited.
+- This was tested in desktop Chrome in the shape of a phone, not on a real phone yet.
+- In the Sandbox `ui` scene, **Z** puts a phone's notch around the picture.
+
+### Tone curves and quality tiers
+- Tone mapping gains **AgX**, which keeps the hue of bright colours, and its **AgXPunchy** and **AgXGolden** looks, on desktop and in the browser. In the Sandbox `post` scene, **B** steps through the curves.
+- **Quality tiers** limit what scenes ask the renderer for: the resolution, shadows, fog, post effects, level of detail and more. Projects start with Low, Medium, High and Ultra; **Project → Quality** changes them, adds others and picks one for desktop and one for the web. See [Quality tiers](docs/QUALITY.md).
+- **Automatic quality** lowers the resolution and then the tier to hold a frame rate, and goes back up when there is room. It is off until the player, a script or the project turns it on.
+- Scripts use `App.Quality`. `App.Options.Quality` is the name of a tier, and the settings menu lists the tiers of the game.
+- The CLI and MCP gain `project_quality` and `project_quality_set`.
+- In the Sandbox `post` scene, **U** steps through the tiers and **I** turns on the automatic mode.
+
 ### 2D lights and soft shadows
 - A **Light 2D** lights lit sprites and tilemaps: a point, a spot, a global light, a polygon or the shape of an image, each with its colour, intensity, height for normal maps and the sorting layers it reaches. See [2D lights and shadows](docs/LIGHTS2D.md).
 - A **Shadow caster 2D** blocks them with an outline from the sprite's opaque pixels, from the solid tiles of a tilemap or drawn by hand. Shadows soften with the distance and the size of the light, and a caster can shade itself or not.
