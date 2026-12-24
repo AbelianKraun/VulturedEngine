@@ -119,7 +119,21 @@ public sealed class MeshMeetingPointTests : IDisposable
         { "spotLight", "fogScattering", "0", "-1" },
         { "postVolume", "transparency", "\"WeightedBlended\"", null },
         { "postVolume", "fogBeams", "\"High\"", null },
+        { "characterRagdoll", "knockdownImpulse", "120", "-1" },
+        { "characterRagdoll", "followAnimation", "false", null },
+        { "characterRagdoll", "faceUpClip", "\"Rise\"", null },
+        { "dialogue", "trigger", "\"Appear\"", null },
+        { "dialogue", "charactersPerSecond", "20", "-1" },
+        { "dialogue", "promptKey", "\"npc.greet\"", null },
+        { "subtitles", "speaker", "\"npc.guard\"", null },
+        { "subtitles", "distance", "12", "-1" },
+        { "cutscene", "steps", Steps(2), Steps(-2) },
+        { "cutscene", "letterbox", "0.2", "2" },
+        { "animator", "parameters", """[{"name":"speed","value":2}]""", null },
+        { "worldText", "textKey", "\"sign.inn\"", null },
     };
+
+    private static string Steps(float seconds) => JsonSerializer.Serialize(new CutsceneStep[] { new() { Seconds = seconds } }, Workspace.Json);
 
     [Theory]
     [MemberData(nameof(Fields))]

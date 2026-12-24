@@ -65,7 +65,7 @@ What follows the ground at once:
 - layers that grow by height and slope, with your strokes on top of them. A new cliff gets rock
 - grass, trees and bushes. A tree on ground that becomes 10 degrees steeper than its kind grows on disappears, and comes back with the ground
 - objects placed with **Scatter foliage or prefab**. Other objects stay where they are
-- navigation, when **Walk on the terrain** is on, by the next frame in a running game. In the editor, bake it again
+- navigation, when **Walk on the terrain** is on, by the next frame in a running game, also after a hole or a resize. In the editor, bake it again
 - [ground marks](GROUND_MARKS.md), which are smoothed where the ground moved
 
 The scene keeps the sculpting as differences over the ground that the heightmap or the seed makes. So you can change the base height, the seed or the erosion later and keep your work. A scene grows with the ground you touched, not with the number of strokes: about 1 to 2 KB for a tile.
@@ -135,7 +135,7 @@ public sealed class Shell : Behaviour
 }
 ```
 
-`Sculpt` and `WriteHeights` change `Scene.Landscape.Sculpt`. Unlike strokes of paint they do not add up, so a script can call them in every frame. `HeightmapWriter.EncodePng(App.Terrain.Heightfield)` makes a 16-bit image of the ground while the game runs.
+`Sculpt` and `WriteHeights` change `Scene.Landscape.Sculpt`. Unlike strokes of paint they do not add up, so a script can call them in every frame. `HeightmapWriter.EncodePng(App.Terrain.Heightfield)` makes a 16-bit image of the ground while the game runs. A [rewind](REWIND.md) takes sculpting back, but not paint and holes. A [save game](SAVES.md) keeps none of them: do the changes again after a load, or keep the heights in a file of your own.
 
 The changes are strokes in `Scene.Landscape.Brushes` and `Scene.Landscape.Holes`. Every stroke stays in the list, and each new one copies it, so paint now and then rather than in every frame: at 60 strokes a second the list has 36,000 entries after ten minutes. For tyre tracks and footprints use [ground marks](GROUND_MARKS.md), which press into the layer as deep as its surface type is soft.
 
