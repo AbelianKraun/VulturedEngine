@@ -19,6 +19,10 @@ internal sealed class SceneAudio(AudioDevice device, Func<string, SoundBuffer> s
 
     private readonly Dictionary<Node, Entry> _entries = [];
     private readonly HashSet<Node> _seen = [];
+    // The sounds of the weather, one voice for each clip on a bus.
+    private readonly Dictionary<(string Clip, string Bus), AudioSource> _weather = [];
+    private readonly Dictionary<(string Clip, string Bus), float> _weatherGains = [];
+    private readonly HashSet<string> _failedWeather = new(StringComparer.Ordinal);
     // Settings that failed, so that a missing clip is reported once and not every frame.
     private readonly Dictionary<Node, AudioSourceSettings> _failed = [];
 
@@ -58,6 +62,43 @@ internal sealed class SceneAudio(AudioDevice device, Func<string, SoundBuffer> s
             if (!_seen.Contains(node)) Remove(node);
         foreach (var node in _failed.Keys)
             if (!_seen.Contains(node)) _failed.Remove(node);
+        UpdateWeather(scene);
+    }
+
+    private void UpdateWeather(Scene scene)
+    {
+        _weatherGains.Clear();
+        // Of scenes loaded together the active one has the weather.
+        if (scene.Weather is { } weather && (scene.LoadedWith is not [var active, ..] || ReferenceEquals(active, scene)))
+            foreach (var (sound, share) in weather.Sounds())
+                _weatherGains[(sound.Clip, sound.Bus)] = _weatherGains.GetValueOrDefault((sound.Clip, sound.Bus)) + sound.Volume * share;
+        foreach (var (key, source) in _weather)
+            if (!_weatherGains.ContainsKey(key))
+            {
+                source.Dispose();
+                _weather.Remove(key);
+            }
+        foreach (var (key, gain) in _weatherGains)
+        {
+            if (!_weather.TryGetValue(key, out var source))
+            {
+                if (_failedWeather.Contains(key.Clip)) continue;
+                try
+                {
+                    source = new(device, sound(key.Clip)) { Loop = true, Bus = key.Bus, Position = null };
+                }
+                catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or KeyNotFoundException or UnauthorizedAccessException)
+                {
+                    _failedWeather.Add(key.Clip);
+                    Log.Write(LogLevel.Warning, $"Weather sound '{key.Clip}': {error.Message}", new(LogTopic.Game));
+                    continue;
+                }
+                source.Gain = gain;
+                source.Play();
+                _weather[key] = source;
+            }
+            source.Gain = gain;
+        }
     }
 
     private void Visit(Node node)
@@ -122,5 +163,7 @@ internal sealed class SceneAudio(AudioDevice device, Func<string, SoundBuffer> s
     {
         foreach (var entry in _entries.Values) entry.Dispose();
         _entries.Clear();
+        foreach (var source in _weather.Values) source.Dispose();
+        _weather.Clear();
     }
 }

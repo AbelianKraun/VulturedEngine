@@ -30,6 +30,7 @@ public sealed partial class SceneRuntime : IDisposable
     private readonly Func<string, bool, Texture?>? _sceneTextureResolver;
     private readonly Func<string, Tileset?>? _tilesetResolver;
     private readonly Func<string, SurfaceType?>? _surfaceResolver;
+    private readonly Func<string, WeatherProfile?>? _weatherResolver;
     private readonly Func<string, LightProfile?>? _profileResolver;
     private readonly Func<string, Texture?>? _linearTextureResolver;
     private readonly Application _application;
@@ -168,6 +169,12 @@ public sealed partial class SceneRuntime : IDisposable
                 {
                     using var reader = new StreamReader(openType(key));
                     return SurfaceType.Parse(reader.ReadToEnd());
+                };
+            if (scene.ResolveWeatherProfile is null && assets.OpenAsset is { } openProfile)
+                scene.ResolveWeatherProfile = _weatherResolver = key =>
+                {
+                    using var reader = new StreamReader(openProfile(key));
+                    return WeatherProfile.Parse(reader.ReadToEnd());
                 };
             if (scene.ResolveLinearSceneTexture is null)
                 scene.ResolveLinearSceneTexture = _linearTextureResolver = key => ResolveLinear(key, assets);
@@ -561,6 +568,7 @@ public sealed partial class SceneRuntime : IDisposable
         if (ReferenceEquals(_scene.ResolveTileset, _tilesetResolver)) _scene.ResolveTileset = null;
         if (ReferenceEquals(_scene.ResolveSceneProfile, _profileResolver)) _scene.ResolveSceneProfile = null;
         if (ReferenceEquals(_scene.ResolveSurfaceType, _surfaceResolver)) _scene.ResolveSurfaceType = null;
+        if (ReferenceEquals(_scene.ResolveWeatherProfile, _weatherResolver)) _scene.ResolveWeatherProfile = null;
         if (ReferenceEquals(_scene.ResolveSceneTexture, _sceneTextureResolver)) _scene.ResolveSceneTexture = null;
         if (ReferenceEquals(_scene.ResolveLinearSceneTexture, _linearTextureResolver)) _scene.ResolveLinearSceneTexture = null;
         _scene.FluidBodies = null;

@@ -44,7 +44,7 @@ public static partial class SceneSerializer
             Timeline = scene.Timeline,
             StreamingZones = scene.StreamingZones.Length == 0 ? null : scene.StreamingZones,
             Cameras = scene.Cameras.Settings == new CameraDirectorSettings() ? null : scene.Cameras.Settings,
-            Weather = scene.Weather is { } weather ? new(weather.Preset, weather.TransitionSeconds, weather.Seed) : null,
+            Weather = scene.Weather is { } weather ? new(weather.Preset, weather.TransitionSeconds, weather.Seed, weather.SavedProfile, weather.Schedule) : null,
             Fluids = scene.Fluids == new FluidSceneSettings() ? null : scene.Fluids,
         };
 
@@ -110,7 +110,7 @@ public static partial class SceneSerializer
         scene.StreamingZones = document.StreamingZones ?? [];
         if (document.Cameras is { } cameras) scene.Cameras.Settings = cameras;
         if (document.Weather is { } weather)
-            scene.Weather = new WeatherSystem(weather.Preset, weather.Seed) { TransitionSeconds = weather.TransitionSeconds };
+            scene.Weather = (weather.Profile is { Length: > 0 } profile ? new(profile, weather.Seed) : new WeatherSystem(weather.Preset, weather.Seed)).Loaded(weather.TransitionSeconds, weather.Schedule);
         scene.Fluids = document.Fluids ?? new();
         if (document.ElectricArcs is { Count: > 0 } arcs) MigrateElectricArcs(scene, arcs);
 #if !VULTURED_BROWSER
@@ -211,7 +211,8 @@ public static partial class SceneSerializer
     // if Lighting renames one, adapt the matching line in each.
     private static LightingDto ToDto(Lighting l) => new(
         Vec(l.SkyZenith), Vec(l.SkyHorizon), Vec(l.GroundColor), l.ShadowDistance,
-        l.CloudCoverage, l.CloudDensity, l.CloudAltitude, l.CloudThickness, l.WindVelocity.X, l.WindVelocity.Y, l.CumulusClouds ? true : null);
+        l.CloudCoverage, l.CloudDensity, l.CloudAltitude, l.CloudThickness, l.WindVelocity.X, l.WindVelocity.Y, l.CumulusClouds ? true : null,
+        l.CloudShadowStrength > 0 ? l.CloudShadowStrength : null, l.CloudShadowSoftness != Lighting.Default.CloudShadowSoftness ? l.CloudShadowSoftness : null);
 
     // Fields added after version 1 are nullable in the DTO, so older files fall back to the Lighting defaults.
     private static Lighting FromDto(LightingDto l)
@@ -225,6 +226,8 @@ public static partial class SceneSerializer
             CloudAltitude = l.CloudAltitude ?? d.CloudAltitude,
             CloudThickness = l.CloudThickness ?? d.CloudThickness,
             CumulusClouds = l.CumulusClouds ?? d.CumulusClouds,
+            CloudShadowStrength = l.CloudShadowStrength ?? d.CloudShadowStrength,
+            CloudShadowSoftness = l.CloudShadowSoftness ?? d.CloudShadowSoftness,
             WindVelocity = new Vector2(l.WindX ?? d.WindVelocity.X, l.WindZ ?? d.WindVelocity.Y),
         };
     }
@@ -298,8 +301,9 @@ public static partial class SceneSerializer
     private readonly record struct QuatDto(float X, float Y, float Z, float W);
     private sealed record LightingDto(
         Vec3Dto SkyZenith, Vec3Dto SkyHorizon, Vec3Dto GroundColor, float? ShadowDistance,
-        float? CloudCoverage, float? CloudDensity, float? CloudAltitude, float? CloudThickness, float? WindX, float? WindZ, bool? CumulusClouds);
-    private sealed record WeatherDto(WeatherPreset Preset, float TransitionSeconds, int Seed);
+        float? CloudCoverage, float? CloudDensity, float? CloudAltitude, float? CloudThickness, float? WindX, float? WindZ, bool? CumulusClouds,
+        float? CloudShadowStrength = null, float? CloudShadowSoftness = null);
+    private sealed record WeatherDto(WeatherPreset Preset, float TransitionSeconds, int Seed, string? Profile = null, WeatherSchedule? Schedule = null);
     private static void MigrateElectricArcs(Scene scene, List<ElectricArcDto> arcs)
     {
         var root = scene.Root;

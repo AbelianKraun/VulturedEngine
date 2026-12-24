@@ -76,7 +76,7 @@ internal sealed partial class ProjectAssets
     public static bool IsModel(string key) => Importers.Find(key) is ModelImporter;
     public static bool IsVideo(string key) => Path.GetExtension(key).ToLowerInvariant() is ".mp4" or ".webm" or ".mov" or ".mkv";
     public static bool IsShader(string key) => Path.GetExtension(key).ToLowerInvariant() is ".glsl" or ".vert" or ".frag" or ".comp" or ".wgsl";
-    private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsInputMap(key) || IsTileset(key) || IsSurfaceType(key);
+    private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsInputMap(key) || IsTileset(key) || IsSurfaceType(key) || IsWeatherProfile(key);
     public static bool CanImport(string key) => IsModel(key) || IsImage(key) || IsSkybox(key) || IsVideo(key) || IsShader(key)
         || IsAudio(key) || IsLightProfile(key) || Path.GetExtension(key).ToLowerInvariant() is ".raw";
 
@@ -707,6 +707,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         scene.ResolveTileset = ResolveTileset;
         scene.ResolveSceneProfile = _profiles;
         scene.ResolveSurfaceType = assets.ReadSurfaceType;
+        scene.ResolveWeatherProfile = assets.ReadWeatherProfile;
         foreach (var node in SceneEditing.Traverse(scene.Root))
         {
             if (node.MeshRenderer is { } renderer) (renderer.Mesh, renderer.Material) = (MeshOf(node), MaterialOf(node));

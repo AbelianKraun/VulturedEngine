@@ -55,7 +55,7 @@ internal sealed partial class ProjectAssets
         if (Directory.Exists(scenes))
             foreach (var file in Directory.EnumerateFiles(scenes, "*.scene.json")) yield return file;
         foreach (var file in Directory.EnumerateFiles(root, "*" + Workspace.ProjectExtension)) yield return file;
-        foreach (var key in ListFiles().Where(key => IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsTileset(key) || IsSurfaceType(key))) yield return CheckedPath(key);
+        foreach (var key in ListFiles().Where(key => IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsTileset(key) || IsSurfaceType(key) || IsWeatherProfile(key))) yield return CheckedPath(key);
         // A model names the project materials that replace its own in its import settings.
         foreach (var key in ListModels())
             if (File.Exists(CheckedPath(key + MetaExtension)) && Workspace.Read(CheckedPath(key + MetaExtension)) is var meta && meta.Contains(MaterialRemapField, StringComparison.Ordinal))
@@ -193,6 +193,9 @@ internal sealed partial class ProjectAssets
                     ("surface" or "", "shader") when IsShaderAsset(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
                     // The text values of a custom shader are its images.
                     ("shaderParameters", _) => visit(key),
+                    ("sounds", "clip") => visit(key),
+                    // Anything else here is a preset or a name that a script registers.
+                    ("weather" or "weatherRegion" or "entries", "profile") when IsWeatherProfile(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
                     ("pointLight" or "spotLight", "profile") when !LightProfile.IsBuiltIn(key) => visit(key),
                     ("", "impactPrefab" or "footstepPrefab") or ("responses", "prefab") => visit(key),
                     // Anything else here is a name that a script registers.

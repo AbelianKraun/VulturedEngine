@@ -41,7 +41,7 @@ public sealed class PostVolume
     {
         if (Refresh() is not { } settings) return 0;
         if (settings.Shape == PostVolumeShape.Global) return settings.Weight;
-        var distance = Distance(settings, position);
+        var distance = VolumeShape.Distance(Node.WorldMatrix, settings.Shape == PostVolumeShape.Sphere, settings.Size, settings.Radius, position);
         if (distance <= 0) return settings.Weight;
         return distance < settings.BlendDistance ? settings.Weight * (1 - distance / settings.BlendDistance) : 0;
     }
@@ -65,20 +65,6 @@ public sealed class PostVolume
             }
         }
         return _valid ? settings : null;
-    }
-
-    /// <summary>Metres from the shape, 0 inside. A node scaled to nothing has no inside.</summary>
-    private float Distance(PostVolumeSettings settings, Vector3 position)
-    {
-        var world = Node.WorldMatrix;
-        var offset = position - world.Translation;
-        Vector3 x = new(world.M11, world.M12, world.M13), y = new(world.M21, world.M22, world.M23), z = new(world.M31, world.M32, world.M33);
-        var scale = new Vector3(x.Length(), y.Length(), z.Length());
-        if (!(MathF.Min(scale.X, MathF.Min(scale.Y, scale.Z)) > 1e-6f)) return float.PositiveInfinity;
-        if (settings.Shape == PostVolumeShape.Sphere)
-            return offset.Length() - settings.Radius * MathF.Max(scale.X, MathF.Max(scale.Y, scale.Z));
-        var along = new Vector3(Vector3.Dot(offset, x), Vector3.Dot(offset, y), Vector3.Dot(offset, z)) / scale;
-        return Vector3.Max(Vector3.Abs(along) - settings.Size * scale * 0.5f, Vector3.Zero).Length();
     }
 }
 
@@ -168,6 +154,7 @@ internal sealed class PostVolumes
             Apply(settings, weight, result.PostProcessing);
         }
         CheckLayout(result.Lut);
+        if (_active?.Weather?.At(position).ExposureOffset is { } stops and not 0) result.Exposure *= MathF.Pow(2, stops);
         if (foggy) result.Fog = fog.Blended(result.FogDensity, result.FogColor);
         Options?.Adjust(result);
         return result;

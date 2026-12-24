@@ -276,6 +276,7 @@ internal sealed partial class ProjectAssets
             {
                 if (IsTileset(key)) _ = ReadTileset(key);
                 else if (IsSurfaceType(key)) _ = ReadSurfaceType(key);
+                else if (IsWeatherProfile(key)) _ = ReadWeatherProfile(key);
                 else if (IsLightProfile(key)) _ = ReadLightProfile(key);
                 else if (IsAtlas(key) && ReadAtlas(key).Missing(CheckedPath(key)) is { Length: > 0 } missing)
                     problem = $"The atlas packs images its folder does not have: {string.Join(", ", missing)}. Restore them or take them out of images.";

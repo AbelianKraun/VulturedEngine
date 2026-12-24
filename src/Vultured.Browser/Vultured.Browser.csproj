@@ -71,7 +71,7 @@
                       ../Vultured/TexturePaint.cs;
                       ../Vultured/ForceZone.cs;
                       ../Vultured/ForceZoneSettings.cs;
-                      ../Vultured/Wind/*.cs;
+                      ../Vultured/Wind/*.cs;../Vultured/Weather/*.cs;
                       ../Vultured/Cables/*.cs;
                       ../Vultured/WorldUi/WorldCanvas.cs;
                       ../Vultured/WorldUi/WorldCanvasQuad.cs;

@@ -37,6 +37,15 @@ public readonly record struct Lighting(Vector3 SkyZenith, Vector3 SkyHorizon, Ve
     /// <summary>Use rounded cumulus towers with a defined base and detailed self-shadowing.</summary>
     public bool CumulusClouds { get; init; }
 
+    /// <summary>
+    /// How much the clouds overhead take from the sunlight below them, from 0 (no cloud shadows) to 1 (as much as they
+    /// absorb). The shadows move with the clouds. A scene with a skybox has no clouds of its own and gets none.
+    /// </summary>
+    public float CloudShadowStrength { get; init => field = Math.Clamp(value, 0, 1); }
+
+    /// <summary>Metres over which the edge of a cloud shadow fades.</summary>
+    public float CloudShadowSoftness { get; init => field = Math.Max(0, value); } = 25;
+
     /// <summary>Horizontal wind in metres per second (world X and Z) that the clouds drift with.</summary>
     public Vector2 WindVelocity { get; init; } = new(8f, 3f);
 

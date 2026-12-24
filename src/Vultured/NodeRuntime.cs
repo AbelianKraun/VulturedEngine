@@ -3,7 +3,7 @@ namespace Vultured;
 /// <summary>
 /// The runtime halves of a node's components: objects that exist while the matching settings do and hold what settings
 /// cannot, such as GPU resources, textures resolved from keys and simulation state. Scripts reach each one through
-/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetSprite</c>, <c>GetTilemap</c>, <c>GetSpriteAnimator</c>, <c>GetLight2D</c>, <c>GetShadowCaster2D</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetVirtualCamera</c>, <c>GetShakeSource</c>, <c>GetCamera2D</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>, <c>GetForceZone</c>, <c>GetWindZone</c>, <c>GetWorldCanvas</c>, <c>GetCable</c>, <c>GetSpringBones</c>, <c>GetPostVolume</c>, <c>GetReflectionProbe</c>, <c>GetAcousticZone</c>, <c>GetFluid</c>, <c>GetDynamicLayers</c>).
+/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetSprite</c>, <c>GetTilemap</c>, <c>GetSpriteAnimator</c>, <c>GetLight2D</c>, <c>GetShadowCaster2D</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetVirtualCamera</c>, <c>GetShakeSource</c>, <c>GetCamera2D</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>, <c>GetForceZone</c>, <c>GetWindZone</c>, <c>GetWorldCanvas</c>, <c>GetCable</c>, <c>GetSpringBones</c>, <c>GetPostVolume</c>, <c>GetWeatherRegion</c>, <c>GetReflectionProbe</c>, <c>GetAcousticZone</c>, <c>GetFluid</c>, <c>GetDynamicLayers</c>).
 /// </summary>
 internal sealed class NodeRuntime(Node node)
 {
@@ -23,6 +23,7 @@ internal sealed class NodeRuntime(Node node)
     private WindZone? _windZone;
     private AcousticZone? _acousticZone;
     private PostVolume? _postVolume;
+    private WeatherRegion? _weatherRegion;
     private ReflectionProbe? _reflectionProbe;
     private FluidVolume? _fluid;
     private DynamicLayerSurface? _layers;
@@ -53,6 +54,7 @@ internal sealed class NodeRuntime(Node node)
     public WindZone? WindZone => node.Components?.WindZone is null ? null : _windZone ??= new(node);
     public AcousticZone? AcousticZone => node.Components?.AcousticZone is null ? null : _acousticZone ??= new(node);
     public PostVolume? PostVolume => node.Components?.PostVolume is null ? null : _postVolume ??= new(node);
+    public WeatherRegion? WeatherRegion => node.Components?.WeatherRegion is null ? null : _weatherRegion ??= new(node);
     public ReflectionProbe? ReflectionProbe => node.Components?.ReflectionProbe is null ? null : _reflectionProbe ??= new(node);
     public FluidVolume? Fluid => node.Components?.Fluid is null ? null : _fluid ??= new(node);
     /// <summary>The layers over the node's mesh; null without the component or a mesh. Rebuilt when either changes.</summary>
@@ -83,6 +85,7 @@ internal sealed class NodeRuntime(Node node)
         if (components?.WindZone is null) _windZone = null;
         if (components?.AcousticZone is null) _acousticZone = null;
         if (components?.PostVolume is null) _postVolume = null;
+        if (components?.WeatherRegion is null) _weatherRegion = null;
         if (components?.ReflectionProbe is null) _reflectionProbe = null;
         if (components?.Fluid is null) _fluid = null;
         if (components?.DynamicLayers is null)

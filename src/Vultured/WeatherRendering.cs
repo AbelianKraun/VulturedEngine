@@ -20,11 +20,12 @@ internal static class WeatherRendering
     internal static FrameLighting Apply(in FrameLighting lighting, WeatherState weather) => lighting with
     {
         CloudCoverage = weather.CloudCoverage,
+        CumulusClouds = weather.Clouds == WeatherClouds.Scene ? lighting.CumulusClouds : weather.Clouds == WeatherClouds.Cumulus,
         CloudDensity = lighting.CloudDensity * float.Lerp(0.8f, 1.65f, weather.CloudDarkness),
         WindVelocity = weather.Wind,
         SunColor = lighting.SunColor * weather.SunIntensity,
-        SkyZenith = lighting.SkyZenith * (1 - 0.38f * weather.CloudDarkness),
-        SkyHorizon = lighting.SkyHorizon * (1 - 0.38f * weather.CloudDarkness),
+        SkyZenith = lighting.SkyZenith * weather.SkyTint * (1 - 0.38f * weather.CloudDarkness),
+        SkyHorizon = lighting.SkyHorizon * weather.SkyTint * (1 - 0.38f * weather.CloudDarkness),
     };
 
     /// <summary>
@@ -44,7 +45,7 @@ internal static class WeatherRendering
     /// <summary>Integrated wind, the cloud noise scale for the layer's thickness, and the cloud darkness.</summary>
     internal static Vector4 Drift(WeatherSystem weather, float cloudThickness) =>
         // Smaller authored cloud layers use finer noise so the cloud silhouettes still have detail.
-        new(weather.WindOffset, Math.Clamp(1500 / Math.Max(1, cloudThickness), 1, 8), weather.Current.CloudDarkness);
+        new(weather.WindOffset, Math.Clamp(1500 / Math.Max(1, cloudThickness), 1, 8), weather.View.CloudDarkness);
 
     /// <summary>Rain, snow, wetness and snow cover: the occlusion map is drawn while any of them is above zero.</summary>
     internal static Vector4 Intensities(WeatherState weather) => new(weather.Rain, weather.Snow, weather.Wetness, weather.SnowCover);
@@ -57,6 +58,37 @@ internal static class WeatherRendering
     {
         var splashes = Count(weather.Rain, Splashes);
         return [Count(weather.Rain, RainDrops), Count(weather.Snow, Snowflakes), splashes, splashes * 4];
+    }
+
+    /// <summary>Regions the shaders blend at once, those nearest the camera.</summary>
+    internal const int MaxRegions = 8;
+
+    /// <summary>The regions for the shaders, in blending order.</summary>
+    internal static List<GpuWeatherRegion> Regions(WeatherSystem? weather, Vector3 camera)
+    {
+        var found = new List<GpuWeatherRegion>();
+        if (weather is null) return found;
+        var regions = weather.Regions;
+        var near = regions.Count <= MaxRegions ? null : regions.Select(item => item.Region)
+            .OrderBy(region => region.Distance(camera)).Take(MaxRegions).ToHashSet();
+        foreach (var (region, settings) in regions)
+            if (near?.Contains(region) != false && region.Current is { } state && GpuWeatherRegion.Create(settings, state, region.Node.WorldMatrix) is { } gpu)
+                found.Add(gpu);
+        return found;
+    }
+
+    /// <summary>The most of each amount that falls or lies anywhere: how much precipitation to draw before the regions thin it out.</summary>
+    internal static WeatherState Peak(WeatherSystem weather)
+    {
+        var peak = weather.Current;
+        foreach (var (region, _) in weather.Regions)
+            if (region.Current is { } state)
+                peak = peak with
+                {
+                    Rain = Math.Max(peak.Rain, state.Rain), Snow = Math.Max(peak.Snow, state.Snow),
+                    Wetness = Math.Max(peak.Wetness, state.Wetness), SnowCover = Math.Max(peak.SnowCover, state.SnowCover),
+                };
+        return peak;
     }
 
     private static int Count(float intensity, int capacity) => Math.Clamp((int)MathF.Ceiling(intensity * capacity), 0, capacity);

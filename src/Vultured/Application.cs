@@ -104,8 +104,12 @@ public abstract partial class Application : IDisposable
     public Scene Scene { get; protected set; } = new();
     protected virtual Camera RenderCamera => Scene.MainCamera;
 
-    /// <summary>Brings <see cref="Scene.Underwater"/> up to date. A host whose scripts can throw does it where it catches them.</summary>
-    internal virtual void UpdateUnderwater(IReadOnlyList<Scene> scenes, Vector3 camera) => CameraUnderwater.Update(scenes, camera);
+    /// <summary>Brings <see cref="Scene.Underwater"/> up to date and raises what the weather has to tell. A host whose scripts can throw does it where it catches them.</summary>
+    internal virtual void UpdateUnderwater(IReadOnlyList<Scene> scenes, Vector3 camera)
+    {
+        CameraUnderwater.Update(scenes, camera);
+        scenes[0].Weather?.RaiseEvents();
+    }
     internal virtual ReadOnlySpan<View> RenderViews => CollectionsMarshal.AsSpan(Scene.Views);
     /// <summary>The clock scripts reach as <see cref="AppServices.Time"/>.</summary>
     internal virtual Time GameTime => Time;
@@ -374,7 +378,7 @@ public abstract partial class Application : IDisposable
                 Scene.UpdateEmitters(sceneDelta);
                 Scene.Decals.Update(sceneDelta);
                 Scene.UpdateFlames((float)SimulationSeconds);
-                Scene.Weather?.Update(sceneDelta, camera.Position);
+                Scene.Weather?.Advance(sceneDelta, camera.Position);
                 _weatherThunder.Update(Scene.Weather, camera.Position, SimulationSeconds);
                 foreach (var scene in AdditiveScenes)
                 {
@@ -425,6 +429,7 @@ public abstract partial class Application : IDisposable
             Renderer.PrepareDynamicLayers(_renderItems);
             Renderer.PrepareHostedMeshes(_renderItems);
             if (Scene.ActiveLightmaps is not null) Renderer.Timings.Lap("Baked lightmaps (CPU)", lap);
+            if (SimulationDelta is null) Scene.Weather?.Refresh(camera.Position);
             Scene.Wind.Refresh();
             Renderer.Wind = Scene.Wind;
             Renderer.FrameDeltaSeconds = SimulationDelta ?? 0;
@@ -562,7 +567,7 @@ public abstract partial class Application : IDisposable
             if (Scene.Weather is not null && ImGui.CollapsingHeader("Weather"))
             {
                 var weather = Scene.Weather;
-                ImGui.Text($"{weather.Preset} | rain {weather.Current.Rain:P0} | snow {weather.Current.Snow:P0}");
+                ImGui.Text($"{weather.Profile} | rain {weather.View.Rain:P0} | snow {weather.View.Snow:P0} | regions {weather.Regions.Count}");
                 ImGui.Text($"Precipitation occluders: {Renderer.WeatherOccluders}");
             }
             if ((_renderElectricArcs.Count > 0 || Renderer.ElectricSegments > 0) && ImGui.CollapsingHeader("Electric arcs"))

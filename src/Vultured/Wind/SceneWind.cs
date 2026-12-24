@@ -46,13 +46,13 @@ public sealed class SceneWind : IWind
         }
     }
 
-    /// <summary>The global wind in m/s without gusts: the weather's, or <see cref="Velocity"/> in a scene without weather.</summary>
+    /// <summary>The global wind in m/s without gusts: the weather's where the main camera is, or <see cref="Velocity"/> in a scene without weather.</summary>
     public Vector3 Mean
     {
         get
         {
             var scene = Lead._scene;
-            var wind = scene.Weather?.Current.Wind ?? scene.Lighting.WindVelocity;
+            var wind = scene.Weather?.View.Wind ?? scene.Lighting.WindVelocity;
             return new(wind.X, 0, wind.Y);
         }
     }
@@ -118,7 +118,7 @@ public sealed class SceneWind : IWind
     }
 
     /// <summary>Gustiness, gust phase, turbulence and turbulence phase of the global wind, as wind.glsl reads them.</summary>
-    internal Vector4 Gusts => new(_settings.Gustiness, _gustPhase, _settings.Turbulence, _eddyPhase);
+    internal Vector4 Gusts => new(Math.Min(1, _settings.Gustiness + (_scene.Weather?.View.Gustiness ?? 0)), _gustPhase, _settings.Turbulence, _eddyPhase);
 
     internal ReadOnlySpan<WindZone> Zones => Lead._zones.AsSpan(0, Lead._count);
 

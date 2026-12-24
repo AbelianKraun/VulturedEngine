@@ -431,7 +431,18 @@ public sealed partial class Scene
 
     /// <summary>Runtime contact volumes attached to scene nodes. Remove an entry to let its trail recover.</summary>
     public Dictionary<Node, GrassInteraction> GrassInteractions { get; } = [];
-    public WeatherSystem? Weather { get; set; }
+    /// <summary>The weather of the scene, or null for a scene without one.</summary>
+    public WeatherSystem? Weather
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value)) return;
+            field?.Attach(null);
+            field = value;
+            value?.Attach(this);
+        }
+    }
 
     internal static IEnumerable<Node> AuthoredNodes(Node root)
     {
@@ -531,6 +542,16 @@ public sealed partial class Scene
     }
 
     /// <summary>
+    /// Adds a node with a Weather region under <see cref="Root"/>, which counts while the scene has <see cref="Weather"/>.
+    /// Remove the node, or the component, to remove it; <c>App.GetWeatherRegion(node)</c> changes it.
+    /// </summary>
+    public Node CreateWeatherRegion(string name, Vector3 position, WeatherRegionSettings settings)
+    {
+        settings.Validate();
+        return Root.Add(Placed(name, position, Quaternion.Identity, new() { WeatherRegion = settings }));
+    }
+
+    /// <summary>
     /// Adds a node with a Reflection probe under <see cref="Root"/>, which takes its picture from <paramref name="position"/>.
     /// Remove the node, or the component, to remove it; <c>App.GetReflectionProbe(node)</c> changes it.
     /// </summary>
@@ -620,6 +641,8 @@ public sealed partial class Scene
     internal Func<string, Tileset?>? ResolveTileset { get; set; }
     /// <summary>Loads a surface type by its asset key.</summary>
     internal Func<string, SurfaceType?>? ResolveSurfaceType { get; set; }
+    /// <summary>Loads a weather profile by its asset key.</summary>
+    internal Func<string, WeatherProfile?>? ResolveWeatherProfile { get; set; }
     /// <summary>Loads a point light's cube cookie by its six image keys joined by ';'.</summary>
     internal Func<string, CubeTexture?>? ResolveSceneCube { get; set; }
     /// <summary>Loads a light's photometric profile by its asset key; the same key gives the same profile.</summary>

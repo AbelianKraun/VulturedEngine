@@ -135,6 +135,13 @@ public sealed partial class AppServices
     public PostVolume? GetPostVolume(Node node) => node.Runtime.PostVolume;
 
     /// <summary>
+    /// The Weather region component of <paramref name="node"/> at runtime, or null when it has none: its settings, its
+    /// weather now and how much it counts at a point. Add one with <see cref="Scene.CreateWeatherRegion"/> or through
+    /// <see cref="Node.Components"/>, and read the weather at a point with <c>Scene.Weather.At</c>.
+    /// </summary>
+    public WeatherRegion? GetWeatherRegion(Node node) => node.Runtime.WeatherRegion;
+
+    /// <summary>
     /// The exposure, grading, lens and fog values a camera at <paramref name="position"/>, or the main camera without one,
     /// draws with: the active scene's settings blended through the Post volumes of every loaded scene.
     /// </summary>
