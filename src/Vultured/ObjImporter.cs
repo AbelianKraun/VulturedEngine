@@ -18,9 +18,11 @@ internal static class ObjImporter
         }
     }
 
-    public static ImportedModel Read(string path)
+    /// <param name="missing">Called with each material library or image that is not there. Null fails instead.</param>
+    public static ImportedModel Read(string path, Action<string>? missing = null)
     {
         var positions = new List<Vector3>();
+        var colors = new List<Vector4>();
         var uvs = new List<Vector2>();
         var normals = new List<Vector3>();
         var faces = new List<Face>();
@@ -31,6 +33,9 @@ internal static class ObjImporter
             {
                 case "v":
                     positions.Add(Vector(value));
+                    // Sculpting tools write a color after the position.
+                    var words = Words(value);
+                    colors.Add(words.Length >= 6 ? new(Number(words, 3), Number(words, 4), Number(words, 5), 1) : Vector4.One);
                     break;
                 case "vt":
                     var uv = Words(value);
@@ -62,7 +67,8 @@ internal static class ObjImporter
         var materials = new List<ImportedMaterial>();
         var materialIds = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var library in Libraries(path))
-            ReadMaterials(library, images, materials, materialIds);
+            if (missing is null || File.Exists(library)) ReadMaterials(library, images, materials, materialIds, missing);
+            else missing(Path.GetFileName(library));
 
         var polygons = faces.Select(face => Triangulate(face.Corners.Select(c => positions[c.Position]).ToArray())).ToArray();
         var smoothed = new Dictionary<(int Position, string Group), Vector3>();
@@ -90,7 +96,7 @@ internal static class ObjImporter
                         var vertexNormal = corner.Normal >= 0 ? normals[corner.Normal]
                             : Unit(face.Smoothing.Length == 0 ? normal : smoothed[(corner.Position, face.Smoothing)]);
                         data.Vertices.Add(new Vertex(positions[corner.Position], vertexNormal,
-                            corner.Uv >= 0 ? uvs[corner.Uv] : Vector2.Zero, Vector4.Zero));
+                            corner.Uv >= 0 ? uvs[corner.Uv] : Vector2.Zero, Vector4.Zero) { Color = colors[corner.Position] });
                     }
                     data.Indices.AddRange(triangles.Select(corner => first + corner));
                 }
@@ -156,7 +162,7 @@ internal static class ObjImporter
     }
 
     private static void ReadMaterials(string library, List<ImportedImage> images, List<ImportedMaterial> materials,
-        Dictionary<string, int> ids)
+        Dictionary<string, int> ids, Action<string>? missing)
     {
         string? name = null;
         var color = Vector4.One;
@@ -183,6 +189,11 @@ internal static class ObjImporter
                     break;
                 case "map_Kd":
                     var file = SourceFile.Relative(library, value);
+                    if (missing is not null && !File.Exists(file))
+                    {
+                        missing(value);
+                        break;
+                    }
                     image = images.Count;
                     images.Add(new(Path.GetFileName(file), File.ReadAllBytes(file)));
                     break;

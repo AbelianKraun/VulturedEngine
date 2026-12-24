@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Vultured;
 
-// std430: the first 48 bytes share the ordinary Vertex layout, expressed as three vec4s in GLSL.
+// The words skinning.comp reads: an ordinary Vertex, then its joints and weights.
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct SkinSourceVertex(Vertex Vertex, uint J0, uint J1, uint J2, uint J3, Vector4 Weights);
 

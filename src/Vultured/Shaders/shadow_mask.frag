@@ -11,5 +11,5 @@ layout(set = 1, binding = 0) uniform sampler2D albedoTexture;
 // Alpha-tested casters: the same cutoff test as mesh.frag, so the shadow has the surface's holes.
 void main() {
     mapSurface(worldPosition, worldNormal, texCoord);
-    if (sampleSurface(albedoTexture).a * objects.data[instanceIndex].baseColor.a < objects.data[instanceIndex].surface.w) discard;
+    if (baseSurface(albedoTexture).a < objects.data[instanceIndex].surface.w) discard;
 }

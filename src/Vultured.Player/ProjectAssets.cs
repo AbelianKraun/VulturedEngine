@@ -18,6 +18,10 @@ internal sealed record AssetImportSettings(string? Source = null, bool? Srgb = n
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SpriteImport? Sprites { get; init; }
 
+    /// <summary>How a model file is converted. Null keeps it as it is.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ModelImportSettings? Model { get; init; }
+
     /// <summary>Animation events of a model's clips, by clip name.</summary>
     public Dictionary<string, AnimationMarker[]>? Events { get; init; }
 }
@@ -205,6 +209,12 @@ internal sealed partial class ProjectAssets
         if (settings.Sampling != TextureSampling.Default && !IsImage(key))
             throw new ArgumentException("Filter, wrap and mipmaps are image settings.");
         if (!Enum.IsDefined(settings.Filter) || !Enum.IsDefined(settings.Wrap)) throw new ArgumentException("Choose a listed filter and wrap mode.");
+        if (settings.Model is { } model)
+        {
+            if (!IsModel(key)) throw new ArgumentException("Model settings are for glTF, GLB and OBJ files.");
+            model.Validate();
+            foreach (var material in model.MaterialRemap?.Values ?? Enumerable.Empty<string>()) ReadMaterial(material);
+        }
         if (settings.WebMaxSize is { } size && (size is < 0 or > 16384 || !IsImage(key) && !IsModel(key)))
             throw new ArgumentException("The web size is an image or model setting from 0 (full size) to 16384 texels.");
         lock (_metadataLock)
@@ -215,7 +225,7 @@ internal sealed partial class ProjectAssets
         }
     }
 
-    public string ImportFile(string source, string folder = "", string? name = null, bool heightmap = false)
+    public string ImportFile(string source, string folder = "", string? name = null, bool heightmap = false, ModelImportSettings? model = null)
     {
         source = Path.GetFullPath(source);
         name ??= Path.GetFileNameWithoutExtension(source);
@@ -231,7 +241,7 @@ internal sealed partial class ProjectAssets
         {
             CopyAsset(key, bytes);
             added.Add(CheckedPath(key));
-            SetImportSettings(key, new(Source: source, Heightmap: heightmap));
+            SetImportSettings(key, new(Source: source, Heightmap: heightmap) { Model = model });
         }
         catch
         {
@@ -528,9 +538,9 @@ internal sealed partial class ProjectAssets
     {
         var data = Read(asset);
         var group = ModelHierarchy.CreateHierarchy(data, asset);
+        ModelComponents.Add(data, group);
         if (data.Skins.Count != 0 || data.Animations.Count != 0)
-            group.Components = new NodeComponents
-                { Animator = new AnimatorSettings { Asset = asset, ClipIndex = data.Animations.Count == 0 ? -1 : 0 } };
+            group.Components = (group.Components ?? new()) with { Animator = ModelComponents.Animator(data, asset) };
         return SceneEditing.Find(scene, parent).Add(group);
     }
 
@@ -756,8 +766,8 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         ResolveTexture = key => ResolveTexture(key),
         ResolveLinearTexture = key => ResolveTexture(key, srgb: false),
         ReadModel = ReadImported,
-        ResolveMaterialAsset = key => ProjectAssets.IsMaterial(key) && (assets.HasPackedNative(key) || assets.ContainsRaw(key))
-            ? ResolveSharedMaterial(key) : null,
+        ResolveMaterialAsset = ResolveAssetMaterial,
+        ResolveMaterialKey = ResolveMaterial,
         ReadPrefab = ReadPrefab,
         BindNodes = BindNodes,
         ReleaseNodes = ReleasePaint,
@@ -837,7 +847,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     {
         if (key.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal))
             return ResolveSharedMaterial(key[MaterialAssets.Prefix.Length..]);
-        if (!key.StartsWith("builtin:", StringComparison.Ordinal)) return ResolvePart(key)?.MeshRenderer?.Material;
+        if (!key.StartsWith("builtin:", StringComparison.Ordinal)) return ResolvePartMaterial(key);
         if (_materials.TryGetValue(key, out var material)) return material;
         var color = key switch
         {
@@ -850,6 +860,10 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         material.Roughness = 0.7f;
         return _materials[key] = material;
     }
+
+    /// <summary>The material asset at a path, or null where the project or package has none.</summary>
+    private Material? ResolveAssetMaterial(string key) =>
+        ProjectAssets.IsMaterial(key) && (assets.HasPackedNative(key) || assets.ContainsRaw(key)) ? ResolveSharedMaterial(key) : null;
 
     private Material ResolveSharedMaterial(string key) => ReadSharedMaterial(key).Material;
 
@@ -865,18 +879,24 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         return _sharedMaterials[key] = (settings, material);
     }
 
+    /// <summary>
+    /// The node that draws a part of a model, or null when the model no longer has it: a reimport or a merged hierarchy can
+    /// take a part away, and the rest of the scene still opens. The Problems list names the nodes that lost theirs.
+    /// </summary>
     private Node? ResolvePart(string key)
     {
         if (!key.StartsWith("glb:", StringComparison.Ordinal)) return null;
-        var hash = key.IndexOf('#');
-        if (hash < 0) throw new InvalidDataException($"Invalid GLB part key '{key}'.");
-        return ReadModel(key[4..hash]).FindPart(key[(hash + 1)..]) ?? throw new InvalidDataException($"Invalid GLB part key '{key}'.");
+        if (!ModelPartKey.TryParse(key, out var part)) throw new InvalidDataException($"Invalid GLB part key '{key}'.");
+        return ReadModel(part.Asset).FindPart(part.Path);
     }
+
+    private Material? ResolvePartMaterial(string key) =>
+        ResolvePart(key) is { } node && ModelPartKey.TryParse(key, out var part) ? ReadModel(part.Asset).MaterialOf(node, part.Variant) : null;
 
     private Model ReadModel(string key)
     {
         if (_models.TryGetValue(key, out var model)) return model;
-        return _models[key] = Model.Create(device, renderer, assets.Read(key));
+        return _models[key] = Model.Create(device, renderer, assets.Read(key), ResolveAssetMaterial);
     }
 
     public Texture? ResolveTexture(string key, bool? srgb = null, bool normal = false)
@@ -982,6 +1002,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         if (Has(MaterialProperties.ToonRimStrength)) material.ToonRimStrength = surface.ToonRimStrength;
         if (Has(MaterialProperties.OutlineWidth)) material.OutlineWidth = surface.OutlineWidth;
         if (Has(MaterialProperties.OutlineColor)) material.OutlineColor = surface.OutlineColor;
+        if (Has(MaterialProperties.VertexColors)) material.VertexColors = surface.VertexColors;
 
         bool Has(MaterialProperties property) => (properties & property) != 0;
     }

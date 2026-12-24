@@ -7,7 +7,12 @@ namespace Vultured;
 public sealed record ImportRecipe(bool Srgb = true, bool NormalMap = false, bool Lossless = false,
     Bc7Quality Quality = Bc7Quality.Balanced,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TextureSampling? Sampling = null,
-    [property: JsonIgnore] SpriteImport? Sprites = null);
+    [property: JsonIgnore] SpriteImport? Sprites = null, [property: JsonIgnore] ModelImportSettings? Model = null)
+{
+    /// <summary>The project material with a name, for <see cref="ModelMaterials.UseExisting"/>.</summary>
+    [JsonIgnore]
+    internal Func<string, string?>? FindMaterial { get; init; }
+}
 
 public interface IAssetImporter
 {
@@ -75,10 +80,14 @@ internal sealed class ModelImporter : IAssetImporter
     {
         foreach (var file in Dependencies(path))
             if (!File.Exists(file)) throw new FileNotFoundException("Missing model dependency.", file);
-        var model = Path.GetExtension(path).Equals(".obj", StringComparison.OrdinalIgnoreCase)
-            ? ObjImporter.Read(path) : GltfImporter.Import(path);
-        return new ModelAsset(CookModel(model, settings.Quality));
+        var model = ReadSource(path, null);
+        model = ModelProcessor.Apply(model, settings.Model ?? new(), settings.FindMaterial);
+        return new ModelAsset(CookModel(ModelReport.WithSizeWarning(model), settings.Quality));
     }
+
+    /// <param name="missing">Called with each image that is not there. Null fails at the first one instead.</param>
+    internal static ImportedModel ReadSource(string path, Action<string>? missing) =>
+        Path.GetExtension(path).Equals(".obj", StringComparison.OrdinalIgnoreCase) ? ObjImporter.Read(path, missing) : GltfImporter.Read(path, missing);
 
     private static ImageResult Decode(Stream data) => ImageResult.FromStream(data, ColorComponents.RedGreenBlueAlpha);
 

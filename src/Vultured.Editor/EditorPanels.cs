@@ -182,6 +182,7 @@ internal sealed partial class EditorApp
         DrawCommandPalette();
         DrawBuildPopup();
         DrawBuildReport();
+        DrawModelImportDialog();
         ImGui.End();
     }
 
@@ -541,6 +542,7 @@ internal sealed partial class EditorApp
         DrawTransformField(nodes, TransformPart.Scale, "Scale", 0.025f, "Scale");
         ImGui.Spacing();
         if (single) DrawAssetLinks(node);
+        if (single) DrawModelVariant(node);
         DrawNodeLabels(nodes);
         if (single && node.Components?.Widget is not null && EditorWidgets.Action("GUI layout")) _guiLayoutOpen = true;
         DrawComponents(nodes);

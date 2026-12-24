@@ -15,7 +15,7 @@ public class Material : IDisposable
     private const MaterialProperties PerObject = MaterialProperties.BaseColor | MaterialProperties.EmissiveColor
         | MaterialProperties.Metallic | MaterialProperties.Roughness | MaterialProperties.NormalStrength
         | MaterialProperties.OcclusionStrength | MaterialProperties.AlphaCutoff | MaterialProperties.Uv | MaterialProperties.NormalUv
-        | MaterialProperties.TriplanarScale | MaterialProperties.TriplanarSharpness
+        | MaterialProperties.TriplanarScale | MaterialProperties.TriplanarSharpness | MaterialProperties.VertexColors
         | MaterialProperties.Albedo | MaterialProperties.NormalMap | MaterialProperties.MetallicRoughnessMap
         | MaterialProperties.OcclusionMap | MaterialProperties.EmissiveMap;
 
@@ -95,6 +95,15 @@ public class Material : IDisposable
         get => Follows(MaterialProperties.TriplanarSharpness)?.TriplanarSharpness ?? field;
         set { field = value; Own(MaterialProperties.TriplanarSharpness); }
     } = TextureMapping.DefaultSharpness;
+    /// <summary>
+    /// Multiplies the mesh's vertex colours and alpha into the albedo. Turn it off for a mesh whose colours hold other data.
+    /// Custom shaders and surface graphs do not read them.
+    /// </summary>
+    public bool VertexColors
+    {
+        get => Follows(MaterialProperties.VertexColors)?.VertexColors ?? field;
+        set { field = value; Own(MaterialProperties.VertexColors); }
+    } = true;
     public MaterialLayers Layers
     {
         get => Follows(MaterialProperties.Layers)?.Layers ?? field;

@@ -38,6 +38,8 @@ public static class MeshGlb
         primitive.SetVertexAccessor("POSITION", position);
         primitive.SetVertexAccessor("NORMAL", Accessor<Vector3>(normals, DimensionType.VEC3));
         primitive.SetVertexAccessor("TEXCOORD_0", Accessor<Vector2>(texCoords, DimensionType.VEC2));
+        if (data.Vertices.Any(vertex => vertex.HasColor))
+            primitive.SetVertexAccessor("COLOR_0", Accessor<Vector4>(data.Vertices.Select(vertex => vertex.Color).ToArray(), DimensionType.VEC4));
         // The importer derives tangents again when the file has none, so incomplete ones are left out.
         if (validTangents) primitive.SetVertexAccessor("TANGENT", Accessor<Vector4>(tangents, DimensionType.VEC4));
         primitive.IndexAccessor = Accessor<uint>(CollectionsMarshal.AsSpan(data.Indices), DimensionType.SCALAR,

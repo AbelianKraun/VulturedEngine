@@ -33,7 +33,7 @@ internal sealed partial class ProjectAssets
         {
             Animations = [.. model.Animations.Select(clip => !events.TryGetValue(clip.Name, out var markers) ? clip
                 : new AnimationClip(clip.Name, clip.Channels)
-                    { Events = [.. markers.Select(marker => marker with { Time = Math.Clamp(marker.Time, 0, clip.Duration) })] })],
+                    { Loop = clip.Loop, Events = [.. markers.Select(marker => marker with { Time = Math.Clamp(marker.Time, 0, clip.Duration) })] })],
         });
     }
 }

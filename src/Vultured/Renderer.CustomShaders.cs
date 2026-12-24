@@ -183,7 +183,7 @@ public sealed unsafe partial class Renderer
             Build(MeshPass.Prepass, prepass, vertex, prepassFragment);
             Build(MeshPass.SkinnedPrepass, prepass with { VertexInput = VertexInput.FullWithPreviousPosition },
                 skinVertex, prepassFragment);
-            Build(MeshPass.Shadow, shadow, shadowVertex, default);
+            Build(MeshPass.Shadow, shadow with { VertexInput = VertexInput.Surface }, shadowVertex, default);
             Build(MeshPass.ShadowMask, shadow with { FragmentShader = "mesh.frag" }, maskVertex, mask);
             return pipelines;
         }

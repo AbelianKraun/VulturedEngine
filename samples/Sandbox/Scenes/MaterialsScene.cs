@@ -8,13 +8,14 @@ using Silk.NET.Input;
 /// A material shared by three objects and changed by a Behaviour stands on the left, glTF and OBJ imports with PNG,
 /// JPEG, TGA and BMP swatches on the right, GLSL custom shaders behind, and the layered-material studio is the back wall. Tiled, scrolling and
 /// triplanar textures stand in a yard of their own to the right, out of the overview, and material instances in one to
-/// the left.
+/// the left, with an imported model that has vertex colors, variants and the glTF material extensions beyond them.
 /// </summary>
 internal sealed partial class MaterialsScene : DemoScene
 {
     internal static readonly Guid ImportedObjId = Guid.Parse("73c46ea7-c819-4226-8785-705958db18c0");
     internal const string ImportedGltf = "AssetFormats/pyramid.gltf";
     internal const string ImportedObj = "AssetFormats/pyramid.obj";
+    internal const string ExtendedGltf = "AssetFormats/materials.gltf";
     private static readonly string[] Swatches = ["png", "jpg", "tga", "bmp"];
 
     private static readonly Vector3 SharedOrigin = new(-6.3f, 0, -2);
@@ -23,8 +24,9 @@ internal sealed partial class MaterialsScene : DemoScene
     private static readonly Vector3 StudioOrigin = new(0, 4.4f, -11);
     private static readonly Vector3 MappingOrigin = new(30, 0, 0);
     private static readonly Vector3 InstancesOrigin = new(-30, 0, 0);
+    private static readonly Vector3 ModelOrigin = new(-60, 0, 0);
 
-    /// <summary>Camera views: 0 the overview, then one per station (PBR, shared, imports, shaders, studio, texture mapping, instances).</summary>
+    /// <summary>Camera views: 0 the overview, then one per station (PBR, shared, imports, shaders, studio, texture mapping, instances, model import).</summary>
     private static readonly (Vector3 Position, Vector3 Target, float? FieldOfView)[] Views =
     [
         (new(0, 4.6f, 8.6f), new(0, 1.9f, -4), null),
@@ -35,17 +37,19 @@ internal sealed partial class MaterialsScene : DemoScene
         (StudioOrigin + new Vector3(0, 0, 13), StudioOrigin, 0.64f),
         (MappingOrigin + new Vector3(0, 3.4f, 8.2f), MappingOrigin + new Vector3(0, 0.8f, 0), null),
         (InstancesOrigin + new Vector3(0, 4.4f, 6.4f), InstancesOrigin + new Vector3(0, 0.4f, -0.3f), null),
+        (ModelOrigin + new Vector3(0, 1.7f, 5.8f), ModelOrigin + new Vector3(0, 0.6f, 0), null),
     ];
 
     private SceneRuntime _runtime = null!;
     private TextureMappingScript _mapping = null!;
     private MaterialInstanceScript _instances = null!;
+    private ModelImportScript _model = null!;
     private float _fieldOfView;
     private int _view;
 
     public override string Name => "materials";
     public override string Description =>
-        "PBR grid, glass and primitives, a shared material, glTF/OBJ and image imports, GLSL shaders, layered materials, tiled, scrolling and triplanar textures, and material instances with per-object overrides.";
+        "PBR grid, glass and primitives, a shared material, glTF/OBJ and image imports, GLSL shaders, layered materials, tiled, scrolling and triplanar textures, material instances with per-object overrides, and an imported model with vertex colors, variants and glTF material extensions.";
 
     protected override void OnLoad()
     {
@@ -63,6 +67,7 @@ internal sealed partial class MaterialsScene : DemoScene
         AddStudio();
         AddTextureMapping();
         AddMaterialInstances();
+        AddModelImport();
         ShowView(0);
     }
 
@@ -152,15 +157,24 @@ internal sealed partial class MaterialsScene : DemoScene
             InstancesOrigin - new Vector3(0, 0.05f, 0), new Vector3(16, 0.1f, 10));
     }
 
+    private void AddModelImport()
+    {
+        var group = Scene.Root.Add(new Node("Model import"));
+        group.Transform.Position = ModelOrigin;
+        _model = _runtime.App.AddBehaviour<ModelImportScript>(group);
+        Add("Model import floor", Shared.Cube, Paint(new Vector4(0.34f, 0.36f, 0.38f, 1), roughness: 0.9f),
+            ModelOrigin - new Vector3(0, 0.05f, 0), new Vector3(16, 0.1f, 10));
+    }
+
     /// <summary>Cooks the glTF and OBJ pyramids and the four image swatches to native assets the runtime loads.</summary>
     private static SceneRuntimeResources CookImports()
     {
         var importers = AssetImporterRegistry.CreateDefault();
         var cooked = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        void Cook(string key)
+        void Cook(string key, ModelImportSettings? model = null)
         {
             using var output = new MemoryStream();
-            NativeAssetFile.Write(output, importers.Import(Path.Combine(AppContext.BaseDirectory, "Assets", key)));
+            NativeAssetFile.Write(output, importers.Import(Path.Combine(AppContext.BaseDirectory, "Assets", key), new ImportRecipe(Model: model)));
             cooked.Add(key, output.ToArray());
         }
         NativeAsset Load(string key)
@@ -170,6 +184,7 @@ internal sealed partial class MaterialsScene : DemoScene
         }
         Cook(ImportedGltf);
         Cook(ImportedObj);
+        Cook(ExtendedGltf, new() { Weld = true, OptimizeOrder = true, ImportAnimations = false });
         foreach (var extension in Swatches) Cook("AssetFormats/swatch." + extension);
         return new SceneRuntimeResources
         {
@@ -212,9 +227,13 @@ internal sealed partial class MaterialsScene : DemoScene
         DrawWorldLabel(_instances.Separate ? "ONE MATERIAL PER BALL" : "INSTANCES OF ONE PARENT", InstancesOrigin + new Vector3(0, 1.5f, -2.4f));
         DrawWorldLabel("PER-OBJECT OVERRIDES", InstancesOrigin + new Vector3(0, 1.15f, 0));
         DrawWorldLabel("SWAPPED TEXTURES", InstancesOrigin + new Vector3(0, 1.4f, 2));
+        DrawWorldLabel(_model.VertexColors ? "VERTEX COLORS" : "VERTEX COLORS OFF", ModelOrigin + new Vector3(-3.6f, 1.45f, 0));
+        DrawWorldLabel("VARIANT: " + _model.Variant, ModelOrigin + new Vector3(-1.4f, 1.75f, 0));
+        DrawWorldLabel(FormattableString.Invariant($"{_model.Report.Triangles} TRIANGLES, {_model.Report.Materials.Length} MATERIALS"), ModelOrigin + new Vector3(2, 1.75f, 0));
         DrawStudioLabels();
-        if (_view == 7) DrawHint("0-7 Views   V Change the parent   R Clear the overrides   X One material per ball");
-        else DrawHint($"0-7 Views   U Wall UV   J Triplanar   N Shared colour   M Swap meshes   L Layer sliders   K Skin SSS {(_sss ? "ON" : "OFF")}   " +
+        if (_view == 8) DrawHint("0-8 Views   V Next variant   B Vertex colors");
+        else if (_view == 7) DrawHint("0-8 Views   V Change the parent   R Clear the overrides   X One material per ball");
+        else DrawHint($"0-8 Views   U Wall UV   J Triplanar   N Shared colour   M Swap meshes   L Layer sliders   K Skin SSS {(_sss ? "ON" : "OFF")}   " +
             $"C CRT {(_crt.Enabled ? "ON" : "OFF")}   H {(_crt.Stage == CustomPostStage.BeforeToneMapping ? "HDR" : "LDR")}   " +
             $"P Dissolve {(_animateDissolve ? "ON" : "PAUSED")}");
         DrawStudioControls();
@@ -222,7 +241,7 @@ internal sealed partial class MaterialsScene : DemoScene
 
     public override void KeyDown(Key key)
     {
-        if (key is >= Key.Number0 and <= Key.Number7) ShowView(key - Key.Number0);
+        if (key is >= Key.Number0 and <= Key.Number8) ShowView(key - Key.Number0);
         ShaderKeyDown(key);
         StudioKeyDown(key);
     }

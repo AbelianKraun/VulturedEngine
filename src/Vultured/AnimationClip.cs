@@ -103,6 +103,8 @@ public sealed class AnimationClip(string name, IReadOnlyList<AnimationChannel> c
     public string Name { get; } = name;
     public IReadOnlyList<AnimationChannel> Channels { get; } = channels;
     public float Duration { get; } = channels.Count == 0 ? 0 : channels.Max(c => c.Duration);
+    /// <summary>Whether the clip repeats. One that does not plays once and holds its last pose, even where an Animator loops.</summary>
+    public bool Loop { get; init; } = true;
 
     /// <summary>
     /// The markers an <see cref="Animator"/> raises as <see cref="AnimationEvent"/>s when playback passes them. A project
@@ -114,6 +116,6 @@ public sealed class AnimationClip(string name, IReadOnlyList<AnimationChannel> c
     public float Wrap(float time, bool loop)
     {
         if (Duration <= 0) return 0;
-        return loop ? time - MathF.Floor(time / Duration) * Duration : Math.Clamp(time, 0, Duration);
+        return loop && Loop ? time - MathF.Floor(time / Duration) * Duration : Math.Clamp(time, 0, Duration);
     }
 }

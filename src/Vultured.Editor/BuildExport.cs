@@ -360,17 +360,16 @@ internal static partial class BuildExport
                         throw new InvalidDataException($"Node '{node.Name}' uses unknown built-in asset '{key}'.");
                     continue;
                 }
-                var separator = key.IndexOf('#');
-                if (!key.StartsWith("glb:", StringComparison.Ordinal) || separator < 0)
+                if (!ModelPartKey.TryParse(key, out var part))
                     throw new InvalidDataException($"Node '{node.Name}' uses unsupported asset key '{key}'.");
-                var asset = key[4..separator];
+                var asset = part.Asset;
                 if (!modelKeys.TryGetValue(asset, out var keys))
                 {
                     var root = ModelHierarchy.CreateHierarchy(assets.Read(asset), asset);
                     modelKeys[asset] = keys = SceneEditing.Traverse(root).Select(part => part.Components?.MeshRenderer?.Mesh)
                         .OfType<string>().ToHashSet(StringComparer.Ordinal);
                 }
-                if (!keys.Contains(key)) throw new InvalidDataException($"Node '{node.Name}' uses missing GLB part '{key}'.");
+                if (!keys.Contains(key == renderer.Material ? (part with { Variant = null }).ToString() : key)) throw new InvalidDataException($"Node '{node.Name}' uses missing GLB part '{key}'.");
             }
         }
         var components = SceneEditing.Traverse(scene.Root).Select(node => node.Components).OfType<NodeComponents>().ToList();

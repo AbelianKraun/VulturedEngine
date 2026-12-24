@@ -108,7 +108,7 @@ public sealed class AssetManager : IDisposable
         _importedModels = new(key => Model.Create(device, renderer,
             (key.StartsWith("guid:", StringComparison.Ordinal)
                 ? LoadImported(Guid.Parse(key[5..])) : LoadImported(key)) is ModelAsset asset
-                ? asset.Model : throw new InvalidDataException($"'{key}' is not a model.")), model => model.Dispose());
+                ? asset.Model : throw new InvalidDataException($"'{key}' is not a model."), resources.ResolveMaterialAsset), model => model.Dispose());
     }
 
 #endif

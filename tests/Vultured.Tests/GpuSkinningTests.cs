@@ -23,16 +23,17 @@ public class GpuSkinningTests
     [Fact]
     public void Vertex_packing_matches_std430_and_skips_unused_joint_indices()
     {
-        var vertex = new Vertex(new(1, 2, 3), new(4, 5, 6), new(7, 8), new(9, 10, 11, -1));
+        var vertex = new Vertex(new(1, 2, 3), new(4, 5, 6), new(7, 8), new(9, 10, 11, -1)) { Color = new(1, 0, 1, 0.2f) };
         var packed = SkinGeometry.Pack([vertex], [new(5, 9, ushort.MaxValue, 0, new(2, 6, 0, 0))]);
-        Assert.Equal(48, Marshal.SizeOf<Vertex>());
-        Assert.Equal(80, Marshal.SizeOf<SkinSourceVertex>());
+        Assert.Equal(52, Marshal.SizeOf<Vertex>());
+        Assert.Equal(84, Marshal.SizeOf<SkinSourceVertex>());
         var bytes = MemoryMarshal.AsBytes(packed.AsSpan());
         Assert.Equal(new Vector4(1, 2, 3, 4), MemoryMarshal.Read<Vector4>(bytes));
         Assert.Equal(new Vector4(5, 6, 7, 8), MemoryMarshal.Read<Vector4>(bytes[16..]));
         Assert.Equal(vertex.Tangent, MemoryMarshal.Read<Vector4>(bytes[32..]));
-        Assert.Equal([5u, 9u, 0u, 0u], MemoryMarshal.Cast<byte, uint>(bytes[48..64]).ToArray());
-        Assert.Equal(new Vector4(.25f, .75f, 0, 0), MemoryMarshal.Read<Vector4>(bytes[64..]));
+        Assert.Equal([0, 255, 0, 204], bytes[48..52].ToArray());
+        Assert.Equal([5u, 9u, 0u, 0u], MemoryMarshal.Cast<byte, uint>(bytes[52..68]).ToArray());
+        Assert.Equal(new Vector4(.25f, .75f, 0, 0), MemoryMarshal.Read<Vector4>(bytes[68..]));
         Assert.Throws<ArgumentOutOfRangeException>(() => SkinGeometry.Pack([vertex], [new(256, 0, 0, 0, Vector4.UnitX)]));
         Assert.Throws<ArgumentException>(() => SkinGeometry.Pack([vertex], [new(0, 0, 0, 0, Vector4.Zero)]));
     }

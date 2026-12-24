@@ -14,7 +14,17 @@ public sealed record ImportedModel(
     IReadOnlyList<ImportedMaterial> Materials,
     IReadOnlyList<ImportedImage> Images,
     IReadOnlyList<ImportedSkin> Skins,
-    IReadOnlyList<AnimationClip> Animations);
+    IReadOnlyList<AnimationClip> Animations)
+{
+    /// <summary>Names of the file's material variants (KHR_materials_variants).</summary>
+    public IReadOnlyList<string> Variants { get; init; } = [];
+    public IReadOnlyList<ImportedCamera> Cameras { get; init; } = [];
+    public IReadOnlyList<ImportedLight> Lights { get; init; } = [];
+    /// <summary>What the importer left out or approximated.</summary>
+    public IReadOnlyList<ModelNote> Notes { get; init; } = [];
+    /// <summary>The settings this model was imported with, or null for the file as it is.</summary>
+    public ModelImportSettings? Settings { get; init; }
+}
 
 /// <param name="Parent">Index of the parent node, or -1 for a root.</param>
 /// <param name="Mesh">Index into <see cref="ImportedModel.Meshes"/>, or -1.</param>
@@ -24,7 +34,22 @@ public sealed record ImportedNode(
     int Parent, IReadOnlyList<int> Children, int Mesh, int Skin)
 {
     public IReadOnlyList<float> MorphWeights { get; init; } = [];
+    /// <summary>Index into <see cref="ImportedModel.Cameras"/>, or -1.</summary>
+    public int Camera { get; init; } = -1;
+    /// <summary>Index into <see cref="ImportedModel.Lights"/>, or -1.</summary>
+    public int Light { get; init; } = -1;
 }
+
+/// <summary>A camera that looks along its node's -Z axis.</summary>
+/// <param name="FieldOfView">Vertical, in radians; 0 for an orthographic camera.</param>
+/// <param name="OrthographicSize">Half the height an orthographic camera sees, in meters.</param>
+public sealed record ImportedCamera(string Name, float FieldOfView, float OrthographicSize, float Near, float Far);
+
+/// <summary>A light of KHR_lights_punctual, which shines along its node's -Z axis.</summary>
+/// <param name="Intensity">Lux for a directional light, candela for the others.</param>
+/// <param name="Range">In meters; 0 when the file sets none.</param>
+/// <param name="InnerAngle">Angle in radians from the axis to where a spot light starts to fade.</param>
+public sealed record ImportedLight(string Name, LightType Type, Vector3 Color, float Intensity, float Range, float InnerAngle, float OuterAngle);
 
 /// <summary>A model mesh with one triangle submesh per material assignment.</summary>
 public sealed record ImportedMesh(string Name, IReadOnlyList<ImportedPrimitive> Primitives);
@@ -33,6 +58,17 @@ public sealed record ImportedMesh(string Name, IReadOnlyList<ImportedPrimitive> 
 public sealed record ImportedPrimitive(MeshData Data, int Material)
 {
     public IReadOnlyList<ImportedMorphTarget> MorphTargets { get; init; } = [];
+    /// <summary>The material of each of <see cref="ImportedModel.Variants"/>, or -1 where a variant keeps <see cref="Material"/>. Empty without variants.</summary>
+    public IReadOnlyList<int> VariantMaterials { get; init; } = [];
+
+    /// <summary>The material index a variant shows, or the primitive's own for null and unknown names.</summary>
+    internal int MaterialFor(ImportedModel model, string? variant)
+    {
+        for (var index = 0; variant is not null && index < Math.Min(model.Variants.Count, VariantMaterials.Count); index++)
+            if (model.Variants[index] == variant && VariantMaterials[index] >= 0) return VariantMaterials[index];
+        return Material;
+    }
+
     public Aabb Bounds => Aabb.FromVertices(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(Data.Vertices));
 }
 
@@ -63,6 +99,8 @@ public sealed record ImportedMaterial(
     public UvTransform Uv { get; init; } = UvTransform.Identity;
     /// <summary>The normal map's own transform when it differs from <see cref="Uv"/>.</summary>
     public UvTransform? NormalUv { get; init; }
+    /// <summary>The project material drawn instead of this one, from the import settings.</summary>
+    public string? Asset { get; init; }
 }
 
 /// <summary>Indices into the imported images, or -1 for an absent map.</summary>

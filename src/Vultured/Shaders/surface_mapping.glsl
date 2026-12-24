@@ -5,6 +5,8 @@ layout(location = 5) flat in int instanceIndex;
 #endif
 
 #ifndef CUSTOM_SURFACE
+layout(location = 8) in vec4 vertexColor;
+
 const vec4 SHARED_UV = vec4(1.0, 0.0, 0.0, 1.0);
 
 #ifdef DISPLACEMENT_FRAGMENT
@@ -66,6 +68,11 @@ void mappedGradients(out vec2 dx, out vec2 dy) {
 
 vec4 sampleSurface(sampler2D map) {
     return sampleMapped(map, SHARED_UV, vec2(0.0));
+}
+
+// The albedo and alpha of the surface: the map, the mesh's vertex colour and the base colour.
+vec4 baseSurface(sampler2D albedo) {
+    return sampleSurface(albedo) * vertexColor * objects.data[instanceIndex].baseColor;
 }
 
 vec4 sampleNormalMap(sampler2D map) {

@@ -11,6 +11,7 @@ layout(location = 3) in vec4 controlTangent[];
 layout(location = 4) in vec3 controlPrevious[];
 layout(location = 5) flat in ivec2 controlInstancePass[];
 layout(location = 6) in vec3 controlPreviousNormal[];
+layout(location = 7) in vec4 controlColor[];
 layout(location = 0) out vec3 patchPosition[];
 layout(location = 1) out vec3 patchNormal[];
 layout(location = 2) out vec2 patchUv[];
@@ -18,6 +19,7 @@ layout(location = 3) out vec4 patchTangent[];
 layout(location = 4) out vec3 patchPrevious[];
 layout(location = 5) patch out ivec2 patchInstancePass;
 layout(location = 6) out vec3 patchPreviousNormal[];
+layout(location = 7) out vec4 patchColor[];
 
 float edgeFactor(vec3 a, vec3 b, float maximum) {
     vec4 clipA = frame.viewProjection * vec4(a, 1.0);
@@ -62,6 +64,7 @@ void main() {
     patchNormal[gl_InvocationID] = controlNormal[gl_InvocationID];
     patchUv[gl_InvocationID] = controlUv[gl_InvocationID];
     patchTangent[gl_InvocationID] = controlTangent[gl_InvocationID];
+    patchColor[gl_InvocationID] = controlColor[gl_InvocationID];
     patchPrevious[gl_InvocationID] = controlPrevious[gl_InvocationID];
     patchPreviousNormal[gl_InvocationID] = controlPreviousNormal[gl_InvocationID];
     if (gl_InvocationID != 0) return;

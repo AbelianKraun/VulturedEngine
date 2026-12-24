@@ -140,6 +140,8 @@ public sealed partial class SceneRuntime : IDisposable
             Clearance = CameraRoom,
             Shakes = assets.Shakes ?? new(),
             Nodes = new(AddNodes, RemoveNodes, assets.ReadPrefab),
+            ModelReader = key => ReadModel(key, assets),
+            KeyMaterial = assets.ResolveMaterialKey,
             CollisionMatrix2D = assets.CollisionMatrix,
         };
 

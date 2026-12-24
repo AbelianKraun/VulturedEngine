@@ -22,9 +22,13 @@ internal enum VertexInput
     PositionOnly,
     /// <summary>Every field of a mesh <see cref="Vertex"/>.</summary>
     Full,
+    /// <summary><see cref="Full"/> without the vertex colour.</summary>
+    Surface,
     FullWithPreviousPosition,
     FullWithPreviousSurface,
     PositionNormalUv,
+    /// <summary><see cref="PositionNormalUv"/> and the vertex colour, at location 6.</summary>
+    PositionNormalUvColor,
     /// <summary>Position and tangent of a mesh <see cref="Vertex"/>, at locations 0 and 3.</summary>
     PositionTangent,
     /// <summary>Position and texture coordinate of a mesh <see cref="Vertex"/>, at locations 0 and 2.</summary>
@@ -183,7 +187,7 @@ internal static unsafe class PipelineFactory
                 PatchControlPoints = 3,
             };
 
-            // Offsets follow the field order of Vertex: position, normal, texture coordinate, tangent.
+            // Offsets follow the field order of Vertex: position, normal, texture coordinate, tangent, colour.
             var binding = new VertexInputBindingDescription(0, (uint)sizeof(Vertex), VertexInputRate.Vertex);
             var attributes = stackalloc VertexInputAttributeDescription[]
             {
@@ -191,6 +195,7 @@ internal static unsafe class PipelineFactory
                 new(1, 0, Format.R32G32B32Sfloat, 12),
                 new(2, 0, Format.R32G32Sfloat, 24),
                 new(3, 0, Format.R32G32B32A32Sfloat, 32),
+                new(6, 0, Format.R8G8B8A8Unorm, 48),
                 new(4, 1, Format.R32G32B32Sfloat, 0),
                 new(5, 1, Format.R32G32B32Sfloat, 12),
             };
@@ -254,7 +259,7 @@ internal static unsafe class PipelineFactory
             {
                 vertexInput.VertexBindingDescriptionCount = 2;
                 vertexInput.PVertexBindingDescriptions = motionBindings;
-                vertexInput.VertexAttributeDescriptionCount = options.VertexInput == VertexInput.FullWithPreviousSurface ? 6u : 5u;
+                vertexInput.VertexAttributeDescriptionCount = options.VertexInput == VertexInput.FullWithPreviousSurface ? 7u : 6u;
                 vertexInput.PVertexAttributeDescriptions = attributes;
             }
             else if (options.VertexInput is VertexInput.InstancedMesh or VertexInput.InstancedMeshPositionOnly)
@@ -363,11 +368,13 @@ internal static unsafe class PipelineFactory
                 vertexInput.PVertexBindingDescriptions = &binding;
                 vertexInput.VertexAttributeDescriptionCount = options.VertexInput switch
                 {
-                    VertexInput.Full => 4u,
+                    VertexInput.Full => 5u,
+                    VertexInput.PositionNormalUvColor or VertexInput.Surface => 4u,
                     VertexInput.PositionNormalUv => 3u,
                     _ => 1u,
                 };
                 vertexInput.PVertexAttributeDescriptions = attributes;
+                if (options.VertexInput == VertexInput.PositionNormalUvColor) attributes[3] = attributes[4];
                 if (options.VertexInput is VertexInput.PositionUv or VertexInput.PositionTangent)
                 {
                     attributes[1] = attributes[options.VertexInput == VertexInput.PositionUv ? 2 : 3];

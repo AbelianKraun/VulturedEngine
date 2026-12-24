@@ -21,7 +21,7 @@ public sealed unsafe partial class Renderer
 
     internal static TextureMapping Mapping(Material material, double seconds, MaterialOverrides? overrides = null) =>
         TextureMapping.Pack(overrides?.Over(material.Uv) ?? material.Uv, material.NormalUv, material.Projection,
-         material.TriplanarScale, material.TriplanarSharpness, seconds);
+         material.TriplanarScale, material.TriplanarSharpness, seconds, material.VertexColors);
 
     private void WriteHeightMap(DescriptorSet set, Texture? map)
     {

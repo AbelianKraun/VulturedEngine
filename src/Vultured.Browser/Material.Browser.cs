@@ -174,6 +174,9 @@ public class Material
     /// <summary>How narrow the blend between the triplanar planes is, from 1 (wide) to 64 (almost a hard edge).</summary>
     public float TriplanarSharpness { get => Surface.TriplanarSharpness; set => Write(Surface with { TriplanarSharpness = value }, MaterialProperties.TriplanarSharpness); }
 
+    /// <summary>Multiplies the mesh's vertex colours and alpha into the albedo. Turn it off for a mesh whose colours hold other data.</summary>
+    public bool VertexColors { get => Surface.VertexColors; set => Write(Surface with { VertexColors = value }, MaterialProperties.VertexColors); }
+
     /// <summary>
     /// The PBR layers. The browser draws the clear coat, the sheen and the index of refraction; anisotropy, transmission,
     /// iridescence, subsurface and double-sided lighting are kept but not drawn.

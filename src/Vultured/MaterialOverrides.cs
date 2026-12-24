@@ -53,6 +53,7 @@ public enum MaterialProperties : long
     ToonRimStrength = 1L << 39,
     OutlineWidth = 1L << 40,
     OutlineColor = 1L << 41,
+    VertexColors = 1L << 42,
 
     /// <summary>Every part of <c>Material.Uv</c>.</summary>
     Uv = UvTiling | UvOffset | UvRotation | UvScroll,
@@ -60,7 +61,7 @@ public enum MaterialProperties : long
     NormalUv = SeparateNormalUv | NormalUvTiling | NormalUvOffset | NormalUvRotation | NormalUvScroll,
     /// <summary>Every part of <c>Material.Displacement</c>.</summary>
     Displacement = DisplacementMode | HeightScale | HeightMidLevel | ParallaxDepthWrite | MaxTessellationFactor,
-    All = (1L << 42) - 1,
+    All = (1L << 43) - 1,
 }
 
 /// <summary>The texture slots of a material that a node or a script can swap.</summary>

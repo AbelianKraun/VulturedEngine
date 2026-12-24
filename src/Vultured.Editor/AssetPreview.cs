@@ -137,11 +137,13 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
         var segments = new List<(Vector2, Vector2)>();
         var min = new Vector2(float.PositiveInfinity);
         var max = new Vector2(float.NegativeInfinity);
-        foreach (var node in SceneEditing.Traverse(root))
+        var parts = nodes.Count(node => geometry.MeshFor(node) is not null);
+        foreach (var node in nodes)
         {
             if (geometry.MeshFor(node) is not { } mesh) continue;
             var world = node.WorldMatrix;
-            var step = Math.Max(1, mesh.Indices.Count / 3 / 96);
+            // The parts share the 400 triangles, so the last ones of a large model are drawn too.
+            var step = Math.Max(1, mesh.Indices.Count / 3 / Math.Clamp(400 / parts, 4, 96));
             for (var index = 0; index + 2 < mesh.Indices.Count && segments.Count < 1200; index += 3 * step)
             {
                 var a = Project(mesh.Vertices[(int)mesh.Indices[index]].Position);

@@ -106,6 +106,7 @@ internal sealed partial class ProjectAssets
         var importer = Importers.Find(path);
         var settings = pending ?? Metadata(key).Settings;
         var defaults = importer?.Settings ?? new ImportRecipe();
+        var named = settings.Model?.Materials == ModelMaterials.UseExisting ? MaterialsByName(key) : null;
         var recipe = defaults with
         {
             Srgb = kind switch
@@ -119,12 +120,14 @@ internal sealed partial class ProjectAssets
             Quality = quality,
             Sampling = settings.Sampling == TextureSampling.Default ? null : settings.Sampling,
             Sprites = settings.Sprites,
+            Model = settings.Model,
+            FindMaterial = named is null ? null : name => named.GetValueOrDefault(name),
         };
         var cacheRoot = CacheDirectory(Path.GetDirectoryName(Path.GetFullPath(directory))!);
         cache ??= new CookCache(cacheRoot, quality);
         var signature = Fingerprint();
         using var input = new MemoryStream(signature, writable: false);
-        var cookRecipe = IsModel(key) ? $"ModelUv2-v{NativeAssetFile.Version}" : $"asset-{NativeAssetFile.Version}";
+        var cookRecipe = IsModel(key) ? $"Model3-v{NativeAssetFile.Version}" : $"asset-{NativeAssetFile.Version}";
         return cache.Get(cookRecipe, input, (_, output) =>
         {
             NativeAsset asset = kind == BuildAssetKind.Heightmap
@@ -159,6 +162,8 @@ internal sealed partial class ProjectAssets
             writer.Write(settings.Heightmap);
             if (rgba8) writer.Write("web-rgba8");
             if (settings.Sprites is { } sprites) writer.Write(JsonSerializer.Serialize(sprites, Workspace.Json));
+            if (settings.Model is { } model) writer.Write(JsonSerializer.Serialize(model, Workspace.Json));
+            if (named is not null) foreach (var (name, asset) in named.OrderBy(entry => entry.Key, StringComparer.Ordinal)) writer.Write($"{name}={asset}");
             if (settings.Events is { Count: > 0 } events) writer.Write(JsonSerializer.Serialize(events));
             using (var source = File.OpenRead(path)) writer.Write(SHA256.HashData(source));
             foreach (var file in ImportDependencies(key, settings.Sprites).Select(CheckedPath).Order(StringComparer.Ordinal))

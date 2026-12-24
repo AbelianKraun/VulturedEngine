@@ -19,6 +19,8 @@ internal static partial class NativeDocument
         var meshes = model.Meshes.Select(mesh => new MeshHeader(mesh.Name, mesh.Primitives.Select(p => p.Material).ToArray())
         {
             MorphCounts = mesh.Primitives.Select(p => p.MorphTargets.Count).ToArray(),
+            Colors = mesh.Primitives.Select(p => p.Data.Vertices.Any(vertex => vertex.HasColor)).ToArray(),
+            VariantMaterials = model.Variants.Count == 0 ? null : mesh.Primitives.Select(p => p.VariantMaterials.ToArray()).ToArray(),
             LightmapUvs = mesh.Primitives.Any(p => p.Data.LightmapUvs is not null)
                 ? mesh.Primitives.Select(p => p.Data.LightmapUvs).ToArray() : null,
         }).ToArray();
@@ -41,6 +43,13 @@ internal static partial class NativeDocument
                 writer.Write(vertex.TexCoord.X); writer.Write(vertex.TexCoord.Y);
                 writer.Write(vertex.Tangent.X); writer.Write(vertex.Tangent.Y); writer.Write(vertex.Tangent.Z); writer.Write(vertex.Tangent.W);
             }
+            if (mesh.Vertices.Any(vertex => vertex.HasColor))
+                foreach (var vertex in mesh.Vertices)
+                {
+                    var color = vertex.Color * 255;
+                    writer.Write((byte)MathF.Round(color.X)); writer.Write((byte)MathF.Round(color.Y));
+                    writer.Write((byte)MathF.Round(color.Z)); writer.Write((byte)MathF.Round(color.W));
+                }
             writer.Write(mesh.Indices.Count);
             foreach (var index in mesh.Indices) writer.Write(index);
             writer.Write(mesh.SkinWeights.Count);
@@ -85,10 +94,11 @@ internal static partial class NativeDocument
             Images = images,
             Meshes = header.Meshes.Select(mesh =>
                 new ImportedMesh(mesh.Name, mesh.Materials.Select((material, index) =>
-                    ReadPrimitive(material, mesh.MorphCounts?[index] ?? 0, mesh.LightmapUvs?[index])).ToArray())).ToArray(),
+                    ReadPrimitive(material, mesh.MorphCounts?[index] ?? 0, mesh.LightmapUvs?[index], mesh.Colors?[index] ?? false)
+                        with { VariantMaterials = mesh.VariantMaterials?[index] ?? [] }).ToArray())).ToArray(),
         };
 
-        ImportedPrimitive ReadPrimitive(int material, int morphCount, Vector2[]? lightmapUvs)
+        ImportedPrimitive ReadPrimitive(int material, int morphCount, Vector2[]? lightmapUvs, bool colors)
         {
             var mesh = new MeshData { LightmapUvs = lightmapUvs };
             var count = Count(reader);
@@ -97,6 +107,8 @@ internal static partial class NativeDocument
                     new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()),
                     new(reader.ReadSingle(), reader.ReadSingle()),
                     new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle())));
+            for (var i = 0; colors && i < count; i++)
+                mesh.Vertices[i] = mesh.Vertices[i] with { Color = new Vector4(reader.ReadByte(), reader.ReadByte(), reader.ReadByte(), reader.ReadByte()) / 255 };
             count = Count(reader);
             for (var i = 0; i < count; i++) mesh.Indices.Add(reader.ReadUInt32());
             count = Count(reader);
@@ -121,9 +133,16 @@ internal static partial class NativeDocument
         }
     }
 
+    /// <summary>The notes of a cooked model, without its geometry and images.</summary>
+    public static IReadOnlyList<ModelNote> ReadNotes(Stream stream) =>
+        JsonSerializer.Deserialize(Read(stream), ModelJson.Default.ModelHeader)?.Model.Notes ?? [];
+
     private sealed record MeshHeader(string Name, int[] Materials)
     {
         public int[]? MorphCounts { get; init; }
+        public bool[]? Colors { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int[][]? VariantMaterials { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Vector2[]?[]? LightmapUvs { get; init; }
     }

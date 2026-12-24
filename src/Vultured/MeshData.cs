@@ -8,7 +8,27 @@ namespace Vultured;
 /// and points towards decreasing V (up in the texture image), as in glTF.
 /// </param>
 [StructLayout(LayoutKind.Sequential)]
-public readonly record struct Vertex(Vector3 Position, Vector3 Normal, Vector2 TexCoord, Vector4 Tangent);
+public readonly record struct Vertex(Vector3 Position, Vector3 Normal, Vector2 TexCoord, Vector4 Tangent)
+{
+    // RGBA8 of one minus the colour, so a vertex made without one is white. The shaders read it the same way.
+    private readonly uint _darkening;
+
+    /// <summary>
+    /// Linear colour and alpha, multiplied into the albedo of a material that has <see cref="Material.VertexColors"/> on.
+    /// White unless set; stored with 8 bits per channel from 0 to 1.
+    /// </summary>
+    public Vector4 Color
+    {
+        get => Vector4.One - new Vector4(_darkening & 255, _darkening >> 8 & 255, _darkening >> 16 & 255, _darkening >> 24) / 255;
+        init
+        {
+            var dark = (Vector4.One - Vector4.Clamp(value, Vector4.Zero, Vector4.One)) * 255 + new Vector4(0.5f);
+            _darkening = (uint)dark.X | (uint)dark.Y << 8 | (uint)dark.Z << 16 | (uint)dark.W << 24;
+        }
+    }
+
+    internal bool HasColor => _darkening != 0;
+}
 
 /// <summary>CPU-side geometry and the generators for built-in shapes.</summary>
 public sealed class MeshData

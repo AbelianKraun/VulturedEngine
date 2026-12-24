@@ -20,6 +20,28 @@ public sealed class Model : IDisposable
     /// <summary>One skeleton per skin in the file.</summary>
     public IReadOnlyList<Skeleton> Skeletons { get; }
 
+    /// <summary>Names of the file's material variants.</summary>
+    public IReadOnlyList<string> Variants { get; private init; } = [];
+
+    private readonly Dictionary<Node, Material[]> _variants = [];
+
+    /// <summary>Draws every part under <see cref="Root"/> with the materials of a variant, or with the file's own for null.</summary>
+    /// <exception cref="ArgumentException">The model has no such variant.</exception>
+    public void SetVariant(string? name)
+    {
+        var index = name is null ? 0 : Variants.ToList().IndexOf(name) + 1;
+        if (name is not null && index == 0) throw new ArgumentException($"The model has no variant '{name}'.", nameof(name));
+        foreach (var (node, materials) in _variants) node.MeshRenderer!.Material = materials[index];
+    }
+
+    /// <summary>The material a part shows with a variant; a name the model does not have gives its own.</summary>
+    internal Material? MaterialOf(Node part, string? variant)
+    {
+        var index = 0;
+        for (var i = 0; variant is not null && i < Variants.Count; i++) if (Variants[i] == variant) index = i + 1;
+        return _variants.TryGetValue(part, out var materials) ? materials[index] : part.MeshRenderer?.Material;
+    }
+
     /// <summary>The pose shared by the rendered primitives using this skin.</summary>
     public SkinPose GetSkinPose(int skinIndex) => GetPose(skinIndex);
 
@@ -34,10 +56,13 @@ public sealed class Model : IDisposable
         Create(gd, renderer, GltfImporter.Import(path));
 
     /// <summary>Uploads already imported data.</summary>
-    public static Model Create(GraphicsDevice gd, Renderer renderer, ImportedModel data)
+    public static Model Create(GraphicsDevice gd, Renderer renderer, ImportedModel data) => Create(gd, renderer, data, null);
+
+    /// <param name="findMaterial">The project material behind <see cref="ImportedMaterial.Asset"/>, which its owner disposes; null draws the file's own.</param>
+    internal static Model Create(GraphicsDevice gd, Renderer renderer, ImportedModel data, Func<string, Material?>? findMaterial)
     {
-        var model = new Model(data.Name, data.Animations, [.. data.Skins.Select((_, i) => new Skeleton(data, i))]);
-        var uploader = new Uploader(gd, renderer, data, model);
+        var model = new Model(data.Name, data.Animations, [.. data.Skins.Select((_, i) => new Skeleton(data, i))]) { Variants = data.Variants };
+        var uploader = new Uploader(gd, renderer, data, model, findMaterial);
         try
         {
             foreach (var root in data.Roots)
@@ -101,7 +126,7 @@ public sealed class Model : IDisposable
         _resources.Clear();
     }
 
-    private sealed class Uploader(GraphicsDevice gd, Renderer renderer, ImportedModel data, Model model)
+    private sealed class Uploader(GraphicsDevice gd, Renderer renderer, ImportedModel data, Model model, Func<string, Material?>? findMaterial)
     {
         private readonly Dictionary<(int Mesh, int Primitive), Mesh> _meshes = [];
         private readonly Dictionary<int, Material> _materials = [];
@@ -126,6 +151,8 @@ public sealed class Model : IDisposable
                     var material = GetMaterial(primitives[i].Material);
                     var target = primitives.Count == 1 ? node : node.Add(new Node($"{node.Name} part {i}"));
                     var renderer = target.AddMeshRenderer(mesh, material);
+                    if (primitives[i].VariantMaterials.Count > 0)
+                        model._variants[target] = [material, .. data.Variants.Select(variant => GetMaterial(primitives[i].MaterialFor(data, variant)))];
                     if (source.Skin >= 0)
                     {
                         var pose = model.GetPose(source.Skin);
@@ -165,6 +192,7 @@ public sealed class Model : IDisposable
             if (_materials.TryGetValue(index, out var cached)) return cached;
 
             var source = data.Materials[index];
+            if (source.Asset is { } asset && findMaterial?.Invoke(asset) is { } shared) return _materials[index] = shared;
             var material = renderer.CreateMaterial(
                 source.BaseColorImage >= 0 ? GetTexture(source.BaseColorImage, srgb: true) : White(),
                 source.BaseColor,

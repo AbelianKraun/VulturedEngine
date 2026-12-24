@@ -131,6 +131,15 @@ public static partial class NativeAssetFile
         return asset;
     }
 
+    /// <summary>The import notes of a cooked model, read without the rest of it.</summary>
+    internal static IReadOnlyList<ModelNote> ReadModelNotes(Stream stream)
+    {
+        using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+        if (reader.ReadUInt32() != Magic || reader.ReadInt32() != Version || (Kind)reader.ReadByte() != Kind.Model)
+            throw new InvalidDataException("Unsupported Vultured model header.");
+        return NativeDocument.ReadNotes(stream);
+    }
+
     private static byte[] ReadBytes(BinaryReader reader)
     {
         var count = reader.ReadInt32();

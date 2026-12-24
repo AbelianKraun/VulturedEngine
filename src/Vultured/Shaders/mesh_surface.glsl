@@ -78,7 +78,7 @@ void main() {
 #else
     mapSurface(worldPosition, worldNormal, texCoord);
 #endif
-    vec4 base = sampleSurface(albedoTexture) * objects.data[instanceIndex].baseColor;
+    vec4 base = baseSurface(albedoTexture);
     if (base.a < objects.data[instanceIndex].surface.w) discard;
     vec3 albedo = base.rgb;
     vec3 mr = sampleSurface(metallicRoughnessTexture).rgb;

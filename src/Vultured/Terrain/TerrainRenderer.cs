@@ -140,7 +140,7 @@ internal sealed unsafe class TerrainRenderer : IDisposable
         _grass = new GrassRenderer(gd, layout, samples, debug);
         _vegetation = new VegetationRenderer(gd, layout, samples, debug);
         var options = _options = new PipelineOptions(
-            "terrain.vert", "terrain.frag", VertexInput.Full, RenderTarget.HdrFormat, samples,
+            "terrain.vert", "terrain.frag", VertexInput.Surface, RenderTarget.HdrFormat, samples,
             CompareOp.Less, DepthWrite: true, CullModeFlags.BackBit);
         _pipeline = PipelineFactory.Create(gd, layout, options);
         _prepass = PipelineFactory.Create(gd, layout, ScreenSpacePasses.PrepassOptions(options), "Terrain screen-space prepass");

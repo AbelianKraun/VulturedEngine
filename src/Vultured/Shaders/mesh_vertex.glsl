@@ -14,6 +14,8 @@ layout(location = 0) out vec3 worldPosition;
 layout(location = 1) out vec3 worldNormal;
 layout(location = 2) out vec2 texCoord;
 layout(location = 3) out vec4 worldTangent;
+layout(location = 6) in vec4 inDarkening;
+layout(location = 8) out vec4 vertexColor;
 
 #ifndef CUSTOM_SHADOW
 layout(location = 4) out vec4 previousClip;
@@ -59,6 +61,7 @@ void main() {
     // Tangents lie in the surface, so the model matrix (not the normal matrix) is the right transform.
     worldTangent = vec4(mat3(instance.model) * inTangent.xyz, inTangent.w);
     texCoord = materialUv(instance, inTexCoord);
+    vertexColor = meshColor(instance, inDarkening);
 #endif
 #ifdef CUSTOM_SHADOW
     gl_Position = depthPassProjection() * world;

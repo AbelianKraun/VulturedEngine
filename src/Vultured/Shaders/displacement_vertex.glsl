@@ -14,12 +14,15 @@ layout(location = 3) out vec4 controlTangent;
 layout(location = 4) out vec3 controlPrevious;
 layout(location = 5) flat out ivec2 controlInstancePass;
 layout(location = 6) out vec3 controlPreviousNormal;
+layout(location = 6) in vec4 darkening;
+layout(location = 7) out vec4 controlColor;
 
 void main() {
     controlPosition = position;
     controlNormal = normal;
     controlUv = uv;
     controlTangent = tangent;
+    controlColor = meshColor(objects.data[gl_InstanceIndex], darkening);
 #ifdef PREVIOUS_SKIN_POSITION
     controlPrevious = previousPosition;
     controlPreviousNormal = previousNormal;

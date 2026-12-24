@@ -66,7 +66,7 @@ public sealed class AnimatorLayer
     /// <summary>Playback rate of this layer, times <see cref="Animator.Speed"/>.</summary>
     public float Speed { get; set; } = 1;
 
-    /// <summary>Whether the current clip and those played after it repeat.</summary>
+    /// <summary>Whether the current clip and those played after it repeat. A clip whose own <see cref="AnimationClip.Loop"/> is off starts without.</summary>
     public bool Loop
     {
         get => _loop;
@@ -183,7 +183,7 @@ public sealed class AnimatorLayer
     private State Start(int clip, BlendSpace? space)
     {
         var state = _states[_count++];
-        (state.Clip, state.Space, state.Time, state.Loop) = (clip, space, 0, _loop);
+        (state.Clip, state.Space, state.Time, state.Loop) = (clip, space, 0, _loop && (clip < 0 || _animator.Model.Clips[clip].Loop));
         (state.Synced, state.Fresh, state.Fade, state.FadeSeconds, state.Weight, state.Speaker) = (false, true, 1, 0, 0, -1);
         return state;
     }

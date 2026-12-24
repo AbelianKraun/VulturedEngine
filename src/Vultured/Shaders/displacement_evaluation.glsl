@@ -6,12 +6,14 @@ layout(location = 3) in vec4 patchTangent[];
 layout(location = 4) in vec3 patchPrevious[];
 layout(location = 5) patch in ivec2 patchInstancePass;
 layout(location = 6) in vec3 patchPreviousNormal[];
+layout(location = 7) in vec4 patchColor[];
 
 layout(set = 1, binding = 16) uniform sampler2D heightTexture;
 layout(location = 0) out vec3 worldPosition;
 layout(location = 1) out vec3 worldNormal;
 layout(location = 2) out vec2 texCoord;
 layout(location = 5) flat out int instanceIndex;
+layout(location = 8) out vec4 vertexColor;
 #ifndef DISPLACEMENT_SHADOW
 layout(location = 3) out vec4 worldTangent;
 layout(location = 4) out vec4 previousClip;
@@ -38,6 +40,7 @@ void main() {
     worldPosition = world;
     worldNormal = normal;
     instanceIndex = patchInstancePass.x;
+    vertexColor = interpolatePatch(patchColor);
 #ifndef DISPLACEMENT_SHADOW
     vec4 tangent = interpolatePatch(patchTangent);
     worldTangent = vec4(mat3(instance.model) * tangent.xyz, tangent.w);

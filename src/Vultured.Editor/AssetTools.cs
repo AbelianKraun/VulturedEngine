@@ -7,6 +7,7 @@ internal sealed partial class EditorTools
     private Operation[] AssetTools() =>
     [
         .. InputTools(),
+        .. ModelTools(),
         Sync("asset_folder_create", "Create a folder within Assets.", false, a =>
         {
             using var locked = project.Lock();
@@ -15,8 +16,9 @@ internal sealed partial class EditorTools
         Sync("asset_import_file", "Import a model, image, WAV, video, shader or RAW into an Assets folder and remember its source.", false, a =>
         {
             using var locked = project.Lock();
-            return new { asset = Assets.ImportFile(a.Text("source"), a.TextOrNull("folder") ?? "", a.TextOrNull("name")) };
-        }, [Value("source", "Local source path."), Value("folder", "Folder relative to Assets.", false), Value("name", "Asset name without extension.", false)]),
+            return new { asset = Assets.ImportFile(a.Text("source"), a.TextOrNull("folder") ?? "", a.TextOrNull("name"), model: a.TryGetProperty("settings", out _) ? ModelSettings(a, null) : null) };
+        }, [Value("source", "Local source path."), Value("folder", "Folder relative to Assets.", false), Value("name", "Asset name without extension.", false),
+            new("settings", "object", "Import settings of a model, as in asset_model_configure.", false)]),
         Sync("asset_import_settings", "Read the recorded import source and settings.", true, a =>
             Assets.ImportSettings(a.Text("asset")), [AssetPath()]),
         Sync("asset_import_configure", "Set texture import settings.", false, a =>

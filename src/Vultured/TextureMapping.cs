@@ -54,7 +54,7 @@ public readonly record struct UvTransform
 /// <param name="Uv">Rows of the 2x2 matrix for the mesh's or the projection's UVs.</param>
 /// <param name="Offset">XY = offset after that matrix, ZW = offset of the normal map's coordinates after <paramref name="NormalUv"/>.</param>
 /// <param name="NormalUv">Rows of the 2x2 matrix from the transformed UVs to the normal map's.</param>
-/// <param name="Triplanar">The <see cref="TextureProjection"/>, tiles per metre and blend sharpness.</param>
+/// <param name="Triplanar">The <see cref="TextureProjection"/>, tiles per metre and blend sharpness; W = 1 leaves out the mesh's vertex colours.</param>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct TextureMapping(Vector4 Uv, Vector4 Offset, Vector4 NormalUv, Vector4 Triplanar)
 {
@@ -63,7 +63,7 @@ internal readonly record struct TextureMapping(Vector4 Uv, Vector4 Offset, Vecto
     public static readonly TextureMapping Identity = new(new(1, 0, 0, 1), default, new(1, 0, 0, 1), default);
 
     public static TextureMapping Pack(in UvTransform uv, in UvTransform? normalUv, TextureProjection projection,
-        float scale, float sharpness, double seconds)
+        float scale, float sharpness, double seconds, bool vertexColors = true)
     {
         var map = Finite(uv.ToMatrix(seconds));
         // Relative to the shared transform, because parallax shifts the shared coordinates in the shader.
@@ -72,7 +72,7 @@ internal readonly record struct TextureMapping(Vector4 Uv, Vector4 Offset, Vecto
         var triplanar = projection == TextureProjection.Uv ? default : new Vector4((float)projection,
             1 / (float.IsFinite(scale) ? MathF.Max(scale, 1e-3f) : DefaultScale),
             float.IsFinite(sharpness) ? Math.Clamp(sharpness, 1, MaxSharpness) : DefaultSharpness, 0);
-        return new(Rows(map), new(map.M31, map.M32, normal.M31, normal.M32), Rows(normal), triplanar);
+        return new(Rows(map), new(map.M31, map.M32, normal.M31, normal.M32), Rows(normal), triplanar with { W = vertexColors ? 0 : 1 });
     }
 
     private static Vector4 Rows(in Matrix3x2 matrix) => new(matrix.M11, matrix.M21, matrix.M12, matrix.M22);

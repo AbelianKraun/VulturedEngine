@@ -28,17 +28,17 @@ struct RayHit {
 };
 
 vec3 rayVertexPosition(VertexAddress vertices, uint index) {
-    uint i = index * 12u;
+    uint i = index * 13u;
     return vec3(vertices.values[i], vertices.values[i + 1u], vertices.values[i + 2u]);
 }
 
 vec2 rayVertexUv(VertexAddress vertices, uint index) {
-    uint i = index * 12u + 6u;
+    uint i = index * 13u + 6u;
     return vec2(vertices.values[i], vertices.values[i + 1u]);
 }
 
 vec3 rayVertexNormal(VertexAddress vertices, uint index) {
-    uint i = index * 12u + 3u;
+    uint i = index * 13u + 3u;
     return vec3(vertices.values[i], vertices.values[i + 1u], vertices.values[i + 2u]);
 }
 
@@ -50,6 +50,10 @@ float rayLightVisibility(vec3 position, vec3 direction, float distance, uint mas
     while (rayQueryProceedEXT(query))
         if ((hitMaterials[rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)].textures.w & channels) != 0u) return 0.0;
     return 1.0;
+}
+
+vec4 rayVertexColor(VertexAddress vertices, uint index) {
+    return 1.0 - unpackUnorm4x8(IndexAddress(vertices).values[index * 13u + 12u]);
 }
 
 vec3 raySurfaceTexel(uint map, MappingPlanes planes) {
@@ -95,6 +99,9 @@ bool raySurfaceHit(vec3 origin, vec3 direction, float maximum, uint mask, out Ra
             rayQueryGetIntersectionObjectToWorldEXT(query, true), material.triplanar, material.uvMatrix, material.uvOffset.xy);
     }
     hit.albedo = material.color.rgb * raySurfaceTexel(material.textures.x, planes);
+    if (material.triplanar.w == 0.0)
+        hit.albedo *= (rayVertexColor(material.vertices, a) * (1.0 - bary.x - bary.y)
+            + rayVertexColor(material.vertices, b) * bary.x + rayVertexColor(material.vertices, c) * bary.y).rgb;
     hit.metallic = material.emissionMetallic.w * raySurfaceTexel(material.textures.y, planes).b;
     hit.emission = material.emissionMetallic.rgb * raySurfaceTexel(material.textures.z, planes);
     return true;

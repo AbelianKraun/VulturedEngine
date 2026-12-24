@@ -16,7 +16,20 @@ internal static class ProjectScan
     /// and compressed sounds, which ship as they are.
     /// </summary>
     public static Problem[] Import(ProjectAssets assets) =>
-        [.. assets.WarmImportedAssets().Concat(assets.UnreadableAssets()).Select(failure => new Problem(ProblemOrigin.Import, ProblemSource.Assets, LogLevel.Error, $"Cannot import: {failure.Message}") { Asset = failure.Asset })];
+        [.. assets.WarmImportedAssets().Concat(assets.UnreadableAssets()).Select(failure => new Problem(ProblemOrigin.Import, ProblemSource.Assets, LogLevel.Error, $"Cannot import: {failure.Message}") { Asset = failure.Asset }),
+            .. ModelWarnings(assets)];
+
+    private static IEnumerable<Problem> ModelWarnings(ProjectAssets assets)
+    {
+        foreach (var key in assets.ListModels())
+        {
+            IReadOnlyList<string> warnings;
+            // One that does not import is listed above.
+            try { warnings = assets.ModelWarnings(key); }
+            catch (Exception error) when (error is not OutOfMemoryException) { continue; }
+            foreach (var warning in warnings) yield return new(ProblemOrigin.Import, ProblemSource.Assets, LogLevel.Warning, warning) { Asset = key };
+        }
+    }
 
     /// <param name="scriptTypes">The compiled behaviours, or null when the scripts do not compile and nothing can tell which are missing.</param>
     public static Problem[] Run(Workspace project, IReadOnlyCollection<string>? scriptTypes)
@@ -111,6 +124,7 @@ internal static class ProjectScan
         var overrides = SceneEditing.Traverse(root).Where(node => PrefabAssets.InstanceOf(node) == node).SelectMany(PrefabAssets.Overrides).ToArray();
         foreach (var node in SceneEditing.Traverse(root))
         {
+            if (MissingPart(node, assets) is { } part) problems.Add(part with { Asset = key, NodeId = node.Id, Node = node.Name });
             var linked = PrefabAssets.InstanceOf(node)?.Prefab!.Ids.ContainsValue(node.Id) == true;
             foreach (var type in ComponentEditing.Types)
             {
@@ -124,6 +138,22 @@ internal static class ProjectScan
                 }
             }
         }
+    }
+
+    /// <summary>A part of a model its import settings or a new file took away. The node draws nothing until it gets another mesh.</summary>
+    private static Problem? MissingPart(Node node, ProjectAssets assets)
+    {
+        if (node.Components?.MeshRenderer is not { } renderer) return null;
+        foreach (var key in (string?[])[renderer.Mesh, renderer.Material])
+            if (ModelPartKey.TryParse(key, out var part))
+                try
+                {
+                    if (!assets.HasModelPart(part))
+                        return new(ProblemOrigin.Scan, ProblemSource.References, LogLevel.Error, $"The model {part.Asset} no longer has the part {part.Path}. Add the model again or choose another mesh.");
+                }
+                // The model has its own entry when it is missing or does not import.
+                catch (Exception error) when (error is not OutOfMemoryException) { }
+        return null;
     }
 
     private static Problem MissingScript(string type) =>
@@ -161,6 +191,7 @@ internal static class ProjectScan
                 }
             foreach (var type in node.Behaviours)
                 if (scriptTypes?.Contains(type) == false) problems.Add(InScene(MissingScript(type), node));
+            if (MissingPart(node, assets) is { } part) problems.Add(InScene(part, node) with { BlocksPlay = false });
             if (GraphError(node) is { } graph)
                 problems.Add(InScene(new(ProblemOrigin.Scan, ProblemSource.Shaders, LogLevel.Error, graph), node));
         }

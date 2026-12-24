@@ -45,5 +45,5 @@ internal static class ShadingConstants
 
     /// <summary>The surface's UV transform and projection after <paramref name="seconds"/> of the scene's time.</summary>
     internal static TextureMapping Mapping(SurfaceSettings surface, double seconds) => TextureMapping.Pack(surface.BaseUv,
-        surface.OwnNormalUv, surface.Projection, surface.TriplanarScale, surface.TriplanarSharpness, seconds);
+        surface.OwnNormalUv, surface.Projection, surface.TriplanarScale, surface.TriplanarSharpness, seconds, surface.VertexColors);
 }

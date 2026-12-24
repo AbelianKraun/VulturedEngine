@@ -9,6 +9,8 @@ layout(location = 0) out vec3 worldPosition;
 layout(location = 1) out vec3 worldNormal;
 layout(location = 2) out vec2 texCoord;
 layout(location = 5) flat out int instanceIndex;
+layout(location = 6) in vec4 darkening;
+layout(location = 8) out vec4 vertexColor;
 
 void main() {
     ObjectData instance = objects.data[gl_InstanceIndex];
@@ -16,6 +18,7 @@ void main() {
     worldPosition = world.xyz;
     worldNormal = objectNormalMatrix(instance) * inNormal;
     texCoord = materialUv(instance, inTexCoord);
+    vertexColor = meshColor(instance, darkening);
     instanceIndex = gl_InstanceIndex;
     gl_Position = depthPassProjection() * world;
 }
