@@ -1,6 +1,6 @@
 using StbImageSharp;
 
-namespace RenderCompare;
+namespace Vultured.Testing;
 
 /// <summary>An RGBA8 picture, top row first.</summary>
 public sealed record Picture(int Width, int Height, byte[] Rgba)

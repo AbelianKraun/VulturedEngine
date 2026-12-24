@@ -84,6 +84,15 @@ public sealed class InputActions : IDisposable
     /// <exception cref="ArgumentException">The map has no such action.</exception>
     public Vector2 Vector(string name, int? player = null) => Action(name, player).Vector;
 
+    /// <summary>Holds an action at a value from the next frame, or gives it back to its devices when <paramref name="value"/> is null.</summary>
+    /// <exception cref="ArgumentException">The map has no such action.</exception>
+    internal void Drive(string name, Vector2? value)
+    {
+        _ = Action(name);
+        if (value is { } held) Devices.Driven[name] = held;
+        else Devices.Driven.Remove(name);
+    }
+
     /// <summary>Replaces every action, for a game without a map in its project settings or with several. The player's own bindings apply again.</summary>
     /// <exception cref="ArgumentException">The map is not valid.</exception>
     public void Load(InputActionMap map)

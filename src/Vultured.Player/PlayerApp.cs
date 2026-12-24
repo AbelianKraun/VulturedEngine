@@ -4,7 +4,7 @@ using Silk.NET.Input;
 
 namespace Vultured.Player;
 
-internal sealed class PlayerApp : Application
+internal class PlayerApp : Application
 {
     private readonly ScenePlayer _player;
     private readonly string _startup;
@@ -89,11 +89,14 @@ internal sealed class PlayerApp : Application
     {
         if (_startupLoad is not null) return;
         try { _player.Update(Time); }
-        catch (Exception error) when (ScriptContext.Blame(error))
-        {
-            _failure = error;
-            Window.Close();
-        }
+        catch (Exception error) when (ScriptContext.Blame(error)) { Fail(error); }
+    }
+
+    /// <summary>Ends the game because a script threw. <see cref="Application.Run"/> then throws the error.</summary>
+    protected virtual void Fail(Exception error)
+    {
+        _failure = error;
+        Window.Close();
     }
 
     protected override void OnUnload()

@@ -1,6 +1,6 @@
 using System.Globalization;
 using Vultured;
-using RenderCompare;
+using Vultured.Testing;
 
 // Compare a reference and an actual PNG.
 // Prints one line, writes the difference image if asked, and exits 0 (match), 1 (too different) or 2 (cannot compare).

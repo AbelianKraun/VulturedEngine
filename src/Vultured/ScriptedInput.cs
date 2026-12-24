@@ -106,7 +106,7 @@ public sealed class ScriptedInput : IInputContext, ITouchInput
         foreach (var step in InputStep.Parse(script)) Apply(step);
     }
 
-    private void Apply(InputStep step)
+    internal void Apply(InputStep step)
     {
         switch (step)
         {

@@ -94,6 +94,9 @@ internal sealed class InputDevices : IDisposable
             if (pad.IsConnected) Connect(pad);
     }
 
+    /// <summary>Actions held at a value whatever the devices say, by a test of the game.</summary>
+    public Dictionary<string, Vector2> Driven { get; } = new(StringComparer.Ordinal);
+
     public Vector2 MouseDelta { get; private set; }
     public float Scroll { get; private set; }
     public bool Tapped { get; private set; }

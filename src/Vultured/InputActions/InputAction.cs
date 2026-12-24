@@ -147,6 +147,7 @@ public sealed class InputAction
 
     private (Vector2 Value, InputDeviceKind? Device) Read(InputDevices devices, PlayerOptions? options)
     {
+        if (Player is null or 0 && devices.Driven.TryGetValue(Name, out var driven)) return (driven, null);
         (Vector2 Value, InputDeviceKind? Device) best = default;
         foreach (var slot in _slots)
         {

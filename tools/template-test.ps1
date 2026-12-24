@@ -1,4 +1,4 @@
-# Makes a project from each 2D template and runs it for real: compiles the scripts, checks the Problems list, plays
+# Makes a project from each 2D template and runs it for real: compiles the scripts, checks the Problems list, runs its tests, plays
 # 300 frames with validation, exports it for the desktop and runs the exported game. The platformer is also played to
 # the end with tests/templates/2d-platformer.input, compared with its reference image and exported for the web.
 # Build first: dotnet build Vultured.slnx
@@ -40,6 +40,9 @@ try {
         Check "$id scripts" ($log -match '0 Warning\(s\)' -and $log -match '0 Error\(s\)') 'compile without warnings'
         $log = Invoke-Editor call $project problems_list '{}'
         Check "$id problems" ($log -match '"problems":\[\]') 'the list is empty'
+
+        $log = Invoke-Editor call $project tests_run '{"validation":true}'
+        Check "$id tests" ($LASTEXITCODE -eq 0) ([regex]::Match($log, '"total":\d+,"passed":\d+').Value)
 
         $shot = Join-Path $project 'first-screen.png'
         Test-Run "$id play" (Invoke-Editor play $project --frames 300 --size 1280x720 --validation --screenshot $shot)

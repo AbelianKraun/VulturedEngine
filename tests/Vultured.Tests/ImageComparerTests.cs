@@ -1,4 +1,5 @@
-using RenderCompare;
+using ImageComparer = Vultured.Testing.ImageComparer;
+using Picture = Vultured.Testing.Picture;
 
 namespace Vultured.Tests;
 

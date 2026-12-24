@@ -18,7 +18,8 @@ internal sealed class ScriptAssembly : AssemblyLoadContext
         try
         {
             using var stream = new MemoryStream(bytes, writable: false);
-            foreach (var type in LoadFromStream(stream).GetTypes())
+            Defined = LoadFromStream(stream).GetTypes();
+            foreach (var type in Defined)
                 if (typeof(Behaviour).IsAssignableFrom(type) && type is { IsAbstract: false, ContainsGenericParameters: false }
                     && type.GetConstructor(Type.EmptyTypes) is not null)
                     _behaviours.Add(type.FullName!, type);
@@ -33,6 +34,9 @@ internal sealed class ScriptAssembly : AssemblyLoadContext
     /// <summary>Behaviours of an assembly that is already loaded.</summary>
     internal ScriptAssembly(IEnumerable<Type> types) : base(isCollectible: true) =>
         _behaviours = types.ToDictionary(type => type.FullName!, StringComparer.Ordinal);
+
+    /// <summary>Every type of the assembly, behaviours or not.</summary>
+    internal Type[] Defined { get; } = [];
 
     public string[] Types => _behaviours.Keys.Order(StringComparer.Ordinal).ToArray();
 
