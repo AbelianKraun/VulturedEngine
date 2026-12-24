@@ -195,7 +195,7 @@ public static class ConvexDecomposition
         public IReadOnlyList<ConvexHull> Run()
         {
             var points = Used();
-            var whole = ConvexHull.Build(points) ?? Thicken(points);
+            var whole = HullOf(points);
             // A closed mesh that fills its hull is one already.
             var volume = 0.0;
             for (var i = 0; i < _triangles.Length; i += 3)
@@ -563,7 +563,7 @@ public static class ConvexDecomposition
 
                 double Bound(int axis) => (corner >> axis & 1) == 0 ? part.Min[axis] : part.Max[axis];
             }
-            return points.Count < 3 ? null : ConvexHull.Build(points) ?? Thicken(points);
+            return points.Count < 3 ? null : HullOf(points);
         }
 
         private static bool Misses(Part part, Point3 a, Point3 b, Point3 c, double tolerance)
@@ -696,6 +696,8 @@ public static class ConvexDecomposition
             return open.Count == 0;
         }
 
+        private ConvexHull HullOf(List<Point3> points) => ConvexHull.Build(points) ?? Thicken(points);
+
         /// <summary>A sheet has no inside, so it gets a quarter of a voxel to each side.</summary>
         private ConvexHull Thicken(List<Point3> points)
         {
@@ -706,8 +708,10 @@ public static class ConvexDecomposition
             foreach (var point in points)
                 if (Point3.Cross(far - points[0], point - points[0]) is var across && across.Length > normal.Length) normal = across;
             var half = 0.25 * _cell;
-            var offsets = normal.Length > 0 ? new[] { normal * (half / normal.Length) } : [new(half, 0, 0), new(0, half, 0), new(0, 0, half)];
-            return ConvexHull.Build([.. points.SelectMany(point => offsets.SelectMany(offset => new[] { point + offset, point - offset }))])!;
+            // Along a line the cross products are rounding, which would leave the points flat again.
+            var offsets = normal.Length > 1e-5 * reach * Math.Max(reach, _cell) ? new[] { normal * (half / normal.Length) } : [new(half, 0, 0), new(0, half, 0), new(0, 0, half)];
+            return ConvexHull.Build([.. points.SelectMany(point => offsets.SelectMany(offset => new[] { point + offset, point - offset }))])
+                ?? throw new ArgumentException("A part of the mesh is too thin for a hull.");
         }
 
         // ---- Joining -----------------------------------------------------------------------------------------------
@@ -737,7 +741,7 @@ public static class ConvexDecomposition
             void Add((Piece A, Piece B)[] todo)
             {
                 var made = new Piece[todo.Length];
-                ForEach(todo.Length, i => made[i] = new(ConvexHull.Build([.. todo[i].A.Hull.Points, .. todo[i].B.Hull.Points])!, todo[i].A.Solid + todo[i].B.Solid));
+                ForEach(todo.Length, i => made[i] = new(HullOf([.. todo[i].A.Hull.Points, .. todo[i].B.Hull.Points]), todo[i].A.Solid + todo[i].B.Solid));
                 for (var i = 0; i < todo.Length; i++) pairs.Add(todo[i], made[i]);
             }
         }

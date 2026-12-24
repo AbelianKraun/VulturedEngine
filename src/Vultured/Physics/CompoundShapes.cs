@@ -21,7 +21,15 @@ internal static class CompoundShapes
     }
 
     /// <summary>Whether shapes other than the body's own make it up.</summary>
-    public static bool HasMore(Node body) => Holders(body).Any();
+    public static bool HasMore(Node body)
+    {
+        // Asked of every body after any change to a node, so it allocates nothing.
+        if (body.Components?.Colliders is not null) return true;
+        var children = body.Children;
+        for (var index = 0; index < children.Count; index++)
+            if (children[index] is { Transient: false, Components: null or { Body: null } } child && HasMore(child)) return true;
+        return false;
+    }
 
     /// <summary>The nodes whose Colliders join the body of <paramref name="body"/>, itself first, parents before children.</summary>
     public static IEnumerable<(Node Node, CollidersSettings Settings)> Holders(Node body)

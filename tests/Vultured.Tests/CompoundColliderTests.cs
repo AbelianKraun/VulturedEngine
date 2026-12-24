@@ -274,6 +274,120 @@ public sealed class CompoundColliderTests : IDisposable
         Assert.Equal(["enter Bowl"], heard.Triggers.Take(1));
     }
 
+    /// <summary>A kinematic body whose child carries a split bowl, with a still ball inside it and a list of what triggers say.</summary>
+    private (Node Bowl, PhysicsCollider Trigger, Node Ball, List<string> Heard) BowlOfTriggers()
+    {
+        var child = Bowl("Bowl", null!);
+        child.Components = child.Components! with { Colliders = new() { Shapes = [new() { Shape = BodyShape.ConvexPieces, IsTrigger = true }] } };
+        var owner = App.Spawn(Make("Owner", new() { Body = new() { Motion = BodyMotion.Kinematic, Shape = BodyShape.None } }, default, child));
+        // Wide enough to touch several pieces at once.
+        var ball = App.Spawn(Make("Ball", new() { Body = new() { Motion = BodyMotion.Dynamic, Shape = BodyShape.Sphere, Radius = 0.95f, GravityScale = 0 } }, new(0, 1, 0)));
+        List<string> heard = [];
+        App.Physics.TriggerEntered += e => heard.Add($"enter {e.Other.Name}");
+        App.Physics.TriggerExited += e => heard.Add($"exit {e.Other.Name}");
+        Run(0.1f);
+        var trigger = App.GetBody(owner)!.Colliders[0];
+        Assert.True(trigger.Natives.Length > 2);
+        return (child, trigger, ball, heard);
+    }
+
+    [PhysXFact]
+    public void A_child_that_turns_keeps_its_shape_and_what_it_overlaps()
+    {
+        var (bowl, trigger, _, heard) = BowlOfTriggers();
+        var shape = trigger.Shape;
+        for (var frame = 1; frame <= 120; frame++)
+        {
+            bowl.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.Normalize(new(0.2f, 1, 0.1f)), frame * 0.037f);
+            Run(Frame);
+        }
+        Assert.Same(shape, trigger.Shape);
+        Assert.Equal(["enter Ball"], heard);
+
+        // A change of size, however slow, still arrives.
+        for (var step = 1; step <= 300; step++)
+        {
+            bowl.Transform.Scale = new(1 + step * 0.00005f);
+            Run(Frame);
+        }
+        Assert.NotSame(shape, trigger.Shape);
+    }
+
+    [PhysXFact]
+    public void A_split_trigger_that_goes_off_ends_its_overlap_once()
+    {
+        var (_, trigger, _, heard) = BowlOfTriggers();
+        trigger.Enabled = false;
+        Run(0.1f);
+        Assert.Equal(["enter Ball", "exit Ball"], heard);
+        trigger.Enabled = true;
+        Run(0.1f);
+        Assert.Equal(["enter Ball", "exit Ball", "enter Ball"], heard);
+        trigger.IsTrigger = false;
+        Run(0.1f);
+        trigger.IsTrigger = true;
+        Run(0.1f);
+        Assert.Equal(heard.Count(line => line.StartsWith("enter", StringComparison.Ordinal)), heard.Count(line => line.StartsWith("exit", StringComparison.Ordinal)) + App.Physics.OverlappingPieces);
+    }
+
+    [PhysXFact]
+    public void A_split_body_destroyed_inside_a_trigger_is_forgotten()
+    {
+        var (_, _, ball, _) = BowlOfTriggers();
+        Assert.Equal(1, App.Physics.OverlappingPieces);
+        App.GetBody(ball)!.Destroy();
+        Run(0.1f);
+        Assert.Equal(0, App.Physics.OverlappingPieces);
+    }
+
+    [PhysXFact]
+    public void A_skewed_shape_is_reported_once_and_comes_back()
+    {
+        var arm = Make("Arm", new() { Colliders = new() { Shapes = [new() { BoxSize = new(1, 0.2f, 0.2f) }] } });
+        var wide = Make("Wide", null, default, arm);
+        wide.Transform.Scale = new(2, 1, 1);
+        var owner = App.Spawn(Make("Owner", new() { Body = new() { Motion = BodyMotion.Kinematic, Shape = BodyShape.None } }, default, wide));
+        List<string> lines = [];
+        void Hear(LogLevel level, string text, LogContext context) { if (text.Contains("'Arm'", StringComparison.Ordinal)) lines.Add(text); }
+        Log.Traced += Hear;
+        try
+        {
+            for (var frame = 1; frame <= 30; frame++)
+            {
+                arm.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, frame * 0.02f);
+                Run(Frame);
+            }
+        }
+        finally { Log.Traced -= Hear; }
+        Assert.Single(lines);
+        Assert.Empty(App.GetBody(owner)!.Colliders);
+        arm.Transform.Rotation = Quaternion.Identity;
+        Run(Frame);
+        Assert.Single(App.GetBody(owner)!.Colliders);
+    }
+
+    [PhysXFact]
+    public void Bodies_without_colliders_cost_no_garbage_when_a_component_changes()
+    {
+        for (var index = 0; index < 200; index++) App.Spawn(Make("Block", new() { Body = new() }, new(index * 2, 0, 0), Make("Child", null)));
+        var other = App.Spawn(Make("Other", new()));
+        Run(0.1f);
+        var before = Measure(changes: false);
+        var after = Measure(changes: true);
+        Assert.InRange(after - before, long.MinValue, 60 * 2048);
+
+        long Measure(bool changes)
+        {
+            var start = GC.GetAllocatedBytesForCurrentThread();
+            for (var frame = 0; frame < 60; frame++)
+            {
+                if (changes) other.Components = other.Components! with { };
+                Run(Frame);
+            }
+            return GC.GetAllocatedBytesForCurrentThread() - start;
+        }
+    }
+
     private static Node Bowl(string name, BodySettings body, float x = 0)
     {
         var node = Make(name, new() { Body = body }, new(x, 0.01f, 0));

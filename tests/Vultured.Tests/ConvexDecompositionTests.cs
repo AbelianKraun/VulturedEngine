@@ -51,6 +51,23 @@ public class ConvexDecompositionTests(ITestOutputHelper output)
         return mesh;
     }
 
+    [Fact]
+    public void Slivers_along_a_line_get_hulls_too()
+    {
+        var random = new Random(4);
+        for (var trial = 0; trial < 300; trial++)
+        {
+            var mesh = new MeshData();
+            var (along, noise) = (Vector3.Normalize(new(random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, random.NextSingle() + 0.1f)), MathF.Pow(10, -4 - 4 * random.NextSingle()));
+            for (var corner = 0; corner < 9; corner++)
+            {
+                mesh.Vertices.Add(new(along * random.NextSingle() * 3 + new Vector3(random.NextSingle(), random.NextSingle(), random.NextSingle()) * noise, default, default, default));
+                mesh.Indices.Add((uint)corner);
+            }
+            Assert.NotEmpty(ConvexDecomposition.Split(mesh, new() { Quality = DecompositionQuality.Fast }));
+        }
+    }
+
     /// <summary>A seat, a back and four legs, 0.9 m high.</summary>
     internal static MeshData Chair() => Boxes(
         (new(0, 0.45f, 0), new(0.5f, 0.06f, 0.5f)), (new(0, 0.7f, -0.22f), new(0.5f, 0.44f, 0.06f)),

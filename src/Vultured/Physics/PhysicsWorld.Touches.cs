@@ -67,20 +67,29 @@ public sealed unsafe partial class PhysicsWorld
         foreach (var shape in collider.Natives)
             foreach (var touch in _touches.Values)
                 touch.Shapes.RemoveWhere(pair => pair.Item1 == shape || pair.Item2 == shape);
+    }
+
+    /// <summary>Drops the count of the pieces inside each other for a collider whose shapes are gone: PhysX reports no end for those.</summary>
+    private void ForgetPieces(PhysicsCollider collider)
+    {
         foreach (var pair in _piecesInside.Keys)
             if (pair.Trigger == collider || pair.Other == collider) _piecesInside.Remove(pair);
     }
 
     private readonly Dictionary<(PhysicsCollider Trigger, PhysicsCollider Other), int> _piecesInside = [];
 
+    /// <summary>The overlaps counted by pieces that have not ended.</summary>
+    internal int OverlappingPieces => _piecesInside.Count;
+
     /// <summary>Whether two colliders begin or end to overlap, and not just another of the pieces they are made of.</summary>
     private bool IsFirstOrLast(PhysicsCollider trigger, PhysicsCollider other, bool entered)
     {
         if (trigger.Natives.Length == 1 && other.Natives.Length == 1) return true;
-        var inside = _piecesInside.GetValueOrDefault((trigger, other)) + (entered ? 1 : -1);
+        var before = _piecesInside.GetValueOrDefault((trigger, other));
+        var inside = before + (entered ? 1 : -1);
         if (inside > 0) _piecesInside[(trigger, other)] = inside;
         else _piecesInside.Remove((trigger, other));
-        return entered ? inside == 1 : inside <= 0;
+        return entered ? inside == 1 : before == 1;
     }
 
     /// <summary>Wakes the bodies that rest on a collider which came or went.</summary>

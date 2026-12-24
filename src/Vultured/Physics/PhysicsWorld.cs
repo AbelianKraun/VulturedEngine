@@ -637,6 +637,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
     {
         RemoveNatives(collider);
         Forget(collider);
+        ForgetPieces(collider);
     }
 
     private void RemoveNatives(PhysicsCollider collider)
@@ -750,7 +751,11 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
     {
         EndTouches(body);
         var actor = body.Actor;
-        foreach (var collider in body.Colliders) RemoveNatives(collider);
+        foreach (var collider in body.Colliders)
+        {
+            RemoveNatives(collider);
+            ForgetPieces(collider);
+        }
         _byActor.Remove((nint)actor);
         PxScene_removeActor_mut(_scene, (PxActor*)actor, true);
         PxActor_release_mut((PxActor*)actor);
