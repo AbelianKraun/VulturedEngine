@@ -72,6 +72,19 @@ public sealed class DeviceRequirementsTests
     }
 
     [Fact]
+    public void A_window_that_does_not_open_without_a_vulkan_driver_says_that_the_driver_is_missing()
+    {
+        var failure = new InvalidOperationException("GLFW: Vulkan loader not found");
+        void Fail() => throw failure;
+
+        var error = Assert.Throws<UnsupportedGpuException>(() => DeviceRequirements.OpenWindow(Fail, () => false));
+        Assert.Contains("graphics driver", error.Message);
+        Assert.Same(failure, error.InnerException);
+        // With a driver the window failed for a reason of its own.
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => DeviceRequirements.OpenWindow(Fail, () => true)));
+    }
+
+    [Fact]
     public void The_game_runs_on_a_gpu_that_lacks_nothing_and_prefers_a_discrete_one()
     {
         var integrated = Desktop with { Discrete = false };

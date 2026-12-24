@@ -57,7 +57,7 @@ public sealed unsafe partial class GraphicsDevice : IDisposable
     {
         PipelineCachePath = pipelineCachePath ?? PipelineCacheFile.DefaultPath;
         var vkSurface = window.VkSurface
-            ?? throw new VulkanException("The window was not created with Vulkan support.");
+            ?? throw DeviceRequirements.NoDriver();
 
         Vk = Vk.GetApi();
         _debugCallback = OnDebugMessage;

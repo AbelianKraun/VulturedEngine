@@ -230,7 +230,7 @@ public abstract partial class Application : IDisposable
             WindowState = options.Maximized ? WindowState.Maximized : WindowState.Normal,
             IsVisible = options.Visible,
         });
-        Window.Initialize();
+        DeviceRequirements.OpenWindow(Window.Initialize, () => Silk.NET.GLFW.GlfwProvider.GLFW.Value.VulkanSupported());
         Input = options.InputScript is { } script
             ? new ScriptedInput(script, Window) { FixedStep = options.Deterministic ? Time.FixedStep : null }
             : Window.CreateInput();

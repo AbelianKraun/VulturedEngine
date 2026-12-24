@@ -4,7 +4,7 @@ using Silk.NET.Vulkan.Extensions.KHR;
 namespace Vultured;
 
 /// <summary>The GPUs of this machine cannot draw what the renderer draws. The message says what each one lacks.</summary>
-public sealed class UnsupportedGpuException(string message) : Exception(message);
+public sealed class UnsupportedGpuException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>What a GPU says about itself, as far as <see cref="DeviceRequirements"/> asks.</summary>
 internal sealed record GpuCapabilities
@@ -114,8 +114,20 @@ internal static class DeviceRequirements
         return startable[0].index;
     }
 
-    public static UnsupportedGpuException NoDriver() =>
-        new("No GPU with a Vulkan 1.3 driver was found. Install or update the graphics driver.");
+    public static UnsupportedGpuException NoDriver(Exception? inner = null) =>
+        new("No GPU with a Vulkan 1.3 driver was found. Install or update the graphics driver.", inner);
+
+    /// <summary>
+    /// Opens the window of the game. Without a Vulkan driver that already fails, before there is a GPU to ask, and with a
+    /// message about the window library.
+    /// </summary>
+    /// <param name="hasVulkan">Whether a driver is there. Asked only when the window does not open.</param>
+    /// <exception cref="UnsupportedGpuException">There is no driver.</exception>
+    public static void OpenWindow(Action open, Func<bool> hasVulkan)
+    {
+        try { open(); }
+        catch (Exception error) when (!hasVulkan()) { throw NoDriver(error); }
+    }
 
     private static DeviceRequirement Limit(string name, uint needs, Func<PhysicalDeviceLimits, uint> read, uint? least = null) =>
         new(name, needs.ToString(), gpu => read(gpu.Limits) is var has && has >= needs ? null : has.ToString(),

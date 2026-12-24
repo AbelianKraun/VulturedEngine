@@ -80,7 +80,8 @@ public sealed unsafe class Swapchain : IDisposable
 
     /// <summary>See <see cref="SwapchainPlan.MustReplace"/>.</summary>
     internal bool MustReplace(Result acquired, Result presented, bool resized, Vector2D<int> framebufferSize) =>
-        _plan.MustReplace(acquired, presented, resized, () => Plan(framebufferSize));
+        _plan.MustReplace(acquired, presented, resized, (Swapchain: this, framebufferSize),
+            static source => source.Swapchain.Plan(source.framebufferSize));
 
     private void Create(Vector2D<int> framebufferSize)
     {

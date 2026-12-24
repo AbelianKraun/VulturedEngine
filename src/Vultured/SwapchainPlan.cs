@@ -47,8 +47,8 @@ internal readonly record struct SwapchainPlan(Extent2D Extent, uint ImageCount, 
     /// sideways reports it on every frame, so it is replaced only when a new one would come out different.
     /// </summary>
     /// <param name="resized">The window changed size, or something else asked for a new swapchain.</param>
-    /// <param name="now">Reads what a new swapchain would be created with.</param>
-    public bool MustReplace(Result acquired, Result presented, bool resized, Func<SwapchainPlan> now) =>
+    /// <param name="now">Reads what a new swapchain would be created with. It is static, so that a frame makes no garbage.</param>
+    public bool MustReplace<TSource>(Result acquired, Result presented, bool resized, TSource source, Func<TSource, SwapchainPlan> now) =>
         resized || presented == Result.ErrorOutOfDateKhr
-        || ((acquired == Result.SuboptimalKhr || presented == Result.SuboptimalKhr) && now() != this);
+        || ((acquired == Result.SuboptimalKhr || presented == Result.SuboptimalKhr) && now(source) != this);
 }

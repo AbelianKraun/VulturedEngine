@@ -68,7 +68,7 @@ public sealed class SwapchainPlanTests
         {
             if (frame == 100) surface = Phone(Landscape) with { CurrentTransform = SurfaceTransformFlagsKHR.Rotate90BitKhr };
             var result = surface.CurrentTransform == plan.Transform ? Result.Success : Result.SuboptimalKhr;
-            if (!plan.MustReplace(result, result, resized: false, () => SwapchainPlan.For(surface, default))) continue;
+            if (!plan.MustReplace(result, result, resized: false, surface, static surface => SwapchainPlan.For(surface, default))) continue;
             plan = SwapchainPlan.For(surface, default);
             replaced.Add(frame);
         }
@@ -80,10 +80,10 @@ public sealed class SwapchainPlanTests
     public void A_swapchain_that_cannot_be_shown_or_was_resized_is_always_replaced()
     {
         var plan = SwapchainPlan.For(Desktop(640, 480), default);
-        Assert.True(plan.MustReplace(Result.Success, Result.ErrorOutOfDateKhr, resized: false, () => plan));
-        Assert.True(plan.MustReplace(Result.Success, Result.Success, resized: true, () => plan));
-        Assert.False(plan.MustReplace(Result.Success, Result.Success, resized: false, () => throw new InvalidOperationException("Asked the surface on a good frame.")));
-        Assert.True(plan.MustReplace(Result.SuboptimalKhr, Result.Success, resized: false, () => plan with { ImageCount = 5 }));
+        Assert.True(plan.MustReplace(Result.Success, Result.ErrorOutOfDateKhr, resized: false, plan, static plan => plan));
+        Assert.True(plan.MustReplace(Result.Success, Result.Success, resized: true, plan, static plan => plan));
+        Assert.False(plan.MustReplace(Result.Success, Result.Success, resized: false, plan, static _ => throw new InvalidOperationException("Asked the surface on a good frame.")));
+        Assert.True(plan.MustReplace(Result.SuboptimalKhr, Result.Success, resized: false, plan, static plan => plan with { ImageCount = 5 }));
     }
 
     private static SurfaceCapabilitiesKHR Desktop(uint width, uint height) => new()
