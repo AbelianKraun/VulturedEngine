@@ -4,6 +4,79 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 
 ## Unreleased
 
+### 2D editor workflow
+- The scene view has a **2D mode** (key **2**), on by default in projects made from a 2D template: an orthographic view of the XY plane with zoom steps on whole pixels, a pixel grid, a tile grid, and snapping to either. See [Work in 2D](docs/EDITOR.md#work-in-2d).
+- A click selects the sprite drawn on top, and another click the one below. The **Rect** tool resizes, moves and turns a sprite, and moves its pivot without moving the picture.
+- The hierarchy shows the sorting layer and order of sprites and edits them in place. **Bring forward**, **Send backward**, **Bring to front** and **Send to back** have shortcuts, and each sorting layer can be hidden or locked in the scene view.
+- The **Sprite slicer** cuts an image automatically around its opaque parts, with a grid or by hand, and sets pivots and nine-slice borders. See [Sprites](docs/SPRITES.md#cut-an-image-into-regions).
+- Drag an image into the scene view for a sprite, or several for an animated sprite with its atlas and clip. An `.atlas` can pack chosen images with `Images`. It follows them when you move them, and **Problems** names the ones that are missing.
+- The clip preview has a timeline to scrub, with frame durations you drag and events.
+- The points of 2D colliders, freeform lights and shadow casters snap to the 2D grid, and **2D physics** outlines the colliders over the scene view, with joints and contacts in Play.
+- The CLI and MCP gain `sprite_pick`, `sprite_order_list`, `sprite_order`, `sprite_rect`, `sprite_create`, `sprite_slice`, `sprite_region_set`, `sprite_clip_edit`, `sprite_clip_sample` and `outline_2d_edit`. `scene_view` sets the 2D mode, and `project_configure` has `sceneView2D`.
+
+### Custom shaders
+- A material can draw with a shader of your own. **New > Shader** writes a `.shader.glsl` file with one surface function, and the engine adds its lighting, shadows, fog, instancing and skinning. Optional functions move the vertices and the UVs, and `#pragma unlit` leaves the lighting out. See [Custom shaders](docs/SHADERS.md).
+- The parameters a shader declares (numbers, vectors, colours, toggles and textures) appear in the inspector. Material instances and **Material overrides** change them one by one.
+- The vertex colours of a mesh reach the shader as `i.color`. Surface graphs multiply their colour by them too.
+- Scripts use `App.CreateShaderMaterial`, `Material.Parameters`, `App.SetShaderParameter`, `App.GetShaderParameter` and `App.ResetShaderParameter`, on desktop and in the browser.
+- A shader reloads when you save it, in the editor and in Play. When it does not compile, its objects draw a magenta checker, and **Problems** and the inspector show the error with its line.
+- The browser draws the same asset from a WGSL twin, `Name.shader.wgsl`, that you write beside it. The build report names the shaders that have none.
+- Exports compile the custom shaders and surface graphs of the game, stop at one that does not compile and keep the results, so unchanged shaders are not compiled again. The desktop player starts faster and leaves out the 7 MB GLSL compiler when nothing needs it.
+- The CLI and MCP gain `shader_create` and `shader_inspect`, and `asset_list` lists the shaders.
+- In the Sandbox `materials` scene, **9** opens a dissolve, a scrolling hologram and a vertex wobble.
+
+### Model import settings and glTF materials
+- Importing a model opens a dialog with a **report**: triangles, vertices, materials, textures, skeletons, clips, colliders, size in meters and video memory. It warns about missing files, features that are not imported and sizes that look like a unit mistake. The warnings also reach the Problems list. See [Models](docs/MODELS.md).
+- Each model has **import settings**: scale, unit and axes, merged or kept hierarchy, calculated normals and tangents, welding, vertex order, lightmap UVs, clips with ranges, loop and root motion, material replacement, colliders, cameras and lights. Changing them imports only that model again, and scenes keep their nodes and overrides.
+- Colliders can be a box, follow the mesh, wrap it in one hull or split it into **convex pieces**, and **One body** gives the whole model a single physics body with a shape for each part.
+- **Vertex colors** multiply the albedo, on desktop and in the browser. **Vertex colors** on a material turns them off, and `Vertex.Color` sets them on your own meshes.
+- glTF import gains the second UV set, emissive strength, specular, unlit, diffuse transmission, material variants, cameras and lights, and names what it leaves out. A texture that comes as WebP, KTX2 or DDS with a PNG or JPEG beside it imports from that one.
+- **Material variant** on a model picks one of its glTF variants. Scripts use `App.GetModelVariants` and `App.SetModelVariant`, and read a report with `App.GetModelReport`.
+- The CLI and MCP gain `asset_model_report`, `asset_model_configure` and `model_variant`, and `asset_import_file` takes `settings`.
+- The browser does not draw transmission, volume, anisotropy, iridescence, double-sided materials or the textures of clear coat and sheen.
+- In the Sandbox `materials` scene, **8** opens an imported model with all of this.
+
+### Several colliders per object
+- The **Colliders** component gives a body as many shapes as it needs, on its own node or on the nodes below it. Each has a name, a place, a layer, a trigger switch, friction and a surface type. See [Colliders](docs/COLLIDERS.md).
+- The **Convex pieces** shape splits a mesh into convex hulls that follow it, so a moving bowl holds what falls into it. Quality, number of hulls, vertices and resolution are settings. The hulls are kept in the Library and packed by exports.
+- **Density** on a Physics body works its mass out from its shapes, also when they change.
+- Scripts add, move, switch and remove shapes with `PhysicsBody.AddCollider`, `FindCollider` and `Colliders`. Raycasts, sweeps, `Collision` and `ContactPoint` name the shape they hit, and `OverlapSphereColliders` lists shapes.
+- The inspector lists the shapes of a body, **Fit to mesh** sizes a box, sphere or capsule, and the scene view has handles for each shape and draws every hull in its own colour.
+- The CLI and MCP gain `collider_list`, `collider_fit` and `collider_split`, and `physics_query` names the shape.
+- `RaycastAll` and the sweeps that return every hit list the hulls of one shape once.
+- Fixed: selecting a dynamic body could close the editor when one of its settings had its default value.
+- In the Sandbox `physics` scene, **K** opens a yard with a chair, a tub and a bowl that catch balls.
+- In the browser the shapes and hulls answer queries, triggers and character controllers. It has no simulation of 3D bodies.
+
+### Underwater view and caustics
+- Below the surface of any **Water** the view changes: fog and tint from the water's colours, light that fades with depth, god rays, floating specks, the surface seen from below with its round window to the sky, and a waterline when the camera is half in. It is on for every water. See [Underwater](docs/UNDERWATER.md).
+- **Caustics** throws the sun's moving light patterns on what lies under the water, and fainter ones on what is just above it. They follow the waves and the wind and need no texture. They are off until you raise the setting.
+- Rain and snow stop at the surface when the camera is under water.
+- Each water has its own settings in **Water → Underwater view and caustics**, or `WaterSettings.Underwater` from a script.
+- The sound is muffled while the listener is under water. A mixer snapshot named `Underwater` replaces the built-in one, and **Muffle sound** turns it off.
+- Scripts use `Scene.Underwater` (`IsSubmerged`, `Depth`, `Entered`, `Left`), `App.GetSubmersion`, `App.IsUnderwater`, `WaterBody.DepthAt` and `App.Mixer.IsUnderwater`.
+- The browser draws the same view and patterns for every water it draws, so not for the `Realistic` sea.
+- In the Sandbox `water` scene, **K** dives to a sunken colonnade.
+
+### Light channels and IES profiles
+- Lights choose what they light (`Channels`) and, separately, what casts their shadows (`ShadowChannels`). A Mesh renderer follows its node's layers or has light channels of its own (`LightChannels`), and the fog has `Scene.Rendering.Fog.LightChannels`. The masks apply to direct light, shadows, ray-traced light, fog, reflection probes and lightmap bakes, on desktop and in the browser. Existing scenes look the same.
+- Point and spot lights take the shape of a real lamp from an IES photometric file (`.ies`, LM-63 from 1986 to 2019, types A, B and C). `UseProfileIntensity` takes the strength from the file's candela values too. Three profiles come with the engine: `builtin:NarrowSpot`, `builtin:WallWasher` and `builtin:ShadedBulb`.
+- Scripts use `App.LoadLightProfile`, `Light.Profile`, `Light.Channels` and `Light.ShadowChannels`, and build a profile with `LightProfile.Create`.
+- The editor imports `.ies` files, previews the shape of their light with candela, lumens and beam angle, and packs the ones a build uses. New tools: `asset_import_light_profile` and `light_profile_read`.
+- The Sandbox `lighting` scene has a **Light profiles** view. See [Light channels and IES profiles](docs/LIGHT_CHANNELS.md).
+
+### Tests for your game
+- A project's `Tests` folder holds C# tests that play its scenes: load a scene, step frames or seconds, press actions, keys, the mouse, touch or a gamepad, wait for a condition, check values and compare the picture with a reference image. See [Test your game](docs/TESTING.md).
+- Every test runs in a fresh game without a window, sound or save games, and does the same on every run. Exported games never contain the tests.
+- **View → Tests** lists and runs them, and shows why one failed with the picture of that moment, or the new picture, the reference and their difference.
+- The CLI and MCP gain `tests_list` and `tests_run`, by name or by scene, with a time limit for each test. The results are JSON and JUnit XML with logs and pictures, and the exit code tells CI whether all passed.
+- Each project template comes with an example test.
+
+### Captures from any side
+- `render_capture` takes a camera position and target, nodes to frame, a scene camera, or angles such as `front`, `top` and `perspective`. One call can return several pictures or one contact sheet. See [Capture pictures of a scene](docs/EDITOR.md#capture-pictures-of-a-scene).
+- `labels` draws the names and bounds of the objects and returns them, and `isolate` shows only the chosen nodes. Both work with the debug views.
+- The camera of the editor's scene view never moves for a capture, and a picture has the size you ask for on any screen.
+
 ### 2D project templates
 - **2D platformer** (`2d-platformer`) is a small level to run, jump and push crates through, with auto-tiled ground, slopes, one-way planks, animated character clips, embers, thorns, checkpoints, a goal, parallax and 2D lights with shadows. It plays with the keyboard, a gamepad or a finger, opens the settings menu with Esc, and exports for desktop and the web.
 - **2D empty** (`2d-empty`) is an orthographic camera, one sprite and four sorting layers.

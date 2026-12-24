@@ -10,14 +10,14 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 
 **Rendering (Vulkan 1.3)**
 - Clustered forward shading with PBR materials: GGX, clear coat, anisotropy, sheen, iridescence and skin subsurface scattering.
-- Cascaded sun shadows and contact-hardening shadows for point, spot and area lights, rectangular area lights (LTC), light cookies, projected decals.
+- Cascaded sun shadows and contact-hardening shadows for point, spot and area lights, rectangular area lights (LTC), light cookies, IES lamp profiles, light channels, projected decals.
 - Hardware ray tracing: ray-traced shadows and reflections, and DDGI global illumination with irradiance probes.
 - Physical sky and aerial perspective, volumetric clouds, froxel volumetric fog, image-based lighting, baked lightmaps, and reflection probes with box projection.
 - GTAO ambient occlusion, screen-space reflections and god rays.
-- Spectral ocean (Tessendorf FFT with JONSWAP), Gerstner waves, rivers with flow maps and planar mirrors.
+- Spectral ocean (Tessendorf FFT with JONSWAP), Gerstner waves, rivers with flow maps and planar mirrors, and an underwater view with caustics, god rays and a waterline.
 - Rain, snow, puddles and wet surfaces, with shelter maps; lightning and electric arcs.
 - Chunked terrain with geomipmapping, height-blended splat layers and GPU-generated grass fields.
-- UV tiling, scrolling and triplanar projection, parallax occlusion mapping, adaptive tessellation, toon shading and custom shaders.
+- UV tiling, scrolling and triplanar projection, parallax occlusion mapping, adaptive tessellation, toon shading, and custom shaders as assets with parameters in the inspector and live reload.
 - Material instances that follow a parent, and per-object overrides that keep instanced drawing.
 - Dynamic layers: up to five mask-blended layers over any mesh, painted at runtime with world-space brushes that cross UV seams, on desktop and in the browser.
 - Post-processing: ACES, AgX or neutral tone mapping, automatic exposure, bloom, FXAA, depth of field, motion blur, color grading with lookup tables, and volumes that blend them by place.
@@ -29,7 +29,7 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 - Tilemaps with auto-tiling, animated tiles and joined colliders, flipbook sprite clips with Aseprite import, and a pixel-perfect 2D camera with parallax.
 
 **Simulation and animation**
-- PhysX rigid bodies with continuous collision and axis locks, colliders, joints, queries and a character controller.
+- PhysX rigid bodies with continuous collision and axis locks, several shapes per body, automatic convex decomposition, joints, queries and a character controller.
 - 2D physics: rigid bodies, joints, triggers and a platformer character, which also meet tilemaps, on desktop and in the browser.
 - Force zones (wind, gravity wells, conveyors and drag), explosions, and bodies that float and drift on water.
 - Raycast vehicles with Pacejka tyres, suspension, gearbox and limited-slip differential.
@@ -61,10 +61,13 @@ Vultured is a C# 3D engine you can use as a library or through its scene editor.
 
 **Editor**
 - Scene editor with hierarchy, inspectors for every feature, transform and collider gizmos, play mode, and exports for Windows, Linux, macOS and the web.
+- 2D scene view with pixel and tile snapping, a rect tool, sorting layers, a sprite slicer and a clip timeline.
+- glTF import with a report before you import, settings per model, vertex colors and material variants.
 - Prefabs edited on their own, with nested prefabs, variants and overrides to apply or revert one by one.
 - Script fields edited per node, components edited on several objects at once, presets, and autosave with crash recovery.
 - Tile palette, audio mixer, live camera preview and debug views of the scene, from wireframe to overdraw.
 - Problems list that opens script errors in your code editor and selects the nodes and assets at fault.
+- Tests that play your game without a window, compare pictures and run in CI, and captures of a scene from any side for people and AI agents.
 - Launcher with recent projects, project templates in 3D and 2D, and automatic updates.
 
 **Web**

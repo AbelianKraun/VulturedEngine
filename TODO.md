@@ -296,24 +296,24 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [x] Post-process volumes (M)
 - [ ] Cloud shadows and moving light on the landscape (M)
 - [ ] Shadowed light beams in volumetric fog: point and spot lights scatter in the fog through walls and objects
-- [ ] Light channels and IES profiles: let each point, spot and area light choose which layers it affects, as projectors and decals already do with ReceiveMask, and load real lamp photometric files to shape the beam
+- [x] Light channels and IES profiles: let each point, spot and area light choose which layers it affects, as projectors and decals already do with ReceiveMask, and load real lamp photometric files to shape the beam
 - [ ] Order-independent transparency: transparent objects are sorted only by the distance of their bounding centre (Renderer.cs line 750), so intersecting or large glass panes can blend in the wrong order
 - [ ] Path-traced reference view and final-quality render (XL)
 - [ ] Ray tracing that sees leaves, glass and terrain foliage (XL)
 
 ### Materials, shaders and assets
 
-- [ ] Custom GLSL shaders as material assets (M)
+- [x] Custom GLSL shaders as material assets (M)
 - [x] UV tiling, texture transforms and triplanar mapping (M)
-- [ ] Model import settings and pre-import report (M)
+- [x] Model import settings and pre-import report (M)
 - [x] Material instances and per-object overrides (L)
 - [ ] Automatic mesh LODs at import (L)
 - [ ] Texture streaming with a memory budget (L)
 - [ ] Visual shader graph on a node canvas (XL)
 - [ ] Compressed glTF import: read Draco and meshopt geometry and KTX2 or WebP textures inside .glb files, which many downloaded models use
-- [ ] Shader cooking for exports: compile surface graphs and custom GLSL to SPIR-V during the build, so shader errors stop the export and the shipped game does not compile them at load
+- [x] Shader cooking for exports: compile surface graphs and custom GLSL to SPIR-V during the build, so shader errors stop the export and the shipped game does not compile them at load
 - [ ] Export a selection or scene as glTF: write nodes, materials, textures and skins to a .glb for Blender or other tools
-- [ ] Vertex colors and wider glTF material support (L)
+- [x] Vertex colors and wider glTF material support (L)
 - [ ] Compressed HDR and mobile texture formats (L)
 - [ ] High-poly to low-poly map baker (L)
 - [ ] Gaussian splat import and rendering (XL)
@@ -338,7 +338,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [x] Cables and ropes as a component (M)
 - [x] Force zones: wind, explosions, gravity wells and conveyors (M)
 - [ ] Breakable objects: pre-fractured meshes that shatter on impact (L)
-- [ ] Several colliders per object, with automatic convex decomposition (L)
+- [x] Several colliders per object, with automatic convex decomposition (L)
 - [ ] Ragdoll wizard for imported characters, with hit reactions (L)
 - [x] Surface types that link physics, sound and effects (L)
 - [ ] Navigation upgrade: crowd avoidance, moving obstacles, area costs and jump links (XL)
@@ -348,7 +348,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 
 ### World and environment
 
-- [ ] Underwater view and caustics (M)
+- [x] Underwater view and caustics (M)
 - [ ] Persistent ground marks in snow, mud and sand (M)
 - [x] One wind field with local wind zones (M)
 - [ ] Terrain sculpting in the viewport and from script (L)
@@ -385,7 +385,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [x] Clickable errors and a Problems list (M)
 - [x] Camera preview and game view while editing: selecting a camera shows its live picture in a corner of the Scene view, and the App view can be opened without Play at fixed resolutions such as 16:9, ultrawide or phone portrait (today the editor draws only the camera outline, and the game view exists only during Play)
 - [x] Scene view display modes: switch the viewport to wireframe, unlit, normals, roughness, lightmap density, shadow cascades or overdraw to find lighting and performance problems (the View menu has only grid, overlays, collider handles and bookmarks, and the mesh pipeline has only a fill mode)
-- [ ] Agent camera for captures: let render_capture take a camera position and target, a node to frame, or several angles in one call, with object names drawn on the image, so an AI agent can inspect its work from any side (today it accepts only scene, frame count and an editor flag, so the agent must move the main camera)
+- [x] Agent camera for captures: let render_capture take a camera position and target, a node to frame, or several angles in one call, with object names drawn on the image, so an AI agent can inspect its work from any side (today it accepts only scene, frame count and an editor flag, so the agent must move the main camera)
 
 ### Platforms, web and tooling
 
@@ -396,7 +396,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [ ] Session recorder: replay any play session exactly (L)
 - [ ] Profile the real game: remote connection, script timings and trace export (L)
 - [ ] Extension packages: share components, editor panels and shaders between projects (XL)
-- [ ] Game test runner for user projects (M)
+- [x] Game test runner for user projects (M)
 - [x] Window and display API for games: let scripts switch fullscreen, resolution, monitor and VSync, and quit the game
 - [ ] VR and AR: OpenXR on desktop, WebXR in the browser (XL)
 
@@ -426,7 +426,7 @@ Candidates from a read of the code at v0.1.8, each checked against the code by a
 - [x] 2D lighting with soft shadows (L)
 - [ ] Optional 2D global illumination (radiance cascades) (L)
 - [x] 2D physics world, with a solver of its own for desktop and browser (XL)
-- [ ] 2D editor workflow (L)
+- [x] 2D editor workflow (L)
 - [x] Orthographic soft particles (S)
 - [x] 2D starter template and demo scene (M)
 
