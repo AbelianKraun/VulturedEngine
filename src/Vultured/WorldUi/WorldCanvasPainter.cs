@@ -13,6 +13,7 @@ internal sealed unsafe class WorldCanvasPainter : IWorldCanvasPainter, IDisposab
     private readonly List<WorldCanvas> _pending = [];
     private readonly Dictionary<Texture, DescriptorSet> _sets = [];
     private readonly Slot[] _slots;
+    private int _queued;
 
     /// <summary>What the commands of one frame in flight read.</summary>
     private struct Slot
@@ -41,13 +42,15 @@ internal sealed unsafe class WorldCanvasPainter : IWorldCanvasPainter, IDisposab
         });
         // Images made without a device queue their upload here, ahead of the picture that shows them.
         foreach (var batch in canvas.Geometry.Batches) batch.Image?.CanBind(_gd);
-        if (_pending.Contains(canvas)) return;
-        if (_pending.Count == 0) _gd.QueueTextureUpdate(Record);
-        _pending.Add(canvas);
+        // Each canvas queues the drawing again, and only the last one draws: after the uploads for all of them.
+        _queued++;
+        _gd.QueueTextureUpdate(Record);
+        if (!_pending.Contains(canvas)) _pending.Add(canvas);
     }
 
     private void Record(CommandBuffer cmd, int frameIndex)
     {
+        if (--_queued > 0) return;
         _pending.RemoveAll(static canvas => canvas.Texture is null);
         if (_pending.Count == 0) return;
         ref var slot = ref _slots[frameIndex];

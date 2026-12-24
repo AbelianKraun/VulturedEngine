@@ -1,0 +1,14 @@
+key,plural,type,comment,en,de,pl,el,ru,ar
+station.title,,,Shown on the board,Harbour shop,Hafenladen,Sklep portowy,Κατάστημα λιμανιού,Портовая лавка,متجر الميناء
+station.intro,,,{name} is the player,"Good morning, {name}! The ferry leaves at noon.","Guten Morgen, {name}! Die Fähre fährt mittags ab.","Dzień dobry, {name}! Prom odpływa w południe.","Καλημέρα, {name}! Το πλοίο φεύγει το μεσημέρι.","Доброе утро, {name}! Паром отходит в полдень.",صباح الخير يا {name}! تغادر العبّارة ظهرًا.
+station.tickets,zero,,,,,,,,لا توجد تذاكر
+station.tickets,one,,,{count} ticket,{count} Karte,{count} bilet,{count} εισιτήριο,{count} билет,تذكرة واحدة
+station.tickets,two,,,,,,,,تذكرتان
+station.tickets,few,,,,,{count} bilety,,{count} билета,{count} تذاكر
+station.tickets,many,,,,,{count} biletów,,{count} билетов,{count} تذكرة
+station.tickets,other,,,{count} tickets,{count} Karten,{count} biletu,{count} εισιτήρια,{count} билета,{count} تذكرة
+station.price,,,,Total: {price:0.00} €,Summe: {price:0.00} €,Razem: {price:0.00} €,Σύνολο: {price:0.00} €,Итого: {price:0.00} €,المجموع: {price:0.00} €
+station.more,,,Button,Add a ticket,Karte hinzufügen,Dodaj bilet,Προσθήκη εισιτηρίου,Добавить билет,أضف تذكرة
+station.language,,,Button,Next language,Nächste Sprache,Następny język,Επόμενη γλώσσα,Следующий язык,اللغة التالية
+station.sign,,,3D text over the board,Languages,Sprachen,Języki,Γλώσσες,Языки,اللغات
+station.picture,,asset,A road sign,Languages/stop.png,,,,Languages/stop-ru.png,

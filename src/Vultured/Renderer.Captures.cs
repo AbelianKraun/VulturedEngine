@@ -225,6 +225,7 @@ public sealed unsafe partial class Renderer
             canvas.BeginFrame();
             canvas.SetFrameSize(new(shot.Width, shot.Height));
             overlay(canvas);
+            _gd.RecordTextureUpdates(cmd, _frameIndex); // Characters the overlay is the first to show.
             picture.BeginWrite(cmd, keepContents: true);
             canvas.Record(cmd, _frameIndex, picture.Image, picture.View, picture.Extent);
         }

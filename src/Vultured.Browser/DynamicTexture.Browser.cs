@@ -20,6 +20,9 @@ public sealed partial class DynamicTexture : Texture
     public DynamicTexture(GraphicsDevice gd, int width, int height, ReadOnlySpan<byte> rgba = default, bool srgb = true,
         string? name = null) : this(width, height, rgba, srgb, name) { }
 
+    /// <summary>A page of glyphs.</summary>
+    internal static DynamicTexture ForGlyphs(int width, int height, string name) => new(width, height, srgb: false, name: name);
+
     public string Name { get; }
 
     private void QueueUpload(TexelRect rect) => _dirty.Add(rect);

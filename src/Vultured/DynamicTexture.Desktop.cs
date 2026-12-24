@@ -25,8 +25,8 @@ public sealed unsafe partial class DynamicTexture : Texture
     {
     }
 
-    private DynamicTexture(GraphicsDevice? gd, int width, int height, byte[] rgba, bool srgb, string name)
-        : base(gd, width, height, RgbaFormat(srgb), UploadUsage, new TextureSampling(Wrap: TextureWrap.Clamp), name)
+    private DynamicTexture(GraphicsDevice? gd, int width, int height, byte[] rgba, bool srgb, string name, bool mipmaps = true)
+        : base(gd, width, height, RgbaFormat(srgb), UploadUsage, new TextureSampling(Wrap: TextureWrap.Clamp, Mipmaps: mipmaps), name)
     {
         _rgba = rgba;
         _srgb = srgb;
@@ -34,6 +34,10 @@ public sealed unsafe partial class DynamicTexture : Texture
         _alphaSum = SumAlpha(rgba);
         QueueUpload(new TexelRect(0, 0, width, height));
     }
+
+    /// <summary>A page of glyphs, which draws at the size it was made for and so has one level.</summary>
+    internal static DynamicTexture ForGlyphs(int width, int height, string name) =>
+        new(null, width, height, new byte[checked(width * height * 4)], srgb: false, name, mipmaps: false);
 
     private protected override void OnAttached()
     {

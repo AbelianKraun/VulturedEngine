@@ -23,7 +23,9 @@ public sealed unsafe class DebugUi : IDisposable
     private readonly Vk _vk;
     private readonly IWindow _window;
     private readonly nint _context;
-    private readonly Texture _fontTexture;
+    private readonly Action<ImFontAtlasPtr, float>? _configureFontAtlas;
+    private Texture _fontTexture;
+    private bool _reloadFonts;
     private readonly DescriptorSetLayout _setLayout;
     private readonly DescriptorPool _descriptorPool;
     private readonly DescriptorSet _fontSet;
@@ -79,9 +81,8 @@ public sealed unsafe class DebugUi : IDisposable
 
         if (configureFontAtlas is not null) configureFontAtlas(io.Fonts, _scale);
         else if (fontPath is not null) io.Fonts.AddFontFromFileTTF(fontPath, 16);
-        io.Fonts.GetTexDataAsRGBA32(out byte* pixels, out var width, out var height, out _);
-        _fontTexture = new Texture(gd, width, height, new ReadOnlySpan<byte>(pixels, width * height * 4), srgb: false);
-        io.Fonts.ClearTexData();
+        _configureFontAtlas = configureFontAtlas;
+        _fontTexture = CreateFontTexture();
 
         var binding = new DescriptorSetLayoutBinding
         {
@@ -120,17 +121,7 @@ public sealed unsafe class DebugUi : IDisposable
             PSetLayouts = &setLayout,
         };
         _vk.AllocateDescriptorSets(gd.Device, in allocInfo, out _fontSet).ThrowOnError("vkAllocateDescriptorSets");
-        var imageInfo = new DescriptorImageInfo(_fontTexture.Sampler, _fontTexture.View, ImageLayout.ShaderReadOnlyOptimal);
-        var write = new WriteDescriptorSet
-        {
-            SType = StructureType.WriteDescriptorSet,
-            DstSet = _fontSet,
-            DstBinding = 0,
-            DescriptorCount = 1,
-            DescriptorType = DescriptorType.CombinedImageSampler,
-            PImageInfo = &imageInfo,
-        };
-        _vk.UpdateDescriptorSets(gd.Device, 1, in write, 0, null);
+        BindFontTexture();
 
         var pushConstants = new PushConstantRange(ShaderStageFlags.VertexBit, 0, (uint)sizeof(Vector4));
         var layoutInfo = new PipelineLayoutCreateInfo
@@ -150,6 +141,46 @@ public sealed unsafe class DebugUi : IDisposable
             vertexShader, "imgui.frag", VertexInput.ImGui, outputFormat, Blend: BlendMode.Alpha));
 
         ConnectInput(input);
+    }
+
+    private Texture CreateFontTexture()
+    {
+        var fonts = ImGui.GetIO().Fonts;
+        fonts.GetTexDataAsRGBA32(out byte* pixels, out var width, out var height, out _);
+        var texture = new Texture(_gd, width, height, new ReadOnlySpan<byte>(pixels, width * height * 4), srgb: false);
+        fonts.ClearTexData();
+        return texture;
+    }
+
+    private void BindFontTexture()
+    {
+        var imageInfo = new DescriptorImageInfo(_fontTexture.Sampler, _fontTexture.View, ImageLayout.ShaderReadOnlyOptimal);
+        var write = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = _fontSet,
+            DstBinding = 0,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.CombinedImageSampler,
+            PImageInfo = &imageInfo,
+        };
+        _vk.UpdateDescriptorSets(_gd.Device, 1, in write, 0, null);
+    }
+
+    /// <summary>Has the application choose its fonts again before the next frame, such as for characters that were not in the atlas.</summary>
+    internal void ReloadFonts() => _reloadFonts = _configureFontAtlas is not null;
+
+    private void LoadFontsAgain()
+    {
+        _reloadFonts = false;
+        var fonts = ImGui.GetIO().Fonts;
+        fonts.Clear();
+        _configureFontAtlas!(fonts, _scale);
+        var old = _fontTexture;
+        _fontTexture = CreateFontTexture();
+        _gd.WaitIdle(); // The frames being drawn still read the old one.
+        BindFontTexture();
+        old.Dispose();
     }
 
     private void ConnectInput(IInputContext input)
@@ -362,6 +393,7 @@ public sealed unsafe class DebugUi : IDisposable
         if (size.X > 0 && size.Y > 0) io.DisplaySize = new Vector2(size.X, size.Y);
         io.DeltaTime = Math.Max(deltaSeconds, 1e-5f);
         UpdateGamepad(io);
+        if (_reloadFonts) LoadFontsAgain();
         ImGui.NewFrame();
     }
 
