@@ -394,24 +394,26 @@ public sealed class Physics2DSceneTests : IDisposable
     }
 
     [Theory]
-    [InlineData(5)]
-    [InlineData(6)]
-    [InlineData(1.3f)]
-    public void A_character_walks_over_a_hill_of_slopes_both_ways(float speed)
+    [InlineData(5, 0.3f)]
+    [InlineData(6, 0.36f)]
+    [InlineData(1.3f, 0.3f)]
+    public void A_character_walks_down_both_sides_of_a_hill(float speed, float radius)
     {
         // Two tiles up, a flat top from 7 to 10 and two tiles down.
         Map(default, (new(-20, -1), new(40, -1), Ground), (new(5, 0), new(5, 0), SlopeUp), (new(6, 0), new(10, 0), Ground), (new(6, 1), new(6, 1), SlopeUp),
             (new(7, 1), new(9, 1), Ground), (new(10, 1), new(10, 1), SlopeDown), (new(11, 0), new(11, 0), SlopeDown));
-        var hero = _stage.Add("Hero", new() { Character2D = new() { Keyboard = false } }, new(4, 0.02f, 0));
+        var hero = _stage.Add("Hero", new() { Character2D = new() { Keyboard = false, Radius = radius } }, new(4, 0.02f, 0));
         var character = _stage.App.GetCharacter2D(hero)!;
-        foreach (var way in new[] { 1, -1 })
-        {
-            character.Move(way * speed);
-            _stage.Run(way > 0 ? 14 / speed : 20 / speed);
-            var x = hero.Transform.Position.X;
-            Assert.True(way > 0 ? x > 12 : x < 5, $"It stopped at {hero.Transform.Position}.");
-            Assert.Equal(0.01f, hero.Transform.Position.Y, 0.02f);
-        }
+        // Every start meets the top of the slope at another point of the step.
+        for (var start = 0; start < 12; start++)
+            foreach (var way in new[] { 1, -1 })
+            {
+                character.Position = new(8 + way * start * 0.017f, 2.01f);
+                character.Move(way * speed);
+                _stage.Run(7 / speed);
+                Assert.True(way > 0 ? character.Position.X > 12.3f : character.Position.X < 4.7f, $"It stopped at {character.Position}.");
+                Assert.Equal(0.01f, character.Position.Y, 0.02f);
+            }
     }
 
     [Fact]

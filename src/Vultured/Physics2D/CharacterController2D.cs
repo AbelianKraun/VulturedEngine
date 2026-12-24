@@ -175,8 +175,9 @@ public sealed class CharacterController2D
             }
             _feet += way * hit.Fraction;
             way *= 1 - hit.Fraction;
-            // An edge no higher than the feet is no step: two tiles that meet, or the top of a slope that goes down.
-            if (Carries(hit, out var ground) && (hit.Normal == ground || hit.Point.Y <= _feet.Y))
+            // An edge no higher than the feet, where two tiles meet, or one the middle has passed, at the top of a slope that
+            // goes down, is no step: the round end rolls over it.
+            if (Carries(hit, out var ground) && (hit.Normal == ground || hit.Point.Y <= _feet.Y || hit.Normal.X * way.X >= 0))
             {
                 way = Math2D.Right(hit.Normal) * (MathF.Sign(way.X) * way.Length());
                 continue;
