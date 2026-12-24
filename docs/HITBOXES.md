@@ -51,7 +51,7 @@ A character controller or a body around the character is a wall too: give it a l
 
 A query sees the bones where they are at that moment. In `Update` the clips have moved for this frame, but constraints and spring bones have not. Shoot in `LateUpdate` to hit exactly what the frame shows.
 
-A character that nobody sees, or that takes fewer poses at a distance, has bones from an earlier moment. A query brings each one it may hit up to date first, so shots at characters off screen are right. `RefreshCulled = false` in the filter skips that. `App.Hitboxes.Refresh(node)` does it alone, before a script reads the bones itself.
+A character that nobody sees has bones from an earlier moment. A query brings each one it may hit up to date first, so shots at characters off screen are right. `RefreshCulled = false` in the filter skips that. A character with a lower [update rate](ANIMATION.md#characters-that-are-far-away-or-not-seen) is hit where the picture shows it, which can be a few frames behind its clips. `App.Hitboxes.Refresh(node)` or `Animator.RefreshPose()` poses either of them for the current moment.
 
 `App.Hitboxes.Draw()` draws the hitboxes for one frame, coloured by group.
 
