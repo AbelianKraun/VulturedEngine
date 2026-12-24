@@ -33,7 +33,7 @@ internal sealed record PrefabModeState(string? Asset = null, Guid? Node = null, 
 internal sealed partial class EditorApp
 {
     private const string LeavePrefabDialog = "Unsaved prefab";
-    private static readonly Vector3 PreviewLightDirection = Vector3.Normalize(new(-.45f, -1, -.6f));
+    internal static readonly Vector3 PreviewLightDirection = Vector3.Normalize(new(-.45f, -1, -.6f));
     private static readonly Vector3 PreviewViewDirection = Vector3.Normalize(new(-.7f, -.45f, -1));
 
     /// <summary>The documents the open prefab was entered from, the scene first.</summary>

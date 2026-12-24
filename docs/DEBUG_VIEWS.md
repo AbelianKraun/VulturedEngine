@@ -34,7 +34,7 @@ Scene.Views[1].DebugView = DebugView.Lit; // This view keeps its picture; null f
 
 Scenes do not save the setting, so a game never ships with one by accident. [`DebugViewDemo`](../samples/Sandbox/Scenes/DebugViewDemo.cs) in the Sandbox's lighting scene steps through all of them with **U** and **Y**, and **X** adds a corner view that stays lit.
 
-For a single run, `--debug-view overdraw` works for the Sandbox and for `play` and `edit` of the editor. It wins over the scene and its views, except in the editor, where it sets the scene view only. `render_capture` takes `"debugView"`, where `Lit` overrides a view that a script sets. Upper and lower case and dashes do not matter: `lit-wireframe` is `LitWireframe`. For the scene view, see [Choose what the scene view shows](EDITOR.md#choose-what-the-scene-view-shows).
+For a single run, `--debug-view overdraw` works for the Sandbox and for `play` and `edit` of the editor. It wins over the scene and its views, except in the editor, where it sets the scene view only. `render_capture` takes `"debugView"`, where `Lit` overrides a view that a script sets, together with any of its [cameras and angles](EDITOR.md#capture-pictures-of-a-scene). Upper and lower case and dashes do not matter: `lit-wireframe` is `LitWireframe`. For the scene view, see [Choose what the scene view shows](EDITOR.md#choose-what-the-scene-view-shows).
 
 ## What to know when you read them
 

@@ -1,21 +1,41 @@
-using System.Diagnostics;
+using System.Text.Json;
+using Vultured.Testing;
 
 namespace Vultured.Editor;
 
-internal sealed record RenderCaptureResult(string Output, string Scene, int Frames, bool Editor, string[] RenderStats);
+/// <summary>One picture of a capture.</summary>
+/// <param name="View">The view it shows, such as main or front; every view of a contact sheet.</param>
+/// <param name="Labels">With labels, the objects that are named in the picture; null for a contact sheet.</param>
+internal sealed record RenderCaptureImage(string Output, string View, CaptureLabel[]? Labels = null);
+
+/// <param name="Output">The first picture.</param>
+internal sealed record RenderCaptureResult(string Output, string Scene, int Frames, bool Editor, string[] RenderStats, RenderCaptureImage[] Images);
+
+/// <summary>What a process that captures views gets from the one that started it, as a JSON file.</summary>
+/// <param name="Folder">Folder for the pictures, 0.png and on in the order of the views, and labels.json.</param>
+internal sealed record CaptureSpec(string Scene, string[] Additive, int Frames, bool Validation, DebugView? DebugView, CaptureOptions Options, string Folder)
+{
+    public const string LabelFile = "labels.json";
+
+    public string Picture(int view) => Path.Combine(Folder, $"{view}.png");
+}
 
 internal static class RenderCapture
 {
     public static async Task<object> Run(Workspace workspace, string? scene, string path, int frames, bool editor,
-        bool validation, CancellationToken token, string[]? additive = null, DebugView? debugView = null)
+        bool validation, CancellationToken token, string[]? additive = null, DebugView? debugView = null, CaptureOptions? options = null)
     {
         if (frames is < 1 or > 600) throw new ArgumentException("Capture requires 1–600 frames.");
         var target = Path.GetFullPath(path, workspace.PathOnDisk);
         if (!Path.GetExtension(target).Equals(".png", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Capture output must end with .png.");
-        if (File.Exists(target) || Directory.Exists(target)) throw new IOException("Capture output already exists.");
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         scene ??= workspace.Settings.StartupScene;
+        if (options is { IsPlain: false })
+        {
+            if (editor) throw new ArgumentException("The editor window always shows its own view. Leave out editor to choose the camera.");
+            return await RunViews(workspace, new(scene, additive ?? [], frames, validation, debugView, options, ""), target, token);
+        }
+        CheckFree([target]);
         // Only the editor can show a prefab on its own.
         editor |= ProjectAssets.IsPrefab(scene);
         var candidate = target + "." + Guid.NewGuid().ToString("N") + ".png";
@@ -33,9 +53,52 @@ internal static class RenderCapture
             }
             var diagnostics = await Launch(workspace, arguments, candidate, token);
             File.Move(candidate, target);
-            return new RenderCaptureResult(target, scene, frames, editor, Stats(diagnostics));
+            return new RenderCaptureResult(target, scene, frames, editor, Stats(diagnostics), [new(target, editor ? "editor" : "main")]);
         }
         finally { File.Delete(candidate); }
+    }
+
+    /// <summary>Captures from chosen views, in a process of its own like every capture: an open editor and its scene view stay as they are.</summary>
+    private static async Task<RenderCaptureResult> RunViews(Workspace workspace, CaptureSpec spec, string target, CancellationToken token)
+    {
+        var options = spec.Options;
+        options.Check();
+        foreach (var name in spec.Additive) Workspace.CheckName(name);
+        var views = options.Views();
+        var outputs = views.Length == 1 || options.ContactSheet ? [target]
+            : views.Select(view => Path.Combine(Path.GetDirectoryName(target)!, $"{Path.GetFileNameWithoutExtension(target)}-{view.Replace(',', '_')}.png")).ToArray();
+        CheckFree(outputs);
+        var folder = Directory.CreateTempSubdirectory("vultured-capture-").FullName;
+        try
+        {
+            spec = spec with { Folder = folder };
+            var file = Path.Combine(folder, "spec.json");
+            await File.WriteAllTextAsync(file, JsonSerializer.Serialize(spec, Workspace.Json), token);
+            var labelFile = Path.Combine(folder, CaptureSpec.LabelFile);
+            var diagnostics = await Launch(workspace, ["capture-views", workspace.PathOnDisk, file], labelFile, token);
+            var labels = JsonSerializer.Deserialize<CaptureLabel[][]>(await File.ReadAllTextAsync(labelFile, token), Workspace.Json)!;
+            RenderCaptureImage[] images;
+            if (options.ContactSheet)
+            {
+                var sheet = CaptureView.ContactSheet([.. views.Select((_, view) => Picture.Load(spec.Picture(view)))]);
+                PngEncoder.Save(target, sheet.Width, sheet.Height, sheet.Rgba);
+                images = [new(target, string.Join("; ", views))];
+            }
+            else
+            {
+                for (var view = 0; view < views.Length; view++) File.Move(spec.Picture(view), outputs[view]);
+                images = [.. views.Select((view, index) => new RenderCaptureImage(outputs[index], view, options.Labels ? labels[index] : null))];
+            }
+            return new(images[0].Output, spec.Scene, spec.Frames, false, Stats(diagnostics), images);
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    private static void CheckFree(string[] outputs)
+    {
+        foreach (var output in outputs)
+            if (File.Exists(output) || Directory.Exists(output)) throw new IOException($"Capture output already exists: {output}");
+        Directory.CreateDirectory(Path.GetDirectoryName(outputs[0])!);
     }
 
     /// <summary>
@@ -75,27 +138,9 @@ internal static class RenderCapture
     /// <summary>Runs this program with <paramref name="arguments"/> and returns its log, once it wrote <paramref name="output"/>.</summary>
     private static async Task<string> Launch(Workspace workspace, IEnumerable<string> arguments, string output, CancellationToken token)
     {
-        var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
-        {
-            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
-            WorkingDirectory = workspace.PathOnDisk,
-        };
-        foreach (var argument in arguments.Prepend(typeof(RenderCapture).Assembly.Location)) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the renderer.");
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        try { await process.WaitForExitAsync(token); }
-        catch (OperationCanceledException)
-        {
-            if (!process.HasExited) process.Kill(entireProcessTree: true);
-            await process.WaitForExitAsync();
-            await Task.WhenAll(stdout, stderr);
-            throw;
-        }
-        var diagnostics = (await stdout) + (await stderr);
-        if (process.ExitCode != 0 || !File.Exists(output))
+        var (exitCode, diagnostics) = await EditorProcess.Run(workspace.PathOnDisk, arguments, token);
+        if (exitCode != 0 || !File.Exists(output))
             throw new InvalidOperationException(diagnostics.Length == 0 ? "The renderer did not produce its output." : diagnostics);
-        token.ThrowIfCancellationRequested();
         return diagnostics;
     }
 

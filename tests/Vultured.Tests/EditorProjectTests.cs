@@ -365,7 +365,7 @@ public sealed class EditorProjectTests : IDisposable
         Assert.Equal(["Assets/Scripts/Spin.cs"], sources.List());
         Assert.Throws<ArgumentException>(() => sources.Read("Scripts/Stray.cs"));
         Assert.Throws<ArgumentException>(() => sources.Create("Other", "Scripts"));
-        Assert.Equal("Assets/**/*.cs", (string?)ScriptProject.Create("").Descendants("Compile").Single().Attribute("Include"));
+        Assert.Equal(["Assets/**/*.cs", "Tests/**/*.cs"], ScriptProject.Create("").Descendants("Compile").Select(item => (string?)item.Attribute("Include")));
 
         var types = await CompiledTypes(sources);
         Assert.Equal(["Scripts.Spin"], types);

@@ -20,6 +20,9 @@ public sealed record ApplicationOptions
     /// <summary>Opens the window maximized, with its title bar; <see cref="Width"/> and <see cref="Height"/> become the restored size.</summary>
     public bool Maximized { get; init; }
 
+    /// <summary>False keeps the window off the screen, for runs that only write pictures.</summary>
+    public bool Visible { get; init; } = true;
+
     /// <summary>Enables the Vulkan validation layers when they are installed.</summary>
     public bool Validation { get; init; }
     /// <summary>Allow Vulkan ray-query features when the device supports them.</summary>
@@ -210,6 +213,7 @@ public abstract partial class Application : IDisposable
             Size = new Vector2D<int>(options.Width, options.Height),
             WindowBorder = options.Borderless ? WindowBorder.Hidden : WindowOptions.DefaultVulkan.WindowBorder,
             WindowState = options.Maximized ? WindowState.Maximized : WindowState.Normal,
+            IsVisible = options.Visible,
         });
         Window.Initialize();
         Input = options.InputScript is { } script

@@ -40,6 +40,8 @@ internal static class ScriptProject
                 pathMap is null ? null : new XElement("PathMap", pathMap)),
             new XElement("ItemGroup",
                 new XElement("Compile", new XAttribute("Include", Includes(project))),
+                // The tests of the game: here for the code editor, and compiled only for a test run.
+                new XElement("Compile", new XAttribute("Include", project + ScriptSources.TestRoot + "/**/*.cs")),
                 sourceProject is null ? Reference(typeof(Behaviour).Assembly)
                     : new XElement("ProjectReference", new XAttribute("Include", Escape(sourceProject)),
                         new XElement("ExcludeAssets", "all"), new XElement("Private", "false")),

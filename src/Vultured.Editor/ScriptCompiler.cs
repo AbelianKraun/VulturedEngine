@@ -14,14 +14,21 @@ internal sealed partial class ScriptSources(Workspace project)
     public const string AssemblyName = ScriptProject.AssemblyName;
     /// <summary>The one project folder whose C# files compile into the scripts assembly, anywhere below it, as in Unity.</summary>
     public const string Root = "Assets";
+    /// <summary>The project folder of the game's tests. It compiles together with the scripts, but only to run the tests.</summary>
+    public const string TestRoot = "Tests";
     /// <summary>Where new projects and the CLI put behaviours unless told otherwise.</summary>
     public const string DefaultFolder = Root + "/Scripts";
 
     internal static bool IsValidName(string name) => ClassName().IsMatch(name) && !ReservedTypes.Contains(name);
 
     /// <summary>Every C# file under Assets/, relative to the project, with '/' separators, e.g. <c>Assets/Enemies/Zombie.cs</c>.</summary>
-    public string[] List() => !Directory.Exists(project.Assets) ? []
-        : Directory.EnumerateFiles(project.Assets, "*.cs", Recursive)
+    public string[] List() => List(Root);
+
+    /// <summary>Every C# file of the tests, such as <c>Tests/DoorTests.cs</c>.</summary>
+    public string[] ListTests() => List(TestRoot);
+
+    private string[] List(string root) => !Directory.Exists(Path.Combine(project.PathOnDisk, root)) ? []
+        : Directory.EnumerateFiles(Path.Combine(project.PathOnDisk, root), "*.cs", Recursive)
             .Select(path => Path.GetRelativePath(project.PathOnDisk, path).Replace('\\', '/'))
             .Order(StringComparer.Ordinal).ToArray();
 
@@ -160,17 +167,21 @@ internal sealed partial class ScriptSources(Workspace project)
         }
     }
 
-    private Dictionary<string, byte[]> Snapshot()
+    private Dictionary<string, byte[]> Snapshot(bool tests = false)
     {
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         using (project.Lock())
-            foreach (var file in List()) files.Add(file, File.ReadAllBytes(Path.Combine(project.PathOnDisk, file)));
+            foreach (var file in tests ? [.. List(), .. ListTests()] : List()) files.Add(file, File.ReadAllBytes(Path.Combine(project.PathOnDisk, file)));
         return files;
     }
 
     public async Task<ScriptArtifact> Compile(CancellationToken cancellationToken, string configuration = ScriptProject.DefaultConfiguration,
         string? originalProject = null) =>
         await CompileSnapshot(Snapshot(), cancellationToken, configuration, originalProject);
+
+    /// <summary>Compiles the scripts and the tests of the game into one assembly.</summary>
+    public async Task<ScriptArtifact> CompileTests(CancellationToken cancellationToken) =>
+        await CompileSnapshot(Snapshot(tests: true), cancellationToken, ScriptProject.DefaultConfiguration, null);
 
     private async Task<ScriptArtifact> CompileSnapshot(Dictionary<string, byte[]> files, CancellationToken cancellationToken,
         string configuration, string? originalProject)
@@ -235,10 +246,10 @@ internal sealed partial class ScriptSources(Workspace project)
     private string SourcePath(string file)
     {
         if (string.IsNullOrWhiteSpace(file) || !file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Expected a .cs path relative to the project, under Assets/.");
+            throw new ArgumentException("Expected a .cs path relative to the project, under Assets/ or Tests/.");
         var segments = Normalize(file).Split('/');
-        if (segments.Length < 2 || segments[0] != Root)
-            throw new ArgumentException($"Scripts live under Assets/; '{file}' is outside it.");
+        if (segments.Length < 2 || segments[0] is not (Root or TestRoot))
+            throw new ArgumentException($"Scripts live under Assets/ and tests under Tests/; '{file}' is outside them.");
         foreach (var segment in segments[1..^1])
             if (segment is "" or "." or ".." || segment.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
                 throw new ArgumentException($"Invalid folder name '{segment}'.");
