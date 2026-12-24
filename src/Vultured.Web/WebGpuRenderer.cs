@@ -670,6 +670,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         foreach (var texture in _textures.Values)
             if (texture != 0) ReleaseTexture(texture);
         foreach (var body in _water.Keys.ToArray()) ReleaseWater(body);
+        ReleaseTerrain();
         ReleaseRuntime();
         ResetGpu();
     }
@@ -680,6 +681,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
         _textures.Clear();
         ForgetRuntime();
         _water.Clear();
+        _terrain = null;
     }
 
     /// <summary>The device was replaced: the shared light images, LTC table and fog history are gone with it.</summary>

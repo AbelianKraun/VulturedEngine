@@ -58,6 +58,21 @@ internal sealed class PackedAssets(AssetPack pack)
             ?? throw new InvalidDataException($"Invalid material asset '{key}'.");
     }
 
+    internal float[] ReadHeightmap(string key, out int samples)
+    {
+        var heightmap = (HeightmapAsset)ReadNative(key, BuildAssetKind.Heightmap);
+        samples = heightmap.Size;
+        return heightmap.Heights;
+    }
+
+    /// <summary>An image as RGBA.</summary>
+    internal (byte[] Rgba, int Width, int Height) ReadPixels(string key)
+    {
+        using var stream = OpenTexture(key, BuildAssetKind.Pixels) ?? throw new FileNotFoundException($"Missing image '{key}'.");
+        var image = CookedTexture.ReadImage(stream);
+        return (image.Data, image.Width, image.Height);
+    }
+
     /// <summary>Whether the build cooked an image as colour or as data, by its import settings.</summary>
     internal BuildAssetKind ColorKind(string key) =>
         pack.Contains(PackageEntries.NativeEntry(key, BuildAssetKind.Linear)) && !pack.Contains(PackageEntries.NativeEntry(key, BuildAssetKind.Color))

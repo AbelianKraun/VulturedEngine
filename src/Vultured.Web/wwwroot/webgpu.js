@@ -293,6 +293,19 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
             { binding: 161 + customTextures + i, visibility: fragment, sampler: {} },
         ]).flat(),
     ]);
+    // The terrain's draws: a custom shader's bindings with its settings and texture arrays in the place of the parameters
+    // and textures.
+    const terrainDrawLayout = makeLayout([
+        uniform,
+        ...[1, 2, 3, 4, 5].map(binding => ({ binding, visibility: fragment, texture: {} })),
+        ...[140, 141, 142, 143, 144].map(binding => ({ binding, visibility: fragment, sampler: {} })),
+        { binding: 7, visibility: vertex, buffer: { type: "read-only-storage" } },
+        { binding: 120, visibility: vertex, buffer: { type: "read-only-storage" } },
+        { binding: 160, visibility: fragment, buffer: { type: "uniform" } },
+        ...[161, 163, 164].map(binding => ({ binding, visibility: fragment, texture: { viewDimension: "2d-array" } })),
+        { binding: 162, visibility: fragment, texture: { sampleType: "uint" } },
+        ...[165, 166].map(binding => ({ binding, visibility: fragment, sampler: {} })),
+    ]);
     // Which precipitation a draw is and the view depth it fades against, read while the depth is attached read-only.
     const precipitationLayout = makeLayout([
         { binding: 30, visibility: vertex | fragment, buffer: { type: "uniform" } },
@@ -390,6 +403,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
     const shadowLayout = pipelineLayout(globalLayout, drawLayout);
     const customGeometryLayout = pipelineLayout(frameLayout, customDrawLayout);
     const customShadowLayout = pipelineLayout(globalLayout, customDrawLayout);
+    const terrainGeometryLayout = pipelineLayout(frameLayout, terrainDrawLayout);
+    const terrainShadowLayout = pipelineLayout(globalLayout, terrainDrawLayout);
     const attributes = [
         ["float32x3", 0], ["float32x3", 12], ["float32x2", 24], ["float32x4", 32],
         ["uint16x4", 52], ["float32x4", 60], ["unorm8x4", 48],
@@ -428,12 +443,13 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
     });
     // The pipelines of surfaces, for front faces wound each way, from the engine's module or a custom shader's.
     const bothFaces = ["ccw", "cw"];
-    const depthPipelines = (label, entryPoint, module = shader, layout = shadowLayout, faces = bothFaces) => Promise.all(faces.map(frontFace => pipeline({
+    // The terrain is solid: no pixel of it is cut out, and its broad slopes need more bias against their own shadow.
+    const depthPipelines = (label, entryPoint, module = shader, layout = shadowLayout, faces = bothFaces, solid = false) => Promise.all(faces.map(frontFace => pipeline({
         label, layout,
         vertex: { module, entryPoint, buffers },
-        fragment: { module, entryPoint: "shadow_fragment", targets: [] },
+        fragment: solid ? undefined : { module, entryPoint: "shadow_fragment", targets: [] },
         primitive: { frontFace, cullMode: "back" },
-        depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less", depthBias: 1, depthBiasSlopeScale: 1 },
+        depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less", depthBias: 1, depthBiasSlopeScale: solid ? 3 : 1 },
     })));
     const surfacePipelines = (blended, module = shader, layout = geometryLayout, faces = bothFaces) => Promise.all(faces.map(frontFace => pipeline({
         label: blended ? "Vultured Web transparent" : "Vultured Web opaque", layout,
@@ -1522,13 +1538,13 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
     }
 
     // Writes one layer of a mipmapped sRGB array and its mips, averaged in linear light.
-    const writeLayer = (texture, size, layer, rgba) => {
+    const writeLayer = (texture, size, layer, rgba, srgb = true) => {
         let level = { width: size, height: size, rgba };
         for (let mipLevel = 0; level.width >= 1; mipLevel++) {
             device.queue.writeTexture({ texture, mipLevel, origin: [0, 0, layer] }, level.rgba,
                 { bytesPerRow: level.width * 4 }, [level.width, level.height]);
             if (level.width === 1) break;
-            level = nextMip(level.rgba, level.width, level.height, true);
+            level = nextMip(level.rgba, level.width, level.height, srgb);
         }
     };
     // Replaces a frame storage buffer too small for this frame's data; the old one stays alive for commands already recorded.
@@ -1614,8 +1630,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
     const customShaders = new Map();
     let nextShaderDraw = null;
 
-    // The WGSL twin of a shader asset, put into a copy of mesh.wgsl by WebShader.Module's text.
-    async function compileCustom(entry, name, source, marker, blended, mirrored, outlined) {
+    // Compiles a copy of mesh.wgsl with source between its CUSTOM_SHADER lines.
+    async function customModule(name, source, marker) {
         const [before, rest] = code.split("// CUSTOM_SHADER_BEGIN");
         const text = `${before}${source}${rest.split("// CUSTOM_SHADER_END")[1]}`.replace(/\/\/#engine[^]*?\/\/#end/g, "");
         const first = text.slice(0, text.indexOf(marker)).split("\n").length;
@@ -1627,6 +1643,16 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
         const errors = (await module.getCompilationInfo()).messages.filter(message => message.type === "error");
         if (errors.length) throw new Error(errors.map(message =>
             `${message.lineNum > first && message.lineNum < last ? message.lineNum - first : 1}: error: ${message.message}`).join("\n"));
+        return module;
+    }
+
+    const usePipelines = async (entry, compiled) => {
+        entry.pipelines = new Map(await Promise.all(compiled.map(async ([set, made]) => [set, (await made)[0]])));
+    };
+
+    // The WGSL twin of a shader asset, by WebShader.Module's text.
+    async function compileCustom(entry, name, source, marker, blended, mirrored, outlined) {
+        const module = await customModule(name, source, marker);
         const faces = [mirrored ? "cw" : "ccw"];
         const compiled = blended ? [[transparent, surfacePipelines(true, module, customGeometryLayout, faces)]] : [
             [opaque, surfacePipelines(false, module, customGeometryLayout, faces)],
@@ -1635,7 +1661,43 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
             [weatherShadows, depthPipelines("Vultured Web precipitation occlusion", "weather_vertex", module, customShadowLayout, faces)],
             ...outlined ? [[hulls, hullPipelines(module, customGeometryLayout, faces)]] : [],
         ];
-        entry.pipelines = new Map(await Promise.all(compiled.map(async ([set, made]) => [set, (await made)[0]])));
+        await usePipelines(entry, compiled);
+    }
+
+    async function compileTerrain(entry, source, marker) {
+        const module = await customModule("terrain", source, marker);
+        const faces = ["ccw"];
+        await usePipelines(entry, [
+            [opaque, surfacePipelines(false, module, terrainGeometryLayout, faces)],
+            [prepass, prepassPipelines(module, terrainGeometryLayout, faces)],
+            [shadows, depthPipelines("Vultured Web terrain sun shadow", "shadow_vertex", module, terrainShadowLayout, faces, true)],
+            [weatherShadows, depthPipelines("Vultured Web terrain precipitation occlusion", "weather_vertex", module, terrainShadowLayout, faces, true)],
+        ]);
+    }
+
+    // Each terrain's settings, weights, patch lists and layer images.
+    const terrains = new Map();
+    const terrainWeightSampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
+    const terrainTexture = (label, format, side, layers, mipmaps = false) => device.createTexture({
+        label, format, size: [side, side, layers], mipLevelCount: mipmaps ? Math.floor(Math.log2(side)) + 1 : 1,
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+
+    function prepareTerrainDraw(slot, item, views, samplers) {
+        const terrain = item.custom.terrain;
+        slot.views = null; // The slot's group has another layout now.
+        slot.group = group(terrainDrawLayout, [
+            { binding: 0, resource: { buffer: slot.uniform } },
+            ...views.slice(0, 5).map((resource, i) => ({ binding: mapBindings[i], resource })),
+            ...samplers.slice(0, 5).map((resource, i) => ({ binding: 140 + i, resource })),
+            { binding: 7, resource: { buffer: identityBuffer } },
+            { binding: 120, resource: { buffer: noLayers.buffer } },
+            { binding: 160, resource: { buffer: terrain.settings } },
+            ...[terrain.weights, terrain.patches, terrain.colors, terrain.details].map((texture, i) =>
+                ({ binding: 161 + i, resource: texture.createView(i === 1 ? {} : { dimension: "2d-array" }) })),
+            { binding: 165, resource: terrainWeightSampler },
+            { binding: 166, resource: sampler },
+        ]);
     }
 
     function prepareCustomDraw(slot, item, views, samplers) {
@@ -1682,7 +1744,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
             new DataView(data.buffer, data.byteOffset).setFloat32(152, -2, true);
         }
         device.queue.writeBuffer(slot.uniform, 0, data);
-        if (item.custom) prepareCustomDraw(slot, item, views, samplers);
+        if (item.custom?.terrain) prepareTerrainDraw(slot, item, views, samplers);
+        else if (item.custom) prepareCustomDraw(slot, item, views, samplers);
         else if (!slot.views || slot.layers !== layers || views.some((view, i) => slot.views[i] !== view)) {
             slot.views = views;
             slot.layers = layers;
@@ -1700,7 +1763,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
         item.group = slot.group;
     }
 
-    function draw(pass, list, pipelineSet) {
+    // The main camera draws only the ranges of the terrain it sees.
+    function draw(pass, list, pipelineSet, mainView = false) {
         let active;
         for (const item of list) {
             const target = item.custom ? item.custom.shader.pipelines.get(pipelineSet) : pipelineSet[item.mirrored ? 1 : 0];
@@ -1712,7 +1776,12 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
             pass.setBindGroup(1, item.group);
             pass.setVertexBuffer(0, mesh.vertex);
             pass.setIndexBuffer(mesh.index, "uint32");
-            pass.drawIndexed(mesh.indexCount);
+            if (!item.custom?.terrain) {
+                pass.drawIndexed(mesh.indexCount);
+                continue;
+            }
+            const ranges = mainView ? item.custom.seen : item.custom.all;
+            for (let i = 0; i < ranges.length; i += 3) pass.drawIndexed(ranges[i + 1], 1, ranges[i], ranges[i + 2]);
         }
     }
 
@@ -1860,7 +1929,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
             depthStencilAttachment: { view: slot.depth, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" },
         });
         prepassPass.setBindGroup(0, frameGroup);
-        draw(prepassPass, solid, prepass);
+        draw(prepassPass, solid, prepass, true);
         const reflective = waterDraws.filter(item => item.reflectsScreen);
         if (reflections && reflective.length) {
             prepassPass.setPipeline(waterPrepass);
@@ -2201,7 +2270,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
             depthStencilAttachment: { view: depthView, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" },
         });
         scene.setBindGroup(0, frameGroup);
-        draw(scene, solid, opaque);
+        draw(scene, solid, opaque, true);
         // Inverted hull outlines (Renderer.RecordOutlineHulls): the back faces pushed out by the material's width in pixels.
         draw(scene, solid.filter(item => item.hull), hulls);
         scene.end();
@@ -2530,6 +2599,44 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
                 customShaders.set(id, entry);
                 compileCustom(entry, name, source, marker, blended, mirrored, outlined).catch(error => { entry.problem = error.message || String(error); });
                 return id;
+            },
+            addTerrainShader(source, marker) {
+                const id = nextResource++;
+                const entry = {};
+                customShaders.set(id, entry);
+                compileTerrain(entry, source, marker).catch(error => { entry.problem = error.message || String(error); });
+                return id;
+            },
+            useTerrain(shader, terrain, seen, all) {
+                nextShaderDraw = { shader: customShaders.get(shader), terrain: terrains.get(terrain), seen: Array.from(seen), all: Array.from(all) };
+            },
+            addTerrain(settings, resolution, slices, patches, side, colors, details) {
+                const id = nextResource++;
+                terrains.set(id, {
+                    side,
+                    settings: upload(settings, GPUBufferUsage.UNIFORM, "Vultured Web terrain layers"),
+                    weights: terrainTexture("Vultured Web terrain weights", "rgba8unorm", resolution, slices),
+                    patches: terrainTexture("Vultured Web terrain patches", "r16uint", patches, 1),
+                    colors: terrainTexture("Vultured Web terrain colours", "rgba8unorm-srgb", side, colors, true),
+                    details: terrainTexture("Vultured Web terrain details", "rgba8unorm", details ? side : 1, Math.max(1, details), true),
+                });
+                return id;
+            },
+            terrainImage(id, detail, layer, rgba) {
+                const terrain = terrains.get(id);
+                writeLayer(detail ? terrain.details : terrain.colors, terrain.side, layer, rgba, !detail);
+            },
+            terrainWeights(id, slice, x, y, width, height, rgba) {
+                device.queue.writeTexture({ texture: terrains.get(id).weights, origin: [x, y, slice] }, rgba,
+                    { bytesPerRow: width * 4 }, [width, height]);
+            },
+            terrainPatches(id, side, masks) {
+                device.queue.writeTexture({ texture: terrains.get(id).patches }, masks, { bytesPerRow: side * 2 }, [side, side]);
+            },
+            removeTerrain(id) {
+                const { settings, weights, patches, colors, details } = terrains.get(id);
+                for (const resource of [settings, weights, patches, colors, details]) resource.destroy();
+                terrains.delete(id);
             },
             shaderState(id) {
                 const { pipelines, problem } = customShaders.get(id);

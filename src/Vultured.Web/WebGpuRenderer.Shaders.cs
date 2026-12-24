@@ -79,7 +79,11 @@ internal sealed partial class WebGpuRenderer
         UseShader(shader, parameters.Data, textures);
     }
 
-    private static void ForgetShaders() => Shaders.Clear();
+    private static void ForgetShaders()
+    {
+        Shaders.Clear();
+        (_terrainShader, _terrainShaderReady) = (0, false);
+    }
 
     /// <summary>Starts compiling a module: mesh.wgsl with <paramref name="code"/> in it.</summary>
     [JSImport("addShader", "vulturedWeb")]

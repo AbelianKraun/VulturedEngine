@@ -19,6 +19,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Vultured.Browser/Vultured.Browser.csproj" GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishTrimmed" />
+    <EmbeddedResource Include="Shaders/terrain.wgsl" LogicalName="terrain.wgsl" />
     <Compile Include="$(WebBehaviourRegistry)" Condition="'$(WebBehaviourRegistry)' != ''" />
     <Compile Include="$(WebScriptSources)" Condition="'$(WebScriptSources)' != ''" />
   </ItemGroup>

@@ -149,6 +149,7 @@ internal sealed partial class BrowserSession : IDisposable
         internal readonly SceneAudio Sounds = sounds;
         internal readonly VideoService Videos = new(new WebVideo(), key => project.Contains(key) ? project.Open(key) : null);
         internal readonly WebRipples Ripples = new();
+        internal readonly WebTerrain Terrain = new(project, scene);
         internal readonly AuthoredEmitters Particles = new();
         internal readonly AuthoredTrails Trails = new();
         /// <summary>The view of each Camera component that is not the main camera, which follows its node.</summary>
@@ -250,7 +251,11 @@ internal sealed partial class BrowserSession : IDisposable
         GltfExport.Download = DownloadFile;
         _saves = new SaveGames(new WebSaveStorage(settings.Company, settings.Name), _loading);
         _ = _saves.Settings; // Read now, so damaged settings are reported at startup.
-        _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene)) { Surfaces = { Resolve = PackageSurfaceType }, Decompose = _project.SplitConvex };
+        _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene)) {
+            Surfaces = { Resolve = PackageSurfaceType }, Decompose = _project.SplitConvex,
+            Terrain = () => _loading.Active is { } name && _running.TryGetValue(name, out var item) && item.Scene.Landscape is { Collision: true }
+                && item.Terrain.Current() is { } terrain ? new(item.Scene.Root, terrain.Heightfield, terrain.SurfaceAt) : null,
+        };
         _audio.AddObstacles(_physics.BlocksSound);
         _audio.Start(settings.Audio, () => _saves.Settings);
         _audio.SendBuses(); // The videos of the first scene name their bus as it loads.
@@ -361,6 +366,7 @@ internal sealed partial class BrowserSession : IDisposable
                 Window = Window, Options = _options, SettingsMenu = _menu, WorldUi = _worldUi, Captures = _captures, PhotoMode = _photo,
                 InputBindings = _bindings, Input = _actions, Problems = _problems, Scenes = _loading, Physics = _physics, Ground = _physics.ProbeGround, Clearance = _physics.CameraRoom, Shakes = _shakes, Videos = item.Videos, Nodes = new(nodes => AddNodes(item, nodes), nodes => RemoveNodes(item, nodes), ReadPrefab), Time = _time, SaveStore = _saves,
                 SceneAudio = item.Sounds, OpenStream = OpenAudioStream, SharedSurfaces = _physics.Surfaces, SurfaceProbe = _physics.ProbeSurface,
+                TerrainGround = item.Terrain.Current, ApplyLandscape = () => item.Terrain.Current(),
                 CollisionMatrix2D = _collisions, ModelReader = item.Renderer.Model,
             };
             _worldUi.Add(scene, item.App);
@@ -661,6 +667,7 @@ internal sealed partial class BrowserSession : IDisposable
         var shelter = _running[_loading.Active!].Renderer;
         foreach (var item in _running.Values)
         {
+            item.Renderer.DrawTerrain(item.Scene == active ? item.Terrain.Current() : null, camera, (float)sceneWidth / sceneHeight);
             item.Renderer.DrawScene(item.Scene, camera, item.Videos);
             item.Renderer.DrawWater(item.Scene, camera, _time.Delta, active.Weather, point => shelter.Sheltered(active, point));
         }
